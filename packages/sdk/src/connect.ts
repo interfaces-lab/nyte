@@ -1,55 +1,50 @@
 import { asId } from "@nyte-ai/schema";
 import type {
   ActionDeclaration,
+  CallName,
   ClientInfo,
-  CredentialSource,
   Disposer,
   HeadName,
+  OperationInput,
+  OperationOutput,
   PartId,
   SessionId,
 } from "@nyte-ai/schema";
-import type { Clients, ConnectOptions, Connection, RequestJournal, Sessions } from "@nyte-ai/core";
-import { linkLost } from "@nyte-ai/protocol";
-import type { CallName, OperationInput, OperationOutput } from "@nyte-ai/protocol";
+import type { Clients, Connection, Sessions } from "@nyte-ai/core";
 import { dial } from "./connection/connect.ts";
-import type { HostCredentials } from "./connection/connect.ts";
 import { openChat } from "./live/chat.ts";
 import type { Chat, ChatOptions } from "./live/chat.ts";
 import type { ClientsStore } from "./live/clients.ts";
 import type { HeadStore } from "./live/head.ts";
 import { openLink } from "./live/host-connection.ts";
-import type { ActionHandler, Fetch, OpenSocket, TextUpdate } from "./live/host-connection.ts";
+import type { ActionHandler, TextUpdate } from "./live/host-connection.ts";
 import { linkCell } from "./live/link.ts";
 import type { LinkState } from "./live/link.ts";
 import type { PartStore } from "./live/part.ts";
 import type { RefusedSends } from "./send/journal.ts";
 import type { SessionsStore, SessionsWindow } from "./live/sessions.ts";
+import type { ServerTailscale } from "./live/tailscale.ts";
 import { retryDelay } from "./live/store.ts";
 import type { Live } from "./live/store.ts";
+import { linkLost } from "./wire/errors.ts";
+import type { OpenWireSocket } from "./wire/control.ts";
 
 export interface ClientConnectOptions {
   readonly url: string;
-  /** A token, custom headers, or a pairing code, which the first request trades for a device token that becomes `credential`. */
-  readonly credentials: CredentialSource;
-  readonly expect?: ConnectOptions["expect"];
   readonly client: Omit<ClientInfo, "actions">;
-  /** Where a send waits until the host has it. Give it storage that outlives the process (`createSendJournal(storage)`), or a message sent while the host is away is lost on quit. */
-  readonly journal: RequestJournal;
-  /** The global `fetch` and `WebSocket` when absent: a desktop bridge or React Native passes its own. */
-  readonly transport?: { readonly fetch?: Fetch; readonly socket?: OpenSocket };
+  readonly transport?: {
+    readonly socket?: OpenWireSocket;
+  };
   /** Dial again on the retry curve until the host answers or this aborts, for a client that lives as long as its host may be away. Without it, a host that doesn't answer rejects. */
   readonly wait?: AbortSignal;
   readonly away?: (state: Extract<LinkState, { readonly kind: "away" }>) => void;
 }
 
 export interface ClientConnection extends Connection {
-  /** The credential every request and the socket send: a pairing code is traded for a device token before `connect` resolves. */
-  readonly credential: HostCredentials;
   readonly sessions: Sessions & {
     /** The sessions in `window`, kept current: the newest roots by default, `pinned`, a parent's children, or the roots whose name holds `query`. Close it when done. */
     open(window?: SessionsWindow): SessionsStore;
   };
-  /** The connection's state, from the socket and from what HTTP answers. Reading it dials the socket, as does the first use of anything below, so a connection that only makes requests opens none. */
   readonly link: Live<LinkState>;
   retry(): void;
   /** The chat of `session`'s `options.head` (main by default): its view, kept current, and the actions a chat screen takes. Each call returns its own chat. */
@@ -63,26 +58,21 @@ export interface ClientConnection extends Connection {
   };
   call<N extends CallName>(name: N, input: OperationInput<N>): Promise<OperationOutput<N>>;
   offer(action: ActionDeclaration, handler: ActionHandler): Disposer;
-  /** The sends the journal replayed, at connect or on `resend`, that the host refused, kept until `take` so the client can give each one's text back. */
   readonly refused: RefusedSends;
+  readonly tailscale: ServerTailscale;
 }
 
 const MAIN = asId<"head">("main");
 
 const TAIL = 200;
 
-/** Connects to the host at `options.url` and resolves once it has answered and proved itself as `sdk.connect` does: requests, the journal, the socket and every chat over one connection. `close()` closes all of it. */
 export async function connect(options: ClientConnectOptions): Promise<ClientConnection> {
-  const fetch = options.transport?.fetch;
   const cell = linkCell();
 
   const dialing = () =>
     dial({
       url: options.url,
-      credentials: options.credentials,
-      expect: options.expect,
-      journal: options.journal,
-      fetch,
+      socket: options.transport?.socket,
       link: cell,
     });
 
@@ -96,10 +86,8 @@ export async function connect(options: ClientConnectOptions): Promise<ClientConn
   const link = openLink(options.url, {
     link: cell,
     host: http.hostId,
-    credentials: dialed.credential,
     client: options.client,
     socket: options.transport?.socket,
-    fetch,
   });
 
   const close = async (): Promise<void> => {
@@ -110,7 +98,6 @@ export async function connect(options: ClientConnectOptions): Promise<ClientConn
   return {
     ...http,
     ...link,
-    credential: dialed.credential,
     refused: dialed.journal.refused,
     sessions: { ...http.sessions, open: (window) => link.sessions(window) },
     clients: { ...http.clients, open: () => link.clients() },

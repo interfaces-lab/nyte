@@ -1,0 +1,52 @@
+name: Nyte
+options:
+  bundleIdPrefix: dev.nyte
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "16.0"
+
+packages:
+  NyteKit:
+    path: Packages/NyteKit
+  enriched-markdown-ios:
+    url: https://github.com/software-mansion-labs/enriched-markdown-ios.git
+    from: "0.4.0"
+
+targets:
+  Nyte:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: App
+        excludes:
+          - AppIcon.icon
+      # Icon Composer file shared with the desktop app: light, dark and tinted.
+      - path: App/AppIcon.icon
+        type: file
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.nyte.ios.native
+        PRODUCT_NAME: Nyte
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        SUPPORTS_MACCATALYST: NO
+    dependencies:
+      - package: NyteKit
+      - package: enriched-markdown-ios
+        product: EnrichedMarkdown
+      - package: enriched-markdown-ios
+        product: EnrichedMarkdownSyntaxHighlighting
+
+schemes:
+  Nyte:
+    build:
+      targets:
+        Nyte: all
+    run:
+      config: Debug

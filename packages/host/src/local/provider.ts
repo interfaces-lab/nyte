@@ -16,6 +16,7 @@ import { languageInstaller } from "./language/install.ts";
 import { localLanguage } from "./language/manager.ts";
 import { folderIdentity } from "./identity.ts";
 import { localExec } from "./process/jobs.ts";
+import type { PtyModule } from "./process/jobs.ts";
 import { localSnapshots } from "./snapshots/snapshots.ts";
 import { localWorktrees } from "./git/worktrees.ts";
 import { localDiskCleanup } from "./storage/storage.ts";
@@ -32,6 +33,7 @@ export function localProvider(options?: {
   readonly languageServers?: Readonly<Record<string, string>>;
   /** The login shell a pty job without a command runs, read at each start; null or absent is `$SHELL`. */
   readonly shell?: () => string | null;
+  readonly pty?: PtyModule;
 }): EnvironmentProvider {
   const home = options?.home ?? homedir();
   const store = join(home, ".nyte", "snapshots");
@@ -89,7 +91,11 @@ export function localProvider(options?: {
         identity: await folderIdentity(real),
         cwd: real,
         files: { ...files, ...(confined === undefined ? {} : { readConfined: confined }) },
-        exec: localExec(real, { shell: options?.shell, signal: detached.signal }),
+        exec: localExec(real, {
+          shell: options?.shell,
+          signal: detached.signal,
+          pty: options?.pty,
+        }),
         close: async () => detached.abort(),
       };
 
@@ -171,7 +177,7 @@ async function projectSources(root: string): Promise<readonly string[]> {
 
   const skills = (
     await Promise.all(
-      [".nyte/skills", ".agents/skills"].map(async (directory) =>
+      [".nyte/skills", ".agents/skills", ".gemini/skills"].map(async (directory) =>
         (
           await Promise.all(
             (await names(directory)).map(async (name) => {

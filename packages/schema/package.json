@@ -1,52 +1,19 @@
 {
   "name": "@nyte-ai/schema",
   "version": "0.3.2",
-  "private": false,
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/interfaces-lab/nyte.git",
-    "directory": "packages/schema"
-  },
-  "files": [
-    "dist",
-    "LICENSE",
-    "THIRD-PARTY-NOTICES.md"
-  ],
+  "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./model": "./src/model/index.ts",
     "./origin": "./src/origin.ts",
-    "./serial": "./src/serial.ts"
-  },
-  "publishConfig": {
-    "exports": {
-      ".": {
-        "types": "./dist/src/index.d.ts",
-        "import": "./dist/src/index.js"
-      },
-      "./model": {
-        "types": "./dist/src/model/index.d.ts",
-        "import": "./dist/src/model/index.js"
-      },
-      "./origin": {
-        "types": "./dist/src/origin.d.ts",
-        "import": "./dist/src/origin.js"
-      },
-      "./serial": {
-        "types": "./dist/src/serial.d.ts",
-        "import": "./dist/src/serial.js"
-      }
-    },
-    "access": "public",
-    "provenance": true
+    "./serial": "./src/serial.ts",
+    "./frame-checks": "./src/wire/frame-checks.ts"
   },
   "scripts": {
     "clean": "rm -rf node_modules .turbo",
     "typecheck": "tsc --noEmit",
-    "test": "vitest --run",
-    "build:package": "bun ../../scripts/sdk-packages.mjs build schema"
+    "test": "vitest --run"
   },
   "dependencies": {
     "@standard-schema/spec": "^1.1.0",

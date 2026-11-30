@@ -30,7 +30,6 @@ jobs:
       tests: ${{ steps.plan.outputs.tests }}
       web: ${{ steps.plan.outputs.web }}
       desktop: ${{ steps.plan.outputs.desktop }}
-      sdk: ${{ steps.plan.outputs.sdk }}
       unit_matrix: ${{ steps.plan.outputs.unit_matrix }}
     steps:
       - uses: actions/checkout@v7
@@ -38,8 +37,6 @@ jobs:
           fetch-depth: 0
           filter: blob:none
       - uses: ./.github/actions/setup
-        with:
-          go: "false"
       - name: Plan the test jobs
         id: plan
         env:
@@ -59,7 +56,6 @@ jobs:
             console.log(`tests=${tests}`);
             console.log(`web=${tests && names.has("@nyte-ai/app")}`);
             console.log(`desktop=${tests && EVENT !== "pull_request" && names.has("@nyte-ai/desktop")}`);
-            console.log(`sdk=${tests && names.has("@nyte-ai/sdk")}`);
             const include = [{ os: "linux", runner: "ubuntu-latest" }];
             if (EVENT === "schedule" || EVENT === "workflow_dispatch" || (EVENT === "push" && REF.startsWith("refs/heads/release/"))) {
               include.push({ os: "macos", runner: "macos-latest" });
@@ -75,14 +71,10 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           bun: "true"
-      - run: pnpm sdk:check
       - run: pnpm format
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm operations
-      # New Go advisories land without a code change, so check them daily rather than per PR.
-      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: pnpm --dir packages/tailnet vulncheck
 
   binary:
     needs: plan
@@ -95,9 +87,9 @@ jobs:
         with:
           bun: "true"
       - run: pnpm build
-      - run: pnpm --dir packages/tui verify:targets
+      - run: pnpm --dir apps/tui verify:targets
       - name: Verify compiled binary and service lifecycle
-        run: pnpm --dir packages/tui test:binary
+        run: pnpm --dir apps/tui test:binary
 
   unit:
     name: unit (${{ matrix.os }})
@@ -146,32 +138,19 @@ jobs:
           test-dependencies: "true"
           browsers: chromium
       - run: pnpm --dir packages/canvas build
-      - run: pnpm --dir packages/app build
+      - run: pnpm --dir apps/app build
       - name: Run web e2e against the built app
         run: |
-          export NYTE_WATERFALL_DIR="$PWD/packages/app/e2e/test-results/waterfall"
-          pnpm --dir packages/app exec playwright test --config e2e/playwright.config.ts --grep-invert @quarantine
+          export NYTE_WATERFALL_DIR="$PWD/apps/app/e2e/test-results/waterfall"
+          pnpm --dir apps/app exec playwright test --config e2e/playwright.config.ts --grep-invert @quarantine
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: e2e-web-${{ github.run_attempt }}
           path: |
-            packages/app/e2e/test-results
-            packages/app/e2e/playwright-report
+            apps/app/e2e/test-results
+            apps/app/e2e/playwright-report
           retention-days: 7
-
-  sdk:
-    needs: plan
-    if: needs.plan.outputs.sdk == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-        with:
-          bun: "true"
-      - run: pnpm sdk:pack
-      - run: pnpm sdk:verify
 
   desktop-build:
     name: desktop build
@@ -185,14 +164,14 @@ jobs:
         with:
           bun: "true"
       - run: pnpm --dir packages/canvas build
-      - run: pnpm --dir packages/app build
-      - run: pnpm --dir packages/tui build
-      - run: pnpm --dir packages/desktop build
-      - run: pnpm --dir packages/desktop build:e2e
+      - run: pnpm --dir apps/app build
+      - run: pnpm --dir apps/tui build
+      - run: pnpm --dir apps/desktop build
+      - run: pnpm --dir apps/desktop build:e2e
       - run: >-
           tar -czf "$RUNNER_TEMP/desktop-e2e.tgz"
-          packages/canvas/dist packages/app/dist packages/tui/dist
-          packages/desktop/out packages/desktop/out-e2e packages/desktop/resources
+          packages/canvas/dist apps/app/dist apps/tui/dist
+          apps/desktop/out apps/desktop/out-e2e apps/desktop/resources
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-e2e-build-${{ github.run_attempt }}
@@ -225,14 +204,14 @@ jobs:
           path: ${{ runner.temp }}
       - run: tar -xzf "$RUNNER_TEMP/desktop-e2e.tgz"
       - name: Run desktop e2e against the built app
-        run: xvfb-run --auto-servernum pnpm --dir packages/desktop exec playwright test --config e2e/playwright.config.ts --shard=${{ matrix.shard }} --grep-invert "polish evidence|@quarantine"
+        run: xvfb-run --auto-servernum pnpm --dir apps/desktop exec playwright test --config e2e/playwright.config.ts --shard=${{ matrix.shard }} --grep-invert "polish evidence|@quarantine"
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: e2e-desktop-${{ strategy.job-index }}-${{ github.run_attempt }}
           path: |
-            packages/desktop/e2e/test-results
-            packages/desktop/e2e/playwright-report
+            apps/desktop/e2e/test-results
+            apps/desktop/e2e/playwright-report
           retention-days: 7
 
   quarantine:
@@ -252,8 +231,8 @@ jobs:
           test-dependencies: "true"
           browsers: chromium
       - run: pnpm --dir packages/canvas build
-      - run: pnpm --dir packages/app build
-      - run: pnpm --dir packages/app exec playwright test --config e2e/playwright.config.ts --grep @quarantine --pass-with-no-tests
+      - run: pnpm --dir apps/app build
+      - run: pnpm --dir apps/app exec playwright test --config e2e/playwright.config.ts --grep @quarantine --pass-with-no-tests
 
   quarantine-desktop:
     name: quarantined e2e desktop
@@ -277,4 +256,4 @@ jobs:
           name: desktop-e2e-build-${{ github.run_attempt }}
           path: ${{ runner.temp }}
       - run: tar -xzf "$RUNNER_TEMP/desktop-e2e.tgz"
-      - run: xvfb-run --auto-servernum pnpm --dir packages/desktop exec playwright test --config e2e/playwright.config.ts --grep @quarantine --pass-with-no-tests
+      - run: xvfb-run --auto-servernum pnpm --dir apps/desktop exec playwright test --config e2e/playwright.config.ts --grep @quarantine --pass-with-no-tests

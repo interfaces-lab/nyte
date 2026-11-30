@@ -1,7 +1,7 @@
 import { Type } from "typebox";
 import { ValidationIssueType } from "./errors.ts";
 import { SendOptionsType } from "./heads.ts";
-import { AuthorityType, TailnetStatusType } from "./host.ts";
+import { AuthorityType } from "./host.ts";
 import type { Authority } from "./host.ts";
 import { idSchema } from "./ids.ts";
 import { withJson } from "./json.ts";
@@ -12,13 +12,6 @@ import { standard } from "./schema.ts";
 import type { Decoded, Schema } from "./schema.ts";
 import { SettingInfoType } from "./sessions.ts";
 import { nullable } from "./wire/nullable.ts";
-
-export const HostRouteType = Type.Object({
-  kind: Type.Literal("tailnet"),
-  url: Type.String(),
-});
-
-export type HostRoute = Decoded<typeof HostRouteType>;
 
 export const HostViewWireType = Type.Object({
   id: idSchema<"host">(),
@@ -49,9 +42,6 @@ export const HostViewWireType = Type.Object({
   projects: Type.Array(ProjectInfoType),
   authority: Type.Array(AuthorityType),
   principal: idSchema<"principal">(),
-  tailnet: Type.Optional(TailnetStatusType),
-  /** Other addresses that reach this host. Sent to every authority, unlike `tailnet`. */
-  routes: Type.Array(HostRouteType),
 });
 
 export type HostViewWire = Decoded<typeof HostViewWireType>;

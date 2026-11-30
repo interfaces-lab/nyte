@@ -31,16 +31,16 @@ import type {
   Receipt,
 } from "@nyte-ai/core";
 import type { ServerHost } from "@nyte-ai/core/server";
-import { mapped } from "@nyte-ai/protocol";
+import { mapped } from "@nyte-ai/schema";
 import type {
   ByteName,
   CallName,
   FrameName,
   OperationInput,
   OperationOutput,
-} from "@nyte-ai/protocol";
+} from "@nyte-ai/schema";
 import type { McpOwner } from "../mcp-server/grants.ts";
-import type { TailnetControl } from "./tailnet.ts";
+import type { UsageScanReader } from "../usage/scanner.ts";
 import { sharedClients } from "./clients.ts";
 
 export type BindingRequest = {
@@ -85,9 +85,9 @@ export type Binding = CallBinding & FrameBinding & ByteBinding & OutputBinding;
 
 export type BindingOptions = {
   readonly server: ServerHost;
-  readonly tailnet?: TailnetControl;
   readonly mcpServer?: McpOwner;
   readonly execution?: { pause(): void; resume(): void };
+  readonly usage?: UsageScanReader;
 };
 
 const LOGIN_LIFETIME = 10 * 60 * 1000;
@@ -127,9 +127,6 @@ export function bindConnection(connection: Connection, options: BindingOptions):
 
   const language = async (id: WorkspaceId): Promise<LanguageApi> =>
     available(await workspace(id).language(), "language");
-
-  const tailnet = (): TailnetControl =>
-    options.tailnet ?? fail("unavailable", "This host runs no tailnet node.");
 
   const mcpServer = (): McpOwner =>
     options.mcpServer ?? fail("unavailable", "This host serves no MCP endpoint.");
@@ -203,6 +200,15 @@ export function bindConnection(connection: Connection, options: BindingOptions):
       return null;
     },
     "models.usage": () => connection.models.usage(),
+    "usage.history": (window) => {
+      if (options.usage === undefined) fail("unavailable", "This host keeps no usage history.");
+
+      return options.usage
+        .scan({ window })
+        .catch((error: unknown) =>
+          fail("unavailable", error instanceof Error ? error.message : String(error)),
+        );
+    },
     "models.refresh": async ({ provider }) => {
       await connection.models.refresh(provider);
 
@@ -293,9 +299,6 @@ export function bindConnection(connection: Connection, options: BindingOptions):
     "client.perform": async () => socketOnly("client.perform"),
     "client.reply": async () => socketOnly("client.reply"),
     "sessions.read": (input) => connection.sessions.read(input),
-    "host.tailnet.status": async () => tailnet().status(),
-    "host.tailnet.configure": (input) => tailnet().configure(input),
-    "host.tailnet.logout": () => tailnet().logout(),
     "host.activity": () => connection.host.activity(),
     "host.execution.pause": async () => {
       execution().pause();
@@ -537,7 +540,8 @@ export function bindConnection(connection: Connection, options: BindingOptions):
       (await files(id)).upload(readChunks(body)),
 
     "documents.read": ({ path, options }) => connection.documents.read(path, options),
-    "documents.bytes": async ({ path }) => versioned(await connection.documents.bytes(path)),
+    "documents.bytes": async ({ path, range }) =>
+      versioned(await connection.documents.bytes(path, range)),
     "documents.write": async ({ path, options }, { body }) =>
       connection.documents.write(path, await readBytes(body), options),
     "documents.watch": async ({ paths }) => connection.documents.watch(paths),

@@ -133,6 +133,7 @@ export interface Index {
   readonly turns: Map<TurnId, FoldTurn>;
   readonly messages: Map<MessageId, Message>;
   readonly byRun: Map<RunId, PartId[]>;
+  readonly created: Ordinals;
 
   readonly riders: Set<MessageId>;
 
@@ -163,6 +164,11 @@ export interface Touched {
 export interface Step extends Touched {
   readonly seq: Seq;
   readonly mark: number;
+}
+
+export interface Ordinals {
+  readonly at: Map<PartId, number>;
+  next: number;
 }
 
 export interface Ring {

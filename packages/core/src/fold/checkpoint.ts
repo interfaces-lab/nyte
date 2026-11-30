@@ -469,6 +469,7 @@ export function decodeFoldCheckpoint(
     turns,
     messages,
     byRun: new Map(body.byRun.map(([run, parts]) => [run, [...parts]])),
+    created: { at: new Map([...parts.keys()].map((id, at) => [id, at])), next: parts.size },
     riders: new Set(body.riders),
     thinking: new Map(body.thinking),
     paths,

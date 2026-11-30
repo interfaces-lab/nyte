@@ -739,8 +739,13 @@ function compareTrees(before: Tree, after: Tree) {
   const moved = new Map<string, string>();
   const byHash = new Map<string, string[]>();
 
-  for (const path of deleted)
-    byHash.set(from[path] ?? "", [...(byHash.get(from[path] ?? "") ?? []), path]);
+  for (const path of deleted) {
+    const hash = from[path] ?? "";
+    const list = byHash.get(hash);
+
+    if (list === undefined) byHash.set(hash, [path]);
+    else list.push(path);
+  }
 
   for (const path of added) {
     const source = byHash.get(to[path] ?? "")?.shift();

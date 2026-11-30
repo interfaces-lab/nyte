@@ -1,42 +1,14 @@
-import { asId, JournalEntrySchema, SdkError } from "@nyte-ai/schema";
-import type {
-  Awaitable,
-  Disposer,
-  HeadName,
-  HostId,
-  JournalEntry,
-  Message,
-  QueuedMessage,
-  ReceiptId,
-  SessionId,
-  SessionView,
-  UserContent,
-} from "@nyte-ai/schema";
+import { asId, SdkError } from "@nyte-ai/schema";
+import type { Awaitable, Disposer, HeadName, HostId, JournalEntry, Message, OperationOutput, QueuedMessage, ReceiptId, SessionId, SessionView, UserContent } from "@nyte-ai/schema";
 import { dev } from "@nyte-ai/core/client";
-import type { RequestJournal } from "@nyte-ai/core";
-import { linkLost } from "@nyte-ai/protocol";
-import type { OperationOutput } from "@nyte-ai/protocol";
 import type { Rows } from "../connection/rows.ts";
 import { untilOpen } from "../live/link.ts";
-import { parsed } from "../connection/receipts.ts";
 import { listenerSet, retryDelay } from "../live/store.ts";
 import type { Live } from "../live/store.ts";
-
-/**
- * Where a send journal keeps its entries: text under a key, one entry per key, so each write and
- * removal is atomic on its own and two processes over one storage never rewrite each other's
- * entries. `read` returns every key it holds; keys it did not get from `write` are read too, and
- * removed when their text is not an entry.
- */
-export interface JournalStorage {
-  read(): Awaitable<Iterable<readonly [key: string, text: string]>>;
-  write(key: string, text: string): Awaitable<void>;
-  remove(key: string): Awaitable<void>;
-}
+import { linkLost } from "../wire/errors.ts";
 
 export interface JournalLoop {
   send(entry: Omit<JournalEntry, "host">): Promise<Sent>;
-  replay(entries: readonly JournalEntry[]): void;
   unsent(session: SessionId, head: HeadName): readonly QueuedMessage[];
   landed(session: SessionId, head: HeadName, view: Landed, seq: number): void;
   expired(session: SessionId, head: HeadName): readonly Message["id"][];
@@ -92,74 +64,7 @@ interface Held {
   unanswered: Unanswered | null;
 }
 
-/**
- * Returns a journal over `storage`, in memory by default. Each entry is stored under its host and
- * receipt id, so clients of several hosts can share one storage, and `load` returns every host's
- * entries, oldest first, for `connect` to replay the answering host's.
- */
-export function createSendJournal(storage: JournalStorage = memoryStorage()): RequestJournal {
-  const keys = new Map<ReceiptId, string>();
-
-  return {
-    async load() {
-      const stored = [...(await storage.read())].map(([key, text]) => ({
-        key,
-        entry: readEntry(text),
-      }));
-
-      await Promise.all(
-        stored.map(async ({ key, entry }) => {
-          if (entry === null) await storage.remove(key);
-        }),
-      );
-
-      return stored
-        .flatMap(({ key, entry }) => {
-          if (entry === null) return [];
-          keys.set(entry.id, key);
-
-          return [entry];
-        })
-        .toSorted((left, right) => left.at - right.at);
-    },
-    async put(entry) {
-      const key = keys.get(entry.id) ?? JSON.stringify([entry.host, entry.id]);
-      keys.set(entry.id, key);
-      await storage.write(key, JSON.stringify(entry));
-    },
-    async remove(id) {
-      const key = keys.get(id);
-
-      if (key === undefined) return;
-      keys.delete(id);
-      await storage.remove(key);
-    },
-  };
-}
-
-function memoryStorage(): JournalStorage {
-  const texts = new Map<string, string>();
-
-  return {
-    read: () => texts.entries(),
-    write(key, text) {
-      texts.set(key, text);
-    },
-    remove(key) {
-      texts.delete(key);
-    },
-  };
-}
-
-function readEntry(text: string): JournalEntry | null {
-  try {
-    return parsed(JournalEntrySchema, JSON.parse(text));
-  } catch {
-    return null;
-  }
-}
-
-export function journalLoop(rows: Rows, journal: RequestJournal, host: HostId): JournalLoop {
+export function journalLoop(rows: Rows, host: HostId): JournalLoop {
   const held = new Map<string, Held>();
   const waiting = new Map<string, PromiseWithResolvers<Sending>>();
   const writes = new Map<string, Promise<void>>();
@@ -200,7 +105,6 @@ export function journalLoop(rows: Rows, journal: RequestJournal, host: HostId): 
         const closing = rows.link.closed.aborted || rows.link.snapshot().kind === "refused";
 
         if (closing || !linkLost(error)) {
-          if (!closing) await journal.remove(id);
           current.unanswered ??= closing ? "kept" : "dropped";
           held.delete(id);
           changed();
@@ -248,7 +152,6 @@ export function journalLoop(rows: Rows, journal: RequestJournal, host: HostId): 
       row.entry = { ...row.entry, options: { ...row.entry.options, replace: message } };
     }
 
-    await Promise.all(later.map((row) => journal.put(row.entry)));
   };
 
   const hold = (entry: JournalEntry): Promise<Sent> => {
@@ -351,7 +254,6 @@ export function journalLoop(rows: Rows, journal: RequestJournal, host: HostId): 
       const key = JSON.stringify([entry.session, entry.head]);
 
       const written = (writes.get(key) ?? Promise.resolve()).then(async () => {
-        await journal.put(entry);
 
         return { sent: hold(entry) };
       });
@@ -370,7 +272,6 @@ export function journalLoop(rows: Rows, journal: RequestJournal, host: HostId): 
 
       return (await written).sent;
     },
-    replay,
     unsent: (session, head) =>
       [...shownHeld(session, head)].map(([id, current]) => unsentMessage(id, current)),
     expired: (session, head) =>
@@ -396,9 +297,6 @@ export function journalLoop(rows: Rows, journal: RequestJournal, host: HostId): 
           continue;
         }
         held.delete(receipt);
-        journal
-          .remove(current.entry.id)
-          .catch(() => dev("sdk", "journal remove failed", { receipt }));
         dev("sdk", "send landed", { receipt });
       }
     },
@@ -409,7 +307,6 @@ export function journalLoop(rows: Rows, journal: RequestJournal, host: HostId): 
       }));
 
       for (const entry of again) held.delete(entry.id);
-      await Promise.all(again.map((entry) => journal.put(entry)));
       dev("sdk", "send again", { receipts: again.map((entry) => entry.id) });
       replay(again);
 
@@ -431,7 +328,6 @@ export function journalLoop(rows: Rows, journal: RequestJournal, host: HostId): 
         );
       }
 
-      await Promise.all(gone.map((current) => journal.remove(current.entry.id)));
 
       if (gone.length > 0) changed();
 

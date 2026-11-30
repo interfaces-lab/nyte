@@ -2,7 +2,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readGroups } from "./tokens.mjs";
 
-const packages = join(import.meta.dirname, "../..");
+const root = join(import.meta.dirname, "../../..");
+
+const packages = join(root, "packages");
+
+const resolveTokenFile = (file) =>
+  file.startsWith("app/") ? join(root, "apps", file) : join(packages, file);
 
 const lockPath = join(packages, "ui/test/token-lock.json");
 
@@ -24,7 +29,7 @@ const declared = new Set();
 const groups = {};
 
 for (const file of tokenFiles) {
-  for (const [name, { values }] of await readGroups(join(packages, file))) {
+  for (const [name, { values }] of await readGroups(resolveTokenFile(file))) {
     for (const property of Object.keys(values)) declared.add(property);
     groups[`${file} ${name}`] = Object.keys(values).sort();
   }
@@ -35,7 +40,7 @@ const problems = [];
 const handles = {};
 
 for (const file of handleFiles) {
-  for (const [name, { values }] of await readGroups(join(packages, file))) {
+  for (const [name, { values }] of await readGroups(resolveTokenFile(file))) {
     handles[`${file} ${name}`] = Object.keys(values).sort();
 
     for (const [key, value] of Object.entries(values)) {

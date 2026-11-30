@@ -1,17 +1,30 @@
 {
-  "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignore": ["scripts/oxlint/anti-slop/**"],
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  "ignoreWorkspaces": ["packages/lab"],
+  "ignoreBinaries": ["go", "mise", "mkfifo", "pgrep", "plutil", "screencapture", "tail"],
+  "ignoreFiles": [
+    ".agents/**",
+    "server/**",
+    "packages/host/test/fixtures/language/**",
+    "apps/app/test/design-board/fixtures/**",
+    "apps/desktop/e2e/design-sample/**",
+  ],
   "workspaces": {
     ".": {
-      "entry": ["scripts/oxlint/report-violations.mjs"],
-      "ignoreBinaries": ["playwright"],
+      "entry": ["scripts/editor-grammars.mjs", "scripts/release-guard.mjs"],
+      "ignoreBinaries": ["playwright", "e2e"],
+      "ignoreDependencies": ["tsrs"],
     },
     "packages/ai": {
       "ignoreBinaries": ["wrangler"],
     },
-    "packages/app": {
-      "entry": ["lint/*.js", "lint/fixtures/*.{ts,tsx}", "src/shell/router-register.ts"],
-      "ignoreBinaries": ["electron-vite"],
+    "apps/app": {
+      "entry": [
+        "lint/*.js",
+        "lint/fixtures/*.{ts,tsx}",
+        "src/shell/router-register.ts",
+        "src/settings/fixtures/*.{ts,tsx}",
+      ],
     },
     "packages/bench": {
       "entry": ["src/scenarios/*.mjs"],
@@ -20,7 +33,6 @@
       "entry": [
         "scripts/check-shell.mjs",
         "scripts/compile.mjs",
-        "scripts/library-exports.mjs",
         "test/fixtures/*.tsx",
         "test/fixtures/*/main.tsx",
         "test/probes/*/main.tsx",
@@ -28,6 +40,7 @@
       "ignoreDependencies": [
         "@fontsource-variable/inter",
         "@fontsource-variable/jetbrains-mono",
+        "@nivo/.+",
         "d3-array",
         "d3-hierarchy",
         "d3-scale",
@@ -38,45 +51,31 @@
         "@types/d3-shape",
       ],
     },
-    "packages/cli": {
-      "ignoreBinaries": ["shasum"],
-    },
-    "packages/connect": {
-      "ignoreIssues": { "src/schemas.ts": ["duplicates"] },
-    },
-    "services/connect-broker": {
-      "ignoreDependencies": ["cloudflare"],
-    },
-    "packages/desktop": {
+    "apps/desktop": {
       "entry": [
-        "src/host/host-entry.ts",
-        "src/workers/{usage-worker,codemode-worker,codemode-runtime}.ts",
+        "src/workers/*.ts",
         "src/preload/{browser-page,canvas-preview}.ts",
         "src/renderer/src/devtools.tsx",
         "src/{main,host,shared}/fixtures/*.{ts,tsx}",
         "electron-builder.config.ts",
         "scripts/check-startup-bundle.mjs",
       ],
-      "ignoreDependencies": ["@anthropic-ai/claude-agent-sdk", "@lydell/node-pty", "sucrase"],
+      "ignoreDependencies": ["@anthropic-ai/claude-agent-sdk", "sucrase"],
     },
-    "services/web": {
+    "apps/web": {
+      "entry": ["src/lib/icon-set/{central,lucide}.ts"],
       "ignoreDependencies": ["use-sync-external-store"],
     },
     "packages/host": {
       "entry": ["scripts/*.ts"],
     },
-    "packages/examples/vercel": {
-      "entry": ["server/{routes,workflows}/**/*.ts"],
-    },
-    "packages/lab": {
-      "entry": ["src/devtools.ts", "video/src/index.ts"],
-    },
-    "packages/ios": {
-      "entry": ["plugins/*.cjs"],
+    "apps/ios": {
+      "entry": ["plugins/*.cjs", "fingerprint.config.cjs", "scripts/icon-set/*.mjs"],
       "ignoreBinaries": ["eas", "build"],
     },
-    "packages/tui": {
-      "entry": ["src/codemode-worker.ts"],
+    "apps/tui": {
+      "entry": ["src/*-worker.ts", "bench/**/*.{ts,tsx}", "dev/**/*.{ts,tsx}", "qa/**/*.ts"],
+      "ignoreDependencies": ["@babel/preset-typescript", "babel-preset-solid"],
     },
     "packages/ui": {
       "entry": ["src/styles/*.stylex.ts"],

@@ -6,6 +6,7 @@ import type {
   Model,
   ProviderHeadRequest,
   SimpleStreamOptions,
+  ThinkingLevel,
   TranscriptContext,
 } from "@nyte-ai/ai";
 import { asId, isJson } from "@nyte-ai/schema";
@@ -108,7 +109,9 @@ export function createAcpClient(services?: AcpClientServices) {
         }
         const scope = options?.execution;
 
-        if (scope?.kind !== "head") return answerOnce(api, route, model, context, options?.signal);
+        if (scope?.kind !== "head") {
+          return answerOnce(api, route, model, context, options?.reasoning, options?.signal);
+        }
         const owner = `${JSON.stringify([route.agent.id, scope.session])}:${scope.head}`;
 
         const identity = JSON.stringify([
@@ -131,7 +134,7 @@ export function createAcpClient(services?: AcpClientServices) {
           const conversation = await current.conversation;
 
           if (!conversation.closed) {
-            return conversation.respond(scope, model, context, options?.signal);
+            return conversation.respond(scope, model, context, options?.reasoning, options?.signal);
           }
         }
 
@@ -141,7 +144,14 @@ export function createAcpClient(services?: AcpClientServices) {
           await done;
         }
 
-        const conversation = HeadConversation.open(api, route, scope, context, services);
+        const conversation = HeadConversation.open(
+          api,
+          route,
+          scope,
+          context,
+          options?.reasoning,
+          services,
+        );
         const slot: Slot = { kind: "starting", identity, conversation };
         slots.set(owner, slot);
         const opened = await conversation;
@@ -153,7 +163,7 @@ export function createAcpClient(services?: AcpClientServices) {
 
         slots.set(owner, { kind: "ready", identity, conversation });
 
-        return opened.respond(scope, model, context, options?.signal);
+        return opened.respond(scope, model, context, options?.reasoning, options?.signal);
       });
     },
   };
@@ -220,6 +230,7 @@ class HeadConversation {
     route: AgentRoute,
     scope: ProviderHeadRequest,
     context: TranscriptContext,
+    reasoning: ThinkingLevel | undefined,
     services?: AcpClientServices,
   ): Promise<HeadConversation> {
     const grant = await api.runtimePolicy.acquire({
@@ -246,7 +257,7 @@ class HeadConversation {
             ? conversation.scope?.tools
             : undefined,
       });
-      await conversation.start(scope, grant);
+      await conversation.start(scope, grant, reasoning);
 
       return conversation;
     } catch (error) {
@@ -260,7 +271,11 @@ class HeadConversation {
     return this.state.kind === "retired";
   }
 
-  private async start(scope: ProviderHeadRequest, grant: RuntimePolicyGrant): Promise<void> {
+  private async start(
+    scope: ProviderHeadRequest,
+    grant: RuntimePolicyGrant,
+    reasoning: ThinkingLevel | undefined,
+  ): Promise<void> {
     const agent = this.route.agent;
     this.registration = await this.api.providerRuns.bind({
       head: scope.head,
@@ -306,8 +321,7 @@ class HeadConversation {
           ? {}
           : {
               read: async (request) => {
-                const current =
-                  this.claim !== undefined && !this.claim.ended ? this.scope : undefined;
+                const current = await this.activeScope();
 
                 if (current === undefined || this.closed) {
                   throw new Error("No live run owns this file read.");
@@ -371,13 +385,14 @@ class HeadConversation {
       mcpServers: (peer) => this.gateway?.servers(peer, this.profile.mcp) ?? [],
     });
     grant.revoked.throwIfAborted();
-    await process.choose(agentChoice(this.route, undefined));
+    await process.choose(agentChoice(this.route, reasoning));
   }
 
   async respond(
     scope: ProviderHeadRequest,
     model: Model<Api>,
     context: TranscriptContext,
+    reasoning: ThinkingLevel | undefined,
     signal?: AbortSignal,
   ): Promise<AssistantMessageEventStream> {
     if (this.closed) throw new Error("The agent connection has retired.");
@@ -464,7 +479,7 @@ class HeadConversation {
     }
     this.abort.signal.throwIfAborted();
     scope.lifetime.throwIfAborted();
-    await process.choose(agentChoice(this.route, undefined));
+    await process.choose(agentChoice(this.route, reasoning));
 
     const blocks = inputs.flatMap((input) =>
       userBlocks(input.projection, process.negotiated.images),
@@ -824,6 +839,7 @@ async function answerOnce(
   route: AgentRoute,
   model: Model<Api>,
   context: TranscriptContext,
+  reasoning: ThinkingLevel | undefined,
   signal?: AbortSignal,
 ): Promise<AssistantMessageEventStream> {
   if (await readsOnly(api.session, api.host)) {
@@ -855,7 +871,7 @@ async function answerOnce(
     try {
       signal?.throwIfAborted();
       await process.open({ cwd: api.env.cwd, system: getCurrentSystemPrompt(context.messages) });
-      await process.choose(agentChoice(route, undefined));
+      await process.choose(agentChoice(route, reasoning));
 
       const response = await process.prompt([
         { type: "text", text: transcriptText(context.messages) },

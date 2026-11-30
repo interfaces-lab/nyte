@@ -1,16 +1,5 @@
-import { asId, foldJobChange } from "@nyte-ai/schema";
-import type {
-  BlobId,
-  JobId,
-  JobKey,
-  JobsChange,
-  JobView,
-  OutputFrame,
-  PageId,
-  PatchSet,
-  PatchSetWire,
-  WorkspaceId,
-} from "@nyte-ai/schema";
+import { asId, foldJobChange, mapped } from "@nyte-ai/schema";
+import type { BlobId, JobId, JobKey, JobsChange, JobView, OperationInput, OutputFrame, PageId, PatchSet, PatchSetWire, WorkspaceId } from "@nyte-ai/schema";
 import { closable } from "@nyte-ai/core/client";
 import type {
   BrowserApi,
@@ -23,8 +12,6 @@ import type {
   Page,
   Workspace,
 } from "@nyte-ai/core";
-import { mapped } from "@nyte-ai/protocol";
-import type { OperationInput } from "@nyte-ai/protocol";
 import { resolveCapability } from "./capability.ts";
 import { languageApi } from "./language.ts";
 import { loginHandle } from "./login.ts";

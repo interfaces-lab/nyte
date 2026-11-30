@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 const created: DurableEvent = { head: null, kind: "head", from: null, to: null, reason: "created" };
 
 export interface MigrationBackend {
-  readonly dialect: "sqlite" | "postgres";
   readonly store: Store;
   exec(sql: string, values?: readonly (string | number)[]): Promise<void>;
   rows(sql: string): Promise<readonly unknown[]>;
@@ -24,18 +23,6 @@ export function storeMigrationConformance(
       "upgrades a version-3 %s index without changing canonical records, without a backup, and reopens unchanged",
       async (column) => {
         const backend = await open();
-        const postgres = backend.dialect === "postgres";
-        const slot = (index: number) => (postgres ? `$${index}` : "?");
-
-        const types = postgres
-          ? {
-              bytes: "BYTEA",
-              integer: "BIGINT",
-              real: "DOUBLE PRECISION",
-              name: 'TEXT COLLATE "C"',
-            }
-          : { bytes: "BLOB", integer: "INTEGER", real: "REAL", name: "TEXT" };
-
         const records = [
           ...[
             { id: "older", parent: null, lastActivityAt: 10 },
@@ -92,12 +79,12 @@ export function storeMigrationConformance(
 
         try {
           for (const statement of [
-            `CREATE TABLE objects (id TEXT PRIMARY KEY, body TEXT NULL, bytes ${types.bytes} NULL)`,
-            `CREATE TABLE refs (name ${types.name} PRIMARY KEY, target TEXT NULL, revision TEXT NOT NULL)`,
-            `CREATE TABLE log (session TEXT NOT NULL, seq ${types.integer} NOT NULL, at ${types.integer} NOT NULL, event TEXT NOT NULL, PRIMARY KEY (session, seq))`,
+            `CREATE TABLE objects (id TEXT PRIMARY KEY, body TEXT NULL, bytes BLOB NULL)`,
+            `CREATE TABLE refs (name TEXT PRIMARY KEY, target TEXT NULL, revision TEXT NOT NULL)`,
+            `CREATE TABLE log (session TEXT NOT NULL, seq INTEGER NOT NULL, at INTEGER NOT NULL, event TEXT NOT NULL, PRIMARY KEY (session, seq))`,
             "CREATE TABLE store_meta (id INTEGER PRIMARY KEY, version INTEGER NOT NULL)",
             "INSERT INTO store_meta VALUES (1, 3)",
-            `CREATE TABLE session_index (name TEXT PRIMARY KEY, session TEXT NOT NULL UNIQUE, parent TEXT NULL, ${column} ${types.real} NOT NULL, version TEXT NOT NULL)`,
+            `CREATE TABLE session_index (name TEXT PRIMARY KEY, session TEXT NOT NULL UNIQUE, parent TEXT NULL, ${column} REAL NOT NULL, version TEXT NOT NULL)`,
             `CREATE INDEX session_index_activity ON session_index(${column}, session)`,
             `CREATE INDEX session_index_parent_activity ON session_index(parent, ${column}, session)`,
             "CREATE TABLE pending_work (name TEXT PRIMARY KEY, session TEXT NOT NULL, kind TEXT NOT NULL)",
@@ -110,21 +97,23 @@ export function storeMigrationConformance(
           }
 
           for (const [index, record] of records.entries()) {
-            await backend.exec(`INSERT INTO objects (id, body) VALUES (${slot(1)}, ${slot(2)})`, [
+            await backend.exec(`INSERT INTO objects (id, body) VALUES (?, ?)`, [
               `object-${index}`,
               JSON.stringify(record.object),
             ]);
-            await backend.exec(`INSERT INTO refs VALUES (${slot(1)}, ${slot(2)}, ${slot(3)})`, [
+            await backend.exec(`INSERT INTO refs VALUES (?, ?, ?)`, [
               record.name,
               `object-${index}`,
               `revision-${index}`,
             ]);
           }
 
-          await backend.exec(
-            `INSERT INTO log VALUES (${slot(1)}, ${slot(2)}, ${slot(3)}, ${slot(4)})`,
-            ["older", 1, 2, JSON.stringify(created)],
-          );
+          await backend.exec(`INSERT INTO log VALUES (?, ?, ?, ?)`, [
+            "older",
+            1,
+            2,
+            JSON.stringify(created),
+          ]);
           const before = await canonical();
 
           const refs = records

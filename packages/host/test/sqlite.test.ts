@@ -43,7 +43,6 @@ storeMigrationConformance("sqliteStore migrations on a file", async () => {
   const store = sqliteStore({ path });
 
   return {
-    dialect: "sqlite",
     store,
     exec: async (sql, values = []) => {
       const database = new DatabaseSync(path);
@@ -68,7 +67,7 @@ describe("sqliteStore", () => {
     const store = sqliteStore({ path });
 
     try {
-      const { objects } = await store.open();
+      const { objects, refs } = await store.open();
 
       const id = await objects.putBlob(
         (async function* () {
@@ -83,7 +82,9 @@ describe("sqliteStore", () => {
       );
 
       await vi.waitFor(async function writeAfterCheckpointTruncatesWal() {
-        await objects.put({ next: crypto.randomUUID() });
+        await refs.set([
+          { name: "kv/next", target: await objects.put({ next: crypto.randomUUID() }) },
+        ]);
 
         expect((await stat(`${path}-wal`)).size).toBeLessThanOrEqual(32 * 1024 * 1024);
       });

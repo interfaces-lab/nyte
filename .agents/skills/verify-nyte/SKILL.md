@@ -18,7 +18,7 @@ Rule numbers are stable ids that other skills and reviews cite. A removed rule l
 1. **Name the claim.** Write down the action, the visible result and any side effect the claim requires.
 2. **Find the owning test.** The feature sections below map each feature to its tests. Read the test's assertions and skip markers before running it. A mapped test that is skipped or `fixme` is not a passing run.
 3. **Run the smallest real journey first.** Run the journey that shows the claim, then nearby behaviour. Use identical input and fixtures before and after a fix.
-4. **Run one test file while iterating.** Use `bun test <file>` in `packages/tui` and `pnpm exec vitest run <file>` everywhere else.
+4. **Run one test file while iterating.** Use `bun test <file>` in `apps/tui` and `pnpm exec vitest run <file>` everywhere else.
 5. **Run a whole suite only as a final sweep.** Suites in parallel load the machine enough that unrelated app tests fail.
 6. **Don't verify a skipped entry point through another one.** A passing journey through one entry point says nothing about an entry point whose test is skipped.
 7. **Report the run, not the mapping.** The claim rests on this run's result and evidence. A feature section saying a test covers it is not proof.
@@ -40,18 +40,18 @@ Rule numbers are stable ids that other skills and reviews cite. A removed rule l
     ```sh
     verification_root=$(mktemp -d /tmp/nyte-verification.XXXXXX)
     pnpm --dir packages/canvas build
-    VITE_NYTE_CLERK_PUBLISHABLE_KEY= pnpm --dir packages/app build
-    pnpm --dir packages/tui build
-    pnpm --dir packages/desktop build
-    pnpm --dir packages/desktop build:e2e
-    pnpm --dir packages/desktop exec playwright test --config e2e/playwright.config.ts e2e/chat.spec.ts --workers=1 --retries=0 --reporter=list --output="$verification_root/desktop"
+    pnpm --dir apps/app build
+    pnpm --dir apps/tui build
+    pnpm --dir apps/desktop build
+    pnpm --dir apps/desktop build:e2e
+    pnpm --dir apps/desktop exec playwright test --config e2e/playwright.config.ts e2e/chat.spec.ts --workers=1 --retries=0 --reporter=list --output="$verification_root/desktop"
     ```
 
 16. **`pnpm e2e:desktop` builds every desktop output and runs every chapter.**
 17. **Assert usable controls.** The launcher waits only for `[data-nyte-shell]`. Assert that the controls the journey needs are usable before you use them.
 18. **Wait for state, never for time.** No fixed sleeps. Wait for the state the next action needs. Register an event wait before the action that fires the event.
 19. **Replay the whole chapter when tests depend on each other.** A chapter's tests share one window and run in file order.
-20. **Use the shared locators.** Locators and helpers such as `setTheme` live in `packages/desktop/e2e/ui.ts`. Assert the transcript through `messages(page)`, the `Messages` region.
+20. **Use the shared locators.** Locators and helpers such as `setTheme` live in `apps/desktop/e2e/ui.ts`. Assert the transcript through `messages(page)`, the `Messages` region.
 79. **Split a single pane by dragging a sidebar row.** A single pane has no header. Press the row and move about 20px first, because the drag activates at 8px. Move to the pane's edge, wait for `[data-nyte-drop-preview]`, then release. With two panes, scope the composer to its pane, since each has a `Message` combobox.
 80. **Hover before clicking a hover-revealed control.** File-tab close buttons stay hidden until their tab is hovered. Never force the click.
 81. **Match names as the app writes them.** File tab and tabpanel names are workspace-relative paths. Search palette options carry their shortcut (`New Chat ⌘ N`). Match by the full name or a leading pattern.
@@ -59,17 +59,17 @@ Rule numbers are stable ids that other skills and reviews cite. A removed rule l
 83. **Size the real window.** Call `setContentBounds` through `desktop.application.evaluate`, at a size inside the display's work area. Never emulate the viewport.
 84. **Keep the pointer off the left edge.** Within `REVEAL_EDGE` of the window's left edge, a hidden sidebar starts its floating reveal.
 85. **Wait only for document-timeline animations.** The tab strip's edge fade is scroll-driven and runs forever. Skip animations whose timeline isn't the `DocumentTimeline`.
-86. **Run a probe as a spec,** through `packages/desktop/e2e/playwright.config.ts`. A separate script that imports Playwright loads it a second time and fails.
-93. **Capture the window, not the page.** On macOS the vibrancy sits behind the page, so `page.screenshot` and `page.screencast` come out black where the glass is. Use `captureWindow` and `recordWindow` from `packages/desktop/e2e/window-capture.ts`. They need Screen Recording for the app that runs the tests, and fail without it. For what the renderer draws, browser pages included, use `captureComposited` in `packages/desktop/e2e/ui.ts`. It saves the window's `capturePage()`, needs no permission and leaves the glass clear.
+86. **Run a probe as a spec,** through `apps/desktop/e2e/playwright.config.ts`. A separate script that imports Playwright loads it a second time and fails.
+93. **Capture the window, not the page.** On macOS the vibrancy sits behind the page, so `page.screenshot` and `page.screencast` come out black where the glass is. Use `captureWindow` and `recordWindow` from `apps/desktop/e2e/window-capture.ts`. They need Screen Recording for the app that runs the tests, and fail without it. For what the renderer draws, browser pages included, use `captureComposited` in `apps/desktop/e2e/ui.ts`. It saves the window's `capturePage()`, needs no permission and leaves the glass clear.
 
 ## TUI runner
 
-21. **Run the owning file, then the suite.** TUI journeys run over `startTui()` with a manual clock, an in-memory store and `fakeModels`. The binary smoke builds `dist/nyte` and covers only what `packages/tui/qa/README.md` lists.
+21. **Run the owning file, then the suite.** TUI journeys run over `startTui()` with a manual clock, an in-memory store and `fakeModels`. The binary smoke builds `dist/nyte` and covers only what `apps/tui/qa/README.md` lists.
 
     ```sh
-    cd packages/tui && bun test test/app/resume.test.ts
-    pnpm --dir packages/tui test
-    pnpm --dir packages/tui test:binary
+    cd apps/tui && bun test test/app/resume.test.ts
+    pnpm --dir apps/tui test
+    pnpm --dir apps/tui test:binary
     ```
 
 22. **Record which binary the smoke ran.** `NYTE_BINARY` points the smoke at an existing build instead of a fresh one.
@@ -82,7 +82,6 @@ Rule numbers are stable ids that other skills and reviews cite. A removed rule l
 ## Web runner
 
 26. **Check the port before `pnpm e2e:web`.** Run `lsof -iTCP:5181 -sTCP:LISTEN`, or check the `NYTE_E2E_PORT` port when it is set. Outside CI the config reuses any server already listening there. If that server is not this run's, set a free `NYTE_E2E_PORT` for the whole command.
-27. **Clear account sign-in** the way `packages/app/e2e/README.md` shows.
 28. **Check that the page is usable.** HTTP readiness alone doesn't prove the page works.
 
 ## Stored shapes
@@ -92,25 +91,18 @@ Rule numbers are stable ids that other skills and reviews cite. A removed rule l
 
 ## Served host
 
-90. **Verify a served host after changing serving, auth or `host.sock`.** The first command starts its own host in a temp home. It checks HTTP, the socket, auth, the SDK, WebSocket, MCP, one host per home and SIGTERM. `--attach` reads the live host over `host.sock` without a token.
-
-    ```sh
-    pnpm --dir packages/service verify:host
-    pnpm --dir packages/service verify:host --attach
-    ```
-
 91. **Keep unix socket paths under 104 bytes.** That is macOS's limit. Use a short temp prefix. Don't `realpath` the temp directory, which adds `/private`.
 92. **Guard WebSocket `{ headers }`.** Node's WebSocket accepts `{ headers }` at runtime, but the DOM type forbids it. Narrow the class with a guard like the SDK's `webSocketClass`.
 
 ## Conversation
 
-30. **Use the scripted prompts.** `packages/desktop/e2e/chat.spec.ts` uses the offline scripted prompts listed in `packages/desktop/e2e/README.md`.
+30. **Use the scripted prompts.** `apps/desktop/e2e/chat.spec.ts` uses the offline scripted prompts listed in `apps/desktop/e2e/README.md`.
 31. **Prove send with the first-message test.** `chat.spec.ts` › "a new chat is created by its first message, answered and named" covers sending.
 32. **Run the follow-up after its setup.** "a follow-up appends to the open chat" needs the chat the previous test created.
 33. **Extend the stop test for a fix.** "a held response can be stopped" sends `/hold`, clicks `Stop response` once `Holding` shows, then expects `Echo: After stopping`. It checks no persisted run state and no notice. Extend it within scope for whatever a claimed fix needs.
 34. **Prove attachments with the byte count.** `composer.spec.ts` › "an attached image starts a new chat with its first message" stubs `dialog.showOpenDialog` and attaches a PNG. It expects `Echo: <text>[File Image 1, <bytes> bytes, image/png]` and the `Image 1` thumbnail. The byte count proves that the host stored the upload.
 35. **Prove upload failures in a browser engine.** Node's fetch streams request bodies over HTTP/1.1 and Chromium does not, so upload failures show only in a browser engine. SDK unit tests cannot stand in for that run.
-36. **Use the web project for reload.** `packages/app/e2e/web/chat.spec.ts` › "a new chat shows the reply and takes its title from the provider" expects the same reply and URL after a reload.
+36. **Use the web project for reload.** `apps/app/e2e/web/chat.spec.ts` › "a new chat shows the reply and takes its title from the provider" expects the same reply and URL after a reload.
 37. **Don't take silence after Stop as proof.** `/hold` emits once, so silence proves nothing. Require settled run state or an accepted next turn. The host ends a stopped run within 3 s even when its tool ignores the signal.
 38. **Prove the stopping state in the app test.** Only the app's `composer-states.electron.test.ts` checks the stopping state. The composer shows it from the press until the host's run takes over.
 
@@ -142,14 +134,14 @@ Rule numbers are stable ids that other skills and reviews cite. A removed rule l
 46. **Test the TUI dialog frames and journeys.** The first command covers the dialog frames. The second covers the `/accounts` and API-key `/login` journeys.
 
     ```sh
-    cd packages/tui && bun test test/ui/dialogs/auth.test.tsx test/app/app.test.tsx
-    cd packages/tui && bun test test/app/menus.test.ts test/app/app.test.tsx
+    cd apps/tui && bun test test/ui/dialogs/auth.test.tsx test/app/app.test.tsx
+    cd apps/tui && bun test test/app/menus.test.ts test/app/app.test.tsx
     ```
 
 47. **Test desktop and web in real Electron without an app build.** The test's bridge, `src/settings/fixtures/login-harness-bridge.ts`, scripts steps with `step(...)`. It records the `models.login` input, the `login.answer` codes and the `host.openExternal` calls. `setEndpoint(url)` picks a local or a remote host.
 
     ```sh
-    pnpm --dir packages/app exec vitest run src/settings/models-settings-login.electron.test.ts
+    pnpm --dir apps/app exec vitest run src/settings/models-settings-login.electron.test.ts
     ```
 
 48. **Prove a sign-in change with four facts.** Report the action, the visible step, the recorded `models.login` input or answered code, and the saved `models.accounts` label.
@@ -159,14 +151,14 @@ Rule numbers are stable ids that other skills and reviews cite. A removed rule l
 
 ## TUI
 
-52. **Know where TUI tests live.** The terminal client runs one prompt headless (`nyte -p "<prompt>"`, `--json`) or shows an interactive screen. Interactive journeys live in `packages/tui/test/app`. Headless and compiled-binary cases live in `packages/tui/qa/binary.smoke.ts`, which `test:binary` runs.
+52. **Know where TUI tests live.** The terminal client runs one prompt headless (`nyte -p "<prompt>"`, `--json`) or shows an interactive screen. Interactive journeys live in `apps/tui/test/app`. Headless and compiled-binary cases live in `apps/tui/qa/binary.smoke.ts`, which `test:binary` runs.
 53. **Prove quit and resume with the resume test.** `resume.test.ts` › "/quit names the resume command; --session reopens the transcript, model and level, and the next request carries the history" also requires exit code 0. Confirm that it passed before claiming that quit or resume works.
 54. **Don't claim terminal output from emulated screens.** Emulated text screens don't prove colours, clipboard, the image protocol or physical scanout.
 
 ## Browser panel
 
 55. **Read the integrated-browser skill first.** Desktop shows web pages as `<webview>` guests that the app's renderer places in its DOM. That skill's Testing section says which test proves a placement, layering or pointer change. It also says no renderer test can host a guest.
-56. **Use the browser journey.** `packages/desktop/e2e/browser.spec.ts` › "the integrated browser journey" serves a local HTTP fixture and walks the panel in named steps. It checks the guest's URL, title and loading state through Electron.
+56. **Use the browser journey.** `apps/desktop/e2e/browser.spec.ts` › "the integrated browser journey" serves a local HTTP fixture and walks the panel in named steps. It checks the guest's URL, title and loading state through Electron.
 57. **Capture the window, not the DOM.** A page's content lives in its guest's own web contents, so the app's DOM never holds it. Use `captureComposited` for a page's pixels, or `colorAt` for one point. Both read the app window's `capturePage()`, which includes guests and needs no Screen Recording.
 58. **Don't claim the skipped blocking step.** The step "pause and restore blocking for this host" is `test.step.skip`. The rest of the journey doesn't exercise it.
 59. **Don't claim pixels from guest state.** Guest-state assertions don't prove the composited page pixels.
@@ -189,7 +181,7 @@ Rule numbers are stable ids that other skills and reviews cite. A removed rule l
 70. **Check a trace ZIP before citing it.** The desktop fixture attaches an Electron trace ZIP and main-process output only on failure. A global `--trace=on` gives no Electron snapshots or pixels.
 71. **Capture passing visual proof in the chapter.** It needs a screenshot and an accessibility snapshot captured in the chapter, kept apart from the failed run's. The `testInfo.attach` pair in `chat.spec.ts` › "a held response can be stopped" shows how. If you may not edit tests, report the missing captures as a limit of the proof.
 72. **Copy TUI evidence before the test ends.** TUI tests write no artifacts. Frames are emulated cell text, and the binary smoke reads raw PTY bytes. Keep the runner output.
-73. **Measure typing latency with the gating tests.** The composer and startup tests in `packages/tui/test/app` gate typing latency. Compare matching inputs on one identified build. A unit test's duration is not app latency.
+73. **Measure typing latency with the gating tests.** The composer and startup tests in `apps/tui/test/app` gate typing latency. Compare matching inputs on one identified build. A unit test's duration is not app latency.
 74. **Let runner cleanup finish.** If a run is interrupted, kill only the processes you recorded as this run's.
 75. **Keep proof outside fixture homes.** Confirm it survives cleanup.
 76. **Name what a run cannot prove.** A signal, an emulator or a screenshot doesn't prove physical terminal scanout, clipboard, IME or a packaged install.

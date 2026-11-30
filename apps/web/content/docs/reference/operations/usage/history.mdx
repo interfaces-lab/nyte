@@ -1,0 +1,966 @@
+---
+title: usage.history
+description: Reads the tokens and cost spent on each day of a window, from Nyte's chats and from Claude Code's and Codex's local history.
+---
+
+Reads the tokens and cost spent on each local day of a window. It adds up every model request in
+Nyte's own chats, per folder, chat and model, and summarizes Claude Code's and Codex's local history on
+this computer. The host scans on a worker thread and keeps what it read in a cache, so a second read
+of the same history only parses what changed.
+
+## When to call it
+
+To show spend over time, such as a usage page. `sinceDay` and `untilDay` are local days
+(`YYYY-MM-DD`), both included. A null `sinceDay` reads all history. `previous` totals the window of
+the same length just before, and `earliestDay` is the first day with any usage.
+
+`claudeCode` and `codex` are `missing` when that agent has no history here, `failed` with a message
+when it can't be read, or `ready` with a summary per model.
+
+## Access
+
+Needs `owner` authority. Host scope.
+
+## Example
+
+Request body:
+
+```json
+{ "sinceDay": "2026-11-01", "untilDay": "2026-11-30" }
+```
+
+Response, shortened:
+
+```json
+{
+  "readAt": 1764460800000,
+  "sinceDay": "2026-11-01",
+  "untilDay": "2026-11-30",
+  "entries": [
+    {
+      "day": "2026-11-27",
+      "workspacePath": "/Users/me/app",
+      "sessionId": "s_1",
+      "subject": { "kind": "model", "provider": "anthropic", "model": "claude-opus-5-5" },
+      "totals": {
+        "input": 1200,
+        "output": 800,
+        "cacheRead": 40000,
+        "cacheWrite": 2000,
+        "reasoning": 0,
+        "tokens": 44000,
+        "cost": 0.42,
+        "cacheSavings": 0.18
+      }
+    }
+  ],
+  "sessions": [
+    {
+      "sessionId": "s_1",
+      "name": "Fix login",
+      "workspacePath": "/Users/me/app",
+      "lastActivityAt": 1764288000000
+    }
+  ],
+  "sources": [{ "workspacePath": "/Users/me/app", "status": "ok", "sessions": 1, "message": null }],
+  "previous": { "cost": 3.1, "tokens": 310000 },
+  "earliestDay": "2026-10-02",
+  "nyteError": null,
+  "claudeCode": { "kind": "missing" },
+  "codex": { "kind": "missing" }
+}
+```
+
+## Errors
+
+- `invalid` when a day isn't written `YYYY-MM-DD`.
+- `unavailable` when the host keeps no usage history, or its scan stops before it answers. A folder
+  or a local history that can't be read reports itself in `sources`, `claudeCode` or `codex`
+  instead.
+
+{/* generated:start */}
+
+## Declaration
+
+- Kind: `query`
+- Authority: `owner`
+- Scope: `host`
+- Capability: none
+- Recovery: none
+- Wait: no
+
+### Input schema
+
+```json
+{
+  "type": "object",
+  "required": ["sinceDay", "untilDay"],
+  "properties": {
+    "sinceDay": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "untilDay": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    }
+  }
+}
+```
+
+### Output schema
+
+```json
+{
+  "type": "object",
+  "required": [
+    "readAt",
+    "sinceDay",
+    "untilDay",
+    "entries",
+    "sessions",
+    "sources",
+    "nyteError",
+    "claudeCode",
+    "codex"
+  ],
+  "properties": {
+    "readAt": {
+      "type": "number"
+    },
+    "sinceDay": {
+      "type": "string"
+    },
+    "untilDay": {
+      "type": "string"
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["day", "workspacePath", "sessionId", "subject", "totals"],
+        "properties": {
+          "day": {
+            "type": "string"
+          },
+          "workspacePath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": ["kind", "provider", "model"],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "model"
+                  },
+                  "provider": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["kind"],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "tool"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["kind"],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "compaction"
+                  }
+                }
+              }
+            ]
+          },
+          "totals": {
+            "type": "object",
+            "required": [
+              "input",
+              "output",
+              "cacheRead",
+              "cacheWrite",
+              "reasoning",
+              "tokens",
+              "cost",
+              "cacheSavings"
+            ],
+            "properties": {
+              "input": {
+                "type": "number"
+              },
+              "output": {
+                "type": "number"
+              },
+              "cacheRead": {
+                "type": "number"
+              },
+              "cacheWrite": {
+                "type": "number"
+              },
+              "reasoning": {
+                "type": "number"
+              },
+              "tokens": {
+                "type": "number"
+              },
+              "cost": {
+                "type": "number"
+              },
+              "cacheSavings": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      }
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["sessionId", "workspacePath", "lastActivityAt"],
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "workspacePath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastActivityAt": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["workspacePath", "status", "sessions", "message"],
+        "properties": {
+          "workspacePath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": ["ok", "failed"]
+          },
+          "sessions": {
+            "type": "number"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "previous": {
+      "type": "object",
+      "required": ["cost", "tokens"],
+      "properties": {
+        "cost": {
+          "type": "number"
+        },
+        "tokens": {
+          "type": "number"
+        }
+      }
+    },
+    "earliestDay": {
+      "type": "string"
+    },
+    "nyteError": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "claudeCode": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "missing"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "message"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "failed"
+            },
+            "message": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "summary", "unpricedRecords", "malformedRecords", "unreadableFiles"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "ready"
+            },
+            "summary": {
+              "type": "object",
+              "required": ["models", "compaction", "tools", "total", "cacheSavings"],
+              "properties": {
+                "models": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["provider", "model", "turns", "usage"],
+                    "properties": {
+                      "provider": {
+                        "type": "string"
+                      },
+                      "model": {
+                        "type": "string"
+                      },
+                      "turns": {
+                        "type": "number"
+                      },
+                      "usage": {
+                        "type": "object",
+                        "required": [
+                          "input",
+                          "output",
+                          "cacheRead",
+                          "cacheWrite",
+                          "reasoning",
+                          "total",
+                          "cost"
+                        ],
+                        "properties": {
+                          "input": {
+                            "type": "number"
+                          },
+                          "output": {
+                            "type": "number"
+                          },
+                          "cacheRead": {
+                            "type": "number"
+                          },
+                          "cacheWrite": {
+                            "type": "number"
+                          },
+                          "reasoning": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "total": {
+                            "type": "number"
+                          },
+                          "cost": {
+                            "type": "object",
+                            "required": ["input", "output", "cacheRead", "cacheWrite", "total"],
+                            "properties": {
+                              "input": {
+                                "type": "number"
+                              },
+                              "output": {
+                                "type": "number"
+                              },
+                              "cacheRead": {
+                                "type": "number"
+                              },
+                              "cacheWrite": {
+                                "type": "number"
+                              },
+                              "total": {
+                                "type": "number"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "compaction": {
+                  "type": "object",
+                  "required": [
+                    "input",
+                    "output",
+                    "cacheRead",
+                    "cacheWrite",
+                    "reasoning",
+                    "total",
+                    "cost"
+                  ],
+                  "properties": {
+                    "input": {
+                      "type": "number"
+                    },
+                    "output": {
+                      "type": "number"
+                    },
+                    "cacheRead": {
+                      "type": "number"
+                    },
+                    "cacheWrite": {
+                      "type": "number"
+                    },
+                    "reasoning": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "cost": {
+                      "type": "object",
+                      "required": ["input", "output", "cacheRead", "cacheWrite", "total"],
+                      "properties": {
+                        "input": {
+                          "type": "number"
+                        },
+                        "output": {
+                          "type": "number"
+                        },
+                        "cacheRead": {
+                          "type": "number"
+                        },
+                        "cacheWrite": {
+                          "type": "number"
+                        },
+                        "total": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                },
+                "tools": {
+                  "type": "object",
+                  "required": [
+                    "input",
+                    "output",
+                    "cacheRead",
+                    "cacheWrite",
+                    "reasoning",
+                    "total",
+                    "cost"
+                  ],
+                  "properties": {
+                    "input": {
+                      "type": "number"
+                    },
+                    "output": {
+                      "type": "number"
+                    },
+                    "cacheRead": {
+                      "type": "number"
+                    },
+                    "cacheWrite": {
+                      "type": "number"
+                    },
+                    "reasoning": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "cost": {
+                      "type": "object",
+                      "required": ["input", "output", "cacheRead", "cacheWrite", "total"],
+                      "properties": {
+                        "input": {
+                          "type": "number"
+                        },
+                        "output": {
+                          "type": "number"
+                        },
+                        "cacheRead": {
+                          "type": "number"
+                        },
+                        "cacheWrite": {
+                          "type": "number"
+                        },
+                        "total": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                },
+                "total": {
+                  "type": "object",
+                  "required": [
+                    "input",
+                    "output",
+                    "cacheRead",
+                    "cacheWrite",
+                    "reasoning",
+                    "total",
+                    "cost"
+                  ],
+                  "properties": {
+                    "input": {
+                      "type": "number"
+                    },
+                    "output": {
+                      "type": "number"
+                    },
+                    "cacheRead": {
+                      "type": "number"
+                    },
+                    "cacheWrite": {
+                      "type": "number"
+                    },
+                    "reasoning": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "cost": {
+                      "type": "object",
+                      "required": ["input", "output", "cacheRead", "cacheWrite", "total"],
+                      "properties": {
+                        "input": {
+                          "type": "number"
+                        },
+                        "output": {
+                          "type": "number"
+                        },
+                        "cacheRead": {
+                          "type": "number"
+                        },
+                        "cacheWrite": {
+                          "type": "number"
+                        },
+                        "total": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                },
+                "cacheSavings": {
+                  "type": "number"
+                }
+              }
+            },
+            "unpricedRecords": {
+              "type": "number"
+            },
+            "malformedRecords": {
+              "type": "number"
+            },
+            "unreadableFiles": {
+              "type": "number"
+            }
+          }
+        }
+      ]
+    },
+    "codex": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "missing"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "message"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "failed"
+            },
+            "message": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "summary", "unpricedRecords", "malformedRecords", "unreadableFiles"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "ready"
+            },
+            "summary": {
+              "type": "object",
+              "required": ["models", "compaction", "tools", "total", "cacheSavings"],
+              "properties": {
+                "models": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["provider", "model", "turns", "usage"],
+                    "properties": {
+                      "provider": {
+                        "type": "string"
+                      },
+                      "model": {
+                        "type": "string"
+                      },
+                      "turns": {
+                        "type": "number"
+                      },
+                      "usage": {
+                        "type": "object",
+                        "required": [
+                          "input",
+                          "output",
+                          "cacheRead",
+                          "cacheWrite",
+                          "reasoning",
+                          "total",
+                          "cost"
+                        ],
+                        "properties": {
+                          "input": {
+                            "type": "number"
+                          },
+                          "output": {
+                            "type": "number"
+                          },
+                          "cacheRead": {
+                            "type": "number"
+                          },
+                          "cacheWrite": {
+                            "type": "number"
+                          },
+                          "reasoning": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "total": {
+                            "type": "number"
+                          },
+                          "cost": {
+                            "type": "object",
+                            "required": ["input", "output", "cacheRead", "cacheWrite", "total"],
+                            "properties": {
+                              "input": {
+                                "type": "number"
+                              },
+                              "output": {
+                                "type": "number"
+                              },
+                              "cacheRead": {
+                                "type": "number"
+                              },
+                              "cacheWrite": {
+                                "type": "number"
+                              },
+                              "total": {
+                                "type": "number"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "compaction": {
+                  "type": "object",
+                  "required": [
+                    "input",
+                    "output",
+                    "cacheRead",
+                    "cacheWrite",
+                    "reasoning",
+                    "total",
+                    "cost"
+                  ],
+                  "properties": {
+                    "input": {
+                      "type": "number"
+                    },
+                    "output": {
+                      "type": "number"
+                    },
+                    "cacheRead": {
+                      "type": "number"
+                    },
+                    "cacheWrite": {
+                      "type": "number"
+                    },
+                    "reasoning": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "cost": {
+                      "type": "object",
+                      "required": ["input", "output", "cacheRead", "cacheWrite", "total"],
+                      "properties": {
+                        "input": {
+                          "type": "number"
+                        },
+                        "output": {
+                          "type": "number"
+                        },
+                        "cacheRead": {
+                          "type": "number"
+                        },
+                        "cacheWrite": {
+                          "type": "number"
+                        },
+                        "total": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                },
+                "tools": {
+                  "type": "object",
+                  "required": [
+                    "input",
+                    "output",
+                    "cacheRead",
+                    "cacheWrite",
+                    "reasoning",
+                    "total",
+                    "cost"
+                  ],
+                  "properties": {
+                    "input": {
+                      "type": "number"
+                    },
+                    "output": {
+                      "type": "number"
+                    },
+                    "cacheRead": {
+                      "type": "number"
+                    },
+                    "cacheWrite": {
+                      "type": "number"
+                    },
+                    "reasoning": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "cost": {
+                      "type": "object",
+                      "required": ["input", "output", "cacheRead", "cacheWrite", "total"],
+                      "properties": {
+                        "input": {
+                          "type": "number"
+                        },
+                        "output": {
+                          "type": "number"
+                        },
+                        "cacheRead": {
+                          "type": "number"
+                        },
+                        "cacheWrite": {
+                          "type": "number"
+                        },
+                        "total": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                },
+                "total": {
+                  "type": "object",
+                  "required": [
+                    "input",
+                    "output",
+                    "cacheRead",
+                    "cacheWrite",
+                    "reasoning",
+                    "total",
+                    "cost"
+                  ],
+                  "properties": {
+                    "input": {
+                      "type": "number"
+                    },
+                    "output": {
+                      "type": "number"
+                    },
+                    "cacheRead": {
+                      "type": "number"
+                    },
+                    "cacheWrite": {
+                      "type": "number"
+                    },
+                    "reasoning": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "cost": {
+                      "type": "object",
+                      "required": ["input", "output", "cacheRead", "cacheWrite", "total"],
+                      "properties": {
+                        "input": {
+                          "type": "number"
+                        },
+                        "output": {
+                          "type": "number"
+                        },
+                        "cacheRead": {
+                          "type": "number"
+                        },
+                        "cacheWrite": {
+                          "type": "number"
+                        },
+                        "total": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                },
+                "cacheSavings": {
+                  "type": "number"
+                }
+              }
+            },
+            "unpricedRecords": {
+              "type": "number"
+            },
+            "malformedRecords": {
+              "type": "number"
+            },
+            "unreadableFiles": {
+              "type": "number"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
+```
+
+{/* generated:end */}

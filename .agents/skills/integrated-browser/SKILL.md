@@ -9,14 +9,14 @@ description: >
   "browser tool". Not for looking at or driving a page with the browser_* tools; the
   workbench-browser skill covers that.
 paths:
-  - "packages/desktop/src/main/browser/**"
-  - "packages/desktop/src/shared/browser-*.ts"
-  - "packages/desktop/src/preload/browser-page.ts"
-  - "packages/desktop/e2e/browser.spec.ts"
-  - "packages/desktop/e2e/design.spec.ts"
-  - "packages/app/src/browser/**"
-  - "packages/app/src/studio/board-pages.ts"
-  - "packages/app/src/studio/board-design.tsx"
+  - "apps/desktop/src/main/browser/**"
+  - "apps/desktop/src/shared/browser-*.ts"
+  - "apps/desktop/src/preload/browser-page.ts"
+  - "apps/desktop/e2e/browser.spec.ts"
+  - "apps/desktop/e2e/design.spec.ts"
+  - "apps/app/src/browser/**"
+  - "apps/app/src/studio/board-pages.ts"
+  - "apps/app/src/studio/board-design.tsx"
   - "packages/canvas/src/board/page-frames.ts"
   - "packages/plugin/src/browser-tools.ts"
   - "packages/plugin/src/browser-client.ts"
@@ -30,8 +30,8 @@ Follow these rules when you change the Browser tab, a live page on the Design bo
 
 ## Boundaries
 
-1. **Main owns the page. The renderer owns the element.** Main (`packages/desktop/src/main/browser/`) owns the list of pages and each one's hosting window. It never creates web contents. The renderer mounts one `<webview>` per page its window hosts. Main binds a guest only after the attach checks (rule 42).
-2. **The renderer reaches main only through `BrowserBridge`.** The guest host (`browser-guests.tsx`) uses `guests`, `attach` and `setShown`. The Browser tab (`packages/app/src/browser/`) and the board's pages (`packages/app/src/studio/board-pages.ts`) use the same bridge for everything else.
+1. **Main owns the page. The renderer owns the element.** Main (`apps/desktop/src/main/browser/`) owns the list of pages and each one's hosting window. It never creates web contents. The renderer mounts one `<webview>` per page its window hosts. Main binds a guest only after the attach checks (rule 42).
+2. **The renderer reaches main only through `BrowserBridge`.** The guest host (`browser-guests.tsx`) uses `guests`, `attach` and `setShown`. The Browser tab (`apps/app/src/browser/`) and the board's pages (`apps/app/src/studio/board-pages.ts`) use the same bridge for everything else.
 3. **New page state lives on the main surface.** The surface publishes it as `browser_changed`, and `applyBrowserEvent` applies it. A new capability is a surface method plus an event, then a tool in `browser-tools.ts`.
 4. **`BrowserAgent` is the contract between main and the tools.** `browser-client.ts` maps its failures to tool outcomes. Keep `browser-tools.ts` and `browser-policy.ts` free of `electron`.
 
@@ -101,7 +101,7 @@ Most bugs start here: a page won't move, sits misaligned, hides a menu, eats a d
 ## Testing
 
 29. **Test guests, focus or CDP in Electron.** They need `*.electron.test.ts` run through `runBrowserHarness`, not jsdom. The harness's page mounts guests the way the renderer does. It is a stand-in for `BrowserGuestHost`, not the real one.
-30. **Prove a placement, layering or pointer change in the desktop e2e.** `packages/desktop/e2e/browser.spec.ts` › "the integrated browser journey" drives guests in the Browser tab of the real app. `packages/desktop/e2e/design.spec.ts` › "a live page frame loads once selected, follows the board's camera, takes input once entered, and works with Design Mode" drives a board page.
+30. **Prove a placement, layering or pointer change in the desktop e2e.** `apps/desktop/e2e/browser.spec.ts` › "the integrated browser journey" drives guests in the Browser tab of the real app. `apps/desktop/e2e/design.spec.ts` › "a live page frame loads once selected, follows the board's camera, takes input once entered, and works with Design Mode" drives a board page.
 52. **The app's renderer tests cannot host a guest.** The `testRenderer` window has no `webviewTag`, so no renderer test proves a mounted page. Only a desktop run proves `BrowserGuestHost`.
 54. **Send keys meant for main through the guest's own contents.** Main reads Esc in an entered board page, and the browser shortcuts, in the guest's `before-input-event`. Playwright's keyboard goes through the app window, which never fires it. Use `pressInGuest`, which sends the key with the guest's `sendInputEvent`. That is test input only. Agent input still goes through CDP (rule 18).
-55. **Reach guests through the e2e helpers.** Find a guest in main by `getType() === "webview"`. The shared helpers in `packages/desktop/e2e/ui.ts` do it for you. `guestPages` lists each guest's URL, title and loading state. `inGuest` runs a script in a guest's main world. `pressInGuest` presses a key in it. `guestBox` returns where the renderer draws it, or null while parked. `captureComposited` saves the window's pixels, guests included.
+55. **Reach guests through the e2e helpers.** Find a guest in main by `getType() === "webview"`. The shared helpers in `apps/desktop/e2e/ui.ts` do it for you. `guestPages` lists each guest's URL, title and loading state. `inGuest` runs a script in a guest's main world. `pressInGuest` presses a key in it. `guestBox` returns where the renderer draws it, or null while parked. `captureComposited` saves the window's pixels, guests included.

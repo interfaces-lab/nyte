@@ -40,7 +40,11 @@ const Envelope = compile(
   }),
 );
 
-const HEADER_END = new TextEncoder().encode("\r\n\r\n");
+const HEADER_END_BYTES = 4;
+
+const MIN_BUFFER_BYTES = 64 * 1024;
+
+const MAX_KEPT_BUFFER_BYTES = 1024 * 1024;
 
 const encoder = new TextEncoder();
 
@@ -99,6 +103,28 @@ export function connectLsp(job: Job, handlers: LspHandlers): LspConnection {
 
   void (async () => {
     let buffer = new Uint8Array(0);
+    let head = 0;
+    let tail = 0;
+
+    const append = (data: Uint8Array): void => {
+      const kept = tail - head;
+
+      if (tail + data.byteLength > buffer.byteLength) {
+        const needed = kept + data.byteLength;
+
+        if (needed > buffer.byteLength) {
+          const grown = new Uint8Array(Math.max(MIN_BUFFER_BYTES, needed * 2));
+          grown.set(buffer.subarray(head, tail));
+          buffer = grown;
+        } else buffer.copyWithin(0, head, tail);
+
+        head = 0;
+        tail = kept;
+      }
+
+      buffer.set(data, tail);
+      tail += data.byteLength;
+    };
 
     for await (const frame of job.output()) {
       if (frame.kind === "exit") break;
@@ -113,29 +139,37 @@ export function connectLsp(job: Job, handlers: LspHandlers): LspConnection {
         continue;
       }
 
-      const joined = new Uint8Array(buffer.byteLength + frame.data.byteLength);
-      joined.set(buffer);
-      joined.set(frame.data, buffer.byteLength);
-      buffer = joined;
+      append(frame.data);
 
       for (;;) {
-        const end = findSequence(buffer, HEADER_END);
+        const end = findHeaderEnd(buffer.subarray(head, tail));
 
         if (end < 0) break;
-        const length = /content-length:\s*(\d+)/i.exec(decoder.decode(buffer.subarray(0, end)));
-        const start = end + HEADER_END.byteLength;
+
+        const length = /content-length:\s*(\d+)/i.exec(
+          decoder.decode(buffer.subarray(head, head + end)),
+        );
+
+        const start = head + end + HEADER_END_BYTES;
 
         if (length === null) {
-          buffer = buffer.slice(start);
+          head = start;
           continue;
         }
 
         const stop = start + Number(length[1]);
 
-        if (buffer.byteLength < stop) break;
+        if (tail < stop) break;
         const body = decoder.decode(buffer.subarray(start, stop));
-        buffer = buffer.slice(stop);
+        head = stop;
         receive(parseBody(body));
+      }
+
+      if (head === tail) {
+        head = 0;
+        tail = 0;
+
+        if (buffer.byteLength > MAX_KEPT_BUFFER_BYTES) buffer = new Uint8Array(0);
       }
     }
   })()
@@ -196,9 +230,11 @@ function parseBody(body: string): unknown {
   }
 }
 
-function findSequence(haystack: Uint8Array, needle: Uint8Array): number {
-  for (let index = 0; index + needle.byteLength <= haystack.byteLength; index += 1) {
-    if (needle.every((byte, offset) => haystack[index + offset] === byte)) return index;
+function findHeaderEnd(bytes: Uint8Array): number {
+  for (let index = bytes.indexOf(13); index >= 0; index = bytes.indexOf(13, index + 1)) {
+    if (index + HEADER_END_BYTES > bytes.byteLength) return -1;
+
+    if (bytes[index + 1] === 10 && bytes[index + 2] === 13 && bytes[index + 3] === 10) return index;
   }
 
   return -1;

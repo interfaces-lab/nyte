@@ -123,15 +123,20 @@ async function latestCompaction(
   head: HeadName,
 ): Promise<Json | null> {
   return withFold(kernel, session, (state) => {
-    const path = walkCommitPath(
-      state.commits,
-      readPositionCommit(state.heads.get(head)?.info.tip ?? START),
-    );
+    const seen = new Set<CommitId>();
+    let cursor = readPositionCommit(state.heads.get(head)?.info.tip ?? START);
 
-    for (const id of [...path].reverse()) {
-      const body = state.commits.get(id)?.body;
+    while (cursor !== null && !seen.has(cursor)) {
+      seen.add(cursor);
+      const record = state.commits.get(cursor);
 
-      if (body?.kind === "compaction") return state.parts.get(body.part)?.state ?? null;
+      if (record === undefined) return null;
+
+      if (record.body.kind === "compaction") {
+        return state.parts.get(record.body.part)?.state ?? null;
+      }
+
+      cursor = record.parent;
     }
 
     return null;

@@ -128,7 +128,7 @@ function agentRoutes(agent: AcpAgent, models: readonly AgentModel[]): readonly A
 async function probe(agent: AcpAgent, signal: AbortSignal): Promise<readonly AgentModel[]> {
   const stop = AbortSignal.any([signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]);
   stop.throwIfAborted();
-  const running = AgentProcess.spawn(agent, tmpdir());
+  const running = AgentProcess.spawn({ ...agent, auth: undefined }, tmpdir());
 
   const abort = () => void running.close();
 

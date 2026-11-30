@@ -1,6 +1,6 @@
 # Releasing
 
-Nyte ships one version. The seven SDK packages, the `nyte-ai` launcher, the TUI, the desktop app,
+Nyte ships one version. The six SDK packages, the `nyte-ai` launcher, the TUI, the desktop app,
 the iOS app and the two deployable examples share it. `release.packages` in the root
 `package.json` lists them. The workflow reads the version from git tags, not from the checked-in
 manifests. A release adds a bump to the highest stable `v<x.y.z>` tag.
@@ -64,8 +64,8 @@ commits.
    a `## v<version>` heading with the date. If `main` moved in the meantime, the push fails.
    Start the release again.
 3. Checks out that commit and checks that the release packages share one version. It stops if a
-   signing secret or an account variable is empty. Then it builds the web app and canvas bundles
-   once, for every desktop target to share.
+   signing secret is empty. Then it builds the web app and canvas bundles once, for every
+   desktop target to share.
 4. Builds the `nyte` binaries and the desktop app for every target in `scripts/release-targets.mjs`,
    each on its own Blacksmith runner. It signs and notarizes the macOS binaries. With
    `platforms: darwin` it builds Apple silicon macOS alone, as nightlies do. At the same time, it
@@ -117,7 +117,7 @@ check on one OS, start **Test on one OS** by hand.
 ## One-time setup
 
 - **npm trusted publishing.** On npmjs.com, open the settings of each package: `@nyte-ai/schema`,
-  `@nyte-ai/ai`, `@nyte-ai/core`, `@nyte-ai/plugin`, `@nyte-ai/protocol`, `@nyte-ai/host`,
+  `@nyte-ai/ai`, `@nyte-ai/core`, `@nyte-ai/plugin`, `@nyte-ai/host`,
   `@nyte-ai/sdk` and `nyte-ai`. Keep two GitHub Actions trusted publishers for
   `interfaces-lab/nyte`, `release.yml` for releases and `nightly.yml` for nightlies. npm checks
   the workflow that started the run, which for a nightly is `nightly.yml` even though
@@ -132,8 +132,6 @@ check on one OS, start **Test on one OS** by hand.
   install it on `interfaces-lab/nyte` only, and add it to the bypass list of the `main` ruleset or
   branch protection. Save its App ID as the `RELEASE_APP_ID` repository variable and a private key
   as the `RELEASE_APP_PRIVATE_KEY` repository secret.
-- **Other secrets and variables.** The release workflow also needs the `CSC_LINK`,
+- **Other secrets.** The release workflow also needs the `CSC_LINK`,
   `CSC_KEY_PASSWORD`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` and
-  `CENTRAL_LICENSE_KEY` secrets, and the `NYTE_CONNECT_ORIGIN`, `NYTE_CLERK_PUBLISHABLE_KEY` and
-  `NYTE_CLERK_FRONTEND_API_HOST` variables. Without the signing secrets or the account variables,
-  step 3 stops the release.
+  `CENTRAL_LICENSE_KEY` secrets. Without the signing secrets, step 3 stops the release.

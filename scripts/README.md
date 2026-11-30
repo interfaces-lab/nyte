@@ -4,7 +4,7 @@ These scripts build, package and install the `nyte` binary and the desktop app.
 
 ## Install a local build
 
-`install-nyte.sh` copies `packages/tui/dist/nyte` and `packages/tui/dist/nyte-tailnet` to
+`install-nyte.sh` copies `apps/tui/dist/nyte` to
 `~/.nyte/bin`. To build the TUI and install it, run this from the root:
 
 ```sh
@@ -15,7 +15,7 @@ Other builds and packaging leave the installed binary alone. Put `~/.nyte/bin`
 first on your `PATH` so another installation doesn't shadow it.
 
 `pnpm install:desktop` updates the installed desktop app to a build of the checkout through its
-own updater. [Desktop updates](../packages/desktop/UPDATES.md#install-a-local-build) explains
+own updater. [Desktop updates](../apps/desktop/UPDATES.md#install-a-local-build) explains
 how.
 
 ## Package the terminal client
@@ -24,11 +24,11 @@ how.
 pnpm package:tui
 ```
 
-`package.sh` builds the binary through `pnpm build` in `packages/tui`, which ad-hoc signs it on
-macOS. Then it calls `assemble-release.sh` on `packages/tui/dist/nyte`. The assembly step copies
-the existing executable, `nyte-tailnet` and `packages/cli/docs`. It writes `VERSION` and creates
-`dist/nyte-v<version>-<target>.tar.gz` with a `.sha256` file beside it. It never downloads or
-publishes. The CLI and TUI package versions must match.
+`package.sh` builds the binary through `pnpm build` in `apps/tui`, which ad-hoc signs it on
+macOS. Then it calls `assemble-release.sh` on `apps/tui/dist/nyte`. The assembly step copies
+the executable and `apps/tui/docs`. It writes `VERSION`, from `apps/tui/package.json` or
+`NYTE_RELEASE_VERSION`, and creates `dist/nyte-v<version>-<target>.tar.gz` with a `.sha256` file
+beside it. It never downloads or publishes.
 
 `release-targets.mjs` lists the platforms Nyte ships. The `nyte` binary ships for `darwin-arm64`,
 `linux-x64` and `linux-arm64`. The desktop app ships for macOS and Linux x64. Releases don't
@@ -44,7 +44,7 @@ The **Nightly** workflow runs hourly. It builds `main` when it has moved since t
 tag, nightly or stable. Start it by hand to build `main` anyway, or to build the tip of another
 branch. It derives a version such as `0.0.25-nightly.20261023.123` from the patch after the latest
 stable tag, the UTC date and the run number. It builds Apple silicon macOS only and skips the
-quality checks and tests. It publishes a GitHub prerelease and npm's `nightly` tag. Checked-in
+quality checks and tests. It publishes a GitHub prerelease. Checked-in
 package versions stay as they are. Stable installations keep following stable releases.
 
 To follow nightlies in the desktop app, open **Settings > Developer**, turn on **Developer Mode**,
@@ -53,14 +53,7 @@ after startup and then hourly. It downloads them in the background and installs 
 **Restart to Update** installs sooner. Choose **Stable** to return to stable releases. The setting
 applies to this installation only.
 
-You can also download a nightly installer from GitHub Releases. To run a nightly terminal client
-once, run:
-
-```sh
-pnpm dlx nyte-ai@nightly
-```
-
-To switch an installed terminal client to nightlies, and back to stable, run:
+You can also download a nightly installer from GitHub Releases. To switch an installed terminal client to nightlies, and back to stable, run:
 
 ```sh
 nyte update nightly
@@ -78,39 +71,24 @@ packaging command. It sets the desktop package, bundled CLI and release archive 
 
 Build the browser assets once, then package them on each target OS. Use clean checkouts at the
 same commit and lockfile, with the same `VITE_` environment variables. Leave no `.env` files in
-`packages/app` or `packages/canvas`. The packaging step refuses assets that don't match. The
+`apps/app` or `packages/canvas`. The packaging step refuses assets that don't match. The
 destination must not exist and must be outside the checkout.
 
 On Linux:
 
 ```sh
-node packages/desktop/scripts/assets.mjs build /tmp/nyte-desktop-assets
+node apps/desktop/scripts/assets.mjs build /tmp/nyte-desktop-assets
 ```
 
 Copy that directory to the target OS through a trusted channel, then run:
 
 ```sh
-node packages/desktop/scripts/build.mjs --assets /tmp/nyte-desktop-assets --package --publish never --mac --arm64
+node apps/desktop/scripts/build.mjs --assets /tmp/nyte-desktop-assets --package --publish never --mac --arm64
 ```
 
 The release workflow uses this handoff for every desktop target. Only the browser assets are
 shared. Native dependencies, Electron compilation, TUI binaries and caches stay on their target
 OS.
-
-## SDK packages
-
-[Package distribution](../PACKAGES.md) declares the public and private packages. Before you
-publish the SDK, run:
-
-```sh
-pnpm sdk:check
-pnpm sdk:pack
-pnpm sdk:verify
-```
-
-`sdk-packages.mjs build` builds one package's declarations with TypeScript and its JavaScript
-with Bun. Turborepo runs it as `build:package`. [RELEASING.md](../RELEASING.md) covers
-publishing.
 
 ## Release versions
 
@@ -132,9 +110,8 @@ To inspect the assembly with a harmless fixture, without compiling:
 
 ```sh
 fixture=$(mktemp -d)
-version=$(node -p "require('./packages/cli/package.json').version")
+version=$(node -p "require('./apps/tui/package.json').version")
 printf '#!/bin/sh\nexit 0\n' > "$fixture/nyte"
-cp "$fixture/nyte" "$fixture/nyte-tailnet"
 sh scripts/assemble-release.sh "$fixture/nyte" "$fixture/release" darwin-arm64
 tar -tzf "$fixture/release/nyte-v$version-darwin-arm64.tar.gz"
 ```
@@ -144,7 +121,6 @@ target you need. The archive layout is:
 
 ```text
 nyte
-nyte-tailnet
 VERSION
 docs/
   README.md
@@ -154,18 +130,6 @@ docs/
     prompt-file.sh
 ```
 
-The npm `files` list includes the same `docs` directory, so the package needs no prepack step.
-The npm launcher extracts the native archive in its versioned cache. `services/web/public/install`
+`apps/web/public/install`
 copies the docs into `<install-directory>/../share/nyte/<version>/docs`. Releases without docs
 still install the binary.
-
-Run the distribution tests:
-
-```sh
-pnpm --dir packages/cli test
-```
-
-The tests run `npm pack` offline in a temporary directory to inspect npm's real file selection.
-They assemble a fixture native archive through the production script, check relative links, and
-run the installer against a local download fixture. They use no production binary, provider
-request, release upload or signing.

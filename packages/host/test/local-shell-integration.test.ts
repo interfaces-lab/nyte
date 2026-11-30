@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import type { Job } from "@nyte-ai/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { localExec } from "../src/index.ts";
+import { nodePty } from "./fixtures/node-pty.ts";
 
 const folders: string[] = [];
 
@@ -31,7 +32,7 @@ const TEST_MS = 30_000;
 
 const ptyLoads =
   process.platform !== "win32" &&
-  (await localExec(tmpdir())("true", { pty: { columns: 80, rows: 24 } }).then(
+  (await localExec(tmpdir(), { pty: nodePty })("true", { pty: { columns: 80, rows: 24 } }).then(
     async (job) => (await job.settled()).kind === "exited",
     () => false,
   ));
@@ -65,7 +66,7 @@ async function openTerminal(
     await writeFile(join(home, name), text);
   }
 
-  const job = await localExec(home, { shell: () => shell })([], {
+  const job = await localExec(home, { pty: nodePty, shell: () => shell })([], {
     pty: { columns: 200, rows: 50 },
     env: { HOME: home, ZDOTDIR: home, NYTE_SHELL_INTEGRATION: "1", ...env },
   });
@@ -317,7 +318,7 @@ for (const shell of shells) {
           try {
             const mask = process.umask(0o222);
 
-            const job = await localExec(temp, { shell: () => path })([], {
+            const job = await localExec(temp, { pty: nodePty, shell: () => path })([], {
               pty: { columns: 80, rows: 24 },
               env: { HOME: temp, ZDOTDIR: temp, NYTE_SHELL_INTEGRATION: "1" },
             }).finally(() => process.umask(mask));

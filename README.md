@@ -1,75 +1,89 @@
+<h1 align="center">
+  <img src="./apps/desktop/build/icon.svg" alt="Nyte" width="128">
+  <br>Nyte
+</h1>
+
 <p align="center">
-  <img alt="Nyte" src="./packages/desktop/build/icon.svg" width="128">
+  Coding agents that keep working after you close the window.
+  <br />
+  A desktop app, a terminal client and an iOS app, all on one host.
+  <br />
+  <a href="#about">About</a>
+  ·
+  <a href="https://nyte.sh/docs">Download</a>
+  ·
+  <a href="https://nyte.sh/docs">Documentation</a>
+  ·
+  <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-# Nyte
+## About
 
-Nyte is a durable runtime for agent conversations. It includes a terminal client and a desktop app.
+Nyte runs coding agents. In most agent tools a chat dies with the window that shows it. In Nyte every chat lives in a host, a background process on your machine that keeps running when no client is open. The desktop app, the `nyte` terminal client, the web app and the iOS app all attach to that host. Start a chat in the terminal and it's already in the desktop app.
 
-## Install
+**Plugins** change what the agent can do. A plugin is a TypeScript file in `~/.nyte/plugins`. It can give the agent a tool, add a `/` command or a settings page, gate tool calls, change model requests, or draw its own interactive part in the chat. See [plugins](https://nyte.sh/docs/plugins).
 
-| Platform | Terminal client | Desktop app |
-| --- | --- | --- |
-| macOS, Apple silicon | Yes | Yes |
-| Linux x64 | Yes | Yes |
-| Linux arm64 | Yes | No |
-| Windows | Not yet | Not yet |
+## Download
 
-New releases don't include Windows. A Windows desktop app you already installed keeps running the version it has.
-
-Install the terminal client:
+The desktop app runs on macOS with Apple silicon and on Linux x64. Download it from the [installation guide](https://nyte.sh/docs). The terminal client runs on macOS with Apple silicon, Linux x64 and Linux arm64:
 
 ```sh
 curl -fsSL https://nyte.sh/install | sh
-```
-
-Download the desktop app from the [installation guide](https://nyte.sh/docs).
-
-## First run
-
-Sign in to a model provider. Then start a session in the folder you want the agent to work in:
-
-```sh
 nyte login
 nyte
 ```
 
-To run one prompt and print the answer:
+Older versions are on the [releases page](https://github.com/interfaces-lab/nyte/releases).
 
-```sh
-nyte -p "Summarize this project's README"
-```
+## Documentation
 
-If something doesn't work, run `nyte doctor` to check the install. Run `nyte triage` to start an agent on what `nyte doctor` finds. The [user guide](packages/cli/docs/README.md) covers the rest.
+See the [documentation](https://nyte.sh/docs) on the Nyte website.
 
-## How it works
+## Contributing and developing
 
-A host is the process that runs the agent and stores sessions. Each client talks to a host on your machine. That host keeps sessions in SQLite and runs agents in process. Every step reads its state from the store, so any host can take over a session between steps.
+To report a bug or send a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md). It covers setup, the packages, the checks and the commit format. [PACKAGES.md](PACKAGES.md) maps the repository. Coding agents follow [AGENTS.md](AGENTS.md).
 
-You can also run a host for remote clients with `@nyte-ai/host`, storing sessions in SQLite or PostgreSQL. It runs in a Cloudflare Durable Object and on Vercel. The [examples](packages/examples) show both. Clients connect through `@nyte-ai/sdk`.
+## Roadmap and status
 
-The desktop app opens two kinds of window on a project. Nyte is for chat. Code is for editing, with the workbench as the main area. They share one host, so a chat is the same in both. A build from source also offers Studio, the design board.
+Nyte is pre-1.0. The current release is v0.3.2.
 
-## Development
+| # | Step | Status |
+| :-: | --- | :-: |
+| 1 | Chats that outlive the client | ✅ |
+| 2 | One host for every client | ✅ |
+| 3 | Remote access from a phone or browser | ✅ |
+| 4 | Plugins | ✅ |
+| 5 | Code, the editor window | ✅ |
+| 6 | Studio, the design board | 🚧 |
+| 7 | Windows | ❌ |
 
-On macOS or Ubuntu with Node installed, set up a checkout in `./nyte` and start the terminal client:
+#### Chats that outlive the client
 
-```sh
-npx nyte-ai init
-cd nyte
-pnpm dev:tui
-```
+On macOS the desktop app runs the host as a login agent. Quit the app and the agents keep going. Open it again and it reconnects to the same chats. The host keeps every session in SQLite at `~/.nyte/nyte.db`.
 
-Before you commit, run the checks:
+#### One host for every client
 
-```sh
-pnpm check
-```
+The host is the Go `nyte server`, which runs a TypeScript kernel. `nyte` in a terminal attaches to the host the desktop app started. Without the app, the first `nyte` starts the host in the background, and it keeps running after you quit.
 
-- [Build an agent app](services/web/content/docs/build/composition.mdx) in the web framework you already use.
-- [CONTRIBUTING.md](CONTRIBUTING.md) covers the package map, checks and commits.
-- [PACKAGES.md](PACKAGES.md) covers package distribution and npm publishing.
-- [AGENTS.md](AGENTS.md) holds the instructions for coding agents.
+#### Remote access from a phone or browser
+
+The host runs its own Tailscale node, so the computer doesn't need the Tailscale app. The iOS app or a browser on the same tailnet connects to it. The work, the folders and the model credentials stay on the computer. The host admits callers by their Tailscale identity, with no password, and you choose between your own devices only or anyone on the tailnet. Claude Code, Codex and other outside agents can connect over MCP at `/mcp` with OAuth. See [remote access](https://nyte.sh/docs/remote-access).
+
+#### Plugins
+
+Plugins run on the host, so a tool or command a plugin adds works in every client. Plugins in `~/.nyte/plugins` load in every chat on the machine. A project's own `.nyte/plugins` loads once you trust the folder. See [where plugins load from](https://nyte.sh/docs/plugins#load).
+
+#### Code, the editor window
+
+The desktop app opens two kinds of window on a project. Nyte is for chat. Code puts the editor in the middle, terminals and browsers in a bottom dock, and Files, Search and Changes in the sidebar. Both windows share one host, so a chat is the same in either. In Code the host runs language servers for completions, diagnostics, code actions and rename, and downloads a missing server when you ask.
+
+#### Studio, the design board
+
+Only a build from source offers Studio.
+
+## Troubleshooting
+
+Run `nyte doctor` to check the install. Run `nyte triage` to start an agent on what `nyte doctor` finds.
 
 ## License
 

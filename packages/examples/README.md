@@ -4,8 +4,6 @@ Small programs built on Nyte's public packages. Each one is a private workspace 
 
 | Example | What it shows |
 | --- | --- |
-| [cloudflare](cloudflare/README.md) | One host in a SQLite-backed Durable Object, chat only |
-| [vercel](vercel/README.md) | A Nitro app over PostgreSQL, with tools in a sandbox you supply |
 | [tui-chat](tui-chat/src/index.tsx) | The smallest terminal chat over `sdk.open` |
 | [plan-mode](plan-mode/index.ts) | A composer mode as a folder plugin: a plan file, a card with a Build button, and a tray |
 | [ask-mode](ask-mode/index.ts) | A composer mode in one file that refuses edits and commands while it's on |

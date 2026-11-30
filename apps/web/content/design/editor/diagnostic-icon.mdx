@@ -1,0 +1,37 @@
+---
+title: Diagnostic icon
+description: "A problem's severity as a shape on its hue"
+---
+
+```ts title="Import"
+import { DiagnosticIcon, diagnosticGlyph } from "@nyte-ai/ui/editor/diagnostic";
+import type { DiagnosticSeverity } from "@nyte-ai/ui/editor/diagnostic";
+```
+
+Marks a problem in a hover, a gutter, a status bar count or a list. Errors, warnings and information each have a filled shape, so severity never rests on colour alone.
+
+## Usage
+
+- Use `diagnosticGlyph` where the DOM is built outside React. It returns a fresh SVG coloured by `currentColor`.
+
+## Examples
+
+```tsx
+<DiagnosticIcon severity="error" />
+<DiagnosticIcon severity="warning" size="md" />
+```
+
+```ts
+marker.append(diagnosticGlyph("information"));
+```
+
+## Props
+
+| Prop       | Type                                              | Default  |
+| ---------- | ------------------------------------------------- | -------- |
+| `severity` | `"error" \| "warning" \| "information" \| "hint"` | Required |
+| `size`     | `"sm" \| "md"`                                    | `"sm"`   |
+
+## Accessibility
+
+- The icon is hidden from assistive technology. Put the severity in the message's text or label.

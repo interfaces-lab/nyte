@@ -23,7 +23,7 @@ export type WalkFrame =
   | { readonly kind: "incomplete"; readonly reason: "limit" | "permission" };
 
 export interface Ignores {
-  matches(path: string, directory: boolean): Promise<boolean>;
+  matches(path: string, directory: boolean): boolean | Promise<boolean>;
   ignored(path: string, directory: boolean): Promise<boolean>;
   forget(directory: string): void;
 }
@@ -32,10 +32,13 @@ export const WALK_LIMIT = 50_000;
 
 const WALK_PAGE = 500;
 
+const WALK_LOOKAHEAD = 8;
+
 type Matcher = ReturnType<typeof ignore>;
 
 export function createIgnores(root: string): Ignores {
   const rules = new Map<string, Promise<Matcher | null>>();
+  const resolved = new Map<string, Matcher | null>();
 
   const loadRules = (directory: string): Promise<Matcher | null> => {
     const known = rules.get(directory);
@@ -50,9 +53,14 @@ export function createIgnores(root: string): Ignores {
     ).then((texts) => {
       const found = texts.filter((text) => text !== null);
 
-      return found.length === 0
-        ? null
-        : found.reduce((matcher: Matcher, text) => matcher.add(text), ignore());
+      const matcher =
+        found.length === 0
+          ? null
+          : found.reduce((accumulator: Matcher, text) => accumulator.add(text), ignore());
+
+      if (rules.get(directory) === loaded) resolved.set(directory, matcher);
+
+      return matcher;
     });
 
     rules.set(directory, loaded);
@@ -60,41 +68,46 @@ export function createIgnores(root: string): Ignores {
     return loaded;
   };
 
-  const matches = async (path: string, directory: boolean): Promise<boolean> => {
+  const matches = (path: string, directory: boolean): boolean | Promise<boolean> => {
     const segments = path.split("/");
 
     if (segments.includes(".git")) return true;
-    let result = false;
+    const prefixes = [""];
 
-    for (let depth = 0; depth < segments.length; depth += 1) {
-      const matcher = await loadRules(segments.slice(0, depth).join("/"));
-
-      if (matcher === null) continue;
-      const relative = segments.slice(depth).join("/") + (directory ? "/" : "");
-
-      if (!ignore.isPathValid(relative.replace(/\/$/, ""))) continue;
-      const test = matcher.test(relative);
-
-      if (test.ignored) result = true;
-      else if (test.unignored) result = false;
+    for (let depth = 1; depth < segments.length; depth += 1) {
+      const segment = segments[depth - 1] ?? "";
+      prefixes.push(depth === 1 ? segment : `${prefixes[depth - 1] ?? ""}/${segment}`);
     }
 
-    return result;
+    const known = prefixes.map((prefix) => resolved.get(prefix));
+
+    if (known.every((matcher) => matcher !== undefined)) {
+      return verdict(path, directory, prefixes, known);
+    }
+
+    return Promise.all(prefixes.map(loadRules)).then((matchers) =>
+      verdict(path, directory, prefixes, matchers),
+    );
   };
 
   return {
     matches,
     async ignored(path, directory) {
       const segments = path.split("/");
+      let prefix = "";
 
       for (let depth = 1; depth < segments.length; depth += 1) {
-        if (await matches(segments.slice(0, depth).join("/"), true)) return true;
+        const segment = segments[depth - 1] ?? "";
+        prefix = prefix === "" ? segment : `${prefix}/${segment}`;
+
+        if (await matches(prefix, true)) return true;
       }
 
       return matches(path, directory);
     },
     forget(directory) {
       rules.delete(directory);
+      resolved.delete(directory);
     },
   };
 }
@@ -113,53 +126,28 @@ export async function* walkTree(
   const limit = options.limit ?? WALK_LIMIT;
   const size = options.page ?? WALK_PAGE;
   const queue = [trimSlashes(options.directory ?? "")];
+  const listings = new Map<number, Promise<Listing>>();
+  let head = 0;
   let page: TreeEntry[] = [];
   let count = 0;
   let denied = false;
 
-  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-    const directory = next;
+  const list = (index: number): Promise<Listing> =>
+    listDirectory(root, queue[index] ?? "", options.ignored, ignores);
 
-    const listed = await readdir(join(root, directory), { withFileTypes: true }).catch(
-      (error: unknown) => {
-        if (readErrorCode(error) === "EACCES" || readErrorCode(error) === "EPERM") denied = true;
+  while (head < queue.length) {
+    const next = listings.get(head) ?? list(head);
+    listings.delete(head);
+    head += 1;
 
-        return null;
-      },
-    );
+    for (let ahead = head; ahead < Math.min(queue.length, head + WALK_LOOKAHEAD); ahead += 1) {
+      if (!listings.has(ahead)) listings.set(ahead, list(ahead));
+    }
 
-    if (listed === null) continue;
-    listed.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+    const listing = await next;
+    denied ||= listing.denied;
 
-    const entries = await Promise.all(
-      listed.map(async (dirent): Promise<TreeEntry | null> => {
-        const path = directory === "" ? dirent.name : `${directory}/${dirent.name}`;
-
-        const kind = dirent.isSymbolicLink()
-          ? "symlink"
-          : dirent.isDirectory()
-            ? "directory"
-            : dirent.isFile()
-              ? "file"
-              : null;
-
-        if (kind === null || dirent.name === ".git") return null;
-
-        if (options.ignored === "exclude" && (await ignores.matches(path, kind === "directory"))) {
-          return null;
-        }
-
-        if (kind === "directory") return { path, kind, size: null };
-        const stats = await lstat(join(root, path)).catch(() => null);
-
-        return stats === null
-          ? null
-          : { path, kind, size: stats.size, mtimeMs: stats.mtimeMs, ino: stats.ino };
-      }),
-    );
-
-    for (const entry of entries) {
-      if (entry === null) continue;
+    for (const entry of listing.entries) {
       page.push(entry);
       count += 1;
 
@@ -219,11 +207,21 @@ export function watchTree(
       const seen = new Map<string, string>();
 
       for await (const frame of walkTree(root, { ignored: "include" })) {
-        if (frame.kind === "entries") {
-          for (const entry of frame.entries) {
-            const stats = await lstat(join(root, entry.path)).catch(() => null);
-            seen.set(entry.path, stats === null ? "" : `${stats.size}:${stats.mtimeMs}`);
-          }
+        if (frame.kind !== "entries") continue;
+
+        const stamps = await Promise.all(
+          frame.entries.map((entry) =>
+            entry.kind === "directory"
+              ? lstat(join(root, entry.path)).then(
+                  (stats) => `${stats.size}:${stats.mtimeMs}`,
+                  () => "",
+                )
+              : Promise.resolve(`${entry.size}:${entry.mtimeMs}`),
+          ),
+        );
+
+        for (const [index, entry] of frame.entries.entries()) {
+          seen.set(entry.path, stamps[index] ?? "");
         }
       }
 
@@ -390,6 +388,96 @@ export function watchPath(
 
     if (timer !== null) clearTimeout(timer);
   };
+}
+
+function verdict(
+  path: string,
+  directory: boolean,
+  prefixes: readonly string[],
+  matchers: readonly (Matcher | null | undefined)[],
+): boolean {
+  let result = false;
+
+  for (let depth = 0; depth < prefixes.length; depth += 1) {
+    const matcher = matchers[depth];
+    const prefix = prefixes[depth] ?? "";
+
+    if (matcher === null || matcher === undefined) continue;
+    const tail = depth === 0 ? path : path.slice(prefix.length + 1);
+
+    if (!ignore.isPathValid(tail)) continue;
+    const test = matcher.test(directory ? `${tail}/` : tail);
+
+    if (test.ignored) result = true;
+    else if (test.unignored) result = false;
+  }
+
+  return result;
+}
+
+interface Listing {
+  readonly entries: readonly TreeEntry[];
+  readonly denied: boolean;
+}
+
+async function listDirectory(
+  root: string,
+  directory: string,
+  ignored: "exclude" | "include",
+  ignores: Ignores,
+): Promise<Listing> {
+  let denied = false;
+
+  const listed = await readdir(join(root, directory), { withFileTypes: true }).catch(
+    (error: unknown) => {
+      if (readErrorCode(error) === "EACCES" || readErrorCode(error) === "EPERM") denied = true;
+
+      return null;
+    },
+  );
+
+  if (listed === null) return { entries: [], denied };
+  listed.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+
+  const candidates = listed.flatMap((dirent): { path: string; kind: TreeEntry["kind"] }[] => {
+    const path = directory === "" ? dirent.name : `${directory}/${dirent.name}`;
+
+    const kind = dirent.isSymbolicLink()
+      ? "symlink"
+      : dirent.isDirectory()
+        ? "directory"
+        : dirent.isFile()
+          ? "file"
+          : null;
+
+    return kind === null || dirent.name === ".git" ? [] : [{ path, kind }];
+  });
+
+  const verdicts =
+    ignored === "include"
+      ? []
+      : candidates.map((candidate) =>
+          ignores.matches(candidate.path, candidate.kind === "directory"),
+        );
+
+  const excluded = verdicts.every((answer): answer is boolean => typeof answer === "boolean")
+    ? verdicts
+    : await Promise.all(verdicts.map((answer) => Promise.resolve(answer)));
+
+  const entries = await Promise.all(
+    candidates
+      .filter((_candidate, index) => !excluded[index])
+      .map(({ path, kind }): Promise<TreeEntry | null> =>
+        kind === "directory"
+          ? Promise.resolve({ path, kind, size: null })
+          : lstat(join(root, path)).then(
+              (stats) => ({ path, kind, size: stats.size, mtimeMs: stats.mtimeMs, ino: stats.ino }),
+              () => null,
+            ),
+      ),
+  );
+
+  return { entries: entries.filter((entry) => entry !== null), denied: false };
 }
 
 function trimSlashes(path: string): string {

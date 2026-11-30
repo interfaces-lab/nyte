@@ -1,6 +1,12 @@
-import type { Disposer, SdkError } from "@nyte-ai/schema";
-import { decodeOutput, encodeInput } from "@nyte-ai/protocol";
-import type { CallName, HostSocket, OperationInput, OperationOutput } from "@nyte-ai/protocol";
+import type {
+  CallName,
+  Disposer,
+  OperationInput,
+  OperationOutput,
+  SdkError,
+} from "@nyte-ai/schema";
+import { decodeOutput, encodeInput } from "@nyte-ai/schema";
+import type { HostSocket } from "../wire/host-socket.ts";
 
 export interface Live<T> {
   subscribe(listener: () => void): Disposer;
@@ -89,8 +95,11 @@ export async function request<N extends CallName>(
 export function keepRows<Row>(
   source: ReadonlyMap<string, Row>,
   previous: ReadonlyMap<string, Row> | undefined,
+  written?: readonly string[],
 ): ReadonlyMap<string, Row> {
   if (previous === undefined) return new Map(source);
+
+  if (written !== undefined) return keepWritten(source, previous, written);
   let rows: Map<string, Row> | null = null;
   let unchanged = 0;
 
@@ -112,6 +121,27 @@ export function keepRows<Row>(
   if (rows !== null) return rows;
 
   return source.size === previous.size ? previous : heldRows(source, previous, source.size);
+}
+
+function keepWritten<Row>(
+  source: ReadonlyMap<string, Row>,
+  previous: ReadonlyMap<string, Row>,
+  written: readonly string[],
+): ReadonlyMap<string, Row> {
+  let rows: Map<string, Row> | null = null;
+
+  for (const key of written) {
+    const row = source.get(key);
+    const held = previous.get(key);
+
+    if (row === held || (row !== undefined && held !== undefined && sameJson(held, row))) continue;
+    rows ??= new Map(previous);
+
+    if (row === undefined) rows.delete(key);
+    else rows.set(key, row);
+  }
+
+  return rows ?? previous;
 }
 
 function heldRows<Row>(

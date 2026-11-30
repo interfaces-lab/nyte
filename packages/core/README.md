@@ -4,26 +4,7 @@ Core owns durable session state and execution. You use it directly only to build
 
 ## Quick start
 
-`composeHost` builds a host from a `Store`, a `Models` from `@nyte-ai/ai`, core plugins and a default workspace:
-
-```ts
-import { createModels } from "@nyte-ai/ai/models";
-import { InMemoryCredentialStore } from "@nyte-ai/ai/auth/credential-store";
-import { composeHost } from "@nyte-ai/core/server";
-import { memoryStore } from "@nyte-ai/core/store";
-import { chatOnlyProvider } from "@nyte-ai/host/providers";
-
-const host = await composeHost({
-  store: memoryStore(),
-  models: createModels({ credentials: new InMemoryCredentialStore() }),
-  plugins: [{ id: "chat-only", environment: chatOnlyProvider() }],
-  workspace: { kind: "chat-only", locator: null },
-  home: null,
-  description: { name: "my-host", platform: "node", version: "0.1.0" },
-});
-```
-
-On a machine, `openHost` in [`@nyte-ai/host`](../host/README.md) calls `composeHost` with that machine's store, models and workspace. The sdk's Node `sdk.open` is `openHost`.
+`composeHost` builds a host from a `Store`, a `Models` from `@nyte-ai/ai`, core plugins and a default workspace. On a machine, `openHost` in [`@nyte-ai/host`](../host/README.md) calls `composeHost` with that machine's store, models and workspace. The sdk's Node `sdk.open` is `openHost`.
 
 ## Entry points
 
@@ -36,7 +17,7 @@ On a machine, `openHost` in [`@nyte-ai/host`](../host/README.md) calls `composeH
 
 ## How it works
 
-A store holds two kinds of data. Objects are immutable and content-addressed. Core writes them before any publish. Refs are the only mutable state. Core publishes them in one all-or-nothing `refs.set` batch. `memoryStore` keeps both in process. The SQLite, PostgreSQL and Durable Object stores live in `@nyte-ai/host`.
+A store holds two kinds of data. Objects are immutable and content-addressed. Core writes them before any publish. Refs are the only mutable state. Core publishes them in one all-or-nothing `refs.set` batch. `memoryStore` keeps both in process for tests. The SQLite store lives in `@nyte-ai/host`.
 
 Core folds a session's log into its current state. `Head.view()` answers one `SessionView` from that fold. Clients in another process read rows and apply change events instead.
 

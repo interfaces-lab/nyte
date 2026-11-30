@@ -356,7 +356,10 @@ async function listDirectory(path: string): Promise<Map<string, Dirent[]> | null
 
   for (const entry of entries) {
     const folded = foldName(entry.name);
-    listing.set(folded, [...(listing.get(folded) ?? []), entry]);
+    const list = listing.get(folded);
+
+    if (list === undefined) listing.set(folded, [entry]);
+    else list.push(entry);
   }
 
   return listing;

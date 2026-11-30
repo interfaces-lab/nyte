@@ -46,13 +46,35 @@ export const JsonObjectSchema: Schema<JsonSchema> = standard(withJson(JsonObject
 
 // oxlint-disable-next-line nyte-code/no-is-helper-names -- the public guard every package narrows untyped input with
 export function isJson(value: unknown): value is Json {
-  if (Guard.IsArray(value)) return value.every(isJson);
+  if (value === null) return true;
 
-  if (Guard.IsObject(value)) return Object.values(value).every(isJson);
+  switch (typeof value) {
+    case "string":
+    case "boolean":
+      return true;
+    case "number":
+      return Number.isFinite(value);
+    case "object":
+      break;
+    default:
+      return false;
+  }
 
-  return (
-    Guard.IsNull(value) || Guard.IsString(value) || Guard.IsBoolean(value) || Guard.IsNumber(value)
-  );
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      if (!isJson(value[index])) return false;
+    }
+
+    return true;
+  }
+
+  if (!Guard.IsObjectNotArray(value)) return false;
+
+  for (const key in value) {
+    if (Object.hasOwn(value, key) && !isJson(value[key])) return false;
+  }
+
+  return true;
 }
 
 // oxlint-disable-next-line nyte-code/no-is-helper-names -- the public guard every package narrows a JSON value to an object with

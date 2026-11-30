@@ -2,8 +2,8 @@ import { asId } from "@nyte-ai/schema";
 import type {
   AdvanceReport,
   Authority,
-  Awaitable,
   BlobId,
+  ByteRange,
   ByteReader,
   CallId,
   CatalogId,
@@ -18,13 +18,10 @@ import type {
   FileEvent,
   FileVersion,
   HeadName,
-  HostDescription,
   HostActivity,
   HostId,
   HostView,
-  IdentityChallenge,
   IntegrityReport,
-  JournalEntry,
   Json,
   McpCeiling,
   LoginMethod,
@@ -40,7 +37,6 @@ import type {
   PrincipalId,
   PrincipalView,
   ProviderUsage,
-  ReceiptId,
   Ref,
   RepairPage,
   RunId,
@@ -150,7 +146,7 @@ export interface OpenOptions {
 /** Files on the serving machine by absolute path, outside any workspace. Every call needs owner authority; a relative path throws `SdkError("invalid")`. */
 export interface DocumentsApi {
   read(path: string, options?: { readonly as?: "text" | "document" }): Promise<Document>;
-  bytes(path: string): Promise<ByteReader>;
+  bytes(path: string, range?: ByteRange): Promise<ByteReader>;
   write(
     path: string,
     contents: string | Uint8Array,
@@ -191,19 +187,6 @@ export interface ImageProcessor {
 
 export interface ConnectOptions {
   readonly url: string;
-  readonly credentials: CredentialSource;
-  /** The host this client trusted before: its id and the base64url raw Ed25519 public key it proved then (`Connection.publicKey`). The key is required because a pin that can be left out lets any server that signs with a key of its own pass. */
-  readonly expect?: { readonly hostId: HostId; readonly publicKey: string };
-  readonly journal?: RequestJournal;
-  readonly fetch?: (url: string, init?: RequestInit) => Promise<Response>;
-}
-
-export interface RequestJournal {
-  load(): Promise<readonly JournalEntry[]>;
-
-  put(entry: JournalEntry): Promise<void>;
-
-  remove(id: ReceiptId): Promise<void>;
 }
 
 export interface PluginStorage {
@@ -263,10 +246,7 @@ export interface Client {
 
 export interface Connection {
   readonly hostId: HostId;
-  /** The base64url raw Ed25519 public key the answering host proved by signing a fresh challenge while this connection was made; save it beside `hostId` to pass as `expect`. Absent when the host answers no identity challenge, and on an in-process connection, which has no answering host. */
-  readonly publicKey?: string;
   readonly principal: PrincipalId;
-  readonly credential: CredentialSource;
   readonly sessions: Sessions;
   readonly workspaces: Workspaces;
   readonly projects: Projects;
@@ -424,7 +404,6 @@ export interface SettingsApi {
 }
 
 export interface Host extends Connection {
-  listen(options: ListenOptions): Promise<Listener>;
   readonly plugins: PluginsApi<Plugin<"core"> | PluginFile>;
   inspect(session: SessionId): {
     refs(): Promise<readonly Ref[]>;
@@ -446,49 +425,9 @@ export interface Host extends Connection {
   };
 }
 
-export interface ListenOptions {
-  readonly transport:
-    | { readonly kind: "http"; readonly hostname?: string; readonly port?: number }
-    | { readonly kind: "socket"; readonly path: string }
-    | { readonly kind: "fetch" };
-  readonly auth:
-    | {
-        readonly kind: "token";
-        readonly token: string;
-        /** What the token grants; default {@link TOKEN_AUTHORITY}. Grant `maintenance` only to a token the host's owner minted for its own processes, never one handed to a peer. */
-        readonly authority?: ReadonlySet<Authority>;
-      }
-    | {
-        readonly kind: "custom";
-        authorize(
-          request: Request,
-        ): Awaitable<
-          | { readonly principal: PrincipalId; readonly authority: ReadonlySet<Authority> }
-          | { readonly deny: "unauthorized" | "forbidden" }
-        >;
-      };
-  readonly execution?:
-    | { readonly kind: "run"; readonly coverage: ExecutionCoverage }
-    | { readonly kind: "admit-only" };
-  /** Browser origins that may call the listener, each matching `ORIGIN_PATTERN` from `@nyte-ai/schema`; `https://*.example.com` allows every subdomain of example.com, but not example.com itself. */
-  readonly origins?: readonly string[];
-  readonly maxBodyBytes?: number;
-  readonly identity?: { readonly id: HostId; sign(nonce: string): Awaitable<IdentityChallenge> };
-  readonly describe?: () => Awaitable<HostDescription>;
-  before?(request: Request): Awaitable<Response | undefined>;
-}
-
-export interface Listener {
-  readonly address: string | null;
-  fetch(request: Request): Promise<Response>;
-  disconnectClients(): void;
-  close(): Promise<void>;
-  [Symbol.asyncDispose](): Promise<void>;
-}
-
 export type HostViewFields = Pick<
   HostView,
-  "catalog" | "plugins" | "settings" | "views" | "defaultWorkspace" | "tailnet" | "projects"
+  "catalog" | "plugins" | "settings" | "views" | "defaultWorkspace" | "projects"
 >;
 
 export type ViewBuild =

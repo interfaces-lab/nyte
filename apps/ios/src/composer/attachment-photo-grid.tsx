@@ -1,0 +1,230 @@
+import { useEffect, useRef } from "react";
+import { Image, Pressable, Text, View } from "react-native";
+import type { ViewInstance } from "react-native";
+import { LegendList } from "@legendapp/list/react-native";
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import type { RecentPhoto } from "../media/recent-photos.ts";
+import { GlassButton } from "../ui/glass-button.tsx";
+import { ATTACHMENT_MENU } from "./attachment-morph.ts";
+import type { AttachmentFrame } from "./attachment-flight.ts";
+
+const SELECTED_SCALE = 0.86;
+
+const SELECTED_RADIUS = 12;
+
+const GAP = 0.3;
+
+function PhotoCell({
+  photo,
+  size,
+  selected,
+  order,
+  disabled,
+  onToggle,
+  onRegister,
+}: {
+  photo: RecentPhoto;
+  size: number;
+  selected: boolean;
+  order: number;
+  disabled: boolean;
+  onToggle: (photo: RecentPhoto) => void;
+  onRegister: (id: string, cell: ViewInstance | null) => void;
+}) {
+  const press = useSharedValue(1);
+  const selection = useSharedValue(selected ? 1 : 0);
+  const previous = useRef(photo.id);
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- drives the selection value: recycled cells snap, toggled ones animate
+  useEffect(() => {
+    if (previous.current !== photo.id) {
+      previous.current = photo.id;
+      selection.set(selected ? 1 : 0);
+    } else selection.set(withTiming(selected ? 1 : 0, { duration: 190 }));
+  }, [photo.id, selected, selection]);
+
+  const imageStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: press.get() * interpolate(selection.get(), [0, 1], [1, SELECTED_SCALE]) }],
+    borderRadius: interpolate(selection.get(), [0, 1], [0, SELECTED_RADIUS]),
+  }));
+
+  const badgeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(selection.get(), [0, 0.4, 1], [0, 1, 1], Extrapolation.CLAMP),
+    transform: [{ scale: interpolate(selection.get(), [0, 1], [0.4, 1], Extrapolation.CLAMP) }],
+  }));
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Select photo"
+      accessibilityState={{ selected, disabled }}
+      disabled={disabled}
+      onPress={() => onToggle(photo)}
+      onPressIn={() => press.set(withTiming(0.9, { duration: 120 }))}
+      onPressOut={() => press.set(withTiming(1, { duration: 160 }))}
+      style={{ width: size, height: size }}
+    >
+      <View
+        ref={(cell) => {
+          onRegister(photo.id, cell);
+
+          return () => onRegister(photo.id, null);
+        }}
+        collapsable={false}
+        style={{ width: "100%", height: "100%" }}
+      >
+        <Animated.View style={[{ width: "100%", height: "100%", overflow: "hidden" }, imageStyle]}>
+          <Image
+            source={{ uri: photo.uri }}
+            resizeMode="cover"
+            style={{ width: "100%", height: "100%" }}
+          />
+        </Animated.View>
+      </View>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          {
+            position: "absolute",
+            top: 8,
+            right: 8,
+            minWidth: 24,
+            height: 24,
+            paddingHorizontal: 6,
+            borderRadius: 12,
+            backgroundColor: "#0A84FF",
+            borderWidth: 2,
+            borderColor: "#FFFFFF",
+            alignItems: "center",
+            justifyContent: "center",
+          },
+          badgeStyle,
+        ]}
+      >
+        <Text style={{ color: "#FFFFFF", fontSize: 13, fontWeight: "700" }}>{order}</Text>
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+function measureSelected(cell: ViewInstance | undefined): Promise<AttachmentFrame | undefined> {
+  return new Promise((resolve) => {
+    if (cell === undefined) {
+      resolve(undefined);
+
+      return;
+    }
+
+    cell.measureInWindow((x, y, width, height) => {
+      const inset = (width * (1 - SELECTED_SCALE)) / 2;
+
+      resolve(
+        width > 0 && height > 0
+          ? {
+              x: x + inset,
+              y: y + inset,
+              width: width * SELECTED_SCALE,
+              height: height * SELECTED_SCALE,
+              radius: SELECTED_RADIUS,
+            }
+          : undefined,
+      );
+    });
+  });
+}
+
+export function AttachmentPhotoGrid({
+  photos,
+  selected,
+  onToggle,
+  width,
+  remaining,
+  busy,
+  onAdd,
+}: {
+  photos: readonly RecentPhoto[];
+  selected: readonly RecentPhoto[];
+  onToggle: (photo: RecentPhoto) => void;
+  width: number;
+  remaining: number;
+  busy: boolean;
+  onAdd: (photos: readonly RecentPhoto[], from: AttachmentFrame | undefined) => Promise<void>;
+}) {
+  const cells = useRef(new Map<string, ViewInstance>());
+  const order = new Map(selected.map((photo, index) => [photo.id, index + 1]));
+  const cellSize = (width - GAP * 2) / 3;
+
+  const label =
+    selected.length === 0
+      ? "Select"
+      : `Add ${selected.length} photo${selected.length === 1 ? "" : "s"}`;
+
+  const register = (id: string, cell: ViewInstance | null) => {
+    if (cell === null) cells.current.delete(id);
+    else cells.current.set(id, cell);
+  };
+
+  const add = async () => {
+    const single = selected.length === 1 ? selected[0] : undefined;
+    const from =
+      single === undefined ? undefined : await measureSelected(cells.current.get(single.id));
+
+    await onAdd(selected, from);
+  };
+
+  return (
+    <View style={{ flex: 1 }}>
+      <LegendList
+        data={photos}
+        extraData={order}
+        keyExtractor={(photo) => photo.id}
+        numColumns={3}
+        estimatedItemSize={cellSize + GAP}
+        recycleItems
+        drawDistance={600}
+        columnWrapperStyle={{ gap: GAP }}
+        contentContainerStyle={{ gap: GAP, paddingBottom: ATTACHMENT_MENU.controlsHeight }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        renderItem={({ item }) => (
+          <PhotoCell
+            photo={item}
+            size={cellSize}
+            selected={order.has(item.id)}
+            order={order.get(item.id) ?? 0}
+            disabled={busy || (!order.has(item.id) && selected.length >= remaining)}
+            onToggle={onToggle}
+            onRegister={register}
+          />
+        )}
+      />
+      <View
+        pointerEvents="box-none"
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: ATTACHMENT_MENU.controlsHeight,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "flex-end",
+          paddingHorizontal: 17,
+        }}
+      >
+        <GlassButton
+          label={label}
+          prominent={selected.length > 0}
+          busy={busy}
+          disabled={selected.length === 0}
+          onPress={() => void add()}
+        />
+      </View>
+    </View>
+  );
+}

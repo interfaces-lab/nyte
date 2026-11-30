@@ -14,6 +14,10 @@ interface DiffSection {
   readonly text: string;
 }
 
+const UTF8_ENCODER = new TextEncoder();
+
+const UTF8_DECODER = new TextDecoder();
+
 export const PATCH_LIMIT = 1024 * 1024;
 
 const ESCAPES = new Map([
@@ -146,11 +150,16 @@ export async function readPatches(
 ): Promise<readonly PatchEntry[]> {
   const settle = (batch: readonly Changed[], ran: Ran): readonly PatchEntry[] => {
     const sections = splitDiff(ran.stdout.toString("utf8"));
+    const byPath = new Map<string, DiffSection>();
+
+    for (const candidate of sections) {
+      const key = candidate.newPath ?? candidate.oldPath;
+
+      if (key !== null && !byPath.has(key)) byPath.set(key, candidate);
+    }
 
     return batch.map((file) => {
-      const section = sections.find(
-        (candidate) => (candidate.newPath ?? candidate.oldPath) === file.path,
-      );
+      const section = byPath.get(file.path);
 
       return section === undefined
         ? { path: file.path, status: file.status, digest: emptyDigest(file), kind: "empty" }
@@ -243,13 +252,12 @@ function sidePath(text: string, prefix: string): string | null {
 function unquote(text: string): string {
   if (!text.startsWith('"') || !text.endsWith('"') || text.length < 2) return text;
   const bytes: number[] = [];
-  const encoder = new TextEncoder();
 
   for (let index = 1; index < text.length - 1; index += 1) {
     const char = text[index] ?? "";
 
     if (char !== "\\") {
-      bytes.push(...encoder.encode(char));
+      bytes.push(...UTF8_ENCODER.encode(char));
       continue;
     }
 
@@ -266,7 +274,7 @@ function unquote(text: string): string {
     index += 1;
   }
 
-  return new TextDecoder().decode(new Uint8Array(bytes));
+  return UTF8_DECODER.decode(new Uint8Array(bytes));
 }
 
 export function parseNumstat(output: string): ReadonlyMap<string, LineStat> {

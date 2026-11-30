@@ -1,0 +1,34 @@
+---
+title: Symbol kind
+description: "A symbol's kind as one letter on its family's tint"
+---
+
+```ts title="Import"
+import { SymbolKindGlyph } from "@nyte-ai/ui/editor/symbol-kind";
+import type { SymbolKindName } from "@nyte-ai/ui/editor/symbol-kind";
+```
+
+Marks a row in completion, the outline and symbol search with its kind. Callables, types, values, containers and literals each share a tint, and every kind has its own letter.
+
+## Usage
+
+- Pass the kind a language server sent. `SymbolKindName` covers every symbol and completion kind.
+- Put the glyph before the name, in a 16 pixel slot.
+
+## Examples
+
+```tsx
+<SymbolKindGlyph kind="method" />
+<SymbolKindGlyph kind="interface" />
+<SymbolKindGlyph kind="enumMember" />
+```
+
+## Props
+
+| Prop   | Type             | Default  |
+| ------ | ---------------- | -------- |
+| `kind` | `SymbolKindName` | Required |
+
+## Accessibility
+
+- The glyph is hidden from assistive technology. Name the kind in the row's own label.

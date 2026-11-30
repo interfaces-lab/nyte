@@ -49,6 +49,8 @@ export * from "./projects.ts";
 
 export * from "./runs.ts";
 
+export * from "./usage.ts";
+
 export * from "./schema.ts";
 
 export * from "./sessions.ts";
@@ -68,3 +70,17 @@ export * from "./views.ts";
 export * from "./workspaces.ts";
 
 export * from "./wire/operations/index.ts";
+
+export * from "./wire/declarations.ts";
+
+export * from "./wire/codec.ts";
+
+export * from "./wire/digest.ts";
+
+export * from "./wire/errors.ts";
+
+export * from "./wire/json-text.ts";
+
+export * from "./wire/output-frames.ts";
+
+export * from "./wire/streams.ts";

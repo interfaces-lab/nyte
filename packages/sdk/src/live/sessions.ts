@@ -1,9 +1,11 @@
-import type { SessionId, SessionInfo, SessionsChange } from "@nyte-ai/schema";
-import { asSdkError, openDirectoryStore } from "@nyte-ai/protocol";
-import type { DirectoryStore, HostSocket, OperationInput, SocketEvent } from "@nyte-ai/protocol";
+import type { OperationInput, SessionId, SessionInfo, SessionsChange } from "@nyte-ai/schema";
 import { sessionsChanges } from "../event-checks.ts";
 import { freshnessCell, keepRows, listenerSet, readRetries, request, sameJson } from "./store.ts";
 import type { Freshness, Join, Live } from "./store.ts";
+import { asSdkError } from "@nyte-ai/schema";
+import { openDirectoryStore } from "./directory-store.ts";
+import type { DirectoryStore } from "./directory-store.ts";
+import type { HostSocket, SocketEvent } from "../wire/host-socket.ts";
 
 export type SessionsWindow = Omit<OperationInput<"sessions.read">, "resume">;
 
@@ -29,8 +31,8 @@ export function openSessions(window: SessionsWindow, join: Join): SessionsStore 
   let pending: SessionsChange[] = [];
   let reading = false;
 
-  const settle = (current: DirectoryStore): void => {
-    const next = rebuild(current, snapshot);
+  const settle = (current: DirectoryStore, written?: readonly SessionId[]): void => {
+    const next = rebuild(current, snapshot, written);
     const moved = freshness.fresh(current.seq);
 
     if (next === snapshot && !moved) return;
@@ -78,8 +80,7 @@ export function openSessions(window: SessionsWindow, join: Join): SessionsStore 
       return;
     }
 
-    store.apply(event);
-    settle(store);
+    settle(store, store.apply(event));
   };
 
   const leave = join("host", {
@@ -114,9 +115,13 @@ export function openSessions(window: SessionsWindow, join: Join): SessionsStore 
   };
 }
 
-function rebuild(current: DirectoryStore, previous: SessionsSnapshot | null): SessionsSnapshot {
+function rebuild(
+  current: DirectoryStore,
+  previous: SessionsSnapshot | null,
+  written: readonly SessionId[] | undefined,
+): SessionsSnapshot {
   const source = current.snapshot();
-  const rows = keepRows(source.rows, previous?.rows);
+  const rows = keepRows(source.rows, previous?.rows, written);
   const ids = previous !== null && sameJson(previous.ids, source.ids) ? previous.ids : source.ids;
 
   if (previous !== null && rows === previous.rows && ids === previous.ids) return previous;

@@ -10,7 +10,7 @@ With the loop on a cloud host and the tools on a Boat worker, do tool calls and 
 
 - **Cloud host.** One Boat `small` machine, auto-stop off (`ttlSeconds: null`), serving `https://<id>-<port>.on.boat.dev`. For the spike, a SQLite store on that machine is fine.
 - **Worker.** One Boat `default` machine, created from a saved snapshot with `nyte` installed and this repository cloned. Created with `noEnv: true`.
-- **Relay.** The worker dials the host with `RelayConnection` (`packages/connect/src/host/relay.ts`). The host terminates the relay with a minimal server built from the frame types in `@nyte-ai/connect/relay`.
+- **Relay.** The worker dials the host over an outbound WebSocket. The host terminates it with a minimal server.
 - **Remote provider.** It implements only `files.read` and `exec`, through `connection.workspace(id).files()` and `jobs.start` / `job.output` on the relayed connection.
 - **Agent.** A scripted model from `@nyte-ai/bench` that calls `read` and `bash`, so model latency stays out of the numbers.
 

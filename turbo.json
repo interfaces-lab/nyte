@@ -1,6 +1,10 @@
 {
   "$schema": "https://turborepo.com/schema.json",
-  "globalDependencies": ["tsconfig.base.json"],
+  "futureFlags": {
+    "experimentalGoWorkspaces": true,
+    "experimentalTaskCommand": true
+  },
+  "globalDependencies": ["tsconfig.base.json", "mise.toml"],
   "boundaries": {
     "tags": {
       "lab": { "dependents": { "allow": ["lab"] } }
@@ -38,32 +42,16 @@
     },
     "@nyte-ai/tui#build": {
       "dependsOn": ["^build"],
-      "env": ["NYTE_CONNECT_ORIGIN", "NYTE_RELEASE_VERSION"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/packages/tailnet/*.go",
-        "$TURBO_ROOT$/packages/tailnet/go.mod",
-        "$TURBO_ROOT$/packages/tailnet/go.sum",
-        "$TURBO_ROOT$/packages/tailnet/build.mjs",
-        "$TURBO_ROOT$/services/web/content/docs/**"
-      ],
-      "outputs": ["dist/nyte", "dist/nyte.exe", "dist/nyte-tailnet", "dist/nyte.version"]
+      "env": ["NYTE_RELEASE_VERSION"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/web/content/docs/**"],
+      "outputs": ["dist/nyte", "dist/nyte.exe", "dist/nyte.version"]
     },
     "@nyte-ai/desktop#build": {
       "dependsOn": ["^build"],
-      "env": ["NYTE_CONNECT_ORIGIN", "NYTE_RELEASE_VERSION"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/services/web/content/docs/**"],
+      "env": ["NYTE_RELEASE_VERSION"],
+      "passThroughEnv": ["NYTE_WARN_BUDGETS"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/web/content/docs/**"],
       "outputs": ["out/**"]
-    },
-    "build:package": {
-      "dependsOn": ["^build:package"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/sdk-packages.mjs",
-        "$TURBO_ROOT$/LICENSE",
-        "$TURBO_ROOT$/THIRD-PARTY-NOTICES.md"
-      ],
-      "outputs": ["dist/**", "LICENSE", "THIRD-PARTY-NOTICES.md"]
     },
     "package": {
       "dependsOn": ["build"],
@@ -71,7 +59,7 @@
       "cache": false
     },
     "@nyte-ai/desktop#package": {
-      "dependsOn": ["build", "@nyte-ai/tui#build"],
+      "dependsOn": ["build", "server#build", "@nyte-ai/tui#build"],
       "env": ["NYTE_RELEASE_VERSION"],
       "cache": false
     },
@@ -86,14 +74,19 @@
       "dependsOn": ["^transit"]
     },
     "typecheck": {
-      "dependsOn": ["^typecheck"]
+      "dependsOn": ["transit", "@nyte-ai/ui#build"]
     },
     "@nyte-ai/web#typecheck": {
-      "dependsOn": ["^typecheck", "^build"]
+      "dependsOn": ["transit", "^build"]
     },
     "@nyte-ai/tui#typecheck": {
-      "dependsOn": ["^typecheck", "@nyte-ai/canvas#build"]
-    }
+      "dependsOn": ["transit", "@nyte-ai/canvas#build"]
+    },
+    "@nyte-ai/ios#typecheck": {
+      "dependsOn": ["transit", "@nyte-ai/canvas#build"]
+    },
+    "//#format:ts": {},
+    "//#lint:ts": {}
   },
   "agentGuidance": false
 }

@@ -20,6 +20,7 @@ import { spawn } from "node:child_process";
 import { asId, decodeTextFile, SdkError } from "@nyte-ai/schema";
 import { serial } from "@nyte-ai/schema/serial";
 import type {
+  ByteRange,
   ByteReader,
   Document,
   FileEntryView,
@@ -42,7 +43,7 @@ import { decodeText } from "../text.ts";
 import { createIgnores, WALK_LIMIT, walkTree, watchPath, watchTree } from "./tree.ts";
 import { missing } from "../../fs-errors.ts";
 
-export type VersionedReader = ByteReader & { readonly version: FileVersion };
+export type VersionedReader = ByteReader & { readonly version?: FileVersion };
 
 export type LocalFiles = Omit<FilesApi, "bytes"> & {
   bytes(path: string): Promise<VersionedReader>;
@@ -278,12 +279,17 @@ export async function readDocument(
       };
 }
 
-export async function readBytes(target: string, path: string): Promise<VersionedReader> {
+export async function readBytes(
+  target: string,
+  path: string,
+  range?: ByteRange,
+): Promise<VersionedReader> {
   const stats = await stat(target).catch(missing);
 
   if (stats === null || !stats.isFile()) throw new SdkError("unknown", `No file is at ${path}.`);
   const mime = classifyFile(target, await readHead(target)).mime;
-  const version = await hashFile(target);
+  const start = range?.offset ?? 0;
+  const end = range?.length === undefined ? Infinity : start + range.length;
   let handle: Awaited<ReturnType<typeof open>> | null = null;
 
   const close = async (): Promise<void> => {
@@ -295,19 +301,21 @@ export async function readBytes(target: string, path: string): Promise<Versioned
   return {
     size: stats.size,
     mime,
-    version,
+    ...(range === undefined ? { version: await hashFile(target) } : {}),
     async *chunks() {
       handle = await open(target, "r");
+      let position = start;
 
       try {
         for (;;) {
           const held = handle;
 
-          if (held === null) return;
-          const buffer = new Uint8Array(CHUNK);
-          const { bytesRead } = await held.read(buffer, 0, CHUNK, null);
+          if (held === null || position >= end) return;
+          const buffer = new Uint8Array(Math.min(CHUNK, end - position));
+          const { bytesRead } = await held.read(buffer, 0, buffer.byteLength, position);
 
           if (bytesRead === 0) return;
+          position += bytesRead;
           yield buffer.subarray(0, bytesRead);
         }
       } finally {

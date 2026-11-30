@@ -338,7 +338,16 @@ export function localLanguage(
   } | null> => {
     const spec = slot.spec;
     const configured = options.servers?.[spec.name];
-    const found = await findExecutable(configured ?? spec.program, projectBins(slot.root));
+
+    const script =
+      configured === undefined && spec.findScript !== undefined
+        ? await spec.findScript(slot.root)
+        : undefined;
+
+    const found =
+      script === undefined
+        ? await findExecutable(configured ?? spec.program, projectBins(slot.root))
+        : script;
 
     const download =
       configured === undefined && options.installer !== undefined && spec.install !== null
@@ -367,6 +376,12 @@ export function localLanguage(
 
         return null;
       }
+    }
+
+    if (found !== null && found === script) {
+      const node = hostNode();
+
+      return { command: [...node.command, found], env: node.env, version: null };
     }
 
     if (

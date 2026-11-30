@@ -8,6 +8,8 @@ import type { Job, OsProcess } from "@nyte-ai/core";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { localExec } from "../src/index.ts";
 import { identifyProcess, localMachine } from "../src/local/process/machine.ts";
+import { nodePty } from "./fixtures/node-pty.ts";
+import type { PtyModule } from "../src/local/process/jobs.ts";
 
 const folders: string[] = [];
 
@@ -58,7 +60,7 @@ async function read(
 
 const ptyLoads =
   process.platform !== "win32" &&
-  (await localExec(tmpdir())("true", { pty: { columns: 80, rows: 24 } }).then(
+  (await localExec(tmpdir(), { pty: nodePty })("true", { pty: { columns: 80, rows: 24 } }).then(
     async (job) => (await job.settled()).kind === "exited",
     () => false,
   ));
@@ -66,7 +68,7 @@ const ptyLoads =
 describe("localExec over pipes", () => {
   it("runs a string through the shell in the root, interleaving stdout and stderr, then exit", async () => {
     const root = await folder();
-    const job = await localExec(root)(
+    const job = await localExec(root, { pty: nodePty })(
       windows ? "cd& echo out& 1>&2 echo err& exit 3" : "pwd; echo out; echo err 1>&2; exit 3",
     );
     const { text, frames } = await read(job);
@@ -82,7 +84,7 @@ describe("localExec over pipes", () => {
 
   it("runs an argv directly in a cwd under the root with env laid over", async () => {
     const root = await folder();
-    const exec = localExec(root);
+    const exec = localExec(root, { pty: nodePty });
     await (await exec(["mkdir", "sub"])).settled();
 
     const job = await exec(
@@ -101,7 +103,7 @@ describe("localExec over pipes", () => {
   });
 
   it("feeds stdin through write", async () => {
-    const job = await localExec(await folder())(["head", "-n", "1"]);
+    const job = await localExec(await folder(), { pty: nodePty })(["head", "-n", "1"]);
     await job.write(new TextEncoder().encode("typed line\nrest\n"));
 
     expect((await read(job)).text).toBe("typed line\n");
@@ -110,7 +112,12 @@ describe("localExec over pipes", () => {
   it.skipIf(windows)("stops the process group with SIGTERM and reports terminated", async () => {
     const root = await folder();
     const received = join(root, "received");
-    const job = await localExec(root)([process.execPath, "-e", SHELL_FREE_PROCESS_TREE, received]);
+    const job = await localExec(root, { pty: nodePty })([
+      process.execPath,
+      "-e",
+      SHELL_FREE_PROCESS_TREE,
+      received,
+    ]);
     await job.output()[Symbol.asyncIterator]().next();
 
     expect(await job.stop()).toEqual({
@@ -124,7 +131,7 @@ describe("localExec over pipes", () => {
   it.skipIf(windows)(
     "sends SIGTERM first and SIGKILL after the grace",
     async () => {
-      const exec = localExec(await folder());
+      const exec = localExec(await folder(), { pty: nodePty });
       const stubborn = await exec(["sh", "-c", "trap '' TERM; echo ready; sleep 30"]);
       const reader = stubborn.output()[Symbol.asyncIterator]();
       await reader.next();
@@ -140,7 +147,7 @@ describe("localExec over pipes", () => {
   );
 
   it("stops when the call's signal aborts, and refuses an aborted signal", async () => {
-    const exec = localExec(await folder());
+    const exec = localExec(await folder(), { pty: nodePty });
     const controller = new AbortController();
     const job = await exec("sleep 30", { signal: controller.signal });
     controller.abort();
@@ -152,7 +159,7 @@ describe("localExec over pipes", () => {
   });
 
   it("rejects an aborted settled wait without stopping the process", async () => {
-    const job = await localExec(await folder())(
+    const job = await localExec(await folder(), { pty: nodePty })(
       "node -e \"process.stdin.once('data', () => process.stdin.destroy())\"",
     );
     const controller = new AbortController();
@@ -165,7 +172,7 @@ describe("localExec over pipes", () => {
   });
 
   it("gives a reader that opens late a gap where output was dropped, never stalling the process", async () => {
-    const job = await localExec(await folder())(
+    const job = await localExec(await folder(), { pty: nodePty })(
       "node -e \"process.stdout.write('x'.repeat(3 * 1024 * 1024)); process.stdout.write('END')\"",
     );
 
@@ -185,7 +192,7 @@ describe("localExec over pipes", () => {
     });
     onTestFinished(() => dev.off());
 
-    const job = await localExec(await folder())(
+    const job = await localExec(await folder(), { pty: nodePty })(
       [
         process.execPath,
         "-e",
@@ -219,7 +226,7 @@ describe("localExec over pipes", () => {
 
   it("detaches readers on close and on the environment's signal, leaving the process running", async () => {
     const environment = new AbortController();
-    const exec = localExec(await folder(), { signal: environment.signal });
+    const exec = localExec(await folder(), { pty: nodePty, signal: environment.signal });
     const job = await exec(
       "node -e \"process.stdin.once('data', () => { console.log('late'); process.stdin.destroy(); })\"",
     );
@@ -272,7 +279,7 @@ describe.skipIf(windows)("the local machine", () => {
   }
 
   it("records the process group a job's command leads and ends it there", async () => {
-    const job = await localExec(await folder())("sleep 30");
+    const job = await localExec(await folder(), { pty: nodePty })("sleep 30");
     const os = job.os;
     expect(os).toMatchObject({ group: os?.pid });
     groups.push(os?.group ?? 0);
@@ -372,76 +379,14 @@ describe.skipIf(windows)("the local machine", () => {
 
 const own = await identifyProcess(process.pid);
 
-describe("localExec where the pty module does not load (§41a)", () => {
-  it("answers a pty job unavailable when the loader throws or returns no pty module, and still runs pipes", async () => {
-    const root = await folder();
-
-    const failing = (): never => {
-      throw new Error("No prebuilt binary for this platform.");
-    };
-
-    for (const loadPty of [failing, () => ({})]) {
-      const exec = localExec(root, { loadPty });
-
-      for (const command of [[], "echo hi"]) {
-        await expect(exec(command, { pty: { columns: 80, rows: 24 } })).rejects.toMatchObject({
-          code: "unavailable",
-        });
-      }
-    }
-
-    expect(
-      (await read(await localExec(root, { loadPty: failing })("node -e \"console.log('piped')\"")))
-        .text,
-    ).toBe("piped\n");
-  });
-
-  it("names why the pty module did not load and opens a terminal once a later load succeeds", async () => {
-    const spawned: string[] = [];
-    let attempts = 0;
-
-    const loadPty = () => {
-      attempts += 1;
-
-      if (attempts === 1) throw new Error("No prebuilt binary for this platform.\n    at require");
-
-      return {
-        spawn: (file: string) => {
-          spawned.push(file);
-
-          return {
-            onData: () => undefined,
-            onExit: () => undefined,
-            pause: () => undefined,
-            resume: () => undefined,
-            write: () => undefined,
-            resize: () => undefined,
-            kill: () => undefined,
-          };
-        },
-      };
-    };
-
-    const exec = localExec(await folder(), { loadPty });
-
-    await expect(exec("echo hi", { pty: { columns: 80, rows: 24 } })).rejects.toMatchObject({
-      code: "unavailable",
-      message:
-        "Terminals need @lydell/node-pty, which did not load: No prebuilt binary for this platform.",
-    });
-    await exec("echo hi", { pty: { columns: 80, rows: 24 } });
-
-    expect(spawned).toHaveLength(1);
-  });
-});
-
 describe("localExec over a pty module", () => {
   it("pauses the pty while its slowest reader is 256 KiB behind and resumes it within 64 KiB", async () => {
     const paced: string[] = [];
     let data: (text: string) => void = () => undefined;
 
-    const loadPty = () => ({
+    const pty: PtyModule = {
       spawn: () => ({
+        pid: 1,
         onData: (listener: (text: string) => void) => {
           data = listener;
         },
@@ -452,9 +397,9 @@ describe("localExec over a pty module", () => {
         resize: () => undefined,
         kill: () => undefined,
       }),
-    });
+    };
 
-    const job = await localExec(await folder(), { loadPty })([], {
+    const job = await localExec(await folder(), { pty })([], {
       pty: { columns: 80, rows: 24 },
     });
     const reader = job.output()[Symbol.asyncIterator]();
@@ -478,7 +423,7 @@ describe("localExec over a pty module", () => {
 
 describe.skipIf(!ptyLoads)("localExec in a pty", () => {
   it("runs a command in a terminal, resizes it, and reports its exit", async () => {
-    const exec = localExec(await folder());
+    const exec = localExec(await folder(), { pty: nodePty });
     const job = await exec('printf "%s %s" "$TERM" "$COLORTERM"; sleep 0.2', {
       pty: { columns: 80, rows: 24 },
     });
@@ -492,7 +437,7 @@ describe.skipIf(!ptyLoads)("localExec in a pty", () => {
   });
 
   it("detects an idle shell with an empty prompt and a running command with prompt-like output", async () => {
-    const exec = localExec(await folder(), { shell: () => "/bin/sh" });
+    const exec = localExec(await folder(), { pty: nodePty, shell: () => "/bin/sh" });
     const job = await exec([], { pty: { columns: 80, rows: 24 } });
     const reader = job.output()[Symbol.asyncIterator]();
     let text = "";
@@ -522,7 +467,7 @@ describe.skipIf(!ptyLoads)("localExec in a pty", () => {
   }, 10_000);
 
   it("does not mistake a command's OSC 133 prompt markers for an idle shell", async () => {
-    const job = await localExec(await folder())(
+    const job = await localExec(await folder(), { pty: nodePty })(
       String.raw`printf '\033]133;A\007$ '; sleep 0.5; printf '\033]133;C\007'; sleep 2`,
       { pty: { columns: 80, rows: 24 } },
     );

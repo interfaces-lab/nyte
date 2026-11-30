@@ -1,10 +1,9 @@
-import { isJson } from "@nyte-ai/schema";
+import { asSdkError, isJson } from "@nyte-ai/schema";
 import type { PartId, PartView, SessionChange, SessionId } from "@nyte-ai/schema";
-import { asSdkError } from "@nyte-ai/protocol";
-import type { HostSocket, SocketEvent } from "@nyte-ai/protocol";
 import { sessionChanges } from "../event-checks.ts";
 import { freshnessCell, listenerSet, readRetries, request } from "./store.ts";
 import type { Freshness, Join, Live } from "./store.ts";
+import type { HostSocket, SocketEvent } from "../wire/host-socket.ts";
 
 export interface PartSnapshot {
   readonly part: PartView | null;

@@ -34,7 +34,7 @@ import {
 import type { MoveFailure, Tip } from "../store/session.ts";
 import { objectId } from "../util/content.ts";
 import { holdSummary, summarizedMove, summaryHeld } from "./branch-summary.ts";
-import { fence, finishFence } from "./fence.ts";
+import { bumpHistoryEpoch, fence, finishFence } from "./fence.ts";
 import { known, reserve, settleReceipt, typedReceipt } from "./receipts.ts";
 import { stopCut } from "./stop.ts";
 
@@ -233,8 +233,12 @@ async function decide(
 
     const fenced = checked.run === null ? null : await fence(kernel, session, checked.run);
 
+    const epochUpdates =
+      fenced?.kind === "live" ? [] : await bumpHistoryEpoch(kernel.store, session, head);
+
     const outcome = await commit(kernel, [
       ...(fenced?.kind === "live" ? fenced.updates : []),
+      ...epochUpdates,
       {
         name: inboxRef(session, head),
         target: checked.inbox.ref?.target ?? null,

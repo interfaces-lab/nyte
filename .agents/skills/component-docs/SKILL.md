@@ -1,12 +1,12 @@
 ---
 name: component-docs
 description: >
-  Write, review, or answer questions from the @nyte-ai/ui pages in services/web/content/design
+  Write, review, or answer questions from the @nyte-ai/ui pages in apps/web/content/design
   (design.nyte.sh). Also use when a change in packages/ui adds a component subpath, or adds,
   removes, or renames a prop, part, or union member. Not for marketing pages under src/routes, or
   ui changes that leave every exported type as it was.
 paths:
-  - "services/web/content/design/**"
+  - "apps/web/content/design/**"
   - "packages/ui/package.json"
 ---
 
@@ -29,7 +29,7 @@ Rule numbers are stable ids that other skills and reviews cite. A removed rule l
 6. **Trust the ui source first.** Take import paths from `exports` in `packages/ui/package.json`. Take names, props and defaults from the file that the subpath's `nyte-source` entry names in `packages/ui/src`. Take every member of a union from its exported type.
 7. **Trust the installed Base UI types second.** Read the installed `@base-ui/react` types when the ui source doesn't answer the question.
 9. **Trust existing pages last.** Every recorded defect came from trusting an existing page over the source.
-10. **Check usage only in the app.** Call sites in `packages/app/src` confirm real usage. They never decide what a page says. Don't cite desktop call sites, because the desktop barely imports ui.
+10. **Check usage only in the app.** Call sites in `apps/app/src` confirm real usage. They never decide what a page says. Don't cite desktop call sites, because the desktop barely imports ui.
 11. **Write snippets in the repo's code style,** from the root `AGENTS.md`.
 12. **Never import a name the subpath doesn't export.** Check the subpath's `exports` entry and its source file before writing an import.
 13. **Don't copy a claim from a neighbouring page.** Check each claim against the source, even when other pages repeat it. For example, `StyledProps` keeps Base UI's types, so `className` and `style` accept functions of state as well as plain values.
@@ -53,15 +53,15 @@ Rule numbers are stable ids that other skills and reviews cite. A removed rule l
 28. **Never introduce an example that the page doesn't show.**
 29. **Leave the internals out.** No repo paths, generator commands, implementation history or roadmap. Keep any limit the caller hits.
 30. **Follow the house style.** Sentence-case headings and straight quotes. No em dashes. No colon joining two clauses. Cut any sentence that could appear unchanged in another project's docs.
-31. **Use only registered MDX components,** the ones in `services/web/src/components/mdx.tsx`.
+31. **Use only registered MDX components,** the ones in `apps/web/src/components/mdx.tsx`.
 
 ## Before reporting done
 
-32. **Check snippets by hand.** `pnpm --dir services/web typecheck` skips MDX and passes with a broken snippet. Check that every imported name is exported by its subpath. Check that every union in a props table is complete.
+32. **Check snippets by hand.** `pnpm --dir apps/web typecheck` skips MDX and passes with a broken snippet. Check that every imported name is exported by its subpath. Check that every union in a props table is complete.
 33. **Run the typecheck and the format check.**
 
     ```sh
-    pnpm --dir services/web typecheck
+    pnpm --dir apps/web typecheck
     pnpm format
     ```
 

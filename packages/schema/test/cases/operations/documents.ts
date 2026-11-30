@@ -14,6 +14,11 @@ export const documentOperations = {
     { kind: "missing" },
   ),
   "documents.bytes input": operation(OPERATIONS["documents.bytes"].input, { path: "/a.png" }, {}),
+  "documents.bytes range input": operation(
+    OPERATIONS["documents.bytes"].input,
+    { path: "/a.mp4", range: { offset: 4096, length: 512 } },
+    { path: "/a.mp4", range: { offset: -1 } },
+  ),
   "documents.bytes output": operation(
     OPERATIONS["documents.bytes"].output,
     "",

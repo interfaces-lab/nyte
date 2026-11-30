@@ -15,7 +15,7 @@ import { LANGUAGE_OPERATIONS } from "./language.ts";
 import { SESSION_OPERATIONS } from "./session.ts";
 import { WORKSPACE_OPERATIONS } from "./workspace.ts";
 
-export const API_REVISION = 47;
+export const API_REVISION = 49;
 
 export const API_MIN_REVISION = 45;
 
@@ -40,8 +40,9 @@ export function describeOperations(names?: readonly string[]): readonly Operatio
   const picked = names ?? Object.keys(rows);
   const unknown = picked.filter((name) => !Object.hasOwn(rows, name));
 
-  if (unknown.length > 0)
+  if (unknown.length > 0) {
     throw new SdkError("invalid", `No operation is named ${unknown.join(", ")}.`);
+  }
 
   return picked.flatMap((name) => {
     const row = rows[name];

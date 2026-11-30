@@ -4,6 +4,15 @@ import { loggedEvent } from "@nyte-ai/core/store";
 import type { LoggedRow, StoredObject, StoredRecord } from "@nyte-ai/core/store";
 
 export function prefixEnd(prefix: string): string | null {
+  const length = prefix.length;
+
+  if (length === 0) return null;
+  const lastUnit = prefix.charCodeAt(length - 1);
+
+  if (lastUnit < 0xd7_ff) {
+    return `${prefix.slice(0, -1)}${String.fromCharCode(lastUnit + 1)}`;
+  }
+
   const points = Array.from(prefix);
   const last = points.pop()?.codePointAt(0);
 

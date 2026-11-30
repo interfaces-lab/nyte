@@ -6,6 +6,7 @@ export const ICON_NAMES = [
   "agent-antigravity",
   "agent-cursor",
   "agent-devin",
+  "agent-factory",
   "agent-goose",
   "agent-junie",
   "agent-kilo",
@@ -148,6 +149,7 @@ export const ICON_NAMES = [
   "test-tube",
   "trash",
   "trending",
+  "triangle-alert",
   "typescript",
   "unarchive",
   "unpin",
@@ -164,7 +166,11 @@ export type IconName = (typeof ICON_NAMES)[number];
 
 export const FILLED_ICON_NAMES = [
   "bubble-question",
+  "circle-info",
+  "circle-x",
+  "lightbulb",
   "star",
+  "triangle-alert",
   "warning",
 ] as const satisfies readonly IconName[];
 

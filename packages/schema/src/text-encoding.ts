@@ -17,6 +17,8 @@ const WINDOWS_1252_BYTES = new Map(WINDOWS_1252_HIGH.map((unit, index) => [unit,
 
 const CHUNK = 0x20_00;
 
+const UTF8_FATAL = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
 /**
  * Reads bytes as text the way an editor would: UTF-16 by its byte order mark, then UTF-8, then Windows-1252, which
  * reads any bytes back exactly. Null bytes, or an odd-length UTF-16 file, mean the file isn't text.
@@ -47,7 +49,7 @@ export function decodeTextFile(
 
   try {
     return {
-      contents: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
+      contents: UTF8_FATAL.decode(bytes),
       encoding: "utf8",
     };
   } catch {

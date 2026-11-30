@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ESNext"],
+    "resolveJsonModule": true,
+    "jsx": "preserve",
+    "jsxImportSource": "@opentui/solid"
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "dev/**/*.ts",
+    "dev/**/*.tsx",
+    "test/**/*.ts",
+    "test/**/*.tsx",
+    "qa/**/*.ts",
+    "scripts/**/*.ts",
+    "bench/**/*.ts",
+    "bench/**/*.tsx"
+  ]
+}

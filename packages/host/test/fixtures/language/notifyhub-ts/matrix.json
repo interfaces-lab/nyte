@@ -7,6 +7,10 @@
     "extension": "vscode.typescript-language-features",
     "source": "https://github.com/microsoft/vscode/blob/main/extensions/typescript-language-features/src/languageProvider.ts"
   },
+  "packages": {
+    "lock": "packages.lock.json",
+    "bins": {}
+  },
   "features": {
     "completion": {
       "probes": [

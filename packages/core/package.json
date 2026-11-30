@@ -1,18 +1,7 @@
 {
   "name": "@nyte-ai/core",
   "version": "0.3.2",
-  "private": false,
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/interfaces-lab/nyte.git",
-    "directory": "packages/core"
-  },
-  "files": [
-    "dist",
-    "LICENSE",
-    "THIRD-PARTY-NOTICES.md"
-  ],
+  "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -22,41 +11,10 @@
     "./testing": "./src/testing.ts",
     "./usage": "./src/util/usage.ts"
   },
-  "publishConfig": {
-    "exports": {
-      ".": {
-        "types": "./dist/src/index.d.ts",
-        "import": "./dist/src/index.js"
-      },
-      "./client": {
-        "types": "./dist/src/client.d.ts",
-        "import": "./dist/src/client.js"
-      },
-      "./server": {
-        "types": "./dist/src/server.d.ts",
-        "import": "./dist/src/server.js"
-      },
-      "./store": {
-        "types": "./dist/src/store.d.ts",
-        "import": "./dist/src/store.js"
-      },
-      "./testing": {
-        "types": "./dist/src/testing.d.ts",
-        "import": "./dist/src/testing.js"
-      },
-      "./usage": {
-        "types": "./dist/src/util/usage.d.ts",
-        "import": "./dist/src/util/usage.js"
-      }
-    },
-    "access": "public",
-    "provenance": true
-  },
   "scripts": {
     "clean": "rm -rf node_modules .turbo",
-    "typecheck": "node ../../node_modules/@typescript/native/bin/tsc --noEmit",
-    "test": "vitest --run",
-    "build:package": "bun ../../scripts/sdk-packages.mjs build core"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest --run"
   },
   "dependencies": {
     "@nyte-ai/ai": "workspace:*",

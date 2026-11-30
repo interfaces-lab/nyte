@@ -1,7 +1,7 @@
 import { defineConfig } from "oxlint";
 import type { OxlintOverride } from "oxlint";
 
-import { nyteRules } from "./scripts/oxlint/nyte-rules.ts";
+import { moduleMockProperties, nyteRules } from "./scripts/oxlint/nyte-rules.ts";
 
 const rendererCoreImports = [
   {
@@ -11,6 +11,11 @@ const rendererCoreImports = [
       "The renderer takes only types from @nyte-ai/core. Runtime values come from @nyte-ai/sdk and @nyte-ai/schema.",
   },
 ];
+
+const clientHostImports = {
+  group: ["@nyte-ai/host", "@nyte-ai/host/**"],
+  message: "Client code never imports @nyte-ai/host. Reach the host through @nyte-ai/sdk/client.",
+};
 
 const compilerMemoImport = {
   name: "react",
@@ -85,6 +90,16 @@ const reflectGlobal = {
     "Use typed property access or direct invocation. Suppress this rule only for genuine reflection.",
 };
 
+const uiSource = [
+  "apps/app/src/**",
+  "apps/desktop/src/renderer/**",
+  "packages/ui/src/**",
+  "packages/canvas/src/**",
+  "packages/lab/src/**",
+];
+
+const testFiles = ["**/*.test.{ts,tsx}", "**/*.browser-test.tsx", "**/test/**", "**/e2e/**"];
+
 const canvasKitImport = {
   name: "nyte/canvas",
   message: "nyte/canvas only resolves in the canvas runtime. Import it only from *.view.tsx files.",
@@ -94,7 +109,6 @@ export default defineConfig({
   ignorePatterns: [
     "output/**",
     ".agents/**",
-    "scripts/oxlint/anti-slop/**",
     "scripts/oxlint/landmines/**",
     "**/worker-configuration.d.ts",
     "**/routeTree.gen.ts",
@@ -115,10 +129,10 @@ export default defineConfig({
     "vitest",
   ],
   jsPlugins: [
-    "./packages/app/lint/design-scale.js",
-    "./packages/app/lint/interactions.js",
-    "./packages/app/lint/restyle.js",
-    "./scripts/oxlint/anti-slop/index.ts",
+    "./apps/app/lint/composition.js",
+    "./apps/app/lint/design-scale.js",
+    "./apps/app/lint/interactions.js",
+    "./apps/app/lint/restyle.js",
     "./scripts/oxlint/landmines/style.ts",
     "./scripts/oxlint/landmines/testing.ts",
     "./scripts/oxlint/nyte-code/index.ts",
@@ -137,7 +151,7 @@ export default defineConfig({
       "error",
       { paths: runtimeLoadImports, patterns: uiLibraryImports },
     ],
-    "react/todo": "warn",
+    "react/todo": "error",
   },
   options: {
     typeAware: true,
@@ -150,22 +164,35 @@ export default defineConfig({
   },
   overrides: [
     {
-      files: ["services/web/**"],
+      files: ["apps/web/**"],
       jsPlugins: ["@shadcn/lint"],
       rules: {
         "shadcn/no-unknown-classes": [
-          "warn",
+          "error",
           { allow: ["doc", "doc-*", "docs-*", "cloud-*", "design", "design-*"] },
         ],
-        "shadcn/no-arbitrary-values": "warn",
-        "shadcn/no-raw-colors": "warn",
-        "shadcn/no-inline-styles": "warn",
-        "shadcn/require-static-classes": "warn",
-        "shadcn/no-restyle": ["warn", { allow: ["layout"] }],
+        "shadcn/no-arbitrary-values": ["error", { allow: ["layout"] }],
+        "shadcn/no-raw-colors": "error",
+        "nyte-composition/complete-composition": "error",
+        "shadcn/no-inline-styles": "error",
+        "shadcn/require-static-classes": "error",
+        "shadcn/no-restyle": [
+          "error",
+          {
+            allow: ["layout"],
+            contracts: [
+              { pattern: "^Input$", allow: ["layout", "typography"] },
+              {
+                pattern: "^(MenuTrigger|popoverPartsTrigger|SliderRoot)$",
+                allow: ["layout", "color", "typography", "spacing", "shape", "effects", "motion"],
+              },
+            ],
+          },
+        ],
       },
     },
     {
-      files: ["services/web/src/routes/opengraph-image[.]png.tsx", "services/web/src/routes/og/**"],
+      files: ["apps/web/src/routes/opengraph-image*", "apps/web/src/routes/og/**"],
       rules: { "shadcn/no-inline-styles": "off" },
     },
     {
@@ -176,29 +203,8 @@ export default defineConfig({
       },
     },
     {
-      files: ["packages/**", "services/**", "scripts/**"],
-      excludeFiles: ["scripts/oxlint/**", "packages/ai/**"],
-      rules: {
-        "anti-slop/no-array-filter-map": "warn",
-        "anti-slop/no-reduce-accumulator-copy": "warn",
-        "anti-slop/no-conditional-empty-object-spread": "warn",
-        "anti-slop/no-known-value-widening": "warn",
-        "anti-slop/no-module-mocking": "warn",
-        "anti-slop/no-object-parameters": "warn",
-        "anti-slop/no-reflect-apply": "warn",
-        "anti-slop/no-reflect-get": "warn",
-        "anti-slop/no-runtime-typeof": "warn",
-        "anti-slop/no-shape-in-symbol-names": "warn",
-        "anti-slop/no-unknown-parameters": "warn",
-        "anti-slop/no-unknown-returns": "warn",
-        "anti-slop/no-unknown-type-aliases": "warn",
-        "anti-slop/no-unsafe-dictionary-type": "warn",
-        "anti-slop/require-readable-spacing": "warn",
-      },
-    },
-    {
-      files: ["**/*.test.{ts,tsx}", "**/*.browser-test.tsx", "**/test/**", "**/e2e/**"],
-      rules: { "typescript/no-non-null-assertion": "off" },
+      files: testFiles,
+      rules: { "typescript/no-non-null-assertion": "off", "nyte-code/no-direct-effect": "off" },
     },
     {
       files: ["**/*.{js,mjs,cjs,jsx}"],
@@ -212,19 +218,17 @@ export default defineConfig({
         "**/design-sample/**",
         "scripts/oxlint/**",
         "scripts/release-guard.mjs",
-        "packages/app/src/lib/deferred-urls.ts",
+        "apps/app/src/lib/deferred-urls.ts",
         "packages/canvas/test/probes/**",
         "packages/examples/**",
-        "packages/ios/src/app/**",
+        "apps/ios/src/app/**",
         "packages/plugin/src/**",
-        "packages/tui/src/{codemode-wasm,docs-files,photon-wasm}.ts",
-        "services/connect-broker/src/index.ts",
-        "services/metrics/src/index.ts",
+        "apps/tui/src/{codemode-wasm,docs-files,photon-wasm}.ts",
       ],
       rules: { "import/no-default-export": "off" },
     },
     {
-      files: ["packages/tui/src/**/*.tsx"],
+      files: ["apps/tui/src/**/*.tsx"],
       rules: {
         "react/refs": "off",
         "react/immutability": "off",
@@ -232,14 +236,14 @@ export default defineConfig({
       },
     },
     {
-      files: ["packages/app/e2e/**", "packages/desktop/e2e/**"],
+      files: ["apps/app/e2e/**", "apps/desktop/e2e/**"],
       rules: {
         "react/rules-of-hooks": "off",
       },
     },
     {
-      files: ["packages/desktop/e2e/**"],
-      excludeFiles: ["packages/desktop/e2e/window-capture.ts"],
+      files: ["apps/desktop/e2e/**"],
+      excludeFiles: ["apps/desktop/e2e/window-capture.ts"],
       rules: {
         "eslint/no-restricted-properties": [
           "error",
@@ -253,7 +257,7 @@ export default defineConfig({
       },
     },
     {
-      files: ["packages/tui/**", "packages/plugin/**"],
+      files: ["apps/tui/**", "packages/plugin/**"],
       rules: {
         "eslint/no-shadow": "error",
         "eslint/no-underscore-dangle": ["error", { allow: ["_exhaustive"] }],
@@ -299,21 +303,17 @@ export default defineConfig({
       },
     },
     {
-      files: ["**/*.test.{ts,tsx}", "**/*.browser-test.tsx", "**/e2e/**", "**/test/**"],
-      rules: {
-        "nyte-code/no-direct-effect": "off",
-      },
-    },
-    {
       files: ["packages/schema/src/model/model.ts"],
       rules: {
         "typescript/no-redundant-type-constituents": "off",
       },
     },
-    {
-      files: ["packages/app/src/**/*.{ts,tsx}", "packages/desktop/src/renderer/**/*.{ts,tsx}"],
+    ...[
+      { files: ["apps/app/src/**/*.{ts,tsx}"], corePaths: [] },
+      { files: ["apps/desktop/src/renderer/**/*.{ts,tsx}"], corePaths: rendererCoreImports },
+    ].map(({ files, corePaths }): OxlintOverride => ({
+      files,
       rules: {
-        "react/todo": "error",
         "react/forbid-elements": [
           "error",
           { forbid: [{ element: "button", message: buttonLibraryMessage }] },
@@ -321,63 +321,36 @@ export default defineConfig({
         "eslint/no-restricted-imports": [
           "error",
           {
-            paths: [...rendererCoreImports, compilerMemoImport, ...runtimeLoadImports],
-            patterns: [...uiLibraryImports, ...conceptFolderImports],
+            paths: [...corePaths, compilerMemoImport, ...runtimeLoadImports],
+            patterns: [...uiLibraryImports, ...conceptFolderImports, clientHostImports],
           },
+        ],
+      },
+    })),
+    {
+      files: ["apps/ios/src/**/*.{ts,tsx}"],
+      rules: {
+        "eslint/no-restricted-imports": [
+          "error",
+          { paths: [compilerMemoImport, ...runtimeLoadImports], patterns: uiLibraryImports },
         ],
       },
     },
     {
-      files: [
-        "packages/app/src/**/*.{ts,tsx}",
-        "packages/ui/src/**/*.{ts,tsx}",
-        "packages/lab/src/**/*.{ts,tsx}",
-      ],
+      files: uiSource,
+      excludeFiles: ["packages/ui/src/styles/**"],
       rules: {
         "nyte-design/control-size": "error",
         "nyte-design/touch-in-tokens": "error",
-      },
-    },
-    {
-      files: [
-        "packages/app/src/**/*.{ts,tsx}",
-        "packages/desktop/src/renderer/**/*.{ts,tsx}",
-        "packages/ui/src/**/*.{ts,tsx}",
-        "packages/canvas/src/**/*.{ts,tsx}",
-      ],
-      excludeFiles: ["packages/ui/src/styles/**"],
-      rules: {
         "nyte-design/spacing-scale": "error",
         "nyte-design/size-grid": "error",
         "nyte-design/no-raw-colors": "error",
         "nyte-design/no-raw-font-weight": "error",
         "nyte-design/guarded-hover": "error",
         "nyte-design/logical-properties": "error",
-      },
-    },
-    {
-      files: [
-        "packages/app/src/**/*.{ts,tsx}",
-        "packages/ui/src/**/*.{ts,tsx}",
-        "packages/lab/src/**/*.{ts,tsx}",
-      ],
-      excludeFiles: ["packages/ui/src/styles/**"],
-      rules: { "nyte-design/no-light-dark-outside-tokens": "error" },
-    },
-    {
-      files: [
-        "packages/app/src/**/*.{ts,tsx}",
-        "packages/desktop/src/renderer/**/*.{ts,tsx}",
-        "packages/ui/src/**/*.{ts,tsx}",
-        "packages/canvas/src/**/*.{ts,tsx}",
-        "packages/lab/src/**/*.{ts,tsx}",
-      ],
-      excludeFiles: ["packages/ui/src/styles/**", "packages/app/src/theme/vscode-theme.ts"],
-      rules: { "nyte-design/no-faded-ink": "error", "nyte-design/disabled-ink": "error" },
-    },
-    {
-      files: ["packages/app/src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"],
-      rules: {
+        "nyte-design/no-light-dark-outside-tokens": "error",
+        "nyte-design/no-faded-ink": "error",
+        "nyte-design/disabled-ink": "error",
         "nyte-interactions/no-clickable-non-control": "error",
         "nyte-interactions/drag-only-touch-action": "error",
         "nyte-interactions/restore-popup-focus": "error",
@@ -385,62 +358,51 @@ export default defineConfig({
         "nyte-interactions/no-disabled-caption": "error",
         "nyte-interactions/title-case-control-label": "error",
         "nyte-interactions/no-stacked-fills": "error",
+        "nyte-composition/complete-composition": "error",
       },
     },
     {
-      files: [
-        "packages/app/src/**/*.{ts,tsx}",
-        "packages/lab/src/**/*.{ts,tsx}",
-        "packages/canvas/src/**/*.{ts,tsx}",
-      ],
+      files: uiSource,
+      excludeFiles: ["packages/ui/**"],
       rules: { "nyte-restyle/no-restyle": "error" },
     },
     {
       files: [
-        "packages/app/**/*.{ts,tsx}",
+        "apps/app/**/*.{ts,tsx}",
         "packages/ui/**/*.{ts,tsx}",
         "packages/lab/**/*.{ts,tsx}",
-        "packages/ios/**/*.{ts,tsx}",
+        "apps/ios/**/*.{ts,tsx}",
       ],
       rules: { "nyte-interactions/named-stylex-imports": "error" },
     },
     {
-      files: ["packages/ios/src/**/*.{ts,tsx}"],
+      files: ["apps/ios/src/**/*.{ts,tsx}"],
       rules: {
         "nyte-interactions/accessible-pressable": "error",
         "nyte-interactions/specific-confirm-label": "error",
       },
     },
     {
-      files: ["packages/app/src/**/*.test.{ts,tsx}"],
+      files: ["apps/app/src/**/*.test.{ts,tsx}"],
       rules: {
         "eslint/no-restricted-imports": ["error", { patterns: uiLibraryImports }],
       },
     },
     {
-      files: ["packages/app/src/**/*.browser-test.tsx"],
+      files: ["apps/app/src/**/*.browser-test.tsx"],
       rules: {
         "react/forbid-elements": "off",
         "nyte-interactions/no-clickable-non-control": "off",
       },
     },
     {
-      files: ["packages/app/src/environments/pairing-code.tsx"],
-      rules: {
-        "nyte-design/no-raw-colors": "off",
-      },
-    },
-    {
       files: ["packages/ui/**"],
-      rules: {
-        "eslint/no-restricted-imports": "off",
-      },
+      excludeFiles: ["packages/ui/src/**"],
+      rules: { "eslint/no-restricted-imports": "off" },
     },
     {
-      files: ["packages/host/src/local/process/jobs.ts"],
-      rules: {
-        "eslint/no-restricted-imports": ["error", { patterns: uiLibraryImports }],
-      },
+      files: ["packages/ui/src/**"],
+      rules: { "eslint/no-restricted-imports": ["error", { paths: runtimeLoadImports }] },
     },
     {
       files: ["packages/plugin/src/**"],
@@ -465,13 +427,13 @@ export default defineConfig({
       files: ["packages/lab/src/**/*.{ts,tsx}"],
       excludeFiles: ["packages/lab/src/shell/**"],
       rules: {
-        "nyte-design/no-raw-colors": "error",
         "eslint/no-restricted-imports": [
           "error",
           { paths: [...runtimeLoadImports, ...labShellImports], patterns: uiLibraryImports },
         ],
         "eslint/no-restricted-properties": [
           "error",
+          ...moduleMockProperties,
           {
             object: "document",
             property: "documentElement",
@@ -486,7 +448,7 @@ export default defineConfig({
       rules: { "nyte-design/no-raw-colors": "off" },
     },
     ...desktopProcessFolders.map(({ folder, forbidden }): OxlintOverride => ({
-      files: [`packages/desktop/src/${folder}/**`],
+      files: [`apps/desktop/src/${folder}/**`],
       rules: {
         "eslint/no-restricted-imports": [
           "error",

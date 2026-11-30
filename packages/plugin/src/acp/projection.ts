@@ -68,7 +68,12 @@ export function emptyMessage(model: Model<Api>): AssistantMessage {
 
 export function mirrorClass(args: MirrorArguments): ToolClass {
   const path = args.paths[0];
-  const shell = args.input.command;
+
+  const shell =
+    args.input.command ??
+    args.input.CommandLine ??
+    args.input.command_line ??
+    args.input.commandLine;
 
   switch (args.kind) {
     case "read":

@@ -20,7 +20,13 @@ export class UsageScanWorker implements UsageScanReader {
     { resolve: (scan: UsageScan) => void; reject: (cause: unknown) => void }
   >();
 
-  constructor(home: string, entry: string | URL) {
+  constructor(
+    home: string,
+    entry: string | URL = new URL(
+      import.meta.url.endsWith(".ts") ? "./worker.ts" : "./worker.js",
+      import.meta.url,
+    ),
+  ) {
     this.home = home;
     this.entry = entry;
   }

@@ -179,8 +179,7 @@ function scheduleSessionWebSocketExpiry(
     if (entry.busy) return;
     closeWebSocketSilently(entry.socket, 1000, "idle_timeout");
     forgetEntry(sessionId, accountId, entry);
-  }, SESSION_WEBSOCKET_CACHE_TTL_MS);
-  entry.idleTimer.unref?.();
+  }, SESSION_WEBSOCKET_CACHE_TTL_MS).unref();
 }
 
 function openWebSocket(

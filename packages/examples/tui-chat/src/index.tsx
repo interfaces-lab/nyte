@@ -1,7 +1,6 @@
 import { isPart, text, tool } from "@nyte-ai/plugin/client";
-import { sdk } from "@nyte-ai/sdk";
 import type { Message, Session } from "@nyte-ai/sdk";
-import { connect, createSendJournal } from "@nyte-ai/sdk/client";
+import { connect } from "@nyte-ai/sdk/client";
 import type { HeadView } from "@nyte-ai/sdk/client";
 import { createCliRenderer } from "@opentui/core";
 import type { ThemeMode } from "@opentui/core";
@@ -24,22 +23,9 @@ renderer.on("theme_mode", (mode: ThemeMode) => setThemeMode(mode));
 
 const palette = () => PALETTES[themeMode()];
 
-const host = await sdk.open();
-
-const token = crypto.randomUUID();
-
-const listener = await host.listen({
-  transport: { kind: "http" },
-  auth: { kind: "token", token },
-});
-
-if (listener.address === null) throw new Error("The host isn't listening.");
-
 const connection = await connect({
-  url: listener.address,
-  credentials: { kind: "token", token },
+  url: process.env.NYTE_URL ?? "http://127.0.0.1:7420",
   client: { kind: "tui", name: "tui-chat", version: "0.0.0" },
-  journal: createSendJournal(),
 });
 
 const [session, setSession] = createSignal<Session | null>(null);
@@ -53,7 +39,7 @@ const [error, setError] = createSignal<string | null>(null);
 async function start(content: string): Promise<void> {
   setStarting(true);
 
-  const started = await host.sessions.start({ content }).finally(() => setStarting(false));
+  const started = await connection.sessions.start({ content }).finally(() => setStarting(false));
 
   setSession(started.session);
   const chat = connection.chat(started.session.id);
@@ -102,8 +88,7 @@ function App() {
 
   useKeyboard((key) => {
     if (key.ctrl && key.name === "c") {
-      void connection.close();
-      void host.close().finally(() => renderer.destroy());
+      void connection.close().finally(() => renderer.destroy());
     }
 
     if (key.name === "escape" && busy()) void session()?.stop();

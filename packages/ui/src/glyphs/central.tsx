@@ -67,7 +67,9 @@ import {
   IconDraft,
   IconEraserSimple,
   IconExpand45,
+  IconExclamationTriangle,
   IconEyeOpen,
+  IconFactory,
   IconFileText,
   IconFolder1,
   IconFolderAddRight,
@@ -154,6 +156,10 @@ import {
 import {
   IconBell2ActiveDefault,
   IconBubbleQuestionDefault,
+  IconCircleInfo as IconCircleInfoFilled,
+  IconCircleX as IconCircleXFilled,
+  IconExclamationTriangle as IconExclamationTriangleFilled,
+  IconLightBulb as IconLightBulbFilled,
   IconStarDefault,
 } from "central-icons-filled";
 
@@ -226,6 +232,7 @@ export const GLYPHS = {
   "agent-antigravity": IconAntigravity,
   "agent-cursor": IconCursor,
   "agent-devin": IconDevin,
+  "agent-factory": IconFactory,
   "agent-goose": IconGoose,
   "agent-junie": IconJetbrains,
   "agent-kilo": IconKilo,
@@ -368,6 +375,7 @@ export const GLYPHS = {
   "test-tube": IconTestTube,
   trash: IconTrashCan,
   trending: IconTrending4,
+  "triangle-alert": IconExclamationTriangle,
   typescript: IconTypescript,
   unarchive: IconUnarchiv,
   unpin: IconUnpin,
@@ -382,6 +390,10 @@ export const GLYPHS = {
 
 export const FILLED_GLYPHS = {
   "bubble-question": IconBubbleQuestionDefault,
+  "circle-info": IconCircleInfoFilled,
+  "circle-x": IconCircleXFilled,
+  lightbulb: IconLightBulbFilled,
   star: IconStarDefault,
+  "triangle-alert": IconExclamationTriangleFilled,
   warning: IconBell2ActiveDefault,
 } satisfies Readonly<Record<FilledIconName, Glyph>>;

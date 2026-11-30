@@ -134,8 +134,6 @@ jobs:
     timeout-minutes: 20
     env:
       RELEASE_VERSION: ${{ needs.version.outputs.version }}
-      VITE_NYTE_CONNECT_ORIGIN: ${{ vars.NYTE_CONNECT_ORIGIN }}
-      VITE_NYTE_CLERK_PUBLISHABLE_KEY: ${{ vars.NYTE_CLERK_PUBLISHABLE_KEY }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -148,14 +146,6 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ needs.version.outputs.bun }}
-      - name: Check account configuration
-        env:
-          NYTE_CLERK_FRONTEND_API_HOST: ${{ vars.NYTE_CLERK_FRONTEND_API_HOST }}
-        run: |
-          if [[ -z "$VITE_NYTE_CONNECT_ORIGIN" || -z "$VITE_NYTE_CLERK_PUBLISHABLE_KEY" || -z "$NYTE_CLERK_FRONTEND_API_HOST" ]]; then
-            echo "Account repository variables are incomplete; the build would ship without Nyte account sign-in." >&2
-            exit 1
-          fi
       - run: pnpm install --frozen-lockfile
       - name: Verify release versions
         run: node scripts/release-version.mjs prepare "$RELEASE_VERSION" --check
@@ -174,7 +164,7 @@ jobs:
             fi
           done
       - name: Build portable desktop assets
-        run: node packages/desktop/scripts/assets.mjs build "$RUNNER_TEMP/desktop-assets"
+        run: node apps/desktop/scripts/assets.mjs build "$RUNNER_TEMP/desktop-assets"
       - uses: actions/upload-artifact@v7
         with:
           name: build-assets
@@ -190,8 +180,6 @@ jobs:
     timeout-minutes: 75
     env:
       NYTE_RELEASE_VERSION: ${{ needs.version.outputs.version }}
-      VITE_NYTE_CONNECT_ORIGIN: ${{ vars.NYTE_CONNECT_ORIGIN }}
-      VITE_NYTE_CLERK_PUBLISHABLE_KEY: ${{ vars.NYTE_CLERK_PUBLISHABLE_KEY }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -203,8 +191,8 @@ jobs:
           cache: pnpm
       - uses: actions/setup-go@v7
         with:
-          go-version-file: packages/tailnet/go.mod
-          cache-dependency-path: packages/tailnet/go.sum
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ needs.version.outputs.bun }}
@@ -213,19 +201,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ripgrep xvfb
-          pnpm --dir packages/app exec playwright install-deps chromium
+          pnpm --dir apps/app exec playwright install-deps chromium
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
       - run: |
-          pnpm sdk:check
           pnpm format
           pnpm lint
           pnpm typecheck
           pnpm build
           xvfb-run --auto-servernum pnpm exec turbo run test --concurrency=3 --continue
-          pnpm sdk:pack
-          pnpm sdk:verify
 
   tui:
     needs: [version, assets]
@@ -241,8 +226,6 @@ jobs:
     timeout-minutes: 45
     env:
       NYTE_RELEASE_VERSION: ${{ needs.version.outputs.version }}
-      NYTE_CONNECT_ORIGIN: ${{ vars.NYTE_CONNECT_ORIGIN }}
-      NYTE_METRICS_ORIGIN: ${{ vars.NYTE_METRICS_ORIGIN }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -254,14 +237,14 @@ jobs:
           cache: ${{ runner.os != 'macOS' && 'pnpm' || '' }}
       - uses: actions/setup-go@v7
         with:
-          go-version-file: packages/tailnet/go.mod
-          cache-dependency-path: packages/tailnet/go.sum
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ needs.version.outputs.bun }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:tui
-      - name: Sign and notarize nyte and nyte-tailnet
+      - name: Sign and notarize nyte
         if: matrix.target == 'darwin-arm64'
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -280,20 +263,18 @@ jobs:
           security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -P "$CSC_KEY_PASSWORD" -f pkcs12 -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-          codesign --force --sign "Developer ID Application" --keychain "$keychain" --options runtime --timestamp --entitlements packages/tui/entitlements.plist packages/tui/dist/nyte
-          codesign --force --sign "Developer ID Application" --keychain "$keychain" --options runtime --timestamp packages/tui/dist/nyte-tailnet
-          codesign --verify --strict --verbose=2 packages/tui/dist/nyte
-          codesign --verify --strict --verbose=2 packages/tui/dist/nyte-tailnet
+          codesign --force --sign "Developer ID Application" --keychain "$keychain" --options runtime --timestamp --entitlements apps/tui/entitlements.plist apps/tui/dist/nyte
+          codesign --verify --strict --verbose=2 apps/tui/dist/nyte
           key="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY_ID}.p8"
           printf '%s' "$APPLE_API_KEY_CONTENT" > "$key"
           chmod 600 "$key"
           mkdir "$RUNNER_TEMP/notarize"
-          cp packages/tui/dist/nyte packages/tui/dist/nyte-tailnet "$RUNNER_TEMP/notarize/"
+          cp apps/tui/dist/nyte "$RUNNER_TEMP/notarize/"
           ditto -c -k --keepParent "$RUNNER_TEMP/notarize" "$RUNNER_TEMP/nyte.zip"
           xcrun notarytool submit "$RUNNER_TEMP/nyte.zip" --key "$key" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait --output-format json > "$RUNNER_TEMP/notarization.json"
           cat "$RUNNER_TEMP/notarization.json"
           node -e 'const { status } = require(process.argv[1]); if (status !== "Accepted") throw new Error(`Notarization ended ${status}.`);' "$RUNNER_TEMP/notarization.json"
-      - run: sh scripts/assemble-release.sh packages/tui/dist/nyte dist ${{ matrix.target }}
+      - run: sh scripts/assemble-release.sh apps/tui/dist/nyte dist ${{ matrix.target }}
       - uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/*.tar.gz
@@ -315,17 +296,10 @@ jobs:
     timeout-minutes: 60
     env:
       NYTE_RELEASE_VERSION: ${{ needs.version.outputs.version }}
-      NYTE_CONNECT_ORIGIN: ${{ vars.NYTE_CONNECT_ORIGIN }}
-      NYTE_METRICS_ORIGIN: ${{ vars.NYTE_METRICS_ORIGIN }}
       CSC_LINK: ${{ matrix.target == 'darwin-arm64' && secrets.CSC_LINK || '' }}
       CSC_KEY_PASSWORD: ${{ matrix.target == 'darwin-arm64' && secrets.CSC_KEY_PASSWORD || '' }}
       APPLE_API_KEY_ID: ${{ matrix.target == 'darwin-arm64' && secrets.APPLE_API_KEY_ID || '' }}
       APPLE_API_ISSUER: ${{ matrix.target == 'darwin-arm64' && secrets.APPLE_API_ISSUER || '' }}
-      MAIN_VITE_NYTE_CONNECT_ORIGIN: ${{ vars.NYTE_CONNECT_ORIGIN }}
-      MAIN_VITE_NYTE_CLERK_PUBLISHABLE_KEY: ${{ vars.NYTE_CLERK_PUBLISHABLE_KEY }}
-      MAIN_VITE_NYTE_CLERK_FRONTEND_API_HOST: ${{ vars.NYTE_CLERK_FRONTEND_API_HOST }}
-      VITE_NYTE_CONNECT_ORIGIN: ${{ vars.NYTE_CONNECT_ORIGIN }}
-      VITE_NYTE_CLERK_PUBLISHABLE_KEY: ${{ vars.NYTE_CLERK_PUBLISHABLE_KEY }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -337,19 +311,12 @@ jobs:
           cache: ${{ runner.os != 'macOS' && 'pnpm' || '' }}
       - uses: actions/setup-go@v7
         with:
-          go-version-file: packages/tailnet/go.mod
-          cache-dependency-path: packages/tailnet/go.sum
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ needs.version.outputs.bun }}
       - run: pnpm install --frozen-lockfile
-      - name: Check account configuration
-        shell: bash
-        run: |
-          if [[ -z "$MAIN_VITE_NYTE_CONNECT_ORIGIN" || -z "$MAIN_VITE_NYTE_CLERK_PUBLISHABLE_KEY" || -z "$MAIN_VITE_NYTE_CLERK_FRONTEND_API_HOST" ]]; then
-            echo "Account repository variables are incomplete; the build would ship without Nyte account sign-in." >&2
-            exit 1
-          fi
       - name: Configure Apple notarization
         if: matrix.target == 'darwin-arm64'
         shell: bash
@@ -372,16 +339,16 @@ jobs:
         shell: bash
         env:
           BUDGETS: ${{ inputs.skip_verify && '--warn-budgets' || '' }}
-        run: node packages/desktop/scripts/build.mjs --assets "$RUNNER_TEMP/desktop-assets" $BUDGETS --package --publish never
+        run: node apps/desktop/scripts/build.mjs --assets "$RUNNER_TEMP/desktop-assets" $BUDGETS --package --publish never
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-${{ matrix.target }}
           path: |
-            packages/desktop/dist/*
-            !packages/desktop/dist/*-unpacked/**
-            !packages/desktop/dist/mac*/**
-            !packages/desktop/dist/builder-*.yml
-            !packages/desktop/dist/builder-debug.yml
+            apps/desktop/dist/*
+            !apps/desktop/dist/*-unpacked/**
+            !apps/desktop/dist/mac*/**
+            !apps/desktop/dist/builder-*.yml
+            !apps/desktop/dist/builder-debug.yml
           if-no-files-found: error
 
   draft:
@@ -458,25 +425,3 @@ jobs:
           else
             gh release edit "$RELEASE_TAG" --draft=false --prerelease=false --latest "${notes[@]}"
           fi
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: pnpm
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: ${{ needs.version.outputs.bun }}
-      - run: pnpm install --frozen-lockfile
-      - name: Write the release version into the packages
-        run: node scripts/release-version.mjs prepare "$RELEASE_VERSION"
-      - name: Use the bootstrap npm token
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [[ -n "$NPM_TOKEN" ]]; then
-            printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$HOME/.npmrc"
-          fi
-      - name: Publish the SDK packages
-        run: pnpm release:publish --tag "$NPM_TAG" --filter='!nyte-ai'
-      - name: Publish the launcher
-        run: pnpm release:publish --tag "$NPM_TAG" --filter=nyte-ai

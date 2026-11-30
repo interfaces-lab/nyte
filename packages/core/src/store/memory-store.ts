@@ -310,8 +310,7 @@ export function memoryStore(): Store {
       },
       log: async (session, after, limit) =>
         (logs.get(session) ?? [])
-          .filter((row) => row.seq > after)
-          .slice(0, limit)
+          .slice(Math.max(0, after), Math.max(0, after) + limit)
           .map((row) => loggedEvent(row.seq, row.at, JSON.parse(row.text))),
       tail: async (session) => tail(session),
     },
@@ -326,8 +325,7 @@ export function memoryStore(): Store {
         let events = 0;
         let bytes = 0;
 
-        for (const row of logs.get(session) ?? []) {
-          if (row.seq <= after) continue;
+        for (const row of (logs.get(session) ?? []).slice(Math.max(0, after))) {
           events += 1;
           bytes += encoder.encode(row.text).byteLength;
         }

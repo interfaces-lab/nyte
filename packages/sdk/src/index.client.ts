@@ -2,13 +2,7 @@ export { connect } from "./connect.ts";
 
 export type { ClientConnectOptions, ClientConnection } from "./connect.ts";
 
-export { createSendJournal } from "./send/journal.ts";
-
-export type { JournalStorage, RefusedSend, RefusedSends } from "./send/journal.ts";
-
-export { ticketSocket } from "./live/ticket-socket.ts";
-
-export { mediaLink } from "./live/media-link.ts";
+export type { RefusedSend, RefusedSends } from "./send/journal.ts";
 
 export { headView } from "./view/head-view.ts";
 
@@ -20,17 +14,17 @@ export type { StreamedText } from "./view/streamed-text.ts";
 
 export type { LinkState } from "./live/link.ts";
 
-export type {
-  ActionHandler,
-  OpenSocket,
-  Requester,
-  SocketRequest,
-  TextUpdate,
-} from "./live/host-connection.ts";
+export type { ActionHandler, Requester, TextUpdate } from "./live/host-connection.ts";
 
-export type { HostCredentials } from "./connection/connect.ts";
+export type { OpenWireSocket, WireSocket } from "./wire/control.ts";
+
+export { openHostSocket } from "./wire/host-socket.ts";
+
+export type { HostSocket, SocketEvent } from "./wire/host-socket.ts";
 
 export type { ClientsStore } from "./live/clients.ts";
+
+export type { ServerTailscale, TailscaleStore, TailscaleView } from "./live/tailscale.ts";
 
 export type { SessionsStore, SessionsSnapshot, SessionsWindow } from "./live/sessions.ts";
 

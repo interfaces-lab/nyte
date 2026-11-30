@@ -52,7 +52,7 @@ type FoundContext = Omit<ContextFile, "id"> & {
   readonly entry: string;
 };
 
-const SKILL_DIRECTORIES = [".nyte/skills", ".agents/skills"];
+const SKILL_DIRECTORIES = [".nyte/skills", ".agents/skills", ".gemini/skills"];
 
 export const SHARED_DOCS = ".nyte/projects/docs";
 

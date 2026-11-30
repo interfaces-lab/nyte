@@ -150,6 +150,11 @@ export function partRow(message: PartMessage, state: unknown): PartMessage {
 }
 
 export function putPart(draft: Draft, record: PartRecord): void {
+  if (!draft.parts.has(record.id)) {
+    draft.created.at.set(record.id, draft.created.next);
+    draft.created.next += 1;
+  }
+
   draft.parts.set(record.id, record);
 
   if (awaitsSettlement(record)) draft.unsettled.add(record.id);
@@ -158,6 +163,7 @@ export function putPart(draft: Draft, record: PartRecord): void {
 
 export function dropPart(draft: Draft, id: PartId): void {
   draft.parts.delete(id);
+  draft.created.at.delete(id);
   draft.unsettled.delete(id);
 }
 

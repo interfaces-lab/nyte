@@ -8,12 +8,14 @@ import type {
   SessionChange,
   SessionId,
 } from "@nyte-ai/schema";
-import { asSdkError, openSessionStore } from "@nyte-ai/protocol";
-import type { HostSocket, SessionRows, SessionStore, SocketEvent } from "@nyte-ai/protocol";
 import type { Catalogs } from "./catalogs.ts";
 import { activations, sessionChanges, sessionsChanges } from "../event-checks.ts";
 import { freshnessCell, keepRows, listenerSet, readRetries, request, sameJson } from "./store.ts";
 import type { Freshness, Join, Live } from "./store.ts";
+import { asSdkError } from "@nyte-ai/schema";
+import { openSessionStore } from "./session-store.ts";
+import type { HostSocket, SocketEvent } from "../wire/host-socket.ts";
+import type { SessionRows, SessionStore, WrittenKeys } from "./session-store.ts";
 
 type RowIn<T> = T extends ReadonlyMap<string, infer Row> ? Row : never;
 
@@ -41,23 +43,26 @@ interface Held {
   built: readonly MessageId[] | null;
 }
 
-type Table = keyof SessionRows;
+type Touched =
+  | { readonly kind: "every" }
+  | { readonly kind: "written"; readonly keys: WrittenKeys };
 
-const TABLES: readonly Table[] = [
-  "messages",
-  "turns",
-  "parts",
-  "changes",
-  "catalog",
-  "heads",
-  "settings",
-  "usage",
-  "background",
-];
+const EVERY_TABLE: Touched = { kind: "every" };
 
-const EVERY_TABLE: ReadonlySet<Table> = new Set(TABLES);
-
-const NO_TABLE: ReadonlySet<Table> = new Set();
+const NO_TABLE: Touched = {
+  kind: "written",
+  keys: {
+    messages: undefined,
+    turns: undefined,
+    parts: undefined,
+    changes: undefined,
+    catalog: undefined,
+    heads: undefined,
+    settings: undefined,
+    usage: undefined,
+    background: undefined,
+  },
+};
 
 const EMPTY_CATALOG: SessionCatalogView = {
   commands: [],
@@ -89,7 +94,7 @@ export function openHeadStore(
     if (freshness.stale(error)) listeners.notify();
   };
 
-  const settle = (live: HostSocket, current: Held, touched: ReadonlySet<Table>): void => {
+  const settle = (live: HostSocket, current: Held, touched: Touched): void => {
     if (current.store.stale) {
       stale(null);
       void read(live);
@@ -206,8 +211,7 @@ export function openHeadStore(
       return;
     }
 
-    held.store.apply(event);
-    settle(live, held, new Set(TABLES.filter((table) => event.tables[table] !== undefined)));
+    settle(live, held, { kind: "written", keys: held.store.apply(event) });
   };
 
   const leave = join(`session/${input.session}`, {
@@ -246,7 +250,7 @@ function rebuild(
   current: Held,
   previous: HeadSnapshot | null,
   catalog: SessionCatalogView,
-  touched: ReadonlySet<Table>,
+  touched: Touched,
 ): HeadSnapshot {
   const source = current.store.snapshot();
   const rows = keepTables(source.rows, previous?.rows, touched);
@@ -280,14 +284,18 @@ function rebuild(
 function keepTables(
   source: SessionRows,
   previous: HeadRows | undefined,
-  touched: ReadonlySet<Table>,
+  touched: Touched,
 ): HeadRows {
   const keep = <Row>(
-    table: Table,
+    table: keyof SessionRows,
     rows: ReadonlyMap<string, Row>,
     held: ReadonlyMap<string, Row> | undefined,
-  ): ReadonlyMap<string, Row> =>
-    held !== undefined && !touched.has(table) ? held : keepRows(rows, held);
+  ): ReadonlyMap<string, Row> => {
+    if (touched.kind === "every" || held === undefined) return keepRows(rows, held);
+    const written = touched.keys[table];
+
+    return written === undefined ? held : keepRows(rows, held, written);
+  };
 
   const next: HeadRows = {
     messages: keep("messages", source.messages, previous?.messages),

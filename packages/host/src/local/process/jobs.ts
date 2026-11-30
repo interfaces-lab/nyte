@@ -1,8 +1,6 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess, SpawnOptions } from "node:child_process";
-import { createRequire } from "node:module";
 import { basename, isAbsolute, resolve } from "node:path";
-import type { IPty, IPtyForkOptions } from "@lydell/node-pty";
 import { asId, SdkError } from "@nyte-ai/schema";
 import type { JobEnd, OutputFrame, RequestOptions } from "@nyte-ai/schema";
 import {
@@ -18,8 +16,29 @@ import { findExecutable, killTree, run, spawnCommand } from "./command.ts";
 import { identifyProcess } from "./machine.ts";
 import { prepareShellIntegration } from "./shell-integration/index.ts";
 
-interface PtyModule {
-  spawn(file: string, args: string[] | string, options: IPtyForkOptions): IPty;
+export interface Pty {
+  readonly pid: number;
+  onData(listener: (text: string) => void): void;
+  onExit(listener: (exit: { readonly exitCode: number; readonly signal?: number }) => void): void;
+  write(data: Uint8Array): void | Promise<void>;
+  resize(columns: number, rows: number): void;
+  kill(signal?: string): void;
+  pause(): void;
+  resume(): void;
+}
+
+export interface PtyModule {
+  spawn(
+    file: string,
+    args: readonly string[],
+    options: {
+      readonly name: string;
+      readonly cols: number;
+      readonly rows: number;
+      readonly cwd: string;
+      readonly env: NodeJS.ProcessEnv;
+    },
+  ): Pty | Promise<Pty>;
 }
 
 interface Driver {
@@ -48,12 +67,17 @@ export function localExec(
   options?: {
     readonly shell?: () => string | null;
     readonly signal?: AbortSignal;
-    readonly loadPty?: () => unknown;
+    readonly pty?: PtyModule;
   },
 ): ExecutionEnv["exec"] {
   const readers = new Set<() => void>();
-  const custom = options?.loadPty;
-  const load = custom === undefined ? loadPty : () => ptyFrom(custom);
+  const ptys = options?.pty;
+
+  const load = (): PtyModule => {
+    if (ptys === undefined) throw new SdkError("unavailable", "Terminals need the Nyte server.");
+
+    return ptys;
+  };
 
   options?.signal?.addEventListener(
     "abort",
@@ -317,10 +341,10 @@ async function terminal(
     loginShell,
   });
 
-  let term: IPty;
+  let term: Pty;
 
   try {
-    term = pty.spawn(file ?? shell, [...integration.args], {
+    term = await pty.spawn(file ?? shell, [...integration.args], {
       name: "xterm-256color",
       cols: options.size.columns,
       rows: options.size.rows,
@@ -353,7 +377,7 @@ async function terminal(
     pty: true,
     pid: term.pid,
     async write(bytes) {
-      term.write(Buffer.from(bytes));
+      await term.write(bytes);
     },
     resize(size) {
       term.resize(size.columns, size.rows);
@@ -405,44 +429,6 @@ async function terminal(
       } catch {}
     },
   };
-}
-
-function loadPty(): PtyModule {
-  if ("bun" in process.versions) {
-    throw new SdkError(
-      "unavailable",
-      "Terminals need the Nyte desktop app's host: this host can't run @lydell/node-pty.",
-    );
-  }
-  return ptyFrom(() => createRequire(import.meta.url)("@lydell/node-pty"));
-}
-
-function ptyFrom(load: () => unknown): PtyModule {
-  try {
-    const required = load();
-
-    if (fitsPtyModule(required)) return required;
-  } catch (cause) {
-    throw ptyUnavailable(cause instanceof Error ? cause.message.split("\n", 1)[0] : String(cause));
-  }
-  throw ptyUnavailable("it exports no spawn");
-}
-
-function ptyUnavailable(reason: string): SdkError {
-  return new SdkError(
-    "unavailable",
-    `Terminals need @lydell/node-pty, which did not load: ${reason}`,
-  );
-}
-
-// oxlint-disable-next-line nyte-code/no-one-off-boolean-helpers -- a guard: inlined, the check narrows `spawn` to Function, not to the module's typed signature
-function fitsPtyModule(value: unknown): value is PtyModule {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "spawn" in value &&
-    typeof value.spawn === "function"
-  );
 }
 
 function waitEnd(ended: Promise<JobEnd>, request: RequestOptions | undefined): Promise<JobEnd> {

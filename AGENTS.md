@@ -16,7 +16,8 @@ Nyte runs agent conversations on a host, a process that stores every session. Th
 
 ## Map
 
-- Runtime dependencies point one way: `schema` → `ai` → `core` → `plugin`, `protocol` → `host` → `sdk`.
+- Runtime dependencies point one way: `schema` → `ai` → `core` → `plugin` → `host` → `sdk`.
+- The Go `nyte server` is its own module and shares no code with the TypeScript packages. Clients reach it only over `/api/control` and `/api/data`.
 - Client code never imports `@nyte-ai/host`. That covers `@nyte-ai/sdk/client`, the TUI's client entry and the app.
 - Session behaviour lives in core. A client draws what the host decided.
 - The desktop app opens three kinds of window, named by `DesktopApp`. Nyte is chat first. Code is the IDE, with the workbench as its main area. Studio is the design board. The app package's AGENTS.md lists the differences.
@@ -47,13 +48,14 @@ Nyte runs agent conversations on a host, a process that stores every session. Th
 - Let an error propagate to the boundary that handles it. Avoid `try`/`catch`.
 - Build arrays with `map`, `filter` and `flatMap`, not loops. Give `filter` a type guard.
 - With several validation branches, the main function is the happy path. Its helpers sit below it.
+- Leave a blank line before `return`, `if`, `switch`, `try` and loops, after a block, and around functions, types and multi-line declarations. oxfmt keeps blank lines but never adds them.
 
 ## Testing
 
 - No new tests unless asked.
 - Every test protects a named contract with a credible regression. It has one owner, and it can fail.
 - Test through the real API. Don't copy the implementation's logic into the test.
-- Use the repo's fakes (`@nyte-ai/bench` models, `fakeHost`, `fakePorts`), not mocks or `globalThis` patches.
+- Use the repo's fakes (`@nyte-ai/bench` models, `fakeHost`, `fakePorts`), not mocks or `globalThis` patches. (lint, module mocks: `eslint/no-restricted-properties`)
 - Write contract tests as tables, one table across the cases. Wire formats, input validation, store migrations and packaging are contracts.
 - No test-only parameters or exports in production code, such as `now`, `delay` or `budget`. Use fake timers (`vi.setSystemTime`).
 - Wait for an observable state, never a fixed sleep or an elapsed-time bound.
@@ -69,8 +71,8 @@ Nyte runs agent conversations on a host, a process that stores every session. Th
 
 ## Live TUI testing
 
-- `pnpm dev:live [directory]` runs this checkout's TUI against the installed `nyte host`. `NYTE_BINARY` overrides the binary.
-- The checkout only renders. Host, store and core changes need `pnpm install:tui` or `pnpm dev:tui`.
+- `pnpm dev:live [directory]` runs this checkout's TUI from source against the home's running `nyte server`, which the Nyte app runs.
+- The checkout only renders. Host, store and core changes reach the TUI only through the app's host, so they need `pnpm install:desktop`.
 - Agents run it only with an isolated `HOME` and `NYTE_HOME`, as the TUI's QA service does.
 - Under an isolated `HOME`, `mise` refuses to run. Resolve node first with `mise which node` and put its folder on `PATH`.
 
@@ -93,7 +95,6 @@ Nyte runs agent conversations on a host, a process that stores every session. Th
 - Lint runs on `tsrs`, a Rust port of TypeScript 7. `tsc`, each package's `typecheck` script, is the source of truth, and the merge queue runs it.
 - When `tsrs`, the editor or a type-aware lint rule disagrees with `tsc`, reproduce with the package's `typecheck` script. A `tsrs` disagreement is a `tsrs` bug. Report it with a minimal repro.
 - After changing `@nyte-ai/schema` wire types or core's stored `*Record` schemas (`HeadRecord`, `SessionRecord`), run `pnpm --dir packages/host check:store`. Backfill what it reports.
-- After changing what a client receives over the wire, run `pnpm --dir packages/bench bench:wire:gate`.
 - After changing how a tool call snapshots its workspace (`SnapshotsApi`, `localSnapshots`), run `pnpm --dir packages/bench bench:snapshots:gate`.
 - After changing a `ServerSpec` or how the host talks to language servers, run `NYTE_LANGUAGE_DOWNLOADS=1 pnpm --dir packages/host test language-matrix`. It runs each server at its pinned version, downloaded into the home's language server cache, so a row never depends on what a machine has installed. Without the variable the matrix is skipped.
 - A language fixture's matrix records which servers offer each feature and whether its probes got an answer. Change a row only to what the run showed.

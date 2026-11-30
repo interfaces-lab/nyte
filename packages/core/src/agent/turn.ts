@@ -36,7 +36,7 @@ import { intendedCall } from "../engine/durable.ts";
 import { stopRequested } from "../engine/fence.ts";
 import { awaitMcpServers } from "../env/mcp.ts";
 import { publishPatch } from "../engine/runs.ts";
-import { modelInfo, withLimits } from "../extend/models.ts";
+import { modelInfo } from "../extend/models.ts";
 import { refreshPromptFiles } from "../extend/resources.ts";
 import { commit } from "../watch/commit.ts";
 import { withFold } from "../watch/reads.ts";
@@ -419,13 +419,13 @@ async function streamResponse(
 
   return {
     events,
-    settled: withLimits(kernel, models, prepared.model.provider, async () => {
+    settled: (async () => {
       try {
         await events.result();
       } finally {
         streamed();
       }
-    }),
+    })(),
   };
 }
 

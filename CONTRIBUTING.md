@@ -16,7 +16,7 @@ You can run it again at any time. It skips the steps that are done and continues
 npx nyte-ai init --check
 ```
 
-Without `CENTRAL_LICENSE_KEY`, Central Icons don't install and the apps draw Lucide icons instead. See [Icons](services/web/content/design/foundations/icons.mdx).
+Without `CENTRAL_LICENSE_KEY`, Central Icons don't install and the apps draw Lucide icons instead. See [Icons](apps/web/content/design/foundations/icons.mdx).
 
 Runtime versions live in [mise.toml](mise.toml), and [package.json](package.json) pins the pnpm version. Use pnpm for workspace commands.
 
@@ -27,7 +27,9 @@ pnpm dev:tui
 pnpm dev:desktop
 ```
 
-To start the documentation site, run `pnpm --dir services/web dev`. Agents leave dev servers to the user.
+To start the documentation site, run `pnpm --dir apps/web dev`. Agents leave dev servers to the user.
+
+The Go server links Ghostty's libghostty-vt through cgo. Run Go commands in `server` through `scripts/vt.sh`, as in `scripts/vt.sh go test ./...`. It builds the library once, from the release [ghostty-vt.json](ghostty-vt.json) pins, then points cgo at it. It needs Zig from mise and `pkg-config`. `pnpm build:server` and `pnpm test:server` use it too. To move both the server and the app's wasm to a new Ghostty release, run `pnpm --dir apps/app update:vt [vt-X.Y.Z]`.
 
 ## Packages
 
@@ -36,24 +38,18 @@ To start the documentation site, run `pnpm --dir services/web dev`. Agents leave
 | [ai](packages/ai/README.md) | Provider streaming, authentication and model catalog |
 | [schema](packages/schema) | Shared data schemas |
 | [core](packages/core/README.md) | Durable sessions, execution, storage and session views |
-| [protocol](packages/protocol/README.md) | Wire operations, schemas and SSE framing |
-| [host](packages/host/README.md) | Node host, listener, stores and local workspace |
-| [service](packages/service) | The local host process that `nyte host` and the desktop app run |
+| [host](packages/host/README.md) | The TypeScript runtime the server spawns: stores, local workspace and language servers |
+| [server](server) | Go `nyte server`: the `/api/control` and `/api/data` WebSockets, sessions and blocks |
 | [sdk](packages/sdk) | `sdk.open` and `sdk.connect`, the one API every client uses |
 | [plugin](packages/plugin) | Plugin contracts (`/core`, `/client`), supplied plugins and renderers |
-| [cli](packages/cli/README.md) | npm distribution and installer for the Nyte binary |
-| [tui](packages/tui/README.md) | Terminal client and native binary |
-| [desktop](packages/desktop/README.md) | Electron desktop client |
-| [app](packages/app/README.md) | React interface for the desktop and web clients |
+| [tui](apps/tui/README.md) | Terminal client and native binary |
+| [desktop](apps/desktop/README.md) | Electron desktop client |
+| [app](apps/app/README.md) | React interface for the desktop and web clients |
 | [canvas](packages/canvas) | Inline canvases: the `nyte/canvas` kit and the runtime every client loads it in |
-| [vt](packages/vt/README.md) | Terminal emulation over Ghostty's libghostty-vt WebAssembly build |
-| [mobile](packages/ios/README.md) | Native iOS companion for a remote host |
-| [connect](packages/connect/README.md) | The Nyte Connect contract for account-based remote access |
-| [connect-broker](services/connect-broker/README.md) | The Nyte Connect broker, a Cloudflare Worker |
-| [tailnet](packages/tailnet/README.md) | `nyte-tailnet`, the host's embedded Tailscale node |
+| [ios](apps/ios/README.md) | iOS companion for a remote host |
 | [ui](packages/ui/README.md) | Shared UI components and design tokens |
 | [bench](packages/bench/README.md) | Test fixtures: scripted models, cassettes, scenarios and a host simulation |
-| [docs](services/web/README.md) | Documentation website and design system reference |
+| [docs](apps/web/README.md) | Documentation website and design system reference |
 | [examples](packages/examples) | Small programs built on the SDK |
 
 Read the affected package's README for details. Before you edit, read the root `AGENTS.md` and every `AGENTS.md` above the files you change. `pnpm guidance` lists those files and the skills that apply to your change.
@@ -65,10 +61,10 @@ Build and test the affected package with the scripts its `package.json` defines:
 ```sh
 pnpm --dir packages/core test
 pnpm --dir packages/core typecheck
-pnpm --dir packages/desktop build
+pnpm --dir apps/desktop build
 ```
 
-Run tests from a package. The root `test` script only prints that instruction and fails. Some packages, including `ui` and `docs`, have no test script. To test the TUI's compiled binary, run `pnpm --dir packages/tui test:binary`. See the TUI's [verification instructions](packages/tui/AGENTS.md#verification).
+Run tests from a package. The root `test` script only prints that instruction and fails. Some packages, including `ui` and `docs`, have no test script. To test the TUI's compiled binary, run `pnpm --dir apps/tui test:binary`. See the TUI's [verification instructions](apps/tui/AGENTS.md#verification).
 
 Run the repository checks with `pnpm check`. It runs `pnpm format`, `pnpm lint`, `pnpm typecheck` and `pnpm operations`. `pnpm typecheck` includes the docs site, which builds its workspace dependencies, such as `ui`, before it typechecks. To check only the docs site and its dependencies, run:
 
@@ -99,9 +95,9 @@ Select `nyte-app`, `nyte-labs` or `nyte-web` in the project picker. Don't link a
 
 | Vercel project | Root directory | Framework |
 | --- | --- | --- |
-| `nyte-app` | `packages/app` | Vite |
+| `nyte-app` | `apps/app` | Vite |
 | `nyte-labs` | `packages/lab` | Vite |
-| `nyte-web` | `services/web` | TanStack Start |
+| `nyte-web` | `apps/web` | TanStack Start |
 
 All three projects read source files outside their root directory. Each needs the shared `CENTRAL_LICENSE_KEY` to install Central Icons. Without it, the deployment draws Lucide icons. `.vercelignore` excludes local artifacts, secrets and unrelated demos and keeps the shared workspace dependencies. Vercel detects pnpm and the workspace build graph.
 
@@ -117,4 +113,4 @@ Deployments are previews by default. Add `--prod` to update production. To inspe
 vercel deploy --dry --project nyte-app --scope interface-co --json
 ```
 
-The app also needs `VITE_NYTE_CLERK_PUBLISHABLE_KEY` and `VITE_NYTE_CONNECT_ORIGIN` in the target deployment environment. Labs deploys as a static site, so the `/core` server routes that its dev server serves don't exist in a deployment.
+Labs deploys as a static site, so the `/core` server routes that its dev server serves don't exist in a deployment.

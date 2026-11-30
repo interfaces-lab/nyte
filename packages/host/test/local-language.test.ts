@@ -9,8 +9,9 @@ import type {
   TextPosition,
 } from "@nyte-ai/schema";
 import type { LanguageService } from "@nyte-ai/core";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { IDLE_MS, RESTART_LIMIT, localLanguage } from "../src/local/language/manager.ts";
+import { findNativeTypeScript } from "../src/local/language/servers/tsc.ts";
 import { expandSnippet } from "../src/local/language/snippet.ts";
 import { findExecutable } from "../src/local/process/command.ts";
 import { localEnv, serverProcesses, until } from "./language-harness.ts";
@@ -124,14 +125,15 @@ const GO: Fixture = {
 };
 
 const TYPESCRIPT: Fixture = {
-  folder: "notifyhub-ts",
-  server: "typescript-language-server",
+  folder: "notifyhub-ts-native",
+  server: "tsc",
   files: [
     "src/index.ts",
     "src/hub.ts",
     "src/stats.ts",
     "src/channels/email.ts",
     "src/channels/webhook.ts",
+    "src/summary.tsx",
   ],
   problems: [
     {
@@ -141,7 +143,7 @@ const TYPESCRIPT: Fixture = {
     },
     {
       at: "src/channels/webhook.ts:19",
-      severity: "error",
+      severity: "warning",
       says: "'retries' is declared but its value is never read",
     },
   ],
@@ -180,20 +182,15 @@ const TYPESCRIPT: Fixture = {
   rename: { at: "src/stats.ts:2:18", placeholder: "Counts", files: ["src/stats.ts"] },
   breaking: { file: "src/hub.ts", after: 54, text: '    const broken: number = "text";' },
   misindent: { file: "src/channels/webhook.ts", line: 14, indent: "    ", bad: "          " },
-  action: { at: "src/channels/webhook.ts:19:11", title: "Remove unused declaration" },
+  action: { at: "src/summary.tsx:5:40", title: "Add import from" },
 };
 
 const FIXTURES = join(import.meta.dirname, "fixtures", "language");
 
-const installed = new Set(
-  (
-    await Promise.all(
-      ["gopls", "typescript-language-server"].map(async (program) =>
-        (await findExecutable(program)) === null ? [] : [program],
-      ),
-    )
-  ).flat(),
-);
+const installed = new Set([
+  ...((await findExecutable("gopls")) === null ? [] : ["gopls"]),
+  ...((await findNativeTypeScript(FIXTURES)) === null ? [] : ["tsc"]),
+]);
 
 const SNIPPETS: readonly {
   readonly name: string;
@@ -621,8 +618,8 @@ describe.each([GO, TYPESCRIPT].filter((fixture) => installed.has(fixture.server)
       const status = language.watchStatus()[Symbol.asyncIterator]();
       await status.next();
 
-      expect(killed).toBeDefined();
-      process.kill(killed ?? 0, "SIGKILL");
+      assert(killed !== undefined, "no language server process to kill");
+      process.kill(killed, "SIGKILL");
 
       for (;;) {
         const next = await status.next();
@@ -655,7 +652,8 @@ describe.each([GO, TYPESCRIPT].filter((fixture) => installed.has(fixture.server)
 
           if (views.some((view) => view.state.kind === "failed")) break;
           const server = (await serverProcesses(fixture.server))[0];
-          process.kill(server ?? 0, "SIGKILL");
+          assert(server !== undefined, "no language server process to kill");
+          process.kill(server, "SIGKILL");
           await until(language.watchStatus(), (entries) =>
             entries.every((view) => view.state.kind !== "ready"),
           );

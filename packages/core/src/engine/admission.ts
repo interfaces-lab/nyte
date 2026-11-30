@@ -52,7 +52,7 @@ import type { MessageRecord } from "./admission-writes.ts";
 import { holdSummary, summarizedMove } from "./branch-summary.ts";
 import { resolveHeadConfiguration } from "./contributions.ts";
 import { gateSubmission } from "./before-send.ts";
-import { fence, finishFence } from "./fence.ts";
+import { bumpHistoryEpoch, fence, finishFence } from "./fence.ts";
 import { known, reserve, sendReceipt, settleReceipt } from "./receipts.ts";
 import { chooseSendSchedule, landed } from "./send-schedule.ts";
 import { stopCut } from "./stop.ts";
@@ -598,8 +598,12 @@ async function editGated(
     const stopped = fenced === null || fenced.kind === "ended" ? null : checked.run;
     const record = message(stopped, checked.inbox.messages.length);
 
+    const epochUpdates =
+      fenced?.kind === "live" ? [] : await bumpHistoryEpoch(kernel.store, session, head);
+
     const outcome = await commit(kernel, [
       ...(fenced?.kind === "live" ? fenced.updates : []),
+      ...epochUpdates,
       {
         name: headRef(session, head),
         target: parent === null ? null : toCommitObjectId(parent),

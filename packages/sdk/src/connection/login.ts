@@ -1,8 +1,8 @@
 import { SdkError } from "@nyte-ai/schema";
 import { closable } from "@nyte-ai/core/client";
 import type { Login } from "@nyte-ai/core";
-import type { OperationOutput } from "@nyte-ai/protocol";
 import type { Rows } from "./rows.ts";
+import type { OperationOutput } from "@nyte-ai/schema";
 
 export function loginHandle(rows: Rows, begin: () => Promise<string>, known: string | null): Login {
   let started: Promise<string> | null = null;

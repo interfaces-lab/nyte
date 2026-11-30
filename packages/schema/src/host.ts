@@ -53,49 +53,59 @@ export const PrincipalViewWireType = Type.Object({
 
 export type PrincipalViewWire = Decoded<typeof PrincipalViewWireType>;
 
-export const TailnetAccessType = Type.Enum(["owner", "tailnet"]);
-
-export const TailnetSettingsType = Type.Object({
-  enabled: Type.Boolean(),
-  hostname: Type.String({ pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" }),
-  tags: Type.Array(Type.String({ pattern: "^tag:[A-Za-z0-9][A-Za-z0-9-]*$" })),
-  access: TailnetAccessType,
-});
-
-export type TailnetSettings = Decoded<typeof TailnetSettingsType>;
-
-export const TailnetStatusType = Type.Object({
-  state: Type.Enum([
-    "disabled",
-    "starting",
-    "needs_login",
-    "needs_machine_approval",
-    "running",
-    "stopped",
-  ]),
-  authUrl: Type.Optional(Type.String()),
-  dnsName: Type.Optional(Type.String()),
-  loginName: Type.Optional(Type.String()),
-  https: Type.Enum(["pending", "available", "unavailable"]),
-  access: TailnetAccessType,
-  tags: Type.Array(Type.String()),
-  reason: Type.Optional(
-    Type.Enum([
-      "locked",
-      "protocol",
-      "version",
-      "hello_timeout",
-      "start_timeout",
-      "invalid_status",
-      "exited",
+export const TailscaleStatusType = Type.Codec(
+  Type.Object({
+    enabled: Type.Boolean(),
+    state: Type.Enum([
+      "disabled",
+      "starting",
+      "needs_login",
+      "needs_machine_approval",
+      "running",
+      "stopped",
     ]),
-  ),
-  holder: Type.Optional(Type.Number()),
-  detail: Type.Optional(Type.String()),
-  stderr: Type.Optional(Type.String()),
-});
+    hostname: Type.Optional(Type.String()),
+    dns_name: Type.Optional(Type.String()),
+    address: Type.Optional(Type.String()),
+    login_name: Type.Optional(Type.String()),
+    auth_url: Type.Optional(Type.String()),
+    https: Type.Enum(["off", "pending", "available", "unavailable"]),
+    allow_tailnet_members: Type.Boolean(),
+    tags: Type.Array(Type.String()),
+    control_url: Type.Optional(Type.String()),
+    error: Type.Optional(Type.String()),
+  }),
+)
+  .Decode((wire) => ({
+    enabled: wire.enabled,
+    state: wire.state,
+    hostname: wire.hostname,
+    dnsName: wire.dns_name,
+    address: wire.address,
+    loginName: wire.login_name,
+    authUrl: wire.auth_url,
+    https: wire.https,
+    allowTailnetMembers: wire.allow_tailnet_members,
+    tags: wire.tags,
+    controlUrl: wire.control_url,
+    error: wire.error,
+  }))
+  .Encode((status) => ({
+    enabled: status.enabled,
+    state: status.state,
+    hostname: status.hostname,
+    dns_name: status.dnsName,
+    address: status.address,
+    login_name: status.loginName,
+    auth_url: status.authUrl,
+    https: status.https,
+    allow_tailnet_members: status.allowTailnetMembers,
+    tags: status.tags,
+    control_url: status.controlUrl,
+    error: status.error,
+  }));
 
-export type TailnetStatus = Decoded<typeof TailnetStatusType>;
+export type TailscaleStatus = Decoded<typeof TailscaleStatusType>;
 
 export const ApprovalPolicyType = Type.Union([
   Type.Literal("ask"),

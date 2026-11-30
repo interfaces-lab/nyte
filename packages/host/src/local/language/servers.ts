@@ -14,6 +14,7 @@ import { RUFF } from "./servers/ruff.ts";
 import { RUST_ANALYZER } from "./servers/rust-analyzer.ts";
 import { SOURCEKIT_LSP } from "./servers/sourcekit-lsp.ts";
 import { TOMBI } from "./servers/tombi.ts";
+import { TSC } from "./servers/tsc.ts";
 import { TY } from "./servers/ty.ts";
 import { TYPESCRIPT_LANGUAGE_SERVER } from "./servers/typescript-language-server.ts";
 import { VSCODE_CSS_LANGUAGE_SERVER } from "./servers/vscode-css-language-server.ts";
@@ -33,6 +34,7 @@ export const SERVERS: readonly CompleteSpec[] = [
   TOMBI,
   SOURCEKIT_LSP,
   RUST_ANALYZER,
+  TSC,
   TYPESCRIPT_LANGUAGE_SERVER,
   VSCODE_ESLINT_LANGUAGE_SERVER,
   OXLINT,
@@ -70,9 +72,10 @@ export async function findServers(
     SERVERS.filter((spec) => spec.languages.includes(language.name)).map(async (spec) => {
       const marked = await findMarkedFolder(spec, path, workspace);
 
-      return marked === null && spec.requiresRootMarker
-        ? []
-        : [{ spec, root: marked ?? workspace }];
+      if (marked === null && spec.requiresRootMarker) return [];
+      const root = marked ?? workspace;
+
+      return spec.serves === undefined || (await spec.serves(root)) ? [{ spec, root }] : [];
     }),
   );
 

@@ -139,7 +139,8 @@ export type SecretValue = Decoded<typeof SecretValueType>;
 
 /** The settings pages every plugin can name. A client that lacks one shows the setting with its general settings. */
 export type PresetPage =
-  | "server"
+  | "remote-access"
+  | "hosts"
   | "profile"
   | "general"
   | "notifications"

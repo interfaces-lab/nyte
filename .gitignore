@@ -35,8 +35,10 @@ __pycache__/
 
 # Written by scripts
 *.generated*
-/packages/*/LICENSE
-/packages/*/THIRD-PARTY-NOTICES.md
+
+# Go server binary
+/server/nyte
+/server/nyte.exe
 
 # Git only: the lab stays on your machine, and `vercel deploy` still uploads it.
 /packages/lab/
@@ -46,10 +48,10 @@ __pycache__/
 /output/brand/
 
 # The Good Nyte pages stay on your machine
-/services/web/src/components/good-nyte/
-/services/web/src/lib/visitor.ts
-/services/web/src/routes/good-nyte.tsx
-/services/web/src/routes/_site/_landing/good-nyte-3.tsx
-/services/web/src/styles/good-nyte.css
+/apps/web/src/components/good-nyte/
+/apps/web/src/lib/visitor.ts
+/apps/web/src/routes/good-nyte.tsx
+/apps/web/src/routes/_site/_landing/good-nyte-3.tsx
+/apps/web/src/styles/good-nyte.css
 
 /design/

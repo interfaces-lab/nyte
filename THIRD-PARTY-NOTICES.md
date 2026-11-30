@@ -552,7 +552,7 @@ text ships alongside each package as `LICENSE`.
 
 - Repository: https://github.com/fuma-nama/fumadocs
 - What: the docs site's Mermaid MDX component
-  (`services/web/src/components/mdx/mermaid.tsx`) is ported from the Fumadocs
+  (`apps/web/src/components/mdx/mermaid.tsx`) is ported from the Fumadocs
   docs app, adapted to render through `beautiful-mermaid` and to follow the
   active light or dark theme without a client-side re-render.
 
@@ -618,9 +618,10 @@ SOFTWARE.
 ## Ghostty (`ghostty-org/ghostty`)
 
 - Repository: https://github.com/ghostty-org/ghostty
-- What: `packages/vt/ghostty-vt.wasm` is the signed libghostty-vt WebAssembly
-  build from Ghostty's `tip` release at the commit recorded in
-  `packages/vt/pin.json`, shipped unmodified. `packages/vt` binds its C API.
+- What: `apps/app/src/terminal/vt/ghostty-vt.wasm` is the signed libghostty-vt
+  WebAssembly build from Ghostty's `tip` release at the commit recorded in
+  `ghostty-vt.json`, shipped unmodified. The `nyte server` binary statically
+  links libghostty-vt built from that commit's signed source tarball.
 
 License: MIT, with the following notice:
 
@@ -628,38 +629,6 @@ License: MIT, with the following notice:
 MIT License
 
 Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-## ghostty-web (`coder/ghostty-web`)
-
-- Repository: https://github.com/coder/ghostty-web
-- What: the escape-heavy viewport row-merge fixture in `packages/vt/test` is
-  ported from ghostty-web's `lib/viewport-row-merge.test.ts`.
-
-License: MIT, with the following notice:
-
-```text
-MIT License
-
-Copyright (c) 2025 Coder
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

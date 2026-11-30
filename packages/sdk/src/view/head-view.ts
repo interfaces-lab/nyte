@@ -74,11 +74,9 @@ function buildView(snapshot: HeadSnapshot, previous: Built | undefined): HeadVie
       ? last.messages
       : reuse(
           last?.messages,
-          snapshot.order.flatMap((id) => {
-            const message = rows.messages.get(id);
-
-            return message === undefined ? [] : [message];
-          }),
+          snapshot.order
+            .map((id) => rows.messages.get(id))
+            .filter((message) => message !== undefined),
         );
 
   const turns =
@@ -169,11 +167,7 @@ function windowTurns(
 ): readonly TurnInfo[] {
   const ids = new Set(messages.map((message) => message.turn));
 
-  return Array.from(ids).flatMap((id) => {
-    const turn = turns.get(id);
-
-    return turn === undefined ? [] : [turn];
-  });
+  return Array.from(ids, (id) => turns.get(id)).filter((turn) => turn !== undefined);
 }
 
 function waitsInQueue(message: Message): message is QueuedMessage {

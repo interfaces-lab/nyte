@@ -338,7 +338,6 @@ export const sessionCases = {
       projects: [project],
       authority: ["participant", "owner"],
       principal,
-      routes: [],
     },
     { id: host, authority: [] },
   ),

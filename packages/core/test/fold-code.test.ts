@@ -1,18 +1,17 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { ScriptKind, SyntaxKind } from "typescript/ast";
+import type { Expression, Node, SourceFile } from "typescript/ast";
 import {
-  createSourceFile,
-  forEachChild,
   isCallExpression,
   isExportDeclaration,
   isImportDeclaration,
   isNamedExports,
   isNamedImports,
   isStringLiteral,
-  ScriptTarget,
-  SyntaxKind,
-} from "typescript";
-import type { Expression, Node, SourceFile } from "typescript";
+} from "typescript/ast/is";
+import { API } from "typescript/sync";
 import { expect, it } from "vitest";
 import { FOLD_CODE } from "../src/fold/code.ts";
 
@@ -133,6 +132,7 @@ it("keeps the code that shapes fold checkpoints in src/fold/, which FOLD_CODE ha
   const read = new Set<string>();
   const outside = new Set<string>();
   const dynamic: string[] = [];
+  using api = new API();
 
   while (pending.length > 0) {
     const file = pending.pop();
@@ -140,12 +140,13 @@ it("keeps the code that shapes fold checkpoints in src/fold/, which FOLD_CODE ha
     if (file === undefined || read.has(file)) continue;
     read.add(file);
 
-    const source = createSourceFile(
-      file,
-      await readFile(new URL(file, SOURCE), "utf8"),
-      ScriptTarget.Latest,
-      true,
-    );
+    const path = new URL(file, SOURCE);
+
+    using retained = api.createSourceFile(fileURLToPath(path), await readFile(path, "utf8"), {
+      scriptKind: ScriptKind.TS,
+    });
+
+    const source = retained.sourceFile;
 
     if (importsDynamically(source)) dynamic.push(file);
 
@@ -177,7 +178,7 @@ function valueImports(
 
       if (clause === undefined) return [{ from, names: ["*"] }];
 
-      if (clause.isTypeOnly) return [];
+      if (clause.phaseModifier === SyntaxKind.TypeKeyword) return [];
       const bindings = clause.namedBindings;
 
       const names = [
@@ -230,6 +231,6 @@ function resolveImport(file: string, from: string): string {
 function importsDynamically(node: Node): boolean {
   return (
     (isCallExpression(node) && node.expression.kind === SyntaxKind.ImportKeyword) ||
-    (forEachChild(node, importsDynamically) ?? false)
+    (node.forEachChild(importsDynamically) ?? false)
   );
 }

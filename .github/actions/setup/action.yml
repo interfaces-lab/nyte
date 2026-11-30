@@ -3,7 +3,7 @@ description: Install Node, pnpm and the workspace, with optional Go, Bun, test d
 
 inputs:
   go:
-    description: Install Go, for jobs that build or check the tailnet
+    description: Install Go, for jobs that build or check the server
     default: "true"
   bun:
     description: Install Bun
@@ -34,8 +34,37 @@ runs:
     - if: inputs.go == 'true'
       uses: actions/setup-go@v7
       with:
-        go-version-file: packages/tailnet/go.mod
-        cache-dependency-path: packages/tailnet/go.sum
+        go-version-file: server/go.mod
+        cache-dependency-path: server/go.sum
+    # The server links libghostty-vt, which server/scripts/vt.sh builds with Zig.
+    - id: zig
+      if: inputs.go == 'true'
+      shell: bash
+      run: |
+        version=$(sed -n 's/^zig = "\(.*\)"$/\1/p' mise.toml)
+        [ -n "$version" ] || { echo "::error::mise.toml has no zig = \"<version>\" line."; exit 1; }
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+    - if: inputs.go == 'true'
+      uses: mlugg/setup-zig@v2
+      with:
+        version: ${{ steps.zig.outputs.version }}
+    - if: inputs.go == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/nyte/libghostty-vt
+        key: ${{ runner.os }}-${{ runner.arch }}-libghostty-vt-${{ hashFiles('ghostty-vt.json', 'server/scripts/vt.sh') }}
+    - id: golangci
+      if: inputs.go == 'true'
+      shell: bash
+      run: |
+        version=$(sed -n 's/^golangci-lint = "\(.*\)"$/\1/p' mise.toml)
+        [ -n "$version" ] || { echo "::error::mise.toml has no golangci-lint = \"<version>\" line."; exit 1; }
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+    - if: inputs.go == 'true'
+      uses: golangci/golangci-lint-action@v7
+      with:
+        version: v${{ steps.golangci.outputs.version }}
+        install-only: true
     # setup-bun's bun-version-file does not read mise.toml.
     - id: bun
       if: inputs.bun == 'true'
@@ -60,7 +89,7 @@ runs:
       run: |
         sudo apt-get update
         sudo apt-get install -y ripgrep xvfb
-        pnpm --dir packages/app exec playwright install-deps chromium
+        pnpm --dir apps/app exec playwright install-deps chromium
         if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
         fi
@@ -77,7 +106,7 @@ runs:
       shell: bash
       run: |
         echo "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/nyte-playwright" >> "$GITHUB_ENV"
-        echo "version=$(pnpm --dir packages/app exec playwright --version | tr -d '\n')" >> "$GITHUB_OUTPUT"
+        echo "version=$(pnpm --dir apps/app exec playwright --version | tr -d '\n')" >> "$GITHUB_OUTPUT"
     - id: browser-cache
       if: inputs.browsers != ''
       uses: actions/cache@v4
@@ -88,4 +117,4 @@ runs:
       shell: bash
       env:
         BROWSERS: ${{ inputs.browsers }}
-      run: pnpm --dir packages/app exec playwright install $BROWSERS
+      run: pnpm --dir apps/app exec playwright install $BROWSERS

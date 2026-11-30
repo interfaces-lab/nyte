@@ -82,7 +82,6 @@ export function createModelsApi(kernel: Kernel, models: Models): ModelsApi {
           );
 
           return providerUsage(
-            kernel,
             models,
             provider,
             active === undefined ? null : projectAccount(active),
@@ -380,21 +379,6 @@ export function createLogin(
   };
 }
 
-export async function withLimits<T>(
-  kernel: Kernel,
-  models: Models,
-  provider: string,
-  send: () => Promise<T>,
-): Promise<T> {
-  const before = JSON.stringify(readProviderLimits(models, provider));
-
-  try {
-    return await send();
-  } finally {
-    if (JSON.stringify(readProviderLimits(models, provider)) !== before) bumpGeneration(kernel);
-  }
-}
-
 async function defaultModel(kernel: Kernel, models: Models): Promise<ModelRef | null> {
   const stored = await readModelSelection(kernel.store);
 
@@ -495,15 +479,12 @@ function projectAccount(
 }
 
 async function providerUsage(
-  kernel: Kernel,
   models: Models,
   provider: Provider,
   account: ModelAccount | null,
 ): Promise<ProviderUsage> {
   try {
-    const result = await withLimits(kernel, models, provider.id, () =>
-      models.fetchAccountLimits(provider.id),
-    );
+    const result = await models.fetchAccountLimits(provider.id);
 
     return {
       provider: provider.id,

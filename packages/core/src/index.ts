@@ -12,8 +12,6 @@ export type {
   HostApi,
   ImageLimits,
   ImageProcessor,
-  ListenOptions,
-  Listener,
   Login,
   ModelsApi,
   OpenOptions,
@@ -26,7 +24,6 @@ export type {
   PluginsApi,
   PreparedImage,
   PrincipalsApi,
-  RequestJournal,
   SettingsApi,
   ViewBuild,
 } from "./contract/host.ts";

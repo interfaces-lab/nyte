@@ -28,7 +28,7 @@ body:
         - Terminal (nyte CLI)
         - Web app (app.nyte.sh)
         - iOS app
-        - Remote access (Nyte Connect)
+        - Remote access (Tailscale)
         - Models and providers
         - Plugins
         - SDK or self-hosted server

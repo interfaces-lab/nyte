@@ -1,0 +1,459 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		08BA75B38F8FB408EAFC123F /* QRScannerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DCB504C05DA40A348F38508 /* QRScannerSheet.swift */; };
+		135888BFA11468AE2936851F /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4A0CB7E16C96D73B0C05B1E /* SettingsView.swift */; };
+		1C779F4E20D415515B87A2B9 /* AnswerTray.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0997FA4A8EAD521B42853380 /* AnswerTray.swift */; };
+		2090C393B94A9E9A00A97E6C /* EnrichedMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = 64DC798FAA894316F51AD485 /* EnrichedMarkdown */; };
+		2208A017EC1279E3F0E7985C /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63AE9A6A202A6FA54C36B13D /* KeychainStore.swift */; };
+		247313112212ECA5727E8DC1 /* HostManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27ACF34B111102455210F4E3 /* HostManager.swift */; };
+		428D0DA61D7BF800620C872A /* SessionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D582D8454900C6B25A693FB4 /* SessionsView.swift */; };
+		7219059FD4CF58DC7D77F6ED /* ConnectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FFAF28B01063E5560C116D9 /* ConnectView.swift */; };
+		890E2F84C73286BB909F3B20 /* NyteMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F511DA45D561AE8F0E2597 /* NyteMark.swift */; };
+		8D7761DEB9C7AD1D0B778851 /* EnrichedMarkdownSyntaxHighlighting in Frameworks */ = {isa = PBXBuildFile; productRef = 48EB4887BDF1DE9FA0131FFE /* EnrichedMarkdownSyntaxHighlighting */; };
+		93AD7B639C9A5820650870A5 /* MultitaskSwitcherView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C47E020709B9896C44B64EC /* MultitaskSwitcherView.swift */; };
+		9F1710F49FD248A735FF52F3 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 763BA055D581903109BDE64B /* ChatView.swift */; };
+		B28B3B7A81A2E03729582E21 /* MessageRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02B83ED1CB23DEB58FFC19AD /* MessageRowView.swift */; };
+		CD5381FC9FC03BA086D0BA81 /* NyteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 822F102B281ED48C9C979B62 /* NyteApp.swift */; };
+		CD96079972C9DE7A263A60D0 /* ComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3517E8F9C3C31BACB17B08FB /* ComposerView.swift */; };
+		D1B2DDB3F221E5DA3D2BEE1B /* NyteTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5C46A694F64279ABE85EDAE /* NyteTheme.swift */; };
+		DCD668F4BA96F0AA6C726E7D /* NyteKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0D38037B4F336A6388FFBF /* NyteKit */; };
+		F2B721463B26DC02B3868B03 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 5BD7E59E687E97C1089C5023 /* AppIcon.icon */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		02B83ED1CB23DEB58FFC19AD /* MessageRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageRowView.swift; sourceTree = "<group>"; };
+		0997FA4A8EAD521B42853380 /* AnswerTray.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnswerTray.swift; sourceTree = "<group>"; };
+		27ACF34B111102455210F4E3 /* HostManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostManager.swift; sourceTree = "<group>"; };
+		2FFAF28B01063E5560C116D9 /* ConnectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectView.swift; sourceTree = "<group>"; };
+		3517E8F9C3C31BACB17B08FB /* ComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerView.swift; sourceTree = "<group>"; };
+		55BBEC9D05564FAC77926B3D /* NyteKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = NyteKit; path = Packages/NyteKit; sourceTree = SOURCE_ROOT; };
+		5BD7E59E687E97C1089C5023 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
+		63AE9A6A202A6FA54C36B13D /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		6DCB504C05DA40A348F38508 /* QRScannerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerSheet.swift; sourceTree = "<group>"; };
+		763BA055D581903109BDE64B /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		7C47E020709B9896C44B64EC /* MultitaskSwitcherView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultitaskSwitcherView.swift; sourceTree = "<group>"; };
+		822F102B281ED48C9C979B62 /* NyteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NyteApp.swift; sourceTree = "<group>"; };
+		85AAB66CD5DDADEDB7A7CEA0 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		A7F511DA45D561AE8F0E2597 /* NyteMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NyteMark.swift; sourceTree = "<group>"; };
+		BF2E61E4861777571A825093 /* Nyte.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Nyte.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C5C46A694F64279ABE85EDAE /* NyteTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NyteTheme.swift; sourceTree = "<group>"; };
+		D582D8454900C6B25A693FB4 /* SessionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionsView.swift; sourceTree = "<group>"; };
+		F4A0CB7E16C96D73B0C05B1E /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		D838676030336B8B6FA22EA7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DCD668F4BA96F0AA6C726E7D /* NyteKit in Frameworks */,
+				2090C393B94A9E9A00A97E6C /* EnrichedMarkdown in Frameworks */,
+				8D7761DEB9C7AD1D0B778851 /* EnrichedMarkdownSyntaxHighlighting in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1613E0DCB8252D747B79DBE7 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				27ACF34B111102455210F4E3 /* HostManager.swift */,
+				63AE9A6A202A6FA54C36B13D /* KeychainStore.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		16E5CE97A658328C18292948 = {
+			isa = PBXGroup;
+			children = (
+				F903E051CAE709E967CCF604 /* App */,
+				7B2CDBE997EEC9E6F778642B /* Packages */,
+				CB370F430A956BB8A9CCB06B /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		4561EA8584E2E10766B9D2AB /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				C5C46A694F64279ABE85EDAE /* NyteTheme.swift */,
+			);
+			path = Theme;
+			sourceTree = "<group>";
+		};
+		749713A38D436C2FD86400AB /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				0997FA4A8EAD521B42853380 /* AnswerTray.swift */,
+				763BA055D581903109BDE64B /* ChatView.swift */,
+				3517E8F9C3C31BACB17B08FB /* ComposerView.swift */,
+				2FFAF28B01063E5560C116D9 /* ConnectView.swift */,
+				02B83ED1CB23DEB58FFC19AD /* MessageRowView.swift */,
+				7C47E020709B9896C44B64EC /* MultitaskSwitcherView.swift */,
+				A7F511DA45D561AE8F0E2597 /* NyteMark.swift */,
+				6DCB504C05DA40A348F38508 /* QRScannerSheet.swift */,
+				D582D8454900C6B25A693FB4 /* SessionsView.swift */,
+				F4A0CB7E16C96D73B0C05B1E /* SettingsView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		7B2CDBE997EEC9E6F778642B /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				55BBEC9D05564FAC77926B3D /* NyteKit */,
+			);
+			path = Packages;
+			sourceTree = "<group>";
+		};
+		CB370F430A956BB8A9CCB06B /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				BF2E61E4861777571A825093 /* Nyte.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		F903E051CAE709E967CCF604 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				5BD7E59E687E97C1089C5023 /* AppIcon.icon */,
+				85AAB66CD5DDADEDB7A7CEA0 /* Info.plist */,
+				822F102B281ED48C9C979B62 /* NyteApp.swift */,
+				1613E0DCB8252D747B79DBE7 /* Services */,
+				4561EA8584E2E10766B9D2AB /* Theme */,
+				749713A38D436C2FD86400AB /* Views */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		E75609BBE7A630ED9341FEE7 /* Nyte */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 32496585864308C75C2DB540 /* Build configuration list for PBXNativeTarget "Nyte" */;
+			buildPhases = (
+				EAD97638C96AEB54C84F31AB /* Sources */,
+				79A4CF0A452223157D33E8BD /* Resources */,
+				D838676030336B8B6FA22EA7 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Nyte;
+			packageProductDependencies = (
+				5D0D38037B4F336A6388FFBF /* NyteKit */,
+				64DC798FAA894316F51AD485 /* EnrichedMarkdown */,
+				48EB4887BDF1DE9FA0131FFE /* EnrichedMarkdownSyntaxHighlighting */,
+			);
+			productName = Nyte;
+			productReference = BF2E61E4861777571A825093 /* Nyte.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		68052A7FA7BC4AFB529E2D83 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					E75609BBE7A630ED9341FEE7 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = DAC09BFE0469AD5BC3407A02 /* Build configuration list for PBXProject "Nyte" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 16E5CE97A658328C18292948;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				62517E32F48F919F71576348 /* XCRemoteSwiftPackageReference "enriched-markdown-ios" */,
+				18DFDA8D5CBA7DD0D50B389E /* XCLocalSwiftPackageReference "Packages/NyteKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = CB370F430A956BB8A9CCB06B /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E75609BBE7A630ED9341FEE7 /* Nyte */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		79A4CF0A452223157D33E8BD /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F2B721463B26DC02B3868B03 /* AppIcon.icon in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		EAD97638C96AEB54C84F31AB /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1C779F4E20D415515B87A2B9 /* AnswerTray.swift in Sources */,
+				9F1710F49FD248A735FF52F3 /* ChatView.swift in Sources */,
+				CD96079972C9DE7A263A60D0 /* ComposerView.swift in Sources */,
+				7219059FD4CF58DC7D77F6ED /* ConnectView.swift in Sources */,
+				247313112212ECA5727E8DC1 /* HostManager.swift in Sources */,
+				2208A017EC1279E3F0E7985C /* KeychainStore.swift in Sources */,
+				B28B3B7A81A2E03729582E21 /* MessageRowView.swift in Sources */,
+				93AD7B639C9A5820650870A5 /* MultitaskSwitcherView.swift in Sources */,
+				CD5381FC9FC03BA086D0BA81 /* NyteApp.swift in Sources */,
+				890E2F84C73286BB909F3B20 /* NyteMark.swift in Sources */,
+				D1B2DDB3F221E5DA3D2BEE1B /* NyteTheme.swift in Sources */,
+				08BA75B38F8FB408EAFC123F /* QRScannerSheet.swift in Sources */,
+				428D0DA61D7BF800620C872A /* SessionsView.swift in Sources */,
+				135888BFA11468AE2936851F /* SettingsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		2AE25098ABC4232A4E455276 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.nyte.ios.native;
+				PRODUCT_NAME = Nyte;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		888FD1810EA6DAD61ED36F31 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		912CEC669251B2AC73A187CA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.nyte.ios.native;
+				PRODUCT_NAME = Nyte;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		92C0C9A59F4BE332246050A7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		32496585864308C75C2DB540 /* Build configuration list for PBXNativeTarget "Nyte" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2AE25098ABC4232A4E455276 /* Debug */,
+				912CEC669251B2AC73A187CA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		DAC09BFE0469AD5BC3407A02 /* Build configuration list for PBXProject "Nyte" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				92C0C9A59F4BE332246050A7 /* Debug */,
+				888FD1810EA6DAD61ED36F31 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		18DFDA8D5CBA7DD0D50B389E /* XCLocalSwiftPackageReference "Packages/NyteKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/NyteKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		62517E32F48F919F71576348 /* XCRemoteSwiftPackageReference "enriched-markdown-ios" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/software-mansion-labs/enriched-markdown-ios.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.4.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		48EB4887BDF1DE9FA0131FFE /* EnrichedMarkdownSyntaxHighlighting */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 62517E32F48F919F71576348 /* XCRemoteSwiftPackageReference "enriched-markdown-ios" */;
+			productName = EnrichedMarkdownSyntaxHighlighting;
+		};
+		5D0D38037B4F336A6388FFBF /* NyteKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = NyteKit;
+		};
+		64DC798FAA894316F51AD485 /* EnrichedMarkdown */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 62517E32F48F919F71576348 /* XCRemoteSwiftPackageReference "enriched-markdown-ios" */;
+			productName = EnrichedMarkdown;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 68052A7FA7BC4AFB529E2D83 /* Project object */;
+}

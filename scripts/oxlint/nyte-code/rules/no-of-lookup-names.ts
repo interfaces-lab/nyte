@@ -1,9 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
 
-import {
-  functionParameterBindingName,
-  functionParameterTypeAnnotation,
-} from "../../anti-slop/shared/function-parameters.ts";
 import { readFunctionValue } from "../shared/function-value.ts";
 
 import type { ESTree } from "@oxlint/plugins";
@@ -32,11 +28,13 @@ export const noOfLookupNamesRule = defineRule({
       if (node.id !== null) reportOfLookupName(node.id, node.id.name);
 
       for (const parameter of node.params) {
-        if (functionParameterTypeAnnotation(parameter)?.typeAnnotation.type !== "TSFunctionType") {
-          continue;
-        }
+        const binding = parameter.type === "AssignmentPattern" ? parameter.left : parameter;
 
-        reportOfLookupName(parameter, functionParameterBindingName(parameter, context.sourceCode));
+        if (binding.type !== "Identifier") continue;
+
+        if (binding.typeAnnotation?.typeAnnotation.type !== "TSFunctionType") continue;
+
+        reportOfLookupName(binding, binding.name);
       }
     };
 

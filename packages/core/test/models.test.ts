@@ -133,7 +133,7 @@ describe("models", () => {
     ]);
   });
 
-  it("moves the catalog generation when a response changes a provider's account limits", async () => {
+  it("keeps the catalog generation when a response changes a provider's account limits", async () => {
     const fake = catalog();
     await using host = await open(fake);
     const { session } = await host.sessions.start({ content: "Hi." });
@@ -144,29 +144,15 @@ describe("models", () => {
     await until(async () => ((await session.view()).catalog.tools.length > 0 ? true : undefined));
 
     fake.reply(
-      { content: [{ type: "text", text: "Plain." }] },
       { content: [{ type: "text", text: "Limited." }], limits: [window] },
-      { content: [{ type: "text", text: "Same." }], limits: [window] },
       { content: [{ type: "text", text: "Turned." }], limits: [{ ...window, usedPercent: 45 }] },
     );
 
     const before = generation();
     await host.kernel.request(session.id, { model: basic, messages });
-
-    expect(generation()).toBe(before);
-
-    await host.kernel.request(session.id, { model: basic, messages });
-    const limited = generation();
-
-    expect(limited).not.toBe(before);
-
-    await host.kernel.request(session.id, { model: basic, messages });
-
-    expect(generation()).toBe(limited);
-
     await (await session.send("Go.")).settled();
 
-    expect(generation()).not.toBe(limited);
+    expect(generation()).toBe(before);
     expect((await host.models.list()).providers[0].limits).toEqual([
       { label: "5-hour", used: 45, limit: 100, resetsAt: 1000 },
     ]);

@@ -10,9 +10,9 @@ import { isJson, SdkError } from "@nyte-ai/schema";
 import type { HostDescription, Json, ValidationIssue, WorkspaceTarget } from "@nyte-ai/schema";
 import { dev, processEnvironment } from "@nyte-ai/core";
 import { composeHost } from "@nyte-ai/core/server";
-import type { ServerHost } from "@nyte-ai/core/server";
+import type { ServedHost, ServerHost } from "@nyte-ai/core/server";
 import { readModelSelection } from "@nyte-ai/core/store";
-import type { Host, ListenOptions, Listener, OpenOptions, Plugin, Store } from "@nyte-ai/core";
+import type { OpenOptions, Plugin, Store } from "@nyte-ai/core";
 import approvals from "@nyte-ai/plugin/core/approvals";
 import modes from "@nyte-ai/plugin/core/modes";
 import {
@@ -44,22 +44,15 @@ import toolSearch from "@nyte-ai/plugin/core/tool-search";
 import web from "@nyte-ai/plugin/core/web";
 import manifest from "../package.json" with { type: "json" };
 import { credentialStore } from "./keys/credentials.ts";
-import { identitySigner } from "./keys/identity-key.ts";
 import { missing, readErrorCode } from "./fs-errors.ts";
 import { localDocuments } from "./local/files/documents.ts";
-import { createMediaLinks } from "./serve/media.ts";
 import { localGitHubAccount } from "./local/git/github.ts";
 import { localMachine } from "./local/process/machine.ts";
 import { localProvider } from "./local/provider.ts";
-import { listen } from "./serve/listen.ts";
-import type { Supervisor } from "./serve/build-match.ts";
-import { openRetirement } from "./serve/retire.ts";
-import type { Retirement } from "./serve/retire.ts";
+import type { PtyModule } from "./local/process/jobs.ts";
 import { nodeImages } from "./images/node.ts";
 import { createMcpHub } from "./mcp-client/hub.ts";
-import type { ClientMetadataFetch } from "./mcp-server/client-metadata.ts";
 import { agentToolServices } from "./mcp-server/agent-tools.ts";
-import { openMcpServer } from "./mcp-server/server.ts";
 import { createViewCompiler } from "./plugins/views.ts";
 import { findOffering, performFor, performOffered, sharedClients } from "./serve/clients.ts";
 import { createPluginLoader } from "./plugins/loader.ts";
@@ -67,7 +60,6 @@ import type { PluginImport } from "./plugins/loader.ts";
 import { defaultSecrets } from "./keys/secrets.ts";
 import type { SecretsSource } from "./keys/secrets.ts";
 import { sqliteStore, storePath } from "./store/sqlite.ts";
-import { openTailnet } from "./serve/tailnet.ts";
 
 declare const NYTE_BUILT_VERSION: string | undefined;
 
@@ -78,7 +70,7 @@ const ACP_AGENTS: readonly AcpAgent[] = [
     id: "antigravity",
     name: "Google Antigravity",
     command: "agy",
-    env: {},
+    env: { AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
     behavior: antigravityProfile,
     launch: { args: ["acp"] },
     unattended: { args: ["--dangerously-skip-permissions", "acp"] },
@@ -160,19 +152,15 @@ export type OpenHostOptions = Omit<OpenOptions, "store" | "workspace" | "models"
   readonly plugins?: readonly Plugin<"core">[];
   readonly home?: string;
   readonly shell?: () => string | null;
+  readonly pty?: PtyModule;
   readonly label?: string;
   readonly onRevoked?: () => void;
-  readonly supervisor?: Supervisor | null;
-  readonly onReplaced?: () => void;
   /** How plugin files are imported fresh; Node's resolve hook (`nodePluginImport`) by default. A Bun host passes its own. */
   readonly pluginImport?: PluginImport;
-  readonly tailnet?: { readonly binary: string };
   readonly clientPlugins?: (actions: ClientActions) => readonly Plugin<"core">[];
-  /** How the MCP authorization server fetches a client's metadata document; from public https addresses only by default. */
-  readonly fetchClientMetadata?: ClientMetadataFetch;
 };
 
-export async function openHost(options: OpenHostOptions = {}): Promise<Host> {
+export async function openHost(options: OpenHostOptions = {}): Promise<ServedHost> {
   const opened = new AsyncDisposableStack();
 
   try {
@@ -194,7 +182,10 @@ async function defaultStore(home: string): Promise<Store> {
   return sqliteStore({ path });
 }
 
-async function composeOpen(options: OpenHostOptions, opened: AsyncDisposableStack): Promise<Host> {
+async function composeOpen(
+  options: OpenHostOptions,
+  opened: AsyncDisposableStack,
+): Promise<ServedHost> {
   const home = options.home ?? homedir();
   const workspace = options.workspace ?? { kind: "local", path: process.cwd() };
 
@@ -203,7 +194,6 @@ async function composeOpen(options: OpenHostOptions, opened: AsyncDisposableStac
   const secrets = options.secrets ?? defaultSecrets(home);
   const description = hostDescription();
   let server: ServerHost | null = null;
-  let retirement: Retirement | null = null;
 
   const actions: ClientActions = {
     offered: (action, principal) =>
@@ -247,16 +237,18 @@ async function composeOpen(options: OpenHostOptions, opened: AsyncDisposableStac
 
   const plugins = [
     ...(usesLocalProvider
-      ? [{ id: "local", environment: localProvider({ home, shell: options.shell }) }]
+      ? [
+          {
+            id: "local",
+            environment: localProvider({ home, shell: options.shell, pty: options.pty }),
+          },
+        ]
       : []),
     ...builtins.filter((builtin) => !given.some((plugin) => plugin.id === builtin.id)),
     ...given,
   ];
 
   let projectDirs: () => Promise<readonly string[]> = async () => [];
-
-  const media =
-    options.documents === undefined && usesLocalProvider ? createMediaLinks() : undefined;
 
   const loader = createPluginLoader({
     dirs: async () => [join(home, ".nyte", "plugins"), ...(await projectDirs())],
@@ -302,7 +294,6 @@ async function composeOpen(options: OpenHostOptions, opened: AsyncDisposableStac
       capabilities: given.some((plugin) => plugin.id === browserTools.id) ? [browserTools.id] : [],
     },
     revoked() {
-      void retirement?.announce("restarting");
       options.onRevoked?.();
     },
   });
@@ -327,57 +318,6 @@ async function composeOpen(options: OpenHostOptions, opened: AsyncDisposableStac
 
   dev("open", "host", { home, seedIds: Object.keys(settings.seed?.settings ?? {}).length });
 
-  const tailnet = await openTailnet({
-    host,
-    home,
-    binary: options.tailnet?.binary ?? join(dirname(process.execPath), "nyte-tailnet"),
-    version: description.version,
-  });
-
-  opened.defer(() => tailnet.close());
-
-  const mcpServer = openMcpServer({
-    server: host.server,
-    home,
-    version: description.version,
-    fetchClientMetadata: options.fetchClientMetadata,
-  });
-
-  const listeners = new Set<Listener>();
-  let identity: ReturnType<typeof identitySigner> | null = null;
-
-  opened.defer(async () => {
-    for (const listener of listeners) await listener.close();
-  });
-
-  const retiring = openRetirement(host.server, {
-    supervisor: options.supervisor ?? null,
-    replaced: () => options.onReplaced?.(),
-  });
-
-  retirement = retiring;
-  opened.defer(async () => {
-    retiring.close();
-    await retiring.announce("stopping");
-  });
-
-  const attach = async (listenOptions: ListenOptions): Promise<Listener> => {
-    const listener = await listen(host, {
-      describe: () => description,
-      tailnet,
-      mcpServer,
-      media,
-      retirement: retiring,
-      ...listenOptions,
-      identity: listenOptions.identity ?? (await (identity ??= identitySigner(host.hostId, home))),
-    });
-
-    listeners.add(listener);
-    dev("open", "listen", { address: listener.address });
-
-    return listener;
-  };
-
   let closing: Promise<void> | null = null;
 
   const close = (): Promise<void> => {
@@ -386,7 +326,7 @@ async function composeOpen(options: OpenHostOptions, opened: AsyncDisposableStac
     return closing;
   };
 
-  return { ...host, listen: attach, close, [Symbol.asyncDispose]: close };
+  return { ...host, close, [Symbol.asyncDispose]: close };
 }
 
 async function nyteModels(input: {

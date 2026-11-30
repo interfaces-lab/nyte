@@ -6,8 +6,8 @@ import type { Static } from "typebox";
 import { compile, McpAccessType, SdkError } from "@nyte-ai/schema";
 import { serial } from "@nyte-ai/schema/serial";
 import type { McpAccess, McpGrantView } from "@nyte-ai/schema";
-import type { OperationInput, OperationOutput } from "@nyte-ai/protocol";
-import { parseJson } from "@nyte-ai/protocol";
+import type { OperationInput, OperationOutput } from "@nyte-ai/schema";
+import { parseJson } from "@nyte-ai/schema";
 import { readErrorCode } from "../fs-errors.ts";
 import { MCP_TOKEN_PREFIX } from "./token.ts";
 

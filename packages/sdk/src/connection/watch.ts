@@ -93,7 +93,6 @@ function hostView(wire: HostViewWire): HostView {
     defaultWorkspace: wire.defaultWorkspace,
     projects: wire.projects,
     authority: new Set(wire.authority),
-    routes: wire.routes,
   };
 }
 

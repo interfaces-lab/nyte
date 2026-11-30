@@ -5,55 +5,20 @@ import type { CSSProperties, ReactElement } from "react";
 import { glyph } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
-
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-
-const CELLS = 5;
-
-const PITCH = 3;
-
-const INSET = 1;
-
-const SIZE = CELLS * PITCH + INSET;
+import { SPINNER_DISC_STRIP, SPINNER_LIT_STRIP, SPINNER_SIZE } from "./spinner-frames.ts";
 
 const FRAME_COUNT = 16;
 
-const FRAME_MS = 100;
-
-const LOOP_MS = FRAME_COUNT * FRAME_MS;
-
-const DISC = Array.from({ length: CELLS * CELLS }, (_, index) => {
-  const x = index % CELLS;
-  const y = Math.floor(index / CELLS);
-  const nx = (x + 0.5 - CELLS / 2) / (CELLS / 2);
-  const ny = (y + 0.5 - CELLS / 2) / (CELLS / 2);
-
-  return { x, y, nx, ny, depth: 1 - nx * nx - ny * ny };
-}).filter((cell) => cell.depth > 0);
-
-const FRAMES = Array.from({ length: FRAME_COUNT }, (_, frame) => frame);
-
-const square = (frame: number) => (cell: { readonly x: number; readonly y: number }) =>
-  `M${frame * SIZE + INSET + cell.x * PITCH} ${INSET + cell.y * PITCH}h${PITCH - 1}v${PITCH - 1}h-${PITCH - 1}z`;
-
-const OUTLINE = FRAMES.flatMap((frame) => DISC.map(square(frame))).join("");
-
-const LIT = FRAMES.flatMap((frame) => {
-  const angle = (frame / FRAME_COUNT) * Math.PI * 2;
-
-  return DISC.filter((cell) => {
-    const shade =
-      Math.sin(angle) * cell.nx - 0.18 * cell.ny - Math.cos(angle) * Math.sqrt(cell.depth);
-
-    return shade * 16 > BAYER[(cell.y % 4) * 4 + (cell.x % 4)] + 0.5;
-  }).map(square(frame));
-}).join("");
+const LOOP_MS = 1600;
 
 const STILL_FRAME = 6;
 
 const shift = (frame: number) => `translateX(${(-100 * frame) / FRAME_COUNT}%)`;
 
-const phases = keyframes({ from: { transform: shift(0) }, to: { transform: shift(FRAME_COUNT) } });
+const phases = keyframes({
+  from: { transform: shift(0) },
+  to: { transform: shift(FRAME_COUNT) },
+});
 
 const styles = create({
   root: {
@@ -68,7 +33,10 @@ const styles = create({
     display: "block",
     width: `${FRAME_COUNT * 100}%`,
     height: "100%",
-    transform: { default: null, "@media (prefers-reduced-motion: reduce)": shift(STILL_FRAME) },
+    transform: {
+      default: null,
+      "@media (prefers-reduced-motion: reduce)": shift(STILL_FRAME),
+    },
     animationName: { default: phases, "@media (prefers-reduced-motion: reduce)": "none" },
     animationDuration: `${LOOP_MS}ms`,
     animationTimingFunction: `steps(${FRAME_COUNT})`,
@@ -101,14 +69,13 @@ export function Spinner({ className, style, xstyle }: SpinnerProps = {}): ReactE
     >
       <span {...props(styles.strip)}>
         <svg
-          viewBox={`0 0 ${FRAME_COUNT * SIZE} ${SIZE}`}
+          viewBox={`0 0 ${FRAME_COUNT * SPINNER_SIZE} ${SPINNER_SIZE}`}
           fill="currentColor"
-          // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- React's name for the SVG shape-rendering attribute
           shapeRendering="crispEdges"
           {...props(styles.sprite)}
         >
-          <path d={OUTLINE} {...props(styles.earthshine)} />
-          <path d={LIT} />
+          <path d={SPINNER_DISC_STRIP} {...props(styles.earthshine)} />
+          <path d={SPINNER_LIT_STRIP} />
         </svg>
       </span>
     </span>

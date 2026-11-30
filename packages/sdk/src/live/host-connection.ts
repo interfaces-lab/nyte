@@ -1,7 +1,8 @@
-import { OPERATIONS, SdkError, SOCKET_PATH } from "@nyte-ai/schema";
+import { asSdkError, namesOperation, OPERATIONS, SdkError } from "@nyte-ai/schema";
 import type {
   ActionDeclaration,
   Awaitable,
+  CallName,
   ClientId,
   ClientInfo,
   ClosingReason,
@@ -9,6 +10,8 @@ import type {
   HeadName,
   HostId,
   Json,
+  OperationInput,
+  OperationOutput,
   PartId,
   PerformEvent,
   RunId,
@@ -17,19 +20,8 @@ import type {
   ToolProgress,
   WelcomeFrame,
 } from "@nyte-ai/schema";
-import { asSdkError, linkLost, namesOperation, openHostSocket } from "@nyte-ai/protocol";
-import type {
-  CallName,
-  HostSocket,
-  OperationInput,
-  OperationOutput,
-  SocketClosed,
-  SocketLike,
-} from "@nyte-ai/protocol";
 import { dev } from "@nyte-ai/core/client";
 import { catalogCache } from "./catalogs.ts";
-import { credentialHeaders } from "../connection/connect.ts";
-import type { HostCredentials } from "../connection/connect.ts";
 import { closings, performs } from "../event-checks.ts";
 import { openClientsStore } from "./clients.ts";
 import type { ClientsStore } from "./clients.ts";
@@ -39,26 +31,21 @@ import { openHeadStore } from "./head.ts";
 import type { HeadStore } from "./head.ts";
 import { openPartStore } from "./part.ts";
 import type { PartStore } from "./part.ts";
+import { serverTailscale } from "./tailscale.ts";
+import type { ServerTailscale } from "./tailscale.ts";
 import type { LinkCell, LinkState } from "./link.ts";
 import { request, retryDelay } from "./store.ts";
 import type { Attachment, Live } from "./store.ts";
-
-export interface SocketRequest {
-  readonly url: string;
-  readonly headers: Readonly<Record<string, string>>;
-}
-
-export type OpenSocket = (request: SocketRequest) => SocketLike;
-
-export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+import { linkLost } from "../wire/errors.ts";
+import { openHostSocket } from "../wire/host-socket.ts";
+import type { HostSocket, SocketClosed } from "../wire/host-socket.ts";
+import type { OpenWireSocket } from "../wire/control.ts";
 
 export interface LinkOptions {
   readonly link: LinkCell;
   readonly host: HostId;
-  readonly credentials: HostCredentials;
   readonly client: Omit<ClientInfo, "actions">;
-  readonly socket?: OpenSocket;
-  readonly fetch?: Fetch;
+  readonly socket?: OpenWireSocket;
 }
 
 /** What the host streams for a part ahead of its row: its whole `text` so far, an `append` to the text it last sent, or a running tool's `progress`. */
@@ -93,13 +80,13 @@ export interface SocketLink {
     options?: { readonly timeoutMs?: number },
   ): Promise<Json>;
   offer(action: ActionDeclaration, handler: ActionHandler): Disposer;
+  readonly tailscale: ServerTailscale;
 }
 
 interface Attempt {
   opened: boolean;
   welcomed: boolean;
   closing: ClosingReason | null;
-  refusal: number | null;
   closed: SocketClosed | null;
 }
 
@@ -118,15 +105,12 @@ interface Offered {
   readonly handler: ActionHandler;
 }
 
-const LOGIN_STATUS_MS = 5000;
-
 const UNANSWERED_HELLOS = 2;
 
 const UNANSWERED_HELLO =
   "The host didn't answer this client's hello, so it runs a build too old to talk to. Update Nyte on the host.";
 
 export function openLink(address: string, options: LinkOptions): SocketLink {
-  const openSocket = options.socket ?? openGlobalSocket;
   const { link } = options;
   const joined = new Set<Joined>();
   const scopes = new Map<string, number>();
@@ -134,7 +118,6 @@ export function openLink(address: string, options: LinkOptions): SocketLink {
   const texts = new Set<(update: TextUpdate) => void>();
   const offers = new Map<string, Offered>();
   let subscribed = new Map<string, Promise<void>>();
-  const credentials = options.credentials;
   let started = false;
   let attempt = 0;
   let sizeCloses = 0;
@@ -182,28 +165,20 @@ export function openLink(address: string, options: LinkOptions): SocketLink {
       opened: false,
       welcomed: false,
       closing: null,
-      refusal: null,
       closed: null,
     };
 
     try {
-      const headers = await credentialHeaders(credentials);
-
-      if (mine !== generation) return;
-
-      const raw = openSocket({ url: socketUrl(address), headers });
-
-      raw.addEventListener("open", () => {
-        seen.opened = true;
-      });
-
       const hello = actions();
       declared = JSON.stringify(hello);
 
       const socket = await openHostSocket({
-        socket: raw,
+        url: address,
+        socket: options.socket,
         client: { ...options.client, actions: hello },
       });
+
+      seen.opened = true;
 
       if (mine !== generation) {
         socket.close();
@@ -213,9 +188,6 @@ export function openLink(address: string, options: LinkOptions): SocketLink {
 
       opened(socket, seen);
     } catch (error) {
-      if (mine !== generation) return;
-      seen.refusal = await loginStatus(address, credentials, options.fetch ?? fetch);
-
       if (mine === generation) failed(asSdkError(error), seen);
     }
   };
@@ -316,31 +288,14 @@ export function openLink(address: string, options: LinkOptions): SocketLink {
       return;
     }
 
-    if (!seen.welcomed) {
-      void loginStatus(address, credentials, options.fetch ?? fetch).then((status) => {
-        seen.refusal = status;
-
-        if (current === null && !stopped()) failed(lostSocket(closed), seen);
-      });
-
-      return;
-    }
-
     failed(lostSocket(closed), seen);
   };
 
   const failed = (error: SdkError, seen: Attempt): void => {
     if (stopped()) return;
 
-    if (seen.refusal === 401 || seen.refusal === 403) {
-      show({
-        kind: "refused",
-        reason: "auth",
-        error: new SdkError(
-          seen.refusal === 401 ? "unauthenticated" : "denied",
-          `The host refused the credential (${seen.refusal}).`,
-        ),
-      });
+    if (error.code === "denied" || error.code === "not_supported") {
+      show({ kind: "refused", reason: error.code === "denied" ? "auth" : "update-host", error });
 
       return;
     }
@@ -357,10 +312,7 @@ export function openLink(address: string, options: LinkOptions): SocketLink {
       return;
     }
 
-    unanswered =
-      seen.opened && !seen.welcomed && seen.closing === null && seen.refusal !== null
-        ? unanswered + 1
-        : 0;
+    unanswered = seen.opened && !seen.welcomed && seen.closing === null ? unanswered + 1 : 0;
 
     if (unanswered >= UNANSWERED_HELLOS) {
       show({
@@ -588,6 +540,7 @@ export function openLink(address: string, options: LinkOptions): SocketLink {
       };
     },
     clients: () => openClientsStore(join),
+    tailscale: serverTailscale({ join, ready }),
     perform: (client, action, input, perform) =>
       call("client.perform", {
         client,
@@ -612,31 +565,6 @@ export function openLink(address: string, options: LinkOptions): SocketLink {
   return socketLink;
 }
 
-async function loginStatus(
-  address: string,
-  credentials: HostCredentials,
-  send: Fetch,
-): Promise<number | null> {
-  const deadline = new AbortController();
-  const timer = setTimeout(() => deadline.abort(), LOGIN_STATUS_MS);
-
-  const response = await credentialHeaders(credentials)
-    .then((headers) =>
-      send(hostUrl(address, "/clients.read", "http"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...headers },
-        body: "{}",
-        signal: deadline.signal,
-      }),
-    )
-    .catch(() => null);
-
-  clearTimeout(timer);
-  await response?.body?.cancel().catch(() => undefined);
-
-  return response?.status ?? null;
-}
-
 function lostSocket(closed: SocketClosed): SdkError {
   return new SdkError(
     "unavailable",
@@ -656,46 +584,4 @@ function textUpdate(frame: Exclude<TextFrame, { readonly type: "closed" }>): Tex
   if ("text" in frame) return { ...source, kind: "text", version: frame.version, text: frame.text };
 
   return { ...source, kind: "append", version: frame.version, append: frame.append };
-}
-
-function socketUrl(address: string): string {
-  return hostUrl(address, SOCKET_PATH, "ws");
-}
-
-export function hostUrl(address: string, path: string, scheme: "http" | "ws"): string {
-  const url = new URL(address);
-  const secure = url.protocol === "https:" || url.protocol === "wss:";
-  url.protocol = `${scheme}${secure ? "s" : ""}:`;
-  url.pathname = `${url.pathname.replace(/\/+$/u, "")}${path}`;
-  url.search = "";
-  url.hash = "";
-
-  return url.href;
-}
-
-type SocketClass = new (
-  url: string,
-  init?: { readonly headers: Readonly<Record<string, string>> },
-) => SocketLike;
-
-function openGlobalSocket(request: SocketRequest): SocketLike {
-  const Socket = globalWebSocket();
-
-  return new Socket(request.url, { headers: request.headers });
-}
-
-export function globalWebSocket(): SocketClass {
-  const Socket: unknown = globalThis.WebSocket;
-
-  if (!webSocketClass(Socket)) {
-    throw new SdkError("not_supported", "This runtime has no WebSocket; pass a socket factory.");
-  }
-
-  return Socket;
-}
-
-function webSocketClass(value: unknown): value is SocketClass {
-  if (typeof value !== "function") return false;
-
-  return "CONNECTING" in value;
 }

@@ -35,8 +35,10 @@ __pycache__/
 
 # Written by scripts
 *.generated*
-/packages/*/LICENSE
-/packages/*/THIRD-PARTY-NOTICES.md
+
+# Go server binary
+/server/nyte
+/server/nyte.exe
 
 # Not part of any deploy
 /.agents
@@ -44,9 +46,9 @@ __pycache__/
 /.github
 /.nyte
 
-# Expo's native output; packages/ios/.gitignore has the same
-/packages/ios/.expo
-/packages/ios/.voltra
-/packages/ios/ios
-/packages/ios/android
-/packages/ios/build
+# Expo's native output; apps/ios/.gitignore has the same
+/apps/ios/.expo
+/apps/ios/.voltra
+/apps/ios/ios
+/apps/ios/android
+/apps/ios/build

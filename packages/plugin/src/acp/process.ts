@@ -279,6 +279,9 @@ export class AgentProcess {
         );
 
         const input = new WritableStream<Uint8Array>({
+          start(controller) {
+            child.stdin.once("error", (error) => controller.error(error));
+          },
           write: (bytes) =>
             new Promise<void>((resolve, reject) =>
               child.stdin.write(bytes, (error) => (error ? reject(error) : resolve())),
@@ -364,12 +367,6 @@ export class AgentProcess {
       replay: native !== undefined && contract.reopen === "load",
     };
 
-    if (
-      this.agent.auth !== undefined &&
-      peer.authMethods?.some((method) => method.id === this.agent.auth)
-    ) {
-      await this.authenticate();
-    }
     const params = {
       cwd: input.cwd,
       mcpServers: [...(input.mcpServers?.(peer) ?? [])],
@@ -544,7 +541,7 @@ export class AgentProcess {
     this.sink.failed(error);
   }
   private owns(session: string): boolean {
-    return this.route.kind === "active" && this.route.native === session;
+    return this.route.kind === "active" && this.root(session) === this.route.native;
   }
   private root(session: string): string {
     const seen = new Set<string>();

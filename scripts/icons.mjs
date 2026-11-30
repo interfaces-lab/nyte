@@ -24,14 +24,14 @@ export const ICON_CONSUMERS = [
   },
   {
     name: "docs",
-    package: "services/web",
+    package: "apps/web",
     central: ["central-icons"],
     selected: "src/lib/icon-set/selected.generated.ts",
     sets: { central: "./central.ts", lucide: "./lucide.ts" },
   },
   {
     name: "mobile",
-    package: "packages/ios",
+    package: "apps/ios",
     central: ["central-icons"],
     selected: "scripts/icon-set/selected.generated.mjs",
     sets: { central: "./central.mjs", lucide: "./lucide.mjs" },

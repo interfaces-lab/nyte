@@ -37,8 +37,6 @@ export type {
   Jobs,
   Keybinding,
   LanguageApi,
-  ListenOptions,
-  Listener,
   Login,
   McpApi,
   ModelContextPolicy,
@@ -66,7 +64,6 @@ export type {
   RegistryDraft,
   ReleaseOutcome,
   Renderer,
-  RequestJournal,
   Resources,
   Row,
   Run,
@@ -272,6 +269,7 @@ export type {
   SnapshotId,
   StopOutcome,
   Submission,
+  TailscaleStatus,
   SubmitDraft,
   TextChange,
   TextPosition,
@@ -337,7 +335,7 @@ export type { EndSpan, Span, SpanDetail, SpanName } from "@nyte-ai/core";
 
 export { SdkError } from "@nyte-ai/schema";
 
-export { operationsDigest } from "@nyte-ai/protocol";
+export { operationsDigest } from "@nyte-ai/schema";
 
 export { paintSpans, tracePaints } from "./view/paint-spans.ts";
 

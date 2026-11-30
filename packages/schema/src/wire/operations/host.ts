@@ -10,8 +10,6 @@ import {
   PluginCheckReportSchema,
   PluginReplacementReportSchema,
   PrincipalViewWireType,
-  TailnetSettingsType,
-  TailnetStatusType,
 } from "../../host.ts";
 import { idSchema } from "../../ids.ts";
 import { JsonType } from "../../json.ts";
@@ -34,6 +32,7 @@ import {
 } from "../../projects.ts";
 import { pagedSchema, ParentFilterType } from "../../primitives.ts";
 import { SessionCatalogViewSchema, SessionInfoType, SessionsReadType } from "../../sessions.ts";
+import { UsageSnapshotType, UsageWindowType } from "../../usage.ts";
 import { HeldType } from "../../views.ts";
 import {
   AddOutcomeSchema,
@@ -130,6 +129,14 @@ export const HOST_OPERATIONS = {
     kind: "query",
     input: NO_INPUT,
     output: wireSchema(Type.Array(ProviderUsageType)),
+  },
+  "usage.history": {
+    ...OWNER,
+    summary:
+      "Reads the tokens and cost spent on each day of a window, from Nyte's chats and from Claude Code's and Codex's local history.",
+    kind: "query",
+    input: wireSchema(UsageWindowType),
+    output: wireSchema(UsageSnapshotType),
   },
   "models.refresh": {
     ...OWNER,
@@ -370,28 +377,6 @@ export const HOST_OPERATIONS = {
       resume: Type.Optional(Type.Object({ seq: Type.Number(), held: Type.Optional(HeldType) })),
     }),
     output: wireSchema(SessionsReadType),
-  },
-  "host.tailnet.status": {
-    ...LOCAL_OWNER,
-    summary: "Returns the status of the host's embedded tailnet node.",
-    kind: "query",
-    input: NO_INPUT,
-    output: wireSchema(TailnetStatusType),
-  },
-  "host.tailnet.configure": {
-    ...LOCAL_OWNER,
-    summary:
-      "Saves the embedded tailnet node's settings and restarts it, signing in with the auth key when one is given; the key is passed to the node once and never saved.",
-    kind: "command",
-    input: wireObject({ ...TailnetSettingsType.properties, authKey: Type.Optional(Type.String()) }),
-    output: wireSchema(TailnetStatusType),
-  },
-  "host.tailnet.logout": {
-    ...LOCAL_OWNER,
-    summary: "Signs the embedded tailnet node out and turns it off.",
-    kind: "command",
-    input: NO_INPUT,
-    output: wireSchema(TailnetStatusType),
   },
   "host.activity": {
     ...OWNER,

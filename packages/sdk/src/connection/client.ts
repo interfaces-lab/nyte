@@ -11,8 +11,7 @@ import type {
   SessionId,
 } from "@nyte-ai/schema";
 import { dev, followTrace, holdMessage, traced } from "@nyte-ai/core/client";
-import type { Connection, Head, PluginFile, Receipt, RequestJournal, Session } from "@nyte-ai/core";
-import type { Transport } from "@nyte-ai/protocol";
+import type { Connection, Head, PluginFile, Receipt, Session } from "@nyte-ai/core";
 import { watchHost, withUnsent } from "./watch.ts";
 import { journalLoop } from "../send/journal.ts";
 import type { JournalLoop } from "../send/journal.ts";
@@ -24,14 +23,11 @@ import { createRows } from "./rows.ts";
 import type { Rows } from "./rows.ts";
 import { loginHandle } from "./login.ts";
 import { workspaceHandle } from "./workspace.ts";
+import type { Transport } from "../wire/transport.ts";
 
 type ClientContext = {
   readonly hostId: HostId;
-  readonly publicKey: string | undefined;
   readonly principal: PrincipalId;
-  readonly credential: CredentialSource;
-  readonly journal: RequestJournal;
-  readonly journaled: readonly JournalEntry[];
   readonly hostFrames?: AsyncIterator<Json>;
   readonly link?: LinkCell;
 };
@@ -46,30 +42,31 @@ const MAIN = asId<"head">("main");
 
 export type Client = { readonly connection: Connection; readonly journal: JournalLoop };
 
-export function createClient(transport: Transport, context: ClientContext): Client {
+export function createClient(
+  transport: Transport & { close(): void },
+  context: ClientContext,
+): Client {
   const link = context.link ?? linkCell();
   const rows = createRows(transport, link);
 
   const bound: Bound = {
     rows,
-    journal: journalLoop(rows, context.journal, context.hostId),
+    journal: journalLoop(rows, context.hostId),
     seen: new Map(),
   };
 
-  bound.journal.replay(context.journaled);
   let hostFrames = context.hostFrames;
 
   link.closed.addEventListener("abort", () => void hostFrames?.return?.(), { once: true });
 
   const close = async (): Promise<void> => {
     link.close();
+    transport.close();
   };
 
   const connection: Connection = {
     hostId: context.hostId,
-    publicKey: context.publicKey,
     principal: context.principal,
-    credential: context.credential,
     sessions: {
       async start(input) {
         const id = input.id ?? asId<"session">(crypto.randomUUID());
@@ -115,7 +112,7 @@ export function createClient(transport: Transport, context: ClientContext): Clie
     blob: (id) => rows.bytes("connection.blob", { id }),
     documents: {
       read: (path, options) => rows.call("documents.read", { path, options }),
-      bytes: (path) => rows.bytes("documents.bytes", { path }),
+      bytes: (path, range) => rows.bytes("documents.bytes", { path, range }),
       write: (path, contents, options) =>
         rows.upload(
           "documents.write",

@@ -36,7 +36,7 @@ interface Drawn {
 
 const drawn = new WeakMap<Streamed, Drawn>();
 
-const indexed = new WeakMap<readonly Message[], ReadonlyMap<PartId, number>>();
+const found = new WeakMap<readonly Message[], Map<PartId, number>>();
 
 export function streamedText(): StreamedText {
   const views = new WeakMap<HeadView, Laid>();
@@ -51,15 +51,15 @@ export function streamedText(): StreamedText {
       const previous = views.get(view);
 
       if (previous?.parts === parts) return previous.result;
-      const index = indexed.get(view.messages) ?? indexParts(view.messages);
+      const index = findParts(view.messages, parts);
       const laid = new Map<number, Message>();
       const settled = new Set<PartId>();
 
       for (const [part, streamed] of parts) {
-        const at = index.get(part);
-        const message = at === undefined ? undefined : view.messages[at];
+        const at = index.get(part) ?? -1;
+        const message = view.messages[at];
 
-        if (at === undefined || message === undefined || message.kind !== "part") continue;
+        if (message === undefined || message.kind !== "part") continue;
 
         if (
           message.status.kind !== "live" &&
@@ -131,14 +131,21 @@ function replaced(
   return copy;
 }
 
-function indexParts(messages: readonly Message[]): ReadonlyMap<PartId, number> {
-  const index = new Map(
-    messages.flatMap((message, at) =>
-      message.kind === "part" ? [[message.part, at] as const] : [],
-    ),
-  );
+function findParts(
+  messages: readonly Message[],
+  parts: ReadonlyMap<PartId, Streamed>,
+): ReadonlyMap<PartId, number> {
+  const index = found.get(messages) ?? new Map<PartId, number>();
+  found.set(messages, index);
+  const missing = new Set(Array.from(parts.keys()).filter((part) => !index.has(part)));
 
-  indexed.set(messages, index);
+  for (let at = messages.length - 1; at >= 0 && missing.size > 0; at -= 1) {
+    const message = messages[at];
+
+    if (message?.kind === "part" && missing.delete(message.part)) index.set(message.part, at);
+  }
+
+  for (const part of missing) index.set(part, -1);
 
   return index;
 }

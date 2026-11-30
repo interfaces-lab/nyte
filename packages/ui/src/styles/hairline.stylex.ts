@@ -19,6 +19,16 @@ export const hairline = create({
     boxShadow: `${ELEVATION}, inset 0 1px 0 ${role.strokeQuaternary}`,
     borderImage: { default: null, [media.forcedColors]: FORCED_BLOCK_START },
   },
+  blockStartBetween: {
+    boxShadow: {
+      default: `${ELEVATION}, inset 0 1px 0 ${role.strokeQuaternary}`,
+      ":first-child": ELEVATION,
+    },
+    borderImage: {
+      default: null,
+      [media.forcedColors]: { default: FORCED_BLOCK_START, ":first-child": "none" },
+    },
+  },
   blockEnd: {
     boxShadow: `${ELEVATION}, inset 0 -1px 0 ${role.strokeQuaternary}`,
     borderImage: { default: null, [media.forcedColors]: FORCED_BLOCK_END },

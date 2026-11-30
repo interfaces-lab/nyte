@@ -79,6 +79,13 @@ export type Capability<T> =
   | Exclude<CapabilityWire, { readonly kind: "available" }>
   | { readonly kind: "available"; readonly api: T };
 
+export const ByteRangeType = Type.Object({
+  offset: Type.Integer({ minimum: 0 }),
+  length: Type.Optional(Type.Integer({ minimum: 0 })),
+});
+
+export type ByteRange = Decoded<typeof ByteRangeType>;
+
 export type ByteReader = Owned & {
   readonly size: number | null;
   readonly mime: string | null;

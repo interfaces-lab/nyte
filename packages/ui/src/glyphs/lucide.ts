@@ -113,6 +113,7 @@ import {
   TestTube,
   Trash2,
   TrendingUp,
+  TriangleAlert,
   User,
   UserKey,
   X,
@@ -197,6 +198,7 @@ export const GLYPHS = {
   "agent-antigravity": genericAgent,
   "agent-cursor": brand(siCursor),
   "agent-devin": genericAgent,
+  "agent-factory": genericAgent,
   "agent-goose": genericAgent,
   "agent-junie": brand(siJetbrains),
   "agent-kilo": genericAgent,
@@ -339,6 +341,7 @@ export const GLYPHS = {
   "test-tube": lucide(TestTube),
   trash: lucide(Trash2),
   trending: lucide(TrendingUp),
+  "triangle-alert": lucide(TriangleAlert),
   typescript: brand(siTypescript),
   unarchive: lucide(ArchiveRestore),
   unpin: lucide(PinOff),
@@ -353,6 +356,10 @@ export const GLYPHS = {
 
 export const FILLED_GLYPHS = {
   "bubble-question": lucide(MessageCircleQuestionMark, true),
+  "circle-info": lucide(Info),
+  "circle-x": lucide(CircleX),
+  lightbulb: lucide(Lightbulb, true),
   star: lucide(Star, true),
+  "triangle-alert": lucide(TriangleAlert),
   warning: lucide(BellDot, true),
 } satisfies Readonly<Record<FilledIconName, Glyph>>;

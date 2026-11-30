@@ -1,0 +1,52 @@
+{
+  "name": "@nyte-ai/tui",
+  "version": "0.3.2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build-binary.ts",
+    "verify:targets": "bun scripts/verify-targets.ts",
+    "package": "sh ../../scripts/package.sh",
+    "clean": "rm -rf node_modules .turbo ../../bin",
+    "dev": "bun --preload ./dev/preload.ts ./src/index.ts",
+    "dev:live": "bun ./dev/live.ts",
+    "start": "bun src/binary.ts",
+    "test": "bun test",
+    "test:binary": "pnpm build && bun test ./qa/binary.smoke.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@nyte-ai/ai": "workspace:*",
+    "@nyte-ai/canvas": "workspace:*",
+    "@nyte-ai/plugin": "workspace:*",
+    "@nyte-ai/schema": "workspace:*",
+    "@nyte-ai/sdk": "workspace:*",
+    "@opentui/core": "^0.9.2",
+    "@opentui/keymap": "^0.9.2",
+    "@opentui/solid": "^0.9.2",
+    "beautiful-mermaid": "^1.1.3",
+    "diff": "^9.0.0",
+    "fuzzysort": "^4.0.2",
+    "marked": "^18.2.1",
+    "open": "^11.0.4",
+    "semver": "^7.8.6",
+    "solid-js": "^1.9.19",
+    "typebox": "^1.4.7"
+  },
+  "devDependencies": {
+    "@babel/core": "^8.1.2",
+    "@babel/preset-typescript": "^8.0.7",
+    "@nyte-ai/bench": "workspace:*",
+    "@nyte-ai/core": "workspace:*",
+    "@nyte-ai/host": "workspace:*",
+    "@types/babel__core": "^7.20.5",
+    "@types/bun": "^1.4.4",
+    "@types/node": "^26.6.6",
+    "@types/semver": "^7.8.0",
+    "babel-preset-solid": "^1.9.19",
+    "vite": "^8.3.8"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

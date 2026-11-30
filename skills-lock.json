@@ -7,12 +7,61 @@
       "skillPath": "skills/diffs/SKILL.md",
       "computedHash": "3f86b805fccd8ad5f931e3babed94d89929b3d5e89929f37ed39c04b5fd4d7c9"
     },
+    "expo-animation": {
+      "source": "expo/skills",
+      "commit": "335359577cbb61cf4097c14ac88ee2609726c85f",
+      "sourceType": "github",
+      "skillPath": "plugins/expo/skills/expo-animation/SKILL.md",
+      "computedHash": "b16ce0b66ffeb70479baa0095e06495a352debe12894b81ab98dbd40d93d43cd"
+    },
+    "expo-native-ui": {
+      "source": "expo/skills",
+      "commit": "335359577cbb61cf4097c14ac88ee2609726c85f",
+      "sourceType": "github",
+      "skillPath": "plugins/expo/skills/expo-native-ui/SKILL.md",
+      "computedHash": "6f2514b968534810bbabec5003d7ff9caa8553385e19fe6d6a7685ab5882e744"
+    },
+    "expo-overview": {
+      "source": "expo/skills",
+      "commit": "335359577cbb61cf4097c14ac88ee2609726c85f",
+      "sourceType": "github",
+      "skillPath": "plugins/expo/skills/expo-overview/SKILL.md",
+      "computedHash": "3d80ca3362d21f8686c9c24b824241fc7e1a34ecafa882e420072fc0f1da37e9"
+    },
+    "expo-router": {
+      "source": "expo/skills",
+      "commit": "335359577cbb61cf4097c14ac88ee2609726c85f",
+      "sourceType": "github",
+      "skillPath": "plugins/expo/skills/expo-router/SKILL.md",
+      "computedHash": "ee023d92fdf52f8ddf50c267b72e453e592249110e9ad262ed186248bc296199"
+    },
+    "expo-ui": {
+      "source": "expo/skills",
+      "commit": "335359577cbb61cf4097c14ac88ee2609726c85f",
+      "sourceType": "github",
+      "skillPath": "plugins/expo/skills/expo-ui/SKILL.md",
+      "computedHash": "7314eef4d38959d0223f70ed05df364ef67b976dc181fa223cc482af338bc3d2"
+    },
+    "expo-upgrade": {
+      "source": "expo/skills",
+      "commit": "335359577cbb61cf4097c14ac88ee2609726c85f",
+      "sourceType": "github",
+      "skillPath": "plugins/expo/skills/expo-upgrade/SKILL.md",
+      "computedHash": "6171f850397fb0fa1358a34dc110b09679ae186bc39adf240e0a2c8a23486e2a"
+    },
     "highlights": {
       "source": "pierrecomputer/pierre",
       "commit": "9593a565a63790f6f5ecea1e58aa80cbb096f41f",
       "sourceType": "github",
       "skillPath": "skills/highlights/SKILL.md",
       "computedHash": "083317188af6c08efc964229fa8b8d732eb3683e2e03ff4e5539d4c234bbcbb1"
+    },
+    "react-native-best-practices": {
+      "source": "software-mansion-labs/skills",
+      "commit": "c8b363de4d580361a6f477184d43d742ae8b2f46",
+      "sourceType": "github",
+      "skillPath": "skills/react-native-best-practices/SKILL.md",
+      "computedHash": "bf74cc507b1c8c26b5d50f261384ff6f30889eaa14574c05fbdb5ab400f5c69f"
     },
     "trees": {
       "source": "pierrecomputer/pierre",

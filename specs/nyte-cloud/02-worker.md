@@ -9,20 +9,16 @@ nyte worker --host https://<id>-<port>.on.boat.dev --token <worker token> --work
 ```
 
 1. Open a headless host on loopback with the local provider and the given workspace. It has no models and runs no sessions (`execution: { kind: "admit-only" }`).
-2. Dial the cloud host with `RelayConnection` (`packages/connect/src/host/relay.ts`), pointing at the loopback port. The relay already carries the host's operations, streams and socket (`RELAY_OPERATIONS`, `RELAY_STREAMS`, `RELAY_SOCKET` in `@nyte-ai/connect/relay`). It has flow control and a body limit, and it reconnects with backoff from 1 s to 60 s.
+2. Dial the cloud host over an outbound WebSocket, relaying to the loopback host. It reconnects with backoff from 1 s to 60 s.
 3. Stay up until the cloud host closes the relay with a revoke code, or the process is stopped.
-
-The worker is a relayed host, so the cloud host reaches it with the normal SDK client over a `fetch` that writes relay frames (`createTransport({ fetch })`, `packages/protocol/src/client/transport.ts`). No new wire protocol.
 
 ## Relay server in the cloud host
 
-The broker's Durable Object is today the only server end of the relay (`services/connect-broker/src/relay-object.ts`, `relay-channel.ts`). The cloud host needs a Node version:
+The cloud host is the server end of the relay:
 
 - It accepts the WebSocket at `/.nyte/workers`, authenticates the first frame with the worker token, and registers the worker under its machine key.
-- It hands out a `fetch` per worker for the remote environment provider.
+- It hands out a connection per worker for the remote environment provider.
 - It marks the worker gone on close, so that waits in [03-remote-environment](03-remote-environment.md) fail fast.
-
-Share the frame handling with the broker instead of copying it. Move what both need into `@nyte-ai/connect/relay`.
 
 ## Worker tokens
 

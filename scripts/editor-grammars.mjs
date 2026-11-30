@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { format } from "oxfmt";
 
-const editor = new URL("../packages/app/src/editor/", import.meta.url);
+const editor = new URL("../apps/app/src/editor/", import.meta.url);
 
 const directory = new URL("grammars/", editor);
 
@@ -48,7 +48,7 @@ for (const license of manifest.licenses) {
 assert.equal(
   digest(
     await readFile(
-      new URL("../packages/app/node_modules/web-tree-sitter/tree-sitter.wasm", import.meta.url),
+      new URL("../apps/app/node_modules/web-tree-sitter/tree-sitter.wasm", import.meta.url),
     ),
   ),
   manifest.runtime.wasmSha256,

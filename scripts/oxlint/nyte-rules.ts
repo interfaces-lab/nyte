@@ -423,7 +423,14 @@ const react = {
   "react/unsupported-syntax": "error",
 } satisfies DummyRuleMap;
 
+export const moduleMockProperties = ["mock", "doMock"].map((property) => ({
+  object: "vi",
+  property,
+  message: "Replace the module mock with the repo's fakes, passed through a real interface.",
+}));
+
 const tests = {
+  "eslint/no-restricted-properties": ["error", ...moduleMockProperties],
   "vitest/no-commented-out-tests": "error",
   "vitest/no-duplicate-hooks": "error",
   "vitest/no-identical-title": "error",
@@ -433,13 +440,11 @@ const nyte = {
   "landmines-style/no-comments": "error",
   "landmines-testing/no-fixed-sleep": "error",
   "landmines-testing/no-unsignaled-poll": "error",
-  "nyte-code/declarative-comments": "error",
   "nyte-code/no-app-identity": "error",
   "nyte-code/no-cross-package-relative-imports": "error",
   "nyte-code/no-direct-effect": "error",
   "nyte-code/no-hash-private": "error",
   "nyte-code/no-is-helper-names": "error",
-  "nyte-code/no-lab-imports": "error",
   "nyte-code/no-of-lookup-names": "error",
   "nyte-code/no-one-off-boolean-helpers": "error",
   "nyte-code/no-sentinel-unions": "error",

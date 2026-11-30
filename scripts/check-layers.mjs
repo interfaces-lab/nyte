@@ -1,15 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { ScriptKind, SyntaxKind } from "@typescript/native/ast";
-import { isExportDeclaration, isImportDeclaration } from "@typescript/native/ast/is";
-import { API } from "@typescript/native/sync";
+import { ScriptKind, SyntaxKind } from "typescript/ast";
+import { isExportDeclaration, isImportDeclaration } from "typescript/ast/is";
+import { API } from "typescript/sync";
 
 const root = resolve(import.meta.dirname, "..");
 
 const ENTRIES = [
   {
-    source: "packages/app/src",
+    source: "apps/app/src",
     layers: [
       ["contract"],
       ["lib"],

@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { Install, Project, ServerSpec } from "../spec.ts";
 import { findPackage, readPackage } from "./packages.ts";
+import { findNativeTypeScript } from "./tsc.ts";
 import packages from "./typescript-language-server.lock.json" with { type: "json" };
 
 const PREFERENCES = {
@@ -45,6 +46,7 @@ export const TYPESCRIPT_LANGUAGE_SERVER: ServerSpec = {
     "Install the TypeScript language server: npm install -g typescript-language-server typescript",
   initializationOptions: { preferences: PREFERENCES, tsserver: { useSyntaxServer: "never" } },
   settings: { typescript: LANGUAGE, javascript: LANGUAGE },
+  serves: async (root) => (await findNativeTypeScript(root)) === null,
   async prepare(project) {
     const typescript =
       (await findPackage(project.root, "typescript")) ?? (await findPinnedTypeScript(project));

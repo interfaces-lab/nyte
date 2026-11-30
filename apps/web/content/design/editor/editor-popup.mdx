@@ -1,0 +1,99 @@
+---
+title: Editor popup
+description: "The floating surface for what a language server says about the code under the caret"
+---
+
+```ts title="Import"
+import {
+  CaretMessage,
+  EditorPopup,
+  EditorPopupSection,
+  EditorPopupSignature,
+  EditorPopupStatusRow,
+} from "@nyte-ai/ui/editor/popup";
+```
+
+Holds hover documentation, problems, signature help and short messages over code. Each child is a section laid flush, separated from the one before it by a hairline.
+
+## Usage
+
+- Pass `anchor` as the rect of the range the popup describes, and close it from `onClose`.
+- Put a server's leading code fence in `EditorPopupSignature` and the rest of its markdown in `EditorPopupSection`.
+- Put actions such as Quick Fix in `EditorPopupStatusRow`, as `sm` buttons.
+- Use `CaretMessage` for a lookup that is running, found nothing or failed.
+
+## Anatomy
+
+```tsx
+<EditorPopup>
+  <EditorPopupSignature />
+  <EditorPopupSection />
+  <EditorPopupStatusRow />
+</EditorPopup>
+```
+
+## Examples
+
+### Hover
+
+```tsx
+<EditorPopup anchor={anchor} label="Documentation" onClose={close}>
+  <EditorPopupSignature>
+    func (mux *ServeMux) Handle(pattern string, handler Handler)
+  </EditorPopupSignature>
+  <EditorPopupSection>Handle registers the handler for the given pattern.</EditorPopupSection>
+</EditorPopup>
+```
+
+### With actions
+
+```tsx
+<EditorPopup anchor={anchor} label="Problems" onClose={close}>
+  <EditorPopupSection>declared and not used: handler</EditorPopupSection>
+  <EditorPopupStatusRow>
+    <Button size="sm" variant="plain" onClick={fix}>
+      Quick Fix
+    </Button>
+  </EditorPopupStatusRow>
+</EditorPopup>
+```
+
+### Caret message
+
+```tsx
+<CaretMessage anchor={caret} message="No definition found for ln" onClose={close} />
+<CaretMessage anchor={caret} message="Finding references to newRouter" busy onClose={close} />
+```
+
+## Props
+
+### EditorPopup
+
+| Prop             | Type                            | Default    | Description                               |
+| ---------------- | ------------------------------- | ---------- | ----------------------------------------- |
+| `anchor`         | `EditorPopupAnchor`             | Required   | The range's rect.                         |
+| `label`          | `string`                        | Required   | The popup's accessible name.              |
+| `width`          | `"message" \| "docs" \| "code"` | `"docs"`   | Caps the width at 360, 480 or 640 pixels. |
+| `side`           | `"top" \| "bottom"`             | `"bottom"` | Flips when the side has no room.          |
+| `role`           | `"status" \| "alert"`           |            | Announces the content when it opens.      |
+| `initialFocus`   | `boolean`                       | `false`    | Moves focus into the popup when it opens. |
+| `onClose`        | `() => void`                    | Required   | Called on Escape or a press outside.      |
+| `onPointerEnter` | `() => void`                    |            |                                           |
+| `onPointerLeave` | `() => void`                    |            |                                           |
+
+### CaretMessage
+
+| Prop      | Type                | Default  | Description                               |
+| --------- | ------------------- | -------- | ----------------------------------------- |
+| `anchor`  | `EditorPopupAnchor` | Required | The caret's rect.                         |
+| `message` | `string`            | Required | Names the symbol and what happened.       |
+| `detail`  | `string`            |          | A second line, such as a server's reason. |
+| `busy`    | `boolean`           | `false`  | Shows a loader and announces politely.    |
+| `action`  | `ReactNode`         |          | One button, such as Restart.              |
+| `onClose` | `() => void`        | Required |                                           |
+
+## Accessibility
+
+- The popup is non-modal. Escape and a press outside call `onClose`.
+- Pass `initialFocus` when the keyboard opened the popup, so arrows scroll it and Tab reaches its actions.
+- `CaretMessage` announces as `status` while busy and as `alert` once it settles.

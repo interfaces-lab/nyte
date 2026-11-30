@@ -1,0 +1,29 @@
+import { clientCapabilities } from "../contract/client-actions.ts";
+import { nyte } from "../contract/nyte.ts";
+
+export interface SettingsContext {
+  readonly desktop: boolean;
+  readonly mac: boolean;
+  readonly browser: boolean;
+  readonly providers: boolean;
+  readonly account: boolean;
+}
+
+export type Capability = keyof SettingsContext;
+
+export function settingsContext(): SettingsContext {
+  const ownEnvironment = nyte.clientSurface === "desktop";
+  const { browser } = clientCapabilities(nyte.host);
+
+  return {
+    desktop: ownEnvironment,
+    mac: nyte.platform === "darwin",
+    browser,
+    providers: ownEnvironment,
+    account: ownEnvironment,
+  };
+}
+
+export function available(needs: readonly Capability[], context = settingsContext()): boolean {
+  return needs.every((need) => context[need]);
+}

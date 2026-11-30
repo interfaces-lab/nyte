@@ -38,13 +38,7 @@ import {
 } from "./rows.ts";
 import { BUSY_TIMEOUT_MS, LARGE_PARAMS_SIZE, sqliteWorkers } from "./sqlite-workers.ts";
 import { compactStore } from "./compaction.ts";
-import {
-  READ_HOST_SEQ,
-  sessionIndexChanges,
-  sqlSessionIndex,
-  stampDirectory,
-  WRITE_HOST_SEQ,
-} from "./session-index.ts";
+import { sessionIndexChanges, sqlSessionIndex, stampDirectory } from "./session-index.ts";
 
 const BUSY_WAIT_MS = 1;
 
@@ -69,6 +63,7 @@ export function sqliteStore(input: { readonly path: string } | { readonly memory
   let closing: Promise<void> | null = null;
   let workers: ReturnType<typeof sqliteWorkers> | null = null;
   let compaction: { readonly stop: AbortController; readonly done: Promise<void> } | null = null;
+  let staged: ReturnType<typeof stagedObjects> | null = null;
 
   const open = async (): Promise<StoreConnection> => {
     let created: DatabaseSync | undefined;
@@ -84,6 +79,8 @@ export function sqliteStore(input: { readonly path: string } | { readonly memory
       created.exec("PRAGMA synchronous = NORMAL");
       created.exec("PRAGMA checkpoint_fullfsync = ON");
       created.exec("PRAGMA journal_size_limit = 33554432");
+      created.exec("PRAGMA temp_store = MEMORY");
+      created.exec("PRAGMA cache_size = -16000");
 
       await migrateStore(sqliteTarget(created, "path" in input ? input.path : null));
       created.exec("PRAGMA optimize = 0x10012");
@@ -96,6 +93,7 @@ export function sqliteStore(input: { readonly path: string } | { readonly memory
     database = created;
     workers = "path" in input ? sqliteWorkers(created, input.path) : null;
     const lock = writeLock();
+    staged = stagedObjects(created);
 
     if ("path" in input) {
       const stop = new AbortController();
@@ -109,7 +107,7 @@ export function sqliteStore(input: { readonly path: string } | { readonly memory
       compaction = { stop, done };
     }
 
-    const opened = connect(created, workers, lock);
+    const opened = connect(created, workers, lock, staged);
     created.exec(`PRAGMA busy_timeout = ${BUSY_WAIT_MS}`);
 
     return opened;
@@ -134,6 +132,7 @@ export function sqliteStore(input: { readonly path: string } | { readonly memory
         compaction?.stop.abort();
         await compaction?.done;
         compaction = null;
+        staged = null;
         await workers?.close();
 
         if (database !== null) closeDatabase(database);
@@ -360,9 +359,8 @@ function connect(
   database: DatabaseSync,
   workers: ReturnType<typeof sqliteWorkers> | null,
   lock: ReturnType<typeof writeLock>,
+  staged: ReturnType<typeof stagedObjects>,
 ): StoreConnection {
-  const putBody = database.prepare(PUT_BODY);
-
   const putBytes = database.prepare(
     "INSERT INTO objects (id, bytes) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET bytes = excluded.bytes WHERE objects.bytes IS NULL",
   );
@@ -436,8 +434,7 @@ function connect(
   return {
     commitMark: async () => parseNumber(readDataVersion.get()?.data_version),
     sessions: sqlSessionIndex(
-      async (text, values) =>
-        (await workers?.read(text, values)) ?? database.prepare(text).all(...values),
+      async (text, values) => (await workers?.read(text, values)) ?? prepared(text).all(...values),
     ),
     catalogs: {
       async putIfAbsent(id, body) {
@@ -455,16 +452,12 @@ function connect(
     objects: {
       async put(object) {
         const id = await objectId(object);
+        staged.add(id, JSON.stringify(object));
 
-        return lock(() => {
-          write(database, putBody, id, JSON.stringify(object));
-          workers?.check();
-
-          return id;
-        });
+        return id;
       },
       async get(id) {
-        const body = parseText(getBody.get(id)?.body);
+        const body = staged.body(id) ?? parseText(getBody.get(id)?.body);
 
         return body === null ? null : decodeObject(body);
       },
@@ -513,7 +506,9 @@ function connect(
             for (const update of updates) {
               if (!before.has(update.name)) before.set(update.name, ref(update.name) ?? undefined);
             }
-            const fenced = fenceNames(updates).find((name) => ref(name) === null);
+            const fenced = fenceNames(updates).find((name) =>
+              before.has(name) ? before.get(name) === undefined : ref(name) === null,
+            );
 
             if (fenced !== undefined) {
               database.exec("ROLLBACK");
@@ -533,6 +528,8 @@ function connect(
               };
             }
 
+            staged.insert();
+
             const missing = updates.find(
               (update) => update.target !== null && hasBody.get(update.target) === undefined,
             );
@@ -549,35 +546,37 @@ function connect(
 
             const replaced = replacedTargets(updates, before);
 
-            const stamp = stampDirectory(updates, (text, values) =>
-              (text === READ_HOST_SEQ || text === WRITE_HOST_SEQ
-                ? prepared(text)
-                : database.prepare(text)
-              ).all(...values),
-            );
+            const stamp = stampDirectory(updates, (text, values) => prepared(text).all(...values));
 
             const touched = new Map<SessionId, Revision>();
 
-            const current = new Map(
-              [...before].map(([name, row]) => [name, row?.revision ?? null]),
-            );
+            const current =
+              audit === null
+                ? null
+                : new Map([...before].map(([name, row]) => [name, row?.revision ?? null]));
 
             const revisions = updates.map((update) => {
               const revision = mintRevision();
 
               if (update.target === null) deleteRef.run(update.name);
               else putRef.run(update.name, update.target, revision);
-              audit?.run(
-                Date.now(),
-                process.pid,
-                fenceNames([update]).find((name) => name.startsWith("processes/")) ?? null,
-                update.name,
-                current.get(update.name) ?? null,
-                update.target === null ? null : revision,
-                update.target,
+
+              if (audit !== null && current !== null) {
+                audit.run(
+                  Date.now(),
+                  process.pid,
+                  fenceNames([update]).find((name) => name.startsWith("processes/")) ?? null,
+                  update.name,
+                  current.get(update.name) ?? null,
+                  update.target === null ? null : revision,
+                  update.target,
+                );
+                current.set(update.name, update.target === null ? null : revision);
+              }
+
+              updateSessionIndex(prepared, update.name, update.target, revision, (id) =>
+                parseText(getBody.get(id)?.body),
               );
-              current.set(update.name, update.target === null ? null : revision);
-              updateSessionIndex(prepared, update.name, update.target, revision);
               const session = parseSessionRef(update.name);
 
               if (session !== null) touched.set(session, revision);
@@ -602,6 +601,7 @@ function connect(
             });
 
             database.exec("COMMIT");
+            staged.committed();
             workers?.check();
 
             return { kind: "set", logged: appended, at, revisions, host };
@@ -649,6 +649,24 @@ function connect(
   };
 }
 
+function stagedObjects(database: DatabaseSync) {
+  const bodies = new Map<ObjectId, string>();
+  const putBody = database.prepare(PUT_BODY);
+
+  return {
+    body: (id: ObjectId): string | undefined => bodies.get(id),
+    add(id: ObjectId, body: string): void {
+      bodies.set(id, body);
+    },
+    insert(): void {
+      for (const [id, body] of bodies) write(database, putBody, id, body);
+    },
+    committed(): void {
+      bodies.clear();
+    },
+  };
+}
+
 function auditing(database: DatabaseSync): StatementSync | null {
   if (process.env.NYTE_STORE_AUDIT !== "1") return null;
   database.exec(
@@ -660,18 +678,19 @@ function auditing(database: DatabaseSync): StatementSync | null {
   );
 }
 
+const STATEMENT_CACHE_LIMIT = 128;
+
 function updateSessionIndex(
   prepared: (text: string) => StatementSync,
   name: string,
   target: ObjectId | null,
   revision: Revision,
+  readBody: (id: ObjectId) => string | null = (id) =>
+    parseText(prepared("SELECT body FROM objects WHERE id = ?").get(id)?.body),
 ): void {
   if (sessionIndexRef(name) === null) return;
 
-  const body =
-    target === null
-      ? null
-      : parseText(prepared("SELECT body FROM objects WHERE id = ?").get(target)?.body);
+  const body = target === null ? null : readBody(target);
 
   for (const change of sessionIndexChanges(
     name,
@@ -686,7 +705,17 @@ function statementCache(database: DatabaseSync): (text: string) => StatementSync
   const statements = new Map<string, StatementSync>();
 
   return (text) => {
-    const statement = statements.get(text) ?? database.prepare(text);
+    const cached = statements.get(text);
+
+    if (cached !== undefined) return cached;
+    const statement = database.prepare(text);
+
+    if (statements.size >= STATEMENT_CACHE_LIMIT) {
+      const oldest = statements.keys().next().value;
+
+      if (oldest !== undefined) statements.delete(oldest);
+    }
+
     statements.set(text, statement);
 
     return statement;
@@ -741,12 +770,14 @@ function busy(error: unknown): boolean {
 }
 
 function write(database: DatabaseSync, statement: StatementSync, ...params: SQLInputValue[]) {
-  const size = params.reduce<number>(
-    (total, value) =>
-      total +
-      (typeof value === "string" ? value.length : ArrayBuffer.isView(value) ? value.byteLength : 0),
-    0,
-  );
+  let size = 0;
+
+  for (let index = 0; index < params.length; index += 1) {
+    const value = params[index];
+
+    if (typeof value === "string") size += value.length;
+    else if (ArrayBuffer.isView(value)) size += value.byteLength;
+  }
 
   return (size > LARGE_PARAMS_SIZE ? database.prepare(statement.sourceSQL) : statement).run(
     ...params,

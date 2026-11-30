@@ -1,6 +1,49 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import ts from "typescript";
+import { NodeFlags, ScriptKind, SyntaxKind } from "typescript/ast";
+import {
+  isArrayBindingPattern,
+  isArrayLiteralExpression,
+  isArrowFunction,
+  isAsExpression,
+  isBinaryExpression,
+  isBindingElement,
+  isBlock,
+  isCallExpression,
+  isCaseClause,
+  isCatchClause,
+  isClassDeclaration,
+  isElementAccessExpression,
+  isExpressionStatement,
+  isForInStatement,
+  isForOfStatement,
+  isForStatement,
+  isFunctionDeclaration,
+  isFunctionExpression,
+  isIdentifier,
+  isInterfaceDeclaration,
+  isMethodDeclaration,
+  isModuleBlock,
+  isModuleDeclaration,
+  isNoSubstitutionTemplateLiteral,
+  isNumericLiteral,
+  isObjectBindingPattern,
+  isObjectLiteralExpression,
+  isParameterDeclaration,
+  isParenthesizedExpression,
+  isPrefixUnaryExpression,
+  isPropertyAccessExpression,
+  isPropertyDeclaration,
+  isRegularExpressionLiteral,
+  isSatisfiesExpression,
+  isSignatureDeclaration,
+  isSourceFile,
+  isStringLiteral,
+  isTypeAliasDeclaration,
+  isVariableDeclaration,
+  isVariableStatement,
+} from "typescript/ast/is";
+import { API } from "typescript/sync";
 
 const ABBREVIATIONS = new Map([
   ["arr", "name what the list holds"],
@@ -45,9 +88,9 @@ const TYPE_SUFFIX = /[a-z](Array|String|Str|Obj|Object|Fn|Func|Bool|Boolean|Dict
 const CONSTANT = /^[A-Z][A-Z0-9_]*$/u;
 
 const LAZY_ASSIGNMENTS = new Set([
-  ts.SyntaxKind.QuestionQuestionEqualsToken,
-  ts.SyntaxKind.BarBarEqualsToken,
-  ts.SyntaxKind.AmpersandAmpersandEqualsToken,
+  SyntaxKind.QuestionQuestionEqualsToken,
+  SyntaxKind.BarBarEqualsToken,
+  SyntaxKind.AmpersandAmpersandEqualsToken,
 ]);
 
 const MUTATORS = new Set([
@@ -75,6 +118,8 @@ const pathspecs = args.filter((arg, index) => !arg.startsWith("--") && index !==
 
 const changed = whole ? readWholeFiles() : readChangedLines();
 
+const api = new API();
+
 const findings = [...changed]
   .filter((entry) => /\.tsx?$/u.test(entry[0]) && !SKIPPED.test(entry[0]) && existsSync(entry[0]))
   .flatMap((entry) => scanFile(entry[0]).filter((finding) => touches(finding, entry[1])))
@@ -95,13 +140,10 @@ process.stdout.write(
 if (findings.length > 0) process.exit(1);
 
 function scanFile(file) {
-  const source = ts.createSourceFile(
-    file,
-    readFileSync(file, "utf8"),
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+  using retained = api.createSourceFile(file, readFileSync(file, "utf8"), {
+    scriptKind: file.endsWith(".tsx") ? ScriptKind.TSX : ScriptKind.TS,
+  });
+  const source = retained.sourceFile;
 
   const found = [];
 
@@ -120,7 +162,7 @@ function scanFile(file) {
   const visit = (node) => {
     checkBinding(node);
     checkStatement(node);
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
 
   const checkBinding = (node) => {
@@ -183,7 +225,7 @@ function scanFile(file) {
       );
     }
 
-    if (ts.isInterfaceDeclaration(node) && /^I[A-Z][a-z]/u.test(name)) {
+    if (isInterfaceDeclaration(node) && /^I[A-Z][a-z]/u.test(name)) {
       report(
         "type-in-name",
         binding.id,
@@ -195,11 +237,11 @@ function scanFile(file) {
   };
 
   const checkConstantCase = (node, binding, name) => {
-    if (!ts.isVariableDeclaration(node) || !ts.isIdentifier(node.name)) return;
+    if (!isVariableDeclaration(node) || !isIdentifier(node.name)) return;
 
     const list = node.parent;
-    const constant = (list.flags & ts.NodeFlags.Const) !== 0;
-    const moduleLevel = ts.isVariableStatement(list.parent) && list.parent.parent === source;
+    const constant = (list.flags & NodeFlags.Const) !== 0;
+    const moduleLevel = isVariableStatement(list.parent) && list.parent.parent === source;
     const upper = CONSTANT.test(name);
     const value = unwrap(node.initializer);
 
@@ -212,11 +254,7 @@ function scanFile(file) {
       return;
     }
 
-    if (
-      upper &&
-      value !== undefined &&
-      (ts.isArrowFunction(value) || ts.isFunctionExpression(value))
-    ) {
+    if (upper && value !== undefined && (isArrowFunction(value) || isFunctionExpression(value))) {
       report(
         "constant-case",
         binding.id,
@@ -255,9 +293,9 @@ function scanFile(file) {
 
   const checkStatement = (node) => {
     if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
+      isBinaryExpression(node) &&
+      node.operatorToken.kind >= SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= SyntaxKind.LastAssignment &&
       !LAZY_ASSIGNMENTS.has(node.operatorToken.kind) &&
       !isStatementPosition(node)
     ) {
@@ -279,23 +317,22 @@ function scanFile(file) {
 }
 
 function readBinding(node) {
-  if (ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isBindingElement(node)) {
-    return ts.isIdentifier(node.name) ? { id: node.name, kind: "value" } : undefined;
+  if (isVariableDeclaration(node) || isParameterDeclaration(node) || isBindingElement(node)) {
+    return node.name !== undefined && isIdentifier(node.name)
+      ? { id: node.name, kind: "value" }
+      : undefined;
   }
 
   if (
-    ts.isFunctionDeclaration(node) ||
-    ts.isClassDeclaration(node) ||
-    ts.isInterfaceDeclaration(node) ||
-    ts.isTypeAliasDeclaration(node)
+    isFunctionDeclaration(node) ||
+    isClassDeclaration(node) ||
+    isInterfaceDeclaration(node) ||
+    isTypeAliasDeclaration(node)
   ) {
     return node.name === undefined ? undefined : { id: node.name, kind: "declaration" };
   }
 
-  if (
-    (ts.isMethodDeclaration(node) || ts.isPropertyDeclaration(node)) &&
-    ts.isIdentifier(node.name)
-  ) {
+  if ((isMethodDeclaration(node) || isPropertyDeclaration(node)) && isIdentifier(node.name)) {
     return { id: node.name, kind: "member" };
   }
 
@@ -303,20 +340,22 @@ function readBinding(node) {
 }
 
 function holdsPosition(node) {
-  if (!ts.isParameter(node) || !node.name.getText().startsWith("_")) return false;
+  if (!isParameterDeclaration(node) || !node.name.getText().startsWith("_")) return false;
 
   return node.type !== undefined || node.parent.parameters.at(-1) !== node;
 }
 
 function namedElsewhere(node) {
-  if (ts.isBindingElement(node) && node.propertyName === undefined) return true;
+  if (isBindingElement(node) && node.propertyName === undefined) return true;
 
-  if (ts.isMethodDeclaration(node) && ts.isObjectLiteralExpression(node.parent)) return true;
+  if (isMethodDeclaration(node) && isObjectLiteralExpression(node.parent)) return true;
 
   return (
-    ts.isInterfaceDeclaration(node) &&
-    ts.isModuleBlock(node.parent) &&
-    (node.parent.parent.flags & ts.NodeFlags.GlobalAugmentation) !== 0
+    isInterfaceDeclaration(node) &&
+    isModuleBlock(node.parent) &&
+    isModuleDeclaration(node.parent.parent) &&
+    isIdentifier(node.parent.parent.name) &&
+    node.parent.parent.name.text === "global"
   );
 }
 
@@ -324,29 +363,29 @@ function readMutations(source, startLine) {
   const mutations = new Map();
 
   const note = (root, node) => {
-    if (!ts.isIdentifier(root) || !CONSTANT.test(root.text)) return;
+    if (!isIdentifier(root) || !CONSTANT.test(root.text)) return;
 
     mutations.set(root.text, [...(mutations.get(root.text) ?? []), startLine(node)]);
   };
 
   const visit = (node) => {
     if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
+      isCallExpression(node) &&
+      isPropertyAccessExpression(node.expression) &&
       MUTATORS.has(node.expression.name.text)
     ) {
       note(node.expression.expression, node);
     }
 
     if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      (ts.isPropertyAccessExpression(node.left) || ts.isElementAccessExpression(node.left))
+      isBinaryExpression(node) &&
+      node.operatorToken.kind === SyntaxKind.EqualsToken &&
+      (isPropertyAccessExpression(node.left) || isElementAccessExpression(node.left))
     ) {
       note(node.left.expression, node);
     }
 
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
 
   visit(source);
@@ -355,24 +394,26 @@ function readMutations(source, startLine) {
 }
 
 function readDestructuringProblem(node) {
-  if (!ts.isVariableDeclaration(node) && !ts.isParameter(node)) return undefined;
+  if (!isVariableDeclaration(node) && !isParameterDeclaration(node)) return undefined;
 
   const pattern = node.name;
 
-  if (!ts.isObjectBindingPattern(pattern) && !ts.isArrayBindingPattern(pattern)) return undefined;
+  if (!isObjectBindingPattern(pattern) && !isArrayBindingPattern(pattern)) return undefined;
 
-  const elements = pattern.elements.filter((element) => ts.isBindingElement(element));
+  const elements = pattern.elements.filter(
+    (element) => isBindingElement(element) && element.name !== undefined,
+  );
 
-  if (ts.isVariableDeclaration(node)) {
+  if (isVariableDeclaration(node)) {
     return elements.length === 1 &&
       elements[0].dotDotDotToken === undefined &&
-      !ts.isForOfStatement(node.parent.parent)
+      !isForOfStatement(node.parent.parent)
       ? "This destructures one value. Read it with dot notation where it is used."
       : undefined;
   }
 
   if (
-    elements.some((element) => !ts.isIdentifier(element.name) || element.propertyName !== undefined)
+    elements.some((element) => !isIdentifier(element.name) || element.propertyName !== undefined)
   ) {
     return "Keep a destructured parameter to one level of shorthand names. Read nested or renamed values in the body.";
   }
@@ -381,8 +422,8 @@ function readDestructuringProblem(node) {
 
   if (
     fallback !== undefined &&
-    !(ts.isObjectLiteralExpression(fallback) && fallback.properties.length === 0) &&
-    !(ts.isArrayLiteralExpression(fallback) && fallback.elements.length === 0)
+    !(isObjectLiteralExpression(fallback) && fallback.properties.length === 0) &&
+    !(isArrayLiteralExpression(fallback) && fallback.elements.length === 0)
   ) {
     return "Put defaults on the left, inside the pattern, and default an optional destructured parameter to `{}`.";
   }
@@ -395,16 +436,16 @@ function findScope(node) {
 
   if (scope === undefined) return node;
 
-  if (ts.isParameter(node) && ts.isFunctionLike(scope)) return scope;
+  if (isParameterDeclaration(node) && isSignatureDeclaration(scope)) return scope;
 
   if (
-    ts.isBlock(scope) ||
-    ts.isSourceFile(scope) ||
-    ts.isForStatement(scope) ||
-    ts.isForOfStatement(scope) ||
-    ts.isForInStatement(scope) ||
-    ts.isCaseClause(scope) ||
-    ts.isCatchClause(scope)
+    isBlock(scope) ||
+    isSourceFile(scope) ||
+    isForStatement(scope) ||
+    isForOfStatement(scope) ||
+    isForInStatement(scope) ||
+    isCaseClause(scope) ||
+    isCatchClause(scope)
   ) {
     return scope;
   }
@@ -415,34 +456,30 @@ function findScope(node) {
 function isStatementPosition(node) {
   const parent = node.parent;
 
-  if (ts.isParenthesizedExpression(parent)) return ts.isExpressionStatement(parent.parent);
+  if (isParenthesizedExpression(parent)) return isExpressionStatement(parent.parent);
 
   return (
-    ts.isExpressionStatement(parent) ||
-    (ts.isForStatement(parent) && parent.incrementor === node) ||
-    (ts.isForStatement(parent) && parent.initializer === node) ||
-    (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.CommaToken)
+    isExpressionStatement(parent) ||
+    (isForStatement(parent) && parent.incrementor === node) ||
+    (isForStatement(parent) && parent.initializer === node) ||
+    (isBinaryExpression(parent) && parent.operatorToken.kind === SyntaxKind.CommaToken)
   );
 }
 
 function isLiteral(node) {
   return (
-    ts.isStringLiteral(node) ||
-    ts.isNumericLiteral(node) ||
-    ts.isNoSubstitutionTemplateLiteral(node) ||
-    ts.isRegularExpressionLiteral(node) ||
-    (ts.isPrefixUnaryExpression(node) && ts.isNumericLiteral(node.operand))
+    isStringLiteral(node) ||
+    isNumericLiteral(node) ||
+    isNoSubstitutionTemplateLiteral(node) ||
+    isRegularExpressionLiteral(node) ||
+    (isPrefixUnaryExpression(node) && isNumericLiteral(node.operand))
   );
 }
 
 function unwrap(node) {
   if (node === undefined) return undefined;
 
-  if (
-    ts.isAsExpression(node) ||
-    ts.isSatisfiesExpression(node) ||
-    ts.isParenthesizedExpression(node)
-  ) {
+  if (isAsExpression(node) || isSatisfiesExpression(node) || isParenthesizedExpression(node)) {
     return unwrap(node.expression);
   }
 

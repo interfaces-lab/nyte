@@ -1,6 +1,7 @@
 import { Type } from "typebox";
 import { DocumentSchema, FileEventType, WriteOutcomeSchema } from "../../files.ts";
 import { idSchema } from "../../ids.ts";
+import { ByteRangeType } from "../../primitives.ts";
 import { BYTES, wireObject, wireSchema } from "./fields.ts";
 import type { OperationRows } from "./fields.ts";
 
@@ -21,9 +22,10 @@ export const DOCUMENT_OPERATIONS = {
   },
   "documents.bytes": {
     ...DOCUMENTS,
-    summary: "Streams the bytes of a file at an absolute path.",
+    summary:
+      "Streams the bytes of a file at an absolute path, or of the range it names. A ranged read reports the file's size and no version.",
     kind: "stream",
-    input: wireObject(PATH),
+    input: wireObject({ ...PATH, range: Type.Optional(ByteRangeType) }),
     output: BYTES,
   },
   "documents.write": {

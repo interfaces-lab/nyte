@@ -1,0 +1,17 @@
+---
+title: Serve a host
+description: How the desktop app and nyte server make a host reachable from other devices.
+---
+
+The Go `nyte server` serves a host to clients over `/api/control` and `/api/data`. It keeps sessions
+in SQLite and runs the agent on the machine it runs on. The desktop app starts it for you. On a
+workstation or a remote box without the desktop app, run it yourself:
+
+```sh
+nyte server
+```
+
+A host you open with `sdk.open` runs only inside your process. Nothing outside it can connect.
+
+To reach a host from a phone or a browser, serve it over Tailscale.
+[Remote access](/docs/remote-access) covers it.

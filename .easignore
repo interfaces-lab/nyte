@@ -46,11 +46,11 @@ __pycache__/
 
 # Nested .gitignore files
 /.agents/skills/pnpm-*
-/packages/ios/.expo/
-/packages/ios/.voltra/
-/packages/ios/ios/
-/packages/ios/android/
-/packages/ios/build/
+/apps/ios/.expo/
+/apps/ios/.voltra/
+/apps/ios/ios/
+/apps/ios/android/
+/apps/ios/build/
 
 # With this file present EAS copies files instead of running `git archive`,
 # which would sweep in .git.

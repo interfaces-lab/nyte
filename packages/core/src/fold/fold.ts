@@ -98,6 +98,7 @@ export function emptyFold(input: {
     turns: new Map(),
     messages: new Map(),
     byRun: new Map(),
+    created: { at: new Map(), next: 0 },
     riders: new Set(),
     thinking: new Map(),
     paths: new Map(),

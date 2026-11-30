@@ -18,7 +18,7 @@ const directory = resolve(root, target);
 const output = join(tmpdir(), "nyte-trace", basename(directory));
 
 const tsc = join(
-  dirname(createRequire(join(root, "package.json")).resolve("@typescript/native/package.json")),
+  dirname(createRequire(join(root, "package.json")).resolve("typescript/package.json")),
   "bin/tsc",
 );
 

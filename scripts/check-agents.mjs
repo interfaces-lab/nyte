@@ -13,6 +13,7 @@ const RULES = new Set(
 );
 
 const PATH_ROOTS = [
+  "apps/",
   "packages/",
   "services/",
   "scripts/",

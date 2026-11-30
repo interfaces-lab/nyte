@@ -31,7 +31,7 @@ import { LOCAL } from "../contract/host.ts";
 import type { HookContext, Kernel, PluginRuntime, ToolSource } from "../contract/kernel.ts";
 import { decodeRunRecord } from "../contract/records.ts";
 import type { RunRecord } from "../contract/records.ts";
-import { modelInfo, withLimits } from "../extend/models.ts";
+import { modelInfo } from "../extend/models.ts";
 import { commit } from "../watch/commit.ts";
 import { runRef, sessionRef } from "../store/refs.ts";
 import { attempt, load, put, requireSession, STALE } from "../store/session.ts";
@@ -203,20 +203,18 @@ async function exchange(
   const send = async (): Promise<AssistantMessage> => {
     const started = Date.now();
 
-    const message = await withLimits(kernel, models, model.provider, () =>
-      models.completeSimple(
-        model,
-        { systemPrompt: input.system, messages: [...input.messages] },
-        {
-          signal,
-          reasoning: request.thinking === "off" ? undefined : request.thinking,
-          samplingParams: { ...request.options.sampling },
-          headers: { ...request.options.headers },
-          maxTokens: input.maxOutput,
-          sessionId: session ?? undefined,
-          execution: { kind: "standalone", purpose: "plugin" },
-        },
-      ),
+    const message = await models.completeSimple(
+      model,
+      { systemPrompt: input.system, messages: [...input.messages] },
+      {
+        signal,
+        reasoning: request.thinking === "off" ? undefined : request.thinking,
+        samplingParams: { ...request.options.sampling },
+        headers: { ...request.options.headers },
+        maxTokens: input.maxOutput,
+        sessionId: session ?? undefined,
+        execution: { kind: "standalone", purpose: "plugin" },
+      },
     );
 
     const usage = calculateUsage(message, model);

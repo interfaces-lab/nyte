@@ -21,7 +21,7 @@ phone / web / desktop ──HTTPS, Clerk JWT──► cloud host (one per org, a
   someone's Mac: nyte worker                     local_bash for that person's chats
 ```
 
-There is no connect broker in this path. Clients reach the cloud host directly. Machines need no inbound port.
+Clients reach the cloud host directly. Machines need no inbound port.
 
 ## Specs
 
@@ -39,7 +39,7 @@ There is no connect broker in this path. Clients reach the cloud host directly. 
 | Decision | Reason | Source |
 | --- | --- | --- |
 | The loop runs outside the machine | Sessions stay readable and steerable while every machine sleeps, and teammates share one host | Cursor: "Cursor runs the agent loop, inference, and planning. Your worker performs file edits and terminal commands" (cursor.com/docs/cloud-agent/self-hosted). Devin: the Brain runs in Cognition's cloud, the DevBox over an outbound WebSocket (docs.devin.ai/enterprise/vpc/overview) |
-| Machines dial out | No inbound port on a Mac or a Boat machine, and no broker | Cursor: "opens a long-lived outbound HTTPS connection … Cursor never connects into your network" |
+| Machines dial out | No inbound port on a Mac or a Boat machine | Cursor: "opens a long-lived outbound HTTPS connection … Cursor never connects into your network" |
 | One worker binary for Boat machines and Macs | One protocol, one test surface. A Mac is Devin's "second set of tools" | docs.devin.ai/work-with-devin/local-hands |
 | The worker runs Nyte's local provider | Cloud chats keep worktrees, snapshots, pty jobs and language servers unchanged | `packages/host/src/local/provider.ts` |
 | Tools go through the wire ops the host already serves | Files, git, language and jobs are already wire operations, and the SDK's `Workspace` already returns `FilesApi`, `GitApi`, `LanguageApi` and `Job` | `packages/core/src/contract/workspace.ts` (`Workspace`) |
@@ -50,7 +50,7 @@ There is no connect broker in this path. Clients reach the cloud host directly. 
 ## Package placement
 
 - `@nyte-ai/cloud`, a new package, holds the remote environment provider, the machine pool interface, the Boat adapter, the relay server and the cloud host's composition. It depends on `@nyte-ai/sdk`. The provider needs the SDK's `Workspace`, and `sdk` depends on `host`, so it can't live in `host`.
-- `nyte worker` is a CLI command. It wraps a headless host and `RelayConnection` from `@nyte-ai/connect/host`.
+- `nyte worker` is a CLI command. It wraps a headless host and the outbound relay from [02-worker](02-worker.md).
 - No change to `core` beyond what [05-local-hands](05-local-hands.md) keeps from the `local_bash` work.
 
 ## The `local_bash` work already in this worktree
@@ -77,4 +77,5 @@ Delete those once [05-local-hands](05-local-hands.md) lands.
 
 - One machine per chat, or per person and repo with a worktree per chat? This spec picks per person and repo, because Boat caps starts per account per day (200 on the $20 plan, 2,400 on the $2,000 plan) and a shared machine keeps caches warm. Revisit after the spike.
 - What happens to unpushed work when Boat drops a stopped disk after 14 days? Either push a work-in-progress branch before every stop, or resume machines with unpushed work every 12 days.
+- Which wire carries the worker's relay? Nothing in the repository implements it yet.
 - When the sender's Mac is offline, does `local_bash` fail at once (the default here) or wait for it?

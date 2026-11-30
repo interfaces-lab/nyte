@@ -23,7 +23,7 @@ Follow these rules when you write a style. Cite them by number when you review o
 1. **Import handles from `@nyte-ai/ui/styles/*`.** `vars.stylex` exports `role`, `type`, `motion`, `shadow` and `appearance`. `schema.stylex` exports geometry.
 2. **Compose a text style first.** `text.stylex` holds whole text styles. One goes first in the call: `props(text.sm, styles.label)`.
 3. **Pass a hairline beside the box's own style.** `hairline.stylex` holds 1px edges: `props(styles.bar, hairline.blockEnd)`.
-4. **Find values in the theme files.** They are `theme.stylex.ts`, `roles.stylex.ts` and `tokens.stylex.ts` in `packages/ui/src/styles/`. `surfaceTheme` (`@nyte-ai/ui/surface-theme`) makes a hue scope. App-only measurements, such as the sidebar width, live in `packages/app/src/theme/tokens.stylex.ts` and `schema.stylex.ts`.
+4. **Find values in the theme files.** They are `theme.stylex.ts`, `roles.stylex.ts` and `tokens.stylex.ts` in `packages/ui/src/styles/`. `surfaceTheme` (`@nyte-ai/ui/surface-theme`) makes a hue scope. App-only measurements, such as the sidebar width, live in `apps/app/src/theme/tokens.stylex.ts` and `schema.stylex.ts`.
 
 ## The cascade
 
@@ -43,7 +43,7 @@ A rule here that names no lint or test is not enforced. Where a lint is named, i
 11. **Take row height from `row`.** Rows and menu items take their height from `row`, which keeps the touch target. Visual size and `target.min` are separate tokens that grow under a coarse pointer. Never branch on touch by hand. Lints: `nyte-design/spacing-scale`, `size-grid`, `control-size`, `touch-in-tokens`. Test:
 
     ```sh
-    pnpm --dir packages/app exec vitest --run control-targets
+    pnpm --dir apps/app exec vitest --run control-targets
     ```
 
 12. **Draw a separator with a hairline.** A `hairline` style draws a 1px separator or frame and takes no layout space. Never use a 1px border or compensating padding. `tableCell` goes on table cells, `controlRing` on a control's boundary, and `ringAfter` on a ring above a popup's content. Add a missing edge as a `hairline` variant.
@@ -84,7 +84,7 @@ A rule here that names no lint or test is not enforced. Where a lint is named, i
 31. **Increased contrast moves the stairs up and never merges two steps.** Syntax colours keep 4.5:1 on the code surfaces. This test checks every floor and the step order in both `prefers-contrast` modes:
 
     ```sh
-    pnpm --dir packages/app exec vitest --run test/tokens.test.ts
+    pnpm --dir apps/app exec vitest --run test/tokens.test.ts
     ```
 
 47. **Show an error with `intent.danger`.** Its secondary ink is `contentAccent`. `surfaceTheme.red` is decorative and keeps the tinted secondary ink.
@@ -113,7 +113,7 @@ Take these steps in order.
 37. **Typecheck mobile after renaming or deleting a role.**
 
     ```sh
-    pnpm --dir packages/ios exec tsc --noEmit
+    pnpm --dir apps/ios exec tsc --noEmit
     ```
 
 ## Verify
@@ -127,7 +127,7 @@ Take these steps in order.
 39. **Run the cascade test.** It checks the layer order, the dark-mode pairs and how far the appearance inputs reach, in Chromium.
 
     ```sh
-    pnpm --dir packages/app exec vitest --run test/style-cascade.electron.test.ts
+    pnpm --dir apps/app exec vitest --run test/style-cascade.electron.test.ts
     ```
 
 40. **Run the lint.** `pnpm lint` runs `nyte-design` and `nyte-restyle`. Docs also runs `@shadcn/lint` on its Tailwind classes.

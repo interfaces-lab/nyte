@@ -159,7 +159,6 @@ export function createConnection(
   return {
     hostId: kernel.hostId,
     principal: context.principal,
-    credential: context.credential,
     sessions: {
       start: (input) => sessions.start(input),
       list: (input) => sessions.list(input),

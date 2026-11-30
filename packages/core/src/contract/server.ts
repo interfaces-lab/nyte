@@ -28,7 +28,6 @@ import type {
   SessionChange,
   SessionId,
   SessionsChange,
-  TailnetStatus,
   WindowSpec,
   WorkspaceId,
 } from "@nyte-ai/schema";
@@ -82,8 +81,6 @@ export interface ServerHost {
   onWake(listener: (session: SessionId, head: HeadName) => void): Disposer;
 
   report(row: HostView["plugins"][number]): void;
-
-  reportTailnet(status: TailnetStatus): void;
 
   pluginRows(): readonly HostView["plugins"][number][];
 
@@ -154,4 +151,4 @@ export interface SessionAttachment {
   release(): void;
 }
 
-export type ServedHost = Omit<Host, "listen"> & { readonly server: ServerHost };
+export type ServedHost = Host & { readonly server: ServerHost };

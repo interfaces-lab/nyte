@@ -29,6 +29,7 @@ import type {
 } from "@nyte-ai/schema/model";
 import type { Models, ProviderHeadRequest } from "@nyte-ai/ai";
 import { estimateContextTokens, estimateTextTokens } from "@nyte-ai/ai/utils/estimate";
+import { INDEX } from "../contract/fold.ts";
 import { LOCAL } from "../contract/host.ts";
 import type { Kernel, PluginRuntime, ToolSource } from "../contract/kernel.ts";
 import { branchSummary, compaction, text, thinking, tool } from "../contract/parts.ts";
@@ -88,6 +89,16 @@ const CONTINUE =
 const projections = new WeakMap<object, CommitId>();
 
 const summaries = new WeakSet<Message>();
+
+interface Projection {
+  readonly run: RunId | null;
+  readonly content: AssistantMessage["content"];
+  readonly call: Settled | null;
+  readonly response: string | null;
+  readonly attempt: string | null;
+}
+
+const settledProjections = new WeakMap<PartRecord, Projection>();
 
 export function projectedCommit(message: Message): CommitId | null {
   return projections.get(message) ?? null;
@@ -171,7 +182,13 @@ export async function requestBody(
   );
 
   return {
-    transcript: { messages: messages.map((message) => markLoads(message, loads, declared)), tools },
+    transcript: {
+      messages:
+        loads.size === 0
+          ? messages
+          : messages.map((message) => markLoads(message, loads, declared)),
+      tools,
+    },
     source,
     history: {
       epoch: found.record.heads.find((entry) => entry.name === head)?.historyEpoch ?? 0,
@@ -199,29 +216,34 @@ async function readLoads(
   source: ToolSource,
 ): Promise<ReadonlyMap<CommitId, readonly string[]>> {
   const loads = await Promise.all(
-    steps.map(async (step): Promise<readonly (readonly [CommitId, readonly string[]])[]> => {
-      const state = step.part?.partKind === "tool" ? step.part.state : null;
-
-      if (!isJsonObject(state) || typeof state.name !== "string") return [];
-      const definition = source.get(state.name)?.definition;
-
-      if (definition?.loads === undefined || definition.output === undefined) return [];
-      const checked = await check(tool.state, state);
-
-      if (
-        checked.kind === "invalid" ||
-        checked.value.phase !== "settled" ||
-        checked.value.outcome.kind !== "ok"
-      ) {
-        return [];
-      }
-      const output = await check(definition.output, checked.value.outcome.output);
-
-      return output.kind === "invalid" ? [] : [[step.commit, definition.loads(output.value)]];
-    }),
+    steps.flatMap((step) => (step.part?.partKind === "tool" ? [readLoad(step, source)] : [])),
   );
 
   return new Map(loads.flat());
+}
+
+async function readLoad(
+  step: Step,
+  source: ToolSource,
+): Promise<readonly (readonly [CommitId, readonly string[]])[]> {
+  const state = step.part?.partKind === "tool" ? step.part.state : null;
+
+  if (!isJsonObject(state) || typeof state.name !== "string") return [];
+  const definition = source.get(state.name)?.definition;
+
+  if (definition?.loads === undefined || definition.output === undefined) return [];
+  const checked = await check(tool.state, state);
+
+  if (
+    checked.kind === "invalid" ||
+    checked.value.phase !== "settled" ||
+    checked.value.outcome.kind !== "ok"
+  ) {
+    return [];
+  }
+  const output = await check(definition.output, checked.value.outcome.output);
+
+  return output.kind === "invalid" ? [] : [[step.commit, definition.loads(output.value)]];
 }
 
 function markLoads(
@@ -339,23 +361,30 @@ function readSteps(
   run: RunId | null,
 ): Promise<readonly Step[]> {
   return withFold(kernel, session, (state): readonly Step[] => {
+    const index = state[INDEX];
+    const created = index.created.at;
+
     const path = walkCommitPath(
       state.commits,
       readPositionCommit(state.heads.get(head)?.info.tip ?? START),
     );
 
-    const on = new Set(path);
+    const settled = [...new Set(run === null ? [] : index.byRun.get(run))]
+      .flatMap((id) => {
+        const part = state.parts.get(id);
 
-    const created = new Map([...state.parts.keys()].map((id, index) => [id, index]));
+        return part?.run === run && part.status.kind === "settled"
+          ? [{ commit: part.status.commit, created: created.get(id) ?? -1 }]
+          : [];
+      })
+      .toSorted((left, right) => left.created - right.created);
 
-    const later = [...state.parts.values()].flatMap((part) =>
-      run !== null &&
-      part.run === run &&
-      part.status.kind === "settled" &&
-      !on.has(part.status.commit)
-        ? [part.status.commit]
-        : [],
+    const off = findOffPath(
+      path,
+      settled.map((entry) => entry.commit),
     );
+
+    const later = settled.flatMap((entry) => (off.has(entry.commit) ? [entry.commit] : []));
 
     return [...path, ...later].flatMap((commit): readonly Step[] => {
       const record = state.commits.get(commit);
@@ -375,6 +404,21 @@ function readSteps(
       ];
     });
   });
+}
+
+function findOffPath(
+  path: readonly CommitId[],
+  commits: readonly CommitId[],
+): ReadonlySet<CommitId> {
+  const missing = new Set(commits);
+
+  for (let at = path.length - 1; at >= 0 && missing.size > 0; at -= 1) {
+    const commit = path[at];
+
+    if (commit !== undefined) missing.delete(commit);
+  }
+
+  return missing;
 }
 
 function readCompactions(steps: readonly Step[]): {
@@ -424,12 +468,24 @@ async function conversation(
   const queued: Message[] = [];
 
   const release = (): void => {
-    messages.push(...queued.splice(0));
+    if (queued.length > 0) messages.push(...queued.splice(0));
   };
   let group: Group | null = null;
 
   const openGroup = (): Group | null => group;
   const answers: { readonly at: number; readonly run: RunId | null }[] = [];
+  const identities = new Map<string, ModelIdentity>();
+
+  const identify = (ref: ModelRef | null): ModelIdentity => {
+    const key = ref === null ? "" : `${ref.provider}\u0000${ref.id}`;
+    const known = identities.get(key);
+
+    if (known !== undefined) return known;
+    const identity = resolveModelIdentity(models, ref);
+    identities.set(key, identity);
+
+    return identity;
+  };
 
   const push = (message: Message, commit: CommitId): void => {
     projections.set(message, commit);
@@ -445,7 +501,7 @@ async function conversation(
     const content = [...current.content, ...ordered.flatMap((call) => call.content)];
 
     if (content.length > 0) {
-      const identity = resolveModelIdentity(models, current.model);
+      const identity = identify(current.model);
       answers.push({ at: messages.length, run: current.run });
 
       push(
@@ -528,10 +584,10 @@ async function conversation(
     }
 
     if (part.partKind === "text" || part.partKind === "thinking" || part.partKind === "tool") {
-      const blocks = await assistantBlocks(part, step.record.run);
-      const call = blocks.call;
-      const response = call === null ? null : parseResponseIndex(call.call, step.record.run);
-      const attempt = call === null ? parseAttempt(part.id, step.record.run) : null;
+      const cached = settledProjections.get(part);
+
+      const { content, call, response, attempt } =
+        cached?.run === step.record.run ? cached : await projectPart(part, step.record.run);
 
       const cut =
         group !== null &&
@@ -555,7 +611,7 @@ async function conversation(
 
       if (cut !== null) continueAfter(cut);
 
-      if (blocks.content.length === 0) return;
+      if (content.length === 0) return;
 
       group ??= {
         commit: step.commit,
@@ -570,7 +626,7 @@ async function conversation(
       };
 
       if (call === null) {
-        group.content.push(...blocks.content);
+        group.content.push(...copyBlocks(content));
         group.cut ||= body.kind === "part" && body.cut === true;
 
         return;
@@ -579,7 +635,7 @@ async function conversation(
       group.response = response;
       group.calls.push({
         created: step.created,
-        content: blocks.content,
+        content: copyBlocks(content),
         commit: step.commit,
         at: step.record.at,
         id: providerCallId(call.call, step.record.run),
@@ -637,6 +693,29 @@ async function conversation(
   if (commit !== undefined) projections.set(anchored, commit);
 
   return messages.with(answered.at, anchored);
+}
+
+async function projectPart(part: PartRecord, run: RunId | null): Promise<Projection> {
+  const blocks = await assistantBlocks(part, run);
+  const call = blocks.call;
+
+  const projection: Projection = {
+    run,
+    content: blocks.content,
+    call,
+    response: call === null ? null : parseResponseIndex(call.call, run),
+    attempt: call === null ? parseAttempt(part.id, run) : null,
+  };
+
+  if (part.status.kind === "settled") settledProjections.set(part, projection);
+
+  return projection;
+}
+
+function copyBlocks(content: AssistantMessage["content"]): AssistantMessage["content"] {
+  return content.map((block) =>
+    block.type === "toolCall" ? { ...block, arguments: { ...block.arguments } } : { ...block },
+  );
 }
 
 async function assistantBlocks(
@@ -857,6 +936,8 @@ function takesSystemUpdates(model: ReturnType<Models["getModel"]>): boolean {
     compat.supportsMidConvoSystemMessages === true
   );
 }
+
+type ModelIdentity = ReturnType<typeof resolveModelIdentity>;
 
 function resolveModelIdentity(models: Models, ref: ModelRef | null) {
   const model = ref === null ? undefined : models.getModel(ref.provider, ref.id);

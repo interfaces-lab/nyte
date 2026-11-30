@@ -1,12 +1,8 @@
 export * from "./keys/credentials.ts";
 
-export * from "./keys/identity.ts";
+export { serveRuntime } from "./runtime/serve.ts";
 
-export { identitySigner } from "./keys/identity-key.ts";
-
-export * from "./serve/listen.ts";
-
-export * from "./serve/listen-fetch.ts";
+export type { RuntimeIo } from "./runtime/serve.ts";
 
 export * from "./local/files/files.ts";
 
@@ -31,8 +27,6 @@ export * from "./local/git/worktrees.ts";
 export * from "./open.ts";
 
 export * from "./plugins/loader.ts";
-
-export * from "./store/postgres.ts";
 
 export * from "./keys/secrets.ts";
 

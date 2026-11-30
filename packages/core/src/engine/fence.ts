@@ -159,6 +159,35 @@ export async function fence(kernel: Kernel, session: SessionId, run: RunId): Pro
   };
 }
 
+export async function bumpHistoryEpoch(
+  store: StoreConnection,
+  session: SessionId,
+  head: HeadName,
+): Promise<readonly RefUpdate[]> {
+  const current = await readSession(store, session);
+
+  if (current === null) return [];
+
+  return [
+    {
+      name: current.ref.name,
+      expect: current.ref.revision,
+      target: await put(store, "session", {
+        ...current.record,
+        heads: current.record.heads.map((entry) =>
+          entry.name === head
+            ? {
+                ...entry,
+                providerFence: (entry.providerFence ?? 0) + 1,
+                historyEpoch: (entry.historyEpoch ?? 0) + 1,
+              }
+            : entry,
+        ),
+      }),
+    },
+  ];
+}
+
 export async function stopRequested(
   store: StoreConnection,
   session: SessionId,

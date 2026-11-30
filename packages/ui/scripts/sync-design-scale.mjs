@@ -2,9 +2,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readGroups } from "./tokens.mjs";
 
-const packages = join(import.meta.dirname, "../..");
+const root = join(import.meta.dirname, "../../..");
 
-const outputPath = join(packages, "app/lint/design-scale.tokens.json");
+const packages = join(root, "packages");
+
+const outputPath = join(root, "apps/app/lint/design-scale.tokens.json");
 
 const tokenFiles = ["ui/src/styles/theme.stylex.ts", "ui/src/styles/tokens.stylex.ts"];
 

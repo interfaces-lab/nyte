@@ -14,7 +14,7 @@ import type {
   ToolCall,
   TranscriptContext,
 } from "@nyte-ai/schema/model";
-import { chatOnlyProvider } from "../../src/providers.ts";
+import { chatOnlyProvider } from "./chat-only.ts";
 
 export type Block = TextContent | ToolCall;
 

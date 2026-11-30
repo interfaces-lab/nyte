@@ -1,20 +1,11 @@
-import { OPERATIONS, SdkError } from "@nyte-ai/schema";
-import type { ByteReader, Json, OutputFrame, RequestOptions } from "@nyte-ai/schema";
+import { decodeOutput, encodeInput, namesOperation, OPERATIONS, SdkError } from "@nyte-ai/schema";
+import type { ByteName, ByteReader, CallName, Declarations, FrameName, Json, OperationInput, OperationName, OperationOutput, OutputFrame, RequestOptions } from "@nyte-ai/schema";
 import { closable, dev } from "@nyte-ai/core/client";
-import { decodeOutput, encodeInput, linkLost, namesOperation } from "@nyte-ai/protocol";
-import type {
-  ByteName,
-  CallName,
-  Declarations,
-  FrameName,
-  OperationInput,
-  OperationName,
-  OperationOutput,
-  Transport,
-} from "@nyte-ai/protocol";
 import { untilOpen } from "../live/link.ts";
 import type { LinkCell } from "../live/link.ts";
 import { retryDelay } from "../live/store.ts";
+import { linkLost } from "../wire/errors.ts";
+import type { Transport } from "../wire/transport.ts";
 
 type RetryName = {
   [N in OperationName]: Declarations[N] extends { readonly wait: true }

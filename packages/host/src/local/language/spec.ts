@@ -101,6 +101,8 @@ export interface ServerSpec {
   readonly replies?: Readonly<Record<string, Json>>;
   readVersion?(reported: string): string | null;
   prepare?(project: Project): Promise<Prepared>;
+  serves?(root: string): Promise<boolean>;
+  findScript?(root: string): Promise<string | null>;
 }
 
 export type CompleteSpec = ServerSpec &

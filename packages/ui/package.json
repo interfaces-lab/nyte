@@ -264,6 +264,21 @@
       "types": "./dist/tooltip.d.ts",
       "default": "./dist/tooltip.js"
     },
+    "./editor/diagnostic": {
+      "nyte-source": "./src/editor/diagnostic.tsx",
+      "types": "./dist/editor/diagnostic.d.ts",
+      "default": "./dist/editor/diagnostic.js"
+    },
+    "./editor/popup": {
+      "nyte-source": "./src/editor/popup.tsx",
+      "types": "./dist/editor/popup.d.ts",
+      "default": "./dist/editor/popup.js"
+    },
+    "./editor/symbol-kind": {
+      "nyte-source": "./src/editor/symbol-kind.tsx",
+      "types": "./dist/editor/symbol-kind.d.ts",
+      "default": "./dist/editor/symbol-kind.js"
+    },
     "./use-mount-effect": {
       "nyte-source": "./src/use-mount-effect.ts",
       "types": "./dist/use-mount-effect.d.ts",
@@ -274,6 +289,7 @@
       "default": "./stylex.mjs"
     },
     "./platform-colors": "./src/platform-colors.ts",
+    "./spinner-frames": "./src/spinner-frames.ts",
     "./platform-ramps": "./src/platform-ramps.ts",
     "./styles/tokens.stylex": "./src/styles/tokens.stylex.ts",
     "./styles/vars.stylex": "./src/styles/vars.stylex.ts",

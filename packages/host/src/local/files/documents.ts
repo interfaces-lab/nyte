@@ -7,7 +7,7 @@ import { readBytes, readDocument, watchFiles, writeDocument } from "./files.ts";
 export function localDocuments(signal: AbortSignal): DocumentsApi {
   return {
     read: async (path, options) => readDocument(absolute(path), path, options?.as),
-    bytes: async (path) => readBytes(absolute(path), path),
+    bytes: async (path, range) => readBytes(absolute(path), path, range),
     write: async (path, contents, options) =>
       writeDocument(absolute(path), path, contents, options),
     watch: (paths) => watchFiles(null, paths.map(absolute), signal),

@@ -149,9 +149,7 @@ function holdLock(lockPath: string, owner: string): CredentialLock {
     try {
       utimesSync(lockPath, now, now);
     } catch {}
-  }, LOCK_HEARTBEAT_MS);
-
-  heartbeat.unref();
+  }, LOCK_HEARTBEAT_MS).unref();
 
   return {
     held,

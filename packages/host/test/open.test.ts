@@ -4,7 +4,6 @@ import { dirname, join } from "node:path";
 import { memoryStore } from "@nyte-ai/core/store";
 import type { Host, Plugin, Store } from "@nyte-ai/core";
 import { SdkError, standard } from "@nyte-ai/schema";
-import { createTransport, linkLost } from "@nyte-ai/protocol";
 import type { HostView } from "@nyte-ai/schema";
 import { Type } from "typebox";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
@@ -300,199 +299,6 @@ describe("openHost", () => {
     expect((await firstView(host)).plugins.map((row) => row.id)).toContain("mine");
   });
 
-  it("listens with an identity from <home>/.nyte/identity.key and X-Nyte-Host on every answer", async () => {
-    const home = await folder();
-    await using host = await open(home);
-
-    await using listener = await host.listen({
-      transport: { kind: "fetch" },
-      auth: { kind: "token", token: TOKEN },
-    });
-
-    const identity = await listener.fetch(new Request("http://host.test/.nyte/identity?nonce=n1"));
-    const answer: unknown = await identity.json();
-
-    expect(answer).toMatchObject({ hostId: host.hostId, nonce: "n1" });
-    expect(await readdir(join(home, ".nyte"))).toEqual(["identity.key"]);
-
-    if (
-      typeof answer !== "object" ||
-      answer === null ||
-      !("publicKey" in answer) ||
-      !("signature" in answer) ||
-      typeof answer.publicKey !== "string" ||
-      typeof answer.signature !== "string"
-    ) {
-      throw new Error("The identity answer has no key and signature.");
-    }
-
-    const publicKey = await crypto.subtle.importKey(
-      "raw",
-      Uint8Array.fromBase64(answer.publicKey, { alphabet: "base64url" }),
-      "Ed25519",
-      false,
-      ["verify"],
-    );
-
-    expect(
-      await crypto.subtle.verify(
-        "Ed25519",
-        publicKey,
-        Uint8Array.fromBase64(answer.signature, { alphabet: "base64url" }),
-        new TextEncoder().encode(`nyte/identity\n${host.hostId}\nn1`),
-      ),
-    ).toBe(true);
-
-    const described = await listener.fetch(new Request("http://host.test/.nyte/describe"));
-
-    const refused = await listener.fetch(
-      new Request("http://host.test/sessions.list", { method: "POST", body: "{}" }),
-    );
-
-    expect(await described.json()).toMatchObject({ platform: process.platform });
-    expect(described.headers.get("X-Nyte-Host")).toBe(host.hostId);
-    expect(refused.status).toBe(401);
-    expect(refused.headers.get("X-Nyte-Host")).toBe(host.hostId);
-  });
-
-  it("sets retry on each answer that asks a client to come back, so linkLost holds it a lost link and any other unavailable final", async () => {
-    const home = await folder();
-    const opening = Promise.withResolvers<SdkError>();
-
-    await using host = await openHost({
-      store: memoryStore(),
-      models: fakeModels().models,
-      plugins: [chatOnly],
-      workspace: { kind: "chat-only", locator: null },
-      home,
-      clientPlugins: (actions) => {
-        void rejection(actions.perform("browser", null, 1000)).then(
-          opening.resolve,
-          opening.reject,
-        );
-
-        return [];
-      },
-    });
-
-    const listener = await host.listen({
-      transport: { kind: "fetch" },
-      auth: { kind: "token", token: TOKEN },
-    });
-
-    const transport = createTransport({
-      url: "http://host.test",
-      headers: async () => ({ Authorization: `Bearer ${TOKEN}` }),
-      fetch: (url, init) => listener.fetch(new Request(url, init)),
-    });
-
-    const workspace = (await host.workspaces.list())[0]?.id;
-    assert(workspace !== undefined);
-    const watching = transport.frames("connection.watch", {})[Symbol.asyncIterator]();
-    await watching.next();
-
-    const rows = [
-      { answer: "the host is still opening", retry: true, error: await opening.promise },
-      {
-        answer: "a job this host does not run",
-        retry: false,
-        error: await rejection(
-          transport.output({ workspace, job: "no-such-job" })[Symbol.asyncIterator]().next(),
-        ),
-      },
-      {
-        answer: "the host disconnected its clients",
-        retry: true,
-        error: await (async () => {
-          listener.disconnectClients();
-
-          return rejection(watching.next());
-        })(),
-      },
-      {
-        answer: "the listener is closed",
-        retry: true,
-        error: await (async () => {
-          await listener.close();
-
-          return rejection(transport.invoke("sessions.list", {}));
-        })(),
-      },
-    ];
-
-    expect(
-      rows.map((row) => ({
-        answer: row.answer,
-        code: row.error.code,
-        retry: row.error.retry,
-        lost: linkLost(row.error),
-      })),
-    ).toEqual(
-      rows.map((row) => ({
-        answer: row.answer,
-        code: "unavailable",
-        retry: row.retry,
-        lost: row.retry,
-      })),
-    );
-  });
-
-  it("with a credential stored, reads no secrets key at open, listen, models.list() or the identity route; a chat's first turn and its title request read it once (§55)", async () => {
-    const home = await folder();
-    const store = memoryStore();
-    let reads = 0;
-
-    const secrets = {
-      key: async () => {
-        reads += 1;
-
-        return new Uint8Array(32).fill(9);
-      },
-    };
-
-    for (const provider of ["opencode", "test"]) {
-      await credentialStore(store, secrets).modify(provider, async () =>
-        storedAccounts({
-          type: "api_key",
-          key: "saved-key",
-        }),
-      );
-    }
-    reads = 0;
-    const workspace = { kind: "chat-only", locator: null } as const;
-    const options = { store, plugins: [chatOnly], workspace, home, secrets };
-
-    const restored = await openHost(options);
-
-    const listener = await restored.listen({
-      transport: { kind: "fetch" },
-      auth: { kind: "token", token: TOKEN },
-    });
-
-    const listed = await restored.models.list();
-
-    expect(listed.providers.find((row) => row.id === "opencode")?.credential).toBe("configured");
-    expect(
-      (await listener.fetch(new Request("http://host.test/.nyte/identity?nonce=n1"))).status,
-    ).toBe(200);
-    await restored.close();
-    expect(reads).toBe(0);
-
-    const fake = fakeModels({
-      into: createModels({ credentials: credentialStore(store, secrets) }),
-    });
-
-    await using host = await openHost({ ...options, models: fake.models });
-
-    expect((await host.models.list()).providers[0]?.credential).toBe("configured");
-    expect(reads).toBe(0);
-    fake.reply({ content: [{ type: "text", text: "hi" }] });
-    await (await host.sessions.start({ content: "Hello" })).receipt.settled();
-
-    expect(fake.requests).toHaveLength(2);
-    expect(reads).toBe(1);
-  });
-
   it("reloads plugin files when one lands in a watched directory created after the host opened, and withdraws a failure once the file loads", async () => {
     const home = await folder();
     const dir = join(home, ".nyte", "plugins");
@@ -628,10 +434,9 @@ describe("openHost", () => {
     "rejects with the failing step's own error and leaves no process on $store, which then opens and closes cleanly",
     async (row) => {
       const home = await folder();
-      const unreadable = join(home, ".nyte", "tailnet.json");
-      await mkdir(unreadable, { recursive: true });
       const memory = memoryStore();
       let closes = 0;
+      let fail = true;
 
       const given: Store = {
         open: () => memory.open(),
@@ -647,6 +452,11 @@ describe("openHost", () => {
           workspace: { kind: "chat-only", locator: null },
           home,
           store: row.given ? given : undefined,
+          clientPlugins: () => {
+            if (fail) throw new Error("boom");
+
+            return [];
+          },
         });
 
       const processes = async () => {
@@ -657,10 +467,10 @@ describe("openHost", () => {
         return refs;
       };
 
-      await expect(open()).rejects.toMatchObject({ code: "EISDIR" });
+      await expect(open()).rejects.toThrow("boom");
       expect(await processes()).toEqual([]);
 
-      await rm(unreadable, { recursive: true });
+      fail = false;
       const host = await open();
 
       expect(await processes()).toHaveLength(1);

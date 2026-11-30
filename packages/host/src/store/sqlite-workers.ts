@@ -1,9 +1,7 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import { dev } from "@nyte-ai/core";
-import { Type } from "typebox";
-import type { Static } from "typebox";
-import { Compile } from "typebox/compile";
+import { Guard } from "typebox/guard";
 
 type Role = "reader" | "checkpoint";
 
@@ -11,26 +9,63 @@ export const BUSY_TIMEOUT_MS = 5000;
 
 export const LARGE_PARAMS_SIZE = 64 * 1024;
 
-const rowSchema = Type.Record(
-  Type.String(),
-  Type.Union([Type.Null(), Type.String(), Type.Number(), Type.BigInt()]),
-);
+type Cell = null | string | number | bigint;
 
-type Row = Static<typeof rowSchema>;
+type Row = Readonly<Record<string, Cell>>;
 
-const replies = Compile(
-  Type.Union([
-    Type.Object({ ready: Type.Literal(true) }),
-    Type.Object({ id: Type.Integer(), rows: Type.Array(rowSchema), executionMs: Type.Number() }),
-    Type.Object({
-      id: Type.Integer(),
-      error: Type.String(),
-      code: Type.Optional(Type.String()),
-      errcode: Type.Optional(Type.Number()),
-      errstr: Type.Optional(Type.String()),
-    }),
-  ]),
-);
+type WorkerReply =
+  | { readonly ready: true }
+  | { readonly id: number; readonly rows: readonly Row[]; readonly executionMs: number }
+  | {
+      readonly id: number;
+      readonly error: string;
+      readonly code?: string;
+      readonly errcode?: number;
+      readonly errstr?: string;
+    };
+
+function isCell(value: unknown): value is Cell {
+  return (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "bigint"
+  );
+}
+
+function isRow(value: unknown): value is Row {
+  if (!Guard.IsObjectNotArray(value)) return false;
+
+  for (const key in value) {
+    if (Object.hasOwn(value, key) && !isCell(value[key])) return false;
+  }
+
+  return true;
+}
+
+function isWorkerReply(value: unknown): value is WorkerReply {
+  if (!Guard.IsObjectNotArray(value)) return false;
+
+  if (value.ready === true) return true;
+
+  if (typeof value.id !== "number" || !Number.isInteger(value.id)) return false;
+
+  if (typeof value.error === "string") {
+    return (
+      (value.code === undefined || typeof value.code === "string") &&
+      (value.errcode === undefined || typeof value.errcode === "number") &&
+      (value.errstr === undefined || typeof value.errstr === "string")
+    );
+  }
+
+  if (typeof value.executionMs !== "number" || !Array.isArray(value.rows)) return false;
+
+  for (let index = 0; index < value.rows.length; index += 1) {
+    if (!isRow(value.rows[index])) return false;
+  }
+
+  return true;
+}
 
 const source = String.raw`
 const { parentPort, workerData } = require("node:worker_threads");
@@ -47,6 +82,8 @@ if (workerData.role === "checkpoint") {
   if (major < 3 || (major === 3 && minor < 51))
     throw new Error("SQLite " + version + " has no NOOP checkpoint");
   db.exec("PRAGMA synchronous = NORMAL; PRAGMA checkpoint_fullfsync = ON");
+} else {
+  db.exec("PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000");
 }
 const statements = new Map();
 const frames = workerData.role === "checkpoint" ? db.prepare("PRAGMA wal_checkpoint(NOOP)") : null;
@@ -65,12 +102,17 @@ parentPort.on("message", ({ id, sql, params }) => {
         if (log >= 1000 && checkpointed < log) checkpoint.get();
       }, 100);
     } else {
-      const size = params.reduce((total, value) => total + (typeof value === "string" ? value.length : ArrayBuffer.isView(value) ? value.byteLength : 0), 0);
+      let size = 0;
+      for (let i = 0; i < params.length; i += 1) {
+        const value = params[i];
+        if (typeof value === "string") size += value.length;
+        else if (ArrayBuffer.isView(value)) size += value.byteLength;
+      }
       let statement = size > ${LARGE_PARAMS_SIZE} ? undefined : statements.get(sql);
       if (statement === undefined) {
         statement = db.prepare(sql);
         if (size <= ${LARGE_PARAMS_SIZE}) {
-          if (statements.size >= 16) statements.delete(statements.keys().next().value);
+          if (statements.size >= 64) statements.delete(statements.keys().next().value);
           statements.set(sql, statement);
         }
       }
@@ -124,7 +166,7 @@ class SqliteWorker {
     };
 
     worker.on("message", (reply: unknown) => {
-      if (!replies.Check(reply)) {
+      if (!isWorkerReply(reply)) {
         void this.stop(new Error("Malformed SQLite worker reply"), true);
 
         return;

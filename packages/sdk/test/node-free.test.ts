@@ -6,7 +6,6 @@ const packages = resolve(import.meta.dirname, "../..");
 
 const WALKED: Readonly<Record<string, string>> = {
   "@nyte-ai/core": "core/src/index.ts",
-  "@nyte-ai/protocol": "protocol/src/index.ts",
   "@nyte-ai/schema": "schema/src/index.ts",
 };
 
