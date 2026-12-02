@@ -2,7 +2,7 @@
 
 Version 01, November 2026. The technical architecture and engineering guarantees live in [WHY.md](WHY.md).
 
-The current thing about agents is that orchestration is a solved problem in production apps, and to go over it again isn't efficient. However, remote connectivity and, more importantly, a standard or portable agentic system remain unsolved. Systems across different distros and different providers host their own systems with parts that are ultimately glued together. We tried to solve this with the AI SDK, but the demand of agentic systems grew out of simple API calls and React components.
+Production apps already show how agents can split up a job, run in parallel, and bring the results back. We want that work to carry across devices and providers. If you start three agents from your terminal, you should be able to open their chats from your phone, answer their questions, and stop one while the others finish.
 
 The popular answer is to move the work to the cloud so any device can reach it. Then you have to customize your workflow around it, instead of making your own workflow. I think the work belongs on your machine. It is to me that local development somehow is still more satisfying. I don't want a hosted service porting my website that I have to edit and deploy to see, but rather just port forward to my other machines, and Tailscale fixed reach. What's missing is a server that allows you to connect and reach into the interface.
 
@@ -12,7 +12,7 @@ Nyte separates the server from the screen. One open server runs on your machine,
 
 1. **A portable server on your machine.** Runs locally with no Nyte account and no cloud server of ours between your devices. Your code, chats, and credentials stay on hardware you control, and you decide who connects.
 2. **One workspace for you and the agent.** Your editor and your agents share the same open files, unsaved edits included, alongside the same language servers, terminals, and git. When an agent changes something, you see it live like a collaborator's edit and can undo it.
-3. **Any client, any provider, one protocol.** Start in the terminal, continue on desktop, approve from your phone. Bring any model provider, plug in external agents over MCP and the Agent Client Protocol, and write extensions once so they work in every client.
+3. **Any client, any provider, one protocol.** Bring your own model provider and choose which model or agent runs each task. Connect external agents over the Agent Client Protocol, bring tools over MCP, and write extensions once so they work in every client.
 
 ## The plan
 
