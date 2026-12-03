@@ -5,7 +5,7 @@ import {
   taskLabel,
 } from "@nyte-ai/plugin/client/presentation";
 import type { TaskState } from "@nyte-ai/plugin/client/presentation";
-import type { SessionId, SessionInfo, WorkspaceId } from "@nyte-ai/sdk";
+import type { SessionId, SessionInfo } from "@nyte-ai/sdk";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@nyte-ai/ui/context-menu";
 import { Button } from "@nyte-ai/ui/button";
@@ -119,11 +119,6 @@ export function DraftRow({
       </ContextMenuContent>
     </ContextMenu>
   );
-}
-
-export interface SessionPlace {
-  readonly workspace: WorkspaceId | null;
-  readonly path: string | null;
 }
 
 function showSession(sessionId: SessionId, target: OpenIntent | "beside"): void {

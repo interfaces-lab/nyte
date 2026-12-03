@@ -66,15 +66,16 @@ function GitHubGroup({
   );
 }
 
-export function SidebarFooter({
-  onOpenSettings,
-}: {
-  readonly onOpenSettings: (section: SettingsSection) => void;
-}): ReactElement {
+export function AccountFooter(): ReactElement {
   const router = useRouter();
   const account = useGitHubAccountState().data ?? undefined;
   const settingsOpen = useSettingsOpen();
   const anchor = useRef<HTMLDivElement>(null);
+
+  const openSettings = (section: SettingsSection): void => {
+    const replace = router.state.matches.some((match) => match.routeId === "/settings/$section");
+    void router.navigate({ to: "/settings/$section", params: { section }, replace });
+  };
 
   return (
     <div {...props(styles.footer)}>
@@ -82,7 +83,7 @@ export function SidebarFooter({
         <AccountFooterMenu
           account={account}
           anchor={anchor}
-          onOpenProfile={() => onOpenSettings("profile")}
+          onOpenProfile={() => openSettings("profile")}
         />
         <Toggle
           iconOnly
@@ -94,7 +95,7 @@ export function SidebarFooter({
           )}
           pressed={settingsOpen}
           onPressedChange={(pressed) =>
-            pressed ? onOpenSettings(firstSettingsSection()) : closeSettings(router)
+            pressed ? openSettings(firstSettingsSection()) : closeSettings(router)
           }
         />
       </div>

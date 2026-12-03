@@ -1,6 +1,7 @@
-import type { SessionId, SessionInfo } from "@nyte-ai/sdk";
+import type { SessionId, SessionInfo, WorkspaceId } from "@nyte-ai/sdk";
 import { chatMark } from "../chats/index.ts";
 import type { ChatDirectory } from "../chats/index.ts";
+import type { WorkspaceSessions } from "../data/session-list.ts";
 import { STATUSES } from "../preferences/session-view.ts";
 import type {
   SessionEnvironment,
@@ -132,7 +133,7 @@ function stageRank(session: SessionInfo, chats: ChatDirectory): number {
   }
 }
 
-export function sessionOrder(
+function sessionOrder(
   sort: SessionSort,
   chats: ChatDirectory = NO_CHATS,
 ): (left: SessionInfo, right: SessionInfo) => number {
@@ -310,4 +311,58 @@ export function toggleOption<T extends string>(
   checked: boolean,
 ): readonly T[] {
   return all.filter((candidate) => (candidate === option ? checked : selected.includes(candidate)));
+}
+
+export interface SessionPlace {
+  readonly workspace: WorkspaceId | null;
+  readonly path: string | null;
+}
+
+export interface ListedChat {
+  readonly place: SessionPlace;
+  readonly session: SessionInfo;
+}
+
+export interface ChatListing {
+  readonly groups: readonly WorkspaceSessions[];
+  readonly view: SessionViewSettings;
+  readonly now: number;
+  readonly chats: ChatDirectory;
+  readonly unread: ReadonlySet<SessionId>;
+}
+
+export function listChats({
+  groups,
+  view,
+  now,
+  chats,
+  unread,
+}: ChatListing): readonly ListedChat[] {
+  const order = sessionOrder(view.sort, chats);
+
+  return groups
+    .flatMap((group) => {
+      const place: SessionPlace = {
+        workspace: group.workspacePath === null ? null : group.workspace,
+        path: group.workspacePath,
+      };
+
+      return sessionsForView(group.sessions, view, "local", now, chats, unread)
+        .flatMap((viewGroup) => viewGroup.sessions)
+        .map((session) => ({ place, session }));
+    })
+    .toSorted((left, right) => order(left.session, right.session));
+}
+
+export function neighbourChats(
+  ordered: readonly SessionInfo[],
+  sessionId: SessionId,
+): readonly SessionId[] {
+  const index = ordered.findIndex((session) => session.id === sessionId);
+
+  if (index === -1) return [];
+
+  return [ordered[index - 1], ordered[index + 1]].flatMap((session) =>
+    session === undefined ? [] : [session.id],
+  );
 }

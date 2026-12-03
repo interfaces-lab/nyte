@@ -1,5 +1,5 @@
 import { useNowMinute } from "../lib/use-now-minute.ts";
-import type { SessionId, SessionInfo, WorkspaceId } from "@nyte-ai/sdk";
+import type { SessionInfo } from "@nyte-ai/sdk";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Button } from "@nyte-ai/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@nyte-ai/ui/context-menu";
@@ -9,88 +9,38 @@ import { Row } from "@nyte-ai/ui/row";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import type { ProjectId, ProjectInfo } from "@nyte-ai/schema";
-import { chatMark } from "../chats/index.ts";
-import type { ChatDirectory } from "../chats/index.ts";
+import { chatMark, useChats } from "../chats/index.ts";
 import { TaskMark } from "../components/task-mark.tsx";
-import { usePaneLayout, usePaneViewStateStore } from "../panes/pane-context.tsx";
-import { activeSelection } from "../panes/pane-layout.ts";
+import { coordinatedProject, useProjects } from "../data/projects.ts";
+import { useWorkspaces } from "../data/workspaces.ts";
 import type { ChatDraft } from "../panes/session-view-state.ts";
 import { preferences, useSetting } from "../preferences/index.ts";
 import { openProjectDialog } from "../projects/project-dialog.tsx";
 import { shellActions, useStagePage } from "../tabs/shell-state.ts";
+import { useChatWindow } from "../window/index.ts";
 import { DraftRow, SessionRow } from "./rows.tsx";
-import type { SessionPlace } from "./rows.tsx";
 import { chatListStyles as styles } from "./chat-list.stylex.ts";
 import {
+  useSelectedChatId,
+  useDrafts,
+  useFlatList,
+  useListedChats,
+  useListReveal,
+  usePaneChat,
+  useShowDrafts,
+} from "./hooks.ts";
+import {
+  clearSessionFilters,
   COLLAPSED_SESSION_LIMIT,
   deriveShelf,
   folderView,
   hasSessionFilters,
   sessionPage,
 } from "./session-view.ts";
-import type { SessionViewGroup, ShelfHold } from "./session-view.ts";
-import type { SessionShelf, SessionViewSettings } from "../preferences/session-view.ts";
-
-export interface ListedSession {
-  readonly place: SessionPlace;
-  readonly session: SessionInfo;
-}
-
-export interface ListReveal {
-  readonly revealed: (key: string) => number;
-  readonly reveal: (key: string, count: number, listId: string, visibleCount: number) => void;
-}
-
-export interface ListContext {
-  readonly view: SessionViewSettings;
-  readonly showDrafts: boolean;
-  readonly activeSessionId: SessionId | undefined;
-  readonly unavailable: ReadonlySet<WorkspaceId>;
-  readonly chats: ChatDirectory;
-  readonly unread: ReadonlySet<SessionId>;
-  readonly reveal: ListReveal;
-  readonly onClearFilters: () => void;
-}
-
-interface OpenDrafts {
-  readonly drafts: readonly ChatDraft[];
-  readonly activeDraftId: string | undefined;
-}
-
-export function useListReveal(): ListReveal {
-  const revealed = useSetting(preferences.sidebarRevealed);
-
-  return {
-    revealed: (key) => revealed[key] ?? 0,
-    reveal: (key, count, listId, visibleCount) => {
-      preferences.sidebarRevealed.set({ ...revealed, [key]: count });
-      window.requestAnimationFrame(() => {
-        document
-          .getElementById(listId)
-          ?.querySelectorAll<HTMLElement>('[data-slot="row-primary"]')
-          [visibleCount]?.focus();
-      });
-    },
-  };
-}
-
-export function useDrafts(): OpenDrafts {
-  const store = usePaneViewStateStore();
-  const drafts = useSyncExternalStore(store.subscribe, store.listedDrafts, store.listedDrafts);
-  const pane = usePaneLayout((layout) => layout.focus[0]);
-  const blank = usePaneLayout((layout) => activeSelection(layout).kind === "blank");
-  const page = useStagePage();
-  const readBlankId = (): string => store.readBlank(pane).id;
-  const blankId = useSyncExternalStore(store.subscribe, readBlankId, readBlankId);
-
-  return {
-    drafts,
-    activeDraftId: page === undefined && blank ? blankId : undefined,
-  };
-}
+import type { ListedChat, SessionPlace, SessionViewGroup, ShelfHold } from "./session-view.ts";
+import type { SessionShelf } from "../preferences/session-view.ts";
 
 function withoutDrafted<T>(
   rows: readonly T[],
@@ -121,13 +71,9 @@ function groupsWithin(
   return kept;
 }
 
-function EmptyList({
-  filtered,
-  onClearFilters,
-}: {
-  readonly filtered: boolean;
-  readonly onClearFilters: () => void;
-}): ReactElement {
+function EmptyList({ filtered }: { readonly filtered: boolean }): ReactElement {
+  const view = useSetting(preferences.sidebarView);
+
   if (!filtered) {
     return <div {...props(text.base, styles.quiet, styles.sessionQuiet)}>No chats yet</div>;
   }
@@ -137,7 +83,11 @@ function EmptyList({
       <div {...props(text.base, styles.quiet, styles.sessionQuiet)}>
         No chats match these filters
       </div>
-      <Row variant="nav" xstyle={styles.showMore} onClick={onClearFilters}>
+      <Row
+        variant="nav"
+        xstyle={styles.showMore}
+        onClick={() => preferences.sidebarView.set(clearSessionFilters(view))}
+      >
         Clear Filters
       </Row>
     </>
@@ -199,56 +149,46 @@ function Drafts({
   );
 }
 
-export function ListedRows({
-  rows,
-  context,
-}: {
-  readonly rows: readonly ListedSession[];
-  readonly context: ListContext;
-}): ReactElement {
+export function ListedRows({ rows }: { readonly rows: readonly ListedChat[] }): ReactElement {
+  const selectedChatId = useSelectedChatId();
+  const showUpdated = useSetting(preferences.sidebarView).show.includes("updated");
+  const workspaces = useWorkspaces();
+
+  const unavailable = new Set(
+    (workspaces.data ?? []).flatMap((workspace) => (workspace.available ? [] : [workspace.id])),
+  );
+
   return (
     <>
-      {rows.map((listed) => (
-        <ListedRow key={listed.session.id} listed={listed} context={context} />
+      {rows.map(({ session }) => (
+        <SessionRow
+          key={session.id}
+          session={session}
+          selected={session.id === selectedChatId}
+          unreachable={session.workspace !== null && unavailable.has(session.workspace)}
+          showUpdated={showUpdated}
+        />
       ))}
     </>
   );
 }
 
-function ListedRow({
-  listed,
-  context,
-}: {
-  readonly listed: ListedSession;
-  readonly context: ListContext;
-}): ReactElement {
-  return (
-    <SessionRow
-      session={listed.session}
-      selected={listed.session.id === context.activeSessionId}
-      unreachable={
-        listed.session.workspace !== null && context.unavailable.has(listed.session.workspace)
-      }
-      showUpdated={context.view.show.includes("updated")}
-    />
-  );
-}
-
 export function ChatsList({
   listId,
-  listed,
   hold,
-  context,
 }: {
   readonly listId: string;
-  readonly listed: readonly ListedSession[] | undefined;
   readonly hold: ShelfHold | undefined;
-  readonly context: ListContext;
 }): ReactElement | null {
-  const { view, reveal } = context;
+  const listed = useListedChats();
+  const view = useSetting(preferences.sidebarView);
+  const reveal = useListReveal();
+  const chats = useChats((directory) => directory);
+  const unread = useChatWindow((snapshot) => snapshot.unread);
+  const selectedChatId = useSelectedChatId();
   const { drafts: openDrafts, activeDraftId } = useDrafts();
   const [openShelves, setOpenShelves] = useState<ReadonlySet<SessionShelf>>(() => new Set());
-  const drafts = context.showDrafts ? openDrafts : [];
+  const drafts = useShowDrafts() ? openDrafts : [];
 
   if (listed === undefined && drafts.length === 0) return null;
   const rows = withoutDrafted(listed ?? [], drafts, (row) => row.session.id);
@@ -256,17 +196,15 @@ export function ChatsList({
   const lead = (
     <>
       {rows.length === 0 && drafts.length === 0 && hasSessionFilters(view) && (
-        <EmptyList filtered onClearFilters={context.onClearFilters} />
+        <EmptyList filtered />
       )}
       <Drafts drafts={drafts} activeDraftId={activeDraftId} />
     </>
   );
 
   if (view.grouping === "inbox") {
-    const shelved = (shelf: SessionShelf): readonly ListedSession[] =>
-      rows.filter(
-        ({ session }) => deriveShelf(session, context.chats, context.unread, hold) === shelf,
-      );
+    const shelved = (shelf: SessionShelf): readonly ListedChat[] =>
+      rows.filter(({ session }) => deriveShelf(session, chats, unread, hold) === shelf);
 
     const inbox = shelved("inbox");
 
@@ -287,7 +225,7 @@ export function ChatsList({
             members.length,
             COLLAPSED_SESSION_LIMIT,
             reveal.revealed(shelf),
-            members.findIndex(({ session }) => session.id === context.activeSessionId),
+            members.findIndex(({ session }) => session.id === selectedChatId),
           )
         : { visible: members.length, next: 0, revealed: 0 };
 
@@ -311,7 +249,7 @@ export function ChatsList({
             })
           }
         >
-          <ListedRows rows={visible} context={context} />
+          <ListedRows rows={visible} />
           {page.next > 0 && (
             <ShowMore
               listId={panelId}
@@ -326,7 +264,7 @@ export function ChatsList({
     return (
       <div id={listId} {...props(styles.section)}>
         {lead}
-        <ListedRows rows={inbox} context={context} />
+        <ListedRows rows={inbox} />
         {inbox.length === 0 && drafts.length === 0 && rows.length > 0 && (
           <div {...props(text.base, styles.quiet, styles.sessionQuiet)}>Nothing new</div>
         )}
@@ -337,13 +275,13 @@ export function ChatsList({
     );
   }
 
-  const live = rows.filter(({ session }) => chatMark(session, context.chats) !== "done").length;
+  const live = rows.filter(({ session }) => chatMark(session, chats) !== "done").length;
 
   const page = sessionPage(
     rows.length,
     live + COLLAPSED_SESSION_LIMIT,
     reveal.revealed("chats"),
-    rows.findIndex(({ session }) => session.id === context.activeSessionId),
+    rows.findIndex(({ session }) => session.id === selectedChatId),
   );
 
   const visible = rows.slice(0, page.visible);
@@ -351,7 +289,7 @@ export function ChatsList({
   return (
     <div id={listId} {...props(styles.section)}>
       {lead}
-      <ListedRows rows={visible} context={context} />
+      <ListedRows rows={visible} />
       {page.next > 0 && (
         <ShowMore
           listId={listId}
@@ -370,18 +308,20 @@ export function FolderList({
   place,
   sessions,
   open,
-  context,
 }: {
   readonly listId: string;
   readonly place: SessionPlace;
   readonly sessions: readonly SessionInfo[] | undefined;
   readonly open: boolean;
-  readonly context: ListContext;
 }): ReactElement | null {
-  const { view, reveal } = context;
+  const view = useSetting(preferences.sidebarView);
+  const reveal = useListReveal();
+  const chats = useChats((directory) => directory);
+  const unread = useChatWindow((snapshot) => snapshot.unread);
+  const selectedChatId = useSelectedChatId();
   const { drafts: openDrafts, activeDraftId } = useDrafts();
 
-  const drafts = context.showDrafts
+  const drafts = useShowDrafts()
     ? openDrafts.filter((draft) =>
         draft.folder === undefined ? open : draft.folder === place.path,
       )
@@ -398,12 +338,12 @@ export function FolderList({
           withoutDrafted(sessions, drafts, (session) => session.id),
           view,
           now,
-          context.chats,
-          context.unread,
+          chats,
+          unread,
         );
 
   const listed = groups.flatMap((group) => group.sessions);
-  const selected = listed.findIndex((session) => session.id === context.activeSessionId);
+  const selected = listed.findIndex((session) => session.id === selectedChatId);
   const key = `local:${place.workspace ?? "home"}`;
 
   const page = sessionPage(
@@ -427,17 +367,14 @@ export function FolderList({
         </div>
       )}
       {sessions !== undefined && drafts.length + listed.length === 0 && (
-        <EmptyList filtered={hasSessionFilters(view)} onClearFilters={context.onClearFilters} />
+        <EmptyList filtered={hasSessionFilters(view)} />
       )}
       {visibleGroups.map((group) => (
         <div key={group.key} {...props(styles.section)}>
           {group.label !== undefined && (
             <div {...props(text.xs, styles.sessionGroupLabel)}>{group.label}</div>
           )}
-          <ListedRows
-            rows={group.sessions.map((session) => ({ place, session }))}
-            context={context}
-          />
+          <ListedRows rows={group.sessions.map((session) => ({ place, session }))} />
         </div>
       ))}
       {page.next > 0 && (
@@ -451,30 +388,39 @@ export function FolderList({
   );
 }
 
-export function PinnedSection({
-  rows,
-  context,
-}: {
-  readonly rows: readonly ListedSession[];
-  readonly context: ListContext;
-}): ReactElement {
+export function PinnedSection(): ReactElement | null {
+  const flat = useFlatList();
+  const listed = useListedChats();
+  const rows = flat ? [] : (listed ?? []).filter(({ session }) => session.pinned);
+
+  if (rows.length === 0) return null;
+
   return (
     <section aria-label="Pinned" {...props(styles.section)}>
       <div {...props(styles.sectionHeader, styles.sectionTitle)}>
         <span {...props(styles.sectionLabel)}>Pinned</span>
       </div>
-      <ListedRows rows={rows} context={context} />
+      <ListedRows rows={rows} />
     </section>
   );
 }
 
-export function ProjectsSection({
-  projects,
-  selected,
-}: {
-  readonly projects: readonly ProjectInfo[];
-  readonly selected: ProjectId | undefined;
-}): ReactElement {
+export function ProjectsSection(): ReactElement | null {
+  const shown = useSetting(preferences.projects);
+  const projects = useProjects();
+  const page = useStagePage();
+  const selectedChatId = useSelectedChatId();
+  const paneChat = usePaneChat();
+
+  if (!shown) return null;
+
+  const selected =
+    page?.kind === "project"
+      ? page.projectId
+      : selectedChatId === undefined || paneChat === undefined
+        ? undefined
+        : coordinatedProject(paneChat);
+
   return (
     <section aria-label="Projects" {...props(styles.section)}>
       <div {...props(styles.sectionHeader, styles.sectionTitle)}>
