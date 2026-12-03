@@ -1,74 +1,118 @@
 import Constants from "expo-constants";
 import { router } from "expo-router";
-import { Stack } from "expo-router/stack";
-import { ScrollView } from "react-native";
+import { useState } from "react";
+import {
+  Button,
+  Form,
+  Host,
+  LabeledContent,
+  NavigationDestination,
+  NavigationLink,
+  NavigationStack,
+  Section,
+  Text,
+  Toolbar,
+  ToolbarItem,
+} from "@expo/ui/swift-ui";
+import { badge } from "@expo/ui/swift-ui/modifiers";
 import { useHost } from "../computers/host-context.tsx";
+import { HostSheets } from "../computers/host-sheets.tsx";
+import type { HostSheet } from "../computers/host-sheets.tsx";
 import { useRegistryFolders } from "../composer/workspace-start.tsx";
-import { Glyph } from "../ui/glyph.tsx";
-import { SettingsGroup, SettingsRow } from "../ui/group.tsx";
-import { Accessory, Row } from "../ui/row.tsx";
+import { useTheme } from "../ui/theme.ts";
 import { useDefaultModel } from "./agent-defaults.ts";
-import { HostState, statusLabels, useHostStatus } from "./host-status.tsx";
+import { AgentDefaultsPage, DefaultModelPicker } from "./agent-defaults-screen.tsx";
+import { HostStatusText, useHostStatus } from "./host-status.tsx";
+import { HostsPage } from "./hosts-screen.tsx";
 import { useAppearance, useTranscriptFont } from "./preferences.ts";
-import { ChoiceRow } from "./setting-rows.tsx";
+import { ProjectsPage } from "./projects-screen.tsx";
+import { ChoicePicker, pageModifiers, TileLabel } from "./setting-rows.tsx";
 
+const fill = { flex: 1 } as const;
+
+/** Settings as one SwiftUI navigation stack inside the sheet. The sheets its pages open are React Native, so they mount here, beside the stack. */
 export function SettingsScreen() {
+  const theme = useTheme();
   const { client, connection } = useHost();
   const status = useHostStatus(client);
   const defaultModel = useDefaultModel();
   const registry = useRegistryFolders();
   const appearance = useAppearance();
   const transcriptFont = useTranscriptFont();
+  const [hostSheet, setHostSheet] = useState<HostSheet>();
+  const [pickingModel, setPickingModel] = useState(false);
   const version = Constants.expoConfig?.version ?? "0.0.0";
 
   return (
     <>
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          icon="xmark"
-          accessibilityLabel="Close"
-          onPress={() => router.back()}
-        />
-      </Stack.Toolbar>
-      <ScrollView contentInsetAdjustmentBehavior="automatic" alwaysBounceVertical={false}>
-        <SettingsGroup lane="list">
-          <Row
-            leading={<Glyph name="desktopcomputer" />}
-            title={connection.name}
-            meta={<HostState status={status} />}
-            accessory={<Accessory kind="push" />}
-            label={`${connection.name}, ${statusLabels[status]}`}
-            href="/settings/hosts"
-          />
-          <SettingsRow
-            label="New Agents"
-            leading={<Glyph name="sparkles" />}
-            value={defaultModel.label}
-            accessory="push"
-            href="/settings/agents"
-          />
-          <SettingsRow
-            label="Projects"
-            leading={<Glyph name="folder" />}
-            value={registry.kind === "ready" ? String(registry.ready.length) : undefined}
-            accessory="push"
-            href="/settings/projects"
-            last
-          />
-        </SettingsGroup>
-        <SettingsGroup lane="list">
-          <ChoiceRow label="Appearance" icon="circle.lefthalf.filled" setting={appearance} />
-          <ChoiceRow label="Message font" icon="textformat.size" setting={transcriptFont} last />
-        </SettingsGroup>
-        <SettingsGroup lane="list">
-          <SettingsRow
-            label="Version"
-            leading={<Glyph name="info.circle" />}
-            value={version}
-            last
-          />
-        </SettingsGroup>
-      </ScrollView>
+      <Host style={fill}>
+        <NavigationStack>
+          <Toolbar>
+            <Form modifiers={pageModifiers("Settings", theme)}>
+              <Section>
+                <NavigationLink value="hosts">
+                  <LabeledContent
+                    label={
+                      <TileLabel title={connection.name} symbol="desktopcomputer" tile="blue" />
+                    }
+                  >
+                    <HostStatusText status={status} />
+                  </LabeledContent>
+                </NavigationLink>
+                <NavigationLink value="agents">
+                  <LabeledContent
+                    label={<TileLabel title="New Agents" symbol="sparkles" tile="purple" />}
+                  >
+                    <Text>{defaultModel.label}</Text>
+                  </LabeledContent>
+                </NavigationLink>
+                <NavigationLink
+                  value="projects"
+                  modifiers={[
+                    badge(registry.kind === "ready" ? String(registry.ready.length) : undefined),
+                  ]}
+                >
+                  <TileLabel title="Projects" symbol="folder.fill" tile="teal" />
+                </NavigationLink>
+              </Section>
+              <Section>
+                <ChoicePicker
+                  label={
+                    <TileLabel title="Appearance" symbol="circle.lefthalf.filled" tile="indigo" />
+                  }
+                  setting={appearance}
+                />
+                <ChoicePicker
+                  label={<TileLabel title="Message Font" symbol="textformat" tile="orange" />}
+                  setting={transcriptFont}
+                />
+              </Section>
+              <Section>
+                <LabeledContent label={<TileLabel title="Version" symbol="info" tile="gray" />}>
+                  <Text>{version}</Text>
+                </LabeledContent>
+              </Section>
+            </Form>
+            <Toolbar.Content>
+              <ToolbarItem placement="topBarTrailing">
+                {/* oxlint-disable-next-line jsx-a11y/aria-role -- a SwiftUI ButtonRole, not an ARIA role */}
+                <Button role="close" onPress={() => router.back()} />
+              </ToolbarItem>
+            </Toolbar.Content>
+          </Toolbar>
+          <NavigationDestination value="hosts">
+            <HostsPage onSheet={setHostSheet} />
+          </NavigationDestination>
+          <NavigationDestination value="agents">
+            <AgentDefaultsPage onPickModel={() => setPickingModel(true)} />
+          </NavigationDestination>
+          <NavigationDestination value="projects">
+            <ProjectsPage />
+          </NavigationDestination>
+        </NavigationStack>
+      </Host>
+      <HostSheets sheet={hostSheet} onChange={setHostSheet} />
+      <DefaultModelPicker open={pickingModel} onClose={() => setPickingModel(false)} />
     </>
   );
 }

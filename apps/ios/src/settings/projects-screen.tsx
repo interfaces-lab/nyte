@@ -1,65 +1,81 @@
-import { ScrollView } from "react-native";
-import { css, html } from "react-strict-dom";
+import {
+  Button,
+  ContentUnavailableView,
+  Form,
+  Label,
+  Overlay,
+  ProgressView,
+  Section,
+  Text,
+  VStack,
+} from "@expo/ui/swift-ui";
+import {
+  font,
+  foregroundStyle,
+  lineLimit,
+  textSelection,
+  truncationMode,
+} from "@expo/ui/swift-ui/modifiers";
 import { useHost } from "../computers/host-context.tsx";
 import { workspaceName, workspacePath } from "../composer/workspace-menu.ts";
 import { useRegistryFolders } from "../composer/workspace-start.tsx";
-import { Button } from "../ui/button.tsx";
-import { EmptyState } from "../ui/empty-state.tsx";
-import { Glyph } from "../ui/glyph.tsx";
-import { SettingsGroup } from "../ui/group.tsx";
-import { Loader } from "../ui/loader.tsx";
-import { Row } from "../ui/row.tsx";
-import { glyphs, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import { useTheme } from "../ui/theme.ts";
+import { pageModifiers } from "./setting-rows.tsx";
 
-export function ProjectsScreen() {
+/** The active host's projects with their paths. Loading, failure and an empty host show over the empty form. */
+export function ProjectsPage() {
   const theme = useTheme();
   const { connection } = useHost();
   const registry = useRegistryFolders();
+  const projects = registry.kind === "ready" ? registry.ready : [];
 
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic">
+    <Overlay>
+      <Form modifiers={pageModifiers("Projects", theme)}>
+        {projects.length === 0 ? null : (
+          <Section title={`On ${connection.name}`}>
+            {projects.map((workspace) => (
+              <Label key={workspace.id} systemImage="folder.fill">
+                <VStack alignment="leading">
+                  <Text>{workspaceName(workspace)}</Text>
+                  <Text
+                    modifiers={[
+                      font({ textStyle: "footnote", design: "monospaced" }),
+                      foregroundStyle(theme.secondaryLabel),
+                      lineLimit(1),
+                      truncationMode("middle"),
+                      textSelection(true),
+                    ]}
+                  >
+                    {workspacePath(workspace)}
+                  </Text>
+                </VStack>
+              </Label>
+            ))}
+          </Section>
+        )}
+      </Form>
       {registry.kind === "loading" ? (
-        <html.div style={styles.loading}>
-          <Loader size={glyphs.row} color={theme.secondaryLabel} />
-        </html.div>
+        <Overlay.Content>
+          <ProgressView />
+        </Overlay.Content>
       ) : registry.kind === "failed" ? (
-        <EmptyState
-          title="Can’t load projects"
-          description={registry.message}
-          systemImage="desktopcomputer.trianglebadge.exclamationmark"
-        >
-          <Button label="Try Again" size="compact" onPress={registry.refresh} />
-        </EmptyState>
-      ) : registry.ready.length === 0 ? (
-        <EmptyState title={`No projects on ${connection.name}`} systemImage="folder" />
-      ) : (
-        <SettingsGroup header={`On ${connection.name}`} lane="list">
-          {registry.ready.map((workspace, index) => (
-            <Row
-              key={workspace.id}
-              height="double"
-              leading={<Glyph name="folder.fill" tone="link" />}
-              title={workspaceName(workspace)}
-              subtitle={
-                <html.span style={[textStyles.code, textTones.secondary, styles.path]}>
-                  {workspacePath(workspace)}
-                </html.span>
-              }
-              last={index === registry.ready.length - 1}
-            />
-          ))}
-        </SettingsGroup>
-      )}
-    </ScrollView>
+        <Overlay.Content>
+          <ContentUnavailableView
+            title="Can’t load projects"
+            description={registry.message}
+            systemImage="desktopcomputer.trianglebadge.exclamationmark"
+            actions={<Button label="Try Again" onPress={registry.refresh} />}
+          />
+        </Overlay.Content>
+      ) : projects.length === 0 ? (
+        <Overlay.Content>
+          <ContentUnavailableView
+            title={`No projects on ${connection.name}`}
+            systemImage="folder"
+          />
+        </Overlay.Content>
+      ) : null}
+    </Overlay>
   );
 }
-
-const styles = css.create({
-  loading: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    paddingBlock: space.empty,
-  },
-  path: { textAlign: "start", lineClamp: 1 },
-});

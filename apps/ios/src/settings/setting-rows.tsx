@@ -1,41 +1,83 @@
-import { ActionSheetIOS } from "react-native";
+import type { ReactNode } from "react";
+import { Image, Label, Picker, Text } from "@expo/ui/swift-ui";
+import {
+  accessibilityHidden,
+  background,
+  frame,
+  navigationBarTitleDisplayMode,
+  navigationTitle,
+  pickerStyle,
+  shapes,
+  tag,
+  tint,
+} from "@expo/ui/swift-ui/modifiers";
 import type { SFSymbol } from "expo-symbols";
-import { Glyph } from "../ui/glyph.tsx";
-import { SettingsRow } from "../ui/group.tsx";
+import { settingsTile, tileTints, useTheme } from "../ui/theme.ts";
+import type { Theme, TileTint } from "../ui/theme.ts";
 import type { Setting } from "./preferences.ts";
 
-export function ChoiceRow<Value extends string>({
+/** The modifiers every Settings page's `Form` carries: its inline bar title and the app's tint. */
+export function pageModifiers(title: string, theme: Theme) {
+  return [navigationTitle(title), navigationBarTitleDisplayMode("inline"), tint(theme.link)];
+}
+
+/** A top-level Settings row's label: a white symbol on a tinted tile beside the title, as iOS Settings draws it. */
+export function TileLabel({
+  title,
+  symbol,
+  tile,
+}: {
+  title: string;
+  symbol: SFSymbol;
+  tile: TileTint;
+}) {
+  const theme = useTheme();
+
+  return (
+    <Label
+      title={title}
+      icon={
+        <Image
+          systemName={symbol}
+          size={settingsTile.glyph}
+          color={theme.inkOnSolid}
+          modifiers={[
+            frame({ width: settingsTile.size, height: settingsTile.size }),
+            background(
+              tileTints[tile],
+              shapes.roundedRectangle({
+                cornerRadius: settingsTile.radius,
+                roundedCornerStyle: "continuous",
+              }),
+            ),
+            accessibilityHidden(),
+          ]}
+        />
+      }
+    />
+  );
+}
+
+/** A short choice as an inline menu picker: the current value and ⇅ trail the label. */
+export function ChoicePicker<Value extends string>({
   label,
-  icon,
-  last = false,
   setting,
 }: {
-  label: string;
-  icon?: SFSymbol;
-  last?: boolean;
+  label: ReactNode;
   setting: Setting<Value>;
 }) {
   return (
-    <SettingsRow
+    <Picker
       label={label}
-      value={setting.label}
-      accessory="menu"
-      last={last}
-      leading={icon === undefined ? undefined : <Glyph name={icon} />}
-      onPress={() =>
-        ActionSheetIOS.showActionSheetWithOptions(
-          {
-            title: label,
-            options: [...setting.choices.map((choice) => choice.label), "Cancel"],
-            cancelButtonIndex: setting.choices.length,
-          },
-          (index) => {
-            const choice = setting.choices[index];
-
-            if (choice !== undefined) setting.select(choice.value);
-          },
-        )
-      }
-    />
+      selection={setting.value}
+      onSelectionChange={setting.select}
+      modifiers={[pickerStyle("menu")]}
+    >
+      {setting.choices.map((choice) => (
+        <Text key={choice.value} modifiers={[tag(choice.value)]}>
+          {choice.label}
+        </Text>
+      ))}
+    </Picker>
   );
 }

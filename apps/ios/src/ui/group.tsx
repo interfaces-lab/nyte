@@ -45,31 +45,6 @@ export function SettingsGroup({
   );
 }
 
-export type SettingsAccessory = "push" | "menu";
-
-export function SettingsRow({
-  label,
-  value,
-  accessory,
-  ...row
-}: Omit<RowProps, "title" | "subtitle" | "meta" | "metaAlign" | "accessory"> &
-  RowAction & { label: string; value?: string; accessory?: SettingsAccessory }) {
-  return (
-    <Row
-      {...row}
-      title={label}
-      meta={
-        value === undefined ? undefined : (
-          <html.span style={[textStyles.content, textTones.secondary, styles.value]}>
-            {value}
-          </html.span>
-        )
-      }
-      accessory={accessory === undefined ? undefined : <Accessory kind={accessory} />}
-    />
-  );
-}
-
 export function PickerRow({
   title,
   caption,
@@ -134,7 +109,6 @@ const styles = css.create({
     borderCurve: "continuous",
     overflow: "hidden",
   },
-  value: { flexShrink: 1, textAlign: "end", lineClamp: 1 },
   field: { display: "flex", flexDirection: "column", paddingInlineStart: lanes.plain.inset },
   fieldBody: {
     display: "flex",

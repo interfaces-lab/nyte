@@ -1,9 +1,21 @@
 import { router, useFocusEffect } from "expo-router";
 import { Stack } from "expo-router/stack";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { SessionInfo } from "@nyte-ai/sdk";
-import { AppState, Keyboard, ScrollView, StyleSheet } from "react-native";
+import { AppState, Keyboard, StyleSheet } from "react-native";
+import type { NativeScrollEvent } from "react-native";
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedReaction,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
+import type { SharedValue } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { css, html } from "react-strict-dom";
 import { useHost } from "../computers/host-context.tsx";
 import { HostSheets, useScanStart } from "../computers/host-sheets.tsx";
@@ -14,10 +26,11 @@ import { useWorkLiveActivitySync } from "../activity/live-activity.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { Button } from "../ui/button.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
+import { Glyph } from "../ui/glyph.tsx";
 import { ListFooter, ShowMore } from "../ui/list-parts.tsx";
 import { Lane } from "../ui/row.tsx";
 import { SessionRowsSkeleton } from "../ui/skeleton.tsx";
-import { layout, space, useTheme } from "../ui/theme.ts";
+import { layout, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
 import { tickWhileForeground } from "./inbox-clock.ts";
 import { ProjectSection } from "./project-section.tsx";
 import { CommandPalette } from "./command-palette.tsx";
@@ -29,6 +42,8 @@ import type { ProjectGroup } from "./sessions.ts";
 const SEARCH_DEBOUNCE_MS = 250;
 
 const PALETTE_PULL = 80;
+
+const HINT_FADE_FROM = PALETTE_PULL / 4;
 
 export function InboxScreen() {
   const theme = useTheme();
@@ -51,6 +66,17 @@ export function InboxScreen() {
   const folders = useRegistryFolders();
   const [palette, setPalette] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const restingInset = useHeaderHeight();
+  const pull = useSharedValue(0);
+
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      pull.set(pullDistance(event, restingInset));
+    },
+    onEndDrag: (event) => {
+      if (pullDistance(event, restingInset) > PALETTE_PULL) scheduleOnRN(setPalette, true);
+    },
+  });
 
   const sessions = (list.kind === "ready" ? list.sessions : []).filter(
     (session) => !session.archived,
@@ -236,18 +262,15 @@ export function InboxScreen() {
           onPress={() => setActiveOnly((value) => !value)}
         />
       </Stack.Toolbar>
-      <ScrollView
+      <Animated.ScrollView
         style={scroll.fill}
         contentContainerStyle={scroll.content}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        onScrollEndDrag={(event) => {
-          const { contentOffset, contentInset } = event.nativeEvent;
-
-          if (-(contentOffset.y + contentInset.top) > PALETTE_PULL) setPalette(true);
-        }}
+        onScroll={onScroll}
       >
+        <PaletteHint pull={pull} />
         {list.kind === "loading" && <SessionRowsSkeleton />}
         {list.kind === "failed" && (
           <Centered>
@@ -320,7 +343,7 @@ export function InboxScreen() {
         )}
         {error !== undefined && <ListFooter text={error} tone="error" />}
         {updated !== undefined && <ListFooter text={updated} />}
-      </ScrollView>
+      </Animated.ScrollView>
       <HostSheets sheet={sheet} onChange={setSheet} />
       <CommandPalette
         open={palette}
@@ -333,6 +356,44 @@ export function InboxScreen() {
   );
 }
 
+function pullDistance(
+  { contentOffset, contentInset }: Pick<NativeScrollEvent, "contentOffset" | "contentInset">,
+  restingInset: number,
+) {
+  "worklet";
+
+  return -(contentOffset.y + contentInset.top) - restingInset;
+}
+
+function PaletteHint({ pull }: { pull: SharedValue<number> }) {
+  const [armed, setArmed] = useState(false);
+
+  useAnimatedReaction(
+    () => pull.get() > PALETTE_PULL,
+    (next, previous) => {
+      if (next !== previous) scheduleOnRN(setArmed, next);
+    },
+  );
+
+  const fade = useAnimatedStyle(() => ({
+    opacity: interpolate(pull.get(), [HINT_FADE_FROM, PALETTE_PULL], [0, 1], Extrapolation.CLAMP),
+  }));
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[scroll.hint, fade]}
+    >
+      <Glyph name="command" size="status" tone={armed ? "label" : "secondaryLabel"} />
+      <html.span style={[textStyles.meta, armed ? textTones.label : null]}>
+        {armed ? "Release for commands" : "Pull for commands"}
+      </html.span>
+    </Animated.View>
+  );
+}
+
 function Centered({ children }: { children: ReactNode }) {
   return <html.div style={styles.centered}>{children}</html.div>;
 }
@@ -340,6 +401,17 @@ function Centered({ children }: { children: ReactNode }) {
 const scroll = StyleSheet.create({
   fill: { flex: 1 },
   content: { flexGrow: 1, paddingBottom: space.turn },
+  hint: {
+    position: "absolute",
+    top: -layout.target,
+    left: 0,
+    right: 0,
+    height: layout.target,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: layout.glyphLabelGap,
+  },
 });
 
 const styles = css.create({

@@ -1,5 +1,13 @@
-import { useState } from "react";
-import { ActionSheetIOS, ScrollView } from "react-native";
+import { Button, Form, HStack, Image, Picker, Section, Spacer, Text } from "@expo/ui/swift-ui";
+import {
+  accessibilityHidden,
+  disabled,
+  font,
+  foregroundStyle,
+  lineLimit,
+  pickerStyle,
+  tag,
+} from "@expo/ui/swift-ui/modifiers";
 import { useHost } from "../computers/host-context.tsx";
 import { ModelPickerSheet } from "../composer/model-selector.tsx";
 import {
@@ -7,72 +15,80 @@ import {
   THINKING_LABELS,
   thinkingLevelsFor,
 } from "../composer/thinking.ts";
-import { SettingsGroup, SettingsRow } from "../ui/group.tsx";
+import { useTheme } from "../ui/theme.ts";
 import { useDefaultModel } from "./agent-defaults.ts";
 import { useDelivery } from "./preferences.ts";
-import { ChoiceRow } from "./setting-rows.tsx";
+import { ChoicePicker, pageModifiers } from "./setting-rows.tsx";
 
 const DELIVERY_FOOTER =
   "Steer: a message you send while the agent works changes its current response. Queue: it waits for the run to end.";
 
-export function AgentDefaultsScreen() {
-  const { client, connection } = useHost();
+/** The model, thinking level and delivery new agents start with. The model row opens the model picker, which Settings presents outside the form. */
+export function AgentDefaultsPage({ onPickModel }: { onPickModel: () => void }) {
+  const theme = useTheme();
+  const { connection } = useHost();
   const { defaults, model, label } = useDefaultModel();
   const delivery = useDelivery();
-  const [picking, setPicking] = useState(false);
   const thinking = supportedThinkingLevel(model, defaults.thinking);
   const thinkingStops = thinkingLevelsFor(model);
 
   return (
-    <>
-      <ScrollView contentInsetAdjustmentBehavior="automatic">
-        <SettingsGroup header={`On ${connection.name}`}>
-          <SettingsRow
-            label="Model"
-            value={label}
-            accessory="push"
-            onPress={() => setPicking(true)}
-          />
-          <SettingsRow
-            label="Thinking"
-            value={THINKING_LABELS[thinking]}
-            accessory="menu"
-            disabled={thinkingStops.length < 2}
-            last
-            onPress={() =>
-              ActionSheetIOS.showActionSheetWithOptions(
-                {
-                  title: "Thinking",
-                  options: [...thinkingStops.map((level) => THINKING_LABELS[level]), "Cancel"],
-                  cancelButtonIndex: thinkingStops.length,
-                },
-                (index) => {
-                  const level = thinkingStops[index];
+    <Form modifiers={pageModifiers("New Agents", theme)}>
+      <Section title={`On ${connection.name}`}>
+        <Button onPress={onPickModel}>
+          <HStack>
+            <Text modifiers={[foregroundStyle(theme.label)]}>Model</Text>
+            <Spacer />
+            <Text modifiers={[foregroundStyle(theme.secondaryLabel), lineLimit(1)]}>{label}</Text>
+            <Image
+              systemName="chevron.right"
+              modifiers={[
+                font({ textStyle: "footnote", weight: "semibold" }),
+                foregroundStyle(theme.tertiaryLabel),
+                accessibilityHidden(),
+              ]}
+            />
+          </HStack>
+        </Button>
+        <Picker
+          label="Thinking"
+          selection={thinking}
+          onSelectionChange={(level) => defaults.chooseThinking(model, level)}
+          modifiers={[pickerStyle("menu"), disabled(thinkingStops.length < 2)]}
+        >
+          {thinkingStops.map((level) => (
+            <Text key={level} modifiers={[tag(level)]}>
+              {THINKING_LABELS[level]}
+            </Text>
+          ))}
+        </Picker>
+      </Section>
+      <Section footer={<Text>{DELIVERY_FOOTER}</Text>}>
+        <ChoicePicker label="While an Agent Works" setting={delivery} />
+      </Section>
+    </Form>
+  );
+}
 
-                  if (level !== undefined) defaults.chooseThinking(model, level);
-                },
-              )
-            }
-          />
-        </SettingsGroup>
-        <SettingsGroup footer={DELIVERY_FOOTER}>
-          <ChoiceRow label="While an agent works" setting={delivery} last />
-        </SettingsGroup>
-      </ScrollView>
-      <ModelPickerSheet
-        client={client}
-        open={picking}
-        onClose={() => setPicking(false)}
-        selectedModel={model?.ref}
-        selectingModel={false}
-        modelError={undefined}
-        onSelect={async (choice) => {
-          defaults.chooseModel(choice);
-          setPicking(false);
+/** The existing model picker, choosing the model new agents start with on the active host. */
+export function DefaultModelPicker({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { client } = useHost();
+  const { defaults, model } = useDefaultModel();
 
-          return true;
-        }}
-      />
-    </>
+  return (
+    <ModelPickerSheet
+      client={client}
+      open={open}
+      onClose={onClose}
+      selectedModel={model?.ref}
+      selectingModel={false}
+      modelError={undefined}
+      onSelect={async (choice) => {
+        defaults.chooseModel(choice);
+        onClose();
+
+        return true;
+      }}
+    />
   );
 }

@@ -1,5 +1,5 @@
 import { css } from "react-strict-dom";
-import { useColorScheme } from "react-native";
+import { PlatformColor, useColorScheme } from "react-native";
 import type { MarkdownStyle } from "react-native-enriched-markdown";
 import { platformScopes } from "@nyte-ai/ui/platform-colors";
 
@@ -209,6 +209,21 @@ export const glyphs = {
   check: 17,
   empty: 36,
 } as const;
+
+/** The icon tile that leads a top-level Settings row, sized like the ones iOS Settings draws. */
+export const settingsTile = { size: 29, radius: 7, glyph: 16 } as const;
+
+/** System colours, so a tile adapts to dark mode and Increase Contrast the way iOS Settings' tiles do. */
+export const tileTints = {
+  blue: PlatformColor("systemBlue"),
+  purple: PlatformColor("systemPurple"),
+  teal: PlatformColor("systemTeal"),
+  indigo: PlatformColor("systemIndigo"),
+  orange: PlatformColor("systemOrange"),
+  gray: PlatformColor("systemGray"),
+};
+
+export type TileTint = keyof typeof tileTints;
 
 export const radii = {
   code: 12,

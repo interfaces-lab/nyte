@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { StyleSheet, useWindowDimensions } from "react-native";
+import { css, html } from "react-strict-dom";
 import { Host } from "@expo/ui";
 import { Button, HStack, Image, Menu, Section, Text } from "@expo/ui/swift-ui";
 import {
@@ -16,7 +18,7 @@ import type { SFSymbol } from "expo-symbols";
 import type { HostView } from "@nyte-ai/sdk";
 import type { ClientConnection } from "@nyte-ai/sdk/client";
 import { useHost } from "../computers/host-context.tsx";
-import { layout, space, useTheme } from "../ui/theme.ts";
+import { layout, textStyles, useTheme } from "../ui/theme.ts";
 
 const COMPUTER: SFSymbol = "desktopcomputer";
 
@@ -30,53 +32,74 @@ const MAC_MODELS = [
 
 const chipFont = { textStyle: "body", weight: "semibold" } as const;
 
-/** The header's host chip: the host's kind of computer and name, opening the host menu. */
+/**
+ * The header's host chip: the host's kind of computer and name, opening the host menu.
+ *
+ * The bar sizes its glass from the item's first Yoga layout, before SwiftUI has measured
+ * anything, so the chip's width comes from a hidden React Native copy of the label. The
+ * SwiftUI menu fills that box and draws the visible label.
+ */
 export function HostMenu({ onScan, onAdd }: { onScan: () => void; onAdd: () => void }) {
   const theme = useTheme();
   const { connection, hosts, switchTo } = useHost();
   const symbol = useHostSymbol();
+  const { fontScale } = useWindowDimensions();
+  const glyphWidth = layout.slot * fontScale;
 
   return (
-    <Host matchContents={{ horizontal: true }} style={chipHost}>
-      <Menu
-        label={
-          <HStack
-            spacing={layout.glyphLabelGap}
-            modifiers={[
-              padding({ horizontal: space.slot }),
-              frame({ minHeight: layout.target, maxWidth: layout.chipMaxWidth }),
-              contentShape(shapes.rectangle()),
-            ]}
-          >
-            <Image systemName={symbol} modifiers={[font(chipFont), foregroundStyle(theme.label)]} />
-            <Text modifiers={[font(chipFont), foregroundStyle(theme.label), lineLimit(1)]}>
-              {connection.name}
-            </Text>
-          </HStack>
-        }
-        modifiers={[
-          buttonStyle("plain"),
-          accessibilityLabel(`Host ${connection.name}, switch host`),
-        ]}
-      >
-        <Section title="Hosts">
-          {hosts.map((host) => (
-            <Button
-              key={host.url}
-              label={host.name}
-              systemImage={host.url === connection.url ? "checkmark" : undefined}
-              onPress={() => {
-                if (host.url !== connection.url) void switchTo(host);
-              }}
-            />
-          ))}
-        </Section>
-        <Section>
-          <Button label="Scan Pairing Code" systemImage="qrcode.viewfinder" onPress={onScan} />
-          <Button label="Add Host" systemImage="plus" onPress={onAdd} />
-        </Section>
-      </Menu>
-    </Host>
+    <html.div style={styles.chip}>
+      <html.div style={styles.glyph(glyphWidth)} />
+      <html.span aria-hidden style={[textStyles.button, styles.measure]}>
+        {connection.name}
+      </html.span>
+      <Host style={StyleSheet.absoluteFill}>
+        <Menu
+          label={
+            <HStack
+              spacing={layout.glyphLabelGap}
+              modifiers={[
+                padding({ leading: layout.chipStart, trailing: layout.chipEnd }),
+                frame({ maxWidth: Infinity, maxHeight: Infinity, alignment: "leading" }),
+                contentShape(shapes.rectangle()),
+              ]}
+            >
+              <Image
+                systemName={symbol}
+                modifiers={[
+                  font(chipFont),
+                  foregroundStyle(theme.label),
+                  frame({ width: glyphWidth }),
+                ]}
+              />
+              <Text modifiers={[font(chipFont), foregroundStyle(theme.label), lineLimit(1)]}>
+                {connection.name}
+              </Text>
+            </HStack>
+          }
+          modifiers={[
+            buttonStyle("plain"),
+            accessibilityLabel(`Host ${connection.name}, switch host`),
+          ]}
+        >
+          <Section title="Hosts">
+            {hosts.map((host) => (
+              <Button
+                key={host.url}
+                label={host.name}
+                systemImage={host.url === connection.url ? "checkmark" : undefined}
+                onPress={() => {
+                  if (host.url !== connection.url) void switchTo(host);
+                }}
+              />
+            ))}
+          </Section>
+          <Section>
+            <Button label="Scan Pairing Code" systemImage="qrcode.viewfinder" onPress={onScan} />
+            <Button label="Add Host" systemImage="plus" onPress={onAdd} />
+          </Section>
+        </Menu>
+      </Host>
+    </html.div>
   );
 }
 
@@ -109,4 +132,19 @@ function machineSymbol({ name, platform }: Pick<HostView, "name" | "platform">):
   return MAC_MODELS.find(([word]) => model.includes(word))?.[1] ?? COMPUTER;
 }
 
-const chipHost = { height: layout.target } as const;
+const styles = css.create({
+  chip: {
+    position: "relative",
+    boxSizing: "border-box",
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: layout.glyphLabelGap,
+    height: layout.target,
+    maxWidth: layout.chipMaxWidth,
+    paddingInlineStart: layout.chipStart,
+    paddingInlineEnd: layout.chipEnd,
+  },
+  glyph: (width: number) => ({ width, flexShrink: 0 }),
+  measure: { flexShrink: 1, minWidth: 0, lineClamp: 1, opacity: 0 },
+});

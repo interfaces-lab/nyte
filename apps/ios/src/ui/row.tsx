@@ -149,7 +149,7 @@ export function Row(props: RowProps & RowAction) {
   return draw(false);
 }
 
-export function Accessory({ kind }: { kind: "push" | "menu" | "checked" | "unchecked" }) {
+export function Accessory({ kind }: { kind: "push" | "checked" | "unchecked" }) {
   const theme = useTheme();
 
   if (kind === "unchecked") return <html.div style={styles.check} aria-hidden />;
@@ -165,10 +165,10 @@ export function Accessory({ kind }: { kind: "push" | "menu" | "checked" | "unche
   return (
     <html.div style={styles.accessory} aria-hidden>
       <SymbolView
-        name={kind === "push" ? "chevron.right" : "chevron.up.chevron.down"}
+        name="chevron.right"
         size={glyphs.chevron}
         weight="semibold"
-        tintColor={kind === "menu" ? theme.secondaryLabel : theme.tertiaryLabel}
+        tintColor={theme.tertiaryLabel}
       />
     </html.div>
   );

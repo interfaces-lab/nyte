@@ -1,13 +1,17 @@
-import { css, html } from "react-strict-dom";
+import { ProgressView, Text } from "@expo/ui/swift-ui";
+import {
+  accessibilityLabel,
+  controlSize,
+  font,
+  foregroundStyle,
+} from "@expo/ui/swift-ui/modifiers";
 import type { ClientConnection } from "@nyte-ai/sdk/client";
 import { useLink } from "../computers/live.ts";
-import { Glyph } from "../ui/glyph.tsx";
-import { Loader } from "../ui/loader.tsx";
-import { glyphs, layout, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import { useTheme } from "../ui/theme.ts";
 
 export type HostStatus = "checking" | "connected" | "unreachable" | "refused";
 
-export const statusLabels: Record<HostStatus, string> = {
+const statusLabels: Record<HostStatus, string> = {
   checking: "Checking…",
   connected: "Connected",
   refused: "Not accepted",
@@ -26,39 +30,35 @@ export function useHostStatus(client: ClientConnection): HostStatus {
   return "connected";
 }
 
-export function HostState({ status }: { status: HostStatus }) {
+/** The active host's link: a spinner while checking, then the outcome in green or red. A subtitle sits under a row's title in the smaller style. */
+export function HostStatusText({
+  status,
+  subtitle = false,
+}: {
+  status: HostStatus;
+  subtitle?: boolean;
+}) {
   const theme = useTheme();
 
-  if (status === "connected") {
+  if (status === "checking") {
     return (
-      <html.span style={[textStyles.meta, textTones.success, styles.text]} aria-live="polite">
-        {statusLabels.connected}
-      </html.span>
+      <ProgressView
+        modifiers={[
+          controlSize(subtitle ? "small" : "regular"),
+          accessibilityLabel(statusLabels.checking),
+        ]}
+      />
     );
   }
 
-  const failed = status !== "checking";
-
   return (
-    <html.div
-      style={[styles.state, failed ? styles.failedGap : styles.checkingGap]}
-      aria-live="polite"
+    <Text
+      modifiers={[
+        ...(subtitle ? [font({ textStyle: "subheadline" })] : []),
+        foregroundStyle(status === "connected" ? theme.successInk : theme.errorInk),
+      ]}
     >
-      {failed ? (
-        <Glyph name="exclamationmark.circle.fill" size="chevron" tone="failed" />
-      ) : (
-        <Loader size={glyphs.chevron} color={theme.secondaryLabel} />
-      )}
-      <html.span style={[textStyles.meta, failed ? textTones.error : null, styles.text]}>
-        {statusLabels[status]}
-      </html.span>
-    </html.div>
+      {statusLabels[status]}
+    </Text>
   );
 }
-
-const styles = css.create({
-  text: { textAlign: "start", lineClamp: 1 },
-  state: { display: "flex", flexDirection: "row", alignItems: "center", flexShrink: 1 },
-  failedGap: { gap: space.hairline },
-  checkingGap: { gap: layout.glyphLabelGap },
-});
