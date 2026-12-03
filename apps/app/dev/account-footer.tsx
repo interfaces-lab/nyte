@@ -13,6 +13,7 @@ import type { GitHubAccountState } from "@nyte-ai/sdk";
 import type { UpdateState } from "../src/contract/bridge.ts";
 import { AccountFooterMenu } from "../src/chat-list/account-footer.tsx";
 import { chatListStyles as styles } from "../src/chat-list/chat-list.stylex.ts";
+import { SidebarColumn } from "../src/sidebar/sidebar.tsx";
 import { keys } from "../src/data/query-client.ts";
 
 const OCTOCAT = "https://avatars.githubusercontent.com/u/583231?v=4";
@@ -143,9 +144,9 @@ function Harness(): ReactElement {
               <div key={width.width} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                 <small>{width.label}</small>
                 <div style={{ width: width.width, outline: "1px dashed currentColor" }}>
-                  <div {...props(styles.rail)}>
+                  <SidebarColumn>
                     <Footer scenario={scenario} />
-                  </div>
+                  </SidebarColumn>
                 </div>
               </div>
             ))}
