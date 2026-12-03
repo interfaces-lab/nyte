@@ -1,4 +1,5 @@
-import { props } from "@stylexjs/stylex";
+import { create, props } from "@stylexjs/stylex";
+import { motion as motionTokens } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMatch } from "@tanstack/react-router";
 import { motion } from "motion/react";
 import type { Transition } from "motion/react";
@@ -7,10 +8,39 @@ import type { ReactElement, ReactNode, RefObject } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { firstSettingsSection } from "../settings-sections/sections.ts";
 import type { OpenSection } from "../settings-sections/sections.ts";
-import { chatListStyles as styles } from "./chat-list.stylex.ts";
 
-/** Draws Settings' section list in the sidebar's settings layer. */
-export type SettingsNavigationSlot = (section: OpenSection) => ReactNode;
+const styles = create({
+  rail: {
+    display: "flex",
+    flexDirection: "column",
+    width: "100%",
+    minWidth: 0,
+    minHeight: 0,
+    flexShrink: 0,
+    containerType: "inline-size",
+    containerName: "nyte-sidebar",
+  },
+  layers: {
+    "--_sidebar-motion-duration": motionTokens.durationNormal,
+    "--_sidebar-motion-easing": motionTokens.easeOutQuint,
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    flex: 1,
+    minWidth: 0,
+    minHeight: 0,
+    overflow: "clip",
+  },
+  layer: {
+    position: "absolute",
+    inset: 0,
+    display: "flex",
+    flexDirection: "column",
+    flex: 1,
+    minWidth: 0,
+    minHeight: 0,
+  },
+});
 
 const INSTANT: Transition = { duration: 0 };
 
@@ -33,11 +63,15 @@ function sidebarLayerTransition(node: HTMLElement): Transition {
   return { type: "tween", duration, ease: [x1, y1, x2, y2] };
 }
 
-export function SidebarContent({
-  renderSettingsNavigation,
+export function SidebarRail({ children }: { readonly children: ReactNode }): ReactElement {
+  return <aside {...props(styles.rail)}>{children}</aside>;
+}
+
+export function SidebarLayers({
+  renderSettings,
   children,
 }: {
-  readonly renderSettingsNavigation: SettingsNavigationSlot;
+  readonly renderSettings: (section: OpenSection) => ReactNode;
   readonly children: ReactNode;
 }): ReactElement {
   const openSection = useMatch({
@@ -75,7 +109,7 @@ export function SidebarContent({
     <nav
       ref={contentRef}
       aria-label={settingsOpen ? "Settings" : "Sessions and workspaces"}
-      {...props(styles.content)}
+      {...props(styles.layers)}
     >
       <LayerFocus key={settingsOpen ? "settings" : "workspace"} contentRef={contentRef} />
       <motion.div
@@ -84,7 +118,7 @@ export function SidebarContent({
         initial={false}
         animate={{ opacity: settingsOpen ? 0 : 1, x: settingsOpen ? -shift : 0 }}
         transition={transition}
-        {...props(styles.contentLayer)}
+        {...props(styles.layer)}
       >
         {children}
       </motion.div>
@@ -94,9 +128,9 @@ export function SidebarContent({
         initial={false}
         animate={{ opacity: settingsOpen ? 1 : 0, x: settingsOpen ? 0 : shift }}
         transition={transition}
-        {...props(styles.contentLayer)}
+        {...props(styles.layer)}
       >
-        {renderSettingsNavigation(section)}
+        {renderSettings(section)}
       </motion.div>
     </nav>
   );

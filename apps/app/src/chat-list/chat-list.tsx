@@ -16,11 +16,8 @@ import { actionIcons } from "../settings-sections/action-icons.ts";
 import { firstSettingsSection } from "../settings-sections/sections.ts";
 import { shellActions, useOverlays, useStagePage } from "../tabs/shell-state.ts";
 import { windowTabs } from "../tabs/window-tabs.ts";
-import { AccountFooter } from "./account-footer.tsx";
 import { chatListStyles as styles } from "./chat-list.stylex.ts";
 import { ChatsSection } from "./chats-section.tsx";
-import { SidebarContent } from "./content.tsx";
-import type { SettingsNavigationSlot } from "./content.tsx";
 import {
   useSelectedChatId,
   useDrafts,
@@ -37,31 +34,22 @@ import { moveSidebarFocus } from "./navigation.ts";
 import { NeighbourWarm } from "./rows.tsx";
 import { SearchPalette } from "./search-palette.tsx";
 
-export function ChatList({
-  renderSettingsNavigation,
-}: {
-  readonly renderSettingsNavigation: SettingsNavigationSlot;
-}): ReactElement {
+export function ChatList(): ReactElement {
   return (
-    <aside {...props(styles.rail)}>
-      <ChatCardGroup placement="row">
-        <SidebarContent renderSettingsNavigation={renderSettingsNavigation}>
-          <WarmNeighbours />
-          <div {...props(styles.primaryActions)}>
-            <NewChatRow />
-            <SearchRow />
-            <CustomizeRow />
-            <SettingsRow />
-          </div>
-          <div data-nyte-scrollport onKeyDown={moveSidebarFocus} {...props(styles.scroll)}>
-            <ProjectsSection />
-            <PinnedSection />
-            <ChatsSection />
-          </div>
-        </SidebarContent>
-      </ChatCardGroup>
-      <AccountFooter />
-    </aside>
+    <ChatCardGroup placement="row">
+      <WarmNeighbours />
+      <div {...props(styles.primaryActions)}>
+        <NewChatRow />
+        <SearchRow />
+        <CustomizeRow />
+        <SettingsRow />
+      </div>
+      <div data-nyte-scrollport onKeyDown={moveSidebarFocus} {...props(styles.scroll)}>
+        <ProjectsSection />
+        <PinnedSection />
+        <ChatsSection />
+      </div>
+    </ChatCardGroup>
   );
 }
 

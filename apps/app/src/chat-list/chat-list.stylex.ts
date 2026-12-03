@@ -4,36 +4,6 @@ import { shell, sidebar } from "../theme/schema.stylex.ts";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
 export const chatListStyles = create({
-  rail: {
-    display: "flex",
-    flexDirection: "column",
-    width: "100%",
-    minWidth: 0,
-    minHeight: 0,
-    flexShrink: 0,
-    containerType: "inline-size",
-    containerName: "nyte-sidebar",
-  },
-  content: {
-    "--_sidebar-motion-duration": motion.durationNormal,
-    "--_sidebar-motion-easing": motion.easeOutQuint,
-    position: "relative",
-    display: "flex",
-    flexDirection: "column",
-    flex: 1,
-    minWidth: 0,
-    minHeight: 0,
-    overflow: "clip",
-  },
-  contentLayer: {
-    position: "absolute",
-    inset: 0,
-    display: "flex",
-    flexDirection: "column",
-    flex: 1,
-    minWidth: 0,
-    minHeight: 0,
-  },
   primaryActions: {
     display: "flex",
     flexDirection: "column",
