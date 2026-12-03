@@ -6,24 +6,23 @@ import {
   useDerivedValue,
 } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
-import { COMPOSER } from "./composer-geometry.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
-import { menu, spacing } from "../ui/theme.ts";
+import { layout, radii, space } from "../ui/theme.ts";
 
 export const ATTACHMENT_MENU = {
-  rowHeight: 52,
-  padding: spacing.md,
-  listRadius: menu.radius + spacing.xs,
-  panelRadius: 35,
-  panelMargin: spacing.sm,
+  width: 220,
+  padding: space.slot,
+  radius: radii.bubble,
+  panelRadius: radii.group,
   panelMaxHeight: 560,
-  controlsHeight: 78,
+  controlsHeight: layout.target + layout.controlGap * 2,
 } as const;
 
 /**
- * The composer's glass card as the attachment surface. `progress` grows the card into the item
- * list and `extend` grows the list into a panel. The bottom edge stays on the card's, so the
- * surface rides on the keyboard like the card does.
+ * The attachment popover. `progress` grows it out of the + circle's corner into the item list and
+ * `extend` grows the list into a panel. Its leading edge stays on the +, and its bottom edge sits
+ * one control gap above the composer field, so the composer stays visible and the surface rides
+ * on the keyboard with it.
  */
 export function useAttachmentMorph({
   progress,
@@ -43,33 +42,22 @@ export function useAttachmentMorph({
   const geometry = useDerivedValue(() => {
     const amount = progress.get();
     const expanded = extend.get();
-    const closedHeight = card.strip.get() + card.body.get();
-    const openHeight = interpolate(
-      amount,
-      [0, 1],
-      [closedHeight, Math.max(closedHeight, listHeight)],
-    );
+    const bottom = card.dock.get() + card.strip.get() + card.body.get() + layout.controlGap;
+    const openHeight = interpolate(amount, [0, 1], [layout.target, listHeight]);
+    const openWidth = interpolate(amount, [0, 1], [layout.target, ATTACHMENT_MENU.width]);
 
     const panelHeight = Math.max(
       openHeight,
-      Math.min(
-        ATTACHMENT_MENU.panelMaxHeight,
-        card.windowHeight - card.dock.get() - topInset - spacing.sm,
-      ),
-    );
-
-    const openRadius = interpolate(
-      amount,
-      [0, 1],
-      [COMPOSER.height / 2, ATTACHMENT_MENU.listRadius],
+      Math.min(ATTACHMENT_MENU.panelMaxHeight, card.windowHeight - bottom - topInset),
     );
 
     return {
-      left: interpolate(expanded, [0, 1], [card.left, panel.left]),
-      width: interpolate(expanded, [0, 1], [card.width, panel.width]),
+      left: interpolate(expanded, [0, 1], [layout.gutter, panel.left]),
+      width: interpolate(expanded, [0, 1], [openWidth, panel.width]),
       height: interpolate(expanded, [0, 1], [openHeight, panelHeight]),
-      radius: interpolate(expanded, [0, 1], [openRadius, ATTACHMENT_MENU.panelRadius]),
-      bottom: card.dock.get(),
+      radius: interpolate(expanded, [0, 1], [ATTACHMENT_MENU.radius, ATTACHMENT_MENU.panelRadius]),
+      opacity: interpolate(amount, [0, 0.25], [0, 1], Extrapolation.CLAMP),
+      bottom,
     };
   });
 
@@ -82,6 +70,7 @@ export function useAttachmentMorph({
       width: current.width,
       height: current.height,
       borderRadius: current.radius,
+      opacity: current.opacity,
     };
   });
 

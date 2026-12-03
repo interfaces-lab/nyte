@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { AppState, View, useColorScheme, useWindowDimensions } from "react-native";
+import { AppState, StyleSheet, View, useColorScheme, useWindowDimensions } from "react-native";
 import { WebView } from "react-native-webview";
 import type { WebViewMessageEvent } from "react-native-webview";
 import Constants from "expo-constants";
 import { useFocusEffect, useIsFocused } from "expo-router";
-import { SymbolView } from "expo-symbols";
 import { css, html } from "react-strict-dom";
 import { shell } from "@nyte-ai/canvas/shell-inline";
 import {
@@ -18,13 +17,26 @@ import {
   renderNotification,
 } from "@nyte-ai/plugin/canvas/protocol";
 import type { CanvasState } from "@nyte-ai/plugin/canvas/schema";
-import { controls, radii, spacing, textStyles, tokens, useTheme } from "../ui/theme.ts";
+import { Glyph } from "../ui/glyph.tsx";
+import { Gutter } from "../ui/layout.tsx";
+import { Loader } from "../ui/loader.tsx";
+import {
+  cardParts,
+  glyphs,
+  layout,
+  radii,
+  space,
+  states,
+  textStyles,
+  textTones,
+  tokens,
+  useTheme,
+} from "../ui/theme.ts";
+import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { mobileHostContext, shellEffect, shellScript, startupScript } from "./canvas-host.ts";
 import type { ShellBound } from "./canvas-host.ts";
 import { openExternalLink } from "./markdown.tsx";
 import type { ChatRow } from "./transcript-rows.ts";
-import { useMountEffect } from "../ui/use-mount-effect.ts";
-import { Loader } from "../ui/loader.tsx";
 
 const HOST_INFO = {
   name: "nyte-ios",
@@ -39,14 +51,10 @@ function inject(view: WebView<unknown> | null, message: ShellBound): void {
   view?.injectJavaScript(shellScript(message));
 }
 
-interface Frame {
+export interface CanvasFit {
   readonly height: number;
   readonly scrolls: boolean;
 }
-
-type CanvasSize =
-  | (Frame & { readonly kind: "fit"; readonly onResize: (frame: Frame) => void })
-  | { readonly kind: "fill" };
 
 export function CanvasFrame({
   item,
@@ -57,61 +65,61 @@ export function CanvasFrame({
   onReport: (message: string) => void;
   onExpand: () => void;
 }) {
-  const theme = useTheme();
   const focused = useIsFocused();
   const [expanded, setExpanded] = useState(false);
 
   const windowWidth = useWindowDimensions().width;
   const [width, setWidth] = useState<number>();
-  const [frame, setFrame] = useState<Frame>();
-  const height = frame?.height ?? canvasStartHeight(item, width ?? windowWidth);
+  const [fit, setFit] = useState<CanvasFit>();
+  const height = fit?.height ?? canvasStartHeight(item, width ?? windowWidth);
 
   useFocusEffect(() => setExpanded(false));
 
   return (
-    <html.div style={styles.card}>
-      <html.div style={styles.header}>
-        <SymbolView name="rectangle.3.group.fill" size={controls.iconSm} tintColor={theme.muted} />
-        <html.span style={[textStyles.label, styles.title]}>{item.title}</html.span>
-        {item.runtime > CANVAS_RUNTIME ? null : (
-          <html.button
-            aria-label="Open Full Screen"
-            onClick={() => {
-              setExpanded(true);
-              onExpand();
-            }}
-            style={styles.expand}
-          >
-            <SymbolView
-              name="arrow.up.left.and.arrow.down.right"
-              size={controls.iconSm}
-              tintColor={theme.muted}
+    <Gutter end="answer">
+      <html.div style={styles.card}>
+        <html.div style={styles.header}>
+          <Glyph name="rectangle.3.group.fill" size="chip" />
+          <html.span style={[textStyles.meta, styles.title]}>{item.title}</html.span>
+          {item.runtime > CANVAS_RUNTIME ? null : (
+            <html.button
+              aria-label="Open Full Screen"
+              onClick={() => {
+                setExpanded(true);
+                onExpand();
+              }}
+              style={styles.expand}
+            >
+              <Glyph name="arrow.up.left.and.arrow.down.right" size="chip" />
+            </html.button>
+          )}
+        </html.div>
+        <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+          {expanded && !focused ? (
+            <View style={{ height }} />
+          ) : (
+            <CanvasWebView
+              canvas={item}
+              size={{ height, scrolls: fit?.scrolls ?? false }}
+              onResize={setFit}
+              onReport={onReport}
             />
-          </html.button>
-        )}
+          )}
+        </View>
       </html.div>
-      <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
-        {expanded && !focused ? (
-          <View style={{ height }} />
-        ) : (
-          <CanvasWebView
-            canvas={item}
-            size={{ kind: "fit", height, scrolls: frame?.scrolls ?? false, onResize: setFrame }}
-            onReport={onReport}
-          />
-        )}
-      </View>
-    </html.div>
+    </Gutter>
   );
 }
 
 export function CanvasWebView({
   canvas,
   size,
+  onResize,
   onReport,
 }: {
   canvas: Pick<CanvasState, "runtime" | "title" | "code" | "error">;
-  size: CanvasSize;
+  size: CanvasFit;
+  onResize: (fit: CanvasFit) => void;
   onReport: (message: string) => void;
 }) {
   const theme = useTheme();
@@ -129,8 +137,6 @@ export function CanvasWebView({
 
     return () => subscription.remove();
   });
-
-  const scrolls = size.kind === "fill" || size.scrolls;
 
   const [failure, setFailure] = useState<{ code: string; message: string; fatal: boolean }>();
   const shown = failure?.code === canvas.code ? failure : undefined;
@@ -170,7 +176,7 @@ export function CanvasWebView({
         setReady(true);
         break;
       case "height":
-        if (size.kind === "fit") size.onResize({ height: effect.height, scrolls: effect.scrolls });
+        onResize({ height: effect.height, scrolls: effect.scrolls });
         break;
       case "open-link":
         void openExternalLink(effect.url).then((opened) =>
@@ -210,7 +216,7 @@ export function CanvasWebView({
 
   return (
     <>
-      <View style={size.kind === "fit" ? { height: size.height } : { flex: 1 }}>
+      <View style={{ height: size.height }}>
         <WebView<unknown>
           key={generation}
           ref={webView}
@@ -221,9 +227,9 @@ export function CanvasWebView({
           onMessage={onMessage}
           onOpenWindow={(event) => void openExternalLink(event.nativeEvent.targetUrl)}
           onContentProcessDidTerminate={restart}
-          scrollEnabled={scrolls}
-          bounces={size.kind === "fill"}
-          showsVerticalScrollIndicator={scrolls}
+          scrollEnabled={size.scrolls}
+          bounces={false}
+          showsVerticalScrollIndicator={size.scrolls}
           showsHorizontalScrollIndicator={false}
           automaticallyAdjustContentInsets={false}
           allowsLinkPreview={false}
@@ -232,19 +238,19 @@ export function CanvasWebView({
           style={{ flex: 1, backgroundColor: "transparent" }}
         />
         {ready ? null : (
-          <html.div style={styles.loading}>
-            <Loader size={20} color={theme.muted} />
-          </html.div>
+          <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            <html.div style={styles.loading}>
+              <Loader size={glyphs.row} color={theme.secondaryLabel} />
+            </html.div>
+          </View>
         )}
       </View>
       {shown === undefined ? null : (
         <html.div role="status" style={styles.failure}>
-          <SymbolView
-            name="exclamationmark.circle.fill"
-            size={controls.iconSm}
-            tintColor={theme.danger}
-          />
-          <html.span style={[textStyles.caption, styles.failureText]}>{shown.message}</html.span>
+          <Glyph name="exclamationmark.circle.fill" size="status" tone="failed" />
+          <html.span style={[textStyles.meta, textTones.error, styles.failureText]}>
+            {shown.message}
+          </html.span>
         </html.div>
       )}
     </>
@@ -254,7 +260,9 @@ export function CanvasWebView({
 function Notice({ children }: { children: string }) {
   return (
     <html.div role="status" style={styles.notice}>
-      <html.span style={[textStyles.secondary, styles.centered]}>{children}</html.span>
+      <html.span style={[textStyles.content, textTones.secondary, styles.centered]}>
+        {children}
+      </html.span>
     </html.div>
   );
 }
@@ -263,57 +271,55 @@ const styles = css.create({
   card: {
     display: "flex",
     flexDirection: "column",
-    backgroundColor: tokens.canvas,
-    borderRadius: radii.card,
-    borderWidth: controls.hairline,
-    borderColor: tokens.border,
+    borderRadius: radii.code,
+    borderCurve: "continuous",
+    borderWidth: layout.hairline,
+    borderStyle: "solid",
+    borderColor: tokens.divider,
+    backgroundColor: tokens.paper,
     overflow: "hidden",
   },
   header: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
-    minHeight: controls.touchTarget,
-    paddingInline: 14,
+    gap: layout.controlGap,
+    minHeight: layout.target,
+    paddingInlineStart: space.slot,
   },
-  title: { flexGrow: 1, flexShrink: 1, lineClamp: 1 },
+  title: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
   expand: {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    width: controls.touchTarget,
-    height: controls.touchTarget,
-    marginInlineEnd: -14,
+    width: layout.target,
+    height: layout.target,
     borderWidth: 0,
     padding: 0,
     backgroundColor: "transparent",
-    opacity: { default: 1, ":active": controls.pressedOpacity },
+    opacity: { default: 1, ":active": states.pressedOpacity },
   },
   loading: {
-    position: "absolute",
-    inset: 0,
     display: "flex",
+    flexGrow: 1,
     alignItems: "center",
     justifyContent: "center",
-    pointerEvents: "none",
   },
   notice: {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
     minHeight: CANVAS_DEFAULT_HEIGHT,
-    paddingInline: 14,
-    paddingBottom: spacing.md,
+    padding: space.slot,
   },
   centered: { textAlign: "center" },
   failure: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
-    paddingInline: 14,
-    paddingBlock: 10,
+    gap: layout.controlGap,
+    paddingBlock: cardParts.insetBlock,
+    paddingInline: space.slot,
   },
-  failureText: { flexShrink: 1, color: tokens.danger },
+  failureText: { flexShrink: 1 },
 });

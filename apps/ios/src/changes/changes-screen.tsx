@@ -3,43 +3,81 @@ import type { ReactElement } from "react";
 import type { RefreshControlProps } from "react-native";
 import { RefreshControl, ScrollView, SectionList } from "react-native";
 import { useQuery } from "@tanstack/react-query";
-import { SymbolView } from "expo-symbols";
+import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Host, Picker, Text } from "@expo/ui/swift-ui";
-import { pickerStyle, tag } from "@expo/ui/swift-ui/modifiers";
+import { controlSize, pickerStyle, tag } from "@expo/ui/swift-ui/modifiers";
 import { readHunks } from "@nyte-ai/schema";
 import type { Hunk } from "@nyte-ai/schema";
 import type { FileStatus, PatchEntry, PatchSet, SessionId } from "@nyte-ai/sdk";
 import type { ClientConnection } from "@nyte-ai/sdk/client";
-import { EmptyState } from "../ui/empty-state.tsx";
-import { GlassButton } from "../ui/glass-button.tsx";
 import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { useRemoteChat } from "../chat/remote-chat.ts";
-import { changedFiles, fileStatus } from "./turn-changes.ts";
-import { controls, list, useTheme, spacing, textStyles, tokens } from "../ui/theme.ts";
+import { Button } from "../ui/button.tsx";
+import { EmptyState } from "../ui/empty-state.tsx";
+import { Gutter } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
+import { navigationMenuAction } from "../ui/navigation-menu.tsx";
+import { Lane } from "../ui/row.tsx";
+import {
+  diffLayout,
+  glyphs,
+  layout,
+  space,
+  textStyles,
+  textTones,
+  tokens,
+  useTheme,
+} from "../ui/theme.ts";
+import { FileRow } from "./file-row.tsx";
+import { changedFiles } from "./turn-changes.ts";
 
 type Source = "agent" | "mac" | "uncommitted";
 
+const SOURCES: readonly { source: Source; label: string }[] = [
+  { source: "agent", label: "Agent Edits" },
+  { source: "mac", label: "These Files" },
+  { source: "uncommitted", label: "All Changes" },
+];
+
 type Line =
   | { kind: "hunk"; text: string }
-  | { kind: "context" | "added" | "removed"; gutter: number | undefined; text: string };
+  | { kind: "context" | "added" | "removed"; number: number; text: string };
 
 type TextPatch = Extract<PatchEntry, { kind: "text" }>;
 
 interface FileSection {
   key: string;
   path: string;
-  status: "A" | "M" | "D" | "R";
+  status: FileStatus;
   added: number;
   removed: number;
-  subtitle: string | undefined;
-  file: TextPatch;
+  detail: string | undefined;
   hunks: readonly Hunk[];
   lineCount: number;
 }
+
+interface ChangedFile {
+  path: string;
+  status: FileStatus;
+  added: number;
+  removed: number;
+}
+
+interface UncommittedGroup {
+  title: string;
+  data: readonly ChangedFile[];
+}
+
+type Body =
+  | { kind: "loading" }
+  | { kind: "failed"; message: string; retry: () => void }
+  | { kind: "empty"; description: string }
+  | { kind: "diff"; sections: FileSection[]; refresh?: () => Promise<unknown> }
+  | { kind: "uncommitted"; groups: UncommittedGroup[] };
+
+const AGENT_EMPTY: Body = { kind: "empty", description: "The agent hasn’t edited any files." };
 
 const LINE_LIMIT = 400;
 
@@ -53,7 +91,9 @@ function displayLines(hunks: readonly Hunk[], limit: number): Line[] {
 
     out.push({
       kind: "hunk",
-      text: `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`,
+      text: `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@${
+        hunk.header === null || hunk.header === "" ? "" : ` ${hunk.header}`
+      }`,
     });
     let oldLine = hunk.oldStart;
     let newLine = hunk.newStart;
@@ -62,13 +102,13 @@ function displayLines(hunks: readonly Hunk[], limit: number): Line[] {
       if (out.length === limit) return out;
 
       if (kind === "add") {
-        out.push({ kind: "added", gutter: newLine, text });
+        out.push({ kind: "added", number: newLine, text });
         newLine += 1;
       } else if (kind === "remove") {
-        out.push({ kind: "removed", gutter: oldLine, text });
+        out.push({ kind: "removed", number: oldLine, text });
         oldLine += 1;
       } else {
-        out.push({ kind: "context", gutter: newLine, text });
+        out.push({ kind: "context", number: newLine, text });
         oldLine += 1;
         newLine += 1;
       }
@@ -78,17 +118,16 @@ function displayLines(hunks: readonly Hunk[], limit: number): Line[] {
   return out;
 }
 
-function fileSection(file: TextPatch, subtitle: string | undefined): FileSection {
+function fileSection(file: TextPatch, detail: string | undefined): FileSection {
   const hunks = readHunks(file.patch);
 
   return {
-    key: file.path + (subtitle ?? ""),
+    key: file.path + (detail ?? ""),
     path: file.path,
-    status: fileStatus(file.status),
+    status: file.status,
     added: file.added,
     removed: file.removed,
-    subtitle,
-    file,
+    detail,
     hunks,
     lineCount: hunks.reduce((count, hunk) => count + hunk.lines.length + 1, 0),
   };
@@ -130,14 +169,11 @@ export function ChangesScreen({
   initialPath: string | undefined;
   initialSource: Source | undefined;
 }) {
-  const theme = useTheme();
-  const insets = useSafeAreaInsets();
-  const { newerHost } = useHost();
+  const { connection, newerHost } = useHost();
   const [source, setSource] = useState<Source>(initialSource ?? "agent");
   const [views, setViews] = useState<ReadonlyMap<string, FileView>>(new Map());
-  const [pulling, setPulling] = useState(false);
   const chat = useRemoteChat(client, sessionId);
-
+  const host = connection.name;
   const workspaceId = chat.info?.workspace;
 
   const runs = (chat.state?.turns ?? []).flatMap((turn) =>
@@ -195,164 +231,216 @@ export function ChangesScreen({
     queryFn: async () => (await git()).status(),
   });
 
-  const uncommitted: readonly { path: string; status: FileStatus; where: string }[] =
-    snapshotQuery.data?.kind === "repository"
-      ? [
-          ...snapshotQuery.data.staged.map((file) => ({ ...file, where: "Staged" })),
-          ...snapshotQuery.data.unstaged.map((file) => ({ ...file, where: "Unstaged" })),
-          ...snapshotQuery.data.untracked.map((path) => ({
-            path,
-            status: "untracked" as const,
-            where: "Untracked",
-          })),
-        ]
-      : [];
+  const failed = (error: unknown, retry: () => Promise<unknown>): Body => ({
+    kind: "failed",
+    message: describeHostError(error, newerHost),
+    retry: () => void retry(),
+  });
 
-  const macDiffs:
-    | { kind: "loading" }
-    | { kind: "failed"; message: string }
-    | { kind: "ready"; diffs: readonly TextPatch[] } =
-    macDiffsQuery.status === "pending"
-      ? { kind: "loading" }
-      : macDiffsQuery.status === "error"
-        ? { kind: "failed", message: describeHostError(macDiffsQuery.error, newerHost) }
-        : { kind: "ready", diffs: macDiffsQuery.data };
+  const body = ((): Body => {
+    if (source === "agent") {
+      if (chat.state === undefined) return { kind: "loading" };
 
-  const agentEdits = agentQuery.data ?? [];
+      if (runs.length === 0) return AGENT_EMPTY;
 
-  const sections =
-    source === "agent"
-      ? agentSections(agentEdits)
-      : (macDiffsQuery.data ?? []).map((file) => fileSection(file, undefined));
+      if (agentQuery.status === "pending") return { kind: "loading" };
+
+      if (agentQuery.status === "error") return failed(agentQuery.error, agentQuery.refetch);
+
+      const sections = agentSections(agentQuery.data);
+
+      return sections.length === 0 ? AGENT_EMPTY : { kind: "diff", sections };
+    }
+
+    if (source === "mac") {
+      if (macDiffsQuery.status === "pending") return { kind: "loading" };
+
+      const { error, refetch } = macDiffsQuery;
+
+      if (macDiffsQuery.status === "error") return failed(error, refetch);
+
+      return macDiffsQuery.data.length === 0
+        ? {
+            kind: "empty",
+            description: `These files have no changes on ${host} now. They may have been committed or undone.`,
+          }
+        : {
+            kind: "diff",
+            sections: macDiffsQuery.data.map((file) => fileSection(file, undefined)),
+            refresh: macDiffsQuery.refetch,
+          };
+    }
+
+    if (snapshotQuery.status === "pending") return { kind: "loading" };
+
+    if (snapshotQuery.status === "error") return failed(snapshotQuery.error, snapshotQuery.refetch);
+
+    const snapshot = snapshotQuery.data;
+
+    const groups: UncommittedGroup[] =
+      snapshot.kind === "repository"
+        ? [
+            { title: "Staged", data: snapshot.staged },
+            { title: "Unstaged", data: snapshot.unstaged },
+            {
+              title: "Untracked",
+              data: snapshot.untracked.map((path) => ({
+                path,
+                status: "untracked" as const,
+                added: 0,
+                removed: 0,
+              })),
+            },
+          ].filter((group) => group.data.length > 0)
+        : [];
+
+    return groups.length === 0
+      ? { kind: "empty", description: `Nothing has changed on ${host} since the last commit.` }
+      : { kind: "uncommitted", groups };
+  })();
+
+  const header = (
+    <ChangesHeader
+      source={source}
+      caption={
+        source === "agent"
+          ? "Files each agent run changed, by edit tools and commands alike."
+          : source === "mac"
+            ? `Current changes on ${host} for these files. Can include edits made outside this chat.`
+            : `Every file changed on ${host} since the last commit.`
+      }
+      onSource={setSource}
+    />
+  );
+
+  const sectionCount = body.kind === "diff" ? body.sections.length : 0;
 
   const readView = (section: FileSection): FileView =>
     views.get(section.key) ??
-    (sections.length > 3 && section.path !== initialPath ? "collapsed" : "head");
-
-  const setView = (key: string, view: FileView) =>
-    setViews((current) => new Map(current).set(key, view));
-
-  const agentEmpty = chat.state !== undefined && runs.length === 0;
+    (sectionCount > 3 && section.path !== initialPath ? "collapsed" : "head");
 
   return (
-    <html.div style={styles.screen}>
-      <Host
-        matchContents={{ vertical: true }}
-        style={{ marginHorizontal: spacing.gutter, marginTop: spacing.sm }}
-      >
-        <Picker
-          selection={source === "agent" ? 0 : source === "mac" ? 1 : 2}
-          onSelectionChange={(selection) =>
-            setSource(selection === 1 ? "mac" : selection === 2 ? "uncommitted" : "agent")
-          }
-          modifiers={[pickerStyle("segmented")]}
-        >
-          <Text modifiers={[tag(0)]}>Agent edits</Text>
-          <Text modifiers={[tag(1)]}>On Mac</Text>
-          <Text modifiers={[tag(2)]}>Uncommitted</Text>
-        </Picker>
-      </Host>
-      <html.p style={[textStyles.caption, styles.caption]}>
-        {source === "agent"
-          ? "Files each agent run changed, by edit tools and commands alike."
-          : source === "mac"
-            ? "Current uncommitted changes on your Mac for these files. Can include edits made outside this conversation."
-            : "Every file changed on your Mac since the last commit."}
-      </html.p>
-      {source === "uncommitted" ? (
-        snapshotQuery.status === "pending" ? (
-          <html.div style={styles.state}>
-            <Loader size={20} color={theme.muted} />
-          </html.div>
-        ) : uncommitted.length === 0 ? (
-          <EmptyState title="Nothing to commit" description="The working tree is clean." />
-        ) : (
-          <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl }}>
-            {uncommitted.map((file) => (
-              <html.div key={`${file.where}:${file.path}`} style={styles.fileHeader}>
-                <FileGlyph />
-                <html.div style={styles.fileHeaderText}>
-                  <html.span style={[textStyles.row, styles.fileName]}>
-                    {file.path.split("/").pop()}
-                  </html.span>
-                  <html.span style={[textStyles.caption, styles.fileDir]}>
-                    {[
-                      file.path.split("/").slice(0, -1).join("/"),
-                      file.where,
-                      STATUS_WORDS[file.status],
-                    ]
-                      .filter((part) => part !== "")
-                      .join(" · ")}
-                  </html.span>
-                </html.div>
-              </html.div>
-            ))}
-          </ScrollView>
-        )
-      ) : source === "agent" ? (
-        chat.state === undefined || (!agentEmpty && agentQuery.status === "pending") ? (
-          <html.div style={styles.state}>
-            <Loader size={20} color={theme.muted} />
-          </html.div>
-        ) : agentEmpty ? (
-          <EmptyState
-            title="No recorded edits"
-            description="The agent didn't report file edits in this conversation. Try On Mac to see what's changed there."
-          />
-        ) : (
-          <DiffSections sections={sections} readView={readView} onSetView={setView} />
-        )
-      ) : macDiffs.kind === "loading" ? (
-        <html.div style={styles.state}>
-          <Loader size={20} color={theme.muted} />
-        </html.div>
-      ) : macDiffs.kind === "failed" ? (
-        <html.div style={styles.state}>
-          <html.p role="alert" style={textStyles.error}>
-            {macDiffs.message}
-          </html.p>
-          <GlassButton label="Try again" fill onPress={() => void macDiffsQuery.refetch()} />
-        </html.div>
-      ) : sections.length === 0 ? (
-        <EmptyState
-          title="Nothing changed on your Mac"
-          description="Not changed on your Mac now. It may have been committed or undone."
-        />
-      ) : (
+    <>
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More">
+          {navigationMenuAction({
+            href: `/review/${sessionId}`,
+            icon: "checklist",
+            children: "Review Changes",
+          })}
+        </Stack.Toolbar.Menu>
+      </Stack.Toolbar>
+      {body.kind === "diff" ? (
         <DiffSections
-          sections={sections}
+          header={header}
+          sections={body.sections}
           readView={readView}
-          onSetView={setView}
-          refreshControl={
-            <RefreshControl
-              tintColor={theme.muted}
-              refreshing={pulling}
-              onRefresh={() => {
-                setPulling(true);
-                void macDiffsQuery.refetch().finally(() => setPulling(false));
-              }}
-            />
-          }
+          onSetView={(key, view) => setViews((current) => new Map(current).set(key, view))}
+          refresh={body.refresh}
         />
+      ) : body.kind === "uncommitted" ? (
+        <UncommittedList header={header} groups={body.groups} />
+      ) : (
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{ flexGrow: 1 }}
+        >
+          {header}
+          <html.div style={styles.state}>
+            {body.kind === "loading" ? (
+              <Reading host={host} />
+            ) : body.kind === "failed" ? (
+              <EmptyState title="Couldn’t load changes" description={body.message}>
+                <Button label="Retry" variant="secondary" size="compact" onPress={body.retry} />
+              </EmptyState>
+            ) : (
+              <EmptyState title="No changes" description={body.description} />
+            )}
+          </html.div>
+        </ScrollView>
       )}
-      <html.div style={styles.bottom(insets.bottom)} />
+    </>
+  );
+}
+
+function ChangesHeader({
+  source,
+  caption,
+  onSource,
+}: {
+  source: Source;
+  caption: string;
+  onSource: (source: Source) => void;
+}) {
+  return (
+    <Gutter>
+      <html.div style={styles.header}>
+        <html.h1 style={[textStyles.sheetTitle, styles.flat]}>Changed Files</html.h1>
+        <Host matchContents={{ vertical: true }}>
+          <Picker
+            selection={source}
+            onSelectionChange={onSource}
+            modifiers={[pickerStyle("segmented"), controlSize("large")]}
+          >
+            {SOURCES.map((entry) => (
+              <Text key={entry.source} modifiers={[tag(entry.source)]}>
+                {entry.label}
+              </Text>
+            ))}
+          </Picker>
+        </Host>
+        <html.p style={[textStyles.meta, styles.flat]}>{caption}</html.p>
+      </html.div>
+    </Gutter>
+  );
+}
+
+function Reading({ host }: { host: string }) {
+  const theme = useTheme();
+
+  return (
+    <html.div role="status" style={styles.reading}>
+      <Loader size={glyphs.status} color={theme.secondaryLabel} />
+      <html.span style={[textStyles.content, textTones.secondary]}>
+        {`Reading changes from ${host}…`}
+      </html.span>
     </html.div>
   );
 }
 
+function PullToRefresh({
+  refresh,
+  ...props
+}: Omit<RefreshControlProps, "refreshing" | "onRefresh"> & { refresh: () => Promise<unknown> }) {
+  const theme = useTheme();
+  const [pulling, setPulling] = useState(false);
+
+  return (
+    <RefreshControl
+      {...props}
+      tintColor={theme.secondaryLabel}
+      refreshing={pulling}
+      onRefresh={() => {
+        setPulling(true);
+        void refresh().finally(() => setPulling(false));
+      }}
+    />
+  );
+}
+
 function DiffSections({
+  header,
   sections,
   readView,
   onSetView,
-  refreshControl,
+  refresh,
 }: {
+  header: ReactElement;
   sections: FileSection[];
   readView: (section: FileSection) => FileView;
   onSetView: (key: string, view: FileView) => void;
-  refreshControl?: ReactElement<RefreshControlProps>;
+  refresh: (() => Promise<unknown>) | undefined;
 }) {
-  const theme = useTheme();
-
   const visibleSections = sections.map((section) => {
     const view = readView(section);
 
@@ -365,186 +453,179 @@ function DiffSections({
     };
   });
 
+  const lastKey = sections.at(-1)?.key;
+
   return (
-    <SectionList<Line, FileSection>
-      sections={visibleSections}
-      keyExtractor={(item: Line, index: number) =>
-        item.kind === "hunk"
-          ? `hunk-${String(index)}-${item.text}`
-          : `${String(index)}-${item.kind}`
-      }
-      stickySectionHeadersEnabled
-      refreshControl={refreshControl}
-      contentContainerStyle={{ paddingBottom: spacing.xl }}
-      renderSectionHeader={({ section }) => {
-        const collapsed = readView(section) === "collapsed";
-
-        return (
-          <html.button
-            aria-expanded={!collapsed}
-            onClick={() => onSetView(section.key, collapsed ? "head" : "collapsed")}
-            style={styles.fileHeader}
-          >
-            <FileGlyph />
-            <html.div style={styles.fileHeaderText}>
-              <html.span style={[textStyles.row, styles.fileName]}>
-                {section.path.split("/").pop()}
-              </html.span>
-              <html.span style={[textStyles.caption, styles.fileDir]}>
-                {section.subtitle ?? section.path.split("/").slice(0, -1).join("/")}
-              </html.span>
-            </html.div>
-            <html.span style={[textStyles.caption, styles.totals]}>
-              {`+${String(section.added)} \u2212${String(section.removed)}`}
-            </html.span>
-            <SymbolView
-              name={collapsed ? "chevron.down" : "chevron.up"}
-              size={13}
-              weight="semibold"
-              tintColor={theme.interactiveTertiary}
-            />
-          </html.button>
-        );
-      }}
-      renderSectionFooter={({ section }) => {
-        const hidden = section.lineCount - LINE_LIMIT;
-
-        if (readView(section) !== "head" || hidden <= 0) return null;
-
-        return (
-          <html.button onClick={() => onSetView(section.key, "whole")} style={styles.showRest}>
-            <html.span style={textStyles.secondary}>
-              {`Show ${String(hidden)} more ${hidden === 1 ? "line" : "lines"}`}
-            </html.span>
-          </html.button>
-        );
-      }}
-      renderItem={({ item }) => {
-        if (item.kind === "hunk") {
-          return <html.p style={[textStyles.caption, styles.hunk]}>{item.text}</html.p>;
+    <Lane kind="list">
+      <SectionList<Line, FileSection>
+        sections={visibleSections}
+        contentInsetAdjustmentBehavior="automatic"
+        ListHeaderComponent={header}
+        keyExtractor={(item: Line, index: number) =>
+          item.kind === "hunk"
+            ? `hunk-${String(index)}-${item.text}`
+            : `${String(index)}-${item.kind}`
         }
+        stickySectionHeadersEnabled
+        refreshControl={refresh === undefined ? undefined : <PullToRefresh refresh={refresh} />}
+        renderSectionHeader={({ section }) => {
+          const collapsed = readView(section) === "collapsed";
 
-        return (
-          <html.div
-            style={[
-              styles.line,
-              item.kind === "added" && styles.lineAdded,
-              item.kind === "removed" && styles.lineRemoved,
-            ]}
-          >
-            <html.span style={[textStyles.diff, styles.gutter]}>
-              {item.gutter === undefined ? "" : String(item.gutter)}
-            </html.span>
-            <html.span
-              style={[
-                textStyles.diff,
-                item.kind === "added" && styles.markAdded,
-                item.kind === "removed" && styles.markRemoved,
-              ]}
-            >
-              {item.kind === "added" ? "+" : item.kind === "removed" ? "\u2212" : " "}
-            </html.span>
-            <html.span style={[textStyles.diff, styles.lineText]}>{item.text}</html.span>
-          </html.div>
-        );
-      }}
-    />
+          return (
+            <html.div style={styles.sticky}>
+              <FileRow
+                path={section.path}
+                status={section.status}
+                added={section.added}
+                removed={section.removed}
+                detail={section.detail}
+                expanded={!collapsed}
+                last={collapsed && section.key === lastKey}
+                onPress={() => onSetView(section.key, collapsed ? "head" : "collapsed")}
+              />
+            </html.div>
+          );
+        }}
+        renderSectionFooter={({ section }) => {
+          const hidden = section.lineCount - LINE_LIMIT;
+
+          if (readView(section) !== "head" || hidden <= 0) return null;
+
+          return (
+            <Gutter align="center">
+              <html.div style={styles.more}>
+                <Button
+                  label={`Show ${String(hidden)} more ${hidden === 1 ? "line" : "lines"}`}
+                  variant="secondary"
+                  size="compact"
+                  onPress={() => onSetView(section.key, "whole")}
+                />
+              </html.div>
+            </Gutter>
+          );
+        }}
+        renderItem={({ item }) => <DiffLine line={item} />}
+      />
+    </Lane>
   );
 }
 
-const STATUS_WORDS: Record<FileStatus, string> = {
-  added: "Added",
-  untracked: "New",
-  modified: "Modified",
-  conflicted: "Conflicted",
-  deleted: "Deleted",
-  renamed: "Renamed",
-};
+function DiffLine({ line }: { line: Line }) {
+  if (line.kind === "hunk") {
+    return (
+      <html.div style={[styles.line, styles.hunk]}>
+        <html.div style={styles.number} />
+        <html.span style={[textStyles.code, textTones.link, styles.code]}>{line.text}</html.span>
+      </html.div>
+    );
+  }
 
-function FileGlyph() {
-  const theme = useTheme();
+  const tone =
+    line.kind === "added"
+      ? textTones.added
+      : line.kind === "removed"
+        ? textTones.removed
+        : textTones.tertiary;
 
   return (
-    <SymbolView
-      name="doc.text.fill"
-      type="hierarchical"
-      size={list.glyph}
-      tintColor={theme.muted}
-      style={{ width: list.glyph, height: list.glyph }}
-    />
+    <html.div
+      style={[
+        styles.line,
+        line.kind === "added" && styles.addedLine,
+        line.kind === "removed" && styles.removedLine,
+      ]}
+    >
+      <html.span style={[textStyles.code, tone, styles.number, styles.numeral]}>
+        {String(line.number)}
+      </html.span>
+      <html.span style={[textStyles.code, tone, styles.sign]}>
+        {line.kind === "added" ? "+" : line.kind === "removed" ? "\u2212" : " "}
+      </html.span>
+      <html.span style={[textStyles.code, styles.code]}>{line.text}</html.span>
+    </html.div>
+  );
+}
+
+function UncommittedList({ header, groups }: { header: ReactElement; groups: UncommittedGroup[] }) {
+  return (
+    <Lane kind="list">
+      <SectionList<ChangedFile, UncommittedGroup>
+        sections={groups}
+        contentInsetAdjustmentBehavior="automatic"
+        ListHeaderComponent={header}
+        keyExtractor={(file: ChangedFile) => file.path}
+        stickySectionHeadersEnabled={false}
+        renderSectionHeader={({ section }) => (
+          <SectionHeader title={section.title} count={section.data.length} />
+        )}
+        renderItem={({ item, index, section }) => (
+          <FileRow
+            path={item.path}
+            status={item.status}
+            added={item.added}
+            removed={item.removed}
+            last={index === section.data.length - 1}
+          />
+        )}
+      />
+    </Lane>
+  );
+}
+
+function SectionHeader({ title, count }: { title: string; count: number }) {
+  return (
+    <Gutter start="inset" end="inset">
+      <html.div style={styles.sectionHeader}>
+        <html.span style={textStyles.meta}>{title}</html.span>
+        <html.span style={textStyles.meta}>{String(count)}</html.span>
+      </html.div>
+    </Gutter>
   );
 }
 
 const styles = css.create({
-  showRest: {
+  header: {
     display: "flex",
     flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    minHeight: controls.touchTarget,
-    borderWidth: 0,
-    backgroundColor: { default: "transparent", ":active": tokens.fill },
+    gap: space.slot,
+    paddingTop: space.hairline,
+    paddingBottom: space.slot,
   },
-  screen: {
-    display: "flex",
-    flexDirection: "column",
-    width: "100%",
-    height: "100%",
-    backgroundColor: tokens.background,
-  },
-  caption: { paddingInline: spacing.gutter, paddingBlock: spacing.sm },
+  flat: { margin: 0, textAlign: "start" },
   state: {
     display: "flex",
     flexDirection: "column",
-    paddingBlock: spacing.xxl,
-    alignItems: "center",
-    gap: spacing.md,
-  },
-  bottom: (inset: number) => ({ paddingBottom: inset }),
-  fileHeader: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    minHeight: list.rowHeight,
-    paddingInline: spacing.gutter,
-    paddingBlock: list.groupRowBlock,
-    borderWidth: 0,
-    backgroundColor: { default: tokens.background, ":active": tokens.fill },
-  },
-  fileHeaderText: {
-    display: "flex",
-    flexDirection: "column",
     flexGrow: 1,
-    flexShrink: 1,
-    minWidth: 0,
-    alignItems: "flex-start",
-    gap: list.groupLineGap,
+    justifyContent: "center",
   },
-  fileName: { textAlign: "start", lineClamp: 1 },
-  fileDir: { textAlign: "start", lineClamp: 1 },
-  totals: { fontVariant: "tabular-nums", flexShrink: 0 },
-  hunk: {
-    paddingInline: spacing.md,
-    paddingBlock: spacing.xs,
-    marginTop: spacing.sm,
-    backgroundColor: tokens.fill,
-  },
-  line: {
+  reading: {
     display: "flex",
     flexDirection: "row",
-    paddingInline: spacing.md,
-    gap: spacing.md,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: layout.controlGap,
+    paddingBlock: space.empty,
   },
-  lineAdded: { backgroundColor: tokens.successFill },
-  lineRemoved: { backgroundColor: tokens.dangerFill },
-  gutter: {
-    width: controls.diffGutter,
-    textAlign: "right",
-    color: tokens.muted,
-    fontVariant: "tabular-nums",
+  sticky: { backgroundColor: tokens.paper },
+  more: { paddingBlock: space.control },
+  line: { display: "flex", flexDirection: "row", alignItems: "flex-start" },
+  hunk: {
+    columnGap: diffLayout.hunkGap,
+    paddingBlock: space.hairline,
+    backgroundColor: tokens.hunkHeader,
   },
-  markAdded: { color: tokens.success },
-  markRemoved: { color: tokens.danger },
-  lineText: { flexGrow: 1, flexShrink: 1, whiteSpace: "pre-wrap" },
+  addedLine: { backgroundColor: tokens.addedLine },
+  removedLine: { backgroundColor: tokens.removedLine },
+  number: { width: diffLayout.lineNumber, flexShrink: 0 },
+  numeral: { textAlign: "end", fontVariant: "tabular-nums" },
+  sign: { width: diffLayout.sign, flexShrink: 0, textAlign: "center" },
+  code: { flexGrow: 1, flexShrink: 1, minWidth: 0, whiteSpace: "pre-wrap", textAlign: "start" },
+  sectionHeader: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingTop: diffLayout.sectionTop,
+    paddingBottom: space.hairline,
+  },
 });

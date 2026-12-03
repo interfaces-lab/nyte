@@ -1,276 +1,322 @@
 import { css } from "react-strict-dom";
-import { StyleSheet, useColorScheme } from "react-native";
+import { useColorScheme } from "react-native";
 import type { MarkdownStyle } from "react-native-enriched-markdown";
-import { platformColors, platformScopes } from "@nyte-ai/ui/platform-colors";
+import { platformScopes } from "@nyte-ai/ui/platform-colors";
 
-const schemes = {
-  light: {
-    background: "#F7F7F8",
-    grouped: "#EDEDF0",
-    canvas: "#FFFFFF",
-    surface: "#FFFFFF",
-    raised: "#E9E9EB",
-    fill: "#00000008",
-    foreground: "#161618",
-    muted: "#66666C",
-    tertiary: "#AEAEB2",
-    interactiveTertiary: platformColors.light.contentQuaternary,
-    border: "#0000000C",
-    separator: "#0000000C",
-    accent: "#0066D6",
-    accentFill: "#006DEB",
-    onAccentFill: "#FFFFFF",
-    outgoingBubble: "#EDEDF0",
-    outgoingText: "#161618",
-    incomingBubble: "#F1F1F3",
-    selection: "#EDF4FF",
-    agentAccent: "#B84E00",
-    pinnedAccent: "#A744AD",
-    merge: "#7738DD",
-    scrim: "#00000033",
-    primary: "#161618",
-    onPrimary: "#FFFFFF",
-    success: platformScopes.light.green.contentSecondary,
-    danger: platformScopes.light.red.contentSecondary,
-    warning: platformScopes.light.yellow.contentSecondary,
-    successFill: platformScopes.light.green.fillTertiary,
-    dangerFill: platformScopes.light.red.fillTertiary,
-    warningFill: platformScopes.light.yellow.fillTertiary,
-    shadow: "0 2px 12px rgba(0,0,0,0.08)",
-  },
-  dark: {
-    background: "#111113",
-    grouped: "#111113",
-    canvas: "#171719",
-    surface: "#242426",
-    raised: "#333336",
-    fill: "#FFFFFF0D",
-    foreground: "#F5F5F7",
-    muted: "#A4A4AA",
-    tertiary: "#68686E",
-    interactiveTertiary: platformColors.dark.contentQuaternary,
-    border: "#FFFFFF12",
-    separator: "#FFFFFF12",
-    accent: "#70B1FF",
-    accentFill: "#0A66D5",
-    onAccentFill: "#FFFFFF",
-    outgoingBubble: "#2C2C2E",
-    outgoingText: "#F5F5F7",
-    incomingBubble: "#242426",
-    selection: "#173251",
-    agentAccent: "#FF9A5C",
-    pinnedAccent: "#D891DE",
-    merge: "#A26CFF",
-    scrim: "#00000066",
-    primary: "#F5F5F7",
-    onPrimary: "#161618",
-    success: platformScopes.dark.green.contentSecondary,
-    danger: platformScopes.dark.red.contentSecondary,
-    warning: platformScopes.dark.yellow.contentSecondary,
-    successFill: platformScopes.dark.green.fillTertiary,
-    dangerFill: platformScopes.dark.red.fillTertiary,
-    warningFill: platformScopes.dark.yellow.fillTertiary,
-    shadow: "none",
-  },
-} as const;
+const light = {
+  paper: "#FCFCFC",
+  groupedSheet: "#F2F2F7",
+  groupedCard: "#FFFFFF",
+  elevated: "#FFFFFF",
+  opaqueCard: "#F2F2F2",
+  translucentCard: "#1010000B",
+  label: "#000000",
+  secondaryLabel: "#6B6B70",
+  tertiaryLabel: "#3C3C434D",
+  inkOnSolid: "#FFFFFF",
+  link: "#0C64C1",
+  errorInk: "#CE2C31",
+  successInk: "#007041",
+  glassFill: "#FFFFFF",
+  divider: "#14141414",
+  humanBubble: "#0B0B0B",
+  assistantFill: "#F2F2F2",
+  paperCard: "#FFFFFF",
+  errorFill: "#CE2C3114",
+  strongAction: "#0B0B0B",
+  inkOnStrong: "#FFFFFF",
+  selectedAccent: "#006CEB",
+  buttonFill: "#F2F2F2",
+  mediaControl: "#3A3A3C",
+  working: "#0C64C1",
+  retrying: "#9A5B00",
+  needsYou: "#C4410B",
+  failed: "#CE2C31",
+  finished: "#007041",
+  neutral: "#6B6B70",
+  addedInk: "#007041",
+  removedInk: "#CE2C31",
+  addedLine: "#0070411A",
+  removedLine: "#CE2C311A",
+  hunkHeader: "#0C64C114",
+  elevatedShadow: "0 0 0 0.5px #14141414, 0 8px 28px #0000001F",
+};
 
-export type Theme = Record<keyof (typeof schemes)["light"], string>;
+const dark: Record<keyof typeof light, string> = {
+  paper: "#141414",
+  groupedSheet: "#1C1C1E",
+  groupedCard: "#2C2C2E",
+  elevated: "#1C1C1E",
+  opaqueCard: "#202020",
+  translucentCard: "#F7EAEA0E",
+  label: "#FFFFFF",
+  secondaryLabel: "#EBEBF599",
+  tertiaryLabel: "#EBEBF54D",
+  inkOnSolid: "#FFFFFF",
+  link: "#459FFE",
+  errorInk: "#FF9592",
+  successInk: "#58B97B",
+  glassFill: "#2C2C2E",
+  divider: "#FCFCFC14",
+  humanBubble: "#242424",
+  assistantFill: "#202020",
+  paperCard: "#202020",
+  errorFill: "#FF959214",
+  strongAction: "#FFFFFF",
+  inkOnStrong: "#0B0B0B",
+  selectedAccent: "#006CEB",
+  buttonFill: "#2C2C2E",
+  mediaControl: "#5A5A5E",
+  working: "#459FFE",
+  retrying: "#F2A93B",
+  needsYou: "#FF8A4C",
+  failed: "#FF9592",
+  finished: "#58B97B",
+  neutral: "#EBEBF599",
+  addedInk: "#58B97B",
+  removedInk: "#FF9592",
+  addedLine: "#58B97B26",
+  removedLine: "#FF959226",
+  hunkHeader: "#459FFE1F",
+  elevatedShadow: "0 0 0 0.5px #FCFCFC14, 0 8px 28px #00000066",
+};
 
-export const themes = schemes;
+export type Theme = Record<keyof typeof light, string>;
+
+export type ColorScheme = "light" | "dark";
+
+export const themes: Record<ColorScheme, Theme> = { light, dark };
 
 export function useTheme(): Theme {
-  return useColorScheme() === "dark" ? schemes.dark : schemes.light;
+  return useColorScheme() === "dark" ? dark : light;
 }
 
-function conditional(key: keyof Theme) {
+function scheme(key: keyof Theme) {
   return {
-    default: schemes.light[key],
-    "@media (prefers-color-scheme: dark)": schemes.dark[key],
+    default: light[key],
+    "@media (prefers-color-scheme: dark)": dark[key],
   };
 }
 
 export const tokens = css.defineVars({
-  background: conditional("background"),
-  grouped: conditional("grouped"),
-  canvas: conditional("canvas"),
-  surface: conditional("surface"),
-  raised: conditional("raised"),
-  fill: conditional("fill"),
-  foreground: conditional("foreground"),
-  muted: conditional("muted"),
-  tertiary: conditional("tertiary"),
-  interactiveTertiary: conditional("interactiveTertiary"),
-  border: conditional("border"),
-  separator: conditional("separator"),
-  accent: conditional("accent"),
-  accentFill: conditional("accentFill"),
-  onAccentFill: conditional("onAccentFill"),
-  outgoingBubble: conditional("outgoingBubble"),
-  outgoingText: conditional("outgoingText"),
-  incomingBubble: conditional("incomingBubble"),
-  selection: conditional("selection"),
-  agentAccent: conditional("agentAccent"),
-  primary: conditional("primary"),
-  onPrimary: conditional("onPrimary"),
-  success: conditional("success"),
-  danger: conditional("danger"),
-  successFill: conditional("successFill"),
-  dangerFill: conditional("dangerFill"),
-  shadow: conditional("shadow"),
+  paper: scheme("paper"),
+  groupedCard: scheme("groupedCard"),
+  elevated: scheme("elevated"),
+  opaqueCard: scheme("opaqueCard"),
+  translucentCard: scheme("translucentCard"),
+  label: scheme("label"),
+  secondaryLabel: scheme("secondaryLabel"),
+  tertiaryLabel: scheme("tertiaryLabel"),
+  inkOnSolid: scheme("inkOnSolid"),
+  link: scheme("link"),
+  errorInk: scheme("errorInk"),
+  successInk: scheme("successInk"),
+  divider: scheme("divider"),
+  humanBubble: scheme("humanBubble"),
+  assistantFill: scheme("assistantFill"),
+  paperCard: scheme("paperCard"),
+  errorFill: scheme("errorFill"),
+  strongAction: scheme("strongAction"),
+  inkOnStrong: scheme("inkOnStrong"),
+  buttonFill: scheme("buttonFill"),
+  working: scheme("working"),
+  retrying: scheme("retrying"),
+  needsYou: scheme("needsYou"),
+  failed: scheme("failed"),
+  finished: scheme("finished"),
+  neutral: scheme("neutral"),
+  addedInk: scheme("addedInk"),
+  removedInk: scheme("removedInk"),
+  addedLine: scheme("addedLine"),
+  removedLine: scheme("removedLine"),
+  hunkHeader: scheme("hunkHeader"),
+  elevatedShadow: scheme("elevatedShadow"),
 });
 
-export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, gutter: 20 };
+export const space = {
+  hairline: 4,
+  control: 8,
+  slot: 12,
+  gutter: 16,
+  sheet: 20,
+  turn: 24,
+  section: 32,
+  empty: 48,
+} as const;
+
+export const layout = {
+  gutter: 16,
+  inset: 20,
+  slot: 28,
+  slotGap: 12,
+  textColumn: 56,
+  answerInset: 40,
+  target: 44,
+  controlGap: 8,
+  hairline: 0.5,
+  glyphLabelGap: 6,
+  chipStart: 14,
+  chipEnd: 16,
+  chipMaxWidth: 240,
+  screenButton: 50,
+  accessibilityFontScale: 1.6,
+} as const;
+
+interface LaneSpec {
+  readonly inset: number;
+  readonly slot: number;
+  readonly gap: number;
+  readonly separated: boolean;
+}
+
+export const lanes = {
+  list: { inset: layout.gutter, slot: layout.slot, gap: layout.slotGap, separated: true },
+  sheet: { inset: layout.inset, slot: 24, gap: layout.slotGap, separated: true },
+  status: { inset: layout.inset, slot: 16, gap: layout.controlGap, separated: false },
+  menu: { inset: layout.gutter, slot: 20, gap: layout.slotGap, separated: false },
+  plain: { inset: layout.gutter, slot: 0, gap: 0, separated: true },
+  strip: { inset: layout.gutter, slot: 16, gap: 10, separated: false },
+} as const satisfies Record<string, LaneSpec>;
+
+export type LaneKind = keyof typeof lanes;
+
+export const rowHeights = {
+  compact: 44,
+  single: 52,
+  detail: 56,
+  double: 60,
+  tall: 68,
+} as const;
+
+export type RowHeight = keyof typeof rowHeights;
+
+const DIFF_LINE_NUMBER = 36;
+
+export const diffLayout = {
+  lineNumber: DIFF_LINE_NUMBER,
+  sign: layout.textColumn - DIFF_LINE_NUMBER,
+  hunkGap: layout.controlGap,
+  sectionTop: 14,
+} as const;
+
+export const glyphs = {
+  chip: 14,
+  status: 16,
+  activity: 18,
+  row: 20,
+  button: 20,
+  chevron: 12,
+  check: 17,
+  empty: 36,
+} as const;
 
 export const radii = {
-  sm: 8,
-  tile: 8,
-  control: 12,
+  code: 12,
   card: 20,
-  group: 24,
   bubble: 22,
-  composer: 23,
-  sheet: 28,
-  pill: 999,
+  group: 24,
+  capsule: 999,
 };
 
-export const list = {
-  gutter: 20,
-  leading: 14,
-  spinnerScale: 0.7,
-  leadingGap: 12,
-  rowPaddingBlock: 16,
-  titleMetaGap: 4,
-  sectionGap: 28,
-  headerGap: 8,
-  tile: 28,
-  ring: 24,
-  glyph: 22,
-  groupInset: 16,
-  groupMargin: 16,
-  rowHeight: 56,
-  groupRowBlock: 8,
-  groupLineGap: 1,
-  groupSectionGap: 20,
-};
+export const cardParts = {
+  optionRadius: 16,
+  selectedRing: 2,
+  insetBlock: 10,
+  optionInline: 14,
+  headerGap: 2,
+} as const;
 
-export const controls = {
-  hairline: StyleSheet.hairlineWidth,
-  borderWidth: 1,
-  statusDot: 8,
-  touchTarget: 44,
-  metaTarget: 28,
-  photoRemoveTarget: 36,
-  primaryHeight: 44,
-  fillHeight: 50,
-  chipHeight: 36,
-  composerHeight: 52,
-  composerBar: 64,
-  iconXs: 12,
-  iconSm: 15,
-  icon: 22,
-  badge: 20,
-  diffGutter: 40,
+export const states = {
   disabledOpacity: 0.4,
   pressedOpacity: 0.6,
+  skeletonStill: 0.6,
 } as const;
 
-export const conversation = {
-  contentMaxWidth: 768,
-  gutter: spacing.md,
-  textInset: spacing.sm,
-};
-
-export const menu = {
-  width: 200,
-  maxHeight: 280,
-  padding: spacing.xs,
-  gap: spacing.xs,
-  rowHeight: controls.touchTarget,
-  radius: controls.touchTarget / 2 + spacing.xs,
+export const transcript = {
+  bubbleBlock: 10,
+  photo: 180,
+  timestamp: 36,
+  pendingOpacity: 0.6,
 } as const;
 
-export const media = {
-  attachmentSize: 56,
-  recentThumb: 72,
-  thumbnailWidth: 180,
-  thumbnailHeight: 140,
-  bubbleMaxWidthRatio: 0.8,
-  scanReticle: 240,
+export const camera = {
+  reticle: 240,
+  reticleCorner: 44,
+  reticleStroke: 4,
+  reticleRadius: 28,
 } as const;
 
-export const overCamera = {
-  backdrop: "#000",
-  foreground: "#fff",
-  scrim: "rgba(0,0,0,0.45)",
+export const appMark = {
+  size: 96,
+  glyph: 72,
+  radius: 26,
+  edge: 1,
+  plateTop: "#232A44",
+  plateBottom: "#0C1020",
+  plateEdge: "#FFFFFF24",
+  plateShadow: "0 8px 20px #0C10203D",
+  moonFar: "#AFC1EE",
+  moonNear: "#E6EEFF",
 } as const;
 
-export const typography = {
-  body: { fontSize: 17, lineHeight: 23, fontWeight: 400 },
-  secondary: { fontSize: 15, lineHeight: 20, fontWeight: 400 },
-  caption: { fontSize: 13, lineHeight: 18, fontWeight: 400 },
-  label: { fontSize: 13, lineHeight: 18, fontWeight: 500 },
-  headline: { fontSize: 17, lineHeight: 23, fontWeight: 600 },
+const MONO = "Menlo";
+
+export const typeScale = {
+  sheetTitle: { fontSize: 22, lineHeight: 28, fontWeight: 600, letterSpacing: -0.22 },
   title: { fontSize: 17, lineHeight: 22, fontWeight: 600 },
-  heading: { fontSize: 22, lineHeight: 28, fontWeight: 600 },
-  button: { fontSize: 16, lineHeight: 22, fontWeight: 500 },
-  row: { fontSize: 16, lineHeight: 21, fontWeight: 500 },
-  error: { fontSize: 15, lineHeight: 20, fontWeight: 400 },
-  code: { fontSize: 13, lineHeight: 18, fontWeight: 400, fontFamily: "Menlo" },
-  diff: { fontSize: 12, lineHeight: 18, fontWeight: 400, fontFamily: "Menlo" },
-  section: { fontSize: 18, lineHeight: 24, fontWeight: 600 },
+  body: { fontSize: 17, lineHeight: 23, fontWeight: 400 },
+  rowTitle: { fontSize: 17, lineHeight: 22, fontWeight: 500 },
+  rowLabel: { fontSize: 17, lineHeight: 22, fontWeight: 400 },
+  content: { fontSize: 15, lineHeight: 21, fontWeight: 400 },
+  button: { fontSize: 17, lineHeight: 22, fontWeight: 600 },
+  cardButton: { fontSize: 15, lineHeight: 20, fontWeight: 500 },
+  cardButtonStrong: { fontSize: 15, lineHeight: 20, fontWeight: 600 },
+  meta: { fontSize: 13, lineHeight: 18, fontWeight: 400 },
+  mono: { fontSize: 15, lineHeight: 21, fontWeight: 400, fontFamily: MONO },
+  code: { fontSize: 13, lineHeight: 18, fontWeight: 400, fontFamily: MONO },
 } as const;
 
 export const textStyles = css.create({
-  body: {
-    ...typography.body,
-    lineHeight: `${typography.body.lineHeight}px`,
-    color: tokens.foreground,
+  sheetTitle: {
+    ...typeScale.sheetTitle,
+    lineHeight: "28px",
+    color: tokens.label,
   },
-  secondary: {
-    ...typography.secondary,
-    lineHeight: `${typography.secondary.lineHeight}px`,
-    color: tokens.muted,
+  title: { ...typeScale.title, lineHeight: "22px", color: tokens.label },
+  body: { ...typeScale.body, lineHeight: "23px", color: tokens.label },
+  rowTitle: { ...typeScale.rowTitle, lineHeight: "22px", color: tokens.label },
+  rowLabel: { ...typeScale.rowLabel, lineHeight: "22px", color: tokens.label },
+  content: { ...typeScale.content, lineHeight: "21px", color: tokens.label },
+  button: { ...typeScale.button, lineHeight: "22px", color: tokens.label },
+  cardButton: { ...typeScale.cardButton, lineHeight: "20px", color: tokens.label },
+  cardButtonStrong: { ...typeScale.cardButtonStrong, lineHeight: "20px", color: tokens.label },
+  meta: {
+    ...typeScale.meta,
+    lineHeight: "18px",
+    color: tokens.secondaryLabel,
+    fontVariant: "tabular-nums",
   },
-  caption: {
-    ...typography.caption,
-    lineHeight: `${typography.caption.lineHeight}px`,
-    color: tokens.muted,
-  },
-  label: {
-    ...typography.label,
-    lineHeight: `${typography.label.lineHeight}px`,
-    color: tokens.foreground,
-  },
-  headline: {
-    ...typography.headline,
-    lineHeight: `${typography.headline.lineHeight}px`,
-    color: tokens.foreground,
-  },
-  title: {
-    ...typography.title,
-    lineHeight: `${typography.title.lineHeight}px`,
-    color: tokens.foreground,
-  },
-  row: {
-    ...typography.row,
-    lineHeight: `${typography.row.lineHeight}px`,
-    color: tokens.foreground,
-  },
-  heading: {
-    ...typography.heading,
-    lineHeight: `${typography.heading.lineHeight}px`,
-    color: tokens.foreground,
-  },
-  error: {
-    ...typography.error,
-    lineHeight: `${typography.error.lineHeight}px`,
-    color: tokens.danger,
-  },
-  diff: {
-    ...typography.diff,
-    lineHeight: `${typography.diff.lineHeight}px`,
-    color: tokens.foreground,
-  },
+  mono: { ...typeScale.mono, lineHeight: "21px", color: tokens.label },
+  code: { ...typeScale.code, lineHeight: "18px", color: tokens.label },
+});
+
+export const textTones = css.create({
+  label: { color: tokens.label },
+  secondary: { color: tokens.secondaryLabel },
+  tertiary: { color: tokens.tertiaryLabel },
+  link: { color: tokens.link },
+  error: { color: tokens.errorInk },
+  success: { color: tokens.successInk },
+  onSolid: { color: tokens.inkOnSolid },
+  onStrong: { color: tokens.inkOnStrong },
+  working: { color: tokens.working },
+  retrying: { color: tokens.retrying },
+  needsYou: { color: tokens.needsYou },
+  failed: { color: tokens.failed },
+  finished: { color: tokens.finished },
+  neutral: { color: tokens.neutral },
+  added: { color: tokens.addedInk },
+  removed: { color: tokens.removedInk },
 });
 
 export type TranscriptFont = "system" | "monospaced";
@@ -282,101 +328,78 @@ export const FILE_LINK = String.raw`^(file:|(?![a-zA-Z][a-zA-Z\d+.-]*:|#))`;
 export function markdownStyle(
   theme: Theme,
   transcriptFont: TranscriptFont,
-  scheme: keyof typeof schemes,
+  colorScheme: ColorScheme,
 ): MarkdownStyle {
-  const prose =
-    transcriptFont === "monospaced" ? { fontFamily: typography.code.fontFamily } : undefined;
+  const prose = transcriptFont === "monospaced" ? { fontFamily: MONO } : undefined;
+  const scopes = platformScopes[colorScheme];
 
-  const scopes = platformScopes[scheme];
+  const body = {
+    ...typeScale.body,
+    ...prose,
+    fontWeight: String(typeScale.body.fontWeight),
+    color: theme.label,
+  };
+
+  const heading = {
+    ...typeScale.title,
+    fontWeight: String(typeScale.title.fontWeight),
+    color: theme.label,
+  };
 
   const citation = {
-    color: theme.accent,
-    backgroundColor: theme.fill,
+    color: theme.link,
+    backgroundColor: theme.groupedCard,
     underline: false,
-    pill: { borderRadius: radii.sm, paddingHorizontal: 6, paddingVertical: 1 },
+    pill: { borderRadius: radii.capsule, paddingHorizontal: 6, paddingVertical: 1 },
   };
 
   return {
-    paragraph: {
-      ...typography.body,
-      ...prose,
-      fontWeight: String(typography.body.fontWeight),
-      color: theme.foreground,
-    },
+    paragraph: body,
     h1: {
-      ...typography.section,
-      fontWeight: String(typography.section.fontWeight),
-      color: theme.foreground,
+      ...typeScale.sheetTitle,
+      fontWeight: String(typeScale.sheetTitle.fontWeight),
+      color: theme.label,
     },
-    h2: {
-      ...typography.title,
-      fontWeight: String(typography.title.fontWeight),
-      color: theme.foreground,
-    },
-    h3: {
-      ...typography.headline,
-      fontWeight: String(typography.headline.fontWeight),
-      color: theme.foreground,
-    },
-    h4: {
-      ...typography.headline,
-      fontWeight: String(typography.headline.fontWeight),
-      color: theme.foreground,
-    },
-    h5: {
-      ...typography.headline,
-      fontWeight: String(typography.headline.fontWeight),
-      color: theme.foreground,
-    },
-    h6: {
-      ...typography.headline,
-      fontWeight: String(typography.headline.fontWeight),
-      color: theme.muted,
-    },
-    strong: { color: theme.foreground },
-    em: { color: theme.foreground },
-    link: { color: theme.accent, underline: false },
+    h2: heading,
+    h3: heading,
+    h4: heading,
+    h5: heading,
+    h6: { ...heading, color: theme.secondaryLabel },
+    strong: { color: theme.label },
+    em: { color: theme.label },
+    link: { color: theme.link, underline: false },
     linkVariants: {
       [AGENT_LINK]: citation,
       [FILE_LINK]: citation,
     },
-    list: {
-      ...typography.body,
-      ...prose,
-      fontWeight: String(typography.body.fontWeight),
-      color: theme.foreground,
-      bulletColor: theme.muted,
-      markerColor: theme.muted,
-    },
+    list: { ...body, bulletColor: theme.secondaryLabel, markerColor: theme.secondaryLabel },
     blockquote: {
-      ...typography.body,
-      ...prose,
-      fontWeight: String(typography.body.fontWeight),
-      color: theme.muted,
-      borderColor: theme.separator,
+      ...body,
+      color: theme.secondaryLabel,
+      borderColor: theme.divider,
       backgroundColor: "transparent",
     },
     code: {
-      fontSize: typography.code.fontSize,
-      fontFamily: typography.code.fontFamily,
-      color: theme.foreground,
-      backgroundColor: theme.fill,
+      fontSize: typeScale.mono.fontSize,
+      fontFamily: typeScale.mono.fontFamily,
+      color: theme.label,
+      backgroundColor: "transparent",
       borderColor: "transparent",
     },
     codeBlock: {
-      ...typography.code,
-      fontWeight: String(typography.code.fontWeight),
-      color: theme.foreground,
-      backgroundColor: theme.fill,
+      ...typeScale.code,
+      fontWeight: String(typeScale.code.fontWeight),
+      color: theme.label,
+      backgroundColor: theme.groupedCard,
       borderWidth: 0,
-      borderRadius: radii.control,
-      padding: spacing.md,
+      borderRadius: radii.code,
+      padding: space.slot,
       syntaxColors: {
         keyword: scopes.purple.contentSecondary,
         string: scopes.green.contentSecondary,
         number: scopes.teal.contentSecondary,
         constant: scopes.teal.contentSecondary,
-        comment: theme.muted,
+        comment: theme.secondaryLabel,
         function: scopes.blue.contentSecondary,
         type: scopes.blue.contentSecondary,
         variable: scopes.orange.contentSecondary,
@@ -386,29 +409,29 @@ export function markdownStyle(
       },
     },
     taskList: {
-      checkedColor: theme.accentFill,
-      checkmarkColor: theme.onAccentFill,
-      borderColor: theme.interactiveTertiary,
+      checkedColor: theme.selectedAccent,
+      checkmarkColor: theme.inkOnSolid,
+      borderColor: theme.tertiaryLabel,
     },
     math: {
-      color: theme.foreground,
-      backgroundColor: theme.fill,
-      padding: spacing.sm,
+      color: theme.label,
+      backgroundColor: theme.translucentCard,
+      padding: space.control,
     },
-    inlineMath: { color: theme.foreground },
-    highlight: { backgroundColor: theme.warningFill },
-    thematicBreak: { color: theme.separator },
+    inlineMath: { color: theme.label },
+    highlight: { backgroundColor: theme.translucentCard },
+    thematicBreak: { color: theme.divider },
     table: {
-      ...typography.body,
+      ...typeScale.content,
       ...prose,
-      fontWeight: String(typography.body.fontWeight),
-      color: theme.foreground,
-      borderColor: theme.separator,
-      headerBackgroundColor: theme.raised,
-      headerTextColor: theme.foreground,
-      rowEvenBackgroundColor: theme.surface,
-      rowOddBackgroundColor: theme.canvas,
-      horizontalOverflow: conversation.textInset,
+      fontWeight: String(typeScale.content.fontWeight),
+      color: theme.label,
+      borderColor: theme.divider,
+      borderRadius: radii.code,
+      headerBackgroundColor: theme.groupedCard,
+      headerTextColor: theme.secondaryLabel,
+      rowEvenBackgroundColor: theme.groupedCard,
+      rowOddBackgroundColor: theme.groupedCard,
     },
   };
 }

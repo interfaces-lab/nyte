@@ -1,121 +1,140 @@
-import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { css, html } from "react-strict-dom";
-import { controls, radii, spacing, tokens, useTheme } from "../ui/theme.ts";
+import { Glyph } from "../ui/glyph.tsx";
 import { Loader } from "../ui/loader.tsx";
+import { glyphs, layout, radii, states, tokens, useTheme } from "../ui/theme.ts";
+import { FIELD } from "./composer-geometry.ts";
 
+const SENDING_OPACITY = 0.5;
+
+const UNAVAILABLE_OPACITY = 0.2;
+
+/** The field's trailing slot: mic, send, stop, stop dictation or a Loader. */
 export function ComposerActions({
-  attach,
   recording,
   onStopDictation,
   onDictate,
   hasContent,
   sendLabel,
   sending,
+  canSend,
   busy,
   onSend,
+  running,
+  stopping,
+  onStop,
 }: {
-  attach: ReactNode;
   recording: boolean;
   onStopDictation: () => void;
   onDictate: () => void;
   hasContent: boolean;
   sendLabel: string;
   sending: boolean;
+  canSend: boolean;
   busy: boolean;
   onSend: () => void;
+  running: boolean;
+  stopping: boolean;
+  onStop: () => void;
 }) {
   const theme = useTheme();
 
+  if (recording) {
+    return (
+      <html.button aria-label="Stop dictation" onClick={onStopDictation} style={styles.slot}>
+        <html.div style={[styles.disc, styles.dictating]}>
+          <SymbolView name="stop.fill" size={FIELD.stopMark} tintColor={theme.inkOnSolid} />
+        </html.div>
+      </html.button>
+    );
+  }
+
+  if (sending) {
+    return (
+      <html.button aria-label={sendLabel} aria-busy disabled style={styles.slot}>
+        <html.div style={[styles.disc, styles.strong, styles.sending]}>
+          <Loader size={glyphs.activity} color={theme.inkOnStrong} />
+        </html.div>
+      </html.button>
+    );
+  }
+
+  if (hasContent) {
+    return (
+      <html.button
+        aria-label={sendLabel}
+        disabled={busy || !canSend}
+        onClick={onSend}
+        style={styles.slot}
+      >
+        <html.div style={[styles.disc, styles.strong, (busy || !canSend) && styles.unavailable]}>
+          <SymbolView
+            name="arrow.up"
+            size={FIELD.arrow}
+            weight="bold"
+            tintColor={theme.inkOnStrong}
+          />
+        </html.div>
+      </html.button>
+    );
+  }
+
+  if (running) {
+    return (
+      <html.button
+        aria-label="Stop response"
+        aria-busy={stopping}
+        disabled={stopping}
+        onClick={onStop}
+        style={styles.slot}
+      >
+        <html.div style={[styles.disc, styles.strong, stopping && styles.sending]}>
+          {stopping ? (
+            <Loader size={glyphs.activity} color={theme.inkOnStrong} />
+          ) : (
+            <SymbolView name="stop.fill" size={FIELD.stopMark} tintColor={theme.inkOnStrong} />
+          )}
+        </html.div>
+      </html.button>
+    );
+  }
+
   return (
-    <View pointerEvents="box-none" style={field.actions}>
-      {attach}
-      <View style={field.spacer} pointerEvents="none" />
-      {recording ? (
-        <html.button aria-label="Stop dictation" onClick={onStopDictation} style={styles.primary}>
-          <SymbolView name="stop.circle.fill" size={28} tintColor={theme.accent} />
-        </html.button>
-      ) : hasContent ? (
-        <html.button
-          aria-label={sendLabel}
-          aria-busy={sending}
-          disabled={busy}
-          onClick={onSend}
-          style={styles.primary}
-        >
-          <html.div style={styles.send}>
-            {sending ? (
-              <Loader size={20} color={theme.onPrimary} />
-            ) : (
-              <SymbolView name="arrow.up" size={19} tintColor={theme.onPrimary} weight="semibold" />
-            )}
-          </html.div>
-        </html.button>
-      ) : (
-        <html.button
-          aria-label="Dictate"
-          disabled={busy}
-          onClick={onDictate}
-          style={styles.primary}
-        >
-          <html.div style={styles.microphone}>
-            <SymbolView name="mic.fill" size={16} tintColor={theme.muted} />
-          </html.div>
-        </html.button>
-      )}
-    </View>
+    <html.button
+      aria-label="Dictate"
+      disabled={busy}
+      onClick={onDictate}
+      style={[styles.slot, busy && styles.muted]}
+    >
+      <Glyph name="mic.fill" size="button" />
+    </html.button>
   );
 }
 
-const field = StyleSheet.create({
-  actions: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-    paddingHorizontal: 2,
-    paddingBottom: 2,
-    minHeight: controls.touchTarget + 2,
-  },
-  spacer: { flex: 1 },
-});
-
 const styles = css.create({
-  primary: {
+  slot: {
     display: "flex",
     justifyContent: "center",
     alignItems: "center",
     flexShrink: 0,
-    width: controls.touchTarget,
-    height: controls.touchTarget,
+    width: layout.target,
+    height: layout.target,
     borderWidth: 0,
     padding: 0,
-    opacity: {
-      default: 1,
-      ":active": controls.pressedOpacity,
-      ":disabled": controls.disabledOpacity,
-    },
+    backgroundColor: "transparent",
+    opacity: { default: 1, ":active": states.pressedOpacity },
   },
-  send: {
+  muted: { opacity: states.disabledOpacity },
+  disc: {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    width: 34,
-    height: 34,
-    borderRadius: radii.pill,
-    backgroundColor: tokens.primary,
+    width: FIELD.trailingDisc,
+    height: FIELD.trailingDisc,
+    borderRadius: radii.capsule,
   },
-  microphone: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: controls.metaTarget,
-    height: controls.metaTarget,
-    borderRadius: radii.pill,
-    backgroundColor: tokens.fill,
-  },
+  strong: { backgroundColor: tokens.strongAction },
+  dictating: { backgroundColor: tokens.link },
+  sending: { opacity: SENDING_OPACITY },
+  unavailable: { opacity: UNAVAILABLE_OPACITY },
 });

@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
-import { useMountEffect } from "../ui/use-mount-effect.ts";
-import { AppState, Linking, Modal, StyleSheet, View } from "react-native";
+import { AppState, Linking, Modal, StatusBar, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   Camera,
@@ -10,24 +9,31 @@ import {
   useObjectOutput,
 } from "react-native-vision-camera";
 import type { ScannedObject, ScannedObjectType } from "react-native-vision-camera";
+import { SymbolView } from "expo-symbols";
 import { css, html } from "react-strict-dom";
-import { EmptyState } from "../ui/empty-state.tsx";
+import { Button } from "../ui/button.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
-import { media, overCamera, radii, spacing, textStyles } from "../ui/theme.ts";
+import { Gutter } from "../ui/layout.tsx";
+import { Loader } from "../ui/loader.tsx";
+import { camera, glyphs, layout, space, textStyles, themes, tokens } from "../ui/theme.ts";
+import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { parseScannedCode } from "./connection.ts";
 import type { Connection } from "./connection.ts";
-import { SHARE_LOCATION } from "./connect-copy.ts";
+import { CAMERA_ASK, CAMERA_OFF, NO_CAMERA, SCAN_HINT } from "./connect-copy.ts";
 
 const SCANNED_TYPES: ScannedObjectType[] = ["qr"];
 
+const dark = themes.dark;
+
 interface ScanSheetProps {
   visible: boolean;
+  connecting: boolean;
   onClose: () => void;
   onScan: (connection: Connection) => void;
   onManual: () => void;
 }
 
-export function ScanSheet({ visible, onClose, onScan, onManual }: ScanSheetProps) {
+export function ScanSheet({ visible, connecting, onClose, onScan, onManual }: ScanSheetProps) {
   return (
     <Modal
       visible={visible}
@@ -35,12 +41,19 @@ export function ScanSheet({ visible, onClose, onScan, onManual }: ScanSheetProps
       animationType="slide"
       onRequestClose={onClose}
     >
-      {visible ? <ScanSession onClose={onClose} onScan={onScan} onManual={onManual} /> : null}
+      {visible ? (
+        <ScanSession
+          connecting={connecting}
+          onClose={onClose}
+          onScan={onScan}
+          onManual={onManual}
+        />
+      ) : null}
     </Modal>
   );
 }
 
-function ScanSession({ onClose, onScan, onManual }: Omit<ScanSheetProps, "visible">) {
+function ScanSession({ connecting, onClose, onScan, onManual }: Omit<ScanSheetProps, "visible">) {
   const insets = useSafeAreaInsets();
   const device = useCameraDevice("back");
   const { hasPermission, canRequestPermission } = useCameraPermission();
@@ -61,6 +74,7 @@ function ScanSession({ onClose, onScan, onManual }: Omit<ScanSheetProps, "visibl
         const connection = parseScannedCode(value);
         settled.current = true;
         setFound(true);
+        setError(undefined);
         onScan(connection);
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : "That code isn't a Nyte connection.");
@@ -81,108 +95,204 @@ function ScanSession({ onClose, onScan, onManual }: Omit<ScanSheetProps, "visibl
   });
 
   const scanning = hasPermission && device !== undefined;
+  const denied = device !== undefined && !hasPermission && !canRequestPermission;
+  const notice = device === undefined ? NO_CAMERA : denied ? CAMERA_OFF : CAMERA_ASK;
+
+  const status =
+    error !== undefined ? (
+      <html.div role="alert" style={styles.status}>
+        <SymbolView
+          name="exclamationmark.circle.fill"
+          size={glyphs.status}
+          tintColor={dark.failed}
+        />
+        <html.span style={[textStyles.content, ink.failed, styles.centered]}>{error}</html.span>
+      </html.div>
+    ) : connecting ? (
+      <html.div style={styles.status}>
+        <Loader size={glyphs.status} color={dark.secondaryLabel} />
+        <html.span style={[textStyles.content, ink.secondary]}>Connecting…</html.span>
+      </html.div>
+    ) : scanning ? (
+      <html.div style={styles.status}>
+        <html.span style={[textStyles.content, ink.label, styles.centered]}>{SCAN_HINT}</html.span>
+      </html.div>
+    ) : null;
 
   return (
-    <View style={{ flex: 1, backgroundColor: overCamera.backdrop }}>
-      {scanning ? (
-        <Camera
-          style={StyleSheet.absoluteFill}
-          device={device}
-          outputs={[output]}
-          isActive={foreground && !found}
-          onError={(cause) => setError(cause.message)}
-        />
-      ) : (
-        <html.div style={styles.notice}>
-          <EmptyState
-            title={device === undefined ? "No camera on this device" : "Camera access needed"}
-            description={
-              device === undefined
-                ? "Use Connect Manually and enter its Remote Address instead."
-                : canRequestPermission
-                  ? "Allow camera access to scan the code on your computer."
-                  : "Allow access in Settings, or use Connect Manually."
-            }
-          >
-            {device !== undefined && !hasPermission && !canRequestPermission ? (
-              <GlassButton
-                label="Open Settings"
-                onPress={() => {
-                  void Linking.openSettings().catch(() => setError("Couldn't open Settings."));
-                }}
+    <View style={fill}>
+      <StatusBar barStyle="light-content" />
+      <html.div style={[styles.screen, styles.safeArea(insets.top, insets.bottom)]}>
+        {scanning ? (
+          <Camera
+            style={StyleSheet.absoluteFill}
+            device={device}
+            outputs={[output]}
+            isActive={foreground && !found}
+            onError={(cause) => setError(cause.message)}
+          />
+        ) : null}
+        {scanning ? (
+          <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            <html.div style={styles.frame} aria-hidden>
+              <Reticle />
+            </html.div>
+          </View>
+        ) : null}
+        <html.div style={styles.top}>
+          <Gutter align="start">
+            <GlassButton
+              label="Close scanner"
+              systemImage="xmark"
+              iconOnly
+              scheme="dark"
+              onPress={onClose}
+            />
+          </Gutter>
+        </html.div>
+        <html.div style={styles.spacer} />
+        {scanning ? (
+          <Gutter>
+            <html.div style={styles.bottom}>
+              {status}
+              <Button
+                label="Connect Manually"
+                variant="secondary"
+                scheme="dark"
+                onPress={onManual}
               />
-            ) : null}
-          </EmptyState>
-        </html.div>
-      )}
-      {scanning ? (
-        <html.div style={styles.frame} aria-hidden>
-          <html.div style={styles.reticle} />
-        </html.div>
-      ) : null}
-      <html.div style={[styles.top, styles.topInset(insets.top)]}>
-        <GlassButton
-          label="Close scanner"
-          systemImage="xmark"
-          iconOnly
-          scheme="dark"
-          onPress={onClose}
-        />
-      </html.div>
-      <html.div style={[styles.bottom, styles.bottomInset(insets.bottom)]}>
-        {error === undefined ? (
-          scanning ? (
-            <html.p style={[textStyles.body, styles.hint]}>
-              Point at the code from Pair Device in Nyte › {SHARE_LOCATION}.
-            </html.p>
-          ) : null
+            </html.div>
+          </Gutter>
         ) : (
-          <html.p role="alert" style={[textStyles.error, styles.hint]}>
-            {error}
-          </html.p>
+          <Gutter>
+            <html.div style={styles.notice}>
+              <html.h1 style={[textStyles.title, ink.label, styles.centered]}>
+                {notice.title}
+              </html.h1>
+              <html.p style={[textStyles.content, ink.secondary, styles.centered]}>
+                {notice.body}
+              </html.p>
+              {status}
+              <html.div style={styles.actions}>
+                {denied ? (
+                  <Button
+                    label="Open Settings"
+                    scheme="dark"
+                    onPress={() => {
+                      void Linking.openSettings().catch(() => setError("Couldn't open Settings."));
+                    }}
+                  />
+                ) : null}
+                <Button
+                  label="Connect Manually"
+                  variant="secondary"
+                  scheme="dark"
+                  onPress={onManual}
+                />
+              </html.div>
+            </html.div>
+          </Gutter>
         )}
-        <GlassButton label="Connect Manually" scheme="dark" onPress={onManual} />
       </html.div>
-      {found ? <html.div style={styles.scrim} aria-hidden /> : null}
     </View>
   );
 }
 
+function Reticle() {
+  return (
+    <html.div style={styles.reticle}>
+      <html.div style={styles.reticleRow}>
+        <html.div style={[styles.corner, styles.topEdge, styles.startEdge, styles.topStart]} />
+        <html.div style={[styles.corner, styles.topEdge, styles.endEdge, styles.topEnd]} />
+      </html.div>
+      <html.div style={styles.reticleRow}>
+        <html.div
+          style={[styles.corner, styles.bottomEdge, styles.startEdge, styles.bottomStart]}
+        />
+        <html.div style={[styles.corner, styles.bottomEdge, styles.endEdge, styles.bottomEnd]} />
+      </html.div>
+    </html.div>
+  );
+}
+
+const fill = { flex: 1 } as const;
+
 const styles = css.create({
-  notice: {
+  screen: {
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
-    justifyContent: "center",
-    paddingInline: spacing.lg,
+    backgroundColor: dark.paper,
   },
+  safeArea: (top: number, bottom: number) => ({
+    paddingTop: top,
+    paddingBottom: bottom + space.control,
+  }),
+  top: { paddingTop: space.slot },
+  spacer: { flexGrow: 1 },
   frame: {
     display: "flex",
     flexDirection: "column",
-    position: "absolute",
-    inset: 0,
+    flexGrow: 1,
     alignItems: "center",
     justifyContent: "center",
   },
   reticle: {
-    width: media.scanReticle,
-    height: media.scanReticle,
-    borderRadius: radii.sheet,
-    borderWidth: 2,
-    borderStyle: "solid",
-    borderColor: overCamera.foreground,
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "space-between",
+    width: camera.reticle,
+    height: camera.reticle,
   },
-  top: { position: "absolute", insetInlineStart: spacing.lg },
-  topInset: (top: number) => ({ top: top + spacing.md }),
+  reticleRow: { display: "flex", flexDirection: "row", justifyContent: "space-between" },
+  corner: {
+    width: camera.reticleCorner,
+    height: camera.reticleCorner,
+    borderStyle: "solid",
+    borderColor: tokens.inkOnSolid,
+    borderWidth: 0,
+  },
+  topEdge: { borderTopWidth: camera.reticleStroke },
+  bottomEdge: { borderBottomWidth: camera.reticleStroke },
+  startEdge: { borderLeftWidth: camera.reticleStroke },
+  endEdge: { borderRightWidth: camera.reticleStroke },
+  topStart: { borderTopLeftRadius: camera.reticleRadius },
+  topEnd: { borderTopRightRadius: camera.reticleRadius },
+  bottomStart: { borderBottomLeftRadius: camera.reticleRadius },
+  bottomEnd: { borderBottomRightRadius: camera.reticleRadius },
   bottom: {
     display: "flex",
     flexDirection: "column",
-    position: "absolute",
-    insetInline: spacing.lg,
-    gap: spacing.md,
-    alignItems: "center",
+    alignItems: "stretch",
+    gap: space.gutter,
   },
-  bottomInset: (bottom: number) => ({ bottom: bottom + spacing.lg }),
-  hint: { margin: 0, textAlign: "center", color: overCamera.foreground },
-  scrim: { position: "absolute", inset: 0, backgroundColor: overCamera.scrim },
+  status: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: layout.controlGap,
+    minHeight: layout.target,
+  },
+  notice: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: layout.glyphLabelGap,
+    paddingTop: space.turn,
+  },
+  actions: {
+    display: "flex",
+    flexDirection: "column",
+    alignSelf: "stretch",
+    gap: space.control,
+    paddingTop: space.slot,
+  },
+  centered: { margin: 0, textAlign: "center", flexShrink: 1 },
+});
+
+const ink = css.create({
+  label: { color: dark.label },
+  secondary: { color: dark.secondaryLabel },
+  failed: { color: dark.failed },
 });

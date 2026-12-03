@@ -1,33 +1,43 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
-import { ActionSheetIOS, Pressable, View } from "react-native";
+import { ActionSheetIOS, Pressable } from "react-native";
+import { Link } from "expo-router";
 import { setStringAsync } from "expo-clipboard";
-import { SymbolView } from "expo-symbols";
 import { css, html } from "react-strict-dom";
 import { useQuery } from "@tanstack/react-query";
-import type { BlobId, Connection, PartId, SessionId } from "@nyte-ai/sdk";
-import { failureNotice } from "@nyte-ai/plugin/client/presentation";
+import type { BlobId, Connection, PartId, SessionId, SessionInfo, UserContent } from "@nyte-ai/sdk";
+import { sessionMark, toolStatus } from "@nyte-ai/plugin/client/presentation";
 import type { TaskState } from "@nyte-ai/plugin/client/presentation";
 import { useHost } from "../computers/host-context.tsx";
-import { controls, media, radii, spacing, textStyles, tokens, useTheme } from "../ui/theme.ts";
-import type { ConversationLayout } from "./conversation-layout.ts";
-import { runStatusLabel } from "./transcript-rows.ts";
-import type { ChatRow, UserDelivery } from "./transcript-rows.ts";
-import { ActivityIcon, activitySummary } from "./tool-activity-sheet.tsx";
+import { Gutter } from "../ui/layout.tsx";
+import { Lane, Row } from "../ui/row.tsx";
+import { Glyph, StateGlyph } from "../ui/glyph.tsx";
+import type { State } from "../ui/glyph.tsx";
+import { Loader } from "../ui/loader.tsx";
+import {
+  glyphs,
+  layout,
+  radii,
+  rowHeights,
+  space,
+  states,
+  textStyles,
+  textTones,
+  tokens,
+  transcript,
+  useTheme,
+} from "../ui/theme.ts";
+import { runLine } from "./transcript-rows.ts";
+import type { ChatRow, RunTone, ToolActivity, UserDelivery } from "./transcript-rows.ts";
+import { activitySummary } from "./tool-activity-sheet.tsx";
 import { CanvasFrame } from "./canvas-frame.tsx";
 import { Markdown } from "./markdown.tsx";
-import { Bubble } from "./bubble.tsx";
+import { AssistantBlock, HumanBubble } from "./bubble.tsx";
 import { Marker } from "./marker.tsx";
-import { Message, MessageFooter } from "./message.tsx";
-import { Spinner } from "../ui/spinner.tsx";
-
-function Row({ layout, children }: { layout: ConversationLayout; children: ReactNode }) {
-  return (
-    <html.div style={styles.gutters(layout.paddingLeft, layout.paddingRight)}>{children}</html.div>
-  );
-}
+import { delegateName } from "./delegate-names.ts";
 
 type UserRow = Extract<ChatRow, { kind: "user" }>;
+
+type ActivityRow = Extract<ChatRow, { kind: "activity" }>;
 
 export interface QueuedActions {
   edit: (item: UserRow, text: string) => void;
@@ -39,6 +49,178 @@ interface Choice {
   name: string;
   label: string;
   run: () => void;
+}
+
+const DAY = 24 * 60 * 60_000;
+
+const WIDE = /^\s*(?:```|~~~|\|.*\|\s*$)/mu;
+
+export function MessageRow({
+  item,
+  mark,
+  asking,
+  now,
+  delegateNames,
+  subagents,
+  queued,
+  onOpenActivity,
+  onReport,
+  onOpenCanvas,
+}: {
+  item: ChatRow;
+  mark: TaskState;
+  asking: boolean;
+  now: number;
+  delegateNames: ReadonlyMap<SessionId, string>;
+  subagents: readonly SessionInfo[];
+  queued: QueuedActions;
+  onOpenActivity: (item: ActivityRow) => void;
+  onReport: (part: PartId, message: string) => void;
+  onOpenCanvas: (part: PartId) => void;
+}) {
+  return (
+    <html.div style={styles.row}>
+      {item.kind === "user" ? (
+        <UserMessage item={item} queued={queued} />
+      ) : item.kind === "time" ? (
+        <Timestamp at={item.at} now={now} />
+      ) : item.kind === "assistant" ? (
+        <AssistantMessage item={item} />
+      ) : item.kind === "canvas" ? (
+        <CanvasFrame
+          item={item}
+          onReport={(message) => onReport(item.part, message)}
+          onExpand={() => onOpenCanvas(item.part)}
+        />
+      ) : item.kind === "subagent" ? (
+        <SubagentCard
+          item={item}
+          info={subagents.find((child) => child.id === item.child)}
+          delegateNames={delegateNames}
+        />
+      ) : item.kind === "activity" ? (
+        <RunStatus
+          item={item}
+          mark={mark}
+          asking={asking}
+          delegateNames={delegateNames}
+          onOpenActivity={onOpenActivity}
+        />
+      ) : item.kind === "summary" ? (
+        <Summary text={item.text} />
+      ) : (
+        <Marker>{item.text}</Marker>
+      )}
+    </html.div>
+  );
+}
+
+function UserMessage({ item, queued }: { item: UserRow; queued: QueuedActions }) {
+  const content = item.content;
+  const parts: Exclude<UserContent, string> =
+    typeof content === "string" ? [{ kind: "text", text: content }] : content;
+
+  const photos = parts.flatMap((part) => (part.kind === "file" ? [part] : []));
+  const words = parts.filter((part) => part.kind !== "file");
+  const text = parts.flatMap((part) => (part.kind === "text" ? [part.text] : [])).join("\n");
+  const status = deliveryLabel(item.delivery);
+  const pending = item.delivery.kind !== "sent" && item.delivery.kind !== "retrying";
+  const editable = parts.every((part) => part.kind === "text") && text !== "";
+  const sheet = messageChoices(item, text, editable, queued);
+
+  const actions = [
+    ...sheet.choices,
+    ...(sheet.destructive === undefined ? [] : [sheet.destructive]),
+  ];
+
+  return (
+    <Gutter start="column" align="end">
+      <html.div style={styles.human}>
+        <Pressable
+          accessible
+          accessibilityRole="text"
+          accessibilityLabel={[text, photos.length > 0 ? "Attached photos" : "", status ?? ""]
+            .filter(Boolean)
+            .join(". ")}
+          accessibilityActions={actions.map(({ name, label }) => ({ name, label }))}
+          onAccessibilityAction={({ nativeEvent }) => {
+            actions.find((action) => action.name === nativeEvent.actionName)?.run();
+          }}
+          onLongPress={() => showMessageSheet(sheet)}
+        >
+          <html.div style={styles.human}>
+            {photos.map((photo, index) => (
+              <BlobImage key={index} blob={photo.blob} mime={photo.mime} />
+            ))}
+            {words.length === 0 ? null : (
+              <HumanBubble pending={pending}>
+                {words.map((part, index) => (
+                  <html.p key={index} style={[textStyles.body, textTones.onSolid]}>
+                    {part.kind === "text"
+                      ? part.text
+                      : part.kind === "skill"
+                        ? `/${part.name}`
+                        : part.kind === "excerpt"
+                          ? part.text
+                          : `@${part.path}`}
+                  </html.p>
+                ))}
+              </HumanBubble>
+            )}
+          </html.div>
+        </Pressable>
+        <Delivery delivery={item.delivery} label={status} />
+      </html.div>
+    </Gutter>
+  );
+}
+
+function Delivery({ delivery, label }: { delivery: UserDelivery; label: string | undefined }) {
+  const theme = useTheme();
+
+  if (label === undefined) return null;
+
+  if (delivery.kind === "retrying") {
+    return (
+      <html.div role="alert" style={styles.delivery}>
+        <Glyph name="exclamationmark.circle.fill" size="chip" tone="failed" />
+        <html.span style={[textStyles.meta, textTones.error, styles.deliveryText]}>
+          {label}
+        </html.span>
+      </html.div>
+    );
+  }
+
+  return (
+    <html.div style={styles.delivery}>
+      {delivery.kind === "queued" ? (
+        <Glyph name="clock" size="chevron" tone="secondaryLabel" />
+      ) : (
+        <Loader size={glyphs.chevron} color={theme.secondaryLabel} />
+      )}
+      <html.span style={[textStyles.meta, styles.deliveryText]}>{label}</html.span>
+    </html.div>
+  );
+}
+
+function deliveryLabel(delivery: UserDelivery): string | undefined {
+  switch (delivery.kind) {
+    case "sent":
+      return undefined;
+    case "sending":
+      return "Sending…";
+    case "retrying":
+      return `Couldn't send · ${delivery.reason}. Retrying…`;
+    case "queued":
+      return "Queued after this run";
+    case "joining":
+      return "Adding to this response";
+    default: {
+      const exhaustive: never = delivery;
+
+      return exhaustive;
+    }
+  }
 }
 
 function messageChoices(
@@ -82,26 +264,6 @@ function showMessageSheet({ choices, destructive }: ReturnType<typeof messageCho
   );
 }
 
-function deliveryLabel(delivery: UserDelivery): string | undefined {
-  switch (delivery.kind) {
-    case "sent":
-      return undefined;
-    case "sending":
-      return "Sending…";
-    case "retrying":
-      return `Couldn't send: ${delivery.reason}. Retrying…`;
-    case "queued":
-      return "Queued";
-    case "joining":
-      return "Adding to this response";
-    default: {
-      const exhaustive: never = delivery;
-
-      return exhaustive;
-    }
-  }
-}
-
 async function blobUri(client: Connection, blob: BlobId, mime: string): Promise<string> {
   const reader = await client.blob(blob);
   let binary = "";
@@ -117,7 +279,7 @@ async function blobUri(client: Connection, blob: BlobId, mime: string): Promise<
   return `data:${mime};base64,${btoa(binary)}`;
 }
 
-function BlobImage({ blob, mime, width }: { blob: BlobId; mime: string; width: number }) {
+function BlobImage({ blob, mime }: { blob: BlobId; mime: string }) {
   const { client } = useHost();
 
   const image = useQuery({
@@ -126,287 +288,288 @@ function BlobImage({ blob, mime, width }: { blob: BlobId; mime: string; width: n
     queryFn: () => blobUri(client, blob, mime),
   });
 
+  return <html.img alt="Message attachment" src={image.data} style={styles.photo} />;
+}
+
+function Timestamp({ at, now }: { at: number; now: number }) {
   return (
-    <html.img
-      alt="Message attachment"
-      src={image.data}
-      style={[styles.image, styles.imageWidth(width)]}
-    />
+    <Gutter align="center">
+      <html.div style={styles.timestamp}>
+        <html.p style={[textStyles.meta, styles.timestampText]}>{timestamp(at, now)}</html.p>
+      </html.div>
+    </Gutter>
   );
 }
 
-function UserMessage({
-  item,
-  layout,
-  queued,
-}: {
-  item: UserRow;
-  layout: ConversationLayout;
-  queued: QueuedActions;
-}) {
-  const content = item.content;
+function timestamp(at: number, now: number): string {
+  const date = new Date(at);
+  const today = new Date(now);
+  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const days = Math.round((startOfDay(today) - startOfDay(date)) / DAY);
 
-  const text =
-    typeof content === "string"
-      ? content
-      : content.flatMap((part) => (part.kind === "text" ? [part.text] : [])).join("\n");
+  if (days <= 0) return `Today ${time}`;
 
-  const hasPhotos = typeof content !== "string" && content.some((part) => part.kind === "file");
-  const maxWidth = Math.floor(layout.contentWidth * media.bubbleMaxWidthRatio);
-  const status = deliveryLabel(item.delivery);
-  const textOnly = typeof content === "string" || content.every((part) => part.kind === "text");
-  const sheet = messageChoices(item, text, textOnly && text !== "", queued);
+  if (days === 1) return `Yesterday ${time}`;
 
-  const actions = [
-    ...sheet.choices,
-    ...(sheet.destructive === undefined ? [] : [sheet.destructive]),
-  ];
+  if (days < 7) return `${date.toLocaleDateString(undefined, { weekday: "long" })} ${time}`;
+
+  const day = date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: date.getFullYear() === today.getFullYear() ? undefined : "numeric",
+  });
+
+  return `${day}, ${time}`;
+}
+
+function startOfDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+function AssistantMessage({ item }: { item: Extract<ChatRow, { kind: "assistant" }> }) {
+  if (!/\S/u.test(item.text)) return null;
 
   return (
-    <Row layout={layout}>
-      <Message align="end">
-        <Pressable
-          accessible
-          accessibilityRole="text"
-          accessibilityLabel={[text, hasPhotos ? "Attached photos" : "", status ?? ""]
-            .filter(Boolean)
-            .join(". ")}
-          accessibilityActions={actions.map(({ name, label }) => ({ name, label }))}
-          onAccessibilityAction={({ nativeEvent }) => {
-            actions.find((action) => action.name === nativeEvent.actionName)?.run();
-          }}
-          onLongPress={() => showMessageSheet(sheet)}
-          style={{ maxWidth }}
-        >
-          <Bubble variant="outgoing">
-            {typeof content !== "string" ? (
-              content.map((part, index) =>
-                part.kind === "text" ? (
-                  <html.p key={index} style={[textStyles.body, styles.outgoingText]}>
-                    {part.text}
-                  </html.p>
-                ) : part.kind === "file" ? (
-                  <BlobImage
-                    key={index}
-                    blob={part.blob}
-                    mime={part.mime}
-                    width={Math.min(media.thumbnailWidth, maxWidth - 28)}
-                  />
-                ) : (
-                  <html.p key={index} style={[textStyles.body, styles.outgoingText]}>
-                    {part.kind === "skill"
-                      ? `/${part.name}`
-                      : part.kind === "excerpt"
-                        ? part.text
-                        : `@${part.path}`}
-                  </html.p>
-                ),
-              )
-            ) : (
-              <html.p style={[textStyles.body, styles.outgoingText]}>{content}</html.p>
-            )}
-          </Bubble>
+    <Gutter end={WIDE.test(item.text) ? "gutter" : "answer"}>
+      <AssistantBlock>
+        <Markdown text={item.text} streaming={item.streaming} copyMessage />
+      </AssistantBlock>
+    </Gutter>
+  );
+}
+
+function subagentState(
+  info: SessionInfo | undefined,
+  tool: ToolActivity,
+): { state: State; label: string } {
+  if (info === undefined) {
+    switch (toolStatus(tool).tone) {
+      case "running":
+        return { state: "working", label: "Working" };
+      case "attention":
+        return { state: "needsYou", label: "Needs an answer" };
+      case "failure":
+        return { state: "failed", label: "Failed" };
+      case "stopped":
+        return { state: "neutral", label: "Stopped" };
+      case "success":
+        return { state: "finished", label: "Finished" };
+    }
+  }
+
+  switch (sessionMark(info)) {
+    case "working":
+    case "background":
+      return { state: "working", label: "Working" };
+    case "retrying":
+      return { state: "retrying", label: "Retrying" };
+    case "waiting":
+      return { state: "needsYou", label: "Needs an answer" };
+    case "failed":
+      return { state: "failed", label: "Failed" };
+    case "done":
+      return { state: "finished", label: "Finished" };
+  }
+}
+
+function SubagentCard({
+  item,
+  info,
+  delegateNames,
+}: {
+  item: Extract<ChatRow, { kind: "subagent" }>;
+  info: SessionInfo | undefined;
+  delegateNames: ReadonlyMap<SessionId, string>;
+}) {
+  const name = info?.name ?? delegateName(item.delegate, delegateNames);
+  const { state, label } = subagentState(info, item.tool);
+
+  return (
+    <Gutter end="answer">
+      <Link href={`/chat/${item.child}`} asChild>
+        <Pressable accessibilityRole="link" accessibilityLabel={`Open subagent ${name}, ${label}`}>
+          {({ pressed }) => (
+            <html.div style={[styles.card, pressed && styles.pressed]}>
+              <StateGlyph state={state} size="activity" />
+              <html.div style={styles.cardText}>
+                <html.span style={[textStyles.rowTitle, styles.clamp]}>{name}</html.span>
+                <html.span style={[textStyles.meta, styles.clamp]}>
+                  {"Subagent · "}
+                  <html.span style={textTones[state]}>{label}</html.span>
+                </html.span>
+              </html.div>
+              <Glyph name="chevron.right" size="chevron" tone="tertiaryLabel" />
+            </html.div>
+          )}
         </Pressable>
-        {status === undefined ? null : (
-          <MessageFooter alert={item.delivery.kind === "retrying"}>{status}</MessageFooter>
-        )}
-      </Message>
-    </Row>
+      </Link>
+    </Gutter>
   );
 }
 
-function AssistantMessage({
-  item,
-  layout,
-}: {
-  item: Extract<ChatRow, { kind: "assistant" }>;
-  layout: ConversationLayout;
-}) {
-  return (
-    <Row layout={layout}>
-      <Message>
-        <View style={{ width: Math.floor(layout.contentWidth * 0.94) }}>
-          <Bubble variant="incoming">
-            <Markdown text={item.text} streaming={item.streaming} copyMessage />
-          </Bubble>
-        </View>
-      </Message>
-    </Row>
-  );
-}
+function RunGlyph({ tone }: { tone: RunTone }) {
+  if (tone === "done") return <Glyph name="checkmark.circle.fill" size="status" />;
 
-function CanvasRow({
-  item,
-  layout,
-  onReport,
-  onOpenCanvas,
-}: {
-  item: Extract<ChatRow, { kind: "canvas" }>;
-  layout: ConversationLayout;
-  onReport: (part: PartId, message: string) => void;
-  onOpenCanvas: (part: PartId) => void;
-}) {
-  return (
-    <Row layout={layout}>
-      <Message>
-        <View style={{ width: layout.contentWidth }}>
-          <CanvasFrame
-            item={item}
-            onReport={(message) => onReport(item.part, message)}
-            onExpand={() => onOpenCanvas(item.part)}
-          />
-        </View>
-      </Message>
-    </Row>
-  );
+  if (tone === "stopped") return <Glyph name="stop.circle.fill" size="status" />;
+
+  return <StateGlyph state={tone} size="status" />;
 }
 
 function RunStatus({
-  execution,
-  mark,
-}: {
-  execution: Extract<ChatRow, { kind: "status" }>["execution"];
-  mark: TaskState;
-}) {
-  const theme = useTheme();
-  const waiting = execution.kind === "waiting";
-
-  return (
-    <html.div style={styles.status} aria-live="polite">
-      {waiting ? null : <Spinner size={16} color={theme.muted} />}
-      <html.span style={textStyles.caption}>{runStatusLabel(execution, mark)}</html.span>
-    </html.div>
-  );
-}
-
-function WorkRow({
   item,
+  mark,
+  asking,
   delegateNames,
   onOpenActivity,
 }: {
-  item: Extract<ChatRow, { kind: "activity" }>;
+  item: ActivityRow;
+  mark: TaskState;
+  asking: boolean;
   delegateNames: ReadonlyMap<SessionId, string>;
-  onOpenActivity: (item: Extract<ChatRow, { kind: "activity" }>) => void;
+  onOpenActivity: (item: ActivityRow) => void;
 }) {
-  const theme = useTheme();
-  const summary = activitySummary(item.parts, delegateNames);
+  const activity =
+    item.parts.length === 0 ? undefined : activitySummary(item.parts, delegateNames).title;
+
+  const line = runLine(item.run, { mark, asking, activity });
+  const opens = item.parts.length > 0 && line.tone !== "needsYou";
+  const live = item.run.kind === "live";
+  const spoken = [line.lead, line.detail, line.note].filter(Boolean).join(". ");
 
   return (
-    <html.button
-      aria-label={`${summary.title}. Show activity`}
-      aria-haspopup="dialog"
-      onClick={() => onOpenActivity(item)}
-      style={styles.activity}
-    >
-      <ActivityIcon tone={summary.tone} />
-      <html.span
-        style={[
-          textStyles.secondary,
-          styles.activityTitle,
-          summary.tone === "failure" && styles.failed,
-        ]}
-      >
-        {summary.title}
-      </html.span>
-      <SymbolView name="chevron.right" size={11} weight="semibold" tintColor={theme.muted} />
-    </html.button>
+    <html.div aria-live={live ? "polite" : undefined}>
+      <Lane kind="status">
+        <Row
+          height="compact"
+          last
+          leading={<RunGlyph tone={line.tone} />}
+          label={opens ? `${spoken}. Show activity` : spoken}
+          onPress={opens ? () => onOpenActivity(item) : undefined}
+          title={
+            <html.div style={styles.runTitle}>
+              <html.div style={styles.runText}>
+                <html.span style={[textStyles.content, leadTones[line.tone], live && styles.clamp]}>
+                  {line.lead}
+                  {line.detail === undefined ? null : (
+                    <html.span
+                      style={line.tone === "needsYou" ? undefined : textTones.secondary}
+                    >{` · ${line.detail}`}</html.span>
+                  )}
+                </html.span>
+                {line.note === undefined ? null : (
+                  <html.span style={textStyles.meta}>{line.note}</html.span>
+                )}
+              </html.div>
+              {opens ? <Glyph name="chevron.right" size="chevron" /> : null}
+            </html.div>
+          }
+        />
+      </Lane>
+    </html.div>
   );
 }
 
 function Summary({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
+  const label = expanded ? "Hide conversation summary" : "Conversation summary";
 
   return (
     <html.div style={styles.summary}>
-      <html.button
-        aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-        style={styles.activity}
-      >
-        <html.span style={textStyles.secondary}>
-          {expanded ? "Hide conversation summary" : "Conversation summary"}
-        </html.span>
-      </html.button>
-      {expanded ? <Markdown text={text} /> : null}
+      <Lane kind="status">
+        <Row
+          height="compact"
+          last
+          leading={<Glyph name="text.alignleft" size="status" />}
+          label={label}
+          onPress={() => setExpanded(!expanded)}
+          title={
+            <html.div style={styles.runTitle}>
+              <html.span style={[textStyles.content, styles.runText]}>{label}</html.span>
+              <Glyph name={expanded ? "chevron.up" : "chevron.down"} size="chevron" />
+            </html.div>
+          }
+        />
+      </Lane>
+      {expanded ? (
+        <Gutter end="answer">
+          <AssistantBlock>
+            <Markdown text={text} />
+          </AssistantBlock>
+        </Gutter>
+      ) : null}
     </html.div>
   );
 }
 
-export function MessageRow({
-  item,
-  layout,
-  mark,
-  delegateNames,
-  queued,
-  onOpenActivity,
-  onReport,
-  onOpenCanvas,
-}: {
-  item: ChatRow;
-  layout: ConversationLayout;
-  mark: TaskState;
-  delegateNames: ReadonlyMap<SessionId, string>;
-  queued: QueuedActions;
-  onOpenActivity: (item: Extract<ChatRow, { kind: "activity" }>) => void;
-  onReport: (part: PartId, message: string) => void;
-  onOpenCanvas: (part: PartId) => void;
-}) {
-  if (item.kind === "user") return <UserMessage item={item} layout={layout} queued={queued} />;
-
-  if (item.kind === "assistant") return <AssistantMessage item={item} layout={layout} />;
-
-  if (item.kind === "canvas") {
-    return (
-      <CanvasRow item={item} layout={layout} onReport={onReport} onOpenCanvas={onOpenCanvas} />
-    );
-  }
-
-  return (
-    <Row layout={layout}>
-      {item.kind === "activity" ? (
-        <WorkRow item={item} delegateNames={delegateNames} onOpenActivity={onOpenActivity} />
-      ) : item.kind === "status" ? (
-        <RunStatus execution={item.execution} mark={mark} />
-      ) : item.kind === "summary" ? (
-        <Summary text={item.text} />
-      ) : item.kind === "marker" ? (
-        <Marker>{item.text}</Marker>
-      ) : (
-        <html.div role="status" style={styles.status}>
-          <html.span
-            style={[textStyles.secondary, item.failure.class !== "aborted" && styles.failed]}
-          >
-            {failureNotice(item.failure).text}
-          </html.span>
-        </html.div>
-      )}
-    </Row>
-  );
-}
+const leadTones = css.create({
+  working: { color: tokens.label },
+  retrying: { color: tokens.label },
+  done: { color: tokens.label },
+  stopped: { color: tokens.label },
+  needsYou: { color: tokens.needsYou },
+  failed: { color: tokens.failed },
+});
 
 const styles = css.create({
-  gutters: (left: number, right: number) => ({ paddingLeft: left, paddingRight: right }),
-  outgoingText: { color: tokens.outgoingText },
-  image: { height: media.thumbnailHeight, borderRadius: radii.control, objectFit: "cover" },
-  imageWidth: (width: number) => ({ width }),
-  activity: {
+  row: { display: "flex", flexDirection: "column", paddingTop: space.slot },
+  human: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-end",
+    gap: space.hairline,
+    maxWidth: "100%",
+  },
+  photo: {
+    width: transcript.photo,
+    height: transcript.photo,
+    borderRadius: radii.bubble,
+    objectFit: "cover",
+  },
+  delivery: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
-    minHeight: controls.touchTarget,
-    borderWidth: 0,
-    paddingInline: spacing.sm,
-    opacity: { default: 1, ":active": controls.disabledOpacity },
+    gap: layout.glyphLabelGap,
   },
-  activityTitle: { flexShrink: 1, lineClamp: 1, textAlign: "start" },
-  failed: { color: tokens.danger },
-  status: {
+  deliveryText: { flexShrink: 1, textAlign: "end" },
+  timestamp: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: transcript.timestamp,
+  },
+  timestampText: { margin: 0, textAlign: "center" },
+  card: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
-    padding: spacing.sm,
+    gap: space.slot,
+    minHeight: rowHeights.double,
+    paddingBlock: space.control,
+    paddingInline: space.gutter,
+    backgroundColor: tokens.paperCard,
+    borderRadius: radii.card,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.divider,
   },
-  summary: { paddingBlock: spacing.xs },
+  pressed: { opacity: states.pressedOpacity },
+  cardText: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  clamp: { lineClamp: 1, textAlign: "start" },
+  runTitle: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.control,
+    minWidth: 0,
+  },
+  runText: { display: "flex", flexDirection: "column", flexShrink: 1, minWidth: 0 },
+  summary: { display: "flex", flexDirection: "column", gap: space.slot },
 });

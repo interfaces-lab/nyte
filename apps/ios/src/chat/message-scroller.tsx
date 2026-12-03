@@ -8,7 +8,8 @@ import {
   useKeyboardScrollToEnd,
 } from "@legendapp/list/keyboard";
 import type { LegendListRef } from "@legendapp/list/react-native";
-import { spacing } from "../ui/theme.ts";
+import { space } from "../ui/theme.ts";
+import { Gutter } from "../ui/layout.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import type { SendOutcome } from "./remote-chat.ts";
 
@@ -157,23 +158,21 @@ export function MessageScrollerButton({ label, prominent }: { label: string; pro
   if (!scrollable.end) return null;
 
   return (
-    <html.div style={styles.button}>
-      <GlassButton
-        label={label}
-        systemImage="arrow.down"
-        iconOnly={!prominent}
-        prominent={prominent}
-        onPress={scrollToEnd}
-      />
-    </html.div>
+    <Gutter align="center">
+      <html.div style={styles.button}>
+        <GlassButton
+          label={label}
+          systemImage="arrow.down"
+          iconOnly={!prominent}
+          prominent={prominent}
+          accent="needsYou"
+          onPress={scrollToEnd}
+        />
+      </html.div>
+    </Gutter>
   );
 }
 
 const styles = css.create({
-  button: {
-    display: "flex",
-    flexDirection: "row",
-    justifyContent: "center",
-    paddingBottom: spacing.sm,
-  },
+  button: { paddingBottom: space.slot },
 });

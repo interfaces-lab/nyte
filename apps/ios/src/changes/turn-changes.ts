@@ -1,5 +1,5 @@
 import { isPart, text } from "@nyte-ai/plugin/client";
-import type { FileStatus, TurnInfo } from "@nyte-ai/sdk";
+import type { TurnInfo } from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
 
 export function changedFiles(turn: TurnInfo): boolean {
@@ -21,24 +21,4 @@ export function turnAnswer(view: HeadView, turn: TurnInfo): string | undefined {
   );
 
   return answer !== undefined && isPart(answer, text) ? answer.state.markdown : undefined;
-}
-
-export function fileStatus(status: FileStatus): "A" | "M" | "D" | "R" {
-  switch (status) {
-    case "added":
-    case "untracked":
-      return "A";
-    case "modified":
-    case "conflicted":
-      return "M";
-    case "deleted":
-      return "D";
-    case "renamed":
-      return "R";
-    default: {
-      const _exhaustive: never = status;
-
-      return _exhaustive;
-    }
-  }
 }

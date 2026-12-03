@@ -1,15 +1,28 @@
-import { StyleSheet, useWindowDimensions } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { css, html } from "react-strict-dom";
-import { controls, menu, spacing, textStyles, tokens, typography } from "../ui/theme.ts";
 import { CompletionIcon } from "../ui/completion-icon.tsx";
-import { GlassView } from "expo-glass-effect";
+import { Gutter } from "../ui/layout.tsx";
+import { Lane, Row } from "../ui/row.tsx";
+import {
+  layout,
+  radii,
+  rowHeights,
+  space,
+  textStyles,
+  textTones,
+  typeScale,
+  useTheme,
+} from "../ui/theme.ts";
 import { suggestionKey, suggestionLabel, suggestionNotice } from "./completions.ts";
 import type { Completion, Suggestion } from "./completions.ts";
 
+const VISIBLE_ROWS = 5;
+
+/** The `@` and `/` completion popover above the composer. */
 export function SuggestionMenu({
   completion,
   onAccept,
@@ -21,110 +34,111 @@ export function SuggestionMenu({
   cardHeight: SharedValue<number>;
   cardDock: SharedValue<number>;
 }) {
+  const theme = useTheme();
   const { height: windowHeight, fontScale } = useWindowDimensions();
   const headerHeight = useHeaderHeight();
   const notice = suggestionNotice(completion);
   const rows = completion.list.kind === "ready" ? completion.list.value : [];
 
   const rowHeight = Math.max(
-    controls.touchTarget,
-    (typography.body.lineHeight + typography.caption.lineHeight) * fontScale + menu.padding * 2,
+    rowHeights.compact,
+    (typeScale.rowLabel.lineHeight + typeScale.meta.lineHeight) * fontScale + layout.controlGap * 2,
   );
 
-  const contentHeight = notice === undefined ? rows.length * rowHeight : controls.touchTarget;
+  const padding = space.slot * 2;
+  const contentHeight = notice === undefined ? rows.length * rowHeight : rowHeights.compact;
 
   const viewport = useAnimatedStyle(() => ({
     height: Math.max(
-      controls.touchTarget + menu.padding * 2,
+      rowHeights.compact + padding,
       Math.min(
-        contentHeight + menu.padding * 2,
-        menu.maxHeight,
-        windowHeight - cardDock.get() - cardHeight.get() - headerHeight - spacing.sm,
+        contentHeight + padding,
+        rowHeight * VISIBLE_ROWS + padding,
+        windowHeight - cardDock.get() - cardHeight.get() - headerHeight - layout.controlGap,
       ),
     ),
   }));
 
   return (
-    <Animated.View style={viewport}>
-      <GlassView style={layout.glass}>
-        {notice === undefined ? (
-          <LegendList
-            key={`${completion.trigger.kind}:${completion.trigger.query}`}
-            data={rows}
-            keyExtractor={suggestionKey}
-            estimatedItemSize={rowHeight}
-            style={layout.list}
-            contentContainerStyle={layout.content}
-            recycleItems
-            maintainVisibleContentPosition={false}
-            keyboardShouldPersistTaps="always"
-            keyboardDismissMode="none"
-            showsVerticalScrollIndicator
-            nestedScrollEnabled
-            renderItem={({ item }) => (
-              <html.button
-                aria-label={`${suggestionLabel(item)}, ${item.detail}`}
-                onClick={() => onAccept(item)}
-                style={styles.row(rowHeight)}
-              >
-                {item.kind === "file" ? (
-                  <CompletionIcon kind="file" path={item.label} />
-                ) : (
-                  <CompletionIcon kind={item.kind} />
+    <Gutter>
+      <Animated.View
+        style={[
+          frame.popover,
+          { backgroundColor: theme.elevated, boxShadow: theme.elevatedShadow },
+          viewport,
+        ]}
+      >
+        <View style={frame.clip}>
+          {notice === undefined ? (
+            <Lane kind="menu">
+              <LegendList
+                key={`${completion.trigger.kind}:${completion.trigger.query}`}
+                data={rows}
+                keyExtractor={suggestionKey}
+                estimatedItemSize={rowHeight}
+                style={frame.list}
+                contentContainerStyle={frame.content}
+                recycleItems
+                maintainVisibleContentPosition={false}
+                keyboardShouldPersistTaps="always"
+                keyboardDismissMode="none"
+                showsVerticalScrollIndicator
+                nestedScrollEnabled
+                renderItem={({ item }) => (
+                  <Row
+                    height="compact"
+                    leading={
+                      item.kind === "file" ? (
+                        <CompletionIcon kind="file" path={item.label} />
+                      ) : (
+                        <CompletionIcon kind={item.kind} />
+                      )
+                    }
+                    title={suggestionLabel(item)}
+                    subtitle={item.detail === "" ? undefined : item.detail}
+                    label={`${suggestionLabel(item)}, ${item.detail}`}
+                    onPress={() => onAccept(item)}
+                  />
                 )}
-                <html.div style={styles.text}>
-                  <html.span style={[textStyles.body, styles.label]}>
-                    {suggestionLabel(item)}
-                  </html.span>
-                  {item.detail === "" ? null : (
-                    <html.span style={[textStyles.caption, styles.detail]}>{item.detail}</html.span>
-                  )}
-                </html.div>
-              </html.button>
-            )}
-          />
-        ) : (
-          <html.div style={styles.notice} aria-live="polite">
-            <html.span
-              style={[textStyles.secondary, completion.list.kind === "failed" && styles.failed]}
-            >
-              {notice}
-            </html.span>
-          </html.div>
-        )}
-      </GlassView>
-    </Animated.View>
+              />
+            </Lane>
+          ) : (
+            <Gutter>
+              <html.div style={styles.notice} aria-live="polite">
+                <html.span
+                  style={[
+                    textStyles.content,
+                    completion.list.kind === "failed" ? textTones.error : textTones.secondary,
+                  ]}
+                >
+                  {notice}
+                </html.span>
+              </html.div>
+            </Gutter>
+          )}
+        </View>
+      </Animated.View>
+    </Gutter>
   );
 }
 
-const layout = StyleSheet.create({
-  glass: { flex: 1, borderRadius: menu.radius, borderCurve: "continuous" },
-  list: { flex: 1, borderRadius: menu.radius, borderCurve: "continuous", overflow: "hidden" },
-  content: { padding: menu.padding },
+const frame = StyleSheet.create({
+  popover: { borderRadius: radii.bubble, borderCurve: "continuous" },
+  clip: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: radii.bubble,
+    borderCurve: "continuous",
+    overflow: "hidden",
+  },
+  list: { flex: 1 },
+  content: { paddingVertical: space.slot },
 });
 
 const styles = css.create({
-  row: (height: number) => ({
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: menu.gap,
-    minHeight: height,
-    paddingInline: spacing.sm,
-    paddingBlock: menu.padding,
-    borderWidth: 0,
-    borderRadius: spacing.sm,
-    backgroundColor: { default: "transparent", ":active": tokens.fill },
-  }),
-  text: { display: "flex", flexDirection: "column", flexShrink: 1, minWidth: 0 },
-  label: { color: tokens.foreground, lineClamp: 1 },
-  detail: { color: tokens.muted, lineClamp: 1 },
   notice: {
     display: "flex",
     justifyContent: "center",
-    flexGrow: 1,
-    minHeight: controls.touchTarget,
-    padding: spacing.md,
+    minHeight: rowHeights.compact,
+    paddingBlock: space.slot,
   },
-  failed: { color: tokens.danger },
 });

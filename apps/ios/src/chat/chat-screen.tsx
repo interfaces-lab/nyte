@@ -1,9 +1,6 @@
-import { useState } from "react";
-import { View, useWindowDimensions } from "react-native";
+import { View } from "react-native";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { css, html } from "react-strict-dom";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import type { QuestionAnswers } from "@nyte-ai/plugin/question/schema";
 import type { TaskState } from "@nyte-ai/plugin/client/presentation";
@@ -19,15 +16,13 @@ import type {
 } from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
 import type { DraftContent } from "../media/attachments.ts";
-import { spacing, textStyles, tokens } from "../ui/theme.ts";
+import { Gutter } from "../ui/layout.tsx";
+import { layout, space, textStyles, textTones, tokens } from "../ui/theme.ts";
 import type { AskedQuestion } from "./view-helpers.ts";
 import { Composer } from "../composer/composer.tsx";
 import type { QueuedActions } from "./messages.tsx";
 import type { SendOutcome } from "./remote-chat.ts";
 import { SubagentBar } from "./subagent-bar.tsx";
-import { ReviewStrip } from "../changes/review-strip.tsx";
-import { SubagentStrip } from "./subagent-strip.tsx";
-import { conversationLayout } from "./conversation-layout.ts";
 import {
   MessageScrollerButton,
   MessageScrollerProvider,
@@ -38,6 +33,7 @@ import { Timeline } from "./timeline.tsx";
 interface ChatScreenProps {
   state: HeadView;
   mark: TaskState;
+  title: string;
   heads: readonly HeadName[];
   health: string | undefined;
   updated: string | undefined;
@@ -61,12 +57,13 @@ interface ChatScreenProps {
   delegateNames: ReadonlyMap<SessionId, string>;
   subagents: readonly SessionInfo[];
   changes: HeadView["changes"] | undefined;
-  subagent: { parentName: string; onOpenParent: () => void } | undefined;
+  onOpenParent: (() => void) | undefined;
 }
 
 export function ChatScreen({
   state,
   mark,
+  title,
   heads,
   health,
   updated,
@@ -87,82 +84,67 @@ export function ChatScreen({
   delegateNames,
   subagents,
   changes,
-  subagent,
+  onOpenParent,
 }: ChatScreenProps) {
-  const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
-  const window = useWindowDimensions();
-  const [viewportWidth, setViewportWidth] = useState(window.width);
-
-  const layout = conversationLayout(viewportWidth, { left: insets.left, right: insets.right });
 
   const scroller = useMessageScrollerProvider({
     autoScroll: true,
-    scrollPreviousItemPeek: spacing.lg,
+    scrollPreviousItemPeek: space.gutter,
   });
 
-  const running = state.execution.kind !== "idle";
+  const execution = state.execution;
+  const running = execution.kind !== "idle";
+  const failed = execution.kind === "idle" && execution.lastRun?.end.kind === "failed";
   const { composerRef, onComposerLayout, anchorSend } = scroller;
   const answerable = question !== undefined;
-  const gutters = { left: layout.paddingLeft, right: layout.paddingRight };
+
+  const placeholder =
+    running && title !== "" ? `Steer ${title}…` : failed ? "Reply to retry" : "Follow up…";
 
   return (
     <html.div style={styles.screen}>
       <MessageScrollerProvider value={scroller}>
-        <View
-          style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}
-          onLayout={(event) => setViewportWidth(event.nativeEvent.layout.width)}
-        >
+        <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
           <Timeline
             state={state}
             mark={mark}
             sessionId={sessionId}
             delegateNames={delegateNames}
+            subagents={subagents}
             question={question}
+            changes={changes}
             queued={queued}
             onAnswer={onAnswer}
             onReport={onReport}
-            layout={layout}
             headerHeight={headerHeight}
           />
         </View>
-        <KeyboardStickyView
-          style={{ position: "absolute", left: 0, right: 0, bottom: 0, zIndex: 1 }}
-        >
+        <KeyboardStickyView style={{ position: "absolute", width: "100%", bottom: 0, zIndex: 1 }}>
           <MessageScrollerButton
             label={answerable ? "Answer question" : "Latest"}
             prominent={answerable}
           />
           <View ref={composerRef} onLayout={onComposerLayout}>
             {health === undefined && updated === undefined ? null : (
-              <html.div
-                style={[styles.connection, styles.gutters(layout.paddingLeft, layout.paddingRight)]}
-              >
-                {health === undefined ? null : (
-                  <html.p role="status" style={[textStyles.caption, styles.health]}>
-                    {health}
-                  </html.p>
-                )}
-                {updated === undefined ? null : (
-                  <html.p style={textStyles.caption}>{updated}</html.p>
-                )}
-              </html.div>
+              <Gutter align="center">
+                <html.div style={styles.connection}>
+                  {health === undefined ? null : (
+                    <html.p role="status" style={[textStyles.meta, textTones.label]}>
+                      {health}
+                    </html.p>
+                  )}
+                  {updated === undefined ? null : (
+                    <html.p style={textStyles.meta}>{updated}</html.p>
+                  )}
+                </html.div>
+              </Gutter>
             )}
-            <html.div style={styles.gutters(layout.paddingLeft, layout.paddingRight)}>
-              <SubagentStrip subagents={subagents} />
-            </html.div>
-            {changes !== undefined ? (
-              <html.div style={styles.gutters(layout.paddingLeft, layout.paddingRight)}>
-                <ReviewStrip changes={changes} sessionId={sessionId} />
-              </html.div>
-            ) : null}
-            {subagent !== undefined ? (
+            {onOpenParent !== undefined ? (
               <SubagentBar
-                parentName={subagent.parentName}
                 running={running}
                 stopping={stopping}
-                gutters={gutters}
-                onOpenParent={subagent.onOpenParent}
+                onOpenParent={onOpenParent}
                 onStop={onStop}
               />
             ) : (
@@ -183,8 +165,7 @@ export function ChatScreen({
                   onStop,
                   onChooseHead,
                 }}
-                placeholder="Follow up…"
-                gutters={gutters}
+                placeholder={placeholder}
               />
             )}
           </View>
@@ -200,16 +181,14 @@ const styles = css.create({
     flexDirection: "column",
     width: "100%",
     height: "100%",
-    backgroundColor: tokens.canvas,
+    backgroundColor: tokens.paper,
   },
-  gutters: (left: number, right: number) => ({ paddingLeft: left, paddingRight: right }),
   connection: {
     display: "flex",
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "center",
-    columnGap: spacing.sm,
-    paddingBottom: spacing.xs,
+    columnGap: layout.controlGap,
+    paddingBottom: space.hairline,
   },
-  health: { color: tokens.foreground },
 });

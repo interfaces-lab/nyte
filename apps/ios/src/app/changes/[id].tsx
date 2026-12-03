@@ -1,4 +1,5 @@
 import { useLocalSearchParams } from "expo-router";
+import { css, html } from "react-strict-dom";
 import { ChangesScreen } from "../../changes/changes-screen.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { parseSessionId } from "../../chat/view-helpers.ts";
@@ -19,7 +20,11 @@ export default function Changes() {
   const parsed = parseSessionId(rawId);
 
   if (parsed === undefined) {
-    return <EmptyState title="Chat not found" description="This chat doesn't exist." />;
+    return (
+      <html.div style={styles.screen}>
+        <EmptyState title="Chat not found" description="This chat doesn’t exist." />
+      </html.div>
+    );
   }
 
   return (
@@ -31,3 +36,7 @@ export default function Changes() {
     />
   );
 }
+
+const styles = css.create({
+  screen: { display: "flex", flexDirection: "column", justifyContent: "center", height: "100%" },
+});

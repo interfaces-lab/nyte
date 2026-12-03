@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { SymbolView } from "expo-symbols";
 import Animated, {
   Easing,
@@ -12,8 +12,13 @@ import { scheduleOnRN } from "react-native-worklets";
 import { css, html } from "react-strict-dom";
 import { AttachmentThumb } from "../media/attachment-thumb.tsx";
 import type { StagedImage } from "../media/attachments.ts";
+import { layout, radii, useTheme } from "../ui/theme.ts";
 import { STRIP } from "./composer-geometry.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
+
+const REMOVE = { size: 22, ring: 2, offset: -6, mark: 9 } as const;
+
+const REMOVE_SLOP = (layout.target - REMOVE.size) / 2;
 
 export function ComposerAttachment({
   image,
@@ -30,6 +35,7 @@ export function ComposerAttachment({
   onAnnotate: () => void;
   onRemove: () => void;
 }) {
+  const theme = useTheme();
   const [landing] = useState(hidden);
   const enter = useSharedValue(landing ? 1 : 0);
   const collapse = useSharedValue(1);
@@ -47,8 +53,8 @@ export function ComposerAttachment({
   }));
 
   return (
-    <Animated.View style={[{ height: STRIP.thumb }, style]}>
-      <View style={{ width: "100%", height: "100%", opacity: hidden ? 0 : 1 }}>
+    <Animated.View style={[frame.thumb, style]}>
+      <View style={[frame.fill, hidden && frame.hidden]}>
         <html.button
           aria-label={`Annotate photo ${index + 1}`}
           disabled={disabled}
@@ -61,7 +67,7 @@ export function ComposerAttachment({
           accessibilityRole="button"
           accessibilityLabel={`Remove photo ${index + 1}`}
           disabled={disabled}
-          hitSlop={11}
+          hitSlop={REMOVE_SLOP}
           onPress={() => {
             if (removing.current) return;
             removing.current = true;
@@ -73,24 +79,36 @@ export function ComposerAttachment({
               }),
             );
           }}
-          style={{
-            position: "absolute",
-            top: -6,
-            right: -6,
-            width: 22,
-            height: 22,
-            borderRadius: 11,
-            backgroundColor: "rgba(0,0,0,0.65)",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
+          style={[
+            frame.remove,
+            {
+              backgroundColor: theme.mediaControl,
+              boxShadow: `0 0 0 ${String(REMOVE.ring)}px ${theme.glassFill}`,
+            },
+          ]}
         >
-          <SymbolView name="xmark" size={11} tintColor="#FFFFFF" />
+          <SymbolView name="xmark" size={REMOVE.mark} weight="bold" tintColor={theme.inkOnSolid} />
         </Pressable>
       </View>
     </Animated.View>
   );
 }
+
+const frame = StyleSheet.create({
+  thumb: { height: STRIP.thumb },
+  fill: { width: "100%", height: "100%" },
+  hidden: { opacity: 0 },
+  remove: {
+    position: "absolute",
+    top: REMOVE.offset,
+    end: REMOVE.offset,
+    width: REMOVE.size,
+    height: REMOVE.size,
+    borderRadius: radii.capsule,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+});
 
 const styles = css.create({
   imageButton: {

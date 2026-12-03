@@ -3,8 +3,6 @@ import { router } from "expo-router";
 import { StyleSheet, TextInput, View, useColorScheme, useWindowDimensions } from "react-native";
 import type { TextInputInstance } from "react-native";
 import Animated, {
-  Extrapolation,
-  interpolate,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
@@ -13,7 +11,9 @@ import Animated, {
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { css, html } from "react-strict-dom";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { controls, spacing, textStyles, useTheme } from "../ui/theme.ts";
+import { glyphs, layout, space, textStyles, textTones, typeScale, useTheme } from "../ui/theme.ts";
+import { GlassSurface } from "../ui/glass.tsx";
+import { Bar, Gutter } from "../ui/layout.tsx";
 import { useHost } from "../computers/host-context.tsx";
 import { MAX_ATTACHMENTS } from "../media/attachments.ts";
 import { ComposerAttachment } from "./composer-attachment.tsx";
@@ -23,8 +23,7 @@ import { acceptSuggestion, useCompletions } from "./completions.ts";
 import type { Suggestion } from "./completions.ts";
 import { PendingStartStrip, usePendingStart, useRegistryFolders } from "./workspace-start.tsx";
 import { formatElapsed, useDictation, waveHeight } from "./dictation.ts";
-import { GlassView } from "expo-glass-effect";
-import { COMPOSER, STRIP } from "./composer-geometry.ts";
+import { COMPOSER, FIELD, STRIP, fieldFrame } from "./composer-geometry.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
 import { useChatDraft } from "./drafts.ts";
 import type { ComposerTarget } from "./composer-target.ts";
@@ -38,20 +37,17 @@ import { useDelivery } from "../settings/preferences.ts";
 import { AttachButton } from "./attach-button.tsx";
 import { Loader } from "../ui/loader.tsx";
 
-const INPUT_LINE_HEIGHT = 24;
+const WAVE = { bar: 2, gap: 2 } as const;
 
-const INPUT_MAX_LINES = 6;
-
+/** A separate + circle beside one glass field, laid out on the screen's gutter. */
 export function Composer({
   target,
   placeholder,
-  gutters,
   workspaceEpoch = 0,
   onBusyChange,
 }: {
   target: ComposerTarget;
   placeholder: string;
-  gutters: { left: number; right: number };
   workspaceEpoch?: number;
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -68,7 +64,7 @@ export function Composer({
   const delivery = useDelivery().value;
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions();
-  const inputLineHeight = INPUT_LINE_HEIGHT * fontScale;
+  const inputLineHeight = typeScale.body.lineHeight * fontScale;
   const fieldRef = useRef<TextInputInstance>(null);
   const selectionOnCommit = useRef<{ draft: string; caret: number } | undefined>(undefined);
 
@@ -84,7 +80,7 @@ export function Composer({
   const keyboard = useReanimatedKeyboardAnimation();
   const attachmentsHeight = useSharedValue(0);
   const bodyHeight = useSharedValue(0);
-  const topControlsHeight = useSharedValue(0);
+  const notesHeight = useSharedValue(0);
 
   const { completion, commands } = useCompletions(
     client,
@@ -105,22 +101,19 @@ export function Composer({
   });
 
   const start = useStartModel(client, target.kind === "new");
-  const sending = target.kind === "session" ? target.sending : starting;
-  const running = target.kind === "session" && target.running;
+  const session = target.kind === "session" ? target : undefined;
+  const sending = session === undefined ? starting : session.sending;
+  const running = session?.running === true;
 
   const cardDock = useDerivedValue(
     () =>
-      -keyboard.height.get() +
-      insets.bottom +
-      (spacing.sm - insets.bottom) * keyboard.progress.get() +
-      spacing.xs,
+      -keyboard.height.get() + insets.bottom * (1 - keyboard.progress.get()) + layout.controlGap,
   );
 
   const cardHeight = useDerivedValue(() => attachmentsHeight.get() + bodyHeight.get());
 
   const card: CardGeometry = {
-    left: gutters.left,
-    width: windowWidth - gutters.left - gutters.right,
+    ...fieldFrame(windowWidth),
     windowHeight,
     dock: cardDock,
     strip: attachmentsHeight,
@@ -134,10 +127,12 @@ export function Composer({
     onStaging: target.kind === "new" ? onBusyChange : undefined,
   });
 
-  const { images, access, covered, progress } = attachments;
+  const { images, access } = attachments;
   const recentPhotos = access === undefined || access.kind === "denied" ? [] : access.photos;
   const busy = sending || attachments.staging;
   const hasContent = draft.trim() !== "" || images.length > 0;
+  const canSend =
+    target.kind === "session" || folders.kind !== "ready" || folders.selected !== undefined;
 
   const { notice, submit, editStart } = useComposerSubmit({
     client,
@@ -154,11 +149,24 @@ export function Composer({
     reportError: setLocalError,
   });
 
-  const error =
-    localError ?? dictation.error ?? (target.kind === "session" ? target.error : undefined);
+  const error = localError ?? dictation.error ?? session?.error;
+  const preparing = attachments.staging && !attachments.reserved;
+  const atLimit = !preparing && attachments.remaining <= 0;
+  const pending = target.kind === "new" ? pendingStart : undefined;
+  const switchesHead = (focused || dictation.recording) && (session?.heads.length ?? 0) > 1;
+  const hinted = running && hasContent;
+
+  const noted =
+    switchesHead ||
+    hinted ||
+    preparing ||
+    atLimit ||
+    pending !== undefined ||
+    error !== undefined ||
+    notice !== undefined;
 
   const menuObstructionHeight = useDerivedValue(
-    () => cardHeight.get() + topControlsHeight.get() + spacing.xs,
+    () => cardHeight.get() + notesHeight.get() + layout.controlGap,
   );
 
   const accept = (suggestion: Suggestion) => {
@@ -170,115 +178,136 @@ export function Composer({
   };
 
   const keyboardInset = useAnimatedStyle(() => ({
-    paddingBottom: insets.bottom + (spacing.sm - insets.bottom) * keyboard.progress.get(),
+    paddingBottom: insets.bottom * (1 - keyboard.progress.get()),
   }));
 
   const attachmentStripStyle = useAnimatedStyle(() => ({ height: attachmentsHeight.get() }));
 
-  const cardContentStyle = useAnimatedStyle(() => ({
-    opacity: covered ? interpolate(progress.get(), [0, 0.35], [1, 0], Extrapolation.CLAMP) : 1,
-  }));
-
   return (
     <Animated.View style={keyboardInset}>
-      <html.div style={[styles.composer, styles.insets(gutters.left, gutters.right)]}>
-        {attachments.staging && !attachments.reserved ? (
-          <html.div style={styles.attachmentStatus} aria-live="polite">
-            <Loader size={20} color={theme.muted} />
-            <html.span style={textStyles.caption}>Preparing photo…</html.span>
-          </html.div>
-        ) : attachments.remaining <= 0 ? (
-          <html.p style={textStyles.caption}>
-            {`Up to ${String(MAX_ATTACHMENTS)} photos per message.`}
-          </html.p>
-        ) : null}
-        {target.kind === "new" && pendingStart !== undefined ? (
-          <PendingStartStrip
-            key={pendingStart.input.requestId}
-            pending={pendingStart}
-            onEdit={editStart}
+      {completion === undefined ? null : (
+        <>
+          <SuggestionMenu
+            completion={completion}
+            onAccept={accept}
+            cardHeight={menuObstructionHeight}
+            cardDock={cardDock}
           />
-        ) : null}
-        {error ? (
-          <html.p role="alert" style={textStyles.error}>
-            {error}
-          </html.p>
-        ) : notice === undefined ? null : (
-          <html.p role="status" style={textStyles.caption}>
-            {notice}
-          </html.p>
-        )}
-        {completion === undefined ? null : (
-          <>
-            <SuggestionMenu
-              completion={completion}
-              onAccept={accept}
-              cardHeight={menuObstructionHeight}
-              cardDock={cardDock}
-            />
-            <ClosesOnMount close={attachments.close} />
-          </>
-        )}
-        <ComposerControls
-          target={target}
-          expanded={focused || dictation.recording}
-          onHeight={(height) => topControlsHeight.set(height)}
-        />
-        <GlassView isInteractive glassEffectStyle={covered ? "none" : "regular"} style={field.card}>
-          <Animated.View style={cardContentStyle}>
-            <Animated.View style={[{ overflow: "hidden" }, attachmentStripStyle]}>
-              <View
-                onLayout={(event) =>
-                  attachmentsHeight.set(withTiming(event.nativeEvent.layout.height, STRIP.timing))
-                }
-                style={images.length === 0 && !attachments.reserved ? undefined : field.attachments}
-              >
-                {images.map((image, index) => (
-                  <ComposerAttachment
-                    key={image.id}
-                    image={image}
-                    index={index}
-                    hidden={attachments.landing.hiddenId === image.id}
-                    disabled={sending}
-                    onAnnotate={() =>
-                      router.push(
-                        `/annotate?imageId=${encodeURIComponent(image.id)}&uri=${encodeURIComponent(image.uri)}`,
-                      )
-                    }
-                    onRemove={() => attachments.remove(image.id)}
-                  />
-                ))}
-                {attachments.reserved ? <View style={field.slot} /> : null}
-              </View>
-            </Animated.View>
-            <View onLayout={(event) => bodyHeight.set(event.nativeEvent.layout.height)}>
-              {dictation.recording ? (
-                <html.div style={styles.recording} role="status">
-                  <html.span style={[textStyles.caption, styles.recorderTime]}>
-                    {formatElapsed(dictation.elapsed)}
-                  </html.span>
-                  <View style={field.waveform} pointerEvents="none">
-                    {dictation.levels.map((sample, index) => (
-                      <View
-                        key={index}
-                        style={[
-                          field.waveBar,
-                          { height: waveHeight(sample), backgroundColor: theme.accent },
-                        ]}
-                      />
-                    ))}
-                  </View>
+          <ClosesOnMount close={attachments.close} />
+        </>
+      )}
+      <View onLayout={(event) => notesHeight.set(event.nativeEvent.layout.height)}>
+        {noted ? (
+          <Gutter start="field">
+            <html.div style={styles.notes}>
+              {session === undefined ? null : (
+                <ComposerControls
+                  session={session}
+                  switchesHead={switchesHead}
+                  hinted={hinted}
+                  delivery={delivery}
+                />
+              )}
+              {preparing ? (
+                <html.div style={styles.status} aria-live="polite">
+                  <Loader size={glyphs.status} color={theme.secondaryLabel} />
+                  <html.span style={textStyles.meta}>Preparing photo…</html.span>
                 </html.div>
+              ) : atLimit ? (
+                <html.p style={[textStyles.meta, styles.line]}>
+                  {`Up to ${String(MAX_ATTACHMENTS)} photos`}
+                </html.p>
               ) : null}
-              <View style={field.inputArea}>
+              {pending === undefined ? null : (
+                <PendingStartStrip
+                  key={pending.input.requestId}
+                  pending={pending}
+                  onEdit={editStart}
+                />
+              )}
+              {error === undefined ? (
+                notice === undefined ? null : (
+                  <html.p role="status" style={[textStyles.meta, styles.line]}>
+                    {notice}
+                  </html.p>
+                )
+              ) : (
+                <html.p role="alert" style={[textStyles.meta, textTones.error, styles.line]}>
+                  {error}
+                </html.p>
+              )}
+            </html.div>
+          </Gutter>
+        ) : null}
+      </View>
+      <Bar align="end">
+        <AttachButton
+          photos={recentPhotos}
+          holdable={!attachments.disabled && !attachments.shown}
+          disabled={attachments.disabled}
+          expanded={attachments.shown}
+          card={card}
+          slot={images.length}
+          landing={attachments.landing.active}
+          onPress={attachments.open}
+          onPick={attachments.pickRecent}
+          onDocked={attachments.landing.arrive}
+        />
+        <GlassSurface interactive grow>
+          <Animated.View style={[field.strip, attachmentStripStyle]}>
+            <View
+              onLayout={(event) =>
+                attachmentsHeight.set(withTiming(event.nativeEvent.layout.height, STRIP.timing))
+              }
+              style={images.length === 0 && !attachments.reserved ? undefined : field.thumbs}
+            >
+              {images.map((image, index) => (
+                <ComposerAttachment
+                  key={image.id}
+                  image={image}
+                  index={index}
+                  hidden={attachments.landing.hiddenId === image.id}
+                  disabled={sending}
+                  onAnnotate={() =>
+                    router.push(
+                      `/annotate?imageId=${encodeURIComponent(image.id)}&uri=${encodeURIComponent(image.uri)}`,
+                    )
+                  }
+                  onRemove={() => attachments.remove(image.id)}
+                />
+              ))}
+              {attachments.reserved ? <View style={field.slot} /> : null}
+            </View>
+          </Animated.View>
+          <View onLayout={(event) => bodyHeight.set(event.nativeEvent.layout.height)}>
+            {dictation.recording ? (
+              <View style={field.recording} role="status">
+                <html.span style={[textStyles.code, textTones.secondary, styles.elapsed]}>
+                  {formatElapsed(dictation.elapsed)}
+                </html.span>
+                <View style={field.waveform} pointerEvents="none">
+                  {dictation.levels.map((sample, index) => (
+                    <View
+                      key={index}
+                      style={[
+                        field.waveBar,
+                        { height: waveHeight(sample), backgroundColor: theme.link },
+                      ]}
+                    />
+                  ))}
+                </View>
+              </View>
+            ) : null}
+            <View style={field.row}>
+              <View style={field.text}>
                 <TextInput
                   ref={fieldRef}
                   style={[
                     field.input,
                     {
                       minHeight: inputLineHeight,
-                      maxHeight: inputLineHeight * INPUT_MAX_LINES,
-                      color: dictation.recording ? theme.accent : theme.foreground,
+                      maxHeight: inputLineHeight * COMPOSER.maxLines,
+                      color: dictation.recording ? theme.link : theme.label,
                     },
                   ]}
                   value={draft}
@@ -294,8 +323,8 @@ export function Composer({
                   onFocus={() => setFocused(true)}
                   onBlur={() => setFocused(false)}
                   placeholder={placeholder}
-                  placeholderTextColor={theme.muted}
-                  selectionColor={theme.accent}
+                  placeholderTextColor={theme.secondaryLabel}
+                  selectionColor={theme.link}
                   editable={(target.kind === "session" || !sending) && !dictation.recording}
                   multiline
                   submitBehavior="newline"
@@ -305,20 +334,6 @@ export function Composer({
                 />
               </View>
               <ComposerActions
-                attach={
-                  <AttachButton
-                    photos={recentPhotos}
-                    holdable={!attachments.disabled && !attachments.shown}
-                    disabled={attachments.disabled}
-                    expanded={attachments.shown}
-                    card={card}
-                    slot={images.length}
-                    landing={attachments.landing.active}
-                    onPress={attachments.open}
-                    onPick={attachments.pickRecent}
-                    onDocked={attachments.landing.arrive}
-                  />
-                }
                 recording={dictation.recording}
                 onStopDictation={dictation.stop}
                 onDictate={() => {
@@ -334,15 +349,19 @@ export function Composer({
                       : "Send message"
                 }
                 sending={sending}
+                canSend={canSend}
                 busy={busy}
                 onSend={() => {
                   if (!busy) submit();
                 }}
+                running={running}
+                stopping={session?.stopping === true}
+                onStop={() => session?.onStop()}
               />
             </View>
-          </Animated.View>
-        </GlassView>
-      </html.div>
+          </View>
+        </GlassSurface>
+      </Bar>
       {attachments.shown ? (
         <AttachmentsMenu
           attachments={attachments}
@@ -364,71 +383,64 @@ function ClosesOnMount(props: { close: () => void }) {
 }
 
 const field = StyleSheet.create({
-  card: {
-    borderCurve: "continuous",
-    borderRadius: COMPOSER.height / 2,
-    minWidth: 0,
-  },
-  attachments: {
+  strip: { overflow: "hidden" },
+  thumbs: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: STRIP.gap,
-    paddingHorizontal: STRIP.inset,
     paddingTop: STRIP.inset,
+    paddingStart: STRIP.inset,
+    paddingEnd: STRIP.inset,
     paddingBottom: STRIP.bottom,
   },
   slot: { width: STRIP.thumb, height: STRIP.thumb },
-  inputArea: {
+  recording: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: layout.controlGap,
+    paddingStart: FIELD.inset,
+    paddingTop: FIELD.textBlock,
+  },
+  waveform: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: WAVE.gap,
+    height: glyphs.status,
+    overflow: "hidden",
+  },
+  waveBar: { width: WAVE.bar, borderRadius: WAVE.bar / 2 },
+  row: { flexDirection: "row", alignItems: "flex-end" },
+  text: {
+    flex: 1,
+    minWidth: 0,
     minHeight: COMPOSER.height,
     justifyContent: "center",
-    paddingVertical: spacing.md,
-    paddingHorizontal: controls.touchTarget + spacing.sm,
+    paddingStart: FIELD.inset,
+    paddingVertical: FIELD.textBlock,
   },
   input: {
     minWidth: 0,
-    minHeight: INPUT_LINE_HEIGHT,
-    fontSize: COMPOSER.fontSize,
-    lineHeight: INPUT_LINE_HEIGHT,
+    fontSize: typeScale.body.fontSize,
+    lineHeight: typeScale.body.lineHeight,
     padding: 0,
     textAlignVertical: "top",
     alignSelf: "stretch",
   },
-  waveform: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-    height: 20,
-    overflow: "hidden",
-  },
-  waveBar: { width: 3, borderRadius: 2 },
 });
 
 const styles = css.create({
-  composer: {
+  notes: {
     display: "flex",
     flexDirection: "column",
-    gap: spacing.xs,
-    paddingTop: spacing.xs,
-    paddingBottom: spacing.xs,
+    gap: space.hairline,
+    paddingTop: space.control,
   },
-  recording: {
+  status: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
-    paddingInline: spacing.lg,
-    paddingBottom: spacing.sm,
+    gap: layout.glyphLabelGap,
   },
-  recorderTime: { fontVariantNumeric: "tabular-nums" },
-  attachmentStatus: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  insets: (left: number, right: number) => ({
-    paddingLeft: left,
-    paddingRight: right,
-  }),
+  line: { margin: 0, textAlign: "start" },
+  elapsed: { fontVariant: "tabular-nums" },
 });

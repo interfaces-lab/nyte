@@ -1,51 +1,46 @@
 import { router } from "expo-router";
 import { Stack } from "expo-router/stack";
-import { SymbolView } from "expo-symbols";
-import type { SFSymbol } from "expo-symbols";
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { ScrollView, useWindowDimensions } from "react-native";
 import { css, html } from "react-strict-dom";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { SessionId } from "@nyte-ai/sdk";
 import { formatWholeDuration } from "@nyte-ai/plugin/client/presentation";
 import { useHost } from "../computers/host-context.tsx";
-import { EmptyState } from "../ui/empty-state.tsx";
-import { SectionHeader } from "../ui/section-header.tsx";
-import { Group, GroupRow } from "../ui/group.tsx";
-import { IconTile } from "../ui/icon-tile.tsx";
 import { statusLabels, formatActivity } from "../inbox/sessions.ts";
 import { latestChangedTurn, turnAnswer } from "./turn-changes.ts";
 import { confirmMergeRequest, MERGE_PROMPT } from "./merge-request.ts";
+import { FileRow } from "./file-row.tsx";
 import { useRemoteChat } from "../chat/remote-chat.ts";
 import { askToMerge, returnedDraft } from "../answers/send-answer.ts";
 import { useChatDraft } from "../composer/drafts.ts";
 import { Markdown } from "../chat/markdown.tsx";
 import { chatMark, openQuestion } from "../chat/view-helpers.ts";
-import { controls, list, useTheme, spacing, textStyles, tokens } from "../ui/theme.ts";
+import { DiffStat } from "../ui/badge.tsx";
+import { EmptyState } from "../ui/empty-state.tsx";
+import { Glyph, StateGlyph } from "../ui/glyph.tsx";
+import { SettingsGroup } from "../ui/group.tsx";
+import { Gutter } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
+import { Accessory, Row } from "../ui/row.tsx";
+import { glyphs, layout, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
 
-function dirname(path: string): string {
-  const slash = path.lastIndexOf("/");
-
-  return slash <= 0 ? "" : path.slice(0, slash);
-}
-
-function basename(path: string): string {
-  const slash = path.lastIndexOf("/");
-
-  return slash < 0 ? path : path.slice(slash + 1);
+interface Readiness {
+  headline: string;
+  glyph: ReactNode;
+  tone: "needsYou" | "failed" | undefined;
+  detail: string;
 }
 
 export function ReviewScreen({ sessionId }: { sessionId: SessionId }) {
   const theme = useTheme();
   const { client, connection } = useHost();
-  const insets = useSafeAreaInsets();
   const chat = useRemoteChat(client, sessionId);
   const [, setDraft] = useChatDraft(sessionId);
   const [merging, setMerging] = useState(false);
   const [mergeError, setMergeError] = useState<string>();
   const [now] = useState(() => Date.now());
-  const summaryWidth = useWindowDimensions().width - (list.groupMargin + list.groupInset) * 2;
+  const summaryWidth = useWindowDimensions().width - layout.gutter * 4;
 
   const view = chat.state;
   const changes = view?.changes ?? [];
@@ -66,46 +61,46 @@ export function ReviewScreen({ sessionId }: { sessionId: SessionId }) {
   const ended = execution?.kind === "idle" ? execution.lastRun?.end.kind : undefined;
   const outcome = ended === "stopped" ? "aborted" : ended;
 
-  const readiness: { headline: string; symbol: SFSymbol; tint: string; detail: string } =
+  const readiness: Readiness =
     mark === "waiting" || (!running && waiting !== undefined)
       ? {
           headline: "Needs your answer",
-          symbol: "questionmark.circle.fill",
-          tint: theme.warning,
+          glyph: <StateGlyph state="needsYou" />,
+          tone: "needsYou",
           detail: "Waiting for your answer",
         }
       : running
         ? {
             headline: "Agent is working",
-            symbol: "clock",
-            tint: theme.muted,
+            glyph: <StateGlyph state="working" />,
+            tone: undefined,
             detail: `${statusLabels[mark]}${run === undefined ? "" : ` \u00B7 ${formatWholeDuration(now - run.startedAt)}`}`,
           }
         : changes.length === 0
           ? {
               headline: "No file changes",
-              symbol: "doc",
-              tint: theme.muted,
-              detail: "The agent hasn't edited files in this conversation.",
+              glyph: <Glyph name="doc" tone="neutral" />,
+              tone: undefined,
+              detail: "The agent hasn’t edited files in this conversation.",
             }
           : outcome === "failed"
             ? {
                 headline: "Failed with changes",
-                symbol: "xmark.circle.fill",
-                tint: theme.danger,
+                glyph: <StateGlyph state="failed" />,
+                tone: "failed",
                 detail: "The run failed.",
               }
             : outcome === "aborted"
               ? {
                   headline: "Stopped with changes",
-                  symbol: "stop.circle.fill",
-                  tint: theme.muted,
+                  glyph: <Glyph name="stop.circle.fill" tone="neutral" />,
+                  tone: undefined,
                   detail: "Stopped. Check the diff first.",
                 }
               : {
                   headline: "Ready for review",
-                  symbol: "checkmark.circle.fill",
-                  tint: theme.success,
+                  glyph: <StateGlyph state="finished" />,
+                  tone: undefined,
                   detail:
                     changedTurn === undefined || changedTurn.endedAt === null
                       ? "Finished"
@@ -131,41 +126,62 @@ export function ReviewScreen({ sessionId }: { sessionId: SessionId }) {
 
   if (chat.state === undefined) {
     return (
-      <html.div style={[styles.centered, styles.topInset(insets.top)]}>
+      <html.div style={styles.centered}>
         {chat.error !== undefined ? (
-          <EmptyState title="Couldn't load review" description={chat.error} />
+          <EmptyState title="Couldn’t load review" description={chat.error} />
         ) : (
-          <Loader size={20} color={theme.muted} />
+          <html.div role="status" style={styles.reading}>
+            <Loader size={glyphs.status} color={theme.secondaryLabel} />
+            <html.span style={[textStyles.content, textTones.secondary]}>
+              {`Reading changes from ${connection.name}…`}
+            </html.span>
+          </html.div>
         )}
       </html.div>
     );
   }
 
-  const readinessRow = (
-    <>
-      <SymbolView
-        name={readiness.symbol}
-        type="hierarchical"
-        size={controls.icon}
-        tintColor={readiness.tint}
-      />
-      <html.div style={styles.fileText}>
-        <html.span style={textStyles.body}>{readiness.headline}</html.span>
-        <html.span style={textStyles.caption}>
-          {waiting !== undefined
-            ? "Answer in the chat."
-            : merging
-              ? "Asking the agent to merge…"
-              : readiness.detail}
-        </html.span>
-      </html.div>
-    </>
-  );
+  const activity =
+    info === undefined
+      ? undefined
+      : formatActivity(info.lastActivityAt, now) === "Now"
+        ? "just now"
+        : `${formatActivity(info.lastActivityAt, now)} ago`;
+
+  const facts = [
+    `${String(changes.length)} ${changes.length === 1 ? "file" : "files"}`,
+    activity ?? "",
+  ]
+    .filter((part) => part !== "")
+    .join(" \u00B7 ");
+
+  const status = {
+    leading: readiness.glyph,
+    title: (
+      <html.span
+        style={[
+          textStyles.rowLabel,
+          readiness.tone === undefined ? null : textTones[readiness.tone],
+          styles.start,
+        ]}
+      >
+        {readiness.headline}
+      </html.span>
+    ),
+    subtitle:
+      waiting !== undefined
+        ? "Answer in the chat."
+        : merging
+          ? "Asking the agent to merge…"
+          : readiness.detail,
+    height: "double",
+    last: true,
+  } as const;
 
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: theme.grouped }}
-      contentContainerStyle={{ flexGrow: 1 }}
+      style={{ flex: 1, backgroundColor: theme.groupedSheet }}
+      contentContainerStyle={{ flexGrow: 1, paddingBottom: space.section }}
       contentInsetAdjustmentBehavior="automatic"
     >
       <Stack.Toolbar placement="right">
@@ -173,123 +189,88 @@ export function ReviewScreen({ sessionId }: { sessionId: SessionId }) {
           icon="arrow.triangle.merge"
           accessibilityLabel="Ask to merge"
           variant="prominent"
-          tintColor={theme.merge}
+          tintColor={theme.selectedAccent}
           hidden={changes.length === 0 || waiting !== undefined}
           disabled={running || merging}
           onPress={() => confirmMergeRequest({ host: connection.name, onSend: () => void merge() })}
         />
       </Stack.Toolbar>
-      <html.div style={[styles.page, styles.bottomInset(insets.bottom)]}>
+      <Gutter>
         <html.div style={styles.intro}>
-          <html.h1 style={[textStyles.title, styles.title]}>
+          <html.h1 style={[textStyles.sheetTitle, styles.title]}>
             {info?.name || "Untitled conversation"}
           </html.h1>
-          <html.span style={[textStyles.caption, styles.meta]}>
-            <html.span style={styles.added}>{`+${String(added)} `}</html.span>
-            <html.span style={styles.removed}>{`\u2212${String(removed)}`}</html.span>
-            {` \u00B7 ${String(changes.length)} ${changes.length === 1 ? "file" : "files"}`}
-            {info === undefined
-              ? ""
-              : formatActivity(info.lastActivityAt, now) === "Now"
-                ? " \u00B7 just now"
-                : ` \u00B7 ${formatActivity(info.lastActivityAt, now)} ago`}
-          </html.span>
-        </html.div>
-        <Group>
-          {waiting !== undefined ? (
-            <GroupRow href={`/chat/${sessionId}`} trail="push">
-              {readinessRow}
-            </GroupRow>
-          ) : (
-            <GroupRow>{readinessRow}</GroupRow>
-          )}
-        </Group>
-        {mergeError !== undefined && (
-          <html.p role="alert" style={[textStyles.error, styles.note]}>
-            {mergeError}
+          <html.p style={[textStyles.meta, styles.start]}>
+            {added === 0 && removed === 0 ? null : (
+              <>
+                <DiffStat added={added} removed={removed} />
+                {" \u00B7 "}
+              </>
+            )}
+            {facts}
           </html.p>
+        </html.div>
+      </Gutter>
+      <SettingsGroup lane="list" error={mergeError}>
+        {waiting === undefined ? (
+          <Row {...status} />
+        ) : (
+          <Row {...status} href={`/chat/${sessionId}`} accessory={<Accessory kind="push" />} />
         )}
-        {changes.length > 0 && (
-          <html.div>
-            <SectionHeader label="Changed files" first />
-            <Group>
-              {changes.map((file) => (
-                <GroupRow
-                  key={file.path}
-                  href={`/changes/${sessionId}?path=${encodeURIComponent(file.path)}`}
-                  trail="push"
-                >
-                  <IconTile name="doc.text.fill" />
-                  <html.div style={styles.fileText}>
-                    <html.span style={[textStyles.body, styles.fileName]}>
-                      {basename(file.path)}
-                    </html.span>
-                    <html.span style={[textStyles.caption, styles.path]}>
-                      {dirname(file.path)}
-                    </html.span>
-                  </html.div>
-                  <html.span style={[textStyles.caption, styles.totals]}>
-                    <html.span style={styles.added}>{`+${String(file.added)} `}</html.span>
-                    <html.span style={styles.removed}>{`\u2212${String(file.removed)}`}</html.span>
-                  </html.span>
-                </GroupRow>
-              ))}
-            </Group>
-          </html.div>
-        )}
-        {summary !== undefined && summary !== "" && (
-          <html.div>
-            <SectionHeader label="Agent summary" first />
+      </SettingsGroup>
+      {changes.length > 0 && (
+        <SettingsGroup header="Changed files" lane="list">
+          {changes.map((file, index) => (
+            <FileRow
+              key={file.path}
+              path={file.path}
+              status={file.status}
+              added={file.added}
+              removed={file.removed}
+              last={index === changes.length - 1}
+              href={`/changes/${sessionId}?path=${encodeURIComponent(file.path)}`}
+            />
+          ))}
+        </SettingsGroup>
+      )}
+      {summary !== undefined && summary !== "" && (
+        <SettingsGroup header="Agent summary">
+          <Gutter>
             <html.div style={styles.summary}>
               <Markdown text={summary} width={summaryWidth} />
             </html.div>
-          </html.div>
-        )}
-      </html.div>
+          </Gutter>
+        </SettingsGroup>
+      )}
     </ScrollView>
   );
 }
 
 const styles = css.create({
-  page: {
+  centered: {
     display: "flex",
     flexDirection: "column",
-    paddingTop: spacing.sm,
-    gap: list.groupSectionGap,
-  },
-  bottomInset: (bottom: number) => ({ paddingBottom: bottom + spacing.lg }),
-  centered: {
     flexGrow: 1,
-    display: "flex",
     justifyContent: "center",
-    alignItems: "center",
-    gap: spacing.lg,
-    padding: spacing.xl,
-    backgroundColor: tokens.grouped,
+    alignItems: "stretch",
+    height: "100%",
   },
-  topInset: (top: number) => ({ paddingTop: top + spacing.xl }),
+  reading: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: layout.controlGap,
+    paddingBlock: space.empty,
+  },
   intro: {
     display: "flex",
     flexDirection: "column",
-    gap: spacing.xs,
-    paddingInline: list.groupMargin + list.groupInset,
+    gap: space.hairline,
+    paddingTop: space.hairline,
+    paddingBottom: space.control,
   },
   title: { margin: 0, lineClamp: 3, textAlign: "start" },
-  meta: { textAlign: "start", fontVariant: "tabular-nums" },
-  note: { margin: 0, paddingInline: list.groupMargin + list.groupInset },
-  totals: { flexShrink: 0, fontVariant: "tabular-nums" },
-  added: { color: tokens.success },
-  removed: { color: tokens.danger },
-  fileText: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    flexShrink: 1,
-    minWidth: 0,
-    alignItems: "flex-start",
-    gap: 2,
-  },
-  fileName: { lineClamp: 1, textAlign: "start" },
-  path: { lineClamp: 1, textAlign: "start" },
-  summary: { paddingInline: list.groupMargin + list.groupInset },
+  start: { margin: 0, textAlign: "start" },
+  summary: { paddingBlock: space.slot },
 });

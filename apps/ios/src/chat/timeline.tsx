@@ -1,18 +1,20 @@
+import { useState } from "react";
 import { router } from "expo-router";
 import { css, html } from "react-strict-dom";
-import type { ActOutcome, PartId, SessionId } from "@nyte-ai/sdk";
+import type { ActOutcome, PartId, SessionId, SessionInfo } from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
 import type { QuestionAnswers } from "@nyte-ai/plugin/question/schema";
 import type { TaskState } from "@nyte-ai/plugin/client/presentation";
-import { spacing } from "../ui/theme.ts";
+import { space } from "../ui/theme.ts";
+import { Gutter } from "../ui/layout.tsx";
 import type { AskedQuestion } from "./view-helpers.ts";
 import { EmptyState } from "../ui/empty-state.tsx";
-import type { ConversationLayout } from "./conversation-layout.ts";
 import { MessageRow } from "./messages.tsx";
 import type { QueuedActions } from "./messages.tsx";
 import { MessageScroller } from "./message-scroller.tsx";
 import { conversationRows } from "./transcript-rows.ts";
 import { WaitingSelection } from "../answers/waiting-selection.tsx";
+import { ReviewStrip } from "../changes/review-strip.tsx";
 import { ToolActivitySheet, useActivitySheet } from "./tool-activity-sheet.tsx";
 
 interface TimelineProps {
@@ -20,14 +22,15 @@ interface TimelineProps {
   mark: TaskState;
   sessionId: SessionId;
   delegateNames: ReadonlyMap<SessionId, string>;
+  subagents: readonly SessionInfo[];
   question: AskedQuestion | undefined;
+  changes: HeadView["changes"] | undefined;
   queued: QueuedActions;
   onAnswer: (
     asked: AskedQuestion,
     answers: QuestionAnswers,
   ) => Promise<ActOutcome<unknown> | undefined>;
   onReport: (part: PartId, message: string) => void;
-  layout: ConversationLayout;
   headerHeight: number;
 }
 
@@ -36,15 +39,18 @@ export function Timeline({
   mark,
   sessionId,
   delegateNames,
+  subagents,
   question,
+  changes,
   queued,
   onAnswer,
   onReport,
-  layout,
   headerHeight,
 }: TimelineProps) {
+  const [now] = useState(Date.now);
   const transcript = conversationRows(state);
   const activity = useActivitySheet(transcript);
+  const asking = question !== undefined;
 
   const rows = transcript.map((row) => ({
     messageId: row.id,
@@ -65,35 +71,41 @@ export function Timeline({
       <MessageScroller
         data={rows}
         getItemType={(item) => item.row.kind}
-        extraData={[layout, mark]}
+        extraData={[mark, asking, subagents, delegateNames]}
         renderItem={({ item }) => (
           <MessageRow
             item={item.row}
-            layout={layout}
             mark={mark}
+            asking={asking}
+            now={now}
             delegateNames={delegateNames}
+            subagents={subagents}
             queued={queued}
             onOpenActivity={activity.openActivity}
             onReport={onReport}
             onOpenCanvas={openCanvas}
           />
         )}
-        contentContainerStyle={{ paddingTop: headerHeight + spacing.md, paddingBottom: spacing.md }}
+        contentContainerStyle={{ paddingTop: headerHeight, paddingBottom: space.slot }}
         ListEmptyComponent={
-          <html.div style={styles.gutters(layout.paddingLeft, layout.paddingRight)}>
+          <Gutter>
             <EmptyState title="Start a chat" description="Send a message to your Mac." />
-          </html.div>
+          </Gutter>
         }
         ListFooterComponent={
-          <html.div style={styles.gutters(layout.paddingLeft, layout.paddingRight)}>
-            {question === undefined ? null : (
+          question !== undefined ? (
+            <html.div style={styles.footer}>
               <WaitingSelection
                 question={question.question}
                 origin={question.origin}
                 onReply={(answers) => onAnswer(question, answers)}
               />
-            )}
-          </html.div>
+            </html.div>
+          ) : changes !== undefined ? (
+            <html.div style={styles.footer}>
+              <ReviewStrip changes={changes} sessionId={sessionId} />
+            </html.div>
+          ) : null
         }
       />
       <ToolActivitySheet
@@ -110,5 +122,5 @@ export function Timeline({
 }
 
 const styles = css.create({
-  gutters: (left: number, right: number) => ({ paddingLeft: left, paddingRight: right }),
+  footer: { display: "flex", flexDirection: "column", paddingTop: space.slot },
 });

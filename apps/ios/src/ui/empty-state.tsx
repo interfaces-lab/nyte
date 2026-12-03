@@ -2,7 +2,11 @@ import type { ReactNode } from "react";
 import { css, html } from "react-strict-dom";
 import { SymbolView } from "expo-symbols";
 import type { SFSymbol } from "expo-symbols";
-import { textStyles, useTheme } from "./theme.ts";
+import { glyphs, layout, space, textStyles, textTones, useTheme } from "./theme.ts";
+
+const STACK_GAP = 6;
+
+const BODY_WIDTH = 280;
 
 export function EmptyState({
   title,
@@ -20,15 +24,20 @@ export function EmptyState({
   return (
     <html.div style={styles.content}>
       {systemImage ? (
-        <SymbolView name={systemImage} type="hierarchical" size={36} tintColor={theme.muted} />
+        <SymbolView
+          name={systemImage}
+          type="hierarchical"
+          size={glyphs.empty}
+          tintColor={theme.secondaryLabel}
+        />
       ) : null}
-      <html.h2 style={[textStyles.title, styles.centered]}>{title}</html.h2>
+      <html.h2 style={[textStyles.title, styles.centered, styles.title]}>{title}</html.h2>
       {description ? (
-        <html.p style={[textStyles.secondary, styles.centered, styles.description]}>
+        <html.p style={[textStyles.content, textTones.secondary, styles.centered, styles.body]}>
           {description}
         </html.p>
       ) : null}
-      {children}
+      {children === undefined ? null : <html.div style={styles.actions}>{children}</html.div>}
     </html.div>
   );
 }
@@ -38,9 +47,19 @@ const styles = css.create({
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: 6,
-    paddingBlock: 48,
+    gap: STACK_GAP,
+    paddingBlock: space.empty,
+    paddingInline: space.turn,
   },
+  title: { margin: 0, paddingTop: STACK_GAP },
   centered: { textAlign: "center" },
-  description: { maxWidth: 280 },
+  body: { margin: 0, maxWidth: BODY_WIDTH },
+  actions: {
+    display: "flex",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: layout.controlGap,
+    paddingTop: layout.slotGap,
+  },
 });

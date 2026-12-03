@@ -1,12 +1,13 @@
 import { Easing } from "react-native-reanimated";
+import { layout, space } from "../ui/theme.ts";
 
 export const HOLD_MENU = {
   holdMs: 280,
   maxTiles: 4,
-  maxTileSize: 104,
-  tileGap: 8,
-  tileRadius: 18,
-  trayInset: 20,
+  maxTileSize: 80,
+  tileGap: layout.controlGap,
+  tileRadius: 16,
+  trayInset: layout.gutter + space.hairline,
   trayOffset: 14,
   hoverSlopY: 18,
   stackOffset: 4,
@@ -43,7 +44,10 @@ export interface TrayMetrics {
   readonly centerY: number;
 }
 
-/** The tray is one centred row of tiles whose bottom edge sits `bottom` points down the window. */
+/**
+ * The tray is one row of tiles, leading edge on the composer's, whose bottom edge sits `bottom`
+ * points down the window.
+ */
 export function trayMetrics(count: number, windowWidth: number, bottom: number): TrayMetrics {
   "worklet";
 
@@ -53,7 +57,7 @@ export function trayMetrics(count: number, windowWidth: number, bottom: number):
 
   return {
     size,
-    startX: (windowWidth - (size * count + gaps)) / 2,
+    startX: HOLD_MENU.trayInset,
     centerY: bottom - size / 2,
   };
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Image, Pressable, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, View } from "react-native";
 import type { ViewInstance } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import Animated, {
@@ -9,8 +9,11 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { html } from "react-strict-dom";
 import type { RecentPhoto } from "../media/recent-photos.ts";
-import { GlassButton } from "../ui/glass-button.tsx";
+import { Button } from "../ui/button.tsx";
+import { Bar } from "../ui/layout.tsx";
+import { layout, radii, textStyles, textTones, useTheme } from "../ui/theme.ts";
 import { ATTACHMENT_MENU } from "./attachment-morph.ts";
 import type { AttachmentFrame } from "./attachment-flight.ts";
 
@@ -18,7 +21,9 @@ const SELECTED_SCALE = 0.86;
 
 const SELECTED_RADIUS = 12;
 
-const GAP = 0.3;
+const GAP = layout.hairline;
+
+const BADGE = { size: 24, ring: 2, offset: 8 } as const;
 
 function PhotoCell({
   photo,
@@ -37,6 +42,7 @@ function PhotoCell({
   onToggle: (photo: RecentPhoto) => void;
   onRegister: (id: string, cell: ViewInstance | null) => void;
 }) {
+  const theme = useTheme();
   const press = useSharedValue(1);
   const selection = useSharedValue(selected ? 1 : 0);
   const previous = useRef(photo.id);
@@ -76,37 +82,21 @@ function PhotoCell({
           return () => onRegister(photo.id, null);
         }}
         collapsable={false}
-        style={{ width: "100%", height: "100%" }}
+        style={cell.fill}
       >
-        <Animated.View style={[{ width: "100%", height: "100%", overflow: "hidden" }, imageStyle]}>
-          <Image
-            source={{ uri: photo.uri }}
-            resizeMode="cover"
-            style={{ width: "100%", height: "100%" }}
-          />
+        <Animated.View style={[cell.clip, imageStyle]}>
+          <Image source={{ uri: photo.uri }} resizeMode="cover" style={cell.fill} />
         </Animated.View>
       </View>
       <Animated.View
         pointerEvents="none"
         style={[
-          {
-            position: "absolute",
-            top: 8,
-            right: 8,
-            minWidth: 24,
-            height: 24,
-            paddingHorizontal: 6,
-            borderRadius: 12,
-            backgroundColor: "#0A84FF",
-            borderWidth: 2,
-            borderColor: "#FFFFFF",
-            alignItems: "center",
-            justifyContent: "center",
-          },
+          cell.badge,
+          { backgroundColor: theme.selectedAccent, borderColor: theme.inkOnSolid },
           badgeStyle,
         ]}
       >
-        <Text style={{ color: "#FFFFFF", fontSize: 13, fontWeight: "700" }}>{order}</Text>
+        <html.span style={[textStyles.meta, textTones.onSolid]}>{order}</html.span>
       </Animated.View>
     </Pressable>
   );
@@ -178,7 +168,7 @@ export function AttachmentPhotoGrid({
   };
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={cell.grid}>
       <LegendList
         data={photos}
         extraData={order}
@@ -203,28 +193,36 @@ export function AttachmentPhotoGrid({
           />
         )}
       />
-      <View
-        pointerEvents="box-none"
-        style={{
-          position: "absolute",
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: ATTACHMENT_MENU.controlsHeight,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "flex-end",
-          paddingHorizontal: 17,
-        }}
-      >
-        <GlassButton
-          label={label}
-          prominent={selected.length > 0}
-          busy={busy}
-          disabled={selected.length === 0}
-          onPress={() => void add()}
-        />
+      <View pointerEvents="box-none" style={cell.controls}>
+        <Bar justify="end">
+          <Button
+            label={label}
+            size="compact"
+            variant={selected.length > 0 ? "strong" : "secondary"}
+            busy={busy}
+            disabled={selected.length === 0}
+            onPress={() => void add()}
+          />
+        </Bar>
       </View>
     </View>
   );
 }
+
+const cell = StyleSheet.create({
+  grid: { flex: 1 },
+  fill: { width: "100%", height: "100%" },
+  clip: { width: "100%", height: "100%", overflow: "hidden" },
+  badge: {
+    position: "absolute",
+    top: BADGE.offset,
+    end: BADGE.offset,
+    minWidth: BADGE.size,
+    height: BADGE.size,
+    borderRadius: radii.capsule,
+    borderWidth: BADGE.ring,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  controls: { ...StyleSheet.absoluteFill, justifyContent: "flex-end" },
+});

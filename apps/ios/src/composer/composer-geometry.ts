@@ -1,25 +1,35 @@
 import { Easing } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
+import { layout, space } from "../ui/theme.ts";
 
 export const COMPOSER = {
-  height: 48,
-  hit: 44,
-  fontSize: 17,
+  height: layout.target,
+  hit: layout.target,
+  maxLines: 6,
+} as const;
+
+export const FIELD = {
+  left: layout.gutter + layout.target + layout.controlGap,
+  inset: space.gutter,
+  textBlock: 11,
+  trailingDisc: 32,
+  arrow: 16,
+  stopMark: 12,
 } as const;
 
 export const MORPH_SPRING = { duration: 480, dampingRatio: 0.86 } as const;
 
 export const STRIP = {
-  thumb: 68,
+  thumb: 56,
   gap: 10,
-  inset: 14,
-  bottom: 12,
-  radius: 14,
+  inset: space.slot,
+  bottom: 6,
+  radius: 12,
   timing: { duration: 340, easing: Easing.out(Easing.cubic) },
 } as const;
 
 /**
- * Where the composer's glass card sits in the window. The card's bottom edge follows the keyboard,
+ * Where the composer's field sits in the window. The field's bottom edge follows the keyboard,
  * and its height is the attachment strip's animated height plus the input body.
  */
 export interface CardGeometry {
@@ -29,6 +39,10 @@ export interface CardGeometry {
   readonly dock: SharedValue<number>;
   readonly strip: SharedValue<number>;
   readonly body: SharedValue<number>;
+}
+
+export function fieldFrame(windowWidth: number): { left: number; width: number } {
+  return { left: FIELD.left, width: windowWidth - FIELD.left - layout.gutter };
 }
 
 export function cardTop(card: CardGeometry): number {

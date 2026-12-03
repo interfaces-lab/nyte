@@ -5,6 +5,8 @@ import type { ModelInfo } from "@nyte-ai/sdk";
 import { MODEL_THINKING_LEVELS } from "@nyte-ai/schema/model";
 import type { ThinkingLevel } from "../composer/thinking.ts";
 import { supportedThinkingLevel } from "../composer/thinking.ts";
+import { useModelCatalog } from "../composer/remote-models.ts";
+import { useHost } from "../computers/host-context.tsx";
 
 const store = createMMKV({ id: "nyte.agent-defaults" });
 
@@ -43,6 +45,22 @@ export function useAgentDefaults(scope: string) {
         }),
       ),
   };
+}
+
+/** The model new agents start with on the connected host, and the name Settings shows for it. */
+export function useDefaultModel() {
+  const { client, scope } = useHost();
+  const defaults = useAgentDefaults(scope);
+  const { catalog } = useModelCatalog(client);
+
+  const model =
+    catalog.kind === "ready"
+      ? findDefaultModel(catalog.models, catalog.defaultModel, defaults.model)
+      : undefined;
+
+  const label = model?.name ?? (catalog.kind === "loading" ? "Loading…" : "Host default");
+
+  return { defaults, model, label };
 }
 
 export function findDefaultModel(

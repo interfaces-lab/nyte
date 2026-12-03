@@ -1,136 +1,152 @@
-import { Children, Fragment } from "react";
 import type { ReactNode } from "react";
-import { Pressable } from "react-native";
-import { Link } from "expo-router";
-import type { Href } from "expo-router";
 import { css, html } from "react-strict-dom";
-import { SymbolView } from "expo-symbols";
-import { controls, list, radii, spacing, tokens, useTheme } from "./theme.ts";
+import { Glyph } from "./glyph.tsx";
+import { Accessory, Lane, Row } from "./row.tsx";
+import type { RowAction, RowProps } from "./row.tsx";
+import { lanes, layout, radii, rowHeights, textStyles, textTones, tokens } from "./theme.ts";
 
-export function Group({ children }: { children: ReactNode }) {
+const HEADER_TOP = 6;
+
+export function SettingsGroup({
+  header,
+  footer,
+  error,
+  lane = "plain",
+  children,
+}: {
+  header?: string;
+  footer?: string;
+  error?: string;
+  lane?: "plain" | "list";
+  children: ReactNode;
+}) {
   return (
-    <html.div style={styles.group}>
-      {Children.toArray(children).map((child, index) => (
-        <Fragment key={index}>
-          {index === 0 ? null : <html.div style={styles.separator} />}
-          {child}
-        </Fragment>
-      ))}
+    <html.div style={styles.section}>
+      {header === undefined ? null : (
+        <html.div style={styles.header}>
+          <html.span style={[textStyles.meta, styles.start]}>{header}</html.span>
+        </html.div>
+      )}
+      <html.div style={styles.card}>
+        <Lane kind={lane}>{children}</Lane>
+      </html.div>
+      {error === undefined ? null : (
+        <html.div style={[styles.footer, styles.error]} role="alert">
+          <Glyph name="exclamationmark.circle.fill" size="chip" tone="failed" />
+          <html.span style={[textStyles.meta, textTones.error, styles.start]}>{error}</html.span>
+        </html.div>
+      )}
+      {footer === undefined ? null : (
+        <html.div style={styles.footer}>
+          <html.span style={[textStyles.meta, styles.start]}>{footer}</html.span>
+        </html.div>
+      )}
     </html.div>
   );
 }
 
-const trails = {
-  push: "chevron.right",
-  link: "arrow.up.right",
-} as const;
+export type SettingsAccessory = "push" | "menu";
 
-export function GroupRow({
-  children,
-  onClick,
-  href,
-  busy = false,
-  role,
-  checked,
-  disabled = false,
-  align = "start",
-  trail,
-}: {
-  children: ReactNode;
-  disabled?: boolean;
-  busy?: boolean;
-  align?: "start" | "center";
-} & (
-  | { href: Href; onClick?: never; trail?: keyof typeof trails; role?: never; checked?: never }
-  | { href?: never; onClick?: () => void; trail?: "link"; role?: "switch"; checked?: boolean }
-)) {
-  const theme = useTheme();
-  const style = [styles.row, align === "center" && styles.centered, disabled && styles.disabled];
-
-  const content = (
-    <>
-      {children}
-      {trail === undefined ? null : (
-        <html.div style={styles.chevron}>
-          <SymbolView
-            name={trails[trail]}
-            size={controls.iconXs}
-            weight="semibold"
-            tintColor={theme.interactiveTertiary}
-          />
-        </html.div>
-      )}
-    </>
+export function SettingsRow({
+  label,
+  value,
+  accessory,
+  ...row
+}: Omit<RowProps, "title" | "subtitle" | "meta" | "metaAlign" | "accessory"> &
+  RowAction & { label: string; value?: string; accessory?: SettingsAccessory }) {
+  return (
+    <Row
+      {...row}
+      title={label}
+      meta={
+        value === undefined ? undefined : (
+          <html.span style={[textStyles.content, textTones.secondary, styles.value]}>
+            {value}
+          </html.span>
+        )
+      }
+      accessory={accessory === undefined ? undefined : <Accessory kind={accessory} />}
+    />
   );
+}
 
-  if (href !== undefined) {
-    return (
-      <Link
-        href={href}
-        asChild
-        onPress={(event) => {
-          if (disabled || busy) event.preventDefault();
-        }}
-      >
-        <Pressable accessibilityRole="link" accessibilityState={{ disabled, busy }}>
-          <html.div style={style}>{content}</html.div>
-        </Pressable>
-      </Link>
-    );
-  }
+export function PickerRow({
+  title,
+  caption,
+  selected,
+  ...row
+}: Omit<RowProps, "title" | "subtitle" | "meta" | "metaAlign" | "accessory" | "height"> &
+  RowAction & { title: string; caption?: string; selected: boolean }) {
+  return (
+    <Row
+      {...row}
+      height="double"
+      title={title}
+      subtitle={caption}
+      accessory={<Accessory kind={selected ? "checked" : "unchecked"} />}
+    />
+  );
+}
 
-  if (onClick !== undefined) {
-    return (
-      <html.button
-        onClick={() => {
-          if (!busy) onClick();
-        }}
-        role={role}
-        aria-checked={checked}
-        disabled={disabled}
-        aria-disabled={disabled}
-        aria-busy={busy}
-        style={style}
-      >
-        {content}
-      </html.button>
-    );
-  }
-
-  return <html.div style={style}>{content}</html.div>;
+export function FormField({
+  label,
+  last = false,
+  children,
+}: {
+  label: string;
+  last?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <html.div style={styles.field}>
+      <html.div style={[styles.fieldBody, !last && styles.hairline]}>
+        <html.span style={[textStyles.meta, styles.start]}>{label}</html.span>
+        {children}
+      </html.div>
+    </html.div>
+  );
 }
 
 const styles = css.create({
-  group: {
+  section: {
     display: "flex",
     flexDirection: "column",
-    marginInline: list.groupMargin,
-    backgroundColor: tokens.surface,
+    alignSelf: "stretch",
+    gap: layout.controlGap,
+    paddingTop: layout.controlGap,
+    paddingBottom: layout.gutter,
+    paddingInline: layout.gutter,
+  },
+  header: { paddingTop: HEADER_TOP, paddingInline: lanes.plain.inset },
+  footer: { paddingInline: lanes.plain.inset },
+  error: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: layout.glyphLabelGap,
+  },
+  start: { textAlign: "start" },
+  card: {
+    display: "flex",
+    flexDirection: "column",
+    backgroundColor: tokens.groupedCard,
     borderRadius: radii.group,
     borderCurve: "continuous",
     overflow: "hidden",
   },
-  row: {
+  value: { flexShrink: 1, textAlign: "end", lineClamp: 1 },
+  field: { display: "flex", flexDirection: "column", paddingInlineStart: lanes.plain.inset },
+  fieldBody: {
     display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "stretch",
-    minHeight: controls.fillHeight - spacing.md * 2,
-    paddingInline: list.groupInset,
-    paddingBlock: spacing.md,
-    gap: spacing.md,
-    borderWidth: 0,
-    backgroundColor: { default: "transparent", ":active": tokens.fill },
-    fontFamily: "inherit",
-    fontSize: "inherit",
+    flexDirection: "column",
+    justifyContent: "center",
+    minHeight: rowHeights.double,
+    paddingBlock: layout.controlGap,
+    paddingInlineEnd: lanes.plain.inset,
   },
-  centered: { justifyContent: "center" },
-  chevron: { display: "flex", alignItems: "center", flexShrink: 0, marginInlineStart: "auto" },
-  disabled: { opacity: controls.disabledOpacity },
-  separator: {
-    height: controls.hairline,
-    backgroundColor: tokens.separator,
-    marginInlineStart: spacing.lg + list.tile + spacing.md,
-    marginInlineEnd: spacing.lg,
+  hairline: {
+    borderBottomWidth: layout.hairline,
+    borderBottomStyle: "solid",
+    borderBottomColor: tokens.divider,
   },
 });

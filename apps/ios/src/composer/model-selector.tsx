@@ -2,14 +2,28 @@ import type { Connection, ModelInfo, ModelRef } from "@nyte-ai/sdk";
 import { LegendList } from "@legendapp/list/react-native";
 import { SymbolView } from "expo-symbols";
 import { useRef, useState } from "react";
-import { Modal, Pressable, TextInput, View } from "react-native";
+import { Modal, Pressable, StyleSheet, TextInput, View } from "react-native";
 import type { TextInputInstance } from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
+import { Button } from "../ui/button.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
-import { GlassButton } from "../ui/glass-button.tsx";
+import { PickerRow } from "../ui/group.tsx";
+import { Gutter } from "../ui/layout.tsx";
+import { Lane } from "../ui/row.tsx";
+import { SheetHeader } from "../ui/sheet.tsx";
 import { useModelCatalog } from "./remote-models.ts";
-import { controls, radii, spacing, textStyles, tokens, typography, useTheme } from "../ui/theme.ts";
+import {
+  glyphs,
+  layout,
+  radii,
+  space,
+  textStyles,
+  textTones,
+  tokens,
+  typeScale,
+  useTheme,
+} from "../ui/theme.ts";
 import { Loader } from "../ui/loader.tsx";
 
 export function ModelPickerSheet({
@@ -102,182 +116,176 @@ function SheetBody({
 
   return (
     <View
-      style={{
-        flex: 1,
-        backgroundColor: theme.background,
-        paddingBottom: insets.bottom,
-      }}
+      style={[sheet.body, { backgroundColor: theme.groupedSheet, paddingBottom: insets.bottom }]}
     >
-      <html.div style={styles.sheet}>
-        <html.div style={styles.header}>
-          <html.h1 style={[textStyles.title, styles.heading]}>Choose model</html.h1>
-          <GlassButton label="Close model picker" systemImage="xmark" onPress={onClose} iconOnly />
+      <SheetHeader title="Choose Model" onClose={onClose} closeLabel="Close model picker" />
+      <Gutter>
+        <html.div style={styles.searchBar}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Focus model search"
+            onPress={() => searchRef.current?.focus()}
+          >
+            <html.div style={styles.searchField}>
+              <SymbolView
+                name="magnifyingglass"
+                size={glyphs.check}
+                weight="semibold"
+                tintColor={theme.secondaryLabel}
+              />
+              <TextInput
+                ref={searchRef}
+                accessibilityLabel="Search models"
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search models or providers"
+                placeholderTextColor={theme.secondaryLabel}
+                selectionColor={theme.link}
+                autoCorrect={false}
+                autoCapitalize="none"
+                clearButtonMode="while-editing"
+                returnKeyType="search"
+                style={[sheet.search, { color: theme.label }]}
+              />
+            </html.div>
+          </Pressable>
         </html.div>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Focus model search"
-          onPress={() => searchRef.current?.focus()}
-        >
-          <html.div style={styles.searchField}>
-            <SymbolView name="magnifyingglass" size={controls.iconSm} tintColor={theme.muted} />
-            <TextInput
-              ref={searchRef}
-              accessibilityLabel="Search models"
-              value={query}
-              onChangeText={setQuery}
-              placeholder="Search models or providers"
-              placeholderTextColor={theme.muted}
-              selectionColor={theme.accent}
-              autoCorrect={false}
-              autoCapitalize="none"
-              clearButtonMode="while-editing"
-              returnKeyType="search"
-              style={{
-                ...typography.body,
-                color: theme.foreground,
-                flexGrow: 1,
-                minHeight: controls.touchTarget,
-                padding: 0,
-              }}
-            />
-          </html.div>
-        </Pressable>
-        {modelError && (
-          <html.p role="alert" style={[textStyles.error, styles.notice]}>
+      </Gutter>
+      {modelError === undefined ? null : (
+        <Gutter start="inset" end="inset">
+          <html.p role="alert" style={[textStyles.meta, textTones.error, styles.line]}>
             {modelError}
           </html.p>
-        )}
-        {selectingModel && (
+        </Gutter>
+      )}
+      {selectingModel ? (
+        <Gutter start="inset" end="inset">
           <html.div style={styles.progress} aria-live="polite">
-            <Loader size={20} color={theme.muted} />
-            <html.span style={textStyles.caption}>Changing model…</html.span>
+            <Loader size={glyphs.status} color={theme.secondaryLabel} />
+            <html.span style={textStyles.meta}>Changing model…</html.span>
           </html.div>
-        )}
-        {catalog.kind === "loading" ? (
+        </Gutter>
+      ) : null}
+      {catalog.kind === "loading" ? (
+        <Gutter start="inset" end="inset">
           <html.div style={styles.progress}>
-            <Loader size={20} color={theme.muted} />
-            <html.span style={textStyles.caption}>Loading host models…</html.span>
+            <Loader size={glyphs.status} color={theme.secondaryLabel} />
+            <html.span style={textStyles.meta}>Loading host models…</html.span>
           </html.div>
-        ) : catalog.kind === "failed" ? (
+        </Gutter>
+      ) : catalog.kind === "failed" ? (
+        <Gutter>
           <html.div style={styles.failure}>
-            <html.p role="alert" style={textStyles.error}>
+            <html.p role="alert" style={[textStyles.content, textTones.error, styles.line]}>
               {catalog.message}
             </html.p>
-            <GlassButton label="Try Again" onPress={() => void refresh()} fill />
+            <Button label="Try Again" onPress={() => void refresh()} />
           </html.div>
-        ) : (
+        </Gutter>
+      ) : (
+        <Lane kind="plain">
           <LegendList
             data={matches}
             keyExtractor={(model) => JSON.stringify([model.ref.provider, model.ref.id])}
-            style={{ flex: 1 }}
+            style={sheet.list}
+            contentContainerStyle={sheet.content}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
-            renderItem={({ item }) => {
-              const chosen = item === selected;
-
-              return (
-                <html.button
-                  aria-label={`${item.name}, ${item.ref.provider}`}
-                  aria-pressed={chosen}
-                  disabled={selectingModel}
-                  onClick={() => void choose(item)}
-                  style={[styles.row, chosen && styles.selectedRow]}
+            renderItem={({ item, index }) => (
+              <Gutter>
+                <html.div
+                  style={[
+                    styles.card,
+                    index === 0 && styles.first,
+                    index === matches.length - 1 && styles.last,
+                  ]}
                 >
-                  <html.div style={styles.rowText}>
-                    <html.span style={textStyles.body}>{item.name}</html.span>
-                    <html.span style={[textStyles.caption, styles.modelName]}>
-                      {item.ref.provider} / {item.ref.id}
-                    </html.span>
-                  </html.div>
-                </html.button>
-              );
-            }}
+                  <PickerRow
+                    title={item.name}
+                    caption={`${item.ref.provider} / ${item.ref.id}`}
+                    selected={item === selected}
+                    label={`${item.name}, ${item.ref.provider}${item === selected ? ", selected" : ""}`}
+                    disabled={selectingModel}
+                    last={index === matches.length - 1}
+                    onPress={() => void choose(item)}
+                  />
+                </html.div>
+              </Gutter>
+            )}
             ListEmptyComponent={
-              <html.div style={styles.empty}>
-                <EmptyState
-                  title={models.length === 0 ? "No models available" : "No matching models"}
-                  description={
-                    models.length === 0
-                      ? "Enable a model on your Mac, then refresh."
-                      : "Try another name or provider."
-                  }
-                />
-              </html.div>
+              <EmptyState
+                title={models.length === 0 ? "No models available" : "No matching models"}
+                description={
+                  models.length === 0
+                    ? "Enable a model on your Mac, then refresh."
+                    : "Try another name or provider."
+                }
+              />
             }
           />
-        )}
-      </html.div>
+        </Lane>
+      )}
     </View>
   );
 }
 
+const sheet = StyleSheet.create({
+  body: { flex: 1, paddingTop: space.sheet },
+  search: {
+    ...typeScale.rowLabel,
+    flexGrow: 1,
+    flexShrink: 1,
+    minHeight: layout.target,
+    padding: 0,
+  },
+  list: { flex: 1 },
+  content: { paddingTop: space.control, paddingBottom: space.gutter },
+});
+
 const styles = css.create({
-  sheet: {
+  searchBar: {
     display: "flex",
     flexDirection: "column",
-    flexGrow: 1,
-    gap: spacing.sm,
-    backgroundColor: tokens.background,
+    paddingTop: space.hairline,
+    paddingBottom: space.slot,
   },
-  header: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    padding: spacing.gutter,
-    gap: spacing.md,
-  },
-  heading: { flexGrow: 1, margin: 0 },
   searchField: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
-    minHeight: controls.touchTarget,
-    borderRadius: radii.control,
-    backgroundColor: tokens.fill,
-    paddingInline: spacing.sm,
-    marginInline: spacing.gutter,
+    gap: layout.controlGap,
+    minHeight: layout.target,
+    paddingInline: layout.chipStart,
+    borderRadius: radii.bubble,
+    borderCurve: "continuous",
+    backgroundColor: tokens.translucentCard,
   },
-  empty: { paddingInline: spacing.gutter },
-  notice: { padding: spacing.gutter, margin: 0 },
+  line: { margin: 0, textAlign: "start" },
   progress: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
-    padding: spacing.gutter,
+    gap: layout.glyphLabelGap,
+    paddingBlock: space.control,
   },
   failure: {
     display: "flex",
     flexDirection: "column",
     alignItems: "stretch",
-    gap: spacing.md,
-    padding: spacing.gutter,
+    gap: space.slot,
+    paddingBlock: space.control,
   },
-  row: {
-    borderWidth: 2,
-    borderStyle: "solid",
-    borderColor: "transparent",
-    borderRadius: radii.control,
-    minHeight: controls.touchTarget,
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    marginInline: spacing.gutter,
-    marginBlock: spacing.xs,
-    paddingInline: spacing.md,
-    paddingBlock: spacing.sm,
-    backgroundColor: { default: "transparent", ":active": tokens.fill },
+  card: { display: "flex", flexDirection: "column", backgroundColor: tokens.groupedCard },
+  first: {
+    borderTopLeftRadius: radii.group,
+    borderTopRightRadius: radii.group,
+    borderCurve: "continuous",
+    overflow: "hidden",
   },
-  selectedRow: { borderColor: tokens.accent, backgroundColor: tokens.selection },
-  rowText: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    flexShrink: 1,
-    alignItems: "flex-start",
-    gap: spacing.xs,
+  last: {
+    borderBottomLeftRadius: radii.group,
+    borderBottomRightRadius: radii.group,
+    borderCurve: "continuous",
+    overflow: "hidden",
   },
-  modelName: { lineClamp: 1, textAlign: "start" },
 });

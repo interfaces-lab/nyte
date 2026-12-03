@@ -9,18 +9,37 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { LegendList } from "@legendapp/list/react-native";
-import { SymbolView } from "expo-symbols";
 import { css, html } from "react-strict-dom";
 import type { SessionId, ToolClass, ToolOutcome } from "@nyte-ai/sdk";
-import { toolStatus, toolTitle } from "@nyte-ai/plugin/client/presentation";
+import {
+  condensedCommand,
+  toolNoun,
+  toolStatus,
+  toolSubject,
+  toolTitle,
+  toolVerbs,
+} from "@nyte-ai/plugin/client/presentation";
 import type { ToolTense, ToolTone } from "@nyte-ai/plugin/client/presentation";
-import { controls, radii, spacing, textStyles, tokens, useTheme } from "../ui/theme.ts";
-import { GlassButton } from "../ui/glass-button.tsx";
+import { DiffStat } from "../ui/badge.tsx";
+import { Glyph, StateGlyph } from "../ui/glyph.tsx";
+import type { State } from "../ui/glyph.tsx";
+import { Gutter } from "../ui/layout.tsx";
+import { Accessory, Lane, Row } from "../ui/row.tsx";
+import { SheetHeader } from "../ui/sheet.tsx";
+import {
+  cardParts,
+  radii,
+  space,
+  textStyles,
+  textTones,
+  tokens,
+  typeScale,
+  useTheme,
+} from "../ui/theme.ts";
 import { delegateName } from "./delegate-names.ts";
 import { Markdown } from "./markdown.tsx";
 import type { ActivityPart, ChatRow } from "./transcript-rows.ts";
 import { useWholeToolState } from "./use-whole-tool-state.ts";
-import { Spinner } from "../ui/spinner.tsx";
 
 export function useActivitySheet(rows: readonly ChatRow[]) {
   const [selected, setSelected] = useState<Extract<ChatRow, { kind: "activity" }>>();
@@ -168,31 +187,20 @@ export function activitySummary(
   };
 }
 
-export function ActivityIcon({ tone }: { tone: ToolTone }) {
-  const theme = useTheme();
+const toneStates = {
+  running: "working",
+  attention: "needsYou",
+  success: "finished",
+  failure: "failed",
+} as const satisfies Record<Exclude<ToolTone, "stopped">, State>;
 
-  if (tone === "running") return <Spinner size={16} color={theme.muted} />;
+function ActivityIcon({ tone }: { tone: ToolTone }) {
+  if (tone === "stopped") return <Glyph name="stop.circle.fill" size="activity" tone="neutral" />;
 
-  return (
-    <SymbolView
-      name={
-        tone === "failure"
-          ? "exclamationmark.circle"
-          : tone === "attention"
-            ? "questionmark.circle"
-            : tone === "stopped"
-              ? "stop.circle"
-              : "checkmark.circle"
-      }
-      size={16}
-      tintColor={
-        tone === "failure" ? theme.danger : tone === "attention" ? theme.accent : theme.muted
-      }
-    />
-  );
+  return <StateGlyph state={toneStates[tone]} size="activity" />;
 }
 
-function Output({ text }: { text: string }) {
+function Output({ command, text }: { command: string | undefined; text: string | undefined }) {
   const theme = useTheme();
 
   return (
@@ -200,12 +208,16 @@ function Output({ text }: { text: string }) {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator
-        contentContainerStyle={{ padding: spacing.md }}
+        contentContainerStyle={{
+          paddingVertical: cardParts.insetBlock,
+          paddingHorizontal: space.slot,
+        }}
       >
-        <Text
-          selectable
-          style={{ fontFamily: "Menlo", fontSize: 13, lineHeight: 19, color: theme.foreground }}
-        >
+        <Text selectable style={{ ...typeScale.code, fontWeight: "400", color: theme.label }}>
+          {command === undefined ? null : (
+            <Text style={{ color: theme.secondaryLabel }}>{`$ ${command}`}</Text>
+          )}
+          {command !== undefined && text !== undefined ? "\n" : null}
           {text}
         </Text>
       </ScrollView>
@@ -234,71 +246,184 @@ function readOutput(outcome: ToolOutcome): string | undefined {
   }
 }
 
+function Heading({
+  toolClass,
+  tense,
+  running,
+  names,
+}: {
+  toolClass: ToolClass;
+  tense: ToolTense;
+  running: boolean;
+  names: ReadonlyMap<SessionId, string>;
+}) {
+  const role = running || toolClass.kind === "delegate" ? textStyles.rowTitle : textStyles.rowLabel;
+
+  if (toolClass.kind === "delegate" || toolClass.kind === "custom") {
+    return (
+      <html.span style={[role, styles.clamp]}>
+        {toolClass.kind === "delegate"
+          ? toolTitle(toolClass, tense, delegateName(toolClass, names))
+          : toolTitle(toolClass, tense)}
+      </html.span>
+    );
+  }
+
+  const verb = tense === "none" ? undefined : toolVerbs(toolClass)[tense];
+  const noun = tense === "none" ? toolNoun(toolClass) : undefined;
+  const subject = toolSubject(toolClass);
+
+  return (
+    <html.span style={[role, styles.clamp]}>
+      {verb === undefined ? null : `${verb} `}
+      {subject === undefined ? null : (
+        <html.span style={[textStyles.mono, styles.plain]}>
+          {toolClass.kind === "shell" ? condensedCommand(subject, undefined) : subject}
+        </html.span>
+      )}
+      {noun === undefined ? null : ` ${noun}`}
+    </html.span>
+  );
+}
+
 type Destination = { kind: "file"; path: string } | { kind: "session"; id: SessionId };
 
-function ActivityDetail({
+function ActivityItem({
   part,
   session,
   open,
+  last,
   delegateNames,
   onOpen,
 }: {
   part: ActivityPart;
   session: SessionId;
   open: boolean;
+  last: boolean;
   delegateNames: ReadonlyMap<SessionId, string>;
   onOpen: (destination: Destination) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const state = activityState(part, delegateNames);
   const tool = useWholeToolState(session, part.kind === "tool" ? part : undefined, open);
+  const status = part.kind === "tool" ? toolStatus(part) : undefined;
   const progress = tool?.phase === "running" ? tool.progress?.text : undefined;
-  const output = tool?.phase === "settled" ? readOutput(tool.outcome) : undefined;
+  const settled = tool?.phase === "settled" ? readOutput(tool.outcome) : undefined;
+  const output = settled === "" ? undefined : settled;
+  const shell = tool?.class.kind === "shell" ? tool.class : undefined;
+  const prose = tool?.class.kind === "custom" || tool?.class.kind === "delegate";
+  const child = tool?.class.kind === "delegate" ? tool.class.child : null;
 
-  const file =
+  const changes =
     tool?.phase === "settled" && tool.changes !== null && tool.class.kind === "edit"
       ? { path: tool.class.path, added: tool.changes.added, removed: tool.changes.removed }
       : undefined;
 
-  const prose = tool?.class.kind === "custom" || tool?.class.kind === "delegate";
-  const child = tool?.class.kind === "delegate" ? tool.class.child : null;
+  const destination: Destination | undefined =
+    changes !== undefined
+      ? { kind: "file", path: changes.path }
+      : child === null
+        ? undefined
+        : { kind: "session", id: child };
+
+  const shownOutput =
+    shell !== undefined ||
+    tool?.class.kind === "custom" ||
+    state.tone === "failure" ||
+    state.tone === "attention";
+
+  const hidden = output !== undefined && !shownOutput && destination === undefined;
+  const revealed = output !== undefined && (shownOutput || (hidden && expanded));
+  const shownProgress = progress === undefined || progress === "" ? undefined : progress;
+  const terminal = shell !== undefined || shownProgress !== undefined || (revealed && !prose);
+
+  const body =
+    part.kind === "thinking" ? (
+      <Markdown text={part.text} streaming={part.streaming} />
+    ) : (
+      <>
+        {terminal ? (
+          <Output
+            command={shell?.command}
+            text={shownProgress ?? (revealed && !prose ? output : undefined)}
+          />
+        ) : null}
+        {revealed && prose ? <Markdown text={output} /> : null}
+      </>
+    );
+
+  const hasBody = part.kind === "thinking" ? part.text !== "" : terminal || (revealed && prose);
+
+  const subtitleWords = [
+    tool?.class.kind === "delegate" ? "Subagent" : undefined,
+    shell?.description,
+    status?.word,
+  ].filter((word) => word !== undefined);
+
+  const subtitle =
+    changes !== undefined && status?.word === undefined ? (
+      <DiffStat added={changes.added} removed={changes.removed} />
+    ) : subtitleWords.length === 0 ? undefined : (
+      <html.span
+        style={[
+          textStyles.meta,
+          styles.clamp,
+          state.tone === "failure" && textTones.error,
+          state.tone === "attention" && textTones.needsYou,
+        ]}
+      >
+        {subtitleWords.join(" · ")}
+      </html.span>
+    );
+
+  const title =
+    tool === undefined ? (
+      <html.span
+        style={[state.tone === "running" ? textStyles.rowTitle : textStyles.rowLabel, styles.clamp]}
+      >
+        {state.title}
+      </html.span>
+    ) : (
+      <Heading
+        toolClass={tool.class}
+        tense={status?.tense ?? "none"}
+        running={state.tone === "running"}
+        names={delegateNames}
+      />
+    );
+
+  const common = {
+    leading: <ActivityIcon tone={state.tone} />,
+    title,
+    subtitle,
+    height: "detail" as const,
+    last: last || hasBody,
+  };
 
   return (
-    <html.div style={styles.detail}>
-      <html.div style={styles.detailHeader}>
-        <ActivityIcon tone={state.tone} />
-        <html.span
-          style={[
-            textStyles.headline,
-            styles.detailTitle,
-            state.tone === "failure" && styles.failed,
-          ]}
-        >
-          {state.title}
-        </html.span>
-      </html.div>
-      {tool?.class.kind === "shell" ? <Output text={`$ ${tool.class.command}`} /> : null}
-      {part.kind === "thinking" ? <Markdown text={part.text} streaming={part.streaming} /> : null}
-      {progress === undefined || progress === "" ? null : <Output text={progress} />}
-      {output === undefined || output === "" ? null : prose ? (
-        <Markdown text={output} />
+    <>
+      {destination !== undefined ? (
+        <Row
+          {...common}
+          accessory={<Accessory kind="push" />}
+          label={`${state.title}. ${destination.kind === "file" ? "View changes" : "Open conversation"}`}
+          onPress={() => onOpen(destination)}
+        />
+      ) : hidden ? (
+        <Row
+          {...common}
+          label={`${state.title}. ${expanded ? "Hide output" : "Show output"}`}
+          onPress={() => setExpanded(!expanded)}
+        />
       ) : (
-        <Output text={output} />
+        <Row {...common} label={state.title} />
       )}
-      {file === undefined ? null : (
-        <GlassButton
-          label={`View changes · +${file.added} −${file.removed}`}
-          systemImage="doc.text.fill"
-          onPress={() => onOpen({ kind: "file", path: file.path })}
-        />
-      )}
-      {child === null ? null : (
-        <GlassButton
-          label="Open Conversation"
-          systemImage="bubble.left.and.bubble.right.fill"
-          onPress={() => onOpen({ kind: "session", id: child })}
-        />
-      )}
-    </html.div>
+      {hasBody ? (
+        <Gutter start="column" end="inset">
+          <html.div style={styles.body}>{body}</html.div>
+        </Gutter>
+      ) : null}
+    </>
   );
 }
 
@@ -339,45 +464,43 @@ export function ToolActivitySheet({
       >
         <Group
           modifiers={[
-            presentationDetents(["medium", "large"]),
+            presentationDetents(["large"]),
             presentationDragIndicator("visible"),
-            presentationBackground(theme.canvas),
+            presentationBackground(theme.elevated),
           ]}
         >
           <RNHostView>
             <SafeAreaProvider>
-              <SafeAreaView edges={["bottom"]} style={{ flex: 1, backgroundColor: theme.canvas }}>
-                <html.div style={styles.header}>
-                  <html.h1 style={[textStyles.title, styles.heading]}>Activity</html.h1>
-                  <GlassButton
-                    label="Close activity"
-                    systemImage="xmark"
-                    iconOnly
-                    onPress={onClose}
+              <SafeAreaView edges={["bottom"]} style={{ flex: 1, backgroundColor: theme.elevated }}>
+                <SheetHeader title="Activity" onClose={onClose} closeLabel="Close activity" />
+                <Lane kind="sheet">
+                  <LegendList
+                    data={parts}
+                    extraData={open}
+                    keyExtractor={(part) => part.id}
+                    getItemType={(part) => part.kind}
+                    estimatedItemSize={56}
+                    recycleItems={false}
+                    style={{ flex: 1 }}
+                    contentContainerStyle={{
+                      paddingTop: space.control,
+                      paddingBottom: space.turn,
+                    }}
+                    renderItem={({ item, index }) => (
+                      <ActivityItem
+                        part={item}
+                        session={session}
+                        open={open}
+                        last={index === parts.length - 1}
+                        delegateNames={delegateNames}
+                        onOpen={(destination) => {
+                          setPending(destination);
+                          onClose();
+                        }}
+                      />
+                    )}
                   />
-                </html.div>
-                <LegendList
-                  data={parts}
-                  extraData={open}
-                  keyExtractor={(part) => part.id}
-                  getItemType={(part) => part.kind}
-                  estimatedItemSize={180}
-                  recycleItems={false}
-                  style={{ flex: 1 }}
-                  contentContainerStyle={{ paddingBottom: spacing.xl }}
-                  renderItem={({ item }) => (
-                    <ActivityDetail
-                      part={item}
-                      session={session}
-                      open={open}
-                      delegateNames={delegateNames}
-                      onOpen={(destination) => {
-                        setPending(destination);
-                        onClose();
-                      }}
-                    />
-                  )}
-                />
+                </Lane>
               </SafeAreaView>
             </SafeAreaProvider>
           </RNHostView>
@@ -388,30 +511,18 @@ export function ToolActivitySheet({
 }
 
 const styles = css.create({
-  header: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.md,
-    padding: spacing.lg,
-  },
-  heading: { margin: 0 },
-  detail: {
+  clamp: { lineClamp: 1, textAlign: "start" },
+  plain: { fontWeight: 400 },
+  body: {
     display: "flex",
     flexDirection: "column",
-    gap: spacing.md,
-    padding: spacing.lg,
-    borderBottomWidth: controls.hairline,
-    borderBottomStyle: "solid",
-    borderBottomColor: tokens.separator,
+    gap: space.control,
+    paddingBottom: space.slot,
   },
-  detailHeader: { display: "flex", flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  detailTitle: { flex: 1 },
-  failed: { color: tokens.danger },
   output: {
-    borderRadius: radii.control,
-    backgroundColor: tokens.incomingBubble,
+    borderRadius: radii.code,
+    borderCurve: "continuous",
+    backgroundColor: tokens.opaqueCard,
     overflow: "hidden",
   },
 });

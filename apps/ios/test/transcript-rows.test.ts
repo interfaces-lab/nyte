@@ -5,7 +5,7 @@ import type { PartDefinition, PartState } from "@nyte-ai/plugin/client";
 import { asId, asSeq } from "@nyte-ai/schema";
 import type { Execution, Message, SessionInfo, SessionView, TurnInfo } from "@nyte-ai/sdk";
 import { describe, expect, it } from "vitest";
-import { conversationRows, runStatusLabel } from "../src/chat/transcript-rows.ts";
+import { conversationRows, runLine } from "../src/chat/transcript-rows.ts";
 import { chatMark } from "../src/chat/view-helpers.ts";
 
 type PartMessage = Extract<Message, { readonly kind: "part" }>;
@@ -138,7 +138,8 @@ describe("conversationRows", () => {
       }),
     );
 
-    expect(rows.slice(0, 3)).toEqual([
+    expect(rows.slice(0, 4)).toEqual([
+      { kind: "time", id: "time:prompt-1", at: 0 },
       {
         kind: "user",
         id: "submission:prompt-1",
@@ -151,7 +152,7 @@ describe("conversationRows", () => {
     ]);
   });
 
-  it("keeps a live run's joining steer in the transcript and draws its queue after it, before the run's status", () => {
+  it("keeps a live run's joining steer in the transcript and draws its queue after it, before the run's status line", () => {
     const execution: Execution = {
       kind: "live",
       run: {
@@ -193,6 +194,7 @@ describe("conversationRows", () => {
     );
 
     expect(rows).toEqual([
+      { kind: "time", id: "time:prompt-1", at: 0 },
       {
         kind: "user",
         id: "submission:prompt-1",
@@ -214,7 +216,7 @@ describe("conversationRows", () => {
         content: "Then update the docs.",
         delivery: { kind: "queued" },
       },
-      { kind: "status", id: "status:run-1", execution },
+      { kind: "activity", id: "run:turn-1", parts: [], run: { kind: "live", execution } },
     ]);
   });
 
@@ -258,7 +260,7 @@ describe("conversationRows", () => {
 });
 
 describe("a chat's mark on the phone", () => {
-  const delegating: Execution = {
+  const delegating: Exclude<Execution, { kind: "idle" }> = {
     kind: "waiting",
     run: {
       id: run,
@@ -296,28 +298,28 @@ describe("a chat's mark on the phone", () => {
   }
 
   it.each<[string, SessionInfo | undefined, string, string]>([
-    [
-      "a run waiting on a subagent that asks needs attention",
-      row(1),
-      "waiting",
-      "Waiting for your answer",
-    ],
+    ["a run waiting on a subagent that asks needs attention", row(1), "waiting", "Needs an answer"],
     [
       "a run waiting on a subagent that works is working",
       row(0),
       "working",
-      "Waiting for a subagent",
+      "Working · Waiting for a subagent",
     ],
     [
       "before the chat's row is read, its own run decides",
       undefined,
       "working",
-      "Waiting for a subagent",
+      "Working · Waiting for a subagent",
     ],
   ])("%s", (_name, info, mark, label) => {
+    const line = runLine(
+      { kind: "live", execution: delegating },
+      { mark: chatMark(info, delegating), asking: true, activity: undefined },
+    );
+
     expect([
       chatMark(info, delegating),
-      runStatusLabel(delegating, chatMark(info, delegating)),
+      [line.lead, line.detail].filter(Boolean).join(" · "),
     ]).toEqual([mark, label]);
   });
 });

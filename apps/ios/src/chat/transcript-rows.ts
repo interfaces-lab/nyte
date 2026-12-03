@@ -3,15 +3,17 @@ import type { CanvasState } from "@nyte-ai/plugin/canvas/schema";
 import { branchSummary, compaction, isPart, text, thinking, tool } from "@nyte-ai/plugin/client";
 import type {
   Execution,
-  Failure,
   Message,
   PartId,
   PartStatus,
+  SessionId,
+  ToolClass,
   ToolPartState,
   TurnId,
   UserContent,
 } from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
+import { failureNotice, formatWholeDuration } from "@nyte-ai/plugin/client/presentation";
 import type { TaskState } from "@nyte-ai/plugin/client/presentation";
 
 export type ActivityPart =
@@ -25,7 +27,23 @@ export type ActivityPart =
     }
   | { kind: "thinking"; id: string; text: string; streaming: boolean };
 
+export type ToolActivity = Extract<ActivityPart, { kind: "tool" }>;
+
 type UserMessage = Extract<Message, { kind: "user" }>;
+
+type Turn = HeadView["turns"][number];
+
+export type WorkSummary = Turn["summary"];
+
+export type RunPhase =
+  | { kind: "live"; execution: Exclude<Execution, { kind: "idle" }> }
+  | {
+      kind: "ended";
+      end: Extract<Turn["state"], { kind: "ended" }>["end"];
+      elapsed: number;
+      summary: WorkSummary;
+    }
+  | { kind: "settled" };
 
 export type UserDelivery =
   | { kind: "sent" }
@@ -42,6 +60,7 @@ export type ChatRow =
       content: UserContent;
       delivery: UserDelivery;
     }
+  | { kind: "time"; id: string; at: number }
   | { kind: "assistant"; id: string; text: string; streaming: boolean }
   | {
       kind: "canvas";
@@ -54,13 +73,18 @@ export type ChatRow =
       heights?: CanvasState["heights"];
       error: string | null;
     }
-  | { kind: "activity"; id: string; parts: readonly ActivityPart[] }
-  | { kind: "status"; id: string; execution: Exclude<Execution, { kind: "idle" }> }
-  | { kind: "failure"; id: string; failure: Failure }
+  | {
+      kind: "subagent";
+      id: string;
+      child: SessionId;
+      delegate: Extract<ToolClass, { kind: "delegate" }>;
+      tool: ToolActivity;
+    }
+  | { kind: "activity"; id: string; parts: readonly ActivityPart[]; run: RunPhase }
   | { kind: "summary"; id: string; text: string }
   | { kind: "marker"; id: string; text: string };
 
-const STOPPED: Failure = { class: "aborted", message: "" };
+const TIMESTAMP_GAP = 15 * 60_000;
 
 const rowsOf = new WeakMap<Message, ChatRow>();
 
@@ -153,47 +177,77 @@ function activityPart(message: Message): ActivityPart | undefined {
   return undefined;
 }
 
-export function runStatusLabel(
-  execution: Extract<ChatRow, { kind: "status" }>["execution"],
-  mark: TaskState,
-): string {
-  if (execution.kind === "live") {
-    return execution.stopping
-      ? "Stopping…"
-      : execution.phase === "responding"
-        ? "Replying…"
-        : "Using tools…";
+function subagentRow(step: ActivityPart): Extract<ChatRow, { kind: "subagent" }> | undefined {
+  if (step.kind !== "tool") return undefined;
+  const delegate = step.state.class;
+
+  if (delegate.kind !== "delegate" || delegate.child === null) return undefined;
+
+  if (delegate.role !== "task" && delegate.role !== "create") return undefined;
+
+  return {
+    kind: "subagent",
+    id: `subagent:${step.id}`,
+    child: delegate.child,
+    delegate,
+    tool: step,
+  };
+}
+
+function settledRun(info: Turn | undefined, parts: readonly ActivityPart[]): RunPhase | undefined {
+  if (info?.state.kind === "ended" && (info.run !== null || parts.length > 0)) {
+    return {
+      kind: "ended",
+      end: info.state.end,
+      elapsed: (info.endedAt ?? info.startedAt) - info.startedAt,
+      summary: info.summary,
+    };
   }
 
-  if (execution.kind === "retrying") return `${execution.reason}. Retrying…`;
-
-  if (execution.on.kind === "part" || mark === "waiting") return "Waiting for your answer";
-
-  return execution.on.kind === "run" ? "Waiting for a subagent" : "Waiting for background work";
+  return parts.length === 0 ? undefined : { kind: "settled" };
 }
 
 export function conversationRows(view: HeadView): ChatRow[] {
-  const ends = new Map(view.turns.map((turn) => [turn.id, turn.state]));
+  const turns = new Map(view.turns.map((turn) => [turn.id, turn]));
+  const execution = view.execution;
+  const liveRun = execution.kind === "idle" ? undefined : execution.run.id;
   const rows: ChatRow[] = [];
-  let group: ActivityPart[] | undefined;
+  const children = new Set<SessionId>();
+  let parts: ActivityPart[] = [];
   let turn: TurnId | undefined;
+  let live: { id: string; parts: readonly ActivityPart[] } | undefined;
+  let prompted: number | undefined;
+
+  const stamp = (message: UserMessage) => {
+    const previous = prompted;
+    prompted = message.at;
+
+    if (previous !== undefined && message.at - previous < TIMESTAMP_GAP) return;
+    rows.push({ kind: "time", id: `time:${message.id}`, at: message.at });
+  };
 
   const closeTurn = () => {
-    const state = turn === undefined ? undefined : ends.get(turn);
+    if (turn === undefined) return;
+    const info = turns.get(turn);
+    const id = `run:${turn}`;
 
-    if (state?.kind === "ended" && state.end.kind !== "completed") {
-      rows.push({
-        kind: "failure",
-        id: `failure:${String(turn)}`,
-        failure: state.end.kind === "failed" ? state.end.failure : STOPPED,
-      });
+    if (liveRun !== undefined && info?.run === liveRun) {
+      live = { id, parts };
+
+      return;
     }
+
+    const run = settledRun(info, parts);
+
+    if (run !== undefined) rows.push({ kind: "activity", id, parts, run });
   };
 
   const lead = view.leadingPrompt;
-  const leadRow = lead === null ? undefined : messageRow(lead);
 
   if (lead !== null) {
+    const leadRow = messageRow(lead);
+    stamp(lead);
+
     if (leadRow !== undefined) rows.push(leadRow);
     rows.push({ kind: "marker", id: `earlier:${lead.turn}`, text: "Earlier steps not shown" });
     turn = lead.turn;
@@ -203,22 +257,24 @@ export function conversationRows(view: HeadView): ChatRow[] {
     if (message.turn !== turn) {
       closeTurn();
       turn = message.turn;
-      group = undefined;
+      parts = [];
     }
 
     const step = activityPart(message);
 
     if (step !== undefined) {
-      if (group === undefined) {
-        group = [];
-        rows.push({ kind: "activity", id: `activity:${message.id}`, parts: group });
+      parts.push(step);
+      const card = subagentRow(step);
+
+      if (card !== undefined && !children.has(card.child)) {
+        children.add(card.child);
+        rows.push(card);
       }
 
-      group.push(step);
       continue;
     }
 
-    group = undefined;
+    if (message.kind === "user") stamp(message);
     const row = messageRow(message);
 
     if (row !== undefined) rows.push(row);
@@ -227,13 +283,104 @@ export function conversationRows(view: HeadView): ChatRow[] {
   closeTurn();
   rows.push(...view.queue.flatMap((message) => messageRow(message) ?? []));
 
-  if (view.execution.kind !== "idle") {
+  if (execution.kind !== "idle") {
     rows.push({
-      kind: "status",
-      id: `status:${view.execution.run.id}`,
-      execution: view.execution,
+      kind: "activity",
+      id: live?.id ?? `run:${execution.run.id}`,
+      parts: live?.parts ?? [],
+      run: { kind: "live", execution },
     });
   }
 
   return rows;
+}
+
+export type RunTone = "working" | "retrying" | "needsYou" | "done" | "stopped" | "failed";
+
+export interface RunLine {
+  tone: RunTone;
+  lead: string;
+  detail: string | undefined;
+  note: string | undefined;
+}
+
+export function runLine(
+  run: RunPhase,
+  { mark, asking, activity }: { mark: TaskState; asking: boolean; activity: string | undefined },
+): RunLine {
+  if (run.kind === "settled") return line("done", activity ?? "Activity");
+
+  if (run.kind === "ended") return endedLine(run);
+  const execution = run.execution;
+
+  if (execution.kind === "live") {
+    return line("working", "Working", execution.stopping ? "Stopping…" : activity);
+  }
+
+  if (execution.kind === "retrying") return line("retrying", "Retrying", execution.reason);
+
+  if (execution.on.kind === "part" || mark === "waiting") {
+    return line("needsYou", asking ? "Needs an answer" : "Needs approval");
+  }
+
+  return line(
+    "working",
+    "Working",
+    execution.on.kind === "run" ? "Waiting for a subagent" : "Waiting for background work",
+  );
+}
+
+function endedLine(run: Extract<RunPhase, { kind: "ended" }>): RunLine {
+  const unfinished = run.summary.stopped;
+
+  const stopped = line(
+    "stopped",
+    "Stopped",
+    unfinished === 0 ? undefined : `${count(unfinished, "tool")} didn't finish`,
+  );
+
+  switch (run.end.kind) {
+    case "completed":
+      return line("done", `Worked ${formatWholeDuration(run.elapsed)}`, workSummary(run.summary));
+    case "stopped":
+      return stopped;
+    case "failed": {
+      if (run.end.failure.class === "aborted") return stopped;
+      const notice = failureNotice(run.end.failure);
+
+      return line(
+        "failed",
+        "Failed",
+        notice.text,
+        notice.recovery === undefined ? "Reply to retry" : undefined,
+      );
+    }
+    default: {
+      const exhaustive: never = run.end;
+
+      return exhaustive;
+    }
+  }
+}
+
+function line(tone: RunTone, lead: string, detail?: string, note?: string): RunLine {
+  return { tone, lead, detail, note };
+}
+
+function workSummary(summary: WorkSummary): string | undefined {
+  const work = summary.byClass;
+  const files = new Set([...work.read.paths, ...work.edit.paths]).size;
+
+  const parts = [
+    files === 0 ? undefined : count(files, "file"),
+    work.shell.count === 0 ? undefined : count(work.shell.count, "command"),
+    work.delegate.count === 0 ? undefined : count(work.delegate.count, "agent action"),
+    work.custom.count === 0 ? undefined : count(work.custom.count, "other action"),
+  ].filter((part) => part !== undefined);
+
+  return parts.length === 0 ? undefined : parts.join(", ");
+}
+
+function count(n: number, noun: string): string {
+  return `${String(n)} ${noun}${n === 1 ? "" : "s"}`;
 }

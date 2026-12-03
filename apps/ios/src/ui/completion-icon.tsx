@@ -2,12 +2,11 @@ import { useColorScheme } from "react-native";
 import { SvgXml } from "react-native-svg";
 import { platformColors } from "@nyte-ai/ui/platform-colors";
 import completionIcons from "../../build/completion-icons.json";
-import { controls } from "./theme.ts";
+import { glyphs } from "./theme.ts";
 
-type CompletionIconProps = (
+type CompletionIconProps =
   | { readonly kind: "file"; readonly path: string }
-  | { readonly kind: "command" | "skill" }
-) & { readonly size?: number };
+  | { readonly kind: "command" | "skill" };
 
 export function CompletionIcon(props: CompletionIconProps) {
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
@@ -17,8 +16,8 @@ export function CompletionIcon(props: CompletionIconProps) {
     <SvgXml
       xml={completionIcons[kind]}
       color={platformColors[scheme].contentSecondary}
-      width={props.size ?? controls.icon}
-      height={props.size ?? controls.icon}
+      width={glyphs.row}
+      height={glyphs.row}
       accessible={false}
       pointerEvents="none"
     />

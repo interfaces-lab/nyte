@@ -34,16 +34,13 @@ export function inProgress(session: SessionInfo): boolean {
   return mark === "working" || mark === "retrying";
 }
 
-export function needsAttention(session: SessionInfo): boolean {
-  return needsInput(session) || hasFailed(session);
+/** The Inbox's one rule for an active chat: anything but done, so working, retrying, working in the background, waiting on the person, or failed. */
+export function unsettled(session: SessionInfo): boolean {
+  return sessionMark(session) !== "done";
 }
 
 export function needsInput(session: SessionInfo): boolean {
   return sessionMark(session) === "waiting";
-}
-
-export function hasFailed(session: SessionInfo): boolean {
-  return sessionMark(session) === "failed";
 }
 
 export interface ProjectGroup {
@@ -90,8 +87,14 @@ export function formatActivity(at: number, now: number): string {
   return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-export function useSessionList(client: ClientConnection, search = "") {
+/** `visible` is what the screen shows of the loaded sessions; Show more pages on until it shows more or the host has no more. */
+export function useSessionList(
+  client: ClientConnection,
+  search: string,
+  visible: (session: SessionInfo) => boolean,
+) {
   const [limit, setLimit] = useState(PAGE);
+  const [seeking, setSeeking] = useState<number>();
   const needle = search.trim();
 
   const listed = useSessions(
@@ -133,11 +136,22 @@ export function useSessionList(client: ClientConnection, search = "") {
           ? { kind: "failed", message: describeHostError(failure, newerHost) }
           : { kind: "loading" };
 
-  const more = () => setLimit((previous) => previous + PAGE);
+  const loading = current === undefined && rows !== undefined;
+  const found = list.kind === "ready" ? list.sessions.filter(visible).length : 0;
+
+  if (seeking !== undefined && list.kind === "ready" && !loading) {
+    if (found > seeking || list.next === undefined) setSeeking(undefined);
+    else setLimit(list.next);
+  }
+
+  const more = () => {
+    setSeeking(found);
+    setLimit((previous) => previous + PAGE);
+  };
 
   return {
     list,
-    busy: current === undefined && rows !== undefined,
+    busy: loading || seeking !== undefined,
     error: rows === undefined ? undefined : health,
     updated: rows === undefined ? undefined : updatedLabel(listed?.freshness),
     refresh: () => client.retry(),

@@ -1,33 +1,75 @@
 import type { ReactNode } from "react";
 import { css, html } from "react-strict-dom";
-import { radii, spacing, tokens } from "../ui/theme.ts";
+import { StateGlyph } from "../ui/glyph.tsx";
+import { radii, space, textStyles, textTones, tokens, transcript, typeScale } from "../ui/theme.ts";
 
-export function Bubble({
-  children,
-  variant,
-}: {
-  children: ReactNode;
-  variant: "incoming" | "outgoing";
-}) {
+export function HumanBubble({ pending, children }: { pending: boolean; children: ReactNode }) {
+  return <html.div style={[styles.human, pending && styles.pending]}>{children}</html.div>;
+}
+
+export function AssistantBlock({ children }: { children: ReactNode }) {
+  return <html.div style={styles.assistant}>{children}</html.div>;
+}
+
+export function ErrorBlock({ title, detail }: { title: string; detail?: string }) {
   return (
-    <html.div style={[styles.bubble, variant === "outgoing" ? styles.outgoing : styles.incoming]}>
-      {children}
+    <html.div role="alert" style={styles.error}>
+      <html.div style={styles.errorGlyph}>
+        <StateGlyph state="failed" size="status" />
+      </html.div>
+      <html.div style={styles.errorText}>
+        <html.span style={[textStyles.content, textTones.error]}>{title}</html.span>
+        {detail === undefined ? null : <html.span style={textStyles.meta}>{detail}</html.span>}
+      </html.div>
     </html.div>
   );
 }
 
 const styles = css.create({
-  bubble: {
+  human: {
     display: "flex",
     flexDirection: "column",
-    gap: spacing.sm,
-  },
-  outgoing: {
-    backgroundColor: tokens.outgoingBubble,
+    gap: space.control,
+    backgroundColor: tokens.humanBubble,
     borderRadius: radii.bubble,
-    borderBottomRightRadius: 7,
-    paddingInline: 14,
-    paddingBlock: 10,
+    borderCurve: "continuous",
+    paddingBlock: transcript.bubbleBlock,
+    paddingInline: space.gutter,
   },
-  incoming: { paddingInline: 0, paddingBlock: spacing.xs },
+  pending: { opacity: transcript.pendingOpacity },
+  assistant: {
+    display: "flex",
+    flexDirection: "column",
+    alignSelf: "stretch",
+    backgroundColor: tokens.assistantFill,
+    borderRadius: radii.bubble,
+    borderCurve: "continuous",
+    paddingBlock: space.slot,
+    paddingInline: space.gutter,
+  },
+  error: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: space.control,
+    backgroundColor: tokens.errorFill,
+    borderRadius: radii.bubble,
+    borderCurve: "continuous",
+    paddingBlock: space.slot,
+    paddingInline: space.gutter,
+  },
+  errorGlyph: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    height: typeScale.content.lineHeight,
+  },
+  errorText: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    gap: space.hairline,
+  },
 });

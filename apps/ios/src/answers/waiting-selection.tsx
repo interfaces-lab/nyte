@@ -4,9 +4,23 @@ import { useId, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { TextInput } from "react-native";
 import { css, html } from "react-strict-dom";
-import { GlassButton } from "../ui/glass-button.tsx";
+import { SymbolView } from "expo-symbols";
 import type { OpenQuestion } from "../chat/view-helpers.ts";
-import { controls, useTheme, radii, spacing, textStyles, tokens, typography } from "../ui/theme.ts";
+import { Button } from "../ui/button.tsx";
+import { Gutter } from "../ui/layout.tsx";
+import {
+  cardParts,
+  glyphs,
+  layout,
+  radii,
+  space,
+  states,
+  textStyles,
+  textTones,
+  tokens,
+  typeScale,
+  useTheme,
+} from "../ui/theme.ts";
 
 interface WaitingSelectionProps {
   question: OpenQuestion;
@@ -50,7 +64,8 @@ function SelectionForm({ question, origin, onReply }: WaitingSelectionProps): Re
 
   const item = question.questions[index];
   const draft = drafts[index];
-  const last = index === question.questions.length - 1;
+  const steps = question.questions.length;
+  const last = index === steps - 1;
 
   const submit = async (): Promise<void> => {
     if (blocked || sending.current) return;
@@ -124,22 +139,26 @@ function SelectionForm({ question, origin, onReply }: WaitingSelectionProps): Re
   };
 
   return (
-    <html.div style={styles.wrap}>
+    <Gutter end="answer">
       <html.div aria-labelledby={titleId} style={styles.card}>
-        <html.div style={styles.header}>
-          <html.span style={textStyles.secondary}>
-            {origin === undefined ? item.header : `${origin} is asking · ${item.header}`}
-          </html.span>
-          {question.questions.length > 1 && (
-            <html.span style={textStyles.secondary}>
-              {index + 1} of {question.questions.length}
+        <html.div style={styles.heading}>
+          <html.div style={styles.asker}>
+            <html.span style={[textStyles.meta, styles.grow]}>
+              {origin === undefined ? item.header : `${origin} asks`}
             </html.span>
-          )}
+            {steps > 1 ? (
+              <html.span style={textStyles.meta}>
+                {index + 1} of {steps}
+              </html.span>
+            ) : null}
+          </html.div>
+          <html.h2 id={titleId} style={[textStyles.title, styles.flush]}>
+            {item.question}
+          </html.h2>
+          {item.multiple ? (
+            <html.p style={[textStyles.meta, styles.flush]}>Choose any that apply.</html.p>
+          ) : null}
         </html.div>
-        <html.h2 id={titleId} style={[textStyles.headline, styles.title]}>
-          {item.question}
-        </html.h2>
-        {item.multiple && <html.p style={textStyles.secondary}>Choose any that apply.</html.p>}
         <html.div
           role={item.multiple ? "group" : "radiogroup"}
           aria-labelledby={titleId}
@@ -174,130 +193,148 @@ function SelectionForm({ question, origin, onReply }: WaitingSelectionProps): Re
                     }),
                   );
                 }}
-                style={[styles.choice, chosen && styles.selected, blocked && styles.disabled]}
+                style={[styles.choice, chosen && styles.chosen, blocked && styles.disabled]}
               >
                 <html.div style={styles.choiceText}>
-                  <html.span style={textStyles.body}>{option.label}</html.span>
-                  <html.span style={textStyles.secondary}>{option.description}</html.span>
+                  <html.span style={textStyles.content}>{option.label}</html.span>
+                  {option.description === "" ? null : (
+                    <html.span style={textStyles.meta}>{option.description}</html.span>
+                  )}
                 </html.div>
+                {chosen ? (
+                  <SymbolView
+                    name="checkmark.circle.fill"
+                    size={glyphs.status}
+                    tintColor={theme.strongAction}
+                  />
+                ) : null}
               </html.button>
             );
           })}
+          <TextInput
+            accessibilityLabel={`Type your own answer for ${item.header}`}
+            placeholder="Type your own answer"
+            placeholderTextColor={theme.secondaryLabel}
+            selectionColor={theme.link}
+            value={draft.custom}
+            editable={!blocked}
+            onChangeText={(custom) => {
+              setDrafts((current) =>
+                current.map((value, position) =>
+                  position === index
+                    ? {
+                        choices: !item.multiple && custom.trim() !== "" ? [] : value.choices,
+                        custom,
+                      }
+                    : value,
+                ),
+              );
+            }}
+            returnKeyType={last ? "send" : "next"}
+            onSubmitEditing={advance}
+            style={{
+              ...typeScale.content,
+              fontWeight: "400",
+              color: theme.label,
+              backgroundColor: theme.groupedCard,
+              minHeight: layout.target,
+              paddingVertical: cardParts.insetBlock,
+              paddingHorizontal: cardParts.optionInline,
+              borderRadius: cardParts.optionRadius,
+              borderCurve: "continuous",
+            }}
+          />
         </html.div>
-        <TextInput
-          accessibilityLabel={`Type your own answer for ${item.header}`}
-          placeholder="Type your own answer"
-          placeholderTextColor={theme.muted}
-          selectionColor={theme.accent}
-          value={draft.custom}
-          editable={!blocked}
-          onChangeText={(custom) => {
-            setDrafts((current) =>
-              current.map((value, position) =>
-                position === index
-                  ? {
-                      choices: !item.multiple && custom.trim() !== "" ? [] : value.choices,
-                      custom,
-                    }
-                  : value,
-              ),
-            );
-          }}
-          returnKeyType={last ? "send" : "next"}
-          onSubmitEditing={advance}
-          style={{
-            ...typography.body,
-            color: theme.foreground,
-            backgroundColor: theme.raised,
-            minHeight: controls.touchTarget,
-            padding: spacing.md,
-            borderRadius: radii.control,
-          }}
-        />
         <html.div style={styles.actions}>
-          {question.questions.length > 1 && (
-            <GlassButton
+          {index === 0 ? null : (
+            <Button
               label="Back"
-              disabled={blocked || index === 0}
+              variant="secondary"
+              size="card"
+              fit
+              disabled={blocked}
               onPress={() => setIndex(index - 1)}
             />
           )}
-          <GlassButton
-            label={answerState.kind === "sending" ? "Sending answers…" : last ? "Submit" : "Next"}
-            disabled={blocked}
-            prominent
+          <Button
+            label={
+              answerState.kind === "sending" ? "Sending answers…" : last ? "Submit Answer" : "Next"
+            }
+            size="card"
+            fit
+            busy={answerState.kind === "sending"}
+            disabled={blocked && answerState.kind !== "sending"}
             onPress={advance}
           />
         </html.div>
         {answerState.kind === "sent" ? (
-          <html.p role="status" style={textStyles.secondary}>
+          <html.p role="status" style={[textStyles.meta, styles.flush]}>
             Answers sent.
           </html.p>
         ) : answerState.kind === "closed" ? (
-          <html.p role="status" style={textStyles.secondary}>
+          <html.p role="status" style={[textStyles.meta, styles.flush]}>
             These questions are no longer waiting.
           </html.p>
         ) : answerState.kind === "failed" ? (
-          <html.p role="alert" style={textStyles.error}>
+          <html.p role="alert" style={[textStyles.meta, textTones.error, styles.flush]}>
             {answerState.message}
           </html.p>
         ) : null}
       </html.div>
-    </html.div>
+    </Gutter>
   );
 }
 
 const styles = css.create({
-  wrap: {
-    display: "flex",
-    flexDirection: "column",
-    marginBlock: spacing.md,
-  },
   card: {
     display: "flex",
     flexDirection: "column",
-    gap: spacing.md,
-    padding: spacing.lg,
-    borderRadius: radii.card,
-    backgroundColor: tokens.surface,
-    borderWidth: controls.hairline,
-    borderStyle: "solid",
-    borderColor: tokens.border,
-    boxShadow: tokens.shadow,
+    gap: space.slot,
+    padding: space.gutter,
+    borderRadius: radii.bubble,
+    borderCurve: "continuous",
+    backgroundColor: tokens.opaqueCard,
   },
-  header: {
+  heading: { display: "flex", flexDirection: "column", gap: cardParts.headerGap },
+  asker: {
     display: "flex",
     flexDirection: "row",
-    justifyContent: "space-between",
-    gap: spacing.md,
+    alignItems: "center",
+    gap: layout.controlGap,
   },
-  title: { margin: 0 },
-  choices: { display: "flex", flexDirection: "column", gap: spacing.sm },
+  grow: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
+  flush: { margin: 0 },
+  choices: { display: "flex", flexDirection: "column", gap: space.control },
   choice: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    minHeight: controls.touchTarget,
-    padding: spacing.md,
-    borderWidth: controls.borderWidth,
+    gap: space.slot,
+    minHeight: layout.target,
+    paddingBlock: cardParts.insetBlock - cardParts.selectedRing,
+    paddingInline: cardParts.optionInline - cardParts.selectedRing,
+    borderWidth: cardParts.selectedRing,
     borderStyle: "solid",
-    borderColor: tokens.border,
-    borderRadius: radii.control,
-    backgroundColor: { default: "transparent", ":active": tokens.fill },
+    borderColor: "transparent",
+    borderRadius: cardParts.optionRadius,
+    borderCurve: "continuous",
+    backgroundColor: tokens.groupedCard,
+    opacity: { default: 1, ":active": states.pressedOpacity },
   },
-  selected: { borderColor: tokens.accent },
+  chosen: { borderColor: tokens.strongAction },
   choiceText: {
-    flex: 1,
     display: "flex",
     flexDirection: "column",
     alignItems: "flex-start",
-    gap: spacing.xs,
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
   },
   actions: {
     display: "flex",
     flexDirection: "row",
     justifyContent: "flex-end",
-    gap: spacing.md,
+    gap: layout.controlGap,
   },
-  disabled: { opacity: controls.disabledOpacity },
+  disabled: { opacity: states.disabledOpacity },
 });

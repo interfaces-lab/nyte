@@ -182,5 +182,5 @@ export function formatElapsed(seconds: number): string {
 }
 
 export function waveHeight(level: number): number {
-  return 4 + Math.min(1, Math.max(0, (level + 2) / 12)) * 24;
+  return 2 + Math.min(1, Math.max(0, (level + 2) / 12)) * 12;
 }

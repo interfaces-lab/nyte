@@ -1,65 +1,30 @@
-import { Link } from "expo-router";
 import type { SessionInfo } from "@nyte-ai/sdk";
-import { SymbolView } from "expo-symbols";
-import type { SFSymbol } from "expo-symbols";
-import { Pressable } from "react-native";
 import { css, html } from "react-strict-dom";
-import { formatWholeDuration, sessionMark } from "@nyte-ai/plugin/client/presentation";
-import { controls, list, useTheme, textStyles, tokens, typography } from "../ui/theme.ts";
-import type { Theme } from "../ui/theme.ts";
+import { formatWholeDuration, mainHead, sessionMark } from "@nyte-ai/plugin/client/presentation";
 import { hasRun, liveRun } from "../chat/view-helpers.ts";
+import { StateGlyph } from "../ui/glyph.tsx";
+import type { State } from "../ui/glyph.tsx";
+import { RowContent } from "../ui/list-parts.tsx";
+import { Row } from "../ui/row.tsx";
+import { textStyles, textTones } from "../ui/theme.ts";
 import { formatActivity, rowStatus } from "./sessions.ts";
-import { Spinner } from "../ui/spinner.tsx";
 
-function Meta({ session, now }: { session: SessionInfo; now: number }) {
-  const mark = sessionMark(session);
-  const run = liveRun(session);
+const UNTITLED = "New chat";
 
-  const clock =
-    (mark === "working" || mark === "retrying") && run !== undefined
-      ? formatWholeDuration(now - run.startedAt)
-      : undefined;
-
-  const lead = rowStatus(session);
-
-  return (
-    <html.span
-      style={[
-        textStyles.caption,
-        styles.meta,
-        mark === "waiting" && styles.waiting,
-        mark === "failed" && styles.failed,
-      ]}
-    >
-      {clock === undefined ? lead : `${lead} \u00B7 ${clock}`}
-    </html.span>
-  );
-}
-
-function glyph(session: SessionInfo, theme: Theme): { name: SFSymbol; color: string } {
+export function sessionState(session: SessionInfo): State {
   switch (sessionMark(session)) {
     case "waiting":
-      return { name: "hand.raised.circle.fill", color: theme.agentAccent };
+      return "needsYou";
+    case "retrying":
+      return "retrying";
+    case "working":
+    case "background":
+      return "working";
     case "failed":
-      return { name: "exclamationmark.circle.fill", color: theme.danger };
-    default:
-      return hasRun(session)
-        ? { name: "checkmark.circle.fill", color: theme.success }
-        : { name: "bubble.left.circle.fill", color: theme.muted };
+      return "failed";
+    case "done":
+      return hasRun(session) ? "finished" : "neutral";
   }
-}
-
-export function SessionGlyph({ session }: { session: SessionInfo }) {
-  const theme = useTheme();
-  const mark = sessionMark(session);
-
-  if (mark === "working" || mark === "retrying" || mark === "background") {
-    return <Spinner size={16} color={mark === "retrying" ? theme.warning : theme.accent} />;
-  }
-
-  const { name, color } = glyph(session, theme);
-
-  return <SymbolView name={name} type="hierarchical" size={list.glyph} tintColor={color} />;
 }
 
 export function SessionRow({
@@ -71,89 +36,56 @@ export function SessionRow({
   now: number;
   last?: boolean;
 }) {
-  const theme = useTheme();
+  const state = sessionState(session);
+  const status = rowStatus(session);
+  const detail = statusDetail(session, state, now);
+  const titled = session.name !== null && session.name !== "";
 
   return (
-    <Link href={`/chat/${session.id}`} asChild>
-      <Pressable
-        accessibilityRole="link"
-        accessibilityLabel={`${session.name || "New chat"}, ${rowStatus(session)}`}
-      >
-        {({ pressed }) => (
-          <html.div style={[styles.row, pressed && styles.pressed]}>
-            <html.div style={styles.leading}>
-              <SessionGlyph session={session} />
-            </html.div>
-            <html.div style={[styles.body, !last && styles.separator]}>
-              <html.div style={styles.text}>
-                <html.span style={[textStyles.row, styles.title]}>
-                  {session.name || "New chat"}
-                </html.span>
-                <Meta session={session} now={now} />
-              </html.div>
-              <html.span style={[textStyles.caption, styles.clock]}>
-                {formatActivity(session.lastActivityAt, now)}
-              </html.span>
-              <SymbolView
-                name="chevron.right"
-                size={controls.iconXs}
-                weight="semibold"
-                tintColor={theme.interactiveTertiary}
-              />
-            </html.div>
-          </html.div>
-        )}
-      </Pressable>
-    </Link>
+    <Row
+      href={`/chat/${session.id}`}
+      label={`${titled ? session.name : UNTITLED}, ${status}`}
+      height="tall"
+      last={last}
+      leading={<StateGlyph state={state} />}
+      title={
+        <html.span style={[textStyles.rowTitle, !titled && textTones.secondary, styles.title]}>
+          {titled ? session.name : UNTITLED}
+        </html.span>
+      }
+      subtitle={
+        <RowContent>
+          <html.span style={textTones[state]}>{status}</html.span>
+          {detail === undefined ? null : ` \u00B7 ${detail}`}
+        </RowContent>
+      }
+      meta={
+        <html.span style={textStyles.meta}>{formatActivity(session.lastActivityAt, now)}</html.span>
+      }
+      metaAlign="title"
+    />
   );
 }
 
+function statusDetail(session: SessionInfo, state: State, now: number): string | undefined {
+  if (state === "neutral") return "No messages yet";
+  const execution = mainHead(session)?.execution;
+
+  if (state === "failed") {
+    return execution?.kind === "idle" && execution.lastRun?.end.kind === "failed"
+      ? execution.lastRun.end.failure.message.replaceAll(/\s+/g, " ").trim()
+      : undefined;
+  }
+
+  const run = liveRun(session);
+  const mark = sessionMark(session);
+
+  if (run === undefined || (mark !== "working" && mark !== "retrying")) return undefined;
+  const clock = formatWholeDuration(now - run.startedAt);
+
+  return execution?.kind === "retrying" ? `${clock} \u00B7 ${execution.reason}` : clock;
+}
+
 const styles = css.create({
-  row: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    paddingInlineStart: list.groupInset,
-    gap: list.leadingGap,
-    textDecoration: "none",
-  },
-  pressed: { backgroundColor: tokens.fill },
-  leading: {
-    display: "flex",
-    width: list.glyph,
-    height: `${typography.row.lineHeight}px`,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
-  body: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    flexGrow: 1,
-    flexShrink: 1,
-    minWidth: 0,
-    gap: list.leadingGap,
-    minHeight: list.rowHeight,
-    paddingBlock: list.groupRowBlock,
-    paddingInlineEnd: list.groupInset,
-  },
-  separator: {
-    borderBottomWidth: controls.hairline,
-    borderBottomStyle: "solid",
-    borderBottomColor: tokens.separator,
-  },
-  text: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    flexShrink: 1,
-    minWidth: 0,
-    gap: list.groupLineGap,
-  },
-  title: { textAlign: "start", lineClamp: 1 },
-  clock: { flexShrink: 0, fontVariant: "tabular-nums" },
-  meta: { textAlign: "start", lineClamp: 1, fontVariant: "tabular-nums" },
-  waiting: { color: tokens.agentAccent },
-  failed: { color: tokens.danger },
+  title: { lineClamp: 1, textAlign: "start" },
 });

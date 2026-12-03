@@ -22,21 +22,58 @@ export interface ConnectCopy {
 
 export const SHARE_LOCATION = "Settings › Remote Access";
 
+export const PAIR_COPY: ConnectCopy = {
+  title: "Pair with Your Computer",
+  body: `On your computer, open Nyte › ${SHARE_LOCATION} and choose Pair Device. Then scan the code it shows.`,
+};
+
+export const ADD_HOST_HINT = `Enter the Remote Address from Nyte › ${SHARE_LOCATION} on your computer.`;
+
+export const TAILNET_HINT = "This iPhone needs Tailscale on, signed in to the same tailnet.";
+
+export const SCAN_HINT = "Point at the pairing code on your computer";
+
+export const CAMERA_OFF: ConnectCopy = {
+  title: "Camera access is off",
+  body: "Turn it on to scan, or type the address.",
+};
+
+export const CAMERA_ASK: ConnectCopy = {
+  title: "Camera access needed",
+  body: "Allow camera access to scan the code on your computer.",
+};
+
+export const NO_CAMERA: ConnectCopy = {
+  title: "No camera on this device",
+  body: "Use Connect Manually and enter its Remote Address instead.",
+};
+
+export function forgetFooter(name: string): string {
+  return `Removes this host from the phone. Agents keep running on ${name}.`;
+}
+
+export function forgetConfirm(name: string): ConnectCopy {
+  return {
+    title: `Forget ${name}?`,
+    body: `This phone stops showing its agents. They keep running on ${name}.`,
+  };
+}
+
 export function failureCopy(failure: ConnectFailure, name: string): ConnectCopy {
   switch (failure.kind) {
     case "refused":
       return {
-        title: "Not Allowed",
+        title: "Not allowed",
         body: `Your computer turned this iPhone away. Sign in to Tailscale here with the same account, or turn off Only my Tailscale account can connect in Nyte › ${SHARE_LOCATION}.`,
       };
     case "silent":
       return {
-        title: `Can’t Reach ${name}`,
-        body: `Nothing answered at ${failure.address}. Check that Tailscale is on here and that your computer is awake.`,
+        title: `Can’t reach ${name}`,
+        body: `${failure.address} didn’t answer. Check Tailscale is on.`,
       };
     case "wrongServer":
       return {
-        title: "Not a Nyte Computer",
+        title: "Not a Nyte computer",
         body: `${failure.address} answered, but not as Nyte. Check the Remote Address.`,
       };
     case "mismatch":
@@ -46,11 +83,11 @@ export function failureCopy(failure: ConnectFailure, name: string): ConnectCopy 
       };
     case "notSaved":
       return {
-        title: "Couldn’t Save",
+        title: "Couldn’t save",
         body: "Your computer answered, but this iPhone couldn’t save it to the Keychain. Unlock your iPhone and try again.",
       };
     case "unexpected":
-      return { title: "Couldn’t Connect", body: failure.detail };
+      return { title: "Couldn’t connect", body: failure.detail };
     case "cancelled":
       return { title: "Stopped", body: "You stopped connecting." };
     default: {
@@ -59,6 +96,16 @@ export function failureCopy(failure: ConnectFailure, name: string): ConnectCopy 
       return exhaustive;
     }
   }
+}
+
+export function failureLine(failure: ConnectFailure, name: string): string {
+  if (failure.kind === "silent") {
+    return `Can’t reach ${name}. Check that Tailscale is on here and your computer is awake.`;
+  }
+
+  const copy = failureCopy(failure, name);
+
+  return `${copy.title}. ${copy.body}`;
 }
 
 export function classifyConnectFailure(cause: SdkError, address: string): ConnectFailure {

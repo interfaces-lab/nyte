@@ -33,8 +33,8 @@ function useChoice<Value extends string>(key: string, choices: Choices<Value>): 
 }
 
 const deliveryChoices = [
-  { value: "steer", label: "Steer Response" },
-  { value: "queue", label: "Queue Message" },
+  { value: "steer", label: "Steer" },
+  { value: "queue", label: "Queue" },
 ] as const satisfies Choices<Delivery>;
 
 /** What a message sent while the agent works does: steer the current response or wait for it. */

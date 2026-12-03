@@ -30,8 +30,9 @@ Read [README.md](README.md) and the root instructions first.
 - Controls grow with Dynamic Type. Touch targets are at least 44pt.
 - A header action uses one native glass button surface. Never nest another glass button, outline or ring inside it.
 - Settings-row icons and profile images have no added border or tile. Keep their touch targets large.
-- Mark a selected card with a clean border, not an added checkmark.
-- The composer dock stays transparent around one elevated glass capsule.
+- The Paper page "iOS · Mobile (source of truth)" is the spec. Where it and this file disagree, Paper wins.
+- Take colours, type, spacing and radii from the theme. Never write a hex value or a font size in a feature.
+- Only `Gutter`, `Bar` and `Lane` place content against the screen edge. A feature never writes its own horizontal inset.
 
 ## Line heights
 

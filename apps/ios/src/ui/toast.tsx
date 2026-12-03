@@ -13,15 +13,11 @@ import Animated, {
 import type { SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
-import type { SFSymbol } from "expo-symbols";
 import { css, html } from "react-strict-dom";
-import { controls, list, radii, spacing, textStyles, tokens, useTheme } from "./theme.ts";
-
-type ToastKind = "default" | "success" | "error";
+import { glyphs, layout, radii, textStyles, tokens, useTheme } from "./theme.ts";
 
 interface ToastItem {
   id: number;
-  kind: ToastKind;
   title: string;
   body?: string;
   leaving?: boolean;
@@ -39,13 +35,13 @@ const DISMISS_TRANSLATION = 40;
 
 const DISMISS_VELOCITY = 400;
 
-const icons: Record<
-  Exclude<ToastKind, "default">,
-  { name: SFSymbol; token: "success" | "danger" }
-> = {
-  success: { name: "checkmark.circle.fill", token: "success" },
-  error: { name: "exclamationmark.triangle.fill", token: "danger" },
-};
+const CARD_HEIGHT = 56;
+
+const CARD_BLOCK = 6;
+
+const STACK_GAP = 10;
+
+const COMPOSER_CLEARANCE = layout.target + layout.controlGap * 3;
 
 let items: ToastItem[] = [];
 
@@ -67,8 +63,8 @@ function remove(id: number) {
   emit();
 }
 
-function push(kind: ToastKind, title: string, body?: string) {
-  items = [{ id: ++counter, kind, title, body }, ...items.filter((item) => !item.leaving)].slice(
+function push(title: string, body?: string) {
+  items = [{ id: ++counter, title, body }, ...items.filter((item) => !item.leaving)].slice(
     0,
     VISIBLE_LIMIT,
   );
@@ -76,11 +72,7 @@ function push(kind: ToastKind, title: string, body?: string) {
   emit();
 }
 
-export const toast = {
-  show: (title: string, body?: string) => push("default", title, body),
-  success: (title: string, body?: string) => push("success", title, body),
-  error: (title: string, body?: string) => push("error", title, body),
-};
+export const toast = { error: push };
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -127,8 +119,6 @@ function ToastCard({ item }: { item: ToastItem }) {
     transform: [{ translateY: offset.value }],
   }));
 
-  const icon = item.kind === "default" ? undefined : icons[item.kind];
-
   return (
     <GestureDetector gesture={gesture}>
       <Animated.View style={animatedStyle}>
@@ -136,18 +126,15 @@ function ToastCard({ item }: { item: ToastItem }) {
           <ToastExit id={item.id} offset={offset} opacity={opacity} reduceMotion={reduceMotion} />
         ) : null}
         <html.div role="alert" style={styles.card}>
-          {icon === undefined ? null : (
-            <SymbolView
-              name={icon.name}
-              size={controls.icon}
-              tintColor={theme[icon.token]}
-              weight="semibold"
-            />
-          )}
+          <SymbolView
+            name="exclamationmark.circle.fill"
+            size={glyphs.row}
+            tintColor={theme.failed}
+          />
           <html.div style={styles.text}>
-            <html.span style={textStyles.label}>{item.title}</html.span>
+            <html.span style={[textStyles.content, styles.start]}>{item.title}</html.span>
             {item.body === undefined ? null : (
-              <html.p style={[textStyles.caption, styles.body]}>{item.body}</html.p>
+              <html.p style={[textStyles.meta, styles.body]}>{item.body}</html.p>
             )}
           </html.div>
           <html.button
@@ -155,7 +142,12 @@ function ToastCard({ item }: { item: ToastItem }) {
             onClick={() => dismiss(item.id)}
             style={styles.dismiss}
           >
-            <SymbolView name="xmark" size={controls.iconSm} tintColor={theme.foreground} />
+            <SymbolView
+              name="xmark"
+              size={glyphs.chip}
+              weight="semibold"
+              tintColor={theme.secondaryLabel}
+            />
           </html.button>
         </html.div>
       </Animated.View>
@@ -192,7 +184,7 @@ export function Toaster() {
   return (
     <View
       pointerEvents="box-none"
-      style={[hostStyles.host, { bottom: insets.bottom + controls.composerBar + spacing.sm }]}
+      style={[hostStyles.host, { bottom: insets.bottom + COMPOSER_CLEARANCE }]}
     >
       {toasts.map((item) => (
         <ToastCard key={item.id} item={item} />
@@ -204,9 +196,9 @@ export function Toaster() {
 const hostStyles = {
   host: {
     position: "absolute",
-    left: list.gutter,
-    right: list.gutter,
-    gap: spacing.xs,
+    left: layout.gutter,
+    right: layout.gutter,
+    gap: STACK_GAP,
     flexDirection: "column",
     zIndex: 10,
   },
@@ -217,24 +209,23 @@ const styles = css.create({
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
-    paddingInline: spacing.lg,
-    paddingBlock: spacing.md,
-    minHeight: controls.touchTarget,
+    gap: layout.slotGap,
+    paddingInlineStart: layout.gutter,
+    paddingInlineEnd: layout.controlGap,
+    paddingBlock: CARD_BLOCK,
+    minHeight: CARD_HEIGHT,
     borderRadius: radii.bubble,
-    borderWidth: controls.hairline,
-    borderStyle: "solid",
-    borderColor: tokens.border,
-    backgroundColor: tokens.surface,
-    boxShadow: tokens.shadow,
+    borderCurve: "continuous",
+    backgroundColor: tokens.elevated,
+    boxShadow: tokens.elevatedShadow,
   },
   dismiss: {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
-    width: controls.touchTarget,
-    height: controls.touchTarget,
+    width: layout.target,
+    height: layout.target,
     backgroundColor: "transparent",
     borderWidth: 0,
   },
@@ -244,7 +235,7 @@ const styles = css.create({
     flexGrow: 1,
     flexShrink: 1,
     minWidth: 0,
-    gap: 1,
   },
-  body: { lineClamp: 2, textAlign: "start" },
+  start: { textAlign: "start" },
+  body: { lineClamp: 2, textAlign: "start", margin: 0 },
 });

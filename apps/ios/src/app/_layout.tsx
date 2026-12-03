@@ -12,7 +12,7 @@ import { ConnectScreen } from "../computers/connect-screen.tsx";
 import { HostProvider, useHostConnection } from "../computers/host-context.tsx";
 import type { HostSession } from "../computers/host-context.tsx";
 import { useAppliedAppearance } from "../settings/preferences.ts";
-import { useTheme, spacing, tokens } from "../ui/theme.ts";
+import { glyphs, tokens, typeScale, useTheme } from "../ui/theme.ts";
 import { Toaster } from "../ui/toast.tsx";
 import { DevelopmentMenu } from "../development/development-menu.ts";
 import { Loader } from "../ui/loader.tsx";
@@ -50,11 +50,11 @@ function Gate() {
     ...base,
     colors: {
       ...base.colors,
-      background: theme.background,
-      card: theme.background,
-      text: theme.foreground,
-      primary: theme.foreground,
-      border: theme.border,
+      background: theme.paper,
+      card: theme.paper,
+      text: theme.label,
+      primary: theme.label,
+      border: theme.divider,
     },
   };
 
@@ -69,7 +69,7 @@ function Gate() {
             <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
             {host.kind === "loading" ? (
               <html.div style={[styles.root, styles.centered]}>
-                <Loader size={20} color={theme.muted} />
+                <Loader size={glyphs.row} color={theme.secondaryLabel} />
               </html.div>
             ) : host.kind === "setup" ? (
               <html.div style={styles.root}>
@@ -109,64 +109,42 @@ function Connected({ session }: { session: HostSession }) {
       <HostProvider session={session}>
         <Stack
           screenOptions={{
+            title: "",
             headerTransparent: true,
             scrollEdgeEffects: { top: "soft", bottom: "soft" },
             headerShadowVisible: false,
+            headerLargeTitle: false,
             headerLargeTitleShadowVisible: false,
             headerBackButtonDisplayMode: "minimal",
-            headerTintColor: theme.foreground,
+            headerTintColor: theme.label,
             headerTitleStyle: {
-              color: theme.foreground,
-            },
-            headerLargeTitleStyle: {
-              color: theme.foreground,
+              color: theme.label,
+              fontSize: typeScale.title.fontSize,
+              fontWeight: "600",
             },
             headerStyle: { backgroundColor: "transparent" },
-            headerLargeStyle: { backgroundColor: "transparent" },
-            contentStyle: { backgroundColor: theme.background },
+            contentStyle: { backgroundColor: theme.paper },
           }}
         >
-          <Stack.Screen
-            name="index"
-            options={{ title: "", contentStyle: { backgroundColor: theme.grouped } }}
-          />
-          <Stack.Screen
-            name="new"
-            options={{ title: "", contentStyle: { backgroundColor: theme.canvas } }}
-          />
+          <Stack.Screen name="index" />
+          <Stack.Screen name="new" />
           <Stack.Screen
             name="settings"
             options={{
-              title: "Settings",
-              presentation: "modal",
-              contentStyle: { backgroundColor: theme.grouped },
+              presentation: "formSheet",
+              sheetAllowedDetents: [1],
+              sheetGrabberVisible: true,
+              headerShown: false,
+              contentStyle: { backgroundColor: theme.groupedSheet },
             }}
           />
-          <Stack.Screen
-            name="chat/[id]"
-            options={{
-              title: "",
-              contentStyle: { backgroundColor: theme.canvas },
-            }}
-          />
+          <Stack.Screen name="chat/[id]" options={{ headerBackVisible: true }} />
           <Stack.Screen
             name="canvas/[id]"
-            options={{
-              title: "",
-              headerTransparent: false,
-              headerStyle: { backgroundColor: theme.canvas },
-              contentStyle: { backgroundColor: theme.canvas },
-            }}
+            options={{ presentation: "fullScreenModal", headerShown: false }}
           />
-          <Stack.Screen
-            name="changes/[id]"
-            options={{
-              title: "Changed Files",
-              headerTransparent: false,
-              headerStyle: { backgroundColor: theme.background },
-            }}
-          />
-          <Stack.Screen name="review/[id]" options={{ title: "" }} />
+          <Stack.Screen name="changes/[id]" />
+          <Stack.Screen name="review/[id]" />
           <Stack.Screen
             name="annotate"
             options={{ presentation: "fullScreenModal", headerShown: false }}
@@ -187,14 +165,12 @@ const styles = css.create({
     flexDirection: "column",
     width: "100%",
     height: "100%",
-    backgroundColor: tokens.background,
+    backgroundColor: tokens.paper,
   },
   centered: {
     display: "flex",
     flexDirection: "column",
     justifyContent: "center",
     alignItems: "center",
-    gap: spacing.lg,
-    padding: spacing.xl,
   },
 });

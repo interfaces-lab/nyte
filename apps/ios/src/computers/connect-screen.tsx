@@ -24,7 +24,6 @@ export function ConnectScreen({
           setSheet({
             kind: "connect",
             initial: recovery?.connection,
-            now: false,
             replacing: recovery?.connection,
           })
         }

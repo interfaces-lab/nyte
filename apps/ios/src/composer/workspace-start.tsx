@@ -7,8 +7,8 @@ import type { WorkspaceInfo } from "@nyte-ai/sdk";
 import { useQuery } from "@tanstack/react-query";
 import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
-import { spacing, textStyles, useTheme } from "../ui/theme.ts";
-import { GlassButton } from "../ui/glass-button.tsx";
+import { glyphs, layout, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import { Button } from "../ui/button.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import {
   askStart,
@@ -159,40 +159,46 @@ export function PendingStartStrip({
 
   return (
     <html.div style={styles.strip} aria-busy={asking}>
-      <html.p style={textStyles.caption}>{`“${startPreview(pending.input)}”`}</html.p>
+      <html.p style={[textStyles.meta, styles.line]}>{`“${startPreview(pending.input)}”`}</html.p>
       {asking ? (
-        <html.div style={styles.row} role="status">
-          <Loader size={20} color={theme.muted} />
-          <html.span style={textStyles.caption}>Starting chat…</html.span>
+        <html.div style={styles.status} role="status">
+          <Loader size={glyphs.status} color={theme.secondaryLabel} />
+          <html.span style={textStyles.meta}>Starting chat…</html.span>
         </html.div>
       ) : (
         <>
           {receipt === undefined ? (
-            <html.p role="status" style={textStyles.caption}>
+            <html.p role="status" style={[textStyles.meta, styles.line]}>
               {error ?? "The host hasn't confirmed this message."}
             </html.p>
           ) : receipt.kind === "accepted" ? (
-            <html.p role="status" style={textStyles.caption}>
+            <html.p role="status" style={[textStyles.meta, styles.line]}>
               Chat started.
             </html.p>
           ) : (
-            <html.p role="alert" style={textStyles.error}>
+            <html.p role="alert" style={[textStyles.meta, textTones.error, styles.line]}>
               {refusalMessage(receipt)}
             </html.p>
           )}
-          <html.div style={styles.row}>
+          <html.div style={styles.actions}>
             {receipt?.kind === "accepted" ? (
-              <GlassButton
+              <Button
                 label="Open"
                 size="compact"
-                prominent
                 onPress={() => open(requestId, receipt.sessionId)}
               />
             ) : null}
             {canRetry(pending) ? (
-              <GlassButton label="Retry" size="compact" onPress={() => retry(true)} />
+              <Button
+                label="Retry"
+                size="compact"
+                variant="secondary"
+                onPress={() => retry(true)}
+              />
             ) : null}
-            {canEdit(pending) ? <GlassButton label="Edit" size="compact" onPress={edit} /> : null}
+            {canEdit(pending) ? (
+              <Button label="Edit" size="compact" variant="secondary" onPress={edit} />
+            ) : null}
           </html.div>
         </>
       )}
@@ -201,6 +207,19 @@ export function PendingStartStrip({
 }
 
 const styles = css.create({
-  strip: { display: "flex", flexDirection: "column", gap: spacing.xs },
-  row: { display: "flex", flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  strip: { display: "flex", flexDirection: "column", gap: space.hairline },
+  line: { margin: 0, textAlign: "start" },
+  status: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: layout.glyphLabelGap,
+  },
+  actions: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: layout.controlGap,
+    paddingTop: space.hairline,
+  },
 });

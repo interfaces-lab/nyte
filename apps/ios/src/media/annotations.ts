@@ -10,7 +10,7 @@ export interface AnnotationPoint {
 
 export type AnnotationMark =
   | { kind: "point"; point: AnnotationPoint }
-  | { kind: "stroke"; points: readonly { x: number; y: number }[] };
+  | { kind: "stroke"; color: string; points: readonly { x: number; y: number }[] };
 
 interface ImageAnnotation {
   image: StagedImage;

@@ -1,0 +1,20 @@
+import { css, html } from "react-strict-dom";
+import { textStyles, textTones } from "./theme.ts";
+
+const MINUS = "\u2212";
+
+export function DiffStat({ added, removed }: { added: number; removed: number }) {
+  return (
+    <html.span style={[textStyles.code, styles.tabular]}>
+      {added > 0 ? <html.span style={textTones.added}>{`+${String(added)}`}</html.span> : null}
+      {added > 0 && removed > 0 ? " " : null}
+      {removed > 0 ? (
+        <html.span style={textTones.removed}>{`${MINUS}${String(removed)}`}</html.span>
+      ) : null}
+    </html.span>
+  );
+}
+
+const styles = css.create({
+  tabular: { fontVariant: "tabular-nums" },
+});

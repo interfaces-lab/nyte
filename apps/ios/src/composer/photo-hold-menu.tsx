@@ -11,9 +11,10 @@ import Animated, {
 } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { SymbolView } from "expo-symbols";
 import type { RecentPhoto } from "../media/recent-photos.ts";
-import { controls, useTheme } from "../ui/theme.ts";
+import { GlassSurface } from "../ui/glass.tsx";
+import { Glyph } from "../ui/glyph.tsx";
+import { layout, useTheme } from "../ui/theme.ts";
 import { STRIP, slotOrigin } from "./composer-geometry.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
 import { HOLD_MENU, HOLD_MOTION, spreadPeak, tileCenterX, trayMetrics } from "./hold-menu.ts";
@@ -57,13 +58,16 @@ export function PhotoHoldMenu({
     opacity: interpolate(open.get(), [0.15, 1], [0, 1], Extrapolation.CLAMP),
   }));
 
-  const iconStyle = useAnimatedStyle(() => ({
+  const buttonStyle = useAnimatedStyle(() => ({
     opacity: open.get() > HOLD_MENU.settled ? 1 : 0,
     transform: [
-      { translateX: anchorX.get() - controls.icon / 2 },
-      { translateY: anchorY.get() - controls.icon / 2 + 2 },
-      { rotate: `${open.get() * HOLD_MENU.iconRotation}deg` },
+      { translateX: anchorX.get() - layout.target / 2 },
+      { translateY: anchorY.get() - layout.target / 2 },
     ],
+  }));
+
+  const iconStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${open.get() * HOLD_MENU.iconRotation}deg` }],
   }));
 
   return (
@@ -73,13 +77,13 @@ export function PhotoHoldMenu({
           <Svg width="100%" height="100%">
             <Defs>
               <LinearGradient id="hold-band" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor={theme.canvas} stopOpacity={0} />
+                <Stop offset="0" stopColor={theme.paper} stopOpacity={0} />
                 <Stop
                   offset={Math.min(HOLD_MENU.bandFade / bandHeight, 1)}
-                  stopColor={theme.canvas}
+                  stopColor={theme.paper}
                   stopOpacity={0.88}
                 />
-                <Stop offset="1" stopColor={theme.canvas} stopOpacity={0.7} />
+                <Stop offset="1" stopColor={theme.paper} stopOpacity={0.7} />
               </LinearGradient>
             </Defs>
             <Rect x="0" y="0" width="100%" height="100%" fill="url(#hold-band)" />
@@ -98,8 +102,12 @@ export function PhotoHoldMenu({
             />
           ))
           .reverse()}
-        <Animated.View style={[styles.icon, iconStyle]}>
-          <SymbolView name="plus" size={controls.icon} tintColor={theme.foreground} />
+        <Animated.View style={[styles.button, buttonStyle]}>
+          <GlassSurface>
+            <Animated.View style={[styles.icon, iconStyle]}>
+              <Glyph name="plus" size="button" tone="label" />
+            </Animated.View>
+          </GlassSurface>
         </Animated.View>
       </View>
     </OverKeyboardView>
@@ -264,25 +272,23 @@ function PhotoTile({
       <Animated.View
         style={[
           styles.photo,
-          { borderColor: theme.border, backgroundColor: theme.raised },
+          { backgroundColor: theme.opaqueCard, boxShadow: theme.elevatedShadow },
           photoStyle,
         ]}
       >
-        <Image source={{ uri: photo.uri }} resizeMode="cover" style={StyleSheet.absoluteFill} />
+        <Animated.View style={[styles.clip, photoStyle]}>
+          <Image source={{ uri: photo.uri }} resizeMode="cover" style={StyleSheet.absoluteFill} />
+        </Animated.View>
       </Animated.View>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  band: { position: "absolute", left: 0, right: 0 },
-  tile: { position: "absolute", top: 0, left: 0 },
-  photo: {
-    ...StyleSheet.absoluteFill,
-    overflow: "hidden",
-    borderCurve: "continuous",
-    borderWidth: StyleSheet.hairlineWidth,
-    boxShadow: "0 6px 18px rgba(0,0,0,0.18)",
-  },
-  icon: { position: "absolute", top: 0, left: 0 },
+  band: { position: "absolute", width: "100%" },
+  tile: { position: "absolute" },
+  photo: { ...StyleSheet.absoluteFill, borderCurve: "continuous" },
+  clip: { ...StyleSheet.absoluteFill, overflow: "hidden", borderCurve: "continuous" },
+  button: { position: "absolute" },
+  icon: { alignItems: "center", justifyContent: "center" },
 });

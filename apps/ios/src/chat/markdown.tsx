@@ -4,7 +4,7 @@ import { EnrichedMarkdownText } from "react-native-enriched-markdown";
 import { router } from "expo-router";
 import remend from "remend";
 import { setStringAsync } from "expo-clipboard";
-import { FILE_LINK, markdownStyle, useTheme } from "../ui/theme.ts";
+import { FILE_LINK, markdownStyle, typeScale, useTheme } from "../ui/theme.ts";
 import { useTranscriptFont } from "../settings/preferences.ts";
 import { toast } from "../ui/toast.tsx";
 import { parseSessionId } from "./view-helpers.ts";
@@ -73,7 +73,7 @@ export function Markdown({
 
   return (
     <View
-      style={{ width: width ?? "100%", minHeight: 23 }}
+      style={{ width: width ?? "100%", minHeight: typeScale.body.lineHeight }}
       onLayout={(event) => setMeasuredWidth(Math.max(0, event.nativeEvent.layout.width))}
     >
       {measuredWidth > 0 ? (
@@ -83,6 +83,7 @@ export function Markdown({
           flavor="github"
           streamingAnimation={streaming}
           enableTaskListItemToggle={false}
+          enableCodeBlockWrapToggle={false}
           selectable
           contextMenuItems={
             copyMessage && !streaming

@@ -1,92 +1,90 @@
-import { View } from "react-native";
-import { SymbolView } from "expo-symbols";
+import type { Delivery } from "@nyte-ai/sdk";
+import { Pressable } from "react-native";
 import { css, html } from "react-strict-dom";
-import { controls, radii, spacing, textStyles, tokens, useTheme } from "../ui/theme.ts";
-import type { ComposerTarget } from "./composer-target.ts";
 import { ContextRow } from "../chat/context-row.tsx";
+import { Glyph } from "../ui/glyph.tsx";
 import { Loader } from "../ui/loader.tsx";
+import { glyphs, layout, states, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import type { SessionTarget } from "./composer-target.ts";
 
+const STOP_SLOP = (layout.target - glyphs.status) / 2;
+
+/**
+ * The lines above the field that belong to a running chat: the head it answers on, and how a typed
+ * message reaches the run. While the field holds text, Send takes the trailing slot, so Stop moves
+ * here.
+ */
 export function ComposerControls({
-  target,
-  expanded,
-  onHeight,
+  session,
+  switchesHead,
+  hinted,
+  delivery,
 }: {
-  target: ComposerTarget;
-  expanded: boolean;
-  onHeight: (height: number) => void;
+  session: SessionTarget;
+  switchesHead: boolean;
+  hinted: boolean;
+  delivery: Delivery;
 }) {
   const theme = useTheme();
-  const session = target.kind === "session" ? target : undefined;
-  const stopping = session?.stopping ?? false;
-  const switchesHead = expanded && session !== undefined && session.heads.length > 1;
 
   return (
-    <View onLayout={(event) => onHeight(event.nativeEvent.layout.height)}>
-      {switchesHead || session?.running ? (
-        <html.div style={styles.row}>
-          {switchesHead ? (
-            <html.div style={styles.context}>
-              <ContextRow
-                head={session.head}
-                heads={session.heads}
-                onChooseHead={(head) => {
-                  const name = session.heads.find((candidate) => candidate === head);
+    <>
+      {switchesHead ? (
+        <ContextRow
+          head={session.head}
+          heads={session.heads}
+          onChooseHead={(head) => {
+            const name = session.heads.find((candidate) => candidate === head);
 
-                  if (name !== undefined) session.onChooseHead(name);
-                }}
-              />
-            </html.div>
-          ) : (
-            <html.div style={styles.spacer} />
-          )}
-          {session?.running ? (
-            <html.button
-              aria-label="Stop response"
-              aria-busy={stopping}
-              disabled={stopping}
-              onClick={() => session.onStop()}
-              style={styles.stop}
-            >
-              {stopping ? (
-                <Loader size={20} color={theme.muted} />
+            if (name !== undefined) session.onChooseHead(name);
+          }}
+        />
+      ) : null}
+      {hinted ? (
+        <html.div style={styles.hint}>
+          <Glyph
+            name={delivery === "queue" ? "text.alignleft" : "arrow.turn.up.right"}
+            size="chip"
+          />
+          <html.span style={[textStyles.meta, styles.text]}>
+            <html.span style={textTones.label}>
+              {delivery === "queue" ? "Queue" : "Steer"}
+            </html.span>
+            {delivery === "queue"
+              ? " · sends when this run ends"
+              : " · changes the current response"}
+          </html.span>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Stop response"
+            accessibilityState={{ busy: session.stopping, disabled: session.stopping }}
+            disabled={session.stopping}
+            hitSlop={STOP_SLOP}
+            onPress={session.onStop}
+          >
+            {({ pressed }) =>
+              session.stopping ? (
+                <Loader size={glyphs.status} color={theme.secondaryLabel} />
               ) : (
-                <SymbolView name="stop.fill" size={controls.iconSm} tintColor={theme.foreground} />
-              )}
-              <html.span style={[textStyles.label, styles.stopLabel]}>Stop</html.span>
-            </html.button>
-          ) : null}
+                <html.span style={[textStyles.meta, textTones.label, pressed && styles.pressed]}>
+                  Stop
+                </html.span>
+              )
+            }
+          </Pressable>
         </html.div>
       ) : null}
-    </View>
+    </>
   );
 }
 
 const styles = css.create({
-  row: {
+  hint: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
+    gap: layout.glyphLabelGap,
   },
-  context: { flexGrow: 1, flexShrink: 1, minWidth: 0, paddingInline: spacing.md },
-  spacer: { flexGrow: 1 },
-  stop: {
-    display: "flex",
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    gap: spacing.xs,
-    minWidth: controls.touchTarget,
-    minHeight: controls.touchTarget,
-    paddingInline: spacing.md,
-    borderWidth: 0,
-    borderRadius: radii.pill,
-    backgroundColor: tokens.fill,
-    opacity: {
-      default: 1,
-      ":active": controls.pressedOpacity,
-      ":disabled": controls.disabledOpacity,
-    },
-  },
-  stopLabel: { color: tokens.foreground },
+  text: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
+  pressed: { opacity: states.pressedOpacity },
 });

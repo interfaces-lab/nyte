@@ -1,24 +1,29 @@
 import { useState } from "react";
-import { StyleSheet, useWindowDimensions } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
+  cubicBezier,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
   withTiming,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { SymbolView } from "expo-symbols";
 import type { RecentPhoto } from "../media/recent-photos.ts";
-import { controls, useTheme } from "../ui/theme.ts";
+import { GlassSurface } from "../ui/glass.tsx";
+import { Glyph } from "../ui/glyph.tsx";
+import { layout, radii, useTheme } from "../ui/theme.ts";
 import { COMPOSER, cardTop } from "./composer-geometry.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
 import { HOLD_MENU, HOLD_MOTION, findTile, trayMetrics } from "./hold-menu.ts";
 import { PhotoHoldMenu } from "./photo-hold-menu.tsx";
 
+const TURN = { duration: 200, easing: cubicBezier(0.23, 1, 0.32, 1) } as const;
+
 /**
- * The composer's +. A tap opens the attachment menu. Holding it fans recent photos out above the
- * composer; releasing on one attaches it and releasing anywhere else puts them away.
+ * The composer's + circle. A tap opens the attachment menu, which turns it into a close mark.
+ * Holding it fans recent photos out above the composer; releasing on one attaches it and
+ * releasing anywhere else puts them away.
  */
 export function AttachButton({
   photos,
@@ -51,6 +56,7 @@ export function AttachButton({
   const tiles = photos.slice(0, HOLD_MENU.maxTiles);
   const count = tiles.length;
   const canHold = holdable && count > 0;
+  const muted = disabled && !landing;
 
   const hold = {
     anchorX: useSharedValue(0),
@@ -163,11 +169,29 @@ export function AttachButton({
 
   const iconStyle = useAnimatedStyle(() => ({
     opacity: open.get() > HOLD_MENU.settled ? 0 : 1,
-    transform: [{ rotate: `${open.get() * HOLD_MENU.iconRotation}deg` }, { translateY: 2 }],
+    transform: [{ rotate: `${open.get() * HOLD_MENU.iconRotation}deg` }],
   }));
 
+  const icon = (
+    <Animated.View
+      style={[
+        frame.icon,
+        {
+          transform: [{ rotate: `${expanded ? HOLD_MENU.iconRotation : 0}deg` }],
+          transitionProperty: "transform",
+          transitionDuration: TURN.duration,
+          transitionTimingFunction: TURN.easing,
+        },
+      ]}
+    >
+      <Animated.View style={iconStyle}>
+        <Glyph name="plus" size="button" tone={muted ? "tertiaryLabel" : "label"} />
+      </Animated.View>
+    </Animated.View>
+  );
+
   return (
-    <>
+    <View style={frame.target}>
       <GestureDetector gesture={Gesture.Exclusive(holdGesture, tapGesture)}>
         <Animated.View
           accessible
@@ -176,16 +200,13 @@ export function AttachButton({
           accessibilityHint={canHold ? "Hold to pick a recent photo" : undefined}
           accessibilityState={{ disabled, expanded }}
           onAccessibilityTap={disabled ? undefined : onPress}
-          style={[styles.button, disabled && !landing && styles.disabled]}
+          style={frame.target}
         >
-          <Animated.View style={iconStyle}>
-            <SymbolView
-              name="plus"
-              size={controls.icon}
-              tintColor={theme.foreground}
-              weight="regular"
-            />
-          </Animated.View>
+          {muted ? (
+            <View style={[frame.muted, { backgroundColor: theme.buttonFill }]}>{icon}</View>
+          ) : (
+            <GlassSurface>{icon}</GlassSurface>
+          )}
         </Animated.View>
       </GestureDetector>
       <PhotoHoldMenu
@@ -195,16 +216,18 @@ export function AttachButton({
         hold={hold}
         card={card}
       />
-    </>
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  button: {
-    width: controls.touchTarget,
-    height: controls.touchTarget,
+const frame = StyleSheet.create({
+  target: { width: layout.target, height: layout.target },
+  icon: { alignItems: "center", justifyContent: "center" },
+  muted: {
+    width: layout.target,
+    height: layout.target,
+    borderRadius: radii.capsule,
     alignItems: "center",
     justifyContent: "center",
   },
-  disabled: { opacity: controls.disabledOpacity },
 });
