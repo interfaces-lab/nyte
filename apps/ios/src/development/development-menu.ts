@@ -4,7 +4,7 @@ import { isLiveActivityActive, startLiveActivity, stopLiveActivity } from "@use-
 import { registerDevMenuItems } from "expo-dev-client";
 import { router, useGlobalSearchParams } from "expo-router";
 import { useEffect } from "react";
-import { Alert } from "react-native";
+import { Alert, Appearance } from "react-native";
 import { appLink, workLiveActivityVariants } from "../activity/live-activity.tsx";
 import { parseSessionId } from "../chat/view-helpers.ts";
 
@@ -74,6 +74,7 @@ async function showActivityPreview(kind: "working" | "attention") {
   const variants = workLiveActivityVariants(
     kind === "working" ? [session] : [],
     kind === "attention" ? [session] : [],
+    Appearance.getColorScheme() === "dark" ? "dark" : "light",
   );
 
   await startLiveActivity(variants, { activityName: PREVIEW_ACTIVITY, deepLinkUrl: appLink("") });
