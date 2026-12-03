@@ -1,6 +1,6 @@
 import { useSetting } from "../preferences/index.ts";
 import { appShape } from "../workbench/app-shape.ts";
-import { windowSidebar } from "../workbench/window-sidebar.ts";
+import { windowSidebar } from "./window-sidebar.ts";
 
 type SidebarState = "expanded" | "collapsed";
 

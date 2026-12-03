@@ -14,10 +14,10 @@ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { Kbd } from "@nyte-ai/ui/kbd";
 import { sessionTitle } from "@nyte-ai/plugin/client/presentation";
-import { useChats } from "../chats/index.ts";
+import { chatMark, useChats } from "../chats/index.ts";
 import { useChatWindow } from "../window/index.ts";
 
-import { amongOptions, chatMark, sessionsForNavigation } from "./sidebar-view.ts";
+import { amongOptions, sessionsForNavigation } from "./session-view.ts";
 import { useSessionSearch } from "../data/sessions.ts";
 import { PaletteLegend } from "../components/palette-legend.tsx";
 import { paletteTabStyles as styles } from "../components/palette-tabs.stylex.ts";

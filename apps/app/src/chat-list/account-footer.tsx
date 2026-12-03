@@ -26,7 +26,7 @@ import { closeSettings } from "../settings-sections/return.ts";
 import type { SettingsSection } from "../settings-sections/sections.ts";
 import { useSettingsOpen } from "../tabs/use-settings-open.ts";
 import { useGitHubAccountState, useGitHubAuth } from "../account/github-account.ts";
-import { sidebarStyles as styles } from "./sidebar.stylex.ts";
+import { chatListStyles as styles } from "./chat-list.stylex.ts";
 
 const FEEDBACK_URL = "https://github.com/interfaces-lab/nyte/issues/new/choose";
 

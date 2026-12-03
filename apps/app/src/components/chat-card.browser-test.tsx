@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import type { GitStatus, WorkspaceInfo } from "@nyte-ai/sdk";
 import { asId } from "@nyte-ai/schema";
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
-import { SessionRow } from "../sidebar/sidebar-rows.tsx";
+import { SessionRow } from "../chat-list/rows.tsx";
 import { ChatCardGroup } from "./chat-card.tsx";
 import { PaneControllerProvider } from "../panes/pane-context.tsx";
 import type { TabPanes } from "../tabs/window-store.ts";

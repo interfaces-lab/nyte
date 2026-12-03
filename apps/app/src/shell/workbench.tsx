@@ -44,7 +44,7 @@ import { CanvasPanel } from "../canvas/canvas-panel.tsx";
 import { Deferred, loadDeferred } from "../lib/deferred.tsx";
 import { preferences, useSetting } from "../preferences/index.ts";
 import { useSidebar } from "../sidebar/use-sidebar.ts";
-import { windowSidebar } from "../workbench/window-sidebar.ts";
+import { windowSidebar } from "../sidebar/window-sidebar.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 
 const MOUNTED_VIEWS = 3;

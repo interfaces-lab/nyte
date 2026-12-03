@@ -7,7 +7,7 @@ import type { ReactElement, ReactNode, RefObject } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { firstSettingsSection } from "../settings-sections/sections.ts";
 import type { OpenSection } from "../settings-sections/sections.ts";
-import { sidebarStyles as styles } from "./sidebar.stylex.ts";
+import { chatListStyles as styles } from "./chat-list.stylex.ts";
 
 /** Draws Settings' section list in the sidebar's settings layer. */
 export type SettingsNavigationSlot = (section: OpenSection) => ReactNode;

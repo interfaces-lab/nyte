@@ -25,7 +25,7 @@ import {
 import { closeSettings } from "../settings-sections/return.ts";
 import { windowTabs } from "../tabs/window-tabs.ts";
 import { launch, toggleDock } from "./launch.ts";
-import { windowSidebar } from "../workbench/window-sidebar.ts";
+import { windowSidebar } from "../sidebar/window-sidebar.ts";
 import { closeTab } from "./close-tab.ts";
 import { workbenchHasFocus } from "../workbench/focus-region.ts";
 import { focusedGuestSurface } from "../browser/browser-guests.tsx";

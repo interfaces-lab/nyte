@@ -5,10 +5,10 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import { WorkspaceRow } from "../../sidebar/sidebar-lists.tsx";
+import { WorkspaceRow } from "../../chat-list/lists.tsx";
 import { ChatCardGroup } from "../../components/chat-card.tsx";
-import { SessionRowView } from "../../sidebar/sidebar-rows.tsx";
-import { sidebarStyles } from "../../sidebar/sidebar.stylex.ts";
+import { SessionRowView } from "../../chat-list/rows.tsx";
+import { chatListStyles } from "../../chat-list/chat-list.stylex.ts";
 import { UserMessageView } from "../../chat/transcript/turn-view.tsx";
 import { conversation, shell, sidebar } from "../../theme/schema.stylex.ts";
 import { PREVIEW_PATH, previewChat } from "./fixtures.ts";
@@ -21,14 +21,14 @@ export function WindowPreview(): ReactElement {
   return (
     <div {...props(styles.window)}>
       <div {...props(styles.sidebar)}>
-        <Row variant="nav" xstyle={sidebarStyles.navRow}>
-          <Row.Leading xstyle={sidebarStyles.navLeading}>
+        <Row variant="nav" xstyle={chatListStyles.navRow}>
+          <Row.Leading xstyle={chatListStyles.navLeading}>
             <Icon name="new-chat" size="sm" />
           </Row.Leading>
           <Row.Label>New Chat</Row.Label>
         </Row>
-        <Row variant="nav" xstyle={sidebarStyles.navRow}>
-          <Row.Leading xstyle={sidebarStyles.navLeading}>
+        <Row variant="nav" xstyle={chatListStyles.navRow}>
+          <Row.Leading xstyle={chatListStyles.navLeading}>
             <Icon name="search" size="sm" />
           </Row.Leading>
           <Row.Label>Search</Row.Label>
@@ -45,7 +45,7 @@ export function WindowPreview(): ReactElement {
           onRemove={() => undefined}
         >
           <ChatCardGroup placement="row">
-            <div {...props(sidebarStyles.section)}>
+            <div {...props(chatListStyles.section)}>
               {[ACTIVE, OTHER].map((session) => (
                 <SessionRowView
                   key={session.id}

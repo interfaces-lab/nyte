@@ -11,8 +11,8 @@ import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { GitHubAccountState } from "@nyte-ai/sdk";
 import type { UpdateState } from "../src/contract/bridge.ts";
-import { AccountFooterMenu } from "../src/sidebar/account-footer.tsx";
-import { sidebarStyles as styles } from "../src/sidebar/sidebar.stylex.ts";
+import { AccountFooterMenu } from "../src/chat-list/account-footer.tsx";
+import { chatListStyles as styles } from "../src/chat-list/chat-list.stylex.ts";
 import { keys } from "../src/data/query-client.ts";
 
 const OCTOCAT = "https://avatars.githubusercontent.com/u/583231?v=4";

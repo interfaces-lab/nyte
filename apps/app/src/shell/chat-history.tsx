@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { useHostState } from "../data/host.ts";
 import { useRootRows } from "../data/session-rows.ts";
-import { SearchPalette } from "../sidebar/search-palette.tsx";
+import { SearchPalette } from "../chat-list/search-palette.tsx";
 import { shellActions, useOverlays } from "../tabs/shell-state.ts";
 import { windowTabs } from "../tabs/window-tabs.ts";
 import { revealChatPanel } from "../workbench/commands.ts";

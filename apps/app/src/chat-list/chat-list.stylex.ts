@@ -3,7 +3,7 @@ import { create } from "@stylexjs/stylex";
 import { shell, sidebar } from "../theme/schema.stylex.ts";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
-export const sidebarStyles = create({
+export const chatListStyles = create({
   rail: {
     display: "flex",
     flexDirection: "column",

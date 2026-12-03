@@ -1,5 +1,5 @@
-import type { TaskState } from "@nyte-ai/plugin/client/presentation";
 import type { SessionId, SessionInfo } from "@nyte-ai/sdk";
+import { chatMark } from "../chats/index.ts";
 import type { ChatDirectory } from "../chats/index.ts";
 import { STATUSES } from "../preferences/session-view.ts";
 import type {
@@ -35,10 +35,6 @@ export const COLLAPSED_SESSION_LIMIT = 5;
 
 const SESSION_PAGE_SIZE = 8;
 
-export function chatMark(session: SessionInfo, chats: ChatDirectory): TaskState {
-  return chats.get(session.id)?.mark ?? "done";
-}
-
 function deriveSessionStatus(
   session: SessionInfo,
   chats: ChatDirectory,
@@ -62,12 +58,6 @@ function deriveSessionStatus(
       return _exhaustive;
     }
   }
-}
-
-export function sessionIsRunning(session: SessionInfo, chats: ChatDirectory): boolean {
-  const mark = chatMark(session, chats);
-
-  return mark === "working" || mark === "retrying" || mark === "waiting";
 }
 
 export interface ShelfHold {

@@ -1,7 +1,15 @@
 import { useSyncExternalStore } from "react";
 import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 import { asId } from "@nyte-ai/schema";
-import type { BackgroundItem, JobView, SessionId, WorkspaceId, WorkspaceInfo } from "@nyte-ai/sdk";
+import type { TaskState } from "@nyte-ai/plugin/client/presentation";
+import type {
+  BackgroundItem,
+  JobView,
+  SessionId,
+  SessionInfo,
+  WorkspaceId,
+  WorkspaceInfo,
+} from "@nyte-ai/sdk";
 import { QueryObserver } from "@tanstack/react-query";
 import type { SelectedWorkspace } from "../contract/bridge.ts";
 import { derivedStore } from "../data/derived-store.ts";
@@ -68,6 +76,16 @@ export function useChats<S>(
 
 export function chatTitle(chat: Chat | undefined): string {
   return chat?.title ?? "Chat";
+}
+
+export function chatMark(session: SessionInfo, chats: ChatDirectory): TaskState {
+  return chats.get(session.id)?.mark ?? "done";
+}
+
+export function sessionIsRunning(session: SessionInfo, chats: ChatDirectory): boolean {
+  const mark = chatMark(session, chats);
+
+  return mark === "working" || mark === "retrying" || mark === "waiting";
 }
 
 /** The title of a chat not started yet: its tab and its sidebar row both read it. */

@@ -2,8 +2,8 @@
 name: verify-chat-orderings
 description: "Checks two chat orderings with TLC: a draft becoming its chat shows exactly one sidebar row, and the transcript never paints a frame it has not presented. Load it when changing how the sidebar lists drafts beside the host's rows, how a draft starts its chat, or how the transcript queues its present. Not for scroll rules themselves; the transcript's movement rules and frame tests own those."
 paths:
-  - "apps/app/src/sidebar/sidebar-lists.tsx"
-  - "apps/app/src/sidebar/sidebar-rows.tsx"
+  - "apps/app/src/chat-list/lists.tsx"
+  - "apps/app/src/chat-list/rows.tsx"
   - "apps/app/src/chat/composer/draft-start.ts"
   - "apps/app/src/chat/transcript/transcript.tsx"
 ---

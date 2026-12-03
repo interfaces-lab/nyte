@@ -11,8 +11,8 @@ import {
   SORTS,
   STATUSES,
 } from "../preferences/session-view.ts";
-import { folderView, sessionPage, sessionsForView } from "./sidebar-view.ts";
-import type { SessionViewGroup } from "./sidebar-view.ts";
+import { folderView, sessionPage, sessionsForView } from "./session-view.ts";
+import type { SessionViewGroup } from "./session-view.ts";
 
 const NONE = new Map<never, never>();
 

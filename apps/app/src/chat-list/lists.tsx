@@ -12,6 +12,7 @@ import { props } from "@stylexjs/stylex";
 import { useState, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
 import type { ProjectId, ProjectInfo } from "@nyte-ai/schema";
+import { chatMark } from "../chats/index.ts";
 import type { ChatDirectory } from "../chats/index.ts";
 import { TaskMark } from "../components/task-mark.tsx";
 import { usePaneLayout, usePaneViewStateStore } from "../panes/pane-context.tsx";
@@ -20,18 +21,17 @@ import type { ChatDraft } from "../panes/session-view-state.ts";
 import { preferences, useSetting } from "../preferences/index.ts";
 import { openProjectDialog } from "../projects/project-dialog.tsx";
 import { shellActions, useStagePage } from "../tabs/shell-state.ts";
-import { DraftRow, SessionRow } from "./sidebar-rows.tsx";
-import type { SessionPlace } from "./sidebar-rows.tsx";
-import { sidebarStyles as styles } from "./sidebar.stylex.ts";
+import { DraftRow, SessionRow } from "./rows.tsx";
+import type { SessionPlace } from "./rows.tsx";
+import { chatListStyles as styles } from "./chat-list.stylex.ts";
 import {
-  chatMark,
   COLLAPSED_SESSION_LIMIT,
   deriveShelf,
   folderView,
   hasSessionFilters,
   sessionPage,
-} from "./sidebar-view.ts";
-import type { SessionViewGroup, ShelfHold } from "./sidebar-view.ts";
+} from "./session-view.ts";
+import type { SessionViewGroup, ShelfHold } from "./session-view.ts";
 import type { SessionShelf, SessionViewSettings } from "../preferences/session-view.ts";
 
 export interface ListedSession {

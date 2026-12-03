@@ -6,10 +6,10 @@ import { create, props } from "@stylexjs/stylex";
 import { use } from "react";
 import type { ReactElement } from "react";
 import { AppIcon } from "../../components/app-icon.ts";
-import { WorkspaceRow } from "../../sidebar/sidebar-lists.tsx";
+import { WorkspaceRow } from "../../chat-list/lists.tsx";
 import { ChatCardGroup } from "../../components/chat-card.tsx";
-import { SessionRowView } from "../../sidebar/sidebar-rows.tsx";
-import { sidebarStyles } from "../../sidebar/sidebar.stylex.ts";
+import { SessionRowView } from "../../chat-list/rows.tsx";
+import { chatListStyles } from "../../chat-list/chat-list.stylex.ts";
 import { sidebar } from "../../theme/schema.stylex.ts";
 import { PREVIEW_PATH, previewChat } from "./fixtures.ts";
 
@@ -41,7 +41,7 @@ export function ActivityPreview({
           onRemove={() => undefined}
         >
           <ChatCardGroup placement="row">
-            <div {...props(sidebarStyles.section)}>
+            <div {...props(chatListStyles.section)}>
               <SessionRowView
                 session={previewChat("asking", ASKING, 60_000)}
                 selected={false}

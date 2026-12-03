@@ -13,7 +13,7 @@ import { SessionDndProvider } from "../panes/session-dnd.tsx";
 import { queryClient } from "../data/query-client.ts";
 import { installConnection } from "../data/connection.ts";
 import { createAppRouter } from "../shell/routes.tsx";
-import { Sidebar } from "../sidebar/sidebar.tsx";
+import { ChatList } from "../chat-list/chat-list.tsx";
 import { SettingsNavigation } from "../settings/index.ts";
 import "../theme/tokens.stylex.ts";
 import { scriptedConnection, viewStream } from "../../test/scripted-connection.ts";
@@ -243,7 +243,7 @@ export async function run(): Promise<string> {
             <WindowPanesProvider>
               <SessionDndProvider>
                 <Strip />
-                <Sidebar
+                <ChatList
                   renderSettingsNavigation={(section) => <SettingsNavigation section={section} />}
                 />
               </SessionDndProvider>

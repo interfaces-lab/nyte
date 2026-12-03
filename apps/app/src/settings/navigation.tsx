@@ -6,7 +6,7 @@ import type { KeyboardEvent, ReactElement } from "react";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Row } from "@nyte-ai/ui/row";
-import { sidebarStyles as rail } from "../sidebar/sidebar.stylex.ts";
+import { chatListStyles as rail } from "../chat-list/chat-list.stylex.ts";
 import { SETTINGS_PAGES } from "./pages.ts";
 import type { PageInfo } from "./pages.ts";
 import { hostWatch } from "../data/watches.ts";

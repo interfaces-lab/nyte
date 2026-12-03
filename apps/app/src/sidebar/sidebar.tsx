@@ -1,628 +1,320 @@
-import type { SessionId, SessionInfo, WorkspaceId } from "@nyte-ai/sdk";
-import { coordinatedProject, findProject, useProjects } from "../data/projects.ts";
-import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
-import { Collapsible } from "@nyte-ai/ui/collapsible";
-import { Icon } from "@nyte-ai/ui/icon";
-import { Kbd } from "@nyte-ai/ui/kbd";
-import { Row } from "@nyte-ai/ui/row";
-import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { props } from "@stylexjs/stylex";
-import { Link, useRouter } from "@tanstack/react-router";
-import { useId, useRef, useState } from "react";
-import type { ReactElement } from "react";
-import {
-  clientActionAriaShortcut,
-  clientActionKeys,
-  clientActions,
-} from "../contract/client-actions.ts";
-import { usePaneLayout } from "../panes/pane-context.tsx";
-import { activeSelection, sameSelection } from "../panes/pane-layout.ts";
-import { nyte } from "../contract/nyte.ts";
-import { preferences, useSetting } from "../preferences/index.ts";
-import {
-  folderName,
-  useForgetWorkspace,
-  useHomeWorkspace,
-  useWorkspaces,
-} from "../data/workspaces.ts";
-import type { RailWorkspace } from "../data/workspaces.ts";
-import { useHostLink, useHostState, useServerState } from "../data/host.ts";
-import { readLinkNotices } from "../data/link-notices.ts";
-import { sessionActions, useRootRows } from "../data/session-rows.ts";
-import { groupByWorkspace, localSessions } from "../data/session-list.ts";
-import { useChats } from "../chats/index.ts";
-import { chatWindow, unreadOnHost, useChatWindow } from "../window/index.ts";
-import { firstSettingsSection } from "../settings-sections/sections.ts";
-import type { SettingsSection } from "../settings-sections/sections.ts";
+import { create, props } from "@stylexjs/stylex";
+import { motion, useMotionValue, useReducedMotion } from "motion/react";
+import { useRef, useState } from "react";
+import type { KeyboardEvent, PointerEvent, ReactElement, ReactNode } from "react";
+import { shell, sidebar } from "../theme/schema.stylex.ts";
+import { floatingSurfaceStyles } from "@nyte-ai/ui/styles/floating-surface.stylex";
+import { layer, media } from "@nyte-ai/ui/styles/schema.stylex";
+import { motion as motionTokens, role, shadow } from "@nyte-ai/ui/styles/vars.stylex";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { SIDEBAR_WIDTH, useSetting } from "../preferences/index.ts";
 import { windowTabs } from "../tabs/window-tabs.ts";
-import { SidebarFooter } from "./account-footer.tsx";
-import { activateWorkspace, folderPicker } from "../panes/open-workspace.tsx";
-import { SearchPalette } from "./search-palette.tsx";
-import { actionIcons } from "../settings-sections/action-icons.ts";
-import { shellActions, useOverlays, useStagePage } from "../tabs/shell-state.ts";
-import { ChatCardGroup } from "../components/chat-card.tsx";
-import { SidebarContent } from "./sidebar-content.tsx";
-import type { SettingsNavigationSlot } from "./sidebar-content.tsx";
-import { WorkspaceControls } from "./sidebar-filter.tsx";
+import { appShape } from "../workbench/app-shape.ts";
 import {
-  ChatsList,
-  FolderList,
-  ProjectsSection,
-  ListedRows,
-  PinnedSection,
-  useDrafts,
-  useListReveal,
-  WorkspaceRow,
-} from "./sidebar-lists.tsx";
-import type { ListContext, ListedSession } from "./sidebar-lists.tsx";
-import { moveSidebarFocus } from "./sidebar-navigation.ts";
-import { NeighbourWarm } from "./sidebar-rows.tsx";
-import type { SessionPlace } from "./sidebar-rows.tsx";
-import { sidebarStyles as styles } from "./sidebar.stylex.ts";
-import {
-  clearSessionFilters,
-  folderView,
-  sessionOrder,
-  sessionsForNavigation,
-  sessionsForView,
-  deriveShelf,
-} from "./sidebar-view.ts";
-import type { ShelfHold } from "./sidebar-view.ts";
-import { useNowMinute } from "../lib/use-now-minute.ts";
+  applySidebarWidth,
+  attachSidebarWidth,
+  clampSidebarWidth,
+  windowSidebar,
+} from "./window-sidebar.ts";
+import { useSidebar } from "./use-sidebar.ts";
 
-function listedNeighbours(
-  ordered: readonly SessionInfo[],
-  sessionId: SessionId,
-): readonly SessionId[] {
-  const index = ordered.findIndex((session) => session.id === sessionId);
+const FLOAT_OMEGA = (2 * Math.PI) / 0.18;
 
-  if (index === -1) return [];
+const FLOAT_SPRING = {
+  type: "spring",
+  stiffness: FLOAT_OMEGA ** 2,
+  damping: 2 * FLOAT_OMEGA,
+} as const;
 
-  return [ordered[index - 1], ordered[index + 1]].flatMap((session) =>
-    session === undefined ? [] : [session.id],
-  );
+const REVEAL_EDGE = 8;
+
+const HOLD_SLACK = 24;
+
+const HIDE_DELAY = 0.12;
+
+const FLOAT_CLEARANCE = 12;
+
+const styles = create({
+  seat: {
+    position: "relative",
+    width: sidebar.width,
+    minWidth: 0,
+    minHeight: 0,
+    flexShrink: 0,
+    overflow: "clip",
+    transitionProperty: "width",
+    transitionDuration: sidebar.resizeDuration,
+    transitionTimingFunction: sidebar.resizeEasing,
+  },
+  seatHidden: {
+    width: 0,
+    pointerEvents: "none",
+    transitionDelay: sidebar.resizeDelay,
+  },
+  seatFloating: { overflow: "visible" },
+  rail: {
+    position: "absolute",
+    insetBlock: 0,
+    insetInlineEnd: 0,
+    display: "flex",
+    width: sidebar.width,
+    minHeight: 0,
+    visibility: "visible",
+    translate: "none",
+    transitionProperty: "translate, visibility",
+    transitionDuration: `${sidebar.slideDuration}, calc(${sidebar.slideDuration} + ${sidebar.resizeDuration})`,
+    transitionTimingFunction: sidebar.slideEasing,
+  },
+  railAway: { visibility: "hidden", translate: sidebar.slideOffset },
+  railFloating: {
+    position: "absolute",
+    zIndex: layer.chrome,
+    insetInlineEnd: "auto",
+    overflow: "clip",
+    backgroundColor: role.bgChrome,
+    backdropFilter: "none",
+    "--nyte-hairline-elevation": shadow.shadowXl,
+    pointerEvents: "auto",
+    transitionProperty: "visibility",
+  },
+  railFloatingCard: {
+    insetBlock: `0 ${shell.cardInset}`,
+    insetInlineStart: shell.cardInset,
+    borderRadius: shell.cardRadius,
+  },
+  railFloatingEdge: {
+    insetBlock: sidebar.floatInset,
+    insetInlineStart: sidebar.floatInset,
+    borderRadius: sidebar.floatRadius,
+  },
+  handle: {
+    position: "fixed",
+    zIndex: layer.sash,
+    insetBlock: 0,
+    insetInlineStart: `calc(${sidebar.width} - ${sidebar.handleWidth})`,
+    width: sidebar.handleWidth,
+    cursor: "col-resize",
+    touchAction: "none",
+
+    outlineStyle: "none",
+    WebkitAppRegion: "no-drag",
+    "::after": {
+      content: '""',
+      position: "absolute",
+      insetBlock: 0,
+      insetInlineEnd: 0,
+      width: 1,
+      backgroundColor: "transparent",
+      transitionProperty: "background-color",
+      transitionDuration: motionTokens.durationFast,
+      transitionTimingFunction: motionTokens.easeOut,
+    },
+    ":hover::after": {
+      backgroundColor: {
+        [media.hover]: role.strokeTertiary,
+      },
+    },
+    ":focus-visible::after": { backgroundColor: role.strokeSecondary },
+  },
+  handleCard: { position: "absolute", "::after": { insetBlock: `0 ${shell.cardInset}` } },
+  handleEdge: { "::after": { backgroundColor: role.strokeQuaternary } },
+  handleActive: { "::after": { backgroundColor: role.strokeSecondary } },
+});
+
+interface ResizeState {
+  readonly pointerId: number;
+  readonly startX: number;
+  readonly startWidth: number;
+  nextWidth: number;
 }
 
-function NewChatRow({
-  listsDrafts,
-  paletteOpen,
-  mac,
-}: {
-  readonly listsDrafts: boolean;
-  readonly paletteOpen: boolean;
-  readonly mac: boolean;
-}): ReactElement {
-  const { drafts, activeDraftId } = useDrafts();
-  const listed = listsDrafts && drafts.some((draft) => draft.id === activeDraftId);
-  const current = activeDraftId !== undefined && !listed && !paletteOpen;
+export function Sidebar({ children }: { readonly children: ReactNode }): ReactElement {
+  const docked = useSidebar().state === "expanded";
+  const sidebarWidth = useSetting(appShape().sidebar.width);
+  const rail = useRef<HTMLDivElement | null>(null);
+  const reducedMotion = useReducedMotion();
+  const floatX = useMotionValue(0);
+  const [float, setFloat] = useState<"in" | "out">();
 
-  return (
-    <Row
-      variant="nav"
-      selected={current}
-      aria-current={current ? "page" : undefined}
-      xstyle={styles.navRow}
-      onClick={() => windowTabs.newChat()}
-    >
-      <Row.Leading xstyle={styles.navLeading}>
-        <Icon name={actionIcons[clientActions.newChat.id]} size="sm" />
-      </Row.Leading>
-      <Row.Label>New Chat</Row.Label>
-      <span {...props(styles.shortcutSlot)}>
-        <Kbd keys={clientActionKeys(clientActions.newChat, mac)} />
-      </span>
-    </Row>
-  );
-}
+  if (docked && float !== undefined) setFloat(undefined);
 
-export function Sidebar({
-  renderSettingsNavigation,
-}: {
-  readonly renderSettingsNavigation: SettingsNavigationSlot;
-}): ReactElement {
-  const sessionListId = useId();
-  const workspaceCollectionId = useId();
-  const host = useHostState();
-  const open = host.data.workspace;
-  const home = useHomeWorkspace();
-  const workspaces = useWorkspaces();
-  const roots = useRootRows();
+  const presentation = docked ? "expanded" : float === undefined ? "collapsed" : "floating";
+  const floating = presentation === "floating";
+  const away = presentation === "collapsed";
 
-  const railWorkspaces =
-    home === undefined
-      ? undefined
-      : (workspaces.data ?? []).filter((workspace) => workspace.id !== home);
+  useMountEffect(() => {
+    const root = document.documentElement;
 
-  const openPlace = open === undefined || open.id === home ? null : open.id;
+    const follow = (event: globalThis.PointerEvent): void => {
+      const element = rail.current;
 
-  const workspaceGroups =
-    roots === undefined || railWorkspaces === undefined
-      ? undefined
-      : groupByWorkspace(roots, railWorkspaces);
+      if (element === null || element.dataset.state === "expanded") return;
 
-  const server = useServerState();
-  const link = useHostLink();
+      const holding = element.dataset.state === "floating" && event.type === "pointermove";
 
-  const unreachable =
-    workspaceGroups !== undefined || link === undefined
-      ? undefined
-      : (readLinkNotices(link, false).sidebar ?? undefined);
+      const near =
+        event.clientX < REVEAL_EDGE ||
+        (holding &&
+          (event.clientX < element.offsetLeft + element.offsetWidth + HOLD_SLACK ||
+            (event.target instanceof Element &&
+              event.target.closest("[data-base-ui-portal]") !== null)));
 
-  const forgetWorkspace = useForgetWorkspace();
-  const chats = useChats((directory) => directory);
-  const unread = useChatWindow((snapshot) => snapshot.unread);
-  const now = useNowMinute();
-  const page = useStagePage();
-  const paletteOpen = useOverlays().search;
-  const homeVisible = useSetting(preferences.homeVisible);
-  const router = useRouter();
-  const openFolder = folderPicker();
-  const reveal = useListReveal();
-  const confirmationReturnRef = useRef<HTMLButtonElement>(null);
+      if (near && element.dataset.state === "collapsed") {
+        floatX.jump(-(element.offsetWidth + FLOAT_CLEARANCE));
+      }
 
-  const [archivingAll, setArchivingAll] = useState<{
-    readonly workspaceName: string;
-    readonly sessionIds: readonly SessionId[];
-  }>();
+      setFloat((current) => (near ? "in" : current === undefined ? undefined : "out"));
+    };
 
-  const [removing, setRemoving] = useState<{
-    readonly workspace: WorkspaceId;
-    readonly name: string;
-  }>();
+    window.addEventListener("pointermove", follow);
+    root.addEventListener("pointerleave", follow);
 
-  const [collectionExpanded, setCollectionExpanded] = useState(true);
-  const [cloudCollapsed, setCloudCollapsed] = useState(false);
-  const view = useSetting(preferences.sidebarView);
-  const projectsOn = useSetting(preferences.projects);
-  const projects = useProjects();
-  const folded = useSetting(preferences.sidebarFolded);
-  const [hold, setHold] = useState<ShelfHold | undefined>();
-  const [listedWhenBlank, setListedWhenBlank] = useState<ReadonlySet<SessionId>>();
-
-  const cloudFailure =
-    server.data?.kind === "unavailable" ? server.data.problem.message : undefined;
-
-  const flat = view.grouping === "none" || view.grouping === "inbox";
-  const selection = usePaneLayout(activeSelection, sameSelection);
-  const paneSessionId = selection.kind === "session" ? selection.sessionId : undefined;
-  const activeSessionId = page === undefined ? paneSessionId : undefined;
-  const mac = nyte.platform === "darwin";
-
-  const paneSession =
-    paneSessionId === undefined
-      ? undefined
-      : workspaceGroups
-          ?.flatMap((workspaceGroup) => workspaceGroup.sessions)
-          .find((session) => session.id === paneSessionId);
-
-  if (selection.kind === "blank" && listedWhenBlank === undefined && workspaceGroups) {
-    setListedWhenBlank(
-      new Set(
-        workspaceGroups.flatMap((workspaceGroup) =>
-          workspaceGroup.sessions.map((session) => session.id),
-        ),
-      ),
-    );
-  }
-
-  if (hold?.sessionId !== paneSession?.id) {
-    setHold(
-      paneSession === undefined
-        ? undefined
-        : {
-            sessionId: paneSession.id,
-            shelf:
-              listedWhenBlank?.has(paneSession.id) === false
-                ? "inbox"
-                : deriveShelf(paneSession, chats, unreadOnHost(chats), undefined),
-          },
-    );
-
-    if (paneSession !== undefined) setListedWhenBlank(undefined);
-  }
-
-  const setExpanded = (workspace: WorkspaceId | null, expanded: boolean): void =>
-    preferences.sidebarFolded.set([
-      ...folded.filter((candidate) => candidate !== workspace),
-      ...(expanded ? [] : [workspace]),
-    ]);
-
-  const openSettings = (section: SettingsSection): void => {
-    const replace = router.state.matches.some((match) => match.routeId === "/settings/$section");
-    void router.navigate({ to: "/settings/$section", params: { section }, replace });
-  };
-
-  const newWorkspaceChat = async (place: SessionPlace): Promise<void> => {
-    if (!(await activateWorkspace(place.path))) return;
-    setExpanded(place.workspace, true);
-    windowTabs.newChat({ folder: place.path });
-  };
-
-  const showDrafts =
-    !view.archived &&
-    (view.statuses.length === 0 || view.statuses.includes("draft")) &&
-    (view.environments.length === 0 || view.environments.includes("local"));
-
-  const context: ListContext = {
-    view,
-    showDrafts,
-    activeSessionId,
-    unavailable: new Set(
-      (workspaces.data ?? []).flatMap((workspace) => (!workspace.available ? [workspace.id] : [])),
-    ),
-    chats,
-    unread,
-    reveal,
-    onClearFilters: () => preferences.sidebarView.set(clearSessionFilters(view)),
-  };
-
-  const order = sessionOrder(view.sort, chats);
-
-  const outsideProjects = (
-    sessions: readonly SessionInfo[] | undefined,
-  ): readonly SessionInfo[] | undefined =>
-    projectsOn
-      ? sessions?.filter((session) => {
-          const project = coordinatedProject(session);
-
-          return project === undefined || findProject(project)?.archived === true;
-        })
-      : sessions;
-
-  const listed: readonly ListedSession[] | undefined = workspaceGroups
-    ?.flatMap((workspaceGroup) => {
-      const place: SessionPlace = {
-        workspace: workspaceGroup.workspacePath === null ? null : workspaceGroup.workspace,
-        path: workspaceGroup.workspacePath,
-      };
-
-      return sessionsForView(
-        outsideProjects(workspaceGroup.sessions) ?? [],
-        view,
-        "local",
-        now,
-        chats,
-        unread,
-      )
-        .flatMap((group) => group.sessions)
-        .map((session) => ({ place, session }));
-    })
-    .toSorted((left, right) => order(left.session, right.session));
-
-  const pinned = flat ? [] : (listed ?? []).filter(({ session }) => session.pinned);
-
-  const activeWorkspace =
-    paneSession === undefined
-      ? undefined
-      : workspaceGroups?.find((workspaceGroup) =>
-          workspaceGroup.sessions.some((session) => session.id === paneSession.id),
-        );
-
-  const neighbours =
-    activeSessionId === undefined
-      ? []
-      : listedNeighbours(
-          flat
-            ? (listed ?? []).map(({ session }) => session)
-            : sessionsForView(
-                (activeWorkspace &&
-                  localSessions(
-                    workspaceGroups ?? [],
-                    activeWorkspace.workspacePath === null ? null : activeWorkspace.workspace,
-                  )) ??
-                  [],
-                view,
-                "local",
-                now,
-                chats,
-                unread,
-              ).flatMap((group) => group.sessions),
-          activeSessionId,
-        );
-
-  const homeSessions =
-    workspaceGroups === undefined
-      ? undefined
-      : outsideProjects(localSessions(workspaceGroups, null));
-
-  const homeListed =
-    homeVisible &&
-    homeSessions !== undefined &&
-    folderView(homeSessions, view, now, chats, unread).some((group) => group.sessions.length > 0);
-
-  const entries: readonly ({ kind: "home" } | ({ kind: "project" } & RailWorkspace))[] = [
-    ...(homeListed ? [{ kind: "home" } as const] : []),
-    ...(railWorkspaces ?? [])
-      .filter((workspace) => workspace.worktree === null)
-      .toSorted((left, right) => left.name.localeCompare(right.name))
-      .map((workspace) => ({ kind: "project", ...workspace }) as const),
-  ];
-
-  const rowPlaces = entries.map((entry) => (entry.kind === "home" ? null : entry.id));
-
-  const folders = entries.map((entry) => {
-    const place: SessionPlace =
-      entry.kind === "home"
-        ? { workspace: null, path: null }
-        : { workspace: entry.id, path: entry.path };
-
-    const sessions =
-      workspaceGroups === undefined
-        ? undefined
-        : outsideProjects(localSessions(workspaceGroups, place.workspace));
-
-    const name = folderName(entry.kind === "home" ? undefined : entry, home);
-    const expanded = !folded.includes(place.workspace);
-
-    const kept =
-      expanded || sessions === undefined
-        ? undefined
-        : folderView(sessions, view, now, chats, unread)
-            .flatMap((group) => group.sessions)
-            .find((session) => session.id === activeSessionId);
-
-    const unreadHere = sessionsForNavigation(sessions ?? []).flatMap((session) =>
-      unread.has(session.id) ? [session.id] : [],
-    );
-
-    return (
-      <WorkspaceRow
-        key={entry.kind === "home" ? "home" : entry.id}
-        name={name}
-        path={entry.kind === "home" ? name : entry.path}
-        available={entry.kind === "home" || entry.available}
-        active={place.workspace === openPlace}
-        expanded={expanded}
-        onExpandedChange={(next) => setExpanded(place.workspace, next)}
-        onNewChat={
-          entry.kind === "home" || entry.available ? () => void newWorkspaceChat(place) : undefined
-        }
-        onMarkAllRead={unreadHere.length === 0 ? undefined : () => chatWindow.markRead(unreadHere)}
-        onArchiveAll={
-          sessions === undefined
-            ? undefined
-            : () =>
-                setArchivingAll({
-                  workspaceName: name,
-                  sessionIds: sessionsForNavigation(sessions).map((session) => session.id),
-                })
-        }
-        onRemove={
-          entry.kind === "home"
-            ? () => preferences.homeVisible.set(false)
-            : () => {
-                forgetWorkspace.reset();
-                setRemoving({ workspace: entry.id, name });
-              }
-        }
-        retained={kept && <ListedRows rows={[{ place, session: kept }]} context={context} />}
-      >
-        <FolderList
-          listId={`${sessionListId}-${encodeURIComponent(`local:${place.workspace ?? "home"}`)}`}
-          place={place}
-          sessions={kept === undefined ? sessions : sessions?.filter((session) => session !== kept)}
-          open={place.workspace === openPlace}
-          context={context}
-        />
-      </WorkspaceRow>
-    );
+    return () => {
+      window.removeEventListener("pointermove", follow);
+      root.removeEventListener("pointerleave", follow);
+    };
   });
 
+  const [resizing, setResizing] = useState(false);
+  const resizeRef = useRef<ResizeState | undefined>(undefined);
+
+  const beginResize = (event: PointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    resizeRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startWidth: sidebarWidth,
+      nextWidth: sidebarWidth,
+    };
+    setResizing(true);
+  };
+
+  const moveResize = (event: PointerEvent<HTMLDivElement>): void => {
+    const resize = resizeRef.current;
+
+    if (resize === undefined || resize.pointerId !== event.pointerId) return;
+    resize.nextWidth = clampSidebarWidth(resize.startWidth + event.clientX - resize.startX);
+    applySidebarWidth(resize.nextWidth);
+  };
+
+  const endResize = (event: PointerEvent<HTMLDivElement>): void => {
+    const resize = resizeRef.current;
+
+    if (resize === undefined || resize.pointerId !== event.pointerId) return;
+
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+
+    resizeRef.current = undefined;
+    windowSidebar.setWidth(resize.nextWidth);
+    setResizing(false);
+  };
+
+  const abandonResize = (): void => {
+    const resize = resizeRef.current;
+
+    if (resize === undefined) return;
+    resizeRef.current = undefined;
+    applySidebarWidth(resize.startWidth);
+    setResizing(false);
+  };
+
+  const cancelResize = (event: PointerEvent<HTMLDivElement>): void => {
+    if (resizeRef.current?.pointerId !== event.pointerId) return;
+    abandonResize();
+  };
+
+  const attachHandle = (element: HTMLDivElement | null): (() => void) => {
+    const detach = attachSidebarWidth(element);
+
+    return () => {
+      detach?.();
+      abandonResize();
+    };
+  };
+
+  const resizeWithKeyboard = (event: KeyboardEvent<HTMLDivElement>): void => {
+    let width: number | undefined;
+    const step = event.shiftKey ? SIDEBAR_WIDTH.step * 4 : SIDEBAR_WIDTH.step;
+
+    if (event.key === "ArrowLeft") width = sidebarWidth - step;
+    else if (event.key === "ArrowRight") width = sidebarWidth + step;
+    else if (event.key === "Home") width = SIDEBAR_WIDTH.min;
+    else if (event.key === "End") width = SIDEBAR_WIDTH.max;
+
+    if (width === undefined) return;
+    event.preventDefault();
+    windowSidebar.setWidth(width);
+  };
+
   return (
-    <aside {...props(styles.rail)}>
-      <ChatCardGroup placement="row">
-        <SidebarContent renderSettingsNavigation={renderSettingsNavigation}>
-          {activeSessionId !== undefined && (
-            <NeighbourWarm
-              key={[activeSessionId, ...neighbours].join(" ")}
-              active={activeSessionId}
-              neighbours={neighbours}
-            />
+    <div
+      ref={attachSidebarWidth}
+      {...props(styles.seat, !docked && styles.seatHidden, floating && styles.seatFloating)}
+    >
+      <motion.div
+        ref={(element: HTMLDivElement | null) => {
+          rail.current = element;
+
+          return attachSidebarWidth(element);
+        }}
+        data-state={presentation}
+        aria-hidden={away}
+        inert={away ? true : undefined}
+        {...props(
+          styles.rail,
+          away && styles.railAway,
+          floating && [
+            floatingSurfaceStyles.popup,
+            styles.railFloating,
+            windowTabs.desktop ? styles.railFloatingCard : styles.railFloatingEdge,
+          ],
+        )}
+        initial={false}
+        style={{ x: floatX }}
+        animate={{
+          x: float === "out" ? -(sidebarWidth + FLOAT_CLEARANCE) : float === "in" ? [null, 0] : 0,
+        }}
+        transition={
+          float === undefined
+            ? { duration: 0 }
+            : {
+                ...(reducedMotion === true ? { duration: 0 } : FLOAT_SPRING),
+                delay: float === "out" ? HIDE_DELAY : 0,
+              }
+        }
+        onAnimationComplete={() => {
+          if (float === "out") setFloat(undefined);
+        }}
+      >
+        {children}
+      </motion.div>
+      {docked && (
+        <div
+          ref={attachHandle}
+          role="separator"
+          tabIndex={0}
+          aria-label="Resize sidebar"
+          aria-orientation="vertical"
+          aria-valuemin={SIDEBAR_WIDTH.min}
+          aria-valuemax={SIDEBAR_WIDTH.max}
+          aria-valuenow={sidebarWidth}
+          {...props(
+            styles.handle,
+            windowTabs.desktop ? styles.handleCard : styles.handleEdge,
+            resizing && styles.handleActive,
           )}
-          <div {...props(styles.primaryActions)}>
-            <NewChatRow
-              listsDrafts={showDrafts && (flat || rowPlaces.includes(openPlace))}
-              paletteOpen={paletteOpen}
-              mac={mac}
-            />
-
-            <SearchPalette
-              open={paletteOpen}
-              recentSessions={listed?.map(({ session }) => session)}
-              onOpenChange={shellActions.setSearchOpen}
-              onOpenSession={(sessionId) => windowTabs.openChat(sessionId, "permanent")}
-              home={open !== undefined}
-              trigger={
-                <Row variant="nav" xstyle={styles.navRow}>
-                  <Row.Leading xstyle={styles.navLeading}>
-                    <Icon name={actionIcons[clientActions.search.id]} size="sm" />
-                  </Row.Leading>
-                  <Row.Label>Search</Row.Label>
-                  <span {...props(styles.shortcutSlot)}>
-                    <Kbd keys={clientActionKeys(clientActions.search, mac)} />
-                  </span>
-                </Row>
-              }
-            />
-
-            <Row
-              variant="nav"
-              selected={page?.kind === "customize"}
-              aria-haspopup="dialog"
-              aria-current={page?.kind === "customize" ? "page" : undefined}
-              xstyle={styles.navRow}
-              onClick={() => shellActions.openCustomize(paneSessionId)}
-            >
-              <Row.Leading xstyle={styles.navLeading}>
-                <Icon name={actionIcons[clientActions.customize.id]} size="sm" />
-              </Row.Leading>
-              <Row.Label>Customize</Row.Label>
-            </Row>
-
-            <Row
-              variant="nav"
-              data-sidebar-return
-              aria-keyshortcuts={clientActionAriaShortcut(clientActions.settings, mac)}
-              render={
-                <Link
-                  to="/settings/$section"
-                  params={{ section: firstSettingsSection() }}
-                  preload="render"
-                />
-              }
-              xstyle={styles.navRow}
-            >
-              <Row.Leading xstyle={styles.navLeading}>
-                <Icon name={actionIcons[clientActions.settings.id]} size="sm" />
-              </Row.Leading>
-              <Row.Label>Settings</Row.Label>
-              <Icon name="chevron-right" size="sm" />
-            </Row>
-          </div>
-
-          <div data-nyte-scrollport onKeyDown={moveSidebarFocus} {...props(styles.scroll)}>
-            {projectsOn && (
-              <ProjectsSection
-                projects={projects}
-                selected={
-                  page?.kind === "project"
-                    ? page.projectId
-                    : activeSessionId === undefined || paneSession === undefined
-                      ? undefined
-                      : coordinatedProject(paneSession)
-                }
-              />
-            )}
-            {pinned.length > 0 && <PinnedSection rows={pinned} context={context} />}
-            <section aria-label={flat ? "Chats" : "Workspaces"} {...props(styles.section)}>
-              <Collapsible.Root
-                open={collectionExpanded}
-                onOpenChange={setCollectionExpanded}
-                data-sidebar-group=""
-                {...props(styles.section)}
-              >
-                <div {...props(styles.sectionHeader)}>
-                  <Collapsible.Trigger
-                    data-sidebar-header=""
-                    aria-controls={workspaceCollectionId}
-                    xstyle={[styles.sectionToggle, focus.ringInset]}
-                  >
-                    <span {...props(styles.sectionLabel)}>{flat ? "Chats" : "Workspaces"}</span>
-                    <Collapsible.Chevron xstyle={styles.sectionChevron} />
-                  </Collapsible.Trigger>
-                  <WorkspaceControls
-                    value={view}
-                    homeVisible={homeVisible}
-                    onHomeVisibleChange={preferences.homeVisible.set}
-                    filterDisabled={workspaceGroups === undefined}
-                    onChange={preferences.sidebarView.set}
-                    onOpenFolder={openFolder}
-                    onCollapseAll={() =>
-                      flat ? setCollectionExpanded(false) : preferences.sidebarFolded.set(rowPlaces)
-                    }
-                  />
-                </div>
-
-                <Collapsible.Panel
-                  id={workspaceCollectionId}
-                  {...props(styles.workspaceCollection)}
-                >
-                  {unreachable !== undefined && (
-                    <div role="status" {...props(text.base, styles.quiet, styles.sessionQuiet)}>
-                      {unreachable}
-                    </div>
-                  )}
-                  {flat ? (
-                    <ChatsList
-                      listId={`${sessionListId}-chats`}
-                      listed={listed}
-                      hold={hold}
-                      context={context}
-                    />
-                  ) : (
-                    <>
-                      {folders}
-                      {server.data !== undefined &&
-                        server.data.kind !== "none" &&
-                        cloudFailure !== undefined && (
-                          <WorkspaceRow
-                            name="Cloud"
-                            path={server.data.baseUrl}
-                            available={false}
-                            unavailableDetail="server unavailable"
-                            active={false}
-                            expanded={!cloudCollapsed}
-                            onExpandedChange={(next) => setCloudCollapsed(!next)}
-                            onNewChat={undefined}
-                            onArchiveAll={undefined}
-                            onRemove={() => void nyte.host.server.disconnect()}
-                          >
-                            <div
-                              role="status"
-                              {...props(text.base, styles.quiet, styles.sessionQuiet)}
-                            >
-                              {cloudFailure}
-                            </div>
-                          </WorkspaceRow>
-                        )}
-                    </>
-                  )}
-                </Collapsible.Panel>
-              </Collapsible.Root>
-            </section>
-          </div>
-        </SidebarContent>
-      </ChatCardGroup>
-
-      <SidebarFooter onOpenSettings={openSettings} />
-      {archivingAll !== undefined && (
-        <ConfirmDialog
-          open
-          pending={false}
-          error={undefined}
-          finalFocus={confirmationReturnRef}
-          title={`Archive All Chats in ${archivingAll.workspaceName}`}
-          description="Open chats move to the archive. You can restore any of them later."
-          confirmLabel={`Archive All Chats in ${archivingAll.workspaceName}`}
-          pendingLabel="Archiving chats…"
-          onOpenChange={(nextOpen) => {
-            if (!nextOpen) setArchivingAll(undefined);
-          }}
-          onConfirm={() => {
-            setArchivingAll(undefined);
-            sessionActions.archive(archivingAll.sessionIds, true);
-          }}
+          onKeyDown={resizeWithKeyboard}
+          onPointerDown={beginResize}
+          onPointerMove={moveResize}
+          onPointerUp={endResize}
+          onPointerCancel={cancelResize}
+          onLostPointerCapture={cancelResize}
         />
       )}
-      {removing !== undefined && (
-        <ConfirmDialog
-          open
-          pending={forgetWorkspace.isPending}
-          error={
-            forgetWorkspace.data?.kind === "busy"
-              ? "A chat in this folder is still working. Stop it, then try again."
-              : forgetWorkspace.isError
-                ? "Couldn't remove this folder. Try again."
-                : undefined
-          }
-          finalFocus={confirmationReturnRef}
-          title={`Remove ${removing.name}`}
-          description="Every chat in this folder is deleted, archived ones too. This can't be undone. The files on disk stay."
-          confirmLabel="Remove Folder and Chats"
-          pendingLabel="Removing chats…"
-          onOpenChange={(nextOpen) => {
-            if (!nextOpen) setRemoving(undefined);
-          }}
-          onConfirm={() =>
-            forgetWorkspace.mutate(removing.workspace, {
-              onSuccess: (outcome) => {
-                if (outcome.kind !== "busy") setRemoving(undefined);
-              },
-            })
-          }
-        />
-      )}
-    </aside>
+    </div>
   );
 }

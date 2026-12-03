@@ -1,7 +1,7 @@
 import { elementVariable } from "../lib/element-variable.ts";
 import type { ElementVariable } from "../lib/element-variable.ts";
 import { SIDEBAR_WIDTH } from "../preferences/index.ts";
-import { appShape } from "./app-shape.ts";
+import { appShape } from "../workbench/app-shape.ts";
 
 let width: ElementVariable | undefined;
 

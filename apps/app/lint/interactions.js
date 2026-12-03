@@ -62,7 +62,7 @@ const dragHandles = new Map([
   ["packages/ui/src/slider.tsx", new Set(["control"])],
   ["packages/ui/src/table.tsx", new Set(["resizer"])],
   ["packages/app/src/chat/composer/reasoning-steps.tsx", new Set(["steps"])],
-  ["packages/app/src/sidebar/sidebar-pane.tsx", new Set(["handle"])],
+  ["packages/app/src/sidebar/sidebar.tsx", new Set(["handle"])],
   ["packages/app/src/chat/side-chat/side-chat-window.tsx", new Set(["header", "pill"])],
   ["packages/app/src/images/markup-stage.tsx", new Set(["svg"])],
   ["packages/app/src/panes/session-screen.stylex.ts", new Set(["sash"])],
