@@ -1,0 +1,50 @@
+version: "2"
+sql:
+  - engine: sqlite
+    schema: store/migrations
+    queries: store/queries.sql
+    gen:
+      go:
+        package: db
+        out: store/internal/db
+        overrides:
+          - column: entries.id
+            go_type: github.com/interfaces-lab/nyte/server/id.Entry
+          - column: entries.chat
+            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+          - column: entries.parent
+            go_type:
+              import: github.com/interfaces-lab/nyte/server/id
+              type: Entry
+              pointer: true
+            nullable: true
+          - column: entries.run
+            go_type:
+              import: github.com/interfaces-lab/nyte/server/id
+              type: Run
+              pointer: true
+            nullable: true
+          - column: heads.chat
+            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+          - column: heads.tip
+            go_type: github.com/interfaces-lab/nyte/server/id.Entry
+          - column: runs.id
+            go_type: github.com/interfaces-lab/nyte/server/id.Run
+          - column: runs.chat
+            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+          - column: runs.input
+            go_type: github.com/interfaces-lab/nyte/server/id.Entry
+          - column: runs.tip
+            go_type: github.com/interfaces-lab/nyte/server/id.Entry
+          - column: started_calls.run
+            go_type: github.com/interfaces-lab/nyte/server/id.Run
+          - column: inbox.id
+            go_type: github.com/interfaces-lab/nyte/server/id.Entry
+          - column: inbox.chat
+            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+          - column: inbox.target
+            go_type:
+              import: github.com/interfaces-lab/nyte/server/id
+              type: Entry
+              pointer: true
+            nullable: true

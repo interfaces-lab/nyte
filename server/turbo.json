@@ -3,28 +3,19 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "command": ["sh", "scripts/vt.sh", "go", "build", "./cmd/nyte"],
+      "command": ["go", "build", "./cmd/nyte"],
       "dependsOn": ["^build"],
-      "passThroughEnv": ["NYTE_VT_CACHE", "XDG_CACHE_HOME", "ZIG"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/ghostty-vt.json", "!nyte", "!nyte.exe"],
+      "inputs": ["$TURBO_DEFAULT$", "!nyte", "!nyte.exe"],
       "outputs": ["nyte", "nyte.exe"]
     },
     "test": {
-      "command": ["sh", "scripts/vt.sh", "go", "test", "-race", "./..."],
+      "command": ["go", "test", "-race", "-timeout=3m", "./..."],
       "dependsOn": ["^build"],
-      "passThroughEnv": ["NYTE_VT_CACHE", "XDG_CACHE_HOME", "ZIG"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/ghostty-vt.json",
-        "$TURBO_ROOT$/apps/app/src/terminal/vt/ghostty-vt.wasm",
-        "!nyte",
-        "!nyte.exe"
-      ]
+      "inputs": ["$TURBO_DEFAULT$", "!nyte", "!nyte.exe"]
     },
     "lint": {
-      "command": ["sh", "scripts/vt.sh", "golangci-lint", "run"],
-      "passThroughEnv": ["NYTE_VT_CACHE", "XDG_CACHE_HOME", "ZIG"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/ghostty-vt.json", "!nyte", "!nyte.exe"]
+      "command": ["sh", "-c", "sqlc diff && golangci-lint run"],
+      "inputs": ["$TURBO_DEFAULT$", "!nyte", "!nyte.exe"]
     },
     "format": {
       "command": ["golangci-lint", "fmt", "--diff"],

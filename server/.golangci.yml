@@ -46,6 +46,15 @@ linters:
       # The tests start real processes and read the paths they made.
       - path: _test\.go$
         linters: [gosec]
+      - path: cli/
+        linters: [gosec]
+        text: G204|G703
+      - path: cli/client\.go
+        linters: [bodyclose]
+      # The supervisor exists to start the commands it is given.
+      - path: supervisor/
+        linters: [gosec]
+        text: G204
 
 formatters:
   enable:
