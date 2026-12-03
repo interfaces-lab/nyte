@@ -43,6 +43,7 @@ import { workbenchScope, workbenchViewKey } from "../workbench/paths.ts";
 import { activeWorkbenchTab, shownDockTab, shownWorkbenchTab } from "../workbench/selectors.ts";
 import { workbench } from "../workbench/store.ts";
 import { landAt, switchApp } from "./apps.ts";
+import { toggleSideChat } from "./side-chat.ts";
 
 function settingsOpen(router: RegisteredRouter): boolean {
   return router.state.matches.some((match) => match.routeId === "/settings/$section");
@@ -274,6 +275,12 @@ export function runAction(router: RegisteredRouter, action: AppAction, input: Js
       if (!clientCapabilities(nyte.host).browser) return false;
       uncoverPanes(router);
       launch(workbenchViewKey(currentWorkspacePath()), "browser");
+
+      return true;
+    case "sidechat.toggle":
+      if (activeSelection(windowTabs.panes().layout.getSnapshot()).kind !== "session") return false;
+      uncoverPanes(router);
+      toggleSideChat();
 
       return true;
     case "pane.split":

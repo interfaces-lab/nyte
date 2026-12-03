@@ -17,7 +17,6 @@ import type { StepMessage } from "./transcript-presentation.ts";
 import { nextPin, PINNED } from "./step-group-pin.ts";
 import type { StepGroupPinEvent } from "./step-group-pin.ts";
 import { useStepGroupOpen } from "./step-group-open.ts";
-import { stepGroupContent } from "./step-group-content.ts";
 import { stepGroupFacts } from "./step-group-presentation.ts";
 import type { StepGroupFacts } from "./step-group-presentation.ts";
 import type { StepEntry } from "./step-entries.ts";
@@ -121,27 +120,17 @@ export function StepGroupFactsView({
   running: boolean;
   density: ToolCallDensity;
 }): ReactElement {
-  const line = facts.line;
-  const thinkingOnly = facts.thinkingOnly;
-  const entries = facts.entries;
-  const titled = facts.titled;
-  const hasContent = facts.hasContent;
+  const { line, thinkingOnly, entries, titled, hasContent } = facts;
 
   const [open, setOpen] = useStepGroupOpen(facts.openKey);
 
   const [showEarlier, setShowEarlier] = useState(false);
   const earlier = showEarlier ? 0 : Math.max(0, entries.length - STEP_LIMIT);
 
-  const content = stepGroupContent({
-    density,
-    active: running,
-    open,
-    hasContent,
-    thinkingOnly,
-  });
+  const preview = open !== true && running && density === "compact";
 
-  const preview = content === "preview";
-  const expanded = content === "open";
+  const expanded = !preview && (open ?? (running || (density === "detailed" && !thinkingOnly)));
+
   const panelId = useId();
 
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -207,12 +196,8 @@ export function StepGroupFactsView({
 
   const summaryLine = (
     <>
-      <span {...props(stepGroupStyles.verb, running && activityStyles.shimmer)}>
-        {line.kind === "thinking" ? "Thinking" : line.verb}
-      </span>
-      {line.kind === "summary" && line.detail !== undefined && (
-        <span {...props(stepGroupStyles.summary)}>{line.detail}</span>
-      )}
+      <span {...props(stepGroupStyles.verb, running && activityStyles.shimmer)}>{line.verb}</span>
+      {line.detail !== undefined && <span {...props(stepGroupStyles.summary)}>{line.detail}</span>}
       <ChangeStats added={added} removed={removed} />
     </>
   );
@@ -228,12 +213,6 @@ export function StepGroupFactsView({
     );
   }
 
-  const disclosure = {
-    variant: "plain",
-    "aria-controls": expanded ? panelId : undefined,
-    xstyle: [stepGroupStyles.toggle, focus.ring],
-  } as const;
-
   return (
     <Collapsible.Root
       open={expanded}
@@ -241,11 +220,16 @@ export function StepGroupFactsView({
       aria-busy={running || undefined}
       xstyle={stepGroupStyles.root}
     >
-      <Collapsible.Trigger ref={triggerRef} {...disclosure}>
+      <Collapsible.Trigger
+        ref={triggerRef}
+        variant="plain"
+        aria-controls={expanded ? panelId : undefined}
+        xstyle={[stepGroupStyles.toggle, focus.ring]}
+      >
         {summaryLine}
         <Collapsible.Chevron xstyle={stepGroupStyles.chevron} />
       </Collapsible.Trigger>
-      {content !== "closed" && (
+      {(preview || expanded) && (
         <Collapsible.Preview
           id={panelId}
           ref={followPreview}

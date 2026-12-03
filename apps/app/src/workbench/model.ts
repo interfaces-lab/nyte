@@ -48,6 +48,8 @@ interface TabFields {
   readonly editor: Readonly<Record<never, never>>;
   /** Every design file of the workspace, drawn on one canvas. */
   readonly design: Readonly<Record<never, never>>;
+  /** The side chats of the chat in focus. It follows the focus, so it names no chat. */
+  readonly side: Readonly<Record<never, never>>;
 }
 
 export type WorkbenchTabKind = keyof TabFields;
@@ -88,7 +90,7 @@ export type EditorTarget =
 
 export type WorkbenchScope = { readonly kind: "pathless" } | { readonly kind: "project" };
 
-export type LaunchKind = "editor" | "changes" | "design" | "browser" | "terminal";
+export type LaunchKind = "editor" | "changes" | "design" | "browser" | "terminal" | "side";
 
 interface KindDescriptor<Kind extends WorkbenchTabKind> {
   readonly label: string;
@@ -165,6 +167,13 @@ export const WORKBENCH_KINDS: WorkbenchKinds = {
     available: always,
     launch: undefined,
     identity: (tab) => `${tab.sessionId}:${tab.part}`,
+  },
+  side: {
+    label: "Side Chat",
+    icon: "bubble-question",
+    available: always,
+    launch: { policy: "singleton", input: { kind: "side" } },
+    identity: () => "side",
   },
 };
 

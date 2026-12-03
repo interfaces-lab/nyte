@@ -31,7 +31,7 @@ import { chatStore } from "../../data/chat-store.ts";
 import type { ComposerSubmission } from "../../panes/composer-document.ts";
 import { messageFiles } from "../transcript/message-content.tsx";
 import type { MessageFile } from "../transcript/message-content.tsx";
-import { openSideChat } from "../side-chat/side-chats.ts";
+import { askOnTheSide } from "../side-chat/side-chats.ts";
 import type { ParsedPluginCommand } from "./plugin-command.ts";
 import { refusalMessage } from "../../panes/composer-draft.ts";
 import type { SendEnd } from "../../panes/composer-draft.ts";
@@ -228,7 +228,7 @@ async function openSideChatFrom(parent: SessionId, question: string): Promise<De
 
   if (info.side === true) return { kind: "refused", message: "Side chats can't start side chats." };
 
-  void openSideChat(parent, question);
+  void askOnTheSide(parent, question);
 
   return { kind: "sent", note: undefined };
 }

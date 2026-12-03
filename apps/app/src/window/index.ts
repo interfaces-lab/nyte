@@ -2,23 +2,28 @@ import type { RegisteredRouter } from "@tanstack/react-router";
 import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 import type { CommitId, SessionId } from "@nyte-ai/sdk";
 import { toast } from "@nyte-ai/ui/toast";
-import { CLOSED, nextSideChat } from "./side-chat-state.ts";
-import type { SideChatEvent, SideChatWindow } from "./side-chat-state.ts";
+import { nextSideChat, sideChats } from "./side-chat-state.ts";
+import type { SideChatEvent, SideChatShown } from "./side-chat-state.ts";
 import { chatDirectory, subscribeChats, useChat } from "../chats/index.ts";
 import type { ChatMark } from "../chats/index.ts";
 import { chatStore } from "../data/chat-store.ts";
+import { childList } from "../data/directory.ts";
 import { reconcile } from "../data/keep.ts";
+import { clientCapabilities } from "../contract/client-actions.ts";
+import { nyte } from "../contract/nyte.ts";
 import type { HostState } from "../contract/nyte.ts";
 import { keys, queryClient, queryDataReader } from "../data/query-client.ts";
 import { connection } from "../data/connection.ts";
 import { subscribeHomeFolder } from "../data/workspaces.ts";
 import { windowTabs } from "../tabs/window-tabs.ts";
+import { appShape } from "../workbench/app-shape.ts";
 import { workbenchShowsChat } from "../workbench/model.ts";
-import { workbenchViewKey } from "../workbench/paths.ts";
+import { workbenchScope, workbenchViewKey } from "../workbench/paths.ts";
+import { shownTab } from "../workbench/selectors.ts";
 import { workbench } from "../workbench/store.ts";
 import { derivedStore } from "../data/derived-store.ts";
 import type { StoreSource } from "../data/derived-store.ts";
-import { expose } from "./exposure.ts";
+import { expose, viewedChat } from "./exposure.ts";
 import { toSee } from "./seen.ts";
 import { reduceTrays } from "./tray.ts";
 import type { TrayAction, Trays, TrayView } from "./tray.ts";
@@ -29,7 +34,7 @@ export interface WindowSnapshot {
   readonly unread: ReadonlySet<SessionId>;
   readonly trays: ReadonlyMap<SessionId, TrayView>;
   readonly cleared: ReadonlyMap<SessionId, ReadonlySet<string>>;
-  readonly sides: ReadonlyMap<SessionId, SideChatWindow>;
+  readonly sides: ReadonlyMap<SessionId, SideChatShown>;
   readonly covered: boolean;
 }
 
@@ -37,13 +42,13 @@ export { drawnTray, showTray, type TrayView } from "./tray.ts";
 
 export { unreadOnHost, viewedChat } from "./exposure.ts";
 
-export { CLOSED } from "./side-chat-state.ts";
+export { resolveSideChat, sideChats } from "./side-chat-state.ts";
 
-export type { SideChatShown, SideChatWindow } from "./side-chat-state.ts";
+export type { SideChatShown } from "./side-chat-state.ts";
 
 interface Own {
   readonly trays: Trays;
-  readonly sides: ReadonlyMap<SessionId, SideChatWindow>;
+  readonly sides: ReadonlyMap<SessionId, SideChatShown>;
   readonly settings: boolean;
 }
 
@@ -63,6 +68,27 @@ function setOwn(next: Own): void {
 
 const readHost = queryDataReader<HostState>(keys.host);
 
+function followWorkbench(notice: () => void): () => void {
+  let path = readHost()?.workspace?.path;
+
+  const leave = [
+    workbench.subscribe(notice),
+    queryClient.getQueryCache().subscribe((event) => {
+      if (event.query.queryKey[0] !== keys.host[0]) return;
+      const next = readHost()?.workspace?.path;
+
+      if (next === path) return;
+      path = next;
+      notice();
+    }),
+    subscribeHomeFolder(notice),
+  ];
+
+  return () => {
+    for (const unsubscribe of leave) unsubscribe();
+  };
+}
+
 const sources = {
   own: {
     read: () => own,
@@ -80,24 +106,48 @@ const sources = {
 
       return view.expanded && view.layout.kind === "maximized" && !workbenchShowsChat(view.layout);
     },
+    subscribe: followWorkbench,
+  },
+  sideTab: {
+    read() {
+      const key = workbenchViewKey(readHost()?.workspace?.path);
+
+      const tab = shownTab(
+        workbench.getView(key),
+        workbenchScope(key),
+        clientCapabilities(nyte.host),
+        appShape().panel === "chat",
+      );
+
+      return tab?.kind === "side";
+    },
+    subscribe: followWorkbench,
+  },
+  newestSide: {
+    read() {
+      const parent = viewedChat(windowTabs.getSnapshot());
+
+      return parent === null ? undefined : sideChats(childList(parent).value ?? []).at(-1)?.id;
+    },
     subscribe(notice: () => void) {
-      let path = readHost()?.workspace?.path;
+      let parent: SessionId | null = null;
+      let leave: (() => void) | undefined;
 
-      const leave = [
-        workbench.subscribe(notice),
-        queryClient.getQueryCache().subscribe((event) => {
-          if (event.query.queryKey[0] !== keys.host[0]) return;
-          const next = readHost()?.workspace?.path;
+      const follow = (): void => {
+        const next = viewedChat(windowTabs.getSnapshot());
 
-          if (next === path) return;
-          path = next;
-          notice();
-        }),
-        subscribeHomeFolder(notice),
-      ];
+        if (next === parent) return;
+        parent = next;
+        leave?.();
+        leave = next === null ? undefined : childList(next).subscribe(notice);
+      };
+
+      follow();
+      const leaveTabs = windowTabs.subscribe(follow);
 
       return () => {
-        for (const unsubscribe of leave) unsubscribe();
+        leaveTabs();
+        leave?.();
       };
     },
   },
@@ -125,11 +175,17 @@ const store = derivedStore(
     const cleared = read.own.read().trays.cleared;
     const sides = read.own.read().sides;
     const covered = read.covered.read();
+    const tabs = read.tabs.read();
+    const parent = viewedChat(tabs);
 
     const exposure = expose({
-      tabs: read.tabs.read(),
+      tabs,
       trays,
       sides,
+      side:
+        read.sideTab.read() && parent !== null
+          ? { parent, newest: read.newestSide.read() }
+          : undefined,
       settings: read.own.read().settings,
       covered,
       focused: read.focused.read(),
@@ -152,7 +208,7 @@ const store = derivedStore(
     unread: new Set<SessionId>(),
     trays: new Map<SessionId, TrayView>(),
     cleared: new Map<SessionId, ReadonlySet<string>>(),
-    sides: new Map<SessionId, SideChatWindow>(),
+    sides: new Map<SessionId, SideChatShown>(),
     covered: false,
   },
 );
@@ -161,15 +217,17 @@ function act(action: TrayAction): void {
   setOwn({ ...own, trays: reduceTrays(own.trays, action) });
 }
 
-function sideChat(parent: SessionId): SideChatWindow {
-  return own.sides.get(parent) ?? CLOSED;
+function sideChat(parent: SessionId): SideChatShown | undefined {
+  return own.sides.get(parent);
 }
 
 function moveSideChat(parent: SessionId, event: SideChatEvent): void {
   const before = sideChat(parent);
   const next = nextSideChat(before, event);
 
-  if (next !== before) setOwn({ ...own, sides: new Map(own.sides).set(parent, next) });
+  if (next !== undefined && next !== before) {
+    setOwn({ ...own, sides: new Map(own.sides).set(parent, next) });
+  }
 }
 
 function followSeen(): () => void {

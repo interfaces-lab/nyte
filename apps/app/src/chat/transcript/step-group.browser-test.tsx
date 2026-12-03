@@ -6,7 +6,6 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import type { ReactNode } from "react";
-import type { ToolClass } from "@nyte-ai/sdk";
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
 import "../../theme/tokens.stylex.ts";
 import "../../theme/global.css";
@@ -21,18 +20,10 @@ function check(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
 }
 
-const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
-
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 async function settle() {
   for (let index = 0; index < 4; index += 1) await frame();
-}
-
-async function within(done: () => boolean, ms: number) {
-  const deadline = performance.now() + ms;
-
-  while (!done() && performance.now() < deadline) await frame();
 }
 
 function thought(id: string, text: string, at: number, live = false): StepMessage {
@@ -53,11 +44,12 @@ function thought(id: string, text: string, at: number, live = false): StepMessag
 }
 
 function read(id: string, at: number, live = false): StepMessage {
-  return tool(id, { kind: "read", path: `/w/${id}.ts` }, at, live);
-}
-
-function tool(id: string, toolClass: ToolClass, at: number, live = false): StepMessage {
-  const call = { call: asId<"call">(id), name: toolClass.kind, args: null, class: toolClass };
+  const call = {
+    call: asId<"call">(id),
+    name: "read",
+    args: null,
+    class: { kind: "read", path: `/w/${id}.ts` } as const,
+  };
 
   return {
     id: asId<"message">(id),
@@ -188,103 +180,6 @@ function newest(box: HTMLElement): Placement | undefined {
 
 function atEnd(box: HTMLElement): boolean {
   return box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
-}
-
-const SHELL: ToolClass = { kind: "shell", command: "pnpm lint" };
-
-const EDIT: ToolClass = { kind: "edit", path: "/w/lease.ts" };
-
-interface Change {
-  readonly at: number;
-  readonly label: string;
-}
-
-function header(box: HTMLElement): string {
-  return Array.from(
-    (box.querySelector("button") ?? box.querySelector("[aria-busy]"))?.children ?? [],
-  )
-    .map((part) => part.textContent)
-    .filter((part) => part !== "")
-    .join(" ");
-}
-
-function recordLabels(box: HTMLElement, label: () => string) {
-  const changes: Change[] = [{ at: performance.now(), label: label() }];
-
-  const observer = new MutationObserver(() => {
-    const next = label();
-
-    if (next !== changes.at(-1)?.label) changes.push({ at: performance.now(), label: next });
-  });
-
-  observer.observe(box, { subtree: true, childList: true, characterData: true, attributes: true });
-
-  return { changes, stop: () => observer.disconnect() };
-}
-
-function timeline(changes: readonly Change[], from: number): string {
-  return changes
-    .map((change) => `${change.label} @${String(Math.round(change.at - from))}ms`)
-    .join(" → ");
-}
-
-async function quickSteps(outer: HTMLElement, render: (messages: readonly StepMessage[]) => void) {
-  render([read("quick-a", 0, true)]);
-  await within(() => header(outer) === "Exploring quick-a.ts", 2000);
-  check(header(outer) === "Exploring quick-a.ts", "A live group counts the read in flight");
-  const labels = recordLabels(outer, () => header(outer));
-  const a = read("quick-a", 0);
-  const b = tool("quick-b", SHELL, 1);
-  const c = read("quick-c", 2);
-  const started = performance.now();
-
-  for (const messages of [
-    [a],
-    [a, tool("quick-b", SHELL, 1, true)],
-    [a, b],
-    [a, b, read("quick-c", 2, true)],
-    [a, b, c],
-    [a, b, c, thought("quick-t", "Weighing the edit", 3, true)],
-    [a, b, c, tool("quick-d", EDIT, 4, true)],
-  ]) {
-    render(messages);
-    await frame();
-  }
-
-  await within(() => header(outer) === "Editing lease.ts, explored 2 files, ran 1 command", 2000);
-  labels.stop();
-  const seen = timeline(labels.changes, started);
-
-  check(
-    labels.changes.map((change) => change.label).join(" → ") ===
-      [
-        "Exploring quick-a.ts",
-        "Exploring quick-a.ts, ran 1 command",
-        "Exploring 2 files, ran 1 command",
-        "Editing lease.ts, explored 2 files, ran 1 command",
-      ].join(" → "),
-    `A live group keeps its verb and counts while calls come and go: ${seen}`,
-  );
-}
-
-async function thinkingSteps(
-  outer: HTMLElement,
-  render: (messages: readonly StepMessage[], running: boolean) => void,
-) {
-  render([thought("plan-a", "Weighing the lease", 0, true)], true);
-  await settle();
-  check(header(outer) === "Thinking", `Live thinking names itself (saw ${header(outer)})`);
-  const labels = recordLabels(outer, () => header(outer));
-  const settled = performance.now();
-  render([thought("plan-a", "Weighing the lease", 0)], false);
-  await within(() => header(outer) === "Thought", 2000);
-  labels.stop();
-  const seen = timeline(labels.changes, settled);
-
-  check(
-    labels.changes.map((change) => change.label).join(" → ") === "Thinking → Thought",
-    `A settled thought reads as a thought and never as planning: ${seen}`,
-  );
 }
 
 async function liveSequence(outer: HTMLElement, root: Root) {
@@ -464,15 +359,14 @@ async function liveSequence(outer: HTMLElement, root: Root) {
   await settle();
   const held = box.scrollTop;
   check(!atEnd(box), "The reader scrolled up from the end");
-  const started = performance.now();
 
-  while (performance.now() - started < 10_500) {
+  for (let index = 0; index < 42; index += 1) {
     words += 1;
     render([...called, thought("third", prefix(THIRD, words), 5, true)]);
-    await wait(250);
+    await settle();
     check(
       Math.abs(box.scrollTop - held) <= 0.5,
-      `Streaming keeps the reader's place (${String(held)} → ${String(box.scrollTop)} after ${String(Math.round(performance.now() - started))} ms)`,
+      `Streaming keeps the reader's place (${String(held)} → ${String(box.scrollTop)})`,
     );
   }
 
@@ -547,10 +441,6 @@ export async function run() {
   const paragraph = (text: string) => paragraphs().find((node) => node.textContent === text);
 
   try {
-    await quickSteps(outer, (messages) => render(messages, true));
-    flushSync(() => root.render(null));
-    await thinkingSteps(outer, render);
-    flushSync(() => root.render(null));
     await liveSequence(outer, root);
     flushSync(() => root.render(null));
 

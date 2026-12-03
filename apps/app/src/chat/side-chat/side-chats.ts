@@ -1,6 +1,6 @@
 import type { Message, SessionId, SessionInfo, SessionView } from "@nyte-ai/sdk";
 import { asId } from "@nyte-ai/schema";
-import { showsText, showsTool } from "@nyte-ai/plugin/client/presentation";
+import { headAttention, showsText, showsTool } from "@nyte-ai/plugin/client/presentation";
 import { errorMessage } from "../../contract/errors.ts";
 import { connected } from "../../data/connection.ts";
 import { pendingConfigurations, projectSessionChoice } from "../../data/session-configuration.ts";
@@ -9,8 +9,9 @@ import { childList } from "../../data/directory.ts";
 import { useWatch } from "../../data/watch-store.ts";
 import { contentDraftText } from "../../references/message-references.ts";
 import type { ExcerptReference } from "../../references/message-references.ts";
-import { CLOSED, chatWindow, useChatWindow } from "../../window/index.ts";
-import type { SideChatShown, SideChatWindow } from "../../window/index.ts";
+import { focusSideChat, showSideChatTab } from "../../commands/side-chat.ts";
+import { chatWindow, resolveSideChat, sideChats, useChatWindow } from "../../window/index.ts";
+import type { SideChatShown } from "../../window/index.ts";
 
 const CONTEXT_CHARS = 24_000;
 
@@ -20,23 +21,46 @@ const FRAMING = [
   "The main chat's recent history, as it stood when this side chat opened, is below. It may have moved on since.",
 ].join(" ");
 
-export function useSideChatWindow(parent: SessionId): SideChatWindow {
-  return useChatWindow((snapshot) => snapshot.sides.get(parent) ?? CLOSED);
-}
-
 export function useSideChats(parent: SessionId): readonly SessionInfo[] {
   return sideChats(useWatch(childList(parent)).value ?? []);
 }
 
-function sideChats(children: readonly SessionInfo[]): readonly SessionInfo[] {
-  return children
-    .filter((child) => child.side === true && !child.archived)
-    .toSorted((left, right) => left.createdAt - right.createdAt);
+/** What the Side Chat tab draws for `parent`, whose side chats are `sides`. */
+export function useShownSideChat(parent: SessionId, sides: readonly SessionInfo[]): SideChatShown {
+  return resolveSideChat(
+    useChatWindow((snapshot) => snapshot.sides.get(parent)),
+    sides.at(-1)?.id,
+  );
+}
+
+/** How the Side Chat tab marks the side chat drawn for `parent`: working while it runs, unread while its reply is unseen. */
+export function useSideChatMark(parent: SessionId): {
+  readonly working: boolean;
+  readonly unread: boolean;
+} {
+  const sides = useSideChats(parent);
+  const shown = useShownSideChat(parent, sides);
+  const chat = shown.kind === "chat" ? sides.find((side) => side.id === shown.id) : undefined;
+  const mark = chat === undefined ? "done" : headAttention(chat).mark;
+  const unread = useChatWindow((snapshot) => chat !== undefined && snapshot.unread.has(chat.id));
+
+  return { working: mark === "working" || mark === "retrying", unread };
+}
+
+/**
+ * `/sidechat`: brings the Side Chat tab to the front on the chat `question` starts and leaves focus where it is,
+ * or on a new question, which takes focus.
+ */
+export function askOnTheSide(parent: SessionId, question: string): Promise<void> {
+  if (question.trim() === "") focusSideChat();
+  else showSideChatTab();
+
+  return openSideChat(parent, question);
 }
 
 export function openSideChat(parent: SessionId, question: string): Promise<void> {
   if (question.trim() === "") {
-    chatWindow.moveSideChat(parent, { kind: "open", shown: newQuestion("", null) });
+    chatWindow.moveSideChat(parent, { kind: "show", shown: newQuestion("", null) });
 
     return Promise.resolve();
   }
@@ -44,25 +68,13 @@ export function openSideChat(parent: SessionId, question: string): Promise<void>
   return startSideChat(parent, question.trim());
 }
 
-export function summonSideChat(parent: SessionId): void {
-  chatWindow.moveSideChat(parent, {
-    kind: "summon",
-    newest: sideChats(childList(parent).value ?? []).at(-1)?.id,
-    blank: newQuestion("", null),
-  });
-}
-
 export function showSideChat(parent: SessionId, id: SessionId): void {
-  chatWindow.moveSideChat(parent, { kind: "open", shown: { kind: "chat", id } });
-}
-
-export function foldSideChat(parent: SessionId, folded: boolean): void {
-  chatWindow.moveSideChat(parent, { kind: "fold", folded });
+  chatWindow.moveSideChat(parent, { kind: "show", shown: { kind: "chat", id } });
 }
 
 export async function startSideChat(parent: SessionId, question: string): Promise<void> {
   const starting: SideChatShown = { kind: "starting", question };
-  chatWindow.moveSideChat(parent, { kind: "open", shown: starting });
+  chatWindow.moveSideChat(parent, { kind: "show", shown: starting });
   const id = asId<"session">(crypto.randomUUID());
   const view = chatStore(parent).value;
 
@@ -99,14 +111,18 @@ export async function startSideChat(parent: SessionId, question: string): Promis
 }
 
 export async function archiveSideChat(parent: SessionId, id: SessionId): Promise<void> {
-  const before = chatWindow.sideChat(parent);
-  chatWindow.moveSideChat(parent, { kind: "archive", id });
-  const closed = chatWindow.sideChat(parent) === before ? undefined : before;
+  const sides = sideChats(childList(parent).value ?? []);
+  const rest = sides.findLast((side) => side.id !== id);
+
+  const next: SideChatShown =
+    rest === undefined ? newQuestion("", null) : { kind: "chat", id: rest.id };
+
+  chatWindow.moveSideChat(parent, { kind: "archive", id, newest: sides.at(-1)?.id, next });
 
   try {
     await (await connected()).session(id).update({ archived: true });
   } catch {
-    if (closed !== undefined) chatWindow.moveSideChat(parent, { kind: "restore", window: closed });
+    chatWindow.moveSideChat(parent, { kind: "replace", from: next, to: { kind: "chat", id } });
   }
 }
 

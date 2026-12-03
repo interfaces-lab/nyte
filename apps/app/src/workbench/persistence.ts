@@ -92,7 +92,14 @@ const sharedTabs = [
 
 const persistedDesignTab = Type.Object({ id: nonEmpty, kind: Type.Literal("design") }, strict);
 
-const persistedTab = Type.Union([...sharedTabs, persistedEditorTab, persistedDesignTab]);
+const persistedSideTab = Type.Object({ id: nonEmpty, kind: Type.Literal("side") }, strict);
+
+const persistedTab = Type.Union([
+  ...sharedTabs,
+  persistedEditorTab,
+  persistedDesignTab,
+  persistedSideTab,
+]);
 
 const persistedWorkbenchView = Type.Object({
   key: nonEmpty,
@@ -155,6 +162,7 @@ function persistedTabFor(tab: WorkbenchTab): PersistedTab | undefined {
     case "canvas":
     case "editor":
     case "design":
+    case "side":
     case "changes":
       return tab;
     case "browser":

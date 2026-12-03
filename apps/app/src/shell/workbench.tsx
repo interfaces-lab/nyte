@@ -41,6 +41,7 @@ import { CompactRail, Rail, RailRow } from "./workbench-rail.tsx";
 import { WorkbenchDock } from "./workbench-dock.tsx";
 import { BrowserPanel } from "../browser/browser-panel";
 import { CanvasPanel } from "../canvas/canvas-panel.tsx";
+import { SideChatPanel } from "../chat/side-chat/side-chat-panel.tsx";
 import { Deferred, loadDeferred } from "../lib/deferred.tsx";
 import { preferences, useSetting } from "../preferences/index.ts";
 import { useSidebar } from "../sidebar/use-sidebar.ts";
@@ -211,6 +212,8 @@ function PanelContent({
       );
     case "design":
       return <Deferred entry="workbench">{({ DesignTab }) => <DesignTab />}</Deferred>;
+    case "side":
+      return <SideChatPanel visible={visible} active={workspaceActive} />;
     case "terminal":
       return (
         <Deferred entry="workbench">

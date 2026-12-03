@@ -70,15 +70,7 @@ function line(messages: readonly StepMessage[], running: boolean) {
 function liveLine(messages: readonly StepMessage[]) {
   const live = line(messages, true);
 
-  return live.kind === "summary" ? [live.verb, live.detail].filter(Boolean).join(" ") : live;
-}
-
-function summary(messages: readonly StepMessage[]) {
-  const settled = line(messages, false);
-
-  assert.equal(settled.kind, "summary");
-
-  return settled.kind === "summary" ? settled : undefined;
+  return [live.verb, live.detail].filter(Boolean).join(" ");
 }
 
 test.each<{
@@ -139,7 +131,7 @@ test.each<{
     detail: "1 directory, 1 file",
   },
 ])("$name", (row) => {
-  assert.deepEqual(summary(row.messages), { kind: "summary", verb: row.verb, detail: row.detail });
+  assert.deepEqual(line(row.messages, false), { verb: row.verb, detail: row.detail });
 });
 
 test("a live step counts its calls under the group's verb, which only climbs", () => {
@@ -171,16 +163,12 @@ test("a live step leaves failed calls out of its counts until it settles", () =>
   const steps = [call({ kind: "read", path: "/w/a.ts" }, SUCCESS), shell("pnpm test", EXIT)];
 
   assert.equal(liveLine(steps), "Exploring a.ts");
-  assert.equal(summary(steps)?.verb, "1 file read, 1 failed");
+  assert.equal(line(steps, false).verb, "1 file read, 1 failed");
 });
 
 test("a live step without calls is thinking, and once it settles it reads as a thought, never as planning", () => {
-  assert.deepEqual(line([thought(true)], true), { kind: "thinking" });
-  assert.deepEqual(summary([thought(false)]), {
-    kind: "summary",
-    verb: "Thought",
-    detail: undefined,
-  });
+  assert.equal(liveLine([thought(true)]), "Thinking");
+  assert.deepEqual(line([thought(false)], false), { verb: "Thought", detail: undefined });
 });
 
 test("the live row plans after 200 ms and slows at 15 s", () => {
@@ -214,7 +202,7 @@ test.each<{
     running: false,
     facts: {
       entries: 1,
-      line: { kind: "summary", verb: "Checking the lease", detail: "3s" },
+      line: { verb: "Checking the lease", detail: "3s" },
       thinkingOnly: true,
       titled: true,
       hasContent: true,
@@ -226,7 +214,7 @@ test.each<{
     running: false,
     facts: {
       entries: 1,
-      line: { kind: "summary", verb: "Thought", detail: undefined },
+      line: { verb: "Thought", detail: undefined },
       thinkingOnly: true,
       titled: true,
       hasContent: true,
@@ -238,7 +226,7 @@ test.each<{
     running: false,
     facts: {
       entries: 1,
-      line: { kind: "summary", verb: "Only a heading", detail: "3s" },
+      line: { verb: "Only a heading", detail: "3s" },
       thinkingOnly: true,
       titled: true,
       hasContent: false,
@@ -250,7 +238,7 @@ test.each<{
     running: true,
     facts: {
       entries: 1,
-      line: { kind: "thinking" },
+      line: { verb: "Thinking", detail: undefined },
       thinkingOnly: true,
       titled: false,
       hasContent: true,
@@ -262,7 +250,7 @@ test.each<{
     running: false,
     facts: {
       entries: 2,
-      line: { kind: "summary", verb: "Thought", detail: "3s" },
+      line: { verb: "Thought", detail: "3s" },
       thinkingOnly: true,
       titled: false,
       hasContent: true,
@@ -279,7 +267,7 @@ test.each<{
     running: false,
     facts: {
       entries: 2,
-      line: { kind: "summary", verb: "Explored", detail: "a.ts" },
+      line: { verb: "Explored", detail: "a.ts" },
       thinkingOnly: false,
       titled: false,
       hasContent: true,
@@ -291,7 +279,7 @@ test.each<{
     running: true,
     facts: {
       entries: 1,
-      line: { kind: "summary", verb: "Exploring", detail: "a.ts" },
+      line: { verb: "Exploring", detail: "a.ts" },
       thinkingOnly: false,
       titled: false,
       hasContent: true,
@@ -303,7 +291,7 @@ test.each<{
     running: false,
     facts: {
       entries: 0,
-      line: { kind: "summary", verb: "Thought", detail: undefined },
+      line: { verb: "Thought", detail: undefined },
       thinkingOnly: true,
       titled: false,
       hasContent: false,

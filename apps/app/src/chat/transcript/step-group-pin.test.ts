@@ -14,7 +14,7 @@ function scrolled(at: number, scrollTop: number, fromEnd: number): StepGroupPinE
   };
 }
 
-const atEnd: StepGroupPin = { ...PINNED, scrollTop: 400 };
+const atEnd: StepGroupPin = { ...PINNED, scrollTop: 400, scrollHeight: 400 + BOX };
 
 const reading: StepGroupPin = { ...atEnd, pinned: false, scrollTop: 300 };
 

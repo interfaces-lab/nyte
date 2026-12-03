@@ -1,135 +1,147 @@
-import assert from "node:assert/strict";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { asId } from "@nyte-ai/schema";
-import { CLOSED, nextSideChat } from "./side-chat-state.ts";
-import type { SideChatEvent, SideChatShown, SideChatWindow } from "./side-chat-state.ts";
+import type { SessionId } from "@nyte-ai/sdk";
+import { nextSideChat, resolveSideChat } from "./side-chat-state.ts";
+import type { SideChatEvent, SideChatShown } from "./side-chat-state.ts";
 
 const A = asId<"session">("a");
 
 const B = asId<"session">("b");
 
-const BLANK: SideChatShown = { kind: "new", id: "blank", error: null, question: "" };
+const QUESTION: SideChatShown = { kind: "new", id: "question", error: null, question: "Why?" };
 
 const STARTING: SideChatShown = { kind: "starting", question: "Why?" };
 
 const CHAT_A: SideChatShown = { kind: "chat", id: A };
 
-function shown(what: SideChatShown, folded = false): SideChatWindow {
-  return { kind: "open", shown: what, folded };
-}
+const CHAT_B: SideChatShown = { kind: "chat", id: B };
+
+const NOTHING_CHOSEN: SideChatEvent = { kind: "replace", from: STARTING, to: CHAT_A };
 
 const ROWS: readonly {
   readonly name: string;
-  readonly window: SideChatWindow;
+  readonly kept: SideChatShown | undefined;
   readonly event: SideChatEvent;
-  readonly next: SideChatWindow | "same";
+  readonly next: SideChatShown | "same";
+  readonly newest: SessionId | undefined;
+  readonly drawn: Partial<SideChatShown>;
 }[] = [
   {
-    name: "open shows a new chat unfolded",
-    window: shown(CHAT_A, true),
-    event: { kind: "open", shown: BLANK },
-    next: shown(BLANK),
-  },
-  {
-    name: "open from closed",
-    window: CLOSED,
-    event: { kind: "open", shown: CHAT_A },
-    next: shown(CHAT_A),
-  },
-  {
-    name: "summon unfolds an open window and keeps what it shows",
-    window: shown(STARTING, true),
-    event: { kind: "summon", newest: B, blank: BLANK },
-    next: shown(STARTING),
-  },
-  {
-    name: "summon on a closed window shows the newest side chat",
-    window: CLOSED,
-    event: { kind: "summon", newest: B, blank: BLANK },
-    next: shown({ kind: "chat", id: B }),
-  },
-  {
-    name: "summon on a closed window with no side chats shows a new one",
-    window: CLOSED,
-    event: { kind: "summon", newest: undefined, blank: BLANK },
-    next: shown(BLANK),
-  },
-  {
-    name: "fold an open window",
-    window: shown(CHAT_A),
-    event: { kind: "fold", folded: true },
-    next: shown(CHAT_A, true),
-  },
-  {
-    name: "fold leaves a closed window closed",
-    window: CLOSED,
-    event: { kind: "fold", folded: false },
+    name: "nothing chosen draws the newest side chat",
+    kept: undefined,
+    event: NOTHING_CHOSEN,
     next: "same",
+    newest: B,
+    drawn: CHAT_B,
   },
   {
-    name: "a start lands while the window still shows it, folded as it is",
-    window: shown(STARTING, true),
+    name: "nothing chosen and no side chats draws a blank first question",
+    kept: undefined,
+    event: NOTHING_CHOSEN,
+    next: "same",
+    newest: undefined,
+    drawn: { kind: "new", error: null, question: "" },
+  },
+  {
+    name: "show replaces what was chosen",
+    kept: CHAT_A,
+    event: { kind: "show", shown: QUESTION },
+    next: QUESTION,
+    newest: B,
+    drawn: QUESTION,
+  },
+  {
+    name: "show chooses over the newest side chat",
+    kept: undefined,
+    event: { kind: "show", shown: CHAT_A },
+    next: CHAT_A,
+    newest: B,
+    drawn: CHAT_A,
+  },
+  {
+    name: "a start lands while it is still what's shown",
+    kept: STARTING,
     event: { kind: "replace", from: STARTING, to: CHAT_A },
-    next: shown(CHAT_A, true),
+    next: CHAT_A,
+    newest: undefined,
+    drawn: CHAT_A,
   },
   {
-    name: "a start that finishes after the window moved off it leaves the window alone",
-    window: shown(CHAT_A),
-    event: { kind: "replace", from: STARTING, to: { kind: "chat", id: B } },
+    name: "a start that finishes after the person moved off it leaves their choice",
+    kept: CHAT_A,
+    event: { kind: "replace", from: STARTING, to: CHAT_B },
     next: "same",
+    newest: B,
+    drawn: CHAT_A,
   },
   {
     name: "an equal start that isn't the one shown doesn't land",
-    window: shown(STARTING),
+    kept: STARTING,
     event: { kind: "replace", from: { kind: "starting", question: "Why?" }, to: CHAT_A },
     next: "same",
+    newest: A,
+    drawn: STARTING,
   },
   {
-    name: "a start doesn't reopen a closed window",
-    window: CLOSED,
-    event: { kind: "replace", from: STARTING, to: CHAT_A },
+    name: "archive of the chosen chat shows what comes next",
+    kept: CHAT_A,
+    event: { kind: "archive", id: A, newest: B, next: CHAT_B },
+    next: CHAT_B,
+    newest: B,
+    drawn: CHAT_B,
+  },
+  {
+    name: "archive of the newest chat, drawn with nothing chosen, shows what comes next before the host drops it",
+    kept: undefined,
+    event: { kind: "archive", id: B, newest: B, next: CHAT_A },
+    next: CHAT_A,
+    newest: B,
+    drawn: CHAT_A,
+  },
+  {
+    name: "archive of the only chat shows the question that comes next",
+    kept: undefined,
+    event: { kind: "archive", id: A, newest: A, next: QUESTION },
+    next: QUESTION,
+    newest: A,
+    drawn: QUESTION,
+  },
+  {
+    name: "archive of a chat that isn't drawn leaves the choice",
+    kept: CHAT_A,
+    event: { kind: "archive", id: B, newest: B, next: QUESTION },
     next: "same",
+    newest: B,
+    drawn: CHAT_A,
   },
   {
-    name: "archive closes the window showing that chat",
-    window: shown(CHAT_A, true),
-    event: { kind: "archive", id: A },
-    next: CLOSED,
-  },
-  {
-    name: "archive of another chat leaves the window",
-    window: shown(CHAT_A),
-    event: { kind: "archive", id: B },
+    name: "archive leaves a question being written",
+    kept: QUESTION,
+    event: { kind: "archive", id: A, newest: A, next: CHAT_B },
     next: "same",
+    newest: A,
+    drawn: QUESTION,
   },
   {
-    name: "archive leaves a window that shows a new chat",
-    window: shown(BLANK),
-    event: { kind: "archive", id: A },
-    next: "same",
-  },
-  {
-    name: "restore reopens a window that is still closed",
-    window: CLOSED,
-    event: { kind: "restore", window: shown(CHAT_A, true) },
-    next: shown(CHAT_A, true),
-  },
-  {
-    name: "restore leaves a window someone opened since",
-    window: shown(BLANK),
-    event: { kind: "restore", window: shown(CHAT_A) },
-    next: "same",
+    name: "a failed archive puts the chat back while its stand-in is still shown",
+    kept: CHAT_B,
+    event: { kind: "replace", from: CHAT_B, to: CHAT_A },
+    next: CHAT_A,
+    newest: A,
+    drawn: CHAT_A,
   },
 ];
 
-test("the side-chat window moves only as each event allows", () => {
+test("the Side Chat tab draws what each event leaves chosen, else the newest side chat, else a blank question", () => {
   for (const row of ROWS) {
-    const next = nextSideChat(row.window, row.event);
+    const next = nextSideChat(row.kept, row.event);
 
-    if (row.next === "same") assert.equal(next, row.window, row.name);
-    else {
-      assert.deepEqual(next, row.next, row.name);
-      assert.notEqual(next, row.window, `${row.name}: a new window wakes its listeners`);
+    expect(next, row.name).toBe(row.next === "same" ? row.kept : row.next);
+
+    if (row.next !== "same") {
+      expect(next, `${row.name}: a new choice wakes its listeners`).not.toBe(row.kept);
     }
+
+    expect(resolveSideChat(next, row.newest), `${row.name}: drawn`).toMatchObject(row.drawn);
   }
 });

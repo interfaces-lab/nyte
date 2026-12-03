@@ -27,6 +27,7 @@ export const actionIcons = {
   "profile-settings": SETTINGS_SECTIONS[settingsActionPages["profile-settings"]].icon,
   "customize-settings": "customize",
   "reload-window": "refresh",
+  "side-chat": "bubble-question",
   search: "search",
   settings: "settings",
 } as const satisfies Record<IconActionId, IconName>;

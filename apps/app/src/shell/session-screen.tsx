@@ -61,7 +61,9 @@ export function SessionScreen(): ReactElement {
   const shown = activeWorkbenchTab(view, workbench.scope, clientCapabilities(nyte.host))?.kind;
 
   const paneFloatingMount =
-    covered && shown !== "browser" && !(shown === "design" && noDesigns) ? floatingMount : null;
+    covered && shown !== "browser" && shown !== "side" && !(shown === "design" && noDesigns)
+      ? floatingMount
+      : null;
 
   return (
     <div {...props(sessionScreenStyles.stage)}>

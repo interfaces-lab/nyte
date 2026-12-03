@@ -52,7 +52,6 @@ import {
   useChatWorkspace,
 } from "../chats/index.ts";
 import { ChatScope } from "./chat-scope.tsx";
-import { SideChatWindow } from "./side-chat/side-chat-window.tsx";
 import { chatWindow, drawnTray, showTray, useChatWindow } from "../window/index.ts";
 import type { TrayView } from "../window/index.ts";
 
@@ -260,25 +259,6 @@ function TrustOffer({ workspace }: { readonly workspace: WorkspaceInfo }): null 
   useMountEffect(() => observeTrust(workspace));
 
   return null;
-}
-
-function SideConversation({
-  paneId,
-  sessionId,
-  inputRef,
-}: {
-  readonly paneId: PaneId;
-  readonly sessionId: SessionId;
-  readonly inputRef: (element: ComposerEditorHandle | null) => void;
-}): ReactElement {
-  return (
-    <SessionConversation
-      presentation="side"
-      paneId={paneId}
-      sessionId={sessionId}
-      inputRef={inputRef}
-    />
-  );
 }
 
 export function SessionConversation(conversation: SessionConversationProps): ReactElement {
@@ -555,19 +535,6 @@ function ConversationScreen(conversation: SessionConversationProps): ReactElemen
               />
             )}
           </TranscriptColumn>
-          {presentation === "full" && (
-            <PaneFocus pane={paneId}>
-              {(focus) => (
-                <SideChatWindow
-                  parent={sessionId}
-                  paneId={paneId}
-                  active={focus.focused}
-                  focusMain={() => composerRef.current?.focus({ preventScroll: true })}
-                  conversation={SideConversation}
-                />
-              )}
-            </PaneFocus>
-          )}
         </TranscriptProvider>
       </div>
       {presentation === "full" && deletion.kind === "open" && (

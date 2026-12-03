@@ -90,6 +90,20 @@ export function shownWorkbenchTab(
   return activeWorkbenchTab(view, scope, capabilities);
 }
 
+/** The tab on show: the workbench's own, or the dock's where the workbench is the window's main area and keeps the Editor on top. */
+export function shownTab(
+  view: WorkbenchViewState,
+  scope: WorkbenchScope,
+  capabilities: ClientCapabilities,
+  main: boolean,
+): WorkbenchTab | undefined {
+  const shown = shownWorkbenchTab(view, scope, capabilities);
+
+  if (shown === null) return undefined;
+
+  return main ? shownDockTab(view, scope, capabilities) : shown;
+}
+
 interface RailLauncher {
   readonly kind: LaunchKind;
   readonly label: string;

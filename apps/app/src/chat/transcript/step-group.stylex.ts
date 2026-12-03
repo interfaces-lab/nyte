@@ -70,7 +70,6 @@ export const stepGroupStyles = create({
   earlier: { alignSelf: "flex-start" },
   panel: { position: "relative" },
   preview: {
-    boxSizing: "border-box",
     maxHeight: 144,
     overflowX: "hidden",
     overflowY: "auto",

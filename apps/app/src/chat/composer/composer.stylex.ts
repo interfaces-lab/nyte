@@ -77,7 +77,9 @@ export const composerStyles = create({
     paddingBottom: conversation.composerInset,
     containerType: "inline-size",
   },
-  regionSideChat: { paddingInline: space.s2, paddingBottom: space.s2 },
+  regionSideChat: {
+    paddingBottom: `calc(${control.heightXs} + ${space.s0_5} * 2 + ${space.px} * 2)`,
+  },
   inputStack: { position: "relative", minWidth: 0, pointerEvents: "auto" },
   preComposerOverlay: {
     position: "absolute",

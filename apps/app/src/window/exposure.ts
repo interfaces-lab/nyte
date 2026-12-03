@@ -1,6 +1,7 @@
 import type { SessionId } from "@nyte-ai/sdk";
 import type { ChatDirectory } from "../chats/index.ts";
-import type { SideChatWindow } from "./side-chat-state.ts";
+import { resolveSideChat } from "./side-chat-state.ts";
+import type { SideChatShown } from "./side-chat-state.ts";
 import { tabShown } from "../panes/layout.ts";
 import { chatPanes } from "../panes/pane-layout.ts";
 import { activeTab, tabPlace } from "../tabs/model.ts";
@@ -10,7 +11,9 @@ import type { TrayView } from "./tray.ts";
 export interface WindowView {
   readonly tabs: WindowState;
   readonly trays: ReadonlyMap<SessionId, TrayView>;
-  readonly sides: ReadonlyMap<SessionId, SideChatWindow>;
+  readonly sides: ReadonlyMap<SessionId, SideChatShown>;
+  /** The Side Chat tab while it is on show: the chat it follows, and that chat's newest side chat. */
+  readonly side: { readonly parent: SessionId; readonly newest: SessionId | undefined } | undefined;
   readonly settings: boolean;
   readonly covered: boolean;
   readonly focused: boolean;
@@ -61,22 +64,21 @@ function place(view: WindowView): Omit<Exposure, "unread"> {
     return tray?.kind === "detail" ? tray.sessionId : undefined;
   };
 
-  const side = (parent: SessionId): SessionId | undefined => {
-    const window = view.sides.get(parent);
-
-    return window?.kind === "open" && !window.folded && window.shown.kind === "chat"
-      ? window.shown.id
-      : undefined;
-  };
-
   const details = panes.flatMap((parent) => detail(parent) ?? []);
-  const sides = panes.flatMap((parent) => side(parent) ?? []);
+
+  const drawn =
+    view.side === undefined
+      ? undefined
+      : resolveSideChat(view.sides.get(view.side.parent), view.side.newest);
+
+  const side = drawn?.kind === "chat" ? [drawn.id] : [];
+
+  const inPanes = view.covered
+    ? []
+    : [...panes.filter((parent) => detail(parent) === undefined), ...details];
 
   return {
-    shown: new Set([...panes, ...details, ...sides]),
-    looking:
-      view.focused && !view.covered
-        ? new Set([...panes.filter((parent) => detail(parent) === undefined), ...details, ...sides])
-        : NONE,
+    shown: new Set([...panes, ...details, ...side]),
+    looking: view.focused ? new Set([...inPanes, ...side]) : NONE,
   };
 }

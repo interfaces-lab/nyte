@@ -15,7 +15,7 @@ import type {
 import { useWorkbenchViewKey, workbenchScope } from "./paths.ts";
 import type { WorkbenchPersistence } from "./persistence.ts";
 import { persistable, restoreSnapshot, workbenchPersistence } from "./persistence.ts";
-import { shownDockTab, shownWorkbenchTab } from "./selectors.ts";
+import { shownTab } from "./selectors.ts";
 import { reduceView } from "./view-reducer.ts";
 import type { WorkbenchViewAction } from "./view-reducer.ts";
 
@@ -181,15 +181,12 @@ export function useVisibleCanvasTab(
   const read = (): WorkbenchTabId | undefined => {
     if (canvas === undefined) return undefined;
 
-    const view = workbench.getView(key);
-    const scope = workbenchScope(key);
-    const capabilities = clientCapabilities(nyte.host);
-    const shown = shownWorkbenchTab(view, scope, capabilities);
-
-    const tab =
-      shown !== null && appShape().panel === "chat"
-        ? shownDockTab(view, scope, capabilities)
-        : shown;
+    const tab = shownTab(
+      workbench.getView(key),
+      workbenchScope(key),
+      clientCapabilities(nyte.host),
+      appShape().panel === "chat",
+    );
 
     return tab?.kind === "canvas" && tab.sessionId === canvas.sessionId && tab.part === canvas.part
       ? tab.id

@@ -35,6 +35,7 @@ const LAUNCH_ORDER = Object.freeze([
   "design",
   "browser",
   "terminal",
+  "side",
 ] satisfies LaunchKind[]);
 
 const CODE_CHAT_WIDTH = 440;
@@ -59,7 +60,7 @@ const APP_SHAPES = {
     navigator: "files",
     panel: "chat",
     windowTabs: false,
-    launchers: ["editor", "browser", "terminal"],
+    launchers: ["editor", "browser", "terminal", "side"],
     initial: arrange([
       { kind: "open", tab: { id: "editor", kind: "editor" }, activate: true },
       { kind: "set-width", pixels: CODE_CHAT_WIDTH },

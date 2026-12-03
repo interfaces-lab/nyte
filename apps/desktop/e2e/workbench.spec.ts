@@ -117,6 +117,7 @@ test("the workbench journey", async ({ desktop }) => {
       "Design",
       "Browser",
       "Terminal",
+      "Side Chat",
     ]);
     await page.getByRole("button", { name: "Open workbench panel" }).click();
     await expect(page.getByRole("button", { name: "Close workbench panel" })).toHaveAttribute(
@@ -137,6 +138,7 @@ test("the workbench journey", async ({ desktop }) => {
       "Design",
       "Browser",
       "Terminal",
+      "Side Chat",
     ]);
   });
 
@@ -160,11 +162,11 @@ test("the workbench journey", async ({ desktop }) => {
     ).toBeVisible();
   });
 
-  await test.step("New workbench tab offers Editor, Changes, Design, Browser and Terminal", async () => {
+  await test.step("New workbench tab offers Editor, Changes, Design, Browser, Terminal and Side Chat", async () => {
     await page.getByRole("button", { name: "New workbench tab" }).click();
     await expect(
       page.getByRole("menu", { name: "New workbench tab" }).getByRole("menuitem"),
-    ).toHaveText(["Editor", "Changes", "Design", "Browser", "Terminal"]);
+    ).toHaveText(["Editor", "Changes", "Design", "Browser", "Terminal", "Side Chat"]);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu", { name: "New workbench tab" })).toBeHidden();
   });

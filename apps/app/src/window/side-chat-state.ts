@@ -1,4 +1,4 @@
-import type { SessionId } from "@nyte-ai/sdk";
+import type { SessionId, SessionInfo } from "@nyte-ai/sdk";
 
 export type SideChatShown =
   | {
@@ -10,48 +10,53 @@ export type SideChatShown =
   | { readonly kind: "starting"; readonly question: string }
   | { readonly kind: "chat"; readonly id: SessionId };
 
-export type SideChatWindow =
-  | { readonly kind: "closed" }
-  | { readonly kind: "open"; readonly shown: SideChatShown; readonly folded: boolean };
-
 export type SideChatEvent =
-  | { readonly kind: "open"; readonly shown: SideChatShown }
-  | {
-      readonly kind: "summon";
-      readonly newest: SessionId | undefined;
-      readonly blank: SideChatShown;
-    }
-  | { readonly kind: "fold"; readonly folded: boolean }
+  | { readonly kind: "show"; readonly shown: SideChatShown }
   | { readonly kind: "replace"; readonly from: SideChatShown; readonly to: SideChatShown }
-  | { readonly kind: "archive"; readonly id: SessionId }
-  | { readonly kind: "restore"; readonly window: SideChatWindow };
+  | {
+      readonly kind: "archive";
+      readonly id: SessionId;
+      /** The parent's newest side chat as the host lists it, which still counts the one being archived. */
+      readonly newest: SessionId | undefined;
+      /** What to show in place of the archived chat. */
+      readonly next: SideChatShown;
+    };
 
-export const CLOSED: SideChatWindow = { kind: "closed" };
+const BLANK: SideChatShown = { kind: "new", id: "blank", error: null, question: "" };
 
-export function nextSideChat(window: SideChatWindow, event: SideChatEvent): SideChatWindow {
+/** A parent's side chats that aren't archived, oldest first. */
+export function sideChats(children: readonly SessionInfo[]): readonly SessionInfo[] {
+  return children
+    .filter((child) => child.side === true && !child.archived)
+    .toSorted((left, right) => left.createdAt - right.createdAt);
+}
+
+/** What the Side Chat tab draws for a parent: what the person chose, else its newest side chat, else a blank first question. */
+export function resolveSideChat(
+  kept: SideChatShown | undefined,
+  newest: SessionId | undefined,
+): SideChatShown {
+  if (kept !== undefined) return kept;
+
+  return newest === undefined ? BLANK : { kind: "chat", id: newest };
+}
+
+/** What the person chose to see for a parent after `event`. The same value back means nothing changed. */
+export function nextSideChat(
+  kept: SideChatShown | undefined,
+  event: SideChatEvent,
+): SideChatShown | undefined {
   switch (event.kind) {
-    case "open":
-      return { kind: "open", shown: event.shown, folded: false };
-    case "summon":
-      if (window.kind === "open") return { ...window, folded: false };
-
-      return {
-        kind: "open",
-        shown: event.newest === undefined ? event.blank : { kind: "chat", id: event.newest },
-        folded: false,
-      };
-    case "fold":
-      return window.kind === "open" ? { ...window, folded: event.folded } : window;
+    case "show":
+      return event.shown;
     case "replace":
-      return window.kind === "open" && window.shown === event.from
-        ? { ...window, shown: event.to }
-        : window;
-    case "archive":
-      return window.kind === "open" && window.shown.kind === "chat" && window.shown.id === event.id
-        ? CLOSED
-        : window;
-    case "restore":
-      return window.kind === "closed" ? event.window : window;
+      return kept === event.from ? event.to : kept;
+    case "archive": {
+      const drawn = resolveSideChat(kept, event.newest);
+
+      return drawn.kind === "chat" && drawn.id === event.id ? event.next : kept;
+    }
+
     default: {
       const exhaustive: never = event;
 

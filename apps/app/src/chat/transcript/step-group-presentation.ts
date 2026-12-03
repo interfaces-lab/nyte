@@ -11,9 +11,10 @@ import { stepCalls, stepEntries } from "./step-entries.ts";
 import type { StepEntry } from "./step-entries.ts";
 import type { StepMessage } from "./transcript-presentation.ts";
 
-export type StepGroupLine =
-  | { readonly kind: "summary"; readonly verb: string; readonly detail: string | undefined }
-  | { readonly kind: "thinking" };
+export interface StepGroupLine {
+  readonly verb: string;
+  readonly detail: string | undefined;
+}
 
 type Lead = "edit" | "explore" | "run";
 
@@ -78,10 +79,10 @@ export function stepGroupLine({
   readonly durationMs: number;
   readonly running: boolean;
 }): StepGroupLine {
-  if (!running) return { kind: "summary", ...settledSummary(messages, durationMs) };
+  if (!running) return settledSummary(messages, durationMs);
   const calls = messages.filter(showsTool);
 
-  if (calls.length === 0) return { kind: "thinking" };
+  if (calls.length === 0) return { verb: "Thinking", detail: undefined };
   const lead = leadingWork(calls);
 
   const detail = workDetail(
@@ -89,11 +90,7 @@ export function stepGroupLine({
     lead,
   );
 
-  return {
-    kind: "summary",
-    verb: LEAD_VERBS[lead].live,
-    detail: detail === "" ? undefined : detail,
-  };
+  return { verb: LEAD_VERBS[lead].live, detail: detail === "" ? undefined : detail };
 }
 
 function settledSummary(messages: readonly StepMessage[], durationMs: number) {

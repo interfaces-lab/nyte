@@ -21,6 +21,7 @@ export type AppAction =
   | "terminal.toggle"
   | "terminal.new"
   | "browser.new"
+  | "sidechat.toggle"
   | "pane.split"
   | "pane.focus.next"
   | "markdown.source.toggle"
@@ -57,6 +58,10 @@ export const APP_ACTIONS = {
   },
   "terminal.new": { summary: "Opens a new terminal.", input: NOTHING },
   "browser.new": { summary: "Opens a new browser tab.", input: NOTHING },
+  "sidechat.toggle": {
+    summary: "Shows the side chat of the chat in focus, or returns to the chat from it.",
+    input: NOTHING,
+  },
   "pane.split": {
     summary: "Splits the focused pane to the right or down.",
     input: Type.Object(
@@ -332,6 +337,15 @@ export const clientActions = {
     label: "New Browser",
     scope: "workspace",
     capability: "browser",
+  },
+  sideChat: {
+    id: "side-chat",
+    action: "sidechat.toggle",
+    label: "Toggle Side Chat",
+    key: "j",
+    chord: "primary",
+    scope: "workspace",
+    palette: { keywords: "ask question aside sidechat", group: "actions" },
   },
   markdownSource: {
     id: "markdown-source",

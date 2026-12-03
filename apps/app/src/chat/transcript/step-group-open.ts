@@ -43,10 +43,9 @@ function writeGroup(scope: Scope, key: string, value: boolean): void {
 }
 
 export function useStepGroupOpen(
-  groupKey: string | undefined,
+  key: string | undefined,
 ): readonly [boolean | undefined, (open: boolean) => void] {
   const scope = useTranscriptScope();
-  const key = groupKey === "" ? undefined : groupKey;
   const stored = useSyncExternalStore(subscribe, () => readGroup(scope, key));
   const [local, setLocal] = useState<boolean | undefined>();
 

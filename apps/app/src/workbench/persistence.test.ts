@@ -159,12 +159,22 @@ test.each([
     });
     expect(store.getView("/workspace")).toMatchObject({ active: "document-1", tabs: view.tabs });
 
+    store.dispatch("/workspace", {
+      kind: "open",
+      tab: { id: "side-1", kind: "side" },
+      activate: false,
+    });
+
     const written = persistable(store.getSnapshot());
     persistence.set(written);
     expect(written).toMatchObject({
       version: 8,
       views: [
-        { key: "/workspace", browse: row.browse ?? FOLLOW_BROWSE },
+        {
+          key: "/workspace",
+          browse: row.browse ?? FOLLOW_BROWSE,
+          tabs: expect.arrayContaining([{ id: "side-1", kind: "side" }]),
+        },
         { key: "/other-workspace", browse: FOLLOW_BROWSE },
       ],
     });

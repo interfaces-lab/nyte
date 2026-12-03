@@ -62,6 +62,7 @@ import {
 } from "../commands/close-tab.ts";
 import { readDeferred } from "../lib/deferred.tsx";
 import { useCanvasEditing } from "../canvas/canvas-activity.ts";
+import { useSideChatMark } from "../chat/side-chat/side-chats.ts";
 import { useTerminalRuntime } from "../terminal/terminal-store.ts";
 import type { ProgramRecord } from "../terminal/terminal-program-status.ts";
 
@@ -183,6 +184,13 @@ const styles = create({
     height: glyph.md,
     flexShrink: 0,
   },
+  unread: {
+    flexShrink: 0,
+    width: space.s2,
+    height: space.s2,
+    borderRadius: radius.pill,
+    backgroundColor: role.contentAccent,
+  },
   close: {
     position: "absolute",
     insetBlock: 0,
@@ -219,6 +227,33 @@ function CanvasTabContent({
         </span>
       )}
     </span>
+  );
+}
+
+function SideChatTabContent({ parent }: { readonly parent: SessionId | undefined }): ReactElement {
+  return (
+    <span {...props(styles.content)}>
+      <span {...props(styles.tabIcon)}>
+        <Icon name={WORKBENCH_KINDS.side.icon} size="md" />
+      </span>
+      <span {...props(styles.label)}>{WORKBENCH_KINDS.side.label}</span>
+      {parent !== undefined && <SideChatMark key={parent} parent={parent} />}
+    </span>
+  );
+}
+
+function SideChatMark({ parent }: { readonly parent: SessionId }): ReactElement {
+  const mark = useSideChatMark(parent);
+
+  return (
+    <>
+      {mark.working && (
+        <span aria-label="Working" {...props(styles.running)}>
+          <Spinner />
+        </span>
+      )}
+      {mark.unread && <span aria-label="New reply" {...props(styles.unread)} />}
+    </>
   );
 }
 
@@ -467,6 +502,8 @@ export function WorkbenchTabStrip({
                   >
                     {tab.kind === "canvas" ? (
                       <CanvasTabContent tab={tab} />
+                    ) : tab.kind === "side" ? (
+                      <SideChatTabContent parent={sessionId} />
                     ) : (
                       <span
                         data-agent-terminal={agentTerminal ? "true" : undefined}

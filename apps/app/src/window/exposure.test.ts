@@ -59,6 +59,7 @@ function view(tabs: WindowState, change: Partial<WindowView> = {}): WindowView {
     tabs,
     trays: new Map(),
     sides: new Map(),
+    side: undefined,
     settings: false,
     covered: false,
     focused: true,
@@ -137,28 +138,51 @@ test("a completed or failed run past the read mark leaves a chat unread, and a c
   ]);
 });
 
-test("an unfolded side window's chat is looked at with the chat under it; folded, it is not", () => {
+test("the Side Chat tab's chat is shown and looked at exactly while the tab is on show", () => {
   const side = asId<"session">("side");
-  const open = { kind: "open", shown: { kind: "chat", id: side } } as const;
+  const older = asId<"session">("older");
+  const onShow = { parent: left, newest: side };
 
-  const unfolded = expose(view(split, { sides: new Map([[left, { ...open, folded: false }]]) }));
+  const beside = expose(view(split, { side: onShow }));
 
-  expect(sorted(unfolded.shown)).toEqual([left, right, side]);
-  expect(sorted(unfolded.looking)).toEqual([left, right, side]);
+  expect(sorted(beside.shown), "nothing chosen draws the newest side chat").toEqual([
+    left,
+    right,
+    side,
+  ]);
+  expect(sorted(beside.looking)).toEqual([left, right, side]);
 
-  const folded = expose(view(split, { sides: new Map([[left, { ...open, folded: true }]]) }));
-
-  expect(sorted(folded.looking)).toEqual([left, right]);
-
-  const behindTab = expose(view(split, { sides: new Map([[behind, { ...open, folded: false }]]) }));
-
-  expect(behindTab.shown.has(side), "a side window over a chat not on screen shows nothing").toBe(
-    false,
+  const chosen = expose(
+    view(split, { side: onShow, sides: new Map([[left, { kind: "chat", id: older }]]) }),
   );
-  expect(
-    expose(view(split, { focused: false, sides: new Map([[left, { ...open, folded: false }]]) }))
-      .looking.size,
-  ).toBe(0);
+
+  expect(sorted(chosen.looking), "a chosen side chat is drawn over the newest").toEqual([
+    left,
+    older,
+    right,
+  ]);
+
+  const question = expose(
+    view(split, {
+      side: onShow,
+      sides: new Map([[left, { kind: "new", id: "question", error: null, question: "" }]]),
+    }),
+  );
+
+  expect(sorted(question.shown), "a first question draws no chat").toEqual([left, right]);
+
+  const offShow = expose(view(split, { sides: new Map([[left, { kind: "chat", id: side }]]) }));
+
+  expect(sorted(offShow.shown), "a tab that isn't on show draws nothing").toEqual([left, right]);
+  expect(sorted(offShow.looking)).toEqual([left, right]);
+
+  const maximized = expose(view(split, { covered: true, side: onShow }));
+
+  expect(sorted(maximized.shown)).toEqual([left, right, side]);
+  expect(sorted(maximized.looking), "over the chat, the side chat is what's on screen").toEqual([
+    side,
+  ]);
+  expect(expose(view(split, { focused: false, side: onShow })).looking.size).toBe(0);
 });
 
 test("both panes of a split are looked at, whichever has focus", () => {
