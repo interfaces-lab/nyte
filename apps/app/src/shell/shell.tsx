@@ -11,12 +11,12 @@ import { performAction } from "../commands/offered-actions.ts";
 import { arriveInWindow, openFileInEditor, runAction } from "../commands/window-commands.ts";
 import { appActions } from "../data/app-actions.ts";
 import { shellActions, useOverlays, useStagePage } from "../tabs/shell-state.ts";
-import { Sidebar } from "../sidebar/sidebar.tsx";
+import { Sidebar, SidebarColumn } from "../sidebar/sidebar.tsx";
 import { useSidebar } from "../sidebar/use-sidebar.ts";
 import { sidebarPush, useSidebarSwipe } from "../sidebar/swipe.ts";
 import { AccountFooter } from "../chat-list/account-footer.tsx";
 import { ChatList } from "../chat-list/chat-list.tsx";
-import { SidebarLayers, SidebarRail } from "../sidebar/layers.tsx";
+import { SidebarLayers } from "../sidebar/layers.tsx";
 import { Button } from "@nyte-ai/ui/button";
 import { Loader } from "@nyte-ai/ui/loader";
 import { ToastProvider } from "@nyte-ai/ui/toast";
@@ -280,14 +280,14 @@ function ShellChrome({ appIcon }: { appIcon: string }): ReactElement {
         <SessionDndProvider>
           <Sidebar>
             {chatSidebar ? (
-              <SidebarRail>
+              <SidebarColumn>
                 <SidebarLayers
                   renderSettings={(section) => <SettingsNavigation section={section} />}
                 >
                   <ChatList />
                 </SidebarLayers>
                 <AccountFooter />
-              </SidebarRail>
+              </SidebarColumn>
             ) : (
               <div ref={attachNavigator} {...props(styles.navigator)} />
             )}

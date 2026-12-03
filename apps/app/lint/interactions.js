@@ -61,13 +61,12 @@ const unfilledVariants = new Set(["plain", "quiet", "text", "inline", "outline",
 const dragHandles = new Map([
   ["packages/ui/src/slider.tsx", new Set(["control"])],
   ["packages/ui/src/table.tsx", new Set(["resizer"])],
-  ["packages/app/src/chat/composer/reasoning-steps.tsx", new Set(["steps"])],
-  ["packages/app/src/sidebar/sidebar.tsx", new Set(["handle"])],
+  ["apps/app/src/sidebar/sidebar.tsx", new Set(["handle"])],
   ["packages/app/src/chat/side-chat/side-chat-window.tsx", new Set(["header", "pill"])],
-  ["packages/app/src/images/markup-stage.tsx", new Set(["svg"])],
-  ["packages/app/src/panes/session-screen.stylex.ts", new Set(["sash"])],
-  ["packages/app/src/workbench/workbench.stylex.ts", new Set(["sash"])],
-  ["packages/app/src/shell/workbench-dock.tsx", new Set(["sash"])],
+  ["apps/app/src/images/markup-stage.tsx", new Set(["svg"])],
+  ["apps/app/src/panes/session-screen.stylex.ts", new Set(["sash"])],
+  ["apps/app/src/workbench/workbench.stylex.ts", new Set(["sash"])],
+  ["apps/app/src/shell/workbench-dock.tsx", new Set(["sash"])],
   ["packages/canvas/src/board/board.stylex.ts", new Set(["stage"])],
 ]);
 

@@ -35,6 +35,16 @@ const HIDE_DELAY = 0.12;
 const FLOAT_CLEARANCE = 12;
 
 const styles = create({
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    width: "100%",
+    minWidth: 0,
+    minHeight: 0,
+    flexShrink: 0,
+    containerType: "inline-size",
+    containerName: "nyte-sidebar",
+  },
   seat: {
     position: "relative",
     width: sidebar.width,
@@ -126,6 +136,10 @@ interface ResizeState {
   readonly startX: number;
   readonly startWidth: number;
   nextWidth: number;
+}
+
+export function SidebarColumn({ children }: { readonly children: ReactNode }): ReactElement {
+  return <aside {...props(styles.column)}>{children}</aside>;
 }
 
 export function Sidebar({ children }: { readonly children: ReactNode }): ReactElement {

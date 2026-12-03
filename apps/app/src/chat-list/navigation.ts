@@ -2,7 +2,7 @@ import type { KeyboardEvent } from "react";
 
 const STOPS = "button:not(:disabled), a[href]";
 
-export function moveSidebarFocus(event: KeyboardEvent<HTMLElement>): void {
+export function moveListFocus(event: KeyboardEvent<HTMLElement>): void {
   const current = event.target;
 
   if (
@@ -38,7 +38,7 @@ function focusTarget(
   stops: readonly HTMLElement[],
   index: number,
 ): HTMLElement | "toggle" | undefined {
-  const header = current.matches("[data-sidebar-header]");
+  const header = current.matches("[data-list-header]");
   const expanded = current.getAttribute("aria-expanded") === "true";
 
   switch (key) {
@@ -58,9 +58,8 @@ function focusTarget(
       if (header) return expanded ? "toggle" : undefined;
 
       return (
-        current
-          .closest("[data-sidebar-group]")
-          ?.querySelector<HTMLElement>("[data-sidebar-header]") ?? undefined
+        current.closest("[data-list-group]")?.querySelector<HTMLElement>("[data-list-header]") ??
+        undefined
       );
     default:
       return undefined;

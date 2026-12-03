@@ -57,12 +57,12 @@ export function ChatsSection(): ReactElement {
       <Collapsible.Root
         open={expanded}
         onOpenChange={setExpanded}
-        data-sidebar-group=""
+        data-list-group=""
         {...props(styles.section)}
       >
         <div {...props(styles.sectionHeader)}>
           <Collapsible.Trigger
-            data-sidebar-header=""
+            data-list-header=""
             aria-controls={collectionId}
             xstyle={[styles.sectionToggle, focus.ringInset]}
           >

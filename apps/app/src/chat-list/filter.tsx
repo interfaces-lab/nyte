@@ -23,7 +23,7 @@ import { TaskMark } from "../components/task-mark.tsx";
 import { Button } from "@nyte-ai/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { Toggle } from "@nyte-ai/ui/toggle";
-import { sidebarFilterStyles as styles } from "./filter.stylex.ts";
+import { filterStyles as styles } from "./filter.stylex.ts";
 import {
   clearSessionFilters,
   hasSessionFilters,

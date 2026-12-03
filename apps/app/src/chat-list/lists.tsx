@@ -530,7 +530,7 @@ export function WorkspaceRow({
         render={
           <Collapsible.Trigger
             variant="plain"
-            data-sidebar-header=""
+            data-list-header=""
             title={available ? path : `${path} (${unavailableDetail})`}
             aria-current={active ? "location" : undefined}
           />
@@ -565,7 +565,7 @@ export function WorkspaceRow({
     <Collapsible.Root
       open={expanded}
       onOpenChange={onExpandedChange}
-      data-sidebar-group=""
+      data-list-group=""
       {...props(styles.section)}
     >
       <ContextMenu>
@@ -599,12 +599,12 @@ function Shelf({
     <Collapsible.Root
       open={open}
       onOpenChange={onOpenChange}
-      data-sidebar-group=""
+      data-list-group=""
       xstyle={styles.section}
     >
       <Collapsible.Trigger
         variant="plain"
-        data-sidebar-header=""
+        data-list-header=""
         aria-controls={panelId}
         xstyle={[text.base, styles.shelf, focus.ringInset]}
       >

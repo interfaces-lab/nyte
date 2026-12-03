@@ -30,7 +30,7 @@ import {
   useShowDrafts,
 } from "./hooks.ts";
 import { PinnedSection, ProjectsSection } from "./lists.tsx";
-import { moveSidebarFocus } from "./navigation.ts";
+import { moveListFocus } from "./navigation.ts";
 import { NeighbourWarm } from "./rows.tsx";
 import { SearchPalette } from "./search-palette.tsx";
 
@@ -44,7 +44,7 @@ export function ChatList(): ReactElement {
         <CustomizeRow />
         <SettingsRow />
       </div>
-      <div data-nyte-scrollport onKeyDown={moveSidebarFocus} {...props(styles.scroll)}>
+      <div data-nyte-scrollport onKeyDown={moveListFocus} {...props(styles.scroll)}>
         <ProjectsSection />
         <PinnedSection />
         <ChatsSection />

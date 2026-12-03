@@ -10,16 +10,6 @@ import { firstSettingsSection } from "../settings-sections/sections.ts";
 import type { OpenSection } from "../settings-sections/sections.ts";
 
 const styles = create({
-  rail: {
-    display: "flex",
-    flexDirection: "column",
-    width: "100%",
-    minWidth: 0,
-    minHeight: 0,
-    flexShrink: 0,
-    containerType: "inline-size",
-    containerName: "nyte-sidebar",
-  },
   layers: {
     "--_sidebar-motion-duration": motionTokens.durationNormal,
     "--_sidebar-motion-easing": motionTokens.easeOutQuint,
@@ -61,10 +51,6 @@ function sidebarLayerTransition(node: HTMLElement): Transition {
   if (x1 === undefined || y1 === undefined || x2 === undefined || y2 === undefined) return INSTANT;
 
   return { type: "tween", duration, ease: [x1, y1, x2, y2] };
-}
-
-export function SidebarRail({ children }: { readonly children: ReactNode }): ReactElement {
-  return <aside {...props(styles.rail)}>{children}</aside>;
 }
 
 export function SidebarLayers({

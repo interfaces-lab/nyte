@@ -22,7 +22,8 @@ import { scriptedConnection, viewStream } from "../../test/scripted-connection.t
 import { COMPLETED, sessionRow } from "../../test/view-fixtures.ts";
 import { ChatList } from "./chat-list.tsx";
 import { AccountFooter } from "./account-footer.tsx";
-import { SidebarLayers, SidebarRail } from "../sidebar/layers.tsx";
+import { SidebarLayers } from "../sidebar/layers.tsx";
+import { SidebarColumn } from "../sidebar/sidebar.tsx";
 import { SettingsNavigation } from "../settings/index.ts";
 
 const STORED = "nyte.desktop.sidebar.v3";
@@ -478,14 +479,14 @@ export async function run(): Promise<string> {
           <TooltipProvider delay={0} closeDelay={0} timeout={0}>
             <WindowPanesProvider>
               <SessionDndProvider>
-                <SidebarRail>
+                <SidebarColumn>
                   <SidebarLayers
                     renderSettings={(section) => <SettingsNavigation section={section} />}
                   >
                     <ChatList />
                   </SidebarLayers>
                   <AccountFooter />
-                </SidebarRail>
+                </SidebarColumn>
               </SessionDndProvider>
             </WindowPanesProvider>
           </TooltipProvider>

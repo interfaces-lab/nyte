@@ -15,7 +15,8 @@ import { installConnection } from "../data/connection.ts";
 import { createAppRouter } from "../shell/routes.tsx";
 import { ChatList } from "../chat-list/chat-list.tsx";
 import { AccountFooter } from "../chat-list/account-footer.tsx";
-import { SidebarLayers, SidebarRail } from "../sidebar/layers.tsx";
+import { SidebarLayers } from "../sidebar/layers.tsx";
+import { SidebarColumn } from "../sidebar/sidebar.tsx";
 import { SettingsNavigation } from "../settings/index.ts";
 import "../theme/tokens.stylex.ts";
 import { scriptedConnection, viewStream } from "../../test/scripted-connection.ts";
@@ -245,14 +246,14 @@ export async function run(): Promise<string> {
             <WindowPanesProvider>
               <SessionDndProvider>
                 <Strip />
-                <SidebarRail>
+                <SidebarColumn>
                   <SidebarLayers
                     renderSettings={(section) => <SettingsNavigation section={section} />}
                   >
                     <ChatList />
                   </SidebarLayers>
                   <AccountFooter />
-                </SidebarRail>
+                </SidebarColumn>
               </SessionDndProvider>
             </WindowPanesProvider>
           </TooltipProvider>
