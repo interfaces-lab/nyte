@@ -49,7 +49,7 @@ export async function run(): Promise<string> {
       const started = performance.now();
       draw(streaming ? markdown.slice(0, at) : markdown, streaming);
       const rendered = performance.now();
-      void host.offsetHeight;
+      host.getBoundingClientRect();
       scripts.push(rendered - started);
       layouts.push(performance.now() - rendered);
     }

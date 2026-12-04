@@ -32,7 +32,7 @@ function apply(choice: ThemeChoice) {
   document.head.append(freeze);
   root.classList.toggle("dark", resolved === "dark");
   root.style.colorScheme = resolved;
-  void getComputedStyle(root).colorScheme;
+  getComputedStyle(root).getPropertyValue("color-scheme");
   freeze.remove();
 }
 

@@ -93,7 +93,7 @@ export async function run(): Promise<string> {
         if (box !== undefined) Object.assign(entry.element.style, boxStyle(box));
       }
 
-      void host.offsetHeight;
+      host.getBoundingClientRect();
       moves.push(performance.now() - started);
     }
 

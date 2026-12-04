@@ -19,7 +19,7 @@ export function withoutTransitions(change: () => void): void {
   style.textContent = "*,*::before,*::after{transition:none !important}";
   document.head.append(style);
   change();
-  void getComputedStyle(document.body).transitionDuration;
+  getComputedStyle(document.body).getPropertyValue("transition-duration");
   requestAnimationFrame(() => style.remove());
 }
 

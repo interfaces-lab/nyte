@@ -59,7 +59,11 @@ export async function trustCommand(input: TrustInput): Promise<void> {
   const host = await input.connection();
   const before = await readFolder(host, path);
 
-  if (decided(before) === true) return unchanged(out, args.has("json"), before, "trusted");
+  if (decided(before) === true) {
+    unchanged(out, args.has("json"), before, "trusted");
+
+    return;
+  }
 
   if (!yes) {
     showPreview(out, before);
@@ -84,7 +88,11 @@ export async function untrustCommand(input: TrustInput): Promise<void> {
   const host = await input.connection();
   const before = await readFolder(host, path);
 
-  if (decided(before) === false) return unchanged(out, args.has("json"), before, "untrusted");
+  if (decided(before) === false) {
+    unchanged(out, args.has("json"), before, "untrusted");
+
+    return;
+  }
 
   const after = await decide(host, before, false);
 

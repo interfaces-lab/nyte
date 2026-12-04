@@ -31,7 +31,12 @@ export async function submit(
     const starting = scope.starting;
 
     if (starting?.id === chat.id) {
-      if (await starting.done) return submit(submission, delivery, context);
+      if (await starting.done) {
+        await submit(submission, delivery, context);
+
+        return;
+      }
+
       refuse("The chat didn't start. Your message is back in the composer.");
 
       return;
