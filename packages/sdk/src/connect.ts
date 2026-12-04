@@ -1,16 +1,19 @@
-import { asId } from "@nyte-ai/schema";
+import { asId, SdkError } from "@nyte-ai/schema";
 import type {
   ActionDeclaration,
   CallName,
   ClientInfo,
   Disposer,
   HeadName,
+  HostId,
   OperationInput,
   OperationOutput,
   PartId,
   SessionId,
 } from "@nyte-ai/schema";
 import type { Clients, Connection, Sessions } from "@nyte-ai/core";
+import { createClient } from "./connection/client.ts";
+import type { Client } from "./connection/client.ts";
 import { dial } from "./connection/connect.ts";
 import { openChat } from "./live/chat.ts";
 import type { Chat, ChatOptions } from "./live/chat.ts";
@@ -19,15 +22,17 @@ import type { HeadStore } from "./live/head.ts";
 import { openLink } from "./live/host-connection.ts";
 import type { ActionHandler, TextUpdate } from "./live/host-connection.ts";
 import { linkCell } from "./live/link.ts";
-import type { LinkState } from "./live/link.ts";
+import type { LinkCell, LinkState } from "./live/link.ts";
 import type { PartStore } from "./live/part.ts";
 import type { RefusedSends } from "./send/journal.ts";
+import type { JournalStorage } from "./send/stored.ts";
 import type { SessionsStore, SessionsWindow } from "./live/sessions.ts";
 import type { ServerTailscale } from "./live/tailscale.ts";
 import { retryDelay } from "./live/store.ts";
 import type { Live } from "./live/store.ts";
 import { linkLost } from "./wire/errors.ts";
 import type { OpenWireSocket } from "./wire/control.ts";
+import { createTransport } from "./wire/transport.ts";
 
 export interface ClientConnectOptions {
   readonly url: string;
@@ -38,7 +43,17 @@ export interface ClientConnectOptions {
   /** Dial again on the retry curve until the host answers or this aborts, for a client that lives as long as its host may be away. Without it, a host that doesn't answer rejects. */
   readonly wait?: AbortSignal;
   readonly away?: (state: Extract<LinkState, { readonly kind: "away" }>) => void;
+  /** Where sends and chat starts wait until the host has them, in memory when absent. Storage that outlives the process keeps an unsent message across a quit, and the next connection to the same host sends it under its first id. */
+  readonly journal?: JournalStorage;
 }
+
+export interface KnownHostOptions extends Omit<ClientConnectOptions, "wait" | "away"> {
+  /** The `hostId` an earlier connection to `url` learned. */
+  readonly host: HostId;
+}
+
+/** A client of a known host, which can't name its `principal` before the host has answered. */
+export type HostClient = Omit<ClientConnection, "principal">;
 
 export interface ClientConnection extends Connection {
   readonly sessions: Sessions & {
@@ -74,6 +89,7 @@ export async function connect(options: ClientConnectOptions): Promise<ClientConn
       url: options.url,
       socket: options.transport?.socket,
       link: cell,
+      journal: options.journal,
     });
 
   const dialed =
@@ -81,6 +97,42 @@ export async function connect(options: ClientConnectOptions): Promise<ClientConn
       ? await dialing()
       : await answered(dialing, options.wait, options.away ?? (() => undefined));
 
+  return { ...linked(options, cell, dialed), principal: dialed.connection.principal };
+}
+
+/**
+ * Returns a client of the host `options.host` names at once, without waiting for it, and dials in
+ * the background. Requests and replayed sends wait until the host's welcome names that id. When
+ * another host answers at `url`, `link` turns `refused` with reason `other-host`, its error a
+ * `stale` `SdkError` whose `hostId` names the host that answered, and every request rejects with
+ * that error.
+ */
+export function connectKnown(options: KnownHostOptions): HostClient {
+  const cell = linkCell();
+
+  const transport = createTransport({
+    url: options.url,
+    socket: options.transport?.socket,
+    ready: proven(cell),
+  });
+
+  const client = createClient(transport, {
+    hostId: options.host,
+    link: cell,
+    journal: options.journal,
+  });
+
+  const connection = linked(options, cell, client);
+  connection.retry();
+
+  return connection;
+}
+
+function linked(
+  options: Pick<ClientConnectOptions, "url" | "client" | "transport">,
+  cell: LinkCell,
+  dialed: Client,
+): HostClient {
   const http = dialed.connection;
 
   const link = openLink(options.url, {
@@ -120,6 +172,39 @@ export async function connect(options: ClientConnectOptions): Promise<ClientConn
     close,
     [Symbol.asyncDispose]: close,
   };
+}
+
+function proven(link: LinkCell): (signal: AbortSignal | undefined) => Promise<void> {
+  let opened = false;
+
+  return (signal) =>
+    new Promise((resolve, reject) => {
+      const settled = (): boolean => {
+        const state = link.snapshot();
+
+        if (state.kind === "refused") reject(state.error);
+        else if (state.kind === "closed") {
+          reject(new SdkError("unavailable", "This connection is closed."));
+        } else if (opened || state.kind === "open") {
+          opened = true;
+          resolve();
+        } else if (signal?.aborted === true) reject(signal.reason);
+        else return false;
+
+        return true;
+      };
+
+      if (settled()) return;
+
+      const check = (): void => {
+        if (!settled()) return;
+        stop();
+        signal?.removeEventListener("abort", check);
+      };
+
+      const stop = link.subscribe(check);
+      signal?.addEventListener("abort", check, { once: true });
+    });
 }
 
 async function answered<T>(

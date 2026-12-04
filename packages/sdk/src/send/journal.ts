@@ -1,14 +1,30 @@
 import { asId, SdkError } from "@nyte-ai/schema";
-import type { Awaitable, Disposer, HeadName, HostId, JournalEntry, Message, OperationOutput, QueuedMessage, ReceiptId, SessionId, SessionView, UserContent } from "@nyte-ai/schema";
+import type {
+  Disposer,
+  HeadName,
+  HostId,
+  JournalEntry,
+  Message,
+  OperationOutput,
+  QueuedMessage,
+  ReceiptId,
+  SessionId,
+  SessionView,
+  UserContent,
+} from "@nyte-ai/schema";
 import { dev } from "@nyte-ai/core/client";
 import type { Rows } from "../connection/rows.ts";
 import { untilOpen } from "../live/link.ts";
 import { listenerSet, retryDelay } from "../live/store.ts";
 import type { Live } from "../live/store.ts";
 import { linkLost } from "../wire/errors.ts";
+import { storedJournal } from "./stored.ts";
+import type { JournalStorage, StartEntry, StartInput } from "./stored.ts";
 
 export interface JournalLoop {
   send(entry: Omit<JournalEntry, "host">): Promise<Sent>;
+  /** Stores the start before it returns, then posts it until the host answers or the connection closes. */
+  start(input: StartInput): Promise<Started>;
   unsent(session: SessionId, head: HeadName): readonly QueuedMessage[];
   landed(session: SessionId, head: HeadName, view: Landed, seq: number): void;
   expired(session: SessionId, head: HeadName): readonly Message["id"][];
@@ -19,7 +35,7 @@ export interface JournalLoop {
   readonly refused: RefusedSends;
 }
 
-/** A send the journal replayed, at connect or on `resend`, that the host refused: nothing sends it again, and no `send` is left to hear of it. */
+/** A send or chat start the journal replayed, at connect or on `resend`, that the host refused: nothing sends it again, and no `send` is left to hear of it. A start lists its session's id as `id`, on the `main` head. */
 export interface RefusedSend {
   readonly id: ReceiptId;
   readonly session: SessionId;
@@ -51,6 +67,10 @@ const EXPIRED = Symbol("expired");
 
 type Sent = OperationOutput<"head.send">;
 
+type Started = OperationOutput<"sessions.start">;
+
+const MAIN = asId<"head">("main");
+
 type Landed = Pick<SessionView, "messages" | "queue" | "leadingPrompt">;
 
 interface Held {
@@ -64,7 +84,8 @@ interface Held {
   unanswered: Unanswered | null;
 }
 
-export function journalLoop(rows: Rows, host: HostId): JournalLoop {
+export function journalLoop(rows: Rows, host: HostId, storage: JournalStorage): JournalLoop {
+  const stored = storedJournal(storage);
   const held = new Map<string, Held>();
   const waiting = new Map<string, PromiseWithResolvers<Sending>>();
   const writes = new Map<string, Promise<void>>();
@@ -74,6 +95,25 @@ export function journalLoop(rows: Rows, host: HostId): JournalLoop {
   const refusals = listenerSet();
   let refused: readonly RefusedSend[] = [];
   const changed = listeners.notify;
+
+  const closing = (): boolean =>
+    rows.link.closed.aborted || rows.link.snapshot().kind === "refused";
+
+  const queued = <T>(key: string, work: () => Promise<T>): Promise<T> => {
+    const done = (tails.get(key) ?? Promise.resolve()).then(work);
+
+    const tail = done.then(
+      () => undefined,
+      () => undefined,
+    );
+
+    tails.set(key, tail);
+    void tail.then(() => {
+      if (tails.get(key) === tail) tails.delete(key);
+    });
+
+    return done;
+  };
 
   const attempt = async (entry: JournalEntry): Promise<Sent | typeof EXPIRED> => {
     const { id, session, head, content, options } = entry;
@@ -102,10 +142,11 @@ export function journalLoop(rows: Rows, host: HostId): JournalLoop {
         if (!discarded.aborted) return sent;
         await rows.call("receipt.stop", { session, receipt: id });
       } catch (error) {
-        const closing = rows.link.closed.aborted || rows.link.snapshot().kind === "refused";
+        const kept = closing();
 
-        if (closing || !linkLost(error)) {
-          current.unanswered ??= closing ? "kept" : "dropped";
+        if (kept || !linkLost(error)) {
+          if (!kept) stored.remove(host, id);
+          current.unanswered ??= kept ? "kept" : "dropped";
           held.delete(id);
           changed();
 
@@ -150,8 +191,8 @@ export function journalLoop(rows: Rows, host: HostId): JournalLoop {
 
     for (const row of later) {
       row.entry = { ...row.entry, options: { ...row.entry.options, replace: message } };
+      stored.put({ kind: "send", entry: row.entry });
     }
-
   };
 
   const hold = (entry: JournalEntry): Promise<Sent> => {
@@ -168,7 +209,7 @@ export function journalLoop(rows: Rows, host: HostId): JournalLoop {
 
     const key = JSON.stringify([entry.session, entry.head]);
 
-    const sent = (tails.get(key) ?? Promise.resolve()).then(async () => {
+    const sent = queued(key, async () => {
       const answer = await post(current);
       current.answered = answer.message;
       current.answeredAfter = shown.get(key) ?? null;
@@ -179,15 +220,6 @@ export function journalLoop(rows: Rows, host: HostId): JournalLoop {
       return answer;
     });
 
-    const tail = sent.then(
-      () => undefined,
-      () => undefined,
-    );
-
-    tails.set(key, tail);
-    void tail.then(() => {
-      if (tails.get(key) === tail) tails.delete(key);
-    });
     held.set(entry.id, current);
     waiting.get(entry.id)?.resolve({ unanswered: () => current.unanswered });
     waiting.delete(entry.id);
@@ -196,30 +228,60 @@ export function journalLoop(rows: Rows, host: HostId): JournalLoop {
     return sent;
   };
 
+  const refuse = (send: RefusedSend): void => {
+    refused = refused.concat(send);
+    refusals.notify();
+  };
+
+  const replayFailed = (id: string, error: unknown): void => {
+    dev("sdk", "replay failed", {
+      receipt: id,
+      code: error instanceof SdkError ? error.code : "internal",
+    });
+  };
+
   const holdReplayed = (entry: JournalEntry): void => {
     const sent = hold(entry);
     const current = held.get(entry.id);
 
     sent.catch((error: unknown) => {
-      dev("sdk", "replay failed", {
-        receipt: entry.id,
-        code: error instanceof SdkError ? error.code : "internal",
-      });
+      replayFailed(entry.id, error);
 
       if (current?.unanswered !== "dropped") return;
-      refused = refused.concat({
-        id: entry.id,
-        session: entry.session,
-        head: entry.head,
-        content: entry.content,
-        error,
-      });
-      refusals.notify();
+      const { id, session, head, content } = entry;
+      refuse({ id, session, head, content, error });
     });
   };
 
   const replay = (entries: readonly JournalEntry[]): void => {
     for (const entry of entries.filter((entry) => entry.host === host)) holdReplayed(entry);
+  };
+
+  const begin = (entry: StartEntry): Promise<Started> => {
+    const { id } = entry.input;
+
+    return queued(JSON.stringify([id, MAIN]), () => rows.wait("sessions.start", entry.input)).then(
+      (started) => {
+        stored.remove(host, id);
+
+        return started;
+      },
+      (error: unknown) => {
+        if (!closing()) stored.remove(host, id);
+
+        throw error;
+      },
+    );
+  };
+
+  const beginReplayed = (entry: StartEntry): void => {
+    begin(entry).catch((error: unknown) => {
+      replayFailed(entry.input.id, error);
+
+      if (closing()) return;
+      const { id: session, content } = entry.input;
+      refuse({ id: asId<"receipt">(session), session, head: MAIN, content, error });
+    });
   };
 
   const shownHeld = (session: SessionId, head: HeadName): ReadonlyMap<Message["id"], Held> => {
@@ -248,12 +310,18 @@ export function journalLoop(rows: Rows, host: HostId): JournalLoop {
         (current.entry.options.replace ?? asId<"message">(current.entry.id)) === message,
     );
 
+  for (const journaled of stored.load(host)) {
+    if (journaled.kind === "send") holdReplayed(journaled.entry);
+    else beginReplayed(journaled.entry);
+  }
+
   return {
     async send(unhosted) {
       const entry = { ...unhosted, host };
       const key = JSON.stringify([entry.session, entry.head]);
 
-      const written = (writes.get(key) ?? Promise.resolve()).then(async () => {
+      const written = (writes.get(key) ?? Promise.resolve()).then(() => {
+        stored.put({ kind: "send", entry });
 
         return { sent: hold(entry) };
       });
@@ -271,6 +339,12 @@ export function journalLoop(rows: Rows, host: HostId): JournalLoop {
       });
 
       return (await written).sent;
+    },
+    start(input) {
+      const entry = { host, at: Date.now(), input };
+      stored.put({ kind: "start", entry });
+
+      return begin(entry);
     },
     unsent: (session, head) =>
       [...shownHeld(session, head)].map(([id, current]) => unsentMessage(id, current)),
@@ -297,6 +371,7 @@ export function journalLoop(rows: Rows, host: HostId): JournalLoop {
           continue;
         }
         held.delete(receipt);
+        stored.remove(host, receipt);
         dev("sdk", "send landed", { receipt });
       }
     },
@@ -306,7 +381,10 @@ export function journalLoop(rows: Rows, host: HostId): JournalLoop {
         at: Date.now(),
       }));
 
-      for (const entry of again) held.delete(entry.id);
+      for (const entry of again) {
+        held.delete(entry.id);
+        stored.put({ kind: "send", entry });
+      }
       dev("sdk", "send again", { receipts: again.map((entry) => entry.id) });
       replay(again);
 
@@ -322,12 +400,12 @@ export function journalLoop(rows: Rows, host: HostId): JournalLoop {
 
       for (const current of gone) {
         held.delete(current.entry.id);
+        stored.remove(host, current.entry.id);
         current.unanswered = "removed";
         current.discarded.abort(
           new SdkError("unknown", "The message was removed before the host had it."),
         );
       }
-
 
       if (gone.length > 0) changed();
 

@@ -32,41 +32,84 @@ export interface Transport {
 export interface TransportOptions {
   readonly url: string;
   readonly socket?: OpenWireSocket;
+  /** Settles before each request goes out. A client of a known host waits here until the host has proved it is that host. */
+  readonly ready?: (signal: AbortSignal | undefined) => Promise<void>;
 }
 
-export function createTransport(options: TransportOptions): Transport & { close(): void } {
+export interface OwnedTransport extends Transport {
+  close(): void;
+  /** Closes the socket, failing every pending request with a retryable `unavailable`, so the next request dials a new one. */
+  redial(): void;
+}
+
+const ANSWER_MS = 15_000;
+
+const PROBE_MS = 2000;
+
+const SILENT = "The server stopped answering requests.";
+
+const DROPPED = "The connection to the server dropped.";
+
+export function createTransport(options: TransportOptions): OwnedTransport {
   const { url } = options;
   let opening: Promise<ControlClient> | null = null;
   const hostId: HostId | null = null;
+  const probing = new WeakSet<ControlClient>();
   let closed = false;
 
-  const connected = (): Promise<ControlClient> => {
-    if (closed) return Promise.reject(new SdkError("unavailable", "The transport is closed."));
-    opening ??= openControl({ url, socket: options.socket }).then(
+  const open = (): Promise<ControlClient> => {
+    const mine = openControl({ url, socket: options.socket }).then(
       (client) => {
         void client.closed.then(() => {
-          opening = null;
+          if (opening === mine) opening = null;
         });
 
         return client;
       },
       (error: unknown) => {
-        opening = null;
+        if (opening === mine) opening = null;
 
         throw error;
       },
     );
 
-    return opening;
+    return mine;
   };
 
-  const control = {
-    request: async (method: string, payload?: Json): Promise<Json> =>
-      (await connected()).request(method, payload),
+  const connected = async (signal: AbortSignal | undefined): Promise<ControlClient> => {
+    if (closed) throw new SdkError("unavailable", "The transport is closed.");
+    await options.ready?.(signal);
+    opening ??= open();
+
+    return abortable(opening, signal);
   };
 
-  const ticket = async (name: OperationName, input: Json): Promise<DataTicket> => {
-    const answer = await control.request(name, input);
+  const probe = async (client: ControlClient): Promise<void> => {
+    if (probing.has(client)) return;
+    probing.add(client);
+    const alive = await answers(client, PROBE_MS);
+    probing.delete(client);
+
+    if (!alive) client.close(new SdkError("unavailable", SILENT, { retry: true }));
+  };
+
+  const request = async (method: string, payload: Json, signal?: AbortSignal): Promise<Json> => {
+    const client = await connected(signal);
+    const timer = setInterval(() => void probe(client), ANSWER_MS);
+
+    try {
+      return await client.request(method, payload, { signal });
+    } finally {
+      clearInterval(timer);
+    }
+  };
+
+  const ticket = async (
+    name: OperationName,
+    input: Json,
+    signal?: AbortSignal,
+  ): Promise<DataTicket> => {
+    const answer = await request(name, input, signal);
 
     if (
       !isJsonObject(answer) ||
@@ -85,12 +128,21 @@ export function createTransport(options: TransportOptions): Transport & { close(
     },
   });
 
+  const drop = (): void => {
+    const current = opening;
+    opening = null;
+    void current?.then(
+      (client) => client.close(new SdkError("unavailable", DROPPED, { retry: true })),
+      () => undefined,
+    );
+  };
+
   return {
-    invoke: (name, input) => control.request(name, input),
+    invoke: (name, input, invoked) => request(name, input, invoked?.signal),
     frames: (name, input) => readFrames(stream(name, input)),
     output: (input) => parseOutputFrames(stream("job.output", input)),
-    async bytes(name, input) {
-      const opened = await ticket(name, input);
+    async bytes(name, input, read) {
+      const opened = await ticket(name, input, read?.signal);
       const meta = isJsonObject(opened.meta) ? opened.meta : {};
       const headers = isJsonObject(meta.headers) ? meta.headers : {};
       const version = headers["X-Nyte-Version"];
@@ -113,18 +165,19 @@ export function createTransport(options: TransportOptions): Transport & { close(
         [Symbol.asyncDispose]: close,
       };
     },
-    async upload(name, input, body, request) {
-      const opened = await ticket(name, input);
+    async upload(name, input, body, sent) {
+      const opened = await ticket(name, input, sent?.signal);
 
       return writeData({
         url,
         ticket: opened,
         body,
         socket: options.socket,
-        signal: request?.signal,
+        signal: sent?.signal,
       });
     },
     host: () => hostId,
+    redial: drop,
     close() {
       closed = true;
       void opening?.then(
@@ -134,4 +187,47 @@ export function createTransport(options: TransportOptions): Transport & { close(
       opening = null;
     },
   };
+}
+
+function abortable<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return promise;
+
+  return new Promise((resolve, reject) => {
+    const abort = (): void => reject(signal.reason);
+
+    if (signal.aborted) {
+      abort();
+
+      return;
+    }
+
+    signal.addEventListener("abort", abort, { once: true });
+    void promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+function answers(client: ControlClient, within: number): Promise<boolean> {
+  const asked = performance.now();
+
+  return new Promise((resolve) => {
+    const check = (): void => {
+      const quiet = performance.now() - Math.max(asked, client.heard());
+
+      if (quiet >= within) resolve(false);
+      else timer = setTimeout(check, within - quiet);
+    };
+
+    let timer = setTimeout(check, within);
+
+    void client
+      .request("server.version")
+      .then(
+        () => true,
+        () => client.heard() > asked,
+      )
+      .then((heard) => {
+        clearTimeout(timer);
+        resolve(heard);
+      });
+  });
 }

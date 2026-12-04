@@ -248,6 +248,7 @@ export function openLink(address: string, options: LinkOptions): SocketLink {
         error: new SdkError(
           "stale",
           `Host ${welcome.host_id} answered instead of ${options.host}. Connect again to reach it.`,
+          { hostId: welcome.host_id },
         ),
       });
 

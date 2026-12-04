@@ -1,20 +1,12 @@
 import { asId, isJson, SdkError } from "@nyte-ai/schema";
-import type {
-  CommitId,
-  CredentialSource,
-  HeadName,
-  HostId,
-  JournalEntry,
-  Json,
-  PrincipalId,
-  ReceiptId,
-  SessionId,
-} from "@nyte-ai/schema";
+import type { CommitId, HeadName, HostId, Json, ReceiptId, SessionId } from "@nyte-ai/schema";
 import { dev, followTrace, holdMessage, traced } from "@nyte-ai/core/client";
 import type { Connection, Head, PluginFile, Receipt, Session } from "@nyte-ai/core";
 import { watchHost, withUnsent } from "./watch.ts";
 import { journalLoop } from "../send/journal.ts";
 import type { JournalLoop } from "../send/journal.ts";
+import { memoryJournal } from "../send/stored.ts";
+import type { JournalStorage } from "../send/stored.ts";
 import { partHandle } from "./part.ts";
 import { moveOutcome, receiptHandle, runHandle, sendReceipt } from "./receipts.ts";
 import { linkCell } from "../live/link.ts";
@@ -23,13 +15,13 @@ import { createRows } from "./rows.ts";
 import type { Rows } from "./rows.ts";
 import { loginHandle } from "./login.ts";
 import { workspaceHandle } from "./workspace.ts";
-import type { Transport } from "../wire/transport.ts";
+import type { OwnedTransport } from "../wire/transport.ts";
 
 type ClientContext = {
   readonly hostId: HostId;
-  readonly principal: PrincipalId;
   readonly hostFrames?: AsyncIterator<Json>;
   readonly link?: LinkCell;
+  readonly journal?: JournalStorage;
 };
 
 type Bound = {
@@ -40,40 +32,46 @@ type Bound = {
 
 const MAIN = asId<"head">("main");
 
-export type Client = { readonly connection: Connection; readonly journal: JournalLoop };
+/** A connection without its `principal`, which a client of a known host only learns from the host. */
+export type HostConnection = Omit<Connection, "principal">;
 
-export function createClient(
-  transport: Transport & { close(): void },
-  context: ClientContext,
-): Client {
+export type Client = { readonly connection: HostConnection; readonly journal: JournalLoop };
+
+export function createClient(transport: OwnedTransport, context: ClientContext): Client {
   const link = context.link ?? linkCell();
   const rows = createRows(transport, link);
 
   const bound: Bound = {
     rows,
-    journal: journalLoop(rows, context.hostId),
+    journal: journalLoop(rows, context.hostId, context.journal ?? memoryJournal()),
     seen: new Map(),
   };
 
   let hostFrames = context.hostFrames;
+  let linked = link.snapshot().kind === "open";
 
   link.closed.addEventListener("abort", () => void hostFrames?.return?.(), { once: true });
+  link.subscribe(() => {
+    const open = link.snapshot().kind === "open";
+
+    if (linked && !open) transport.redial();
+    linked = open;
+  });
 
   const close = async (): Promise<void> => {
     link.close();
     transport.close();
   };
 
-  const connection: Connection = {
+  const connection: HostConnection = {
     hostId: context.hostId,
-    principal: context.principal,
     sessions: {
       async start(input) {
         const id = input.id ?? asId<"session">(crypto.randomUUID());
         followTrace(id, id);
 
         const started = await traced("sdk.send", id, { session: id }, () =>
-          rows.wait("sessions.start", { ...input, id }),
+          bound.journal.start({ ...input, id }),
         );
 
         return {

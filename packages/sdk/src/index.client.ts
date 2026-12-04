@@ -1,8 +1,15 @@
-export { connect } from "./connect.ts";
+export { connect, connectKnown } from "./connect.ts";
 
-export type { ClientConnectOptions, ClientConnection } from "./connect.ts";
+export type {
+  ClientConnectOptions,
+  ClientConnection,
+  HostClient,
+  KnownHostOptions,
+} from "./connect.ts";
 
 export type { RefusedSend, RefusedSends } from "./send/journal.ts";
+
+export type { JournalStorage } from "./send/stored.ts";
 
 export { headView } from "./view/head-view.ts";
 

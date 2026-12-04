@@ -3,8 +3,9 @@ import type { HostViewWire, Json } from "@nyte-ai/schema";
 import { dev } from "@nyte-ai/core/client";
 import type { ConnectOptions, Connection } from "@nyte-ai/core";
 import { createClient } from "./client.ts";
-import type { Client } from "./client.ts";
 import type { LinkCell } from "../live/link.ts";
+import type { JournalLoop } from "../send/journal.ts";
+import type { JournalStorage } from "../send/stored.ts";
 import { createTransport } from "../wire/transport.ts";
 import type { Transport } from "../wire/transport.ts";
 import type { OpenWireSocket } from "../wire/control.ts";
@@ -12,25 +13,33 @@ import type { OpenWireSocket } from "../wire/control.ts";
 export interface DialOptions extends ConnectOptions {
   readonly link?: LinkCell;
   readonly socket?: OpenWireSocket;
+  readonly journal?: JournalStorage;
+}
+
+export interface Dialed {
+  readonly connection: Connection;
+  readonly journal: JournalLoop;
 }
 
 export async function connect(options: ConnectOptions): Promise<Connection> {
   return (await dial(options)).connection;
 }
 
-export async function dial(options: DialOptions): Promise<Client> {
+export async function dial(options: DialOptions): Promise<Dialed> {
   const transport = createTransport({ url: options.url, socket: options.socket });
 
   try {
     const { view: first, frames } = await firstView(transport);
     dev("sdk", "connected", { hostId: first.id });
 
-    return createClient(transport, {
+    const client = createClient(transport, {
       hostId: first.id,
-      principal: first.principal,
       hostFrames: frames,
       link: options.link,
+      journal: options.journal,
     });
+
+    return { ...client, connection: { ...client.connection, principal: first.principal } };
   } catch (error) {
     transport.close();
 

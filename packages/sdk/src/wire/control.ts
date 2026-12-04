@@ -1,5 +1,5 @@
 import { decodeError, isJsonObject, parseJson, SdkError } from "@nyte-ai/schema";
-import type { Json, SdkErrorCode } from "@nyte-ai/schema";
+import type { Json, RequestOptions, SdkErrorCode } from "@nyte-ai/schema";
 import { hostAnswer } from "./errors.ts";
 
 export interface WireSocket {
@@ -34,11 +34,13 @@ export interface ControlEvent {
 
 export interface ControlClient {
   readonly welcome: ControlWelcome;
-  request(method: string, payload?: Json): Promise<Json>;
+  /** Rejects with the signal's reason, and forgets the request, once `options.signal` aborts. */
+  request(method: string, payload?: Json, options?: RequestOptions): Promise<Json>;
   heard(): number;
   onEvent(listener: (event: ControlEvent) => void): () => void;
   readonly closed: Promise<{ readonly code: number; readonly reason: string }>;
-  close(): void;
+  /** Closes the socket and fails every pending request with `error` at once, since a socket that went quiet may never report its close. */
+  close(error?: SdkError): void;
 }
 
 const CONTROL_PATH = "/api/control";
@@ -157,17 +159,28 @@ export async function openControl(options: {
     receive(parseJson(joined));
   });
 
-  socket.addEventListener("close", (event) => {
+  const end = (error: SdkError, closed: { readonly code: number; readonly reason: string }) => {
+    if (lost !== null) return;
     clearTimeout(timer);
-    lost = new SdkError(
-      CLOSE_CODES[event.code] ?? "unavailable",
-      event.reason === "" ? `The server closed control (${event.code}).` : event.reason,
-    );
+    lost = error;
     greeted.reject(lost);
 
     for (const pending of waiting.values()) pending.reject(lost);
     waiting.clear();
-    ended.resolve({ code: event.code, reason: event.reason });
+    ended.resolve(closed);
+  };
+
+  socket.addEventListener("close", (event) => {
+    const code = CLOSE_CODES[event.code] ?? "unavailable";
+
+    end(
+      new SdkError(
+        code,
+        event.reason === "" ? `The server closed control (${event.code}).` : event.reason,
+        { retry: code === "unavailable" },
+      ),
+      { code: event.code, reason: event.reason },
+    );
   });
 
   socket.addEventListener("error", () => socket.close());
@@ -176,8 +189,11 @@ export async function openControl(options: {
 
   return {
     welcome,
-    request(method, payload) {
+    request(method, payload, options) {
       if (lost !== null) return Promise.reject(lost);
+      const signal = options?.signal;
+
+      if (signal?.aborted === true) return Promise.reject(signal.reason);
       next += 1;
       const id = String(next);
 
@@ -203,7 +219,15 @@ export async function openControl(options: {
       waiting.set(id, pending);
       socket.send(text);
 
-      return pending.promise;
+      if (signal === undefined) return pending.promise;
+
+      const abandon = (): void => {
+        if (waiting.delete(id)) pending.reject(signal.reason);
+      };
+
+      signal.addEventListener("abort", abandon, { once: true });
+
+      return pending.promise.finally(() => signal.removeEventListener("abort", abandon));
     },
     heard: () => heard,
     onEvent(listener) {
@@ -212,7 +236,11 @@ export async function openControl(options: {
       return () => listeners.delete(listener);
     },
     closed: ended.promise,
-    close() {
+    close(error) {
+      end(error ?? new SdkError("unavailable", "This client closed control.", { retry: true }), {
+        code: 1000,
+        reason: "",
+      });
       socket.close(1000, "");
     },
   };
