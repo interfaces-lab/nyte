@@ -219,11 +219,14 @@ if ! $install_only; then
 
   if $prebuild || [ ! -d ios/NytePreview.xcworkspace ]; then
     note "Generating the native project…"
+    # Prebuild rewrites .xcode.env.local, which holds this machine's build settings.
+    local_env=$(cat ios/.xcode.env.local 2>/dev/null || true)
     if ! pnpm exec expo prebuild --platform ios >>"$LOG" 2>&1; then
       fail_line "Couldn't generate the native project."
       next_step "Read the build log" "less apps/ios/$LOG"
       exit 1
     fi
+    if [ -n "$local_env" ]; then printf '%s\n' "$local_env" >ios/.xcode.env.local; fi
   fi
 
   xcodebuild -workspace ios/NytePreview.xcworkspace -scheme NytePreview -configuration Release \
@@ -238,22 +241,22 @@ if ! $install_only; then
     reached=$phase
     if [ "$reached" -lt 4 ] && grep -q '^CodeSign .*NytePreview.app' "$LOG"; then
       reached=4
-    elif [ "$reached" -lt 3 ] && grep -q 'Bundle React Native code and images' "$LOG"; then
+    elif [ "$reached" -lt 3 ] && grep -qF 'PhaseScriptExecution Bundle\ React' "$LOG"; then
       reached=3
     elif [ "$reached" -lt 2 ] && grep -qE '^(CompileC|SwiftCompile|CompileSwift) ' "$LOG"; then
       reached=2
     elif [ "$reached" -lt 1 ] && grep -q '^PhaseScriptExecution' "$LOG"; then
       reached=1
     fi
-    if [ "$reached" -ne "$phase" ]; then
-      phase=$reached
+    while [ "$phase" -lt "$reached" ]; do
+      phase=$((phase + 1))
       case $phase in
         1) note "Preparing the native project…" ;;
         2) note "Compiling native code…" ;;
         3) note "Bundling JavaScript…" ;;
         4) note "Signing…" ;;
       esac
-    fi
+    done
     if [ "$phase" -eq 2 ] && ! $told_long && [ $(($(date +%s) - started)) -ge 300 ]; then
       note "Still compiling after $(elapsed). A first build compiles every native library."
       told_long=true
@@ -265,8 +268,9 @@ if ! $install_only; then
   child=
 
   if [ "$built" -ne 0 ]; then
-    errors=$(grep -E ' error: |^error: ' "$LOG" | sed 's/^.*error: //' | awk '!seen[$0]++' | head -n 5)
-    total=$(grep -E ' error: |^error: ' "$LOG" | sed 's/^.*error: //' | awk '!seen[$0]++' | grep -c . || true)
+    found=$(grep -E ' error: |^error: ' "$LOG" | sed -e 's/^.*error: //' -e 's#/[^ ]*/node_modules/\.pnpm/[^/]*/node_modules/#node_modules/#g' -e "s#$PWD/##g" | awk '!seen[$0]++')
+    errors=$(printf '%s\n' "$found" | head -n 5)
+    total=$(printf '%s' "$found" | grep -c . || true)
     if [ "$total" -eq 0 ]; then
       fail_line "Couldn't build Nyte Preview: Xcode stopped without naming an error."
     elif [ "$total" -eq 1 ]; then
@@ -274,7 +278,10 @@ if ! $install_only; then
     else
       fail_line "Couldn't build Nyte Preview: Xcode reported $total errors."
     fi
-    printf '%s\n' "$errors" | awk 'NF { printf "  %-16s%s\n", "Xcode reported", $0 }' | cut -c 1-200 >&2
+    printf '%s\n' "$errors" | awk 'NF { printf "  %-16s%s\n", "Xcode reported", $0 }' >&2
+    if ! $prebuild && printf '%s' "$found" | grep -q 'node_modules/.*No such file or directory'; then
+      next_step "Regenerate the native project after a dependency change" "$COMMAND --prebuild"
+    fi
     next_step "Read the build log" "less apps/ios/$LOG"
     exit 1
   fi
