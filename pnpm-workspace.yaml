@@ -3,8 +3,8 @@ packages:
   - packages/*
   - packages/examples/*
 catalog:
-  tsrs: 7.1.0-beta.tsrs9
-  typescript: 7.1.1-rc
+  tsrs: latest
+  typescript: ^7.1.1-rc
 # The TUI bundle resolves @opentui/core's native module per libc, and a bundle
 # built for the wrong one cannot fall back at runtime. Installing both variants
 # for this machine's platform keeps the musl target buildable and lets
