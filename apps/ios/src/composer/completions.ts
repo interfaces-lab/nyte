@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import type { CommandInfo, Connection, SessionCatalogView, WorkspaceId } from "@nyte-ai/sdk";
+import type { CommandInfo, SessionCatalogView, WorkspaceId } from "@nyte-ai/sdk";
+import type { HostClient } from "@nyte-ai/sdk/client";
 import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 
@@ -122,7 +123,7 @@ function slashChoices(
 }
 
 export function useCompletions(
-  client: Connection,
+  client: HostClient,
   source: CompletionSource,
   draft: string,
   caret: number,

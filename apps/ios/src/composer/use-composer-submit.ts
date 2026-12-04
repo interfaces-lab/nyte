@@ -1,22 +1,21 @@
 import { useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { randomUUID } from "expo-crypto";
-import type { CommandInfo, Connection, Delivery, ModelRef, SessionId } from "@nyte-ai/sdk";
+import type { CommandInfo, Delivery, ModelRef, SessionId } from "@nyte-ai/sdk";
+import type { HostClient } from "@nyte-ai/sdk/client";
 import { describeHostError } from "../computers/connection.ts";
-import { useHost } from "../computers/host-context.tsx";
+import { useHost, useHostStatus } from "../computers/host-context.tsx";
+import { hostUnavailableReason } from "../computers/host-status.ts";
 import { MAX_ATTACHMENTS } from "../media/attachments.ts";
 import type { DraftContent, DraftPart, StagedImage } from "../media/attachments.ts";
 import { resolveAttachment } from "../media/annotations.ts";
 import { parseCommandLine } from "./completions.ts";
 import type { CommandLine } from "./completions.ts";
 import type { ComposerTarget, SessionTarget } from "./composer-target.ts";
-import { useChatScope } from "./drafts.ts";
 import { returnedDraft } from "../answers/send-answer.ts";
 import { haptic } from "../ui/haptics.ts";
 import type { ThinkingLevel } from "./thinking.ts";
-import { readPendingStart, recordStart, removeStart, startText } from "./workspace-start.ts";
-import type { PendingStart } from "./workspace-start.ts";
-import { useStartSender, workspaceStorage } from "./workspace-start.tsx";
+import { queueStart } from "./workspace-start.ts";
+import { useOpenStartedChat } from "./workspace-start.tsx";
 import type { RegistryFolders } from "./workspace-start.tsx";
 
 function buildContent(draft: string, images: readonly StagedImage[]): DraftPart[] {
@@ -47,7 +46,7 @@ export function useComposerSubmit({
   onBusyChange,
   reportError,
 }: {
-  client: Connection;
+  client: HostClient;
   target: ComposerTarget;
   folders: RegistryFolders;
   draft: string;
@@ -65,9 +64,9 @@ export function useComposerSubmit({
   onBusyChange: ((busy: boolean) => void) | undefined;
   reportError: (message: string | undefined) => void;
 }) {
-  const { newerHost } = useHost();
-  const scope = useChatScope();
-  const startSender = useStartSender();
+  const { host, newerHost, store } = useHost();
+  const status = useHostStatus().status;
+  const openStarted = useOpenStartedChat();
   const [notice, setNotice] = useState<string>();
   const submissionActive = useRef(false);
   const { images } = attachments;
@@ -155,6 +154,7 @@ export function useComposerSubmit({
     setStarting(true);
     onBusyChange?.(true);
     const folder = folders.kind === "ready" ? folders.selected : undefined;
+    const away = hostUnavailableReason(status, host.name);
 
     if (folder === undefined) {
       reportError(
@@ -164,16 +164,15 @@ export function useComposerSubmit({
       return;
     }
 
-    if (readPendingStart(workspaceStorage, scope) !== undefined) {
-      reportError("Finish the waiting message first.");
+    if (submittedImages.length > 0 && away !== undefined) {
+      reportError(`Photos need ${host.name}. ${away}`);
 
       return;
     }
 
     const typed = submitted.trim().split("\n")[0]?.slice(0, 48) ?? "";
 
-    const recorded = recordStart(workspaceStorage, scope, {
-      requestId: randomUUID(),
+    const queued = await queueStart(client, store.records, {
       workspace: folder.id,
       name: typed === "" ? "New conversation" : typed,
       content,
@@ -181,18 +180,16 @@ export function useComposerSubmit({
       thinking: start.thinking,
     });
 
-    if (recorded.kind === "waiting") {
-      reportError("Finish the waiting message first.");
-
-      return;
-    }
-
     clearSubmitted(submitted, submittedImages);
     attachments.release(submittedImages);
-    void startSender.send(recorded.pending.input, true).then((failure) => {
-      if (failure === undefined) return;
+
+    void queued.ended.then((outcome) => {
+      if (outcome.kind === "started") openStarted(outcome.session);
+
+      if (outcome.kind !== "refused") return;
       haptic("error");
-      reportError(failure);
+      setDraft((current) => returnedDraft(current, submitted));
+      reportError(outcome.message);
     });
   };
 
@@ -232,25 +229,5 @@ export function useComposerSubmit({
       });
   };
 
-  const editStart = (pending: PendingStart) => {
-    const restored = pending.input.content.flatMap((part): StagedImage[] =>
-      part.kind === "image"
-        ? [{ id: randomUUID(), uri: `data:${part.mime};base64,${part.data}`, image: part }]
-        : [],
-    );
-
-    if (images.length + restored.length > MAX_ATTACHMENTS) {
-      reportError("Remove a photo first.");
-
-      return;
-    }
-
-    const text = startText(pending.input);
-    setDraft((current) => (current.trim() === "" ? text : `${text}\n\n${current}`));
-    attachments.restore(restored);
-    removeStart(workspaceStorage, scope, pending.input.requestId);
-    reportError(undefined);
-  };
-
-  return { notice, submit, editStart };
+  return { notice, submit };
 }

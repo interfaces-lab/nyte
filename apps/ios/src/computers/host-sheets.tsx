@@ -5,19 +5,18 @@ import { useCameraPermission } from "react-native-vision-camera";
 import { useTheme } from "../ui/theme.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import type { ConnectFailure } from "./connect-copy.ts";
-import type { Connection } from "./connection.ts";
+import type { HostAddress, SavedHost } from "./connection.ts";
 import { ConnectionForm, verifyConnection } from "./connection-form.tsx";
 import { ScanSheet } from "./scan-sheet.tsx";
 
 export type HostSheet =
-  | { readonly kind: "scan"; readonly connecting?: Connection }
+  | { readonly kind: "scan"; readonly connecting?: HostAddress }
   | {
       readonly kind: "connect";
-      readonly initial: Connection | undefined;
-      readonly replacing?: Connection;
+      readonly initial: HostAddress | undefined;
       readonly failure?: ConnectFailure;
     }
-  | { readonly kind: "edit"; readonly connection: Connection };
+  | { readonly kind: "edit"; readonly host: SavedHost };
 
 /** Asks for the camera before the scanner opens, so the sheet never opens onto a prompt. */
 export function useScanStart(open: (sheet: HostSheet) => void) {
@@ -47,7 +46,7 @@ export function HostSheets({
 
   useMountEffect(() => stop);
 
-  async function connectScanned(scanned: Connection) {
+  async function connectScanned(scanned: HostAddress) {
     if (attempt.current !== undefined) return;
 
     const controller = new AbortController();
@@ -58,7 +57,7 @@ export function HostSheets({
     if (attempt.current !== controller) return;
     attempt.current = undefined;
 
-    if (outcome.kind === "connected") {
+    if (outcome.kind === "paired") {
       onChange(undefined);
 
       return;
@@ -92,16 +91,7 @@ export function HostSheets({
           <View>
             {form === undefined ? null : (
               <ConnectionForm
-                mode={
-                  form.kind === "edit"
-                    ? { kind: "edit", connection: form.connection }
-                    : {
-                        kind: "connect",
-                        initial: form.initial,
-                        replacing: form.replacing,
-                        failure: form.failure,
-                      }
-                }
+                mode={form}
                 onSaved={() => onChange(undefined)}
                 onClose={() => onChange(undefined)}
               />

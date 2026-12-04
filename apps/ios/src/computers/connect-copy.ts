@@ -27,11 +27,6 @@ export const PAIR_COPY: ConnectCopy = {
   body: `On your computer, open Nyte › ${SHARE_LOCATION} and choose Pair Device. Then scan the code it shows.`,
 };
 
-export const OFFLINE_COPY: ConnectCopy = {
-  title: "No internet connection",
-  body: "Nyte reconnects when this iPhone is back online.",
-};
-
 export const ADD_HOST_HINT = `Enter the Remote Address from Nyte › ${SHARE_LOCATION} on your computer.`;
 
 export const TAILNET_HINT = "This iPhone needs Tailscale on, signed in to the same tailnet.";

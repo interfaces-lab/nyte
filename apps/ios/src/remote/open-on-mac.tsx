@@ -4,7 +4,7 @@ import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
 import { SdkError } from "@nyte-ai/sdk";
 import type { Json } from "@nyte-ai/sdk";
-import type { ClientConnection, ClientsStore } from "@nyte-ai/sdk/client";
+import type { HostClient, ClientsStore } from "@nyte-ai/sdk/client";
 import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
@@ -31,7 +31,7 @@ interface SharedClients {
 
 const NONE: Clients = new Map();
 
-const shared = new WeakMap<ClientConnection, SharedClients>();
+const shared = new WeakMap<HostClient, SharedClients>();
 
 /** The desktop app that runs `action` for this host, or undefined while none that offers it is connected. */
 export function useOpenOnMac(action: MacAction): OpenOnMac | undefined {
@@ -97,7 +97,7 @@ export function OpenOnMacButton({
 }
 
 function perform(
-  client: ClientConnection,
+  client: HostClient,
   mac: ClientRow,
   action: MacAction,
   input: () => Json | Promise<Json>,
@@ -130,7 +130,7 @@ function describeOpenError(cause: unknown, mac: ClientRow, newerHost: boolean): 
   return describeHostError(cause, newerHost);
 }
 
-function sharedClients(client: ClientConnection): SharedClients {
+function sharedClients(client: HostClient): SharedClients {
   const known = shared.get(client);
 
   if (known !== undefined) return known;

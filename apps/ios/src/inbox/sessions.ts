@@ -1,26 +1,23 @@
 import type { SessionInfo, WorkspaceInfo } from "@nyte-ai/sdk";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { sessionMark } from "@nyte-ai/plugin/client/presentation";
 import type { TaskState } from "@nyte-ai/plugin/client/presentation";
-import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
-import { linkMessage, useLink, useSessions } from "../computers/live.ts";
-import { useReachability } from "../computers/network.ts";
-import type { ClientConnection, SessionsWindow } from "@nyte-ai/sdk/client";
+import { useSessions } from "../computers/live.ts";
+import type { ListSnapshot } from "../computers/live.ts";
 import { hasRun } from "../chat/view-helpers.ts";
 import { workspaceName } from "../composer/workspace-menu.ts";
-import type { InboxStatus } from "./inbox-banner.tsx";
-import { readInbox, saveInbox } from "./inbox-cache.ts";
+import { useSaveWhenQuiet } from "../store/quiet.ts";
+import { INBOX_ROWS, inboxRecord } from "../store/records.ts";
 
 const PAGE = 50;
 
 type SessionListState =
   | { kind: "loading" }
-  | { kind: "failed"; message: string }
   | {
       kind: "ready";
       sessions: readonly SessionInfo[];
-      next: number | undefined;
+      moreOnHost: boolean;
     };
 
 export const statusLabels: Record<TaskState, string> = {
@@ -91,144 +88,107 @@ export function formatActivity(at: number, now: number): string {
   return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+/** How old saved data is, such as "Updated 3h ago". */
+export function updatedLabel(at: number, now: number): string {
+  const ago = formatActivity(at, now);
+
+  if (ago === "Now") return "Updated just now";
+
+  return /^\d/u.test(ago) ? `Updated ${ago} ago` : `Updated ${ago}`;
+}
+
 /**
- * The Inbox's sessions, kept live. `visible` is what the screen shows of the loaded sessions; Show
- * more pages on until it shows more or the host has no more. While a larger page or a new search
- * loads, the window it replaces stays open and live. Until the host answers, the rows saved at the
- * last launch stand in, and every live change of the default list is saved for the next launch.
+ * The Inbox's sessions, kept live. Show more raises the window by a page. While a larger page or a
+ * search loads, the default window a page smaller stands in, filtered by name while searching, and
+ * until the host answers, the rows the host store saved do. The default list is saved at quiet
+ * moments.
  */
 export function useSessionList(input: {
-  readonly client: ClientConnection;
-  readonly url: string;
   readonly search: string;
-  readonly visible: (session: SessionInfo) => boolean;
   readonly workspaces: readonly WorkspaceInfo[] | undefined;
-  readonly now: number;
 }) {
-  const { client, url, visible, workspaces, now } = input;
+  const { client, store } = useHost();
   const [limit, setLimit] = useState(PAGE);
-  const [seeking, setSeeking] = useState<number>();
-  const [saved] = useState(() => readInbox(url));
+  const saved = inboxRecord.read(store.records);
   const needle = input.search.trim();
+  const roots = { kind: "roots" } as const;
 
-  const wanted: SessionsWindow =
-    needle === ""
-      ? { parents: { kind: "roots" }, limit }
-      : { parents: { kind: "roots" }, query: needle, limit };
+  const listed = useSessions(
+    client,
+    needle === "" ? { parents: roots, limit } : { parents: roots, query: needle, limit },
+  );
 
-  const [held, setHeld] = useState(wanted);
-  const listed = useSessions(client, wanted);
-  const kept = useSessions(client, held);
-
-  if (listed?.sessions !== undefined && JSON.stringify(held) !== JSON.stringify(wanted)) {
-    setHeld(wanted);
-  }
+  const previous = useSessions(client, { parents: roots, limit: Math.max(PAGE, limit - PAGE) });
 
   const pinned = useSessions(client, {
-    parents: { kind: "roots" },
+    parents: roots,
     pinned: true,
     limit: Number.MAX_SAFE_INTEGER,
   })?.sessions;
 
-  const { newerHost } = useHost();
-  const link = useLink(client);
-  const reachability = useReachability();
-  const showing = listed?.sessions !== undefined ? listed : kept;
-  const current = showing?.sessions;
-  const failure = showing?.freshness.kind === "stale" ? showing.freshness.error : null;
-  const rows = current ?? (needle === "" ? saved?.sessions : undefined);
+  const showing = listed?.sessions !== undefined ? listed : previous;
+  const current = showing === listed ? listed?.sessions : namedRows(previous?.sessions, needle);
+  const rows = current ?? namedRows(saved?.value.sessions, needle);
   const shown = new Set(rows?.map((session) => session.id));
-  const shownLimit = showing === listed ? limit : (held.limit ?? PAGE);
-  const listedRows = listed?.sessions;
-  const health = linkMessage(link);
 
-  const status: InboxStatus =
-    reachability.kind === "offline"
-      ? { kind: "offline" }
-      : link.kind === "refused"
-        ? { kind: "refused", message: health ?? "" }
-        : link.kind === "away"
-          ? {
-              kind: "away",
-              since: link.since,
-              retryAt: link.retryAt,
-              message: link.reason === "lost" ? undefined : health,
-            }
-          : link.kind !== "open" || showing === undefined
-            ? { kind: "connecting" }
-            : failure !== null
-              ? {
-                  kind: "unreachable",
-                  retryAt: undefined,
-                  retrying: false,
-                  detail: describeHostError(failure, newerHost),
-                }
-              : showing.freshness.kind === "stale"
-                ? { kind: "connecting" }
-                : { kind: "live" };
+  useSaveWhenQuiet(() => {
+    if (needle !== "" || listed?.sessions === undefined) return;
+    const savedAt = confirmedAt(listed);
 
-  const live = status.kind === "live";
+    if (saved !== undefined && savedAt <= saved.savedAt) return;
+    const ids = new Set(listed.sessions.map((session) => session.id));
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- saves the live Inbox for the next launch
-  useEffect(() => {
-    if (!live || needle !== "" || listedRows === undefined) return;
-    const ids = new Set(listedRows.map((session) => session.id));
-
-    saveInbox(url, {
-      savedAt: Date.now(),
-      sessions: [...listedRows, ...(pinned ?? []).filter((session) => !ids.has(session.id))],
-      names:
-        workspaces === undefined
-          ? (saved?.names ?? new Map<string, string>())
-          : new Map(workspaces.map((row) => [row.id, workspaceName(row)])),
+    inboxRecord.write(store.records, {
+      savedAt,
+      value: {
+        sessions: [
+          ...listed.sessions,
+          ...(pinned ?? []).filter((session) => !ids.has(session.id)),
+        ].slice(0, INBOX_ROWS),
+        names:
+          input.workspaces === undefined
+            ? (saved?.value.names ?? {})
+            : Object.fromEntries(input.workspaces.map((row) => [row.id, workspaceName(row)])),
+      },
     });
-  }, [live, needle, listedRows, pinned, workspaces, saved, url, now]);
+  });
 
   const list: SessionListState =
-    rows !== undefined
-      ? {
+    rows === undefined
+      ? { kind: "loading" }
+      : {
           kind: "ready",
           sessions:
             needle === ""
               ? [...rows, ...(pinned ?? []).filter((session) => !shown.has(session.id))]
               : rows,
-          next: current !== undefined && current.length >= shownLimit ? limit + PAGE : undefined,
-        }
-      : health !== undefined
-        ? { kind: "failed", message: health }
-        : failure !== null
-          ? { kind: "failed", message: describeHostError(failure, newerHost) }
-          : { kind: "loading" };
-
-  const loading = listedRows === undefined && rows !== undefined;
-  const found = list.kind === "ready" ? list.sessions.filter(visible).length : 0;
-
-  if (seeking !== undefined && list.kind === "ready" && !loading) {
-    if (found > seeking || list.next === undefined) setSeeking(undefined);
-    else setLimit(list.next);
-  }
-
-  const more = () => {
-    setSeeking(found);
-    setLimit((previous) => previous + PAGE);
-  };
-
-  const updatedAt =
-    current === undefined
-      ? saved?.savedAt
-      : showing?.freshness.kind === "stale"
-        ? showing.freshness.since
-        : reachability.kind === "offline"
-          ? reachability.since
-          : undefined;
+          moreOnHost: listed?.sessions !== undefined && listed.sessions.length >= limit,
+        };
 
   return {
     list,
-    busy: loading || seeking !== undefined,
-    status,
-    updatedAt,
-    names: saved?.names,
-    refresh: () => client.retry(),
-    more,
+    busy: listed?.sessions === undefined && rows !== undefined,
+    fresh: showing?.freshness.kind === "fresh",
+    updatedAt: current === undefined ? saved?.savedAt : staleSince(showing),
+    names: saved?.value.names,
+    more: () => setLimit(limit + PAGE),
   };
+}
+
+function namedRows(
+  sessions: readonly SessionInfo[] | undefined,
+  needle: string,
+): readonly SessionInfo[] | undefined {
+  if (sessions === undefined || needle === "") return sessions;
+  const lowered = needle.toLowerCase();
+
+  return sessions.filter((session) => session.name?.toLowerCase().includes(lowered) === true);
+}
+
+function confirmedAt(list: ListSnapshot): number {
+  return list.freshness.kind === "fresh" ? Date.now() : list.freshness.since;
+}
+
+function staleSince(list: ListSnapshot | undefined): number | undefined {
+  return list?.freshness.kind === "stale" ? list.freshness.since : undefined;
 }

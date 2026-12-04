@@ -8,8 +8,8 @@ import { canvas } from "@nyte-ai/plugin/canvas/schema";
 import type { CanvasState } from "@nyte-ai/plugin/canvas/schema";
 import { canvasStartHeight } from "@nyte-ai/plugin/canvas/protocol";
 import type { PartId, SessionId } from "@nyte-ai/sdk";
-import { useHost } from "../computers/host-context.tsx";
-import { linkMessage, useChat, useLink } from "../computers/live.ts";
+import { useHost, useHostStatus } from "../computers/host-context.tsx";
+import { useChat } from "../computers/live.ts";
 import { TitleChip } from "../ui/chip.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
@@ -33,12 +33,12 @@ export function CanvasScreen({ sessionId, part }: { sessionId: SessionId; part: 
   const { client } = useHost();
   const handle = client.session(sessionId).part(part);
   const chat = useChat(client, sessionId, undefined);
-  const unavailable = linkMessage(useLink(client));
+  const copy = useHostStatus().copy;
 
-  if (chat === undefined && unavailable !== undefined) {
+  if (chat === undefined && copy.shown) {
     return (
       <Frame title="Canvas">
-        <EmptyState title="Couldn't load the canvas" description={unavailable} />
+        <EmptyState title="Couldn't load the canvas" description={copy.title} />
       </Frame>
     );
   }

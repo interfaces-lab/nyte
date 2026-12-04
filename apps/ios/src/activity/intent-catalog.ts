@@ -4,7 +4,7 @@ import type { Static } from "typebox";
 import { Value } from "typebox/value";
 import type { SessionInfo, WorkspaceInfo } from "@nyte-ai/sdk";
 import { displayAddress } from "../computers/connection.ts";
-import type { Connection } from "../computers/connection.ts";
+import type { HostAddress } from "../computers/connection.ts";
 import { workspaceName } from "../composer/workspace-menu.ts";
 
 const CATALOG_KEY = "NyteIntentCatalog";
@@ -37,8 +37,8 @@ export function publishIntentCatalog({
   sessions,
   projects,
 }: {
-  connection: Connection;
-  hosts: readonly Connection[];
+  connection: HostAddress;
+  hosts: readonly HostAddress[];
   sessions: readonly SessionInfo[];
   projects: readonly WorkspaceInfo[];
 }): void {

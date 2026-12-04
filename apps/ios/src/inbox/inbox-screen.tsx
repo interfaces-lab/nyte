@@ -17,7 +17,8 @@ import Animated, {
 import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { css, html } from "react-strict-dom";
-import { useHost } from "../computers/host-context.tsx";
+import { useHost, useHostStatus } from "../computers/host-context.tsx";
+import { switchHost } from "../computers/host-runtime.ts";
 import { HostSheets, useScanStart } from "../computers/host-sheets.tsx";
 import type { HostSheet } from "../computers/host-sheets.tsx";
 import { workspaceName } from "../composer/workspace-menu.ts";
@@ -34,7 +35,7 @@ import { tickWhileForeground } from "./inbox-clock.ts";
 import { ProjectList } from "./project-section.tsx";
 import { CommandPalette } from "./command-palette.tsx";
 import type { PaletteCommand } from "./command-palette.tsx";
-import { InboxBanner, useShownStatus } from "./inbox-banner.tsx";
+import { InboxBanner } from "./inbox-banner.tsx";
 import { HostMenu } from "./host-menu.tsx";
 import { groupByProject, unsettled, useSessionList } from "./sessions.ts";
 import type { ProjectGroup } from "./sessions.ts";
@@ -47,7 +48,7 @@ const HINT_FADE_FROM = PALETTE_PULL / 4;
 
 export function InboxScreen() {
   const theme = useTheme();
-  const { client, connection, hosts, switchTo } = useHost();
+  const { client, host, hosts } = useHost();
   const [search, setSearch] = useState("");
   const [searching, setSearching] = useState(false);
   const { active } = useLocalSearchParams<{ active?: string }>();
@@ -77,22 +78,18 @@ export function InboxScreen() {
   const {
     list,
     busy,
-    status,
+    fresh,
     updatedAt,
     names: savedNames,
-    refresh,
     more,
   } = useSessionList({
-    client,
-    url: connection.url,
     search,
-    visible,
     workspaces: folders.kind === "ready" ? folders.all : undefined,
-    now,
   });
 
-  const shownStatus = useShownStatus(status);
-  const seenAt = shownStatus.kind === "live" ? undefined : (updatedAt ?? now);
+  const { status, copy } = useHostStatus(fresh);
+  const seenAt = status.kind === "live" ? undefined : (updatedAt ?? now);
+  const refresh = () => client.retry();
   const [palette, setPalette] = useState(false);
   const restingInset = useHeaderHeight();
   const pull = useSharedValue(0);
@@ -117,7 +114,7 @@ export function InboxScreen() {
   const names: ReadonlyMap<string, string> =
     folders.kind === "ready"
       ? new Map(folders.all.map((row) => [row.id, workspaceName(row)]))
-      : (savedNames ?? new Map<string, string>());
+      : new Map(Object.entries(savedNames ?? {}));
 
   const available = new Set(folders.kind === "ready" ? folders.ready.map((row) => row.id) : []);
   const projects = groupByProject(sessions);
@@ -154,13 +151,13 @@ export function InboxScreen() {
         run: () => startAgent(group.workspace),
       })),
     ...hosts
-      .filter((host) => host.url !== connection.url)
-      .map((host) => ({
-        key: `host/${host.url}`,
-        label: `Switch to ${host.name}`,
+      .filter((saved) => saved.id !== host.id)
+      .map((saved) => ({
+        key: `host/${saved.id}`,
+        label: `Switch to ${saved.name}`,
         icon: "desktopcomputer" as const,
         detail: "Host",
-        run: () => void switchTo(host),
+        run: () => void switchHost(saved),
       })),
     {
       key: "active",
@@ -177,7 +174,7 @@ export function InboxScreen() {
     },
     {
       key: "reconnect",
-      label: `Reconnect to ${connection.name}`,
+      label: `Reconnect to ${host.name}`,
       icon: "arrow.clockwise",
       run: refresh,
     },
@@ -194,17 +191,11 @@ export function InboxScreen() {
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.View>
           <HostMenu
-            connection={connection}
+            host={host}
             hosts={hosts}
             client={client}
-            warning={
-              shownStatus.kind === "offline"
-                ? "offline"
-                : shownStatus.kind === "live" || shownStatus.kind === "connecting"
-                  ? undefined
-                  : "unreachable"
-            }
-            switchTo={switchTo}
+            glyph={copy.shown ? copy.glyph : undefined}
+            switchTo={switchHost}
             onScan={() => void scan()}
             onAdd={() => setSheet({ kind: "connect", initial: undefined })}
           />
@@ -225,7 +216,7 @@ export function InboxScreen() {
           <Stack.Toolbar.Menu inline>
             <Stack.Toolbar.MenuAction
               icon="pencil"
-              onPress={() => setSheet({ kind: "edit", connection })}
+              onPress={() => setSheet({ kind: "edit", host })}
             >
               Edit Host
             </Stack.Toolbar.MenuAction>
@@ -306,33 +297,15 @@ export function InboxScreen() {
         onScroll={onScroll}
       >
         <PaletteHint pull={pull} />
-        {list.kind !== "failed" && (
-          <InboxBanner
-            status={shownStatus}
-            host={connection.name}
-            updatedAt={updatedAt}
-            onRetry={refresh}
-            onEdit={() => setSheet({ kind: "edit", connection })}
-          />
-        )}
+        <InboxBanner
+          copy={copy}
+          host={host.name}
+          updatedAt={updatedAt}
+          now={now}
+          onRetry={refresh}
+          onEdit={() => setSheet({ kind: "edit", host })}
+        />
         {list.kind === "loading" && <SessionRowsSkeleton />}
-        {list.kind === "failed" && (
-          <Centered>
-            <EmptyState
-              title={`Can\u2019t reach ${connection.name}`}
-              description={list.message}
-              systemImage="desktopcomputer.trianglebadge.exclamationmark"
-            >
-              <Button label="Try Again" size="compact" onPress={refresh} />
-              <Button
-                label="Edit Host"
-                variant="secondary"
-                size="compact"
-                onPress={() => setSheet({ kind: "edit", connection })}
-              />
-            </EmptyState>
-          </Centered>
-        )}
         {list.kind === "ready" &&
           (shown.length === 0 ? (
             <Centered>
@@ -360,7 +333,7 @@ export function InboxScreen() {
                 </EmptyState>
               ) : (
                 <EmptyState
-                  title={`No agents on ${connection.name}`}
+                  title={`No agents on ${host.name}`}
                   description="Start one and it shows up here."
                   systemImage="tray.fill"
                 >
@@ -379,9 +352,7 @@ export function InboxScreen() {
               onToggle={toggle}
             />
           ))}
-        {list.kind === "ready" && list.next !== undefined && (
-          <ShowMore busy={busy} onPress={more} />
-        )}
+        {list.kind === "ready" && list.moreOnHost && <ShowMore busy={busy} onPress={more} />}
       </Animated.ScrollView>
       <HostSheets sheet={sheet} onChange={setSheet} />
       <CommandPalette

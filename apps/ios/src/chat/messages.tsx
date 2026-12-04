@@ -4,10 +4,12 @@ import { Link } from "expo-router";
 import { setStringAsync } from "expo-clipboard";
 import { css, html } from "react-strict-dom";
 import { useQuery } from "@tanstack/react-query";
-import type { BlobId, Connection, PartId, SessionId, SessionInfo, UserContent } from "@nyte-ai/sdk";
+import type { BlobId, PartId, SessionId, SessionInfo, UserContent } from "@nyte-ai/sdk";
+import type { HostClient } from "@nyte-ai/sdk/client";
 import { sessionMark, toolStatus } from "@nyte-ai/plugin/client/presentation";
 import type { TaskState } from "@nyte-ai/plugin/client/presentation";
-import { useHost } from "../computers/host-context.tsx";
+import { useHost, useHostStatus } from "../computers/host-context.tsx";
+import { hostUnavailableReason, queuedSendCopy } from "../computers/host-status.ts";
 import { Gutter } from "../ui/layout.tsx";
 import { Lane, Row } from "../ui/row.tsx";
 import { Glyph, StateGlyph } from "../ui/glyph.tsx";
@@ -182,8 +184,22 @@ function UserMessage({ item, queued }: { item: UserRow; queued: QueuedActions })
 
 function Delivery({ delivery, label }: { delivery: UserDelivery; label: string | undefined }) {
   const theme = useTheme();
+  const host = useHost().host;
+  const status = useHostStatus().status;
+  const unsent = delivery.kind === "sending" || delivery.kind === "retrying";
 
   if (label === undefined) return null;
+
+  if (unsent && hostUnavailableReason(status, host.name) !== undefined) {
+    return (
+      <html.div style={styles.delivery}>
+        <Glyph name="clock" size="chevron" tone="secondaryLabel" />
+        <html.span style={[textStyles.meta, styles.deliveryText]}>
+          {queuedSendCopy(host.name)}
+        </html.span>
+      </html.div>
+    );
+  }
 
   if (delivery.kind === "retrying") {
     return (
@@ -269,7 +285,7 @@ function showMessageSheet({ choices, destructive }: ReturnType<typeof messageCho
   );
 }
 
-async function blobUri(client: Connection, blob: BlobId, mime: string): Promise<string> {
+async function blobUri(client: HostClient, blob: BlobId, mime: string): Promise<string> {
   const reader = await client.blob(blob);
   let binary = "";
 

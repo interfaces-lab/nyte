@@ -21,7 +21,7 @@ import { AttachmentsMenu } from "./attachments-menu.tsx";
 import { SuggestionMenu } from "./suggestion-menu.tsx";
 import { acceptSuggestion, useCompletions } from "./completions.ts";
 import type { Suggestion } from "./completions.ts";
-import { PendingStartStrip, usePendingStart, useRegistryFolders } from "./workspace-start.tsx";
+import { useRegistryFolders, useWaitingStarts, WaitingStartStrip } from "./workspace-start.tsx";
 import { formatElapsed, useDictation, waveHeight } from "./dictation.ts";
 import { COMPOSER, FIELD, STRIP, fieldFrame } from "./composer-geometry.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
@@ -57,7 +57,7 @@ export function Composer({
   const dark = useColorScheme() === "dark";
   const { client } = useHost();
   const folders = useRegistryFolders();
-  const pendingStart = usePendingStart();
+  const waitingStarts = useWaitingStarts();
   const [draft, setDraft] = useChatDraft(target.kind === "session" ? target.sessionId : undefined);
   const [caret, setCaret] = useState(draft.length);
   const [focused, setFocused] = useState(false);
@@ -136,7 +136,7 @@ export function Composer({
   const canSend =
     target.kind === "session" || folders.kind !== "ready" || folders.selected !== undefined;
 
-  const { notice, submit, editStart } = useComposerSubmit({
+  const { notice, submit } = useComposerSubmit({
     client,
     target,
     folders,
@@ -154,7 +154,7 @@ export function Composer({
   const error = localError ?? dictation.error ?? session?.error;
   const preparing = attachments.staging && !attachments.reserved;
   const atLimit = !preparing && attachments.remaining <= 0;
-  const pending = target.kind === "new" ? pendingStart : undefined;
+  const pending = target.kind === "new" && waitingStarts.length > 0 ? waitingStarts : undefined;
   const switchesHead = (focused || dictation.recording) && (session?.heads.length ?? 0) > 1;
   const hinted = running && hasContent;
 
@@ -231,13 +231,7 @@ export function Composer({
                   {`Up to ${String(MAX_ATTACHMENTS)} photos`}
                 </html.p>
               ) : null}
-              {pending === undefined ? null : (
-                <PendingStartStrip
-                  key={pending.input.requestId}
-                  pending={pending}
-                  onEdit={editStart}
-                />
-              )}
+              {pending === undefined ? null : <WaitingStartStrip starts={pending} />}
               {error === undefined ? (
                 notice === undefined ? null : (
                   <html.p role="status" style={[textStyles.meta, styles.line]}>

@@ -1,33 +1,24 @@
-import { useRef, useState, useSyncExternalStore } from "react";
-import { Alert, Keyboard } from "react-native";
+import { useRef } from "react";
+import { Keyboard } from "react-native";
 import { router, useNavigation } from "expo-router";
-import { createMMKV, useMMKVString } from "react-native-mmkv";
+import { useMMKVString } from "react-native-mmkv";
 import { css, html } from "react-strict-dom";
-import type { WorkspaceInfo } from "@nyte-ai/sdk";
+import type { SessionId, WorkspaceInfo } from "@nyte-ai/sdk";
 import { useQuery } from "@tanstack/react-query";
 import { describeHostError } from "../computers/connection.ts";
-import { useHost } from "../computers/host-context.tsx";
-import { glyphs, layout, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
-import { Button } from "../ui/button.tsx";
+import { useHost, useHostStatus } from "../computers/host-context.tsx";
+import { queuedStartCopy } from "../computers/host-status.ts";
+import { workspacesRecord } from "../store/records.ts";
+import { glyphs, layout, space, textStyles, useTheme } from "../ui/theme.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
-import {
-  askStart,
-  canEdit,
-  canRetry,
-  readAsking,
-  parsePendingStart,
-  refusalMessage,
-  removeStart,
-  selectedFolder,
-  selectionKey,
-  startKey,
-  startPreview,
-  subscribeAsking,
-} from "./workspace-start.ts";
-import type { PendingStart, StartInput } from "./workspace-start.ts";
 import { Loader } from "../ui/loader.tsx";
-
-export const workspaceStorage = createMMKV({ id: "nyte.workspaces" });
+import {
+  FOLDER_KEY,
+  parseWaitingStarts,
+  selectedFolder,
+  WAITING_STARTS_KEY,
+} from "./workspace-start.ts";
+import type { WaitingStart } from "./workspace-start.ts";
 
 export type RegistryFolders =
   | { kind: "loading" }
@@ -41,46 +32,53 @@ export type RegistryFolders =
       refresh: () => void;
     };
 
+/** The host's folders: the saved ones at once, then the host's own once it answers, which are saved in turn. */
 export function useRegistryFolders(): RegistryFolders {
-  const { client, scope, newerHost } = useHost();
-  const [chosenId, setChosenId] = useMMKVString(selectionKey(scope), workspaceStorage);
+  const { client, store, newerHost } = useHost();
+  const [chosenId, setChosenId] = useMMKVString(FOLDER_KEY, store.data);
+  const saved = workspacesRecord.read(store.records);
 
   const query = useQuery({
     queryKey: ["registered-workspaces"],
-    queryFn: () => client.workspaces.list(),
+    queryFn: async (): Promise<readonly WorkspaceInfo[]> => {
+      const rows = await client.workspaces.list();
+      workspacesRecord.write(store.records, { savedAt: Date.now(), value: rows });
+
+      return rows;
+    },
+    initialData: saved?.value,
+    initialDataUpdatedAt: saved?.savedAt,
   });
 
-  if (query.isPending) return { kind: "loading" };
+  const rows = query.data;
+  const refresh = () => void query.refetch();
 
-  if (query.isError) {
-    return {
-      kind: "failed",
-      message: describeHostError(query.error, newerHost),
-      refresh: () => void query.refetch(),
-    };
+  if (rows === undefined && query.isError) {
+    return { kind: "failed", message: describeHostError(query.error, newerHost), refresh };
   }
+
+  if (rows === undefined) return { kind: "loading" };
 
   return {
     kind: "ready",
-    all: query.data,
-    ready: query.data.filter((row) => row.availability.kind === "available"),
-    selected: selectedFolder(query.data, chosenId),
+    all: rows,
+    ready: rows.filter((row) => row.availability.kind === "available"),
+    selected: selectedFolder(rows, chosenId),
     choose: setChosenId,
-    refresh: () => void query.refetch(),
+    refresh,
   };
 }
 
-export function usePendingStart(): PendingStart | undefined {
-  const { scope } = useHost();
-  const [text] = useMMKVString(startKey(scope), workspaceStorage);
+/** The new chats waiting in the send journal for the active host. */
+export function useWaitingStarts(): readonly WaitingStart[] {
+  const store = useHost().store;
+  const text = useMMKVString(WAITING_STARTS_KEY, store.data)[0];
 
-  return parsePendingStart(text);
+  return parseWaitingStarts(text);
 }
 
-const replayed = new Set<string>();
-
-export function useStartSender() {
-  const { client, scope, newerHost } = useHost();
+/** Opens a chat the host just started, while New Agent is still on screen. */
+export function useOpenStartedChat(): (session: SessionId) => void {
   const navigation = useNavigation();
   const mounted = useRef(true);
 
@@ -88,138 +86,45 @@ export function useStartSender() {
     mounted.current = false;
   });
 
-  const open = (requestId: string, sessionId: string) => {
+  return (session) => {
+    if (!mounted.current || !navigation.isFocused()) return;
     Keyboard.dismiss();
-    removeStart(workspaceStorage, scope, requestId);
-    router.replace(`/chat/${sessionId}`);
+    router.replace(`/chat/${session}`);
   };
-
-  const send = async (input: StartInput, waiting: boolean): Promise<string | undefined> => {
-    replayed.add(JSON.stringify([scope, input.requestId]));
-    const outcome = await askStart({ client, storage: workspaceStorage, scope, input });
-
-    if (!mounted.current || !navigation.isFocused()) return undefined;
-
-    switch (outcome.kind) {
-      case "accepted":
-        if (waiting) open(input.requestId, outcome.sessionId);
-
-        return undefined;
-      case "refused":
-      case "asking":
-        return undefined;
-      case "unanswered":
-        return describeHostError(outcome.cause, newerHost);
-      default: {
-        const exhaustive: never = outcome;
-
-        return exhaustive;
-      }
-    }
-  };
-
-  return { send, open, scope };
 }
 
-export function PendingStartStrip({
-  pending,
-  onEdit,
-}: {
-  pending: PendingStart;
-  onEdit: (pending: PendingStart) => void;
-}) {
+/** The new chats waiting for the host, each with what it is waiting on. */
+export function WaitingStartStrip({ starts }: { starts: readonly WaitingStart[] }) {
   const theme = useTheme();
-  const { send, open, scope } = useStartSender();
-  const [error, setError] = useState<string>();
-  const { requestId } = pending.input;
-  const receipt = pending.receipt;
-  const asking = useSyncExternalStore(subscribeAsking, () => readAsking(scope, requestId));
-
-  const retry = (waiting: boolean) => {
-    setError(undefined);
-    void send(pending.input, waiting).then(setError);
-  };
-
-  useMountEffect(() => {
-    if (receipt === undefined && !replayed.has(JSON.stringify([scope, requestId]))) retry(false);
-  });
-
-  const edit = () => {
-    if (receipt !== undefined) {
-      onEdit(pending);
-
-      return;
-    }
-
-    Alert.alert("Edit message?", "The host may have started this chat already.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Edit", onPress: () => onEdit(pending) },
-    ]);
-  };
+  const host = useHost().host;
+  const status = useHostStatus().status;
+  const connected = status.kind === "live" || status.kind === "syncing";
 
   return (
-    <html.div style={styles.strip} aria-busy={asking}>
-      <html.p style={[textStyles.meta, styles.line]}>{`“${startPreview(pending.input)}”`}</html.p>
-      {asking ? (
-        <html.div style={styles.status} role="status">
-          <Loader size={glyphs.status} color={theme.secondaryLabel} />
-          <html.span style={textStyles.meta}>Starting chat…</html.span>
-        </html.div>
-      ) : (
-        <>
-          {receipt === undefined ? (
-            <html.p role="status" style={[textStyles.meta, styles.line]}>
-              {error ?? "The host hasn't confirmed this message."}
-            </html.p>
-          ) : receipt.kind === "accepted" ? (
-            <html.p role="status" style={[textStyles.meta, styles.line]}>
-              Chat started.
-            </html.p>
-          ) : (
-            <html.p role="alert" style={[textStyles.meta, textTones.error, styles.line]}>
-              {refusalMessage(receipt)}
-            </html.p>
-          )}
-          <html.div style={styles.actions}>
-            {receipt?.kind === "accepted" ? (
-              <Button
-                label="Open"
-                size="compact"
-                onPress={() => open(requestId, receipt.sessionId)}
-              />
-            ) : null}
-            {canRetry(pending) ? (
-              <Button
-                label="Retry"
-                size="compact"
-                variant="secondary"
-                onPress={() => retry(true)}
-              />
-            ) : null}
-            {canEdit(pending) ? (
-              <Button label="Edit" size="compact" variant="secondary" onPress={edit} />
-            ) : null}
+    <html.div style={styles.strip}>
+      {starts.map((start) => (
+        <html.div key={start.session} style={styles.start}>
+          <html.p style={[textStyles.meta, styles.line]}>{`\u201C${start.preview}\u201D`}</html.p>
+          <html.div style={styles.status} role="status">
+            {connected ? <Loader size={glyphs.status} color={theme.secondaryLabel} /> : null}
+            <html.span style={textStyles.meta}>
+              {connected ? "Starting chat\u2026" : queuedStartCopy(host.name)}
+            </html.span>
           </html.div>
-        </>
-      )}
+        </html.div>
+      ))}
     </html.div>
   );
 }
 
 const styles = css.create({
-  strip: { display: "flex", flexDirection: "column", gap: space.hairline },
+  strip: { display: "flex", flexDirection: "column", gap: space.control },
+  start: { display: "flex", flexDirection: "column", gap: space.hairline },
   line: { margin: 0, textAlign: "start" },
   status: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
     gap: layout.glyphLabelGap,
-  },
-  actions: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: layout.controlGap,
-    paddingTop: space.hairline,
   },
 });

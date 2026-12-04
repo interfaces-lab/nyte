@@ -26,7 +26,7 @@ const DELIVERY_FOOTER =
 /** The model, thinking level and delivery new agents start with. The model row opens the model picker, which Settings presents outside the form. */
 export function AgentDefaultsPage({ onPickModel }: { onPickModel: () => void }) {
   const theme = useTheme();
-  const { connection } = useHost();
+  const host = useHost().host;
   const { defaults, model, label } = useDefaultModel();
   const delivery = useDelivery();
   const thinking = supportedThinkingLevel(model, defaults.thinking);
@@ -34,7 +34,7 @@ export function AgentDefaultsPage({ onPickModel }: { onPickModel: () => void }) 
 
   return (
     <Form modifiers={pageModifiers("New Agents", theme)}>
-      <Section title={`On ${connection.name}`}>
+      <Section title={`On ${host.name}`}>
         <Button onPress={onPickModel}>
           <HStack>
             <Text modifiers={[foregroundStyle(theme.label)]}>Model</Text>

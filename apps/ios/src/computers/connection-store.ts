@@ -1,43 +1,57 @@
+import type { HostId } from "@nyte-ai/sdk";
 import { parseStoredHosts, storedHosts } from "./connection.ts";
-import type { Connection, SavedHosts } from "./connection.ts";
+import type { HostAddress, SavedHost, SavedHosts } from "./connection.ts";
 
-export interface ConnectionStorage {
+export interface SavedHostStorage {
   readonly read: () => Promise<string | null>;
   readonly write: (text: string) => Promise<void>;
   readonly remove: () => Promise<void>;
 }
 
-type ConnectionSnapshot =
+export type SavedHostSnapshot =
   | { readonly kind: "loading" }
   | { readonly kind: "none" }
   | { readonly kind: "unknown" }
-  | { readonly kind: "saved"; readonly saved: Connection; readonly hosts: readonly Connection[] };
+  | { readonly kind: "saved"; readonly active: SavedHost; readonly hosts: readonly SavedHost[] };
 
-type SaveResult =
-  | { readonly kind: "saved" }
+/** A host the host itself has confirmed, ready to save. */
+export interface PairedHost extends HostAddress {
+  readonly hostId: HostId;
+}
+
+export type SaveResult =
+  | {
+      readonly kind: "saved";
+      readonly host: SavedHost;
+      /** The saved hosts `host` pushed out of the list, whose data goes with them. */
+      readonly displaced: readonly SavedHost[];
+    }
   | { readonly kind: "cancelled" }
   | { readonly kind: "failed" };
 
-export interface ConnectionStore {
-  readonly getSnapshot: () => ConnectionSnapshot;
+export interface SavedHostStore {
+  readonly getSnapshot: () => SavedHostSnapshot;
   readonly subscribe: (listener: () => void) => () => void;
   readonly load: () => Promise<void>;
-  /** Saves `next` as the active host. It takes the place of `replacing` or of a host at the same address. */
+  /**
+   * Saves `next` as the active host, in the place of `replacing` or of a host at the same address.
+   * It keeps that host's `id` when the same host answered, so its saved data stays.
+   */
   readonly save: (
-    next: Connection,
+    next: PairedHost,
     signal: AbortSignal,
-    replacing?: Connection,
+    replacing?: SavedHost,
   ) => Promise<SaveResult>;
-  readonly select: (host: Connection) => Promise<void>;
-  readonly remove: (saved: Connection) => Promise<void>;
+  readonly select: (host: SavedHost) => Promise<void>;
+  readonly remove: (host: SavedHost) => Promise<void>;
 }
 
-export function createConnectionStore(storage: ConnectionStorage): ConnectionStore {
-  let snapshot: ConnectionSnapshot = { kind: "loading" };
+export function createSavedHostStore(storage: SavedHostStorage): SavedHostStore {
+  let snapshot: SavedHostSnapshot = { kind: "loading" };
   let queue: Promise<unknown> = Promise.resolve();
   const listeners = new Set<() => void>();
 
-  const publish = (next: ConnectionSnapshot) => {
+  const publish = (next: SavedHostSnapshot) => {
     snapshot = next;
 
     for (const listener of listeners) listener();
@@ -47,11 +61,11 @@ export function createConnectionStore(storage: ConnectionStorage): ConnectionSto
     publish(
       next === undefined
         ? { kind: "none" }
-        : { kind: "saved", saved: next.active, hosts: next.hosts },
+        : { kind: "saved", active: next.active, hosts: next.hosts },
     );
 
   const current = (): SavedHosts | undefined =>
-    snapshot.kind === "saved" ? { hosts: snapshot.hosts, active: snapshot.saved } : undefined;
+    snapshot.kind === "saved" ? { hosts: snapshot.hosts, active: snapshot.active } : undefined;
 
   const persist = (next: SavedHosts | undefined) =>
     next === undefined ? storage.remove() : storage.write(storedHosts(next));
@@ -63,7 +77,7 @@ export function createConnectionStore(storage: ConnectionStorage): ConnectionSto
     return run;
   };
 
-  const settle = async () => {
+  const readStored = async () => {
     if (snapshot.kind !== "loading") return;
 
     try {
@@ -81,31 +95,27 @@ export function createConnectionStore(storage: ConnectionStorage): ConnectionSto
 
       return () => listeners.delete(listener);
     },
-    load: () => exclusive(settle),
+    load: () => exclusive(readStored),
     save: (next, signal, replacing) =>
       exclusive(async () => {
-        await settle();
+        await readStored();
 
         if (signal.aborted) return { kind: "cancelled" };
         const previous = current();
         const hosts = previous?.hosts ?? [];
-
-        const slot = hosts.findIndex(
-          (host) => host.url === next.url || host.url === replacing?.url,
-        );
-
-        const kept = hosts.filter(
-          (host, index) => index !== slot && host.url !== next.url && host.url !== replacing?.url,
-        );
-
+        const slot = hosts.findIndex((host) => host.url === next.url || host.id === replacing?.id);
+        const replaced = hosts[slot];
+        const kept = hosts.filter((host, index) => index !== slot && host.url !== next.url);
+        const sameHost = replaced !== undefined && replaced.hostId === next.hostId;
+        const saved: SavedHost = { ...next, id: sameHost ? replaced.id : crypto.randomUUID() };
         const at = slot === -1 ? kept.length : slot;
-        const saved: SavedHosts = {
-          hosts: [...kept.slice(0, at), next, ...kept.slice(at)],
-          active: next,
+        const nextHosts: SavedHosts = {
+          hosts: [...kept.slice(0, at), saved, ...kept.slice(at)],
+          active: saved,
         };
 
         try {
-          await persist(saved);
+          await persist(nextHosts);
         } catch {
           return { kind: "failed" };
         }
@@ -123,28 +133,35 @@ export function createConnectionStore(storage: ConnectionStorage): ConnectionSto
           }
         }
 
-        publishHosts(saved);
+        publishHosts(nextHosts);
 
-        return { kind: "saved" };
+        const displaced = hosts.filter(
+          (host) => !nextHosts.hosts.some((candidate) => candidate.id === host.id),
+        );
+
+        return { kind: "saved", host: saved, displaced };
       }),
     select: (host) =>
       exclusive(async () => {
-        await settle();
+        await readStored();
         const saved = current();
 
-        if (saved === undefined || saved.active === host || !saved.hosts.includes(host)) return;
-        const next = { hosts: saved.hosts, active: host };
+        if (saved === undefined || saved.active.id === host.id) return;
+        const active = saved.hosts.find((candidate) => candidate.id === host.id);
+
+        if (active === undefined) return;
+        const next = { hosts: saved.hosts, active };
         await persist(next);
         publishHosts(next);
       }),
     remove: (removed) =>
       exclusive(async () => {
-        await settle();
+        await readStored();
         const saved = current();
 
-        if (saved === undefined || !saved.hosts.includes(removed)) return;
-        const hosts = saved.hosts.filter((host) => host !== removed);
-        const active = saved.active === removed ? hosts[0] : saved.active;
+        if (saved === undefined || !saved.hosts.some((host) => host.id === removed.id)) return;
+        const hosts = saved.hosts.filter((host) => host.id !== removed.id);
+        const active = saved.active.id === removed.id ? hosts[0] : saved.active;
         const next = active === undefined ? undefined : { hosts, active };
         await persist(next);
         publishHosts(next);

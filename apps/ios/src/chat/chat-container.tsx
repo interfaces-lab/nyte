@@ -13,22 +13,22 @@ import type { HeadName, SessionId } from "@nyte-ai/sdk";
 import { useHost } from "../computers/host-context.tsx";
 import { useChat, useSessions } from "../computers/live.ts";
 import { describeHostError } from "../computers/connection.ts";
+import { inboxRecord } from "../store/records.ts";
+import { dropTranscripts } from "../store/transcripts.ts";
 import { haptic } from "../ui/haptics.ts";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { navigationMenuAction } from "../ui/navigation-menu.tsx";
 import { toast } from "../ui/toast.tsx";
-import { TranscriptSkeleton } from "../ui/skeleton.tsx";
 import { TitleChip } from "../ui/chip.tsx";
 import type { State } from "../ui/glyph.tsx";
-import { Gutter } from "../ui/layout.tsx";
 import { space, tokens } from "../ui/theme.ts";
 import { chatMark, openQuestion } from "./view-helpers.ts";
 import type { AskedQuestion } from "./view-helpers.ts";
 import type { QueuedActions } from "./messages.tsx";
 import { useRemoteChat } from "./remote-chat.ts";
+import { UnloadedChat } from "./unloaded-chat.tsx";
 import { ModelPickerSheet } from "../composer/model-selector.tsx";
 import { ChatScreen } from "./chat-screen.tsx";
-import { ErrorBlock } from "./bubble.tsx";
 import { indexDelegateNames } from "./delegate-names.ts";
 import { useChatDraft } from "../composer/drafts.ts";
 import { seeWhileForeground } from "./seen.ts";
@@ -36,7 +36,7 @@ import { rowStatus } from "../inbox/sessions.ts";
 import { openOnMacMenuAction, useOpenOnMac } from "../remote/open-on-mac.tsx";
 
 export function ChatContainer({ sessionId }: { sessionId: SessionId }) {
-  const { client, newerHost } = useHost();
+  const { client, newerHost, store } = useHost();
   const headerHeight = useHeaderHeight();
   const [head, setHead] = useState<HeadName>();
   const chat = useRemoteChat(client, sessionId, head);
@@ -93,12 +93,27 @@ export function ChatContainer({ sessionId }: { sessionId: SessionId }) {
     toast.error(title, describeHostError(cause, newerHost));
   };
 
-  const answer = (asked: AskedQuestion, answers: QuestionAnswers) =>
-    client
+  const answer = (asked: AskedQuestion, answers: QuestionAnswers) => {
+    if (chat.away !== undefined) {
+      return Promise.resolve({ kind: "failed" as const, message: chat.away });
+    }
+
+    return client
       .session(asked.session)
       .part(asked.question.part)
       .act("answer", { answers })
       .catch(() => undefined);
+  };
+
+  const withHost = (title: string, action: () => void) => {
+    if (chat.away === undefined) {
+      action();
+
+      return;
+    }
+
+    toast.error(title, chat.away);
+  };
 
   const queued: QueuedActions = {
     edit: (item, text) => {
@@ -115,7 +130,11 @@ export function ChatContainer({ sessionId }: { sessionId: SessionId }) {
     },
   };
 
-  const name = info?.name?.trim() ?? "";
+  const savedRow = inboxRecord
+    .read(store.records)
+    ?.value.sessions.find((row) => row.id === sessionId);
+
+  const name = (info?.name ?? savedRow?.name)?.trim() ?? "";
   const mark = chatMark(head === undefined ? info : undefined, execution);
 
   const header = (
@@ -153,43 +172,49 @@ export function ChatContainer({ sessionId }: { sessionId: SessionId }) {
             ) : null}
             <Stack.Toolbar.MenuAction
               icon="cpu.fill"
-              onPress={() => {
-                Keyboard.dismiss();
-                setModelPickerOpen(true);
-              }}
+              onPress={() =>
+                withHost("Can't change the model", () => {
+                  Keyboard.dismiss();
+                  setModelPickerOpen(true);
+                })
+              }
             >
               Model…
             </Stack.Toolbar.MenuAction>
             <Stack.Toolbar.MenuAction
               icon="pencil.circle.fill"
-              onPress={() => {
-                Alert.prompt(
-                  "Rename Chat",
-                  undefined,
-                  (entered) => {
-                    const trimmed = entered?.trim();
+              onPress={() =>
+                withHost("Couldn't rename", () =>
+                  Alert.prompt(
+                    "Rename Chat",
+                    undefined,
+                    (entered) => {
+                      const trimmed = entered?.trim();
 
-                    if (trimmed === undefined || trimmed === "") return;
-                    void session
-                      .update({ name: trimmed })
-                      .then(() => chat.reloadInfo())
-                      .catch(report("Couldn't rename"));
-                  },
-                  "plain-text",
-                  name,
-                );
-              }}
+                      if (trimmed === undefined || trimmed === "") return;
+                      void session
+                        .update({ name: trimmed })
+                        .then(() => chat.reloadInfo())
+                        .catch(report("Couldn't rename"));
+                    },
+                    "plain-text",
+                    name,
+                  ),
+                )
+              }
             >
               Rename Chat…
             </Stack.Toolbar.MenuAction>
             <Stack.Toolbar.MenuAction
               icon={info?.pinned === true ? "pin.slash" : "pin"}
-              onPress={() => {
-                void session
-                  .update({ pinned: info?.pinned !== true })
-                  .then(() => chat.reloadInfo())
-                  .catch(report(info?.pinned === true ? "Couldn't unpin" : "Couldn't pin"));
-              }}
+              onPress={() =>
+                withHost(info?.pinned === true ? "Couldn't unpin" : "Couldn't pin", () => {
+                  void session
+                    .update({ pinned: info?.pinned !== true })
+                    .then(() => chat.reloadInfo())
+                    .catch(report(info?.pinned === true ? "Couldn't unpin" : "Couldn't pin"));
+                })
+              }
             >
               {info?.pinned === true ? "Unpin Chat" : "Pin Chat"}
             </Stack.Toolbar.MenuAction>
@@ -198,31 +223,35 @@ export function ChatContainer({ sessionId }: { sessionId: SessionId }) {
           <Stack.Toolbar.MenuAction
             icon="trash.fill"
             destructive
-            onPress={() => {
-              Alert.alert("Delete Chat", "This can't be undone.", [
-                { text: "Cancel", style: "cancel" },
-                {
-                  text: "Delete Chat",
-                  style: "destructive",
-                  onPress: () => {
-                    void session
-                      .remove()
-                      .then((outcome) => {
-                        if (outcome.kind === "removed") router.back();
-                        else {
-                          toast.error(
-                            "Couldn't delete",
-                            outcome.kind === "busy"
-                              ? "Stop the conversation first."
-                              : "Its subagent conversations are still here.",
-                          );
-                        }
-                      })
-                      .catch(report("Couldn't delete"));
+            onPress={() =>
+              withHost("Couldn't delete", () =>
+                Alert.alert("Delete Chat", "This can't be undone.", [
+                  { text: "Cancel", style: "cancel" },
+                  {
+                    text: "Delete Chat",
+                    style: "destructive",
+                    onPress: () => {
+                      void session
+                        .remove()
+                        .then((outcome) => {
+                          if (outcome.kind === "removed") {
+                            dropTranscripts(store.records, sessionId);
+                            router.back();
+                          } else {
+                            toast.error(
+                              "Couldn't delete",
+                              outcome.kind === "busy"
+                                ? "Stop the conversation first."
+                                : "Its subagent conversations are still here.",
+                            );
+                          }
+                        })
+                        .catch(report("Couldn't delete"));
+                    },
                   },
-                },
-              ]);
-            }}
+                ]),
+              )
+            }
           >
             Delete Chat
           </Stack.Toolbar.MenuAction>
@@ -272,17 +301,9 @@ export function ChatContainer({ sessionId }: { sessionId: SessionId }) {
     );
   }
 
-  const unavailable = chat.error ?? chat.health ?? chat.loadError;
-
   return (
     <html.div style={[styles.screen, styles.below(headerHeight)]}>
-      {unavailable === undefined ? (
-        <TranscriptSkeleton />
-      ) : (
-        <Gutter end="answer">
-          <ErrorBlock title="Couldn't load this chat." detail={unavailable} />
-        </Gutter>
-      )}
+      <UnloadedChat away={chat.away} loadError={chat.loadError} />
     </html.div>
   );
 }

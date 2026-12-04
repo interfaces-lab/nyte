@@ -15,14 +15,14 @@ import {
   ToolbarItem,
 } from "@expo/ui/swift-ui";
 import { badge } from "@expo/ui/swift-ui/modifiers";
-import { useHost } from "../computers/host-context.tsx";
+import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { HostSheets } from "../computers/host-sheets.tsx";
 import type { HostSheet } from "../computers/host-sheets.tsx";
 import { useRegistryFolders } from "../composer/workspace-start.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { useDefaultModel } from "./agent-defaults.ts";
 import { AgentDefaultsPage, DefaultModelPicker } from "./agent-defaults-screen.tsx";
-import { HostStatusText, useHostStatus } from "./host-status.tsx";
+import { HostStatusText } from "./host-status.tsx";
 import { HostsPage } from "./hosts-screen.tsx";
 import { useAppearance, useTranscriptFont } from "./preferences.ts";
 import { ProjectsPage } from "./projects-screen.tsx";
@@ -33,8 +33,8 @@ const fill = { flex: 1 } as const;
 /** Settings as one SwiftUI navigation stack inside the sheet. The sheets its pages open are React Native, so they mount here, beside the stack. */
 export function SettingsScreen() {
   const theme = useTheme();
-  const { client, connection } = useHost();
-  const status = useHostStatus(client);
+  const host = useHost().host;
+  const { status, copy } = useHostStatus();
   const defaultModel = useDefaultModel();
   const registry = useRegistryFolders();
   const appearance = useAppearance();
@@ -52,11 +52,9 @@ export function SettingsScreen() {
               <Section>
                 <NavigationLink value="hosts">
                   <LabeledContent
-                    label={
-                      <TileLabel title={connection.name} symbol="desktopcomputer" tile="blue" />
-                    }
+                    label={<TileLabel title={host.name} symbol="desktopcomputer" tile="blue" />}
                   >
-                    <HostStatusText status={status} />
+                    <HostStatusText status={status} copy={copy} />
                   </LabeledContent>
                 </NavigationLink>
                 <NavigationLink value="agents">

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AppState, useColorScheme } from "react-native";
-import { useHost } from "../computers/host-context.tsx";
-import { useLink, useSessions } from "../computers/live.ts";
+import { useHost, useHostStatus } from "../computers/host-context.tsx";
+import { useSessions } from "../computers/live.ts";
 import { useRegistryFolders } from "../composer/workspace-start.tsx";
 import { inProgress, needsInput } from "../inbox/sessions.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
@@ -14,16 +14,16 @@ const INBOX_FIRST_PAGE = { parents: { kind: "roots" }, limit: 50 } as const;
 
 /** What the connected host shows outside the app: the Live Activity, Siri and Shortcuts data, and a host link waiting on a switch. */
 export function HostSurfaces() {
-  const { client, connection, hosts, scope } = useHost();
-  const link = useLink(client);
+  const { client, host, hosts, store } = useHost();
+  const status = useHostStatus().status;
   const sessions = useSessions(client, INBOX_FIRST_PAGE)?.sessions;
   const folders = useRegistryFolders();
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
   const [renewal, setRenewal] = useState(0);
-  const linkKind = link.kind;
+  const offline = status.kind === "offline" || status.kind === "away" || status.kind === "blocked";
 
   useMountEffect(() => {
-    openPendingLink(connection, scope);
+    openPendingLink(host, store);
     const renew = () => setRenewal((previous) => previous + 1);
 
     const timer = setInterval(() => {
@@ -37,14 +37,12 @@ export function HostSurfaces() {
     return () => {
       clearInterval(timer);
       subscription.remove();
-      showWork({ work: { kind: "offline" }, host: connection, scheme, renewal: -1 });
+      showWork({ work: { kind: "offline" }, host, scheme, renewal: -1 });
     };
   });
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- starts, renews and ends the native Live Activity
   useEffect(() => {
-    const offline = linkKind === "away" || linkKind === "refused" || linkKind === "closed";
-
     if (!offline && sessions === undefined) return;
     const live = sessions?.filter((session) => !session.archived) ?? [];
 
@@ -56,14 +54,14 @@ export function HostSurfaces() {
           attention: live.filter((session) => needsInput(session) && !inProgress(session)),
         };
 
-    showWork({ work, host: connection, scheme, renewal });
-  }, [linkKind, sessions, connection, scheme, renewal]);
+    showWork({ work, host, scheme, renewal });
+  }, [offline, sessions, host, scheme, renewal]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- writes the App Intents catalog to UserDefaults
   useEffect(() => {
     if (sessions === undefined || folders.kind !== "ready") return;
-    publishIntentCatalog({ connection, hosts, sessions, projects: folders.ready });
-  }, [connection, hosts, sessions, folders]);
+    publishIntentCatalog({ connection: host, hosts, sessions, projects: folders.ready });
+  }, [host, hosts, sessions, folders]);
 
   return null;
 }

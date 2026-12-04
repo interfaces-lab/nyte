@@ -2,10 +2,11 @@ import { router, useLocalSearchParams } from "expo-router";
 import type { Href } from "expo-router";
 import { css, html } from "react-strict-dom";
 import { displayAddress } from "../computers/connection.ts";
-import type { Connection } from "../computers/connection.ts";
+import type { SavedHost } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
-import { selectionKey } from "../composer/workspace-start.ts";
-import { workspaceStorage } from "../composer/workspace-start.tsx";
+import { switchHost } from "../computers/host-runtime.ts";
+import { FOLDER_KEY } from "../composer/workspace-start.ts";
+import type { HostStore } from "../store/host-store.ts";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { Loader } from "../ui/loader.tsx";
@@ -18,12 +19,12 @@ interface LinkTarget {
   readonly project: string | undefined;
 }
 
-let pending: { readonly url: string; readonly target: LinkTarget } | undefined;
+let pending: { readonly host: string; readonly target: LinkTarget } | undefined;
 
 /** Opens a `host/<address>/<path>` link: on the active host at once, on another saved host after switching to it. */
 export function HostLinkScreen() {
   const theme = useTheme();
-  const { connection, hosts, scope, switchTo } = useHost();
+  const { host: active, hosts, store } = useHost();
   const { host, rest, project, ...query } = useLocalSearchParams();
   const address = single(host);
   const saved = hosts.find((candidate) => displayAddress(candidate) === address);
@@ -42,14 +43,14 @@ export function HostLinkScreen() {
   useMountEffect(() => {
     if (saved === undefined) return;
 
-    if (saved.url === connection.url) {
-      openLinkTarget(scope, target, (href) => router.replace(href));
+    if (saved.id === active.id) {
+      openLinkTarget(store, target, (href) => router.replace(href));
 
       return;
     }
 
-    pending = { url: saved.url, target };
-    void switchTo(saved).catch(() => {
+    pending = { host: saved.id, target };
+    void switchHost(saved).catch(() => {
       pending = undefined;
       router.replace("/");
     });
@@ -76,19 +77,19 @@ export function HostLinkScreen() {
   );
 }
 
-/** Opens the link that switched hosts, once `connection` is the active host. A link for another host is dropped. */
-export function openPendingLink(connection: Connection, scope: string): void {
+/** Opens the link that switched hosts, once `host` is the active host. A link for another host is dropped. */
+export function openPendingLink(host: SavedHost, store: HostStore): void {
   const link = pending;
   pending = undefined;
 
-  if (link?.url === connection.url) {
-    openLinkTarget(scope, link.target, (href) => router.navigate(href));
+  if (link?.host === host.id) {
+    openLinkTarget(store, link.target, (href) => router.navigate(href));
   }
 }
 
-function openLinkTarget(scope: string, target: LinkTarget, open: (href: Href) => void): void {
+function openLinkTarget(store: HostStore, target: LinkTarget, open: (href: Href) => void): void {
   if (target.path === "/new" && target.project !== undefined) {
-    workspaceStorage.set(selectionKey(scope), target.project);
+    store.data.set(FOLDER_KEY, target.project);
   }
 
   open({ pathname: target.path, params: target.params });

@@ -1,4 +1,5 @@
-import type { Connection, ModelInfo, ModelRef } from "@nyte-ai/sdk";
+import type { ModelInfo, ModelRef } from "@nyte-ai/sdk";
+import type { HostClient } from "@nyte-ai/sdk/client";
 import { LegendList } from "@legendapp/list/react-native";
 import { SymbolView } from "expo-symbols";
 import { useRef, useState } from "react";
@@ -35,7 +36,7 @@ export function ModelPickerSheet({
   modelError,
   onSelect,
 }: {
-  client: Connection;
+  client: HostClient;
   open: boolean;
   onClose: () => void;
   selectedModel: ModelRef | undefined;

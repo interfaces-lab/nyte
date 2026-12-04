@@ -56,17 +56,16 @@ export interface DraftTexts {
   set(key: string, value: string): void;
 }
 
-export function draftKey(scope: string, session: SessionId | undefined): string {
-  return JSON.stringify([scope, session ?? "new"]);
+/** Where the draft of `session`'s composer is kept in its host's store, or New Agent's draft for `undefined`. */
+export function draftKey(session: SessionId | undefined): string {
+  return JSON.stringify(["draft", session ?? "new"]);
 }
 
-export function returnRefused(
-  drafts: DraftTexts,
-  scope: string,
-  refused: readonly RefusedSend[],
-): void {
+/** Puts the text of sends the host refused back in their composers. A refused chat start, listed under its own session's id, goes back to New Agent. */
+export function returnRefused(drafts: DraftTexts, refused: readonly RefusedSend[]): void {
   for (const send of refused) {
-    const key = draftKey(scope, send.session);
+    const started = String(send.id) === String(send.session);
+    const key = draftKey(started ? undefined : send.session);
     drafts.set(key, returnedDraft(drafts.getString(key) ?? "", sentText(send.content)));
   }
 }

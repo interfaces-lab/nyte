@@ -1,16 +1,10 @@
 import { useState } from "react";
 import { ConnectWelcome } from "./connect-welcome.tsx";
-import type { HostRecovery } from "./host-context.tsx";
 import { HostSheets, useScanStart } from "./host-sheets.tsx";
 import type { HostSheet } from "./host-sheets.tsx";
 
-export function ConnectScreen({
-  notice,
-  recovery,
-}: {
-  notice: string | undefined;
-  recovery: HostRecovery | undefined;
-}) {
+/** Pairing, the one screen the app shows with no host saved. */
+export function ConnectScreen({ notice }: { notice: string | undefined }) {
   const [sheet, setSheet] = useState<HostSheet>();
   const scan = useScanStart(setSheet);
 
@@ -18,15 +12,8 @@ export function ConnectScreen({
     <>
       <ConnectWelcome
         notice={notice}
-        recovery={recovery}
         onScan={() => void scan()}
-        onManual={() =>
-          setSheet({
-            kind: "connect",
-            initial: recovery?.connection,
-            replacing: recovery?.connection,
-          })
-        }
+        onManual={() => setSheet({ kind: "connect", initial: undefined })}
       />
       <HostSheets sheet={sheet} onChange={setSheet} />
     </>

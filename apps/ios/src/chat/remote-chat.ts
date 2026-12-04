@@ -4,7 +4,6 @@ import type { RunId } from "@nyte-ai/schema";
 import type {
   CommitId,
   Configuration,
-  Connection,
   Delivery,
   Head,
   HeadName,
@@ -16,16 +15,19 @@ import type {
   SessionId,
   UserContent,
 } from "@nyte-ai/sdk";
-import type { ClientConnection } from "@nyte-ai/sdk/client";
+import type { HostClient } from "@nyte-ai/sdk/client";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { describeHostError } from "../computers/connection.ts";
-import { useHost } from "../computers/host-context.tsx";
-import { chatFor, linkMessage, updatedLabel, useChatRead, useLink } from "../computers/live.ts";
+import { useHost, useHostStatus } from "../computers/host-context.tsx";
+import { hostUnavailableReason } from "../computers/host-status.ts";
+import { chatFor, useChatRead } from "../computers/live.ts";
+import type { ChatSnapshot } from "../computers/live.ts";
 import { uploadDraft } from "../media/attachments.ts";
 import type { DraftContent } from "../media/attachments.ts";
 import { sendAnswer } from "../answers/send-answer.ts";
 import type { SendAnswer } from "../answers/send-answer.ts";
+import { useSavedChat } from "./saved-chat.ts";
 
 export type SendOutcome =
   | { kind: "taken"; answer: Promise<SendAnswer> }
@@ -39,11 +41,17 @@ function describeSendError(cause: unknown, newerHost: boolean): string {
 }
 
 async function uploadMessage(
-  client: Connection,
+  client: HostClient,
   session: Session,
   content: DraftContent,
   newerHost: boolean,
 ): Promise<{ kind: "uploaded"; message: UserContent } | { kind: "failed"; error: string }> {
+  if (typeof content === "string") return { kind: "uploaded", message: content };
+
+  const text = content.flatMap((part) => (part.kind === "text" ? [part] : []));
+
+  if (text.length === content.length) return { kind: "uploaded", message: text };
+
   try {
     const workspace = client.workspace((await session.info()).workspace);
 
@@ -71,15 +79,18 @@ async function configureModel(
   }
 }
 
-export function useRemoteChat(client: ClientConnection, sessionId: SessionId, headName?: HeadName) {
-  const { newerHost } = useHost();
+export function useRemoteChat(client: HostClient, sessionId: SessionId, headName?: HeadName) {
+  const { host, newerHost } = useHost();
   const session = client.session(sessionId);
   const head = headName === undefined ? session : session.head(headName);
 
   const read = useChatRead(client, sessionId, headName);
   const chat = read !== undefined && "view" in read ? read : undefined;
-  const link = useLink(client);
-  const state = chat?.view;
+  const { status, copy } = useHostStatus(chat?.freshness.kind === "fresh");
+  const away = hostUnavailableReason(status, host.name);
+  const saved = useSavedChat(sessionId, head.name, chat);
+  const state = chat?.view ?? saved.view;
+  const savedAt = chat === undefined ? saved.savedAt : staleSince(chat);
 
   const info = useQuery({
     queryKey: [
@@ -114,6 +125,16 @@ export function useRemoteChat(client: ClientConnection, sessionId: SessionId, he
         : !content.some((part) => (part.kind === "text" ? part.text.trim() !== "" : true));
 
     if (empty || sending) return { kind: "ignored" };
+
+    const photos = typeof content !== "string" && content.some((part) => part.kind === "image");
+
+    if (photos && away !== undefined) {
+      const error = `Photos need ${host.name}. ${away}`;
+      setSendError({ head: head.name, message: error });
+
+      return { kind: "failed", error };
+    }
+
     setSending(true);
     setSendError(undefined);
 
@@ -142,6 +163,8 @@ export function useRemoteChat(client: ClientConnection, sessionId: SessionId, he
       return journaled;
     }
 
+    if (chat === undefined) saved.queue(journaled.sending.id, upload.message, delivery);
+
     const answer = sendAnswer(journaled.sending.delivered, (cause) =>
       describeSendError(cause, newerHost),
     );
@@ -155,6 +178,13 @@ export function useRemoteChat(client: ClientConnection, sessionId: SessionId, he
 
   const selectModel = async (model: ModelInfo): Promise<boolean> => {
     if (modelSelection?.kind === "saving") return false;
+
+    if (away !== undefined) {
+      setModelSelection({ kind: "failed", message: away });
+
+      return false;
+    }
+
     setModelSelection({ kind: "saving", model });
     const failure = await configureModel(head, model, newerHost);
     setModelSelection(failure === undefined ? undefined : { kind: "failed", message: failure });
@@ -185,6 +215,12 @@ export function useRemoteChat(client: ClientConnection, sessionId: SessionId, he
     if (running === undefined) return;
     setStopError(undefined);
 
+    if (away !== undefined) {
+      setStopError({ run: running.id, message: away });
+
+      return;
+    }
+
     try {
       await chatFor(client, sessionId, head.name).stop();
     } catch (cause) {
@@ -204,10 +240,11 @@ export function useRemoteChat(client: ClientConnection, sessionId: SessionId, he
     state,
     tip: tip !== undefined && tip.kind === "commit" ? tip.id : undefined,
     heads: info.data?.heads.map((entry) => entry.name) ?? [],
-    health: linkMessage(link),
+    health: copy.shown ? copy.title : undefined,
+    away,
     loadError:
       read !== undefined && "error" in read ? describeHostError(read.error, newerHost) : undefined,
-    updated: updatedLabel(chat?.freshness),
+    updated: savedAt === undefined ? undefined : savedTimeLabel(savedAt),
     see: (commit: CommitId) => head.see(commit),
     info: info.data,
     reloadInfo: info.refetch,
@@ -230,4 +267,21 @@ export function useRemoteChat(client: ClientConnection, sessionId: SessionId, he
     selectModel,
     stop,
   };
+}
+
+function staleSince(chat: ChatSnapshot): number | undefined {
+  return chat.freshness.kind === "stale" ? chat.freshness.since : undefined;
+}
+
+function savedTimeLabel(savedAt: number): string {
+  const day = Date.now() - savedAt >= 24 * 60 * 60 * 1000;
+
+  const time = new Date(savedAt).toLocaleString(undefined, {
+    month: day ? "short" : undefined,
+    day: day ? "numeric" : undefined,
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
+  return `Updated ${time}`;
 }

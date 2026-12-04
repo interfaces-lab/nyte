@@ -1,38 +1,59 @@
 import { SdkError } from "@nyte-ai/sdk";
-import { SHARE_LOCATION } from "./connect-copy.ts";
+import type { HostId } from "@nyte-ai/sdk";
+import { asId } from "@nyte-ai/schema";
 import { Type } from "typebox";
-import type { Static } from "typebox";
 import { Value } from "typebox/value";
+import { SHARE_LOCATION } from "./connect-copy.ts";
 
-const ConnectionSchema = Type.Object({
+/** Where a host answers and what this iPhone calls it. */
+export interface HostAddress {
+  readonly name: string;
+  readonly url: string;
+}
+
+/**
+ * A host this iPhone has paired with. `id` is this iPhone's own name for it: it keys everything
+ * the app keeps for the host and survives an address edit. `hostId` is the id the host gave
+ * itself at pairing; a different host answering at `url` is refused.
+ */
+export interface SavedHost extends HostAddress {
+  readonly id: string;
+  readonly hostId: HostId;
+}
+
+export interface SavedHosts {
+  readonly hosts: readonly SavedHost[];
+  readonly active: SavedHost;
+}
+
+const FORMAT = 2;
+
+const SavedHostSchema = Type.Object({
+  id: Type.String({ minLength: 1 }),
   name: Type.String({ minLength: 1 }),
   url: Type.String({ minLength: 1 }),
+  hostId: Type.String({ minLength: 1 }),
 });
 
-export type Connection = Static<typeof ConnectionSchema>;
-
 const SavedHostsSchema = Type.Object({
-  hosts: Type.Array(ConnectionSchema, { minItems: 1 }),
+  v: Type.Literal(FORMAT),
+  hosts: Type.Array(SavedHostSchema, { minItems: 1 }),
   active: Type.String({ minLength: 1 }),
 });
 
-export interface SavedHosts {
-  readonly hosts: readonly Connection[];
-  readonly active: Connection;
-}
-
+/** Reads the Keychain's saved hosts. Throws on anything else, including the format before host ids, which has to be paired again. */
 export function parseStoredHosts(text: string): SavedHosts {
   const value: unknown = JSON.parse(text);
 
-  if (Value.Check(ConnectionSchema, value)) {
-    const only = parseConnection(value);
-
-    return { hosts: [only], active: only };
-  }
-
   if (!Value.Check(SavedHostsSchema, value)) throw new Error("The saved hosts are unreadable.");
-  const hosts = value.hosts.map(parseConnection);
-  const active = hosts.find((host) => host.url === value.active);
+
+  const hosts = value.hosts.map((host) => ({
+    id: host.id,
+    ...parseHostAddress(host),
+    hostId: asId<"host">(host.hostId),
+  }));
+
+  const active = hosts.find((host) => host.id === value.active);
 
   if (active === undefined) throw new Error("The saved hosts are unreadable.");
 
@@ -40,13 +61,17 @@ export function parseStoredHosts(text: string): SavedHosts {
 }
 
 export function storedHosts(saved: SavedHosts): string {
-  return JSON.stringify({ hosts: saved.hosts, active: saved.active.url });
+  const hosts = saved.hosts.map((host) => ({
+    id: host.id,
+    name: host.name,
+    url: host.url,
+    hostId: host.hostId,
+  }));
+
+  return JSON.stringify({ v: FORMAT, hosts, active: saved.active.id });
 }
 
-export function parseConnection(value: {
-  readonly name: string;
-  readonly url: string;
-}): Connection {
+export function parseHostAddress(value: HostAddress): HostAddress {
   const rawUrl = pairedAddress(value.url.trim());
 
   if (rawUrl === "") {
@@ -80,12 +105,12 @@ export function parseConnection(value: {
   return { name: value.name.trim() || defaultHostName(url), url: url.href.replace(/\/$/, "") };
 }
 
-export function parseScannedCode(text: string): Connection {
+export function parseScannedCode(text: string): HostAddress {
   if (!/^[a-z][a-z0-9+.-]*:/iu.test(text.trim())) {
     throw new Error("That code isn't a Nyte address.");
   }
 
-  return parseConnection({ name: "", url: text });
+  return parseHostAddress({ name: "", url: text });
 }
 
 function pairedAddress(text: string): string {
@@ -112,8 +137,8 @@ function defaultHostName(url: URL): string {
   return host.split(".")[0] || "My Mac";
 }
 
-export function displayAddress(connection: Connection): string {
-  return new URL(connection.url).host;
+export function displayAddress(host: HostAddress): string {
+  return new URL(host.url).host;
 }
 
 export function describeHostError(cause: unknown, newerHost: boolean): string {

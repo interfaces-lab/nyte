@@ -25,7 +25,7 @@ import { pageModifiers } from "./setting-rows.tsx";
 /** The active host's projects with their paths. Loading, failure and an empty host show over the empty form. */
 export function ProjectsPage() {
   const theme = useTheme();
-  const { connection } = useHost();
+  const host = useHost().host;
   const registry = useRegistryFolders();
   const projects = registry.kind === "ready" ? registry.ready : [];
 
@@ -33,7 +33,7 @@ export function ProjectsPage() {
     <Overlay>
       <Form modifiers={pageModifiers("Projects", theme)}>
         {projects.length === 0 ? null : (
-          <Section title={`On ${connection.name}`}>
+          <Section title={`On ${host.name}`}>
             {projects.map((workspace) => (
               <Label key={workspace.id} systemImage="folder.fill">
                 <VStack alignment="leading">
@@ -70,10 +70,7 @@ export function ProjectsPage() {
         </Overlay.Content>
       ) : projects.length === 0 ? (
         <Overlay.Content>
-          <ContentUnavailableView
-            title={`No projects on ${connection.name}`}
-            systemImage="folder"
-          />
+          <ContentUnavailableView title={`No projects on ${host.name}`} systemImage="folder" />
         </Overlay.Content>
       ) : null}
     </Overlay>

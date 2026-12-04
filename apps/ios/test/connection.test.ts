@@ -1,24 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { displayAddress, parseConnection, parseScannedCode } from "../src/computers/connection.ts";
+import { displayAddress, parseHostAddress, parseScannedCode } from "../src/computers/connection.ts";
 
-describe("parseConnection", () => {
+describe("parseHostAddress", () => {
   it("accepts the loopback address the desktop simulator connection shows", () => {
-    const connection = parseConnection({ name: " My Mac ", url: " http://127.0.0.1:53211/ " });
+    const connection = parseHostAddress({ name: " My Mac ", url: " http://127.0.0.1:53211/ " });
     expect(connection).toEqual({ name: "My Mac", url: "http://127.0.0.1:53211" });
     expect(displayAddress(connection)).toBe("127.0.0.1:53211");
   });
 
   it("normalizes bare Tailscale hostnames to HTTPS and derives a default computer name", () => {
-    const connection = parseConnection({ name: "", url: " my-mac.tail1234.ts.net " });
+    const connection = parseHostAddress({ name: "", url: " my-mac.tail1234.ts.net " });
     expect(connection).toEqual({ name: "my-mac", url: "https://my-mac.tail1234.ts.net" });
     expect(displayAddress(connection)).toBe("my-mac.tail1234.ts.net");
   });
 
   it("allows plain HTTP only to loopback, not to LAN or Tailscale addresses", () => {
-    expect(parseConnection({ name: "m", url: "http://localhost:8787" }).url).toBe(
+    expect(parseHostAddress({ name: "m", url: "http://localhost:8787" }).url).toBe(
       "http://localhost:8787",
     );
-    expect(parseConnection({ name: "m", url: "http://[::1]:8787" }).url).toBe("http://[::1]:8787");
+    expect(parseHostAddress({ name: "m", url: "http://[::1]:8787" }).url).toBe("http://[::1]:8787");
     for (const url of [
       "http://192.168.1.20:8787",
       "http://10.0.0.2",
@@ -28,9 +28,9 @@ describe("parseConnection", () => {
       "http://mac.tail1234.ts.net",
       "http://127.example.com",
     ]) {
-      expect(() => parseConnection({ name: "m", url })).toThrow(/HTTPS/);
+      expect(() => parseHostAddress({ name: "m", url })).toThrow(/HTTPS/);
     }
-    expect(parseConnection({ name: "m", url: "https://mac.tail1234.ts.net" }).url).toBe(
+    expect(parseHostAddress({ name: "m", url: "https://mac.tail1234.ts.net" }).url).toBe(
       "https://mac.tail1234.ts.net",
     );
   });
@@ -41,13 +41,13 @@ describe("parseConnection", () => {
       "http://127.0.0.1:1/?token=t",
       "https://mac.example/#token=t",
     ]) {
-      expect(() => parseConnection({ name: "m", url })).toThrow(/only the Mac's address/);
+      expect(() => parseHostAddress({ name: "m", url })).toThrow(/only the Mac's address/);
     }
   });
 
   it("removes empty query and fragment delimiters before the sdk appends its routes", () => {
     for (const suffix of ["?", "#", "?#"]) {
-      const connection = parseConnection({
+      const connection = parseHostAddress({
         name: "My Mac",
         url: `https://mac.example/nyte/${suffix}`,
       });

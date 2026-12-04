@@ -18,7 +18,7 @@ import { Loader } from "../ui/loader.tsx";
 import { camera, glyphs, layout, space, textStyles, themes, tokens } from "../ui/theme.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { parseScannedCode } from "./connection.ts";
-import type { Connection } from "./connection.ts";
+import type { HostAddress } from "./connection.ts";
 import { CAMERA_ASK, CAMERA_OFF, NO_CAMERA, SCAN_HINT } from "./connect-copy.ts";
 
 const SCANNED_TYPES: ScannedObjectType[] = ["qr"];
@@ -29,7 +29,7 @@ interface ScanSheetProps {
   visible: boolean;
   connecting: boolean;
   onClose: () => void;
-  onScan: (connection: Connection) => void;
+  onScan: (address: HostAddress) => void;
   onManual: () => void;
 }
 
@@ -71,11 +71,11 @@ function ScanSession({ connecting, onClose, onScan, onManual }: Omit<ScanSheetPr
       if (value === undefined) continue;
 
       try {
-        const connection = parseScannedCode(value);
+        const address = parseScannedCode(value);
         settled.current = true;
         setFound(true);
         setError(undefined);
-        onScan(connection);
+        onScan(address);
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : "That code isn't a Nyte connection.");
       }

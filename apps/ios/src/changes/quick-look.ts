@@ -1,5 +1,5 @@
 import type { WorkspaceId } from "@nyte-ai/sdk";
-import type { ClientConnection } from "@nyte-ai/sdk/client";
+import type { HostClient } from "@nyte-ai/sdk/client";
 // oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import { quickLook } from "../../modules/nyte-quick-look/src/nyte-quick-look.ts";
 
@@ -7,7 +7,7 @@ export const canQuickLook = quickLook !== null;
 
 /** Streams the file at `path` in `workspace` from the host into a local copy and shows it in Quick Look. Resolves once it closes. */
 export async function quickLookHostFile(
-  client: ClientConnection,
+  client: HostClient,
   workspace: WorkspaceId,
   path: string,
 ): Promise<void> {

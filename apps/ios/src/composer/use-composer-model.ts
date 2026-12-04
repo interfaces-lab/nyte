@@ -1,5 +1,5 @@
-import type { Connection, ModelRef } from "@nyte-ai/sdk";
-import { useHost } from "../computers/host-context.tsx";
+import type { ModelRef } from "@nyte-ai/sdk";
+import type { HostClient } from "@nyte-ai/sdk/client";
 import { findDefaultModel, useAgentDefaults } from "../settings/agent-defaults.ts";
 import { useModelCatalog } from "./remote-models.ts";
 import { supportedThinkingLevel } from "./thinking.ts";
@@ -10,11 +10,10 @@ import type { ThinkingLevel } from "./thinking.ts";
  * host, else the host's default model. Until the catalog loads, the host picks.
  */
 export function useStartModel(
-  client: Connection,
+  client: HostClient,
   enabled: boolean,
 ): { model: ModelRef | undefined; thinking: ThinkingLevel | undefined } {
-  const { scope } = useHost();
-  const defaults = useAgentDefaults(scope);
+  const defaults = useAgentDefaults();
   const { catalog } = useModelCatalog(client, enabled);
 
   const model =

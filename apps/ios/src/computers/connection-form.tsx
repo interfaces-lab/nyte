@@ -9,23 +9,22 @@ import { Gutter } from "../ui/layout.tsx";
 import { SheetHeader } from "../ui/sheet.tsx";
 import { space, typeScale, useTheme } from "../ui/theme.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
-import { displayAddress, parseConnection } from "./connection.ts";
-import type { Connection } from "./connection.ts";
+import { displayAddress, parseHostAddress } from "./connection.ts";
+import type { HostAddress, SavedHost } from "./connection.ts";
 import { ADD_HOST_HINT, failureLine, TAILNET_HINT } from "./connect-copy.ts";
 import type { ConnectFailure, ConnectStage } from "./connect-copy.ts";
-import { connectHost } from "./host.ts";
-import type { ConnectResult } from "./host.ts";
+import { pairHost } from "./pairing.ts";
+import type { PairResult } from "./pairing.ts";
 
 const VERIFY_TIMEOUT_MS = 10_000;
 
 export type ConnectionFormMode =
   | {
       readonly kind: "connect";
-      readonly initial: Connection | undefined;
-      readonly replacing?: Connection;
+      readonly initial: HostAddress | undefined;
       readonly failure?: ConnectFailure;
     }
-  | { readonly kind: "edit"; readonly connection: Connection };
+  | { readonly kind: "edit"; readonly host: SavedHost };
 
 export function ConnectionForm({
   mode,
@@ -37,8 +36,8 @@ export function ConnectionForm({
   onClose: () => void;
 }) {
   const theme = useTheme();
-  const initial = mode.kind === "edit" ? mode.connection : mode.initial;
-  const replacing = mode.kind === "edit" ? mode.connection : mode.replacing;
+  const initial = mode.kind === "edit" ? mode.host : mode.initial;
+  const replacing = mode.kind === "edit" ? mode.host : undefined;
   const [name, setName] = useState(initial?.name ?? "");
   const [url, setUrl] = useState(initial?.url ?? "");
 
@@ -54,9 +53,9 @@ export function ConnectionForm({
   const shownName = name.trim() || hostLabel(url);
   const editing = replacing !== undefined;
 
-  function readTarget(): Connection | undefined {
+  function readTarget(): HostAddress | undefined {
     try {
-      return parseConnection({ name, url });
+      return parseHostAddress({ name, url });
     } catch (cause) {
       setStage({
         kind: "rejected",
@@ -72,11 +71,7 @@ export function ConnectionForm({
 
     if (attempt.current !== undefined || target === undefined) return;
 
-    if (
-      mode.kind === "edit" &&
-      target.name === mode.connection.name &&
-      target.url === mode.connection.url
-    ) {
+    if (mode.kind === "edit" && target.name === mode.host.name && target.url === mode.host.url) {
       Keyboard.dismiss();
       onSaved();
 
@@ -91,7 +86,7 @@ export function ConnectionForm({
     if (attempt.current !== controller) return;
     attempt.current = undefined;
 
-    if (outcome.kind === "connected") {
+    if (outcome.kind === "paired") {
       Keyboard.dismiss();
       onSaved();
 
@@ -211,10 +206,10 @@ function Field({
 }
 
 export async function verifyConnection(
-  target: Connection,
+  target: HostAddress,
   controller: AbortController,
-  replacing: Connection | undefined,
-): Promise<ConnectResult> {
+  replacing: SavedHost | undefined,
+): Promise<PairResult> {
   let timedOut = false;
 
   const timer = setTimeout(() => {
@@ -223,7 +218,7 @@ export async function verifyConnection(
   }, VERIFY_TIMEOUT_MS);
 
   try {
-    const result = await connectHost({ connection: target, signal: controller.signal, replacing });
+    const result = await pairHost({ address: target, signal: controller.signal, replacing });
 
     return result.kind === "cancelled" && timedOut
       ? { kind: "silent", address: displayAddress(target) }

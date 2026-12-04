@@ -1,76 +1,32 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import type { ClientConnection } from "@nyte-ai/sdk/client";
-import type { Connection } from "./connection.ts";
-import type { ConnectFailure } from "./connect-copy.ts";
-import { connectionStore, hostVerifier, transient } from "./host.ts";
-import { useLink } from "./live.ts";
-import { chatDrafts } from "../composer/draft-store.ts";
-import { forgetInbox, hasSavedInbox } from "../inbox/inbox-cache.ts";
-import { returnRefused } from "../answers/send-answer.ts";
+import type { HostClient } from "@nyte-ai/sdk/client";
+import type { HostStore } from "../store/host-store.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
+import type { SavedHost } from "./connection.ts";
+import { activeHost } from "./host-runtime.ts";
+import type { ActiveHostState, HostRuntime } from "./host-runtime.ts";
+import { hostStatus, statusCopy } from "./host-status.ts";
+import type { HostStatus, StatusCopy } from "./host-status.ts";
+import { useLink } from "./live.ts";
+import { useReachability } from "./network.ts";
+import { useSecondClock } from "./second-clock.ts";
 
-interface HostTarget {
-  connection: Connection;
-  client: ClientConnection;
-  scope: string;
-  key: string;
+/** The active host as every screen under the gate sees it. Its client exists whether or not the host answers. */
+export interface ActiveHost {
+  readonly host: SavedHost;
+  readonly hosts: readonly SavedHost[];
+  readonly client: HostClient;
+  readonly store: HostStore;
+  /** When the client started dialling. */
+  readonly startedAt: number;
+  /** The host runs a newer Nyte than this app, so its errors may mean this app needs an update. */
+  readonly newerHost: boolean;
 }
 
-type HostFailure = Exclude<ConnectFailure, { kind: "cancelled" }>;
+const HostContext = createContext<ActiveHost | undefined>(undefined);
 
-export interface HostRecovery {
-  readonly connection: Connection;
-  readonly failure: HostFailure;
-  /** When the next automatic try starts; undefined while one runs, while offline, or when the failure needs the person. */
-  readonly retryAt: number | undefined;
-  readonly retrying: boolean;
-  readonly retry: () => void;
-  readonly disconnect: () => Promise<void>;
-  readonly others: readonly Connection[];
-  readonly switchTo: (host: Connection) => Promise<void>;
-}
-
-/** Where the first connection to a saved host stands while the Inbox shows what it saved last time. */
-export type HostAttempt =
-  | { readonly kind: "connecting" }
-  | { readonly kind: "retrying" }
-  | {
-      readonly kind: "waiting";
-      readonly failure: HostFailure;
-      readonly retryAt: number | undefined;
-    };
-
-export interface PendingHost {
-  readonly connection: Connection;
-  readonly hosts: readonly Connection[];
-  readonly attempt: HostAttempt;
-  readonly retry: () => void;
-  readonly disconnect: () => Promise<void>;
-  readonly switchTo: (host: Connection) => Promise<void>;
-}
-
-type HostConnectionState =
-  | { kind: "loading" }
-  | { kind: "setup"; notice?: string }
-  | { kind: "recovery"; recovery: HostRecovery }
-  | { kind: "pending"; pending: PendingHost }
-  | ({ kind: "connected" } & HostTarget);
-
-export interface HostSession {
-  readonly client: ClientConnection;
-  readonly connection: Connection;
-  readonly hosts: readonly Connection[];
-  readonly scope: string;
-  readonly disconnect: () => Promise<void>;
-  readonly switchTo: (host: Connection) => Promise<void>;
-}
-
-export type ConnectedHost = HostSession & { readonly newerHost: boolean };
-
-const HostContext = createContext<ConnectedHost | undefined>(undefined);
-
-export function useHost(): ConnectedHost {
+export function useHost(): ActiveHost {
   const host = use(HostContext);
 
   if (host === undefined) throw new Error("The host connection is not available.");
@@ -78,119 +34,44 @@ export function useHost(): ConnectedHost {
   return host;
 }
 
-export function HostProvider({ session, children }: { session: HostSession; children: ReactNode }) {
-  const link = useLink(session.client);
-  useMountEffect(() => {
-    const refused = session.client.refused;
-
-    const giveBack = (): void => {
-      let send = refused.snapshot()[0];
-
-      while (send !== undefined) {
-        returnRefused(chatDrafts, session.scope, [send]);
-        refused.take(send.id);
-        send = refused.snapshot()[0];
-      }
-    };
-
-    giveBack();
-
-    return refused.subscribe(giveBack);
-  });
-
+export function HostProvider({
+  runtime,
+  hosts,
+  children,
+}: {
+  runtime: HostRuntime;
+  hosts: readonly SavedHost[];
+  children: ReactNode;
+}) {
+  const link = useLink(runtime.client);
   const newerHost = link.kind === "open" && link.match.kind === "host-newer";
 
-  return <HostContext.Provider value={{ ...session, newerHost }}>{children}</HostContext.Provider>;
+  return (
+    <HostContext.Provider value={{ ...runtime, hosts, newerHost }}>{children}</HostContext.Provider>
+  );
 }
 
-export function useHostConnection() {
-  const snapshot = useSyncExternalStore(connectionStore.subscribe, connectionStore.getSnapshot);
-  const check = useSyncExternalStore(hostVerifier.subscribe, hostVerifier.getSnapshot);
-  useMountEffect(() => {
-    void connectionStore.load();
-  });
+/** What the root gate draws, loading the saved hosts on first use. */
+export function useActiveHost(): ActiveHostState {
+  useMountEffect(() => activeHost.load());
 
-  const saved = snapshot.kind === "saved" ? snapshot.saved : undefined;
-  const hosts = snapshot.kind === "saved" ? snapshot.hosts : [];
-  const current = check.kind !== "idle" && check.saved === saved ? check : undefined;
+  return useSyncExternalStore(activeHost.subscribe, activeHost.getSnapshot);
+}
 
-  const target: HostTarget | undefined =
-    saved === undefined || current?.kind !== "verified"
-      ? undefined
-      : {
-          connection: saved,
-          client: current.host.connection,
-          scope: current.host.scope,
-          key: current.host.key,
-        };
+/**
+ * The active host's status and its words, the one source every connection indicator reads.
+ * `fresh` says whether what the screen shows is current; a surface that shows no host data
+ * leaves it true. The words keep time while they depend on it.
+ */
+export function useHostStatus(fresh = true): {
+  readonly status: HostStatus;
+  readonly copy: StatusCopy;
+} {
+  const { client, host, startedAt } = useHost();
+  const link = useLink(client);
+  const path = useReachability();
+  const status = hostStatus({ link, path, fresh, startedAt });
+  const now = useSecondClock(status.kind === "connecting" || status.kind === "away");
 
-  async function disconnect() {
-    if (saved === undefined) return;
-    await connectionStore.remove(saved);
-    forgetInbox(saved.url);
-  }
-
-  const host: HostConnectionState =
-    snapshot.kind === "loading"
-      ? { kind: "loading" }
-      : snapshot.kind === "unknown"
-        ? { kind: "setup", notice: "Connect your Mac again to restore access." }
-        : saved === undefined
-          ? { kind: "setup" }
-          : target !== undefined
-            ? { kind: "connected", ...target }
-            : startup(
-                saved,
-                current?.kind === "verifying" || current?.kind === "failed" ? current : undefined,
-              );
-
-  function startup(
-    connection: Connection,
-    check:
-      | { readonly kind: "verifying"; readonly previous: HostFailure | undefined }
-      | {
-          readonly kind: "failed";
-          readonly failure: HostFailure;
-          readonly retryAt: number | undefined;
-        }
-      | undefined,
-  ): HostConnectionState {
-    const failure = check?.kind === "failed" ? check.failure : check?.previous;
-    const others = hosts.filter((other) => other !== connection);
-
-    if (failure === undefined || (transient(failure) && hasSavedInbox(connection.url))) {
-      return {
-        kind: "pending",
-        pending: {
-          connection,
-          hosts,
-          attempt:
-            failure === undefined
-              ? { kind: "connecting" }
-              : check?.kind === "failed"
-                ? { kind: "waiting", failure, retryAt: check.retryAt }
-                : { kind: "retrying" },
-          retry: hostVerifier.retry,
-          disconnect,
-          switchTo: connectionStore.select,
-        },
-      };
-    }
-
-    return {
-      kind: "recovery",
-      recovery: {
-        connection,
-        failure,
-        retryAt: check?.kind === "failed" ? check.retryAt : undefined,
-        retrying: check?.kind === "verifying",
-        retry: hostVerifier.retry,
-        disconnect,
-        others,
-        switchTo: connectionStore.select,
-      },
-    };
-  }
-
-  return { host, hosts, disconnect, switchTo: connectionStore.select };
+  return { status, copy: statusCopy(status, host.name, now) };
 }

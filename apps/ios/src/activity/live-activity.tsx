@@ -6,7 +6,7 @@ import {
   updateLiveActivity,
 } from "@use-voltra/ios-client";
 import type { SessionInfo } from "@nyte-ai/sdk";
-import type { Connection } from "../computers/connection.ts";
+import type { HostAddress } from "../computers/connection.ts";
 import { liveRun } from "../chat/view-helpers.ts";
 import { rowStatus, statusLabels } from "../inbox/sessions.ts";
 import { themes } from "../ui/theme.ts";
@@ -47,7 +47,7 @@ interface Story {
   readonly rest: string;
   readonly chats: readonly SessionInfo[];
   readonly clock: number | undefined;
-  readonly host: Connection | undefined;
+  readonly host: HostAddress | undefined;
   readonly staleAt: number | undefined;
 }
 
@@ -67,7 +67,7 @@ export function showWork({
   renewal,
 }: {
   work: Work;
-  host: Connection;
+  host: HostAddress;
   scheme: ColorScheme;
   renewal: number;
 }): void {
@@ -143,7 +143,7 @@ export function workLiveActivityVariants({
   staleAt,
 }: {
   work: Work;
-  host: Connection | undefined;
+  host: HostAddress | undefined;
   scheme: ColorScheme;
   staleAt: number | undefined;
 }) {
@@ -180,7 +180,7 @@ export function workLiveActivityVariants({
   };
 }
 
-function tellStory(work: Work, host: Connection | undefined, staleAt: number | undefined): Story {
+function tellStory(work: Work, host: HostAddress | undefined, staleAt: number | undefined): Story {
   if (work.kind === "offline") {
     return {
       kind: "offline",

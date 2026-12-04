@@ -34,7 +34,7 @@ interface Readiness {
 
 export function ReviewScreen({ sessionId }: { sessionId: SessionId }) {
   const theme = useTheme();
-  const { client, connection } = useHost();
+  const { client, host } = useHost();
   const chat = useRemoteChat(client, sessionId);
   const [, setDraft] = useChatDraft(sessionId);
   const [merging, setMerging] = useState(false);
@@ -133,7 +133,7 @@ export function ReviewScreen({ sessionId }: { sessionId: SessionId }) {
           <html.div role="status" style={styles.reading}>
             <Loader size={glyphs.status} color={theme.secondaryLabel} />
             <html.span style={[textStyles.content, textTones.secondary]}>
-              {`Reading changes from ${connection.name}…`}
+              {`Reading changes from ${host.name}…`}
             </html.span>
           </html.div>
         )}
@@ -192,7 +192,7 @@ export function ReviewScreen({ sessionId }: { sessionId: SessionId }) {
           tintColor={theme.selectedAccent}
           hidden={changes.length === 0 || waiting !== undefined}
           disabled={running || merging}
-          onPress={() => confirmMergeRequest({ host: connection.name, onSend: () => void merge() })}
+          onPress={() => confirmMergeRequest({ host: host.name, onSend: () => void merge() })}
         />
       </Stack.Toolbar>
       <Gutter>

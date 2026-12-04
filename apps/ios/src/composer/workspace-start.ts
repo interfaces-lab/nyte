@@ -1,24 +1,19 @@
-import { Type } from "typebox";
-import type { Static } from "typebox";
-import { Value } from "typebox/value";
 import { asId } from "@nyte-ai/schema";
 import { SdkError } from "@nyte-ai/sdk";
-import type { Connection, SessionId, WorkspaceInfo } from "@nyte-ai/sdk";
+import type { ModelRef, SessionId, WorkspaceInfo } from "@nyte-ai/sdk";
+import type { HostClient } from "@nyte-ai/sdk/client";
+import { describeHostError } from "../computers/connection.ts";
 import { uploadDraft } from "../media/attachments.ts";
+import type { DraftPart } from "../media/attachments.ts";
+import { decodeSaved, encodeSaved } from "../store/saved.ts";
+import type { KeyValue, Saved } from "../store/saved.ts";
+import type { ThinkingLevel } from "./thinking.ts";
 
-export interface KeyValueStorage {
-  getString(key: string): string | undefined;
-  set(key: string, value: string): void;
-  remove(key: string): boolean;
-}
+/** The host store key of the folder New Agent starts in. */
+export const FOLDER_KEY = "folder";
 
-export function selectionKey(scope: string): string {
-  return JSON.stringify([scope, "workspace"]);
-}
-
-export function startKey(scope: string): string {
-  return JSON.stringify([scope, "start"]);
-}
+/** The host store key of the new chats waiting for the host to start them. */
+export const WAITING_STARTS_KEY = "starts";
 
 export function selectedFolder(
   rows: readonly WorkspaceInfo[],
@@ -32,216 +27,148 @@ export function selectedFolder(
   return ready.length === 1 ? ready[0] : undefined;
 }
 
-const DraftPartSchema = Type.Union([
-  Type.Object({ kind: Type.Literal("text"), text: Type.String() }),
-  Type.Object({ kind: Type.Literal("image"), mime: Type.String(), data: Type.String() }),
-]);
-
-const StartInputSchema = Type.Object(
-  {
-    requestId: Type.String({ minLength: 1 }),
-    workspace: Type.String({ minLength: 1 }),
-    name: Type.String(),
-    content: Type.Array(DraftPartSchema),
-    model: Type.Optional(Type.Object({ provider: Type.String(), id: Type.String() })),
-    thinking: Type.Optional(
-      Type.Union([
-        Type.Literal("off"),
-        Type.Literal("minimal"),
-        Type.Literal("low"),
-        Type.Literal("medium"),
-        Type.Literal("high"),
-        Type.Literal("xhigh"),
-        Type.Literal("max"),
-      ]),
-    ),
-  },
-  { additionalProperties: false },
-);
-
-export type StartInput = Static<typeof StartInputSchema>;
-
-const StartReceiptSchema = Type.Union([
-  Type.Object({ kind: Type.Literal("accepted"), sessionId: Type.String() }),
-  Type.Object({ kind: Type.Literal("refused"), message: Type.String() }),
-]);
-
-type StartReceipt = Static<typeof StartReceiptSchema>;
-
-const PendingStartSchema = Type.Object(
-  {
-    input: StartInputSchema,
-    receipt: Type.Optional(StartReceiptSchema),
-  },
-  { additionalProperties: false },
-);
-
-export type PendingStart = Static<typeof PendingStartSchema>;
-
-export function readPendingStart(
-  storage: KeyValueStorage,
-  scope: string,
-): PendingStart | undefined {
-  return parsePendingStart(storage.getString(startKey(scope)));
+export interface StartRequest {
+  readonly workspace: WorkspaceInfo["id"];
+  readonly name: string;
+  readonly content: readonly DraftPart[];
+  readonly model: ModelRef | undefined;
+  readonly thinking: ThinkingLevel | undefined;
 }
 
-export function parsePendingStart(text: string | undefined): PendingStart | undefined {
-  if (text === undefined) return undefined;
-
-  try {
-    const value: unknown = JSON.parse(text);
-
-    return Value.Check(PendingStartSchema, value) ? value : undefined;
-  } catch {
-    return undefined;
-  }
+/** A new chat in the send journal, as New Agent shows it until the host starts it. */
+export interface WaitingStart {
+  readonly session: string;
+  readonly preview: string;
 }
 
-export function recordStart(
-  storage: KeyValueStorage,
-  scope: string,
-  input: StartInput,
-): { kind: "recorded"; pending: PendingStart } | { kind: "waiting"; pending: PendingStart } {
-  const existing = readPendingStart(storage, scope);
-
-  if (existing !== undefined) return { kind: "waiting", pending: existing };
-  const recorded: PendingStart = { input };
-  storage.set(startKey(scope), JSON.stringify(recorded));
-
-  return { kind: "recorded", pending: recorded };
-}
-
-export function removeStart(storage: KeyValueStorage, scope: string, requestId: string): void {
-  if (readPendingStart(storage, scope)?.input.requestId === requestId) {
-    storage.remove(startKey(scope));
-  }
-}
-
+/**
+ * How a start ended: the host `started` the chat or `refused` it, or the connection closed or was
+ * refused with the start still `queued` in the send journal, for the next connection to send.
+ */
 export type StartOutcome =
-  | { kind: "accepted"; sessionId: SessionId }
-  | { kind: "refused"; message: string }
-  | { kind: "unanswered"; cause: unknown }
-  | { kind: "asking" };
+  | { readonly kind: "started"; readonly session: SessionId }
+  | { readonly kind: "refused"; readonly message: string }
+  | { readonly kind: "queued" };
 
-const asking = new Set<string>();
+const starting = new Set<string>();
 
-const listeners = new Set<() => void>();
+/**
+ * Puts a new chat in the SDK's journal, which keeps it until the host has it, across a quit, and
+ * replays it under the same session id. It resolves once the journal holds the start, with how
+ * the start ends. Photos upload first, so they need the host.
+ */
+export async function queueStart(
+  client: HostClient,
+  storage: KeyValue,
+  request: StartRequest,
+): Promise<{ readonly ended: Promise<StartOutcome> }> {
+  const session = asId<"session">(crypto.randomUUID());
+  const content = await uploadDraft(client.workspace(request.workspace), request.content);
+  starting.add(session);
+  setWaitingStarts(storage, [
+    ...readWaitingStarts(storage),
+    { session, preview: startPreview(request.content) },
+  ]);
 
-function flightKey(scope: string, requestId: string): string {
-  return JSON.stringify([scope, requestId]);
+  const started = client.sessions.start({
+    id: session,
+    workspace: request.workspace,
+    name: request.name,
+    configuration: { model: request.model, thinking: request.thinking },
+    content,
+  });
+
+  const ended = started.then(
+    (): StartOutcome => {
+      dropWaitingStart(storage, session);
+
+      return { kind: "started", session };
+    },
+    (cause: unknown) => startFailure(client, storage, session, cause),
+  );
+
+  return { ended: ended.finally(() => starting.delete(session)) };
 }
 
-function setAsking(flight: string, active: boolean): void {
-  if (active) asking.add(flight);
-  else asking.delete(flight);
+function startFailure(
+  client: HostClient,
+  storage: KeyValue,
+  session: SessionId,
+  cause: unknown,
+): StartOutcome {
+  const link = client.link.snapshot().kind;
 
-  for (const listener of listeners) listener();
-}
+  if (link === "refused" || link === "closed") return { kind: "queued" };
+  dropWaitingStart(storage, session);
 
-export function subscribeAsking(listener: () => void): () => void {
-  listeners.add(listener);
+  if (!(cause instanceof SdkError) || (cause.code !== "unknown" && cause.code !== "invalid")) {
+    return { kind: "refused", message: describeHostError(cause, false) };
+  }
 
-  return () => {
-    listeners.delete(listener);
+  return {
+    kind: "refused",
+    message: cause.code === "unknown" ? "This folder is no longer on the host." : cause.message,
   };
 }
 
-export function readAsking(scope: string, requestId: string): boolean {
-  return asking.has(flightKey(scope, requestId));
+/** The waiting starts as `text` holds them, oldest first. */
+export function parseWaitingStarts(text: string | undefined): readonly WaitingStart[] {
+  const saved = decodeSaved(text, (value) =>
+    Array.isArray(value) ? value.filter(waitingStart) : undefined,
+  );
+
+  return saved?.value ?? [];
 }
 
-async function start(client: Connection, input: StartInput): Promise<StartReceipt> {
-  const workspace = (await client.workspaces.list()).find((row) => row.id === input.workspace);
+/**
+ * Drops the waiting starts no call in this process is still waiting on, once the host answers. The
+ * journal replays them as the link opens, and each shows up in the Inbox when the host has it.
+ */
+export function forgetReplayedStarts(storage: KeyValue): void {
+  const waiting = readWaitingStarts(storage);
+  const kept = waiting.filter((start) => starting.has(start.session));
 
-  if (workspace === undefined) {
-    return { kind: "refused", message: "This folder is no longer on the host." };
-  }
-
-  const sessionId = asId<"session">(input.requestId);
-
-  try {
-    await client.sessions.start({
-      id: sessionId,
-      workspace: workspace.id,
-      name: input.name,
-      configuration: { model: input.model, thinking: input.thinking },
-      content: await uploadDraft(client.workspace(workspace.id), input.content),
-    });
-  } catch (cause) {
-    if (!(cause instanceof SdkError) || (cause.code !== "unknown" && cause.code !== "invalid")) {
-      throw cause;
-    }
-
-    return {
-      kind: "refused",
-      message: cause.code === "unknown" ? "This folder is no longer on the host." : cause.message,
-    };
-  }
-
-  return { kind: "accepted", sessionId };
+  if (kept.length < waiting.length) setWaitingStarts(storage, kept);
 }
 
-export async function askStart({
-  client,
-  storage,
-  scope,
-  input,
-}: {
-  client: Connection;
-  storage: KeyValueStorage;
-  scope: string;
-  input: StartInput;
-}): Promise<StartOutcome> {
-  const flight = flightKey(scope, input.requestId);
-
-  if (asking.has(flight)) return { kind: "asking" };
-  setAsking(flight, true);
-
-  try {
-    let receipt: StartReceipt;
-
-    try {
-      receipt = await start(client, input);
-    } catch (cause: unknown) {
-      return { kind: "unanswered", cause };
-    }
-
-    const stored = readPendingStart(storage, scope);
-
-    if (stored?.input.requestId === input.requestId) {
-      storage.set(startKey(scope), JSON.stringify({ ...stored, receipt }));
-    }
-
-    return receipt.kind === "accepted"
-      ? { kind: "accepted", sessionId: asId<"session">(receipt.sessionId) }
-      : { kind: "refused", message: receipt.message };
-  } finally {
-    setAsking(flight, false);
-  }
-}
-
-export function canRetry(pending: PendingStart): boolean {
-  return pending.receipt?.kind !== "accepted";
-}
-
-export function canEdit(pending: PendingStart): boolean {
-  return pending.receipt?.kind !== "accepted";
-}
-
-export function refusalMessage(receipt: Extract<StartReceipt, { kind: "refused" }>): string {
-  return receipt.message;
-}
-
-export function startText(input: StartInput): string {
-  const first = input.content[0];
-
-  return first?.kind === "text" ? first.text : "";
-}
-
-export function startPreview(input: StartInput): string {
-  const line = startText(input).trim().split("\n", 1)[0] ?? "";
+export function startPreview(content: readonly DraftPart[]): string {
+  const first = content[0];
+  const line = (first?.kind === "text" ? first.text : "").trim().split("\n", 1)[0] ?? "";
 
   if (line !== "") return line.length > 60 ? `${line.slice(0, 59)}…` : line;
 
-  return input.content.some((part) => part.kind === "image") ? "Photo" : "Message";
+  return content.some((part) => part.kind === "image") ? "Photo" : "Message";
+}
+
+function readWaitingStarts(storage: KeyValue): readonly WaitingStart[] {
+  return parseWaitingStarts(storage.getString(WAITING_STARTS_KEY));
+}
+
+function dropWaitingStart(storage: KeyValue, session: string): void {
+  setWaitingStarts(
+    storage,
+    readWaitingStarts(storage).filter((start) => start.session !== session),
+  );
+}
+
+function setWaitingStarts(storage: KeyValue, starts: readonly WaitingStart[]): void {
+  if (starts.length === 0) {
+    storage.remove(WAITING_STARTS_KEY);
+
+    return;
+  }
+
+  const saved: Saved<readonly WaitingStart[]> = { savedAt: Date.now(), value: starts };
+  storage.set(WAITING_STARTS_KEY, encodeSaved(saved));
+}
+
+function waitingStart(value: unknown): value is WaitingStart {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "session" in value &&
+    typeof value.session === "string" &&
+    "preview" in value &&
+    typeof value.preview === "string"
+  );
 }

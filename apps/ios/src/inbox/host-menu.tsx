@@ -16,8 +16,9 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import type { SFSymbol } from "expo-symbols";
 import type { HostView } from "@nyte-ai/sdk";
-import type { ClientConnection } from "@nyte-ai/sdk/client";
-import type { Connection } from "../computers/connection.ts";
+import type { HostClient } from "@nyte-ai/sdk/client";
+import type { SavedHost } from "../computers/connection.ts";
+import type { StatusGlyph } from "../computers/host-status.ts";
 import { layout, textStyles, useTheme } from "../ui/theme.ts";
 
 const COMPUTER: SFSymbol = "desktopcomputer";
@@ -32,49 +33,45 @@ const MAC_MODELS = [
 
 const chipFont = { textStyle: "body", weight: "semibold" } as const;
 
-/** Why the host chip warns: the phone is offline, or the host isn't answering. */
-export type HostWarning = "offline" | "unreachable";
-
 /**
  * The header's host chip: the host's kind of computer and name, opening the host menu. While the
- * Inbox isn't live, its glyph turns to a warning.
+ * host status warns, its glyph turns to the warning: no network, or a host that needs attention.
  *
  * The bar sizes its glass from the item's first Yoga layout, before SwiftUI has measured
  * anything, so the chip's width comes from a hidden React Native copy of the label. The
  * SwiftUI menu fills that box and draws the visible label.
  */
 export function HostMenu({
-  connection,
+  host,
   hosts,
   client,
-  warning,
+  glyph,
   switchTo,
   onScan,
   onAdd,
-  onForget,
 }: {
-  connection: Connection;
-  hosts: readonly Connection[];
-  client: ClientConnection | undefined;
-  warning: HostWarning | undefined;
-  switchTo: (host: Connection) => Promise<void>;
+  host: SavedHost;
+  hosts: readonly SavedHost[];
+  client: HostClient;
+  /** The host status's glyph while it shows; a dial in progress keeps the computer glyph. */
+  glyph: StatusGlyph | undefined;
+  switchTo: (host: SavedHost) => Promise<void>;
   onScan: () => void;
   onAdd: () => void;
-  onForget?: () => void;
 }) {
   const theme = useTheme();
-  const machine = useHostSymbol(connection, client);
+  const machine = useHostSymbol(host, client);
   const { fontScale } = useWindowDimensions();
   const glyphWidth = layout.slot * fontScale;
+  const warning = glyph === "offline" || glyph === "warning" ? glyph : undefined;
   const symbol = warning === undefined ? machine : WARNINGS[warning];
-  const state =
-    warning === "offline" ? ", offline" : warning === undefined ? "" : ", not connected";
+  const spoken = warning === undefined ? "" : SPOKEN[warning];
 
   return (
     <html.div style={styles.chip}>
       <html.div style={styles.glyph(glyphWidth)} />
       <html.span aria-hidden style={[textStyles.button, styles.measure]}>
-        {connection.name}
+        {host.name}
       </html.span>
       <Host style={StyleSheet.absoluteFill}>
         <Menu
@@ -96,23 +93,23 @@ export function HostMenu({
                 ]}
               />
               <Text modifiers={[font(chipFont), foregroundStyle(theme.label), lineLimit(1)]}>
-                {connection.name}
+                {host.name}
               </Text>
             </HStack>
           }
           modifiers={[
             buttonStyle("plain"),
-            accessibilityLabel(`Host ${connection.name}${state}, switch host`),
+            accessibilityLabel(`Host ${host.name}${spoken}, switch host`),
           ]}
         >
           <Section title="Hosts">
-            {hosts.map((host) => (
+            {hosts.map((saved) => (
               <Button
-                key={host.url}
-                label={host.name}
-                systemImage={host.url === connection.url ? "checkmark" : undefined}
+                key={saved.id}
+                label={saved.name}
+                systemImage={saved.id === host.id ? "checkmark" : undefined}
                 onPress={() => {
-                  if (host.url !== connection.url) void switchTo(host);
+                  if (saved.id !== host.id) void switchTo(saved);
                 }}
               />
             ))}
@@ -121,17 +118,6 @@ export function HostMenu({
             <Button label="Scan Pairing Code" systemImage="qrcode.viewfinder" onPress={onScan} />
             <Button label="Add Host" systemImage="plus" onPress={onAdd} />
           </Section>
-          {onForget === undefined ? null : (
-            <Section>
-              <Button
-                label="Forget This Host"
-                systemImage="trash"
-                // oxlint-disable-next-line jsx-a11y/aria-role -- a SwiftUI ButtonRole, not an ARIA role
-                role="destructive"
-                onPress={onForget}
-              />
-            </Section>
-          )}
         </Menu>
       </Host>
     </html.div>
@@ -140,21 +126,22 @@ export function HostMenu({
 
 const WARNINGS = {
   offline: "wifi.slash",
-  unreachable: "exclamationmark.triangle.fill",
-} as const satisfies Record<HostWarning, SFSymbol>;
+  warning: "exclamationmark.triangle.fill",
+} as const satisfies Record<"offline" | "warning", SFSymbol>;
 
-function useHostSymbol(connection: Connection, client: ClientConnection | undefined): SFSymbol {
+const SPOKEN = { offline: ", offline", warning: ", not connected" } as const;
+
+function useHostSymbol(host: SavedHost, client: HostClient): SFSymbol {
   const described = useQuery({
-    queryKey: ["host-machine", connection.url],
+    queryKey: ["host-machine", host.id],
     staleTime: Infinity,
-    enabled: client !== undefined,
-    queryFn: () => (client === undefined ? COMPUTER : describeMachine(client)),
+    queryFn: () => describeMachine(client),
   });
 
   return described.data ?? COMPUTER;
 }
 
-async function describeMachine(client: ClientConnection): Promise<SFSymbol> {
+async function describeMachine(client: HostClient): Promise<SFSymbol> {
   for await (const view of client.watch()) return machineSymbol(view);
 
   throw new Error("The host closed before it described itself.");

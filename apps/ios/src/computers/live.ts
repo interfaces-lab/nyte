@@ -4,14 +4,13 @@ import type { HeadName, SdkError, SessionId, SessionInfo } from "@nyte-ai/sdk";
 import type {
   Chat,
   ChatSnapshot as SdkChatSnapshot,
-  ClientConnection,
   Freshness,
   HeadView,
+  HostClient,
   LinkState,
   OpenWireSocket,
   SessionsWindow,
 } from "@nyte-ai/sdk/client";
-import { SHARE_LOCATION } from "./connect-copy.ts";
 
 export interface ChatSnapshot {
   readonly view: HeadView;
@@ -43,20 +42,20 @@ const TAIL = 200;
 const NONE: Shared<ChatRead> = { subscribe: () => () => undefined, snapshot: () => undefined };
 
 const links = new WeakMap<
-  ClientConnection,
+  HostClient,
   { readonly subscribe: (listener: () => void) => () => void; readonly snapshot: () => LinkState }
 >();
 
-const chats = new WeakMap<ClientConnection, Map<string, Shared<ChatRead>>>();
+const chats = new WeakMap<HostClient, Map<string, Shared<ChatRead>>>();
 
-const opened = new WeakMap<ClientConnection, Map<string, Chat>>();
+const opened = new WeakMap<HostClient, Map<string, Chat>>();
 
-const lists = new WeakMap<ClientConnection, Map<string, Shared<ListSnapshot>>>();
+const lists = new WeakMap<HostClient, Map<string, Shared<ListSnapshot>>>();
 
 export const nativeSocket: OpenWireSocket = (url, protocol) =>
   protocol === undefined ? new WebSocket(url) : new WebSocket(url, protocol);
 
-export function useLink(client: ClientConnection): LinkState {
+export function useLink(client: HostClient): LinkState {
   const known = links.get(client);
 
   const link = known ?? {
@@ -70,7 +69,7 @@ export function useLink(client: ClientConnection): LinkState {
 }
 
 export function useChat(
-  client: ClientConnection,
+  client: HostClient,
   session: SessionId | undefined,
   head: HeadName | undefined,
 ): ChatSnapshot | undefined {
@@ -80,7 +79,7 @@ export function useChat(
 }
 
 export function useChatRead(
-  client: ClientConnection,
+  client: HostClient,
   session: SessionId | undefined,
   head: HeadName | undefined,
 ): ChatRead | undefined {
@@ -89,7 +88,7 @@ export function useChatRead(
   return useSyncExternalStore(chat.subscribe, chat.snapshot);
 }
 
-export function chatFor(client: ClientConnection, session: SessionId, head: HeadName): Chat {
+export function chatFor(client: HostClient, session: SessionId, head: HeadName): Chat {
   const byKey = opened.get(client) ?? new Map<string, Chat>();
   opened.set(client, byKey);
   const key = JSON.stringify([session, head]);
@@ -102,11 +101,7 @@ export function chatFor(client: ClientConnection, session: SessionId, head: Head
   return chat;
 }
 
-function sharedChat(
-  client: ClientConnection,
-  session: SessionId,
-  name: HeadName,
-): Shared<ChatRead> {
+function sharedChat(client: HostClient, session: SessionId, name: HeadName): Shared<ChatRead> {
   return sharedStore(chats, client, JSON.stringify([session, name]), (changed) => {
     const chat = chatFor(client, session, name);
 
@@ -139,10 +134,7 @@ function sharedChat(
   });
 }
 
-export function useSessions(
-  client: ClientConnection,
-  window: SessionsWindow,
-): ListSnapshot | undefined {
+export function useSessions(client: HostClient, window: SessionsWindow): ListSnapshot | undefined {
   const list = sharedStore(lists, client, JSON.stringify(window), (changed) => {
     const store = client.sessions.open(window);
     const stop = store.subscribe(changed);
@@ -178,52 +170,9 @@ export function useSessions(
   return useSyncExternalStore(list.subscribe, list.snapshot);
 }
 
-export function linkMessage(link: LinkState): string | undefined {
-  switch (link.kind) {
-    case "connecting":
-    case "open":
-    case "closed":
-      return undefined;
-    case "away":
-      return AWAY[link.reason];
-    case "refused":
-      return REFUSED[link.reason];
-    default: {
-      const exhaustive: never = link;
-
-      return exhaustive;
-    }
-  }
-}
-
-const AWAY = {
-  replacing: "Nyte is updating on your Mac…",
-  restarting: "Nyte is restarting on your Mac…",
-  stopping: "Nyte stopped on your Mac.",
-  lost: "Reconnecting to your Mac…",
-} as const satisfies Record<Extract<LinkState, { readonly kind: "away" }>["reason"], string>;
-
-const REFUSED = {
-  "other-host": "Another Nyte answered at your Mac's address. Scan a new code to reach it.",
-  auth: `Your Mac refused this iPhone. Check Tailscale in Nyte › ${SHARE_LOCATION} on your Mac.`,
-  "update-host": "Your Mac runs an older Nyte. Update Nyte on your Mac.",
-  "update-client": "Your Mac runs a newer Nyte. Update Nyte on this iPhone.",
-} as const satisfies Record<Extract<LinkState, { readonly kind: "refused" }>["reason"], string>;
-
-export function updatedLabel(freshness: Freshness | undefined): string | undefined {
-  if (freshness?.kind !== "stale") return undefined;
-
-  const time = new Date(freshness.since).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-
-  return `Updated ${time}`;
-}
-
 function sharedStore<T>(
-  stores: WeakMap<ClientConnection, Map<string, Shared<T>>>,
-  client: ClientConnection,
+  stores: WeakMap<HostClient, Map<string, Shared<T>>>,
+  client: HostClient,
   key: string,
   open: (changed: () => void) => Opened<T>,
 ): Shared<T> {

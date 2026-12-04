@@ -11,7 +11,7 @@ import { readHunks } from "@nyte-ai/schema";
 import type { Hunk } from "@nyte-ai/schema";
 import { SdkError } from "@nyte-ai/sdk";
 import type { FileStatus, PatchEntry, PatchSet, SessionId } from "@nyte-ai/sdk";
-import type { ClientConnection } from "@nyte-ai/sdk/client";
+import type { HostClient } from "@nyte-ai/sdk/client";
 import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { useRemoteChat } from "../chat/remote-chat.ts";
@@ -169,18 +169,18 @@ export function ChangesScreen({
   initialPath,
   initialSource,
 }: {
-  client: ClientConnection;
+  client: HostClient;
   sessionId: SessionId;
   initialPath: string | undefined;
   initialSource: Source | undefined;
 }) {
-  const { connection, newerHost } = useHost();
+  const { host: savedHost, newerHost } = useHost();
   const [source, setSource] = useState<Source>(initialSource ?? "agent");
   const [views, setViews] = useState<ReadonlyMap<string, FileView>>(new Map());
   const [previewing, setPreviewing] = useState<string>();
   const mac = useOpenOnMac("file.open");
   const chat = useRemoteChat(client, sessionId);
-  const host = connection.name;
+  const host = savedHost.name;
   const workspaceId = chat.info?.workspace;
 
   const runs = (chat.state?.turns ?? []).flatMap((turn) =>

@@ -2,17 +2,12 @@ import type { Dispatch, SetStateAction } from "react";
 import { useMMKVString } from "react-native-mmkv";
 import type { SessionId } from "@nyte-ai/sdk";
 import { useHost } from "../computers/host-context.tsx";
-import { chatDrafts } from "./draft-store.ts";
 import { draftKey } from "../answers/send-answer.ts";
 
-export function useChatScope(): string {
-  return useHost().scope;
-}
-
+/** The composer's text for a chat, or for New Agent without one, kept in the active host's store. */
 export function useChatDraft(sessionId?: SessionId): [string, Dispatch<SetStateAction<string>>] {
-  const scope = useChatScope();
-  const key = draftKey(scope, sessionId);
-  const [draft, save] = useMMKVString(key, chatDrafts);
+  const store = useHost().store;
+  const [draft, save] = useMMKVString(draftKey(sessionId), store.data);
 
   const setDraft: Dispatch<SetStateAction<string>> = (next) => {
     save((previous) => {

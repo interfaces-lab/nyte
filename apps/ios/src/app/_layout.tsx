@@ -4,48 +4,51 @@ import { AppState, StatusBar, StyleSheet, useColorScheme } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  focusManager,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router/react-navigation";
 import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
 import { ConnectScreen } from "../computers/connect-screen.tsx";
-import { HostProvider, useHostConnection } from "../computers/host-context.tsx";
-import type { HostSession } from "../computers/host-context.tsx";
+import { HostProvider, useActiveHost } from "../computers/host-context.tsx";
+import type { ActiveHostState, HostRuntime } from "../computers/host-runtime.ts";
+import type { SavedHost } from "../computers/connection.ts";
+import { network } from "../computers/network.ts";
 import { useAppliedAppearance } from "../settings/preferences.ts";
 import { tokens, typeScale, useTheme } from "../ui/theme.ts";
 import { Toaster } from "../ui/toast.tsx";
 import { WaitingAlert } from "../ui/waiting-alert.tsx";
 import { DevelopmentMenu } from "../development/development-menu.ts";
 import { HostSurfaces } from "../activity/host-surfaces.tsx";
-import { PendingInbox } from "../inbox/pending-inbox.tsx";
 
 export const unstable_settings = { anchor: "index" };
 
-function listenForAppFocus(handleFocus: (focused: boolean) => void) {
+focusManager.setEventListener((handleFocus) => {
   const subscription = AppState.addEventListener("change", (state) =>
     handleFocus(state === "active"),
   );
 
   return () => subscription.remove();
-}
+});
 
-focusManager.setEventListener(listenForAppFocus);
+onlineManager.setEventListener((setOnline) =>
+  network.subscribe(() => setOnline(network.snapshot().kind === "online")),
+);
 
+/**
+ * Startup, providers and the gate. The gate asks only whether a host is saved: with one, the app
+ * draws at once from what it saved and the host's client dials in the background. Whether the
+ * host answers is status, never a reason to leave the app.
+ */
 export default function RootLayout() {
   useAppliedAppearance();
-  const [queryClient] = useState(() => new QueryClient());
-
-  return (
-    <QueryClientProvider client={queryClient}>
-      <Gate />
-    </QueryClientProvider>
-  );
-}
-
-function Gate() {
   const theme = useTheme();
   const dark = useColorScheme() === "dark";
-  const { host, hosts, disconnect, switchTo } = useHostConnection();
+  const active = useActiveHost();
   const base = dark ? DarkTheme : DefaultTheme;
 
   const navigationTheme = {
@@ -66,34 +69,12 @@ function Gate() {
         <KeyboardProvider>
           <ThemeProvider value={navigationTheme}>
             {__DEV__ ? (
-              <DevelopmentMenu client={host.kind === "connected" ? host.client : undefined} />
+              <DevelopmentMenu
+                client={active.kind === "ready" ? active.runtime.client : undefined}
+              />
             ) : null}
             <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
-            {host.kind === "loading" ? (
-              <html.div style={styles.root} />
-            ) : host.kind === "setup" ? (
-              <html.div style={styles.root}>
-                <ConnectScreen notice={host.notice} recovery={undefined} />
-              </html.div>
-            ) : host.kind === "recovery" ? (
-              <html.div style={styles.root}>
-                <ConnectScreen notice={undefined} recovery={host.recovery} />
-              </html.div>
-            ) : host.kind === "pending" ? (
-              <PendingInbox key={host.pending.connection.url} host={host.pending} />
-            ) : (
-              <Connected
-                key={host.key}
-                session={{
-                  client: host.client,
-                  connection: host.connection,
-                  hosts,
-                  scope: host.scope,
-                  disconnect,
-                  switchTo,
-                }}
-              />
-            )}
+            <Gate active={active} />
             <Toaster />
           </ThemeProvider>
         </KeyboardProvider>
@@ -102,13 +83,35 @@ function Gate() {
   );
 }
 
-function Connected({ session }: { session: HostSession }) {
+function Gate({ active }: { active: ActiveHostState }) {
+  switch (active.kind) {
+    case "loading":
+      return <html.div style={styles.root} />;
+    case "pairing":
+      return (
+        <html.div style={styles.root}>
+          <ConnectScreen notice={active.notice} />
+        </html.div>
+      );
+    case "ready":
+      return (
+        <HostTree key={active.runtime.host.id} runtime={active.runtime} hosts={active.hosts} />
+      );
+    default: {
+      const exhaustive: never = active;
+
+      return exhaustive;
+    }
+  }
+}
+
+function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly SavedHost[] }) {
   const theme = useTheme();
   const [queryClient] = useState(() => new QueryClient());
 
   return (
     <QueryClientProvider client={queryClient}>
-      <HostProvider session={session}>
+      <HostProvider runtime={runtime} hosts={hosts}>
         <HostSurfaces />
         <Stack
           screenOptions={{

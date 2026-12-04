@@ -17,7 +17,7 @@ import type { WorkspaceMenu } from "./workspace-menu.ts";
 import { useRegistryFolders } from "./workspace-start.tsx";
 
 export function NewAgentScreen() {
-  const { connection } = useHost();
+  const host = useHost().host;
   const headerHeight = useHeaderHeight();
   const menu = workspaceMenu(useRegistryFolders(), () => undefined);
   const focused = useIsFocused();
@@ -27,7 +27,7 @@ export function NewAgentScreen() {
     <html.div style={styles.screen}>
       <View style={{ flex: 1, paddingTop: headerHeight }}>
         <EmptyState
-          title={`New agent on ${connection.name}`}
+          title={`New agent on ${host.name}`}
           description="Choose a project, then describe the task."
           systemImage="bubble.left.and.text.bubble.right.fill"
         />

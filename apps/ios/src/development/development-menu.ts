@@ -1,5 +1,6 @@
 import { asId } from "@nyte-ai/schema";
-import type { Connection, SessionInfo } from "@nyte-ai/sdk";
+import type { SessionInfo } from "@nyte-ai/sdk";
+import type { HostClient } from "@nyte-ai/sdk/client";
 import { isLiveActivityActive, startLiveActivity, stopLiveActivity } from "@use-voltra/ios-client";
 import { registerDevMenuItems } from "expo-dev-client";
 import { router, useGlobalSearchParams } from "expo-router";
@@ -86,7 +87,7 @@ async function showActivityPreview(kind: "working" | "attention") {
   await startLiveActivity(variants, { activityName: PREVIEW_ACTIVITY, deepLinkUrl: appLink("") });
 }
 
-export function DevelopmentMenu({ client }: { client: Connection | undefined }) {
+export function DevelopmentMenu({ client }: { client: HostClient | undefined }) {
   const { id } = useGlobalSearchParams<{ id?: string | string[] }>();
   const currentId = Array.isArray(id) ? id[0] : id;
 

@@ -21,40 +21,40 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { forgetConfirm, forgetFooter } from "../computers/connect-copy.ts";
 import { displayAddress } from "../computers/connection.ts";
-import type { Connection } from "../computers/connection.ts";
-import { useHost } from "../computers/host-context.tsx";
+import type { SavedHost } from "../computers/connection.ts";
+import { useHost, useHostStatus } from "../computers/host-context.tsx";
+import { forgetHost, switchHost } from "../computers/host-runtime.ts";
 import { useScanStart } from "../computers/host-sheets.tsx";
 import type { HostSheet } from "../computers/host-sheets.tsx";
-import { useRegistryFolders } from "../composer/workspace-start.tsx";
 import { useTheme } from "../ui/theme.ts";
-import { HostStatusText, useHostStatus } from "./host-status.tsx";
+import { HostStatusText } from "./host-status.tsx";
 import { pageModifiers } from "./setting-rows.tsx";
 
 /** The saved hosts, and the active host's Reconnect, Edit and Forget. Its sheets open from Settings, outside the form. */
 export function HostsPage({ onSheet }: { onSheet: (sheet: HostSheet) => void }) {
   const theme = useTheme();
-  const { client, connection, hosts, switchTo, disconnect } = useHost();
-  const status = useHostStatus(client);
-  const registry = useRegistryFolders();
+  const { client, host, hosts } = useHost();
+  const { status, copy: statusWords } = useHostStatus();
   const scan = useScanStart(onSheet);
   const [forgetting, setForgetting] = useState(false);
   const [error, setError] = useState<string>();
+  const connected = status.kind === "live" || status.kind === "syncing";
 
-  function choose(host: Connection) {
-    if (host.url === connection.url) {
-      onSheet({ kind: "edit", connection });
+  function choose(saved: SavedHost) {
+    if (saved.id === host.id) {
+      onSheet({ kind: "edit", host });
 
       return;
     }
 
     router.dismissTo("/");
-    void switchTo(host);
+    void switchHost(saved);
   }
 
   function confirmForget() {
     if (forgetting) return;
 
-    const copy = forgetConfirm(connection.name);
+    const copy = forgetConfirm(host.name);
 
     Alert.alert(copy.title, copy.body, [
       { text: "Cancel", style: "cancel" },
@@ -64,7 +64,7 @@ export function HostsPage({ onSheet }: { onSheet: (sheet: HostSheet) => void }) 
         onPress: () => {
           setForgetting(true);
           setError(undefined);
-          void disconnect().catch(() => {
+          void forgetHost(host).catch(() => {
             const message = "Couldn't remove the saved host. Try again.";
             setForgetting(false);
             setError(message);
@@ -78,20 +78,20 @@ export function HostsPage({ onSheet }: { onSheet: (sheet: HostSheet) => void }) 
   return (
     <Form modifiers={pageModifiers("Hosts", theme)}>
       <Section title="Saved Hosts">
-        {hosts.map((host) => {
-          const active = host.url === connection.url;
+        {hosts.map((saved) => {
+          const active = saved.id === host.id;
 
           return (
             <Button
-              key={host.url}
-              onPress={() => choose(host)}
+              key={saved.id}
+              onPress={() => choose(saved)}
               modifiers={active ? [accessibilityAddTraits(["isSelected"])] : undefined}
             >
               <HStack>
                 <VStack alignment="leading">
-                  <Text modifiers={[foregroundStyle(theme.label)]}>{host.name}</Text>
+                  <Text modifiers={[foregroundStyle(theme.label)]}>{saved.name}</Text>
                   {active ? (
-                    <HostStatusText status={status} subtitle />
+                    <HostStatusText status={status} copy={statusWords} subtitle />
                   ) : (
                     <Text
                       modifiers={[
@@ -99,7 +99,7 @@ export function HostsPage({ onSheet }: { onSheet: (sheet: HostSheet) => void }) 
                         foregroundStyle(theme.secondaryLabel),
                       ]}
                     >
-                      {displayAddress(host)}
+                      {displayAddress(saved)}
                     </Text>
                   )}
                 </VStack>
@@ -126,26 +126,10 @@ export function HostsPage({ onSheet }: { onSheet: (sheet: HostSheet) => void }) 
         <Button label="Scan Pairing Code" systemImage="qrcode" onPress={() => void scan()} />
       </Section>
       <Section>
-        {status === "connected" ? null : (
-          <Button
-            onPress={() => {
-              client.retry();
-
-              if (registry.kind !== "loading") registry.refresh();
-            }}
-            modifiers={[disabled(status === "checking")]}
-          >
-            <HStack>
-              <Text>{`Reconnect to ${connection.name}`}</Text>
-              <Spacer />
-              {status === "checking" ? <ProgressView /> : null}
-            </HStack>
-          </Button>
+        {connected ? null : (
+          <Button label={`Reconnect to ${host.name}`} onPress={() => client.retry()} />
         )}
-        <Button
-          label={`Edit ${connection.name}`}
-          onPress={() => onSheet({ kind: "edit", connection })}
-        />
+        <Button label={`Edit ${host.name}`} onPress={() => onSheet({ kind: "edit", host })} />
       </Section>
       <Section
         footer={
@@ -153,14 +137,14 @@ export function HostsPage({ onSheet }: { onSheet: (sheet: HostSheet) => void }) 
             {error === undefined ? null : (
               <Text modifiers={[foregroundStyle(theme.errorInk)]}>{error}</Text>
             )}
-            <Text>{forgetFooter(connection.name)}</Text>
+            <Text>{forgetFooter(host.name)}</Text>
           </VStack>
         }
       >
         {/* oxlint-disable-next-line jsx-a11y/aria-role -- a SwiftUI ButtonRole, not an ARIA role */}
         <Button role="destructive" onPress={confirmForget} modifiers={[disabled(forgetting)]}>
           <HStack>
-            <Text>{`Forget ${connection.name}`}</Text>
+            <Text>{`Forget ${host.name}`}</Text>
             <Spacer />
             {forgetting ? <ProgressView /> : null}
           </HStack>
