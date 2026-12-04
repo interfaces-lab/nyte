@@ -7,6 +7,7 @@ import { css, html } from "react-strict-dom";
 import { SymbolView } from "expo-symbols";
 import type { OpenQuestion } from "../chat/view-helpers.ts";
 import { Button } from "../ui/button.tsx";
+import { haptic } from "../ui/haptics.ts";
 import { Gutter } from "../ui/layout.tsx";
 import {
   cardParts,
@@ -84,25 +85,31 @@ function SelectionForm({ question, origin, onReply }: WaitingSelectionProps): Re
       const outcome = await onReply(answers);
 
       if (outcome === undefined) {
+        haptic("error");
         setAnswerState({ kind: "failed", message: "Couldn't send your answers. Try again." });
       } else {
         switch (outcome.kind) {
           case "ok":
+            haptic("success");
             setAnswerState({ kind: "sent" });
             break;
           case "rejected":
+            haptic("error");
             setAnswerState({ kind: "failed", message: outcome.reason });
             break;
           case "failed":
+            haptic("error");
             setAnswerState({ kind: "failed", message: outcome.message });
             break;
           case "no-owner":
+            haptic("error");
             setAnswerState({
               kind: "failed",
               message: "Your Mac can't accept these answers right now. Try again.",
             });
             break;
           case "unknown-action":
+            haptic("error");
             setAnswerState({
               kind: "failed",
               message:
@@ -120,6 +127,7 @@ function SelectionForm({ question, origin, onReply }: WaitingSelectionProps): Re
         }
       }
     } catch {
+      haptic("error");
       setAnswerState({ kind: "failed", message: "Couldn't send your answers. Try again." });
     }
 

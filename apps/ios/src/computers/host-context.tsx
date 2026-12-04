@@ -1,12 +1,12 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import { AppState } from "react-native";
 import type { ClientConnection } from "@nyte-ai/sdk/client";
 import type { Connection } from "./connection.ts";
 import type { ConnectFailure } from "./connect-copy.ts";
-import { connectionStore, hostVerifier } from "./host.ts";
+import { connectionStore, hostVerifier, transient } from "./host.ts";
 import { useLink } from "./live.ts";
 import { chatDrafts } from "../composer/draft-store.ts";
+import { forgetInbox, hasSavedInbox } from "../inbox/inbox-cache.ts";
 import { returnRefused } from "../answers/send-answer.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 
@@ -17,12 +17,36 @@ interface HostTarget {
   key: string;
 }
 
+type HostFailure = Exclude<ConnectFailure, { kind: "cancelled" }>;
+
 export interface HostRecovery {
   readonly connection: Connection;
-  readonly failure: Exclude<ConnectFailure, { kind: "cancelled" }>;
+  readonly failure: HostFailure;
+  /** When the next automatic try starts; undefined while one runs, while offline, or when the failure needs the person. */
+  readonly retryAt: number | undefined;
+  readonly retrying: boolean;
   readonly retry: () => void;
   readonly disconnect: () => Promise<void>;
   readonly others: readonly Connection[];
+  readonly switchTo: (host: Connection) => Promise<void>;
+}
+
+/** Where the first connection to a saved host stands while the Inbox shows what it saved last time. */
+export type HostAttempt =
+  | { readonly kind: "connecting" }
+  | { readonly kind: "retrying" }
+  | {
+      readonly kind: "waiting";
+      readonly failure: HostFailure;
+      readonly retryAt: number | undefined;
+    };
+
+export interface PendingHost {
+  readonly connection: Connection;
+  readonly hosts: readonly Connection[];
+  readonly attempt: HostAttempt;
+  readonly retry: () => void;
+  readonly disconnect: () => Promise<void>;
   readonly switchTo: (host: Connection) => Promise<void>;
 }
 
@@ -30,6 +54,7 @@ type HostConnectionState =
   | { kind: "loading" }
   | { kind: "setup"; notice?: string }
   | { kind: "recovery"; recovery: HostRecovery }
+  | { kind: "pending"; pending: PendingHost }
   | ({ kind: "connected" } & HostTarget);
 
 export interface HostSession {
@@ -55,13 +80,6 @@ export function useHost(): ConnectedHost {
 
 export function HostProvider({ session, children }: { session: HostSession; children: ReactNode }) {
   const link = useLink(session.client);
-  useMountEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") session.client.retry();
-    });
-
-    return () => subscription.remove();
-  });
   useMountEffect(() => {
     const refused = session.client.refused;
 
@@ -107,7 +125,9 @@ export function useHostConnection() {
         };
 
   async function disconnect() {
-    if (saved !== undefined) await connectionStore.remove(saved);
+    if (saved === undefined) return;
+    await connectionStore.remove(saved);
+    forgetInbox(saved.url);
   }
 
   const host: HostConnectionState =
@@ -119,19 +139,58 @@ export function useHostConnection() {
           ? { kind: "setup" }
           : target !== undefined
             ? { kind: "connected", ...target }
-            : current?.kind === "failed"
-              ? {
-                  kind: "recovery",
-                  recovery: {
-                    connection: saved,
-                    failure: current.failure,
-                    retry: hostVerifier.retry,
-                    disconnect,
-                    others: hosts.filter((other) => other !== saved),
-                    switchTo: connectionStore.select,
-                  },
-                }
-              : { kind: "loading" };
+            : startup(
+                saved,
+                current?.kind === "verifying" || current?.kind === "failed" ? current : undefined,
+              );
+
+  function startup(
+    connection: Connection,
+    check:
+      | { readonly kind: "verifying"; readonly previous: HostFailure | undefined }
+      | {
+          readonly kind: "failed";
+          readonly failure: HostFailure;
+          readonly retryAt: number | undefined;
+        }
+      | undefined,
+  ): HostConnectionState {
+    const failure = check?.kind === "failed" ? check.failure : check?.previous;
+    const others = hosts.filter((other) => other !== connection);
+
+    if (failure === undefined || (transient(failure) && hasSavedInbox(connection.url))) {
+      return {
+        kind: "pending",
+        pending: {
+          connection,
+          hosts,
+          attempt:
+            failure === undefined
+              ? { kind: "connecting" }
+              : check?.kind === "failed"
+                ? { kind: "waiting", failure, retryAt: check.retryAt }
+                : { kind: "retrying" },
+          retry: hostVerifier.retry,
+          disconnect,
+          switchTo: connectionStore.select,
+        },
+      };
+    }
+
+    return {
+      kind: "recovery",
+      recovery: {
+        connection,
+        failure,
+        retryAt: check?.kind === "failed" ? check.retryAt : undefined,
+        retrying: check?.kind === "verifying",
+        retry: hostVerifier.retry,
+        disconnect,
+        others,
+        switchTo: connectionStore.select,
+      },
+    };
+  }
 
   return { host, hosts, disconnect, switchTo: connectionStore.select };
 }

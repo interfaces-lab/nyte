@@ -5,6 +5,7 @@ import Animated, {
   interpolate,
   useAnimatedReaction,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withDelay,
   withSpring,
@@ -50,6 +51,7 @@ export function PhotoHoldMenu({
   card: CardGeometry;
 }) {
   const theme = useTheme();
+  const reduced = useReducedMotion();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { open, anchorX, anchorY } = hold;
   const bandHeight = Math.max(windowHeight - bandTop, 1);
@@ -67,7 +69,11 @@ export function PhotoHoldMenu({
   }));
 
   const iconStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${open.get() * HOLD_MENU.iconRotation}deg` }],
+    transform: [
+      {
+        rotate: `${(reduced ? Math.round(open.get()) : open.get()) * HOLD_MENU.iconRotation}deg`,
+      },
+    ],
   }));
 
   return (
@@ -130,6 +136,7 @@ function PhotoTile({
   card: CardGeometry;
 }) {
   const theme = useTheme();
+  const reduced = useReducedMotion();
   const {
     anchorX,
     anchorY,
@@ -152,6 +159,15 @@ function PhotoTile({
     () => isOpen.get(),
     (current, previous) => {
       if (current === previous || (!current && previous === null)) return;
+
+      if (reduced) {
+        if (current) {
+          lift.set(1);
+          move.set(1);
+        }
+
+        return;
+      }
 
       if (current) {
         lift.set(0);
@@ -207,6 +223,19 @@ function PhotoTile({
     const rotation = (HOLD_MENU.startRotation + index * HOLD_MENU.rotationStep) * (1 - spread);
 
     const trailFade = 1 - HOLD_MENU.trailFade * depth * spreadPeak(move.get());
+
+    if (reduced) {
+      const fade = interpolate(open.get(), [0, 1], [0, 1], Extrapolation.CLAMP);
+
+      return {
+        opacity: dockingIndex.get() === index ? 1 - dockProgress.get() : fade,
+        transform: [
+          { translateX: centerX - size / 2 },
+          { translateY: centerY - size / 2 },
+          { scale },
+        ],
+      };
+    }
 
     if (dockingIndex.get() === index) {
       const docked = dockProgress.get();

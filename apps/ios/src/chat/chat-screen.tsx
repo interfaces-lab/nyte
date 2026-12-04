@@ -113,6 +113,7 @@ export function ChatScreen({
             state={state}
             mark={mark}
             sessionId={sessionId}
+            head={head}
             parent={parent}
             delegateNames={delegateNames}
             subagents={subagents}

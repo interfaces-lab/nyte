@@ -27,6 +27,9 @@ export type AppAction =
   | "markdown.source.toggle"
   | "window.reload"
   | "app.open"
+  | "chat.open"
+  | "file.open"
+  | "url.open"
   | "history.back"
   | "history.forward";
 
@@ -88,6 +91,18 @@ export const APP_ACTIONS = {
       },
       { additionalProperties: false },
     ),
+  },
+  "chat.open": {
+    summary: "Shows the chat `session` in this window.",
+    input: Type.Object({ session: Type.String({ minLength: 1 }) }, { additionalProperties: false }),
+  },
+  "file.open": {
+    summary: "Opens the file at the absolute `path` in the Editor.",
+    input: Type.Object({ path: Type.String({ minLength: 1 }) }, { additionalProperties: false }),
+  },
+  "url.open": {
+    summary: "Opens the http or https `url` where this app opens links.",
+    input: Type.Object({ url: Type.String({ minLength: 1 }) }, { additionalProperties: false }),
   },
   "history.back": { summary: "Steps back through the Editor's history.", input: NOTHING },
   "history.forward": { summary: "Steps forward through the Editor's history.", input: NOTHING },

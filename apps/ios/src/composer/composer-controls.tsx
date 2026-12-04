@@ -3,6 +3,7 @@ import { Pressable } from "react-native";
 import { css, html } from "react-strict-dom";
 import { ContextRow } from "../chat/context-row.tsx";
 import { Glyph } from "../ui/glyph.tsx";
+import { haptic } from "../ui/haptics.ts";
 import { Loader } from "../ui/loader.tsx";
 import { glyphs, layout, states, textStyles, textTones, useTheme } from "../ui/theme.ts";
 import type { SessionTarget } from "./composer-target.ts";
@@ -60,7 +61,10 @@ export function ComposerControls({
             accessibilityState={{ busy: session.stopping, disabled: session.stopping }}
             disabled={session.stopping}
             hitSlop={STOP_SLOP}
-            onPress={session.onStop}
+            onPress={() => {
+              haptic("rigid");
+              session.onStop();
+            }}
           >
             {({ pressed }) =>
               session.stopping ? (

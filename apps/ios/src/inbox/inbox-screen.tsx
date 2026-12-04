@@ -1,4 +1,4 @@
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Stack } from "expo-router/stack";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useRef, useState } from "react";
@@ -22,21 +22,21 @@ import { HostSheets, useScanStart } from "../computers/host-sheets.tsx";
 import type { HostSheet } from "../computers/host-sheets.tsx";
 import { workspaceName } from "../composer/workspace-menu.ts";
 import { useRegistryFolders } from "../composer/workspace-start.tsx";
-import { useWorkLiveActivitySync } from "../activity/live-activity.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { Button } from "../ui/button.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { Glyph } from "../ui/glyph.tsx";
-import { ListFooter, ShowMore } from "../ui/list-parts.tsx";
-import { Lane } from "../ui/row.tsx";
+import { haptic } from "../ui/haptics.ts";
+import { ShowMore } from "../ui/list-parts.tsx";
 import { SessionRowsSkeleton } from "../ui/skeleton.tsx";
 import { layout, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
 import { tickWhileForeground } from "./inbox-clock.ts";
-import { ProjectSection } from "./project-section.tsx";
+import { ProjectList } from "./project-section.tsx";
 import { CommandPalette } from "./command-palette.tsx";
 import type { PaletteCommand } from "./command-palette.tsx";
+import { InboxBanner, useShownStatus } from "./inbox-banner.tsx";
 import { HostMenu } from "./host-menu.tsx";
-import { groupByProject, inProgress, unsettled, needsInput, useSessionList } from "./sessions.ts";
+import { groupByProject, unsettled, useSessionList } from "./sessions.ts";
 import type { ProjectGroup } from "./sessions.ts";
 
 const SEARCH_DEBOUNCE_MS = 250;
@@ -50,7 +50,16 @@ export function InboxScreen() {
   const { client, connection, hosts, switchTo } = useHost();
   const [search, setSearch] = useState("");
   const [searching, setSearching] = useState(false);
-  const [activeOnly, setActiveOnly] = useState(false);
+  const { active } = useLocalSearchParams<{ active?: string }>();
+  const [activeOnly, setActiveOnly] = useState(active === "1");
+  const [linkedActive, setLinkedActive] = useState(active);
+
+  if (active !== linkedActive) {
+    setLinkedActive(active);
+
+    if (active === "1") setActiveOnly(true);
+  }
+
   const [project, setProject] = useState<ProjectGroup["workspace"]>();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const [sheet, setSheet] = useState<HostSheet>();
@@ -62,10 +71,29 @@ export function InboxScreen() {
     (project === undefined || session.workspace === project) &&
     (!activeOnly || unsettled(session));
 
-  const { list, busy, error, updated, refresh, more } = useSessionList(client, search, visible);
   const folders = useRegistryFolders();
-  const [palette, setPalette] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+
+  const {
+    list,
+    busy,
+    status,
+    updatedAt,
+    names: savedNames,
+    refresh,
+    more,
+  } = useSessionList({
+    client,
+    url: connection.url,
+    search,
+    visible,
+    workspaces: folders.kind === "ready" ? folders.all : undefined,
+    now,
+  });
+
+  const shownStatus = useShownStatus(status);
+  const seenAt = shownStatus.kind === "live" ? undefined : (updatedAt ?? now);
+  const [palette, setPalette] = useState(false);
   const restingInset = useHeaderHeight();
   const pull = useSharedValue(0);
 
@@ -82,18 +110,14 @@ export function InboxScreen() {
     (session) => !session.archived,
   );
 
-  useWorkLiveActivitySync(
-    sessions.filter(inProgress),
-    sessions.filter((session) => needsInput(session) && !inProgress(session)),
-  );
-
   useFocusEffect(() => tickWhileForeground({ appState: AppState, tick: () => setNow(Date.now()) }));
 
   useMountEffect(() => () => clearTimeout(searchTimer.current));
 
-  const names = new Map(
-    folders.kind === "ready" ? folders.all.map((row) => [row.id, workspaceName(row)]) : [],
-  );
+  const names: ReadonlyMap<string, string> =
+    folders.kind === "ready"
+      ? new Map(folders.all.map((row) => [row.id, workspaceName(row)]))
+      : (savedNames ?? new Map<string, string>());
 
   const available = new Set(folders.kind === "ready" ? folders.ready.map((row) => row.id) : []);
   const projects = groupByProject(sessions);
@@ -170,6 +194,17 @@ export function InboxScreen() {
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.View>
           <HostMenu
+            connection={connection}
+            hosts={hosts}
+            client={client}
+            warning={
+              shownStatus.kind === "offline"
+                ? "offline"
+                : shownStatus.kind === "live" || shownStatus.kind === "connecting"
+                  ? undefined
+                  : "unreachable"
+            }
+            switchTo={switchTo}
             onScan={() => void scan()}
             onAdd={() => setSheet({ kind: "connect", initial: undefined })}
           />
@@ -271,6 +306,15 @@ export function InboxScreen() {
         onScroll={onScroll}
       >
         <PaletteHint pull={pull} />
+        {list.kind !== "failed" && (
+          <InboxBanner
+            status={shownStatus}
+            host={connection.name}
+            updatedAt={updatedAt}
+            onRetry={refresh}
+            onEdit={() => setSheet({ kind: "edit", connection })}
+          />
+        )}
         {list.kind === "loading" && <SessionRowsSkeleton />}
         {list.kind === "failed" && (
           <Centered>
@@ -325,24 +369,19 @@ export function InboxScreen() {
               )}
             </Centered>
           ) : (
-            <Lane kind="list">
-              {shown.map((group) => (
-                <ProjectSection
-                  key={group.workspace}
-                  name={names.get(group.workspace) ?? "Other"}
-                  sessions={group.sessions}
-                  now={now}
-                  collapsed={collapsed.has(group.workspace)}
-                  onToggle={() => toggle(group.workspace)}
-                />
-              ))}
-            </Lane>
+            <ProjectList
+              groups={shown}
+              names={names}
+              now={now}
+              seenAt={seenAt}
+              open
+              collapsed={collapsed}
+              onToggle={toggle}
+            />
           ))}
         {list.kind === "ready" && list.next !== undefined && (
           <ShowMore busy={busy} onPress={more} />
         )}
-        {error !== undefined && <ListFooter text={error} tone="error" />}
-        {updated !== undefined && <ListFooter text={updated} />}
       </Animated.ScrollView>
       <HostSheets sheet={sheet} onChange={setSheet} />
       <CommandPalette
@@ -371,7 +410,10 @@ function PaletteHint({ pull }: { pull: SharedValue<number> }) {
   useAnimatedReaction(
     () => pull.get() > PALETTE_PULL,
     (next, previous) => {
-      if (next !== previous) scheduleOnRN(setArmed, next);
+      if (next === previous) return;
+      scheduleOnRN(setArmed, next);
+
+      if (next) scheduleOnRN(haptic, "selection");
     },
   );
 

@@ -17,7 +17,7 @@ import {
 import type { SFSymbol } from "expo-symbols";
 import type { HostView } from "@nyte-ai/sdk";
 import type { ClientConnection } from "@nyte-ai/sdk/client";
-import { useHost } from "../computers/host-context.tsx";
+import type { Connection } from "../computers/connection.ts";
 import { layout, textStyles, useTheme } from "../ui/theme.ts";
 
 const COMPUTER: SFSymbol = "desktopcomputer";
@@ -32,19 +32,43 @@ const MAC_MODELS = [
 
 const chipFont = { textStyle: "body", weight: "semibold" } as const;
 
+/** Why the host chip warns: the phone is offline, or the host isn't answering. */
+export type HostWarning = "offline" | "unreachable";
+
 /**
- * The header's host chip: the host's kind of computer and name, opening the host menu.
+ * The header's host chip: the host's kind of computer and name, opening the host menu. While the
+ * Inbox isn't live, its glyph turns to a warning.
  *
  * The bar sizes its glass from the item's first Yoga layout, before SwiftUI has measured
  * anything, so the chip's width comes from a hidden React Native copy of the label. The
  * SwiftUI menu fills that box and draws the visible label.
  */
-export function HostMenu({ onScan, onAdd }: { onScan: () => void; onAdd: () => void }) {
+export function HostMenu({
+  connection,
+  hosts,
+  client,
+  warning,
+  switchTo,
+  onScan,
+  onAdd,
+  onForget,
+}: {
+  connection: Connection;
+  hosts: readonly Connection[];
+  client: ClientConnection | undefined;
+  warning: HostWarning | undefined;
+  switchTo: (host: Connection) => Promise<void>;
+  onScan: () => void;
+  onAdd: () => void;
+  onForget?: () => void;
+}) {
   const theme = useTheme();
-  const { connection, hosts, switchTo } = useHost();
-  const symbol = useHostSymbol();
+  const machine = useHostSymbol(connection, client);
   const { fontScale } = useWindowDimensions();
   const glyphWidth = layout.slot * fontScale;
+  const symbol = warning === undefined ? machine : WARNINGS[warning];
+  const state =
+    warning === "offline" ? ", offline" : warning === undefined ? "" : ", not connected";
 
   return (
     <html.div style={styles.chip}>
@@ -67,7 +91,7 @@ export function HostMenu({ onScan, onAdd }: { onScan: () => void; onAdd: () => v
                 systemName={symbol}
                 modifiers={[
                   font(chipFont),
-                  foregroundStyle(theme.label),
+                  foregroundStyle(warning === undefined ? theme.label : theme.retrying),
                   frame({ width: glyphWidth }),
                 ]}
               />
@@ -78,7 +102,7 @@ export function HostMenu({ onScan, onAdd }: { onScan: () => void; onAdd: () => v
           }
           modifiers={[
             buttonStyle("plain"),
-            accessibilityLabel(`Host ${connection.name}, switch host`),
+            accessibilityLabel(`Host ${connection.name}${state}, switch host`),
           ]}
         >
           <Section title="Hosts">
@@ -97,19 +121,34 @@ export function HostMenu({ onScan, onAdd }: { onScan: () => void; onAdd: () => v
             <Button label="Scan Pairing Code" systemImage="qrcode.viewfinder" onPress={onScan} />
             <Button label="Add Host" systemImage="plus" onPress={onAdd} />
           </Section>
+          {onForget === undefined ? null : (
+            <Section>
+              <Button
+                label="Forget This Host"
+                systemImage="trash"
+                // oxlint-disable-next-line jsx-a11y/aria-role -- a SwiftUI ButtonRole, not an ARIA role
+                role="destructive"
+                onPress={onForget}
+              />
+            </Section>
+          )}
         </Menu>
       </Host>
     </html.div>
   );
 }
 
-function useHostSymbol(): SFSymbol {
-  const { client, connection } = useHost();
+const WARNINGS = {
+  offline: "wifi.slash",
+  unreachable: "exclamationmark.triangle.fill",
+} as const satisfies Record<HostWarning, SFSymbol>;
 
+function useHostSymbol(connection: Connection, client: ClientConnection | undefined): SFSymbol {
   const described = useQuery({
     queryKey: ["host-machine", connection.url],
     staleTime: Infinity,
-    queryFn: () => describeMachine(client),
+    enabled: client !== undefined,
+    queryFn: () => (client === undefined ? COMPUTER : describeMachine(client)),
   });
 
   return described.data ?? COMPUTER;

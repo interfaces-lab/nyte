@@ -1,16 +1,10 @@
 import { useState } from "react";
-import { ScrollView, Text } from "react-native";
-import { Host, RNHostView } from "@expo/ui";
-import { BottomSheet, Group } from "@expo/ui/swift-ui";
-import {
-  presentationBackground,
-  presentationDetents,
-  presentationDragIndicator,
-} from "@expo/ui/swift-ui/modifiers";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { Text } from "react-native";
+import { router } from "expo-router";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { LegendList } from "@legendapp/list/react-native";
 import { css, html } from "react-strict-dom";
-import type { SessionId, ToolClass, ToolOutcome } from "@nyte-ai/sdk";
+import type { HeadName, SessionId, ToolClass, ToolOutcome } from "@nyte-ai/sdk";
 import {
   condensedCommand,
   toolNoun,
@@ -20,15 +14,22 @@ import {
   toolVerbs,
 } from "@nyte-ai/plugin/client/presentation";
 import type { ToolTense, ToolTone } from "@nyte-ai/plugin/client/presentation";
+import { useHost } from "../computers/host-context.tsx";
+import { useChat, useSessions } from "../computers/live.ts";
 import { DiffStat } from "../ui/badge.tsx";
+import { Button } from "../ui/button.tsx";
+import { EmptyState } from "../ui/empty-state.tsx";
 import { Glyph, StateGlyph } from "../ui/glyph.tsx";
 import type { State } from "../ui/glyph.tsx";
 import { Gutter } from "../ui/layout.tsx";
+import { Loader } from "../ui/loader.tsx";
 import { Accessory, Lane, Row } from "../ui/row.tsx";
 import { SheetHeader } from "../ui/sheet.tsx";
 import {
   cardParts,
+  glyphs,
   radii,
+  rowHeights,
   space,
   textStyles,
   textTones,
@@ -36,25 +37,17 @@ import {
   typeScale,
   useTheme,
 } from "../ui/theme.ts";
-import { delegateName } from "./delegate-names.ts";
+import { delegateName, indexDelegateNames } from "./delegate-names.ts";
 import { Markdown } from "./markdown.tsx";
-import type { ActivityPart, ChatRow } from "./transcript-rows.ts";
+import { conversationRows } from "./transcript-rows.ts";
+import type { ActivityPart } from "./transcript-rows.ts";
 import { useWholeToolState } from "./use-whole-tool-state.ts";
 
-export function useActivitySheet(rows: readonly ChatRow[]) {
-  const [selected, setSelected] = useState<Extract<ChatRow, { kind: "activity" }>>();
-  const [open, setOpen] = useState(false);
-  const current = rows.find((row) => row.kind === "activity" && row.id === selected?.id);
+const OUTPUT_LINES = 40;
 
-  if (open && current?.kind === "activity" && current !== selected) setSelected(current);
+const BLOCK_CHARACTERS = 4000;
 
-  const openActivity = (row: Extract<ChatRow, { kind: "activity" }>) => {
-    setSelected(row);
-    setOpen(true);
-  };
-
-  return { open, parts: selected?.parts ?? [], openActivity, close: () => setOpen(false) };
-}
+const OVERLONG_BLOCK = new RegExp(String.raw`[\s\S]{1,${String(BLOCK_CHARACTERS)}}`, "gu");
 
 function activityTitle(
   toolClass: ToolClass,
@@ -200,27 +193,68 @@ function ActivityIcon({ tone }: { tone: ToolTone }) {
   return <StateGlyph state={toneStates[tone]} size="activity" />;
 }
 
-function Output({ command, text }: { command: string | undefined; text: string | undefined }) {
+function outputBlocks(text: string): { blocks: string[]; lines: number } {
+  const lines = text.split("\n");
+
+  const blocks = Array.from({ length: Math.ceil(lines.length / OUTPUT_LINES) }, (_, index) =>
+    lines.slice(index * OUTPUT_LINES, (index + 1) * OUTPUT_LINES).join("\n"),
+  ).flatMap((block) =>
+    block.length <= BLOCK_CHARACTERS ? [block] : (block.match(OVERLONG_BLOCK) ?? []),
+  );
+
+  return { blocks, lines: lines.length };
+}
+
+function Output({
+  command,
+  text,
+  tail,
+  whole,
+  onShowAll,
+}: {
+  command: string | undefined;
+  text: string | undefined;
+  tail: boolean;
+  whole: boolean;
+  onShowAll: () => void;
+}) {
   const theme = useTheme();
+  const script = command === undefined ? [] : outputBlocks(`$ ${command}`).blocks;
+  const output = text === undefined ? { blocks: [], lines: 0 } : outputBlocks(text);
+  const cutOutput = !whole && output.blocks.length > 1;
+  const cut = cutOutput || (!whole && script.length > 1);
+  const textStyle = { ...typeScale.code, fontWeight: "400" as const, color: theme.label };
+
+  const shown = cutOutput
+    ? tail
+      ? output.blocks.slice(-1)
+      : output.blocks.slice(0, 1)
+    : output.blocks;
 
   return (
     <html.div style={styles.output}>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator
-        contentContainerStyle={{
-          paddingVertical: cardParts.insetBlock,
-          paddingHorizontal: space.slot,
-        }}
-      >
-        <Text selectable style={{ ...typeScale.code, fontWeight: "400", color: theme.label }}>
-          {command === undefined ? null : (
-            <Text style={{ color: theme.secondaryLabel }}>{`$ ${command}`}</Text>
-          )}
-          {command !== undefined && text !== undefined ? "\n" : null}
-          {text}
+      {(whole ? script : script.slice(0, 1)).map((block, index) => (
+        <Text key={index} selectable style={{ ...textStyle, color: theme.secondaryLabel }}>
+          {block}
         </Text>
-      </ScrollView>
+      ))}
+      {shown.map((block, index) => (
+        <Text key={index} selectable style={textStyle}>
+          {block}
+        </Text>
+      ))}
+      {cut ? (
+        <html.div style={styles.more}>
+          <Button
+            label={
+              cutOutput && output.lines > 1 ? `Show all ${String(output.lines)} lines` : "Show all"
+            }
+            variant="secondary"
+            size="compact"
+            onPress={onShowAll}
+          />
+        </html.div>
+      ) : null}
     </html.div>
   );
 }
@@ -291,21 +325,26 @@ type Destination = { kind: "file"; path: string } | { kind: "session"; id: Sessi
 function ActivityItem({
   part,
   session,
-  open,
   last,
   delegateNames,
+  outputRevealed,
+  whole,
   onOpen,
+  onToggleOutput,
+  onShowAll,
 }: {
   part: ActivityPart;
   session: SessionId;
-  open: boolean;
   last: boolean;
   delegateNames: ReadonlyMap<SessionId, string>;
+  outputRevealed: boolean;
+  whole: boolean;
   onOpen: (destination: Destination) => void;
+  onToggleOutput: () => void;
+  onShowAll: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const state = activityState(part, delegateNames);
-  const tool = useWholeToolState(session, part.kind === "tool" ? part : undefined, open);
+  const tool = useWholeToolState(session, part.kind === "tool" ? part : undefined);
   const status = part.kind === "tool" ? toolStatus(part) : undefined;
   const progress = tool?.phase === "running" ? tool.progress?.text : undefined;
   const settled = tool?.phase === "settled" ? readOutput(tool.outcome) : undefined;
@@ -333,7 +372,7 @@ function ActivityItem({
     state.tone === "attention";
 
   const hidden = output !== undefined && !shownOutput && destination === undefined;
-  const revealed = output !== undefined && (shownOutput || (hidden && expanded));
+  const revealed = output !== undefined && (shownOutput || (hidden && outputRevealed));
   const shownProgress = progress === undefined || progress === "" ? undefined : progress;
   const terminal = shell !== undefined || shownProgress !== undefined || (revealed && !prose);
 
@@ -346,9 +385,14 @@ function ActivityItem({
           <Output
             command={shell?.command}
             text={shownProgress ?? (revealed && !prose ? output : undefined)}
+            tail={shownProgress !== undefined}
+            whole={whole}
+            onShowAll={onShowAll}
           />
         ) : null}
-        {revealed && prose ? <Markdown text={output} /> : null}
+        {revealed && prose ? (
+          <ProseOutput text={output} whole={whole} onShowAll={onShowAll} />
+        ) : null}
       </>
     );
 
@@ -412,8 +456,8 @@ function ActivityItem({
       ) : hidden ? (
         <Row
           {...common}
-          label={`${state.title}. ${expanded ? "Hide output" : "Show output"}`}
-          onPress={() => setExpanded(!expanded)}
+          label={`${state.title}. ${outputRevealed ? "Hide output" : "Show output"}`}
+          onPress={onToggleOutput}
         />
       ) : (
         <Row {...common} label={state.title} />
@@ -427,86 +471,111 @@ function ActivityItem({
   );
 }
 
-export function ToolActivitySheet({
-  open,
-  session,
-  parts,
-  delegateNames,
-  onClose,
-  onOpenFile,
-  onOpenSession,
+function ProseOutput({
+  text,
+  whole,
+  onShowAll,
 }: {
-  open: boolean;
-  session: SessionId;
-  parts: readonly ActivityPart[];
-  delegateNames: ReadonlyMap<SessionId, string>;
-  onClose: () => void;
-  onOpenFile: (path: string) => void;
-  onOpenSession: (session: SessionId) => void;
+  text: string;
+  whole: boolean;
+  onShowAll: () => void;
 }) {
-  const theme = useTheme();
-  const [pending, setPending] = useState<Destination>();
+  const output = outputBlocks(text);
+  const cut = !whole && output.blocks.length > 1;
 
   return (
-    <Host style={{ position: "absolute" }} pointerEvents="none">
-      <BottomSheet
-        isPresented={open}
-        onIsPresentedChange={(presented) => {
-          if (!presented) onClose();
-        }}
-        onDismiss={() => {
-          if (pending === undefined) return;
-          setPending(undefined);
+    <>
+      <Markdown text={cut ? (output.blocks[0] ?? "") : text} />
+      {cut ? (
+        <html.div style={styles.more}>
+          <Button label="Show all" variant="secondary" size="compact" onPress={onShowAll} />
+        </html.div>
+      ) : null}
+    </>
+  );
+}
 
-          if (pending.kind === "file") onOpenFile(pending.path);
-          else onOpenSession(pending.id);
-        }}
-      >
-        <Group
-          modifiers={[
-            presentationDetents(["large"]),
-            presentationDragIndicator("visible"),
-            presentationBackground(theme.elevated),
-          ]}
-        >
-          <RNHostView>
-            <SafeAreaProvider>
-              <SafeAreaView edges={["bottom"]} style={{ flex: 1, backgroundColor: theme.elevated }}>
-                <SheetHeader title="Activity" onClose={onClose} closeLabel="Close activity" />
-                <Lane kind="sheet">
-                  <LegendList
-                    data={parts}
-                    extraData={open}
-                    keyExtractor={(part) => part.id}
-                    getItemType={(part) => part.kind}
-                    estimatedItemSize={56}
-                    recycleItems={false}
-                    style={{ flex: 1 }}
-                    contentContainerStyle={{
-                      paddingTop: space.control,
-                      paddingBottom: space.turn,
-                    }}
-                    renderItem={({ item, index }) => (
-                      <ActivityItem
-                        part={item}
-                        session={session}
-                        open={open}
-                        last={index === parts.length - 1}
-                        delegateNames={delegateNames}
-                        onOpen={(destination) => {
-                          setPending(destination);
-                          onClose();
-                        }}
-                      />
-                    )}
-                  />
-                </Lane>
-              </SafeAreaView>
-            </SafeAreaProvider>
-          </RNHostView>
-        </Group>
-      </BottomSheet>
-    </Host>
+function toggled(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  return ids.has(id) ? new Set([...ids].filter((known) => known !== id)) : new Set([...ids, id]);
+}
+
+/** The Activity sheet for one run: `run` is the activity row's id in the chat's transcript. */
+export function ToolActivitySheet({
+  sessionId,
+  run,
+  head,
+}: {
+  sessionId: SessionId;
+  run: string | undefined;
+  head: HeadName | undefined;
+}) {
+  const theme = useTheme();
+  const { client } = useHost();
+  const view = useChat(client, sessionId, head)?.view;
+
+  const children = useSessions(client, {
+    parents: { kind: "children", session: sessionId },
+  })?.sessions;
+
+  const delegateNames = indexDelegateNames(children ?? []);
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
+  const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
+
+  const activity =
+    view === undefined
+      ? undefined
+      : conversationRows(view).find((row) => row.kind === "activity" && row.id === run);
+
+  const parts = activity?.kind === "activity" ? activity.parts : [];
+
+  const open = (destination: Destination) => {
+    router.back();
+    router.push(
+      destination.kind === "file"
+        ? `/changes/${sessionId}?path=${encodeURIComponent(destination.path)}`
+        : `/chat/${destination.id}`,
+    );
+  };
+
+  return (
+    <SafeAreaView edges={["bottom"]} style={{ flex: 1 }}>
+      <SheetHeader title="Activity" onClose={() => router.back()} closeLabel="Close activity" />
+      {parts.length > 0 ? (
+        <Lane kind="sheet">
+          <LegendList
+            data={parts}
+            extraData={[revealed, whole, delegateNames]}
+            keyExtractor={(part) => part.id}
+            getItemType={(part) => part.kind}
+            estimatedItemSize={rowHeights.detail}
+            recycleItems={false}
+            style={{ flex: 1 }}
+            contentContainerStyle={{ paddingTop: space.control, paddingBottom: space.turn }}
+            renderItem={({ item, index }) => (
+              <ActivityItem
+                part={item}
+                session={sessionId}
+                last={index === parts.length - 1}
+                delegateNames={delegateNames}
+                outputRevealed={revealed.has(item.id)}
+                whole={whole.has(item.id)}
+                onOpen={open}
+                onToggleOutput={() => setRevealed(toggled(revealed, item.id))}
+                onShowAll={() => setWhole(new Set([...whole, item.id]))}
+              />
+            )}
+          />
+        </Lane>
+      ) : view === undefined ? (
+        <html.div style={styles.centered}>
+          <Loader size={glyphs.row} color={theme.secondaryLabel} />
+        </html.div>
+      ) : (
+        <html.div style={styles.centered}>
+          <EmptyState title="No activity" description="This run is no longer in the chat." />
+        </html.div>
+      )}
+    </SafeAreaView>
   );
 }
 
@@ -520,9 +589,21 @@ const styles = css.create({
     paddingBottom: space.slot,
   },
   output: {
+    display: "flex",
+    flexDirection: "column",
+    paddingBlock: cardParts.insetBlock,
+    paddingInline: space.slot,
     borderRadius: radii.code,
     borderCurve: "continuous",
     backgroundColor: tokens.opaqueCard,
     overflow: "hidden",
+  },
+  more: { display: "flex", flexDirection: "row", paddingTop: space.control },
+  centered: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    justifyContent: "center",
+    alignItems: "center",
   },
 });

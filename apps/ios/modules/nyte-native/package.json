@@ -1,0 +1,6 @@
+{
+  "name": "nyte-native",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Native haptics and hardware keyboard commands for Nyte."
+}

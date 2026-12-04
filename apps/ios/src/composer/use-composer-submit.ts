@@ -12,6 +12,7 @@ import type { CommandLine } from "./completions.ts";
 import type { ComposerTarget, SessionTarget } from "./composer-target.ts";
 import { useChatScope } from "./drafts.ts";
 import { returnedDraft } from "../answers/send-answer.ts";
+import { haptic } from "../ui/haptics.ts";
 import type { ThinkingLevel } from "./thinking.ts";
 import { readPendingStart, recordStart, removeStart, startText } from "./workspace-start.ts";
 import type { PendingStart } from "./workspace-start.ts";
@@ -98,6 +99,7 @@ export function useComposerSubmit({
       case "unknown":
         return "unknown";
       case "failed":
+        haptic("error");
         reportError(outcome.message);
 
         return "failed";
@@ -129,11 +131,19 @@ export function useComposerSubmit({
 
     const outcome = await session.onSend(content, session.running ? delivery : undefined);
 
+    if (outcome.kind === "failed") haptic("error");
+
     if (outcome.kind !== "taken") return;
     clearSubmitted(submitted, submittedImages);
     void outcome.answer.then((answer) => {
-      if (answer.kind === "refused") restoreSubmitted(submitted, submittedImages);
-      else attachments.release(submittedImages);
+      if (answer.kind !== "refused") {
+        attachments.release(submittedImages);
+
+        return;
+      }
+
+      haptic("error");
+      restoreSubmitted(submitted, submittedImages);
     });
   };
 
@@ -180,7 +190,9 @@ export function useComposerSubmit({
     clearSubmitted(submitted, submittedImages);
     attachments.release(submittedImages);
     void startSender.send(recorded.pending.input, true).then((failure) => {
-      if (failure !== undefined) reportError(failure);
+      if (failure === undefined) return;
+      haptic("error");
+      reportError(failure);
     });
   };
 
@@ -200,6 +212,7 @@ export function useComposerSubmit({
     const line = images.length === 0 ? parseCommandLine(draft, commands) : undefined;
     setNotice(undefined);
     reportError(undefined);
+    haptic(target.kind === "session" && target.running ? "medium" : "light");
 
     const submission =
       target.kind === "session"
@@ -207,7 +220,10 @@ export function useComposerSubmit({
         : startConversation(submitted, submittedImages, content);
 
     void submission
-      .catch((cause: unknown) => reportError(describeHostError(cause, newerHost)))
+      .catch((cause: unknown) => {
+        haptic("error");
+        reportError(describeHostError(cause, newerHost));
+      })
       .finally(() => {
         submissionActive.current = false;
         setStarting(false);

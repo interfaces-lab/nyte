@@ -10,10 +10,15 @@ import { classifyConnectFailure } from "./connect-copy.ts";
 import type { ConnectFailure } from "./connect-copy.ts";
 import { createConnectionStore } from "./connection-store.ts";
 import { nativeSocket } from "./live.ts";
+import { network } from "./network.ts";
 
 const STORAGE_KEY = "nyte.host";
 
 const RESUME_TIMEOUT_MS = 10_000;
+
+const RETRY_BASE_MS = 1000;
+
+const RETRY_MAX_MS = 30_000;
 
 const TAILNET_REFUSED = 403;
 
@@ -141,19 +146,33 @@ export async function connectHost(input: {
   return { kind: "connected" };
 }
 
+type HostFailure = Exclude<ConnectFailure, { kind: "cancelled" }>;
+
 type HostCheck =
   | { readonly kind: "idle" }
-  | { readonly kind: "verifying"; readonly saved: Connection }
+  | {
+      readonly kind: "verifying";
+      readonly saved: Connection;
+      readonly previous: HostFailure | undefined;
+    }
   | { readonly kind: "verified"; readonly saved: Connection; readonly host: VerifiedHost }
   | {
       readonly kind: "failed";
       readonly saved: Connection;
-      readonly failure: Exclude<ConnectFailure, { kind: "cancelled" }>;
+      readonly failure: HostFailure;
+      readonly retryAt: number | undefined;
     };
+
+/** A failure that may clear on its own, so the verifier tries again without being asked. */
+export function transient(failure: HostFailure): boolean {
+  return failure.kind === "silent" || failure.kind === "unexpected";
+}
 
 function createHostVerifier() {
   let check: HostCheck = { kind: "idle" };
   let running: AbortController | undefined;
+  let failures = 0;
+  let again: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
 
   const publish = (next: HostCheck) => {
@@ -171,9 +190,19 @@ function createHostVerifier() {
   const start = (saved: Connection) => {
     running?.abort();
     running = undefined;
+    clearTimeout(again);
+    const previous =
+      check.kind === "idle" || check.saved !== saved
+        ? undefined
+        : check.kind === "failed"
+          ? check.failure
+          : check.kind === "verifying"
+            ? check.previous
+            : undefined;
     const cached = verified.get(saved);
 
     if (cached !== undefined) {
+      failures = 0;
       publish({ kind: "verified", saved, host: cached });
 
       return;
@@ -182,7 +211,7 @@ function createHostVerifier() {
     const controller = new AbortController();
     running = controller;
     const timer = setTimeout(() => controller.abort(), RESUME_TIMEOUT_MS);
-    publish({ kind: "verifying", saved });
+    publish({ kind: "verifying", saved, previous });
 
     void verifyHost({ saved, signal: controller.signal })
       .catch((cause: unknown) => ({
@@ -199,21 +228,47 @@ function createHostVerifier() {
         }
 
         running = undefined;
-        const timedOut = controller.signal.aborted || result.kind === "cancelled";
 
-        if (timedOut && result.kind === "verified") closeHost(result.host);
-        publish(
-          timedOut
-            ? {
-                kind: "failed",
-                saved,
-                failure: { kind: "silent", address: displayAddress(saved) },
-              }
-            : result.kind === "verified"
-              ? { kind: "verified", saved, host: result.host }
-              : { kind: "failed", saved, failure: result },
-        );
+        if (controller.signal.aborted && result.kind === "verified") closeHost(result.host);
+
+        if (controller.signal.aborted || result.kind === "cancelled") {
+          fail(saved, { kind: "silent", address: displayAddress(saved) });
+
+          return;
+        }
+
+        if (result.kind === "verified") {
+          failures = 0;
+          publish({ kind: "verified", saved, host: result.host });
+
+          return;
+        }
+
+        fail(saved, result);
       });
+  };
+
+  const fail = (saved: Connection, failure: HostFailure) => {
+    publish({ kind: "failed", saved, failure, retryAt: schedule(saved, failure) });
+  };
+
+  const schedule = (saved: Connection, failure: HostFailure): number | undefined => {
+    if (!transient(failure) || network.snapshot().kind === "offline") return undefined;
+    const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** failures);
+    failures += 1;
+    again = setTimeout(() => {
+      if (check.kind !== "failed" || check.saved !== saved) return;
+
+      if (network.snapshot().kind === "offline") {
+        publish({ ...check, retryAt: undefined });
+
+        return;
+      }
+
+      start(saved);
+    }, delay);
+
+    return Date.now() + delay;
   };
 
   const sync = () => {
@@ -221,6 +276,7 @@ function createHostVerifier() {
     const saved = snapshot.kind === "saved" ? snapshot.saved : undefined;
 
     if (check.kind !== "idle" && check.saved === saved) return;
+    failures = 0;
 
     if (saved !== undefined) {
       start(saved);
@@ -230,11 +286,25 @@ function createHostVerifier() {
 
     running?.abort();
     running = undefined;
+    clearTimeout(again);
 
     if (check.kind !== "idle") publish({ kind: "idle" });
   };
 
   connectionStore.subscribe(sync);
+
+  network.onWake((wake) => {
+    if (check.kind === "verified") {
+      check.host.connection.retry();
+
+      return;
+    }
+
+    if (check.kind === "failed" || (check.kind === "verifying" && wake === "path")) {
+      failures = 0;
+      start(check.saved);
+    }
+  });
 
   return {
     getSnapshot: () => check,
@@ -244,7 +314,9 @@ function createHostVerifier() {
       return () => listeners.delete(listener);
     },
     retry: () => {
-      if (check.kind === "failed") start(check.saved);
+      if (check.kind !== "failed") return;
+      failures = 0;
+      start(check.saved);
     },
   };
 }

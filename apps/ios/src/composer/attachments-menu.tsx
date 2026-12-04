@@ -30,6 +30,7 @@ import {
 } from "react-native-vision-camera";
 import { prepareImage } from "../media/attachments.ts";
 import type { StagedImage } from "../media/attachments.ts";
+import { canPickFiles, pickImageFiles } from "../media/files-picker.ts";
 import type { RecentPhoto } from "../media/recent-photos.ts";
 import { css, html } from "react-strict-dom";
 import {
@@ -58,16 +59,26 @@ import { Bar, Gutter } from "../ui/layout.tsx";
 import { Lane, Row } from "../ui/row.tsx";
 import { Loader } from "../ui/loader.tsx";
 
-const MENU_ITEMS = [
-  { label: "Camera", symbol: "camera.fill", mode: "camera" },
-  { label: "Photos", symbol: "photo.on.rectangle.angled.fill", mode: "photos" },
-] as const;
+const MENU_ITEMS = (
+  [
+    { label: "Camera", symbol: "camera.fill", mode: "camera" },
+    { label: "Photos", symbol: "photo.on.rectangle.angled.fill", mode: "photos" },
+    { label: "Files", symbol: "folder.fill", mode: "files" },
+  ] as const
+).filter((item) => item.mode !== "files" || canPickFiles);
 
 type ExtendMode = "camera" | "photos";
 
+type HandoffAction = ExtendMode | "manage" | "files";
+
 type PermissionHandoff =
   | { kind: "idle" }
-  | { kind: "presenting" | "dismissing"; action: ExtendMode | "manage" };
+  | { kind: "presenting" | "dismissing"; action: HandoffAction };
+
+type FilesOutcome =
+  | { kind: "cancelled" }
+  | { kind: "picked"; uris: readonly string[] }
+  | { kind: "failed" };
 
 async function prepareMode(
   mode: ExtendMode,
@@ -84,6 +95,13 @@ async function prepareMode(
   } catch {
     return "failed";
   }
+}
+
+function pickFiles(limit: number): Promise<FilesOutcome> {
+  return pickImageFiles(limit).then(
+    (uris) => (uris.length === 0 ? { kind: "cancelled" } : { kind: "picked", uris }),
+    () => ({ kind: "failed" }),
+  );
 }
 
 /**
@@ -118,8 +136,9 @@ export function AttachmentsMenu({
   const [handoff, setHandoff] = useState<PermissionHandoff>({ kind: "idle" });
   const permissionRunning = useRef(false);
   const pendingPanel = useRef<ExtendMode | undefined>(undefined);
+  const filesOutcome = useRef<FilesOutcome>({ kind: "cancelled" });
   const [mode, setMode] = useState<ExtendMode>("photos");
-  const [requesting, setRequesting] = useState<ExtendMode | "manage">();
+  const [requesting, setRequesting] = useState<HandoffAction>();
   const [notice, setNotice] = useState<string>();
   const { hasPermission, canRequestPermission, requestPermission } = useCameraPermission();
   const cameraDevice = useCameraDevice("back");
@@ -186,6 +205,26 @@ export function AttachmentsMenu({
     setHandoff({ kind: "presenting", action: "manage" });
   };
 
+  const openFiles = () => {
+    if (blocked) return;
+    setRequesting("files");
+    setNotice(undefined);
+    filesOutcome.current = { kind: "cancelled" };
+    attachments.cover(false);
+    setHandoff({ kind: "presenting", action: "files" });
+  };
+
+  const finishFiles = () => {
+    const outcome = filesOutcome.current;
+    filesOutcome.current = { kind: "cancelled" };
+
+    if (outcome.kind === "cancelled") return;
+    attachments.close();
+
+    if (outcome.kind === "failed") attachments.reportError("Couldn't open Files.");
+    else if (outcome.uris.length > 0) attachments.attachFiles(outcome.uris);
+  };
+
   const requestNativePermission = async () => {
     if (handoff.kind !== "presenting" || permissionRunning.current) return;
     permissionRunning.current = true;
@@ -195,7 +234,8 @@ export function AttachmentsMenu({
       if (action === "photos") await attachments.requestPhotos();
       else if (action === "camera") {
         if (canRequestPermission) await requestPermission();
-      } else await attachments.manageAccess();
+      } else if (action === "files") filesOutcome.current = await pickFiles(remaining);
+      else await attachments.manageAccess();
     } catch {
       setNotice(action === "camera" ? "Couldn't open camera" : "Couldn't load photos");
     }
@@ -261,6 +301,8 @@ export function AttachmentsMenu({
             handoff.action === "camera" || handoff.action === "photos" ? handoff.action : undefined;
           setRequesting(undefined);
           setHandoff({ kind: "idle" });
+
+          if (handoff.action === "files") finishFiles();
         }}
       >
         <View style={styles.fullScreen} />
@@ -308,7 +350,9 @@ export function AttachmentsMenu({
                       item={item}
                       progress={progress}
                       busy={requesting === item.mode}
-                      onPress={() => void expandTo(item.mode)}
+                      onPress={() =>
+                        item.mode === "files" ? openFiles() : void expandTo(item.mode)
+                      }
                     />
                   ))}
                 </Lane>

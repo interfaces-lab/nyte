@@ -14,7 +14,8 @@ const VARIANTS = {
 } as const;
 
 function appVersion(release: string | undefined): { version: string; buildNumber?: string } {
-  const match = release === undefined ? null : /^(\d+\.\d+\.\d+)(?:-nightly\.(\d+)\.(\d+))?$/u.exec(release);
+  const match =
+    release === undefined ? null : /^(\d+\.\d+\.\d+)(?:-nightly\.(\d+)\.(\d+))?$/u.exec(release);
 
   if (match === null) return { version };
 
@@ -83,6 +84,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           enablePushNotifications: true,
         },
       ],
+      "./plugins/with-app-intents.cjs",
       ["./plugins/with-aps-environment.cjs", { environment: apsEnvironment(variantName) }],
     ],
   };

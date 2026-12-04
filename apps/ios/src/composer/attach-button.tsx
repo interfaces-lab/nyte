@@ -4,6 +4,7 @@ import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   cubicBezier,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
@@ -12,6 +13,8 @@ import { scheduleOnRN } from "react-native-worklets";
 import type { RecentPhoto } from "../media/recent-photos.ts";
 import { GlassSurface } from "../ui/glass.tsx";
 import { Glyph } from "../ui/glyph.tsx";
+import { haptic } from "../ui/haptics.ts";
+import { crossfade } from "../ui/motion.ts";
 import { layout, radii, useTheme } from "../ui/theme.ts";
 import { COMPOSER, cardTop } from "./composer-geometry.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
@@ -49,6 +52,7 @@ export function AttachButton({
   onDocked: (token: number) => void;
 }) {
   const theme = useTheme();
+  const reduced = useReducedMotion();
   const { width: windowWidth } = useWindowDimensions();
   const [mounted, setMounted] = useState(false);
   const [docking, setDocking] = useState(false);
@@ -99,7 +103,14 @@ export function AttachButton({
   };
 
   const docked = (token: number) => {
-    if (token >= 0) onDocked(token);
+    if (token < 0) return;
+    haptic("light");
+    onDocked(token);
+  };
+
+  const press = () => {
+    if (!expanded) haptic("selection");
+    onPress();
   };
 
   const closeTray = () => {
@@ -107,13 +118,13 @@ export function AttachButton({
 
     isOpen.set(false);
     hovered.set(-1);
-    open.set(
-      withSpring(0, HOLD_MOTION.close, (finished) => {
-        "worklet";
+    const closed = (finished?: boolean) => {
+      "worklet";
 
-        if (finished && !isTouching.get()) scheduleOnRN(setMounted, false);
-      }),
-    );
+      if (finished === true && !isTouching.get()) scheduleOnRN(setMounted, false);
+    };
+
+    open.set(reduced ? withTiming(0, crossfade, closed) : withSpring(0, HOLD_MOTION.close, closed));
   };
 
   const holdGesture = Gesture.Pan()
@@ -133,7 +144,8 @@ export function AttachButton({
     })
     .onStart(() => {
       isOpen.set(true);
-      open.set(withSpring(1, HOLD_MOTION.open));
+      open.set(reduced ? withTiming(1, crossfade) : withSpring(1, HOLD_MOTION.open));
+      scheduleOnRN(haptic, "medium");
     })
     .onUpdate((event) => {
       const tray = trayMetrics(count, windowWidth, trayBottom.get());
@@ -149,7 +161,7 @@ export function AttachButton({
         dockingIndex.set(selected);
         dockSlot.set(slot);
         dockProgress.set(
-          withTiming(1, HOLD_MOTION.dock, () => {
+          withTiming(1, reduced ? crossfade : HOLD_MOTION.dock, () => {
             "worklet";
 
             scheduleOnRN(docked, pickToken.get());
@@ -164,12 +176,16 @@ export function AttachButton({
     .enabled(!disabled)
     .maxDuration(canHold ? HOLD_MENU.holdMs + 220 : 60_000)
     .onEnd((_event, success) => {
-      if (success) scheduleOnRN(onPress);
+      if (success) scheduleOnRN(press);
     });
 
   const iconStyle = useAnimatedStyle(() => ({
     opacity: open.get() > HOLD_MENU.settled ? 0 : 1,
-    transform: [{ rotate: `${open.get() * HOLD_MENU.iconRotation}deg` }],
+    transform: [
+      {
+        rotate: `${(reduced ? Math.round(open.get()) : open.get()) * HOLD_MENU.iconRotation}deg`,
+      },
+    ],
   }));
 
   const icon = (
@@ -179,7 +195,7 @@ export function AttachButton({
         {
           transform: [{ rotate: `${expanded ? HOLD_MENU.iconRotation : 0}deg` }],
           transitionProperty: "transform",
-          transitionDuration: TURN.duration,
+          transitionDuration: reduced ? 0 : TURN.duration,
           transitionTimingFunction: TURN.easing,
         },
       ]}
@@ -199,7 +215,7 @@ export function AttachButton({
           accessibilityLabel="Add attachment"
           accessibilityHint={canHold ? "Hold to pick a recent photo" : undefined}
           accessibilityState={{ disabled, expanded }}
-          onAccessibilityTap={disabled ? undefined : onPress}
+          onAccessibilityTap={disabled ? undefined : press}
           style={frame.target}
         >
           {muted ? (

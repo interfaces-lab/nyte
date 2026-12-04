@@ -14,6 +14,7 @@ import type { SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
 import { css, html } from "react-strict-dom";
+import { crossfade } from "./motion.ts";
 import { glyphs, layout, radii, textStyles, tokens, useTheme } from "./theme.ts";
 
 interface ToastItem {
@@ -88,7 +89,7 @@ function ToastCard({ item }: { item: ToastItem }) {
 
   useMountEffect(() => {
     offset.set(withSpring(0, { damping: 24, stiffness: 260, mass: 0.9 }));
-    opacity.set(withTiming(1, { duration: 160 }));
+    opacity.set(withTiming(1, { ...crossfade, duration: 160 }));
     const timer = setTimeout(() => dismiss(item.id), DURATION_MS);
 
     return () => clearTimeout(timer);
@@ -164,12 +165,11 @@ function ToastExit(props: {
   useMountEffect(() => {
     const id = props.id;
 
-    props.opacity.set(withTiming(0, { duration: EXIT_MS }));
-    props.offset.set(
-      withTiming(props.reduceMotion ? 0 : ENTER_OFFSET / 2, { duration: EXIT_MS }, () =>
-        runOnJS(remove)(id),
-      ),
+    props.opacity.set(
+      withTiming(0, { ...crossfade, duration: EXIT_MS }, () => runOnJS(remove)(id)),
     );
+
+    if (!props.reduceMotion) props.offset.set(withTiming(ENTER_OFFSET / 2, { duration: EXIT_MS }));
   });
 
   return null;

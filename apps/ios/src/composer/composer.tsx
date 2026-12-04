@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { StyleSheet, TextInput, View, useColorScheme, useWindowDimensions } from "react-native";
 import type { TextInputInstance } from "react-native";
 import Animated, {
@@ -36,6 +36,8 @@ import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { useDelivery } from "../settings/preferences.ts";
 import { AttachButton } from "./attach-button.tsx";
 import { Loader } from "../ui/loader.tsx";
+import { haptic } from "../ui/haptics.ts";
+import { useKeyCommand } from "../ui/key-commands.ts";
 
 const WAVE = { bar: 2, gap: 2 } as const;
 
@@ -176,6 +178,17 @@ export function Composer({
     setDraft(next.draft);
     setCaret(next.caret);
   };
+
+  const stop = () => {
+    haptic("rigid");
+    session?.onStop();
+  };
+
+  const screenFocused = useIsFocused();
+  const sendable = !dictation.recording && !sending && hasContent && canSend && !busy;
+  useKeyCommand("send", screenFocused && sendable ? submit : undefined);
+  const stoppable = session !== undefined && session.running && !session.stopping;
+  useKeyCommand("stop", screenFocused && stoppable ? stop : undefined);
 
   const keyboardInset = useAnimatedStyle(() => ({
     paddingBottom: insets.bottom * (1 - keyboard.progress.get()),
@@ -356,7 +369,7 @@ export function Composer({
                 }}
                 running={running}
                 stopping={session?.stopping === true}
-                onStop={() => session?.onStop()}
+                onStop={stop}
               />
             </View>
           </View>
@@ -367,6 +380,7 @@ export function Composer({
           attachments={attachments}
           card={card}
           onCapture={(image) => {
+            haptic("light");
             attachments.add([image]);
             attachments.close();
           }}

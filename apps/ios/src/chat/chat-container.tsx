@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Alert, AppState, Keyboard } from "react-native";
 import { css, html } from "react-strict-dom";
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { Stack } from "expo-router/stack";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -13,6 +13,8 @@ import type { HeadName, SessionId } from "@nyte-ai/sdk";
 import { useHost } from "../computers/host-context.tsx";
 import { useChat, useSessions } from "../computers/live.ts";
 import { describeHostError } from "../computers/connection.ts";
+import { haptic } from "../ui/haptics.ts";
+import { useKeyCommand } from "../ui/key-commands.ts";
 import { navigationMenuAction } from "../ui/navigation-menu.tsx";
 import { toast } from "../ui/toast.tsx";
 import { TranscriptSkeleton } from "../ui/skeleton.tsx";
@@ -31,6 +33,7 @@ import { indexDelegateNames } from "./delegate-names.ts";
 import { useChatDraft } from "../composer/drafts.ts";
 import { seeWhileForeground } from "./seen.ts";
 import { rowStatus } from "../inbox/sessions.ts";
+import { openOnMacMenuAction, useOpenOnMac } from "../remote/open-on-mac.tsx";
 
 export function ChatContainer({ sessionId }: { sessionId: SessionId }) {
   const { client, newerHost } = useHost();
@@ -39,6 +42,9 @@ export function ChatContainer({ sessionId }: { sessionId: SessionId }) {
   const chat = useRemoteChat(client, sessionId, head);
 
   useFocusEffect(() => seeWhileForeground({ appState: AppState, tip: chat.tip, see: chat.see }));
+  const focused = useIsFocused();
+
+  useKeyCommand("back", focused && router.canGoBack() ? () => router.back() : undefined);
 
   const childSessions = useSessions(client, {
     parents: { kind: "children", session: sessionId },
@@ -63,6 +69,7 @@ export function ChatContainer({ sessionId }: { sessionId: SessionId }) {
         : undefined;
 
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const mac = useOpenOnMac("chat.open");
   const [, setDraft] = useChatDraft(sessionId);
   const execution = chat.state?.execution;
   const finished = execution?.kind === "idle" && execution.lastRun !== null;
@@ -186,6 +193,7 @@ export function ChatContainer({ sessionId }: { sessionId: SessionId }) {
             >
               {info?.pinned === true ? "Unpin Chat" : "Pin Chat"}
             </Stack.Toolbar.MenuAction>
+            {openOnMacMenuAction(mac, () => ({ session: sessionId }))}
           </Stack.Toolbar.Menu>
           <Stack.Toolbar.MenuAction
             icon="trash.fill"
@@ -245,7 +253,10 @@ export function ChatContainer({ sessionId }: { sessionId: SessionId }) {
           workspace={info?.workspace}
           head={head ?? "main"}
           onSend={chat.send}
-          onStop={() => void chat.stop()}
+          onStop={() => {
+            haptic("medium");
+            void chat.stop();
+          }}
           question={question}
           onAnswer={answer}
           queued={queued}

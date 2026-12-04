@@ -1,0 +1,6 @@
+{
+  "name": "nyte-network",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Network path changes for Nyte's host connection."
+}

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useSharedValue, withSpring } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { MAX_ATTACHMENTS } from "../media/attachments.ts";
+import { MAX_ATTACHMENTS, prepareImage } from "../media/attachments.ts";
 import type { StagedImage } from "../media/attachments.ts";
 import { clearAnnotation } from "../media/annotations.ts";
 import {
@@ -57,13 +57,15 @@ export function useComposerAttachments({
     void loadPhotos();
   });
 
-  const prepare = async (photos: readonly RecentPhoto[]): Promise<readonly StagedImage[]> => {
+  const stage = async (
+    sources: readonly (() => Promise<StagedImage>)[],
+  ): Promise<readonly StagedImage[]> => {
     if (refused) return [];
     setStaging(true);
     onStaging?.(true);
     reportError(undefined);
 
-    return Promise.all(photos.slice(0, remaining).map(stageRecentPhoto))
+    return Promise.all(sources.slice(0, remaining).map((source) => source()))
       .catch((cause: unknown) => {
         reportError(cause instanceof Error ? cause.message : "Couldn't attach photo.");
         throw cause;
@@ -73,6 +75,9 @@ export function useComposerAttachments({
         onStaging?.(false);
       });
   };
+
+  const prepare = (photos: readonly RecentPhoto[]) =>
+    stage(photos.map((photo) => () => stageRecentPhoto(photo)));
 
   const add = (added: readonly StagedImage[]) =>
     setImages((current) => [...current, ...added].slice(0, MAX_ATTACHMENTS));
@@ -155,6 +160,7 @@ export function useComposerAttachments({
       return token;
     },
     loadPhotos,
+    reportError,
     requestPhotos: async () => {
       setAccess(await requestPhotoAccess(PHOTO_PAGE));
     },
@@ -163,6 +169,9 @@ export function useComposerAttachments({
       await loadPhotos();
     },
     prepare,
+    attachFiles: (uris: readonly string[]) => {
+      void stage(uris.map((uri) => () => prepareImage(uri))).then(add, () => undefined);
+    },
     add,
     restore: (restored: readonly StagedImage[]) =>
       setImages((current) => [...restored, ...current]),

@@ -12,10 +12,12 @@ import { ConnectScreen } from "../computers/connect-screen.tsx";
 import { HostProvider, useHostConnection } from "../computers/host-context.tsx";
 import type { HostSession } from "../computers/host-context.tsx";
 import { useAppliedAppearance } from "../settings/preferences.ts";
-import { glyphs, tokens, typeScale, useTheme } from "../ui/theme.ts";
+import { tokens, typeScale, useTheme } from "../ui/theme.ts";
 import { Toaster } from "../ui/toast.tsx";
+import { WaitingAlert } from "../ui/waiting-alert.tsx";
 import { DevelopmentMenu } from "../development/development-menu.ts";
-import { Loader } from "../ui/loader.tsx";
+import { HostSurfaces } from "../activity/host-surfaces.tsx";
+import { PendingInbox } from "../inbox/pending-inbox.tsx";
 
 export const unstable_settings = { anchor: "index" };
 
@@ -68,9 +70,7 @@ function Gate() {
             ) : null}
             <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
             {host.kind === "loading" ? (
-              <html.div style={[styles.root, styles.centered]}>
-                <Loader size={glyphs.row} color={theme.secondaryLabel} />
-              </html.div>
+              <html.div style={styles.root} />
             ) : host.kind === "setup" ? (
               <html.div style={styles.root}>
                 <ConnectScreen notice={host.notice} recovery={undefined} />
@@ -79,6 +79,8 @@ function Gate() {
               <html.div style={styles.root}>
                 <ConnectScreen notice={undefined} recovery={host.recovery} />
               </html.div>
+            ) : host.kind === "pending" ? (
+              <PendingInbox key={host.pending.connection.url} host={host.pending} />
             ) : (
               <Connected
                 key={host.key}
@@ -107,6 +109,7 @@ function Connected({ session }: { session: HostSession }) {
   return (
     <QueryClientProvider client={queryClient}>
       <HostProvider session={session}>
+        <HostSurfaces />
         <Stack
           screenOptions={{
             title: "",
@@ -140,6 +143,16 @@ function Connected({ session }: { session: HostSession }) {
           />
           <Stack.Screen name="chat/[id]" options={{ headerBackVisible: true }} />
           <Stack.Screen
+            name="chat/[id]/activity"
+            options={{
+              presentation: "formSheet",
+              sheetAllowedDetents: [1],
+              sheetGrabberVisible: true,
+              headerShown: false,
+              contentStyle: { backgroundColor: theme.elevated },
+            }}
+          />
+          <Stack.Screen
             name="canvas/[id]"
             options={{ presentation: "fullScreenModal", headerShown: false }}
           />
@@ -150,6 +163,7 @@ function Connected({ session }: { session: HostSession }) {
             options={{ presentation: "fullScreenModal", headerShown: false }}
           />
         </Stack>
+        <WaitingAlert />
       </HostProvider>
     </QueryClientProvider>
   );
@@ -166,11 +180,5 @@ const styles = css.create({
     width: "100%",
     height: "100%",
     backgroundColor: tokens.paper,
-  },
-  centered: {
-    display: "flex",
-    flexDirection: "column",
-    justifyContent: "center",
-    alignItems: "center",
   },
 });

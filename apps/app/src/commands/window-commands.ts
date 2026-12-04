@@ -1,3 +1,4 @@
+import { asId } from "@nyte-ai/schema";
 import { SdkError } from "@nyte-ai/sdk";
 import type { Document, Json } from "@nyte-ai/sdk";
 import type { RegisteredRouter } from "@tanstack/react-router";
@@ -30,6 +31,8 @@ import { closeTab } from "./close-tab.ts";
 import { workbenchHasFocus } from "../workbench/focus-region.ts";
 import { focusedGuestSurface } from "../browser/browser-guests.tsx";
 import { fileActions } from "../editor/file-store.ts";
+import { workbenchReferenceOpener } from "../editor/reference-opener.ts";
+import { openConversationLink } from "../markdown/external-link.ts";
 import { opensAsMarkdown } from "../editor/markdown-parse.ts";
 import {
   activeEditorFile,
@@ -300,6 +303,32 @@ export function runAction(router: RegisteredRouter, action: AppAction, input: Js
       return true;
     case "app.open":
       return switchApp(read(action, APP_ACTIONS[action].input, input).app);
+    case "chat.open":
+      if (settingsOpen(router)) closeSettings(router);
+      windowTabs.openChat(
+        asId<"session">(read(action, APP_ACTIONS[action].input, input).session),
+        "permanent",
+      );
+
+      return true;
+    case "file.open":
+      openFileInEditor(router, read(action, APP_ACTIONS[action].input, input).path);
+
+      return true;
+    case "url.open": {
+      const url = URL.parse(read(action, APP_ACTIONS[action].input, input).url);
+
+      if (url === null || (url.protocol !== "http:" && url.protocol !== "https:")) {
+        throw new SdkError("invalid", "url.open takes an http or https address.");
+      }
+      uncoverPanes(router);
+      openConversationLink(
+        url.href,
+        workbenchReferenceOpener(workbenchViewKey(currentWorkspacePath())),
+      );
+
+      return true;
+    }
     case "history.back":
       return stepEditorHistory("back");
     case "history.forward":

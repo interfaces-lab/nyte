@@ -9,6 +9,7 @@ import { Host, Picker, Text } from "@expo/ui/swift-ui";
 import { controlSize, pickerStyle, tag } from "@expo/ui/swift-ui/modifiers";
 import { readHunks } from "@nyte-ai/schema";
 import type { Hunk } from "@nyte-ai/schema";
+import { SdkError } from "@nyte-ai/sdk";
 import type { FileStatus, PatchEntry, PatchSet, SessionId } from "@nyte-ai/sdk";
 import type { ClientConnection } from "@nyte-ai/sdk/client";
 import { describeHostError } from "../computers/connection.ts";
@@ -20,6 +21,8 @@ import { Gutter } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { navigationMenuAction } from "../ui/navigation-menu.tsx";
 import { Lane } from "../ui/row.tsx";
+import { toast } from "../ui/toast.tsx";
+import { useOpenOnMac } from "../remote/open-on-mac.tsx";
 import {
   diffLayout,
   glyphs,
@@ -31,6 +34,8 @@ import {
   useTheme,
 } from "../ui/theme.ts";
 import { FileRow } from "./file-row.tsx";
+import type { FileChoice } from "./file-row.tsx";
+import { canQuickLook, quickLookHostFile } from "./quick-look.ts";
 import { changedFiles } from "./turn-changes.ts";
 
 type Source = "agent" | "mac" | "uncommitted";
@@ -172,6 +177,8 @@ export function ChangesScreen({
   const { connection, newerHost } = useHost();
   const [source, setSource] = useState<Source>(initialSource ?? "agent");
   const [views, setViews] = useState<ReadonlyMap<string, FileView>>(new Map());
+  const [previewing, setPreviewing] = useState<string>();
+  const mac = useOpenOnMac("file.open");
   const chat = useRemoteChat(client, sessionId);
   const host = connection.name;
   const workspaceId = chat.info?.workspace;
@@ -313,6 +320,45 @@ export function ChangesScreen({
     />
   );
 
+  const preview = (path: string) => {
+    if (workspaceId === undefined || previewing !== undefined) return;
+    setPreviewing(path);
+    void quickLookHostFile(client, workspaceId, path)
+      .catch((cause: unknown) =>
+        toast.error(
+          `Couldn’t preview ${path.split("/").findLast(Boolean) ?? path}`,
+          cause instanceof Error && !(cause instanceof SdkError)
+            ? cause.message
+            : describeHostError(cause, newerHost),
+        ),
+      )
+      .finally(() => setPreviewing(undefined));
+  };
+
+  const choices = (file: { path: string; status: FileStatus }): FileChoice[] =>
+    workspaceId === undefined || file.status === "deleted"
+      ? []
+      : [
+          ...(canQuickLook ? [{ label: "Quick Look", run: () => preview(file.path) }] : []),
+          ...(mac === undefined
+            ? []
+            : [
+                {
+                  label: `Open on ${mac.name}`,
+                  run: () =>
+                    mac.open(async () => {
+                      const { target } = await client.workspace(workspaceId).info();
+
+                      if (!("path" in target)) throw new Error(`This folder isn’t on ${mac.name}.`);
+
+                      return { path: `${target.path.replace(/\/+$/u, "")}/${file.path}` };
+                    }),
+                },
+              ]),
+        ];
+
+  const fileMenu = { choices, previewing };
+
   const sectionCount = body.kind === "diff" ? body.sections.length : 0;
 
   const readView = (section: FileSection): FileView =>
@@ -337,9 +383,10 @@ export function ChangesScreen({
           readView={readView}
           onSetView={(key, view) => setViews((current) => new Map(current).set(key, view))}
           refresh={body.refresh}
+          fileMenu={fileMenu}
         />
       ) : body.kind === "uncommitted" ? (
-        <UncommittedList header={header} groups={body.groups} />
+        <UncommittedList header={header} groups={body.groups} fileMenu={fileMenu} />
       ) : (
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
@@ -428,18 +475,25 @@ function PullToRefresh({
   );
 }
 
+interface FileMenu {
+  choices: (file: { path: string; status: FileStatus }) => FileChoice[];
+  previewing: string | undefined;
+}
+
 function DiffSections({
   header,
   sections,
   readView,
   onSetView,
   refresh,
+  fileMenu,
 }: {
   header: ReactElement;
   sections: FileSection[];
   readView: (section: FileSection) => FileView;
   onSetView: (key: string, view: FileView) => void;
   refresh: (() => Promise<unknown>) | undefined;
+  fileMenu: FileMenu;
 }) {
   const visibleSections = sections.map((section) => {
     const view = readView(section);
@@ -481,6 +535,8 @@ function DiffSections({
                 detail={section.detail}
                 expanded={!collapsed}
                 last={collapsed && section.key === lastKey}
+                choices={fileMenu.choices(section)}
+                busy={fileMenu.previewing === section.path}
                 onPress={() => onSetView(section.key, collapsed ? "head" : "collapsed")}
               />
             </html.div>
@@ -546,7 +602,15 @@ function DiffLine({ line }: { line: Line }) {
   );
 }
 
-function UncommittedList({ header, groups }: { header: ReactElement; groups: UncommittedGroup[] }) {
+function UncommittedList({
+  header,
+  groups,
+  fileMenu,
+}: {
+  header: ReactElement;
+  groups: UncommittedGroup[];
+  fileMenu: FileMenu;
+}) {
   return (
     <Lane kind="list">
       <SectionList<ChangedFile, UncommittedGroup>
@@ -565,6 +629,8 @@ function UncommittedList({ header, groups }: { header: ReactElement; groups: Unc
             added={item.added}
             removed={item.removed}
             last={index === section.data.length - 1}
+            choices={fileMenu.choices(item)}
+            busy={fileMenu.previewing === item.path}
           />
         )}
       />

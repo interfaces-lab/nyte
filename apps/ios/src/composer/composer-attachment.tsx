@@ -4,6 +4,7 @@ import { SymbolView } from "expo-symbols";
 import Animated, {
   Easing,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
@@ -12,6 +13,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { css, html } from "react-strict-dom";
 import { AttachmentThumb } from "../media/attachment-thumb.tsx";
 import type { StagedImage } from "../media/attachments.ts";
+import { crossfade } from "../ui/motion.ts";
 import { layout, radii, useTheme } from "../ui/theme.ts";
 import { STRIP } from "./composer-geometry.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
@@ -36,21 +38,31 @@ export function ComposerAttachment({
   onRemove: () => void;
 }) {
   const theme = useTheme();
+  const reduced = useReducedMotion();
   const [landing] = useState(hidden);
   const enter = useSharedValue(landing ? 1 : 0);
   const collapse = useSharedValue(1);
   const removing = useRef(false);
 
   useMountEffect(() => {
-    if (!landing) enter.set(withSpring(1, { damping: 16, stiffness: 140, mass: 0.7 }));
+    if (landing) return;
+    enter.set(
+      reduced
+        ? withTiming(1, crossfade)
+        : withSpring(1, { damping: 16, stiffness: 140, mass: 0.7 }),
+    );
   });
 
-  const style = useAnimatedStyle(() => ({
-    width: STRIP.thumb * collapse.get(),
-    marginRight: -STRIP.gap * (1 - collapse.get()),
-    opacity: enter.get() * collapse.get(),
-    transform: [{ scale: (0.7 + 0.3 * enter.get()) * (0.6 + 0.4 * collapse.get()) }],
-  }));
+  const style = useAnimatedStyle(() =>
+    reduced
+      ? { width: STRIP.thumb, opacity: enter.get() * collapse.get() }
+      : {
+          width: STRIP.thumb * collapse.get(),
+          marginRight: -STRIP.gap * (1 - collapse.get()),
+          opacity: enter.get() * collapse.get(),
+          transform: [{ scale: (0.7 + 0.3 * enter.get()) * (0.6 + 0.4 * collapse.get()) }],
+        },
+  );
 
   return (
     <Animated.View style={[frame.thumb, style]}>
@@ -71,12 +83,18 @@ export function ComposerAttachment({
           onPress={() => {
             if (removing.current) return;
             removing.current = true;
-            collapse.set(
-              withTiming(0, { duration: 240, easing: Easing.inOut(Easing.cubic) }, (finished) => {
-                "worklet";
+            const removed = (finished?: boolean) => {
+              "worklet";
 
-                if (finished) scheduleOnRN(onRemove);
-              }),
+              if (finished === true) scheduleOnRN(onRemove);
+            };
+
+            collapse.set(
+              withTiming(
+                0,
+                reduced ? crossfade : { duration: 240, easing: Easing.inOut(Easing.cubic) },
+                removed,
+              ),
             );
           }}
           style={[

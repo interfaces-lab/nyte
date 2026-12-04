@@ -2,11 +2,13 @@ import { useRef, useState } from "react";
 import {
   Easing,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withDelay,
   withTiming,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { crossfade } from "../ui/motion.ts";
 import { STRIP, slotOrigin } from "./composer-geometry.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
 
@@ -63,8 +65,12 @@ export function useAttachmentLanding() {
 
 export type AttachmentLanding = ReturnType<typeof useAttachmentLanding>;
 
-/** Flies a photo from its grid cell into its slot in the composer's attachment strip. */
+/**
+ * Flies a photo from its grid cell into its slot in the composer's attachment strip. Under Reduce
+ * Motion the copy fades in on its slot instead.
+ */
 export function useAttachmentFlight(card: CardGeometry) {
+  const reduced = useReducedMotion();
   const [photo, setPhoto] = useState<{ uri: string }>();
   const progress = useSharedValue(0);
   const source = useSharedValue(EMPTY_FRAME);
@@ -80,24 +86,26 @@ export function useAttachmentFlight(card: CardGeometry) {
     slot.set(index);
     progress.set(0);
     setPhoto({ uri });
-    progress.set(
-      withDelay(
-        LIFT_MS,
-        withTiming(1, TRAVEL, () => {
-          "worklet";
+    const arrived = () => {
+      "worklet";
 
-          scheduleOnRN(land, onArrive);
-        }),
-      ),
+      scheduleOnRN(land, onArrive);
+    };
+
+    progress.set(
+      reduced
+        ? withTiming(1, crossfade, arrived)
+        : withDelay(LIFT_MS, withTiming(1, TRAVEL, arrived)),
     );
   };
 
   const overlayStyle = useAnimatedStyle(() => {
     const from = source.get();
     const to = slotOrigin(card, slot.get());
-    const amount = progress.get();
+    const amount = reduced ? 1 : progress.get();
 
     return {
+      opacity: reduced ? progress.get() : 1,
       left: from.x + (to.x - from.x) * amount,
       top: from.y + (to.y - from.y) * amount,
       width: from.width + (STRIP.thumb - from.width) * amount,

@@ -1,4 +1,5 @@
 import { View } from "react-native";
+import { router, useIsFocused } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { Host } from "@expo/ui";
@@ -7,6 +8,7 @@ import { buttonStyle, font, foregroundStyle, frame } from "@expo/ui/swift-ui/mod
 import { css, html } from "react-strict-dom";
 import { useHost } from "../computers/host-context.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
+import { useKeyCommand } from "../ui/key-commands.ts";
 import { Gutter } from "../ui/layout.tsx";
 import { glyphs, layout, space, textStyles, textTones, tokens, useTheme } from "../ui/theme.ts";
 import { Composer } from "./composer.tsx";
@@ -18,6 +20,8 @@ export function NewAgentScreen() {
   const { connection } = useHost();
   const headerHeight = useHeaderHeight();
   const menu = workspaceMenu(useRegistryFolders(), () => undefined);
+  const focused = useIsFocused();
+  useKeyCommand("back", focused ? () => router.back() : undefined);
 
   return (
     <html.div style={styles.screen}>

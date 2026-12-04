@@ -1,13 +1,24 @@
 import { Voltra } from "@use-voltra/ios";
-import { useLiveActivity } from "@use-voltra/ios-client";
-import { resolveScheme } from "expo-linking";
-import { useEffect } from "react";
-import { useColorScheme } from "react-native";
+import {
+  isLiveActivityActive,
+  startLiveActivity,
+  stopLiveActivity,
+  updateLiveActivity,
+} from "@use-voltra/ios-client";
 import type { SessionInfo } from "@nyte-ai/sdk";
+import type { Connection } from "../computers/connection.ts";
 import { liveRun } from "../chat/view-helpers.ts";
 import { rowStatus, statusLabels } from "../inbox/sessions.ts";
 import { themes } from "../ui/theme.ts";
 import type { ColorScheme, Theme } from "../ui/theme.ts";
+import { appLink, hostLink } from "./app-links.ts";
+
+const ACTIVITY = "nyte-work";
+
+const STALE_AFTER_MS = 2 * 60_000;
+
+/** How often the foreground app renews the activity, well inside `STALE_AFTER_MS`. */
+export const RENEW_MS = 60_000;
 
 const ROWS = 2;
 
@@ -17,7 +28,17 @@ const LABEL = "primary";
 
 const SECONDARY = "secondary";
 
-type Kind = "needsYou" | "working";
+const OFFLINE_GLYPH = "antenna.radiowaves.left.and.right.slash";
+
+export type Work =
+  | {
+      readonly kind: "live";
+      readonly working: readonly SessionInfo[];
+      readonly attention: readonly SessionInfo[];
+    }
+  | { readonly kind: "offline" };
+
+type Kind = "needsYou" | "working" | "offline";
 
 interface Story {
   readonly kind: Kind;
@@ -26,18 +47,107 @@ interface Story {
   readonly rest: string;
   readonly chats: readonly SessionInfo[];
   readonly clock: number | undefined;
+  readonly host: Connection | undefined;
+  readonly staleAt: number | undefined;
 }
 
-export function appLink(path: string): string {
-  return `${resolveScheme({})}://${path}`;
+let shown: { readonly url: string; readonly content: string; readonly renewal: number } | undefined;
+
+let queue: Promise<void> = Promise.resolve();
+
+/**
+ * Brings the Lock Screen activity in line with `work` on `host`. `renewal` changes to push a fresh
+ * stale date for content that didn't change. A dismissed activity stays dismissed until its content
+ * changes, and being offline never starts one.
+ */
+export function showWork({
+  work,
+  host,
+  scheme,
+  renewal,
+}: {
+  work: Work;
+  host: Connection;
+  scheme: ColorScheme;
+  renewal: number;
+}): void {
+  if (work.kind === "live" && work.working.length + work.attention.length === 0) {
+    endWork();
+
+    return;
+  }
+
+  const content = JSON.stringify([host.url, scheme, workKey(work)]);
+  const previous = shown;
+
+  if (previous?.content === content && previous.renewal === renewal) return;
+  shown = { url: host.url, content, renewal };
+
+  enqueue(async () => {
+    const active = isLiveActivityActive(ACTIVITY);
+
+    if (previous?.content === content && !active) return;
+    const staleAt = work.kind === "live" ? Date.now() + STALE_AFTER_MS : undefined;
+    const variants = workLiveActivityVariants({ work, host, scheme, staleAt });
+
+    if (active && (previous?.url === host.url || work.kind === "offline")) {
+      await updateLiveActivity(ACTIVITY, variants, { staleDate: staleAt });
+
+      return;
+    }
+
+    if (work.kind === "offline") return;
+    const lead = work.attention[0] ?? work.working[0];
+
+    await startLiveActivity(variants, {
+      activityName: ACTIVITY,
+      deepLinkUrl: hostLink(host, lead === undefined ? "" : `chat/${lead.id}`),
+      staleDate: staleAt,
+    });
+  });
 }
 
-export function workLiveActivityVariants(
-  working: readonly SessionInfo[],
-  attention: readonly SessionInfo[],
-  scheme: ColorScheme,
-) {
-  const story = tellStory(working, attention);
+function endWork(): void {
+  shown = undefined;
+
+  enqueue(async () => {
+    if (isLiveActivityActive(ACTIVITY)) {
+      await stopLiveActivity(ACTIVITY, { dismissalPolicy: "immediate" });
+    }
+  });
+}
+
+function enqueue(task: () => Promise<void>): void {
+  queue = queue.then(task).catch(() => {
+    shown = undefined;
+  });
+}
+
+function workKey(work: Work): string {
+  if (work.kind === "offline") return "offline";
+
+  return [
+    ...work.attention.map((session) => `attention:${sessionKey(session)}`),
+    ...work.working.map((session) => `working:${sessionKey(session)}`),
+  ].join(",");
+}
+
+function sessionKey(session: SessionInfo): string {
+  return `${session.id}:${chatTitle(session)}:${rowStatus(session)}:${String(liveRun(session)?.startedAt)}`;
+}
+
+export function workLiveActivityVariants({
+  work,
+  host,
+  scheme,
+  staleAt,
+}: {
+  work: Work;
+  host: Connection | undefined;
+  scheme: ColorScheme;
+  staleAt: number | undefined;
+}) {
+  const story = tellStory(work, host, staleAt);
   const island = themes.dark;
   const lock = themes[scheme];
 
@@ -58,7 +168,7 @@ export function workLiveActivityVariants(
               {story.compact}
             </Voltra.Text>
           ) : (
-            <Clock startAt={story.clock} color={island.working} />
+            <Clock startAt={story.clock} stopAt={story.staleAt} color={island.working} />
           ),
       },
       expanded: {
@@ -70,41 +180,22 @@ export function workLiveActivityVariants(
   };
 }
 
-export function useWorkLiveActivitySync(
-  working: readonly SessionInfo[],
-  attention: readonly SessionInfo[],
-) {
-  const scheme = useColorScheme() === "dark" ? "dark" : "light";
-  const variants = workLiveActivityVariants(working, attention, scheme);
-  const lead = attention[0] ?? working[0];
+function tellStory(work: Work, host: Connection | undefined, staleAt: number | undefined): Story {
+  if (work.kind === "offline") {
+    return {
+      kind: "offline",
+      headline: "Not connected",
+      compact: "Offline",
+      rest: host?.name ?? "",
+      chats: [],
+      clock: undefined,
+      host,
+      staleAt,
+    };
+  }
 
-  const activity = useLiveActivity(variants, {
-    activityName: "nyte-work",
-    deepLinkUrl: appLink(lead === undefined ? "" : `chat/${lead.id}`),
-  });
+  const { working, attention } = work;
 
-  const { start, update, end, isActive: liveActive } = activity;
-  const live = working.length + attention.length;
-  const activeKey = [...attention, ...working]
-    .map((session) => `${session.id}:${chatTitle(session)}:${rowStatus(session)}`)
-    .join(",");
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- starts, updates and ends the native Live Activity
-  useEffect(() => {
-    if (live === 0) {
-      if (liveActive) void end().catch(() => undefined);
-
-      return;
-    }
-
-    if (liveActive) void update().catch(() => undefined);
-    else void start().catch(() => undefined);
-  }, [live, activeKey, scheme, liveActive, start, update, end]);
-
-  return activity;
-}
-
-function tellStory(working: readonly SessionInfo[], attention: readonly SessionInfo[]): Story {
   if (attention.length > 0) {
     return {
       kind: "needsYou",
@@ -115,6 +206,8 @@ function tellStory(working: readonly SessionInfo[], attention: readonly SessionI
         .join(" \u00B7 "),
       chats: attention.slice(0, ROWS),
       clock: undefined,
+      host,
+      staleAt,
     };
   }
 
@@ -128,6 +221,8 @@ function tellStory(working: readonly SessionInfo[], attention: readonly SessionI
     rest: more(working.length),
     chats: working.slice(0, ROWS),
     clock: solo,
+    host,
+    staleAt,
   };
 }
 
@@ -136,7 +231,15 @@ function more(count: number): string {
 }
 
 function accent(kind: Kind, theme: Theme): string {
+  if (kind === "offline") return theme.secondaryLabel;
+
   return kind === "needsYou" ? theme.needsYou : theme.working;
+}
+
+function chatLink(story: Story, session: SessionInfo): string {
+  const path = `chat/${session.id}`;
+
+  return story.host === undefined ? appLink(path) : hostLink(story.host, path);
 }
 
 function Headline({
@@ -164,7 +267,9 @@ function Headline({
 }
 
 function Rest({ story, theme }: { story: Story; theme: Theme }) {
-  if (story.clock !== undefined) return <Clock startAt={story.clock} color={theme.working} />;
+  if (story.clock !== undefined) {
+    return <Clock startAt={story.clock} stopAt={story.staleAt} color={theme.working} />;
+  }
 
   return (
     <Voltra.Text style={{ color: SECONDARY, fontSize: 13 }} numberOfLines={1}>
@@ -176,9 +281,17 @@ function Rest({ story, theme }: { story: Story; theme: Theme }) {
 function Chats({ story, theme }: { story: Story; theme: Theme }) {
   const [only] = story.chats;
 
+  if (story.kind === "offline") {
+    return (
+      <Voltra.Text style={{ color: SECONDARY, fontSize: 15 }} numberOfLines={2}>
+        Open Nyte to see your agents.
+      </Voltra.Text>
+    );
+  }
+
   if (story.chats.length === 1 && only !== undefined) {
     return (
-      <Voltra.Link destination={appLink(`chat/${only.id}`)}>
+      <Voltra.Link destination={chatLink(story, only)}>
         <Voltra.HStack style={{ gap: 12, alignItems: "flex-end" }}>
           <Voltra.VStack style={{ gap: 2, alignItems: "flex-start", flex: 1 }}>
             <Voltra.Text
@@ -201,7 +314,7 @@ function Chats({ story, theme }: { story: Story; theme: Theme }) {
         const run = story.kind === "working" ? liveRun(session) : undefined;
 
         return (
-          <Voltra.Link key={session.id} destination={appLink(`chat/${session.id}`)}>
+          <Voltra.Link key={session.id} destination={chatLink(story, session)}>
             <Voltra.HStack style={{ gap: 8, alignItems: "flex-start" }}>
               <Voltra.VStack style={{ gap: 0, alignItems: "flex-start", flex: 1 }}>
                 <Voltra.Text
@@ -212,7 +325,9 @@ function Chats({ story, theme }: { story: Story; theme: Theme }) {
                 </Voltra.Text>
                 <Detail story={story} session={session} size={13} />
               </Voltra.VStack>
-              {run === undefined ? null : <Clock startAt={run.startedAt} color={theme.working} />}
+              {run === undefined ? null : (
+                <Clock startAt={run.startedAt} stopAt={story.staleAt} color={theme.working} />
+              )}
             </Voltra.HStack>
           </Voltra.Link>
         );
@@ -238,18 +353,34 @@ function chatTitle(session: SessionInfo): string {
   return session.name || "New chat";
 }
 
-function Clock({ startAt, color }: { startAt: number; color: string }) {
+function Clock({
+  startAt,
+  stopAt,
+  color,
+}: {
+  startAt: number;
+  stopAt: number | undefined;
+  color: string;
+}) {
   return (
     <Voltra.Timer
       startAtMs={startAt}
+      endAtMs={stopAt}
       direction="up"
       textStyle="timer"
+      textTemplates={STALE_CLOCK}
       style={{ color, fontSize: 13, fontWeight: "600", fontVariant: ["tabular-nums"] }}
     />
   );
 }
 
+const STALE_CLOCK = JSON.stringify({ completed: "Not live" });
+
 function Glyph({ kind, theme }: { kind: Kind; theme: Theme }) {
+  if (kind === "offline") {
+    return <Voltra.Symbol name={OFFLINE_GLYPH} tintColor={theme.secondaryLabel} size={16} />;
+  }
+
   if (kind === "needsYou") {
     return <Voltra.Symbol name="hand.raised.fill" tintColor={theme.needsYou} size={16} />;
   }

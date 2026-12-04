@@ -5,7 +5,8 @@ import { registerDevMenuItems } from "expo-dev-client";
 import { router, useGlobalSearchParams } from "expo-router";
 import { useEffect } from "react";
 import { Alert, Appearance } from "react-native";
-import { appLink, workLiveActivityVariants } from "../activity/live-activity.tsx";
+import { appLink } from "../activity/app-links.ts";
+import { workLiveActivityVariants } from "../activity/live-activity.tsx";
 import { parseSessionId } from "../chat/view-helpers.ts";
 
 const PREVIEW_ACTIVITY = "nyte-dev-preview";
@@ -71,11 +72,16 @@ async function showActivityPreview(kind: "working" | "attention") {
     ],
   } satisfies SessionInfo;
 
-  const variants = workLiveActivityVariants(
-    kind === "working" ? [session] : [],
-    kind === "attention" ? [session] : [],
-    Appearance.getColorScheme() === "dark" ? "dark" : "light",
-  );
+  const variants = workLiveActivityVariants({
+    work: {
+      kind: "live",
+      working: kind === "working" ? [session] : [],
+      attention: kind === "attention" ? [session] : [],
+    },
+    host: undefined,
+    scheme: Appearance.getColorScheme() === "dark" ? "dark" : "light",
+    staleAt: undefined,
+  });
 
   await startLiveActivity(variants, { activityName: PREVIEW_ACTIVITY, deepLinkUrl: appLink("") });
 }

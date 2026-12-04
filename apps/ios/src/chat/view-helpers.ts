@@ -1,6 +1,6 @@
 import { openQuestions } from "@nyte-ai/plugin/question/schema";
-import { PartIdSchema, SessionIdSchema } from "@nyte-ai/schema";
-import type { Execution, PartId, RunView, SessionId, SessionInfo } from "@nyte-ai/sdk";
+import { HeadNameSchema, PartIdSchema, SessionIdSchema } from "@nyte-ai/schema";
+import type { Execution, HeadName, PartId, RunView, SessionId, SessionInfo } from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
 import { executionMark, mainHead, sessionMark } from "@nyte-ai/plugin/client/presentation";
 import type { TaskState } from "@nyte-ai/plugin/client/presentation";
@@ -26,6 +26,12 @@ export function hasRun(session: SessionInfo): boolean {
 
 export function parseSessionId(raw: string | undefined): SessionId | undefined {
   const result = SessionIdSchema["~standard"].validate(raw);
+
+  return result instanceof Promise || result.issues !== undefined ? undefined : result.value;
+}
+
+export function parseHeadName(raw: string | undefined): HeadName | undefined {
+  const result = HeadNameSchema["~standard"].validate(raw);
 
   return result instanceof Promise || result.issues !== undefined ? undefined : result.value;
 }

@@ -6,8 +6,10 @@ import { Button } from "../ui/button.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { Gutter } from "../ui/layout.tsx";
 import { space, textStyles, textTones, tokens } from "../ui/theme.ts";
-import { failureCopy, PAIR_COPY } from "./connect-copy.ts";
+import { useMountEffect } from "../ui/use-mount-effect.ts";
+import { failureCopy, OFFLINE_COPY, PAIR_COPY } from "./connect-copy.ts";
 import type { HostRecovery } from "./host-context.tsx";
+import { useReachability } from "./network.ts";
 import { AppMark } from "./nyte-mark.tsx";
 
 export function ConnectWelcome({
@@ -77,7 +79,8 @@ function Pairing({
 
 function Unreachable({ recovery, onEdit }: { recovery: HostRecovery; onEdit: () => void }) {
   const [forgetting, setForgetting] = useState(false);
-  const copy = failureCopy(recovery.failure, recovery.connection.name);
+  const offline = useReachability().kind === "offline";
+  const copy = offline ? OFFLINE_COPY : failureCopy(recovery.failure, recovery.connection.name);
 
   return (
     <>
@@ -85,11 +88,19 @@ function Unreachable({ recovery, onEdit }: { recovery: HostRecovery; onEdit: () 
         <EmptyState
           title={copy.title}
           description={copy.body}
-          systemImage="desktopcomputer.trianglebadge.exclamationmark"
+          systemImage={offline ? "wifi.slash" : "desktopcomputer.trianglebadge.exclamationmark"}
         >
-          <Button label="Try Again" size="compact" onPress={recovery.retry} />
+          <Button
+            label="Try Again"
+            size="compact"
+            busy={recovery.retrying}
+            onPress={recovery.retry}
+          />
           <Button label="Edit Host" size="compact" variant="secondary" onPress={onEdit} />
         </EmptyState>
+        {offline || recovery.retryAt === undefined ? null : (
+          <RetryCountdown retryAt={recovery.retryAt} />
+        )}
       </html.div>
       <Gutter>
         <html.div style={styles.recovery}>
@@ -114,6 +125,24 @@ function Unreachable({ recovery, onEdit }: { recovery: HostRecovery; onEdit: () 
         </html.div>
       </Gutter>
     </>
+  );
+}
+
+function RetryCountdown({ retryAt }: { retryAt: number }) {
+  const [now, setNow] = useState(() => Date.now());
+
+  useMountEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+
+    return () => clearInterval(timer);
+  });
+
+  const seconds = Math.ceil((retryAt - now) / 1000);
+
+  return (
+    <html.p style={[textStyles.meta, styles.centered]}>
+      {seconds > 0 ? `Retrying in ${String(seconds)}s` : "Retrying\u2026"}
+    </html.p>
   );
 }
 

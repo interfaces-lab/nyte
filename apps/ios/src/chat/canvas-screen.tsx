@@ -17,6 +17,7 @@ import { Bar, Gutter } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { glyphs, radii, space, themes, tokens, useTheme } from "../ui/theme.ts";
 import { CanvasWebView } from "./canvas-frame.tsx";
+import { OpenOnMacButton } from "../remote/open-on-mac.tsx";
 import type { CanvasFit } from "./canvas-frame.tsx";
 
 export function CanvasNotFound() {
@@ -74,7 +75,13 @@ export function CanvasScreen({ sessionId, part }: { sessionId: SessionId; part: 
   const state = checked.value;
 
   return (
-    <Frame title={state.title} lightbox>
+    <Frame
+      title={state.title}
+      lightbox
+      trailing={
+        <OpenOnMacButton action="chat.open" input={() => ({ session: sessionId })} scheme="dark" />
+      }
+    >
       <FullCanvas
         state={state}
         onReport={(message) => void handle.act("report", { message }).catch(() => undefined)}
@@ -86,10 +93,12 @@ export function CanvasScreen({ sessionId, part }: { sessionId: SessionId; part: 
 function Frame({
   title,
   lightbox = false,
+  trailing,
   children,
 }: {
   title: string;
   lightbox?: boolean;
+  trailing?: ReactNode;
   children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
@@ -113,6 +122,7 @@ function Frame({
           onPress={() => router.back()}
         />
         <TitleChip title={title} glass scheme={scheme} />
+        {trailing}
       </Bar>
       <html.div style={styles.content}>{children}</html.div>
     </html.div>

@@ -10,14 +10,13 @@ export function useWholeToolState(
   tool:
     | { readonly part: PartId; readonly state: ToolPartState; readonly elided?: true }
     | undefined,
-  open: boolean,
 ): ToolPartState | undefined {
   const client = useHost().client;
   const [whole, setWhole] = useState<ToolPartState>();
-  const reads = open && tool?.elided === true;
+  const reads = tool?.elided === true;
   const part = tool?.part;
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- holds the part's live store open while the row is open
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- holds the part's live store open while the row is mounted
   useEffect(() => {
     if (!reads || part === undefined) return;
     const store = client.part(session, part);

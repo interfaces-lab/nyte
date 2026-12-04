@@ -1,0 +1,6 @@
+{
+  "name": "nyte-quick-look",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Quick Look for host files and the Files picker for Nyte's composer."
+}
