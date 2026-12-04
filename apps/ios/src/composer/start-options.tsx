@@ -4,7 +4,6 @@ import { css, html } from "react-strict-dom";
 import { Host } from "@expo/ui";
 import { Button, HStack, Image, Menu, Text } from "@expo/ui/swift-ui";
 import { buttonStyle, disabled, font, foregroundStyle, frame } from "@expo/ui/swift-ui/modifiers";
-import { useHost } from "../computers/host-context.tsx";
 import { useDefaultModel } from "../settings/agent-defaults.ts";
 import { Bar } from "../ui/layout.tsx";
 import { MenuPicker } from "../ui/menu-picker.tsx";
@@ -19,8 +18,7 @@ import { supportedThinkingLevel, THINKING_LABELS, thinkingLevelsFor } from "./th
  * ones Settings shows under New Agents, so a choice here carries to the next new chat.
  */
 export function useStartOptions() {
-  const client = useHost().client;
-  const catalog = useModelCatalog(client).catalog;
+  const catalog = useModelCatalog().catalog;
   const { defaults, model } = useDefaultModel();
 
   return {

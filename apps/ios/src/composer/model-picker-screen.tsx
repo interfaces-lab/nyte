@@ -50,8 +50,7 @@ const fill = { flex: 1 } as const;
 /** The model picker sheet: a native title, search and close, and the host's models with the current one checked. */
 export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
   const theme = useTheme();
-  const client = useHost().client;
-  const { catalog, refresh } = useModelCatalog(client);
+  const { catalog, refresh } = useModelCatalog();
   const current = useCurrentModel(target);
   const choose = useChooseModel(target);
   const query = useNativeState("");

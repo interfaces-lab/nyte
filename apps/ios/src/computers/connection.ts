@@ -141,6 +141,13 @@ export function displayAddress(host: HostAddress): string {
   return new URL(host.url).host;
 }
 
+/** A plain `Error`'s own message, or what `describeHostError` says of anything else. */
+export function describeError(cause: unknown, newerHost: boolean): string {
+  return cause instanceof Error && !(cause instanceof SdkError)
+    ? cause.message
+    : describeHostError(cause, newerHost);
+}
+
 export function describeHostError(cause: unknown, newerHost: boolean): string {
   if (!(cause instanceof SdkError)) return "Couldn't reach the host. Check that Nyte is running.";
 

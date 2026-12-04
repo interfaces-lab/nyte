@@ -47,7 +47,7 @@ export function ConnectionScreen() {
 
   return (
     <FormSheet title={host.name}>
-      <StatusHeader status={status} copy={copy} />
+      <StatusHeader copy={copy} />
       {status.kind === "blocked" ? <FixSection fix={blockedFix(status.reason, host.name)} /> : null}
       <Section>
         <LabeledContent label="Address">
@@ -99,9 +99,9 @@ export function ConnectionScreen() {
   );
 }
 
-function StatusHeader({ status, copy }: { status: HostStatus; copy: StatusCopy }) {
+function StatusHeader({ copy }: { copy: StatusCopy }) {
   const theme = useTheme();
-  const glyph = statusGlyph(status, copy, theme);
+  const glyph = statusGlyph(copy, theme);
 
   return (
     <Section modifiers={[listRowBackground("clear")]}>
@@ -139,14 +139,9 @@ function FixSection({ fix }: { fix: ReturnType<typeof blockedFix> }) {
 }
 
 function statusGlyph(
-  status: HostStatus,
   copy: StatusCopy,
   theme: Theme,
 ): { readonly symbol: SFSymbol; readonly color: string } | undefined {
-  if (status.kind === "blocked") {
-    return { symbol: "exclamationmark.circle.fill", color: theme.errorInk };
-  }
-
   switch (copy.glyph) {
     case "progress":
       return undefined;
@@ -154,6 +149,8 @@ function statusGlyph(
       return { symbol: "wifi.slash", color: theme.secondaryLabel };
     case "warning":
       return { symbol: "exclamationmark.triangle.fill", color: theme.warningInk };
+    case "blocked":
+      return { symbol: "exclamationmark.circle.fill", color: theme.errorInk };
     case undefined:
       return { symbol: "checkmark.circle.fill", color: theme.successInk };
     default: {

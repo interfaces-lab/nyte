@@ -138,13 +138,7 @@ function PaletteSearch({
   return (
     <Inset>
       <html.div style={styles.search}>
-        <SearchField
-          autoFocus
-          value={query}
-          onChangeText={onChange}
-          placeholder="Search chats and commands"
-          onSubmit={onSubmit}
-        />
+        <SearchField value={query} onChangeText={onChange} onSubmit={onSubmit} />
         <Pressable accessibilityRole="button" onPress={onCancel}>
           <html.div style={styles.cancel}>
             <html.span style={[textStyles.rowLabel, textTones.link]}>Cancel</html.span>

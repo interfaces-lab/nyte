@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { sessionTitle } from "@nyte-ai/plugin/client/presentation";
-import type { CommitId, HeadName, ModelRef, SessionId, SessionInfo } from "@nyte-ai/sdk";
+import type { CommitId, HeadName, SessionId, SessionInfo } from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
@@ -69,13 +69,12 @@ export function ChatProvider({ session, children }: { session: SessionId; childr
     useSessions(host.client, { parents: { kind: "children", session } })?.sessions ?? [];
 
   const question = useOpenQuestion(session, view, subagents);
-  const send = useSend({ session, head, chat, workspace: row?.workspace });
+  const send = useSend({ session, head, chat, workspace: row?.workspace, away });
 
   const actions = useChatActions({
     session,
     head,
     row,
-    configured: configuredModel(view),
     away,
     reloadRow: chatRow.reload,
   });
@@ -112,8 +111,4 @@ function tipCommit(view: HeadView): CommitId | undefined {
   }
 
   return undefined;
-}
-
-function configuredModel(view: HeadView | undefined): ModelRef | undefined {
-  return (view?.configuration.selected ?? view?.configuration.effective)?.model;
 }

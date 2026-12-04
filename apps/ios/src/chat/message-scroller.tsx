@@ -12,7 +12,6 @@ import type { SendOutcome } from "./use-send.ts";
 
 interface ScrollerItem {
   messageId: string;
-  scrollAnchor: boolean;
 }
 
 /**

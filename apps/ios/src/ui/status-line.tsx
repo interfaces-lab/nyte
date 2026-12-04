@@ -1,7 +1,7 @@
 import { Pressable } from "react-native";
 import { css, html } from "react-strict-dom";
 import { SymbolView } from "expo-symbols";
-import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
+import type { StatusCopy, StatusIcon } from "../computers/host-status.ts";
 import { Glyph } from "./glyph.tsx";
 import { Loader } from "./loader.tsx";
 import {
@@ -14,8 +14,6 @@ import {
   tokens,
   useTheme,
 } from "./theme.ts";
-
-type HostMark = "progress" | "offline" | "away" | "blocked";
 
 const LINE_HEIGHT = 40;
 
@@ -33,20 +31,18 @@ const OFFLINE_GLYPH = 10;
  * connection sheet when tapped. Its words come from `statusCopy`, like every other indicator's.
  */
 export function StatusLine({
-  status,
   copy,
   updated,
   onPress,
 }: {
-  status: HostStatus;
   copy: StatusCopy;
   /** How old what the screen shows is, such as "Updated 3h ago", while the host isn't answering. */
   updated?: string;
   onPress: () => void;
 }) {
-  const mark = hostMark(status, copy);
+  const glyph = copy.glyph;
 
-  if (!copy.shown || mark === undefined) return null;
+  if (!copy.shown || glyph === undefined) return null;
 
   const text = [copy.title, copy.retry, updated]
     .filter((part) => part !== undefined)
@@ -62,7 +58,7 @@ export function StatusLine({
       {({ pressed }) => (
         <html.div style={[styles.line, pressed && styles.pressed]}>
           <html.div style={styles.slot}>
-            <LineGlyph mark={mark} />
+            <LineGlyph glyph={glyph} />
           </html.div>
           <html.div style={styles.words}>
             <html.span style={[textStyles.content, textTones.secondaryLabel, styles.text]}>
@@ -114,40 +110,20 @@ export function HostStatusBadge({ copy }: { copy: StatusCopy }) {
   }
 }
 
-function hostMark(status: HostStatus, copy: StatusCopy): HostMark | undefined {
-  if (status.kind === "blocked") return "blocked";
-
-  switch (copy.glyph) {
-    case undefined:
-      return undefined;
-    case "progress":
-      return "progress";
-    case "offline":
-      return "offline";
-    case "warning":
-      return "away";
-    default: {
-      const exhaustive: never = copy.glyph;
-
-      return exhaustive;
-    }
-  }
-}
-
-function LineGlyph({ mark }: { mark: HostMark }) {
+function LineGlyph({ glyph }: { glyph: StatusIcon }) {
   const theme = useTheme();
 
-  switch (mark) {
+  switch (glyph) {
     case "progress":
       return <Loader size={iconSizes.status} color={theme.secondaryLabel} />;
     case "offline":
       return <Glyph name="wifi.slash" size="status" tone="secondaryLabel" />;
-    case "away":
+    case "warning":
       return <Glyph name="exclamationmark.triangle.fill" size="status" tone="warningInk" />;
     case "blocked":
       return <Glyph name="exclamationmark.circle.fill" size="status" tone="errorInk" />;
     default: {
-      const exhaustive: never = mark;
+      const exhaustive: never = glyph;
 
       return exhaustive;
     }

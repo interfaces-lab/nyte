@@ -5,7 +5,6 @@ export interface KeyValue {
   getString(key: string): string | undefined;
   set(key: string, value: string): void;
   remove(key: string): boolean;
-  getAllKeys(): string[];
 }
 
 /** A value the host confirmed at `savedAt`, by this iPhone's clock. */

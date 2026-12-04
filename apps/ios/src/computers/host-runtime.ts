@@ -182,7 +182,7 @@ function watchRuntime({ client, store }: HostRuntime): () => void {
     const send = client.refused.snapshot()[0];
 
     if (send === undefined) return;
-    returnRefused(store.records, [send]);
+    returnRefused(store.records, send);
     client.refused.take(send.id);
   };
 

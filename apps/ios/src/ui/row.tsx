@@ -4,15 +4,13 @@ import { Link } from "expo-router";
 import type { Href } from "expo-router";
 import { css, html } from "react-strict-dom";
 import { Glyph } from "./glyph.tsx";
-import { iconSizes, opacities, sizes, space, textStyles, tokens } from "./theme.ts";
+import { opacities, sizes, space, textStyles, tokens } from "./theme.ts";
 
 const ACCESSIBILITY_FONT_SCALE = 1.6;
 
 const LANES = {
-  list: { inset: space.gutter, slot: sizes.glyphSlot, separated: true },
-  sheet: { inset: space.sheet, slot: 24, separated: true },
-  menu: { inset: space.gutter, slot: 20, separated: false },
-  plain: { inset: space.gutter, slot: 0, separated: true },
+  list: { slot: sizes.glyphSlot, separated: true },
+  menu: { slot: 20, separated: false },
 } as const;
 
 /** Minimum row heights; content taller than these grows the row. */
@@ -30,15 +28,11 @@ export interface RowProps {
   subtitle?: ReactNode;
   /** Short text on the title line, such as a time; it moves under the text at accessibility sizes. */
   meta?: ReactNode;
-  /** The row's end: a `Disclosure`, a `Checkmark`, a loader. */
+  /** The row's end: a `Disclosure` or a loader. */
   trailing?: ReactNode;
-  /**
-   * Where the content sits: `list` leads with a glyph in the 28pt slot at the screen gutter,
-   * `sheet` with a 24pt slot at the sheet inset, `menu` with a 20pt slot and no hairline, and
-   * `plain` has no slot.
-   */
+  /** Where the content sits: `list` leads with a glyph in the 28pt slot, `menu` with a 20pt slot and no hairline. */
   lane?: keyof typeof LANES;
-  height?: keyof typeof rowHeights;
+  height?: keyof typeof heights;
   /** Whether a hairline follows the row. Leave it off the last row of a group. */
   separator?: boolean;
   disabled?: boolean;
@@ -119,15 +113,6 @@ export function Disclosure() {
   );
 }
 
-/** A row's trailing checkmark in a single choice. An unchecked row keeps the space empty. */
-export function Checkmark({ checked }: { checked: boolean }) {
-  return (
-    <html.div style={styles.check} aria-hidden>
-      {checked ? <Glyph name="checkmark" size="check" tone="link" /> : null}
-    </html.div>
-  );
-}
-
 function RowBody(props: RowProps & { pressed: boolean }) {
   const lane = LANES[props.lane ?? "list"];
   const accessibleType = useWindowDimensions().fontScale >= ACCESSIBILITY_FONT_SCALE;
@@ -152,19 +137,13 @@ function RowBody(props: RowProps & { pressed: boolean }) {
     <html.div
       style={[
         styles.row,
-        styles.inset(lane.inset),
         props.pressed && styles.pressed,
         props.disabled === true && styles.disabled,
       ]}
     >
-      {lane.slot === 0 ? null : <html.div style={styles.slot(lane.slot)}>{props.leading}</html.div>}
+      <html.div style={styles.slot(lane.slot)}>{props.leading}</html.div>
       <html.div
-        style={[
-          styles.body,
-          styles.endInset(lane.inset),
-          heights[props.height ?? "single"],
-          separated && styles.hairline,
-        ]}
+        style={[styles.body, heights[props.height ?? "single"], separated && styles.hairline]}
       >
         <html.div style={styles.text}>
           <html.div style={styles.titleLine}>
@@ -187,11 +166,10 @@ const styles = css.create({
     alignItems: "stretch",
     alignSelf: "stretch",
     gap: space.slot,
+    paddingInlineStart: space.gutter,
     backgroundColor: "transparent",
     textDecoration: "none",
   },
-  inset: (inset: number) => ({ paddingInlineStart: inset }),
-  endInset: (inset: number) => ({ paddingInlineEnd: inset }),
   pressed: { backgroundColor: tokens.translucentCard },
   disabled: { opacity: opacities.disabled },
   slot: (width: number) => ({
@@ -212,6 +190,7 @@ const styles = css.create({
     minWidth: 0,
     gap: space.control,
     paddingBlock: space.control,
+    paddingInlineEnd: space.gutter,
   },
   hairline: {
     borderBottomWidth: sizes.hairline,
@@ -229,19 +208,11 @@ const styles = css.create({
   title: { display: "flex", flexDirection: "column", flexGrow: 1, flexShrink: 1, minWidth: 0 },
   clamp: { lineClamp: 1, textAlign: "start" },
   trailing: { display: "flex", alignItems: "center", flexShrink: 0 },
-  check: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-    width: iconSizes.check,
-  },
 });
 
 const heights = css.create({
   compact: { minHeight: rowHeights.compact },
   single: { minHeight: rowHeights.single },
-  detail: { minHeight: rowHeights.detail },
   double: { minHeight: rowHeights.double },
   tall: { minHeight: rowHeights.tall },
 });

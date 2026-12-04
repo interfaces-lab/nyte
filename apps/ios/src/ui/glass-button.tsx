@@ -1,7 +1,7 @@
 import type { ColorValue } from "react-native";
 import { View } from "react-native";
 import { Host } from "@expo/ui";
-import { Button, HStack, Image, Label, Menu, ProgressView, Text } from "@expo/ui/swift-ui";
+import { Button, HStack, Image, Label, Menu, Text } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
   buttonBorderShape,
@@ -46,8 +46,6 @@ export function GlassButton(
     prominent?: boolean;
     /** The prominent glass's colour; the selected accent by default. */
     tint?: ColorValue;
-    /** Shows a spinner in place of the label and ignores presses. */
-    busy?: boolean;
     disabled?: boolean;
   } & GlassButtonTarget,
 ) {
@@ -55,8 +53,7 @@ export function GlassButton(
   const forcedScheme = useForcedScheme();
   const iconOnly = props.iconOnly === true;
   const prominent = props.prominent === true;
-  const busy = props.busy === true;
-  const inactive = props.disabled === true || busy;
+  const inactive = props.disabled === true;
 
   function activate() {
     if (!inactive) props.onPress?.();
@@ -109,23 +106,19 @@ export function GlassButton(
       accessible
       accessibilityRole="button"
       accessibilityLabel={props.label}
-      accessibilityState={{ disabled: inactive, busy }}
+      accessibilityState={{ disabled: inactive }}
       onAccessibilityTap={activate}
     >
       <Host matchContents colorScheme={forcedScheme} ignoreSafeArea="all">
         <Button onPress={activate} modifiers={[accessibilityHidden(), ...style]}>
-          {busy ? (
-            <ProgressView />
-          ) : (
-            <Label
-              title={props.label}
-              systemImage={props.systemImage}
-              modifiers={[
-                font({ textStyle: "body", weight: "semibold" }),
-                labelStyle(iconOnly ? "iconOnly" : "titleAndIcon"),
-              ]}
-            />
-          )}
+          <Label
+            title={props.label}
+            systemImage={props.systemImage}
+            modifiers={[
+              font({ textStyle: "body", weight: "semibold" }),
+              labelStyle(iconOnly ? "iconOnly" : "titleAndIcon"),
+            ]}
+          />
         </Button>
       </Host>
     </View>

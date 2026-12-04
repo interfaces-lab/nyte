@@ -1,8 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { SdkError } from "@nyte-ai/sdk";
 import type { SessionId, WorkspaceId } from "@nyte-ai/sdk";
-import { describeHostError } from "../computers/connection.ts";
+import { describeError, describeHostError } from "../computers/connection.ts";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
 import { useChatRow } from "../chat/use-chat-row.ts";
@@ -45,7 +44,7 @@ export function useChangedFiles(sessionId: SessionId, source: ChangesSource): Ch
   const head = chat.view;
   const refusal = hostUnavailableReason(useHostStatus(chat.fresh).status, host.name);
   const workspace = useChatRow(sessionId).row?.workspace;
-  const chatSend = useSend({ session: sessionId, head: undefined, chat, workspace });
+  const chatSend = useSend({ session: sessionId, head: undefined, chat, workspace, away: refusal });
 
   const merge = useMergeAction({
     sessionId,
@@ -170,12 +169,6 @@ function allEmpty(host: string): ChangesView {
 
 function updatedLabel(at: number): string {
   return `Updated ${new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
-}
-
-function describeError(cause: unknown, newerHost: boolean): string {
-  return cause instanceof Error && !(cause instanceof SdkError)
-    ? cause.message
-    : describeHostError(cause, newerHost);
 }
 
 function missingWorkspace(): never {

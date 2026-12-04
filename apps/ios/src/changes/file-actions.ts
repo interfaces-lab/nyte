@@ -1,15 +1,14 @@
 import { createContext, use, useState } from "react";
 import type { SFSymbol } from "expo-symbols";
-import { SdkError } from "@nyte-ai/sdk";
 import type { WorkspaceId } from "@nyte-ai/sdk";
 import type { HostClient } from "@nyte-ai/sdk/client";
-import { describeHostError } from "../computers/connection.ts";
+import { describeError } from "../computers/connection.ts";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
 import { useOpenOnMac } from "../remote/open-on-mac.tsx";
 import { toast } from "../ui/toast.tsx";
 import type { FileChange } from "./diff-lines.ts";
-import { canQuickLook, quickLookHostFile } from "./quick-look.ts";
+import { quickLookHostFile } from "./quick-look.ts";
 
 /** One item of a file row's context menu. */
 export interface FileAction {
@@ -57,12 +56,7 @@ export function useFileActions(workspace: WorkspaceId | undefined): FileActions 
     setPreviewing(path);
     void quickLookHostFile(client, folder, path)
       .catch((cause: unknown) =>
-        toast.error(
-          `Couldn\u2019t preview ${fileName(path)}`,
-          cause instanceof Error && !(cause instanceof SdkError)
-            ? cause.message
-            : describeHostError(cause, newerHost),
-        ),
+        toast.error(`Couldn\u2019t preview ${fileName(path)}`, describeError(cause, newerHost)),
       )
       .finally(() => setPreviewing(undefined));
   };
@@ -74,15 +68,11 @@ export function useFileActions(workspace: WorkspaceId | undefined): FileActions 
   const menu = (file: FileChange): FileMenu => {
     if (file.status === "deleted") return { actions: [], refusal };
 
-    const quickLook: FileAction[] = canQuickLook
-      ? [
-          {
-            title: "Quick Look",
-            systemImage: "eye",
-            run: inWorkspace((folder) => preview(folder, file.path)),
-          },
-        ]
-      : [];
+    const quickLook: FileAction = {
+      title: "Quick Look",
+      systemImage: "eye",
+      run: inWorkspace((folder) => preview(folder, file.path)),
+    };
 
     const openOnMac: FileAction[] =
       mac === undefined
@@ -99,7 +89,7 @@ export function useFileActions(workspace: WorkspaceId | undefined): FileActions 
             },
           ];
 
-    return { actions: [...quickLook, ...openOnMac], refusal };
+    return { actions: [quickLook, ...openOnMac], refusal };
   };
 
   return { menu, previewing };

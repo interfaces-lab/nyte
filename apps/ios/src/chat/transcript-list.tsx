@@ -16,7 +16,6 @@ export function Transcript({ view }: { view: HeadView }) {
 
   const items = rows.map((row, index) => ({
     messageId: row.id,
-    scrollAnchor: row.kind === "user",
     row,
     afterWork: rows[index - 1]?.kind === "work",
   }));

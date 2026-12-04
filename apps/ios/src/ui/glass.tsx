@@ -8,19 +8,13 @@ import { radii, sizes, useForcedScheme } from "./theme.ts";
  * Anything else that floats uses `GlassButton`; nothing in the content layer is glass. The glass
  * clips itself, so neither it nor its parents may clip, or the rim and the press bulge are cut.
  */
-export function GlassSurface({
-  interactive = false,
-  children,
-}: {
-  interactive?: boolean;
-  children: ReactNode;
-}) {
+export function GlassSurface({ children }: { children: ReactNode }) {
   const forcedScheme = useForcedScheme();
 
   return (
     <GlassView
       glassEffectStyle="regular"
-      isInteractive={interactive}
+      isInteractive
       colorScheme={forcedScheme ?? "auto"}
       style={surface.capsule}
     >

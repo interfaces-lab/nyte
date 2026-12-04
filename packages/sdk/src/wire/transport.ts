@@ -2,7 +2,6 @@ import { asId, isJsonObject, parseOutputFrames, SdkError } from "@nyte-ai/schema
 import type {
   ByteReader,
   FileVersion,
-  HostId,
   Json,
   OperationName,
   OutputFrame,
@@ -26,7 +25,6 @@ export interface Transport {
     body: Uint8Array | ReadableStream<Uint8Array>,
     options?: RequestOptions,
   ): Promise<Json>;
-  host(): HostId | null;
 }
 
 export interface TransportOptions {
@@ -53,7 +51,6 @@ const DROPPED = "The connection to the server dropped.";
 export function createTransport(options: TransportOptions): OwnedTransport {
   const { url } = options;
   let opening: Promise<ControlClient> | null = null;
-  const hostId: HostId | null = null;
   const probing = new WeakSet<ControlClient>();
   let closed = false;
 
@@ -176,7 +173,6 @@ export function createTransport(options: TransportOptions): OwnedTransport {
         signal: sent?.signal,
       });
     },
-    host: () => hostId,
     redial: drop,
     close() {
       closed = true;

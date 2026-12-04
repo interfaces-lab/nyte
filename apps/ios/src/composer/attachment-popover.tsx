@@ -5,7 +5,6 @@ import Animated, { Extrapolation, interpolate, useAnimatedStyle } from "react-na
 import type { SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { SFSymbol } from "expo-symbols";
-import { canPickFiles } from "../media/files-picker.ts";
 import { DarkScheme } from "../ui/dark-scheme.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { Glyph } from "../ui/glyph.tsx";
@@ -24,13 +23,11 @@ import { PermissionHandoff } from "./permission-handoff.tsx";
 import { useAttachmentPopover } from "./use-attachment-popover.ts";
 import type { AttachmentPopoverModel } from "./use-attachment-popover.ts";
 
-const CHOICES = (
-  [
-    { label: "Camera", symbol: "camera.fill", handoff: "camera" },
-    { label: "Photos", symbol: "photo.on.rectangle.angled.fill", handoff: "photos" },
-    { label: "Files", symbol: "folder.fill", handoff: "files" },
-  ] satisfies readonly { label: string; symbol: SFSymbol; handoff: Handoff }[]
-).filter((choice) => choice.handoff !== "files" || canPickFiles);
+const CHOICES = [
+  { label: "Camera", symbol: "camera.fill", handoff: "camera" },
+  { label: "Photos", symbol: "photo.on.rectangle.angled.fill", handoff: "photos" },
+  { label: "Files", symbol: "folder.fill", handoff: "files" },
+] satisfies readonly { label: string; symbol: SFSymbol; handoff: Handoff }[];
 
 type Choice = (typeof CHOICES)[number];
 

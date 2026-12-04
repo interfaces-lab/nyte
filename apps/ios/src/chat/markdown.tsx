@@ -58,13 +58,11 @@ function openLink(url: string): void {
 
 export function Markdown({
   text,
-  width,
   streaming = false,
   copyMessage = false,
   ink = "label",
 }: {
   text: string;
-  width?: number;
   streaming?: boolean;
   copyMessage?: boolean;
   ink?: MarkdownInk;
@@ -72,12 +70,12 @@ export function Markdown({
   const theme = useTheme();
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
   const transcriptFont = useTranscriptFont();
-  const [measuredWidth, setMeasuredWidth] = useState(width ?? 0);
+  const [measuredWidth, setMeasuredWidth] = useState(0);
   const style = markdownStyle(theme, transcriptFont.value, scheme, ink);
 
   return (
     <View
-      style={{ width: width ?? "100%", minHeight: typeScale.body.lineHeight }}
+      style={{ width: "100%", minHeight: typeScale.body.lineHeight }}
       onLayout={(event) => setMeasuredWidth(Math.max(0, event.nativeEvent.layout.width))}
     >
       {measuredWidth > 0 ? (

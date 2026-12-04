@@ -1,4 +1,4 @@
-import { requireOptionalNativeModule } from "expo";
+import { requireNativeModule } from "expo";
 import type { NativeModule } from "expo";
 
 declare class NyteNativeModule extends NativeModule<{
@@ -8,4 +8,4 @@ declare class NyteNativeModule extends NativeModule<{
   setKeyCommands(commands: string[]): void;
 }
 
-export const nyteNative = requireOptionalNativeModule<NyteNativeModule>("NyteNative");
+export const nyteNative = requireNativeModule<NyteNativeModule>("NyteNative");

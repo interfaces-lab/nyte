@@ -1,6 +1,5 @@
 import { AccessibilityInfo, Keyboard } from "react-native";
 import { Stack } from "expo-router/stack";
-import { css, html } from "react-strict-dom";
 import { SdkError } from "@nyte-ai/sdk";
 import type { Json } from "@nyte-ai/sdk";
 import type { HostClient } from "@nyte-ai/sdk/client";
@@ -8,7 +7,6 @@ import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { useClients } from "../computers/live.ts";
 import type { HostClients } from "../computers/live.ts";
-import { GlassButton } from "../ui/glass-button.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
 
@@ -57,31 +55,6 @@ export function openOnMacMenuAction(mac: OpenOnMac | undefined, input: () => Jso
   );
 }
 
-/** A glass Open on Mac button that sits at the end of a `Bar`, or nothing while no Mac offers the action. */
-export function OpenOnMacButton({
-  action,
-  input,
-}: {
-  action: MacAction;
-  input: () => Json | Promise<Json>;
-}) {
-  const mac = useOpenOnMac(action);
-
-  if (mac === undefined) return null;
-
-  return (
-    <>
-      <html.div style={styles.spacer} />
-      <GlassButton
-        label={`Open on ${mac.name}`}
-        systemImage="laptopcomputer"
-        iconOnly
-        onPress={() => mac.open(input)}
-      />
-    </>
-  );
-}
-
 function performOnMac({
   client,
   mac,
@@ -121,7 +94,3 @@ function describeOpenError(cause: unknown, mac: ClientRow, newerHost: boolean): 
 
   return describeHostError(cause, newerHost);
 }
-
-const styles = css.create({
-  spacer: { flexGrow: 1 },
-});

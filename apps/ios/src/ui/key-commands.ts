@@ -20,7 +20,7 @@ function press(event: { command: string }) {
 }
 
 function publish() {
-  nyteNative?.setKeyCommands([...new Set(bindings.map((binding) => binding.command))]);
+  nyteNative.setKeyCommands([...new Set(bindings.map((binding) => binding.command))]);
 }
 
 /**
@@ -39,7 +39,7 @@ export function useKeyCommand(command: KeyCommand, handler: (() => void) | undef
     const binding: Binding = { command, run: () => run() };
     bindings = [...bindings, binding];
 
-    if (subscription === undefined) subscription = nyteNative?.addListener("onKeyCommand", press);
+    if (subscription === undefined) subscription = nyteNative.addListener("onKeyCommand", press);
     publish();
 
     return () => {

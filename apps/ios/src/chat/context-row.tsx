@@ -1,5 +1,6 @@
 import { HStack, Host, Image, Menu, Text, Button } from "@expo/ui/swift-ui";
 import { buttonStyle, frame, font, foregroundStyle } from "@expo/ui/swift-ui/modifiers";
+import type { HeadName } from "@nyte-ai/sdk";
 import { useTheme, space, sizes, iconSizes, typeScale } from "../ui/theme.ts";
 
 export function ContextRow({
@@ -8,8 +9,8 @@ export function ContextRow({
   onChooseHead,
 }: {
   head: string | undefined;
-  heads: readonly string[];
-  onChooseHead: (head: string) => void;
+  heads: readonly HeadName[];
+  onChooseHead: (head: HeadName) => void;
 }) {
   const theme = useTheme();
 

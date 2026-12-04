@@ -227,29 +227,21 @@ describe("transcriptRows", () => {
     ]);
   });
 
-  it("draws a canvas part as a canvas row carrying its part id and state", () => {
-    const rows = transcriptRows(
-      view([
-        part("text-1", text, { markdown: "Here it is", signature: null }),
-        part("canvas-1", canvas, usage),
-      ]),
-    );
+  it("draws a canvas part as a canvas row with its part id and state, kept while its message is unchanged and new when it is replaced", () => {
+    const answer = part("text-1", text, { markdown: "Here it is", signature: null });
+    const drawn = part("canvas-1", canvas, usage);
+    const rows = transcriptRows(view([answer, drawn]));
+    const first = rows[1];
+    const again = transcriptRows(view([answer, drawn]))[1];
+
+    const replaced = transcriptRows(
+      view([answer, part("canvas-1", canvas, { ...usage, code: "export default () => 1" })]),
+    )[1];
 
     expect(rows.slice(0, 2)).toEqual([
       { kind: "answer", id: "text-1", text: "Here it is", streaming: false },
       { kind: "canvas", id: "canvas-1", part: "canvas-1", ...usage },
     ]);
-  });
-
-  it("keeps a canvas row's identity while its message is unchanged, and makes a new one when it is replaced", () => {
-    const drawn = part("canvas-1", canvas, usage);
-    const first = transcriptRows(view([drawn]))[0];
-    const again = transcriptRows(view([drawn]))[0];
-
-    const replaced = transcriptRows(
-      view([part("canvas-1", canvas, { ...usage, code: "export default () => 1" })]),
-    )[0];
-
     expect(again).toBe(first);
     expect(replaced).not.toBe(first);
     expect(replaced).toMatchObject({

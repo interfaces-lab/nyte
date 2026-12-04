@@ -1,5 +1,6 @@
 import type { Message, SessionId, UserContent } from "@nyte-ai/sdk";
 import type { RefusedSend } from "@nyte-ai/sdk/client";
+import type { KeyValue } from "../store/saved.ts";
 
 export type SendAnswer =
   | { readonly kind: "sent"; readonly message: Message["id"] }
@@ -34,21 +35,17 @@ function sentText(content: UserContent): string {
   return first?.kind === "text" ? first.text : "";
 }
 
-export interface DraftTexts {
-  getString(key: string): string | undefined;
-  set(key: string, value: string): void;
-}
-
 /** Where the draft of `session`'s composer is kept in its host's store, or New Agent's draft for `undefined`. */
 export function draftKey(session: SessionId | undefined): string {
   return JSON.stringify(["draft", session ?? "new"]);
 }
 
-/** Puts the text of sends the host refused back in their composers. A refused chat start, listed under its own session's id, goes back to New Agent. */
-export function returnRefused(drafts: DraftTexts, refused: readonly RefusedSend[]): void {
-  for (const send of refused) {
-    const started = String(send.id) === String(send.session);
-    const key = draftKey(started ? undefined : send.session);
-    drafts.set(key, returnedDraft(drafts.getString(key) ?? "", sentText(send.content)));
-  }
+/** Puts the text of a send the host refused back in its composer. A refused chat start, listed under its own session's id, goes back to New Agent. */
+export function returnRefused(
+  drafts: Pick<KeyValue, "getString" | "set">,
+  send: RefusedSend,
+): void {
+  const started = String(send.id) === String(send.session);
+  const key = draftKey(started ? undefined : send.session);
+  drafts.set(key, returnedDraft(drafts.getString(key) ?? "", sentText(send.content)));
 }

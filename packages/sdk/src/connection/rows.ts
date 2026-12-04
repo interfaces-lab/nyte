@@ -66,7 +66,7 @@ export function createRows(transport: Transport, link: LinkCell): Rows {
       );
     } catch (error) {
       link.closed.throwIfAborted();
-      refuseFor(transport, link, error);
+      refuseFor(link, error);
 
       throw error;
     }
@@ -184,7 +184,7 @@ function resumable<N extends OperationName>(
           try {
             next = await current.next();
           } catch (error) {
-            if (refuseFor(transport, link, error)) return DONE;
+            if (refuseFor(link, error)) return DONE;
 
             if (!linkLost(error)) throw error;
           }
@@ -294,22 +294,8 @@ function decoded<N extends OperationName>(
   }
 }
 
-function refuseFor(transport: Transport, link: LinkCell, error: unknown): boolean {
-  if (!(error instanceof SdkError)) return false;
-  const pinned = transport.host();
-
-  if (
-    error.code === "stale" &&
-    pinned !== null &&
-    error.hostId !== null &&
-    error.hostId !== pinned
-  ) {
-    link.refuse({ reason: "other-host", error });
-
-    return true;
-  }
-
-  if (error.code !== "unauthenticated") return false;
+function refuseFor(link: LinkCell, error: unknown): boolean {
+  if (!(error instanceof SdkError) || error.code !== "unauthenticated") return false;
   link.refuse({ reason: "auth", error });
 
   return true;

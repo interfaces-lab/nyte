@@ -7,20 +7,17 @@ export type Reachability =
   | { readonly kind: "online" }
   | { readonly kind: "offline"; readonly since: number };
 
-/** Why the phone may reach its host again: it came back to the foreground, or its network path changed and is usable. */
-export type Wake = "foreground" | "path";
-
 const ONLINE: Reachability = { kind: "online" };
 
 const listeners = new Set<() => void>();
 
-const wakes = new Set<(wake: Wake) => void>();
+const wakes = new Set<() => void>();
 
 let reachability: Reachability = ONLINE;
 
 let heard = false;
 
-networkPaths?.addListener("onChange", (path) => {
+networkPaths.addListener("onChange", (path) => {
   const changed = heard;
   heard = true;
 
@@ -34,13 +31,13 @@ networkPaths?.addListener("onChange", (path) => {
 
   if (!changed || !path.satisfied) return;
 
-  for (const wake of wakes) wake("path");
+  for (const wake of wakes) wake();
 });
 
 AppState.addEventListener("change", (state) => {
   if (state !== "active") return;
 
-  for (const wake of wakes) wake("foreground");
+  for (const wake of wakes) wake();
 });
 
 export const network = {
@@ -51,7 +48,7 @@ export const network = {
     return () => listeners.delete(listener);
   },
   /** Calls `listener` on every return to the foreground, and on every network path change that leaves the phone online. */
-  onWake: (listener: (wake: Wake) => void): (() => void) => {
+  onWake: (listener: () => void): (() => void) => {
     wakes.add(listener);
 
     return () => wakes.delete(listener);

@@ -28,11 +28,7 @@ export async function uploadDraft(
   workspace: Workspace,
   content: DraftContent,
 ): Promise<UserContent> {
-  if (typeof content === "string" || content.every((part) => part.kind === "text")) {
-    return typeof content === "string"
-      ? content
-      : content.flatMap((part) => (part.kind === "text" ? [part] : []));
-  }
+  if (typeof content === "string" || content.every((part) => part.kind === "text")) return content;
 
   const files = await workspace.files();
 

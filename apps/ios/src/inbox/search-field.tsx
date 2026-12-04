@@ -5,17 +5,15 @@ import { tokens, useTheme, space, sizes, radii, typeScale } from "../ui/theme.ts
 
 const SEARCH_GLYPH = 17;
 
+const PLACEHOLDER = "Search chats and commands";
+
 /** The command palette's search field. List search elsewhere is the native search bar. */
 export function SearchField({
   value,
-  placeholder,
-  autoFocus = false,
   onChangeText,
   onSubmit,
 }: {
   value: string;
-  placeholder: string;
-  autoFocus?: boolean;
   onChangeText: (text: string) => void;
   onSubmit?: () => void;
 }) {
@@ -25,15 +23,15 @@ export function SearchField({
     <html.div style={styles.field}>
       <SymbolView name="magnifyingglass" size={SEARCH_GLYPH} tintColor={theme.secondaryLabel} />
       <TextInput
-        autoFocus={autoFocus}
+        autoFocus
         value={value}
         onChangeText={onChangeText}
-        placeholder={placeholder}
+        placeholder={PLACEHOLDER}
         placeholderTextColor={theme.secondaryLabel}
         selectionColor={theme.selectedAccent}
         returnKeyType="search"
         autoCorrect={false}
-        accessibilityLabel={placeholder}
+        accessibilityLabel={PLACEHOLDER}
         onSubmitEditing={onSubmit}
         style={[input.text, { color: theme.label }]}
       />

@@ -12,7 +12,6 @@ function memory(entries: Record<string, string>): KeyValue {
       texts.set(key, value);
     },
     remove: (key) => texts.delete(key),
-    getAllKeys: () => [...texts.keys()],
   };
 }
 

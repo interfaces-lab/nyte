@@ -52,20 +52,16 @@ public final class NyteQuickLookModule: Module {
       presenter.present(controller, animated: true)
     }.runOnQueue(.main)
 
-    AsyncFunction("pickFiles") { (limit: Int, types: [String], promise: Promise) in
+    AsyncFunction("pickFiles") { (limit: Int, promise: Promise) in
       guard let presenter = appContext?.utilities?.currentViewController() else {
         promise.reject("ERR_FILES_PRESENTER", "The Files picker has no presenting view controller.")
         return
       }
-      let contentTypes = types.compactMap { UTType($0) }
-      let controller = UIDocumentPickerViewController(
-        forOpeningContentTypes: contentTypes.isEmpty ? [.item] : contentTypes,
-        asCopy: true
-      )
+      let controller = UIDocumentPickerViewController(forOpeningContentTypes: [.image], asCopy: true)
       controller.allowsMultipleSelection = limit > 1
       let session = PickerSession { [weak self] urls in
         self?.picker = nil
-        promise.resolve(urls.prefix(max(limit, 0)).map(pickedFile))
+        promise.resolve(urls.prefix(max(limit, 0)).map(\.absoluteString))
       }
       picker = session
       controller.delegate = session
@@ -91,22 +87,6 @@ private func previewFile(_ path: String) throws -> URL {
   }
 
   return file
-}
-
-private func pickedFile(_ url: URL) -> [String: Any] {
-  let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentTypeKey])
-
-  var mime: Any = NSNull()
-  if let type = values?.contentType?.preferredMIMEType {
-    mime = type
-  }
-
-  return [
-    "uri": url.absoluteString,
-    "name": url.lastPathComponent,
-    "size": values?.fileSize ?? 0,
-    "mime": mime,
-  ]
 }
 
 private final class PreviewSession: NSObject, QLPreviewControllerDataSource, QLPreviewControllerDelegate {

@@ -59,7 +59,7 @@ export function hostStatus({ link, path, fresh, startedAt }: StatusInput): HostS
 export type StatusAction = "retry" | "edit";
 
 /** The glyph a status line shows beside its words. */
-export type StatusIcon = "progress" | "offline" | "warning";
+export type StatusIcon = "progress" | "offline" | "warning" | "blocked";
 
 /** The host chip's badge: a loader after the name, or an amber, red or `wifi.slash` mark on the glyph. */
 export type StatusBadge = "progress" | "away" | "blocked" | "offline";
@@ -223,7 +223,7 @@ function awayCopy(
 }
 
 function blockedCopy(reason: BlockedReason, host: string): StatusCopy {
-  const blocked = { shown: true, retry: undefined, glyph: "warning", badge: "blocked" } as const;
+  const blocked = { shown: true, retry: undefined, glyph: "blocked", badge: "blocked" } as const;
 
   switch (reason) {
     case "auth":

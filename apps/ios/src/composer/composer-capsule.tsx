@@ -24,7 +24,7 @@ export function ComposerCapsule({ placeholder }: { placeholder: string }) {
 
   return (
     <View style={frame.capsule}>
-      <GlassSurface interactive>
+      <GlassSurface>
         <View style={frame.inside}>
           <PhotoStrip />
           <View

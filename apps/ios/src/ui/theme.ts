@@ -9,7 +9,6 @@ const light = {
   elevated: "#FFFFFF",
   opaqueCard: "#F2F2F2",
   translucentCard: "#1010000B",
-  paperCard: "#FFFFFF",
   label: "#000000",
   secondaryLabel: "#6B6B70",
   tertiaryLabel: "#3C3C434D",
@@ -21,7 +20,6 @@ const light = {
   needsYou: "#C4410B",
   divider: "#14141414",
   humanBubble: "#0B0B0B",
-  errorFill: "#CE2C3114",
   strongAction: "#0B0B0B",
   inkOnStrong: "#FFFFFF",
   selectedAccent: "#006CEB",
@@ -44,7 +42,6 @@ const dark: Theme = {
   elevated: "#1C1C1E",
   opaqueCard: "#202020",
   translucentCard: "#F7EAEA0E",
-  paperCard: "#202020",
   label: "#FFFFFF",
   secondaryLabel: "#EBEBF599",
   tertiaryLabel: "#EBEBF54D",
@@ -56,7 +53,6 @@ const dark: Theme = {
   needsYou: "#FF8A4C",
   divider: "#FCFCFC14",
   humanBubble: "#242424",
-  errorFill: "#FF959214",
   strongAction: "#FFFFFF",
   inkOnStrong: "#0B0B0B",
   selectedAccent: "#006CEB",
@@ -102,7 +98,6 @@ export const tokens = css.defineVars({
   elevated: adaptive("elevated"),
   opaqueCard: adaptive("opaqueCard"),
   translucentCard: adaptive("translucentCard"),
-  paperCard: adaptive("paperCard"),
   label: adaptive("label"),
   secondaryLabel: adaptive("secondaryLabel"),
   tertiaryLabel: adaptive("tertiaryLabel"),
@@ -114,7 +109,6 @@ export const tokens = css.defineVars({
   needsYou: adaptive("needsYou"),
   divider: adaptive("divider"),
   humanBubble: adaptive("humanBubble"),
-  errorFill: adaptive("errorFill"),
   strongAction: adaptive("strongAction"),
   inkOnStrong: adaptive("inkOnStrong"),
   selectedAccent: adaptive("selectedAccent"),
@@ -178,7 +172,6 @@ export const iconSizes = {
   row: 20,
   button: 20,
   chevron: 12,
-  check: 17,
 } as const;
 
 export type IconSize = keyof typeof iconSizes;
@@ -268,7 +261,6 @@ export const typeScale = {
 
 /** Paper's type roles for React Strict DOM text, each in its default colour. */
 export const textStyles = css.create({
-  sheetTitle: { ...typeScale.sheetTitle, lineHeight: "28px", color: tokens.label },
   title: { ...typeScale.title, lineHeight: "22px", color: tokens.label },
   body: { ...typeScale.body, lineHeight: "23px", color: tokens.label },
   rowTitle: { ...typeScale.rowTitle, lineHeight: "22px", color: tokens.label },

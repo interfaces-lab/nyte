@@ -26,7 +26,6 @@ private struct NyteCatalog: Decodable {
     let projects: [Project]
   }
 
-  let active: String?
   let hosts: [Host]
 
   static func load() -> NyteCatalog {
@@ -34,7 +33,7 @@ private struct NyteCatalog: Decodable {
       let text = UserDefaults.standard.string(forKey: catalogKey),
       let catalog = try? JSONDecoder().decode(NyteCatalog.self, from: Data(text.utf8))
     else {
-      return NyteCatalog(active: nil, hosts: [])
+      return NyteCatalog(hosts: [])
     }
 
     return catalog
@@ -98,19 +97,12 @@ struct ChatEntity: AppEntity {
   static let typeDisplayRepresentation: TypeDisplayRepresentation = "Chat"
   static let defaultQuery = ChatQuery()
 
-  let id: String
   let host: String
   let chat: String
   let title: String
   let hostName: String
 
-  init(host: String, chat: String, title: String, hostName: String) {
-    self.id = "\(host)/\(chat)"
-    self.host = host
-    self.chat = chat
-    self.title = title
-    self.hostName = hostName
-  }
+  var id: String { "\(host)/\(chat)" }
 
   var displayRepresentation: DisplayRepresentation {
     DisplayRepresentation(title: "\(title)", subtitle: "\(hostName)")
@@ -142,19 +134,12 @@ struct ProjectEntity: AppEntity {
   static let typeDisplayRepresentation: TypeDisplayRepresentation = "Project"
   static let defaultQuery = ProjectQuery()
 
-  let id: String
   let host: String
   let project: String
   let name: String
   let hostName: String
 
-  init(host: String, project: String, name: String, hostName: String) {
-    self.id = "\(host)/\(project)"
-    self.host = host
-    self.project = project
-    self.name = name
-    self.hostName = hostName
-  }
+  var id: String { "\(host)/\(project)" }
 
   var displayRepresentation: DisplayRepresentation {
     DisplayRepresentation(title: "\(name)", subtitle: "\(hostName)")

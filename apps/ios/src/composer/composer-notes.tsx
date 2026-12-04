@@ -40,15 +40,7 @@ export function ComposerNotes() {
     <Inset>
       <html.div style={styles.notes}>
         {composer.choosesHead && target.kind === "session" ? (
-          <ContextRow
-            head={target.head}
-            heads={target.heads}
-            onChooseHead={(head) => {
-              const chosen = target.heads.find((name) => name === head);
-
-              if (chosen !== undefined) target.onChooseHead(chosen);
-            }}
-          />
+          <ContextRow head={target.head} heads={target.heads} onChooseHead={target.onChooseHead} />
         ) : null}
         {composer.steering ? <SteeringLine /> : null}
         {starts.length === 0 ? null : <WaitingStartList starts={starts} />}

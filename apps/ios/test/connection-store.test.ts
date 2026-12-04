@@ -16,26 +16,17 @@ const studio = {
   hostId: studioHost,
 };
 
-function memory(
-  initial: string | null,
-  options: {
-    readonly writing?: (text: string) => void;
-    readonly fail?: (operation: "write" | "remove", text?: string) => boolean;
-  } = {},
-) {
+function memory(initial: string | null, beforeWrite?: (text: string) => void) {
   let text = initial;
 
   return {
     storage: {
       read: async () => text,
       write: async (next: string) => {
-        options.writing?.(next);
-
-        if (options.fail?.("write", next) === true) throw new Error("Keychain locked");
+        beforeWrite?.(next);
         text = next;
       },
       remove: async () => {
-        if (options.fail?.("remove") === true) throw new Error("Keychain locked");
         text = null;
       },
     },
@@ -82,7 +73,7 @@ describe("createSavedHostStore", () => {
   it("puts the previous hosts back when the save is aborted mid-write", async () => {
     const controller = new AbortController();
     const previous = storedHosts({ hosts: [manual], active: manual });
-    const disk = memory(previous, { writing: () => controller.abort() });
+    const disk = memory(previous, () => controller.abort());
     const store = createSavedHostStore(disk.storage);
 
     expect(await store.save(studio, controller.signal)).toEqual({ kind: "cancelled" });
@@ -93,9 +84,10 @@ describe("createSavedHostStore", () => {
   it("admits a failed undo instead of reporting a rollback, and serves nothing", async () => {
     const previous = storedHosts({ hosts: [manual], active: manual });
     const controller = new AbortController();
-    const disk = memory(previous, {
-      writing: () => controller.abort(),
-      fail: (operation, text) => operation === "remove" || text === previous,
+    const disk = memory(previous, (next) => {
+      controller.abort();
+
+      if (next === previous) throw new Error("Keychain locked");
     });
     const store = createSavedHostStore(disk.storage);
     await store.load();

@@ -63,12 +63,7 @@ export function InboxList({ inbox, actions }: { inbox: Inbox; actions: InboxActi
       ListHeaderComponent={
         <>
           <PaletteHint pull={pull} />
-          <StatusLine
-            status={inbox.status}
-            copy={inbox.copy}
-            updated={inbox.updated}
-            onPress={actions.openConnection}
-          />
+          <StatusLine copy={inbox.copy} updated={inbox.updated} onPress={actions.openConnection} />
         </>
       }
       ListEmptyComponent={

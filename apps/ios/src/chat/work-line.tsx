@@ -4,13 +4,12 @@ import { css, html } from "react-strict-dom";
 import { haptic } from "../ui/haptics.ts";
 import { Inset } from "../ui/layout.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
-import type { RunState } from "../ui/status-glyph.tsx";
 import { opacities, space, textStyles, tokens } from "../ui/theme.ts";
 import { useActiveChat } from "./active-chat.tsx";
 import type { WorkRow } from "./transcript.ts";
 import { lineHitSlop, transcript } from "./transcript-sizes.ts";
 import { workTitle, workWords } from "./work-words.ts";
-import type { WorkTone, WorkWords } from "./work-words.ts";
+import type { WorkWords } from "./work-words.ts";
 
 /**
  * One muted line for a stretch of work, before the text it produced. Finished work has no glyph;
@@ -60,7 +59,6 @@ export function WorkLine({ row }: { row: WorkRow }) {
 }
 
 function WorkLineBody({ words, pressed }: { words: WorkWords; pressed: boolean }) {
-  const glyph = toneGlyphs[words.tone];
   const live = words.tone === "working" || words.tone === "retrying" || words.tone === "needsYou";
 
   return (
@@ -68,7 +66,9 @@ function WorkLineBody({ words, pressed }: { words: WorkWords; pressed: boolean }
       aria-live={live ? "polite" : undefined}
       style={[styles.line, pressed && styles.pressed]}
     >
-      {glyph === undefined ? null : <StatusGlyph status={glyph} size="status" />}
+      {words.tone === "done" || words.tone === "stopped" ? null : (
+        <StatusGlyph status={words.tone} size="status" />
+      )}
       <html.div style={styles.text}>
         <html.span style={[textStyles.content, styles.muted]}>
           <html.span style={leadTones[words.tone]}>{words.lead}</html.span>
@@ -83,16 +83,6 @@ function WorkLineBody({ words, pressed }: { words: WorkWords; pressed: boolean }
     </html.div>
   );
 }
-
-const toneGlyphs = {
-  working: "working",
-  retrying: "retrying",
-  needsYou: "needsYou",
-  failed: "failed",
-  stale: "stale",
-  done: undefined,
-  stopped: undefined,
-} as const satisfies Record<WorkTone, RunState | undefined>;
 
 const styles = css.create({
   line: {

@@ -83,7 +83,6 @@ function ChatStatusLine() {
 
   return (
     <StatusLine
-      status={active.host.status}
       copy={active.host.copy}
       updated={savedAt === undefined ? undefined : updatedLabel(savedAt, now)}
       onPress={() => {

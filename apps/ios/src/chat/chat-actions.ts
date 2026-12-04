@@ -1,18 +1,8 @@
-import { useState } from "react";
 import { Alert, Keyboard } from "react-native";
 import { router } from "expo-router";
 import { asId } from "@nyte-ai/schema";
 import type { QuestionAnswers } from "@nyte-ai/plugin/question/schema";
-import type {
-  ActOutcome,
-  ConfigureOutcome,
-  HeadName,
-  ModelInfo,
-  ModelRef,
-  PartId,
-  SessionId,
-  SessionInfo,
-} from "@nyte-ai/sdk";
+import type { ActOutcome, HeadName, PartId, SessionId, SessionInfo } from "@nyte-ai/sdk";
 import type { HostClient } from "@nyte-ai/sdk/client";
 import { useChatDraft } from "../composer/drafts.ts";
 import { describeHostError } from "../computers/connection.ts";
@@ -26,10 +16,6 @@ import type { TranscriptRow } from "./transcript.ts";
 import { MAIN_HEAD } from "./use-chat-view.ts";
 
 type UserRow = Extract<TranscriptRow, { kind: "user" }>;
-
-type ModelChoice =
-  | { readonly kind: "saving"; readonly model: ModelInfo }
-  | { readonly kind: "failed"; readonly message: string };
 
 /** What the person can do to a chat on the host. Each refuses with `away` while the host can't act. */
 export interface ChatActions {
@@ -45,33 +31,24 @@ export interface ChatActions {
     answers: QuestionAnswers,
   ) => Promise<ActOutcome<unknown> | undefined>;
   readonly report: (part: PartId, message: string) => void;
-  readonly model: {
-    readonly selected: ModelRef | undefined;
-    readonly saving: boolean;
-    readonly error: string | undefined;
-    readonly select: (model: ModelInfo) => Promise<boolean>;
-  };
 }
 
 export function useChatActions({
   session,
   head,
   row,
-  configured,
   away,
   reloadRow,
 }: {
   session: SessionId;
   head: HeadName | undefined;
   row: SessionInfo | undefined;
-  configured: ModelRef | undefined;
   /** Why the host can't act now, or undefined while it can. */
   away: string | undefined;
   reloadRow: () => void;
 }): ChatActions {
   const { client, store, newerHost } = useHost();
   const setDraft = useChatDraft(session)[1];
-  const [modelChoice, setModelChoice] = useState<ModelChoice>();
   const handle = client.session(session);
   const headHandle = head === undefined ? handle : handle.head(head);
   const pinned = row?.pinned === true;
@@ -179,28 +156,6 @@ export function useChatActions({
         .act("report", { message })
         .catch(() => undefined);
     },
-    model: {
-      selected: modelChoice?.kind === "saving" ? modelChoice.model.ref : configured,
-      saving: modelChoice?.kind === "saving",
-      error: modelChoice?.kind === "failed" ? modelChoice.message : undefined,
-      select: async (model) => {
-        if (modelChoice?.kind === "saving") return false;
-
-        if (away !== undefined) {
-          setModelChoice({ kind: "failed", message: away });
-
-          return false;
-        }
-
-        setModelChoice({ kind: "saving", model });
-        const failure = await headHandle
-          .configure({ model: model.ref })
-          .then(configureFailure, (cause: unknown) => describeHostError(cause, newerHost));
-        setModelChoice(failure === undefined ? undefined : { kind: "failed", message: failure });
-
-        return failure === undefined;
-      },
-    },
   };
 }
 
@@ -229,15 +184,4 @@ export function stopRun({
   void chatFor(client, session, head ?? MAIN_HEAD)
     .stop()
     .catch((cause: unknown) => toast.error("Couldn't stop", describeHostError(cause, newerHost)));
-}
-
-function configureFailure(outcome: ConfigureOutcome): string | undefined {
-  switch (outcome.kind) {
-    case "configured":
-      return undefined;
-    case "unknown-model":
-      return "That model is no longer available on your Mac. Refresh the model list.";
-    default:
-      return "Your Mac couldn't apply that model choice.";
-  }
 }

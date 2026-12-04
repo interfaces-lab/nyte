@@ -1,5 +1,4 @@
 import type { ModelInfo } from "@nyte-ai/sdk";
-import type { HostClient } from "@nyte-ai/sdk/client";
 import { useQuery } from "@tanstack/react-query";
 import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
@@ -11,13 +10,12 @@ type ModelCatalogState =
   | { kind: "ready"; models: readonly ModelInfo[]; defaultModel: ModelInfo | undefined };
 
 /** The host's models: the saved catalog at once, then the host's own once it answers, which is saved in turn. */
-export function useModelCatalog(client: HostClient, enabled = true) {
-  const { newerHost, store } = useHost();
+export function useModelCatalog() {
+  const { client, newerHost, store } = useHost();
   const saved = modelsRecord.read(store.records);
 
   const query = useQuery({
     queryKey: ["models"],
-    enabled,
     queryFn: async () => {
       const catalog = await client.models.list();
 

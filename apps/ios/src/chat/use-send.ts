@@ -1,10 +1,8 @@
 import { useState } from "react";
-import { SdkError } from "@nyte-ai/sdk";
 import type { Delivery, HeadName, SessionId, UserContent, WorkspaceId } from "@nyte-ai/sdk";
 import type { HostClient } from "@nyte-ai/sdk/client";
-import { describeHostError } from "../computers/connection.ts";
-import { useHost, useHostStatus } from "../computers/host-context.tsx";
-import { hostUnavailableReason } from "../computers/host-status.ts";
+import { describeError } from "../computers/connection.ts";
+import { useHost } from "../computers/host-context.tsx";
 import { chatFor } from "../computers/live.ts";
 import { uploadDraft } from "../media/attachments.ts";
 import type { DraftContent } from "../media/attachments.ts";
@@ -32,19 +30,19 @@ export function useSend({
   head,
   chat,
   workspace,
+  away,
 }: {
   session: SessionId;
   head: HeadName | undefined;
   chat: ChatView;
   workspace: WorkspaceId | undefined;
+  away: string | undefined;
 }): ChatSend {
   const { client, host, newerHost } = useHost();
-  const status = useHostStatus(chat.fresh).status;
-  const away = hostUnavailableReason(status, host.name);
   const name = head ?? MAIN_HEAD;
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<{ readonly head: HeadName; readonly message: string }>();
-  const describe = (cause: unknown) => describeSendError(cause, newerHost);
+  const describe = (cause: unknown) => describeError(cause, newerHost);
 
   const fail = (message: string): SendOutcome => {
     setFailure({ head: name, message });
@@ -115,10 +113,4 @@ async function uploadMessage(
   const folder = workspace ?? (await client.session(session).info()).workspace;
 
   return { kind: "uploaded", message: await uploadDraft(client.workspace(folder), content) };
-}
-
-function describeSendError(cause: unknown, newerHost: boolean): string {
-  return cause instanceof Error && !(cause instanceof SdkError)
-    ? cause.message
-    : describeHostError(cause, newerHost);
 }

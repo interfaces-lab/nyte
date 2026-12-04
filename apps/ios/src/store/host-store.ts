@@ -35,7 +35,6 @@ export function openHostStore(id: string, encryptionKey: string): HostStore {
         if (!forgotten.has(id)) data.set(key, value);
       },
       remove: (key) => data.remove(key),
-      getAllKeys: () => data.getAllKeys(),
     },
     journal: {
       keys: () => journal.getAllKeys(),

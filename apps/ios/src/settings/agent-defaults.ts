@@ -50,9 +50,8 @@ export function useAgentDefaults() {
 
 /** The model new agents start with on the connected host, and the name Settings shows for it. */
 export function useDefaultModel() {
-  const client = useHost().client;
   const defaults = useAgentDefaults();
-  const catalog = useModelCatalog(client).catalog;
+  const catalog = useModelCatalog().catalog;
 
   const model =
     catalog.kind === "ready"

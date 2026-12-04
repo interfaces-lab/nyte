@@ -253,10 +253,6 @@ export function journalLoop(rows: Rows, host: HostId, storage: JournalStorage): 
     });
   };
 
-  const replay = (entries: readonly JournalEntry[]): void => {
-    for (const entry of entries.filter((entry) => entry.host === host)) holdReplayed(entry);
-  };
-
   const begin = (entry: StartEntry): Promise<Started> => {
     const { id } = entry.input;
 
@@ -386,7 +382,7 @@ export function journalLoop(rows: Rows, host: HostId, storage: JournalStorage): 
         stored.put({ kind: "send", entry });
       }
       dev("sdk", "send again", { receipts: again.map((entry) => entry.id) });
-      replay(again);
+      for (const entry of again) holdReplayed(entry);
 
       return again.length > 0;
     },

@@ -15,11 +15,7 @@ public final class NyteNetworkModule: Module {
       }
       let next = NWPathMonitor()
       next.pathUpdateHandler = { [weak self] path in
-        self?.sendEvent("onChange", [
-          "satisfied": path.status == .satisfied,
-          "interface": NyteNetworkModule.interface(of: path),
-          "expensive": path.isExpensive,
-        ])
+        self?.sendEvent("onChange", ["satisfied": path.status == .satisfied])
       }
       next.start(queue: .main)
       monitor = next
@@ -29,21 +25,5 @@ public final class NyteNetworkModule: Module {
       monitor?.cancel()
       monitor = nil
     }
-  }
-
-  private static func interface(of path: NWPath) -> String {
-    if path.usesInterfaceType(.wifi) {
-      return "wifi"
-    }
-    if path.usesInterfaceType(.cellular) {
-      return "cellular"
-    }
-    if path.usesInterfaceType(.wiredEthernet) {
-      return "wired"
-    }
-    if path.usesInterfaceType(.other) {
-      return "other"
-    }
-    return "none"
   }
 }
