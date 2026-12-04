@@ -1,6 +1,6 @@
 import { useWindowDimensions } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
-import { Easing, useAnimatedStyle, useDerivedValue, useSharedValue } from "react-native-reanimated";
+import { Easing, useDerivedValue, useSharedValue } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { space, sizes, typeScale } from "../ui/theme.ts";
@@ -70,7 +70,8 @@ export function slotOrigin(card: CardGeometry, index: number): { x: number; y: n
 /**
  * The capsule's place in the window as the keyboard moves and the capsule grows, measured from
  * its layout, for the overlays that dock onto it: the popover, the flying photo, the hold tray and
- * the suggestions. Off the keyboard, the composer keeps clear of the home indicator.
+ * the suggestions. The composer always keeps clear of the home indicator, and its dock stops that
+ * far short of the keyboard, so the composer's height doesn't change as the keyboard moves.
  */
 export function useCapsuleGeometry() {
   const keyboard = useReanimatedKeyboardAnimation();
@@ -96,9 +97,5 @@ export function useCapsuleGeometry() {
     () => strip.get() + body.get() + notes.get() + space.control,
   );
 
-  const keyboardInset = useAnimatedStyle(() => ({
-    paddingBottom: insets.bottom * (1 - keyboard.progress.get()),
-  }));
-
-  return { card, notes, composerHeight, keyboardInset };
+  return { card, notes, composerHeight, homeIndicatorPadding: { paddingBottom: insets.bottom } };
 }

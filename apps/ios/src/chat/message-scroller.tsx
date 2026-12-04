@@ -1,75 +1,56 @@
 import { createContext, use, useRef, useState } from "react";
 import type { ComponentProps } from "react";
-import type { ViewInstance } from "react-native";
-import {
-  KeyboardAwareLegendList,
-  useKeyboardChatComposerInset,
-  useKeyboardScrollToEnd,
-} from "@legendapp/list/keyboard";
+import type { NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { KeyboardAwareLegendList, useKeyboardChatComposerInset } from "@legendapp/list/keyboard";
 import type { LegendListRef } from "@legendapp/list/react-native";
-import { space } from "../ui/theme.ts";
-import type { SendOutcome } from "./use-send.ts";
+import { sizes } from "../ui/theme.ts";
 
 interface ScrollerItem {
   messageId: string;
 }
 
 /**
- * The transcript's scroll state: it follows new rows while the person is at the end, keeps the
- * end above the composer as the keyboard moves, and brings a sent message to the top.
+ * The transcript's scroll state. The list's bottom inset is the dock's measured height plus the
+ * keyboard, so the last row sits just above the composer. The list follows the end until the
+ * person scrolls more than a touch target above it, measured to the end of that inset.
  */
 export function useMessageScroller() {
   const listRef = useRef<LegendListRef>(null);
-  const composerRef = useRef<ViewInstance>(null);
-  const anchorScrollPending = useRef(false);
-  const [following, setFollowing] = useState(true);
-  const [end, setEnd] = useState(false);
-  const [anchorId, setAnchorId] = useState<string>();
+  const dockRef = useRef<ViewInstance>(null);
+  const jumping = useRef(false);
+  const reduceMotion = useReducedMotion();
+  const [away, setAway] = useState(false);
 
   const { contentInsetEndAdjustment, onComposerLayout } = useKeyboardChatComposerInset(
     listRef,
-    composerRef,
+    dockRef,
   );
-
-  const { freeze, scrollMessageToEnd } = useKeyboardScrollToEnd({ listRef });
 
   return {
     listRef,
-    composerRef,
-    onComposerLayout,
+    dockRef,
+    onDockLayout: onComposerLayout,
     contentInsetEndAdjustment,
-    freeze,
-    anchorId,
-    maintainScrollAtEnd: following ? { on: { dataChange: true, itemLayout: true } } : false,
-    endHidden: end,
+    away,
     scrollToEnd: () => {
-      setFollowing(true);
-      void scrollMessageToEnd({ animated: false, closeKeyboard: false });
-    },
-    anchorSend: async (sending: Promise<SendOutcome>) => {
-      const outcome = await sending;
+      const list = listRef.current;
 
-      if (outcome.kind !== "taken") return outcome;
-      setFollowing(true);
-      void outcome.answer.then((answer) => {
-        if (answer.kind !== "sent") return;
-        anchorScrollPending.current = true;
-        setAnchorId(`submission:${answer.message}`);
-        setFollowing(true);
+      if (list === null) return;
+      jumping.current = true;
+      setAway(false);
+      void list.scrollToEnd({ animated: !reduceMotion }).finally(() => {
+        jumping.current = false;
       });
-
-      return outcome;
     },
-    onAnchorReady: () => {
-      if (!anchorScrollPending.current) return;
-      anchorScrollPending.current = false;
-      void scrollMessageToEnd({ animated: false, closeKeyboard: false });
-    },
-    onScrollBeginDrag: () => setFollowing(false),
-    onEndVisible: (visible: boolean) => {
-      setEnd(!visible);
+    onScroll: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (jumping.current) return;
+      const { contentSize, contentInset, contentOffset, layoutMeasurement } = nativeEvent;
+      const fromEnd =
+        contentSize.height + contentInset.bottom - contentOffset.y - layoutMeasurement.height;
 
-      if (visible) setFollowing(true);
+      setAway(fromEnd > sizes.target);
     },
   };
 }
@@ -86,6 +67,10 @@ export function useScrollerContext(): MessageScrollerState {
   return scroller;
 }
 
+/**
+ * The transcript list, anchored to the end. The dock keeps the home indicator's inset while the
+ * keyboard is up, so the keyboard lifts the list by that much less.
+ */
 export function MessageScroller<T extends ScrollerItem>(
   props: { data: readonly T[] } & Pick<
     ComponentProps<typeof KeyboardAwareLegendList<T>>,
@@ -97,21 +82,8 @@ export function MessageScroller<T extends ScrollerItem>(
     | "ListFooterComponentStyle"
   >,
 ) {
-  const {
-    listRef,
-    anchorId,
-    onAnchorReady,
-    contentInsetEndAdjustment,
-    freeze,
-    maintainScrollAtEnd,
-    onScrollBeginDrag,
-    onEndVisible,
-  } = useScrollerContext();
-
-  const anchorIndex =
-    anchorId === undefined
-      ? undefined
-      : props.data.findIndex((item) => item.messageId === anchorId);
+  const homeIndicator = useSafeAreaInsets().bottom;
+  const { listRef, contentInsetEndAdjustment, away, onScroll } = useScrollerContext();
 
   return (
     <KeyboardAwareLegendList
@@ -119,26 +91,17 @@ export function MessageScroller<T extends ScrollerItem>(
       ref={listRef}
       recycleItems={false}
       keyExtractor={(item) => item.messageId}
-      anchoredEndSpace={
-        anchorIndex === undefined
-          ? undefined
-          : {
-              anchorIndex: anchorIndex === -1 ? props.data.length : anchorIndex,
-              anchorOffset: space.gutter,
-              onReady: onAnchorReady,
-            }
-      }
       style={{ flex: 1 }}
       estimatedItemSize={140}
+      alignItemsAtEnd
       initialScrollAtEnd
-      keyboardLiftBehavior="whenAtEnd"
+      maintainScrollAtEnd={!away}
+      keyboardLiftBehavior="always"
+      keyboardOffset={homeIndicator}
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
       contentInsetEndAdjustment={contentInsetEndAdjustment}
-      freeze={freeze}
-      maintainScrollAtEnd={maintainScrollAtEnd}
-      onScrollBeginDrag={onScrollBeginDrag}
-      onEndVisible={onEndVisible}
+      onScroll={onScroll}
     />
   );
 }

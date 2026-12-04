@@ -2,6 +2,7 @@ import { View } from "react-native";
 import { router, useIsFocused } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { useHost } from "../computers/host-context.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
@@ -16,6 +17,7 @@ import { StartOptionsBar, useStartOptions } from "./start-options.tsx";
 /** New Agent: what the host's projects allow, the project, model and thinking, and the composer. */
 export function NewAgentScreen() {
   const headerHeight = useHeaderHeight();
+  const homeIndicator = useSafeAreaInsets().bottom;
   const projects = useProjects();
   const start = useStartOptions();
   const focused = useIsFocused();
@@ -26,7 +28,7 @@ export function NewAgentScreen() {
       <View style={[sheet.body, { paddingTop: headerHeight }]}>
         <ProjectsState projects={projects} />
       </View>
-      <KeyboardStickyView style={sheet.dock}>
+      <KeyboardStickyView style={sheet.dock} offset={{ opened: homeIndicator }}>
         <StartOptionsBar projects={projects} start={start} />
         <Composer
           target={{

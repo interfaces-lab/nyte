@@ -1,5 +1,4 @@
 import { View } from "react-native";
-import Animated from "react-native-reanimated";
 import { Bar } from "../ui/layout.tsx";
 import { AttachmentPopover } from "./attachment-popover.tsx";
 import { ComposerCapsule } from "./composer-capsule.tsx";
@@ -21,7 +20,7 @@ export function Composer({ target, placeholder }: { target: ComposerTarget; plac
 
   return (
     <ComposerContext value={composer}>
-      <Animated.View style={geometry.keyboardInset}>
+      <View style={geometry.homeIndicatorPadding}>
         {completion === undefined ? null : (
           <SuggestionMenu
             completion={completion}
@@ -37,7 +36,7 @@ export function Composer({ target, placeholder }: { target: ComposerTarget; plac
           <ComposerCapsule placeholder={placeholder} />
         </Bar>
         {composer.attachments.popover.shown ? <AttachmentPopover /> : null}
-      </Animated.View>
+      </View>
     </ComposerContext>
   );
 }

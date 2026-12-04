@@ -1,6 +1,7 @@
 import { View } from "react-native";
 import { router } from "expo-router";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { sessionMark, taskEnded } from "@nyte-ai/plugin/client/presentation";
 import type { HeadView } from "@nyte-ai/sdk/client";
@@ -22,24 +23,31 @@ const DOCK = { position: "absolute", width: "100%", bottom: 0, zIndex: 1 } as co
 
 /**
  * What floats at the bottom of a chat and rides the keyboard: the agents pill and jump to latest,
- * the host's status while it isn't live, and the composer, or a subagent's bar.
+ * the host's status while it isn't live, and the composer, or a subagent's bar. The measured part
+ * is the transcript's bottom inset. The agents row counts while it shows; jump to latest alone
+ * floats over the transcript, so it never moves the end.
  */
 export function ChatDock({ view }: { view: HeadView }) {
-  const { composerRef, onComposerLayout, endHidden } = useScrollerContext();
+  const homeIndicator = useSafeAreaInsets().bottom;
+  const { dockRef, onDockLayout, away } = useScrollerContext();
   const active = useActiveChat();
   const parent = active.parent;
   const agents = active.children.some((child) => !taskEnded(sessionMark(child)));
 
+  const controls =
+    agents || away ? (
+      <Bar>
+        <AgentsPill />
+        <html.div style={styles.spacer} />
+        <JumpToLatest />
+      </Bar>
+    ) : null;
+
   return (
-    <KeyboardStickyView style={DOCK}>
-      {agents || endHidden ? (
-        <Bar>
-          <AgentsPill />
-          <html.div style={styles.spacer} />
-          <JumpToLatest />
-        </Bar>
-      ) : null}
-      <View ref={composerRef} onLayout={onComposerLayout}>
+    <KeyboardStickyView style={DOCK} offset={{ opened: homeIndicator }}>
+      {agents ? null : controls}
+      <View ref={dockRef} onLayout={onDockLayout}>
+        {agents ? controls : null}
         <ChatStatusLine />
         {parent === undefined ? (
           <ChatComposer view={view} />
@@ -61,7 +69,7 @@ function JumpToLatest() {
   const scroller = useScrollerContext();
   const asking = useActiveChat().question !== undefined;
 
-  if (!scroller.endHidden) return null;
+  if (!scroller.away) return null;
 
   return (
     <GlassButton
@@ -117,7 +125,13 @@ function ChatComposer({ view }: { view: HeadView }) {
         running,
         stopping: active.chat.stopping,
         error: active.send.error,
-        onSend: (content, delivery) => scroller.anchorSend(active.send.send(content, delivery)),
+        onSend: async (content, delivery) => {
+          const outcome = await active.send.send(content, delivery);
+
+          if (outcome.kind === "taken" && scroller.away) scroller.scrollToEnd();
+
+          return outcome;
+        },
         onStop: active.actions.stop,
         onChooseHead: active.chooseHead,
       }}
