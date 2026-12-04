@@ -1,27 +1,29 @@
 import { useQuery } from "@tanstack/react-query";
-import { StyleSheet, useWindowDimensions } from "react-native";
+import { StyleSheet } from "react-native";
 import { css, html } from "react-strict-dom";
 import { Host } from "@expo/ui";
-import { Button, HStack, Image, Menu, Section, Text } from "@expo/ui/swift-ui";
+import { Button, HStack, Menu, Section, Spacer } from "@expo/ui/swift-ui";
 import {
   accessibilityLabel,
   buttonStyle,
   contentShape,
-  font,
-  foregroundStyle,
   frame,
-  lineLimit,
-  padding,
   shapes,
 } from "@expo/ui/swift-ui/modifiers";
 import type { SFSymbol } from "expo-symbols";
 import type { HostView } from "@nyte-ai/sdk";
 import type { HostClient } from "@nyte-ai/sdk/client";
+import { useHost } from "../computers/host-context.tsx";
 import type { SavedHost } from "../computers/connection.ts";
-import type { StatusIcon } from "../computers/host-status.ts";
-import { useTheme, space, sizes, textStyles } from "../ui/theme.ts";
+import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
+import { Glyph } from "../ui/glyph.tsx";
+import { HostStatusBadge } from "../ui/status-line.tsx";
+import { sizes, space, textStyles } from "../ui/theme.ts";
+import type { InboxActions } from "./inbox-actions.ts";
 
-const COMPUTER: SFSymbol = "desktopcomputer";
+const FALLBACK_MACHINE: SFSymbol = "desktopcomputer";
+
+const BADGE_CORNER = -5;
 
 const MAC_MODELS = [
   ["macbook", "laptopcomputer"],
@@ -31,70 +33,56 @@ const MAC_MODELS = [
   ["imac", "desktopcomputer"],
 ] as const satisfies readonly (readonly [string, SFSymbol])[];
 
-const chipFont = { textStyle: "body", weight: "semibold" } as const;
-
 /**
- * The header's host chip: the host's kind of computer and name, opening the host menu. While the
- * host status warns, its glyph turns to the warning: no network, or a host that needs attention.
- *
- * The bar sizes its glass from the item's first Yoga layout, before SwiftUI has measured
- * anything, so the chip's width comes from a hidden React Native copy of the label. The
- * SwiftUI menu fills that box and draws the visible label.
+ * The header's host chip: the host's kind of computer, its name and its status badge, opening the
+ * host menu. The chip is React Native, so the bar sizes its glass from the first layout. A
+ * SwiftUI menu with an empty label lies over it to open the native menu, since a native bar item
+ * can't show a symbol and a title together.
  */
 export function HostMenu({
-  host,
-  hosts,
-  client,
-  glyph,
-  switchTo,
-  onScan,
-  onAdd,
+  status,
+  copy,
+  actions,
 }: {
-  host: SavedHost;
-  hosts: readonly SavedHost[];
-  client: HostClient;
-  /** The host status's glyph while it shows; a dial in progress keeps the computer glyph. */
-  glyph: StatusIcon | undefined;
-  switchTo: (host: SavedHost) => Promise<void>;
-  onScan: () => void;
-  onAdd: () => void;
+  status: HostStatus;
+  copy: StatusCopy;
+  actions: InboxActions;
 }) {
-  const theme = useTheme();
-  const machine = useHostSymbol(host, client);
-  const { fontScale } = useWindowDimensions();
-  const glyphWidth = sizes.glyphSlot * fontScale;
-  const warning = glyph === "offline" || glyph === "warning" ? glyph : undefined;
-  const symbol = warning === undefined ? machine : WARNINGS[warning];
-  const spoken = warning === undefined ? "" : SPOKEN[warning];
+  const { client, host, hosts } = useHost();
+  const machine = useMachineSymbol(host, client);
+  const live = status.kind === "live" || status.kind === "syncing";
+  const badgeAfterName = copy.shown && copy.badge === "progress";
+  const badgeOnGlyph = copy.shown && copy.badge !== undefined && !badgeAfterName;
+  const spoken = copy.shown ? `, ${copy.label}` : "";
 
   return (
     <html.div style={styles.chip}>
-      <html.div style={styles.glyph(glyphWidth)} />
-      <html.span aria-hidden style={[textStyles.button, styles.measure]}>
+      <html.div style={styles.glyph} aria-hidden>
+        <Glyph name={machine} size="chip" tone={badgeOnGlyph ? "tertiaryLabel" : "label"} />
+        {badgeOnGlyph ? (
+          <html.div style={styles.corner}>
+            <HostStatusBadge copy={copy} />
+          </html.div>
+        ) : null}
+      </html.div>
+      <html.span aria-hidden style={[textStyles.title, styles.name]}>
         {host.name}
       </html.span>
+      {badgeAfterName ? (
+        <HostStatusBadge copy={copy} />
+      ) : (
+        <Glyph name="chevron.down" size="chevron" tone="secondaryLabel" />
+      )}
       <Host style={StyleSheet.absoluteFill}>
         <Menu
           label={
             <HStack
-              spacing={space.glyphLabel}
               modifiers={[
-                padding({ leading: sizes.chipPadding, trailing: space.gutter }),
-                frame({ maxWidth: Infinity, maxHeight: Infinity, alignment: "leading" }),
+                frame({ maxWidth: Infinity, maxHeight: Infinity }),
                 contentShape(shapes.rectangle()),
               ]}
             >
-              <Image
-                systemName={symbol}
-                modifiers={[
-                  font(chipFont),
-                  foregroundStyle(warning === undefined ? theme.label : theme.warningInk),
-                  frame({ width: glyphWidth }),
-                ]}
-              />
-              <Text modifiers={[font(chipFont), foregroundStyle(theme.label), lineLimit(1)]}>
-                {host.name}
-              </Text>
+              <Spacer />
             </HStack>
           }
           modifiers={[
@@ -102,21 +90,28 @@ export function HostMenu({
             accessibilityLabel(`Host ${host.name}${spoken}, switch host`),
           ]}
         >
+          {live ? null : (
+            <Section>
+              <Button label="Try Again" systemImage="arrow.clockwise" onPress={actions.retry} />
+            </Section>
+          )}
           <Section title="Hosts">
             {hosts.map((saved) => (
-              <Button
+              <HostChoice
                 key={saved.id}
-                label={saved.name}
-                systemImage={saved.id === host.id ? "checkmark" : undefined}
-                onPress={() => {
-                  if (saved.id !== host.id) void switchTo(saved);
-                }}
+                saved={saved}
+                active={saved.id === host.id}
+                actions={actions}
               />
             ))}
           </Section>
           <Section>
-            <Button label="Scan Pairing Code" systemImage="qrcode.viewfinder" onPress={onScan} />
-            <Button label="Add Host" systemImage="plus" onPress={onAdd} />
+            <Button
+              label="Scan Pairing Code"
+              systemImage="qrcode.viewfinder"
+              onPress={actions.scanPairingCode}
+            />
+            <Button label="Add Host by Address" systemImage="plus" onPress={actions.addHost} />
           </Section>
         </Menu>
       </Host>
@@ -124,21 +119,34 @@ export function HostMenu({
   );
 }
 
-const WARNINGS = {
-  offline: "wifi.slash",
-  warning: "exclamationmark.triangle.fill",
-} as const satisfies Record<"offline" | "warning", SFSymbol>;
+function HostChoice({
+  saved,
+  active,
+  actions,
+}: {
+  saved: SavedHost;
+  active: boolean;
+  actions: InboxActions;
+}) {
+  return (
+    <Button
+      label={saved.name}
+      systemImage={active ? "checkmark" : undefined}
+      onPress={() => {
+        if (!active) actions.switchHost(saved);
+      }}
+    />
+  );
+}
 
-const SPOKEN = { offline: ", offline", warning: ", not connected" } as const;
-
-function useHostSymbol(host: SavedHost, client: HostClient): SFSymbol {
+function useMachineSymbol(host: SavedHost, client: HostClient): SFSymbol {
   const described = useQuery({
     queryKey: ["host-machine", host.id],
     staleTime: Infinity,
     queryFn: () => describeMachine(client),
   });
 
-  return described.data ?? COMPUTER;
+  return described.data ?? FALLBACK_MACHINE;
 }
 
 async function describeMachine(client: HostClient): Promise<SFSymbol> {
@@ -152,10 +160,10 @@ function machineSymbol({ name, platform }: Pick<HostView, "name" | "platform">):
 
   if (platform === "win32") return "pc";
 
-  if (platform !== "darwin") return COMPUTER;
+  if (platform !== "darwin") return FALLBACK_MACHINE;
   const model = name.toLowerCase().replaceAll(/[^a-z]/g, "");
 
-  return MAC_MODELS.find(([word]) => model.includes(word))?.[1] ?? COMPUTER;
+  return MAC_MODELS.find(([word]) => model.includes(word))?.[1] ?? FALLBACK_MACHINE;
 }
 
 const styles = css.create({
@@ -165,12 +173,12 @@ const styles = css.create({
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: space.glyphLabel,
+    gap: space.control,
     height: sizes.target,
     maxWidth: sizes.chipMaxWidth,
-    paddingInlineStart: sizes.chipPadding,
-    paddingInlineEnd: space.gutter,
+    paddingInline: sizes.chipPadding,
   },
-  glyph: (width: number) => ({ width, flexShrink: 0 }),
-  measure: { flexShrink: 1, minWidth: 0, lineClamp: 1, opacity: 0 },
+  glyph: { position: "relative", flexShrink: 0 },
+  corner: { position: "absolute", top: BADGE_CORNER, right: BADGE_CORNER },
+  name: { flexShrink: 1, minWidth: 0, lineClamp: 1 },
 });

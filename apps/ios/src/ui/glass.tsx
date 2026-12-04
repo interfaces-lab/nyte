@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { StyleSheet } from "react-native";
 import { GlassView } from "expo-glass-effect";
-import { sizes, useForcedScheme } from "./theme.ts";
+import { radii, sizes, useForcedScheme } from "./theme.ts";
 
 /**
  * The composer capsule's glass: a custom glass shape around React Native content and gestures.
@@ -33,7 +33,7 @@ const surface = StyleSheet.create({
   capsule: {
     minHeight: sizes.target,
     minWidth: sizes.target,
-    borderRadius: sizes.target / 2,
+    borderRadius: radii.group,
     borderCurve: "continuous",
     justifyContent: "center",
   },

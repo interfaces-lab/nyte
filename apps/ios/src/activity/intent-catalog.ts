@@ -5,7 +5,7 @@ import { Value } from "typebox/value";
 import type { SessionInfo, WorkspaceInfo } from "@nyte-ai/sdk";
 import { displayAddress } from "../computers/connection.ts";
 import type { HostAddress } from "../computers/connection.ts";
-import { workspaceName } from "../composer/workspace-menu.ts";
+import { projectName } from "../composer/projects.ts";
 
 const CATALOG_KEY = "NyteIntentCatalog";
 
@@ -50,12 +50,12 @@ export function publishIntentCatalog({
       .toSorted((left, right) => right.lastActivityAt - left.lastActivityAt)
       .slice(0, RECENT_CHATS)
       .map((session) => ({ id: session.id, title: session.name || "New chat" })),
-    projects: projects.map((project) => ({ id: project.id, name: workspaceName(project) })),
+    projects: projects.map((project) => ({ id: project.id, name: projectName(project) })),
   };
 
   const saved = new Set(hosts.map(displayAddress));
 
-  const others = storedHosts().filter(
+  const others = readCatalogHosts().filter(
     (host) => host.address !== current.address && saved.has(host.address),
   );
 
@@ -66,7 +66,7 @@ export function publishIntentCatalog({
   Settings.set({ [CATALOG_KEY]: text });
 }
 
-function storedHosts(): readonly CatalogHost[] {
+function readCatalogHosts(): readonly CatalogHost[] {
   const stored: unknown = Settings.get(CATALOG_KEY);
 
   if (typeof stored !== "string") return [];

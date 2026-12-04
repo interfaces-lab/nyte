@@ -1,4 +1,6 @@
 import type { SdkError } from "@nyte-ai/sdk";
+import type { SFSymbol } from "expo-symbols";
+import type { BlockedReason } from "./host-status.ts";
 
 export type ConnectFailure =
   | { readonly kind: "refused" }
@@ -9,15 +11,17 @@ export type ConnectFailure =
   | { readonly kind: "unexpected"; readonly detail: string }
   | { readonly kind: "cancelled" };
 
-export type ConnectStage =
-  | { readonly kind: "idle" }
-  | { readonly kind: "verifying"; readonly address: string }
-  | { readonly kind: "rejected"; readonly reason: string }
-  | ConnectFailure;
+/** A failure the person sees. A cancelled attempt is one they stopped, so it says nothing. */
+export type ShownFailure = Exclude<ConnectFailure, { readonly kind: "cancelled" }>;
 
 export interface ConnectCopy {
   readonly title: string;
   readonly body: string;
+}
+
+/** What to do about a blocked host, beside the symbol of the device to do it on. */
+export interface FixCopy extends ConnectCopy {
+  readonly symbol: SFSymbol;
 }
 
 export const SHARE_LOCATION = "Settings › Remote Access";
@@ -33,14 +37,11 @@ export const TAILNET_HINT = "This iPhone needs Tailscale on, signed in to the sa
 
 export const SCAN_HINT = "Point at the pairing code on your computer";
 
+export const INVALID_CODE = "That’s not a Nyte pairing code";
+
 export const CAMERA_OFF: ConnectCopy = {
   title: "Camera access is off",
-  body: "Turn it on to scan, or type the address.",
-};
-
-export const CAMERA_ASK: ConnectCopy = {
-  title: "Camera access needed",
-  body: "Allow camera access to scan the code on your computer.",
+  body: "Allow the camera to scan, or type the address.",
 };
 
 export const NO_CAMERA: ConnectCopy = {
@@ -48,18 +49,54 @@ export const NO_CAMERA: ConnectCopy = {
   body: "Use Connect Manually and enter its Remote Address instead.",
 };
 
-export function forgetFooter(name: string): string {
-  return `Removes this host from the phone. Agents keep running on ${name}.`;
-}
+export const HOSTS_FOOTER =
+  "Tap a host to switch to it. Swipe left on a host to edit or forget it.";
+
+export const PROJECTS_FOOTER = "Tap a project to start a new agent in it.";
 
 export function forgetConfirm(name: string): ConnectCopy {
   return {
     title: `Forget ${name}?`,
-    body: `This phone stops showing its agents. They keep running on ${name}.`,
+    body: `This phone stops showing its agents and clears what it saved. They keep running on ${name}.`,
   };
 }
 
-export function failureCopy(failure: ConnectFailure, name: string): ConnectCopy {
+/** The "To fix" step the Connection sheet shows for a host that won't connect until someone acts. */
+export function blockedFix(reason: BlockedReason, host: string): FixCopy {
+  switch (reason) {
+    case "auth":
+      return {
+        symbol: "person.badge.key.fill",
+        title: "Sign in to Tailscale here",
+        body: `Use the same Tailscale account as ${host}, or turn off Only my Tailscale account can connect in Nyte › ${SHARE_LOCATION}. Then tap Try Again.`,
+      };
+    case "other-host":
+      return {
+        symbol: "qrcode.viewfinder",
+        title: `Pair with ${host} again`,
+        body: `Scan the pairing code in Nyte › ${SHARE_LOCATION} on ${host}.`,
+      };
+    case "update-host":
+      return {
+        symbol: "desktopcomputer",
+        title: `Update Nyte on ${host}`,
+        body: `On ${host}, open Nyte and choose Check for Updates. Then tap Try Again.`,
+      };
+    case "update-client":
+      return {
+        symbol: "iphone",
+        title: "Update Nyte on this iPhone",
+        body: "Install the latest Nyte, then open it again.",
+      };
+    default: {
+      const exhaustive: never = reason;
+
+      return exhaustive;
+    }
+  }
+}
+
+export function failureCopy(failure: ShownFailure, name: string): ConnectCopy {
   switch (failure.kind) {
     case "refused":
       return {
@@ -88,8 +125,6 @@ export function failureCopy(failure: ConnectFailure, name: string): ConnectCopy 
       };
     case "unexpected":
       return { title: "Couldn’t connect", body: failure.detail };
-    case "cancelled":
-      return { title: "Stopped", body: "You stopped connecting." };
     default: {
       const exhaustive: never = failure;
 
@@ -98,7 +133,7 @@ export function failureCopy(failure: ConnectFailure, name: string): ConnectCopy 
   }
 }
 
-export function failureLine(failure: ConnectFailure, name: string): string {
+export function failureLine(failure: ShownFailure, name: string): string {
   if (failure.kind === "silent") {
     return `Can’t reach ${name}. Check that Tailscale is on here and your computer is awake.`;
   }
@@ -106,6 +141,29 @@ export function failureLine(failure: ConnectFailure, name: string): string {
   const copy = failureCopy(failure, name);
 
   return `${copy.title}. ${copy.body}`;
+}
+
+/**
+ * Reads a failure handed to Add Host as a route param, as the scanner does when the host it
+ * scanned didn't answer. Anything else reads as no failure.
+ */
+export function failureFromParam(
+  kind: string | undefined,
+  address: string,
+): ShownFailure | undefined {
+  switch (kind) {
+    case "refused":
+    case "notSaved":
+      return { kind };
+    case "silent":
+    case "wrongServer":
+    case "mismatch":
+      return { kind, address };
+    case "unexpected":
+      return { kind, detail: "Try again." };
+    default:
+      return undefined;
+  }
 }
 
 export function classifyConnectFailure(cause: SdkError, address: string): ConnectFailure {

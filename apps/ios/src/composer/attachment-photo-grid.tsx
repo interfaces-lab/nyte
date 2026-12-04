@@ -14,7 +14,7 @@ import type { RecentPhoto } from "../media/recent-photos.ts";
 import { Button } from "../ui/button.tsx";
 import { Bar } from "../ui/layout.tsx";
 import { useTheme, sizes, radii, textStyles, textTones } from "../ui/theme.ts";
-import { ATTACHMENT_MENU } from "./attachment-morph.ts";
+import { ATTACHMENT_POPOVER } from "./attachment-morph.ts";
 import type { AttachmentFrame } from "./attachment-flight.ts";
 
 const SELECTED_SCALE = 0.86;
@@ -82,16 +82,16 @@ function PhotoCell({
           return () => onRegister(photo.id, null);
         }}
         collapsable={false}
-        style={cell.fill}
+        style={frame.fill}
       >
-        <Animated.View style={[cell.clip, imageStyle]}>
-          <Image source={{ uri: photo.uri }} resizeMode="cover" style={cell.fill} />
+        <Animated.View style={[frame.clip, imageStyle]}>
+          <Image source={{ uri: photo.uri }} resizeMode="cover" style={frame.fill} />
         </Animated.View>
       </View>
       <Animated.View
         pointerEvents="none"
         style={[
-          cell.badge,
+          frame.badge,
           { backgroundColor: theme.selectedAccent, borderColor: theme.inkOnSolid },
           badgeStyle,
         ]}
@@ -110,14 +110,14 @@ function measureSelected(cell: ViewInstance | undefined): Promise<AttachmentFram
       return;
     }
 
-    cell.measureInWindow((x, y, width, height) => {
+    cell.measureInWindow((left, top, width, height) => {
       const inset = (width * (1 - SELECTED_SCALE)) / 2;
 
       resolve(
         width > 0 && height > 0
           ? {
-              x: x + inset,
-              y: y + inset,
+              x: left + inset,
+              y: top + inset,
               width: width * SELECTED_SCALE,
               height: height * SELECTED_SCALE,
               radius: SELECTED_RADIUS,
@@ -168,7 +168,7 @@ export function AttachmentPhotoGrid({
   };
 
   return (
-    <View style={cell.grid}>
+    <View style={frame.grid}>
       <LegendList
         data={photos}
         extraData={order}
@@ -178,7 +178,7 @@ export function AttachmentPhotoGrid({
         recycleItems
         drawDistance={600}
         columnWrapperStyle={{ gap: GAP }}
-        contentContainerStyle={{ gap: GAP, paddingBottom: ATTACHMENT_MENU.controlsHeight }}
+        contentContainerStyle={{ gap: GAP, paddingBottom: ATTACHMENT_POPOVER.controlsHeight }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         renderItem={({ item }) => (
@@ -193,7 +193,7 @@ export function AttachmentPhotoGrid({
           />
         )}
       />
-      <View pointerEvents="box-none" style={cell.controls}>
+      <View pointerEvents="box-none" style={frame.controls}>
         <Bar justify="end">
           <Button
             label={label}
@@ -209,7 +209,7 @@ export function AttachmentPhotoGrid({
   );
 }
 
-const cell = StyleSheet.create({
+const frame = StyleSheet.create({
   grid: { flex: 1 },
   fill: { width: "100%", height: "100%" },
   clip: { width: "100%", height: "100%", overflow: "hidden" },

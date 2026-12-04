@@ -1,12 +1,13 @@
-import { useSyncExternalStore } from "react";
 import { AccessibilityInfo, Keyboard } from "react-native";
 import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
 import { SdkError } from "@nyte-ai/sdk";
 import type { Json } from "@nyte-ai/sdk";
-import type { HostClient, ClientsStore } from "@nyte-ai/sdk/client";
+import type { HostClient } from "@nyte-ai/sdk/client";
 import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
+import { useClients } from "../computers/live.ts";
+import type { HostClients } from "../computers/live.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
@@ -14,9 +15,7 @@ import { toast } from "../ui/toast.tsx";
 /** The desktop app's actions this phone asks a Mac to run. The desktop declares each in `APP_ACTIONS`. */
 export type MacAction = "chat.open" | "file.open" | "url.open";
 
-type Clients = ReturnType<ClientsStore["snapshot"]>;
-
-type ClientRow = NonNullable<ReturnType<Clients["get"]>>;
+type ClientRow = NonNullable<ReturnType<HostClients["get"]>>;
 
 /** A connected desktop app that offers an action, and how to ask it to run that action. */
 export interface OpenOnMac {
@@ -24,20 +23,10 @@ export interface OpenOnMac {
   open(input: () => Json | Promise<Json>): void;
 }
 
-interface SharedClients {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly snapshot: () => Clients;
-}
-
-const NONE: Clients = new Map();
-
-const shared = new WeakMap<HostClient, SharedClients>();
-
 /** The desktop app that runs `action` for this host, or undefined while none that offers it is connected. */
 export function useOpenOnMac(action: MacAction): OpenOnMac | undefined {
   const { client, newerHost } = useHost();
-  const clients = sharedClients(client);
-  const rows = useSyncExternalStore(clients.subscribe, clients.snapshot);
+  const rows = useClients(client) ?? new Map<string, ClientRow>();
 
   const mac = [...rows.values()]
     .filter((row) => row.kind === "app" && row.actions.some((offered) => offered.name === action))
@@ -47,7 +36,7 @@ export function useOpenOnMac(action: MacAction): OpenOnMac | undefined {
 
   return {
     name: mac.name,
-    open: (input) => void perform(client, mac, action, input, newerHost),
+    open: (input) => void performOnMac({ client, mac, action, input, newerHost }),
   };
 }
 
@@ -93,13 +82,19 @@ export function OpenOnMacButton({
   );
 }
 
-function perform(
-  client: HostClient,
-  mac: ClientRow,
-  action: MacAction,
-  input: () => Json | Promise<Json>,
-  newerHost: boolean,
-): Promise<void> {
+function performOnMac({
+  client,
+  mac,
+  action,
+  input,
+  newerHost,
+}: {
+  client: HostClient;
+  mac: ClientRow;
+  action: MacAction;
+  input: () => Json | Promise<Json>;
+  newerHost: boolean;
+}): Promise<void> {
   return Promise.resolve()
     .then(input)
     .then((value) => client.client(mac.id).perform(action, value))
@@ -125,35 +120,6 @@ function describeOpenError(cause: unknown, mac: ClientRow, newerHost: boolean): 
   if (cause.code === "not_supported") return `Update Nyte on ${mac.name} to open things there.`;
 
   return describeHostError(cause, newerHost);
-}
-
-function sharedClients(client: HostClient): SharedClients {
-  const known = shared.get(client);
-
-  if (known !== undefined) return known;
-  const listeners = new Set<() => void>();
-  let store: ClientsStore | null = null;
-
-  const clients: SharedClients = {
-    subscribe(listener) {
-      listeners.add(listener);
-      store ??= client.clients.open();
-      const stop = store.subscribe(listener);
-
-      return () => {
-        stop();
-
-        if (!listeners.delete(listener) || listeners.size > 0) return;
-        store?.close();
-        store = null;
-      };
-    },
-    snapshot: () => store?.snapshot() ?? NONE,
-  };
-
-  shared.set(client, clients);
-
-  return clients;
 }
 
 const styles = css.create({

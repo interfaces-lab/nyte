@@ -13,6 +13,8 @@ const TAILNET_REFUSED = 403;
 
 const UPGRADE_REQUIRED = 426;
 
+const PAIR_TIMEOUT_MS = 10_000;
+
 export type PairResult = { readonly kind: "paired" } | ConnectFailure;
 
 type Verification = { readonly kind: "verified"; readonly hostId: HostId } | ConnectFailure;
@@ -49,6 +51,32 @@ export async function pairHost(input: {
   await wipeDisplaced(saved.displaced);
 
   return { kind: "paired" };
+}
+
+/** Pairs `target` as `pairHost` does, giving up as silent when the host takes too long. Aborting `controller` cancels it. */
+export async function pairWithin(
+  target: HostAddress,
+  controller: AbortController,
+  replacing: SavedHost | undefined,
+): Promise<PairResult> {
+  let timedOut = false;
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, PAIR_TIMEOUT_MS);
+
+  try {
+    const result = await pairHost({ address: target, signal: controller.signal, replacing });
+
+    return result.kind === "cancelled" && timedOut
+      ? { kind: "silent", address: displayAddress(target) }
+      : result;
+  } catch (cause) {
+    return { kind: "unexpected", detail: cause instanceof Error ? cause.message : String(cause) };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function verifyHost(address: HostAddress, signal: AbortSignal): Promise<Verification> {

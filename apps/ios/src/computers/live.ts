@@ -4,6 +4,7 @@ import type { HeadName, SdkError, SessionId, SessionInfo } from "@nyte-ai/sdk";
 import type {
   Chat,
   ChatSnapshot as SdkChatSnapshot,
+  ClientsStore,
   Freshness,
   HeadView,
   HostClient,
@@ -19,6 +20,9 @@ export interface ChatSnapshot {
 }
 
 export type ChatRead = ChatSnapshot | { readonly error: SdkError };
+
+/** The clients connected to a host, such as the desktop apps that can open things. */
+export type HostClients = ReturnType<ClientsStore["snapshot"]>;
 
 export interface ListSnapshot {
   readonly sessions: readonly SessionInfo[] | undefined;
@@ -51,6 +55,8 @@ const chats = new WeakMap<HostClient, Map<string, Shared<ChatRead>>>();
 const opened = new WeakMap<HostClient, Map<string, Chat>>();
 
 const lists = new WeakMap<HostClient, Map<string, Shared<ListSnapshot>>>();
+
+const clientLists = new WeakMap<HostClient, Map<string, Shared<HostClients>>>();
 
 export const nativeSocket: OpenWireSocket = (url, protocol) =>
   protocol === undefined ? new WebSocket(url) : new WebSocket(url, protocol);
@@ -168,6 +174,23 @@ export function useSessions(client: HostClient, window: SessionsWindow): ListSna
   });
 
   return useSyncExternalStore(list.subscribe, list.snapshot);
+}
+
+export function useClients(client: HostClient): HostClients | undefined {
+  const clients = sharedStore(clientLists, client, "clients", (changed) => {
+    const store = client.clients.open();
+    const stop = store.subscribe(changed);
+
+    return {
+      read: () => store.snapshot(),
+      close() {
+        stop();
+        store.close();
+      },
+    };
+  });
+
+  return useSyncExternalStore(clients.subscribe, clients.snapshot);
 }
 
 function sharedStore<T>(

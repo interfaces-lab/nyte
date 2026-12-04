@@ -28,7 +28,7 @@ const LIFT_MS = 60;
 
 interface Landing {
   readonly token: number;
-  readonly imageId: string | undefined;
+  readonly photoId: string | undefined;
   readonly arrived: boolean;
 }
 
@@ -39,31 +39,29 @@ interface Landing {
  */
 export function useAttachmentLanding() {
   const [landing, setLanding] = useState<Landing>();
-  const tokens = useRef(0);
+  const lastToken = useRef(0);
 
   const update = (token: number, next: (current: Landing) => Landing | undefined) =>
     setLanding((current) => (current?.token === token ? next(current) : current));
 
   return {
     active: landing !== undefined,
-    hiddenId: landing?.imageId,
+    hiddenId: landing?.photoId,
     begin: () => {
-      tokens.current += 1;
-      setLanding({ token: tokens.current, imageId: undefined, arrived: false });
+      lastToken.current += 1;
+      setLanding({ token: lastToken.current, photoId: undefined, arrived: false });
 
-      return tokens.current;
+      return lastToken.current;
     },
-    commit: (token: number, imageId: string) =>
-      update(token, (current) => (current.arrived ? undefined : { ...current, imageId })),
+    commit: (token: number, photoId: string) =>
+      update(token, (current) => (current.arrived ? undefined : { ...current, photoId })),
     arrive: (token: number) =>
       update(token, (current) =>
-        current.imageId === undefined ? { ...current, arrived: true } : undefined,
+        current.photoId === undefined ? { ...current, arrived: true } : undefined,
       ),
     cancel: (token: number) => update(token, () => undefined),
   };
 }
-
-export type AttachmentLanding = ReturnType<typeof useAttachmentLanding>;
 
 /**
  * Flies a photo from its grid cell into its slot in the composer's attachment strip. Under Reduce
@@ -116,5 +114,3 @@ export function useAttachmentFlight(card: CardGeometry) {
 
   return { photo, overlayStyle, run };
 }
-
-export type AttachmentFlight = ReturnType<typeof useAttachmentFlight>;

@@ -5,9 +5,6 @@ import {
   Query,
   requestPermissionsAsync,
 } from "expo-media-library";
-import type { PermissionResponse } from "expo-media-library";
-import { prepareImage } from "./attachments.ts";
-import type { StagedImage } from "./attachments.ts";
 // oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import { photoAccess } from "../../modules/nyte-photo-access/src/nyte-photo-access.ts";
 
@@ -21,8 +18,9 @@ export type PhotoAccess =
   | { readonly kind: "limited"; readonly photos: readonly RecentPhoto[] }
   | { readonly kind: "denied" };
 
+/** The newest `limit` photos the library shares with the app, or `denied` without access. */
 export async function readRecentPhotos(limit: number): Promise<PhotoAccess> {
-  const permission: PermissionResponse = await getPermissionsAsync(false, ["photo"]);
+  const permission = await getPermissionsAsync(false, ["photo"]);
 
   if (!permission.granted) return { kind: "denied" };
 
@@ -47,7 +45,7 @@ export async function requestPhotoAccess(limit: number): Promise<PhotoAccess> {
   return readRecentPhotos(limit);
 }
 
-export const chooseSharedPhotos = () => photoAccess.presentLimitedPicker();
-
-export const stageRecentPhoto = (photo: RecentPhoto): Promise<StagedImage> =>
-  prepareImage(photo.uri);
+/** Shows the system sheet that changes which photos a limited library shares. */
+export function chooseSharedPhotos(): Promise<void> {
+  return photoAccess.presentLimitedPicker();
+}

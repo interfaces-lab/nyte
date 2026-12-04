@@ -1,0 +1,146 @@
+import { Pressable } from "react-native";
+import { css, html } from "react-strict-dom";
+import { ContextRow } from "../chat/context-row.tsx";
+import { MAX_ATTACHMENTS } from "../media/attachments.ts";
+import { Glyph } from "../ui/glyph.tsx";
+import { Inset } from "../ui/layout.tsx";
+import { Loader } from "../ui/loader.tsx";
+import {
+  useTheme,
+  space,
+  sizes,
+  iconSizes,
+  opacities,
+  textStyles,
+  textTones,
+} from "../ui/theme.ts";
+import type { ComposerStatus } from "./composer-state.ts";
+import { useComposerContext } from "./composer-context.ts";
+import { useWaitingStarts, WaitingStartList } from "./waiting-starts.tsx";
+
+const STOP_SLOP = (sizes.target - iconSizes.status) / 2;
+
+/**
+ * The lines above the capsule: the head a chat answers on, how a message typed during a run
+ * reaches it (with Stop, since Send holds the trailing slot), New Agent's waiting starts, and one
+ * status line.
+ */
+export function ComposerNotes() {
+  const composer = useComposerContext();
+  const target = composer.target;
+  const waiting = useWaitingStarts();
+  const starts = target.kind === "new" ? waiting : [];
+  const status = composer.status;
+
+  if (!composer.choosesHead && !composer.steering && starts.length === 0 && status === undefined) {
+    return null;
+  }
+
+  return (
+    <Inset>
+      <html.div style={styles.notes}>
+        {composer.choosesHead && target.kind === "session" ? (
+          <ContextRow
+            head={target.head}
+            heads={target.heads}
+            onChooseHead={(head) => {
+              const chosen = target.heads.find((name) => name === head);
+
+              if (chosen !== undefined) target.onChooseHead(chosen);
+            }}
+          />
+        ) : null}
+        {composer.steering ? <SteeringLine /> : null}
+        {starts.length === 0 ? null : <WaitingStartList starts={starts} />}
+        {status === undefined ? null : <StatusLine status={status} />}
+      </html.div>
+    </Inset>
+  );
+}
+
+function SteeringLine() {
+  const theme = useTheme();
+  const composer = useComposerContext();
+  const queue = composer.delivery === "queue";
+
+  return (
+    <html.div style={styles.row}>
+      <Glyph name={queue ? "text.alignleft" : "arrow.turn.up.right"} size="chip" />
+      <html.span style={[textStyles.meta, styles.steering]}>
+        <html.span style={textTones.label}>{queue ? "Queue" : "Steer"}</html.span>
+        {queue ? " · sends when this run ends" : " · changes the current response"}
+      </html.span>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Stop response"
+        accessibilityState={{ busy: composer.stopping, disabled: composer.stopping }}
+        disabled={composer.stopping}
+        hitSlop={STOP_SLOP}
+        onPress={composer.stop}
+      >
+        {({ pressed }) =>
+          composer.stopping ? (
+            <Loader size={iconSizes.status} color={theme.secondaryLabel} />
+          ) : (
+            <html.span style={[textStyles.meta, textTones.label, pressed && styles.pressed]}>
+              Stop
+            </html.span>
+          )
+        }
+      </Pressable>
+    </html.div>
+  );
+}
+
+function StatusLine({ status }: { status: ComposerStatus }) {
+  const theme = useTheme();
+
+  switch (status.kind) {
+    case "error":
+      return (
+        <html.p role="alert" style={[textStyles.meta, textTones.errorInk, styles.line]}>
+          {status.text}
+        </html.p>
+      );
+    case "blocked":
+    case "queued":
+    case "notice":
+      return (
+        <html.p role="status" style={[textStyles.meta, styles.line]}>
+          {status.text}
+        </html.p>
+      );
+    case "preparing":
+      return (
+        <html.div style={styles.row} aria-live="polite">
+          <Loader size={iconSizes.status} color={theme.secondaryLabel} />
+          <html.span style={textStyles.meta}>Preparing photo…</html.span>
+        </html.div>
+      );
+    case "limit":
+      return (
+        <html.p style={[textStyles.meta, styles.line]}>
+          {`Up to ${String(MAX_ATTACHMENTS)} photos`}
+        </html.p>
+      );
+    default: {
+      const exhaustive: never = status;
+
+      return exhaustive;
+    }
+  }
+}
+
+const styles = css.create({
+  notes: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.tight,
+    paddingTop: space.control,
+    paddingInlineStart: sizes.target + space.gutter,
+  },
+  row: { display: "flex", flexDirection: "row", alignItems: "center", gap: space.glyphLabel },
+  steering: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
+  line: { margin: 0, textAlign: "start" },
+  pressed: { opacity: opacities.pressed },
+});

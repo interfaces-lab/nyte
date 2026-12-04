@@ -1,30 +1,25 @@
 import { createContext, use, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 import type { ViewInstance } from "react-native";
-import { css, html } from "react-strict-dom";
 import {
   KeyboardAwareLegendList,
   useKeyboardChatComposerInset,
   useKeyboardScrollToEnd,
 } from "@legendapp/list/keyboard";
 import type { LegendListRef } from "@legendapp/list/react-native";
-import { useTheme, space } from "../ui/theme.ts";
-import { Inset } from "../ui/layout.tsx";
-import { GlassButton } from "../ui/glass-button.tsx";
-import type { SendOutcome } from "./remote-chat.ts";
+import { space } from "../ui/theme.ts";
+import type { SendOutcome } from "./use-send.ts";
 
-export interface MessageScrollerItem {
+interface ScrollerItem {
   messageId: string;
   scrollAnchor: boolean;
 }
 
-export function useMessageScrollerProvider({
-  autoScroll,
-  scrollPreviousItemPeek,
-}: {
-  autoScroll: boolean;
-  scrollPreviousItemPeek: number;
-}) {
+/**
+ * The transcript's scroll state: it follows new rows while the person is at the end, keeps the
+ * end above the composer as the keyboard moves, and brings a sent message to the top.
+ */
+export function useMessageScroller() {
   const listRef = useRef<LegendListRef>(null);
   const composerRef = useRef<ViewInstance>(null);
   const anchorScrollPending = useRef(false);
@@ -45,11 +40,9 @@ export function useMessageScrollerProvider({
     onComposerLayout,
     contentInsetEndAdjustment,
     freeze,
-    scrollPreviousItemPeek,
     anchorId,
-    maintainScrollAtEnd:
-      autoScroll && following ? { on: { dataChange: true, itemLayout: true } } : false,
-    scrollable: { end },
+    maintainScrollAtEnd: following ? { on: { dataChange: true, itemLayout: true } } : false,
+    endHidden: end,
     scrollToEnd: () => {
       setFollowing(true);
       void scrollMessageToEnd({ animated: false, closeKeyboard: false });
@@ -82,40 +75,39 @@ export function useMessageScrollerProvider({
   };
 }
 
-export const MessageScrollerProvider = createContext<ReturnType<
-  typeof useMessageScrollerProvider
-> | null>(null);
+export type MessageScrollerState = ReturnType<typeof useMessageScroller>;
 
-function useMessageScroller() {
-  const scroller = use(MessageScrollerProvider);
+export const MessageScrollerContext = createContext<MessageScrollerState | null>(null);
 
-  if (scroller === null) throw new Error("MessageScroller parts need a MessageScrollerProvider");
+export function useScrollerContext(): MessageScrollerState {
+  const scroller = use(MessageScrollerContext);
+
+  if (scroller === null) throw new Error("A transcript part needs a MessageScrollerContext.");
 
   return scroller;
 }
 
-export function MessageScroller<T extends MessageScrollerItem>(
+export function MessageScroller<T extends ScrollerItem>(
   props: { data: readonly T[] } & Pick<
     ComponentProps<typeof KeyboardAwareLegendList<T>>,
     | "renderItem"
     | "getItemType"
     | "extraData"
     | "contentContainerStyle"
-    | "ListEmptyComponent"
     | "ListFooterComponent"
+    | "ListFooterComponentStyle"
   >,
 ) {
   const {
     listRef,
+    anchorId,
+    onAnchorReady,
     contentInsetEndAdjustment,
     freeze,
-    scrollPreviousItemPeek,
-    anchorId,
     maintainScrollAtEnd,
-    onAnchorReady,
     onScrollBeginDrag,
     onEndVisible,
-  } = useMessageScroller();
+  } = useScrollerContext();
 
   const anchorIndex =
     anchorId === undefined
@@ -133,7 +125,7 @@ export function MessageScroller<T extends MessageScrollerItem>(
           ? undefined
           : {
               anchorIndex: anchorIndex === -1 ? props.data.length : anchorIndex,
-              anchorOffset: scrollPreviousItemPeek,
+              anchorOffset: space.gutter,
               onReady: onAnchorReady,
             }
       }
@@ -151,29 +143,3 @@ export function MessageScroller<T extends MessageScrollerItem>(
     />
   );
 }
-
-export function MessageScrollerButton({ label, prominent }: { label: string; prominent: boolean }) {
-  const { scrollable, scrollToEnd } = useMessageScroller();
-  const theme = useTheme();
-
-  if (!scrollable.end) return null;
-
-  return (
-    <Inset align="center">
-      <html.div style={styles.button}>
-        <GlassButton
-          label={label}
-          systemImage="arrow.down"
-          iconOnly={!prominent}
-          prominent={prominent}
-          tint={theme.needsYou}
-          onPress={scrollToEnd}
-        />
-      </html.div>
-    </Inset>
-  );
-}
-
-const styles = css.create({
-  button: { paddingBottom: space.slot },
-});

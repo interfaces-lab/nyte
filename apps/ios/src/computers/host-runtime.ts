@@ -3,7 +3,7 @@ import type { HostClient } from "@nyte-ai/sdk/client";
 import Constants from "expo-constants";
 import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import { returnRefused } from "../answers/send-answer.ts";
-import { forgetReplayedStarts } from "../composer/workspace-start.ts";
+import { forgetReplayedStarts } from "../composer/start-journal.ts";
 import { deleteLegacyStores, openHostStore, wipeHostStore } from "../store/host-store.ts";
 import type { HostStore } from "../store/host-store.ts";
 import { loadStoreKey } from "../store/store-key.ts";

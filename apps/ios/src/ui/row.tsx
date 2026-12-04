@@ -45,6 +45,8 @@ export interface RowProps {
   busy?: boolean;
   expanded?: boolean;
   accessibilityLabel?: string;
+  /** A `Link.Menu` the row opens on a long press. Only a row with an `href` shows it. */
+  menu?: ReactNode;
 }
 
 /** Where the row goes when pressed: a route, an action, or nowhere. */
@@ -59,21 +61,32 @@ export function Row(props: RowProps & RowTarget) {
   const onPress = props.onPress;
 
   if (href !== undefined) {
-    return (
-      <Link
-        href={href}
-        asChild
-        onPress={(event) => {
-          if (disabled || busy) event.preventDefault();
-        }}
+    const link = (
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={props.accessibilityLabel}
+        accessibilityState={accessibilityState}
       >
-        <Pressable
-          accessibilityRole="link"
-          accessibilityLabel={props.accessibilityLabel}
-          accessibilityState={accessibilityState}
-        >
-          {({ pressed }) => <RowBody {...props} pressed={pressed} />}
-        </Pressable>
+        {({ pressed }) => <RowBody {...props} pressed={pressed} />}
+      </Pressable>
+    );
+
+    const blockWhileUnusable = (event: { preventDefault(): void }) => {
+      if (disabled || busy) event.preventDefault();
+    };
+
+    if (props.menu === undefined) {
+      return (
+        <Link href={href} asChild onPress={blockWhileUnusable}>
+          {link}
+        </Link>
+      );
+    }
+
+    return (
+      <Link href={href} asChild onPress={blockWhileUnusable}>
+        <Link.Trigger>{link}</Link.Trigger>
+        {props.menu}
       </Link>
     );
   }

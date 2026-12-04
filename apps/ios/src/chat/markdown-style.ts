@@ -9,11 +9,15 @@ const AGENT_LINK = "^agent:.";
 
 export const FILE_LINK = String.raw`^(file:|(?![a-zA-Z][a-zA-Z\d+.-]*:|#))`;
 
-/** The transcript's Markdown look in `theme`, with prose in the chosen transcript font. */
+/** The ink of a Markdown block's prose: the label colour, or secondary for muted text such as thoughts. */
+export type MarkdownInk = "label" | "secondaryLabel";
+
+/** The transcript's Markdown look in `theme`, with prose in the chosen transcript font and `ink`. */
 export function markdownStyle(
   theme: Theme,
   transcriptFont: TranscriptFont,
   colorScheme: ColorScheme,
+  ink: MarkdownInk = "label",
 ): MarkdownStyle {
   const prose = transcriptFont === "monospaced" ? { fontFamily: MONOSPACE_FONT } : undefined;
   const scopes = platformScopes[colorScheme];
@@ -22,18 +26,18 @@ export function markdownStyle(
     ...typeScale.body,
     ...prose,
     fontWeight: String(typeScale.body.fontWeight),
-    color: theme.label,
+    color: theme[ink],
   };
 
   const heading = {
     ...typeScale.title,
     fontWeight: String(typeScale.title.fontWeight),
-    color: theme.label,
+    color: theme[ink],
   };
 
   const citation = {
     color: theme.link,
-    backgroundColor: theme.groupedCard,
+    backgroundColor: theme.opaqueCard,
     underline: false,
     pill: { borderRadius: radii.capsule, paddingHorizontal: 6, paddingVertical: 1 },
   };
@@ -43,15 +47,15 @@ export function markdownStyle(
     h1: {
       ...typeScale.sheetTitle,
       fontWeight: String(typeScale.sheetTitle.fontWeight),
-      color: theme.label,
+      color: theme[ink],
     },
     h2: heading,
     h3: heading,
     h4: heading,
     h5: heading,
     h6: { ...heading, color: theme.secondaryLabel },
-    strong: { color: theme.label },
-    em: { color: theme.label },
+    strong: { color: theme[ink] },
+    em: { color: theme[ink] },
     link: { color: theme.link, underline: false },
     linkVariants: {
       [AGENT_LINK]: citation,
@@ -75,7 +79,7 @@ export function markdownStyle(
       ...typeScale.code,
       fontWeight: String(typeScale.code.fontWeight),
       color: theme.label,
-      backgroundColor: theme.groupedCard,
+      backgroundColor: theme.opaqueCard,
       borderWidth: 0,
       borderRadius: radii.code,
       padding: space.slot,
@@ -113,10 +117,10 @@ export function markdownStyle(
       color: theme.label,
       borderColor: theme.divider,
       borderRadius: radii.code,
-      headerBackgroundColor: theme.groupedCard,
+      headerBackgroundColor: theme.opaqueCard,
       headerTextColor: theme.secondaryLabel,
-      rowEvenBackgroundColor: theme.groupedCard,
-      rowOddBackgroundColor: theme.groupedCard,
+      rowEvenBackgroundColor: theme.opaqueCard,
+      rowOddBackgroundColor: theme.opaqueCard,
     },
   };
 }

@@ -52,7 +52,7 @@ export function useAgentDefaults() {
 export function useDefaultModel() {
   const client = useHost().client;
   const defaults = useAgentDefaults();
-  const { catalog } = useModelCatalog(client);
+  const catalog = useModelCatalog(client).catalog;
 
   const model =
     catalog.kind === "ready"

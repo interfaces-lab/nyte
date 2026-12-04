@@ -2,108 +2,97 @@ import { View } from "react-native";
 import { router, useIsFocused } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
-import { Host } from "@expo/ui";
-import { Button, HStack, Image, Menu, Text } from "@expo/ui/swift-ui";
-import { buttonStyle, font, foregroundStyle, frame } from "@expo/ui/swift-ui/modifiers";
 import { css, html } from "react-strict-dom";
 import { useHost } from "../computers/host-context.tsx";
-import { Unavailable } from "../ui/unavailable.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
-import { Inset } from "../ui/layout.tsx";
-import { tokens, useTheme, space, sizes, iconSizes, textStyles, textTones } from "../ui/theme.ts";
+import { Loader } from "../ui/loader.tsx";
+import { useTheme, tokens, space, iconSizes, textStyles } from "../ui/theme.ts";
+import { Unavailable } from "../ui/unavailable.tsx";
 import { Composer } from "./composer.tsx";
-import { workspaceMenu } from "./workspace-menu.ts";
-import type { WorkspaceMenu } from "./workspace-menu.ts";
-import { useRegistryFolders } from "./workspace-start.tsx";
+import { useProjects } from "./projects.ts";
+import type { Projects } from "./projects.ts";
+import { StartOptionsBar, useStartOptions } from "./start-options.tsx";
 
+/** New Agent: what the host's projects allow, the project, model and thinking, and the composer. */
 export function NewAgentScreen() {
-  const host = useHost().host;
   const headerHeight = useHeaderHeight();
-  const menu = workspaceMenu(useRegistryFolders(), () => undefined);
+  const projects = useProjects();
+  const start = useStartOptions();
   const focused = useIsFocused();
   useKeyCommand("back", focused ? () => router.back() : undefined);
 
   return (
     <html.div style={styles.screen}>
-      <View style={{ flex: 1, paddingTop: headerHeight }}>
-        <Unavailable
-          title={`New agent on ${host.name}`}
-          description="Choose a project, then describe the task."
-          systemImage="bubble.left.and.text.bubble.right.fill"
-        />
+      <View style={[sheet.body, { paddingTop: headerHeight }]}>
+        <ProjectsState projects={projects} />
       </View>
-      <KeyboardStickyView style={sticky}>
-        <ProjectPicker menu={menu} />
-        <Composer target={{ kind: "new" }} placeholder="What should it do?" />
+      <KeyboardStickyView style={sheet.dock}>
+        <StartOptionsBar projects={projects} start={start} />
+        <Composer
+          target={{
+            kind: "new",
+            projects,
+            model: start.model?.ref,
+            thinking: start.thinking,
+          }}
+          placeholder="What should it do?"
+        />
       </KeyboardStickyView>
     </html.div>
   );
 }
 
-function ProjectPicker({ menu }: { menu: WorkspaceMenu }) {
+function ProjectsState({ projects }: { projects: Projects }) {
   const theme = useTheme();
+  const host = useHost().host.name;
 
-  if (menu.kind === "loading") return null;
+  switch (projects.kind) {
+    case "loading":
+      return (
+        <html.div style={styles.loading} role="status">
+          <Loader size={iconSizes.status} color={theme.secondaryLabel} />
+          <html.span style={textStyles.meta}>Loading projects…</html.span>
+        </html.div>
+      );
+    case "failed":
+      return (
+        <Unavailable
+          title="Couldn't load projects"
+          description={projects.message}
+          systemImage="exclamationmark.triangle"
+          actions={[{ label: "Retry", prominent: true, onPress: projects.retry }]}
+        />
+      );
+    case "ready":
+      if (projects.available.length === 0) {
+        return (
+          <Unavailable
+            title={`No projects on ${host}`}
+            description="Add a project in Nyte on your Mac, then start an agent here."
+            systemImage="folder.badge.plus"
+          />
+        );
+      }
 
-  if (menu.kind === "failed") {
-    return (
-      <Inset start="sheet" end="sheet">
-        <html.p role="alert" style={[textStyles.meta, textTones.errorInk, styles.picker]}>
-          {menu.message}
-        </html.p>
-      </Inset>
-    );
+      return (
+        <Unavailable
+          title={`New agent on ${host}`}
+          description="Choose a project, then describe the task."
+          systemImage="bubble.left.and.text.bubble.right.fill"
+        />
+      );
+    default: {
+      const exhaustive: never = projects;
+
+      return exhaustive;
+    }
   }
-
-  if (menu.choices.length === 0) return null;
-
-  const chosen = menu.label !== undefined;
-
-  return (
-    <Inset start="sheet" end="sheet" align="start">
-      <html.div style={styles.picker}>
-        <Host matchContents style={{ height: sizes.target }}>
-          <Menu
-            label={
-              <HStack spacing={space.control}>
-                <Image
-                  systemName="folder.fill"
-                  size={iconSizes.status}
-                  modifiers={[foregroundStyle(theme.link)]}
-                />
-                <Text
-                  modifiers={[
-                    font({ textStyle: "body", weight: "semibold" }),
-                    foregroundStyle(chosen ? theme.label : theme.link),
-                  ]}
-                >
-                  {menu.label ?? "Choose Project"}
-                </Text>
-                <Image
-                  systemName="chevron.down"
-                  size={iconSizes.chevron}
-                  modifiers={[foregroundStyle(chosen ? theme.secondaryLabel : theme.link)]}
-                />
-              </HStack>
-            }
-            modifiers={[buttonStyle("plain"), frame({ minHeight: sizes.target })]}
-          >
-            {menu.choices.map((choice) => (
-              <Button
-                key={choice.key}
-                label={choice.label}
-                systemImage={choice.selected ? "checkmark" : undefined}
-                onPress={choice.choose}
-              />
-            ))}
-          </Menu>
-        </Host>
-      </html.div>
-    </Inset>
-  );
 }
 
-const sticky = { position: "absolute", bottom: 0, width: "100%" } as const;
+const sheet = {
+  body: { flex: 1 },
+  dock: { position: "absolute", bottom: 0, width: "100%" },
+} as const;
 
 const styles = css.create({
   screen: {
@@ -113,5 +102,11 @@ const styles = css.create({
     height: "100%",
     backgroundColor: tokens.paper,
   },
-  picker: { margin: 0, paddingBlock: space.control, textAlign: "start" },
+  loading: {
+    display: "flex",
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: space.glyphLabel,
+  },
 });

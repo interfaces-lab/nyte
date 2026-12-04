@@ -1,27 +1,32 @@
 import type {
-  Configuration,
   Delivery,
   HeadName,
+  ModelRef,
   SessionCatalogView,
   SessionId,
+  Thinking,
   WorkspaceId,
 } from "@nyte-ai/sdk";
 import type { DraftContent } from "../media/attachments.ts";
-import type { SendOutcome } from "../chat/remote-chat.ts";
+import type { SendOutcome } from "../chat/use-send.ts";
+import type { Projects } from "./projects.ts";
 
-interface NewTarget {
+/** New Agent: a chat that starts in the chosen project, with the chosen model and thinking. */
+export interface NewTarget {
   kind: "new";
+  projects: Projects;
+  model: ModelRef | undefined;
+  thinking: Thinking | undefined;
 }
 
+/** An open chat, which the chat screen drives. */
 export interface SessionTarget {
   kind: "session";
   sessionId: SessionId;
   head: string;
   heads: readonly HeadName[];
-  config: Configuration | null;
   workspace: WorkspaceId | undefined;
   catalog: SessionCatalogView;
-  sending: boolean;
   running: boolean;
   stopping: boolean;
   error: string | undefined;

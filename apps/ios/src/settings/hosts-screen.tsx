@@ -1,155 +1,120 @@
 import { router } from "expo-router";
-import { useState } from "react";
-import { AccessibilityInfo, Alert } from "react-native";
 import {
   Button,
   Form,
   HStack,
   Image,
-  ProgressView,
   Section,
   Spacer,
+  SwipeActions,
   Text,
   VStack,
 } from "@expo/ui/swift-ui";
 import {
   accessibilityAddTraits,
   accessibilityHidden,
-  disabled,
+  accessibilityHint,
   font,
   foregroundStyle,
+  frame,
+  tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { forgetConfirm, forgetFooter } from "../computers/connect-copy.ts";
+import { HOSTS_FOOTER } from "../computers/connect-copy.ts";
 import { displayAddress } from "../computers/connection.ts";
 import type { SavedHost } from "../computers/connection.ts";
-import { useHost, useHostStatus } from "../computers/host-context.tsx";
-import { forgetHost, switchHost } from "../computers/host-runtime.ts";
-import { useScanStart } from "../computers/host-sheets.tsx";
-import type { HostSheet } from "../computers/host-sheets.tsx";
-import { useTheme } from "../ui/theme.ts";
-import { HostStatusText } from "./host-status.tsx";
+import { confirmForget, openHost } from "../computers/host-actions.ts";
+import { useHost } from "../computers/host-context.tsx";
+import { sizes, space, tileTints, useTheme } from "../ui/theme.ts";
+import { ActiveHostStatus } from "./host-status.tsx";
 import { pageModifiers } from "./setting-rows.tsx";
 
-/** The saved hosts, and the active host's Reconnect, Edit and Forget. Its sheets open from Settings, outside the form. */
-export function HostsPage({ onSheet }: { onSheet: (sheet: HostSheet) => void }) {
+/**
+ * Settings › Hosts. Tapping another host switches to it, and tapping the active one shows its
+ * connection. Each row swipes to Edit and Forget; Forget always asks first.
+ */
+export function HostsPage() {
   const theme = useTheme();
-  const { client, host, hosts } = useHost();
-  const { status, copy: statusWords } = useHostStatus();
-  const scan = useScanStart(onSheet);
-  const [forgetting, setForgetting] = useState(false);
-  const [error, setError] = useState<string>();
-  const connected = status.kind === "live" || status.kind === "syncing";
-
-  function choose(saved: SavedHost) {
-    if (saved.id === host.id) {
-      onSheet({ kind: "edit", host });
-
-      return;
-    }
-
-    router.dismissTo("/");
-    void switchHost(saved);
-  }
-
-  function confirmForget() {
-    if (forgetting) return;
-
-    const copy = forgetConfirm(host.name);
-
-    Alert.alert(copy.title, copy.body, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Forget",
-        style: "destructive",
-        onPress: () => {
-          setForgetting(true);
-          setError(undefined);
-          void forgetHost(host).catch(() => {
-            const message = "Couldn't remove the saved host. Try again.";
-            setForgetting(false);
-            setError(message);
-            AccessibilityInfo.announceForAccessibility(message);
-          });
-        },
-      },
-    ]);
-  }
+  const { host: active, hosts } = useHost();
 
   return (
     <Form modifiers={pageModifiers("Hosts", theme)}>
-      <Section title="Saved Hosts">
-        {hosts.map((saved) => {
-          const active = saved.id === host.id;
-
-          return (
-            <Button
-              key={saved.id}
-              onPress={() => choose(saved)}
-              modifiers={active ? [accessibilityAddTraits(["isSelected"])] : undefined}
-            >
-              <HStack>
-                <VStack alignment="leading">
-                  <Text modifiers={[foregroundStyle(theme.label)]}>{saved.name}</Text>
-                  {active ? (
-                    <HostStatusText status={status} copy={statusWords} subtitle />
-                  ) : (
-                    <Text
-                      modifiers={[
-                        font({ textStyle: "subheadline" }),
-                        foregroundStyle(theme.secondaryLabel),
-                      ]}
-                    >
-                      {displayAddress(saved)}
-                    </Text>
-                  )}
-                </VStack>
-                <Spacer />
-                {active ? (
-                  <Image
-                    systemName="checkmark"
-                    modifiers={[
-                      font({ textStyle: "body", weight: "semibold" }),
-                      foregroundStyle(theme.link),
-                      accessibilityHidden(),
-                    ]}
-                  />
-                ) : null}
-              </HStack>
-            </Button>
-          );
-        })}
-        <Button
-          label="Add Host"
-          systemImage="plus"
-          onPress={() => onSheet({ kind: "connect", initial: undefined })}
-        />
-        <Button label="Scan Pairing Code" systemImage="qrcode" onPress={() => void scan()} />
+      <Section title="Hosts" footer={<Text>{HOSTS_FOOTER}</Text>}>
+        {hosts.map((host) => (
+          <SwipeActions key={host.id}>
+            <HostRow host={host} active={host.id === active.id} />
+            <SwipeActions.Actions edge="trailing" allowsFullSwipe={false}>
+              <Button
+                // oxlint-disable-next-line jsx-a11y/aria-role -- a SwiftUI ButtonRole, not an ARIA role
+                role="destructive"
+                label="Forget"
+                systemImage="trash"
+                onPress={() => confirmForget(host)}
+              />
+              <Button
+                label="Edit"
+                systemImage="pencil"
+                onPress={() => router.push(`/hosts/${host.id}`)}
+                modifiers={[tint(tileTints.gray)]}
+              />
+            </SwipeActions.Actions>
+          </SwipeActions>
+        ))}
       </Section>
       <Section>
-        {connected ? null : (
-          <Button label={`Reconnect to ${host.name}`} onPress={() => client.retry()} />
-        )}
-        <Button label={`Edit ${host.name}`} onPress={() => onSheet({ kind: "edit", host })} />
-      </Section>
-      <Section
-        footer={
-          <VStack alignment="leading">
-            {error === undefined ? null : (
-              <Text modifiers={[foregroundStyle(theme.errorInk)]}>{error}</Text>
-            )}
-            <Text>{forgetFooter(host.name)}</Text>
-          </VStack>
-        }
-      >
-        {/* oxlint-disable-next-line jsx-a11y/aria-role -- a SwiftUI ButtonRole, not an ARIA role */}
-        <Button role="destructive" onPress={confirmForget} modifiers={[disabled(forgetting)]}>
-          <HStack>
-            <Text>{`Forget ${host.name}`}</Text>
-            <Spacer />
-            {forgetting ? <ProgressView /> : null}
-          </HStack>
-        </Button>
+        <Button label="Add Host" systemImage="plus" onPress={() => router.push("/connect")} />
+        <Button
+          label="Scan Pairing Code"
+          systemImage="qrcode.viewfinder"
+          onPress={() => router.push("/scan")}
+        />
       </Section>
     </Form>
+  );
+}
+
+function HostRow({ host, active }: { host: SavedHost; active: boolean }) {
+  const theme = useTheme();
+
+  return (
+    <Button
+      onPress={() => (active ? router.push("/connection") : openHost(host))}
+      modifiers={[
+        active
+          ? accessibilityAddTraits(["isSelected"])
+          : accessibilityHint("Switches to this host"),
+      ]}
+    >
+      <HStack spacing={space.slot}>
+        <Image
+          systemName="desktopcomputer"
+          color={theme.label}
+          modifiers={[
+            font({ textStyle: "title3" }),
+            frame({ minWidth: sizes.glyphSlot }),
+            accessibilityHidden(),
+          ]}
+        />
+        <VStack alignment="leading">
+          <Text modifiers={[foregroundStyle(theme.label)]}>{host.name}</Text>
+          {active ? (
+            <ActiveHostStatus subtitle />
+          ) : (
+            <Text
+              modifiers={[font({ textStyle: "footnote" }), foregroundStyle(theme.secondaryLabel)]}
+            >
+              {displayAddress(host)}
+            </Text>
+          )}
+        </VStack>
+        <Spacer />
+        {active ? (
+          <Image
+            systemName="checkmark"
+            color={theme.link}
+            modifiers={[font({ textStyle: "body", weight: "semibold" }), accessibilityHidden()]}
+          />
+        ) : null}
+      </HStack>
+    </Button>
   );
 }

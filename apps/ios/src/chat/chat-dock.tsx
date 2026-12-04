@@ -1,0 +1,138 @@
+import { View } from "react-native";
+import { router } from "expo-router";
+import { KeyboardStickyView } from "react-native-keyboard-controller";
+import { css, html } from "react-strict-dom";
+import { sessionMark, taskEnded } from "@nyte-ai/plugin/client/presentation";
+import type { HeadView } from "@nyte-ai/sdk/client";
+import { Composer } from "../composer/composer.tsx";
+import { useHost } from "../computers/host-context.tsx";
+import { useSecondClock } from "../computers/second-clock.ts";
+import { updatedLabel } from "../inbox/sessions.ts";
+import { GlassButton } from "../ui/glass-button.tsx";
+import { Bar } from "../ui/layout.tsx";
+import { StatusLine } from "../ui/status-line.tsx";
+import { useTheme } from "../ui/theme.ts";
+import { useActiveChat } from "./active-chat.tsx";
+import { AgentsPill } from "./agents-pill.tsx";
+import { useScrollerContext } from "./message-scroller.tsx";
+import { SubagentBar } from "./subagent-bar.tsx";
+import { MAIN_HEAD } from "./use-chat-view.ts";
+
+const DOCK = { position: "absolute", width: "100%", bottom: 0, zIndex: 1 } as const;
+
+/**
+ * What floats at the bottom of a chat and rides the keyboard: the agents pill and jump to latest,
+ * the host's status while it isn't live, and the composer, or a subagent's bar.
+ */
+export function ChatDock({ view }: { view: HeadView }) {
+  const { composerRef, onComposerLayout, endHidden } = useScrollerContext();
+  const active = useActiveChat();
+  const parent = active.parent;
+  const agents = active.children.some((child) => !taskEnded(sessionMark(child)));
+
+  return (
+    <KeyboardStickyView style={DOCK}>
+      {agents || endHidden ? (
+        <Bar>
+          <AgentsPill />
+          <html.div style={styles.spacer} />
+          <JumpToLatest />
+        </Bar>
+      ) : null}
+      <View ref={composerRef} onLayout={onComposerLayout}>
+        <ChatStatusLine />
+        {parent === undefined ? (
+          <ChatComposer view={view} />
+        ) : (
+          <SubagentBar
+            running={view.execution.kind !== "idle"}
+            stopping={active.chat.stopping}
+            onStop={active.actions.stop}
+            onOpenParent={() => router.dismissTo(`/chat/${parent.id}`)}
+          />
+        )}
+      </View>
+    </KeyboardStickyView>
+  );
+}
+
+function JumpToLatest() {
+  const theme = useTheme();
+  const scroller = useScrollerContext();
+  const asking = useActiveChat().question !== undefined;
+
+  if (!scroller.endHidden) return null;
+
+  return (
+    <GlassButton
+      label={asking ? "Answer question" : "Jump to latest"}
+      systemImage="arrow.down"
+      iconOnly={!asking}
+      prominent={asking}
+      tint={theme.needsYou}
+      onPress={scroller.scrollToEnd}
+    />
+  );
+}
+
+function ChatStatusLine() {
+  const client = useHost().client;
+  const active = useActiveChat();
+  const savedAt = active.chat.savedAt;
+  const now = useSecondClock(savedAt !== undefined);
+
+  return (
+    <StatusLine
+      status={active.host.status}
+      copy={active.host.copy}
+      updated={savedAt === undefined ? undefined : updatedLabel(savedAt, now)}
+      onPress={() => {
+        if (active.host.copy.action === "retry") {
+          client.retry();
+
+          return;
+        }
+
+        router.push("/settings");
+      }}
+    />
+  );
+}
+
+function ChatComposer({ view }: { view: HeadView }) {
+  const active = useActiveChat();
+  const scroller = useScrollerContext();
+  const execution = view.execution;
+  const running = execution.kind !== "idle";
+  const failed = execution.kind === "idle" && execution.lastRun?.end.kind === "failed";
+
+  return (
+    <Composer
+      target={{
+        kind: "session",
+        sessionId: active.session,
+        head: active.head ?? MAIN_HEAD,
+        heads: active.row?.heads.map((head) => head.name) ?? [],
+        workspace: active.row?.workspace,
+        catalog: view.catalog,
+        running,
+        stopping: active.chat.stopping,
+        error: active.send.error,
+        onSend: (content, delivery) => scroller.anchorSend(active.send.send(content, delivery)),
+        onStop: active.actions.stop,
+        onChooseHead: active.chooseHead,
+      }}
+      placeholder={composerPlaceholder({ asking: active.question !== undefined, failed })}
+    />
+  );
+}
+
+function composerPlaceholder({ asking, failed }: { asking: boolean; failed: boolean }): string {
+  if (asking) return "Reply instead";
+
+  return failed ? "Reply to retry" : "Follow up…";
+}
+
+const styles = css.create({
+  spacer: { flexGrow: 1 },
+});

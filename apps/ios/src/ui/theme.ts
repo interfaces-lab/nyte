@@ -166,6 +166,8 @@ export const sizes = {
   hairline: 0.5,
   chipPadding: 14,
   chipMaxWidth: 240,
+  /** The least width of a one-line form field's label, so the fields line up. */
+  formLabel: 96,
 } as const;
 
 /** SF Symbol point sizes by where the symbol sits. */
@@ -195,6 +197,17 @@ export const tileTints = {
 };
 
 export type TileTint = keyof typeof tileTints;
+
+/** Photo markup's inks, iOS's dark system colours, since markup always draws on a dark canvas. */
+export const markupInks = {
+  red: "#FF453A",
+  yellow: "#FFD60A",
+  green: "#30D158",
+  blue: "#0A84FF",
+  white: "#FFFFFF",
+} as const;
+
+export type MarkupInk = keyof typeof markupInks;
 
 /** Corner radii: code blocks and tiles, cards, bubbles, grouped sections, capsules. */
 export const radii = {

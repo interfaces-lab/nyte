@@ -1,181 +1,107 @@
-import { View } from "react-native";
+import { router, useIsFocused } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { css, html } from "react-strict-dom";
-import { KeyboardStickyView } from "react-native-keyboard-controller";
-import type { QuestionAnswers } from "@nyte-ai/plugin/question/schema";
-import type { TaskState } from "@nyte-ai/plugin/client/presentation";
-import type {
-  ActOutcome,
-  Configuration,
-  Delivery,
-  HeadName,
-  PartId,
-  SessionId,
-  SessionInfo,
-  WorkspaceId,
-} from "@nyte-ai/sdk";
+import type { SessionId } from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
-import type { DraftContent } from "../media/attachments.ts";
-import { Inset } from "../ui/layout.tsx";
-import { tokens, space, textStyles, textTones } from "../ui/theme.ts";
-import type { AskedQuestion } from "./view-helpers.ts";
-import { Composer } from "../composer/composer.tsx";
-import type { QueuedActions } from "./messages.tsx";
-import type { SendOutcome } from "./remote-chat.ts";
-import { SubagentBar } from "./subagent-bar.tsx";
-import {
-  MessageScrollerButton,
-  MessageScrollerProvider,
-  useMessageScrollerProvider,
-} from "./message-scroller.tsx";
-import { Timeline } from "./timeline.tsx";
-import type { Parent } from "./timeline.tsx";
+import { describeHostError } from "../computers/connection.ts";
+import { useHost } from "../computers/host-context.tsx";
+import { useKeyCommand } from "../ui/key-commands.ts";
+import { space, tokens } from "../ui/theme.ts";
+import { Unavailable } from "../ui/unavailable.tsx";
+import { ChatProvider, useActiveChat } from "./active-chat.tsx";
+import type { ActiveChat } from "./active-chat.tsx";
+import { ChatDock } from "./chat-dock.tsx";
+import { ChatHeader } from "./chat-header.tsx";
+import { MessageScrollerContext, useMessageScroller } from "./message-scroller.tsx";
+import { Transcript } from "./transcript-list.tsx";
+import { TranscriptSkeleton } from "./transcript-skeleton.tsx";
 
-interface ChatScreenProps {
-  state: HeadView;
-  mark: TaskState;
-  title: string;
-  heads: readonly HeadName[];
-  health: string | undefined;
-  updated: string | undefined;
-  sessionId: SessionId;
-  workspace: WorkspaceId | undefined;
-  head: string;
-  configuration: Configuration | null;
-  sending: boolean;
-  error: string | undefined;
-  onSend: (content: DraftContent, delivery?: Delivery) => Promise<SendOutcome>;
-  onStop: () => void;
-  stopping: boolean;
-  question: AskedQuestion | undefined;
-  onAnswer: (
-    asked: AskedQuestion,
-    answers: QuestionAnswers,
-  ) => Promise<ActOutcome<unknown> | undefined>;
-  queued: QueuedActions;
-  onReport: (part: PartId, message: string) => void;
-  onChooseHead: (head: HeadName) => void;
-  delegateNames: ReadonlyMap<SessionId, string>;
-  subagents: readonly SessionInfo[];
-  changes: HeadView["changes"] | undefined;
-  parent: Parent | undefined;
-  onOpenParent: (() => void) | undefined;
+/** One chat: its header, its transcript and the dock with the composer. */
+export function ChatScreen({ session }: { session: SessionId }) {
+  const focused = useIsFocused();
+
+  useKeyCommand("back", focused && router.canGoBack() ? () => router.back() : undefined);
+
+  return (
+    <ChatProvider session={session}>
+      <ChatHeader />
+      <ChatBody />
+    </ChatProvider>
+  );
 }
 
-export function ChatScreen({
-  state,
-  mark,
-  title,
-  heads,
-  health,
-  updated,
-  sessionId,
-  workspace,
-  head,
-  configuration,
-  sending,
-  error,
-  onSend,
-  onStop,
-  stopping,
-  question,
-  onAnswer,
-  queued,
-  onReport,
-  onChooseHead,
-  delegateNames,
-  subagents,
-  changes,
-  parent,
-  onOpenParent,
-}: ChatScreenProps) {
+type ChatBodyState =
+  | { kind: "content"; view: HeadView }
+  | { kind: "loading" }
+  | { kind: "unsaved"; reason: string }
+  | { kind: "failed"; message: string };
+
+function ChatBody() {
+  const active = useActiveChat();
+  const newerHost = useHost().newerHost;
   const headerHeight = useHeaderHeight();
+  const body = chatBodyState(active, newerHost);
 
-  const scroller = useMessageScrollerProvider({
-    autoScroll: true,
-    scrollPreviousItemPeek: space.gutter,
-  });
+  switch (body.kind) {
+    case "content":
+      return <ChatContent view={body.view} />;
+    case "loading":
+      return (
+        <html.div style={[styles.screen, styles.below(headerHeight)]}>
+          <TranscriptSkeleton />
+        </html.div>
+      );
+    case "unsaved":
+      return (
+        <html.div style={[styles.screen, styles.centered]}>
+          <Unavailable
+            title="Not saved on this iPhone"
+            description={body.reason}
+            systemImage="icloud.slash"
+          />
+        </html.div>
+      );
+    case "failed":
+      return (
+        <html.div style={[styles.screen, styles.centered]}>
+          <Unavailable
+            title="Couldn't load this chat"
+            description={body.message}
+            systemImage="exclamationmark.bubble"
+          />
+        </html.div>
+      );
+    default: {
+      const exhaustive: never = body;
 
-  const execution = state.execution;
-  const running = execution.kind !== "idle";
-  const failed = execution.kind === "idle" && execution.lastRun?.end.kind === "failed";
-  const { composerRef, onComposerLayout, anchorSend } = scroller;
-  const answerable = question !== undefined;
+      return exhaustive;
+    }
+  }
+}
 
-  const placeholder =
-    running && title !== "" ? `Steer ${title}…` : failed ? "Reply to retry" : "Follow up…";
+function chatBodyState(active: ActiveChat, newerHost: boolean): ChatBodyState {
+  const chat = active.chat;
+
+  if (chat.view !== undefined) return { kind: "content", view: chat.view };
+
+  if (active.away !== undefined) return { kind: "unsaved", reason: active.away };
+
+  if (chat.loadError !== undefined) {
+    return { kind: "failed", message: describeHostError(chat.loadError, newerHost) };
+  }
+
+  return { kind: "loading" };
+}
+
+function ChatContent({ view }: { view: HeadView }) {
+  const scroller = useMessageScroller();
 
   return (
     <html.div style={styles.screen}>
-      <MessageScrollerProvider value={scroller}>
-        <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
-          <Timeline
-            state={state}
-            mark={mark}
-            sessionId={sessionId}
-            head={head}
-            parent={parent}
-            delegateNames={delegateNames}
-            subagents={subagents}
-            question={question}
-            changes={changes}
-            queued={queued}
-            onAnswer={onAnswer}
-            onReport={onReport}
-            headerHeight={headerHeight}
-          />
-        </View>
-        <KeyboardStickyView style={{ position: "absolute", width: "100%", bottom: 0, zIndex: 1 }}>
-          <MessageScrollerButton
-            label={answerable ? "Answer question" : "Latest"}
-            prominent={answerable}
-          />
-          <View ref={composerRef} onLayout={onComposerLayout}>
-            {health === undefined && updated === undefined ? null : (
-              <Inset align="center">
-                <html.div style={styles.connection}>
-                  {health === undefined ? null : (
-                    <html.p role="status" style={[textStyles.meta, textTones.label]}>
-                      {health}
-                    </html.p>
-                  )}
-                  {updated === undefined ? null : (
-                    <html.p style={textStyles.meta}>{updated}</html.p>
-                  )}
-                </html.div>
-              </Inset>
-            )}
-            {onOpenParent !== undefined ? (
-              <SubagentBar
-                running={running}
-                stopping={stopping}
-                onOpenParent={onOpenParent}
-                onStop={onStop}
-              />
-            ) : (
-              <Composer
-                target={{
-                  kind: "session",
-                  sessionId,
-                  head,
-                  heads,
-                  config: configuration,
-                  workspace,
-                  catalog: state.catalog,
-                  sending,
-                  running,
-                  stopping,
-                  error,
-                  onSend: (content, delivery) => anchorSend(onSend(content, delivery)),
-                  onStop,
-                  onChooseHead,
-                }}
-                placeholder={placeholder}
-              />
-            )}
-          </View>
-        </KeyboardStickyView>
-      </MessageScrollerProvider>
+      <MessageScrollerContext value={scroller}>
+        <Transcript view={view} />
+        <ChatDock view={view} />
+      </MessageScrollerContext>
     </html.div>
   );
 }
@@ -188,12 +114,6 @@ const styles = css.create({
     height: "100%",
     backgroundColor: tokens.paper,
   },
-  connection: {
-    display: "flex",
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    columnGap: space.control,
-    paddingBottom: space.tight,
-  },
+  centered: { justifyContent: "center" },
+  below: (top: number) => ({ paddingTop: top + space.slot }),
 });

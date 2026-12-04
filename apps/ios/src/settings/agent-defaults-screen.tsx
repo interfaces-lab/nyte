@@ -8,8 +8,8 @@ import {
   pickerStyle,
   tag,
 } from "@expo/ui/swift-ui/modifiers";
+import { router } from "expo-router";
 import { useHost } from "../computers/host-context.tsx";
-import { ModelPickerSheet } from "../composer/model-selector.tsx";
 import {
   supportedThinkingLevel,
   THINKING_LABELS,
@@ -23,8 +23,8 @@ import { ChoicePicker, pageModifiers } from "./setting-rows.tsx";
 const DELIVERY_FOOTER =
   "Steer: a message you send while the agent works changes its current response. Queue: it waits for the run to end.";
 
-/** The model, thinking level and delivery new agents start with. The model row opens the model picker, which Settings presents outside the form. */
-export function AgentDefaultsPage({ onPickModel }: { onPickModel: () => void }) {
+/** The model, thinking level and delivery new agents start with. The model row opens the model picker route over Settings. */
+export function AgentDefaultsPage() {
   const theme = useTheme();
   const host = useHost().host;
   const { defaults, model, label } = useDefaultModel();
@@ -35,7 +35,7 @@ export function AgentDefaultsPage({ onPickModel }: { onPickModel: () => void }) 
   return (
     <Form modifiers={pageModifiers("New Agents", theme)}>
       <Section title={`On ${host.name}`}>
-        <Button onPress={onPickModel}>
+        <Button onPress={() => router.push("/model")}>
           <HStack>
             <Text modifiers={[foregroundStyle(theme.label)]}>Model</Text>
             <Spacer />
@@ -67,28 +67,5 @@ export function AgentDefaultsPage({ onPickModel }: { onPickModel: () => void }) 
         <ChoicePicker label="While an Agent Works" setting={delivery} />
       </Section>
     </Form>
-  );
-}
-
-/** The existing model picker, choosing the model new agents start with on the active host. */
-export function DefaultModelPicker({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { client } = useHost();
-  const { defaults, model } = useDefaultModel();
-
-  return (
-    <ModelPickerSheet
-      client={client}
-      open={open}
-      onClose={onClose}
-      selectedModel={model?.ref}
-      selectingModel={false}
-      modelError={undefined}
-      onSelect={async (choice) => {
-        defaults.chooseModel(choice);
-        onClose();
-
-        return true;
-      }}
-    />
   );
 }

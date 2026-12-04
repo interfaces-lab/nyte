@@ -17,13 +17,15 @@ const VISIBLE_ROWS = 5;
 export function SuggestionMenu({
   completion,
   onAccept,
-  cardHeight,
-  cardDock,
+  composerHeight,
+  dock,
 }: {
   completion: Completion;
   onAccept: (suggestion: Suggestion) => void;
-  cardHeight: SharedValue<number>;
-  cardDock: SharedValue<number>;
+  /** How far the composer reaches up from `dock`, notes included. */
+  composerHeight: SharedValue<number>;
+  /** The capsule's bottom edge, measured up from the window's. */
+  dock: SharedValue<number>;
 }) {
   const theme = useTheme();
   const { height: windowHeight, fontScale } = useWindowDimensions();
@@ -45,7 +47,7 @@ export function SuggestionMenu({
       Math.min(
         contentHeight + padding,
         rowHeight * VISIBLE_ROWS + padding,
-        windowHeight - cardDock.get() - cardHeight.get() - headerHeight - space.control,
+        windowHeight - dock.get() - composerHeight.get() - headerHeight - space.control,
       ),
     ),
   }));

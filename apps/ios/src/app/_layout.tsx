@@ -13,13 +13,13 @@ import {
 import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router/react-navigation";
 import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
-import { ConnectScreen } from "../computers/connect-screen.tsx";
 import { HostProvider, useActiveHost } from "../computers/host-context.tsx";
 import type { ActiveHostState, HostRuntime } from "../computers/host-runtime.ts";
 import type { SavedHost } from "../computers/connection.ts";
 import { network } from "../computers/network.ts";
 import { useAppliedAppearance } from "../settings/preferences.ts";
-import { tokens, useTheme, typeScale } from "../ui/theme.ts";
+import { themes, tokens, useTheme, typeScale } from "../ui/theme.ts";
+import type { Theme } from "../ui/theme.ts";
 import { Toaster } from "../ui/toast.tsx";
 import { WaitingAlert } from "../inbox/waiting-alert.tsx";
 import { DevelopmentMenu } from "../development/development-menu.ts";
@@ -88,11 +88,7 @@ function Gate({ active }: { active: ActiveHostState }) {
     case "loading":
       return <html.div style={styles.root} />;
     case "pairing":
-      return (
-        <html.div style={styles.root}>
-          <ConnectScreen notice={active.notice} />
-        </html.div>
-      );
+      return <PairingStack />;
     case "ready":
       return (
         <HostTree key={active.runtime.host.id} runtime={active.runtime} hosts={active.hosts} />
@@ -133,37 +129,38 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
           }}
         >
           <Stack.Screen name="index" />
-          <Stack.Screen name="new" />
-          <Stack.Screen
-            name="settings"
-            options={{
-              presentation: "formSheet",
-              sheetAllowedDetents: [1],
-              sheetGrabberVisible: true,
-              headerShown: false,
-              contentStyle: { backgroundColor: theme.groupedSheet },
-            }}
-          />
+          <Stack.Screen name="new" options={{ title: "New Agent" }} />
+          <Stack.Screen name="settings" options={formSheet(theme, [1])} />
+          <Stack.Screen name="model" options={formSheet(theme, [0.5, 1])} />
+          <Stack.Screen name="connection" options={formSheet(theme, [0.5, 1])} />
+          <Stack.Screen name="connect" options={formSheet(theme, [1])} />
+          <Stack.Screen name="hosts/[id]" options={formSheet(theme, [0.5, 1])} />
+          <Stack.Screen name="scan" options={SCANNER} />
+          <Stack.Protected guard={false} redirectTo="/">
+            <Stack.Screen name="welcome" />
+          </Stack.Protected>
           <Stack.Screen name="chat/[id]" options={{ headerBackVisible: true }} />
           <Stack.Screen
-            name="chat/[id]/activity"
+            name="chat/[id]/run"
             options={{
               presentation: "formSheet",
-              sheetAllowedDetents: [1],
+              sheetAllowedDetents: [0.5, 1],
               sheetGrabberVisible: true,
-              headerShown: false,
+              headerShown: true,
               contentStyle: { backgroundColor: theme.elevated },
             }}
           />
-          <Stack.Screen
-            name="canvas/[id]"
-            options={{ presentation: "fullScreenModal", headerShown: false }}
-          />
-          <Stack.Screen name="changes/[id]" />
-          <Stack.Screen name="review/[id]" />
+          <Stack.Screen name="canvas/[id]" options={{ presentation: "fullScreenModal" }} />
+          <Stack.Screen name="changes/[id]" options={{ title: "Changed Files" }} />
           <Stack.Screen
             name="annotate"
-            options={{ presentation: "fullScreenModal", headerShown: false }}
+            options={{
+              presentation: "fullScreenModal",
+              title: "Markup",
+              headerTintColor: themes.dark.label,
+              headerTitleStyle: { color: themes.dark.label },
+              contentStyle: { backgroundColor: themes.dark.paper },
+            }}
           />
         </Stack>
         <WaitingAlert />
@@ -171,6 +168,46 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
     </QueryClientProvider>
   );
 }
+
+// WARNING: PairingStack must guard every route that needs a host, or a link opens it with none saved.
+function PairingStack() {
+  const theme = useTheme();
+
+  return (
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.paper } }}>
+      <Stack.Screen name="welcome" />
+      <Stack.Screen name="connect" options={formSheet(theme, [1])} />
+      <Stack.Screen name="scan" options={SCANNER} />
+      <Stack.Protected guard={false} redirectTo="/welcome">
+        <Stack.Screen name="index" />
+        <Stack.Screen name="new" />
+        <Stack.Screen name="settings" />
+        <Stack.Screen name="model" />
+        <Stack.Screen name="connection" />
+        <Stack.Screen name="hosts/[id]" />
+        <Stack.Screen name="chat/[id]" />
+        <Stack.Screen name="chat/[id]/run" />
+        <Stack.Screen name="canvas/[id]" />
+        <Stack.Screen name="changes/[id]" />
+        <Stack.Screen name="annotate" />
+        <Stack.Screen name="host/[host]/index" />
+        <Stack.Screen name="host/[host]/[...rest]" />
+      </Stack.Protected>
+    </Stack>
+  );
+}
+
+function formSheet(theme: Theme, detents: number[]) {
+  return {
+    presentation: "formSheet",
+    sheetAllowedDetents: detents,
+    sheetGrabberVisible: true,
+    headerShown: false,
+    contentStyle: { backgroundColor: theme.groupedSheet },
+  } as const;
+}
+
+const SCANNER = { presentation: "fullScreenModal", headerShown: false } as const;
 
 const layoutRoot = StyleSheet.create({
   fill: { flex: 1 },

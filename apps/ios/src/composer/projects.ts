@@ -1,0 +1,80 @@
+import { useMMKVString } from "react-native-mmkv";
+import type { WorkspaceInfo } from "@nyte-ai/sdk";
+import { useQuery } from "@tanstack/react-query";
+import { describeHostError } from "../computers/connection.ts";
+import { useHost } from "../computers/host-context.tsx";
+import { workspacesRecord } from "../store/records.ts";
+
+/** The host store key of the project New Agent starts in. */
+export const PROJECT_KEY = "project";
+
+/**
+ * The host's projects: the saved list at once, then the host's own once it answers, which is
+ * saved in turn. `available` holds the ones a chat can start in, and `chosen` the one New Agent
+ * starts in: the person's choice, or the only available project.
+ */
+export type Projects =
+  | { readonly kind: "loading" }
+  | { readonly kind: "failed"; readonly message: string; readonly retry: () => void }
+  | {
+      readonly kind: "ready";
+      readonly all: readonly WorkspaceInfo[];
+      readonly available: readonly WorkspaceInfo[];
+      readonly chosen: WorkspaceInfo | undefined;
+      readonly choose: (id: string) => void;
+    };
+
+export function useProjects(): Projects {
+  const { client, store, newerHost } = useHost();
+  const [chosenId, setChosenId] = useMMKVString(PROJECT_KEY, store.data);
+  const saved = workspacesRecord.read(store.records);
+
+  const query = useQuery({
+    queryKey: ["projects"],
+    queryFn: async (): Promise<readonly WorkspaceInfo[]> => {
+      const projects = await client.workspaces.list();
+      workspacesRecord.write(store.records, { savedAt: Date.now(), value: projects });
+
+      return projects;
+    },
+    initialData: saved?.value,
+    initialDataUpdatedAt: saved?.savedAt,
+  });
+
+  const projects = query.data;
+
+  if (projects === undefined && query.isError) {
+    return {
+      kind: "failed",
+      message: describeHostError(query.error, newerHost),
+      retry: () => void query.refetch(),
+    };
+  }
+
+  if (projects === undefined) return { kind: "loading" };
+  const available = projects.filter((project) => project.availability.kind === "available");
+
+  return {
+    kind: "ready",
+    all: projects,
+    available,
+    chosen: available.find((project) => project.id === chosenId) ?? soleProject(available),
+    choose: setChosenId,
+  };
+}
+
+function soleProject(available: readonly WorkspaceInfo[]): WorkspaceInfo | undefined {
+  return available.length === 1 ? available[0] : undefined;
+}
+
+/** Where a project lives on the host: its folder's path, or the kind of target it is. */
+export function projectPath(project: WorkspaceInfo): string {
+  return "path" in project.target ? project.target.path : project.target.kind;
+}
+
+/** A project's name: the last part of its path. */
+export function projectName(project: WorkspaceInfo): string {
+  const path = projectPath(project);
+
+  return path.split("/").findLast(Boolean) ?? path;
+}

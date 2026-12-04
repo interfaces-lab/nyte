@@ -77,17 +77,16 @@ export function StatusLine({
 }
 
 /**
- * The host chip's status badge: a loader while dialling, an amber dot while the host is away, a
- * red dot when it needs the person, and no network as `wifi.slash`. Nothing while live. The chip
- * places it.
+ * The host chip's status badge, as `statusCopy` names it: a loader while dialling, an amber dot
+ * while the host is away, a red dot when it needs the person, and no network as `wifi.slash`.
+ * Nothing while live. The chip places it.
  */
-export function HostStatusBadge({ status, copy }: { status: HostStatus; copy: StatusCopy }) {
+export function HostStatusBadge({ copy }: { copy: StatusCopy }) {
   const theme = useTheme();
-  const mark = hostMark(status, copy);
 
   if (!copy.shown) return null;
 
-  switch (mark) {
+  switch (copy.badge) {
     case undefined:
       return null;
     case "progress":
@@ -108,7 +107,7 @@ export function HostStatusBadge({ status, copy }: { status: HostStatus; copy: St
     case "blocked":
       return <html.div style={[styles.dot, styles.blockedDot]} aria-hidden />;
     default: {
-      const exhaustive: never = mark;
+      const exhaustive: never = copy.badge;
 
       return exhaustive;
     }

@@ -1,167 +1,209 @@
-import { ActionSheetIOS, Pressable } from "react-native";
+import type { ReactElement } from "react";
+import { View } from "react-native";
+import type { AccessibilityActionEvent } from "react-native";
 import { css, html } from "react-strict-dom";
-import { SymbolView } from "expo-symbols";
+import { Host } from "@expo/ui";
+import { Button, ContextMenu, RNHostView, Section } from "@expo/ui/swift-ui";
+import { disabled } from "@expo/ui/swift-ui/modifiers";
 import type { FileStatus } from "@nyte-ai/sdk";
-import { DiffStat } from "./diff-stat.tsx";
 import { Glyph } from "../ui/glyph.tsx";
-import type { Tone } from "../ui/theme.ts";
-import { haptic } from "../ui/haptics.ts";
 import { Loader } from "../ui/loader.tsx";
-import { Disclosure, Row } from "../ui/row.tsx";
-import type { RowTarget } from "../ui/row.tsx";
-import { tokens, useTheme, iconSizes, textStyles, textTones } from "../ui/theme.ts";
+import { Row } from "../ui/row.tsx";
+import { iconSizes, textStyles, textTones, tokens, useTheme } from "../ui/theme.ts";
+import type { Tone } from "../ui/theme.ts";
+import type { FileChange } from "./diff-lines.ts";
+import { fileName, useFileActionsContext } from "./file-actions.ts";
+import type { FileMenu } from "./file-actions.ts";
+import { DiffStat } from "./diff-stat.tsx";
 
-/** Something a person can do with a changed file from its row's menu, such as Quick Look. */
-export interface FileChoice {
-  readonly label: string;
-  readonly run: () => void;
-}
-
-const statuses: Record<
-  FileStatus,
-  { word: string | undefined; tone: Tone | undefined; glyph: Tone }
-> = {
-  added: { word: "New", tone: "successInk", glyph: "successInk" },
-  untracked: { word: "New", tone: "successInk", glyph: "successInk" },
-  modified: { word: undefined, tone: undefined, glyph: "secondaryLabel" },
-  conflicted: { word: "Conflicted", tone: "errorInk", glyph: "errorInk" },
-  deleted: { word: "Deleted", tone: "errorInk", glyph: "errorInk" },
-  renamed: { word: "Renamed", tone: undefined, glyph: "secondaryLabel" },
+const STATUSES: Record<FileStatus, { word: string | undefined; tone: Tone }> = {
+  added: { word: "New", tone: "successInk" },
+  untracked: { word: "New", tone: "successInk" },
+  modified: { word: undefined, tone: "secondaryLabel" },
+  conflicted: { word: "Conflicted", tone: "errorInk" },
+  deleted: { word: "Deleted", tone: "errorInk" },
+  renamed: { word: "Renamed", tone: "secondaryLabel" },
 };
 
+const ACTIVATE = "activate";
+
+/**
+ * A changed file: name, folder and status, and its diff stat. A file with a diff expands and
+ * collapses on tap; a long press opens Quick Look and Open on Mac.
+ */
 export function FileRow({
-  path,
-  status,
-  added,
-  removed,
-  detail,
+  file,
   expanded,
-  last,
-  choices = [],
-  busy = false,
-  ...action
+  separator,
+  onToggle,
 }: {
-  path: string;
-  status: FileStatus;
-  added: number;
-  removed: number;
-  detail?: string;
-  expanded?: boolean;
-  last?: boolean;
-  /** The row's menu. A long press opens it, and a tap does too on a row with nothing else to do. */
-  choices?: readonly FileChoice[];
-  busy?: boolean;
-} & RowTarget) {
+  file: FileChange;
+  /** Whether the diff shows, or undefined for a file without one. */
+  expanded: boolean | undefined;
+  separator: boolean;
+  onToggle: () => void;
+}) {
   const theme = useTheme();
-  const slash = path.lastIndexOf("/");
-  const name = slash < 0 ? path : path.slice(slash + 1);
-  const folder = slash <= 0 ? "" : path.slice(0, slash);
-  const { word, tone, glyph } = statuses[status];
-  const context = [folder, detail ?? ""].filter((part) => part !== "").join(" · ");
-  const actionable = action.href !== undefined || action.onPress !== undefined;
-  const menu = choices.length > 0 && action.href === undefined;
-  const label = [name, context, word ?? "", `${String(added)} added, ${String(removed)} removed`]
+  const actions = useFileActionsContext();
+  const menu = actions.menu(file);
+  const busy = actions.previewing === file.path;
+  const slash = file.path.lastIndexOf("/");
+  const folder = slash <= 0 ? "" : file.path.slice(0, slash);
+  const status = STATUSES[file.status];
+  const context = [folder, file.detail ?? ""].filter((part) => part !== "").join(" \u00B7 ");
+  const deleted = file.status === "deleted";
+
+  const label = [
+    fileName(file.path),
+    context,
+    status.word ?? "",
+    `${String(file.added)} added, ${String(file.removed)} removed`,
+  ]
     .filter((part) => part !== "")
     .join(", ");
 
   const row = (
     <Row
-      {...(menu ? {} : action)}
+      onPress={expanded === undefined ? undefined : onToggle}
       height="double"
-      separator={last !== true}
+      separator={separator}
       expanded={expanded}
+      busy={busy}
       accessibilityLabel={label}
-      leading={<Glyph name="doc.fill" tone={glyph} />}
+      leading={<Glyph name="doc.fill" tone={status.tone} />}
       title={
-        <html.span
-          style={[
-            textStyles.rowLabel,
-            styles.clamp,
-            status === "deleted" && textTones.secondaryLabel,
-            status === "deleted" && styles.struck,
-          ]}
-        >
-          {name}
+        <html.span style={[textStyles.rowLabel, styles.clamp, deleted && styles.deleted]}>
+          {fileName(file.path)}
         </html.span>
       }
-      subtitle={
-        context === "" && word === undefined ? undefined : (
-          <html.span style={[textStyles.meta, styles.clamp]}>
-            {context}
-            {context !== "" && word !== undefined ? " · " : null}
-            {word === undefined ? null : (
-              <html.span style={tone === undefined ? null : textTones[tone]}>{word}</html.span>
-            )}
-          </html.span>
+      subtitle={<FileSubtitle context={context} word={status.word} tone={status.tone} />}
+      meta={
+        file.added === 0 && file.removed === 0 ? undefined : (
+          <DiffStat added={file.added} removed={file.removed} />
         )
       }
-      meta={added === 0 && removed === 0 ? undefined : <DiffStat added={added} removed={removed} />}
       trailing={
         busy ? (
           <Loader size={iconSizes.status} color={theme.secondaryLabel} />
-        ) : expanded === true ? (
-          <OpenAccessory />
-        ) : actionable ? (
-          <Disclosure />
-        ) : undefined
+        ) : (
+          <ExpandChevron expanded={expanded} />
+        )
       }
     />
   );
 
-  if (!menu) return row;
-
-  const showChoices = () =>
-    ActionSheetIOS.showActionSheetWithOptions(
-      {
-        title: name,
-        options: ["Cancel", ...choices.map((choice) => choice.label)],
-        cancelButtonIndex: 0,
-      },
-      (index) => choices[index - 1]?.run(),
-    );
+  if (menu.actions.length === 0) return row;
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ busy, expanded }}
-      accessibilityActions={choices.map((choice) => ({ name: choice.label, label: choice.label }))}
-      onAccessibilityAction={(event) =>
-        choices.find((choice) => choice.label === event.nativeEvent.actionName)?.run()
-      }
-      onPress={action.onPress ?? (busy ? undefined : showChoices)}
-      onLongPress={
-        busy
-          ? undefined
-          : () => {
-              haptic("light");
-              showChoices();
-            }
-      }
-    >
-      {({ pressed }) => <html.div style={pressed && styles.pressed}>{row}</html.div>}
-    </Pressable>
+    <FileContextMenu menu={menu} label={label} expanded={expanded} busy={busy} onToggle={onToggle}>
+      {row}
+    </FileContextMenu>
   );
 }
 
-function OpenAccessory() {
-  const theme = useTheme();
+function FileSubtitle({
+  context,
+  word,
+  tone,
+}: {
+  context: string;
+  word: string | undefined;
+  tone: Tone;
+}) {
+  if (context === "" && word === undefined) return null;
 
   return (
-    <html.div style={styles.accessory} aria-hidden>
-      <SymbolView
-        name="chevron.down"
-        size={iconSizes.chevron}
-        weight="semibold"
-        tintColor={theme.tertiaryLabel}
-      />
+    <html.span style={[textStyles.meta, styles.clamp]}>
+      {context}
+      {context !== "" && word !== undefined ? " \u00B7 " : null}
+      {word === undefined ? null : <html.span style={textTones[tone]}>{word}</html.span>}
+    </html.span>
+  );
+}
+
+function ExpandChevron({ expanded }: { expanded: boolean | undefined }) {
+  if (expanded === undefined) return null;
+
+  return (
+    <html.div style={[styles.chevron, expanded && styles.open]} aria-hidden>
+      <Glyph name="chevron.right" size="chevron" tone="tertiaryLabel" />
     </html.div>
   );
 }
 
+function FileContextMenu({
+  menu,
+  label,
+  expanded,
+  busy,
+  onToggle,
+  children,
+}: {
+  menu: FileMenu;
+  label: string;
+  expanded: boolean | undefined;
+  busy: boolean;
+  onToggle: () => void;
+  children: ReactElement;
+}) {
+  const refused = menu.refusal !== undefined;
+  const offered = refused ? [] : menu.actions;
+
+  const onAccessibilityAction = (event: AccessibilityActionEvent) => {
+    const name = event.nativeEvent.actionName;
+
+    if (name === ACTIVATE) {
+      if (expanded !== undefined) onToggle();
+
+      return;
+    }
+
+    offered.find((action) => action.title === name)?.run();
+  };
+
+  return (
+    <Host style={MENU_HOST} ignoreSafeArea="all">
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <RNHostView matchContents boundedByHost>
+            <View
+              accessible
+              accessibilityRole={expanded === undefined ? undefined : "button"}
+              accessibilityLabel={label}
+              accessibilityState={{ expanded, busy }}
+              accessibilityActions={[
+                ...(expanded === undefined ? [] : [{ name: ACTIVATE }]),
+                ...offered.map((action) => ({ name: action.title, label: action.title })),
+              ]}
+              onAccessibilityAction={onAccessibilityAction}
+            >
+              {children}
+            </View>
+          </RNHostView>
+        </ContextMenu.Trigger>
+        <ContextMenu.Items>
+          <Section title={menu.refusal}>
+            {menu.actions.map((action) => (
+              <Button
+                key={action.title}
+                label={action.title}
+                systemImage={action.systemImage}
+                onPress={action.run}
+                modifiers={refused ? [disabled()] : undefined}
+              />
+            ))}
+          </Section>
+        </ContextMenu.Items>
+      </ContextMenu>
+    </Host>
+  );
+}
+
+const MENU_HOST = { alignSelf: "stretch" } as const;
+
 const styles = css.create({
   clamp: { lineClamp: 1, textAlign: "start" },
-  struck: { textDecorationLine: "line-through" },
-  accessory: { display: "flex", alignItems: "center", flexShrink: 0 },
-  pressed: { backgroundColor: tokens.translucentCard },
+  deleted: { color: tokens.secondaryLabel, textDecorationLine: "line-through" },
+  chevron: { display: "flex", alignItems: "center", flexShrink: 0 },
+  open: { transform: "rotate(90deg)" },
 });

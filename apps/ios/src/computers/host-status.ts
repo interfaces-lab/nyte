@@ -1,5 +1,4 @@
 import type { LinkState } from "@nyte-ai/sdk/client";
-import { SHARE_LOCATION } from "./connect-copy.ts";
 import type { Reachability } from "./network.ts";
 
 export type AwayReason = Extract<LinkState, { readonly kind: "away" }>["reason"];
@@ -59,13 +58,19 @@ export function hostStatus({ link, path, fresh, startedAt }: StatusInput): HostS
 /** What the person can do about a status: try the host again, or edit or re-pair it. */
 export type StatusAction = "retry" | "edit";
 
-/** The glyph a status shows beside its words. */
+/** The glyph a status line shows beside its words. */
 export type StatusIcon = "progress" | "offline" | "warning";
+
+/** The host chip's badge: a loader after the name, or an amber, red or `wifi.slash` mark on the glyph. */
+export type StatusBadge = "progress" | "away" | "blocked" | "offline";
 
 export interface StatusCopy {
   /** Whether indicators say anything. Live and syncing say nothing, and a dial or a drop only after a second. */
   readonly shown: boolean;
+  /** The status line's words, such as "Offline" or "Reconnecting to Studio…". */
   readonly title: string;
+  /** The Connection sheet's headline, such as "You’re offline". */
+  readonly headline: string;
   /** A short form for a row's trailing text, such as Settings' host row. */
   readonly label: string;
   readonly detail: string | undefined;
@@ -73,6 +78,7 @@ export interface StatusCopy {
   readonly retry: string | undefined;
   readonly action: StatusAction | undefined;
   readonly glyph: StatusIcon | undefined;
+  readonly badge: StatusBadge | undefined;
 }
 
 /** How long a dial or a drop stays unannounced, so a quick reconnect shows nothing. */
@@ -81,7 +87,11 @@ export const STATUS_GRACE_MS = 1000;
 /** How long a lost host reads as reconnecting before it reads as unreachable. */
 export const UNREACHABLE_MS = 10_000;
 
-/** The wording of `status` for the host named `host`, at `now`. */
+const SAVED_STAY = "Your saved agents stay readable.";
+
+const NO_AUTOMATIC_RETRY = "Nyte won’t retry on its own until it’s fixed.";
+
+/** The wording of `status` for the host named `host`, at `now`, as Paper's Connection status table has it. */
 export function statusCopy(status: HostStatus, host: string, now: number): StatusCopy {
   switch (status.kind) {
     case "live":
@@ -93,16 +103,19 @@ export function statusCopy(status: HostStatus, host: string, now: number): Statu
         ...quiet(`Connecting to ${host}\u2026`, "Connecting\u2026"),
         shown: now - status.since >= STATUS_GRACE_MS,
         glyph: "progress",
+        badge: "progress",
       };
     case "offline":
       return {
         shown: true,
-        title: "No internet connection",
+        title: "Offline",
+        headline: "You\u2019re offline",
         label: "Offline",
-        detail: "Nyte reconnects when this iPhone is back online.",
+        detail: `This iPhone has no internet connection. Nyte reconnects to ${host} on its own when it\u2019s back. ${SAVED_STAY}`,
         retry: undefined,
         action: undefined,
         glyph: "offline",
+        badge: "offline",
       };
     case "away":
       return awayCopy(status, host, now);
@@ -150,11 +163,13 @@ function quiet(title: string, label: string): StatusCopy {
   return {
     shown: false,
     title,
+    headline: title,
     label,
     detail: undefined,
     retry: undefined,
     action: undefined,
     glyph: undefined,
+    badge: undefined,
   };
 }
 
@@ -164,43 +179,40 @@ function awayCopy(
   now: number,
 ): StatusCopy {
   const away = now - status.since;
-  const retry = retryLine(status.retryAt, now);
   const shown = away >= STATUS_GRACE_MS;
+  const working = (title: string, label: string): StatusCopy => ({
+    ...quiet(title, label),
+    shown,
+    glyph: "progress",
+    badge: "away",
+  });
 
   switch (status.reason) {
     case "lost":
       return away < UNREACHABLE_MS
-        ? { ...quiet("Reconnecting\u2026", "Reconnecting\u2026"), shown, glyph: "progress" }
+        ? working(`Reconnecting to ${host}\u2026`, "Reconnecting\u2026")
         : {
+            ...quiet(`Can\u2019t reach ${host}`, "Can\u2019t reach"),
             shown,
-            title: `Can\u2019t reach ${host}`,
-            label: "Can\u2019t reach",
-            detail: "Check that Tailscale is on here and your computer is awake.",
-            retry,
+            detail: `${host} didn\u2019t answer. Check that Tailscale is on here and ${host} is awake. ${SAVED_STAY}`,
+            retry: retryLine(status.retryAt, now),
             action: "retry",
             glyph: "warning",
+            badge: "away",
           };
     case "restarting":
-      return {
-        ...quiet(`Nyte is restarting on ${host}\u2026`, "Restarting\u2026"),
-        shown,
-        glyph: "progress",
-      };
+      return working(`Nyte is restarting on ${host}\u2026`, "Restarting\u2026");
     case "replacing":
-      return {
-        ...quiet(`Nyte is updating on ${host}\u2026`, "Updating Nyte\u2026"),
-        shown,
-        glyph: "progress",
-      };
+      return working(`Nyte is updating on ${host}\u2026`, "Updating Nyte\u2026");
     case "stopping":
       return {
+        ...quiet(`Nyte stopped on ${host}`, "Stopped"),
         shown,
-        title: `Nyte stopped on ${host}`,
-        label: "Stopped",
-        detail: "Open Nyte on your computer.",
-        retry,
+        detail: `Open Nyte on ${host}. ${SAVED_STAY}`,
+        retry: retryLine(status.retryAt, now),
         action: "retry",
         glyph: "warning",
+        badge: "away",
       };
     default: {
       const exhaustive: never = status.reason;
@@ -211,39 +223,43 @@ function awayCopy(
 }
 
 function blockedCopy(reason: BlockedReason, host: string): StatusCopy {
-  const blocked = { shown: true, retry: undefined, glyph: "warning" } as const;
+  const blocked = { shown: true, retry: undefined, glyph: "warning", badge: "blocked" } as const;
 
   switch (reason) {
     case "auth":
       return {
         ...blocked,
-        title: "Not allowed",
+        title: `Sign in to Tailscale to reach ${host}`,
+        headline: "Not allowed",
         label: "Not allowed",
-        detail: `${host} turned this iPhone away. Sign in to Tailscale here with the same account, or turn off Only my Tailscale account can connect in Nyte › ${SHARE_LOCATION}.`,
+        detail: `${host} turned this iPhone away. ${NO_AUTOMATIC_RETRY}`,
         action: "edit",
       };
     case "other-host":
       return {
         ...blocked,
-        title: "Another Nyte answered",
+        title: `Pair with ${host} again to reconnect`,
+        headline: "Another Nyte answered",
         label: "Another host",
-        detail: `A different Nyte answers at ${host}'s address. Scan its pairing code to reach it.`,
+        detail: `A different Nyte answers at ${host}\u2019s address. ${NO_AUTOMATIC_RETRY}`,
         action: "edit",
       };
     case "update-host":
       return {
         ...blocked,
-        title: `Update Nyte on ${host}`,
+        title: `Update Nyte on ${host} to reconnect`,
+        headline: `${host} needs a newer Nyte`,
         label: "Update needed",
-        detail: `${host} runs an older Nyte than this iPhone.`,
+        detail: `${host} answered, but its Nyte is older than this app. ${NO_AUTOMATIC_RETRY}`,
         action: "retry",
       };
     case "update-client":
       return {
         ...blocked,
-        title: "Update Nyte on this iPhone",
+        title: "Update Nyte on this iPhone to reconnect",
+        headline: "This iPhone needs a newer Nyte",
         label: "Update needed",
-        detail: `${host} runs a newer Nyte than this iPhone.`,
+        detail: `${host} answered, but its Nyte is newer than this app. ${NO_AUTOMATIC_RETRY}`,
         action: undefined,
       };
     default: {

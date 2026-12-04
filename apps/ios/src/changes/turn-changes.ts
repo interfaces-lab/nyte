@@ -1,8 +1,13 @@
-import { isPart, text } from "@nyte-ai/plugin/client";
-import type { TurnInfo } from "@nyte-ai/sdk";
+import type { RunId, TurnInfo } from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
 
-export function changedFiles(turn: TurnInfo): boolean {
+/** A run that changed files, and whether it ended so its patches can no longer change. */
+export interface ChangingRun {
+  readonly run: RunId;
+  readonly ended: boolean;
+}
+
+export function touchesFiles(turn: TurnInfo): boolean {
   const calls = turn.summary.byClass;
 
   return (
@@ -11,14 +16,11 @@ export function changedFiles(turn: TurnInfo): boolean {
   );
 }
 
-export function latestChangedTurn(view: HeadView): TurnInfo | undefined {
-  return view.turns.findLast(changedFiles);
-}
-
-export function turnAnswer(view: HeadView, turn: TurnInfo): string | undefined {
-  const answer = view.messages.findLast(
-    (message) => message.turn === turn.id && isPart(message, text),
+/** The runs in the chat that changed files, oldest first. */
+export function changingRuns(view: HeadView): ChangingRun[] {
+  return view.turns.flatMap((turn) =>
+    turn.run !== null && touchesFiles(turn)
+      ? [{ run: turn.run, ended: turn.endedAt !== null }]
+      : [],
   );
-
-  return answer !== undefined && isPart(answer, text) ? answer.state.markdown : undefined;
 }

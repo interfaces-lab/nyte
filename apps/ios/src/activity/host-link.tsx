@@ -5,13 +5,17 @@ import { displayAddress } from "../computers/connection.ts";
 import type { SavedHost } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { switchHost } from "../computers/host-runtime.ts";
-import { FOLDER_KEY } from "../composer/workspace-start.ts";
+import { PROJECT_KEY } from "../composer/projects.ts";
 import type { HostStore } from "../store/host-store.ts";
 import { Loader } from "../ui/loader.tsx";
 import { NotFound } from "../ui/not-found.tsx";
 import { firstParam } from "../ui/route-params.ts";
-import { useTheme, iconSizes } from "../ui/theme.ts";
+import { iconSizes, useTheme } from "../ui/theme.ts";
+import { toast } from "../ui/toast.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
+import { LEADING_CHAT_PATH, readLeadingChat } from "./activity-sync.ts";
+
+const PENDING_LINK_MS = 60_000;
 
 interface LinkTarget {
   readonly path: string;
@@ -19,9 +23,15 @@ interface LinkTarget {
   readonly project: string | undefined;
 }
 
-let pending: { readonly host: string; readonly target: LinkTarget } | undefined;
+let pending:
+  | {
+      readonly host: SavedHost;
+      readonly target: LinkTarget;
+      readonly timer: ReturnType<typeof setTimeout>;
+    }
+  | undefined;
 
-/** Opens a `host/<address>/<path>` link: on the active host at once, on another saved host after switching to it. */
+/** Opens a `host/<address>/<path>` link: on the active host at once, on another saved host once it connects. */
 export function HostLinkScreen() {
   const theme = useTheme();
   const { host: active, hosts, store } = useHost();
@@ -49,9 +59,10 @@ export function HostLinkScreen() {
       return;
     }
 
-    pending = { host: saved.id, target };
+    holdLink(saved, target);
     void switchHost(saved).catch(() => {
-      pending = undefined;
+      dropPendingLink();
+      toast.error(`Couldn\u2019t switch to ${saved.name}`);
       router.replace("/");
     });
   });
@@ -60,7 +71,7 @@ export function HostLinkScreen() {
     return (
       <NotFound
         title="Mac not found"
-        description="This link opens a Mac this iPhone isn't connected to. Connect to it, then try again."
+        description="This link opens a Mac this iPhone isn’t connected to. Connect to it, then try again."
       />
     );
   }
@@ -72,19 +83,42 @@ export function HostLinkScreen() {
   );
 }
 
-/** Opens the link that switched hosts, once `host` is the active host. A link for another host is dropped. */
+/** Opens the link held for `host`, once `host` is active and connected. */
 export function openPendingLink(host: SavedHost, store: HostStore): void {
   const link = pending;
-  pending = undefined;
 
-  if (link?.host === host.id) {
-    openLinkTarget(store, link.target, (href) => router.navigate(href));
-  }
+  if (link?.host.id !== host.id) return;
+  dropPendingLink();
+  openLinkTarget(store, link.target, (href) => router.navigate(href));
+}
+
+function holdLink(host: SavedHost, target: LinkTarget): void {
+  dropPendingLink();
+
+  const timer = setTimeout(() => {
+    if (pending?.host.id !== host.id) return;
+    pending = undefined;
+    toast.error(`Couldn\u2019t open the link`, `${host.name} didn\u2019t connect.`);
+  }, PENDING_LINK_MS);
+
+  pending = { host, target, timer };
+}
+
+function dropPendingLink(): void {
+  if (pending !== undefined) clearTimeout(pending.timer);
+  pending = undefined;
 }
 
 function openLinkTarget(store: HostStore, target: LinkTarget, open: (href: Href) => void): void {
+  if (target.path === `/${LEADING_CHAT_PATH}`) {
+    const chat = readLeadingChat(store.records);
+    open(chat === undefined ? "/" : { pathname: "/chat/[id]", params: { id: chat } });
+
+    return;
+  }
+
   if (target.path === "/new" && target.project !== undefined) {
-    store.data.set(FOLDER_KEY, target.project);
+    store.data.set(PROJECT_KEY, target.project);
   }
 
   open({ pathname: target.path, params: target.params });

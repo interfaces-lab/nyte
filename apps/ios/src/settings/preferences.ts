@@ -1,12 +1,18 @@
 import { Appearance } from "react-native";
 import { createMMKV, useMMKVString } from "react-native-mmkv";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
-import { resolveChoice } from "./choice.ts";
-import type { Choice, Choices } from "./choice.ts";
 import type { TranscriptFont } from "../chat/markdown-style.ts";
 import type { Delivery } from "@nyte-ai/sdk";
 
 const store = createMMKV({ id: "nyte.preferences" });
+
+interface Choice<Value extends string> {
+  readonly value: Value;
+  readonly label: string;
+}
+
+/** A setting's choices; the first is its default. */
+type Choices<Value extends string> = readonly [Choice<Value>, ...Choice<Value>[]];
 
 export type Setting<Value extends string> = Choice<Value> & {
   readonly choices: Choices<Value>;
@@ -28,8 +34,9 @@ const transcriptFontChoices = [
 
 function useChoice<Value extends string>(key: string, choices: Choices<Value>): Setting<Value> {
   const [stored, setStored] = useMMKVString(key, store);
+  const chosen = choices.find((choice) => choice.value === stored) ?? choices[0];
 
-  return { ...resolveChoice(choices, stored), choices, select: setStored };
+  return { ...chosen, choices, select: setStored };
 }
 
 const deliveryChoices = [

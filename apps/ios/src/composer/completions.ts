@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import type { CommandInfo, SessionCatalogView, WorkspaceId } from "@nyte-ai/sdk";
 import type { HostClient } from "@nyte-ai/sdk/client";
 import { describeHostError } from "../computers/connection.ts";
@@ -57,7 +58,7 @@ export type CompletionSource =
       readonly workspace: WorkspaceId | undefined;
       readonly catalog: SessionCatalogView;
     }
-  | { readonly kind: "registered"; readonly id: WorkspaceId | undefined };
+  | { readonly kind: "project"; readonly id: WorkspaceId | undefined };
 
 const MAX_SUGGESTIONS = 30;
 
@@ -128,16 +129,15 @@ export function useCompletions(
   draft: string,
   caret: number,
   enabled: boolean,
-  epoch: number,
 ): Completions {
-  const { newerHost } = useHost();
+  const newerHost = useHost().newerHost;
   const trigger = enabled ? completionTrigger(draft, Math.min(caret, draft.length)) : undefined;
   const kind = trigger?.kind;
   const query = trigger?.query ?? "";
   const workspace = source.kind === "session" ? source.workspace : source.id;
 
   const filesQuery = useQuery({
-    queryKey: ["file-completion", workspace ?? null, epoch, query],
+    queryKey: ["file-completion", workspace ?? null, query],
     enabled: kind === "@" && workspace !== undefined,
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }): Promise<readonly Suggestion[]> => {
@@ -164,14 +164,7 @@ export function useCompletions(
 
   const catalog = source.kind === "session" ? source.catalog : undefined;
 
-  const files: Loaded<readonly Suggestion[]> =
-    workspace === undefined
-      ? { kind: "failed", message: "Choose a folder to mention its files." }
-      : filesQuery.status === "pending"
-        ? { kind: "loading" }
-        : filesQuery.status === "error"
-          ? { kind: "failed", message: describeHostError(filesQuery.error, newerHost) }
-          : { kind: "ready", value: filesQuery.data };
+  const files = loadedFiles(workspace, filesQuery, newerHost);
 
   const commands = catalog?.commands ?? [];
 
@@ -191,6 +184,30 @@ export function useCompletions(
   };
 }
 
+function loadedFiles(
+  workspace: WorkspaceId | undefined,
+  query: UseQueryResult<readonly Suggestion[]>,
+  newerHost: boolean,
+): Loaded<readonly Suggestion[]> {
+  if (workspace === undefined) {
+    return { kind: "failed", message: "Choose a project to mention its files." };
+  }
+
+  switch (query.status) {
+    case "pending":
+      return { kind: "loading" };
+    case "error":
+      return { kind: "failed", message: describeHostError(query.error, newerHost) };
+    case "success":
+      return { kind: "ready", value: query.data };
+    default: {
+      const exhaustive: never = query;
+
+      return exhaustive;
+    }
+  }
+}
+
 export function suggestionNotice(completion: Completion): string | undefined {
   const files = completion.trigger.kind === "@";
 
@@ -200,11 +217,9 @@ export function suggestionNotice(completion: Completion): string | undefined {
     case "failed":
       return completion.list.message;
     case "ready":
-      return completion.list.value.length > 0
-        ? undefined
-        : files
-          ? "No matching files"
-          : "No matching commands or skills";
+      if (completion.list.value.length > 0) return undefined;
+
+      return files ? "No matching files" : "No matching commands or skills";
     default: {
       const exhaustive: never = completion.list;
 

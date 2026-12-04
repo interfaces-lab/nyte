@@ -1,5 +1,4 @@
 import type { UserContent, Workspace } from "@nyte-ai/sdk";
-import { randomUUID } from "expo-crypto";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { Image } from "react-native";
 
@@ -7,14 +6,20 @@ export const MAX_ATTACHMENTS = 3;
 
 const MAX_IMAGE_BASE64_LENGTH = 230 * 1024;
 
+const ENCODINGS = [
+  { edge: 1280, compress: 0.7 },
+  { edge: 960, compress: 0.55 },
+  { edge: 768, compress: 0.45 },
+] as const;
+
 export type DraftPart =
   | { readonly kind: "text"; readonly text: string }
   | { readonly kind: "image"; readonly mime: string; readonly data: string };
 
 export type DraftContent = string | readonly DraftPart[];
 
-export interface StagedImage {
-  readonly id: string;
+/** A photo ready to send: a local JPEG for display and its base64 data for the host. */
+export interface PreparedImage {
   readonly uri: string;
   readonly image: Extract<DraftPart, { kind: "image" }>;
 }
@@ -28,6 +33,7 @@ export async function uploadDraft(
       ? content
       : content.flatMap((part) => (part.kind === "text" ? [part] : []));
   }
+
   const files = await workspace.files();
 
   if (files.kind !== "available") throw new Error(`Photos can't be sent here: ${files.reason}`);
@@ -50,46 +56,53 @@ async function* decodeBase64(data: string): AsyncIterable<Uint8Array> {
   yield Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
 }
 
-export async function prepareImage(source: string): Promise<StagedImage> {
+/** Re-encodes a photo as a JPEG small enough to send, trying smaller sizes until one fits. */
+export async function prepareImage(source: string): Promise<PreparedImage> {
   const uri = source.startsWith("/") ? `file://${source}` : source;
-  const { width, height } = await Image.getSize(uri);
+  const size = await Image.getSize(uri);
   const context = ImageManipulator.manipulate(uri);
 
   try {
-    for (const { edge, compress } of [
-      { edge: 1280, compress: 0.7 },
-      { edge: 960, compress: 0.55 },
-      { edge: 768, compress: 0.45 },
-    ]) {
-      context.reset();
+    for (const encoding of ENCODINGS) {
+      const prepared = await encode(context, size, encoding);
 
-      if (Math.max(width, height) > edge) {
-        context.resize(width >= height ? { width: edge } : { height: edge });
-      }
-
-      const rendered = await context.renderAsync();
-
-      try {
-        const result = await rendered.saveAsync({
-          format: SaveFormat.JPEG,
-          compress,
-          base64: true,
-        });
-
-        if (result.base64 !== undefined && result.base64.length <= MAX_IMAGE_BASE64_LENGTH) {
-          return {
-            id: randomUUID(),
-            uri: result.uri,
-            image: { kind: "image", mime: "image/jpeg", data: result.base64 },
-          };
-        }
-      } finally {
-        rendered.release();
-      }
+      if (prepared !== undefined) return prepared;
     }
 
     throw new Error("This photo is too large to attach. Choose a smaller image or crop it first.");
   } finally {
     context.release();
+  }
+}
+
+async function encode(
+  context: ReturnType<typeof ImageManipulator.manipulate>,
+  size: { width: number; height: number },
+  encoding: (typeof ENCODINGS)[number],
+): Promise<PreparedImage | undefined> {
+  context.reset();
+
+  if (Math.max(size.width, size.height) > encoding.edge) {
+    context.resize(
+      size.width >= size.height ? { width: encoding.edge } : { height: encoding.edge },
+    );
+  }
+
+  const rendered = await context.renderAsync();
+
+  try {
+    const saved = await rendered.saveAsync({
+      format: SaveFormat.JPEG,
+      compress: encoding.compress,
+      base64: true,
+    });
+
+    if (saved.base64 === undefined || saved.base64.length > MAX_IMAGE_BASE64_LENGTH) {
+      return undefined;
+    }
+
+    return { uri: saved.uri, image: { kind: "image", mime: "image/jpeg", data: saved.base64 } };
+  } finally {
+    rendered.release();
   }
 }

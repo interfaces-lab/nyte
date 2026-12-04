@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { router } from "expo-router";
 import { Host, RNHostView } from "@expo/ui";
 import { BottomSheet, Group } from "@expo/ui/swift-ui";
 import {
@@ -7,23 +8,22 @@ import {
   presentationDetents,
   presentationDragIndicator,
 } from "@expo/ui/swift-ui/modifiers";
-import type { SFSymbol } from "expo-symbols";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import type { SessionInfo } from "@nyte-ai/sdk";
 import { Glyph } from "../ui/glyph.tsx";
-import { runStateTones, StatusGlyph } from "../ui/status-glyph.tsx";
-import type { RunState } from "../ui/status-glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { Row, rowHeights } from "../ui/row.tsx";
+import { runStateTones, StatusGlyph } from "../ui/status-glyph.tsx";
+import type { RunState } from "../ui/status-glyph.tsx";
+import { sizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import type { PaletteCommand } from "./palette-commands.ts";
 import { SearchField } from "./search-field.tsx";
-import { useTheme, space, sizes, textStyles, textTones } from "../ui/theme.ts";
-import { sessionState } from "./session-row.tsx";
-import { unsettled } from "./sessions.ts";
+import { sessionState, unsettled } from "./sessions.ts";
 
 const SHOWN_CHATS = 5;
 
-const stateLabels: Record<RunState, string> = {
+const STATE_LABELS: Record<RunState, string> = {
   needsYou: "Needs you",
   working: "Working",
   retrying: "Retrying",
@@ -33,42 +33,30 @@ const stateLabels: Record<RunState, string> = {
   stale: "Last seen",
 };
 
-export interface PaletteCommand {
-  readonly key: string;
-  readonly label: string;
-  readonly icon: SFSymbol;
-  readonly detail?: string;
-  readonly run: () => void;
+interface PaletteMatches {
+  readonly chats: readonly SessionInfo[];
+  readonly commands: readonly PaletteCommand[];
 }
 
-/** Pull-down palette: chats by name, then commands, filtered by one query. */
+/**
+ * The pull-down command palette: one field that finds chats by name, then commands. With nothing
+ * typed it lists the active chats. A choice runs once the sheet has closed.
+ */
 export function CommandPalette({
   open,
   sessions,
   commands,
-  onOpenChat,
   onClose,
 }: {
   open: boolean;
   sessions: readonly SessionInfo[];
   commands: readonly PaletteCommand[];
-  onOpenChat: (session: SessionInfo) => void;
   onClose: () => void;
 }) {
   const theme = useTheme();
   const [query, setQuery] = useState("");
-  const pending = useRef<() => void>(undefined);
-  const needle = query.trim().toLowerCase();
-
-  const chats = (
-    needle === ""
-      ? sessions.filter(unsettled)
-      : sessions.filter((session) => (session.name ?? "").toLowerCase().includes(needle))
-  ).slice(0, SHOWN_CHATS);
-
-  const matched = commands.filter(
-    (command) => needle === "" || command.label.toLowerCase().includes(needle),
-  );
+  const afterClose = useRef<() => void>(undefined);
+  const matches = findMatches(query, sessions, commands);
 
   const close = () => {
     Keyboard.dismiss();
@@ -76,20 +64,30 @@ export function CommandPalette({
   };
 
   const choose = (run: () => void) => {
-    pending.current = run;
+    afterClose.current = run;
     close();
   };
 
+  const openChat = (session: SessionInfo) => choose(() => router.push(`/chat/${session.id}`));
+
+  const chooseFirst = () => {
+    const chat = matches.chats[0];
+    const command = matches.commands[0];
+
+    if (chat !== undefined) openChat(chat);
+    else if (command !== undefined) choose(command.run);
+  };
+
   return (
-    <Host style={sheet.anchor} pointerEvents="none">
+    <Host style={layout.anchor} pointerEvents="none">
       <BottomSheet
         isPresented={open}
         onIsPresentedChange={(presented) => {
           if (!presented) close();
         }}
         onDismiss={() => {
-          const run = pending.current;
-          pending.current = undefined;
+          const run = afterClose.current;
+          afterClose.current = undefined;
           setQuery("");
           run?.();
         }}
@@ -103,95 +101,19 @@ export function CommandPalette({
         >
           <RNHostView>
             <SafeAreaProvider>
-              <View style={[sheet.fill, { backgroundColor: theme.elevated }]}>
-                <Inset>
-                  <html.div style={styles.search}>
-                    <SearchField
-                      autoFocus
-                      value={query}
-                      onChangeText={setQuery}
-                      placeholder="Search chats and commands"
-                      onSubmit={() => {
-                        const first = chats[0];
-
-                        if (first !== undefined) choose(() => onOpenChat(first));
-                        else if (matched[0] !== undefined) choose(matched[0].run);
-                      }}
-                    />
-                    <Pressable accessibilityRole="button" onPress={close}>
-                      <html.div style={styles.cancel}>
-                        <html.span style={[textStyles.rowLabel, textTones.link]}>Cancel</html.span>
-                      </html.div>
-                    </Pressable>
-                  </html.div>
-                </Inset>
+              <View style={[layout.fill, { backgroundColor: theme.elevated }]}>
+                <PaletteSearch
+                  query={query}
+                  onChange={setQuery}
+                  onSubmit={chooseFirst}
+                  onCancel={close}
+                />
                 <ScrollView
-                  style={sheet.fill}
+                  style={layout.fill}
                   keyboardShouldPersistTaps="handled"
                   automaticallyAdjustKeyboardInsets
                 >
-                  <>
-                    {chats.length > 0 ? (
-                      <>
-                        <PaletteHeader title="Chats" />
-                        {chats.map((session) => {
-                          const state = sessionState(session);
-                          const name = session.name || "New chat";
-
-                          return (
-                            <Row
-                              key={session.id}
-                              height="compact"
-                              separator={false}
-                              accessibilityLabel={name}
-                              leading={<StatusGlyph status={state} />}
-                              title={name}
-                              meta={
-                                <html.span
-                                  style={[textStyles.meta, textTones[runStateTones[state]]]}
-                                >
-                                  {stateLabels[state]}
-                                </html.span>
-                              }
-                              onPress={() => choose(() => onOpenChat(session))}
-                            />
-                          );
-                        })}
-                      </>
-                    ) : null}
-                    {matched.length > 0 ? (
-                      <>
-                        <PaletteHeader title="Commands" />
-                        {matched.map((command) => (
-                          <Row
-                            key={command.key}
-                            height="compact"
-                            separator={false}
-                            accessibilityLabel={command.label}
-                            leading={<Glyph name={command.icon} tone="label" />}
-                            title={command.label}
-                            meta={
-                              command.detail === undefined ? undefined : (
-                                <html.span style={textStyles.meta}>{command.detail}</html.span>
-                              )
-                            }
-                            onPress={() => choose(command.run)}
-                          />
-                        ))}
-                      </>
-                    ) : null}
-                  </>
-                  {chats.length === 0 && matched.length === 0 ? (
-                    <Inset align="center">
-                      <html.div style={styles.empty}>
-                        <html.p
-                          style={[textStyles.content, textTones.secondaryLabel, styles.emptyText]}
-                        >
-                          No matches
-                        </html.p>
-                      </html.div>
-                    </Inset>
-                  ) : null}
+                  <PaletteResults matches={matches} onOpenChat={openChat} onRun={choose} />
                 </ScrollView>
               </View>
             </SafeAreaProvider>
@@ -199,6 +121,104 @@ export function CommandPalette({
         </Group>
       </BottomSheet>
     </Host>
+  );
+}
+
+function PaletteSearch({
+  query,
+  onChange,
+  onSubmit,
+  onCancel,
+}: {
+  query: string;
+  onChange: (query: string) => void;
+  onSubmit: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <Inset>
+      <html.div style={styles.search}>
+        <SearchField
+          autoFocus
+          value={query}
+          onChangeText={onChange}
+          placeholder="Search chats and commands"
+          onSubmit={onSubmit}
+        />
+        <Pressable accessibilityRole="button" onPress={onCancel}>
+          <html.div style={styles.cancel}>
+            <html.span style={[textStyles.rowLabel, textTones.link]}>Cancel</html.span>
+          </html.div>
+        </Pressable>
+      </html.div>
+    </Inset>
+  );
+}
+
+function PaletteResults({
+  matches,
+  onOpenChat,
+  onRun,
+}: {
+  matches: PaletteMatches;
+  onOpenChat: (session: SessionInfo) => void;
+  onRun: (run: () => void) => void;
+}) {
+  if (matches.chats.length === 0 && matches.commands.length === 0) {
+    return (
+      <html.div style={styles.empty}>
+        <html.p style={[textStyles.content, textTones.secondaryLabel, styles.emptyText]}>
+          No matches
+        </html.p>
+      </html.div>
+    );
+  }
+
+  return (
+    <>
+      {matches.chats.length === 0 ? null : <PaletteHeader title="Chats" />}
+      {matches.chats.map((session) => (
+        <ChatChoice key={session.id} session={session} onPress={() => onOpenChat(session)} />
+      ))}
+      {matches.commands.length === 0 ? null : <PaletteHeader title="Commands" />}
+      {matches.commands.map((command) => (
+        <Row
+          key={command.key}
+          lane="menu"
+          height="compact"
+          accessibilityLabel={command.label}
+          leading={<Glyph name={command.icon} tone="label" />}
+          title={command.label}
+          meta={
+            command.kind === undefined ? undefined : (
+              <html.span style={textStyles.meta}>{command.kind}</html.span>
+            )
+          }
+          onPress={() => onRun(command.run)}
+        />
+      ))}
+    </>
+  );
+}
+
+function ChatChoice({ session, onPress }: { session: SessionInfo; onPress: () => void }) {
+  const state = sessionState(session);
+  const name = session.name === null || session.name === "" ? "New chat" : session.name;
+
+  return (
+    <Row
+      lane="menu"
+      height="compact"
+      accessibilityLabel={`${name}, ${STATE_LABELS[state]}`}
+      leading={<StatusGlyph status={state} size="activity" />}
+      title={name}
+      meta={
+        <html.span style={[textStyles.meta, textTones[runStateTones[state]]]}>
+          {STATE_LABELS[state]}
+        </html.span>
+      }
+      onPress={onPress}
+    />
   );
 }
 
@@ -210,7 +230,24 @@ function PaletteHeader({ title }: { title: string }) {
   );
 }
 
-const sheet = StyleSheet.create({
+function findMatches(
+  query: string,
+  sessions: readonly SessionInfo[],
+  commands: readonly PaletteCommand[],
+): PaletteMatches {
+  const needle = query.trim().toLowerCase();
+
+  if (needle === "") return { chats: sessions.filter(unsettled).slice(0, SHOWN_CHATS), commands };
+
+  return {
+    chats: sessions
+      .filter((session) => (session.name ?? "").toLowerCase().includes(needle))
+      .slice(0, SHOWN_CHATS),
+    commands: commands.filter((command) => command.label.toLowerCase().includes(needle)),
+  };
+}
+
+const layout = StyleSheet.create({
   anchor: { position: "absolute" },
   fill: { flex: 1 },
 });
@@ -224,17 +261,8 @@ const styles = css.create({
     paddingTop: space.turn,
     paddingBottom: space.control,
   },
-  cancel: {
-    display: "flex",
-    justifyContent: "center",
-    minHeight: sizes.target,
-  },
-  header: {
-    margin: 0,
-    paddingTop: space.slot,
-    paddingBottom: space.tight,
-    textAlign: "start",
-  },
+  cancel: { display: "flex", justifyContent: "center", minHeight: sizes.target },
+  header: { margin: 0, paddingTop: space.slot, paddingBottom: space.tight, textAlign: "start" },
   empty: {
     display: "flex",
     flexDirection: "column",

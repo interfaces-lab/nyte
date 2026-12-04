@@ -216,9 +216,9 @@ struct OpenChatIntent: AppIntent {
   }
 }
 
-struct ShowAgentsNeedingMeIntent: AppIntent {
-  static let title: LocalizedStringResource = "Show Agents That Need Me"
-  static let description = IntentDescription("Opens the Inbox filtered to active agents.")
+struct ShowActiveAgentsIntent: AppIntent {
+  static let title: LocalizedStringResource = "Show Active Agents"
+  static let description = IntentDescription("Opens the Inbox filtered to agents that are working, waiting on you or failed.")
 
   func perform() async throws -> some IntentResult & OpensIntent {
     let link = try NyteLink.url("", [URLQueryItem(name: "active", value: "1")])
@@ -248,13 +248,13 @@ struct NyteShortcuts: AppShortcutsProvider {
       systemImageName: "bubble.left.and.bubble.right"
     )
     AppShortcut(
-      intent: ShowAgentsNeedingMeIntent(),
+      intent: ShowActiveAgentsIntent(),
       phrases: [
-        "Show agents that need me in \(.applicationName)",
-        "What needs me in \(.applicationName)",
+        "Show active agents in \(.applicationName)",
+        "What's running in \(.applicationName)",
       ],
-      shortTitle: "Needs Me",
-      systemImageName: "hand.raised"
+      shortTitle: "Active Agents",
+      systemImageName: "bolt.horizontal"
     )
   }
 }

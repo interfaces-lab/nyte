@@ -1,429 +1,56 @@
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { Stack } from "expo-router/stack";
-import { useHeaderHeight } from "expo-router/react-navigation";
-import { useRef, useState } from "react";
-import type { ReactNode } from "react";
-import type { SessionInfo } from "@nyte-ai/sdk";
-import { AppState, Keyboard, StyleSheet } from "react-native";
-import type { NativeScrollEvent } from "react-native";
-import Animated, {
-  Extrapolation,
-  interpolate,
-  useAnimatedReaction,
-  useAnimatedScrollHandler,
-  useAnimatedStyle,
-  useSharedValue,
-} from "react-native-reanimated";
-import type { SharedValue } from "react-native-reanimated";
-import { scheduleOnRN } from "react-native-worklets";
-import { css, html } from "react-strict-dom";
-import { useHost, useHostStatus } from "../computers/host-context.tsx";
-import { switchHost } from "../computers/host-runtime.ts";
-import { HostSheets, useScanStart } from "../computers/host-sheets.tsx";
-import type { HostSheet } from "../computers/host-sheets.tsx";
-import { workspaceName } from "../composer/workspace-menu.ts";
-import { useRegistryFolders } from "../composer/workspace-start.tsx";
-import { useMountEffect } from "../ui/use-mount-effect.ts";
-import { Glyph } from "../ui/glyph.tsx";
-import { haptic } from "../ui/haptics.ts";
-import { Unavailable } from "../ui/unavailable.tsx";
-import { ShowMore } from "./list-parts.tsx";
-import { SessionRowsSkeleton } from "./session-rows-skeleton.tsx";
-import { useTheme, space, sizes, textStyles, textTones } from "../ui/theme.ts";
-import { tickWhileForeground } from "./inbox-clock.ts";
-import { ProjectList } from "./project-section.tsx";
+import { useState } from "react";
+import { useIsFocused } from "expo-router";
+import { useHost } from "../computers/host-context.tsx";
+import { useKeyCommand } from "../ui/key-commands.ts";
 import { CommandPalette } from "./command-palette.tsx";
-import type { PaletteCommand } from "./command-palette.tsx";
-import { InboxBanner } from "./inbox-banner.tsx";
-import { HostMenu } from "./host-menu.tsx";
-import { groupByProject, unsettled, useSessionList } from "./sessions.ts";
-import type { ProjectGroup } from "./sessions.ts";
+import { useInboxActions } from "./inbox-actions.ts";
+import { useInbox } from "./inbox-data.ts";
+import type { WorkspaceId } from "./inbox-data.ts";
+import { InboxList } from "./inbox-list.tsx";
+import { useInboxSearch } from "./inbox-search.ts";
+import { InboxToolbar } from "./inbox-toolbar.tsx";
+import { paletteCommands } from "./palette-commands.ts";
+import { useSessionActions } from "./session-actions.ts";
+import { SessionRowContext } from "./session-row.tsx";
 
-const SEARCH_DEBOUNCE_MS = 250;
+/**
+ * The Inbox: every chat on the active host by project, live while the host answers and saved while
+ * it doesn't. `activeOnly` comes from the route, so a link such as Siri's can open it filtered.
+ */
+export function InboxScreen({ activeOnly }: { activeOnly: boolean }) {
+  const { host, hosts } = useHost();
+  const focused = useIsFocused();
+  const search = useInboxSearch();
+  const [project, setProject] = useState<WorkspaceId>();
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const filter = { search: search.query, project, activeOnly };
+  const inbox = useInbox(filter);
+  const sessionActions = useSessionActions(inbox.status);
 
-const PALETTE_PULL = 80;
-
-const HINT_FADE_FROM = PALETTE_PULL / 4;
-
-export function InboxScreen() {
-  const theme = useTheme();
-  const { client, host, hosts } = useHost();
-  const [search, setSearch] = useState("");
-  const [searching, setSearching] = useState(false);
-  const { active } = useLocalSearchParams<{ active?: string }>();
-  const [activeOnly, setActiveOnly] = useState(active === "1");
-  const [linkedActive, setLinkedActive] = useState(active);
-
-  if (active !== linkedActive) {
-    setLinkedActive(active);
-
-    if (active === "1") setActiveOnly(true);
-  }
-
-  const [project, setProject] = useState<ProjectGroup["workspace"]>();
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
-  const [sheet, setSheet] = useState<HostSheet>();
-  const scan = useScanStart(setSheet);
-  const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  const visible = (session: SessionInfo) =>
-    !session.archived &&
-    (project === undefined || session.workspace === project) &&
-    (!activeOnly || unsettled(session));
-
-  const folders = useRegistryFolders();
-  const [now, setNow] = useState(() => Date.now());
-
-  const {
-    list,
-    busy,
-    fresh,
-    updatedAt,
-    names: savedNames,
-    more,
-  } = useSessionList({
-    search,
-    workspaces: folders.kind === "ready" ? folders.all : undefined,
+  const actions = useInboxActions({
+    folders: inbox.folders,
+    openPalette: () => setPaletteOpen(true),
+    chooseProject: setProject,
   });
 
-  const { status, copy } = useHostStatus(fresh);
-  const seenAt = status.kind === "live" ? undefined : (updatedAt ?? now);
-  const refresh = () => client.retry();
-  const [palette, setPalette] = useState(false);
-  const restingInset = useHeaderHeight();
-  const pull = useSharedValue(0);
+  useKeyCommand("newAgent", focused ? () => actions.startAgent() : undefined);
 
-  const onScroll = useAnimatedScrollHandler({
-    onScroll: (event) => {
-      pull.set(pullDistance(event, restingInset));
-    },
-    onEndDrag: (event) => {
-      if (pullDistance(event, restingInset) > PALETTE_PULL) scheduleOnRN(setPalette, true);
-    },
-  });
-
-  const sessions = (list.kind === "ready" ? list.sessions : []).filter(
-    (session) => !session.archived,
-  );
-
-  useFocusEffect(() => tickWhileForeground({ appState: AppState, tick: () => setNow(Date.now()) }));
-
-  useMountEffect(() => () => clearTimeout(searchTimer.current));
-
-  const names: ReadonlyMap<string, string> =
-    folders.kind === "ready"
-      ? new Map(folders.all.map((row) => [row.id, workspaceName(row)]))
-      : new Map(Object.entries(savedNames ?? {}));
-
-  const available = new Set(folders.kind === "ready" ? folders.ready.map((row) => row.id) : []);
-  const projects = groupByProject(sessions);
-
-  const shown = projects
-    .map((group) => ({ ...group, sessions: group.sessions.filter(visible) }))
-    .filter((group) => group.sessions.length > 0);
-
-  const startAgent = (workspace?: string) => {
-    if (workspace !== undefined && folders.kind === "ready") folders.choose(workspace);
-    Keyboard.dismiss();
-    router.push("/new");
-  };
-
-  const toggle = (workspace: string) =>
-    setCollapsed((previous) => {
-      const next = new Set(previous);
-
-      if (!next.delete(workspace)) next.add(workspace);
-
-      return next;
-    });
-
-  const filtered = activeOnly || project !== undefined;
-
-  const commands: readonly PaletteCommand[] = [
-    { key: "new", label: "New Agent", icon: "square.and.pencil", run: () => startAgent() },
-    ...projects
-      .filter((group) => available.has(group.workspace))
-      .map((group) => ({
-        key: `new/${group.workspace}`,
-        label: `New Agent in ${names.get(group.workspace) ?? "Other"}`,
-        icon: "square.and.pencil" as const,
-        run: () => startAgent(group.workspace),
-      })),
-    ...hosts
-      .filter((saved) => saved.id !== host.id)
-      .map((saved) => ({
-        key: `host/${saved.id}`,
-        label: `Switch to ${saved.name}`,
-        icon: "desktopcomputer" as const,
-        detail: "Host",
-        run: () => void switchHost(saved),
-      })),
-    {
-      key: "active",
-      label: activeOnly ? "Show All Agents" : "Show Only Active Agents",
-      icon: "eye.fill",
-      run: () => setActiveOnly((value) => !value),
-    },
-    { key: "scan", label: "Scan Pairing Code", icon: "qrcode.viewfinder", run: () => void scan() },
-    {
-      key: "add",
-      label: "Add Host",
-      icon: "plus",
-      run: () => setSheet({ kind: "connect", initial: undefined }),
-    },
-    {
-      key: "reconnect",
-      label: `Reconnect to ${host.name}`,
-      icon: "arrow.clockwise",
-      run: refresh,
-    },
-    {
-      key: "settings",
-      label: "Open Settings",
-      icon: "gearshape.fill",
-      run: () => router.push("/settings"),
-    },
-  ];
+  useKeyCommand("palette", focused ? actions.openPalette : undefined);
 
   return (
     <>
-      <Stack.Toolbar placement="left">
-        <Stack.Toolbar.View>
-          <HostMenu
-            host={host}
-            hosts={hosts}
-            client={client}
-            glyph={copy.shown ? copy.glyph : undefined}
-            switchTo={switchHost}
-            onScan={() => void scan()}
-            onAdd={() => setSheet({ kind: "connect", initial: undefined })}
-          />
-        </Stack.Toolbar.View>
-      </Stack.Toolbar>
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          icon="square.and.pencil"
-          accessibilityLabel="New agent"
-          onPress={() => startAgent()}
-        />
-        <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Host options">
-          <Stack.Toolbar.Menu inline>
-            <Stack.Toolbar.MenuAction icon="square.and.pencil" onPress={() => startAgent()}>
-              New Agent
-            </Stack.Toolbar.MenuAction>
-          </Stack.Toolbar.Menu>
-          <Stack.Toolbar.Menu inline>
-            <Stack.Toolbar.MenuAction
-              icon="pencil"
-              onPress={() => setSheet({ kind: "edit", host })}
-            >
-              Edit Host
-            </Stack.Toolbar.MenuAction>
-            <Stack.Toolbar.MenuAction icon="arrow.clockwise" onPress={refresh}>
-              Reconnect
-            </Stack.Toolbar.MenuAction>
-          </Stack.Toolbar.Menu>
-        </Stack.Toolbar.Menu>
-      </Stack.Toolbar>
-      <Stack.SearchBar
-        placeholder={
-          project === undefined ? "Search agents" : `Search ${names.get(project) ?? "Other"}`
-        }
-        onFocus={() => setSearching(true)}
-        onCancelButtonPress={() => {
-          clearTimeout(searchTimer.current);
-          setSearch("");
-          setSearching(false);
-        }}
-        onChangeText={(event) => {
-          const text = event.nativeEvent.text.trim();
-          clearTimeout(searchTimer.current);
-          searchTimer.current = setTimeout(() => setSearch(text), SEARCH_DEBOUNCE_MS);
-        }}
-      />
-      <Stack.Toolbar placement="bottom">
-        <Stack.Toolbar.Button
-          icon="gearshape.fill"
-          accessibilityLabel="Settings"
-          hidden={searching}
-          onPress={() => router.push("/settings")}
-        />
-        <Stack.Toolbar.Spacer />
-        <Stack.Toolbar.SearchBarSlot />
-        <Stack.Toolbar.Spacer width={space.control} />
-        <Stack.Toolbar.Menu
-          icon="line.3.horizontal.decrease"
-          accessibilityLabel="Filter by project"
-          variant={project === undefined ? "plain" : "prominent"}
-          tintColor={project === undefined ? undefined : theme.selectedAccent}
-          hidden={searching}
-        >
-          <Stack.Toolbar.MenuAction
-            isOn={project === undefined}
-            onPress={() => setProject(undefined)}
-          >
-            All Projects
-          </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.Menu inline>
-            {projects.map((group) => (
-              <Stack.Toolbar.MenuAction
-                key={group.workspace}
-                icon="folder.fill"
-                isOn={project === group.workspace}
-                onPress={() => setProject(group.workspace)}
-              >
-                {names.get(group.workspace) ?? "Other"}
-              </Stack.Toolbar.MenuAction>
-            ))}
-          </Stack.Toolbar.Menu>
-        </Stack.Toolbar.Menu>
-        <Stack.Toolbar.Button
-          icon="eye.fill"
-          accessibilityLabel="Show only active agents"
-          selected={activeOnly}
-          variant={activeOnly ? "prominent" : "plain"}
-          tintColor={activeOnly ? theme.selectedAccent : undefined}
-          hidden={searching}
-          onPress={() => setActiveOnly((value) => !value)}
-        />
-      </Stack.Toolbar>
-      <Animated.ScrollView
-        style={scroll.fill}
-        contentContainerStyle={scroll.content}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        onScroll={onScroll}
+      <InboxToolbar inbox={inbox} filter={filter} search={search} actions={actions} />
+      <SessionRowContext
+        value={{ now: inbox.now, staleSince: inbox.staleSince, actions: sessionActions }}
       >
-        <PaletteHint pull={pull} />
-        <InboxBanner
-          copy={copy}
-          host={host.name}
-          updatedAt={updatedAt}
-          now={now}
-          onRetry={refresh}
-          onEdit={() => setSheet({ kind: "edit", host })}
-        />
-        {list.kind === "loading" && <SessionRowsSkeleton />}
-        {list.kind === "ready" &&
-          (shown.length === 0 ? (
-            <Centered>
-              {search !== "" ? (
-                <Unavailable
-                  title="No matching agents"
-                  description="Try another name."
-                  systemImage="magnifyingglass"
-                />
-              ) : filtered ? (
-                <Unavailable
-                  title="Nothing active"
-                  description="No agents here are working or waiting on you."
-                  systemImage="eye.fill"
-                  actions={[
-                    {
-                      label: "Show All Agents",
-                      onPress: () => {
-                        setActiveOnly(false);
-                        setProject(undefined);
-                      },
-                    },
-                  ]}
-                />
-              ) : (
-                <Unavailable
-                  title={`No agents on ${host.name}`}
-                  description="Start one and it shows up here."
-                  systemImage="tray.fill"
-                  actions={[{ label: "New Agent", prominent: true, onPress: () => startAgent() }]}
-                />
-              )}
-            </Centered>
-          ) : (
-            <ProjectList
-              groups={shown}
-              names={names}
-              now={now}
-              seenAt={seenAt}
-              open
-              collapsed={collapsed}
-              onToggle={toggle}
-            />
-          ))}
-        {list.kind === "ready" && list.moreOnHost && <ShowMore busy={busy} onPress={more} />}
-      </Animated.ScrollView>
-      <HostSheets sheet={sheet} onChange={setSheet} />
+        <InboxList inbox={inbox} actions={actions} />
+      </SessionRowContext>
       <CommandPalette
-        open={palette}
-        sessions={sessions}
-        commands={commands}
-        onOpenChat={(session) => router.push(`/chat/${session.id}`)}
-        onClose={() => setPalette(false)}
+        open={paletteOpen}
+        sessions={inbox.sessions}
+        commands={paletteCommands({ inbox, actions, host, hosts, activeOnly })}
+        onClose={() => setPaletteOpen(false)}
       />
     </>
   );
 }
-
-function pullDistance(
-  { contentOffset, contentInset }: Pick<NativeScrollEvent, "contentOffset" | "contentInset">,
-  restingInset: number,
-) {
-  "worklet";
-
-  return -(contentOffset.y + contentInset.top) - restingInset;
-}
-
-function PaletteHint({ pull }: { pull: SharedValue<number> }) {
-  const [armed, setArmed] = useState(false);
-
-  useAnimatedReaction(
-    () => pull.get() > PALETTE_PULL,
-    (next, previous) => {
-      if (next === previous) return;
-      scheduleOnRN(setArmed, next);
-
-      if (next) scheduleOnRN(haptic, "selection");
-    },
-  );
-
-  const fade = useAnimatedStyle(() => ({
-    opacity: interpolate(pull.get(), [HINT_FADE_FROM, PALETTE_PULL], [0, 1], Extrapolation.CLAMP),
-  }));
-
-  return (
-    <Animated.View
-      pointerEvents="none"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={[scroll.hint, fade]}
-    >
-      <Glyph name="command" size="status" tone={armed ? "label" : "secondaryLabel"} />
-      <html.span style={[textStyles.meta, armed ? textTones.label : null]}>
-        {armed ? "Release for commands" : "Pull for commands"}
-      </html.span>
-    </Animated.View>
-  );
-}
-
-function Centered({ children }: { children: ReactNode }) {
-  return <html.div style={styles.centered}>{children}</html.div>;
-}
-
-const scroll = StyleSheet.create({
-  fill: { flex: 1 },
-  content: { flexGrow: 1, paddingBottom: space.turn },
-  hint: {
-    position: "absolute",
-    top: -sizes.target,
-    left: 0,
-    right: 0,
-    height: sizes.target,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: space.glyphLabel,
-  },
-});
-
-const styles = css.create({
-  centered: { display: "flex", flexDirection: "column", flexGrow: 1, justifyContent: "center" },
-});

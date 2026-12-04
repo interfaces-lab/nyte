@@ -1,6 +1,5 @@
 import type { Message, SessionId, UserContent } from "@nyte-ai/sdk";
 import type { RefusedSend } from "@nyte-ai/sdk/client";
-import type { SendOutcome } from "../chat/remote-chat.ts";
 
 export type SendAnswer =
   | { readonly kind: "sent"; readonly message: Message["id"] }
@@ -22,22 +21,6 @@ export function sendAnswer(
       end.kind === "sent" ? { kind: "sent", message: end.receipt.message } : { kind: end.kind },
     (cause: unknown): SendAnswer => ({ kind: "refused", error: describe(cause) }),
   );
-}
-
-export async function askToMerge(
-  send: () => Promise<SendOutcome>,
-  refused: () => void,
-): Promise<{ readonly kind: "back" } | { readonly kind: "failed"; readonly error: string } | null> {
-  const outcome = await send();
-
-  if (outcome.kind === "ignored") return null;
-
-  if (outcome.kind === "failed") return outcome;
-  void outcome.answer.then((answer) => {
-    if (answer.kind === "refused") refused();
-  });
-
-  return { kind: "back" };
 }
 
 export function returnedDraft(current: string, sent: string): string {

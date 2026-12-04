@@ -1,31 +1,35 @@
-import { Text } from "@expo/ui/swift-ui";
-import { font, foregroundStyle } from "@expo/ui/swift-ui/modifiers";
-import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
-import { useTheme } from "../ui/theme.ts";
+import { HStack, Image, Text } from "@expo/ui/swift-ui";
+import { accessibilityHidden, font, foregroundStyle } from "@expo/ui/swift-ui/modifiers";
+import { useHostStatus } from "../computers/host-context.tsx";
+import { space, useTheme } from "../ui/theme.ts";
 
-/** The active host's status in a row: its short label, green while connected and red when it needs you. A subtitle sits under a row's title in the smaller style. */
-export function HostStatusText({
-  status,
-  copy,
-  subtitle = false,
-}: {
-  status: HostStatus;
-  copy: StatusCopy;
-  subtitle?: boolean;
-}) {
+/**
+ * The active host's status as a row's short label: green while connected, red with a warning glyph
+ * when it needs you, secondary otherwise. As a subtitle it takes the smaller footnote style.
+ */
+export function ActiveHostStatus({ subtitle = false }: { subtitle?: boolean }) {
   const theme = useTheme();
+  const { status, copy } = useHostStatus();
   const connected = status.kind === "live" || status.kind === "syncing";
-  const warns = copy.glyph === "warning";
-  const ink = warns ? theme.errorInk : theme.secondaryLabel;
+  const warns = copy.glyph === "warning" || status.kind === "blocked";
+  const style = subtitle ? [font({ textStyle: "footnote" })] : [];
+
+  if (connected) {
+    return <Text modifiers={[...style, foregroundStyle(theme.successInk)]}>{copy.label}</Text>;
+  }
+
+  if (!warns) {
+    return <Text modifiers={[...style, foregroundStyle(theme.secondaryLabel)]}>{copy.label}</Text>;
+  }
 
   return (
-    <Text
-      modifiers={[
-        ...(subtitle ? [font({ textStyle: "subheadline" })] : []),
-        foregroundStyle(connected ? theme.successInk : ink),
-      ]}
-    >
-      {copy.label}
-    </Text>
+    <HStack spacing={space.tight}>
+      <Image
+        systemName="exclamationmark.circle.fill"
+        color={theme.errorInk}
+        modifiers={[font({ textStyle: subtitle ? "caption" : "footnote" }), accessibilityHidden()]}
+      />
+      <Text modifiers={[...style, foregroundStyle(theme.errorInk)]}>{copy.label}</Text>
+    </HStack>
   );
 }

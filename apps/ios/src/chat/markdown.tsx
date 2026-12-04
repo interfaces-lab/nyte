@@ -7,6 +7,7 @@ import { setStringAsync } from "expo-clipboard";
 import { useTheme, typeScale } from "../ui/theme.ts";
 import { useTranscriptFont } from "../settings/preferences.ts";
 import { FILE_LINK, markdownStyle } from "./markdown-style.ts";
+import type { MarkdownInk } from "./markdown-style.ts";
 import { toast } from "../ui/toast.tsx";
 import { parseSessionId } from "./view-helpers.ts";
 
@@ -60,17 +61,19 @@ export function Markdown({
   width,
   streaming = false,
   copyMessage = false,
+  ink = "label",
 }: {
   text: string;
   width?: number;
   streaming?: boolean;
   copyMessage?: boolean;
+  ink?: MarkdownInk;
 }) {
   const theme = useTheme();
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
   const transcriptFont = useTranscriptFont();
   const [measuredWidth, setMeasuredWidth] = useState(width ?? 0);
-  const style = markdownStyle(theme, transcriptFont.value, scheme);
+  const style = markdownStyle(theme, transcriptFont.value, scheme, ink);
 
   return (
     <View

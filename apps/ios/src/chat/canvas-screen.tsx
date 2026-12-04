@@ -2,129 +2,144 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { StatusBar, View } from "react-native";
 import { router } from "expo-router";
+import { Stack } from "expo-router/stack";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { canvas } from "@nyte-ai/plugin/canvas/schema";
 import type { CanvasState } from "@nyte-ai/plugin/canvas/schema";
 import { canvasStartHeight } from "@nyte-ai/plugin/canvas/protocol";
-import type { PartId, SessionId } from "@nyte-ai/sdk";
+import type { HeadName, PartId, SessionId } from "@nyte-ai/sdk";
+import type { HeadView } from "@nyte-ai/sdk/client";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
-import { useChat } from "../computers/live.ts";
+import { hostUnavailableReason } from "../computers/host-status.ts";
+import { useOpenOnMac } from "../remote/open-on-mac.tsx";
 import { DarkScheme } from "../ui/dark-scheme.tsx";
-import { GlassButton } from "../ui/glass-button.tsx";
-import { Bar, Inset } from "../ui/layout.tsx";
-import { LegacyFloatingTitle } from "../ui/legacy-floating-title.tsx";
+import { Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { tokens, useTheme, themes, space, iconSizes, radii } from "../ui/theme.ts";
-import { CanvasWebView } from "./canvas-frame.tsx";
-import { OpenOnMacButton } from "../remote/open-on-mac.tsx";
-import type { CanvasFit } from "./canvas-frame.tsx";
+import { iconSizes, radii, space, tokens, useTheme } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
+import { CanvasWebView } from "./canvas-web-view.tsx";
+import type { CanvasFit } from "./canvas-web-view.tsx";
+import { useChatView } from "./use-chat-view.ts";
 
-export function CanvasNotFound() {
+type CanvasLoad =
+  | { kind: "content"; state: CanvasState }
+  | { kind: "loading" }
+  | { kind: "unavailable"; title: string; description: string };
+
+/** A canvas on its own, dark, under a native header with close and Open on Mac. */
+export function CanvasScreen({
+  session,
+  part,
+  head,
+}: {
+  session: SessionId;
+  part: PartId;
+  head: HeadName | undefined;
+}) {
+  const host = useHost();
+  const chat = useChatView(session, head);
+  const away = hostUnavailableReason(useHostStatus(chat.fresh).status, host.host.name);
+  const load = canvasLoad(chat.view, part, away);
+  const handle = host.client.session(session).part(part);
+
   return (
-    <Frame title="Canvas">
-      <Unavailable title="Canvas not found" description="This canvas doesn't exist." />
-    </Frame>
+    <DarkScheme>
+      <CanvasFrame title={load.kind === "content" ? load.state.title : "Canvas"} session={session}>
+        {load.kind === "content" ? (
+          <FullCanvas
+            state={load.state}
+            onReport={(message) => void handle.act("report", { message }).catch(() => undefined)}
+          />
+        ) : (
+          <CanvasPlaceholder load={load} />
+        )}
+      </CanvasFrame>
+    </DarkScheme>
   );
 }
 
-export function CanvasScreen({ sessionId, part }: { sessionId: SessionId; part: PartId }) {
-  const theme = useTheme();
-  const { client } = useHost();
-  const handle = client.session(sessionId).part(part);
-  const chat = useChat(client, sessionId, undefined);
-  const copy = useHostStatus().copy;
-
-  if (chat === undefined && copy.shown) {
-    return (
-      <Frame title="Canvas">
-        <Unavailable title="Couldn't load the canvas" description={copy.title} />
-      </Frame>
-    );
+function canvasLoad(
+  view: HeadView | undefined,
+  part: PartId,
+  away: string | undefined,
+): CanvasLoad {
+  if (view === undefined && away !== undefined) {
+    return { kind: "unavailable", title: "Couldn't load the canvas", description: away };
   }
 
-  if (chat === undefined) {
-    return (
-      <Frame title="Canvas">
-        <html.div style={styles.centered}>
-          <Loader size={iconSizes.row} color={theme.secondaryLabel} />
-        </html.div>
-      </Frame>
-    );
+  if (view === undefined) return { kind: "loading" };
+  const found = view.parts.find((candidate) => candidate.id === part);
+
+  if (found === undefined) {
+    return {
+      kind: "unavailable",
+      title: "Canvas not found",
+      description: "It's no longer in this chat.",
+    };
   }
 
-  const view = chat.view.parts.find((candidate) => candidate.id === part);
-
-  if (view === undefined) {
-    return (
-      <Frame title="Canvas">
-        <Unavailable title="Canvas not found" description="It's no longer in this chat." />
-      </Frame>
-    );
-  }
-
-  const checked = canvas.state["~standard"].validate(view.state);
+  const checked = canvas.state["~standard"].validate(found.state);
 
   if (checked instanceof Promise || checked.issues !== undefined) {
-    return (
-      <Frame title="Canvas">
-        <Unavailable title="Canvas unavailable" description="This canvas can't be shown." />
-      </Frame>
-    );
+    return {
+      kind: "unavailable",
+      title: "Canvas unavailable",
+      description: "This canvas can't be shown.",
+    };
   }
-  const state = checked.value;
 
-  return (
-    <Frame
-      title={state.title}
-      lightbox
-      trailing={<OpenOnMacButton action="chat.open" input={() => ({ session: sessionId })} />}
-    >
-      <FullCanvas
-        state={state}
-        onReport={(message) => void handle.act("report", { message }).catch(() => undefined)}
-      />
-    </Frame>
-  );
+  return { kind: "content", state: checked.value };
 }
 
-function Frame({
+function CanvasPlaceholder({ load }: { load: Exclude<CanvasLoad, { kind: "content" }> }) {
+  const theme = useTheme();
+
+  if (load.kind === "loading") return <Loader size={iconSizes.row} color={theme.secondaryLabel} />;
+
+  return <Unavailable title={load.title} description={load.description} />;
+}
+
+function CanvasFrame({
   title,
-  lightbox = false,
-  trailing,
+  session,
   children,
 }: {
   title: string;
-  lightbox?: boolean;
-  trailing?: ReactNode;
+  session: SessionId;
   children: ReactNode;
 }) {
-  const insets = useSafeAreaInsets();
-
-  const bar = (
-    <Bar>
-      <GlassButton
-        label="Close canvas"
-        systemImage="xmark"
-        iconOnly
-        onPress={() => router.back()}
-      />
-      <LegacyFloatingTitle title={title} />
-      {trailing}
-    </Bar>
-  );
+  const theme = useTheme();
+  const top = useHeaderHeight();
+  const bottom = useSafeAreaInsets().bottom;
+  const mac = useOpenOnMac("chat.open");
 
   return (
-    <html.div
-      style={[
-        styles.screen,
-        lightbox && styles.lightbox,
-        styles.safeArea(insets.top, insets.bottom),
-      ]}
-    >
-      {lightbox ? <StatusBar barStyle="light-content" /> : null}
-      {lightbox ? <DarkScheme>{bar}</DarkScheme> : bar}
+    <html.div style={[styles.screen, styles.safeArea(top, bottom)]}>
+      <StatusBar barStyle="light-content" />
+      <Stack.Screen
+        options={{
+          title,
+          headerTintColor: theme.label,
+          headerTitleStyle: { color: theme.label },
+        }}
+      />
+      <Stack.Toolbar placement="left">
+        <Stack.Toolbar.Button
+          icon="xmark"
+          accessibilityLabel="Close canvas"
+          onPress={() => router.back()}
+        />
+      </Stack.Toolbar>
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button
+          icon="laptopcomputer"
+          accessibilityLabel={`Open on ${mac?.name ?? "Mac"}`}
+          hidden={mac === undefined}
+          onPress={() => mac?.open(() => ({ session }))}
+        />
+      </Stack.Toolbar>
       <html.div style={styles.content}>{children}</html.div>
     </html.div>
   );
@@ -180,7 +195,6 @@ const styles = css.create({
     height: "100%",
     backgroundColor: tokens.paper,
   },
-  lightbox: { backgroundColor: themes.dark.paper },
   safeArea: (top: number, bottom: number) => ({ paddingTop: top, paddingBottom: bottom }),
   content: {
     display: "flex",
@@ -188,12 +202,8 @@ const styles = css.create({
     flexGrow: 1,
     flexShrink: 1,
     minHeight: 0,
-    paddingBlock: space.gutter,
-  },
-  centered: {
-    display: "flex",
-    flexGrow: 1,
-    alignItems: "center",
     justifyContent: "center",
+    alignItems: "stretch",
+    paddingBlock: space.gutter,
   },
 });

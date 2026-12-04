@@ -1,99 +1,146 @@
-import type { SessionInfo } from "@nyte-ai/sdk";
+import { createContext, use } from "react";
+import { Link } from "expo-router";
 import { css, html } from "react-strict-dom";
+import type { SessionInfo } from "@nyte-ai/sdk";
 import { formatWholeDuration, mainHead, sessionMark } from "@nyte-ai/plugin/client/presentation";
-import { hasRun, liveRun } from "../chat/view-helpers.ts";
+import { liveRun } from "../chat/view-helpers.ts";
 import { Row } from "../ui/row.tsx";
-import { runState, runStateTones, StatusGlyph } from "../ui/status-glyph.tsx";
+import { runStateTones, StatusGlyph } from "../ui/status-glyph.tsx";
 import type { RunState } from "../ui/status-glyph.tsx";
 import { textStyles, textTones } from "../ui/theme.ts";
-import { formatActivity, rowStatus } from "./sessions.ts";
+import type { SessionActions } from "./session-actions.ts";
+import { formatActivity, rowStatus, sessionState } from "./sessions.ts";
 
 const UNTITLED = "New chat";
 
 const SUBTITLE_GAP = 2;
 
-export function sessionState(session: SessionInfo): RunState {
-  const mark = sessionMark(session);
-
-  return mark === "done" && !hasRun(session) ? "neutral" : runState(mark);
+/** What every Inbox row reads: the time, since when the rows are stale, and the long-press actions. */
+export interface SessionRowScope {
+  readonly now: number;
+  /** Set while the host isn't live: work last seen running then reads as last seen, not as running. */
+  readonly staleSince: number | undefined;
+  readonly actions: SessionActions;
 }
 
-/**
- * One chat in the Inbox. `seenAt` is set while the Inbox isn't live: a chat that was working then
- * stops its moon and says when it was last seen working, instead of claiming it still is.
- */
-export function SessionRow({
-  session,
-  now,
-  seenAt,
-  open = true,
-  last = false,
-}: {
-  session: SessionInfo;
-  now: number;
-  seenAt: number | undefined;
-  open?: boolean;
-  last?: boolean;
-}) {
-  const live = sessionState(session);
-  const stopped = seenAt !== undefined && (live === "working" || live === "retrying");
-  const state = stopped ? "stale" : live;
-  const status = stopped ? `Last seen ${rowStatus(session).toLowerCase()}` : rowStatus(session);
-  const detail = stopped ? seenDetail(seenAt, now) : statusDetail(session, state, now);
+export const SessionRowContext = createContext<SessionRowScope | undefined>(undefined);
+
+/** One chat in the Inbox. It always opens, live or saved, and long-pressing it offers Pin, Rename and Archive. */
+export function SessionRow({ session, last }: { session: SessionInfo; last: boolean }) {
+  const scope = use(SessionRowContext);
+
+  if (scope === undefined) throw new Error("SessionRow needs a SessionRowContext.");
+  const state = sessionState(session);
+  const running = state === "working" || state === "retrying";
+  const staleSince = running ? scope.staleSince : undefined;
+  const shownState = staleSince === undefined ? state : "stale";
+
+  const status =
+    staleSince === undefined ? rowStatus(session) : `Last seen ${rowStatus(session).toLowerCase()}`;
+
+  const detail =
+    staleSince === undefined
+      ? statusDetail(session, state, scope.now)
+      : lastSeenDetail(staleSince, scope.now);
+
   const titled = session.name !== null && session.name !== "";
-  const heard = stopped && detail !== undefined ? `${status}, ${detail}` : status;
+  const title = titled ? session.name : UNTITLED;
 
   return (
     <Row
-      {...(open ? { href: `/chat/${session.id}` } : {})}
-      accessibilityLabel={`${titled ? session.name : UNTITLED}, ${heard}`}
+      href={`/chat/${session.id}`}
+      menu={sessionMenu(session, scope.actions)}
+      accessibilityLabel={[title, status, detail].filter((part) => part !== undefined).join(", ")}
       height="tall"
       separator={!last}
-      leading={<StatusGlyph status={state} />}
+      leading={<StatusGlyph status={shownState} />}
       title={
-        <html.span style={[textStyles.rowTitle, !titled && textTones.secondaryLabel, styles.title]}>
-          {titled ? session.name : UNTITLED}
+        <html.span style={[textStyles.rowTitle, !titled && textTones.secondaryLabel, styles.line]}>
+          {title}
         </html.span>
       }
       subtitle={
         <html.span style={[textStyles.content, textTones.secondaryLabel, styles.subtitle]}>
-          <html.span style={textTones[runStateTones[state]]}>{status}</html.span>
+          <html.span style={textTones[runStateTones[shownState]]}>{status}</html.span>
           {detail === undefined ? null : ` \u00B7 ${detail}`}
         </html.span>
       }
       meta={
-        <html.span style={textStyles.meta}>{formatActivity(session.lastActivityAt, now)}</html.span>
+        <html.span style={textStyles.meta}>
+          {formatActivity(session.lastActivityAt, scope.now)}
+        </html.span>
       }
     />
   );
 }
 
+// WARNING: a function, not a component: `Link` keeps only a child whose type is exactly `Link.Menu`.
+function sessionMenu(session: SessionInfo, actions: SessionActions) {
+  return (
+    <Link.Menu>
+      <Link.MenuAction
+        icon={session.pinned ? "pin.slash" : "pin"}
+        onPress={() => actions.togglePin(session)}
+      >
+        {session.pinned ? "Unpin" : "Pin"}
+      </Link.MenuAction>
+      <Link.MenuAction icon="pencil" onPress={() => actions.rename(session)}>
+        Rename…
+      </Link.MenuAction>
+      <Link.MenuAction icon="archivebox" onPress={() => actions.archive(session)}>
+        Archive
+      </Link.MenuAction>
+    </Link.Menu>
+  );
+}
+
 function statusDetail(session: SessionInfo, state: RunState, now: number): string | undefined {
-  if (state === "neutral") return "No messages yet";
+  switch (state) {
+    case "neutral":
+      return "No messages yet";
+    case "failed":
+      return failureMessage(session);
+    case "working":
+    case "retrying":
+      return runClock(session, now);
+    case "needsYou":
+    case "finished":
+    case "stale":
+      return undefined;
+    default: {
+      const exhaustive: never = state;
+
+      return exhaustive;
+    }
+  }
+}
+
+function failureMessage(session: SessionInfo): string | undefined {
   const execution = mainHead(session)?.execution;
 
-  if (state === "failed") {
-    return execution?.kind === "idle" && execution.lastRun?.end.kind === "failed"
-      ? execution.lastRun.end.failure.message.replaceAll(/\s+/g, " ").trim()
-      : undefined;
-  }
+  if (execution?.kind !== "idle" || execution.lastRun?.end.kind !== "failed") return undefined;
 
+  return execution.lastRun.end.failure.message.replaceAll(/\s+/g, " ").trim();
+}
+
+function runClock(session: SessionInfo, now: number): string | undefined {
   const run = liveRun(session);
   const mark = sessionMark(session);
 
   if (run === undefined || (mark !== "working" && mark !== "retrying")) return undefined;
   const clock = formatWholeDuration(now - run.startedAt);
+  const execution = mainHead(session)?.execution;
 
   return execution?.kind === "retrying" ? `${clock} \u00B7 ${execution.reason}` : clock;
 }
 
-function seenDetail(seenAt: number, now: number): string | undefined {
-  const ago = formatActivity(seenAt, now);
+function lastSeenDetail(staleSince: number, now: number): string | undefined {
+  const ago = formatActivity(staleSince, now);
 
   return ago === "Now" ? undefined : ago;
 }
 
 const styles = css.create({
-  title: { lineClamp: 1, textAlign: "start" },
+  line: { lineClamp: 1, textAlign: "start" },
   subtitle: { paddingTop: SUBTITLE_GAP, lineClamp: 1, textAlign: "start" },
 });

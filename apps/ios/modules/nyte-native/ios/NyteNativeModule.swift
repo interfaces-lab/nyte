@@ -16,7 +16,6 @@ private let keyCommands = [
   KeyCommand(event: "send", title: "Send", input: "\r", modifiers: .command),
   KeyCommand(event: "stop", title: "Stop Agent", input: UIKeyCommand.inputEscape, modifiers: []),
   KeyCommand(event: "stop", title: "Stop Agent", input: ".", modifiers: .command),
-  KeyCommand(event: "settings", title: "Settings", input: ",", modifiers: .command),
   KeyCommand(event: "back", title: "Back", input: "[", modifiers: .command),
 ]
 

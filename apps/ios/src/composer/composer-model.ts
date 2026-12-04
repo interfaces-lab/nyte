@@ -1,0 +1,226 @@
+import { useReducer, useState } from "react";
+import { useIsFocused } from "expo-router";
+import { useHost, useHostStatus } from "../computers/host-context.tsx";
+import {
+  hostUnavailableReason,
+  queuedSendCopy,
+  queuedStartCopy,
+} from "../computers/host-status.ts";
+import { MAX_ATTACHMENTS } from "../media/attachments.ts";
+import { useDelivery } from "../settings/preferences.ts";
+import { useKeyCommand } from "../ui/key-commands.ts";
+import { acceptSuggestion, useCompletions } from "./completions.ts";
+import type { CompletionSource, Suggestion } from "./completions.ts";
+import {
+  composerReducer,
+  composerStatus,
+  INITIAL_COMPOSER,
+  trailingAction,
+} from "./composer-state.ts";
+import type { ComposerTarget } from "./composer-target.ts";
+import type { Projects } from "./projects.ts";
+import type { CardGeometry } from "./composer-geometry.ts";
+import { useSubmit } from "./composer-submit.ts";
+import { useDictation } from "./dictation.ts";
+import { useChatDraft, useStagedPhotos } from "./drafts.ts";
+import { useAttachments, errorText } from "./use-attachments.ts";
+
+/**
+ * The composer's one model: the draft and its staged photos, kept in the host's store, and a
+ * reducer for what the composer is doing and the one message it shows. Everything the capsule and
+ * its notes draw is derived here.
+ */
+export function useComposer(target: ComposerTarget, card: CardGeometry) {
+  const { client, host } = useHost();
+  const status = useHostStatus().status;
+  const sessionId = target.kind === "session" ? target.sessionId : undefined;
+  const [draft, setDraft] = useChatDraft(sessionId);
+  const staged = useStagedPhotos(sessionId);
+  const [state, dispatch] = useReducer(composerReducer, INITIAL_COMPOSER);
+  const [caret, setCaret] = useState(draft.length);
+  const [focused, setFocused] = useState(false);
+  const delivery = useDelivery().value;
+  const screenFocused = useIsFocused();
+  const [placedCaret, setPlacedCaret] = useState<{ draft: string; caret: number }>();
+  const photos = staged.photos;
+  const running = target.kind === "session" && target.running;
+  const stopping = target.kind === "session" && target.stopping;
+  const phase = state.phase;
+
+  const { completion, commands } = useCompletions(
+    client,
+    completionSource(target),
+    draft,
+    caret,
+    focused,
+  );
+
+  const dictation = useDictation({
+    onTranscript: (transcript) => {
+      const base = phase.kind === "dictating" ? phase.base : "";
+      setDraft(base === "" || transcript === "" ? base + transcript : `${base} ${transcript}`);
+    },
+    onEnd: (failure) =>
+      dispatch(failure === undefined ? { kind: "settle" } : { kind: "fail", text: failure }),
+  });
+
+  const attachments = useAttachments({
+    sessionId,
+    photos,
+    updatePhotos: staged.update,
+    idle: phase.kind === "idle",
+    dispatch,
+    card,
+  });
+
+  const submit = useSubmit({
+    target,
+    draft,
+    photos,
+    commands,
+    delivery,
+    dispatch,
+    setDraft,
+    updatePhotos: staged.update,
+  });
+
+  const away = hostUnavailableReason(status, host.name);
+  const hasContent = draft.trim() !== "" || photos.length > 0;
+  const blocked = hasContent ? sendBlock(target, photos.length > 0, away, host.name) : undefined;
+  const queued = hasContent && blocked === undefined && away !== undefined;
+  const trailing = trailingAction({
+    phase,
+    hasContent,
+    blocked: blocked !== undefined,
+    running,
+    stopping,
+    delivery,
+  });
+
+  const stop = () => {
+    if (target.kind === "session") target.onStop();
+  };
+
+  useKeyCommand(
+    "send",
+    screenFocused && trailing.kind === "send" && !trailing.blocked ? submit : undefined,
+  );
+  useKeyCommand("stop", screenFocused && running && !stopping ? stop : undefined);
+
+  return {
+    target,
+    card,
+    delivery,
+    draft,
+    phase,
+    attachments,
+    completion,
+    trailing,
+    dictation,
+    running,
+    stopping,
+    status: composerStatus({
+      state,
+      sessionError: target.kind === "session" ? target.error : undefined,
+      blocked,
+      queued: queued ? queuedCopy(target, host.name) : undefined,
+      atLimit: photos.length >= MAX_ATTACHMENTS,
+    }),
+    steering: running && hasContent,
+    choosesHead:
+      (focused || phase.kind === "dictating") &&
+      target.kind === "session" &&
+      target.heads.length > 1,
+    field: {
+      value: draft,
+      placedCaret,
+      editable: phase.kind !== "dictating" && phase.kind !== "submitting",
+      onChangeText: (text: string) => {
+        attachments.popover.close();
+        setCaret((current) =>
+          current >= draft.length ? text.length : Math.min(current, text.length),
+        );
+        setDraft(text);
+      },
+      onSelectionChange: (end: number) => setCaret(end),
+      onFocus: () => setFocused(true),
+      onBlur: () => setFocused(false),
+    },
+    accept: (suggestion: Suggestion) => {
+      if (completion === undefined) return;
+      const next = acceptSuggestion(draft, completion.trigger, suggestion);
+      setPlacedCaret(next);
+      setDraft(next.draft);
+      setCaret(next.caret);
+    },
+    submit,
+    stop,
+    dictate: () => {
+      if (phase.kind !== "idle") return;
+      dispatch({ kind: "dictate", base: draft.trimEnd() });
+      void dictation.start().then(
+        (started) => {
+          if (started.kind === "skipped") dispatch({ kind: "settle" });
+
+          if (started.kind === "refused") dispatch({ kind: "fail", text: started.reason });
+        },
+        (cause: unknown) => {
+          dispatch({
+            kind: "fail",
+            text: errorText(cause, "Couldn't start dictation. Try again."),
+          });
+        },
+      );
+    },
+    stopDictation: dictation.stop,
+  };
+}
+
+export type ComposerModel = ReturnType<typeof useComposer>;
+
+function completionSource(target: ComposerTarget): CompletionSource {
+  if (target.kind === "session") {
+    return { kind: "session", workspace: target.workspace, catalog: target.catalog };
+  }
+
+  const projects = target.projects;
+
+  return { kind: "project", id: projects.kind === "ready" ? projects.chosen?.id : undefined };
+}
+
+function sendBlock(
+  target: ComposerTarget,
+  hasPhotos: boolean,
+  away: string | undefined,
+  host: string,
+): string | undefined {
+  if (target.kind === "new") {
+    const reason = projectBlock(target.projects, host);
+
+    if (reason !== undefined) return reason;
+  }
+
+  return hasPhotos && away !== undefined ? `Photos need ${host}. ${away}` : undefined;
+}
+
+function projectBlock(projects: Projects, host: string): string | undefined {
+  switch (projects.kind) {
+    case "loading":
+      return "Loading projects\u2026";
+    case "failed":
+      return "Projects didn't load.";
+    case "ready":
+      if (projects.available.length === 0) return `No projects on ${host} yet.`;
+
+      return projects.chosen === undefined ? "Choose a project first." : undefined;
+    default: {
+      const exhaustive: never = projects;
+
+      return exhaustive;
+    }
+  }
+}
+
+function queuedCopy(target: ComposerTarget, host: string): string {
+  return target.kind === "session" ? queuedSendCopy(host) : queuedStartCopy(host);
+}

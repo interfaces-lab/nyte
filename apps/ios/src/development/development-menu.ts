@@ -1,14 +1,15 @@
-import { asId } from "@nyte-ai/schema";
-import type { SessionInfo } from "@nyte-ai/sdk";
 import type { HostClient } from "@nyte-ai/sdk/client";
 import { isLiveActivityActive, startLiveActivity, stopLiveActivity } from "@use-voltra/ios-client";
 import { registerDevMenuItems } from "expo-dev-client";
 import { router, useGlobalSearchParams } from "expo-router";
 import { useEffect } from "react";
 import { Alert, Appearance } from "react-native";
+import { activityVariants } from "../activity/activity-content.tsx";
+import { previewAttention, tellStory } from "../activity/activity-story.ts";
+import type { StoryKind } from "../activity/activity-story.ts";
 import { appLink } from "../activity/app-links.ts";
-import { workLiveActivityVariants } from "../activity/live-activity.tsx";
 import { parseSessionId } from "../chat/view-helpers.ts";
+import { firstParam } from "../ui/route-params.ts";
 
 const PREVIEW_ACTIVITY = "nyte-dev-preview";
 
@@ -16,7 +17,6 @@ const SCREENS = [
   { name: "Open Inbox", pathname: "/" },
   { name: "Open Settings", pathname: "/settings" },
   { name: "Open conversation", pathname: "/chat/[id]" },
-  { name: "Open review", pathname: "/review/[id]" },
   { name: "Open changed files", pathname: "/changes/[id]" },
 ] as const;
 
@@ -24,72 +24,23 @@ function reportError(cause: unknown) {
   Alert.alert("Development action failed", cause instanceof Error ? cause.message : String(cause));
 }
 
-async function showActivityPreview(kind: "working" | "attention") {
+async function showActivityPreview(kind: StoryKind) {
   if (!__DEV__) return;
 
-  const startedAt = Date.now() - 60_000;
+  const story = tellStory(previewAttention(kind), undefined, undefined);
 
-  const main = asId<"head">("main");
+  if (story === undefined) return;
 
-  const run = {
-    id: asId<"run">(PREVIEW_ACTIVITY),
-    head: main,
-    startedAt,
-    attempt: 1,
-    configuration: {
-      kind: "exact",
-      model: { provider: "preview", id: "preview" },
-      thinking: "off",
-      agent: null,
-      settings: {},
-      settingsVersion: "preview",
-    },
-    origin: { kind: "continuation", from: "wake" },
-  } as const;
-
-  const session = {
-    id: asId<"session">(PREVIEW_ACTIVITY),
-    name: "Live Activity preview",
-    parent: null,
-    call: null,
-    workspace: asId<"workspace">("fixture"),
-    activation: { kind: "active" },
-    createdAt: startedAt,
-    lastActivityAt: startedAt,
-    pinned: false,
-    archived: false,
-    heads: [
-      {
-        name: main,
-        tip: { kind: "start" },
-        stack: null,
-        unread: false,
-        background: { working: 0, waiting: 0 },
-        execution:
-          kind === "working"
-            ? { kind: "live", run, phase: "responding", stopping: false }
-            : { kind: "waiting", run, on: { kind: "part", part: asId<"part">(PREVIEW_ACTIVITY) } },
-      },
-    ],
-  } satisfies SessionInfo;
-
-  const variants = workLiveActivityVariants({
-    work: {
-      kind: "live",
-      working: kind === "working" ? [session] : [],
-      attention: kind === "attention" ? [session] : [],
-    },
-    host: undefined,
+  const variants = activityVariants({
+    story,
     scheme: Appearance.getColorScheme() === "dark" ? "dark" : "light",
-    staleAt: undefined,
   });
 
   await startLiveActivity(variants, { activityName: PREVIEW_ACTIVITY, deepLinkUrl: appLink("") });
 }
 
 export function DevelopmentMenu({ client }: { client: HostClient | undefined }) {
-  const { id } = useGlobalSearchParams<{ id?: string | string[] }>();
-  const currentId = Array.isArray(id) ? id[0] : id;
+  const currentId = firstParam(useGlobalSearchParams<{ id?: string | string[] }>().id);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- re-registers native dev menu items per client and conversation
   useEffect(() => {
@@ -130,10 +81,10 @@ export function DevelopmentMenu({ client }: { client: HostClient | undefined }) 
         },
       },
       {
-        name: "Live Activity: needs input preview",
+        name: "Live Activity: needs you preview",
         shouldCollapse: true,
         callback: () => {
-          void showActivityPreview("attention").catch(reportError);
+          void showActivityPreview("needsYou").catch(reportError);
         },
       },
       {
