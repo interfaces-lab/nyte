@@ -10,20 +10,21 @@ import { canvasStartHeight } from "@nyte-ai/plugin/canvas/protocol";
 import type { PartId, SessionId } from "@nyte-ai/sdk";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { useChat } from "../computers/live.ts";
-import { TitleChip } from "../ui/chip.tsx";
-import { EmptyState } from "../ui/empty-state.tsx";
+import { DarkScheme } from "../ui/dark-scheme.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
-import { Bar, Gutter } from "../ui/layout.tsx";
+import { Bar, Inset } from "../ui/layout.tsx";
+import { LegacyFloatingTitle } from "../ui/legacy-floating-title.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { glyphs, radii, space, themes, tokens, useTheme } from "../ui/theme.ts";
+import { tokens, useTheme, themes, space, iconSizes, radii } from "../ui/theme.ts";
 import { CanvasWebView } from "./canvas-frame.tsx";
 import { OpenOnMacButton } from "../remote/open-on-mac.tsx";
 import type { CanvasFit } from "./canvas-frame.tsx";
+import { Unavailable } from "../ui/unavailable.tsx";
 
 export function CanvasNotFound() {
   return (
     <Frame title="Canvas">
-      <EmptyState title="Canvas not found" description="This canvas doesn't exist." />
+      <Unavailable title="Canvas not found" description="This canvas doesn't exist." />
     </Frame>
   );
 }
@@ -38,7 +39,7 @@ export function CanvasScreen({ sessionId, part }: { sessionId: SessionId; part: 
   if (chat === undefined && copy.shown) {
     return (
       <Frame title="Canvas">
-        <EmptyState title="Couldn't load the canvas" description={copy.title} />
+        <Unavailable title="Couldn't load the canvas" description={copy.title} />
       </Frame>
     );
   }
@@ -47,7 +48,7 @@ export function CanvasScreen({ sessionId, part }: { sessionId: SessionId; part: 
     return (
       <Frame title="Canvas">
         <html.div style={styles.centered}>
-          <Loader size={glyphs.row} color={theme.secondaryLabel} />
+          <Loader size={iconSizes.row} color={theme.secondaryLabel} />
         </html.div>
       </Frame>
     );
@@ -58,7 +59,7 @@ export function CanvasScreen({ sessionId, part }: { sessionId: SessionId; part: 
   if (view === undefined) {
     return (
       <Frame title="Canvas">
-        <EmptyState title="Canvas not found" description="It's no longer in this chat." />
+        <Unavailable title="Canvas not found" description="It's no longer in this chat." />
       </Frame>
     );
   }
@@ -68,7 +69,7 @@ export function CanvasScreen({ sessionId, part }: { sessionId: SessionId; part: 
   if (checked instanceof Promise || checked.issues !== undefined) {
     return (
       <Frame title="Canvas">
-        <EmptyState title="Canvas unavailable" description="This canvas can't be shown." />
+        <Unavailable title="Canvas unavailable" description="This canvas can't be shown." />
       </Frame>
     );
   }
@@ -78,9 +79,7 @@ export function CanvasScreen({ sessionId, part }: { sessionId: SessionId; part: 
     <Frame
       title={state.title}
       lightbox
-      trailing={
-        <OpenOnMacButton action="chat.open" input={() => ({ session: sessionId })} scheme="dark" />
-      }
+      trailing={<OpenOnMacButton action="chat.open" input={() => ({ session: sessionId })} />}
     >
       <FullCanvas
         state={state}
@@ -102,7 +101,19 @@ function Frame({
   children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
-  const scheme = lightbox ? "dark" : undefined;
+
+  const bar = (
+    <Bar>
+      <GlassButton
+        label="Close canvas"
+        systemImage="xmark"
+        iconOnly
+        onPress={() => router.back()}
+      />
+      <LegacyFloatingTitle title={title} />
+      {trailing}
+    </Bar>
+  );
 
   return (
     <html.div
@@ -113,17 +124,7 @@ function Frame({
       ]}
     >
       {lightbox ? <StatusBar barStyle="light-content" /> : null}
-      <Bar>
-        <GlassButton
-          label="Close canvas"
-          systemImage="xmark"
-          iconOnly
-          scheme={scheme}
-          onPress={() => router.back()}
-        />
-        <TitleChip title={title} glass scheme={scheme} />
-        {trailing}
-      </Bar>
+      {lightbox ? <DarkScheme>{bar}</DarkScheme> : bar}
       <html.div style={styles.content}>{children}</html.div>
     </html.div>
   );
@@ -148,7 +149,7 @@ function FullCanvas({
       style={{ flex: 1, justifyContent: "center" }}
       onLayout={(event) => setRoom(event.nativeEvent.layout.height)}
     >
-      <Gutter>
+      <Inset>
         <View
           onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
           style={{
@@ -166,7 +167,7 @@ function FullCanvas({
             onReport={onReport}
           />
         </View>
-      </Gutter>
+      </Inset>
     </View>
   );
 }

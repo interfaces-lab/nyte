@@ -17,11 +17,11 @@ import { inboxRecord } from "../store/records.ts";
 import { dropTranscripts } from "../store/transcripts.ts";
 import { haptic } from "../ui/haptics.ts";
 import { useKeyCommand } from "../ui/key-commands.ts";
-import { navigationMenuAction } from "../ui/navigation-menu.tsx";
+import { pushMenuAction } from "../ui/navigation-menu.tsx";
 import { toast } from "../ui/toast.tsx";
-import { TitleChip } from "../ui/chip.tsx";
-import type { State } from "../ui/glyph.tsx";
-import { space, tokens } from "../ui/theme.ts";
+import { HeaderTitle } from "../ui/header-title.tsx";
+import { runState } from "../ui/status-glyph.tsx";
+import { tokens, space } from "../ui/theme.ts";
 import { chatMark, openQuestion } from "./view-helpers.ts";
 import type { AskedQuestion } from "./view-helpers.ts";
 import type { QueuedActions } from "./messages.tsx";
@@ -141,13 +141,16 @@ export function ChatContainer({ sessionId }: { sessionId: SessionId }) {
     <>
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.View>
-          <TitleChip title={name === "" ? "Conversation" : name} state={chipState(mark)} />
+          <HeaderTitle
+            title={name === "" ? "Conversation" : name}
+            status={mark === "done" ? undefined : runState(mark)}
+          />
         </Stack.Toolbar.View>
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Conversation options">
           <Stack.Toolbar.Menu inline>
-            {navigationMenuAction({
+            {pushMenuAction({
               href: `/review/${sessionId}`,
               icon: "checklist",
               children: "Review Changes",
@@ -318,22 +321,6 @@ const styles = css.create({
   },
   below: (top: number) => ({ paddingTop: top + space.slot }),
 });
-
-function chipState(mark: TaskState): State | undefined {
-  switch (mark) {
-    case "working":
-    case "background":
-      return "working";
-    case "retrying":
-      return "retrying";
-    case "waiting":
-      return "needsYou";
-    case "failed":
-      return "failed";
-    case "done":
-      return undefined;
-  }
-}
 
 function subagentIcon(mark: TaskState): SFSymbol {
   switch (mark) {

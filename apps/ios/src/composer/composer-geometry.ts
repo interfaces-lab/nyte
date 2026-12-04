@@ -1,15 +1,15 @@
 import { Easing } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
-import { layout, space } from "../ui/theme.ts";
+import { space, sizes } from "../ui/theme.ts";
 
 export const COMPOSER = {
-  height: layout.target,
-  hit: layout.target,
+  height: sizes.target,
+  hit: sizes.target,
   maxLines: 6,
 } as const;
 
 export const FIELD = {
-  left: layout.gutter + layout.target + layout.controlGap,
+  left: space.gutter + sizes.target + space.control,
   inset: space.gutter,
   textBlock: 11,
   trailingDisc: 32,
@@ -42,7 +42,7 @@ export interface CardGeometry {
 }
 
 export function fieldFrame(windowWidth: number): { left: number; width: number } {
-  return { left: FIELD.left, width: windowWidth - FIELD.left - layout.gutter };
+  return { left: FIELD.left, width: windowWidth - FIELD.left - space.gutter };
 }
 
 export function cardTop(card: CardGeometry): number {

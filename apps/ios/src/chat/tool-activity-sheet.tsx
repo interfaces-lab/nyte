@@ -16,26 +16,26 @@ import {
 import type { ToolTense, ToolTone } from "@nyte-ai/plugin/client/presentation";
 import { useHost } from "../computers/host-context.tsx";
 import { useChat, useSessions } from "../computers/live.ts";
-import { DiffStat } from "../ui/badge.tsx";
+import { DiffStat } from "../changes/diff-stat.tsx";
 import { Button } from "../ui/button.tsx";
-import { EmptyState } from "../ui/empty-state.tsx";
-import { Glyph, StateGlyph } from "../ui/glyph.tsx";
-import type { State } from "../ui/glyph.tsx";
-import { Gutter } from "../ui/layout.tsx";
+import { Glyph } from "../ui/glyph.tsx";
+import { StatusGlyph } from "../ui/status-glyph.tsx";
+import type { RunState } from "../ui/status-glyph.tsx";
+import { Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { Accessory, Lane, Row } from "../ui/row.tsx";
+import { Disclosure, Row, rowHeights } from "../ui/row.tsx";
+import { Unavailable } from "../ui/unavailable.tsx";
 import { SheetHeader } from "../ui/sheet.tsx";
 import {
-  cardParts,
-  glyphs,
-  radii,
-  rowHeights,
+  tokens,
+  useTheme,
   space,
+  iconSizes,
+  radii,
+  cards,
+  typeScale,
   textStyles,
   textTones,
-  tokens,
-  typeScale,
-  useTheme,
 } from "../ui/theme.ts";
 import { delegateName, indexDelegateNames } from "./delegate-names.ts";
 import { Markdown } from "./markdown.tsx";
@@ -185,12 +185,14 @@ const toneStates = {
   attention: "needsYou",
   success: "finished",
   failure: "failed",
-} as const satisfies Record<Exclude<ToolTone, "stopped">, State>;
+} as const satisfies Record<Exclude<ToolTone, "stopped">, RunState>;
 
 function ActivityIcon({ tone }: { tone: ToolTone }) {
-  if (tone === "stopped") return <Glyph name="stop.circle.fill" size="activity" tone="neutral" />;
+  if (tone === "stopped") {
+    return <Glyph name="stop.circle.fill" size="activity" tone="secondaryLabel" />;
+  }
 
-  return <StateGlyph state={toneStates[tone]} size="activity" />;
+  return <StatusGlyph status={toneStates[tone]} size="activity" />;
 }
 
 function outputBlocks(text: string): { blocks: string[]; lines: number } {
@@ -250,7 +252,7 @@ function Output({
               cutOutput && output.lines > 1 ? `Show all ${String(output.lines)} lines` : "Show all"
             }
             variant="secondary"
-            size="compact"
+            size="regular"
             onPress={onShowAll}
           />
         </html.div>
@@ -412,7 +414,7 @@ function ActivityItem({
         style={[
           textStyles.meta,
           styles.clamp,
-          state.tone === "failure" && textTones.error,
+          state.tone === "failure" && textTones.errorInk,
           state.tone === "attention" && textTones.needsYou,
         ]}
       >
@@ -441,7 +443,8 @@ function ActivityItem({
     title,
     subtitle,
     height: "detail" as const,
-    last: last || hasBody,
+    lane: "sheet" as const,
+    separator: !(last || hasBody),
   };
 
   return (
@@ -449,23 +452,23 @@ function ActivityItem({
       {destination !== undefined ? (
         <Row
           {...common}
-          accessory={<Accessory kind="push" />}
-          label={`${state.title}. ${destination.kind === "file" ? "View changes" : "Open conversation"}`}
+          trailing={<Disclosure />}
+          accessibilityLabel={`${state.title}. ${destination.kind === "file" ? "View changes" : "Open conversation"}`}
           onPress={() => onOpen(destination)}
         />
       ) : hidden ? (
         <Row
           {...common}
-          label={`${state.title}. ${outputRevealed ? "Hide output" : "Show output"}`}
+          accessibilityLabel={`${state.title}. ${outputRevealed ? "Hide output" : "Show output"}`}
           onPress={onToggleOutput}
         />
       ) : (
-        <Row {...common} label={state.title} />
+        <Row {...common} accessibilityLabel={state.title} />
       )}
       {hasBody ? (
-        <Gutter start="column" end="inset">
+        <Inset start="text" end="sheet">
           <html.div style={styles.body}>{body}</html.div>
-        </Gutter>
+        </Inset>
       ) : null}
     </>
   );
@@ -488,7 +491,7 @@ function ProseOutput({
       <Markdown text={cut ? (output.blocks[0] ?? "") : text} />
       {cut ? (
         <html.div style={styles.more}>
-          <Button label="Show all" variant="secondary" size="compact" onPress={onShowAll} />
+          <Button label="Show all" variant="secondary" size="regular" onPress={onShowAll} />
         </html.div>
       ) : null}
     </>
@@ -541,38 +544,36 @@ export function ToolActivitySheet({
     <SafeAreaView edges={["bottom"]} style={{ flex: 1 }}>
       <SheetHeader title="Activity" onClose={() => router.back()} closeLabel="Close activity" />
       {parts.length > 0 ? (
-        <Lane kind="sheet">
-          <LegendList
-            data={parts}
-            extraData={[revealed, whole, delegateNames]}
-            keyExtractor={(part) => part.id}
-            getItemType={(part) => part.kind}
-            estimatedItemSize={rowHeights.detail}
-            recycleItems={false}
-            style={{ flex: 1 }}
-            contentContainerStyle={{ paddingTop: space.control, paddingBottom: space.turn }}
-            renderItem={({ item, index }) => (
-              <ActivityItem
-                part={item}
-                session={sessionId}
-                last={index === parts.length - 1}
-                delegateNames={delegateNames}
-                outputRevealed={revealed.has(item.id)}
-                whole={whole.has(item.id)}
-                onOpen={open}
-                onToggleOutput={() => setRevealed(toggled(revealed, item.id))}
-                onShowAll={() => setWhole(new Set([...whole, item.id]))}
-              />
-            )}
-          />
-        </Lane>
+        <LegendList
+          data={parts}
+          extraData={[revealed, whole, delegateNames]}
+          keyExtractor={(part) => part.id}
+          getItemType={(part) => part.kind}
+          estimatedItemSize={rowHeights.detail}
+          recycleItems={false}
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingTop: space.control, paddingBottom: space.turn }}
+          renderItem={({ item, index }) => (
+            <ActivityItem
+              part={item}
+              session={sessionId}
+              last={index === parts.length - 1}
+              delegateNames={delegateNames}
+              outputRevealed={revealed.has(item.id)}
+              whole={whole.has(item.id)}
+              onOpen={open}
+              onToggleOutput={() => setRevealed(toggled(revealed, item.id))}
+              onShowAll={() => setWhole(new Set([...whole, item.id]))}
+            />
+          )}
+        />
       ) : view === undefined ? (
         <html.div style={styles.centered}>
-          <Loader size={glyphs.row} color={theme.secondaryLabel} />
+          <Loader size={iconSizes.row} color={theme.secondaryLabel} />
         </html.div>
       ) : (
         <html.div style={styles.centered}>
-          <EmptyState title="No activity" description="This run is no longer in the chat." />
+          <Unavailable title="No activity" description="This run is no longer in the chat." />
         </html.div>
       )}
     </SafeAreaView>
@@ -591,7 +592,7 @@ const styles = css.create({
   output: {
     display: "flex",
     flexDirection: "column",
-    paddingBlock: cardParts.insetBlock,
+    paddingBlock: cards.insetBlock,
     paddingInline: space.slot,
     borderRadius: radii.code,
     borderCurve: "continuous",

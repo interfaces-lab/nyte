@@ -13,7 +13,7 @@ import { html } from "react-strict-dom";
 import type { RecentPhoto } from "../media/recent-photos.ts";
 import { Button } from "../ui/button.tsx";
 import { Bar } from "../ui/layout.tsx";
-import { layout, radii, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import { useTheme, sizes, radii, textStyles, textTones } from "../ui/theme.ts";
 import { ATTACHMENT_MENU } from "./attachment-morph.ts";
 import type { AttachmentFrame } from "./attachment-flight.ts";
 
@@ -21,7 +21,7 @@ const SELECTED_SCALE = 0.86;
 
 const SELECTED_RADIUS = 12;
 
-const GAP = layout.hairline;
+const GAP = sizes.hairline;
 
 const BADGE = { size: 24, ring: 2, offset: 8 } as const;
 
@@ -96,7 +96,7 @@ function PhotoCell({
           badgeStyle,
         ]}
       >
-        <html.span style={[textStyles.meta, textTones.onSolid]}>{order}</html.span>
+        <html.span style={[textStyles.meta, textTones.inkOnSolid]}>{order}</html.span>
       </Animated.View>
     </Pressable>
   );
@@ -197,8 +197,8 @@ export function AttachmentPhotoGrid({
         <Bar justify="end">
           <Button
             label={label}
-            size="compact"
-            variant={selected.length > 0 ? "strong" : "secondary"}
+            size="regular"
+            variant={selected.length > 0 ? "primary" : "secondary"}
             busy={busy}
             disabled={selected.length === 0}
             onPress={() => void add()}

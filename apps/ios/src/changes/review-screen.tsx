@@ -16,19 +16,20 @@ import { askToMerge, returnedDraft } from "../answers/send-answer.ts";
 import { useChatDraft } from "../composer/drafts.ts";
 import { Markdown } from "../chat/markdown.tsx";
 import { chatMark, openQuestion } from "../chat/view-helpers.ts";
-import { DiffStat } from "../ui/badge.tsx";
-import { EmptyState } from "../ui/empty-state.tsx";
-import { Glyph, StateGlyph } from "../ui/glyph.tsx";
+import { DiffStat } from "./diff-stat.tsx";
+import { Glyph } from "../ui/glyph.tsx";
+import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { SettingsGroup } from "../ui/group.tsx";
-import { Gutter } from "../ui/layout.tsx";
+import { Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { Accessory, Row } from "../ui/row.tsx";
-import { glyphs, layout, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import { Disclosure, Row } from "../ui/row.tsx";
+import { Unavailable } from "../ui/unavailable.tsx";
+import { useTheme, space, iconSizes, textStyles, textTones } from "../ui/theme.ts";
 
 interface Readiness {
   headline: string;
   glyph: ReactNode;
-  tone: "needsYou" | "failed" | undefined;
+  tone: "needsYou" | "errorInk" | undefined;
   detail: string;
 }
 
@@ -40,7 +41,7 @@ export function ReviewScreen({ sessionId }: { sessionId: SessionId }) {
   const [merging, setMerging] = useState(false);
   const [mergeError, setMergeError] = useState<string>();
   const [now] = useState(() => Date.now());
-  const summaryWidth = useWindowDimensions().width - layout.gutter * 4;
+  const summaryWidth = useWindowDimensions().width - space.gutter * 4;
 
   const view = chat.state;
   const changes = view?.changes ?? [];
@@ -65,41 +66,41 @@ export function ReviewScreen({ sessionId }: { sessionId: SessionId }) {
     mark === "waiting" || (!running && waiting !== undefined)
       ? {
           headline: "Needs your answer",
-          glyph: <StateGlyph state="needsYou" />,
+          glyph: <StatusGlyph status="needsYou" />,
           tone: "needsYou",
           detail: "Waiting for your answer",
         }
       : running
         ? {
             headline: "Agent is working",
-            glyph: <StateGlyph state="working" />,
+            glyph: <StatusGlyph status="working" />,
             tone: undefined,
             detail: `${statusLabels[mark]}${run === undefined ? "" : ` \u00B7 ${formatWholeDuration(now - run.startedAt)}`}`,
           }
         : changes.length === 0
           ? {
               headline: "No file changes",
-              glyph: <Glyph name="doc" tone="neutral" />,
+              glyph: <Glyph name="doc" tone="secondaryLabel" />,
               tone: undefined,
               detail: "The agent hasn’t edited files in this conversation.",
             }
           : outcome === "failed"
             ? {
                 headline: "Failed with changes",
-                glyph: <StateGlyph state="failed" />,
-                tone: "failed",
+                glyph: <StatusGlyph status="failed" />,
+                tone: "errorInk",
                 detail: "The run failed.",
               }
             : outcome === "aborted"
               ? {
                   headline: "Stopped with changes",
-                  glyph: <Glyph name="stop.circle.fill" tone="neutral" />,
+                  glyph: <Glyph name="stop.circle.fill" tone="secondaryLabel" />,
                   tone: undefined,
                   detail: "Stopped. Check the diff first.",
                 }
               : {
                   headline: "Ready for review",
-                  glyph: <StateGlyph state="finished" />,
+                  glyph: <StatusGlyph status="finished" />,
                   tone: undefined,
                   detail:
                     changedTurn === undefined || changedTurn.endedAt === null
@@ -128,11 +129,11 @@ export function ReviewScreen({ sessionId }: { sessionId: SessionId }) {
     return (
       <html.div style={styles.centered}>
         {chat.error !== undefined ? (
-          <EmptyState title="Couldn’t load review" description={chat.error} />
+          <Unavailable title="Couldn’t load review" description={chat.error} />
         ) : (
           <html.div role="status" style={styles.reading}>
-            <Loader size={glyphs.status} color={theme.secondaryLabel} />
-            <html.span style={[textStyles.content, textTones.secondary]}>
+            <Loader size={iconSizes.status} color={theme.secondaryLabel} />
+            <html.span style={[textStyles.content, textTones.secondaryLabel]}>
               {`Reading changes from ${host.name}…`}
             </html.span>
           </html.div>
@@ -175,7 +176,7 @@ export function ReviewScreen({ sessionId }: { sessionId: SessionId }) {
           ? "Asking the agent to merge…"
           : readiness.detail,
     height: "double",
-    last: true,
+    separator: false,
   } as const;
 
   return (
@@ -195,7 +196,7 @@ export function ReviewScreen({ sessionId }: { sessionId: SessionId }) {
           onPress={() => confirmMergeRequest({ host: host.name, onSend: () => void merge() })}
         />
       </Stack.Toolbar>
-      <Gutter>
+      <Inset>
         <html.div style={styles.intro}>
           <html.h1 style={[textStyles.sheetTitle, styles.title]}>
             {info?.name || "Untitled conversation"}
@@ -210,16 +211,16 @@ export function ReviewScreen({ sessionId }: { sessionId: SessionId }) {
             {facts}
           </html.p>
         </html.div>
-      </Gutter>
-      <SettingsGroup lane="list" error={mergeError}>
+      </Inset>
+      <SettingsGroup error={mergeError}>
         {waiting === undefined ? (
           <Row {...status} />
         ) : (
-          <Row {...status} href={`/chat/${sessionId}`} accessory={<Accessory kind="push" />} />
+          <Row {...status} href={`/chat/${sessionId}`} trailing={<Disclosure />} />
         )}
       </SettingsGroup>
       {changes.length > 0 && (
-        <SettingsGroup header="Changed files" lane="list">
+        <SettingsGroup header="Changed files">
           {changes.map((file, index) => (
             <FileRow
               key={file.path}
@@ -235,11 +236,11 @@ export function ReviewScreen({ sessionId }: { sessionId: SessionId }) {
       )}
       {summary !== undefined && summary !== "" && (
         <SettingsGroup header="Agent summary">
-          <Gutter>
+          <Inset>
             <html.div style={styles.summary}>
               <Markdown text={summary} width={summaryWidth} />
             </html.div>
-          </Gutter>
+          </Inset>
         </SettingsGroup>
       )}
     </ScrollView>
@@ -260,14 +261,14 @@ const styles = css.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: layout.controlGap,
+    gap: space.control,
     paddingBlock: space.empty,
   },
   intro: {
     display: "flex",
     flexDirection: "column",
-    gap: space.hairline,
-    paddingTop: space.hairline,
+    gap: space.tight,
+    paddingTop: space.tight,
     paddingBottom: space.control,
   },
   title: { margin: 0, lineClamp: 3, textAlign: "start" },

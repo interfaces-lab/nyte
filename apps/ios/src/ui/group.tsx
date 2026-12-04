@@ -1,23 +1,25 @@
 import type { ReactNode } from "react";
 import { css, html } from "react-strict-dom";
 import { Glyph } from "./glyph.tsx";
-import { Accessory, Lane, Row } from "./row.tsx";
-import type { RowAction, RowProps } from "./row.tsx";
-import { lanes, layout, radii, rowHeights, textStyles, textTones, tokens } from "./theme.ts";
+import { Checkmark, Row, rowHeights } from "./row.tsx";
+import type { RowProps, RowTarget } from "./row.tsx";
+import { radii, sizes, space, textStyles, textTones, tokens } from "./theme.ts";
 
 const HEADER_TOP = 6;
 
+/**
+ * Temporary: a drawn grouped card of rows, left from before Settings moved to SwiftUI. Delete it
+ * when the connection form, the review screen and the model picker are SwiftUI `Form`s.
+ */
 export function SettingsGroup({
   header,
   footer,
   error,
-  lane = "plain",
   children,
 }: {
   header?: string;
   footer?: string;
   error?: string;
-  lane?: "plain" | "list";
   children: ReactNode;
 }) {
   return (
@@ -27,13 +29,11 @@ export function SettingsGroup({
           <html.span style={[textStyles.meta, styles.start]}>{header}</html.span>
         </html.div>
       )}
-      <html.div style={styles.card}>
-        <Lane kind={lane}>{children}</Lane>
-      </html.div>
+      <html.div style={styles.card}>{children}</html.div>
       {error === undefined ? null : (
         <html.div style={[styles.footer, styles.error]} role="alert">
-          <Glyph name="exclamationmark.circle.fill" size="chip" tone="failed" />
-          <html.span style={[textStyles.meta, textTones.error, styles.start]}>{error}</html.span>
+          <Glyph name="exclamationmark.circle.fill" size="chip" tone="errorInk" />
+          <html.span style={[textStyles.meta, textTones.errorInk, styles.start]}>{error}</html.span>
         </html.div>
       )}
       {footer === undefined ? null : (
@@ -45,24 +45,27 @@ export function SettingsGroup({
   );
 }
 
+/** Temporary: one choice in a drawn picker list, until the model picker is a SwiftUI `Picker`. */
 export function PickerRow({
   title,
   caption,
   selected,
   ...row
-}: Omit<RowProps, "title" | "subtitle" | "meta" | "metaAlign" | "accessory" | "height"> &
-  RowAction & { title: string; caption?: string; selected: boolean }) {
+}: Omit<RowProps, "title" | "subtitle" | "meta" | "trailing" | "height" | "lane"> &
+  RowTarget & { title: string; caption?: string; selected: boolean }) {
   return (
     <Row
       {...row}
+      lane="plain"
       height="double"
       title={title}
       subtitle={caption}
-      accessory={<Accessory kind={selected ? "checked" : "unchecked"} />}
+      trailing={<Checkmark checked={selected} />}
     />
   );
 }
 
+/** Temporary: a labelled field in a drawn form, until the connection form is a SwiftUI `Form`. */
 export function FormField({
   label,
   last = false,
@@ -87,18 +90,18 @@ const styles = css.create({
     display: "flex",
     flexDirection: "column",
     alignSelf: "stretch",
-    gap: layout.controlGap,
-    paddingTop: layout.controlGap,
-    paddingBottom: layout.gutter,
-    paddingInline: layout.gutter,
+    gap: space.control,
+    paddingTop: space.control,
+    paddingBottom: space.gutter,
+    paddingInline: space.gutter,
   },
-  header: { paddingTop: HEADER_TOP, paddingInline: lanes.plain.inset },
-  footer: { paddingInline: lanes.plain.inset },
+  header: { paddingTop: HEADER_TOP, paddingInline: space.gutter },
+  footer: { paddingInline: space.gutter },
   error: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: layout.glyphLabelGap,
+    gap: space.glyphLabel,
   },
   start: { textAlign: "start" },
   card: {
@@ -109,17 +112,17 @@ const styles = css.create({
     borderCurve: "continuous",
     overflow: "hidden",
   },
-  field: { display: "flex", flexDirection: "column", paddingInlineStart: lanes.plain.inset },
+  field: { display: "flex", flexDirection: "column", paddingInlineStart: space.gutter },
   fieldBody: {
     display: "flex",
     flexDirection: "column",
     justifyContent: "center",
     minHeight: rowHeights.double,
-    paddingBlock: layout.controlGap,
-    paddingInlineEnd: lanes.plain.inset,
+    paddingBlock: space.control,
+    paddingInlineEnd: space.gutter,
   },
   hairline: {
-    borderBottomWidth: layout.hairline,
+    borderBottomWidth: sizes.hairline,
     borderBottomStyle: "solid",
     borderBottomColor: tokens.divider,
   },

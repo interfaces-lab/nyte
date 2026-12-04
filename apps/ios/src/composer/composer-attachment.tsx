@@ -13,14 +13,14 @@ import { scheduleOnRN } from "react-native-worklets";
 import { css, html } from "react-strict-dom";
 import { AttachmentThumb } from "../media/attachment-thumb.tsx";
 import type { StagedImage } from "../media/attachments.ts";
-import { crossfade } from "../ui/motion.ts";
-import { layout, radii, useTheme } from "../ui/theme.ts";
+import { crossfadeTiming } from "../ui/motion.ts";
+import { useTheme, sizes, radii } from "../ui/theme.ts";
 import { STRIP } from "./composer-geometry.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 
 const REMOVE = { size: 22, ring: 2, offset: -6, mark: 9 } as const;
 
-const REMOVE_SLOP = (layout.target - REMOVE.size) / 2;
+const REMOVE_SLOP = (sizes.target - REMOVE.size) / 2;
 
 export function ComposerAttachment({
   image,
@@ -48,7 +48,7 @@ export function ComposerAttachment({
     if (landing) return;
     enter.set(
       reduced
-        ? withTiming(1, crossfade)
+        ? withTiming(1, crossfadeTiming)
         : withSpring(1, { damping: 16, stiffness: 140, mass: 0.7 }),
     );
   });
@@ -92,7 +92,7 @@ export function ComposerAttachment({
             collapse.set(
               withTiming(
                 0,
-                reduced ? crossfade : { duration: 240, easing: Easing.inOut(Easing.cubic) },
+                reduced ? crossfadeTiming : { duration: 240, easing: Easing.inOut(Easing.cubic) },
                 removed,
               ),
             );
@@ -101,7 +101,7 @@ export function ComposerAttachment({
             frame.remove,
             {
               backgroundColor: theme.mediaControl,
-              boxShadow: `0 0 0 ${String(REMOVE.ring)}px ${theme.glassFill}`,
+              boxShadow: `0 0 0 ${String(REMOVE.ring)}px ${theme.groupedCard}`,
             },
           ]}
         >

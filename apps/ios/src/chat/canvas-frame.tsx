@@ -18,19 +18,19 @@ import {
 } from "@nyte-ai/plugin/canvas/protocol";
 import type { CanvasState } from "@nyte-ai/plugin/canvas/schema";
 import { Glyph } from "../ui/glyph.tsx";
-import { Gutter } from "../ui/layout.tsx";
+import { Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import {
-  cardParts,
-  glyphs,
-  layout,
-  radii,
-  space,
-  states,
-  textStyles,
-  textTones,
   tokens,
   useTheme,
+  space,
+  sizes,
+  iconSizes,
+  radii,
+  cards,
+  opacities,
+  textStyles,
+  textTones,
 } from "../ui/theme.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { mobileHostContext, shellEffect, shellScript, startupScript } from "./canvas-host.ts";
@@ -76,7 +76,7 @@ export function CanvasFrame({
   useFocusEffect(() => setExpanded(false));
 
   return (
-    <Gutter end="answer">
+    <Inset end="screen">
       <html.div style={styles.card}>
         <html.div style={styles.header}>
           <Glyph name="rectangle.3.group.fill" size="chip" />
@@ -107,7 +107,7 @@ export function CanvasFrame({
           )}
         </View>
       </html.div>
-    </Gutter>
+    </Inset>
   );
 }
 
@@ -240,15 +240,15 @@ export function CanvasWebView({
         {ready ? null : (
           <View style={StyleSheet.absoluteFill} pointerEvents="none">
             <html.div style={styles.loading}>
-              <Loader size={glyphs.row} color={theme.secondaryLabel} />
+              <Loader size={iconSizes.row} color={theme.secondaryLabel} />
             </html.div>
           </View>
         )}
       </View>
       {shown === undefined ? null : (
         <html.div role="status" style={styles.failure}>
-          <Glyph name="exclamationmark.circle.fill" size="status" tone="failed" />
-          <html.span style={[textStyles.meta, textTones.error, styles.failureText]}>
+          <Glyph name="exclamationmark.circle.fill" size="status" tone="errorInk" />
+          <html.span style={[textStyles.meta, textTones.errorInk, styles.failureText]}>
             {shown.message}
           </html.span>
         </html.div>
@@ -260,7 +260,7 @@ export function CanvasWebView({
 function Notice({ children }: { children: string }) {
   return (
     <html.div role="status" style={styles.notice}>
-      <html.span style={[textStyles.content, textTones.secondary, styles.centered]}>
+      <html.span style={[textStyles.content, textTones.secondaryLabel, styles.centered]}>
         {children}
       </html.span>
     </html.div>
@@ -273,7 +273,7 @@ const styles = css.create({
     flexDirection: "column",
     borderRadius: radii.code,
     borderCurve: "continuous",
-    borderWidth: layout.hairline,
+    borderWidth: sizes.hairline,
     borderStyle: "solid",
     borderColor: tokens.divider,
     backgroundColor: tokens.paper,
@@ -283,8 +283,8 @@ const styles = css.create({
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: layout.controlGap,
-    minHeight: layout.target,
+    gap: space.control,
+    minHeight: sizes.target,
     paddingInlineStart: space.slot,
   },
   title: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
@@ -292,12 +292,12 @@ const styles = css.create({
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    width: layout.target,
-    height: layout.target,
+    width: sizes.target,
+    height: sizes.target,
     borderWidth: 0,
     padding: 0,
     backgroundColor: "transparent",
-    opacity: { default: 1, ":active": states.pressedOpacity },
+    opacity: { default: 1, ":active": opacities.pressed },
   },
   loading: {
     display: "flex",
@@ -317,8 +317,8 @@ const styles = css.create({
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: layout.controlGap,
-    paddingBlock: cardParts.insetBlock,
+    gap: space.control,
+    paddingBlock: cards.insetBlock,
     paddingInline: space.slot,
   },
   failureText: { flexShrink: 1 },

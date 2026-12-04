@@ -16,8 +16,8 @@ import type {
 } from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
 import type { DraftContent } from "../media/attachments.ts";
-import { Gutter } from "../ui/layout.tsx";
-import { layout, space, textStyles, textTones, tokens } from "../ui/theme.ts";
+import { Inset } from "../ui/layout.tsx";
+import { tokens, space, textStyles, textTones } from "../ui/theme.ts";
 import type { AskedQuestion } from "./view-helpers.ts";
 import { Composer } from "../composer/composer.tsx";
 import type { QueuedActions } from "./messages.tsx";
@@ -132,7 +132,7 @@ export function ChatScreen({
           />
           <View ref={composerRef} onLayout={onComposerLayout}>
             {health === undefined && updated === undefined ? null : (
-              <Gutter align="center">
+              <Inset align="center">
                 <html.div style={styles.connection}>
                   {health === undefined ? null : (
                     <html.p role="status" style={[textStyles.meta, textTones.label]}>
@@ -143,7 +143,7 @@ export function ChatScreen({
                     <html.p style={textStyles.meta}>{updated}</html.p>
                   )}
                 </html.div>
-              </Gutter>
+              </Inset>
             )}
             {onOpenParent !== undefined ? (
               <SubagentBar
@@ -193,7 +193,7 @@ const styles = css.create({
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "center",
-    columnGap: layout.controlGap,
-    paddingBottom: space.hairline,
+    columnGap: space.control,
+    paddingBottom: space.tight,
   },
 });

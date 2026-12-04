@@ -1,11 +1,11 @@
 import { css, html } from "react-strict-dom";
 import type { SessionId } from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
-import { DiffStat } from "../ui/badge.tsx";
+import { DiffStat } from "./diff-stat.tsx";
 import { Glyph } from "../ui/glyph.tsx";
-import { Gutter } from "../ui/layout.tsx";
-import { Accessory, Lane, Row } from "../ui/row.tsx";
-import { radii, textStyles, tokens } from "../ui/theme.ts";
+import { Inset } from "../ui/layout.tsx";
+import { Disclosure, Row } from "../ui/row.tsx";
+import { tokens, radii, textStyles } from "../ui/theme.ts";
 
 export function ReviewStrip({
   changes,
@@ -19,22 +19,21 @@ export function ReviewStrip({
   const files = changes.length === 1 ? "1 file changed" : `${String(changes.length)} files changed`;
 
   return (
-    <Gutter end="answer">
+    <Inset end="screen">
       <html.div style={styles.card}>
-        <Lane kind="strip">
-          <Row
-            href={`/changes/${sessionId}`}
-            height="compact"
-            last
-            label={`${files}, ${String(added)} added, ${String(removed)} removed`}
-            leading={<Glyph name="doc.fill" size="status" />}
-            title={<html.span style={[textStyles.content, styles.label]}>{files}</html.span>}
-            meta={<DiffStat added={added} removed={removed} />}
-            accessory={<Accessory kind="push" />}
-          />
-        </Lane>
+        <Row
+          href={`/changes/${sessionId}`}
+          height="compact"
+          lane="menu"
+          separator={false}
+          accessibilityLabel={`${files}, ${String(added)} added, ${String(removed)} removed`}
+          leading={<Glyph name="doc.fill" size="status" />}
+          title={<html.span style={[textStyles.content, styles.label]}>{files}</html.span>}
+          meta={<DiffStat added={added} removed={removed} />}
+          trailing={<Disclosure />}
+        />
       </html.div>
-    </Gutter>
+    </Inset>
   );
 }
 

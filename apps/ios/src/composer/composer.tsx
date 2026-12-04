@@ -11,9 +11,17 @@ import Animated, {
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { css, html } from "react-strict-dom";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { glyphs, layout, space, textStyles, textTones, typeScale, useTheme } from "../ui/theme.ts";
+import {
+  useTheme,
+  space,
+  sizes,
+  iconSizes,
+  typeScale,
+  textStyles,
+  textTones,
+} from "../ui/theme.ts";
 import { GlassSurface } from "../ui/glass.tsx";
-import { Bar, Gutter } from "../ui/layout.tsx";
+import { Bar, Inset } from "../ui/layout.tsx";
 import { useHost } from "../computers/host-context.tsx";
 import { MAX_ATTACHMENTS } from "../media/attachments.ts";
 import { ComposerAttachment } from "./composer-attachment.tsx";
@@ -108,8 +116,7 @@ export function Composer({
   const running = session?.running === true;
 
   const cardDock = useDerivedValue(
-    () =>
-      -keyboard.height.get() + insets.bottom * (1 - keyboard.progress.get()) + layout.controlGap,
+    () => -keyboard.height.get() + insets.bottom * (1 - keyboard.progress.get()) + space.control,
   );
 
   const cardHeight = useDerivedValue(() => attachmentsHeight.get() + bodyHeight.get());
@@ -168,7 +175,7 @@ export function Composer({
     notice !== undefined;
 
   const menuObstructionHeight = useDerivedValue(
-    () => cardHeight.get() + notesHeight.get() + layout.controlGap,
+    () => cardHeight.get() + notesHeight.get() + space.control,
   );
 
   const accept = (suggestion: Suggestion) => {
@@ -211,7 +218,7 @@ export function Composer({
       )}
       <View onLayout={(event) => notesHeight.set(event.nativeEvent.layout.height)}>
         {noted ? (
-          <Gutter start="field">
+          <Inset>
             <html.div style={styles.notes}>
               {session === undefined ? null : (
                 <ComposerControls
@@ -223,7 +230,7 @@ export function Composer({
               )}
               {preparing ? (
                 <html.div style={styles.status} aria-live="polite">
-                  <Loader size={glyphs.status} color={theme.secondaryLabel} />
+                  <Loader size={iconSizes.status} color={theme.secondaryLabel} />
                   <html.span style={textStyles.meta}>Preparing photo…</html.span>
                 </html.div>
               ) : atLimit ? (
@@ -239,12 +246,12 @@ export function Composer({
                   </html.p>
                 )
               ) : (
-                <html.p role="alert" style={[textStyles.meta, textTones.error, styles.line]}>
+                <html.p role="alert" style={[textStyles.meta, textTones.errorInk, styles.line]}>
                   {error}
                 </html.p>
               )}
             </html.div>
-          </Gutter>
+          </Inset>
         ) : null}
       </View>
       <Bar align="end">
@@ -260,114 +267,116 @@ export function Composer({
           onPick={attachments.pickRecent}
           onDocked={attachments.landing.arrive}
         />
-        <GlassSurface interactive grow>
-          <Animated.View style={[field.strip, attachmentStripStyle]}>
-            <View
-              onLayout={(event) =>
-                attachmentsHeight.set(withTiming(event.nativeEvent.layout.height, STRIP.timing))
-              }
-              style={images.length === 0 && !attachments.reserved ? undefined : field.thumbs}
-            >
-              {images.map((image, index) => (
-                <ComposerAttachment
-                  key={image.id}
-                  image={image}
-                  index={index}
-                  hidden={attachments.landing.hiddenId === image.id}
-                  disabled={sending}
-                  onAnnotate={() =>
-                    router.push(
-                      `/annotate?imageId=${encodeURIComponent(image.id)}&uri=${encodeURIComponent(image.uri)}`,
-                    )
-                  }
-                  onRemove={() => attachments.remove(image.id)}
-                />
-              ))}
-              {attachments.reserved ? <View style={field.slot} /> : null}
-            </View>
-          </Animated.View>
-          <View onLayout={(event) => bodyHeight.set(event.nativeEvent.layout.height)}>
-            {dictation.recording ? (
-              <View style={field.recording} role="status">
-                <html.span style={[textStyles.code, textTones.secondary, styles.elapsed]}>
-                  {formatElapsed(dictation.elapsed)}
-                </html.span>
-                <View style={field.waveform} pointerEvents="none">
-                  {dictation.levels.map((sample, index) => (
-                    <View
-                      key={index}
-                      style={[
-                        field.waveBar,
-                        { height: waveHeight(sample), backgroundColor: theme.link },
-                      ]}
-                    />
-                  ))}
-                </View>
-              </View>
-            ) : null}
-            <View style={field.row}>
-              <View style={field.text}>
-                <TextInput
-                  ref={fieldRef}
-                  style={[
-                    field.input,
-                    {
-                      minHeight: inputLineHeight,
-                      maxHeight: inputLineHeight * COMPOSER.maxLines,
-                      color: dictation.recording ? theme.link : theme.label,
-                    },
-                  ]}
-                  value={draft}
-                  onChangeText={(text) => {
-                    setCaret((current) =>
-                      current >= draft.length ? text.length : Math.min(current, text.length),
-                    );
-                    setDraft(text);
-                  }}
-                  onSelectionChange={(event) => {
-                    setCaret(event.nativeEvent.selection.end);
-                  }}
-                  onFocus={() => setFocused(true)}
-                  onBlur={() => setFocused(false)}
-                  placeholder={placeholder}
-                  placeholderTextColor={theme.secondaryLabel}
-                  selectionColor={theme.link}
-                  editable={(target.kind === "session" || !sending) && !dictation.recording}
-                  multiline
-                  submitBehavior="newline"
-                  returnKeyType="default"
-                  keyboardAppearance={dark ? "dark" : "light"}
-                  accessibilityLabel={placeholder}
-                />
-              </View>
-              <ComposerActions
-                recording={dictation.recording}
-                onStopDictation={dictation.stop}
-                onDictate={() => {
-                  dictationBase.current = draft.trimEnd();
-                  void dictation.start();
-                }}
-                hasContent={hasContent}
-                sendLabel={
-                  running && delivery === "queue"
-                    ? "Queue message"
-                    : running
-                      ? "Steer response"
-                      : "Send message"
+        <View style={field.capsule}>
+          <GlassSurface interactive>
+            <Animated.View style={[field.strip, attachmentStripStyle]}>
+              <View
+                onLayout={(event) =>
+                  attachmentsHeight.set(withTiming(event.nativeEvent.layout.height, STRIP.timing))
                 }
-                sending={sending}
-                canSend={canSend}
-                busy={busy}
-                onSend={() => {
-                  if (!busy) submit();
-                }}
-                running={running}
-                stopping={session?.stopping === true}
-                onStop={stop}
-              />
+                style={images.length === 0 && !attachments.reserved ? undefined : field.thumbs}
+              >
+                {images.map((image, index) => (
+                  <ComposerAttachment
+                    key={image.id}
+                    image={image}
+                    index={index}
+                    hidden={attachments.landing.hiddenId === image.id}
+                    disabled={sending}
+                    onAnnotate={() =>
+                      router.push(
+                        `/annotate?imageId=${encodeURIComponent(image.id)}&uri=${encodeURIComponent(image.uri)}`,
+                      )
+                    }
+                    onRemove={() => attachments.remove(image.id)}
+                  />
+                ))}
+                {attachments.reserved ? <View style={field.slot} /> : null}
+              </View>
+            </Animated.View>
+            <View onLayout={(event) => bodyHeight.set(event.nativeEvent.layout.height)}>
+              {dictation.recording ? (
+                <View style={field.recording} role="status">
+                  <html.span style={[textStyles.code, textTones.secondaryLabel, styles.elapsed]}>
+                    {formatElapsed(dictation.elapsed)}
+                  </html.span>
+                  <View style={field.waveform} pointerEvents="none">
+                    {dictation.levels.map((sample, index) => (
+                      <View
+                        key={index}
+                        style={[
+                          field.waveBar,
+                          { height: waveHeight(sample), backgroundColor: theme.link },
+                        ]}
+                      />
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+              <View style={field.row}>
+                <View style={field.text}>
+                  <TextInput
+                    ref={fieldRef}
+                    style={[
+                      field.input,
+                      {
+                        minHeight: inputLineHeight,
+                        maxHeight: inputLineHeight * COMPOSER.maxLines,
+                        color: dictation.recording ? theme.link : theme.label,
+                      },
+                    ]}
+                    value={draft}
+                    onChangeText={(text) => {
+                      setCaret((current) =>
+                        current >= draft.length ? text.length : Math.min(current, text.length),
+                      );
+                      setDraft(text);
+                    }}
+                    onSelectionChange={(event) => {
+                      setCaret(event.nativeEvent.selection.end);
+                    }}
+                    onFocus={() => setFocused(true)}
+                    onBlur={() => setFocused(false)}
+                    placeholder={placeholder}
+                    placeholderTextColor={theme.secondaryLabel}
+                    selectionColor={theme.link}
+                    editable={(target.kind === "session" || !sending) && !dictation.recording}
+                    multiline
+                    submitBehavior="newline"
+                    returnKeyType="default"
+                    keyboardAppearance={dark ? "dark" : "light"}
+                    accessibilityLabel={placeholder}
+                  />
+                </View>
+                <ComposerActions
+                  recording={dictation.recording}
+                  onStopDictation={dictation.stop}
+                  onDictate={() => {
+                    dictationBase.current = draft.trimEnd();
+                    void dictation.start();
+                  }}
+                  hasContent={hasContent}
+                  sendLabel={
+                    running && delivery === "queue"
+                      ? "Queue message"
+                      : running
+                        ? "Steer response"
+                        : "Send message"
+                  }
+                  sending={sending}
+                  canSend={canSend}
+                  busy={busy}
+                  onSend={() => {
+                    if (!busy) submit();
+                  }}
+                  running={running}
+                  stopping={session?.stopping === true}
+                  onStop={stop}
+                />
+              </View>
             </View>
-          </View>
-        </GlassSurface>
+          </GlassSurface>
+        </View>
       </Bar>
       {attachments.shown ? (
         <AttachmentsMenu
@@ -391,6 +400,7 @@ function ClosesOnMount(props: { close: () => void }) {
 }
 
 const field = StyleSheet.create({
+  capsule: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
   strip: { overflow: "hidden" },
   thumbs: {
     flexDirection: "row",
@@ -405,7 +415,7 @@ const field = StyleSheet.create({
   recording: {
     flexDirection: "row",
     alignItems: "center",
-    gap: layout.controlGap,
+    gap: space.control,
     paddingStart: FIELD.inset,
     paddingTop: FIELD.textBlock,
   },
@@ -413,7 +423,7 @@ const field = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: WAVE.gap,
-    height: glyphs.status,
+    height: iconSizes.status,
     overflow: "hidden",
   },
   waveBar: { width: WAVE.bar, borderRadius: WAVE.bar / 2 },
@@ -440,14 +450,15 @@ const styles = css.create({
   notes: {
     display: "flex",
     flexDirection: "column",
-    gap: space.hairline,
+    gap: space.tight,
     paddingTop: space.control,
+    paddingInlineStart: sizes.target + space.control * 2,
   },
   status: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: layout.glyphLabelGap,
+    gap: space.glyphLabel,
   },
   line: { margin: 0, textAlign: "start" },
   elapsed: { fontVariant: "tabular-nums" },

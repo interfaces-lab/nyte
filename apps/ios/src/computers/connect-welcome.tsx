@@ -2,8 +2,8 @@ import { ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { Button } from "../ui/button.tsx";
-import { Gutter } from "../ui/layout.tsx";
-import { space, textStyles, textTones, tokens } from "../ui/theme.ts";
+import { Inset } from "../ui/layout.tsx";
+import { tokens, space, textStyles, textTones } from "../ui/theme.ts";
 import { PAIR_COPY } from "./connect-copy.ts";
 import { AppMark } from "./nyte-mark.tsx";
 
@@ -39,29 +39,32 @@ function Pairing({
   return (
     <>
       <html.div style={styles.middle}>
-        <Gutter start="answer" end="answer">
+        <Inset start="screen" end="screen">
           <html.div style={styles.intro}>
             <html.div style={styles.mark}>
               <AppMark />
             </html.div>
             <html.h1 style={[textStyles.title, styles.centered]}>{PAIR_COPY.title}</html.h1>
-            <html.p style={[textStyles.content, textTones.secondary, styles.centered]}>
+            <html.p style={[textStyles.content, textTones.secondaryLabel, styles.centered]}>
               {PAIR_COPY.body}
             </html.p>
           </html.div>
-        </Gutter>
+        </Inset>
       </html.div>
-      <Gutter start="inset" end="inset">
+      <Inset start="sheet" end="sheet">
         <html.div style={styles.actions}>
           {notice === undefined ? null : (
-            <html.p role="alert" style={[textStyles.content, textTones.secondary, styles.notice]}>
+            <html.p
+              role="alert"
+              style={[textStyles.content, textTones.secondaryLabel, styles.notice]}
+            >
               {notice}
             </html.p>
           )}
           <Button label="Scan Pairing Code" onPress={onScan} />
           <Button label="Connect Manually" variant="secondary" onPress={onManual} />
         </html.div>
-      </Gutter>
+      </Inset>
     </>
   );
 }

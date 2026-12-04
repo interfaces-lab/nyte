@@ -33,17 +33,7 @@ import type { StagedImage } from "../media/attachments.ts";
 import { canPickFiles, pickImageFiles } from "../media/files-picker.ts";
 import type { RecentPhoto } from "../media/recent-photos.ts";
 import { css, html } from "react-strict-dom";
-import {
-  glyphs,
-  layout,
-  radii,
-  rowHeights,
-  space,
-  textStyles,
-  tokens,
-  typeScale,
-  useTheme,
-} from "../ui/theme.ts";
+import { tokens, useTheme, space, iconSizes, radii, typeScale, textStyles } from "../ui/theme.ts";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ATTACHMENT_MENU, useAttachmentMorph } from "./attachment-morph.ts";
 import type { AttachmentFrame } from "./attachment-flight.ts";
@@ -51,13 +41,14 @@ import { AttachmentPhotoGrid } from "./attachment-photo-grid.tsx";
 import { MORPH_SPRING } from "./composer-geometry.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
 import type { ComposerAttachments } from "./use-composer-attachments.ts";
-import { EmptyState } from "../ui/empty-state.tsx";
 import { Button } from "../ui/button.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { Glyph } from "../ui/glyph.tsx";
-import { Bar, Gutter } from "../ui/layout.tsx";
-import { Lane, Row } from "../ui/row.tsx";
+import { Bar, Inset } from "../ui/layout.tsx";
+import { Row, rowHeights } from "../ui/row.tsx";
 import { Loader } from "../ui/loader.tsx";
+import { DarkScheme } from "../ui/dark-scheme.tsx";
+import { Unavailable } from "../ui/unavailable.tsx";
 
 const MENU_ITEMS = (
   [
@@ -123,11 +114,11 @@ export function AttachmentsMenu({
   const { access, flight, progress, extend, remaining } = attachments;
   const rowHeight = Math.max(
     rowHeights.compact,
-    typeScale.rowLabel.lineHeight * fontScale + layout.controlGap * 2,
+    typeScale.rowLabel.lineHeight * fontScale + space.control * 2,
   );
 
   const listHeight = ATTACHMENT_MENU.padding * 2 + rowHeight * MENU_ITEMS.length;
-  const panelWidth = windowWidth - layout.gutter * 2;
+  const panelWidth = windowWidth - space.gutter * 2;
   const [extended, setExtended] = useState(false);
   const [panelMounted, setPanelMounted] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -160,7 +151,7 @@ export function AttachmentsMenu({
     extend,
     card,
     listHeight,
-    panel: { left: layout.gutter, width: panelWidth },
+    panel: { left: space.gutter, width: panelWidth },
     topInset: insets.top + space.turn,
   });
 
@@ -284,6 +275,16 @@ export function AttachmentsMenu({
 
   const overCamera = mode === "camera" && hasPermission && cameraDevice !== undefined;
 
+  const backButton = (
+    <GlassButton
+      label="Back to attachment choices"
+      systemImage="chevron.left"
+      iconOnly
+      disabled={blocked}
+      onPress={collapseToMenu}
+    />
+  );
+
   return (
     <>
       <Modal
@@ -342,20 +343,16 @@ export function AttachmentsMenu({
                 accessibilityElementsHidden={extended}
                 importantForAccessibility={extended ? "no-hide-descendants" : "auto"}
               >
-                <Lane kind="menu">
-                  {MENU_ITEMS.map((item, index) => (
-                    <AttachmentMenuRow
-                      key={item.mode}
-                      index={index}
-                      item={item}
-                      progress={progress}
-                      busy={requesting === item.mode}
-                      onPress={() =>
-                        item.mode === "files" ? openFiles() : void expandTo(item.mode)
-                      }
-                    />
-                  ))}
-                </Lane>
+                {MENU_ITEMS.map((item, index) => (
+                  <AttachmentMenuRow
+                    key={item.mode}
+                    index={index}
+                    item={item}
+                    progress={progress}
+                    busy={requesting === item.mode}
+                    onPress={() => (item.mode === "files" ? openFiles() : void expandTo(item.mode))}
+                  />
+                ))}
               </Animated.View>
               {panelMounted ? (
                 <Animated.View
@@ -363,7 +360,7 @@ export function AttachmentsMenu({
                   style={[styles.panel, { width: panelWidth }, panelStyle]}
                 >
                   {notice !== undefined ? (
-                    <EmptyState title={notice} />
+                    <Unavailable title={notice} />
                   ) : mode === "camera" ? (
                     <AttachCamera
                       disabled={blocked}
@@ -372,19 +369,21 @@ export function AttachmentsMenu({
                       onBusyChange={setCapturing}
                     />
                   ) : access?.kind === "denied" ? (
-                    <EmptyState title="Photo access is off">
-                      <Button
-                        label="Open Settings"
-                        size="compact"
-                        onPress={() =>
-                          void Linking.openSettings().catch(() =>
-                            setNotice("Couldn't open Settings"),
-                          )
-                        }
-                      />
-                    </EmptyState>
+                    <Unavailable
+                      title="Photo access is off"
+                      actions={[
+                        {
+                          label: "Open Settings",
+                          prominent: true,
+                          onPress: () =>
+                            void Linking.openSettings().catch(() =>
+                              setNotice("Couldn't open Settings"),
+                            ),
+                        },
+                      ]}
+                    />
                   ) : photos.length === 0 ? (
-                    <EmptyState title="No shared photos" />
+                    <Unavailable title="No shared photos" />
                   ) : (
                     <AttachmentPhotoGrid
                       photos={photos}
@@ -408,14 +407,7 @@ export function AttachmentsMenu({
                   )}
                   <View pointerEvents="box-none" style={styles.panelControls}>
                     <Bar>
-                      <GlassButton
-                        label="Back to attachment choices"
-                        systemImage="chevron.left"
-                        iconOnly
-                        scheme={overCamera ? "dark" : undefined}
-                        disabled={blocked}
-                        onPress={collapseToMenu}
-                      />
+                      {overCamera ? <DarkScheme>{backButton}</DarkScheme> : backButton}
                       {mode === "photos" && (access?.kind === "limited" || photos.length === 0) ? (
                         <GlassButton
                           label="Manage photo access"
@@ -493,7 +485,10 @@ function AttachmentMenuRow({
           </Animated.View>
         }
         title={item.label}
-        accessory={busy ? <Loader size={glyphs.status} color={theme.secondaryLabel} /> : undefined}
+        lane="menu"
+        trailing={
+          busy ? <Loader size={iconSizes.status} color={theme.secondaryLabel} /> : undefined
+        }
         busy={busy}
         onPress={onPress}
       />
@@ -593,24 +588,28 @@ function AttachCamera({
         />
       ) : (
         <View style={styles.fullScreen}>
-          <EmptyState title={hasPermission ? "Camera unavailable" : "Camera access is off"}>
-            {hasPermission ? null : (
-              <Button
-                label="Open Settings"
-                size="compact"
-                onPress={() =>
-                  void Linking.openSettings().catch(() =>
-                    setCaptureError("Couldn't open Settings."),
-                  )
-                }
-              />
-            )}
-          </EmptyState>
+          <Unavailable
+            title={hasPermission ? "Camera unavailable" : "Camera access is off"}
+            actions={
+              hasPermission
+                ? []
+                : [
+                    {
+                      label: "Open Settings",
+                      prominent: true,
+                      onPress: () =>
+                        void Linking.openSettings().catch(() =>
+                          setCaptureError("Couldn't open Settings."),
+                        ),
+                    },
+                  ]
+            }
+          />
         </View>
       )}
       {captureError === undefined ? null : (
         <View pointerEvents="box-none" style={styles.top}>
-          <Gutter>
+          <Inset>
             <html.div style={blocks.cameraError}>
               <html.p role="alert" style={[textStyles.content, blocks.message]}>
                 {captureError}
@@ -618,14 +617,14 @@ function AttachCamera({
               {hasPermission && device !== undefined ? (
                 <Button
                   label="Try again"
-                  size="compact"
+                  size="regular"
                   variant="secondary"
                   disabled={busy || !ready || !active}
                   onPress={() => void capture()}
                 />
               ) : null}
             </html.div>
-          </Gutter>
+          </Inset>
         </View>
       )}
       {hasPermission && device !== undefined ? (

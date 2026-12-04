@@ -4,19 +4,10 @@ import { useHeaderHeight } from "expo-router/react-navigation";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { css, html } from "react-strict-dom";
-import { CompletionIcon } from "../ui/completion-icon.tsx";
-import { Gutter } from "../ui/layout.tsx";
-import { Lane, Row } from "../ui/row.tsx";
-import {
-  layout,
-  radii,
-  rowHeights,
-  space,
-  textStyles,
-  textTones,
-  typeScale,
-  useTheme,
-} from "../ui/theme.ts";
+import { CompletionIcon } from "./completion-icon.tsx";
+import { Inset } from "../ui/layout.tsx";
+import { Row, rowHeights } from "../ui/row.tsx";
+import { useTheme, space, radii, typeScale, textStyles, textTones } from "../ui/theme.ts";
 import { suggestionKey, suggestionLabel, suggestionNotice } from "./completions.ts";
 import type { Completion, Suggestion } from "./completions.ts";
 
@@ -42,7 +33,7 @@ export function SuggestionMenu({
 
   const rowHeight = Math.max(
     rowHeights.compact,
-    (typeScale.rowLabel.lineHeight + typeScale.meta.lineHeight) * fontScale + layout.controlGap * 2,
+    (typeScale.rowLabel.lineHeight + typeScale.meta.lineHeight) * fontScale + space.control * 2,
   );
 
   const padding = space.slot * 2;
@@ -54,13 +45,13 @@ export function SuggestionMenu({
       Math.min(
         contentHeight + padding,
         rowHeight * VISIBLE_ROWS + padding,
-        windowHeight - cardDock.get() - cardHeight.get() - headerHeight - layout.controlGap,
+        windowHeight - cardDock.get() - cardHeight.get() - headerHeight - space.control,
       ),
     ),
   }));
 
   return (
-    <Gutter>
+    <Inset>
       <Animated.View
         style={[
           frame.popover,
@@ -70,55 +61,56 @@ export function SuggestionMenu({
       >
         <View style={frame.clip}>
           {notice === undefined ? (
-            <Lane kind="menu">
-              <LegendList
-                key={`${completion.trigger.kind}:${completion.trigger.query}`}
-                data={rows}
-                keyExtractor={suggestionKey}
-                estimatedItemSize={rowHeight}
-                style={frame.list}
-                contentContainerStyle={frame.content}
-                recycleItems
-                maintainVisibleContentPosition={false}
-                keyboardShouldPersistTaps="always"
-                keyboardDismissMode="none"
-                showsVerticalScrollIndicator
-                nestedScrollEnabled
-                renderItem={({ item }) => (
-                  <Row
-                    height="compact"
-                    leading={
-                      item.kind === "file" ? (
-                        <CompletionIcon kind="file" path={item.label} />
-                      ) : (
-                        <CompletionIcon kind={item.kind} />
-                      )
-                    }
-                    title={suggestionLabel(item)}
-                    subtitle={item.detail === "" ? undefined : item.detail}
-                    label={`${suggestionLabel(item)}, ${item.detail}`}
-                    onPress={() => onAccept(item)}
-                  />
-                )}
-              />
-            </Lane>
+            <LegendList
+              key={`${completion.trigger.kind}:${completion.trigger.query}`}
+              data={rows}
+              keyExtractor={suggestionKey}
+              estimatedItemSize={rowHeight}
+              style={frame.list}
+              contentContainerStyle={frame.content}
+              recycleItems
+              maintainVisibleContentPosition={false}
+              keyboardShouldPersistTaps="always"
+              keyboardDismissMode="none"
+              showsVerticalScrollIndicator
+              nestedScrollEnabled
+              renderItem={({ item }) => (
+                <Row
+                  lane="menu"
+                  height="compact"
+                  leading={
+                    item.kind === "file" ? (
+                      <CompletionIcon kind="file" path={item.label} />
+                    ) : (
+                      <CompletionIcon kind={item.kind} />
+                    )
+                  }
+                  title={suggestionLabel(item)}
+                  subtitle={item.detail === "" ? undefined : item.detail}
+                  accessibilityLabel={`${suggestionLabel(item)}, ${item.detail}`}
+                  onPress={() => onAccept(item)}
+                />
+              )}
+            />
           ) : (
-            <Gutter>
+            <Inset>
               <html.div style={styles.notice} aria-live="polite">
                 <html.span
                   style={[
                     textStyles.content,
-                    completion.list.kind === "failed" ? textTones.error : textTones.secondary,
+                    completion.list.kind === "failed"
+                      ? textTones.errorInk
+                      : textTones.secondaryLabel,
                   ]}
                 >
                   {notice}
                 </html.span>
               </html.div>
-            </Gutter>
+            </Inset>
           )}
         </View>
       </Animated.View>
-    </Gutter>
+    </Inset>
   );
 }
 

@@ -2,9 +2,8 @@ import { Pressable } from "react-native";
 import { css, html } from "react-strict-dom";
 import type { SessionInfo } from "@nyte-ai/sdk";
 import { Glyph } from "../ui/glyph.tsx";
-import { ListSectionHeader } from "../ui/list-parts.tsx";
-import { Lane } from "../ui/row.tsx";
-import { layout, textStyles } from "../ui/theme.ts";
+import { ListSectionHeader } from "./list-parts.tsx";
+import { space, textStyles } from "../ui/theme.ts";
 import { SessionRow } from "./session-row.tsx";
 import type { ProjectGroup } from "./sessions.ts";
 
@@ -27,7 +26,7 @@ export function ProjectList({
   onToggle: (workspace: string) => void;
 }) {
   return (
-    <Lane kind="list">
+    <>
       {groups.map((group) => (
         <ProjectSection
           key={group.workspace}
@@ -40,7 +39,7 @@ export function ProjectList({
           onToggle={() => onToggle(group.workspace)}
         />
       ))}
-    </Lane>
+    </>
   );
 }
 
@@ -101,7 +100,7 @@ const styles = css.create({
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: layout.glyphLabelGap,
+    gap: space.glyphLabel,
     flexShrink: 0,
   },
 });

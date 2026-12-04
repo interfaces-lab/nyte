@@ -1,34 +1,34 @@
 import type { ReactNode } from "react";
 import { Pressable } from "react-native";
 import { css, html } from "react-strict-dom";
-import { Glyph } from "./glyph.tsx";
-import { Gutter } from "./layout.tsx";
-import { Loader } from "./loader.tsx";
-import { glyphs, layout, space, states, textStyles, textTones, useTheme } from "./theme.ts";
+import { Glyph } from "../ui/glyph.tsx";
+import { Inset } from "../ui/layout.tsx";
+import { Loader } from "../ui/loader.tsx";
+import {
+  useTheme,
+  space,
+  sizes,
+  iconSizes,
+  opacities,
+  textStyles,
+  textTones,
+} from "../ui/theme.ts";
 
 const HEADER_TOP = 14;
 
-const CONTENT_TOP = 2;
-
+/** A project section's heading in the Inbox, with an optional trailing control. */
 export function ListSectionHeader({ title, trailing }: { title: string; trailing?: ReactNode }) {
   return (
-    <Gutter start="inset" end="inset">
+    <Inset start="sheet" end="sheet">
       <html.div style={styles.header}>
         <html.h2 style={[textStyles.meta, styles.headerTitle]}>{title}</html.h2>
         {trailing}
       </html.div>
-    </Gutter>
+    </Inset>
   );
 }
 
-export function RowContent({ children }: { children: ReactNode }) {
-  return (
-    <html.span style={[textStyles.content, textTones.secondary, styles.content]}>
-      {children}
-    </html.span>
-  );
-}
-
+/** The Inbox's last row while the host has more chats than are shown. */
 export function ShowMore({ busy, onPress }: { busy: boolean; onPress: () => void }) {
   const theme = useTheme();
 
@@ -42,12 +42,15 @@ export function ShowMore({ busy, onPress }: { busy: boolean; onPress: () => void
       }}
     >
       {({ pressed }) => (
-        <Gutter start="column">
+        <Inset start="text">
           <html.div style={[styles.more, busy && styles.loading, pressed && styles.pressed]}>
             {busy ? (
               <>
-                <Loader size={glyphs.status} color={theme.secondaryLabel} />
-                <html.span aria-live="polite" style={[textStyles.content, textTones.secondary]}>
+                <Loader size={iconSizes.status} color={theme.secondaryLabel} />
+                <html.span
+                  aria-live="polite"
+                  style={[textStyles.content, textTones.secondaryLabel]}
+                >
                   Loading…
                 </html.span>
               </>
@@ -58,24 +61,9 @@ export function ShowMore({ busy, onPress }: { busy: boolean; onPress: () => void
               </>
             )}
           </html.div>
-        </Gutter>
+        </Inset>
       )}
     </Pressable>
-  );
-}
-
-export function ListFooter({ text, tone }: { text: string; tone?: "error" }) {
-  return (
-    <Gutter align="center">
-      <html.div style={styles.footer}>
-        <html.p
-          role={tone === "error" ? "alert" : undefined}
-          style={[textStyles.meta, tone === "error" && textTones.error, styles.footerText]}
-        >
-          {text}
-        </html.p>
-      </html.div>
-    </Gutter>
   );
 }
 
@@ -85,26 +73,18 @@ const styles = css.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: layout.controlGap,
+    gap: space.control,
     paddingTop: HEADER_TOP,
-    paddingBottom: space.hairline,
+    paddingBottom: space.tight,
   },
   headerTitle: { margin: 0, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
-  content: { paddingTop: CONTENT_TOP, lineClamp: 1, textAlign: "start" },
   more: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: layout.glyphLabelGap,
-    minHeight: layout.target,
+    gap: space.glyphLabel,
+    minHeight: sizes.target,
   },
-  loading: { gap: layout.controlGap },
-  pressed: { opacity: states.pressedOpacity },
-  footer: {
-    display: "flex",
-    flexDirection: "column",
-    justifyContent: "center",
-    minHeight: layout.target,
-  },
-  footerText: { margin: 0, textAlign: "center" },
+  loading: { gap: space.control },
+  pressed: { opacity: opacities.pressed },
 });

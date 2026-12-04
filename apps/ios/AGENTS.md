@@ -28,11 +28,16 @@ Read [README.md](README.md) and the root instructions first.
 - Preserve system swipe dismissal. Wait for dismissal before pushing another screen.
 - Follow iOS Human Interface typography. Use semantic SwiftUI text styles and support Dynamic Type.
 - Controls grow with Dynamic Type. Touch targets are at least 44pt.
-- A header action uses one native glass button surface. Never nest another glass button, outline or ring inside it.
 - A top-level Settings row leads with a white SF Symbol on a rounded tile of one system colour, as iOS Settings draws it. Detail rows and profile images have no added border or tile. Keep their touch targets large.
 - The Paper page "iOS · Mobile (source of truth)" is the spec. Where it and this file disagree, Paper wins.
-- Take colours, type, spacing and radii from the theme. Never write a hex value or a font size in a feature.
-- Only `Gutter`, `Bar` and `Lane` place content against the screen edge. A feature never writes its own horizontal inset.
+- Screen actions are `Stack.Toolbar` items, where iOS draws the glass. Never wrap a bar item in glass.
+- `GlassButton` only floats over content where no bar exists. `GlassSurface` is only the composer capsule. Nothing in the content layer is glass.
+- Content-layer actions use `Button`. Empty, error and not-found states use `Unavailable`.
+- Only `Inset`, `Bar` and `Row` place content against the screen edge. A feature never writes its own horizontal inset.
+- Take colours, type, `space`, `sizes` and `radii` from the theme. Never write a hex value or a font size in a feature.
+- A camera or photo surface wraps itself in `DarkScheme`. Kit components take no `scheme` prop.
+- Connection status shows through `StatusLine` and `HostStatusBadge`, worded by `statusCopy`.
+- A route file reads params with `firstParam` and answers a bad one with `NotFound`.
 
 ## Line heights
 

@@ -7,10 +7,10 @@ import { useHost } from "../computers/host-context.tsx";
 import { switchHost } from "../computers/host-runtime.ts";
 import { FOLDER_KEY } from "../composer/workspace-start.ts";
 import type { HostStore } from "../store/host-store.ts";
-import { EmptyState } from "../ui/empty-state.tsx";
-import { GlassButton } from "../ui/glass-button.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { glyphs, useTheme } from "../ui/theme.ts";
+import { NotFound } from "../ui/not-found.tsx";
+import { firstParam } from "../ui/route-params.ts";
+import { useTheme, iconSizes } from "../ui/theme.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 
 interface LinkTarget {
@@ -26,7 +26,7 @@ export function HostLinkScreen() {
   const theme = useTheme();
   const { host: active, hosts, store } = useHost();
   const { host, rest, project, ...query } = useLocalSearchParams();
-  const address = single(host);
+  const address = firstParam(host);
   const saved = hosts.find((candidate) => displayAddress(candidate) === address);
   const segments = rest === undefined ? [] : [rest].flat();
 
@@ -37,7 +37,7 @@ export function HostLinkScreen() {
         (entry): entry is [string, string | string[]] => entry[1] !== undefined,
       ),
     ),
-    project: single(project),
+    project: firstParam(project),
   };
 
   useMountEffect(() => {
@@ -58,21 +58,16 @@ export function HostLinkScreen() {
 
   if (saved === undefined) {
     return (
-      <html.div style={styles.screen}>
-        <EmptyState
-          title="Mac not found"
-          description="This link opens a Mac this iPhone isn't connected to. Connect to it, then try again."
-          systemImage="desktopcomputer.trianglebadge.exclamationmark"
-        >
-          <GlassButton label="Back to Inbox" href="/" />
-        </EmptyState>
-      </html.div>
+      <NotFound
+        title="Mac not found"
+        description="This link opens a Mac this iPhone isn't connected to. Connect to it, then try again."
+      />
     );
   }
 
   return (
     <html.div style={styles.screen}>
-      <Loader size={glyphs.row} color={theme.secondaryLabel} />
+      <Loader size={iconSizes.row} color={theme.secondaryLabel} />
     </html.div>
   );
 }
@@ -93,10 +88,6 @@ function openLinkTarget(store: HostStore, target: LinkTarget, open: (href: Href)
   }
 
   open({ pathname: target.path, params: target.params });
-}
-
-function single(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
 }
 
 const styles = css.create({

@@ -9,7 +9,7 @@ import { describeHostError } from "../computers/connection.ts";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { queuedStartCopy } from "../computers/host-status.ts";
 import { workspacesRecord } from "../store/records.ts";
-import { glyphs, layout, space, textStyles, useTheme } from "../ui/theme.ts";
+import { useTheme, space, iconSizes, textStyles } from "../ui/theme.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { Loader } from "../ui/loader.tsx";
 import {
@@ -106,7 +106,7 @@ export function WaitingStartStrip({ starts }: { starts: readonly WaitingStart[] 
         <html.div key={start.session} style={styles.start}>
           <html.p style={[textStyles.meta, styles.line]}>{`\u201C${start.preview}\u201D`}</html.p>
           <html.div style={styles.status} role="status">
-            {connected ? <Loader size={glyphs.status} color={theme.secondaryLabel} /> : null}
+            {connected ? <Loader size={iconSizes.status} color={theme.secondaryLabel} /> : null}
             <html.span style={textStyles.meta}>
               {connected ? "Starting chat\u2026" : queuedStartCopy(host.name)}
             </html.span>
@@ -119,12 +119,12 @@ export function WaitingStartStrip({ starts }: { starts: readonly WaitingStart[] 
 
 const styles = css.create({
   strip: { display: "flex", flexDirection: "column", gap: space.control },
-  start: { display: "flex", flexDirection: "column", gap: space.hairline },
+  start: { display: "flex", flexDirection: "column", gap: space.tight },
   line: { margin: 0, textAlign: "start" },
   status: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: layout.glyphLabelGap,
+    gap: space.glyphLabel,
   },
 });

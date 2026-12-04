@@ -15,7 +15,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import type { RecentPhoto } from "../media/recent-photos.ts";
 import { GlassSurface } from "../ui/glass.tsx";
 import { Glyph } from "../ui/glyph.tsx";
-import { layout, useTheme } from "../ui/theme.ts";
+import { useTheme, sizes } from "../ui/theme.ts";
 import { STRIP, slotOrigin } from "./composer-geometry.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
 import { HOLD_MENU, HOLD_MOTION, spreadPeak, tileCenterX, trayMetrics } from "./hold-menu.ts";
@@ -63,8 +63,8 @@ export function PhotoHoldMenu({
   const buttonStyle = useAnimatedStyle(() => ({
     opacity: open.get() > HOLD_MENU.settled ? 1 : 0,
     transform: [
-      { translateX: anchorX.get() - layout.target / 2 },
-      { translateY: anchorY.get() - layout.target / 2 },
+      { translateX: anchorX.get() - sizes.target / 2 },
+      { translateY: anchorY.get() - sizes.target / 2 },
     ],
   }));
 

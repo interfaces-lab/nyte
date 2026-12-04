@@ -21,21 +21,20 @@ export function SubagentBar({
   return (
     <View style={{ paddingBottom: insets.bottom }}>
       <Bar>
-        <html.span style={[textStyles.content, textTones.secondary, styles.note]}>
+        <html.span style={[textStyles.content, textTones.secondaryLabel, styles.note]}>
           Runs on its own
         </html.span>
         {running ? (
           <Button
             label={stopping ? "Stopping…" : "Stop"}
             variant="secondary"
-            size="card"
-            fit
+            size="small"
             destructive
             busy={stopping}
             onPress={onStop}
           />
         ) : null}
-        <Button label="Open Parent" size="card" fit onPress={onOpenParent} />
+        <Button label="Open Parent" size="small" onPress={onOpenParent} />
       </Bar>
     </View>
   );

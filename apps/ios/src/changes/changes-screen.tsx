@@ -16,27 +16,26 @@ import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { useRemoteChat } from "../chat/remote-chat.ts";
 import { Button } from "../ui/button.tsx";
-import { EmptyState } from "../ui/empty-state.tsx";
-import { Gutter } from "../ui/layout.tsx";
+import { Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { navigationMenuAction } from "../ui/navigation-menu.tsx";
-import { Lane } from "../ui/row.tsx";
+import { pushMenuAction } from "../ui/navigation-menu.tsx";
 import { toast } from "../ui/toast.tsx";
+import { Unavailable } from "../ui/unavailable.tsx";
 import { useOpenOnMac } from "../remote/open-on-mac.tsx";
-import {
-  diffLayout,
-  glyphs,
-  layout,
-  space,
-  textStyles,
-  textTones,
-  tokens,
-  useTheme,
-} from "../ui/theme.ts";
+import { tokens, useTheme, space, sizes, iconSizes, textStyles, textTones } from "../ui/theme.ts";
 import { FileRow } from "./file-row.tsx";
 import type { FileChoice } from "./file-row.tsx";
 import { canQuickLook, quickLookHostFile } from "./quick-look.ts";
 import { changedFiles } from "./turn-changes.ts";
+
+const DIFF_LINE_NUMBER = 36;
+
+const diffLayout = {
+  lineNumber: DIFF_LINE_NUMBER,
+  sign: sizes.textColumn - DIFF_LINE_NUMBER,
+  hunkGap: space.control,
+  sectionTop: 14,
+} as const;
 
 type Source = "agent" | "mac" | "uncommitted";
 
@@ -369,7 +368,7 @@ export function ChangesScreen({
     <>
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More">
-          {navigationMenuAction({
+          {pushMenuAction({
             href: `/review/${sessionId}`,
             icon: "checklist",
             children: "Review Changes",
@@ -397,11 +396,13 @@ export function ChangesScreen({
             {body.kind === "loading" ? (
               <Reading host={host} />
             ) : body.kind === "failed" ? (
-              <EmptyState title="Couldn’t load changes" description={body.message}>
-                <Button label="Retry" variant="secondary" size="compact" onPress={body.retry} />
-              </EmptyState>
+              <Unavailable
+                title="Couldn’t load changes"
+                description={body.message}
+                actions={[{ label: "Retry", onPress: body.retry }]}
+              />
             ) : (
-              <EmptyState title="No changes" description={body.description} />
+              <Unavailable title="No changes" description={body.description} />
             )}
           </html.div>
         </ScrollView>
@@ -420,7 +421,7 @@ function ChangesHeader({
   onSource: (source: Source) => void;
 }) {
   return (
-    <Gutter>
+    <Inset>
       <html.div style={styles.header}>
         <html.h1 style={[textStyles.sheetTitle, styles.flat]}>Changed Files</html.h1>
         <Host matchContents={{ vertical: true }}>
@@ -438,7 +439,7 @@ function ChangesHeader({
         </Host>
         <html.p style={[textStyles.meta, styles.flat]}>{caption}</html.p>
       </html.div>
-    </Gutter>
+    </Inset>
   );
 }
 
@@ -447,8 +448,8 @@ function Reading({ host }: { host: string }) {
 
   return (
     <html.div role="status" style={styles.reading}>
-      <Loader size={glyphs.status} color={theme.secondaryLabel} />
-      <html.span style={[textStyles.content, textTones.secondary]}>
+      <Loader size={iconSizes.status} color={theme.secondaryLabel} />
+      <html.span style={[textStyles.content, textTones.secondaryLabel]}>
         {`Reading changes from ${host}…`}
       </html.span>
     </html.div>
@@ -510,59 +511,57 @@ function DiffSections({
   const lastKey = sections.at(-1)?.key;
 
   return (
-    <Lane kind="list">
-      <SectionList<Line, FileSection>
-        sections={visibleSections}
-        contentInsetAdjustmentBehavior="automatic"
-        ListHeaderComponent={header}
-        keyExtractor={(item: Line, index: number) =>
-          item.kind === "hunk"
-            ? `hunk-${String(index)}-${item.text}`
-            : `${String(index)}-${item.kind}`
-        }
-        stickySectionHeadersEnabled
-        refreshControl={refresh === undefined ? undefined : <PullToRefresh refresh={refresh} />}
-        renderSectionHeader={({ section }) => {
-          const collapsed = readView(section) === "collapsed";
+    <SectionList<Line, FileSection>
+      sections={visibleSections}
+      contentInsetAdjustmentBehavior="automatic"
+      ListHeaderComponent={header}
+      keyExtractor={(item: Line, index: number) =>
+        item.kind === "hunk"
+          ? `hunk-${String(index)}-${item.text}`
+          : `${String(index)}-${item.kind}`
+      }
+      stickySectionHeadersEnabled
+      refreshControl={refresh === undefined ? undefined : <PullToRefresh refresh={refresh} />}
+      renderSectionHeader={({ section }) => {
+        const collapsed = readView(section) === "collapsed";
 
-          return (
-            <html.div style={styles.sticky}>
-              <FileRow
-                path={section.path}
-                status={section.status}
-                added={section.added}
-                removed={section.removed}
-                detail={section.detail}
-                expanded={!collapsed}
-                last={collapsed && section.key === lastKey}
-                choices={fileMenu.choices(section)}
-                busy={fileMenu.previewing === section.path}
-                onPress={() => onSetView(section.key, collapsed ? "head" : "collapsed")}
+        return (
+          <html.div style={styles.sticky}>
+            <FileRow
+              path={section.path}
+              status={section.status}
+              added={section.added}
+              removed={section.removed}
+              detail={section.detail}
+              expanded={!collapsed}
+              last={collapsed && section.key === lastKey}
+              choices={fileMenu.choices(section)}
+              busy={fileMenu.previewing === section.path}
+              onPress={() => onSetView(section.key, collapsed ? "head" : "collapsed")}
+            />
+          </html.div>
+        );
+      }}
+      renderSectionFooter={({ section }) => {
+        const hidden = section.lineCount - LINE_LIMIT;
+
+        if (readView(section) !== "head" || hidden <= 0) return null;
+
+        return (
+          <Inset align="center">
+            <html.div style={styles.more}>
+              <Button
+                label={`Show ${String(hidden)} more ${hidden === 1 ? "line" : "lines"}`}
+                variant="secondary"
+                size="regular"
+                onPress={() => onSetView(section.key, "whole")}
               />
             </html.div>
-          );
-        }}
-        renderSectionFooter={({ section }) => {
-          const hidden = section.lineCount - LINE_LIMIT;
-
-          if (readView(section) !== "head" || hidden <= 0) return null;
-
-          return (
-            <Gutter align="center">
-              <html.div style={styles.more}>
-                <Button
-                  label={`Show ${String(hidden)} more ${hidden === 1 ? "line" : "lines"}`}
-                  variant="secondary"
-                  size="compact"
-                  onPress={() => onSetView(section.key, "whole")}
-                />
-              </html.div>
-            </Gutter>
-          );
-        }}
-        renderItem={({ item }) => <DiffLine line={item} />}
-      />
-    </Lane>
+          </Inset>
+        );
+      }}
+      renderItem={({ item }) => <DiffLine line={item} />}
+    />
   );
 }
 
@@ -578,10 +577,10 @@ function DiffLine({ line }: { line: Line }) {
 
   const tone =
     line.kind === "added"
-      ? textTones.added
+      ? textTones.successInk
       : line.kind === "removed"
-        ? textTones.removed
-        : textTones.tertiary;
+        ? textTones.errorInk
+        : textTones.tertiaryLabel;
 
   return (
     <html.div
@@ -612,40 +611,38 @@ function UncommittedList({
   fileMenu: FileMenu;
 }) {
   return (
-    <Lane kind="list">
-      <SectionList<ChangedFile, UncommittedGroup>
-        sections={groups}
-        contentInsetAdjustmentBehavior="automatic"
-        ListHeaderComponent={header}
-        keyExtractor={(file: ChangedFile) => file.path}
-        stickySectionHeadersEnabled={false}
-        renderSectionHeader={({ section }) => (
-          <SectionHeader title={section.title} count={section.data.length} />
-        )}
-        renderItem={({ item, index, section }) => (
-          <FileRow
-            path={item.path}
-            status={item.status}
-            added={item.added}
-            removed={item.removed}
-            last={index === section.data.length - 1}
-            choices={fileMenu.choices(item)}
-            busy={fileMenu.previewing === item.path}
-          />
-        )}
-      />
-    </Lane>
+    <SectionList<ChangedFile, UncommittedGroup>
+      sections={groups}
+      contentInsetAdjustmentBehavior="automatic"
+      ListHeaderComponent={header}
+      keyExtractor={(file: ChangedFile) => file.path}
+      stickySectionHeadersEnabled={false}
+      renderSectionHeader={({ section }) => (
+        <SectionHeader title={section.title} count={section.data.length} />
+      )}
+      renderItem={({ item, index, section }) => (
+        <FileRow
+          path={item.path}
+          status={item.status}
+          added={item.added}
+          removed={item.removed}
+          last={index === section.data.length - 1}
+          choices={fileMenu.choices(item)}
+          busy={fileMenu.previewing === item.path}
+        />
+      )}
+    />
   );
 }
 
 function SectionHeader({ title, count }: { title: string; count: number }) {
   return (
-    <Gutter start="inset" end="inset">
+    <Inset start="sheet" end="sheet">
       <html.div style={styles.sectionHeader}>
         <html.span style={textStyles.meta}>{title}</html.span>
         <html.span style={textStyles.meta}>{String(count)}</html.span>
       </html.div>
-    </Gutter>
+    </Inset>
   );
 }
 
@@ -654,7 +651,7 @@ const styles = css.create({
     display: "flex",
     flexDirection: "column",
     gap: space.slot,
-    paddingTop: space.hairline,
+    paddingTop: space.tight,
     paddingBottom: space.slot,
   },
   flat: { margin: 0, textAlign: "start" },
@@ -669,7 +666,7 @@ const styles = css.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: layout.controlGap,
+    gap: space.control,
     paddingBlock: space.empty,
   },
   sticky: { backgroundColor: tokens.paper },
@@ -677,7 +674,7 @@ const styles = css.create({
   line: { display: "flex", flexDirection: "row", alignItems: "flex-start" },
   hunk: {
     columnGap: diffLayout.hunkGap,
-    paddingBlock: space.hairline,
+    paddingBlock: space.tight,
     backgroundColor: tokens.hunkHeader,
   },
   addedLine: { backgroundColor: tokens.addedLine },
@@ -692,6 +689,6 @@ const styles = css.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingTop: diffLayout.sectionTop,
-    paddingBottom: space.hairline,
+    paddingBottom: space.tight,
   },
 });

@@ -14,8 +14,8 @@ import type { RecentPhoto } from "../media/recent-photos.ts";
 import { GlassSurface } from "../ui/glass.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
-import { crossfade } from "../ui/motion.ts";
-import { layout, radii, useTheme } from "../ui/theme.ts";
+import { crossfadeTiming } from "../ui/motion.ts";
+import { useTheme, sizes, radii } from "../ui/theme.ts";
 import { COMPOSER, cardTop } from "./composer-geometry.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
 import { HOLD_MENU, HOLD_MOTION, findTile, trayMetrics } from "./hold-menu.ts";
@@ -124,7 +124,9 @@ export function AttachButton({
       if (finished === true && !isTouching.get()) scheduleOnRN(setMounted, false);
     };
 
-    open.set(reduced ? withTiming(0, crossfade, closed) : withSpring(0, HOLD_MOTION.close, closed));
+    open.set(
+      reduced ? withTiming(0, crossfadeTiming, closed) : withSpring(0, HOLD_MOTION.close, closed),
+    );
   };
 
   const holdGesture = Gesture.Pan()
@@ -144,7 +146,7 @@ export function AttachButton({
     })
     .onStart(() => {
       isOpen.set(true);
-      open.set(reduced ? withTiming(1, crossfade) : withSpring(1, HOLD_MOTION.open));
+      open.set(reduced ? withTiming(1, crossfadeTiming) : withSpring(1, HOLD_MOTION.open));
       scheduleOnRN(haptic, "medium");
     })
     .onUpdate((event) => {
@@ -161,7 +163,7 @@ export function AttachButton({
         dockingIndex.set(selected);
         dockSlot.set(slot);
         dockProgress.set(
-          withTiming(1, reduced ? crossfade : HOLD_MOTION.dock, () => {
+          withTiming(1, reduced ? crossfadeTiming : HOLD_MOTION.dock, () => {
             "worklet";
 
             scheduleOnRN(docked, pickToken.get());
@@ -237,11 +239,11 @@ export function AttachButton({
 }
 
 const frame = StyleSheet.create({
-  target: { width: layout.target, height: layout.target },
+  target: { width: sizes.target, height: sizes.target },
   icon: { alignItems: "center", justifyContent: "center" },
   muted: {
-    width: layout.target,
-    height: layout.target,
+    width: sizes.target,
+    height: sizes.target,
     borderRadius: radii.capsule,
     alignItems: "center",
     justifyContent: "center",

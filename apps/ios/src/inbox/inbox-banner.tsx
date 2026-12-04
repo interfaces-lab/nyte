@@ -1,13 +1,13 @@
 import { useEffect, useRef } from "react";
 import { AccessibilityInfo } from "react-native";
 import { css, html } from "react-strict-dom";
-import type { StatusCopy, StatusGlyph } from "../computers/host-status.ts";
+import type { StatusCopy, StatusIcon } from "../computers/host-status.ts";
 import { Button } from "../ui/button.tsx";
 import { Glyph } from "../ui/glyph.tsx";
-import { Gutter } from "../ui/layout.tsx";
+import { Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { Lane, Row } from "../ui/row.tsx";
-import { glyphs, layout, space, textStyles, useTheme } from "../ui/theme.ts";
+import { Row } from "../ui/row.tsx";
+import { useTheme, space, iconSizes, textStyles } from "../ui/theme.ts";
 import { updatedLabel } from "./sessions.ts";
 
 /**
@@ -52,48 +52,47 @@ export function InboxBanner({
 
   return (
     <html.div style={styles.banner}>
-      <Lane kind="status">
-        <Row
-          leading={<StatusMark glyph={copy.glyph} />}
-          title={<html.span style={textStyles.rowTitle}>{copy.title}</html.span>}
-          subtitle={
-            lines.length === 0 ? undefined : (
-              <html.div style={styles.lines}>
-                {lines.map((line) => (
-                  <html.span key={line} style={[textStyles.meta, styles.line]}>
-                    {line}
-                  </html.span>
-                ))}
-              </html.div>
-            )
-          }
-        />
-      </Lane>
+      <Row
+        lane="sheet"
+        leading={<StatusMark glyph={copy.glyph} />}
+        title={<html.span style={textStyles.rowTitle}>{copy.title}</html.span>}
+        subtitle={
+          lines.length === 0 ? undefined : (
+            <html.div style={styles.lines}>
+              {lines.map((line) => (
+                <html.span key={line} style={[textStyles.meta, styles.line]}>
+                  {line}
+                </html.span>
+              ))}
+            </html.div>
+          )
+        }
+      />
       {copy.action === undefined ? null : (
-        <Gutter start="inset">
+        <Inset start="sheet">
           <html.div style={styles.actions}>
             {copy.action === "retry" ? (
-              <Button label="Try Again" size="compact" variant="secondary" onPress={onRetry} />
+              <Button label="Try Again" size="regular" variant="secondary" onPress={onRetry} />
             ) : null}
-            <Button label="Edit Host" size="compact" variant="plain" onPress={onEdit} />
+            <Button label="Edit Host" size="regular" variant="plain" onPress={onEdit} />
           </html.div>
-        </Gutter>
+        </Inset>
       )}
     </html.div>
   );
 }
 
-function StatusMark({ glyph }: { glyph: StatusGlyph | undefined }) {
+function StatusMark({ glyph }: { glyph: StatusIcon | undefined }) {
   const theme = useTheme();
 
   switch (glyph) {
     case "progress":
-      return <Loader size={glyphs.status} color={theme.secondaryLabel} />;
+      return <Loader size={iconSizes.status} color={theme.secondaryLabel} />;
     case "offline":
       return <Glyph name="wifi.slash" size="status" tone="secondaryLabel" />;
     case "warning":
     case undefined:
-      return <Glyph name="exclamationmark.triangle.fill" size="status" tone="retrying" />;
+      return <Glyph name="exclamationmark.triangle.fill" size="status" tone="warningInk" />;
     default: {
       const exhaustive: never = glyph;
 
@@ -106,7 +105,7 @@ const styles = css.create({
   banner: {
     display: "flex",
     flexDirection: "column",
-    gap: space.hairline,
+    gap: space.tight,
     paddingBlock: space.control,
   },
   lines: { display: "flex", flexDirection: "column" },
@@ -116,6 +115,6 @@ const styles = css.create({
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: layout.controlGap,
+    gap: space.control,
   },
 });

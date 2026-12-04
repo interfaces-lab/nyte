@@ -5,10 +5,18 @@ import { ContextRow } from "../chat/context-row.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { Loader } from "../ui/loader.tsx";
-import { glyphs, layout, states, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import {
+  useTheme,
+  space,
+  sizes,
+  iconSizes,
+  opacities,
+  textStyles,
+  textTones,
+} from "../ui/theme.ts";
 import type { SessionTarget } from "./composer-target.ts";
 
-const STOP_SLOP = (layout.target - glyphs.status) / 2;
+const STOP_SLOP = (sizes.target - iconSizes.status) / 2;
 
 /**
  * The lines above the field that belong to a running chat: the head it answers on, and how a typed
@@ -68,7 +76,7 @@ export function ComposerControls({
           >
             {({ pressed }) =>
               session.stopping ? (
-                <Loader size={glyphs.status} color={theme.secondaryLabel} />
+                <Loader size={iconSizes.status} color={theme.secondaryLabel} />
               ) : (
                 <html.span style={[textStyles.meta, textTones.label, pressed && styles.pressed]}>
                   Stop
@@ -87,8 +95,8 @@ const styles = css.create({
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: layout.glyphLabelGap,
+    gap: space.glyphLabel,
   },
   text: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
-  pressed: { opacity: states.pressedOpacity },
+  pressed: { opacity: opacities.pressed },
 });

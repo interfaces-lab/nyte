@@ -1,25 +1,15 @@
 import { useLocalSearchParams } from "expo-router";
-import { css, html } from "react-strict-dom";
 import { ReviewScreen } from "../../changes/review-screen.tsx";
-import { EmptyState } from "../../ui/empty-state.tsx";
 import { parseSessionId } from "../../chat/view-helpers.ts";
+import { NotFound } from "../../ui/not-found.tsx";
+import { firstParam } from "../../ui/route-params.ts";
 
 export default function Review() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const rawId = Array.isArray(id) ? id[0] : id;
-  const parsed = parseSessionId(rawId);
+  const sessionId = parseSessionId(firstParam(useLocalSearchParams<{ id: string }>().id));
 
-  if (parsed === undefined) {
-    return (
-      <html.div style={styles.screen}>
-        <EmptyState title="Chat not found" description="This chat doesn’t exist." />
-      </html.div>
-    );
+  if (sessionId === undefined) {
+    return <NotFound title="Chat not found" description="This chat doesn’t exist." />;
   }
 
-  return <ReviewScreen sessionId={parsed} />;
+  return <ReviewScreen sessionId={sessionId} />;
 }
-
-const styles = css.create({
-  screen: { display: "flex", flexDirection: "column", justifyContent: "center", height: "100%" },
-});

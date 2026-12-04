@@ -12,7 +12,7 @@ import {
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import type { SFSymbol } from "expo-symbols";
-import { settingsTile, tileTints, useTheme } from "../ui/theme.ts";
+import { useTheme, settingsTile, tileTints } from "../ui/theme.ts";
 import type { Theme, TileTint } from "../ui/theme.ts";
 import type { Setting } from "./preferences.ts";
 

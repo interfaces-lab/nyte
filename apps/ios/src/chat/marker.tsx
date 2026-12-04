@@ -1,17 +1,18 @@
 import type { ReactNode } from "react";
 import { css, html } from "react-strict-dom";
-import { Gutter } from "../ui/layout.tsx";
-import { layout, rowHeights, space, textStyles, tokens } from "../ui/theme.ts";
+import { Inset } from "../ui/layout.tsx";
+import { tokens, space, sizes, textStyles } from "../ui/theme.ts";
+import { rowHeights } from "../ui/row.tsx";
 
 export function Marker({ children }: { children: ReactNode }) {
   return (
-    <Gutter start="inset" end="inset">
+    <Inset start="sheet" end="sheet">
       <html.div style={styles.marker}>
         <html.div style={styles.line} />
         <html.p style={[textStyles.meta, styles.text]}>{children}</html.p>
         <html.div style={styles.line} />
       </html.div>
-    </Gutter>
+    </Inset>
   );
 }
 
@@ -26,7 +27,7 @@ const styles = css.create({
   line: {
     flexGrow: 1,
     flexBasis: 0,
-    height: layout.hairline,
+    height: sizes.hairline,
     backgroundColor: tokens.divider,
   },
   text: { margin: 0, flexShrink: 1, textAlign: "center" },

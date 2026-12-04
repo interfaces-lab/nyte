@@ -8,7 +8,7 @@ import {
   withTiming,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { crossfade } from "../ui/motion.ts";
+import { crossfadeTiming } from "../ui/motion.ts";
 import { STRIP, slotOrigin } from "./composer-geometry.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
 
@@ -94,7 +94,7 @@ export function useAttachmentFlight(card: CardGeometry) {
 
     progress.set(
       reduced
-        ? withTiming(1, crossfade, arrived)
+        ? withTiming(1, crossfadeTiming, arrived)
         : withDelay(LIFT_MS, withTiming(1, TRAVEL, arrived)),
     );
   };

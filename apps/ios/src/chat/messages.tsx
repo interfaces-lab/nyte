@@ -10,24 +10,22 @@ import { sessionMark, toolStatus } from "@nyte-ai/plugin/client/presentation";
 import type { TaskState } from "@nyte-ai/plugin/client/presentation";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { hostUnavailableReason, queuedSendCopy } from "../computers/host-status.ts";
-import { Gutter } from "../ui/layout.tsx";
-import { Lane, Row } from "../ui/row.tsx";
-import { Glyph, StateGlyph } from "../ui/glyph.tsx";
-import type { State } from "../ui/glyph.tsx";
+import { Inset } from "../ui/layout.tsx";
+import { Row, rowHeights } from "../ui/row.tsx";
+import { Glyph } from "../ui/glyph.tsx";
+import { runStateTones, StatusGlyph } from "../ui/status-glyph.tsx";
+import type { RunState } from "../ui/status-glyph.tsx";
 import { Loader } from "../ui/loader.tsx";
 import {
-  cardParts,
-  glyphs,
-  layout,
-  radii,
-  rowHeights,
+  tokens,
+  useTheme,
   space,
-  states,
+  iconSizes,
+  radii,
+  cards,
+  opacities,
   textStyles,
   textTones,
-  tokens,
-  transcript,
-  useTheme,
 } from "../ui/theme.ts";
 import { runLine } from "./transcript-rows.ts";
 import type { ChatRow, RunTone, Sender, ToolActivity, UserDelivery } from "./transcript-rows.ts";
@@ -37,6 +35,7 @@ import { Markdown } from "./markdown.tsx";
 import { AssistantBlock, HumanBubble } from "./bubble.tsx";
 import { Marker } from "./marker.tsx";
 import { delegateName } from "./delegate-names.ts";
+import { transcript } from "./transcript-sizes.ts";
 
 type UserRow = Extract<ChatRow, { kind: "user" }>;
 
@@ -55,8 +54,6 @@ interface Choice {
 }
 
 const DAY = 24 * 60 * 60_000;
-
-const WIDE = /^\s*(?:```|~~~|\|.*\|\s*$)/mu;
 
 export function MessageRow({
   item,
@@ -141,7 +138,7 @@ function UserMessage({ item, queued }: { item: UserRow; queued: QueuedActions })
   ];
 
   return (
-    <Gutter start="column" align="end">
+    <Inset start="text" align="end">
       <html.div style={styles.human}>
         <Pressable
           accessible
@@ -162,7 +159,7 @@ function UserMessage({ item, queued }: { item: UserRow; queued: QueuedActions })
             {words.length === 0 ? null : (
               <HumanBubble pending={pending}>
                 {words.map((part, index) => (
-                  <html.p key={index} style={[textStyles.body, textTones.onSolid]}>
+                  <html.p key={index} style={[textStyles.body, textTones.inkOnSolid]}>
                     {part.kind === "text"
                       ? part.text
                       : part.kind === "skill"
@@ -178,7 +175,7 @@ function UserMessage({ item, queued }: { item: UserRow; queued: QueuedActions })
         </Pressable>
         <Delivery delivery={item.delivery} label={status} />
       </html.div>
-    </Gutter>
+    </Inset>
   );
 }
 
@@ -204,8 +201,8 @@ function Delivery({ delivery, label }: { delivery: UserDelivery; label: string |
   if (delivery.kind === "retrying") {
     return (
       <html.div role="alert" style={styles.delivery}>
-        <Glyph name="exclamationmark.circle.fill" size="chip" tone="failed" />
-        <html.span style={[textStyles.meta, textTones.error, styles.deliveryText]}>
+        <Glyph name="exclamationmark.circle.fill" size="chip" tone="errorInk" />
+        <html.span style={[textStyles.meta, textTones.errorInk, styles.deliveryText]}>
           {label}
         </html.span>
       </html.div>
@@ -217,7 +214,7 @@ function Delivery({ delivery, label }: { delivery: UserDelivery; label: string |
       {delivery.kind === "queued" ? (
         <Glyph name="clock" size="chevron" tone="secondaryLabel" />
       ) : (
-        <Loader size={glyphs.chevron} color={theme.secondaryLabel} />
+        <Loader size={iconSizes.chevron} color={theme.secondaryLabel} />
       )}
       <html.span style={[textStyles.meta, styles.deliveryText]}>{label}</html.span>
     </html.div>
@@ -314,11 +311,11 @@ function BlobImage({ blob, mime }: { blob: BlobId; mime: string }) {
 
 function Timestamp({ at, now }: { at: number; now: number }) {
   return (
-    <Gutter align="center">
+    <Inset align="center">
       <html.div style={styles.timestamp}>
         <html.p style={[textStyles.meta, styles.timestampText]}>{timestamp(at, now)}</html.p>
       </html.div>
-    </Gutter>
+    </Inset>
   );
 }
 
@@ -351,11 +348,11 @@ function AssistantMessage({ item }: { item: Extract<ChatRow, { kind: "assistant"
   if (!/\S/u.test(item.text)) return null;
 
   return (
-    <Gutter end={WIDE.test(item.text) ? "gutter" : "answer"}>
+    <Inset>
       <AssistantBlock>
         <Markdown text={item.text} streaming={item.streaming} copyMessage />
       </AssistantBlock>
-    </Gutter>
+    </Inset>
   );
 }
 
@@ -387,21 +384,21 @@ function RelayedMessage({
   speaker: string;
 }) {
   return (
-    <Gutter end={WIDE.test(item.text) ? "gutter" : "answer"}>
+    <Inset>
       <AssistantBlock>
         <html.div style={styles.relayed}>
           <html.span style={textStyles.meta}>{speaker}</html.span>
           {/\S/u.test(item.text) ? <Markdown text={item.text} copyMessage /> : null}
         </html.div>
       </AssistantBlock>
-    </Gutter>
+    </Inset>
   );
 }
 
 function subagentState(
   info: SessionInfo | undefined,
   tool: ToolActivity,
-): { state: State; label: string } {
+): { state: RunState; label: string } {
   if (info === undefined) {
     switch (toolStatus(tool).tone) {
       case "running":
@@ -445,17 +442,17 @@ function SubagentCard({
   const { state, label } = subagentState(info, item.tool);
 
   return (
-    <Gutter end="answer">
+    <Inset end="screen">
       <Link href={`/chat/${item.child}`} asChild>
         <Pressable accessibilityRole="link" accessibilityLabel={`Open subagent ${name}, ${label}`}>
           {({ pressed }) => (
             <html.div style={[styles.card, pressed && styles.pressed]}>
-              <StateGlyph state={state} size="activity" />
+              <StatusGlyph status={state} size="activity" />
               <html.div style={styles.cardText}>
                 <html.span style={[textStyles.rowTitle, styles.clamp]}>{name}</html.span>
                 <html.span style={[textStyles.meta, styles.clamp]}>
                   {"Subagent · "}
-                  <html.span style={textTones[state]}>{label}</html.span>
+                  <html.span style={textTones[runStateTones[state]]}>{label}</html.span>
                 </html.span>
               </html.div>
               <Glyph name="chevron.right" size="chevron" tone="tertiaryLabel" />
@@ -463,7 +460,7 @@ function SubagentCard({
           )}
         </Pressable>
       </Link>
-    </Gutter>
+    </Inset>
   );
 }
 
@@ -472,7 +469,7 @@ function RunGlyph({ tone }: { tone: RunTone }) {
 
   if (tone === "stopped") return <Glyph name="stop.circle.fill" size="status" />;
 
-  return <StateGlyph state={tone} size="status" />;
+  return <StatusGlyph status={tone} size="status" />;
 }
 
 function RunStatus({
@@ -498,33 +495,32 @@ function RunStatus({
 
   return (
     <html.div aria-live={live ? "polite" : undefined}>
-      <Lane kind="status">
-        <Row
-          height="compact"
-          last
-          leading={<RunGlyph tone={line.tone} />}
-          label={opens ? `${spoken}. Show activity` : spoken}
-          onPress={opens ? () => onOpenActivity(item) : undefined}
-          title={
-            <html.div style={styles.runTitle}>
-              <html.div style={styles.runText}>
-                <html.span style={[textStyles.content, leadTones[line.tone], live && styles.clamp]}>
-                  {line.lead}
-                  {line.detail === undefined ? null : (
-                    <html.span
-                      style={line.tone === "needsYou" ? undefined : textTones.secondary}
-                    >{` · ${line.detail}`}</html.span>
-                  )}
-                </html.span>
-                {line.note === undefined ? null : (
-                  <html.span style={textStyles.meta}>{line.note}</html.span>
+      <Row
+        lane="sheet"
+        height="compact"
+        separator={false}
+        leading={<RunGlyph tone={line.tone} />}
+        accessibilityLabel={opens ? `${spoken}. Show activity` : spoken}
+        onPress={opens ? () => onOpenActivity(item) : undefined}
+        title={
+          <html.div style={styles.runTitle}>
+            <html.div style={styles.runText}>
+              <html.span style={[textStyles.content, leadTones[line.tone], live && styles.clamp]}>
+                {line.lead}
+                {line.detail === undefined ? null : (
+                  <html.span
+                    style={line.tone === "needsYou" ? undefined : textTones.secondaryLabel}
+                  >{` · ${line.detail}`}</html.span>
                 )}
-              </html.div>
-              {opens ? <Glyph name="chevron.right" size="chevron" /> : null}
+              </html.span>
+              {line.note === undefined ? null : (
+                <html.span style={textStyles.meta}>{line.note}</html.span>
+              )}
             </html.div>
-          }
-        />
-      </Lane>
+            {opens ? <Glyph name="chevron.right" size="chevron" /> : null}
+          </html.div>
+        }
+      />
     </html.div>
   );
 }
@@ -535,27 +531,26 @@ function Summary({ text }: { text: string }) {
 
   return (
     <html.div style={styles.summary}>
-      <Lane kind="status">
-        <Row
-          height="compact"
-          last
-          leading={<Glyph name="text.alignleft" size="status" />}
-          label={label}
-          onPress={() => setExpanded(!expanded)}
-          title={
-            <html.div style={styles.runTitle}>
-              <html.span style={[textStyles.content, styles.runText]}>{label}</html.span>
-              <Glyph name={expanded ? "chevron.up" : "chevron.down"} size="chevron" />
-            </html.div>
-          }
-        />
-      </Lane>
+      <Row
+        lane="sheet"
+        height="compact"
+        separator={false}
+        leading={<Glyph name="text.alignleft" size="status" />}
+        accessibilityLabel={label}
+        onPress={() => setExpanded(!expanded)}
+        title={
+          <html.div style={styles.runTitle}>
+            <html.span style={[textStyles.content, styles.runText]}>{label}</html.span>
+            <Glyph name={expanded ? "chevron.up" : "chevron.down"} size="chevron" />
+          </html.div>
+        }
+      />
       {expanded ? (
-        <Gutter end="answer">
+        <Inset end="screen">
           <AssistantBlock>
             <Markdown text={text} />
           </AssistantBlock>
-        </Gutter>
+        </Inset>
       ) : null}
     </html.div>
   );
@@ -567,7 +562,7 @@ const leadTones = css.create({
   done: { color: tokens.label },
   stopped: { color: tokens.label },
   needsYou: { color: tokens.needsYou },
-  failed: { color: tokens.failed },
+  failed: { color: tokens.errorInk },
 });
 
 const styles = css.create({
@@ -576,10 +571,10 @@ const styles = css.create({
     display: "flex",
     flexDirection: "column",
     alignItems: "flex-end",
-    gap: space.hairline,
+    gap: space.tight,
     maxWidth: "100%",
   },
-  relayed: { display: "flex", flexDirection: "column", gap: cardParts.headerGap },
+  relayed: { display: "flex", flexDirection: "column", gap: cards.headerGap },
   photo: {
     width: transcript.photo,
     height: transcript.photo,
@@ -590,7 +585,7 @@ const styles = css.create({
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: layout.glyphLabelGap,
+    gap: space.glyphLabel,
   },
   deliveryText: { flexShrink: 1, textAlign: "end" },
   timestamp: {
@@ -615,7 +610,7 @@ const styles = css.create({
     borderStyle: "solid",
     borderColor: tokens.divider,
   },
-  pressed: { opacity: states.pressedOpacity },
+  pressed: { opacity: opacities.pressed },
   cardText: {
     display: "flex",
     flexDirection: "column",

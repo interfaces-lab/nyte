@@ -1,38 +1,21 @@
 import type { SessionInfo } from "@nyte-ai/sdk";
 import { css, html } from "react-strict-dom";
-import Svg, { Path } from "react-native-svg";
 import { formatWholeDuration, mainHead, sessionMark } from "@nyte-ai/plugin/client/presentation";
-import {
-  SPINNER_DISC,
-  SPINNER_EARTHSHINE,
-  SPINNER_LIT_FRAMES,
-  SPINNER_SIZE,
-  SPINNER_STILL_FRAME,
-} from "@nyte-ai/ui/spinner-frames";
 import { hasRun, liveRun } from "../chat/view-helpers.ts";
-import { StateGlyph } from "../ui/glyph.tsx";
-import type { State } from "../ui/glyph.tsx";
-import { RowContent } from "../ui/list-parts.tsx";
 import { Row } from "../ui/row.tsx";
-import { glyphs, states, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import { runState, runStateTones, StatusGlyph } from "../ui/status-glyph.tsx";
+import type { RunState } from "../ui/status-glyph.tsx";
+import { textStyles, textTones } from "../ui/theme.ts";
 import { formatActivity, rowStatus } from "./sessions.ts";
 
 const UNTITLED = "New chat";
 
-export function sessionState(session: SessionInfo): State {
-  switch (sessionMark(session)) {
-    case "waiting":
-      return "needsYou";
-    case "retrying":
-      return "retrying";
-    case "working":
-    case "background":
-      return "working";
-    case "failed":
-      return "failed";
-    case "done":
-      return hasRun(session) ? "finished" : "neutral";
-  }
+const SUBTITLE_GAP = 2;
+
+export function sessionState(session: SessionInfo): RunState {
+  const mark = sessionMark(session);
+
+  return mark === "done" && !hasRun(session) ? "neutral" : runState(mark);
 }
 
 /**
@@ -54,7 +37,7 @@ export function SessionRow({
 }) {
   const live = sessionState(session);
   const stopped = seenAt !== undefined && (live === "working" || live === "retrying");
-  const state = stopped ? "neutral" : live;
+  const state = stopped ? "stale" : live;
   const status = stopped ? `Last seen ${rowStatus(session).toLowerCase()}` : rowStatus(session);
   const detail = stopped ? seenDetail(seenAt, now) : statusDetail(session, state, now);
   const titled = session.name !== null && session.name !== "";
@@ -63,30 +46,29 @@ export function SessionRow({
   return (
     <Row
       {...(open ? { href: `/chat/${session.id}` } : {})}
-      label={`${titled ? session.name : UNTITLED}, ${heard}`}
+      accessibilityLabel={`${titled ? session.name : UNTITLED}, ${heard}`}
       height="tall"
-      last={last}
-      leading={stopped ? <StillMoon state={live} /> : <StateGlyph state={state} />}
+      separator={!last}
+      leading={<StatusGlyph status={state} />}
       title={
-        <html.span style={[textStyles.rowTitle, !titled && textTones.secondary, styles.title]}>
+        <html.span style={[textStyles.rowTitle, !titled && textTones.secondaryLabel, styles.title]}>
           {titled ? session.name : UNTITLED}
         </html.span>
       }
       subtitle={
-        <RowContent>
-          <html.span style={textTones[state]}>{status}</html.span>
+        <html.span style={[textStyles.content, textTones.secondaryLabel, styles.subtitle]}>
+          <html.span style={textTones[runStateTones[state]]}>{status}</html.span>
           {detail === undefined ? null : ` \u00B7 ${detail}`}
-        </RowContent>
+        </html.span>
       }
       meta={
         <html.span style={textStyles.meta}>{formatActivity(session.lastActivityAt, now)}</html.span>
       }
-      metaAlign="title"
     />
   );
 }
 
-function statusDetail(session: SessionInfo, state: State, now: number): string | undefined {
+function statusDetail(session: SessionInfo, state: RunState, now: number): string | undefined {
   if (state === "neutral") return "No messages yet";
   const execution = mainHead(session)?.execution;
 
@@ -111,25 +93,7 @@ function seenDetail(seenAt: number, now: number): string | undefined {
   return ago === "Now" ? undefined : ago;
 }
 
-function StillMoon({ state }: { state: "working" | "retrying" }) {
-  const theme = useTheme();
-
-  return (
-    <Svg
-      width={glyphs.row}
-      height={glyphs.row}
-      viewBox={`0 0 ${String(SPINNER_SIZE)} ${String(SPINNER_SIZE)}`}
-      fill={theme[state]}
-      opacity={states.disabledOpacity}
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-    >
-      <Path d={SPINNER_DISC} opacity={SPINNER_EARTHSHINE} />
-      <Path d={SPINNER_LIT_FRAMES[SPINNER_STILL_FRAME]} />
-    </Svg>
-  );
-}
-
 const styles = css.create({
   title: { lineClamp: 1, textAlign: "start" },
+  subtitle: { paddingTop: SUBTITLE_GAP, lineClamp: 1, textAlign: "start" },
 });

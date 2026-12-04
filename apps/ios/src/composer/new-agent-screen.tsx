@@ -7,10 +7,10 @@ import { Button, HStack, Image, Menu, Text } from "@expo/ui/swift-ui";
 import { buttonStyle, font, foregroundStyle, frame } from "@expo/ui/swift-ui/modifiers";
 import { css, html } from "react-strict-dom";
 import { useHost } from "../computers/host-context.tsx";
-import { EmptyState } from "../ui/empty-state.tsx";
+import { Unavailable } from "../ui/unavailable.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
-import { Gutter } from "../ui/layout.tsx";
-import { glyphs, layout, space, textStyles, textTones, tokens, useTheme } from "../ui/theme.ts";
+import { Inset } from "../ui/layout.tsx";
+import { tokens, useTheme, space, sizes, iconSizes, textStyles, textTones } from "../ui/theme.ts";
 import { Composer } from "./composer.tsx";
 import { workspaceMenu } from "./workspace-menu.ts";
 import type { WorkspaceMenu } from "./workspace-menu.ts";
@@ -26,7 +26,7 @@ export function NewAgentScreen() {
   return (
     <html.div style={styles.screen}>
       <View style={{ flex: 1, paddingTop: headerHeight }}>
-        <EmptyState
+        <Unavailable
           title={`New agent on ${host.name}`}
           description="Choose a project, then describe the task."
           systemImage="bubble.left.and.text.bubble.right.fill"
@@ -47,11 +47,11 @@ function ProjectPicker({ menu }: { menu: WorkspaceMenu }) {
 
   if (menu.kind === "failed") {
     return (
-      <Gutter start="inset" end="inset">
-        <html.p role="alert" style={[textStyles.meta, textTones.error, styles.picker]}>
+      <Inset start="sheet" end="sheet">
+        <html.p role="alert" style={[textStyles.meta, textTones.errorInk, styles.picker]}>
           {menu.message}
         </html.p>
-      </Gutter>
+      </Inset>
     );
   }
 
@@ -60,15 +60,15 @@ function ProjectPicker({ menu }: { menu: WorkspaceMenu }) {
   const chosen = menu.label !== undefined;
 
   return (
-    <Gutter start="inset" end="inset" align="start">
+    <Inset start="sheet" end="sheet" align="start">
       <html.div style={styles.picker}>
-        <Host matchContents style={{ height: layout.target }}>
+        <Host matchContents style={{ height: sizes.target }}>
           <Menu
             label={
-              <HStack spacing={layout.controlGap}>
+              <HStack spacing={space.control}>
                 <Image
                   systemName="folder.fill"
-                  size={glyphs.status}
+                  size={iconSizes.status}
                   modifiers={[foregroundStyle(theme.link)]}
                 />
                 <Text
@@ -81,12 +81,12 @@ function ProjectPicker({ menu }: { menu: WorkspaceMenu }) {
                 </Text>
                 <Image
                   systemName="chevron.down"
-                  size={glyphs.chevron}
+                  size={iconSizes.chevron}
                   modifiers={[foregroundStyle(chosen ? theme.secondaryLabel : theme.link)]}
                 />
               </HStack>
             }
-            modifiers={[buttonStyle("plain"), frame({ minHeight: layout.target })]}
+            modifiers={[buttonStyle("plain"), frame({ minHeight: sizes.target })]}
           >
             {menu.choices.map((choice) => (
               <Button
@@ -99,7 +99,7 @@ function ProjectPicker({ menu }: { menu: WorkspaceMenu }) {
           </Menu>
         </Host>
       </html.div>
-    </Gutter>
+    </Inset>
   );
 }
 

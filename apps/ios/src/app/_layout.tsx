@@ -19,9 +19,9 @@ import type { ActiveHostState, HostRuntime } from "../computers/host-runtime.ts"
 import type { SavedHost } from "../computers/connection.ts";
 import { network } from "../computers/network.ts";
 import { useAppliedAppearance } from "../settings/preferences.ts";
-import { tokens, typeScale, useTheme } from "../ui/theme.ts";
+import { tokens, useTheme, typeScale } from "../ui/theme.ts";
 import { Toaster } from "../ui/toast.tsx";
-import { WaitingAlert } from "../ui/waiting-alert.tsx";
+import { WaitingAlert } from "../inbox/waiting-alert.tsx";
 import { DevelopmentMenu } from "../development/development-menu.ts";
 import { HostSurfaces } from "../activity/host-surfaces.tsx";
 

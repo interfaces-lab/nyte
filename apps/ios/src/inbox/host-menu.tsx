@@ -18,8 +18,8 @@ import type { SFSymbol } from "expo-symbols";
 import type { HostView } from "@nyte-ai/sdk";
 import type { HostClient } from "@nyte-ai/sdk/client";
 import type { SavedHost } from "../computers/connection.ts";
-import type { StatusGlyph } from "../computers/host-status.ts";
-import { layout, textStyles, useTheme } from "../ui/theme.ts";
+import type { StatusIcon } from "../computers/host-status.ts";
+import { useTheme, space, sizes, textStyles } from "../ui/theme.ts";
 
 const COMPUTER: SFSymbol = "desktopcomputer";
 
@@ -54,7 +54,7 @@ export function HostMenu({
   hosts: readonly SavedHost[];
   client: HostClient;
   /** The host status's glyph while it shows; a dial in progress keeps the computer glyph. */
-  glyph: StatusGlyph | undefined;
+  glyph: StatusIcon | undefined;
   switchTo: (host: SavedHost) => Promise<void>;
   onScan: () => void;
   onAdd: () => void;
@@ -62,7 +62,7 @@ export function HostMenu({
   const theme = useTheme();
   const machine = useHostSymbol(host, client);
   const { fontScale } = useWindowDimensions();
-  const glyphWidth = layout.slot * fontScale;
+  const glyphWidth = sizes.glyphSlot * fontScale;
   const warning = glyph === "offline" || glyph === "warning" ? glyph : undefined;
   const symbol = warning === undefined ? machine : WARNINGS[warning];
   const spoken = warning === undefined ? "" : SPOKEN[warning];
@@ -77,9 +77,9 @@ export function HostMenu({
         <Menu
           label={
             <HStack
-              spacing={layout.glyphLabelGap}
+              spacing={space.glyphLabel}
               modifiers={[
-                padding({ leading: layout.chipStart, trailing: layout.chipEnd }),
+                padding({ leading: sizes.chipPadding, trailing: space.gutter }),
                 frame({ maxWidth: Infinity, maxHeight: Infinity, alignment: "leading" }),
                 contentShape(shapes.rectangle()),
               ]}
@@ -88,7 +88,7 @@ export function HostMenu({
                 systemName={symbol}
                 modifiers={[
                   font(chipFont),
-                  foregroundStyle(warning === undefined ? theme.label : theme.retrying),
+                  foregroundStyle(warning === undefined ? theme.label : theme.warningInk),
                   frame({ width: glyphWidth }),
                 ]}
               />
@@ -165,11 +165,11 @@ const styles = css.create({
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: layout.glyphLabelGap,
-    height: layout.target,
-    maxWidth: layout.chipMaxWidth,
-    paddingInlineStart: layout.chipStart,
-    paddingInlineEnd: layout.chipEnd,
+    gap: space.glyphLabel,
+    height: sizes.target,
+    maxWidth: sizes.chipMaxWidth,
+    paddingInlineStart: sizes.chipPadding,
+    paddingInlineEnd: space.gutter,
   },
   glyph: (width: number) => ({ width, flexShrink: 0 }),
   measure: { flexShrink: 1, minWidth: 0, lineClamp: 1, opacity: 0 },

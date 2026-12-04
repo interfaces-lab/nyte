@@ -72,11 +72,9 @@ export function openOnMacMenuAction(mac: OpenOnMac | undefined, input: () => Jso
 export function OpenOnMacButton({
   action,
   input,
-  scheme,
 }: {
   action: MacAction;
   input: () => Json | Promise<Json>;
-  scheme?: "dark";
 }) {
   const mac = useOpenOnMac(action);
 
@@ -89,7 +87,6 @@ export function OpenOnMacButton({
         label={`Open on ${mac.name}`}
         systemImage="laptopcomputer"
         iconOnly
-        scheme={scheme}
         onPress={() => mac.open(input)}
       />
     </>

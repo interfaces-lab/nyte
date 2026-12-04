@@ -4,8 +4,9 @@ import { EnrichedMarkdownText } from "react-native-enriched-markdown";
 import { router } from "expo-router";
 import remend from "remend";
 import { setStringAsync } from "expo-clipboard";
-import { FILE_LINK, markdownStyle, typeScale, useTheme } from "../ui/theme.ts";
+import { useTheme, typeScale } from "../ui/theme.ts";
 import { useTranscriptFont } from "../settings/preferences.ts";
+import { FILE_LINK, markdownStyle } from "./markdown-style.ts";
 import { toast } from "../ui/toast.tsx";
 import { parseSessionId } from "./view-helpers.ts";
 

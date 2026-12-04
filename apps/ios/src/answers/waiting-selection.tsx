@@ -8,19 +8,19 @@ import { SymbolView } from "expo-symbols";
 import type { OpenQuestion } from "../chat/view-helpers.ts";
 import { Button } from "../ui/button.tsx";
 import { haptic } from "../ui/haptics.ts";
-import { Gutter } from "../ui/layout.tsx";
+import { Inset } from "../ui/layout.tsx";
 import {
-  cardParts,
-  glyphs,
-  layout,
-  radii,
+  tokens,
+  useTheme,
   space,
-  states,
+  sizes,
+  iconSizes,
+  radii,
+  cards,
+  opacities,
+  typeScale,
   textStyles,
   textTones,
-  tokens,
-  typeScale,
-  useTheme,
 } from "../ui/theme.ts";
 
 interface WaitingSelectionProps {
@@ -147,7 +147,7 @@ function SelectionForm({ question, origin, onReply }: WaitingSelectionProps): Re
   };
 
   return (
-    <Gutter end="answer">
+    <Inset end="screen">
       <html.div aria-labelledby={titleId} style={styles.card}>
         <html.div style={styles.heading}>
           <html.div style={styles.asker}>
@@ -212,7 +212,7 @@ function SelectionForm({ question, origin, onReply }: WaitingSelectionProps): Re
                 {chosen ? (
                   <SymbolView
                     name="checkmark.circle.fill"
-                    size={glyphs.status}
+                    size={iconSizes.status}
                     tintColor={theme.strongAction}
                   />
                 ) : null}
@@ -245,10 +245,10 @@ function SelectionForm({ question, origin, onReply }: WaitingSelectionProps): Re
               fontWeight: "400",
               color: theme.label,
               backgroundColor: theme.groupedCard,
-              minHeight: layout.target,
-              paddingVertical: cardParts.insetBlock,
-              paddingHorizontal: cardParts.optionInline,
-              borderRadius: cardParts.optionRadius,
+              minHeight: sizes.target,
+              paddingVertical: cards.insetBlock,
+              paddingHorizontal: cards.optionInline,
+              borderRadius: cards.optionRadius,
               borderCurve: "continuous",
             }}
           />
@@ -258,8 +258,7 @@ function SelectionForm({ question, origin, onReply }: WaitingSelectionProps): Re
             <Button
               label="Back"
               variant="secondary"
-              size="card"
-              fit
+              size="small"
               disabled={blocked}
               onPress={() => setIndex(index - 1)}
             />
@@ -268,8 +267,7 @@ function SelectionForm({ question, origin, onReply }: WaitingSelectionProps): Re
             label={
               answerState.kind === "sending" ? "Sending answers…" : last ? "Submit Answer" : "Next"
             }
-            size="card"
-            fit
+            size="small"
             busy={answerState.kind === "sending"}
             disabled={blocked && answerState.kind !== "sending"}
             onPress={advance}
@@ -284,12 +282,12 @@ function SelectionForm({ question, origin, onReply }: WaitingSelectionProps): Re
             These questions are no longer waiting.
           </html.p>
         ) : answerState.kind === "failed" ? (
-          <html.p role="alert" style={[textStyles.meta, textTones.error, styles.flush]}>
+          <html.p role="alert" style={[textStyles.meta, textTones.errorInk, styles.flush]}>
             {answerState.message}
           </html.p>
         ) : null}
       </html.div>
-    </Gutter>
+    </Inset>
   );
 }
 
@@ -303,12 +301,12 @@ const styles = css.create({
     borderCurve: "continuous",
     backgroundColor: tokens.opaqueCard,
   },
-  heading: { display: "flex", flexDirection: "column", gap: cardParts.headerGap },
+  heading: { display: "flex", flexDirection: "column", gap: cards.headerGap },
   asker: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: layout.controlGap,
+    gap: space.control,
   },
   grow: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
   flush: { margin: 0 },
@@ -318,16 +316,16 @@ const styles = css.create({
     flexDirection: "row",
     alignItems: "center",
     gap: space.slot,
-    minHeight: layout.target,
-    paddingBlock: cardParts.insetBlock - cardParts.selectedRing,
-    paddingInline: cardParts.optionInline - cardParts.selectedRing,
-    borderWidth: cardParts.selectedRing,
+    minHeight: sizes.target,
+    paddingBlock: cards.insetBlock - cards.selectedRing,
+    paddingInline: cards.optionInline - cards.selectedRing,
+    borderWidth: cards.selectedRing,
     borderStyle: "solid",
     borderColor: "transparent",
-    borderRadius: cardParts.optionRadius,
+    borderRadius: cards.optionRadius,
     borderCurve: "continuous",
     backgroundColor: tokens.groupedCard,
-    opacity: { default: 1, ":active": states.pressedOpacity },
+    opacity: { default: 1, ":active": opacities.pressed },
   },
   chosen: { borderColor: tokens.strongAction },
   choiceText: {
@@ -342,7 +340,7 @@ const styles = css.create({
     display: "flex",
     flexDirection: "row",
     justifyContent: "flex-end",
-    gap: layout.controlGap,
+    gap: space.control,
   },
-  disabled: { opacity: states.disabledOpacity },
+  disabled: { opacity: opacities.disabled },
 });

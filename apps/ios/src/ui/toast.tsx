@@ -1,52 +1,27 @@
 import { useSyncExternalStore } from "react";
-import { useMountEffect } from "./use-mount-effect.ts";
-import { AccessibilityInfo, View } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import Animated, {
-  runOnJS,
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withSpring,
-  withTiming,
-} from "react-native-reanimated";
-import type { SharedValue } from "react-native-reanimated";
+import { AccessibilityInfo, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { SymbolView } from "expo-symbols";
-import { css, html } from "react-strict-dom";
-import { crossfade } from "./motion.ts";
-import { glyphs, layout, radii, textStyles, tokens, useTheme } from "./theme.ts";
+import { Glyph } from "./glyph.tsx";
+import { NoticeCard } from "./notice-card.tsx";
+import { sizes, space } from "./theme.ts";
 
-interface ToastItem {
+interface Toast {
   id: number;
   title: string;
   body?: string;
-  leaving?: boolean;
 }
 
 const VISIBLE_LIMIT = 3;
 
-const DURATION_MS = 4000;
-
-const ENTER_OFFSET = 20;
-
-const EXIT_MS = 180;
-
-const DISMISS_TRANSLATION = 40;
-
-const DISMISS_VELOCITY = 400;
-
-const CARD_HEIGHT = 56;
-
-const CARD_BLOCK = 6;
+const SHOWN_MS = 4000;
 
 const STACK_GAP = 10;
 
-const COMPOSER_CLEARANCE = layout.target + layout.controlGap * 3;
+const COMPOSER_CLEARANCE = sizes.target + space.control * 3;
 
-let items: ToastItem[] = [];
+let toasts: Toast[] = [];
 
-let counter = 0;
+let lastId = 0;
 
 const listeners = new Set<() => void>();
 
@@ -54,26 +29,20 @@ function emit() {
   for (const listener of listeners) listener();
 }
 
-function dismiss(id: number) {
-  items = items.map((item) => (item.id === id ? { ...item, leaving: true } : item));
-  emit();
-}
-
 function remove(id: number) {
-  items = items.filter((item) => item.id !== id);
+  toasts = toasts.filter((shown) => shown.id !== id);
   emit();
 }
 
-function push(title: string, body?: string) {
-  items = [{ id: ++counter, title, body }, ...items.filter((item) => !item.leaving)].slice(
-    0,
-    VISIBLE_LIMIT,
-  );
+function showError(title: string, body?: string) {
+  lastId += 1;
+  toasts = [{ id: lastId, title, body }, ...toasts].slice(0, VISIBLE_LIMIT);
   AccessibilityInfo.announceForAccessibility(body === undefined ? title : `${title}. ${body}`);
   emit();
 }
 
-export const toast = { error: push };
+/** Shows a failure the person should know about but can't act on here, above the composer. */
+export const toast = { error: showError };
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -81,161 +50,40 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-function ToastCard({ item }: { item: ToastItem }) {
-  const theme = useTheme();
-  const reduceMotion = useReducedMotion();
-  const offset = useSharedValue(reduceMotion ? 0 : ENTER_OFFSET);
-  const opacity = useSharedValue(0);
-
-  useMountEffect(() => {
-    offset.set(withSpring(0, { damping: 24, stiffness: 260, mass: 0.9 }));
-    opacity.set(withTiming(1, { ...crossfade, duration: 160 }));
-    const timer = setTimeout(() => dismiss(item.id), DURATION_MS);
-
-    return () => clearTimeout(timer);
-  });
-
-  const gesture = Gesture.Race(
-    Gesture.Pan()
-      .activeOffsetY([-8, 8])
-      .onUpdate((event) => {
-        offset.set(event.translationY > 0 ? event.translationY : event.translationY * 0.15);
-      })
-      .onEnd((event) => {
-        if (event.translationY > DISMISS_TRANSLATION || event.velocityY > DISMISS_VELOCITY) {
-          runOnJS(dismiss)(item.id);
-        } else {
-          offset.set(
-            reduceMotion
-              ? withTiming(0, { duration: 120 })
-              : withSpring(0, { damping: 24, stiffness: 260, mass: 0.9 }),
-          );
-        }
-      }),
-    Gesture.Tap().onEnd(() => runOnJS(dismiss)(item.id)),
-  );
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ translateY: offset.value }],
-  }));
-
-  return (
-    <GestureDetector gesture={gesture}>
-      <Animated.View style={animatedStyle}>
-        {item.leaving === true ? (
-          <ToastExit id={item.id} offset={offset} opacity={opacity} reduceMotion={reduceMotion} />
-        ) : null}
-        <html.div role="alert" style={styles.card}>
-          <SymbolView
-            name="exclamationmark.circle.fill"
-            size={glyphs.row}
-            tintColor={theme.failed}
-          />
-          <html.div style={styles.text}>
-            <html.span style={[textStyles.content, styles.start]}>{item.title}</html.span>
-            {item.body === undefined ? null : (
-              <html.p style={[textStyles.meta, styles.body]}>{item.body}</html.p>
-            )}
-          </html.div>
-          <html.button
-            aria-label={`Dismiss ${item.title}`}
-            onClick={() => dismiss(item.id)}
-            style={styles.dismiss}
-          >
-            <SymbolView
-              name="xmark"
-              size={glyphs.chip}
-              weight="semibold"
-              tintColor={theme.secondaryLabel}
-            />
-          </html.button>
-        </html.div>
-      </Animated.View>
-    </GestureDetector>
-  );
-}
-
-function ToastExit(props: {
-  id: number;
-  offset: SharedValue<number>;
-  opacity: SharedValue<number>;
-  reduceMotion: boolean;
-}) {
-  useMountEffect(() => {
-    const id = props.id;
-
-    props.opacity.set(
-      withTiming(0, { ...crossfade, duration: EXIT_MS }, () => runOnJS(remove)(id)),
-    );
-
-    if (!props.reduceMotion) props.offset.set(withTiming(ENTER_OFFSET / 2, { duration: EXIT_MS }));
-  });
-
-  return null;
-}
-
+/** Draws the toasts. Mount it once, above the navigation stack. */
 export function Toaster() {
   const insets = useSafeAreaInsets();
-  const toasts = useSyncExternalStore(subscribe, () => items);
+  const shown = useSyncExternalStore(subscribe, () => toasts);
 
-  if (toasts.length === 0) return null;
+  if (shown.length === 0) return null;
 
   return (
     <View
       pointerEvents="box-none"
-      style={[hostStyles.host, { bottom: insets.bottom + COMPOSER_CLEARANCE }]}
+      style={[stack.host, { bottom: insets.bottom + COMPOSER_CLEARANCE }]}
     >
-      {toasts.map((item) => (
-        <ToastCard key={item.id} item={item} />
+      {shown.map((item) => (
+        <NoticeCard
+          key={item.id}
+          edge="bottom"
+          leading={<Glyph name="exclamationmark.circle.fill" tone="errorInk" />}
+          title={item.title}
+          body={item.body}
+          shownFor={SHOWN_MS}
+          onDismissed={() => remove(item.id)}
+        />
       ))}
     </View>
   );
 }
 
-const hostStyles = {
+const stack = StyleSheet.create({
   host: {
     position: "absolute",
-    left: layout.gutter,
-    right: layout.gutter,
+    left: space.gutter,
+    right: space.gutter,
     gap: STACK_GAP,
     flexDirection: "column",
     zIndex: 10,
   },
-} as const;
-
-const styles = css.create({
-  card: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: layout.slotGap,
-    paddingInlineStart: layout.gutter,
-    paddingInlineEnd: layout.controlGap,
-    paddingBlock: CARD_BLOCK,
-    minHeight: CARD_HEIGHT,
-    borderRadius: radii.bubble,
-    borderCurve: "continuous",
-    backgroundColor: tokens.elevated,
-    boxShadow: tokens.elevatedShadow,
-  },
-  dismiss: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-    width: layout.target,
-    height: layout.target,
-    backgroundColor: "transparent",
-    borderWidth: 0,
-  },
-  text: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    flexShrink: 1,
-    minWidth: 0,
-  },
-  start: { textAlign: "start" },
-  body: { lineClamp: 2, textAlign: "start", margin: 0 },
 });

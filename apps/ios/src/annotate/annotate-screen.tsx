@@ -21,21 +21,22 @@ import { css, html } from "react-strict-dom";
 import { prepareImage } from "../media/attachments.ts";
 import { clearAnnotation, readAnnotation, writeAnnotation } from "../media/annotations.ts";
 import type { AnnotationMark, AnnotationPoint } from "../media/annotations.ts";
-import { TitleChip } from "../ui/chip.tsx";
+import { DarkScheme } from "../ui/dark-scheme.tsx";
+import { LegacyFloatingTitle } from "../ui/legacy-floating-title.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
-import { Bar, Gutter } from "../ui/layout.tsx";
+import { Bar, Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import {
-  glyphs,
-  layout,
-  radii,
+  themes,
   space,
-  states,
+  sizes,
+  iconSizes,
+  radii,
+  opacities,
+  typeScale,
   textStyles,
   textTones,
-  themes,
-  typeScale,
 } from "../ui/theme.ts";
 
 const STROKE_COLORS = [
@@ -95,8 +96,8 @@ function toSpot(x: number, y: number, size: Canvas): Spot {
 }
 
 function fitPhoto(area: Canvas, aspect: number | null): Canvas {
-  const width = Math.max(0, area.width - layout.gutter * 2);
-  const height = Math.max(0, area.height - layout.gutter * 2);
+  const width = Math.max(0, area.width - space.gutter * 2);
+  const height = Math.max(0, area.height - space.gutter * 2);
 
   if (aspect === null || width === 0 || height === 0) return { width, height };
 
@@ -151,7 +152,7 @@ function createAnnotateResponder(deps: ResponderDeps) {
 
       const at = toSpot(event.nativeEvent.locationX, event.nativeEvent.locationY, size);
       let nearest: AnnotationPoint | undefined;
-      let distance = layout.target / 2;
+      let distance = sizes.target / 2;
       for (const point of points) {
         const delta = Math.hypot((point.x - at.x) * size.width, (point.y - at.y) * size.height);
         if (delta > distance) continue;
@@ -316,292 +317,288 @@ export function AnnotateScreen({ imageId, uri }: { imageId: string; uri: string 
   }
 
   return (
-    <View style={nativeStyles.screen}>
-      <StatusBar barStyle="light-content" />
-      <html.div style={styles.top(insets.top)}>
-        <Bar justify="between">
-          <html.div style={styles.group}>
-            <GlassButton
-              label="Cancel markup"
-              systemImage="xmark"
-              iconOnly
-              scheme="dark"
-              busy={saving}
-              onPress={discard}
-            />
-            <TitleChip title="Markup" glass scheme="dark" />
-          </html.div>
-          <html.div style={styles.group}>
-            <GlassButton
-              label="Undo last mark"
-              systemImage="arrow.uturn.backward"
-              iconOnly
-              scheme="dark"
-              disabled={!hasMarks}
-              busy={saving}
-              onPress={undo}
-            />
-            <GlassButton
-              label="Clear marks"
-              systemImage="trash"
-              iconOnly
-              scheme="dark"
-              disabled={!hasMarks}
-              busy={saving}
-              onPress={clear}
-            />
-            <GlassButton
-              label="Save Markup"
-              systemImage="checkmark"
-              iconOnly
-              scheme="dark"
-              busy={saving}
-              onPress={() => void done()}
-            />
-          </html.div>
-        </Bar>
-      </html.div>
-      <View
-        style={nativeStyles.stage}
-        onLayout={(event) =>
-          setArea({
-            width: event.nativeEvent.layout.width,
-            height: event.nativeEvent.layout.height,
-          })
-        }
-      >
-        {size === undefined ? (
-          <Loader size={glyphs.row} color={ink.secondaryLabel} />
-        ) : (
-          <View style={size}>
-            <View
-              ref={canvasRef}
-              collapsable={false}
-              style={[nativeStyles.canvas, size]}
-              {...responder.panHandlers}
-            >
-              <Image
-                source={{ uri }}
-                style={StyleSheet.absoluteFill}
-                resizeMode="contain"
-                accessible
-                accessibilityLabel={`Photo with ${points.length} points and ${strokes.length} strokes`}
-                accessibilityHint="Use Add Point, then the move controls to position a mark."
+    <DarkScheme>
+      <View style={nativeStyles.screen}>
+        <StatusBar barStyle="light-content" />
+        <html.div style={styles.top(insets.top)}>
+          <Bar justify="between">
+            <html.div style={styles.group}>
+              <GlassButton
+                label="Cancel markup"
+                systemImage="xmark"
+                iconOnly
+                busy={saving}
+                onPress={discard}
               />
-              <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
-                {[...strokes, ...(drawing === undefined ? [] : [{ color, points: drawing }])].map(
-                  (stroke, index) => (
-                    <Polyline
-                      key={index}
-                      points={stroke.points
-                        .map(
-                          (point) =>
-                            `${String(point.x * size.width)},${String(point.y * size.height)}`,
-                        )
-                        .join(" ")}
-                      stroke={stroke.color}
-                      strokeWidth={STROKE_WIDTH}
-                      fill="none"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  ),
-                )}
-              </Svg>
-              {points.map((point) => (
+              <LegacyFloatingTitle title="Markup" />
+            </html.div>
+            <html.div style={styles.group}>
+              <GlassButton
+                label="Undo last mark"
+                systemImage="arrow.uturn.backward"
+                iconOnly
+                disabled={!hasMarks}
+                busy={saving}
+                onPress={undo}
+              />
+              <GlassButton
+                label="Clear marks"
+                systemImage="trash"
+                iconOnly
+                disabled={!hasMarks}
+                busy={saving}
+                onPress={clear}
+              />
+              <GlassButton
+                label="Save Markup"
+                systemImage="checkmark"
+                iconOnly
+                busy={saving}
+                onPress={() => void done()}
+              />
+            </html.div>
+          </Bar>
+        </html.div>
+        <View
+          style={nativeStyles.stage}
+          onLayout={(event) =>
+            setArea({
+              width: event.nativeEvent.layout.width,
+              height: event.nativeEvent.layout.height,
+            })
+          }
+        >
+          {size === undefined ? (
+            <Loader size={iconSizes.row} color={ink.secondaryLabel} />
+          ) : (
+            <View style={size}>
+              <View
+                ref={canvasRef}
+                collapsable={false}
+                style={[nativeStyles.canvas, size]}
+                {...responder.panHandlers}
+              >
+                <Image
+                  source={{ uri }}
+                  style={StyleSheet.absoluteFill}
+                  resizeMode="contain"
+                  accessible
+                  accessibilityLabel={`Photo with ${points.length} points and ${strokes.length} strokes`}
+                  accessibilityHint="Use Add Point, then the move controls to position a mark."
+                />
+                <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
+                  {[...strokes, ...(drawing === undefined ? [] : [{ color, points: drawing }])].map(
+                    (stroke, index) => (
+                      <Polyline
+                        key={index}
+                        points={stroke.points
+                          .map(
+                            (point) =>
+                              `${String(point.x * size.width)},${String(point.y * size.height)}`,
+                          )
+                          .join(" ")}
+                        stroke={stroke.color}
+                        strokeWidth={STROKE_WIDTH}
+                        fill="none"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    ),
+                  )}
+                </Svg>
+                {points.map((point) => (
+                  <html.div
+                    key={point.n}
+                    aria-hidden
+                    style={[
+                      styles.marker,
+                      styles.at(
+                        point.x * size.width - MARKER / 2,
+                        point.y * size.height - MARKER / 2,
+                      ),
+                    ]}
+                  >
+                    <PointNumber n={point.n} />
+                  </html.div>
+                ))}
+              </View>
+              {selectedPoint === undefined ? null : (
                 <html.div
-                  key={point.n}
                   aria-hidden
                   style={[
-                    styles.marker,
+                    styles.selection,
                     styles.at(
-                      point.x * size.width - MARKER / 2,
-                      point.y * size.height - MARKER / 2,
+                      selectedPoint.x * size.width - SELECTION_RING / 2,
+                      selectedPoint.y * size.height - SELECTION_RING / 2,
                     ),
                   ]}
-                >
-                  <PointNumber n={point.n} />
-                </html.div>
-              ))}
+                />
+              )}
             </View>
-            {selectedPoint === undefined ? null : (
-              <html.div
-                aria-hidden
-                style={[
-                  styles.selection,
-                  styles.at(
-                    selectedPoint.x * size.width - SELECTION_RING / 2,
-                    selectedPoint.y * size.height - SELECTION_RING / 2,
-                  ),
-                ]}
-              />
-            )}
-          </View>
-        )}
-      </View>
-      <KeyboardStickyView>
-        <html.div style={[styles.controls, styles.bottom(insets.bottom + space.gutter)]}>
-          <Bar>
-            {STROKE_COLORS.map((swatch) => (
-              <Pressable
-                key={swatch.value}
-                accessibilityRole="button"
-                accessibilityLabel={`${swatch.label} ink`}
-                accessibilityState={{ selected: color === swatch.value, disabled: saving }}
-                disabled={saving}
-                onPress={() => setColor(swatch.value)}
-              >
-                <html.div style={[styles.swatch, color === swatch.value && styles.swatchSelected]}>
-                  <html.div style={[styles.dot, styles.fill(swatch.value)]} />
-                </html.div>
-              </Pressable>
-            ))}
-          </Bar>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          )}
+        </View>
+        <KeyboardStickyView>
+          <html.div style={[styles.controls, styles.bottom(insets.bottom + space.gutter)]}>
             <Bar>
-              <GlassButton
-                label="Add Point"
-                systemImage="plus"
-                scheme="dark"
-                busy={saving}
-                onPress={addPoint}
-              />
-              {points.map((point) => (
+              {STROKE_COLORS.map((swatch) => (
                 <Pressable
-                  key={point.n}
+                  key={swatch.value}
                   accessibilityRole="button"
-                  accessibilityLabel={`Point ${point.n}${point.comment === "" ? "" : `, ${point.comment}`}`}
-                  accessibilityState={{ selected: point.n === selected, disabled: saving }}
+                  accessibilityLabel={`${swatch.label} ink`}
+                  accessibilityState={{ selected: color === swatch.value, disabled: saving }}
                   disabled={saving}
-                  onPress={() => setSelected(point.n)}
+                  onPress={() => setColor(swatch.value)}
                 >
-                  {({ pressed }) => (
-                    <html.div
-                      style={[
-                        styles.chip,
-                        point.n === selected && styles.chipSelected,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <Gutter>
-                        <html.div style={styles.chipBody}>
-                          <html.div style={styles.badge}>
-                            <PointNumber n={point.n} />
-                          </html.div>
-                          <html.span style={[textStyles.cardButton, styles.ink(ink.label)]}>
-                            {`Point ${point.n}`}
-                          </html.span>
-                        </html.div>
-                      </Gutter>
-                    </html.div>
-                  )}
+                  <html.div
+                    style={[styles.swatch, color === swatch.value && styles.swatchSelected]}
+                  >
+                    <html.div style={[styles.dot, styles.fill(swatch.value)]} />
+                  </html.div>
                 </Pressable>
               ))}
             </Bar>
-          </ScrollView>
-          {selectedPoint === undefined ? null : (
-            <>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <Bar>
-                <html.span
-                  aria-live="polite"
-                  style={[textStyles.meta, styles.ink(ink.secondaryLabel), styles.grow]}
-                >
-                  {`${Math.round(selectedPoint.x * 100)}% across, ${Math.round(selectedPoint.y * 100)}% down`}
-                </html.span>
                 <GlassButton
-                  label={`Move point ${selectedPoint.n} left`}
-                  systemImage="arrow.left"
-                  iconOnly
-                  scheme="dark"
+                  label="Add Point"
+                  systemImage="plus"
                   busy={saving}
-                  onPress={() => movePoint(selectedPoint.n, -NUDGE, 0)}
+                  onPress={addPoint}
                 />
-                <GlassButton
-                  label={`Move point ${selectedPoint.n} up`}
-                  systemImage="arrow.up"
-                  iconOnly
-                  scheme="dark"
-                  busy={saving}
-                  onPress={() => movePoint(selectedPoint.n, 0, -NUDGE)}
-                />
-                <GlassButton
-                  label={`Move point ${selectedPoint.n} down`}
-                  systemImage="arrow.down"
-                  iconOnly
-                  scheme="dark"
-                  busy={saving}
-                  onPress={() => movePoint(selectedPoint.n, 0, NUDGE)}
-                />
-                <GlassButton
-                  label={`Move point ${selectedPoint.n} right`}
-                  systemImage="arrow.right"
-                  iconOnly
-                  scheme="dark"
-                  busy={saving}
-                  onPress={() => movePoint(selectedPoint.n, NUDGE, 0)}
-                />
+                {points.map((point) => (
+                  <Pressable
+                    key={point.n}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Point ${point.n}${point.comment === "" ? "" : `, ${point.comment}`}`}
+                    accessibilityState={{ selected: point.n === selected, disabled: saving }}
+                    disabled={saving}
+                    onPress={() => setSelected(point.n)}
+                  >
+                    {({ pressed }) => (
+                      <html.div
+                        style={[
+                          styles.chip,
+                          point.n === selected && styles.chipSelected,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Inset>
+                          <html.div style={styles.chipBody}>
+                            <html.div style={styles.badge}>
+                              <PointNumber n={point.n} />
+                            </html.div>
+                            <html.span style={[textStyles.cardButton, styles.ink(ink.label)]}>
+                              {`Point ${point.n}`}
+                            </html.span>
+                          </html.div>
+                        </Inset>
+                      </html.div>
+                    )}
+                  </Pressable>
+                ))}
               </Bar>
-              <Bar>
-                <html.div style={styles.field}>
-                  <Gutter>
-                    <TextInput
-                      key={selectedPoint.n}
-                      editable={!saving}
-                      accessibilityLabel={`Comment for point ${selectedPoint.n}`}
-                      value={selectedPoint.comment}
-                      onChangeText={(text) => writeComment(selectedPoint.n, text)}
-                      placeholder="What should change here?"
-                      placeholderTextColor={ink.secondaryLabel}
-                      selectionColor={ink.selectedAccent}
-                      keyboardAppearance="dark"
-                      returnKeyType="done"
-                      onSubmitEditing={closeComment}
-                      style={nativeStyles.input}
-                    />
-                  </Gutter>
-                </html.div>
-                <GlassButton
-                  label="Save comment"
-                  systemImage="checkmark"
-                  iconOnly
-                  scheme="dark"
-                  prominent
-                  onPress={closeComment}
-                />
-              </Bar>
-            </>
-          )}
-          <Gutter>
-            <html.div style={styles.hint}>
-              {error === undefined ? null : (
-                <html.p
-                  role="alert"
-                  style={[textStyles.meta, styles.ink(ink.errorInk), styles.flat]}
-                >
-                  {error}
-                </html.p>
-              )}
-              {selectedPoint === undefined ? (
-                <html.div style={styles.status}>
-                  {saving ? <Loader size={glyphs.status} color={ink.secondaryLabel} /> : null}
-                  <html.p style={[textStyles.meta, styles.ink(ink.secondaryLabel), styles.flat]}>
-                    {saving
-                      ? "Saving markup…"
-                      : "Draw on the photo, or add a point and say what should change."}
+            </ScrollView>
+            {selectedPoint === undefined ? null : (
+              <>
+                <Bar>
+                  <html.span
+                    aria-live="polite"
+                    style={[textStyles.meta, styles.ink(ink.secondaryLabel), styles.grow]}
+                  >
+                    {`${Math.round(selectedPoint.x * 100)}% across, ${Math.round(selectedPoint.y * 100)}% down`}
+                  </html.span>
+                  <GlassButton
+                    label={`Move point ${selectedPoint.n} left`}
+                    systemImage="arrow.left"
+                    iconOnly
+                    busy={saving}
+                    onPress={() => movePoint(selectedPoint.n, -NUDGE, 0)}
+                  />
+                  <GlassButton
+                    label={`Move point ${selectedPoint.n} up`}
+                    systemImage="arrow.up"
+                    iconOnly
+                    busy={saving}
+                    onPress={() => movePoint(selectedPoint.n, 0, -NUDGE)}
+                  />
+                  <GlassButton
+                    label={`Move point ${selectedPoint.n} down`}
+                    systemImage="arrow.down"
+                    iconOnly
+                    busy={saving}
+                    onPress={() => movePoint(selectedPoint.n, 0, NUDGE)}
+                  />
+                  <GlassButton
+                    label={`Move point ${selectedPoint.n} right`}
+                    systemImage="arrow.right"
+                    iconOnly
+                    busy={saving}
+                    onPress={() => movePoint(selectedPoint.n, NUDGE, 0)}
+                  />
+                </Bar>
+                <Bar>
+                  <html.div style={styles.field}>
+                    <Inset>
+                      <TextInput
+                        key={selectedPoint.n}
+                        editable={!saving}
+                        accessibilityLabel={`Comment for point ${selectedPoint.n}`}
+                        value={selectedPoint.comment}
+                        onChangeText={(text) => writeComment(selectedPoint.n, text)}
+                        placeholder="What should change here?"
+                        placeholderTextColor={ink.secondaryLabel}
+                        selectionColor={ink.selectedAccent}
+                        keyboardAppearance="dark"
+                        returnKeyType="done"
+                        onSubmitEditing={closeComment}
+                        style={nativeStyles.input}
+                      />
+                    </Inset>
+                  </html.div>
+                  <GlassButton
+                    label="Save comment"
+                    systemImage="checkmark"
+                    iconOnly
+                    prominent
+                    onPress={closeComment}
+                  />
+                </Bar>
+              </>
+            )}
+            <Inset>
+              <html.div style={styles.hint}>
+                {error === undefined ? null : (
+                  <html.p
+                    role="alert"
+                    style={[textStyles.meta, styles.ink(ink.errorInk), styles.flat]}
+                  >
+                    {error}
                   </html.p>
-                </html.div>
-              ) : null}
-            </html.div>
-          </Gutter>
-        </html.div>
-      </KeyboardStickyView>
-    </View>
+                )}
+                {selectedPoint === undefined ? (
+                  <html.div style={styles.status}>
+                    {saving ? <Loader size={iconSizes.status} color={ink.secondaryLabel} /> : null}
+                    <html.p style={[textStyles.meta, styles.ink(ink.secondaryLabel), styles.flat]}>
+                      {saving
+                        ? "Saving markup…"
+                        : "Draw on the photo, or add a point and say what should change."}
+                    </html.p>
+                  </html.div>
+                ) : null}
+              </html.div>
+            </Inset>
+          </html.div>
+        </KeyboardStickyView>
+      </View>
+    </DarkScheme>
   );
 }
 
 function PointNumber({ n }: { n: number }) {
   return (
-    <html.span style={[textStyles.meta, textTones.onSolid, styles.number]}>{String(n)}</html.span>
+    <html.span style={[textStyles.meta, textTones.inkOnSolid, styles.number]}>
+      {String(n)}
+    </html.span>
   );
 }
 
@@ -620,7 +617,7 @@ const styles = css.create({
   top: (inset: number) => ({ paddingTop: inset }),
   controls: { display: "flex", flexDirection: "column", paddingTop: space.control },
   bottom: (inset: number) => ({ paddingBottom: inset }),
-  group: { display: "flex", flexDirection: "row", alignItems: "center", gap: layout.controlGap },
+  group: { display: "flex", flexDirection: "row", alignItems: "center", gap: space.control },
   ink: (color: string) => ({ color }),
   fill: (color: string) => ({ backgroundColor: color }),
   at: (x: number, y: number) => ({ position: "absolute", left: x, top: y }),
@@ -649,20 +646,20 @@ const styles = css.create({
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    width: layout.target,
-    height: layout.target,
+    width: sizes.target,
+    height: sizes.target,
     borderRadius: radii.capsule,
     borderWidth: SWATCH_RING,
     borderStyle: "solid",
     borderColor: "transparent",
   },
   swatchSelected: { borderColor: ink.inkOnSolid },
-  dot: { width: layout.slot, height: layout.slot, borderRadius: radii.capsule },
+  dot: { width: sizes.glyphSlot, height: sizes.glyphSlot, borderRadius: radii.capsule },
   chip: {
     display: "flex",
     flexDirection: "column",
     justifyContent: "center",
-    minHeight: layout.target,
+    minHeight: sizes.target,
     borderRadius: radii.capsule,
     borderWidth: SWATCH_RING,
     borderStyle: "solid",
@@ -670,14 +667,14 @@ const styles = css.create({
     backgroundColor: ink.buttonFill,
   },
   chipSelected: { borderColor: ink.inkOnSolid },
-  pressed: { opacity: states.pressedOpacity },
-  chipBody: { display: "flex", flexDirection: "row", alignItems: "center", gap: layout.controlGap },
+  pressed: { opacity: opacities.pressed },
+  chipBody: { display: "flex", flexDirection: "row", alignItems: "center", gap: space.control },
   badge: {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    width: glyphs.row,
-    height: glyphs.row,
+    width: iconSizes.row,
+    height: iconSizes.row,
     borderRadius: radii.capsule,
     backgroundColor: POINT_COLOR,
   },
@@ -687,7 +684,7 @@ const styles = css.create({
     justifyContent: "center",
     flexGrow: 1,
     flexShrink: 1,
-    minHeight: layout.target,
+    minHeight: sizes.target,
     borderRadius: radii.capsule,
     backgroundColor: ink.buttonFill,
   },
@@ -695,9 +692,9 @@ const styles = css.create({
   hint: {
     display: "flex",
     flexDirection: "column",
-    gap: space.hairline,
+    gap: space.tight,
     paddingTop: space.control,
   },
-  status: { display: "flex", flexDirection: "row", alignItems: "center", gap: layout.controlGap },
+  status: { display: "flex", flexDirection: "row", alignItems: "center", gap: space.control },
   flat: { margin: 0, textAlign: "start" },
 });

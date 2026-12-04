@@ -12,10 +12,11 @@ import type { ScannedObject, ScannedObjectType } from "react-native-vision-camer
 import { SymbolView } from "expo-symbols";
 import { css, html } from "react-strict-dom";
 import { Button } from "../ui/button.tsx";
+import { DarkScheme } from "../ui/dark-scheme.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
-import { Gutter } from "../ui/layout.tsx";
+import { Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { camera, glyphs, layout, space, textStyles, themes, tokens } from "../ui/theme.ts";
+import { tokens, themes, space, sizes, iconSizes, textStyles } from "../ui/theme.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { parseScannedCode } from "./connection.ts";
 import type { HostAddress } from "./connection.ts";
@@ -24,6 +25,13 @@ import { CAMERA_ASK, CAMERA_OFF, NO_CAMERA, SCAN_HINT } from "./connect-copy.ts"
 const SCANNED_TYPES: ScannedObjectType[] = ["qr"];
 
 const dark = themes.dark;
+
+const camera = {
+  reticle: 240,
+  reticleCorner: 44,
+  reticleStroke: 4,
+  reticleRadius: 28,
+} as const;
 
 interface ScanSheetProps {
   visible: boolean;
@@ -103,15 +111,15 @@ function ScanSession({ connecting, onClose, onScan, onManual }: Omit<ScanSheetPr
       <html.div role="alert" style={styles.status}>
         <SymbolView
           name="exclamationmark.circle.fill"
-          size={glyphs.status}
-          tintColor={dark.failed}
+          size={iconSizes.status}
+          tintColor={dark.errorInk}
         />
-        <html.span style={[textStyles.content, ink.failed, styles.centered]}>{error}</html.span>
+        <html.span style={[textStyles.content, ink.errorInk, styles.centered]}>{error}</html.span>
       </html.div>
     ) : connecting ? (
       <html.div style={styles.status}>
-        <Loader size={glyphs.status} color={dark.secondaryLabel} />
-        <html.span style={[textStyles.content, ink.secondary]}>Connecting…</html.span>
+        <Loader size={iconSizes.status} color={dark.secondaryLabel} />
+        <html.span style={[textStyles.content, ink.secondaryLabel]}>Connecting…</html.span>
       </html.div>
     ) : scanning ? (
       <html.div style={styles.status}>
@@ -122,78 +130,65 @@ function ScanSession({ connecting, onClose, onScan, onManual }: Omit<ScanSheetPr
   return (
     <View style={fill}>
       <StatusBar barStyle="light-content" />
-      <html.div style={[styles.screen, styles.safeArea(insets.top, insets.bottom)]}>
-        {scanning ? (
-          <Camera
-            style={StyleSheet.absoluteFill}
-            device={device}
-            outputs={[output]}
-            isActive={foreground && !found}
-            onError={(cause) => setError(cause.message)}
-          />
-        ) : null}
-        {scanning ? (
-          <View style={StyleSheet.absoluteFill} pointerEvents="none">
-            <html.div style={styles.frame} aria-hidden>
-              <Reticle />
-            </html.div>
-          </View>
-        ) : null}
-        <html.div style={styles.top}>
-          <Gutter align="start">
-            <GlassButton
-              label="Close scanner"
-              systemImage="xmark"
-              iconOnly
-              scheme="dark"
-              onPress={onClose}
+      <DarkScheme>
+        <html.div style={[styles.screen, styles.safeArea(insets.top, insets.bottom)]}>
+          {scanning ? (
+            <Camera
+              style={StyleSheet.absoluteFill}
+              device={device}
+              outputs={[output]}
+              isActive={foreground && !found}
+              onError={(cause) => setError(cause.message)}
             />
-          </Gutter>
-        </html.div>
-        <html.div style={styles.spacer} />
-        {scanning ? (
-          <Gutter>
-            <html.div style={styles.bottom}>
-              {status}
-              <Button
-                label="Connect Manually"
-                variant="secondary"
-                scheme="dark"
-                onPress={onManual}
-              />
-            </html.div>
-          </Gutter>
-        ) : (
-          <Gutter>
-            <html.div style={styles.notice}>
-              <html.h1 style={[textStyles.title, ink.label, styles.centered]}>
-                {notice.title}
-              </html.h1>
-              <html.p style={[textStyles.content, ink.secondary, styles.centered]}>
-                {notice.body}
-              </html.p>
-              {status}
-              <html.div style={styles.actions}>
-                {denied ? (
-                  <Button
-                    label="Open Settings"
-                    scheme="dark"
-                    onPress={() => {
-                      void Linking.openSettings().catch(() => setError("Couldn't open Settings."));
-                    }}
-                  />
-                ) : null}
-                <Button
-                  label="Connect Manually"
-                  variant="secondary"
-                  scheme="dark"
-                  onPress={onManual}
-                />
+          ) : null}
+          {scanning ? (
+            <View style={StyleSheet.absoluteFill} pointerEvents="none">
+              <html.div style={styles.frame} aria-hidden>
+                <Reticle />
               </html.div>
-            </html.div>
-          </Gutter>
-        )}
-      </html.div>
+            </View>
+          ) : null}
+          <html.div style={styles.top}>
+            <Inset align="start">
+              <GlassButton label="Close scanner" systemImage="xmark" iconOnly onPress={onClose} />
+            </Inset>
+          </html.div>
+          <html.div style={styles.spacer} />
+          {scanning ? (
+            <Inset>
+              <html.div style={styles.bottom}>
+                {status}
+                <Button label="Connect Manually" variant="secondary" onPress={onManual} />
+              </html.div>
+            </Inset>
+          ) : (
+            <Inset>
+              <html.div style={styles.notice}>
+                <html.h1 style={[textStyles.title, ink.label, styles.centered]}>
+                  {notice.title}
+                </html.h1>
+                <html.p style={[textStyles.content, ink.secondaryLabel, styles.centered]}>
+                  {notice.body}
+                </html.p>
+                {status}
+                <html.div style={styles.actions}>
+                  {denied ? (
+                    <Button
+                      label="Open Settings"
+                      onPress={() => {
+                        void Linking.openSettings().catch(() =>
+                          setError("Couldn't open Settings."),
+                        );
+                      }}
+                    />
+                  ) : null}
+                  <Button label="Connect Manually" variant="secondary" onPress={onManual} />
+                </html.div>
+              </html.div>
+            </Inset>
+          )}
+        </html.div>
+      </DarkScheme>
     </View>
   );
 }
@@ -271,14 +266,14 @@ const styles = css.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: layout.controlGap,
-    minHeight: layout.target,
+    gap: space.control,
+    minHeight: sizes.target,
   },
   notice: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: layout.glyphLabelGap,
+    gap: space.glyphLabel,
     paddingTop: space.turn,
   },
   actions: {
@@ -293,6 +288,6 @@ const styles = css.create({
 
 const ink = css.create({
   label: { color: dark.label },
-  secondary: { color: dark.secondaryLabel },
-  failed: { color: dark.failed },
+  secondaryLabel: { color: dark.secondaryLabel },
+  errorInk: { color: dark.errorInk },
 });

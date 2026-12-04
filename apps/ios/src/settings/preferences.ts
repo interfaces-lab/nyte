@@ -3,7 +3,7 @@ import { createMMKV, useMMKVString } from "react-native-mmkv";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { resolveChoice } from "./choice.ts";
 import type { Choice, Choices } from "./choice.ts";
-import type { TranscriptFont } from "../ui/theme.ts";
+import type { TranscriptFont } from "../chat/markdown-style.ts";
 import type { Delivery } from "@nyte-ai/sdk";
 
 const store = createMMKV({ id: "nyte.preferences" });

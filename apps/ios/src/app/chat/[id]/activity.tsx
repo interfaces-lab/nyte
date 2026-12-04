@@ -1,21 +1,22 @@
 import { useLocalSearchParams } from "expo-router";
 import { ToolActivitySheet } from "../../../chat/tool-activity-sheet.tsx";
 import { parseHeadName, parseSessionId } from "../../../chat/view-helpers.ts";
-import { EmptyState } from "../../../ui/empty-state.tsx";
+import { NotFound } from "../../../ui/not-found.tsx";
+import { firstParam } from "../../../ui/route-params.ts";
 
 export default function Activity() {
-  const { id, run, head } = useLocalSearchParams<{ id: string; run?: string; head?: string }>();
-  const parsed = parseSessionId(Array.isArray(id) ? id[0] : id);
+  const params = useLocalSearchParams<{ id: string; run?: string; head?: string }>();
+  const sessionId = parseSessionId(firstParam(params.id));
 
-  if (parsed === undefined) {
-    return <EmptyState title="Chat not found" description="This chat doesn't exist." />;
+  if (sessionId === undefined) {
+    return <NotFound title="Chat not found" description="This chat doesn’t exist." />;
   }
 
   return (
     <ToolActivitySheet
-      sessionId={parsed}
-      run={Array.isArray(run) ? run[0] : run}
-      head={parseHeadName(Array.isArray(head) ? head[0] : head)}
+      sessionId={sessionId}
+      run={firstParam(params.run)}
+      head={parseHeadName(firstParam(params.head))}
     />
   );
 }

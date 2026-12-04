@@ -168,7 +168,7 @@ export function workLiveActivityVariants({
               {story.compact}
             </Voltra.Text>
           ) : (
-            <Clock startAt={story.clock} stopAt={story.staleAt} color={island.working} />
+            <Clock startAt={story.clock} stopAt={story.staleAt} color={island.link} />
           ),
       },
       expanded: {
@@ -233,7 +233,7 @@ function more(count: number): string {
 function accent(kind: Kind, theme: Theme): string {
   if (kind === "offline") return theme.secondaryLabel;
 
-  return kind === "needsYou" ? theme.needsYou : theme.working;
+  return kind === "needsYou" ? theme.needsYou : theme.link;
 }
 
 function chatLink(story: Story, session: SessionInfo): string {
@@ -268,7 +268,7 @@ function Headline({
 
 function Rest({ story, theme }: { story: Story; theme: Theme }) {
   if (story.clock !== undefined) {
-    return <Clock startAt={story.clock} stopAt={story.staleAt} color={theme.working} />;
+    return <Clock startAt={story.clock} stopAt={story.staleAt} color={theme.link} />;
   }
 
   return (
@@ -326,7 +326,7 @@ function Chats({ story, theme }: { story: Story; theme: Theme }) {
                 <Detail story={story} session={session} size={13} />
               </Voltra.VStack>
               {run === undefined ? null : (
-                <Clock startAt={run.startedAt} stopAt={story.staleAt} color={theme.working} />
+                <Clock startAt={run.startedAt} stopAt={story.staleAt} color={theme.link} />
               )}
             </Voltra.HStack>
           </Voltra.Link>
@@ -385,7 +385,7 @@ function Glyph({ kind, theme }: { kind: Kind; theme: Theme }) {
     return <Voltra.Symbol name="hand.raised.fill" tintColor={theme.needsYou} size={16} />;
   }
 
-  return <Moon size={16} color={theme.working} />;
+  return <Moon size={16} color={theme.link} />;
 }
 
 function Moon({ size, color }: { size: number; color: string }) {

@@ -3,8 +3,8 @@ import type { EventSubscription } from "expo";
 // oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import { nyteNative } from "../../modules/nyte-native/src/nyte-native.ts";
 
-/** ⌘N, ⌘K, ⌘Return, Esc or ⌘., ⌘, and ⌘[ on a hardware keyboard. */
-export type KeyCommand = "newAgent" | "palette" | "send" | "stop" | "settings" | "back";
+/** ⌘Return sends, Esc or ⌘. stops, and ⌘[ goes back, on a hardware keyboard. */
+type KeyCommand = "send" | "stop" | "back";
 
 interface Binding {
   command: KeyCommand;
@@ -38,6 +38,7 @@ export function useKeyCommand(command: KeyCommand, handler: (() => void) | undef
 
     const binding: Binding = { command, run: () => run() };
     bindings = [...bindings, binding];
+
     if (subscription === undefined) subscription = nyteNative?.addListener("onKeyCommand", press);
     publish();
 

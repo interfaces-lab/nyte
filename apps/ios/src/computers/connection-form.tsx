@@ -5,9 +5,9 @@ import type { TextInputInstance } from "react-native";
 import { css, html } from "react-strict-dom";
 import { Button } from "../ui/button.tsx";
 import { FormField, SettingsGroup } from "../ui/group.tsx";
-import { Gutter } from "../ui/layout.tsx";
+import { Inset } from "../ui/layout.tsx";
 import { SheetHeader } from "../ui/sheet.tsx";
-import { space, typeScale, useTheme } from "../ui/theme.ts";
+import { useTheme, space, typeScale } from "../ui/theme.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { displayAddress, parseHostAddress } from "./connection.ts";
 import type { HostAddress, SavedHost } from "./connection.ts";
@@ -164,7 +164,7 @@ export function ConnectionForm({
         </Field>
       </SettingsGroup>
       <html.div style={styles.actions}>
-        <Gutter>
+        <Inset>
           <Button
             label={
               busy
@@ -179,7 +179,7 @@ export function ConnectionForm({
             disabled={!complete}
             onPress={() => void connect()}
           />
-        </Gutter>
+        </Inset>
       </html.div>
     </html.div>
   );

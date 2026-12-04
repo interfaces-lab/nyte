@@ -1,13 +1,13 @@
 import { Easing } from "react-native-reanimated";
-import { layout, space } from "../ui/theme.ts";
+import { space } from "../ui/theme.ts";
 
 export const HOLD_MENU = {
   holdMs: 280,
   maxTiles: 4,
   maxTileSize: 80,
-  tileGap: layout.controlGap,
+  tileGap: space.control,
   tileRadius: 16,
-  trayInset: layout.gutter + space.hairline,
+  trayInset: space.gutter + space.tight,
   trayOffset: 14,
   hoverSlopY: 18,
   stackOffset: 4,

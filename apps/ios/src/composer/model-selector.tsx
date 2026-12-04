@@ -8,22 +8,21 @@ import type { TextInputInstance } from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { Button } from "../ui/button.tsx";
-import { EmptyState } from "../ui/empty-state.tsx";
+import { Unavailable } from "../ui/unavailable.tsx";
 import { PickerRow } from "../ui/group.tsx";
-import { Gutter } from "../ui/layout.tsx";
-import { Lane } from "../ui/row.tsx";
+import { Inset } from "../ui/layout.tsx";
 import { SheetHeader } from "../ui/sheet.tsx";
 import { useModelCatalog } from "./remote-models.ts";
 import {
-  glyphs,
-  layout,
-  radii,
+  tokens,
+  useTheme,
   space,
+  sizes,
+  iconSizes,
+  radii,
+  typeScale,
   textStyles,
   textTones,
-  tokens,
-  typeScale,
-  useTheme,
 } from "../ui/theme.ts";
 import { Loader } from "../ui/loader.tsx";
 
@@ -120,7 +119,7 @@ function SheetBody({
       style={[sheet.body, { backgroundColor: theme.groupedSheet, paddingBottom: insets.bottom }]}
     >
       <SheetHeader title="Choose Model" onClose={onClose} closeLabel="Close model picker" />
-      <Gutter>
+      <Inset>
         <html.div style={styles.searchBar}>
           <Pressable
             accessibilityRole="button"
@@ -130,7 +129,7 @@ function SheetBody({
             <html.div style={styles.searchField}>
               <SymbolView
                 name="magnifyingglass"
-                size={glyphs.check}
+                size={iconSizes.check}
                 weight="semibold"
                 tintColor={theme.secondaryLabel}
               />
@@ -151,80 +150,78 @@ function SheetBody({
             </html.div>
           </Pressable>
         </html.div>
-      </Gutter>
+      </Inset>
       {modelError === undefined ? null : (
-        <Gutter start="inset" end="inset">
-          <html.p role="alert" style={[textStyles.meta, textTones.error, styles.line]}>
+        <Inset start="sheet" end="sheet">
+          <html.p role="alert" style={[textStyles.meta, textTones.errorInk, styles.line]}>
             {modelError}
           </html.p>
-        </Gutter>
+        </Inset>
       )}
       {selectingModel ? (
-        <Gutter start="inset" end="inset">
+        <Inset start="sheet" end="sheet">
           <html.div style={styles.progress} aria-live="polite">
-            <Loader size={glyphs.status} color={theme.secondaryLabel} />
+            <Loader size={iconSizes.status} color={theme.secondaryLabel} />
             <html.span style={textStyles.meta}>Changing model…</html.span>
           </html.div>
-        </Gutter>
+        </Inset>
       ) : null}
       {catalog.kind === "loading" ? (
-        <Gutter start="inset" end="inset">
+        <Inset start="sheet" end="sheet">
           <html.div style={styles.progress}>
-            <Loader size={glyphs.status} color={theme.secondaryLabel} />
+            <Loader size={iconSizes.status} color={theme.secondaryLabel} />
             <html.span style={textStyles.meta}>Loading host models…</html.span>
           </html.div>
-        </Gutter>
+        </Inset>
       ) : catalog.kind === "failed" ? (
-        <Gutter>
+        <Inset>
           <html.div style={styles.failure}>
-            <html.p role="alert" style={[textStyles.content, textTones.error, styles.line]}>
+            <html.p role="alert" style={[textStyles.content, textTones.errorInk, styles.line]}>
               {catalog.message}
             </html.p>
             <Button label="Try Again" onPress={() => void refresh()} />
           </html.div>
-        </Gutter>
+        </Inset>
       ) : (
-        <Lane kind="plain">
-          <LegendList
-            data={matches}
-            keyExtractor={(model) => JSON.stringify([model.ref.provider, model.ref.id])}
-            style={sheet.list}
-            contentContainerStyle={sheet.content}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            renderItem={({ item, index }) => (
-              <Gutter>
-                <html.div
-                  style={[
-                    styles.card,
-                    index === 0 && styles.first,
-                    index === matches.length - 1 && styles.last,
-                  ]}
-                >
-                  <PickerRow
-                    title={item.name}
-                    caption={`${item.ref.provider} / ${item.ref.id}`}
-                    selected={item === selected}
-                    label={`${item.name}, ${item.ref.provider}${item === selected ? ", selected" : ""}`}
-                    disabled={selectingModel}
-                    last={index === matches.length - 1}
-                    onPress={() => void choose(item)}
-                  />
-                </html.div>
-              </Gutter>
-            )}
-            ListEmptyComponent={
-              <EmptyState
-                title={models.length === 0 ? "No models available" : "No matching models"}
-                description={
-                  models.length === 0
-                    ? "Enable a model on your Mac, then refresh."
-                    : "Try another name or provider."
-                }
-              />
-            }
-          />
-        </Lane>
+        <LegendList
+          data={matches}
+          keyExtractor={(model) => JSON.stringify([model.ref.provider, model.ref.id])}
+          style={sheet.list}
+          contentContainerStyle={sheet.content}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          renderItem={({ item, index }) => (
+            <Inset>
+              <html.div
+                style={[
+                  styles.card,
+                  index === 0 && styles.first,
+                  index === matches.length - 1 && styles.last,
+                ]}
+              >
+                <PickerRow
+                  title={item.name}
+                  caption={`${item.ref.provider} / ${item.ref.id}`}
+                  selected={item === selected}
+                  accessibilityLabel={`${item.name}, ${item.ref.provider}${item === selected ? ", selected" : ""}`}
+                  disabled={selectingModel}
+                  separator={index !== matches.length - 1}
+                  onPress={() => void choose(item)}
+                />
+              </html.div>
+            </Inset>
+          )}
+          ListEmptyComponent={
+            <Unavailable
+              title={models.length === 0 ? "No models available" : "No matching models"}
+              description={
+                models.length === 0
+                  ? "Enable a model on your Mac, then refresh."
+                  : "Try another name or provider."
+              }
+            />
+          }
+        />
       )}
     </View>
   );
@@ -236,7 +233,7 @@ const sheet = StyleSheet.create({
     ...typeScale.rowLabel,
     flexGrow: 1,
     flexShrink: 1,
-    minHeight: layout.target,
+    minHeight: sizes.target,
     padding: 0,
   },
   list: { flex: 1 },
@@ -247,16 +244,16 @@ const styles = css.create({
   searchBar: {
     display: "flex",
     flexDirection: "column",
-    paddingTop: space.hairline,
+    paddingTop: space.tight,
     paddingBottom: space.slot,
   },
   searchField: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: layout.controlGap,
-    minHeight: layout.target,
-    paddingInline: layout.chipStart,
+    gap: space.control,
+    minHeight: sizes.target,
+    paddingInline: sizes.chipPadding,
     borderRadius: radii.bubble,
     borderCurve: "continuous",
     backgroundColor: tokens.translucentCard,
@@ -266,7 +263,7 @@ const styles = css.create({
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: layout.glyphLabelGap,
+    gap: space.glyphLabel,
     paddingBlock: space.control,
   },
   failure: {

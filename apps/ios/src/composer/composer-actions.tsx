@@ -2,7 +2,7 @@ import { SymbolView } from "expo-symbols";
 import { css, html } from "react-strict-dom";
 import { Glyph } from "../ui/glyph.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { glyphs, layout, radii, states, tokens, useTheme } from "../ui/theme.ts";
+import { tokens, useTheme, sizes, iconSizes, radii, opacities } from "../ui/theme.ts";
 import { FIELD } from "./composer-geometry.ts";
 
 const SENDING_OPACITY = 0.5;
@@ -53,7 +53,7 @@ export function ComposerActions({
     return (
       <html.button aria-label={sendLabel} aria-busy disabled style={styles.slot}>
         <html.div style={[styles.disc, styles.strong, styles.sending]}>
-          <Loader size={glyphs.activity} color={theme.inkOnStrong} />
+          <Loader size={iconSizes.activity} color={theme.inkOnStrong} />
         </html.div>
       </html.button>
     );
@@ -90,7 +90,7 @@ export function ComposerActions({
       >
         <html.div style={[styles.disc, styles.strong, stopping && styles.sending]}>
           {stopping ? (
-            <Loader size={glyphs.activity} color={theme.inkOnStrong} />
+            <Loader size={iconSizes.activity} color={theme.inkOnStrong} />
           ) : (
             <SymbolView name="stop.fill" size={FIELD.stopMark} tintColor={theme.inkOnStrong} />
           )}
@@ -117,14 +117,14 @@ const styles = css.create({
     justifyContent: "center",
     alignItems: "center",
     flexShrink: 0,
-    width: layout.target,
-    height: layout.target,
+    width: sizes.target,
+    height: sizes.target,
     borderWidth: 0,
     padding: 0,
     backgroundColor: "transparent",
-    opacity: { default: 1, ":active": states.pressedOpacity },
+    opacity: { default: 1, ":active": opacities.pressed },
   },
-  muted: { opacity: states.disabledOpacity },
+  muted: { opacity: opacities.disabled },
   disc: {
     display: "flex",
     alignItems: "center",

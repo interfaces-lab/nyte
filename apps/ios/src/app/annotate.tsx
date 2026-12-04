@@ -1,31 +1,18 @@
-import { router, useLocalSearchParams } from "expo-router";
-import { css, html } from "react-strict-dom";
+import { useLocalSearchParams } from "expo-router";
 import { AnnotateScreen } from "../annotate/annotate-screen.tsx";
-import { EmptyState } from "../ui/empty-state.tsx";
-import { GlassButton } from "../ui/glass-button.tsx";
+import { firstParam } from "../ui/route-params.ts";
+import { NotFound } from "../ui/not-found.tsx";
 
 export default function Annotate() {
-  const { imageId, uri } = useLocalSearchParams<{ imageId: string; uri: string }>();
-  const id = Array.isArray(imageId) ? imageId[0] : imageId;
-  const source = Array.isArray(uri) ? uri[0] : uri;
+  const params = useLocalSearchParams<{ imageId: string; uri: string }>();
+  const imageId = firstParam(params.imageId);
+  const uri = firstParam(params.uri);
 
-  if (id === undefined || id === "" || source === undefined || source === "") {
+  if (imageId === undefined || imageId === "" || uri === undefined || uri === "") {
     return (
-      <html.div style={styles.screen}>
-        <EmptyState
-          title="No photo to mark up"
-          description="Attach a photo first, then open markup."
-          systemImage="photo"
-        >
-          <GlassButton label="Go back" onPress={() => router.back()} />
-        </EmptyState>
-      </html.div>
+      <NotFound title="No photo to mark up" description="Attach a photo first, then open markup." />
     );
   }
 
-  return <AnnotateScreen imageId={id} uri={source} />;
+  return <AnnotateScreen imageId={imageId} uri={uri} />;
 }
-
-const styles = css.create({
-  screen: { display: "flex", flexDirection: "column", justifyContent: "center", height: "100%" },
-});

@@ -21,14 +21,26 @@ import { useMountEffect } from "./use-mount-effect.ts";
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
-/** The desktop's moon: AI is working (a chat, turn, subagent or tool call). Every instance shares one phase. */
-export function Spinner({ size, color }: { size: number; color: string }) {
-  const reduced = useReducedMotion();
+/**
+ * The desktop's moon: AI is working (a chat, turn, subagent or tool call). Every instance shares
+ * one phase. A `still` moon stops on one frame, as under Reduce Motion.
+ */
+export function Spinner({
+  size,
+  color,
+  still = false,
+}: {
+  size: number;
+  color: string;
+  still?: boolean;
+}) {
+  const frozen = useReducedMotion() || still;
   const phase = useSharedValue(0);
   const start = useSharedValue(0);
 
   useMountEffect(() => {
-    if (reduced) return;
+    if (frozen) return;
+
     start.set(Math.floor((Date.now() % SPINNER_LOOP_MS) / SPINNER_FRAME_MS));
     phase.set(
       withRepeat(
@@ -40,7 +52,7 @@ export function Spinner({ size, color }: { size: number; color: string }) {
 
   const lit = useAnimatedProps(() => ({
     d: SPINNER_LIT_FRAMES[
-      reduced ? SPINNER_STILL_FRAME : (start.get() + Math.floor(phase.get())) % SPINNER_FRAME_COUNT
+      frozen ? SPINNER_STILL_FRAME : (start.get() + Math.floor(phase.get())) % SPINNER_FRAME_COUNT
     ],
   }));
 

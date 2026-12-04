@@ -2,14 +2,14 @@ import { ActionSheetIOS, Pressable } from "react-native";
 import { css, html } from "react-strict-dom";
 import { SymbolView } from "expo-symbols";
 import type { FileStatus } from "@nyte-ai/sdk";
-import { DiffStat } from "../ui/badge.tsx";
+import { DiffStat } from "./diff-stat.tsx";
 import { Glyph } from "../ui/glyph.tsx";
-import type { GlyphTone } from "../ui/glyph.tsx";
+import type { Tone } from "../ui/theme.ts";
 import { haptic } from "../ui/haptics.ts";
 import { Loader } from "../ui/loader.tsx";
-import { Accessory, Row } from "../ui/row.tsx";
-import type { RowAction } from "../ui/row.tsx";
-import { glyphs, textStyles, textTones, tokens, useTheme } from "../ui/theme.ts";
+import { Disclosure, Row } from "../ui/row.tsx";
+import type { RowTarget } from "../ui/row.tsx";
+import { tokens, useTheme, iconSizes, textStyles, textTones } from "../ui/theme.ts";
 
 /** Something a person can do with a changed file from its row's menu, such as Quick Look. */
 export interface FileChoice {
@@ -19,13 +19,13 @@ export interface FileChoice {
 
 const statuses: Record<
   FileStatus,
-  { word: string | undefined; tone: "added" | "removed" | "error" | undefined; glyph: GlyphTone }
+  { word: string | undefined; tone: Tone | undefined; glyph: Tone }
 > = {
-  added: { word: "New", tone: "added", glyph: "successInk" },
-  untracked: { word: "New", tone: "added", glyph: "successInk" },
+  added: { word: "New", tone: "successInk", glyph: "successInk" },
+  untracked: { word: "New", tone: "successInk", glyph: "successInk" },
   modified: { word: undefined, tone: undefined, glyph: "secondaryLabel" },
-  conflicted: { word: "Conflicted", tone: "error", glyph: "errorInk" },
-  deleted: { word: "Deleted", tone: "removed", glyph: "errorInk" },
+  conflicted: { word: "Conflicted", tone: "errorInk", glyph: "errorInk" },
+  deleted: { word: "Deleted", tone: "errorInk", glyph: "errorInk" },
   renamed: { word: "Renamed", tone: undefined, glyph: "secondaryLabel" },
 };
 
@@ -51,7 +51,7 @@ export function FileRow({
   /** The row's menu. A long press opens it, and a tap does too on a row with nothing else to do. */
   choices?: readonly FileChoice[];
   busy?: boolean;
-} & RowAction) {
+} & RowTarget) {
   const theme = useTheme();
   const slash = path.lastIndexOf("/");
   const name = slash < 0 ? path : path.slice(slash + 1);
@@ -68,16 +68,16 @@ export function FileRow({
     <Row
       {...(menu ? {} : action)}
       height="double"
-      last={last}
+      separator={last !== true}
       expanded={expanded}
-      label={label}
+      accessibilityLabel={label}
       leading={<Glyph name="doc.fill" tone={glyph} />}
       title={
         <html.span
           style={[
             textStyles.rowLabel,
             styles.clamp,
-            status === "deleted" && textTones.secondary,
+            status === "deleted" && textTones.secondaryLabel,
             status === "deleted" && styles.struck,
           ]}
         >
@@ -96,13 +96,13 @@ export function FileRow({
         )
       }
       meta={added === 0 && removed === 0 ? undefined : <DiffStat added={added} removed={removed} />}
-      accessory={
+      trailing={
         busy ? (
-          <Loader size={glyphs.status} color={theme.secondaryLabel} />
+          <Loader size={iconSizes.status} color={theme.secondaryLabel} />
         ) : expanded === true ? (
           <OpenAccessory />
         ) : actionable ? (
-          <Accessory kind="push" />
+          <Disclosure />
         ) : undefined
       }
     />
@@ -151,7 +151,7 @@ function OpenAccessory() {
     <html.div style={styles.accessory} aria-hidden>
       <SymbolView
         name="chevron.down"
-        size={glyphs.chevron}
+        size={iconSizes.chevron}
         weight="semibold"
         tintColor={theme.tertiaryLabel}
       />

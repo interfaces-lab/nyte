@@ -24,13 +24,12 @@ import type { HostSheet } from "../computers/host-sheets.tsx";
 import { workspaceName } from "../composer/workspace-menu.ts";
 import { useRegistryFolders } from "../composer/workspace-start.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
-import { Button } from "../ui/button.tsx";
-import { EmptyState } from "../ui/empty-state.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
-import { ShowMore } from "../ui/list-parts.tsx";
-import { SessionRowsSkeleton } from "../ui/skeleton.tsx";
-import { layout, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import { Unavailable } from "../ui/unavailable.tsx";
+import { ShowMore } from "./list-parts.tsx";
+import { SessionRowsSkeleton } from "./session-rows-skeleton.tsx";
+import { useTheme, space, sizes, textStyles, textTones } from "../ui/theme.ts";
 import { tickWhileForeground } from "./inbox-clock.ts";
 import { ProjectList } from "./project-section.tsx";
 import { CommandPalette } from "./command-palette.tsx";
@@ -251,7 +250,7 @@ export function InboxScreen() {
         />
         <Stack.Toolbar.Spacer />
         <Stack.Toolbar.SearchBarSlot />
-        <Stack.Toolbar.Spacer width={layout.controlGap} />
+        <Stack.Toolbar.Spacer width={space.control} />
         <Stack.Toolbar.Menu
           icon="line.3.horizontal.decrease"
           accessibilityLabel="Filter by project"
@@ -310,35 +309,33 @@ export function InboxScreen() {
           (shown.length === 0 ? (
             <Centered>
               {search !== "" ? (
-                <EmptyState
+                <Unavailable
                   title="No matching agents"
                   description="Try another name."
                   systemImage="magnifyingglass"
                 />
               ) : filtered ? (
-                <EmptyState
+                <Unavailable
                   title="Nothing active"
                   description="No agents here are working or waiting on you."
                   systemImage="eye.fill"
-                >
-                  <Button
-                    label="Show All Agents"
-                    variant="secondary"
-                    size="compact"
-                    onPress={() => {
-                      setActiveOnly(false);
-                      setProject(undefined);
-                    }}
-                  />
-                </EmptyState>
+                  actions={[
+                    {
+                      label: "Show All Agents",
+                      onPress: () => {
+                        setActiveOnly(false);
+                        setProject(undefined);
+                      },
+                    },
+                  ]}
+                />
               ) : (
-                <EmptyState
+                <Unavailable
                   title={`No agents on ${host.name}`}
                   description="Start one and it shows up here."
                   systemImage="tray.fill"
-                >
-                  <Button label="New Agent" size="compact" onPress={() => startAgent()} />
-                </EmptyState>
+                  actions={[{ label: "New Agent", prominent: true, onPress: () => startAgent() }]}
+                />
               )}
             </Centered>
           ) : (
@@ -416,14 +413,14 @@ const scroll = StyleSheet.create({
   content: { flexGrow: 1, paddingBottom: space.turn },
   hint: {
     position: "absolute",
-    top: -layout.target,
+    top: -sizes.target,
     left: 0,
     right: 0,
-    height: layout.target,
+    height: sizes.target,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: layout.glyphLabelGap,
+    gap: space.glyphLabel,
   },
 });
 

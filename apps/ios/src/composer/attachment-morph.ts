@@ -8,7 +8,7 @@ import {
 } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import type { CardGeometry } from "./composer-geometry.ts";
-import { layout, radii, space } from "../ui/theme.ts";
+import { space, sizes, radii } from "../ui/theme.ts";
 
 export const ATTACHMENT_MENU = {
   width: 220,
@@ -16,7 +16,7 @@ export const ATTACHMENT_MENU = {
   radius: radii.bubble,
   panelRadius: radii.group,
   panelMaxHeight: 560,
-  controlsHeight: layout.target + layout.controlGap * 2,
+  controlsHeight: sizes.target + space.control * 2,
 } as const;
 
 /**
@@ -47,9 +47,9 @@ export function useAttachmentMorph({
     const amount = progress.get();
     const grown = reduced ? 1 : amount;
     const expanded = reduced ? (extend.get() > 0 ? 1 : 0) : extend.get();
-    const bottom = card.dock.get() + card.strip.get() + card.body.get() + layout.controlGap;
-    const openHeight = interpolate(grown, [0, 1], [layout.target, listHeight]);
-    const openWidth = interpolate(grown, [0, 1], [layout.target, ATTACHMENT_MENU.width]);
+    const bottom = card.dock.get() + card.strip.get() + card.body.get() + space.control;
+    const openHeight = interpolate(grown, [0, 1], [sizes.target, listHeight]);
+    const openWidth = interpolate(grown, [0, 1], [sizes.target, ATTACHMENT_MENU.width]);
 
     const panelHeight = Math.max(
       openHeight,
@@ -57,7 +57,7 @@ export function useAttachmentMorph({
     );
 
     return {
-      left: interpolate(expanded, [0, 1], [layout.gutter, panel.left]),
+      left: interpolate(expanded, [0, 1], [space.gutter, panel.left]),
       width: interpolate(expanded, [0, 1], [openWidth, panel.width]),
       height: interpolate(expanded, [0, 1], [openHeight, panelHeight]),
       radius: interpolate(expanded, [0, 1], [ATTACHMENT_MENU.radius, ATTACHMENT_MENU.panelRadius]),

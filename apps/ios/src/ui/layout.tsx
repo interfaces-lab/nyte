@@ -1,29 +1,30 @@
 import type { ReactNode } from "react";
 import { css, html } from "react-strict-dom";
-import { layout } from "./theme.ts";
+import { sizes, space } from "./theme.ts";
 
-const FIELD_NOTE = layout.gutter + layout.target + layout.controlGap * 2;
+/** Where content stops short of a screen edge: the screen gutter, a sheet's inset or the text column. */
+type InsetStop = "screen" | "sheet" | "text";
 
-export type Stop = "gutter" | "inset" | "column" | "answer" | "field";
-
-export function Gutter({
-  start = "gutter",
-  end = "gutter",
+/** The one way content meets the screen's sides. A feature never writes its own edge inset. */
+export function Inset({
+  start = "screen",
+  end = "screen",
   align = "stretch",
   children,
 }: {
-  start?: Stop;
-  end?: Stop;
+  start?: InsetStop;
+  end?: InsetStop;
   align?: "stretch" | "start" | "center" | "end";
   children: ReactNode;
 }) {
   return (
-    <html.div style={[styles.gutter, starts[start], ends[end], alignments[align]]}>
+    <html.div style={[styles.inset, starts[start], ends[end], alignments[align]]}>
       {children}
     </html.div>
   );
 }
 
+/** A horizontal run of controls at the screen gutter. */
 export function Bar({
   justify = "start",
   align = "center",
@@ -39,32 +40,28 @@ export function Bar({
 }
 
 const styles = css.create({
-  gutter: { display: "flex", flexDirection: "column", alignSelf: "stretch", minWidth: 0 },
+  inset: { display: "flex", flexDirection: "column", alignSelf: "stretch", minWidth: 0 },
   bar: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "stretch",
-    gap: layout.controlGap,
-    paddingInline: layout.gutter,
-    paddingBlock: layout.controlGap,
+    gap: space.control,
+    paddingInline: space.gutter,
+    paddingBlock: space.control,
   },
 });
 
 const starts = css.create({
-  gutter: { paddingInlineStart: layout.gutter },
-  inset: { paddingInlineStart: layout.inset },
-  column: { paddingInlineStart: layout.textColumn },
-  answer: { paddingInlineStart: layout.answerInset },
-  field: { paddingInlineStart: FIELD_NOTE },
+  screen: { paddingInlineStart: space.gutter },
+  sheet: { paddingInlineStart: space.sheet },
+  text: { paddingInlineStart: sizes.textColumn },
 });
 
 const ends = css.create({
-  gutter: { paddingInlineEnd: layout.gutter },
-  inset: { paddingInlineEnd: layout.inset },
-  column: { paddingInlineEnd: layout.textColumn },
-  answer: { paddingInlineEnd: layout.answerInset },
-  field: { paddingInlineEnd: layout.gutter },
+  screen: { paddingInlineEnd: space.gutter },
+  sheet: { paddingInlineEnd: space.sheet },
+  text: { paddingInlineEnd: sizes.textColumn },
 });
 
 const alignments = css.create({

@@ -4,98 +4,97 @@ import { SymbolView } from "expo-symbols";
 import type { SFSymbol } from "expo-symbols";
 import { Loader } from "./loader.tsx";
 import {
-  glyphs,
-  layout,
+  iconSizes,
+  opacities,
   radii,
+  sizes,
   space,
-  states,
   textStyles,
   textTones,
-  themes,
   tokens,
   useTheme,
 } from "./theme.ts";
 
-export type ButtonVariant = "strong" | "secondary" | "plain";
+/**
+ * How big a button draws. `large` fills the width at 50pt, as a screen's main action. `regular`
+ * hugs its label at 44pt. `small` hugs a 15pt label at 44pt, for the actions inside a card; its
+ * secondary form draws a ring so it reads against the card's fill.
+ */
+type ButtonSize = "large" | "regular" | "small";
 
-export interface ButtonProps {
+/** A drawn action in the content layer. Bar actions are toolbar items, and floating ones `GlassButton`. */
+export function Button({
+  label,
+  systemImage,
+  variant = "primary",
+  size = "large",
+  destructive = false,
+  busy = false,
+  disabled = false,
+  onPress,
+}: {
   label: string;
   systemImage?: SFSymbol;
-  variant?: ButtonVariant;
-  size?: "screen" | "compact" | "card";
-  fit?: boolean;
+  variant?: "primary" | "secondary" | "plain";
+  size?: ButtonSize;
   destructive?: boolean;
-  disabled?: boolean;
+  /** Shows a loader in place of the symbol and ignores presses, keeping the label. */
   busy?: boolean;
-  scheme?: "dark";
+  disabled?: boolean;
   onPress: () => void;
-}
-
-export function Button(props: ButtonProps) {
-  const system = useTheme();
-  const dark = props.scheme === "dark";
-  const theme = dark ? themes.dark : system;
-  const variant = props.variant ?? "strong";
-  const size = props.size ?? "screen";
-  const busy = props.busy === true;
-  const unavailable = props.disabled === true || busy;
-  const strong = variant === "strong";
-  const fit = props.fit === true;
-  const ink = props.destructive === true ? "errorInk" : strong ? "inkOnStrong" : "label";
-
-  function draw(pressed: boolean) {
-    return (
-      <html.div
-        style={[
-          styles.button,
-          sizes[size],
-          fills[size === "card" && variant === "secondary" ? "ringed" : variant],
-          dark && darkFills[variant],
-          fit && (strong ? fits.strong : fits.other),
-          pressed && styles.pressed,
-          props.disabled === true && styles.disabled,
-        ]}
-      >
-        {busy ? (
-          <Loader size={glyphs.status} color={theme[ink]} />
-        ) : props.systemImage === undefined ? null : (
-          <SymbolView name={props.systemImage} size={glyphs.chip} tintColor={theme[ink]} />
-        )}
-        <html.span
-          style={[
-            size === "card" && !strong ? textStyles.cardButton : null,
-            size === "card" && strong ? textStyles.cardButtonStrong : null,
-            size === "card" ? null : textStyles.button,
-            props.destructive === true ? textTones.error : strong ? textTones.onStrong : null,
-            dark && darkInk[ink],
-            styles.label,
-          ]}
-        >
-          {props.label}
-        </html.span>
-      </html.div>
-    );
-  }
+}) {
+  const theme = useTheme();
+  const primary = variant === "primary";
+  const ink = inkFor(primary, destructive);
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={props.label}
-      accessibilityState={{ disabled: unavailable, busy }}
-      disabled={unavailable}
-      onPress={props.onPress}
-      style={fit ? undefined : flex[size]}
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: disabled || busy, busy }}
+      disabled={disabled || busy}
+      onPress={onPress}
+      style={size === "large" ? fill : hug}
     >
-      {({ pressed }) => draw(pressed)}
+      {({ pressed }) => (
+        <html.div
+          style={[
+            styles.button,
+            heights[size],
+            fills[variant],
+            size === "small" && variant === "secondary" && styles.ringed,
+            pressed && styles.pressed,
+            disabled && styles.disabled,
+          ]}
+        >
+          {busy ? <Loader size={iconSizes.status} color={theme[ink]} /> : null}
+          {!busy && systemImage !== undefined ? (
+            <SymbolView name={systemImage} size={iconSizes.chip} tintColor={theme[ink]} />
+          ) : null}
+          <html.span style={[labelStyle(size, primary), textTones[ink], styles.label]}>
+            {label}
+          </html.span>
+        </html.div>
+      )}
     </Pressable>
   );
 }
 
-const flex = {
-  screen: { alignSelf: "stretch" },
-  compact: { alignSelf: "flex-start" },
-  card: { flexGrow: 1, flexBasis: 0 },
-} as const;
+function inkFor(primary: boolean, destructive: boolean) {
+  if (destructive) return "errorInk";
+
+  return primary ? "inkOnStrong" : "label";
+}
+
+function labelStyle(size: ButtonSize, primary: boolean) {
+  if (size !== "small") return textStyles.button;
+
+  return primary ? textStyles.cardButtonStrong : textStyles.cardButton;
+}
+
+const fill = { alignSelf: "stretch" } as const;
+
+const hug = { alignSelf: "flex-start" } as const;
 
 const styles = css.create({
   button: {
@@ -103,47 +102,30 @@ const styles = css.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: layout.controlGap,
-    paddingInline: layout.gutter,
+    gap: space.control,
+    paddingInline: space.sheet,
     borderRadius: radii.capsule,
     borderCurve: "continuous",
   },
-  label: { textAlign: "center", lineClamp: 1 },
-  pressed: { opacity: states.pressedOpacity },
-  disabled: { opacity: states.disabledOpacity },
-});
-
-const sizes = css.create({
-  screen: { minHeight: layout.screenButton },
-  compact: { minHeight: layout.target, paddingInline: layout.inset },
-  card: { minHeight: layout.target },
-});
-
-const fits = css.create({
-  strong: { paddingInline: space.turn },
-  other: { paddingInline: layout.inset },
-});
-
-const fills = css.create({
-  strong: { backgroundColor: tokens.strongAction },
-  secondary: { backgroundColor: tokens.buttonFill },
   ringed: {
     backgroundColor: tokens.groupedCard,
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: tokens.divider,
   },
-  plain: { backgroundColor: "transparent", minHeight: layout.target },
+  label: { textAlign: "center", lineClamp: 1 },
+  pressed: { opacity: opacities.pressed },
+  disabled: { opacity: opacities.disabled },
 });
 
-const darkFills = css.create({
-  strong: { backgroundColor: themes.dark.strongAction },
-  secondary: { backgroundColor: themes.dark.buttonFill },
+const heights = css.create({
+  large: { minHeight: sizes.screenButton, paddingInline: space.gutter },
+  regular: { minHeight: sizes.target },
+  small: { minHeight: sizes.target },
+});
+
+const fills = css.create({
+  primary: { backgroundColor: tokens.strongAction },
+  secondary: { backgroundColor: tokens.buttonFill },
   plain: { backgroundColor: "transparent" },
-});
-
-const darkInk = css.create({
-  errorInk: { color: themes.dark.errorInk },
-  inkOnStrong: { color: themes.dark.inkOnStrong },
-  label: { color: themes.dark.label },
 });

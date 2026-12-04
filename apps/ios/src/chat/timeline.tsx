@@ -7,9 +7,8 @@ import type { HeadView } from "@nyte-ai/sdk/client";
 import type { QuestionAnswers } from "@nyte-ai/plugin/question/schema";
 import type { TaskState } from "@nyte-ai/plugin/client/presentation";
 import { space } from "../ui/theme.ts";
-import { Gutter } from "../ui/layout.tsx";
 import type { AskedQuestion } from "./view-helpers.ts";
-import { EmptyState } from "../ui/empty-state.tsx";
+import { Unavailable } from "../ui/unavailable.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { MessageRow } from "./messages.tsx";
 import type { QueuedActions } from "./messages.tsx";
@@ -102,9 +101,7 @@ export function Timeline({
       )}
       contentContainerStyle={{ paddingTop: headerHeight, paddingBottom: space.slot }}
       ListEmptyComponent={
-        <Gutter>
-          <EmptyState title="Start a chat" description="Send a message to your Mac." />
-        </Gutter>
+        <Unavailable title="Start a chat" description="Send a message to your Mac." />
       }
       ListFooterComponent={
         question !== undefined ? (

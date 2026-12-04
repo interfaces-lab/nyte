@@ -1,10 +1,11 @@
 import { StyleSheet, TextInput } from "react-native";
 import { css, html } from "react-strict-dom";
 import { SymbolView } from "expo-symbols";
-import { layout, radii, tokens, typeScale, useTheme } from "./theme.ts";
+import { tokens, useTheme, space, sizes, radii, typeScale } from "../ui/theme.ts";
 
 const SEARCH_GLYPH = 17;
 
+/** The command palette's search field. List search elsewhere is the native search bar. */
 export function SearchField({
   value,
   placeholder,
@@ -56,9 +57,9 @@ const styles = css.create({
     flexGrow: 1,
     flexShrink: 1,
     minWidth: 0,
-    gap: layout.controlGap,
-    minHeight: layout.target,
-    paddingInline: layout.chipStart,
+    gap: space.control,
+    minHeight: sizes.target,
+    paddingInline: sizes.chipPadding,
     borderRadius: radii.capsule,
     borderCurve: "continuous",
     backgroundColor: tokens.buttonFill,

@@ -60,7 +60,7 @@ export function hostStatus({ link, path, fresh, startedAt }: StatusInput): HostS
 export type StatusAction = "retry" | "edit";
 
 /** The glyph a status shows beside its words. */
-export type StatusGlyph = "progress" | "offline" | "warning";
+export type StatusIcon = "progress" | "offline" | "warning";
 
 export interface StatusCopy {
   /** Whether indicators say anything. Live and syncing say nothing, and a dial or a drop only after a second. */
@@ -72,7 +72,7 @@ export interface StatusCopy {
   /** When the next automatic try starts, such as "Retrying in 8s". */
   readonly retry: string | undefined;
   readonly action: StatusAction | undefined;
-  readonly glyph: StatusGlyph | undefined;
+  readonly glyph: StatusIcon | undefined;
 }
 
 /** How long a dial or a drop stays unannounced, so a quick reconnect shows nothing. */

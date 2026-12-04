@@ -18,6 +18,7 @@ export function Loader({ size, color }: { size: number; color: string }) {
 
   useMountEffect(() => {
     if (reduced) return;
+
     turn.set(withRepeat(withTiming(360, { duration: TURN_MS, easing: Easing.linear }), -1));
   });
 

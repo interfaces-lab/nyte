@@ -11,24 +11,26 @@ import type { SFSymbol } from "expo-symbols";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import type { SessionInfo } from "@nyte-ai/sdk";
-import { Glyph, StateGlyph } from "../ui/glyph.tsx";
-import type { State } from "../ui/glyph.tsx";
-import { Gutter } from "../ui/layout.tsx";
-import { Lane, Row } from "../ui/row.tsx";
-import { SearchField } from "../ui/search-field.tsx";
-import { layout, rowHeights, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import { Glyph } from "../ui/glyph.tsx";
+import { runStateTones, StatusGlyph } from "../ui/status-glyph.tsx";
+import type { RunState } from "../ui/status-glyph.tsx";
+import { Inset } from "../ui/layout.tsx";
+import { Row, rowHeights } from "../ui/row.tsx";
+import { SearchField } from "./search-field.tsx";
+import { useTheme, space, sizes, textStyles, textTones } from "../ui/theme.ts";
 import { sessionState } from "./session-row.tsx";
 import { unsettled } from "./sessions.ts";
 
 const SHOWN_CHATS = 5;
 
-const stateLabels: Record<State, string> = {
+const stateLabels: Record<RunState, string> = {
   needsYou: "Needs you",
   working: "Working",
   retrying: "Retrying",
   failed: "Failed",
   finished: "Finished",
   neutral: "New",
+  stale: "Last seen",
 };
 
 export interface PaletteCommand {
@@ -102,7 +104,7 @@ export function CommandPalette({
           <RNHostView>
             <SafeAreaProvider>
               <View style={[sheet.fill, { backgroundColor: theme.elevated }]}>
-                <Gutter>
+                <Inset>
                   <html.div style={styles.search}>
                     <SearchField
                       autoFocus
@@ -122,13 +124,13 @@ export function CommandPalette({
                       </html.div>
                     </Pressable>
                   </html.div>
-                </Gutter>
+                </Inset>
                 <ScrollView
                   style={sheet.fill}
                   keyboardShouldPersistTaps="handled"
                   automaticallyAdjustKeyboardInsets
                 >
-                  <Lane kind="list">
+                  <>
                     {chats.length > 0 ? (
                       <>
                         <PaletteHeader title="Chats" />
@@ -140,12 +142,14 @@ export function CommandPalette({
                             <Row
                               key={session.id}
                               height="compact"
-                              last
-                              label={name}
-                              leading={<StateGlyph state={state} />}
+                              separator={false}
+                              accessibilityLabel={name}
+                              leading={<StatusGlyph status={state} />}
                               title={name}
                               meta={
-                                <html.span style={[textStyles.meta, textTones[state]]}>
+                                <html.span
+                                  style={[textStyles.meta, textTones[runStateTones[state]]]}
+                                >
                                   {stateLabels[state]}
                                 </html.span>
                               }
@@ -162,8 +166,8 @@ export function CommandPalette({
                           <Row
                             key={command.key}
                             height="compact"
-                            last
-                            label={command.label}
+                            separator={false}
+                            accessibilityLabel={command.label}
                             leading={<Glyph name={command.icon} tone="label" />}
                             title={command.label}
                             meta={
@@ -176,15 +180,17 @@ export function CommandPalette({
                         ))}
                       </>
                     ) : null}
-                  </Lane>
+                  </>
                   {chats.length === 0 && matched.length === 0 ? (
-                    <Gutter align="center">
+                    <Inset align="center">
                       <html.div style={styles.empty}>
-                        <html.p style={[textStyles.content, textTones.secondary, styles.emptyText]}>
+                        <html.p
+                          style={[textStyles.content, textTones.secondaryLabel, styles.emptyText]}
+                        >
                           No matches
                         </html.p>
                       </html.div>
-                    </Gutter>
+                    </Inset>
                   ) : null}
                 </ScrollView>
               </View>
@@ -198,9 +204,9 @@ export function CommandPalette({
 
 function PaletteHeader({ title }: { title: string }) {
   return (
-    <Gutter start="inset" end="inset">
+    <Inset start="sheet" end="sheet">
       <html.h2 style={[textStyles.meta, styles.header]}>{title}</html.h2>
-    </Gutter>
+    </Inset>
   );
 }
 
@@ -214,19 +220,19 @@ const styles = css.create({
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: layout.slotGap,
+    gap: space.slot,
     paddingTop: space.turn,
     paddingBottom: space.control,
   },
   cancel: {
     display: "flex",
     justifyContent: "center",
-    minHeight: layout.target,
+    minHeight: sizes.target,
   },
   header: {
     margin: 0,
     paddingTop: space.slot,
-    paddingBottom: space.hairline,
+    paddingBottom: space.tight,
     textAlign: "start",
   },
   empty: {

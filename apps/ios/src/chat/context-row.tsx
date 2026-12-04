@@ -1,6 +1,6 @@
 import { HStack, Host, Image, Menu, Text, Button } from "@expo/ui/swift-ui";
 import { buttonStyle, frame, font, foregroundStyle } from "@expo/ui/swift-ui/modifiers";
-import { glyphs, layout, space, typeScale, useTheme } from "../ui/theme.ts";
+import { useTheme, space, sizes, iconSizes, typeScale } from "../ui/theme.ts";
 
 export function ContextRow({
   head,
@@ -19,16 +19,16 @@ export function ContextRow({
     <Host matchContents={{ horizontal: true }} style={headHost} ignoreSafeArea="all">
       <Menu
         label={
-          <HStack spacing={space.hairline}>
+          <HStack spacing={space.tight}>
             <Text modifiers={[font(chipFont), foregroundStyle(theme.secondaryLabel)]}>{head}</Text>
             <Image
               systemName="chevron.down"
-              size={glyphs.chevron}
+              size={iconSizes.chevron}
               modifiers={[foregroundStyle(theme.secondaryLabel)]}
             />
           </HStack>
         }
-        modifiers={[buttonStyle("plain"), frame({ minHeight: layout.target })]}
+        modifiers={[buttonStyle("plain"), frame({ minHeight: sizes.target })]}
       >
         {heads.map((name) => (
           <Button
@@ -45,4 +45,4 @@ export function ContextRow({
 
 const chipFont = { size: typeScale.meta.fontSize, weight: "medium" } as const;
 
-const headHost = { height: layout.target } as const;
+const headHost = { height: sizes.target } as const;
