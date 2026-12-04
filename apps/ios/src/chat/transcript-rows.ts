@@ -45,6 +45,12 @@ export type RunPhase =
     }
   | { kind: "settled" };
 
+/** Who put a message into this chat when the person didn't: the agent that delegated it, one of its subagents reporting back, or a background job reporting back. */
+export type Sender =
+  | { kind: "parent" }
+  | { kind: "subagent"; session: SessionId }
+  | { kind: "job" };
+
 export type UserDelivery =
   | { kind: "sent" }
   | { kind: "sending" }
@@ -60,6 +66,7 @@ export type ChatRow =
       content: UserContent;
       delivery: UserDelivery;
     }
+  | { kind: "relayed"; id: string; from: Sender; text: string }
   | { kind: "time"; id: string; at: number }
   | { kind: "assistant"; id: string; text: string; streaming: boolean }
   | {
@@ -87,6 +94,8 @@ export type ChatRow =
 const TIMESTAMP_GAP = 15 * 60_000;
 
 const rowsOf = new WeakMap<Message, ChatRow>();
+
+const relayedRowsOf = new WeakMap<Message, ChatRow>();
 
 function userDelivery(status: UserMessage["status"]): UserDelivery {
   switch (status.kind) {
@@ -119,36 +128,83 @@ function userDelivery(status: UserMessage["status"]): UserDelivery {
   }
 }
 
-function messageRow(message: Message): ChatRow | undefined {
-  const cached = rowsOf.get(message);
+function sender(message: UserMessage, subagent: boolean): Sender | undefined {
+  switch (message.source.kind) {
+    case "child":
+      return { kind: "subagent", session: message.source.session };
+    case "job":
+      return { kind: "job" };
+    case "user":
+      return subagent ? { kind: "parent" } : undefined;
+    default:
+      return undefined;
+  }
+}
+
+function contentText(content: UserContent): string {
+  if (typeof content === "string") return content;
+
+  return content
+    .flatMap((part) => {
+      switch (part.kind) {
+        case "text":
+        case "excerpt":
+          return [part.text];
+        case "skill":
+          return [`/${part.name}`];
+        case "reference":
+          return [`@${part.path}`];
+        case "file":
+          return [];
+        default: {
+          const exhaustive: never = part;
+
+          return exhaustive;
+        }
+      }
+    })
+    .join("\n\n");
+}
+
+function messageRow(message: Message, subagent: boolean): ChatRow | undefined {
+  const from = message.kind === "user" ? sender(message, subagent) : undefined;
+  const rows = from === undefined ? rowsOf : relayedRowsOf;
+  const cached = rows.get(message);
 
   if (cached !== undefined) return cached;
 
   const row: ChatRow | undefined =
-    message.kind === "user"
+    message.kind === "user" && from !== undefined
       ? {
-          kind: "user",
+          kind: "relayed",
           id: `submission:${message.id}`,
-          message: message.id,
-          content: message.content,
-          delivery: userDelivery(message.status),
+          from,
+          text: contentText(message.content),
         }
-      : isPart(message, text)
+      : message.kind === "user"
         ? {
-            kind: "assistant",
-            id: message.id,
-            text: message.state.markdown,
-            streaming: message.status.kind === "live",
+            kind: "user",
+            id: `submission:${message.id}`,
+            message: message.id,
+            content: message.content,
+            delivery: userDelivery(message.status),
           }
-        : isPart(message, canvas)
-          ? { kind: "canvas", id: message.id, part: message.part, ...message.state }
-          : isPart(message, branchSummary)
-            ? { kind: "summary", id: message.id, text: message.state.markdown }
-            : isPart(message, compaction)
-              ? { kind: "marker", id: message.id, text: "Earlier context summarized" }
-              : undefined;
+        : isPart(message, text)
+          ? {
+              kind: "assistant",
+              id: message.id,
+              text: message.state.markdown,
+              streaming: message.status.kind === "live",
+            }
+          : isPart(message, canvas)
+            ? { kind: "canvas", id: message.id, part: message.part, ...message.state }
+            : isPart(message, branchSummary)
+              ? { kind: "summary", id: message.id, text: message.state.markdown }
+              : isPart(message, compaction)
+                ? { kind: "marker", id: message.id, text: "Earlier context summarized" }
+                : undefined;
 
-  if (row !== undefined) rowsOf.set(message, row);
+  if (row !== undefined) rows.set(message, row);
 
   return row;
 }
@@ -207,7 +263,11 @@ function settledRun(info: Turn | undefined, parts: readonly ActivityPart[]): Run
   return parts.length === 0 ? undefined : { kind: "settled" };
 }
 
-export function conversationRows(view: HeadView): ChatRow[] {
+/** `subagent` is a chat an agent delegated, where only its parent agent writes. */
+export function conversationRows(
+  view: HeadView,
+  { subagent = false }: { subagent?: boolean } = {},
+): ChatRow[] {
   const turns = new Map(view.turns.map((turn) => [turn.id, turn]));
   const execution = view.execution;
   const liveRun = execution.kind === "idle" ? undefined : execution.run.id;
@@ -245,7 +305,7 @@ export function conversationRows(view: HeadView): ChatRow[] {
   const lead = view.leadingPrompt;
 
   if (lead !== null) {
-    const leadRow = messageRow(lead);
+    const leadRow = messageRow(lead, subagent);
     stamp(lead);
 
     if (leadRow !== undefined) rows.push(leadRow);
@@ -275,13 +335,13 @@ export function conversationRows(view: HeadView): ChatRow[] {
     }
 
     if (message.kind === "user") stamp(message);
-    const row = messageRow(message);
+    const row = messageRow(message, subagent);
 
     if (row !== undefined) rows.push(row);
   }
 
   closeTurn();
-  rows.push(...view.queue.flatMap((message) => messageRow(message) ?? []));
+  rows.push(...view.queue.flatMap((message) => messageRow(message, subagent) ?? []));
 
   if (execution.kind !== "idle") {
     rows.push({

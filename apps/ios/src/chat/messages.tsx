@@ -14,6 +14,7 @@ import { Glyph, StateGlyph } from "../ui/glyph.tsx";
 import type { State } from "../ui/glyph.tsx";
 import { Loader } from "../ui/loader.tsx";
 import {
+  cardParts,
   glyphs,
   layout,
   radii,
@@ -27,7 +28,7 @@ import {
   useTheme,
 } from "../ui/theme.ts";
 import { runLine } from "./transcript-rows.ts";
-import type { ChatRow, RunTone, ToolActivity, UserDelivery } from "./transcript-rows.ts";
+import type { ChatRow, RunTone, Sender, ToolActivity, UserDelivery } from "./transcript-rows.ts";
 import { activitySummary } from "./tool-activity-sheet.tsx";
 import { CanvasFrame } from "./canvas-frame.tsx";
 import { Markdown } from "./markdown.tsx";
@@ -60,6 +61,7 @@ export function MessageRow({
   mark,
   asking,
   now,
+  parentName,
   delegateNames,
   subagents,
   queued,
@@ -71,6 +73,7 @@ export function MessageRow({
   mark: TaskState;
   asking: boolean;
   now: number;
+  parentName: string;
   delegateNames: ReadonlyMap<SessionId, string>;
   subagents: readonly SessionInfo[];
   queued: QueuedActions;
@@ -82,6 +85,8 @@ export function MessageRow({
     <html.div style={styles.row}>
       {item.kind === "user" ? (
         <UserMessage item={item} queued={queued} />
+      ) : item.kind === "relayed" ? (
+        <RelayedMessage item={item} speaker={speakerName(item.from, parentName, delegateNames)} />
       ) : item.kind === "time" ? (
         <Timestamp at={item.at} now={now} />
       ) : item.kind === "assistant" ? (
@@ -338,6 +343,45 @@ function AssistantMessage({ item }: { item: Extract<ChatRow, { kind: "assistant"
   );
 }
 
+function speakerName(
+  from: Sender,
+  parentName: string,
+  delegateNames: ReadonlyMap<SessionId, string>,
+): string {
+  switch (from.kind) {
+    case "parent":
+      return `${parentName} asks`;
+    case "subagent":
+      return `${delegateNames.get(from.session) ?? "Subagent"} reports`;
+    case "job":
+      return "Background job reports";
+    default: {
+      const exhaustive: never = from;
+
+      return exhaustive;
+    }
+  }
+}
+
+function RelayedMessage({
+  item,
+  speaker,
+}: {
+  item: Extract<ChatRow, { kind: "relayed" }>;
+  speaker: string;
+}) {
+  return (
+    <Gutter end={WIDE.test(item.text) ? "gutter" : "answer"}>
+      <AssistantBlock>
+        <html.div style={styles.relayed}>
+          <html.span style={textStyles.meta}>{speaker}</html.span>
+          {/\S/u.test(item.text) ? <Markdown text={item.text} copyMessage /> : null}
+        </html.div>
+      </AssistantBlock>
+    </Gutter>
+  );
+}
+
 function subagentState(
   info: SessionInfo | undefined,
   tool: ToolActivity,
@@ -519,6 +563,7 @@ const styles = css.create({
     gap: space.hairline,
     maxWidth: "100%",
   },
+  relayed: { display: "flex", flexDirection: "column", gap: cardParts.headerGap },
   photo: {
     width: transcript.photo,
     height: transcript.photo,

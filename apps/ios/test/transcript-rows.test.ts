@@ -6,6 +6,7 @@ import { asId, asSeq } from "@nyte-ai/schema";
 import type { Execution, Message, SessionInfo, SessionView, TurnInfo } from "@nyte-ai/sdk";
 import { describe, expect, it } from "vitest";
 import { conversationRows, runLine } from "../src/chat/transcript-rows.ts";
+import type { ChatRow } from "../src/chat/transcript-rows.ts";
 import { chatMark } from "../src/chat/view-helpers.ts";
 
 type PartMessage = Extract<Message, { readonly kind: "part" }>;
@@ -250,6 +251,48 @@ describe("conversationRows", () => {
       id: "canvas-1",
       code: "export default () => 1",
     });
+  });
+
+  const prompt = user("prompt-1", "Find the upload tests.", landed);
+
+  const from = (source: UserMessage["source"]): UserMessage => ({
+    ...user("report-1", "Two test files cover uploads.", landed),
+    source,
+  });
+
+  it.each<[string, UserMessage, boolean, Partial<ChatRow>]>([
+    ["a person's message in their own chat is theirs", prompt, false, { kind: "user" }],
+    [
+      "the same message in a subagent's chat is its parent agent's",
+      prompt,
+      true,
+      {
+        kind: "relayed",
+        id: "submission:prompt-1",
+        from: { kind: "parent" },
+        text: "Find the upload tests.",
+      },
+    ],
+    [
+      "a subagent's report in its parent's chat is the subagent's",
+      from({ kind: "child", session: asId<"session">("child-1"), end: "completed" }),
+      false,
+      { kind: "relayed", from: { kind: "subagent", session: asId<"session">("child-1") } },
+    ],
+    [
+      "a background job's report is the job's",
+      from({ kind: "job", job: asId<"job">("job-1") }),
+      false,
+      { kind: "relayed", from: { kind: "job" } },
+    ],
+    [
+      "a person's answer in a subagent's chat stays theirs",
+      from({ kind: "answer", part: asId<"part">("question-1"), label: "SQLite in memory" }),
+      true,
+      { kind: "user" },
+    ],
+  ])("%s", (_name, message, subagent, row) => {
+    expect(conversationRows(view([message]), { subagent }).at(-1)).toMatchObject(row);
   });
 
   it("still skips part kinds this app has no row for", () => {

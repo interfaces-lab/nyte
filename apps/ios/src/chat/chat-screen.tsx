@@ -29,6 +29,7 @@ import {
   useMessageScrollerProvider,
 } from "./message-scroller.tsx";
 import { Timeline } from "./timeline.tsx";
+import type { Parent } from "./timeline.tsx";
 
 interface ChatScreenProps {
   state: HeadView;
@@ -57,6 +58,7 @@ interface ChatScreenProps {
   delegateNames: ReadonlyMap<SessionId, string>;
   subagents: readonly SessionInfo[];
   changes: HeadView["changes"] | undefined;
+  parent: Parent | undefined;
   onOpenParent: (() => void) | undefined;
 }
 
@@ -84,6 +86,7 @@ export function ChatScreen({
   delegateNames,
   subagents,
   changes,
+  parent,
   onOpenParent,
 }: ChatScreenProps) {
   const headerHeight = useHeaderHeight();
@@ -110,6 +113,7 @@ export function ChatScreen({
             state={state}
             mark={mark}
             sessionId={sessionId}
+            parent={parent}
             delegateNames={delegateNames}
             subagents={subagents}
             question={question}

@@ -17,10 +17,16 @@ import { WaitingSelection } from "../answers/waiting-selection.tsx";
 import { ReviewStrip } from "../changes/review-strip.tsx";
 import { ToolActivitySheet, useActivitySheet } from "./tool-activity-sheet.tsx";
 
+/** The chat whose agent delegated this one; `name` is unknown until its row is read. */
+export interface Parent {
+  name: string | undefined;
+}
+
 interface TimelineProps {
   state: HeadView;
   mark: TaskState;
   sessionId: SessionId;
+  parent: Parent | undefined;
   delegateNames: ReadonlyMap<SessionId, string>;
   subagents: readonly SessionInfo[];
   question: AskedQuestion | undefined;
@@ -38,6 +44,7 @@ export function Timeline({
   state,
   mark,
   sessionId,
+  parent,
   delegateNames,
   subagents,
   question,
@@ -48,7 +55,8 @@ export function Timeline({
   headerHeight,
 }: TimelineProps) {
   const [now] = useState(Date.now);
-  const transcript = conversationRows(state);
+  const transcript = conversationRows(state, { subagent: parent !== undefined });
+  const parentName = parent?.name ?? "Parent agent";
   const activity = useActivitySheet(transcript);
   const asking = question !== undefined;
 
@@ -71,13 +79,14 @@ export function Timeline({
       <MessageScroller
         data={rows}
         getItemType={(item) => item.row.kind}
-        extraData={[mark, asking, subagents, delegateNames]}
+        extraData={[mark, asking, parentName, subagents, delegateNames]}
         renderItem={({ item }) => (
           <MessageRow
             item={item.row}
             mark={mark}
             asking={asking}
             now={now}
+            parentName={parentName}
             delegateNames={delegateNames}
             subagents={subagents}
             queued={queued}

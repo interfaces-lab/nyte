@@ -3,6 +3,7 @@ import { Alert, AppState, Keyboard } from "react-native";
 import { css, html } from "react-strict-dom";
 import { router, useFocusEffect } from "expo-router";
 import { Stack } from "expo-router/stack";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { sessionMark } from "@nyte-ai/plugin/client/presentation";
 import type { TaskState } from "@nyte-ai/plugin/client/presentation";
@@ -70,6 +71,16 @@ export function ChatContainer({ sessionId }: { sessionId: SessionId }) {
   const info = chat.info;
   const session = client.session(sessionId);
   const parentId = info?.parent ?? null;
+
+  const parentInfo = useQuery({
+    queryKey: ["session-info", parentId],
+    queryFn: parentId === null ? skipToken : () => client.session(parentId).info(),
+  });
+
+  const parent =
+    parentId === null || info?.side === true
+      ? undefined
+      : { name: parentInfo.data?.name ?? undefined };
 
   const report = (title: string) => (cause: unknown) => {
     toast.error(title, describeHostError(cause, newerHost));
@@ -244,6 +255,7 @@ export function ChatContainer({ sessionId }: { sessionId: SessionId }) {
           delegateNames={delegateNames}
           subagents={childSessions ?? []}
           changes={review}
+          parent={parent}
         />
       </>
     );
