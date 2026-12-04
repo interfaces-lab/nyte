@@ -6,7 +6,7 @@
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "target": "ES2024",
+    "target": "ES2026",
     "types": ["vite/client", "node"],
     "customConditions": ["nyte-source", "browser"]
   },

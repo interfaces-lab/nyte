@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "lib": ["ES2025"], "resolveJsonModule": true, "skipLibCheck": true },
+  "compilerOptions": { "lib": ["ES2026"], "resolveJsonModule": true, "skipLibCheck": true },
   "include": ["scripts/**/*.ts"]
 }

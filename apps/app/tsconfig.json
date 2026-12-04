@@ -7,7 +7,7 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "skipLibCheck": true,
-    "target": "ES2024",
+    "target": "ES2026",
     "types": ["vite/client", "node"],
     "customConditions": ["nyte-source", "browser"]
   },
