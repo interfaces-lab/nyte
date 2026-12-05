@@ -5,7 +5,9 @@ import {
   toolStatus,
   toolTitle,
 } from "@nyte-ai/plugin/client/presentation";
-import type { RunEnd } from "@nyte-ai/sdk";
+import type { RunEnd, SessionId } from "@nyte-ai/sdk";
+import type { HeadView } from "@nyte-ai/sdk/client";
+import { transcriptRows } from "./transcript.ts";
 import type { LiveExecution, Step, WorkRow } from "./transcript.ts";
 
 /** How a work line reads: its state, the lead word and what follows it. */
@@ -26,14 +28,18 @@ export interface WorkWords {
   readonly note: string | undefined;
 }
 
-/**
- * The words of one work line. `asking` says a question waits on the person; `frozen` says the
- * host isn't live, so a live run is only as last seen.
- */
-export function workWords(
-  row: WorkRow,
-  { asking, frozen }: { asking: boolean; frozen: boolean },
-): WorkWords {
+/** What a work line knows beyond its row. */
+export interface WorkContext {
+  /** A question waits on the person. */
+  readonly asking: boolean;
+  /** The host isn't live, so a live run is only as last seen. */
+  readonly frozen: boolean;
+  /** A subagent's title, for a run waiting on it. */
+  readonly agentTitle?: (session: SessionId) => string | undefined;
+}
+
+/** The words of one work line. */
+export function workWords(row: WorkRow, { asking, frozen, agentTitle }: WorkContext): WorkWords {
   const state = row.state;
 
   switch (state.kind) {
@@ -42,7 +48,7 @@ export function workWords(
     case "live":
       return frozen
         ? words("stale", "Last seen working", separated(state.activity ?? undefined))
-        : liveWords(state.execution, state.activity, { asking, steps: row.steps });
+        : liveWords(state.execution, state.activity, { asking, steps: row.steps, agentTitle });
     case "ended":
       return endedWords(state.end, state.unfinished);
     default: {
@@ -58,10 +64,39 @@ export function workTitle(work: WorkWords): string {
   return [work.lead, work.detail].filter((part) => part !== undefined).join(" ");
 }
 
+/**
+ * What a live run is doing now, in the words its own work line shows after "Working", such as
+ * "Thinking" or "Running pnpm test". Undefined while it is idle or waits.
+ */
+export function liveDoing(view: HeadView): string | undefined {
+  const last = transcriptRows(view).at(-1);
+
+  if (last?.kind !== "work" || last.state.kind !== "live") return undefined;
+  const execution = last.state.execution;
+
+  switch (execution.kind) {
+    case "live":
+      return execution.stopping ? "Stopping…" : (last.state.activity ?? runningStep(last.steps));
+    case "retrying":
+      return execution.reason;
+    case "waiting":
+      return undefined;
+    default: {
+      const exhaustive: never = execution;
+
+      return exhaustive;
+    }
+  }
+}
+
 function liveWords(
   execution: LiveExecution,
   activity: string | null,
-  { asking, steps }: { asking: boolean; steps: readonly Step[] },
+  {
+    asking,
+    steps,
+    agentTitle,
+  }: Pick<WorkContext, "asking" | "agentTitle"> & { steps: readonly Step[] },
 ): WorkWords {
   switch (execution.kind) {
     case "live":
@@ -81,7 +116,9 @@ function liveWords(
         "working",
         "Working",
         separated(
-          execution.on.kind === "run" ? "Waiting for a subagent" : "Waiting for background work",
+          execution.on.kind === "run"
+            ? waitingOn(agentTitle?.(execution.on.session))
+            : "Waiting for background work",
         ),
       );
     default: {
@@ -90,6 +127,10 @@ function liveWords(
       return exhaustive;
     }
   }
+}
+
+function waitingOn(title: string | undefined): string {
+  return title === undefined ? "Waiting for a subagent" : `Waiting on ${title}`;
 }
 
 function endedWords(end: RunEnd, unfinished: number): WorkWords {
@@ -149,7 +190,15 @@ function toolWords(steps: readonly Step[]): WorkWords {
     { verb: "Edited", count: edited.size, noun: "file" },
     { verb: "Ran", count: tally("shell"), noun: "command" },
     { verb: "Explored", count: read.size, noun: "file" },
-    { verb: "Started", count: tally("delegate"), noun: "agent" },
+    {
+      verb: "Started",
+      count: classes.filter(
+        (toolClass) =>
+          toolClass.kind === "delegate" &&
+          (toolClass.role === "task" || toolClass.role === "create"),
+      ).length,
+      noun: "agent",
+    },
     { verb: "Used", count: tally("custom"), noun: "tool" },
   ].filter((entry) => entry.count > 0);
 

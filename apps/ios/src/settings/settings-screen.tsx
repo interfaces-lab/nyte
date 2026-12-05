@@ -12,7 +12,9 @@ import {
   Toolbar,
   ToolbarItem,
 } from "@expo/ui/swift-ui";
+import { tailnetRowLabel } from "../computers/connect-copy.ts";
 import { useHost } from "../computers/host-context.tsx";
+import { useTailnet } from "../computers/tailnet.ts";
 import { useProjects } from "../composer/projects.ts";
 import { closeSheet } from "../ui/form-sheet.tsx";
 import { useTheme } from "../ui/theme.ts";
@@ -23,6 +25,7 @@ import { HostsPage } from "./hosts-screen.tsx";
 import { useAppearance, useTranscriptFont } from "./preferences.ts";
 import { ProjectsPage } from "./projects-screen.tsx";
 import { ChoicePicker, pageModifiers, TileLabel } from "./setting-rows.tsx";
+import { TailscalePage } from "./tailscale-screen.tsx";
 
 const fill = { flex: 1 } as const;
 
@@ -38,6 +41,7 @@ export function SettingsScreen() {
   const projects = useProjects();
   const appearance = useAppearance();
   const transcriptFont = useTranscriptFont();
+  const route = useTailnet();
   const version = Constants.expoConfig?.version ?? "0.0.0";
 
   return (
@@ -51,6 +55,13 @@ export function SettingsScreen() {
                   label={<TileLabel title={host.name} symbol="desktopcomputer" tile="blue" />}
                 >
                   <ActiveHostStatus />
+                </LabeledContent>
+              </NavigationLink>
+              <NavigationLink value="tailscale">
+                <LabeledContent
+                  label={<TileLabel title="Tailscale" symbol="network" tile="gray" />}
+                >
+                  <Text>{tailnetRowLabel(route.route ?? "builtIn", route.status)}</Text>
                 </LabeledContent>
               </NavigationLink>
             </Section>
@@ -92,6 +103,9 @@ export function SettingsScreen() {
         </Toolbar>
         <NavigationDestination value="hosts">
           <HostsPage />
+        </NavigationDestination>
+        <NavigationDestination value="tailscale">
+          <TailscalePage />
         </NavigationDestination>
         <NavigationDestination value="agents">
           <AgentDefaultsPage />

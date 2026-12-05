@@ -1,32 +1,63 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { StyleSheet, TextInput, View, useColorScheme, useWindowDimensions } from "react-native";
-import type { TextInputInstance } from "react-native";
+import type { TextInputInstance, ViewInstance } from "react-native";
 import Animated, { useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { html, css } from "react-strict-dom";
 import { GlassSurface } from "../ui/glass.tsx";
 import { useTheme, iconSizes, sizes, typeScale, textStyles, textTones } from "../ui/theme.ts";
+import { sentImage } from "../media/staged-photos.ts";
 import { AddButton } from "./add-button.tsx";
+import { AttachmentSurface, FlyingPhoto } from "./attachment-surface.tsx";
 import { useComposerContext } from "./composer-context.ts";
-import { CAPSULE, FIELD, STRIP } from "./composer-geometry.ts";
+import { CAPSULE, FIELD, STRIP, cardTop } from "./composer-geometry.ts";
 import { formatElapsed, waveHeight } from "./dictation.ts";
+import { HoldTray } from "./hold-tray.tsx";
+import { StagedFileChip } from "./staged-file.tsx";
 import { StagedThumb } from "./staged-thumb.tsx";
 import { TrailingAction } from "./trailing-action.tsx";
 
 const WAVE = { bar: 2, gap: 2 } as const;
 
+const REMEASURE_NUDGE = 0.01;
+
 /**
- * The composer's one glass capsule: staged photos on top, then the + inside the capsule, the
- * field and the trailing slot, which stay on the bottom line as the field grows.
+ * The composer's one glass capsule: staged photos and files on top, then the + inside the capsule,
+ * the field and the trailing slot, which stay on the bottom line as the field grows. A tap on the +
+ * opens the attachment surface, a separate glass shape over the capsule and the keyboard, and the
+ * capsule itself stays as it is. Around the glass, in window coordinates, sits the overlay the hold
+ * tray and the flying photo draw in; while the surface is up, the photo flies in the surface's
+ * window instead, above it.
  */
-export function ComposerCapsule({ placeholder }: { placeholder: string }) {
+export function ComposerCapsule({
+  placeholder,
+  onPlace,
+}: {
+  placeholder: string;
+  onPlace: (left: number, width: number) => void;
+}) {
   const composer = useComposerContext();
-  const body = composer.card.body;
+  const card = composer.card;
+  const body = card.body;
+  const surface = composer.attachments.surface;
+  const capsule = useRef<ViewInstance>(null);
+
+  const windowStyle = useAnimatedStyle(() => ({ top: -cardTop(card) }));
+  const windowFrame = { left: -card.left, width: card.windowWidth, height: card.windowHeight };
 
   return (
-    <View style={frame.capsule}>
+    <View
+      ref={capsule}
+      style={frame.capsule}
+      onAccessibilityEscape={composer.attachments.dismiss}
+      onLayout={() =>
+        capsule.current?.measureInWindow((left, _top, width) => {
+          if (width > 0) onPlace(left, width);
+        })
+      }
+    >
       <GlassSurface>
         <View style={frame.inside}>
-          <PhotoStrip />
+          <AttachmentStrip />
           <View
             onLayout={(event) => body.set(event.nativeEvent.layout.height + CAPSULE.padding * 2)}
           >
@@ -39,16 +70,32 @@ export function ComposerCapsule({ placeholder }: { placeholder: string }) {
           </View>
         </View>
       </GlassSurface>
+      <Animated.View pointerEvents="box-none" style={[frame.window, windowFrame, windowStyle]}>
+        <HoldTray />
+        {surface.shown ? null : <FlyingPhoto />}
+      </Animated.View>
+      {surface.shown ? <AttachmentSurface /> : null}
     </View>
   );
 }
 
-function PhotoStrip() {
+function AttachmentStrip() {
   const { attachments, card, phase } = useComposerContext();
-  const reserved = phase.kind === "staging" && phase.reserved;
   const strip = card.strip;
   const height = useAnimatedStyle(() => ({ height: strip.get() }));
-  const empty = attachments.photos.length === 0 && !reserved;
+  const submitting = phase.kind === "submitting";
+  const flying = attachments.flight.photo?.key;
+
+  const thumbs = [
+    ...attachments.photos.map((photo) => ({
+      key: photo.id,
+      uri: sentImage(photo).uri,
+      pending: false,
+    })),
+    ...attachments.pending.map((photo) => ({ key: photo.key, uri: photo.uri, pending: true })),
+  ];
+
+  const empty = thumbs.length === 0 && attachments.files.length === 0;
 
   return (
     <Animated.View style={[frame.strip, height]}>
@@ -56,18 +103,28 @@ function PhotoStrip() {
         onLayout={(event) => strip.set(withTiming(event.nativeEvent.layout.height, STRIP.timing))}
         style={empty ? undefined : frame.thumbs}
       >
-        {attachments.photos.map((photo, index) => (
+        {thumbs.map((thumb, index) => (
           <StagedThumb
-            key={photo.id}
-            photo={photo}
+            key={thumb.key}
+            uri={thumb.uri}
             index={index}
-            hidden={attachments.landing.hiddenId === photo.id}
-            disabled={phase.kind === "submitting"}
-            onMarkUp={() => attachments.markUp(photo.id)}
-            onRemove={() => attachments.remove(photo.id)}
+            hidden={flying === thumb.key}
+            pending={thumb.pending}
+            leaving={attachments.leaving.has(thumb.key)}
+            disabled={submitting}
+            onMarkUp={() => attachments.markUp(thumb.key)}
+            onRemove={() => attachments.remove(thumb.key)}
+            onRemoved={() => attachments.removed(thumb.key)}
           />
         ))}
-        {reserved ? <View style={frame.slot} /> : null}
+        {attachments.files.map((file) => (
+          <StagedFileChip
+            key={file.id}
+            file={file}
+            disabled={submitting}
+            onRemove={() => attachments.removeFile(file.id)}
+          />
+        ))}
       </View>
     </Animated.View>
   );
@@ -104,11 +161,19 @@ function Field({ placeholder }: { placeholder: string }) {
   const lineHeight = typeScale.body.lineHeight * fontScale;
   const input = useRef<TextInputInstance>(null);
   const placed = field.placedCaret;
+  const typed = useRef(field.value);
+  const [remeasure, setRemeasure] = useState(false);
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- places the TextInput caret before paint
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- places the TextInput caret and fixes its height before paint
   useLayoutEffect(() => {
     if (placed !== undefined && field.value === placed.draft) {
       input.current?.setSelection(placed.caret, placed.caret);
+    }
+
+    // WARNING: React Native sizes a value set from JS by the field's last typed text, so nudge minHeight to lay it out again.
+    if (field.value !== typed.current) {
+      typed.current = field.value;
+      setRemeasure((current) => !current);
     }
   }, [placed, field.value]);
 
@@ -119,13 +184,16 @@ function Field({ placeholder }: { placeholder: string }) {
         style={[
           frame.input,
           {
-            minHeight: lineHeight,
+            minHeight: lineHeight + (remeasure ? REMEASURE_NUDGE : 0),
             maxHeight: lineHeight * CAPSULE.maxLines,
             color: dictating ? theme.link : theme.label,
           },
         ]}
         value={field.value}
-        onChangeText={field.onChangeText}
+        onChangeText={(text) => {
+          typed.current = text;
+          field.onChangeText(text);
+        }}
         onSelectionChange={(event) => field.onSelectionChange(event.nativeEvent.selection.end)}
         onFocus={field.onFocus}
         onBlur={field.onBlur}
@@ -145,6 +213,7 @@ function Field({ placeholder }: { placeholder: string }) {
 
 const frame = StyleSheet.create({
   capsule: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
+  window: { position: "absolute" },
   inside: { padding: CAPSULE.padding },
   strip: { overflow: "hidden" },
   thumbs: {
@@ -156,7 +225,6 @@ const frame = StyleSheet.create({
     paddingEnd: STRIP.inset - CAPSULE.padding,
     paddingBottom: STRIP.bottom,
   },
-  slot: { width: STRIP.thumb, height: STRIP.thumb },
   dictation: {
     flexDirection: "row",
     alignItems: "center",

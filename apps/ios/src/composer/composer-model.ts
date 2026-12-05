@@ -6,7 +6,7 @@ import {
   queuedSendCopy,
   queuedStartCopy,
 } from "../computers/host-status.ts";
-import { MAX_ATTACHMENTS } from "../media/attachments.ts";
+import { MAX_ATTACHMENTS } from "../media/attachment-limits.ts";
 import { useDelivery } from "../settings/preferences.ts";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { acceptSuggestion, useCompletions } from "./completions.ts";
@@ -22,11 +22,11 @@ import type { Projects } from "./projects.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
 import { useSubmit } from "./composer-submit.ts";
 import { useDictation } from "./dictation.ts";
-import { useChatDraft, useStagedPhotos } from "./drafts.ts";
+import { useChatDraft, useStagedFiles, useStagedPhotos } from "./drafts.ts";
 import { useAttachments, errorText } from "./use-attachments.ts";
 
 /**
- * The composer's one model: the draft and its staged photos, kept in the host's store, and a
+ * The composer's one model: the draft and its staged photos and files, kept in the host's store, and a
  * reducer for what the composer is doing and the one message it shows. Everything the capsule and
  * its notes draw is derived here.
  */
@@ -36,6 +36,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry) {
   const sessionId = target.kind === "session" ? target.sessionId : undefined;
   const [draft, setDraft] = useChatDraft(sessionId);
   const staged = useStagedPhotos(sessionId);
+  const stagedFiles = useStagedFiles(sessionId);
   const [state, dispatch] = useReducer(composerReducer, INITIAL_COMPOSER);
   const [caret, setCaret] = useState(draft.length);
   const [focused, setFocused] = useState(false);
@@ -43,6 +44,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry) {
   const screenFocused = useIsFocused();
   const [placedCaret, setPlacedCaret] = useState<{ draft: string; caret: number }>();
   const photos = staged.photos;
+  const files = stagedFiles.files;
   const running = target.kind === "session" && target.running;
   const stopping = target.kind === "session" && target.stopping;
   const phase = state.phase;
@@ -67,30 +69,42 @@ export function useComposer(target: ComposerTarget, card: CardGeometry) {
   const attachments = useAttachments({
     sessionId,
     photos,
+    files,
     updatePhotos: staged.update,
+    updateFiles: stagedFiles.update,
     idle: phase.kind === "idle",
     dispatch,
     card,
   });
 
-  const submit = useSubmit({
+  const send = useSubmit({
     target,
     draft,
     photos,
+    files,
     commands,
     delivery,
     dispatch,
     setDraft,
     updatePhotos: staged.update,
+    updateFiles: stagedFiles.update,
   });
 
+  const submit = () => {
+    attachments.dismiss();
+    send();
+  };
+
   const away = hostUnavailableReason(status, host.name);
-  const hasContent = draft.trim() !== "" || photos.length > 0;
-  const blocked = hasContent ? sendBlock(target, photos.length > 0, away, host.name) : undefined;
+  const attached = photos.length + files.length;
+  const preparing = attachments.preparing;
+  const hasContent = draft.trim() !== "" || attached > 0 || preparing;
+  const blocked = hasContent ? sendBlock(target, attached > 0, away, host.name) : undefined;
   const queued = hasContent && blocked === undefined && away !== undefined;
   const trailing = trailingAction({
     phase,
     hasContent,
+    preparing,
     blocked: blocked !== undefined,
     running,
     stopping,
@@ -124,7 +138,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry) {
       sessionError: target.kind === "session" ? target.error : undefined,
       blocked,
       queued: queued ? queuedCopy(target, host.name) : undefined,
-      atLimit: photos.length >= MAX_ATTACHMENTS,
+      atLimit: attached + attachments.exporting.length >= MAX_ATTACHMENTS,
     }),
     steering: running && hasContent,
     choosesHead:
@@ -134,9 +148,9 @@ export function useComposer(target: ComposerTarget, card: CardGeometry) {
     field: {
       value: draft,
       placedCaret,
-      editable: phase.kind !== "dictating" && phase.kind !== "submitting",
+      // WARNING: a field that stops being editable resigns, which drops the keyboard; keep it editable while a send is in flight.
+      editable: phase.kind !== "dictating",
       onChangeText: (text: string) => {
-        attachments.popover.close();
         setCaret((current) =>
           current >= draft.length ? text.length : Math.min(current, text.length),
         );
@@ -190,7 +204,7 @@ function completionSource(target: ComposerTarget): CompletionSource {
 
 function sendBlock(
   target: ComposerTarget,
-  hasPhotos: boolean,
+  hasAttachments: boolean,
   away: string | undefined,
   host: string,
 ): string | undefined {
@@ -200,7 +214,7 @@ function sendBlock(
     if (reason !== undefined) return reason;
   }
 
-  return hasPhotos && away !== undefined ? `Photos need ${host}. ${away}` : undefined;
+  return hasAttachments && away !== undefined ? `Attachments need ${host}. ${away}` : undefined;
 }
 
 function projectBlock(projects: Projects, host: string): string | undefined {

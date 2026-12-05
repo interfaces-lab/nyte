@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { css, html } from "react-strict-dom";
 import { useHost } from "../computers/host-context.tsx";
 import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
+import { signInToTailnet, tailnetSignInLabel } from "../computers/tailnet-sign-in.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import type { UnavailableAction } from "../ui/unavailable.tsx";
 import type { InboxActions } from "./inbox-actions.ts";
@@ -97,14 +98,17 @@ function recoveryActions(
   copy: StatusCopy,
   actions: InboxActions,
 ): readonly UnavailableAction[] {
-  const retry: readonly UnavailableAction[] =
-    copy.action === "retry"
-      ? [{ label: "Try Again", prominent: true, onPress: actions.retry }]
-      : [];
+  const signIn = tailnetSignInLabel(status);
+  const recover: readonly UnavailableAction[] =
+    signIn !== undefined
+      ? [{ label: signIn, prominent: true, onPress: () => void signInToTailnet(actions.retry) }]
+      : copy.action === "retry"
+        ? [{ label: "Try Again", prominent: true, onPress: actions.retry }]
+        : [];
 
-  if (status.kind === "offline") return retry;
+  if (status.kind === "offline") return recover;
 
-  return [...retry, { label: "Edit Host", onPress: actions.editHost }];
+  return [...recover, { label: "Edit Host", onPress: actions.editHost }];
 }
 
 function Centered({ children }: { children: ReactNode }) {

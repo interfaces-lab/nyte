@@ -14,8 +14,9 @@ import type { SessionInfo } from "@nyte-ai/sdk";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { Row, rowHeights } from "../ui/row.tsx";
-import { runStateTones, StatusGlyph } from "../ui/status-glyph.tsx";
-import type { RunState } from "../ui/status-glyph.tsx";
+import { runStateTones } from "../ui/run-state.ts";
+import type { RunState } from "../ui/run-state.ts";
+import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { sizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
 import type { PaletteCommand } from "./palette-commands.ts";
 import { SearchField } from "./search-field.tsx";
@@ -68,7 +69,7 @@ export function CommandPalette({
     close();
   };
 
-  const openChat = (session: SessionInfo) => choose(() => router.push(`/chat/${session.id}`));
+  const openChat = (session: SessionInfo) => choose(() => router.navigate(`/chat/${session.id}`));
 
   const chooseFirst = () => {
     const chat = matches.chats[0];

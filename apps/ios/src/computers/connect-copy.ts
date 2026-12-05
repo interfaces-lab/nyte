@@ -1,6 +1,10 @@
 import type { SdkError } from "@nyte-ai/sdk";
 import type { SFSymbol } from "expo-symbols";
 import type { BlockedReason } from "./host-status.ts";
+import type { TailnetRoute } from "./tailnet-gate.ts";
+// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
+import type { TailnetStatus } from "../../modules/nyte-tailscale/src/nyte-tailscale.ts";
+import { DEVICE } from "../ui/device.ts";
 
 export type ConnectFailure =
   | { readonly kind: "refused" }
@@ -9,6 +13,9 @@ export type ConnectFailure =
   | { readonly kind: "mismatch"; readonly address: string }
   | { readonly kind: "notSaved" }
   | { readonly kind: "unexpected"; readonly detail: string }
+  | { readonly kind: "signIn" }
+  | { readonly kind: "approval" }
+  | { readonly kind: "tailnetStopped"; readonly message: string }
   | { readonly kind: "cancelled" };
 
 /** A failure the person sees. A cancelled attempt is one they stopped, so it says nothing. */
@@ -33,7 +40,53 @@ export const PAIR_COPY: ConnectCopy = {
 
 export const ADD_HOST_HINT = `Enter the Remote Address from Nyte › ${SHARE_LOCATION} on your computer.`;
 
-export const TAILNET_HINT = "This iPhone needs Tailscale on, signed in to the same tailnet.";
+/** What the Add Host form says about reaching the computer, on each route. */
+export function tailnetHint(route: TailnetRoute): string {
+  return route === "builtIn"
+    ? `Nyte signs this ${DEVICE} in to Tailscale itself. Use the account your computer uses.`
+    : `This ${DEVICE} needs the Tailscale app on, signed in to the same tailnet.`;
+}
+
+/** The route choices, as the connect form and Settings word them. */
+export const ROUTE_CHOICES = [
+  { value: "builtIn", label: "Nyte" },
+  { value: "app", label: "Tailscale App" },
+] as const satisfies readonly { readonly value: TailnetRoute; readonly label: string }[];
+
+export const ROUTE_FOOTER = `Nyte can join your tailnet itself, so this ${DEVICE} needs no Tailscale app. Choose Tailscale App to connect through its VPN instead.`;
+
+/** This iPhone's own node in a word or two, as Settings shows it. */
+export function nodeStatusLabel(status: TailnetStatus): string {
+  switch (status.state) {
+    case "stopped":
+      return "Off";
+    case "starting":
+      return "Starting\u2026";
+    case "needsLogin":
+      return "Not signed in";
+    case "needsApproval":
+      return "Waiting for approval";
+    case "running":
+      return "Connected";
+    case "error":
+      return "Stopped";
+    default: {
+      const exhaustive: never = status;
+
+      return exhaustive;
+    }
+  }
+}
+
+/** Settings' Tailscale row: the route, or the node's status when the route is Nyte's own. */
+export function tailnetRowLabel(route: TailnetRoute, status: TailnetStatus): string {
+  return route === "app" ? "Tailscale App" : nodeStatusLabel(status);
+}
+
+export const SIGN_OUT_CONFIRM: ConnectCopy = {
+  title: "Sign out of Tailscale?",
+  body: "Nyte can’t reach your computers until you sign in again. They keep running.",
+};
 
 export const SCAN_HINT = "Point at the pairing code on your computer";
 
@@ -57,18 +110,42 @@ export const PROJECTS_FOOTER = "Tap a project to start a new agent in it.";
 export function forgetConfirm(name: string): ConnectCopy {
   return {
     title: `Forget ${name}?`,
-    body: `This phone stops showing its agents and clears what it saved. They keep running on ${name}.`,
+    body: `This ${DEVICE} stops showing its agents and clears what it saved. They keep running on ${name}.`,
   };
 }
 
 /** The "To fix" step the Connection sheet shows for a host that won't connect until someone acts. */
-export function blockedFix(reason: BlockedReason, host: string): FixCopy {
+export function blockedFix(reason: BlockedReason, host: string, route: TailnetRoute): FixCopy {
   switch (reason) {
     case "auth":
       return {
         symbol: "person.badge.key.fill",
-        title: "Sign in to Tailscale here",
-        body: `Use the same Tailscale account as ${host}, or turn off Only my Tailscale account can connect in Nyte › ${SHARE_LOCATION}. Then tap Try Again.`,
+        title:
+          route === "builtIn"
+            ? "Sign in to Tailscale with another account"
+            : "Sign in to Tailscale here",
+        body:
+          route === "builtIn"
+            ? `In Settings › Tailscale, sign out and sign in with the account ${host} uses, or turn off Only my Tailscale account can connect in Nyte › ${SHARE_LOCATION}. Then tap Try Again.`
+            : `Use the same Tailscale account as ${host}, or turn off Only my Tailscale account can connect in Nyte › ${SHARE_LOCATION}. Then tap Try Again.`,
+      };
+    case "tailscale-sign-in":
+      return {
+        symbol: "person.badge.key.fill",
+        title: "Sign in to Tailscale",
+        body: `Use the Tailscale account ${host} uses. Nyte connects as soon as you have signed in.`,
+      };
+    case "tailscale-approval":
+      return {
+        symbol: "checkmark.shield.fill",
+        title: `Approve this ${DEVICE}`,
+        body: "A tailnet admin approves it in the Machines page at login.tailscale.com/admin/machines.",
+      };
+    case "tailscale-stopped":
+      return {
+        symbol: "arrow.clockwise",
+        title: "Start Tailscale again",
+        body: `Tap Start Tailscale. If it stops again, check this ${DEVICE}’s connection.`,
       };
     case "other-host":
       return {
@@ -85,7 +162,7 @@ export function blockedFix(reason: BlockedReason, host: string): FixCopy {
     case "update-client":
       return {
         symbol: "iphone",
-        title: "Update Nyte on this iPhone",
+        title: `Update Nyte on this ${DEVICE}`,
         body: "Install the latest Nyte, then open it again.",
       };
     default: {
@@ -96,17 +173,38 @@ export function blockedFix(reason: BlockedReason, host: string): FixCopy {
   }
 }
 
-export function failureCopy(failure: ShownFailure, name: string): ConnectCopy {
+export function failureCopy(failure: ShownFailure, name: string, route: TailnetRoute): ConnectCopy {
   switch (failure.kind) {
     case "refused":
       return {
         title: "Not allowed",
-        body: `Your computer turned this iPhone away. Sign in to Tailscale here with the same account, or turn off Only my Tailscale account can connect in Nyte › ${SHARE_LOCATION}.`,
+        body:
+          route === "builtIn"
+            ? `Your computer turned this ${DEVICE} away. In Settings › Tailscale, sign in with the account your computer uses, or turn off Only my Tailscale account can connect in Nyte › ${SHARE_LOCATION}.`
+            : `Your computer turned this ${DEVICE} away. Sign in to Tailscale here with the same account, or turn off Only my Tailscale account can connect in Nyte › ${SHARE_LOCATION}.`,
       };
     case "silent":
       return {
         title: `Can’t reach ${name}`,
-        body: `${failure.address} didn’t answer. Check Tailscale is on.`,
+        body:
+          route === "builtIn"
+            ? `${failure.address} didn’t answer over your tailnet. Check your computer is awake and signed in to the same tailnet.`
+            : `${failure.address} didn’t answer. Check Tailscale is on.`,
+      };
+    case "signIn":
+      return {
+        title: "Sign in to Tailscale",
+        body: `Nyte reaches ${name} over your tailnet. Sign in with the Tailscale account ${name} uses.`,
+      };
+    case "approval":
+      return {
+        title: "Waiting for approval",
+        body: `Your tailnet asks an admin to approve new devices. Approve this ${DEVICE} at login.tailscale.com/admin/machines, then try again.`,
+      };
+    case "tailnetStopped":
+      return {
+        title: "Tailscale stopped",
+        body: failure.message === "" ? "Try again." : failure.message,
       };
     case "wrongServer":
       return {
@@ -116,12 +214,12 @@ export function failureCopy(failure: ShownFailure, name: string): ConnectCopy {
     case "mismatch":
       return {
         title: "Update Nyte",
-        body: "Your computer and this iPhone run different Nyte versions. Update both.",
+        body: `Your computer and this ${DEVICE} run different Nyte versions. Update both.`,
       };
     case "notSaved":
       return {
         title: "Couldn’t save",
-        body: "Your computer answered, but this iPhone couldn’t save it to the Keychain. Unlock your iPhone and try again.",
+        body: `Your computer answered, but this ${DEVICE} couldn’t save it to the Keychain. Unlock your ${DEVICE} and try again.`,
       };
     case "unexpected":
       return { title: "Couldn’t connect", body: failure.detail };
@@ -133,12 +231,16 @@ export function failureCopy(failure: ShownFailure, name: string): ConnectCopy {
   }
 }
 
-export function failureLine(failure: ShownFailure, name: string): string {
+export function failureLine(failure: ShownFailure, name: string, route: TailnetRoute): string {
   if (failure.kind === "silent") {
-    return `Can’t reach ${name}. Check that Tailscale is on here and your computer is awake.`;
+    return route === "builtIn"
+      ? `Can’t reach ${name} over your tailnet. Check your computer is awake and signed in to the same tailnet.`
+      : `Can’t reach ${name}. Check that Tailscale is on here and your computer is awake.`;
   }
 
-  const copy = failureCopy(failure, name);
+  if (failure.kind === "signIn") return `Sign in to Tailscale to reach ${name}.`;
+
+  const copy = failureCopy(failure, name, route);
 
   return `${copy.title}. ${copy.body}`;
 }
@@ -154,7 +256,11 @@ export function failureFromParam(
   switch (kind) {
     case "refused":
     case "notSaved":
+    case "signIn":
+    case "approval":
       return { kind };
+    case "tailnetStopped":
+      return { kind, message: "" };
     case "silent":
     case "wrongServer":
     case "mismatch":

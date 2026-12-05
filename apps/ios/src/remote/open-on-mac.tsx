@@ -19,22 +19,44 @@ type ClientRow = NonNullable<ReturnType<HostClients["get"]>>;
 export interface OpenOnMac {
   readonly name: string;
   open(input: () => Json | Promise<Json>): void;
+  /** Runs the action like `open`, and says whether the Mac ran it. Failures still show a toast. */
+  perform(input: () => Json | Promise<Json>): Promise<boolean>;
 }
+
+/** Whether a Mac can run an action now: one that offers it, one whose Nyte is too old to, or none at all. */
+export type MacReach =
+  | { readonly kind: "ready"; readonly mac: OpenOnMac }
+  | { readonly kind: "outdated"; readonly name: string }
+  | { readonly kind: "absent" };
 
 /** The desktop app that runs `action` for this host, or undefined while none that offers it is connected. */
 export function useOpenOnMac(action: MacAction): OpenOnMac | undefined {
+  const reach = useMacReach(action);
+
+  return reach.kind === "ready" ? reach.mac : undefined;
+}
+
+/** Which connected desktop app can run `action`, or why none can. */
+export function useMacReach(action: MacAction): MacReach {
   const { client, newerHost } = useHost();
   const rows = useClients(client) ?? new Map<string, ClientRow>();
+  const apps = [...rows.values()]
+    .filter((row) => row.kind === "app")
+    .toSorted((left, right) => right.since - left.since);
+  const mac = apps.find((row) => row.actions.some((offered) => offered.name === action));
 
-  const mac = [...rows.values()]
-    .filter((row) => row.kind === "app" && row.actions.some((offered) => offered.name === action))
-    .toSorted((left, right) => right.since - left.since)[0];
+  if (mac === undefined) {
+    const newest = apps[0];
 
-  if (mac === undefined) return undefined;
+    return newest === undefined ? { kind: "absent" } : { kind: "outdated", name: newest.name };
+  }
+
+  const perform = (input: () => Json | Promise<Json>) =>
+    performOnMac({ client, mac, action, input, newerHost });
 
   return {
-    name: mac.name,
-    open: (input) => void performOnMac({ client, mac, action, input, newerHost }),
+    kind: "ready",
+    mac: { name: mac.name, open: (input) => void perform(input), perform },
   };
 }
 
@@ -67,7 +89,7 @@ function performOnMac({
   action: MacAction;
   input: () => Json | Promise<Json>;
   newerHost: boolean;
-}): Promise<void> {
+}): Promise<boolean> {
   return Promise.resolve()
     .then(input)
     .then((value) => client.client(mac.id).perform(action, value))
@@ -75,10 +97,14 @@ function performOnMac({
       () => {
         haptic("success");
         AccessibilityInfo.announceForAccessibility(`Opened on ${mac.name}`);
+
+        return true;
       },
       (cause: unknown) => {
         haptic("error");
         toast.error(`Couldn't open on ${mac.name}`, describeOpenError(cause, mac, newerHost));
+
+        return false;
       },
     );
 }

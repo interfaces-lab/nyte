@@ -49,6 +49,30 @@ public final class NyteNativeModule: Module {
       }
     }
 
+    Function("cachedHostFile") { (key: String, name: String) -> String? in
+      HostFileCache.kept(key: key, name: name)?.absoluteString
+    }
+
+    Function("startHostFile") { (key: String, name: String) throws -> String in
+      try HostFileCache.start(key: key, name: name).absoluteString
+    }
+
+    AsyncFunction("appendHostFile") { (partial: URL, bytes: Data) throws in
+      try HostFileCache.append(partial, bytes)
+    }
+
+    Function("commitHostFile") { (partial: URL, name: String) throws -> String in
+      try HostFileCache.commit(partial, name: name).absoluteString
+    }
+
+    Function("discardHostFile") { (partial: URL) in
+      HostFileCache.discard(partial)
+    }
+
+    AsyncFunction("cachedImage") { (file: URL, maxPixels: Int) throws -> [String: Any] in
+      try HostFileCache.image(file, maxPixels: maxPixels)
+    }
+
     Function("haptic") { (kind: String) in
       DispatchQueue.main.async {
         playHaptic(kind)

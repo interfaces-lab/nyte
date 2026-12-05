@@ -11,6 +11,8 @@ import type { HostStatus, StatusCopy } from "./host-status.ts";
 import { useLink } from "./live.ts";
 import { useReachability } from "./network.ts";
 import { useSecondClock } from "./second-clock.ts";
+import { useTailnet } from "./tailnet.ts";
+import { tailnetGate } from "./tailnet-gate.ts";
 
 /** The active host as every screen under the gate sees it. Its client exists whether or not the host answers. */
 export interface ActiveHost {
@@ -70,7 +72,9 @@ export function useHostStatus(fresh = true): {
   const { client, host, startedAt } = useHost();
   const link = useLink(client);
   const path = useReachability();
-  const status = hostStatus({ link, path, fresh, startedAt });
+  const route = useTailnet();
+  const gate = tailnetGate(route.route ?? "builtIn", route.status, host.url);
+  const status = hostStatus({ link, path, fresh, startedAt, tailnet: gate });
   const now = useSecondClock(status.kind === "connecting" || status.kind === "away");
 
   return { status, copy: statusCopy(status, host.name, now) };

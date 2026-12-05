@@ -15,6 +15,7 @@ import { useChatActions } from "./chat-actions.ts";
 import type { ChatActions } from "./chat-actions.ts";
 import { seeWhileForeground } from "./seen.ts";
 import { useChatRow } from "./use-chat-row.ts";
+import { ChatFolder } from "./reply-links.tsx";
 import { MAIN_HEAD, useChatView } from "./use-chat-view.ts";
 import type { ChatView } from "./use-chat-view.ts";
 import { useSend } from "./use-send.ts";
@@ -100,7 +101,11 @@ export function ChatProvider({ session, children }: { session: SessionId; childr
     actions,
   };
 
-  return <ActiveChatContext value={value}>{children}</ActiveChatContext>;
+  return (
+    <ActiveChatContext value={value}>
+      <ChatFolder value={row?.workspace}>{children}</ChatFolder>
+    </ActiveChatContext>
+  );
 }
 
 function tipCommit(view: HeadView): CommitId | undefined {

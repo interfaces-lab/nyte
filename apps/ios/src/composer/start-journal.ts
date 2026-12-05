@@ -42,7 +42,7 @@ const awaited = new Set<string>();
 /**
  * Puts a new chat in the SDK's journal, which keeps it until the host has it, across a quit, and
  * replays it under the same session id. It resolves once the journal holds the start, with how
- * the start ends. Photos upload first, so they need the host.
+ * the start ends. Photos and files upload first, so they need the host.
  */
 export async function queueStart(
   client: HostClient,
@@ -119,9 +119,17 @@ export function forgetReplayedStarts(storage: KeyValue): void {
 function startPreview(content: readonly DraftPart[]): string {
   const line = firstLine(content);
 
-  if (line === "") return content.some((part) => part.kind === "image") ? "Photo" : "Message";
+  if (line === "") return attachmentPreview(content);
 
   return line.length > PREVIEW_LENGTH ? `${line.slice(0, PREVIEW_LENGTH - 1)}…` : line;
+}
+
+function attachmentPreview(content: readonly DraftPart[]): string {
+  const file = content.find((part) => part.kind === "file");
+
+  if (file !== undefined) return file.name;
+
+  return content.some((part) => part.kind === "image") ? "Photo" : "Message";
 }
 
 function chatName(content: readonly DraftPart[]): string {

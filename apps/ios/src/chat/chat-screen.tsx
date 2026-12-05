@@ -6,8 +6,10 @@ import type { HeadView } from "@nyte-ai/sdk/client";
 import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
+import { ReadingColumn } from "../ui/layout.tsx";
 import { space, tokens } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
+import { useIsDetailRoot } from "../workspace/pane.ts";
 import { ChatProvider, useActiveChat } from "./active-chat.tsx";
 import type { ActiveChat } from "./active-chat.tsx";
 import { ChatDock } from "./chat-dock.tsx";
@@ -15,12 +17,15 @@ import { ChatHeader } from "./chat-header.tsx";
 import { MessageScrollerContext, useMessageScroller } from "./message-scroller.tsx";
 import { Transcript } from "./transcript-list.tsx";
 import { TranscriptSkeleton } from "./transcript-skeleton.tsx";
+import { DEVICE } from "../ui/device.ts";
 
 /** One chat: its header, its transcript and the dock with the composer. */
 export function ChatScreen({ session }: { session: SessionId }) {
   const focused = useIsFocused();
+  const detailRoot = useIsDetailRoot();
+  const canGoBack = focused && !detailRoot && router.canGoBack();
 
-  useKeyCommand("back", focused && router.canGoBack() ? () => router.back() : undefined);
+  useKeyCommand("back", canGoBack ? () => router.back() : undefined);
 
   return (
     <ChatProvider session={session}>
@@ -48,14 +53,16 @@ function ChatBody() {
     case "loading":
       return (
         <html.div style={[styles.screen, styles.below(headerHeight)]}>
-          <TranscriptSkeleton />
+          <ReadingColumn>
+            <TranscriptSkeleton />
+          </ReadingColumn>
         </html.div>
       );
     case "unsaved":
       return (
         <html.div style={[styles.screen, styles.centered]}>
           <Unavailable
-            title="Not saved on this iPhone"
+            title={`Not saved on this ${DEVICE}`}
             description={body.reason}
             systemImage="icloud.slash"
           />
@@ -99,7 +106,9 @@ function ChatContent({ view }: { view: HeadView }) {
   return (
     <html.div style={styles.screen}>
       <MessageScrollerContext value={scroller}>
-        <Transcript view={view} />
+        <ReadingColumn>
+          <Transcript view={view} />
+        </ReadingColumn>
         <ChatDock view={view} />
       </MessageScrollerContext>
     </html.div>

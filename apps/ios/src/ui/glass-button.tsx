@@ -1,9 +1,11 @@
+import type { ReactNode } from "react";
 import type { ColorValue } from "react-native";
 import { View } from "react-native";
 import { Host } from "@expo/ui";
 import { Button, HStack, Image, Label, Menu, Text } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
+  accessibilityLabel,
   buttonBorderShape,
   buttonStyle,
   contentShape,
@@ -18,35 +20,39 @@ import {
 import type { SFSymbol } from "expo-symbols";
 import { iconSizes, sizes, space, useForcedScheme, useTheme } from "./theme.ts";
 
-/** One choice in the native menu a `GlassButton` opens. */
-export interface GlassMenuItem {
-  readonly key: string;
-  readonly label: string;
-  readonly systemImage?: SFSymbol;
-  readonly onPress: () => void;
-}
+const REGULAR_GLASS_PADDING = 7;
 
-/** A press runs `onPress`; a button with `menu` opens that native menu instead, and shows a chevron. */
+const TARGET_LABEL = sizes.target - REGULAR_GLASS_PADDING * 2;
+
+/**
+ * A press runs `onPress`; a button with `menu` opens that native menu instead, and shows a chevron.
+ * The menu holds `@expo/ui/swift-ui` items: `Button`, `Section`, `Divider` and nested `Menu`.
+ */
 type GlassButtonTarget =
   | { onPress: () => void; menu?: never }
-  | { menu: readonly GlassMenuItem[]; onPress?: never };
+  | { menu: ReactNode; onPress?: never };
 
 /**
  * A control floating over scrolling content or media where no bar exists, such as jump to latest
  * or close over the camera. Screen actions are toolbar items, where iOS draws the glass. A React
  * Native wrapper carries the accessibility and the SwiftUI button inside is hidden from it, so
  * VoiceOver meets the button once. A button with a menu is SwiftUI's own `Menu`, which VoiceOver
- * reads and opens itself.
+ * reads and opens itself. A button without a `systemImage` shows its label alone. The regular
+ * glass is drawn 36pt tall inside a 44pt target; `size="target"` draws the glass the whole 44pt,
+ * as iOS draws a toolbar's.
  */
 export function GlassButton(
   props: {
     label: string;
-    systemImage: SFSymbol;
+    systemImage?: SFSymbol;
     iconOnly?: boolean;
+    size?: "regular" | "target";
     prominent?: boolean;
     /** The prominent glass's colour; the selected accent by default. */
     tint?: ColorValue;
     disabled?: boolean;
+    /** What VoiceOver says for a menu button, where `label` is short for the eye. */
+    accessibilityLabel?: string;
   } & GlassButtonTarget,
 ) {
   const theme = useTheme();
@@ -75,27 +81,22 @@ export function GlassButton(
         <Menu
           label={
             <HStack spacing={space.glyphLabel}>
-              <Image systemName={props.systemImage} size={iconSizes.chip} />
+              {props.systemImage === undefined ? null : (
+                <Image systemName={props.systemImage} size={iconSizes.chip} />
+              )}
               <Text modifiers={[font({ textStyle: "subheadline", weight: "medium" })]}>
                 {props.label}
               </Text>
               <Image
                 systemName="chevron.down"
                 size={iconSizes.chevron}
-                color={theme.secondaryLabel}
+                color={prominent ? theme.inkOnSolid : theme.secondaryLabel}
               />
             </HStack>
           }
-          modifiers={style}
+          modifiers={[...style, accessibilityLabel(props.accessibilityLabel ?? props.label)]}
         >
-          {props.menu.map((item) => (
-            <Button
-              key={item.key}
-              label={item.label}
-              systemImage={item.systemImage}
-              onPress={item.onPress}
-            />
-          ))}
+          {props.menu}
         </Menu>
       </Host>
     );
@@ -116,7 +117,21 @@ export function GlassButton(
             systemImage={props.systemImage}
             modifiers={[
               font({ textStyle: "body", weight: "semibold" }),
-              labelStyle(iconOnly ? "iconOnly" : "titleAndIcon"),
+              ...(props.size === "target"
+                ? [
+                    frame({
+                      minWidth: iconOnly ? TARGET_LABEL : undefined,
+                      minHeight: TARGET_LABEL,
+                    }),
+                  ]
+                : []),
+              labelStyle(
+                props.systemImage === undefined
+                  ? "titleOnly"
+                  : iconOnly
+                    ? "iconOnly"
+                    : "titleAndIcon",
+              ),
             ]}
           />
         </Button>

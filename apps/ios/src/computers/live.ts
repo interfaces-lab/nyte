@@ -1,6 +1,13 @@
 import { useSyncExternalStore } from "react";
 import { asId } from "@nyte-ai/schema";
-import type { HeadName, SdkError, SessionId, SessionInfo } from "@nyte-ai/sdk";
+import type {
+  HeadName,
+  JobView,
+  SdkError,
+  SessionId,
+  SessionInfo,
+  WorkspaceId,
+} from "@nyte-ai/sdk";
 import type {
   Chat,
   ChatSnapshot as SdkChatSnapshot,
@@ -57,6 +64,13 @@ const opened = new WeakMap<HostClient, Map<string, Chat>>();
 const lists = new WeakMap<HostClient, Map<string, Shared<ListSnapshot>>>();
 
 const clientLists = new WeakMap<HostClient, Map<string, Shared<HostClients>>>();
+
+const jobLists = new WeakMap<HostClient, Map<string, Shared<readonly JobView[]>>>();
+
+const NO_JOBS: Shared<readonly JobView[]> = {
+  subscribe: () => () => undefined,
+  snapshot: () => undefined,
+};
 
 export const nativeSocket: OpenWireSocket = (url, protocol) =>
   protocol === undefined ? new WebSocket(url) : new WebSocket(url, protocol);
@@ -191,6 +205,52 @@ export function useClients(client: HostClient): HostClients | undefined {
   });
 
   return useSyncExternalStore(clients.subscribe, clients.snapshot);
+}
+
+/**
+ * A project's jobs on the host, kept current while anything reads them. The watch resumes itself
+ * across reconnects, and gives the whole list again when it does.
+ */
+export function useJobs(
+  client: HostClient,
+  workspace: WorkspaceId | undefined,
+): readonly JobView[] | undefined {
+  const jobs =
+    workspace === undefined
+      ? NO_JOBS
+      : sharedStore(jobLists, client, workspace, (changed) => openJobs(client, workspace, changed));
+
+  return useSyncExternalStore(jobs.subscribe, jobs.snapshot);
+}
+
+function openJobs(
+  client: HostClient,
+  workspace: WorkspaceId,
+  changed: () => void,
+): Opened<readonly JobView[]> {
+  const frames = client.workspace(workspace).jobs.watch()[Symbol.asyncIterator]();
+  let latest: readonly JobView[] | undefined;
+  let open = true;
+
+  const follow = async (): Promise<void> => {
+    let next = await frames.next();
+
+    while (next.done !== true && open) {
+      latest = next.value;
+      changed();
+      next = await frames.next();
+    }
+  };
+
+  void follow().catch(() => undefined);
+
+  return {
+    read: () => latest,
+    close() {
+      open = false;
+      void frames.return?.();
+    },
+  };
 }
 
 function sharedStore<T>(

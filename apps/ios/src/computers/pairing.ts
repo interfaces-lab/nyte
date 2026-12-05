@@ -7,7 +7,8 @@ import type { ConnectFailure } from "./connect-copy.ts";
 import { displayAddress } from "./connection.ts";
 import type { HostAddress, SavedHost } from "./connection.ts";
 import { APP_CLIENT, ensureStoreKey, savedHosts, wipeDisplaced } from "./host-runtime.ts";
-import { nativeSocket } from "./live.ts";
+import { hostSocket, tailnet } from "./tailnet.ts";
+import { usesTailnet } from "./tailnet-gate.ts";
 
 const TAILNET_REFUSED = 403;
 
@@ -53,12 +54,21 @@ export async function pairHost(input: {
   return { kind: "paired" };
 }
 
-/** Pairs `target` as `pairHost` does, giving up as silent when the host takes too long. Aborting `controller` cancels it. */
+/**
+ * Pairs `target` as `pairHost` does, giving up as silent when the host takes too long. Aborting
+ * `controller` cancels it. When Nyte's own node carries the connection and isn't signed in,
+ * Tailscale's sign-in comes first, and pairing goes on once it is done; closing it gives back
+ * `signIn`, with nothing saved.
+ */
 export async function pairWithin(
   target: HostAddress,
   controller: AbortController,
   replacing: SavedHost | undefined,
 ): Promise<PairResult> {
+  const gate = await readyTailnet(target, controller.signal);
+
+  if (gate !== undefined) return gate;
+
   let timedOut = false;
 
   const timer = setTimeout(() => {
@@ -85,7 +95,7 @@ async function verifyHost(address: HostAddress, signal: AbortSignal): Promise<Ve
   const connecting = connect({
     url: address.url,
     client: APP_CLIENT,
-    transport: { socket: nativeSocket },
+    transport: { socket: hostSocket },
   });
 
   const abandoned = new Promise<never>((_, reject) => {
@@ -114,16 +124,61 @@ async function verifyHost(address: HostAddress, signal: AbortSignal): Promise<Ve
   }
 }
 
+async function readyTailnet(
+  target: HostAddress,
+  signal: AbortSignal,
+): Promise<ConnectFailure | undefined> {
+  if (!usesTailnet(tailnet.snapshot().route ?? "builtIn", target.url)) return undefined;
+  await tailnet.settled(signal);
+
+  if (signal.aborted) return { kind: "cancelled" };
+  const gate = tailnet.gate(target.url);
+
+  switch (gate.kind) {
+    case "ready":
+    case "starting":
+      return undefined;
+    case "approval":
+      return { kind: "approval" };
+    case "stopped":
+    case "signIn": {
+      const signedIn = await tailnet.signIn();
+
+      if (signal.aborted) return { kind: "cancelled" };
+
+      if (signedIn.kind === "failed") return { kind: "tailnetStopped", message: signedIn.message };
+
+      if (signedIn.kind === "cancelled") return { kind: "signIn" };
+      await tailnet.settled(signal);
+
+      return tailnet.gate(target.url).kind === "approval" ? { kind: "approval" } : undefined;
+    }
+    default: {
+      const exhaustive: never = gate;
+
+      return exhaustive;
+    }
+  }
+}
+
 async function diagnose(address: HostAddress, signal: AbortSignal): Promise<ConnectFailure> {
-  const answer = await fetch(`${address.url}/api/control`, { signal }).catch(() => null);
+  const status = await answerStatus(`${address.url}/api/control`, signal);
 
   if (signal.aborted) return { kind: "cancelled" };
 
-  if (answer === null) return { kind: "silent", address: displayAddress(address) };
+  if (status === null) return { kind: "silent", address: displayAddress(address) };
 
-  if (answer.status === TAILNET_REFUSED) return { kind: "refused" };
+  if (status === TAILNET_REFUSED) return { kind: "refused" };
 
-  return answer.status === UPGRADE_REQUIRED
+  return status === UPGRADE_REQUIRED
     ? { kind: "mismatch", address: displayAddress(address) }
     : { kind: "wrongServer", address: displayAddress(address) };
+}
+
+async function answerStatus(url: string, signal: AbortSignal): Promise<number | null> {
+  if (usesTailnet(tailnet.snapshot().route ?? "builtIn", url)) return tailnet.probe(url);
+
+  const answer = await fetch(url, { signal }).catch(() => null);
+
+  return answer?.status ?? null;
 }

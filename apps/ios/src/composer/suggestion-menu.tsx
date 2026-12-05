@@ -1,19 +1,51 @@
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import Animated, { useAnimatedStyle } from "react-native-reanimated";
-import type { SharedValue } from "react-native-reanimated";
+import Animated, {
+  Easing,
+  FadeIn,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import type { LayoutAnimation, SharedValue } from "react-native-reanimated";
 import { css, html } from "react-strict-dom";
 import { CompletionIcon } from "./completion-icon.tsx";
+import { GlassSurface } from "../ui/glass.tsx";
 import { Inset } from "../ui/layout.tsx";
-import { Row, rowHeights } from "../ui/row.tsx";
-import { useTheme, space, radii, typeScale, textStyles, textTones } from "../ui/theme.ts";
+import { ACCESSIBILITY_FONT_SCALE, Row, rowHeights } from "../ui/row.tsx";
+import { radii, sizes, space, typeScale, textStyles, textTones } from "../ui/theme.ts";
 import { suggestionKey, suggestionLabel, suggestionNotice } from "./completions.ts";
 import type { Completion, Suggestion } from "./completions.ts";
 
 const VISIBLE_ROWS = 5;
 
-/** The `@` and `/` completion popover above the composer. */
+const RISE = { scale: 0.96, timing: { duration: 200, easing: Easing.out(Easing.cubic) } } as const;
+
+function rise(): LayoutAnimation {
+  "worklet";
+
+  return {
+    initialValues: { transform: [{ scale: RISE.scale }] },
+    animations: { transform: [{ scale: withTiming(1, RISE.timing) }] },
+  };
+}
+
+const ROWS_FADE = { delay: 100, duration: 130 } as const;
+
+const rowsFadeIn = FadeIn.delay(ROWS_FADE.delay)
+  .duration(ROWS_FADE.duration)
+  .reduceMotion(ReduceMotion.Never);
+
+/**
+ * The `@` and `/` completion menu: one glass panel just above the capsule, across the same gutters
+ * and on the same glass, with a line per suggestion, `label · detail`, the detail quieter, or two
+ * lines at accessibility sizes. It shows five rows before it scrolls, and never reaches past the
+ * header. It scales up out of the capsule as its glass materializes, and its rows fade in once the
+ * glass has mostly formed, so they never sit on the sharp transcript. Under Reduce Motion
+ * Reanimated skips the scale, and the glass and the rows still fade.
+ */
 export function SuggestionMenu({
   completion,
   onAccept,
@@ -27,112 +59,146 @@ export function SuggestionMenu({
   /** The capsule's bottom edge, measured up from the window's. */
   dock: SharedValue<number>;
 }) {
-  const theme = useTheme();
   const { height: windowHeight, fontScale } = useWindowDimensions();
   const headerHeight = useHeaderHeight();
   const notice = suggestionNotice(completion);
   const rows = completion.list.kind === "ready" ? completion.list.value : [];
+  const lines = fontScale >= ACCESSIBILITY_FONT_SCALE ? 2 : 1;
 
-  const rowHeight = Math.max(
-    rowHeights.compact,
-    (typeScale.rowLabel.lineHeight + typeScale.meta.lineHeight) * fontScale + space.control * 2,
-  );
+  const rowHeight =
+    Math.max(
+      rowHeights.single,
+      typeScale.rowLabel.lineHeight * fontScale * lines + space.control * 2,
+    ) + sizes.hairline;
 
-  const padding = space.slot * 2;
-  const contentHeight = notice === undefined ? rows.length * rowHeight : rowHeights.compact;
+  const shown =
+    notice === undefined
+      ? `${completion.trigger.kind}:${completion.trigger.query}`
+      : `notice:${notice}`;
 
-  const viewport = useAnimatedStyle(() => ({
-    height: Math.max(
-      rowHeights.compact + padding,
-      Math.min(
-        contentHeight + padding,
-        rowHeight * VISIBLE_ROWS + padding,
-        windowHeight - dock.get() - composerHeight.get() - headerHeight - space.control,
-      ),
-    ),
-  }));
+  const estimate = notice === undefined ? rows.length * rowHeight : rowHeights.single;
+  const measured = useSharedValue({ shown: "", height: 0 });
+  const measure = (height: number) => measured.set({ shown, height });
+
+  const viewport = useAnimatedStyle(() => {
+    const content = measured.get().shown === shown ? measured.get().height : estimate;
+    const room = windowHeight - dock.get() - composerHeight.get() - headerHeight - space.control;
+
+    return {
+      height: Math.max(rowHeights.single, Math.min(content, rowHeight * VISIBLE_ROWS, room)),
+    };
+  });
 
   return (
     <Inset>
-      <Animated.View
-        style={[
-          frame.popover,
-          { backgroundColor: theme.elevated, boxShadow: theme.elevatedShadow },
-          viewport,
-        ]}
-      >
-        <View style={frame.clip}>
-          {notice === undefined ? (
-            <LegendList
-              key={`${completion.trigger.kind}:${completion.trigger.query}`}
-              data={rows}
-              keyExtractor={suggestionKey}
-              estimatedItemSize={rowHeight}
-              style={frame.list}
-              contentContainerStyle={frame.content}
-              recycleItems
-              maintainVisibleContentPosition={false}
-              keyboardShouldPersistTaps="always"
-              keyboardDismissMode="none"
-              showsVerticalScrollIndicator
-              nestedScrollEnabled
-              renderItem={({ item }) => (
-                <Row
-                  lane="menu"
-                  height="compact"
-                  leading={
-                    item.kind === "file" ? (
-                      <CompletionIcon kind="file" path={item.label} />
-                    ) : (
-                      <CompletionIcon kind={item.kind} />
-                    )
-                  }
-                  title={suggestionLabel(item)}
-                  subtitle={item.detail === "" ? undefined : item.detail}
-                  accessibilityLabel={`${suggestionLabel(item)}, ${item.detail}`}
-                  onPress={() => onAccept(item)}
-                />
-              )}
-            />
-          ) : (
-            <Inset>
-              <html.div style={styles.notice} aria-live="polite">
-                <html.span
-                  style={[
-                    textStyles.content,
-                    completion.list.kind === "failed"
-                      ? textTones.errorInk
-                      : textTones.secondaryLabel,
-                  ]}
-                >
-                  {notice}
-                </html.span>
-              </html.div>
-            </Inset>
-          )}
-        </View>
+      <Animated.View entering={rise} style={[frame.panel, viewport]}>
+        <GlassSurface variant="menu">
+          <Animated.View entering={rowsFadeIn} style={frame.clip}>
+            {notice === undefined ? (
+              <LegendList
+                key={shown}
+                data={rows}
+                keyExtractor={suggestionKey}
+                estimatedItemSize={rowHeight}
+                style={frame.list}
+                recycleItems
+                maintainVisibleContentPosition={false}
+                keyboardShouldPersistTaps="always"
+                keyboardDismissMode="none"
+                showsVerticalScrollIndicator
+                nestedScrollEnabled
+                onContentSizeChange={(_width, height) => measure(height)}
+                renderItem={({ item, index }) => (
+                  <SuggestionRow
+                    suggestion={item}
+                    lines={lines}
+                    last={index === rows.length - 1}
+                    onAccept={onAccept}
+                  />
+                )}
+              />
+            ) : (
+              <View onLayout={(event) => measure(event.nativeEvent.layout.height)}>
+                <Inset>
+                  <html.div style={styles.notice} aria-live="polite">
+                    <html.span
+                      style={[
+                        textStyles.rowLabel,
+                        completion.list.kind === "failed"
+                          ? textTones.errorInk
+                          : textTones.secondaryLabel,
+                      ]}
+                    >
+                      {notice}
+                    </html.span>
+                  </html.div>
+                </Inset>
+              </View>
+            )}
+          </Animated.View>
+        </GlassSurface>
       </Animated.View>
     </Inset>
   );
 }
 
+function SuggestionRow({
+  suggestion,
+  lines,
+  last,
+  onAccept,
+}: {
+  suggestion: Suggestion;
+  lines: 1 | 2;
+  last: boolean;
+  onAccept: (suggestion: Suggestion) => void;
+}) {
+  const label = suggestionLabel(suggestion);
+  const detail = suggestion.detail;
+
+  return (
+    <Row
+      height="line"
+      leading={
+        suggestion.kind === "file" ? (
+          <CompletionIcon kind="file" path={suggestion.path} />
+        ) : (
+          <CompletionIcon kind={suggestion.kind} />
+        )
+      }
+      title={
+        <html.span style={[textStyles.rowLabel, lines === 1 ? styles.oneLine : styles.twoLines]}>
+          {label}
+          {detail === "" ? null : (
+            <html.span style={textTones.secondaryLabel}>{` · ${detail}`}</html.span>
+          )}
+        </html.span>
+      }
+      separator={!last}
+      accessibilityLabel={detail === "" ? label : `${label}, ${detail}`}
+      onPress={() => onAccept(suggestion)}
+    />
+  );
+}
+
 const frame = StyleSheet.create({
-  popover: { borderRadius: radii.bubble, borderCurve: "continuous" },
+  panel: { transformOrigin: "bottom" },
   clip: {
     ...StyleSheet.absoluteFill,
-    borderRadius: radii.bubble,
+    borderRadius: radii.group,
     borderCurve: "continuous",
     overflow: "hidden",
   },
   list: { flex: 1 },
-  content: { paddingVertical: space.slot },
 });
 
 const styles = css.create({
   notice: {
     display: "flex",
     justifyContent: "center",
-    minHeight: rowHeights.compact,
-    paddingBlock: space.slot,
+    minHeight: rowHeights.single - space.control * 2,
+    paddingBlock: space.control,
   },
+  oneLine: { lineClamp: 1, textAlign: "start" },
+  twoLines: { lineClamp: 2, textAlign: "start" },
 });

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   Easing,
   useAnimatedStyle,
@@ -26,68 +26,32 @@ const TRAVEL = { duration: 560, easing: Easing.out(Easing.cubic) };
 
 const LIFT_MS = 60;
 
-interface Landing {
-  readonly token: number;
-  readonly photoId: string | undefined;
-  readonly arrived: boolean;
-}
-
 /**
- * One photo on its way into the attachment strip. It ends when the photo has been staged into the
- * composer and the moving copy has reached its slot, in either order. Until then the slot's
- * thumbnail stays hidden under the moving copy.
- */
-export function useAttachmentLanding() {
-  const [landing, setLanding] = useState<Landing>();
-  const lastToken = useRef(0);
-
-  const update = (token: number, next: (current: Landing) => Landing | undefined) =>
-    setLanding((current) => (current?.token === token ? next(current) : current));
-
-  return {
-    active: landing !== undefined,
-    hiddenId: landing?.photoId,
-    begin: () => {
-      lastToken.current += 1;
-      setLanding({ token: lastToken.current, photoId: undefined, arrived: false });
-
-      return lastToken.current;
-    },
-    commit: (token: number, photoId: string) =>
-      update(token, (current) => (current.arrived ? undefined : { ...current, photoId })),
-    arrive: (token: number) =>
-      update(token, (current) =>
-        current.photoId === undefined ? { ...current, arrived: true } : undefined,
-      ),
-    cancel: (token: number) => update(token, () => undefined),
-  };
-}
-
-/**
- * Flies a photo from its grid cell into its slot in the composer's attachment strip. Under Reduce
- * Motion the copy fades in on its slot instead.
+ * Flies a copy of a photo from the grid cell or tray tile it was tapped on into its slot in the
+ * composer's strip. The slot's thumbnail, keyed `key`, stays hidden under the copy until it lands.
+ * One copy flies at a time: a second tap lands the first at once. Under Reduce Motion the copy
+ * fades in on its slot instead. While the attachment surface covers the strip, `landOn` names
+ * what the copy lands on in its place.
  */
 export function useAttachmentFlight(card: CardGeometry) {
   const reduced = useReducedMotion();
-  const [photo, setPhoto] = useState<{ uri: string }>();
+  const [photo, setPhoto] = useState<{ key: string; uri: string }>();
   const progress = useSharedValue(0);
   const source = useSharedValue(EMPTY_FRAME);
   const slot = useSharedValue(0);
+  const cover = useSharedValue<AttachmentFrame | undefined>(undefined);
 
-  const land = (onArrive: () => void) => {
-    setPhoto(undefined);
-    onArrive();
-  };
+  const land = (key: string) => setPhoto((current) => (current?.key === key ? undefined : current));
 
-  const run = (uri: string, from: AttachmentFrame, index: number, onArrive: () => void) => {
+  const run = (key: string, uri: string, from: AttachmentFrame, index: number) => {
     source.set(from);
     slot.set(index);
     progress.set(0);
-    setPhoto({ uri });
-    const arrived = () => {
+    setPhoto({ key, uri });
+    const arrived = (finished?: boolean) => {
       "worklet";
 
-      scheduleOnRN(land, onArrive);
+      if (finished === true) scheduleOnRN(land, key);
     };
 
     progress.set(
@@ -99,18 +63,32 @@ export function useAttachmentFlight(card: CardGeometry) {
 
   const overlayStyle = useAnimatedStyle(() => {
     const from = source.get();
-    const to = slotOrigin(card, slot.get());
+    const covered = cover.get();
+    const origin = slotOrigin(card, slot.get());
+
+    const to = covered ?? {
+      ...origin,
+      width: STRIP.thumb,
+      height: STRIP.thumb,
+      radius: STRIP.radius,
+    };
+
     const amount = reduced ? 1 : progress.get();
 
     return {
       opacity: reduced ? progress.get() : 1,
       left: from.x + (to.x - from.x) * amount,
       top: from.y + (to.y - from.y) * amount,
-      width: from.width + (STRIP.thumb - from.width) * amount,
-      height: from.height + (STRIP.thumb - from.height) * amount,
-      borderRadius: from.radius + (STRIP.radius - from.radius) * amount,
+      width: from.width + (to.width - from.width) * amount,
+      height: from.height + (to.height - from.height) * amount,
+      borderRadius: from.radius + (to.radius - from.radius) * amount,
     };
   });
 
-  return { photo, overlayStyle, run };
+  return {
+    photo,
+    overlayStyle,
+    run,
+    landOn: (frame: AttachmentFrame | undefined) => cover.set(frame),
+  };
 }

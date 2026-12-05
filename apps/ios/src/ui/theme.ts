@@ -162,6 +162,8 @@ export const sizes = {
   chipMaxWidth: 240,
   /** The least width of a one-line form field's label, so the fields line up. */
   formLabel: 96,
+  /** The widest a stack of full-width buttons runs, so it doesn't stretch across an iPad. */
+  actionColumn: 400,
 } as const;
 
 /** SF Symbol point sizes by where the symbol sits. */
@@ -176,8 +178,11 @@ export const iconSizes = {
 
 export type IconSize = keyof typeof iconSizes;
 
-/** The icon tile that leads a top-level Settings row, sized like the ones iOS Settings draws. */
-export const settingsTile = { size: 29, radius: 7, glyph: 16 } as const;
+/**
+ * The icon tile that leads a top-level Settings row, sized like the ones iOS Settings draws. Each
+ * symbol fits a `glyph` square, so a wide folder and a narrow sparkle sit with the same margin.
+ */
+export const settingsTile = { size: 29, radius: 7, glyph: 18 } as const;
 
 /** System colours, so a tile adapts to dark mode and Increase Contrast the way iOS Settings' tiles do. */
 export const tileTints = {

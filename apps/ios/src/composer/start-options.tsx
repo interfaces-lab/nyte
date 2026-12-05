@@ -1,9 +1,16 @@
 import type { ModelInfo } from "@nyte-ai/sdk";
 import { AccessibilityInfo } from "react-native";
 import { css, html } from "react-strict-dom";
-import { Host } from "@expo/ui";
-import { Button, HStack, Image, Menu, Text } from "@expo/ui/swift-ui";
-import { buttonStyle, disabled, font, foregroundStyle, frame } from "@expo/ui/swift-ui/modifiers";
+import { Button, HStack, Host, Image, Menu, Text } from "@expo/ui/swift-ui";
+import {
+  buttonStyle,
+  disabled,
+  font,
+  foregroundStyle,
+  frame,
+  lineLimit,
+  truncationMode,
+} from "@expo/ui/swift-ui/modifiers";
 import { useDefaultModel } from "../settings/agent-defaults.ts";
 import { Bar } from "../ui/layout.tsx";
 import { MenuPicker } from "../ui/menu-picker.tsx";
@@ -32,7 +39,10 @@ export function useStartOptions() {
 
 export type StartOptions = ReturnType<typeof useStartOptions>;
 
-/** New Agent's line above the composer: the project on the left, the model and thinking on the right. */
+/**
+ * New Agent's line above the composer: the project on the left, the model and thinking on the
+ * right. The pickers keep their size and the project takes what is left, truncating its name.
+ */
 export function StartOptionsBar({ projects, start }: { projects: Projects; start: StartOptions }) {
   return (
     <Bar justify="between">
@@ -53,7 +63,7 @@ function ProjectMenu({ projects }: { projects: Projects }) {
   const label = projectLabel(projects);
 
   return (
-    <Host matchContents style={host}>
+    <Host alignment="leading" style={projectHost}>
       <Menu
         label={
           <HStack spacing={space.control}>
@@ -66,6 +76,8 @@ function ProjectMenu({ projects }: { projects: Projects }) {
               modifiers={[
                 font({ textStyle: "body", weight: "semibold" }),
                 foregroundStyle(chosen === undefined ? theme.link : theme.label),
+                lineLimit(1),
+                truncationMode("middle"),
               ]}
             >
               {label}
@@ -106,9 +118,7 @@ function projectLabel(projects: Projects): string {
     case "failed":
       return "No Projects";
     case "ready":
-      if (projects.chosen !== undefined) return projectName(projects.chosen);
-
-      return projects.available.length === 0 ? "No Projects" : "Choose Project";
+      return projects.chosen === undefined ? "No Projects" : projectName(projects.chosen);
     default: {
       const exhaustive: never = projects;
 
@@ -158,7 +168,7 @@ function modelKey(model: ModelInfo): string {
   return JSON.stringify([model.ref.provider, model.ref.id]);
 }
 
-const host = { height: sizes.target } as const;
+const projectHost = { height: sizes.target, flexGrow: 1, flexShrink: 1, minWidth: 0 } as const;
 
 const styles = css.create({
   trailing: {
@@ -167,7 +177,6 @@ const styles = css.create({
     alignItems: "center",
     justifyContent: "flex-end",
     gap: space.gutter,
-    flexShrink: 1,
-    minWidth: 0,
+    flexShrink: 0,
   },
 });

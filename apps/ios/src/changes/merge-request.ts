@@ -49,7 +49,10 @@ export function useMergeAction({
 
   const merge = async () => {
     setSending(true);
-    const outcome = await send(MERGE_PROMPT);
+    const outcome = await send(MERGE_PROMPT).catch((cause: unknown): SendOutcome => ({
+      kind: "failed",
+      error: cause instanceof Error ? cause.message : String(cause),
+    }));
     setSending(false);
 
     if (outcome.kind === "failed") {

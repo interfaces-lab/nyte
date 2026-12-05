@@ -1,20 +1,26 @@
 import type { UserContent, Workspace } from "@nyte-ai/sdk";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { Image } from "react-native";
-
-export const MAX_ATTACHMENTS = 3;
-
-const MAX_IMAGE_BASE64_LENGTH = 230 * 1024;
+import { readAttachment } from "./files-picker.ts";
 
 const ENCODINGS = [
+  { edge: 1568, compress: 0.8 },
   { edge: 1280, compress: 0.7 },
-  { edge: 960, compress: 0.55 },
-  { edge: 768, compress: 0.45 },
+  { edge: 1024, compress: 0.6 },
 ] as const;
+
+const MAX_IMAGE_BASE64_LENGTH = 1024 * 1024;
 
 export type DraftPart =
   | { readonly kind: "text"; readonly text: string }
-  | { readonly kind: "image"; readonly mime: string; readonly data: string };
+  | { readonly kind: "image"; readonly mime: string; readonly data: string }
+  | {
+      readonly kind: "file";
+      readonly name: string;
+      readonly mime: string;
+      readonly size: number;
+      readonly uri: string;
+    };
 
 export type DraftContent = string | readonly DraftPart[];
 
@@ -24,6 +30,7 @@ export interface PreparedImage {
   readonly image: Extract<DraftPart, { kind: "image" }>;
 }
 
+/** Uploads every photo and file in `content` to `workspace`, in order, and keeps the text as it is. */
 export async function uploadDraft(
   workspace: Workspace,
   content: DraftContent,
@@ -32,27 +39,64 @@ export async function uploadDraft(
 
   const files = await workspace.files();
 
-  if (files.kind !== "available") throw new Error(`Photos can't be sent here: ${files.reason}`);
+  if (files.kind !== "available") {
+    throw new Error(`Attachments can't be sent here: ${files.reason}`);
+  }
+
+  let photo = 0;
 
   return Promise.all(
-    content.map(async (part, index) =>
-      part.kind === "text"
-        ? part
-        : {
+    content.map(async (part) => {
+      switch (part.kind) {
+        case "text":
+          return part;
+        case "image": {
+          photo += 1;
+          const name = `photo-${String(photo)}.jpg`;
+
+          return {
             kind: "file" as const,
-            blob: await files.api.upload(decodeBase64(part.data)),
+            blob: await files.api.upload(once(decodeBase64(part.data))),
             mime: part.mime,
-            name: `photo-${String(index + 1)}.jpg`,
-          },
-    ),
+            name,
+          };
+        }
+        case "file":
+          return {
+            kind: "file" as const,
+            blob: await files.api.upload(once(await readAttachment(part.uri))),
+            mime: part.mime,
+            name: part.name,
+          };
+        default: {
+          const exhaustive: never = part;
+
+          return exhaustive;
+        }
+      }
+    }),
   );
 }
 
-async function* decodeBase64(data: string): AsyncIterable<Uint8Array> {
-  yield Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+/** Whether `content` carries a photo or a file, which needs the host to take an upload. */
+export function hasAttachments(content: DraftContent): boolean {
+  return typeof content !== "string" && content.some((part) => part.kind !== "text");
 }
 
-/** Re-encodes a photo as a JPEG small enough to send, trying smaller sizes until one fits. */
+async function* once(bytes: Uint8Array): AsyncIterable<Uint8Array> {
+  yield bytes;
+}
+
+function decodeBase64(data: string): Uint8Array {
+  return Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+}
+
+/**
+ * Re-encodes a photo as a JPEG of at most 1568 pixels on its long side and 1 MiB of base64, trying
+ * smaller sizes until one fits. 1568 is the most Anthropic's models look at before they scale an
+ * image down themselves, and inside the host's own 2000×2000 limit, so the host never resizes it
+ * again. The size budget is the draft's: it keeps the data in the host's store until it is sent.
+ */
 export async function prepareImage(source: string): Promise<PreparedImage> {
   const uri = source.startsWith("/") ? `file://${source}` : source;
   const size = await Image.getSize(uri);

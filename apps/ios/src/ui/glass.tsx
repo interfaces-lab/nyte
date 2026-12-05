@@ -1,24 +1,148 @@
+import { useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import { StyleSheet } from "react-native";
+import { AccessibilityInfo, StyleSheet } from "react-native";
+import type { StyleProp, ViewStyle } from "react-native";
 import { GlassView } from "expo-glass-effect";
-import { radii, sizes, useForcedScheme } from "./theme.ts";
+import type { GlassViewProps } from "expo-glass-effect";
+import Animated from "react-native-reanimated";
+import type { AnimatedStyle } from "react-native-reanimated";
+import { radii, sizes, space, useForcedScheme, useTheme } from "./theme.ts";
+
+const MATERIALIZE_SECONDS = 0.16;
+
+const AnimatedGlassView = Animated.createAnimatedComponent(GlassView);
+
+let reduceTransparency = false;
+
+function subscribeReduceTransparency(onChange: () => void): () => void {
+  const update = (enabled: boolean) => {
+    if (enabled === reduceTransparency) return;
+    reduceTransparency = enabled;
+    onChange();
+  };
+
+  const subscription = AccessibilityInfo.addEventListener("reduceTransparencyChanged", update);
+
+  AccessibilityInfo.isReduceTransparencyEnabled().then(update, () => undefined);
+
+  return () => subscription.remove();
+}
 
 /**
- * The composer capsule's glass: a custom glass shape around React Native content and gestures.
- * Anything else that floats uses `GlassButton`; nothing in the content layer is glass. The glass
- * clips itself, so neither it nor its parents may clip, or the rim and the press bulge are cut.
+ * Whether Reduce Transparency is on, so glass is a solid fill. `GlassView` doesn't honour it by
+ * itself; the attachment surface reads it to fade that fill, which has no glass to materialize.
  */
-export function GlassSurface({ children }: { children: ReactNode }) {
+export function useReduceTransparency(): boolean {
+  return useSyncExternalStore(subscribeReduceTransparency, () => reduceTransparency);
+}
+
+/**
+ * The composer's glass: its capsule, and the `@` and `/` menu that floats above it. Anything else
+ * that floats uses `GlassButton`; nothing else in the content layer is glass. The glass clips
+ * itself, so neither it nor its parents may clip, or the rim and the press bulge are cut. A parent
+ * may scale it but never fade it: UIKit drops the effect under a low alpha.
+ *
+ * The capsule is interactive and there from the start. The menu is a backdrop for its rows, so it
+ * isn't, and it fills its frame and materializes after its first layout, the way UIKit brings glass
+ * in. Its content mounts in the same commit, so an entering fade on it runs in step with the glass.
+ * `morph` is the attachment surface that opens out of the capsule's +: an interactive shape whose
+ * frame, corners and scale come from the animated `style`, and which materializes and dissolves
+ * with `materialized`. It clips what it holds, because its content is scaled to a frame that keeps
+ * changing. Under Reduce Transparency, which `GlassView` doesn't honour by itself, each is a solid
+ * fill instead.
+ */
+export function GlassSurface(
+  props:
+    | { variant?: "capsule" | "menu"; children: ReactNode }
+    | {
+        variant: "morph";
+        materialized: boolean;
+        style: StyleProp<AnimatedStyle<StyleProp<ViewStyle>>>;
+        pointerEvents: "box-none" | "none";
+        children: ReactNode;
+      },
+) {
+  const theme = useTheme();
   const forcedScheme = useForcedScheme();
+  const opaque = useSyncExternalStore(subscribeReduceTransparency, () => reduceTransparency);
+  const fill = opaque && { backgroundColor: theme.elevated, boxShadow: theme.elevatedShadow };
+
+  if (props.variant === "morph") {
+    return (
+      <AnimatedGlassView
+        glassEffectStyle={{
+          style: props.materialized && !opaque ? "regular" : "none",
+          animate: true,
+          animationDuration: MATERIALIZE_SECONDS,
+        }}
+        isInteractive
+        colorScheme={forcedScheme ?? "auto"}
+        pointerEvents={props.pointerEvents}
+        style={[surface.morph, fill, props.style]}
+      >
+        {props.children}
+      </AnimatedGlassView>
+    );
+  }
+
+  return (
+    <StaticGlass variant={props.variant ?? "capsule"} fill={fill}>
+      {props.children}
+    </StaticGlass>
+  );
+}
+
+/**
+ * The glass capsule a screen's title sits in, in the middle of the navigation bar, so the title
+ * stays readable over the content that scrolls under the bar. It isn't a control, so it doesn't
+ * bulge under a finger. Under Reduce Transparency it is a solid fill.
+ */
+export function GlassTitle({ children }: { children: ReactNode }) {
+  const theme = useTheme();
+  const forcedScheme = useForcedScheme();
+  const opaque = useReduceTransparency();
 
   return (
     <GlassView
-      glassEffectStyle="regular"
-      isInteractive
+      glassEffectStyle={opaque ? "none" : "regular"}
       colorScheme={forcedScheme ?? "auto"}
-      style={surface.capsule}
+      style={[
+        surface.title,
+        opaque && { backgroundColor: theme.elevated, boxShadow: theme.elevatedShadow },
+      ]}
     >
       {children}
+    </GlassView>
+  );
+}
+
+function StaticGlass({
+  variant,
+  fill,
+  children,
+}: {
+  variant: "capsule" | "menu";
+  fill: false | ViewStyle;
+  children: ReactNode;
+}) {
+  const forcedScheme = useForcedScheme();
+  const opaque = fill !== false;
+  const menu = variant === "menu";
+  const [laidOut, setLaidOut] = useState(!menu);
+
+  const glass: GlassViewProps["glassEffectStyle"] = menu
+    ? { style: laidOut ? "regular" : "none", animate: true, animationDuration: MATERIALIZE_SECONDS }
+    : "regular";
+
+  return (
+    <GlassView
+      glassEffectStyle={opaque ? "none" : glass}
+      isInteractive={!menu}
+      colorScheme={forcedScheme ?? "auto"}
+      onLayout={laidOut ? undefined : () => setLaidOut(true)}
+      style={[menu ? surface.menu : surface.capsule, fill]}
+    >
+      {laidOut ? children : null}
     </GlassView>
   );
 }
@@ -31,4 +155,12 @@ const surface = StyleSheet.create({
     borderCurve: "continuous",
     justifyContent: "center",
   },
+  menu: { flex: 1, borderRadius: radii.group, borderCurve: "continuous" },
+  title: {
+    paddingInline: space.gutter,
+    paddingBlock: space.control,
+    borderRadius: radii.capsule,
+    borderCurve: "continuous",
+  },
+  morph: { position: "absolute", overflow: "hidden", borderCurve: "continuous" },
 });

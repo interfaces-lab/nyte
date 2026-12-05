@@ -3,6 +3,8 @@ import { useMMKVString } from "react-native-mmkv";
 import type { SessionId } from "@nyte-ai/sdk";
 import { useHost } from "../computers/host-context.tsx";
 import { draftKey } from "../answers/send-answer.ts";
+import { parseStagedFiles } from "../media/staged-files.ts";
+import type { StagedFile } from "../media/staged-files.ts";
 import { parseStagedPhotos } from "../media/staged-photos.ts";
 import type { StagedPhoto } from "../media/staged-photos.ts";
 
@@ -42,6 +44,32 @@ export function useStagedPhotos(sessionId?: SessionId) {
   };
 
   return { photos: parseStagedPhotos(text), update };
+}
+
+/** Changes a list of staged files into the next one. */
+export type FilesUpdate = (current: readonly StagedFile[]) => readonly StagedFile[];
+
+/**
+ * The files staged beside a draft, kept in the active host's store like its photos. The store
+ * holds each file's name, type and the URI of this app's copy, never its bytes.
+ */
+export function useStagedFiles(sessionId?: SessionId) {
+  const store = useHost().store;
+  const [text, save] = useMMKVString(filesKey(sessionId), store.data);
+
+  const update = (next: FilesUpdate) => {
+    save((previous) => {
+      const files = next(parseStagedFiles(previous));
+
+      return files.length === 0 ? undefined : JSON.stringify(files);
+    });
+  };
+
+  return { files: parseStagedFiles(text), update };
+}
+
+function filesKey(session: SessionId | undefined): string {
+  return JSON.stringify(["files", session ?? "new"]);
 }
 
 function photosKey(session: SessionId | undefined): string {

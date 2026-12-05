@@ -2,11 +2,13 @@ import type { ReactNode } from "react";
 import { Image, Label, Picker, Text } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
+  aspectRatio,
   background,
   frame,
   navigationBarTitleDisplayMode,
   navigationTitle,
   pickerStyle,
+  resizable,
   shapes,
   tag,
   tint,
@@ -39,9 +41,11 @@ export function TileLabel({
       icon={
         <Image
           systemName={symbol}
-          size={settingsTile.glyph}
           color={theme.inkOnSolid}
           modifiers={[
+            resizable(),
+            aspectRatio({ contentMode: "fit" }),
+            frame({ width: settingsTile.glyph, height: settingsTile.glyph }),
             frame({ width: settingsTile.size, height: settingsTile.size }),
             background(
               tileTints[tile],

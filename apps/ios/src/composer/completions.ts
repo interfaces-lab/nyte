@@ -36,7 +36,9 @@ export type Suggestion =
   | {
       readonly kind: "file";
       readonly path: string;
+      /** The file's name, or a folder's with its trailing `/`. */
       readonly label: string;
+      /** The folder it's in, empty at the project's root. */
       readonly detail: string;
     }
   | { readonly kind: "command"; readonly name: string; readonly detail: string }
@@ -150,13 +152,15 @@ export function useCompletions(
       const found = await files.api.find({ query, limit: MAX_SUGGESTIONS });
 
       return found.map((file): Suggestion => {
-        const slash = file.path.lastIndexOf("/");
+        const folder = file.path.endsWith("/");
+        const bare = folder ? file.path.slice(0, -1) : file.path;
+        const slash = bare.lastIndexOf("/");
 
         return {
           kind: "file",
           path: file.path,
-          label: slash < 0 ? file.path : file.path.slice(slash + 1),
-          detail: file.path,
+          label: `${bare.slice(slash + 1)}${folder ? "/" : ""}`,
+          detail: slash < 0 ? "" : bare.slice(0, slash),
         };
       });
     },

@@ -5,8 +5,10 @@ import type { SessionInfo } from "@nyte-ai/sdk";
 import { formatWholeDuration, mainHead, sessionMark } from "@nyte-ai/plugin/client/presentation";
 import { liveRun } from "../chat/view-helpers.ts";
 import { Row } from "../ui/row.tsx";
-import { runStateTones, StatusGlyph } from "../ui/status-glyph.tsx";
-import type { RunState } from "../ui/status-glyph.tsx";
+import { runStateTones } from "../ui/run-state.ts";
+import type { RunState } from "../ui/run-state.ts";
+import { StatusGlyph } from "../ui/status-glyph.tsx";
+import { useSelectedChat } from "../workspace/pane.ts";
 import { textStyles, textTones } from "../ui/theme.ts";
 import type { SessionActions } from "./session-actions.ts";
 import { formatActivity, rowStatus, sessionState } from "./sessions.ts";
@@ -25,9 +27,13 @@ export interface SessionRowScope {
 
 export const SessionRowContext = createContext<SessionRowScope | undefined>(undefined);
 
-/** One chat in the Inbox. It always opens, live or saved, and long-pressing it offers Pin, Rename and Archive. */
+/**
+ * One chat in the Inbox. It always opens, live or saved, and long-pressing it offers Pin, Rename and
+ * Archive. Beside the chat it opened, in a wide window, it shows as selected.
+ */
 export function SessionRow({ session, last }: { session: SessionInfo; last: boolean }) {
   const scope = use(SessionRowContext);
+  const selected = useSelectedChat() === session.id;
 
   if (scope === undefined) throw new Error("SessionRow needs a SessionRowContext.");
   const state = sessionState(session);
@@ -53,6 +59,7 @@ export function SessionRow({ session, last }: { session: SessionInfo; last: bool
       accessibilityLabel={[title, status, detail].filter((part) => part !== undefined).join(", ")}
       height="tall"
       separator={!last}
+      selected={selected}
       leading={<StatusGlyph status={shownState} />}
       title={
         <html.span style={[textStyles.rowTitle, !titled && textTones.secondaryLabel, styles.line]}>

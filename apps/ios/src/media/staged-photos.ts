@@ -35,6 +35,7 @@ const MarkSchema = Type.Union([
 
 const StagedPhotoSchema = Type.Object({
   id: Type.String(),
+  source: Type.Optional(Type.String()),
   original: PreparedImageSchema,
   markup: Type.Optional(Type.Object({ drawn: PreparedImageSchema, marks: Type.Array(MarkSchema) })),
 });
@@ -49,15 +50,27 @@ export type Mark = Static<typeof MarkSchema>;
 
 export type PointMark = Extract<Mark, { kind: "point" }>;
 
-/** A photo in the composer, with the markup drawn on it, if any. */
+/**
+ * A photo in the composer, with the markup drawn on it, if any. `source` is the library photo it
+ * came from, which marks that photo as chosen in the tray and the grid.
+ */
 export type StagedPhoto = Static<typeof StagedPhotoSchema>;
 
-/** The staged photos `text` holds, or none when it is missing or unreadable. */
+let lastParse: { readonly text: string; readonly photos: readonly StagedPhoto[] } | undefined;
+
+/**
+ * The staged photos `text` holds, or none when it is missing or unreadable. The text carries each
+ * photo's data, so the last one read is kept: the composer asks again on every keystroke.
+ */
 export function parseStagedPhotos(text: string | undefined): readonly StagedPhoto[] {
   if (text === undefined) return [];
-  const value: unknown = JSON.parse(text);
 
-  return Value.Check(StagedPhotosSchema, value) ? value : [];
+  if (lastParse?.text === text) return lastParse.photos;
+  const value: unknown = JSON.parse(text);
+  const photos = Value.Check(StagedPhotosSchema, value) ? value : [];
+  lastParse = { text, photos };
+
+  return photos;
 }
 
 /** The image a staged photo sends: its markup when drawn on, else the photo itself. */
@@ -65,16 +78,18 @@ export function sentImage(photo: StagedPhoto): PreparedImage {
   return photo.markup?.drawn ?? photo.original;
 }
 
-/** The parts a message's photos add: each image, then one text part per photo with comments. */
+/** The image parts a message's photos add, in the strip's order. */
 export function photoParts(photos: readonly StagedPhoto[]): DraftPart[] {
-  return [
-    ...photos.map((photo) => sentImage(photo).image),
-    ...photos.flatMap((photo) => {
-      const comments = markupComments(photo.markup?.marks ?? []);
+  return photos.map((photo) => sentImage(photo).image);
+}
 
-      return comments === undefined ? [] : [{ kind: "text" as const, text: comments }];
-    }),
-  ];
+/** One text part per photo with markup comments, which follow every attachment. */
+export function commentParts(photos: readonly StagedPhoto[]): DraftPart[] {
+  return photos.flatMap((photo) => {
+    const comments = markupComments(photo.markup?.marks ?? []);
+
+    return comments === undefined ? [] : [{ kind: "text" as const, text: comments }];
+  });
 }
 
 function markupComments(marks: readonly Mark[]): string | undefined {

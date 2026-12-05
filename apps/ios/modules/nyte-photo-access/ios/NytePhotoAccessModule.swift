@@ -19,5 +19,25 @@ public final class NytePhotoAccessModule: Module {
         promise.resolve()
       }
     }.runOnQueue(.main)
+
+    View(PhotoPeekView.self) {
+      Events("onPeekAction")
+
+      Prop("asset") { (view: PhotoPeekView, asset: String) in
+        view.asset = asset
+      }
+
+      Prop("actionTitle") { (view: PhotoPeekView, title: String) in
+        view.actionTitle = title
+      }
+
+      Prop("actionSymbol") { (view: PhotoPeekView, symbol: String) in
+        view.actionSymbol = symbol
+      }
+
+      Prop("actionEnabled") { (view: PhotoPeekView, enabled: Bool) in
+        view.actionEnabled = enabled
+      }
+    }
   }
 }

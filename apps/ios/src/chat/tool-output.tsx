@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Pressable, Text } from "react-native";
 import { css, html } from "react-strict-dom";
 import { Button } from "../ui/button.tsx";
@@ -14,6 +14,8 @@ import {
   typeScale,
   useTheme,
 } from "../ui/theme.ts";
+import { textRuns } from "./link-targets.ts";
+import { useOpenWebLink } from "./reply-links.tsx";
 
 const OUTPUT_LINES = 40;
 
@@ -38,6 +40,7 @@ export function ToolOutput({
   tail: boolean;
 }) {
   const theme = useTheme();
+  const openWebLink = useOpenWebLink();
   const [reach, setReach] = useState<OutputReach>("line");
   const lines = text.split("\n");
 
@@ -75,7 +78,21 @@ export function ToolOutput({
       )}
       {shown.map((block, index) => (
         <Text key={index} selectable style={textStyle}>
-          {block}
+          {textRuns(block).map((run, part) => (
+            <Fragment key={part}>
+              {run.kind === "text" ? (
+                run.text
+              ) : (
+                <Text
+                  accessibilityRole="link"
+                  style={{ color: theme.link }}
+                  onPress={() => void openWebLink(run.url)}
+                >
+                  {run.url}
+                </Text>
+              )}
+            </Fragment>
+          ))}
         </Text>
       ))}
       {cut ? (

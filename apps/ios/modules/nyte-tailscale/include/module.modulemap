@@ -1,0 +1,7 @@
+framework module NyteTailscaleCore {
+  umbrella header "NyteTailscaleCore.h"
+  export *
+  link "resolv"
+  link framework "CoreFoundation"
+  link framework "Security"
+}

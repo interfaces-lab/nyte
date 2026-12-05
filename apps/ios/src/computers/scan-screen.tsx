@@ -116,7 +116,13 @@ export function ScanScreen() {
             {cameraReady ? (
               <html.div style={styles.controls}>
                 <ScanStatus phase={phase} />
-                <Button label="Connect Manually" variant="secondary" onPress={connectManually} />
+                <html.div style={styles.manual}>
+                  <GlassButton
+                    label="Connect Manually"
+                    systemImage="keyboard"
+                    onPress={connectManually}
+                  />
+                </html.div>
               </html.div>
             ) : (
               <CameraNotice
@@ -211,6 +217,7 @@ const styles = css.create({
   top: { paddingTop: space.slot },
   spacer: { flexGrow: 1 },
   controls: { display: "flex", flexDirection: "column", gap: space.gutter },
+  manual: { display: "flex", flexDirection: "row", justifyContent: "center" },
   status: {
     display: "flex",
     flexDirection: "row",
@@ -230,7 +237,9 @@ const styles = css.create({
   noticeActions: {
     display: "flex",
     flexDirection: "column",
-    alignSelf: "stretch",
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: sizes.actionColumn,
     gap: space.control,
     paddingTop: space.slot,
   },

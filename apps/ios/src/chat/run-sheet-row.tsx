@@ -6,6 +6,7 @@ import { css, html } from "react-strict-dom";
 import {
   condensedCommand,
   formatWholeDuration,
+  SUBAGENT_TITLE,
   toolNoun,
   toolStatus,
   toolSubject,
@@ -15,12 +16,12 @@ import {
 import type { ToolTense, ToolTone } from "@nyte-ai/plugin/client/presentation";
 import type { SessionId, SessionInfo, ToolClass, ToolOutcome } from "@nyte-ai/sdk";
 import { DiffStat } from "../changes/diff-stat.tsx";
-import { Glyph } from "../ui/glyph.tsx";
 import { Disclosure } from "../ui/row.tsx";
-import { runStateTones, StatusGlyph } from "../ui/status-glyph.tsx";
-import type { RunState } from "../ui/status-glyph.tsx";
+import { StatusGlyph } from "../ui/status-glyph.tsx";
+import type { RunState } from "../ui/run-state.ts";
 import { cards, opacities, sizes, space, textStyles, textTones } from "../ui/theme.ts";
-import { agentState, STATE_WORDS } from "./agent-link.tsx";
+import { AgentRow } from "./agent-group.tsx";
+import { agentState } from "./agent-status.ts";
 import { Markdown } from "./markdown.tsx";
 import { ToolOutput } from "./tool-output.tsx";
 import type { Step, ToolStep } from "./transcript.ts";
@@ -74,20 +75,32 @@ function ToolLine({
   const status = toolStatus(step);
   const toolClass = tool.class;
 
-  if (toolClass.kind === "delegate" && toolClass.child !== null) {
-    const child = subagents.find((candidate) => candidate.id === toolClass.child);
-    const state = agentState(child, step, frozen);
-    const name = child?.name ?? toolClass.title ?? "Subagent";
+  const child =
+    toolClass.kind === "delegate"
+      ? subagents.find((candidate) =>
+          toolClass.child === null
+            ? candidate.call === tool.call
+            : candidate.id === toolClass.child,
+        )
+      : undefined;
+
+  if (toolClass.kind === "delegate" && child !== undefined) {
+    if (toolClass.role === "task" || toolClass.role === "create") {
+      const entry = { id: step.id, child: child.id, title: toolClass.title, task: undefined, step };
+
+      return <AgentRow agent={{ entry, child, state: agentState(child, entry, frozen) }} />;
+    }
+
+    const name = child.name ?? toolClass.title ?? SUBAGENT_TITLE;
+    const verb = toolVerbs(toolClass)[status.tense === "running" ? "running" : "past"];
+    const glyph = toneGlyph(status.tone, frozen);
 
     return (
-      <OpeningLine href={`/chat/${toolClass.child}`} label={`${name}, ${STATE_WORDS[state]}`}>
-        <Glyph name="diamond" size="chip" tone="link" />
+      <OpeningLine href={`/chat/${child.id}`} label={`${verb} ${name}`}>
+        {glyph === undefined ? null : <StatusGlyph status={glyph} size="status" />}
         <html.span style={[textStyles.body, textTones.secondaryLabel, styles.words]}>
-          <html.span style={textTones.link}>{name}</html.span>
-          <html.span style={textStyles.content}>
-            {" · "}
-            <html.span style={textTones[runStateTones[state]]}>{STATE_WORDS[state]}</html.span>
-          </html.span>
+          {`${verb} `}
+          <html.span style={textTones.label}>{name}</html.span>
         </html.span>
       </OpeningLine>
     );

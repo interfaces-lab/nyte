@@ -15,11 +15,14 @@ import { Loader } from "../ui/loader.tsx";
 import { iconSizes, space, useTheme } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { stopRun } from "./chat-actions.ts";
+import { ChatFolder } from "./reply-links.tsx";
 import { RunSheetRow } from "./run-sheet-row.tsx";
 import { transcriptRows } from "./transcript.ts";
 import type { TranscriptRow, WorkRow } from "./transcript.ts";
+import { useChatRow } from "./use-chat-row.ts";
 import { useChatView } from "./use-chat-view.ts";
 import { workTitle, workWords } from "./work-words.ts";
+import { DEVICE } from "../ui/device.ts";
 
 const STEP_ESTIMATE = 48;
 
@@ -43,6 +46,7 @@ export function RunSheetScreen({
 }) {
   const host = useHost();
   const chat = useChatView(session, head);
+  const folder = useChatRow(session).row?.workspace;
   const away = hostUnavailableReason(useHostStatus(chat.fresh).status, host.host.name);
 
   const subagents =
@@ -53,57 +57,79 @@ export function RunSheetScreen({
   const frozen = !chat.fresh;
 
   const title =
-    load.kind === "content" ? workTitle(workWords(load.row, { asking, frozen })) : "Work";
+    load.kind === "content"
+      ? workTitle(
+          workWords(load.row, {
+            asking,
+            frozen,
+            agentTitle: (child) =>
+              subagents.find((candidate) => candidate.id === child)?.name ?? undefined,
+          }),
+        )
+      : "Work";
 
   return (
-    <SafeAreaView edges={["bottom"]} style={{ flex: 1 }}>
-      <Stack.Screen options={{ title }} />
-      <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button
-          icon="xmark"
-          accessibilityLabel="Close"
-          onPress={() => router.back()}
-        />
-      </Stack.Toolbar>
-      {load.kind === "content" ? (
-        <>
-          <LegendList
-            data={load.row.steps}
-            keyExtractor={(step) => step.id}
-            getItemType={(step) => step.kind}
-            extraData={[subagents, frozen]}
-            estimatedItemSize={STEP_ESTIMATE}
-            recycleItems={false}
-            contentInsetAdjustmentBehavior="automatic"
-            style={{ flex: 1 }}
-            contentContainerStyle={{ paddingBottom: space.turn }}
-            renderItem={({ item }) => (
-              <Inset start="sheet" end="sheet">
-                <RunSheetRow step={item} session={session} subagents={subagents} frozen={frozen} />
-              </Inset>
-            )}
+    <ChatFolder value={folder}>
+      <SafeAreaView edges={["bottom"]} style={{ flex: 1 }}>
+        <Stack.Screen options={{ title }} />
+        <Stack.Toolbar placement="left">
+          <Stack.Toolbar.Button
+            icon="xmark"
+            accessibilityLabel="Close"
+            onPress={() => router.back()}
           />
-          {load.row.state.kind === "live" && !frozen ? (
-            <Inset>
-              <html.div style={styles.footer}>
-                <Button
-                  label="Stop agent"
-                  systemImage="stop.fill"
-                  variant="secondary"
-                  destructive
-                  busy={chat.stopping}
-                  onPress={() =>
-                    stopRun({ client: host.client, session, head, away, newerHost: host.newerHost })
-                  }
-                />
-              </html.div>
-            </Inset>
-          ) : null}
-        </>
-      ) : (
-        <RunSheetPlaceholder load={load} />
-      )}
-    </SafeAreaView>
+        </Stack.Toolbar>
+        {load.kind === "content" ? (
+          <>
+            <LegendList
+              data={load.row.steps}
+              keyExtractor={(step) => step.id}
+              getItemType={(step) => step.kind}
+              extraData={[subagents, frozen]}
+              estimatedItemSize={STEP_ESTIMATE}
+              recycleItems={false}
+              contentInsetAdjustmentBehavior="automatic"
+              style={{ flex: 1 }}
+              contentContainerStyle={{ paddingBottom: space.turn }}
+              renderItem={({ item }) => (
+                <Inset start="sheet" end="sheet">
+                  <RunSheetRow
+                    step={item}
+                    session={session}
+                    subagents={subagents}
+                    frozen={frozen}
+                  />
+                </Inset>
+              )}
+            />
+            {load.row.state.kind === "live" && !frozen ? (
+              <Inset>
+                <html.div style={styles.footer}>
+                  <Button
+                    label="Stop agent"
+                    systemImage="stop.fill"
+                    variant="secondary"
+                    destructive
+                    busy={chat.stopping}
+                    onPress={() =>
+                      stopRun({
+                        client: host.client,
+                        session,
+                        head,
+                        away,
+                        newerHost: host.newerHost,
+                      })
+                    }
+                  />
+                </html.div>
+              </Inset>
+            ) : null}
+          </>
+        ) : (
+          <RunSheetPlaceholder load={load} />
+        )}
+      </SafeAreaView>
+    </ChatFolder>
   );
 }
 
@@ -113,7 +139,7 @@ function runSheetLoad(
   away: string | undefined,
 ): RunSheetLoad {
   if (view === undefined && away !== undefined) {
-    return { kind: "unavailable", title: "Not saved on this iPhone", description: away };
+    return { kind: "unavailable", title: `Not saved on this ${DEVICE}`, description: away };
   }
 
   if (view === undefined) return { kind: "loading" };

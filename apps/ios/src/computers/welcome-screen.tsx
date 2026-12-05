@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { Button } from "../ui/button.tsx";
 import { Inset } from "../ui/layout.tsx";
-import { space, textStyles, textTones, tokens } from "../ui/theme.ts";
+import { sizes, space, textStyles, textTones, tokens } from "../ui/theme.ts";
 import { PAIR_COPY } from "./connect-copy.ts";
 import { useActiveHost } from "./host-context.tsx";
 import { AppMark } from "./nyte-mark.tsx";
@@ -87,6 +87,13 @@ const styles = css.create({
   },
   mark: { paddingBottom: space.gutter },
   centered: { margin: 0, textAlign: "center" },
-  actions: { display: "flex", flexDirection: "column", gap: space.control },
+  actions: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.control,
+    width: "100%",
+    maxWidth: sizes.actionColumn,
+    alignSelf: "center",
+  },
   notice: { margin: 0, paddingBottom: space.control, textAlign: "center" },
 });

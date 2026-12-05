@@ -1,8 +1,8 @@
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Bar } from "../ui/layout.tsx";
-import { AttachmentPopover } from "./attachment-popover.tsx";
 import { ComposerCapsule } from "./composer-capsule.tsx";
 import { ComposerContext } from "./composer-context.ts";
+import { ComposerDropZone } from "./composer-drop-zone.tsx";
 import { useCapsuleGeometry } from "./composer-geometry.ts";
 import { useComposer } from "./composer-model.ts";
 import { ComposerNotes } from "./composer-notes.tsx";
@@ -11,32 +11,44 @@ import { SuggestionMenu } from "./suggestion-menu.tsx";
 
 /**
  * The composer: `@` and `/` suggestions, the notes above the capsule, and the one glass capsule
- * across the screen's gutters, with the attachment popover over everything while it is open.
+ * across the screen's gutters, whose + opens the attachment surface. The suggestions float over
+ * the transcript, outside the composer's measured height, so opening them never moves it, and
+ * step aside while the attachment surface is open.
  */
 export function Composer({ target, placeholder }: { target: ComposerTarget; placeholder: string }) {
   const geometry = useCapsuleGeometry();
   const composer = useComposer(target, geometry.card);
-  const completion = composer.completion;
+  const completion = composer.attachments.surface.shown ? undefined : composer.completion;
 
   return (
     <ComposerContext value={composer}>
       <View style={geometry.homeIndicatorPadding}>
         {completion === undefined ? null : (
-          <SuggestionMenu
-            completion={completion}
-            onAccept={composer.accept}
-            composerHeight={geometry.composerHeight}
-            dock={geometry.card.dock}
-          />
+          <View style={frame.anchor}>
+            <View style={frame.above}>
+              <SuggestionMenu
+                completion={completion}
+                onAccept={composer.accept}
+                composerHeight={geometry.composerHeight}
+                dock={geometry.card.dock}
+              />
+            </View>
+          </View>
         )}
         <View onLayout={(event) => geometry.notes.set(event.nativeEvent.layout.height)}>
           <ComposerNotes />
         </View>
         <Bar align="end">
-          <ComposerCapsule placeholder={placeholder} />
+          <ComposerDropZone>
+            <ComposerCapsule placeholder={placeholder} onPlace={geometry.placeCapsule} />
+          </ComposerDropZone>
         </Bar>
-        {composer.attachments.popover.shown ? <AttachmentPopover /> : null}
       </View>
     </ComposerContext>
   );
 }
+
+const frame = StyleSheet.create({
+  anchor: { height: 0 },
+  above: { position: "absolute", start: 0, end: 0, bottom: 0 },
+});

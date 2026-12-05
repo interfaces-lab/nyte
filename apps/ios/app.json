@@ -11,8 +11,14 @@
       "bundleIdentifier": "dev.nyte.ios",
       "appleTeamId": "KBPJG8WNLV",
       "deploymentTarget": "26.0",
-      "supportsTablet": false,
+      "supportsTablet": true,
       "infoPlist": {
+        "UISupportedInterfaceOrientations~ipad": [
+          "UIInterfaceOrientationPortrait",
+          "UIInterfaceOrientationPortraitUpsideDown",
+          "UIInterfaceOrientationLandscapeLeft",
+          "UIInterfaceOrientationLandscapeRight"
+        ],
         "NSLocalNetworkUsageDescription": "Connect to the Nyte host on your Mac, over your local network or tailnet.",
         "NSCameraUsageDescription": "Take a photo to attach to a Nyte message.",
         "NSMicrophoneUsageDescription": "Use the microphone to dictate a Nyte task.",
@@ -29,7 +35,7 @@
         {
           "photosPermission": "Show your latest photos in the composer so you can attach one.",
           "preventAutomaticLimitedAccessAlert": true,
-          "savePhotosPermission": false,
+          "savePhotosPermission": "Save photos from your Nyte chats to your library.",
           "isAccessMediaLocationEnabled": false
         }
       ],

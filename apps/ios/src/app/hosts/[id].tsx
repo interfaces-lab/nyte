@@ -3,6 +3,7 @@ import { useHost } from "../../computers/host-context.tsx";
 import { HostFormScreen } from "../../computers/host-form-screen.tsx";
 import { NotFound } from "../../ui/not-found.tsx";
 import { firstParam } from "../../ui/route-params.ts";
+import { DEVICE } from "../../ui/device.ts";
 
 export default function EditHost() {
   const id = firstParam(useLocalSearchParams().id);
@@ -10,7 +11,10 @@ export default function EditHost() {
 
   if (host === undefined) {
     return (
-      <NotFound title="Host not found" description="This iPhone has no saved host by that link." />
+      <NotFound
+        title="Host not found"
+        description={`This ${DEVICE} has no saved host by that link.`}
+      />
     );
   }
 

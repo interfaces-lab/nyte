@@ -1,0 +1,6 @@
+{
+  "name": "nyte-attach",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pasting and dropping attachments into Nyte's composer, and making videos small enough to send."
+}

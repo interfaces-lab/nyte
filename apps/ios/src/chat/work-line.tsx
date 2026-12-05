@@ -21,6 +21,8 @@ export function WorkLine({ row }: { row: WorkRow }) {
   const words = workWords(row, {
     asking: active.question !== undefined,
     frozen: !active.chat.fresh,
+    agentTitle: (session) =>
+      active.children.find((child) => child.id === session)?.name ?? undefined,
   });
 
   const opens = row.steps.length > 0 && words.tone !== "needsYou";
@@ -58,7 +60,7 @@ export function WorkLine({ row }: { row: WorkRow }) {
   );
 }
 
-function WorkLineBody({ words, pressed }: { words: WorkWords; pressed: boolean }) {
+export function WorkLineBody({ words, pressed }: { words: WorkWords; pressed: boolean }) {
   const live = words.tone === "working" || words.tone === "retrying" || words.tone === "needsYou";
 
   return (

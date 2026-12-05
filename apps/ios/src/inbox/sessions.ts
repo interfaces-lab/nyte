@@ -1,9 +1,9 @@
 import type { SessionInfo } from "@nyte-ai/sdk";
-import { sessionMark } from "@nyte-ai/plugin/client/presentation";
+import { backgroundLabel, mainHead, sessionMark } from "@nyte-ai/plugin/client/presentation";
 import type { TaskState } from "@nyte-ai/plugin/client/presentation";
 import { hasRun } from "../chat/view-helpers.ts";
-import { runState } from "../ui/status-glyph.tsx";
-import type { RunState } from "../ui/status-glyph.tsx";
+import { runState } from "../ui/run-state.ts";
+import type { RunState } from "../ui/run-state.ts";
 
 export const statusLabels: Record<TaskState, string> = {
   waiting: "Needs input",
@@ -28,6 +28,11 @@ export function sessionState(session: SessionInfo): RunState {
 
 export function rowStatus(session: SessionInfo): string {
   const mark = sessionMark(session);
+  const background = mainHead(session)?.background;
+
+  if (mark === "background" && background !== undefined) {
+    return backgroundLabel(background) ?? statusLabels.background;
+  }
 
   if (mark !== "done") return statusLabels[mark];
 

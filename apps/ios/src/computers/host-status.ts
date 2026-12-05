@@ -1,9 +1,19 @@
 import type { LinkState } from "@nyte-ai/sdk/client";
 import type { Reachability } from "./network.ts";
+import type { TailnetGate } from "./tailnet-gate.ts";
+import { DEVICE } from "../ui/device.ts";
 
 export type AwayReason = Extract<LinkState, { readonly kind: "away" }>["reason"];
 
-export type BlockedReason = Extract<LinkState, { readonly kind: "refused" }>["reason"];
+/**
+ * Why a host won't connect until someone acts: what the host refused, or this iPhone's own node on
+ * the tailnet, which needs a sign-in, an admin's approval, or a fresh start after it stopped.
+ */
+export type BlockedReason =
+  | Extract<LinkState, { readonly kind: "refused" }>["reason"]
+  | "tailscale-sign-in"
+  | "tailscale-approval"
+  | "tailscale-stopped";
 
 /**
  * How the active host stands, the one answer every connection indicator draws. `live` and
@@ -32,10 +42,32 @@ export interface StatusInput {
   readonly fresh: boolean;
   /** When this host's client started dialling. */
   readonly startedAt: number;
+  /** What the route to the host waits on. A host that answers is live whatever it says. */
+  readonly tailnet: TailnetGate;
 }
 
-export function hostStatus({ link, path, fresh, startedAt }: StatusInput): HostStatus {
+export function hostStatus({ link, path, fresh, startedAt, tailnet }: StatusInput): HostStatus {
   if (path.kind === "offline") return { kind: "offline", since: path.since };
+
+  if (link.kind !== "open") {
+    switch (tailnet.kind) {
+      case "ready":
+        break;
+      case "starting":
+        return { kind: "connecting", since: startedAt };
+      case "signIn":
+        return { kind: "blocked", reason: "tailscale-sign-in" };
+      case "approval":
+        return { kind: "blocked", reason: "tailscale-approval" };
+      case "stopped":
+        return { kind: "blocked", reason: "tailscale-stopped" };
+      default: {
+        const exhaustive: never = tailnet;
+
+        return exhaustive;
+      }
+    }
+  }
 
   switch (link.kind) {
     case "open":
@@ -55,8 +87,8 @@ export function hostStatus({ link, path, fresh, startedAt }: StatusInput): HostS
   }
 }
 
-/** What the person can do about a status: try the host again, or edit or re-pair it. */
-export type StatusAction = "retry" | "edit";
+/** What the person can do about a status: try the host again, edit or re-pair it, or sign in to Tailscale. */
+export type StatusAction = "retry" | "edit" | "signIn";
 
 /** The glyph a status line shows beside its words. */
 export type StatusIcon = "progress" | "offline" | "warning" | "blocked";
@@ -111,7 +143,7 @@ export function statusCopy(status: HostStatus, host: string, now: number): Statu
         title: "Offline",
         headline: "You\u2019re offline",
         label: "Offline",
-        detail: `This iPhone has no internet connection. Nyte reconnects to ${host} on its own when it\u2019s back. ${SAVED_STAY}`,
+        detail: `This ${DEVICE} has no internet connection. Nyte reconnects to ${host} on its own when it\u2019s back. ${SAVED_STAY}`,
         retry: undefined,
         action: undefined,
         glyph: "offline",
@@ -136,7 +168,7 @@ export function hostUnavailableReason(status: HostStatus, host: string): string 
     case "syncing":
       return undefined;
     case "offline":
-      return "This iPhone is offline. Try again when it's back online.";
+      return `This ${DEVICE} is offline. Try again when it's back online.`;
     case "connecting":
     case "away":
     case "blocked":
@@ -232,7 +264,7 @@ function blockedCopy(reason: BlockedReason, host: string): StatusCopy {
         title: `Sign in to Tailscale to reach ${host}`,
         headline: "Not allowed",
         label: "Not allowed",
-        detail: `${host} turned this iPhone away. ${NO_AUTOMATIC_RETRY}`,
+        detail: `${host} turned this ${DEVICE} away. ${NO_AUTOMATIC_RETRY}`,
         action: "edit",
       };
     case "other-host":
@@ -256,11 +288,38 @@ function blockedCopy(reason: BlockedReason, host: string): StatusCopy {
     case "update-client":
       return {
         ...blocked,
-        title: "Update Nyte on this iPhone to reconnect",
-        headline: "This iPhone needs a newer Nyte",
+        title: `Update Nyte on this ${DEVICE} to reconnect`,
+        headline: `This ${DEVICE} needs a newer Nyte`,
         label: "Update needed",
         detail: `${host} answered, but its Nyte is newer than this app. ${NO_AUTOMATIC_RETRY}`,
         action: undefined,
+      };
+    case "tailscale-sign-in":
+      return {
+        ...blocked,
+        title: `Sign in to Tailscale to reach ${host}`,
+        headline: "Sign in to Tailscale",
+        label: "Sign in",
+        detail: `Nyte reaches ${host} over your tailnet. Sign in with the Tailscale account ${host} uses. ${SAVED_STAY}`,
+        action: "signIn",
+      };
+    case "tailscale-approval":
+      return {
+        ...blocked,
+        title: `Waiting for your tailnet to approve this ${DEVICE}`,
+        headline: "Waiting for approval",
+        label: "Needs approval",
+        detail: `Your tailnet asks an admin to approve new devices. Once this ${DEVICE} is approved, Nyte connects to ${host} on its own. ${SAVED_STAY}`,
+        action: undefined,
+      };
+    case "tailscale-stopped":
+      return {
+        ...blocked,
+        title: "Tailscale stopped in Nyte",
+        headline: "Tailscale stopped",
+        label: "Tailscale stopped",
+        detail: `Nyte can\u2019t reach ${host} until Tailscale runs again. ${SAVED_STAY}`,
+        action: "signIn",
       };
     default: {
       const exhaustive: never = reason;

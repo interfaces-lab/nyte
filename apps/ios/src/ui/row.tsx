@@ -6,11 +6,13 @@ import { css, html } from "react-strict-dom";
 import { Glyph } from "./glyph.tsx";
 import { opacities, sizes, space, textStyles, tokens } from "./theme.ts";
 
-const ACCESSIBILITY_FONT_SCALE = 1.6;
+/** The font scale where Dynamic Type's accessibility sizes start, and a row may take more lines. */
+export const ACCESSIBILITY_FONT_SCALE = 1.6;
 
 const LANES = {
   list: { slot: sizes.glyphSlot, separated: true },
   menu: { slot: 20, separated: false },
+  circle: { slot: sizes.target, separated: false },
 } as const;
 
 /** Minimum row heights; content taller than these grows the row. */
@@ -30,14 +32,23 @@ export interface RowProps {
   meta?: ReactNode;
   /** The row's end: a `Disclosure` or a loader. */
   trailing?: ReactNode;
-  /** Where the content sits: `list` leads with a glyph in the 28pt slot, `menu` with a 20pt slot and no hairline. */
+  /**
+   * Where the content sits: `list` leads with a glyph in the 28pt slot, `menu` with a 20pt slot and
+   * no hairline, and `circle` with a 44pt slot, for a glyph on a filled circle, and no hairline.
+   */
   lane?: keyof typeof LANES;
+  /**
+   * The least height of the row's content, inside its padding. `line` is one line in a floating
+   * menu, where the whole row, its padding included, is `rowHeights.single` tall.
+   */
   height?: keyof typeof heights;
   /** Whether a hairline follows the row. Leave it off the last row of a group. */
   separator?: boolean;
   disabled?: boolean;
   busy?: boolean;
   expanded?: boolean;
+  /** The row whose page is open beside the list. */
+  selected?: boolean;
   accessibilityLabel?: string;
   /** A `Link.Menu` the row opens on a long press. Only a row with an `href` shows it. */
   menu?: ReactNode;
@@ -50,7 +61,7 @@ export type RowTarget = { href: Href; onPress?: never } | { href?: never; onPres
 export function Row(props: RowProps & RowTarget) {
   const disabled = props.disabled === true;
   const busy = props.busy === true;
-  const accessibilityState = { disabled, busy, expanded: props.expanded };
+  const accessibilityState = { disabled, busy, expanded: props.expanded, selected: props.selected };
   const href = props.href;
   const onPress = props.onPress;
 
@@ -137,6 +148,7 @@ function RowBody(props: RowProps & { pressed: boolean }) {
     <html.div
       style={[
         styles.row,
+        props.selected === true && styles.selected,
         props.pressed && styles.pressed,
         props.disabled === true && styles.disabled,
       ]}
@@ -170,6 +182,7 @@ const styles = css.create({
     backgroundColor: "transparent",
     textDecoration: "none",
   },
+  selected: { backgroundColor: tokens.buttonFill },
   pressed: { backgroundColor: tokens.translucentCard },
   disabled: { opacity: opacities.disabled },
   slot: (width: number) => ({
@@ -211,6 +224,7 @@ const styles = css.create({
 });
 
 const heights = css.create({
+  line: { minHeight: rowHeights.single - space.control * 2 },
   compact: { minHeight: rowHeights.compact },
   single: { minHeight: rowHeights.single },
   double: { minHeight: rowHeights.double },

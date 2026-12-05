@@ -57,20 +57,65 @@ Connect a host from the welcome screen. For a connected iPhone, see
   command becomes `/name `. A skill puts `Use the <name> skill.` at the head of the
   draft, matching the desktop composer. In a session, a draft holding only a command
   line runs that command on the host.
-- You can attach up to three photos from the camera or a library grid. Markup bakes
-  numbered points and drawn marks into a staged photo. Its comments travel as text
-  beside it. Nothing uploads until you tap Send.
+- Tap + and a glass menu opens out of it, over the composer and the keyboard, with
+  Camera, Photos, Files, and Paste when the clipboard holds an image, a video or a
+  file. Camera and Photos grow the menu into the camera or a grid of recent photos and
+  videos. A tapped photo goes straight into the message and the grid stays open for
+  more; the Done button counts what the message holds. Files and Paste close the menu
+  and hand over to iOS. Hold + to fan the four newest photos and videos out above the
+  composer. The tray stays open after you lift your finger; tap one to add or remove
+  it, and tap ×, swipe the row down or touch above it to put the tray away. A video's
+  tile shows how long it runs.
+- Files attaches any file, such as a PDF, a log or source code, as a chip beside the
+  photos. A video becomes a chip with its poster frame and its length. A message
+  carries up to ten attachments. Markup bakes numbered points and drawn marks into a
+  staged photo. Its comments travel as text beside it. Nothing uploads until you tap
+  Send.
+- Paste an image, a video or a file into the field, as in Messages: Paste shows in the
+  field's menu when the pasteboard holds one, and ⌘V works too. Plain text pastes as
+  text. A screenshot copied from the share sheet pastes as a photo.
+- Drop images, videos or files from another app, such as Files, Photos or Safari, on
+  the composer. A ring lights it while the drop hovers. It takes as many as the strip
+  has room for and says how many it left out.
 - The review page shows status, change totals, and the agent summary. The purple
   Merge button in a finished chat's header sends a merge instruction to the host agent. There is no merge, pull request, or
   deploy API. Changed Files switches between Agent edits, On Mac, and Uncommitted.
   Long patches show their first 400 lines until you ask for the rest.
 - A canvas from a session opens on its own screen in a web view.
+- Tap a photo in a message to open the message's photos full screen. It expands out of its
+  thumbnail as the background darkens. Pinch or double-tap to zoom, drag a zoomed photo around,
+  swipe sideways between photos, and drag down to put it back into its thumbnail; a flick is
+  enough. A tap hides the buttons: Close, Share, and Save to Photos, which asks for add-only access
+  the first time. Under Reduce Motion it fades instead. VoiceOver reads the viewer as one
+  adjustable image (swipe up or down for the next photo), and the escape gesture closes it.
+- An image in a reply shows inline, fitted to the column and at most 360pt tall. A path is read
+  from the chat's folder like a file link: relative to it, or absolute inside it. The app keeps
+  each image in its Caches folder, keyed by host, folder, path and the file's version, so it
+  downloads once until the file changes, and draws a copy at most 1600px on its long side. A
+  placeholder holds the image's place while it loads; when it can't show, the placeholder says
+  why and a tap tries again. Tap the image to view it full screen, at full resolution.
+- In the composer's photo grid, hold a photo or video to preview it full size over a blur, with
+  Add to Message or Remove from Message under it. A video plays muted. A tap still selects.
+- A web link in a reply, a canvas, or tool output opens in Safari. A loopback address
+  (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`, `0.0.0.0`) is the Mac's own, so a
+  connected Nyte desktop app opens it there. With no desktop app connected, a toast
+  says so. Hold a loopback link for Open on Mac and Copy Link.
+- Tap a file path in a reply to stream the file from the host into Quick Look. A
+  relative path is read from the chat's folder, and an absolute path counts when it is
+  inside that folder. A path outside the folder, a folder, or a missing file gets a
+  toast. Hold the path for Quick Look, Copy Path, and Open on Mac. While a file loads,
+  its link dims and a status line names it. Quick Look takes one file at a time, so a
+  second tap starts no second download.
 - Working and waiting sessions mirror to a Lock Screen Live Activity and the Dynamic
   Island.
 - Settings holds the saved hosts, the model, thinking level and delivery new agents
   start with, appearance, message font, the active host's projects, and Forget.
-- A chat lists its subagents in its ••• menu. Subagents that are working or waiting on
-  you also show above the composer. Each opens its own chat.
+- The subagents a chat starts show in its transcript where they were started, each with
+  its state, how long it has run and what it is doing. Two or more that finished fold
+  into one line that opens. While any runs, a pill above the composer counts them, as
+  "1 needs you · 2 working", and turns orange while one waits on you. Its menu lists
+  them and folds the finished ones into a submenu. Every row opens that agent's chat.
+  A subagent's own chat shows its state and run time where the composer would be.
 
 The app never reports a send as done before the host accepts it.
 
@@ -78,8 +123,20 @@ The app never reports a send as done before the host accepts it.
 
 Remote access is Tailscale only. On the Mac, turn on Serve over Tailscale in Nyte's
 Settings › Server. The server then joins the tailnet as its own device and serves its
-API on `https://<node>.<tailnet>.ts.net`. This iPhone joins the same tailnet with the
-Tailscale app.
+API on `https://<node>.<tailnet>.ts.net`. This iPhone joins the same tailnet in one of
+two ways, chosen under Connect Through in Add Host and in Settings › Tailscale:
+
+- **Nyte**, the default for a new install. Nyte joins the tailnet itself as a device
+  named `nyte-iphone`, so the phone needs no Tailscale app. The first connection opens
+  Tailscale's sign-in page in the system sheet. Once you have signed in, pairing goes on
+  with the same host. Closing the sheet returns to Add Host with the address kept and a
+  Sign In to Tailscale button.
+- **Tailscale App**. The app reaches hosts over the phone's network, through the
+  Tailscale app's VPN. An install that had hosts before Nyte joined tailnets itself keeps
+  this route, so an update changes nothing until you switch.
+
+Sign in as the Tailscale user the Mac's server is signed in as. The server's gate admits
+an untagged device of that user, so an embedded device needs no server change.
 
 Tap Connect with Tailscale. Enter the Mac's Remote Address, paste a pairing link, or
 tap Scan QR code. The app accepts:
@@ -100,6 +157,61 @@ an unreachable address, a host that refuses this iPhone, a version mismatch, and
 server that isn't Nyte apart. Retry appears only where the same details could still
 work. To change the wording, edit
 [`src/computers/connect-copy.ts`](src/computers/connect-copy.ts).
+
+### Built-in Tailscale
+
+[`modules/nyte-tailscale`](modules/nyte-tailscale) runs Tailscale's `tsnet` inside the
+app: a Go package in `go/`, built into a static `NyteTailscaleCore.xcframework` and
+wrapped by an Expo module.
+
+- Every byte to a tailnet host goes through the node. `hostSocket` in
+  [`src/computers/tailnet.ts`](src/computers/tailnet.ts) is the socket opener the SDK's
+  control socket and data lanes use. On the Nyte route it opens a `TailnetSocket`, a
+  `URLSessionWebSocketTask` whose session routes every connection through a loopback
+  SOCKS5 proxy into the node, with no fallback to the phone's own network. TLS and
+  certificate checks stay URLSession's, end to end with the host. Pairing's diagnostic
+  request takes the same path. Loopback addresses never use the node.
+- The proxy asks every connection for a password only this process knows, since any
+  app on the phone can connect to a loopback port. iOS takes listening sockets from a
+  suspended app, so the core checks the listener before each connection and opens a new
+  one when it has gone. Returning to the foreground also has the node rebind its
+  sockets.
+- The node's keys live in Application Support/Tailscale, excluded from backups and
+  encrypted until the phone's first unlock. They don't follow a restore to another
+  phone. Deleting the app deletes them.
+- Sign-in uses `ASWebAuthenticationSession` with the shared Safari session. Tailscale's
+  page never redirects back, so the sheet closes when the node reports that it's signed
+  in. Signing out in Settings forgets the identity. The node sends Tailscale no logs.
+- Setting `NYTE_TAILSCALE_LOG=1` in the Xcode scheme prints Tailscale's own logs.
+
+The connection status covers the node: Sign in to Tailscale, waiting for a tailnet
+admin's approval, and Tailscale stopped are blocked states, and a starting node reads as
+connecting. Settings › Tailscale shows the device name, tailnet and account.
+
+#### Building the core
+
+```sh
+sh modules/nyte-tailscale/scripts/build-core.sh
+```
+
+It builds the iPhone and both Simulator architectures with Go and Xcode in about a
+minute, and does nothing when its inputs haven't changed (`FORCE=1` rebuilds). The
+[`with-tailscale-core`](plugins/with-tailscale-core.cjs) config plugin runs it on every
+prebuild, locally and on EAS, so `native` needs no extra step. Without Go on PATH, as on
+an EAS builder, the script downloads the pinned Go and checks its SHA-256. The
+xcframework isn't checked in: it's about 70 MB of static archives that would change on
+every Tailscale update. Git and the update fingerprint both ignore it, and the
+fingerprint hashes the Go source instead.
+
+The Go module builds with `GOWORK=off` against its own `go.sum`, at the server's
+`tailscale.com` version, and leaves out Tailscale features a phone that only dials out
+never runs. It adds about 18 MB to the installed app, and about 7 MB to the download.
+Its tests run a loopback tailnet: sign-in, the proxy, the Mac's view of the caller,
+sign-out and signing in again:
+
+```sh
+cd modules/nyte-tailscale/go && GOWORK=off go test -race ./...
+```
 
 ### Address policy
 
@@ -225,6 +337,17 @@ root stack. `index` is the Inbox for the active host. `new`, `chat/[id]`,
 sheet. `annotate` is a full-screen modal. There is no tab bar. Route files only parse params and render the owning
 feature's screen.
 
+On an iPad, `src/workspace/` gives the root stack its `layout`, `screenLayout`, and
+router. A window 700pt or wider shows the Inbox in a sidebar of 320 to 400pt, and every
+page above it in a detail pane beside it. A narrower window, as on an iPhone, in Slide
+Over, or in half of a Split View, stays one stack. Both panes draw the one navigation
+state, so resizing or rotating the window keeps the open chat and its draft. Opening a
+chat from a row, the palette, an alert, or a link, or opening New Agent, replaces the
+page in the detail and highlights its row; a subagent still pushes onto its parent's
+chat. Sheets and full-screen pages cover the whole window. In a wide pane,
+`ReadingColumn` and `DockColumn` in `src/ui/layout.tsx` keep the transcript and the
+composer to a 768pt column.
+
 | Location | Owns |
 | --- | --- |
 | `src/app/` | Expo Router routes, the root layout, thin route files, and the runtime polyfills |
@@ -237,10 +360,13 @@ feature's screen.
 | `src/activity/` | The Voltra Live Activity, synced from working and waiting sessions |
 | `src/settings/` | Settings sheet, saved hosts, and the device's display preferences |
 | `src/annotate/` | Photo markup with numbered points, drawn marks, and comments |
-| `src/media/` | Photo picking, recent photos, local JPEG preparation, annotation notes, and the attachment thumbnail |
+| `src/media/` | Recent photos, the Files picker, local JPEG preparation, attachment limits, staged photos and files, and annotation notes |
 | `src/development/` | Developer menu shortcuts |
-| `src/ui/` | Theme tokens, shared glass buttons, groups, toasts, skeletons, and empty states |
-| `modules/nyte-photo-access/` | Local Expo module for the limited-library picker |
+| `src/workspace/` | The iPad workspace: when the window splits, which routes go to the sidebar and the detail, what a navigation selects, and which pane a screen is in |
+| `src/ui/` | Theme tokens, edge insets and the reading column, shared glass buttons, groups, toasts, skeletons, and empty states |
+| `modules/nyte-photo-access/` | Local Expo module for the limited-library picker and the photo grid's long-press preview |
+| `modules/nyte-quick-look/` | Local Expo module for Quick Look and the Files picker, which copies any picked file into the app |
+| `modules/nyte-attach/` | Local Expo module for the composer's paste and drop, and for exporting videos under the upload limit |
 | `plugins/` | Source-controlled Expo native configuration |
 | `scripts/` | Completion icon sync |
 | `test/` | Behavior checks without native modules |
@@ -253,6 +379,8 @@ The main transcript and composer files:
 | `src/chat/messages.tsx` | Message bubbles, delivery labels, and the message action sheet |
 | `src/chat/tool-activity-sheet.tsx` | Tool and reasoning detail sheets |
 | `src/chat/markdown.tsx` | Native Markdown sized to its container |
+| `src/chat/link-targets.ts` | What a link is: agent, web, loopback, or a file placed in the chat's folder |
+| `src/chat/reply-links.tsx` | What a tapped or held link does, and the folder a chat's file links read from |
 | `src/composer/composer.tsx` | Draft, delivery, input, attachments, model, and thinking |
 | `src/composer/drafts.ts` | Text draft storage |
 | `src/chat/remote-chat.ts` | Sending, steering, withdrawing, stopping, and model changes for one session |
@@ -294,17 +422,67 @@ app draws what the host already decided instead of deriving it again. The model 
 lists what `models.list()` returns. Choosing a model or thinking level calls
 `configure` on the session's head.
 
-The app resizes each photo and re-encodes it as a JPEG of at most 230 KiB of base64.
-That fits the host's default request budget. A photo that stays too large after the
-smallest size is refused with a message. The app asks for camera access when you open
-the camera. The Simulator has no camera, so test attachments with its photo library.
-Dictation uses `expo-speech-recognition` and stops when the composer's screen loses
-focus.
+Each attachment uploads as its own blob through `files.upload` before the message is
+journaled, so no attachment counts against a request's size. The limits come from the
+host:
+
+| Limit | Value | Where it comes from |
+| --- | --- | --- |
+| One upload | 8 MiB | `proto.MaxUploadBytes`, which the server's data lane enforces as it reads the body. The blob store itself takes 32 MiB (`BLOB_LIMIT`). |
+| An image the model sees | 2000 × 2000 px, 4.5 MiB of base64 | `IMAGE_LIMITS`. The host resizes anything larger before the provider gets it. |
+| Attachments per message | 10 | The app's own bound on the strip and on one turn's images. |
+
+The app re-encodes each photo as a JPEG of at most 1568 px on its long side. That is
+the most Anthropic's models look at before they scale an image down themselves, and it
+is inside the host's limit, so the host never resizes it again and marked-up
+coordinates stay true. A photo's JPEG stays under 1 MiB of base64, because the draft
+keeps it in MMKV until it is sent. A photo that is still larger at 1024 px is refused
+with a message.
+
+A file from Files keeps its real name and MIME type. The app copies it into
+Application Support, so a draft that holds it survives a relaunch, and deletes the
+copy once the host has answered the message or you remove the chip. A file over 8 MiB
+is refused when you pick it. An image picked from Files is staged as a photo. A pasted
+or dropped item goes the same way: an image becomes a photo, a video is exported, and
+anything else is a file under the same limits. Items past the tenth are refused with
+the count left out.
+
+A video, from the photo grid, the tray, Files, a paste or a drop, is made to fit the
+upload limit before it is staged. One already under 8 MiB is kept as it is. Anything
+else is exported with `AVAssetExportSession` as an H.264 MP4, at the first of 1280 ×
+720, 960 × 540, Apple's medium quality and Apple's low quality whose size estimate
+stays under 90% of 8 MiB. An export that still comes out over 8 MiB tries the next
+preset. When none fits, the video is refused with the limit, usually from the
+estimates alone before anything is encoded. The chip shows the export's progress, and
+removing it cancels the export. Send waits until every export has finished. The
+staged video, its poster frame and its length are kept in the draft like any file,
+and it travels as a `file` part with its real MIME type. Pending exports aren't kept:
+a video still exporting when the app quits has to be picked again.
+
+The field's paste goes through the `nyte-attach` module. React Native's `TextInput`
+has no paste event and no custom menu items, so the module replaces `paste:` and
+`canPerformAction:withSender:` on its `RCTUITextView`. It only changes fields inside
+the composer's drop zone, and only when the pasteboard holds an image, a video or a
+file. Checking that reads the pasteboard's types, which iOS allows without asking.
+iOS asks the person to allow pasting only when the app reads the items: never for the
+field's own Paste or ⌘V, and once for a Paste in the + menu, which
+`attachments.pasteAttachments()` and `attachments.pasteOffered` serve.
+
+The app asks for camera or photo access when you first open that panel. The Simulator
+has no camera, so test attachments with its photo library. Dictation uses
+`expo-speech-recognition` and stops when the composer's screen loses focus.
 
 ### Known gaps
 
-- The Inbox mounts every loaded session in one `ScrollView`.
-- Photo drafts live only in the mounted composer.
+- The host shows the model an attached image, but only a one-line note for any other
+  file: its name, size and type (`fileContent` in the host's `user-content.ts`). The
+  agent has no tool that reads an attachment's blob, so it can't yet read a PDF or a
+  log attached from the phone.
+- Recent photos stop at the newest 24. The grid doesn't page further back.
+- The host gives the model only the one-line note for a video, so the agent sees its
+  name, size and type, not its frames.
+- A Photos video stored only in iCloud downloads in full before its export starts, and
+  that download can't be cancelled.
 - Nothing sends Live Activity pushes. See [APNs environment](#apns-environment).
 
 ## Design
@@ -329,16 +507,38 @@ with larger message text, plus compact activity summaries that open native sheet
   and the glass follow the app's light or dark appearance.
 - The model, thinking level and what a message does while the agent works (steer or
   queue) are settings, not composer controls. A chat's ••• menu changes its model.
-- The attachment menu ports [expo-morphing-menu](https://github.com/rit3zh/expo-morphing-menu)
-  as one interaction. The composer card itself grows into the menu, then into a photo
-  grid or the camera. An added photo flies into the measured composer thumbnail.
-  Holding + fans recent photos into a tray, ported from
-  [expo-composer-hold-menu](https://github.com/rit3zh/expo-composer-hold-menu). It keeps Nyte's controlled draft, camera, staging, and annotation. The
-  license and source revision are in [NOTICE.md](NOTICE.md).
-- The `@` and `/` menus use native glass and the desktop's command, skill, file, and
-  folder glyphs. A virtualized list fits above the composer and keyboard. They use 4pt
-  gaps and 44pt minimum touch targets. Moving the caret through a completed file
-  reference doesn't reopen search.
+- The attachment surface ports [expo-morphing-menu](https://github.com/rit3zh/expo-morphing-menu):
+  a second glass shape in the keyboard's window opens out of the +, scaling up about
+  its leading edge with a slight overshoot while its glass materializes, then grows
+  into a panel. The composer and the keyboard stay where they are underneath. The
+  menu and the panel share a top edge, so the panel only grows to the right and down
+  to the screen's bottom edge, where its corners follow the display's. Each side's
+  content keeps its layout and is scaled to the shape while one fades out and the
+  other in. The geometry and springs are measured from a recording of the reference
+  interaction (`attachment-morph.ts`). A photo tapped in the grid flies into the Done
+  button, since the panel covers the strip. Under Reduce Motion the shape takes each
+  frame at once and its content fades; under Reduce Transparency it is a solid fill.
+- Holding + fans recent photos into a tray, ported from
+  [expo-composer-hold-menu](https://github.com/rit3zh/expo-composer-hold-menu). As
+  upstream, a release away from a tile leaves it open. Unlike upstream, choosing a
+  photo doesn't close it: each tile toggles, with a ring and a check while its photo
+  is in the strip. The tray draws in the composer's own view tree, not in a window
+  over the keyboard, so only the tile row and the area above the band take touches.
+  The transcript scrolls under the band and the field and Send stay live. VoiceOver
+  opens it with the + button's Show recent photos action and closes it with the
+  escape gesture.
+- Both keep Nyte's controlled draft, camera, staging, and annotation. The licenses
+  and source revisions are in [NOTICE.md](NOTICE.md).
+- The `@` and `/` menu is one glass panel 8pt above the capsule, across the same
+  gutters and on the capsule's glass, so the two read as one family. It floats over
+  the transcript, which shows through it and doesn't move. Each 52pt row
+  leads with the desktop's command, skill, file, or folder glyph, then one line of
+  `label · detail`, with hairlines from the text's edge. Five rows show before the
+  virtualized list scrolls, and it never reaches past the header. At accessibility
+  text sizes a row takes two lines. The glass materializes as the panel scales up from
+  the capsule, or only fades in under Reduce Motion. Under Reduce Transparency the
+  panel and the capsule are solid. Moving the caret through a completed file reference
+  doesn't reopen search.
 - The welcome screen shows Nyte's mark in the text color.
 
 React Strict DOM supplies the StyleX-compatible `css` API for native layout. Colors
@@ -360,8 +560,8 @@ skeleton rows.
 | Source | Used for |
 | --- | --- |
 | [Cursor for iOS 1.13.0](https://apps.apple.com/us/app/cursor/id6767085653) | Compact bottom input layout observed in the official App Store screenshots, implemented with Nyte's native input and glass components. |
-| [rit3zh/expo-morphing-menu](https://github.com/rit3zh/expo-morphing-menu) at `0aca4280254850ad065987bb8641ba69ae8ac891`, MIT | Ported attachment menu, morph geometry, photo selection, thumbnail entry and removal, and photo flight. See [NOTICE.md](NOTICE.md). |
-| [rit3zh/expo-composer-hold-menu](https://github.com/rit3zh/expo-composer-hold-menu) at `d3c3dd96dffb8cf79a2d406688630e04747f2a9a`, MIT | Holding + fans recent photos into a tray. Ported tile metrics, springs and dock timing. See [NOTICE.md](NOTICE.md). |
+| [rit3zh/expo-morphing-menu](https://github.com/rit3zh/expo-morphing-menu) at `0aca4280254850ad065987bb8641ba69ae8ac891`, MIT | Ported glass surface over the keyboard, its menu and panel morph, photo cells, thumbnail entry and removal, and photo flight. See [NOTICE.md](NOTICE.md). |
+| [rit3zh/expo-composer-hold-menu](https://github.com/rit3zh/expo-composer-hold-menu) at `d3c3dd96dffb8cf79a2d406688630e04747f2a9a`, MIT | Holding + fans recent photos into a tray. Ported hold gesture, release behaviour, tile metrics and springs. See [NOTICE.md](NOTICE.md). |
 | [Margelo's AI chat demo](https://github.com/margelo/ai-chat-demo) at `6280b1f0f6d53d557b160481185e7bdfa7385cb6` | Chat and keyboard behavior. It has no license file, so none of its source is copied. The app reimplements the patterns with published libraries. Its provider connections, embedded keys, and fake history are not used. |
 | Mehdi Davoodi's MIT ChatGPT model-selector demo (`@mehdi_made`) | Thinking gauge geometry and springs |
 | [Reacticx](https://github.com/rit3zh/reacticx) at `58479704f1f831913970aa5e78e3691bcb9fa3f7` | Toast and shimmer patterns, reimplemented on Reanimated and Gesture Handler |
@@ -389,7 +589,7 @@ skeleton rows.
 | `@use-voltra/ios`, `@use-voltra/ios-client` | Live Activity and Dynamic Island |
 | `expo-speech-recognition` | On-device dictation and mic level |
 | `react-native-vision-camera` 5, `react-native-nitro-modules`, `react-native-nitro-image` | Photo capture and QR scanning |
-| `expo-media-library`, `expo-image-manipulator` | Library photos and local JPEG resizing |
+| `expo-media-library`, `expo-image-manipulator` | Library photos, saving a chat's photo to Photos, and local JPEG resizing |
 | `react-native-svg`, `react-native-view-shot` | Markup strokes and baking annotated photos |
 | `react-native-mmkv` 4 | Drafts, the request journal, folder starts, and display preferences |
 | `expo-secure-store`, `expo-crypto` | The saved host, and random ids |
@@ -411,7 +611,8 @@ pnpm --dir apps/ios export
 
 `test` runs without native modules. It covers address and pairing-code policy, the
 saved-connection store's ordering, rollback, and restore policy, the request journal,
-transcript rows, and the canvas bridge. `export` writes a
+transcript rows, the canvas bridge, hold-tray phases, photo and video selection, video
+durations, staged files in a saved draft, and attachment limits. `export` writes a
 production Hermes bundle for iOS to `build/export` without a dev server. `dev`,
 `export`, and `typecheck` build `@nyte-ai/canvas` first with `canvas:build`.
 
@@ -475,7 +676,10 @@ SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" pnpm --dir apps/ios native
 
 | Piece | Why it is there |
 | --- | --- |
-| `modules/nyte-photo-access` | A local Expo module that presents the limited-library picker and resolves when it closes. The installed Expo API has no such callback. Autolinking picks it up from `modules/`, and no shared dependency is patched. |
+| `modules/nyte-tailscale` | Tailscale's `tsnet` in Go, the node's status, sign-in, and the sockets that reach a host through it. See [Built-in Tailscale](#built-in-tailscale). |
+| `modules/nyte-photo-access` | A local Expo module that presents the limited-library picker and resolves when it closes. The installed Expo API has no such callback. Autolinking picks it up from `modules/`, and no shared dependency is patched. Its `PhotoPeekView` draws the grid's long-press preview on the cell's own window: keyboard-controller puts the attachment surface straight on the window, outside any view controller, where UIKit's context menu doesn't present. |
+| `modules/nyte-native` | Haptics, hardware-keyboard commands, and the Caches folder that keeps images a reply shows from the host, with ImageIO's downsampled copy to draw. |
+| `modules/nyte-attach` | A local Expo module. Its drop zone view wraps the capsule with a `UIDropInteraction`, and it replaces `paste:` and `canPerformAction:withSender:` on React Native's `RCTUITextView` so a field inside that zone pastes images, videos and files. Other text fields keep React Native's behaviour. It also exports videos with `AVAssetExportSession` and keeps what it receives in the same `NyteAttachments` folder as the Files picker, so `nyte-quick-look` reads and removes those copies too. |
 | `expo-media-library` with `preventAutomaticLimitedAccessAlert` | The photo panel has its own access control, so iOS's automatic limited-access reminder is off. The app asks for photo permission only after an explicit Photos action. |
 | MMKV | A Nitro module. It ships Nitrogen output built against `react-native-nitro-modules` 0.35, behind the 0.37 that VisionCamera and Nitro Image use here. Check the Pods build after you upgrade either side. |
 | Home-screen icon | `../desktop/build/icon-ios.png`, the desktop artwork on a square plate. The Dock-padded desktop PNG shows a white strip under iOS's mask. |
@@ -513,3 +717,6 @@ check these on a device:
 - Leave a draft, return to it, then switch host and confirm drafts stay separate.
 - Dictate, attach and mark up a photo, answer a waiting question, Stop, and review
   files.
+- With the Tailscale app off, pair through Nyte: sign in, cancel once and sign in from
+  Add Host, then check Settings › Tailscale. Leave the app in the background for ten
+  minutes, return, and confirm the host reconnects. Switch to Tailscale App and back.

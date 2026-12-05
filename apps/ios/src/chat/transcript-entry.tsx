@@ -1,8 +1,9 @@
 import { css, html } from "react-strict-dom";
 import { space } from "../ui/theme.ts";
-import { AgentLink } from "./agent-link.tsx";
+import { AgentGroup } from "./agent-group.tsx";
 import { AnswerText, RelayedMessage } from "./answer-text.tsx";
 import { CanvasCard } from "./canvas-card.tsx";
+import { JobReportLine } from "./job-report-line.tsx";
 import { Marker } from "./marker.tsx";
 import { ParentMessage } from "./parent-message.tsx";
 import { SummaryLine } from "./summary-line.tsx";
@@ -29,13 +30,17 @@ function EntryContent({ row }: { row: TranscriptRow }) {
     case "parent":
       return <ParentMessage text={row.text} />;
     case "relayed":
-      return <RelayedMessage from={row.from} text={row.text} />;
+      return row.from.kind === "job" ? (
+        <JobReportLine job={row.from.job} text={row.text} />
+      ) : (
+        <RelayedMessage from={row.from} text={row.text} />
+      );
     case "answer":
       return <AnswerText text={row.text} streaming={row.streaming} />;
     case "work":
       return <WorkLine row={row} />;
-    case "agent":
-      return <AgentLink row={row} />;
+    case "agents":
+      return <AgentGroup row={row} />;
     case "canvas":
       return <CanvasCard row={row} />;
     case "summary":

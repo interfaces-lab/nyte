@@ -1,7 +1,7 @@
 import { Pressable } from "react-native";
 import { css, html } from "react-strict-dom";
 import { ContextRow } from "../chat/context-row.tsx";
-import { MAX_ATTACHMENTS } from "../media/attachments.ts";
+import { MAX_ATTACHMENTS } from "../media/attachment-limits.ts";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
@@ -85,8 +85,6 @@ function SteeringLine() {
 }
 
 function StatusLine({ status }: { status: ComposerStatus }) {
-  const theme = useTheme();
-
   switch (status.kind) {
     case "error":
       return (
@@ -102,17 +100,10 @@ function StatusLine({ status }: { status: ComposerStatus }) {
           {status.text}
         </html.p>
       );
-    case "preparing":
-      return (
-        <html.div style={styles.row} aria-live="polite">
-          <Loader size={iconSizes.status} color={theme.secondaryLabel} />
-          <html.span style={textStyles.meta}>Preparing photo…</html.span>
-        </html.div>
-      );
     case "limit":
       return (
         <html.p style={[textStyles.meta, styles.line]}>
-          {`Up to ${String(MAX_ATTACHMENTS)} photos`}
+          {`Up to ${String(MAX_ATTACHMENTS)} attachments`}
         </html.p>
       );
     default: {

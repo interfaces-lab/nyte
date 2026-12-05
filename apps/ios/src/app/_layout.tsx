@@ -24,6 +24,11 @@ import { Toaster } from "../ui/toast.tsx";
 import { WaitingAlert } from "../inbox/waiting-alert.tsx";
 import { DevelopmentMenu } from "../development/development-menu.ts";
 import { HostSurfaces } from "../activity/host-surfaces.tsx";
+import {
+  workspaceRouter,
+  workspaceScreenLayout,
+  workspaceStackLayout,
+} from "../workspace/workspace.tsx";
 
 export const unstable_settings = { anchor: "index" };
 
@@ -110,6 +115,9 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
       <HostProvider runtime={runtime} hosts={hosts}>
         <HostSurfaces />
         <Stack
+          layout={workspaceStackLayout}
+          screenLayout={workspaceScreenLayout}
+          UNSTABLE_router={workspaceRouter}
           screenOptions={{
             title: "",
             headerTransparent: true,

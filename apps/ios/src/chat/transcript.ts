@@ -1,13 +1,14 @@
 import type { CanvasState } from "@nyte-ai/plugin/canvas/schema";
 import { isPart, thinking, tool } from "@nyte-ai/plugin/client";
+import { asId } from "@nyte-ai/schema";
 import type {
   Execution,
+  JobId,
   Message,
   PartId,
   PartStatus,
   RunEnd,
   SessionId,
-  ToolClass,
   ToolPartState,
   TurnId,
   UserContent,
@@ -37,6 +38,21 @@ export type Step =
 
 export type ToolStep = Extract<Step, { kind: "tool" }>;
 
+/** What the host says of one thing a chat runs beside itself, such as a subagent. */
+export type BackgroundItem = HeadView["background"][number];
+
+/**
+ * A subagent this chat started, from the call that started it. A `create` call names no child, so
+ * the host's background item started by that call does; `task` is the host's state for it.
+ */
+export interface AgentEntry {
+  readonly id: string;
+  readonly child: SessionId;
+  readonly title: string | null;
+  readonly task: BackgroundItem["state"] | undefined;
+  readonly step: ToolStep;
+}
+
 export type LiveExecution = Exclude<Execution, { kind: "idle" }>;
 
 /**
@@ -49,7 +65,7 @@ export type WorkState =
   | { kind: "ended"; end: RunEnd; unfinished: number };
 
 /** A user message the person didn't write: a subagent's or a background job's report. */
-export type Reporter = { kind: "subagent"; session: SessionId } | { kind: "job" };
+export type Reporter = { kind: "subagent"; session: SessionId } | { kind: "job"; job: JobId };
 
 export type UserDelivery =
   | { kind: "sent" }
@@ -79,18 +95,14 @@ export type TranscriptRow =
       endedAt: number | undefined;
       state: WorkState;
     }
-  | {
-      kind: "agent";
-      id: string;
-      child: SessionId;
-      delegate: Extract<ToolClass, { kind: "delegate" }>;
-      step: ToolStep;
-    }
+  | { kind: "agents"; id: string; agents: readonly AgentEntry[] }
   | ({ kind: "canvas"; id: string; part: PartId } & CanvasState)
   | { kind: "summary"; id: string; text: string }
   | { kind: "marker"; id: string; text: string };
 
 export type WorkRow = Extract<TranscriptRow, { kind: "work" }>;
+
+export type AgentsRow = Extract<TranscriptRow, { kind: "agents" }>;
 
 const TIMESTAMP_GAP = 15 * 60_000;
 
@@ -175,11 +187,11 @@ export function transcriptRows(
 
     if (step !== undefined) {
       steps.push(step);
-      const agent = agentRow(step);
+      const agent = agentEntry(step, view.background);
 
       if (agent !== undefined && !children.has(agent.child)) {
         children.add(agent.child);
-        rows.push(agent);
+        addAgent(rows, agent);
       }
 
       continue;
@@ -246,13 +258,42 @@ function thinkingStep(message: Message): Step | undefined {
   };
 }
 
-function agentRow(step: Step): Extract<TranscriptRow, { kind: "agent" }> | undefined {
+function addAgent(rows: TranscriptRow[], agent: AgentEntry): void {
+  const last = rows.at(-1);
+
+  if (last?.kind === "agents") {
+    rows[rows.length - 1] = { ...last, agents: [...last.agents, agent] };
+
+    return;
+  }
+
+  rows.push({ kind: "agents", id: `agents:${agent.id}`, agents: [agent] });
+}
+
+function agentEntry(step: Step, background: readonly BackgroundItem[]): AgentEntry | undefined {
   if (step.kind !== "tool") return undefined;
   const delegate = step.state.class;
 
-  if (delegate.kind !== "delegate" || delegate.child === null) return undefined;
+  if (delegate.kind !== "delegate") return undefined;
 
   if (delegate.role !== "task" && delegate.role !== "create") return undefined;
+  const call = step.state.call;
 
-  return { kind: "agent", id: `agent:${step.id}`, child: delegate.child, delegate, step };
+  const task = background.find(
+    (item) =>
+      item.kind === "child" &&
+      (delegate.child === null ? item.startedBy === call : item.id === delegate.child),
+  );
+
+  const child = delegate.child ?? (task === undefined ? undefined : asId<"session">(task.id));
+
+  if (child === undefined) return undefined;
+
+  return {
+    id: step.id,
+    child,
+    title: delegate.title ?? task?.title ?? null,
+    task: task?.state,
+    step,
+  };
 }

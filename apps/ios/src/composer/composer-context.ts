@@ -1,7 +1,7 @@
 import { createContext, use } from "react";
 import type { ComposerModel } from "./composer-model.ts";
 
-/** The composer's model, for the capsule, its notes and its popovers. */
+/** The composer's model, for the capsule, its notes and what it grows into. */
 export const ComposerContext = createContext<ComposerModel | undefined>(undefined);
 
 export function useComposerContext(): ComposerModel {

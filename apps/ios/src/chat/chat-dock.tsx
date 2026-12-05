@@ -10,34 +10,38 @@ import { useHost } from "../computers/host-context.tsx";
 import { useSecondClock } from "../computers/second-clock.ts";
 import { updatedLabel } from "../inbox/sessions.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
-import { Bar } from "../ui/layout.tsx";
+import { Bar, DockColumn } from "../ui/layout.tsx";
 import { StatusLine } from "../ui/status-line.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { useActiveChat } from "./active-chat.tsx";
 import { AgentsPill } from "./agents-pill.tsx";
 import { useScrollerContext } from "./message-scroller.tsx";
 import { SubagentBar } from "./subagent-bar.tsx";
+import { TerminalsPill, useRunningTerminals } from "./terminals-pill.tsx";
 import { MAIN_HEAD } from "./use-chat-view.ts";
 
 const DOCK = { position: "absolute", width: "100%", bottom: 0, zIndex: 1 } as const;
 
 /**
- * What floats at the bottom of a chat and rides the keyboard: the agents pill and jump to latest,
- * the host's status while it isn't live, and the composer, or a subagent's bar. The measured part
- * is the transcript's bottom inset. The agents row counts while it shows; jump to latest alone
- * floats over the transcript, so it never moves the end.
+ * What floats at the bottom of a chat and rides the keyboard: the agents and terminals pills and
+ * jump to latest, the host's status while it isn't live, and the composer, or a subagent's bar. The
+ * measured part is the transcript's bottom inset. The pills' row counts while it shows; jump to
+ * latest alone floats over the transcript, so it never moves the end.
  */
 export function ChatDock({ view }: { view: HeadView }) {
   const homeIndicator = useSafeAreaInsets().bottom;
   const { dockRef, onDockLayout, away } = useScrollerContext();
   const active = useActiveChat();
   const parent = active.parent;
-  const agents = active.children.some((child) => !taskEnded(sessionMark(child)));
+  const terminals = useRunningTerminals();
+  const pills =
+    terminals.length > 0 || active.children.some((child) => !taskEnded(sessionMark(child)));
 
   const controls =
-    agents || away ? (
+    pills || away ? (
       <Bar>
         <AgentsPill />
+        <TerminalsPill />
         <html.div style={styles.spacer} />
         <JumpToLatest />
       </Bar>
@@ -45,21 +49,23 @@ export function ChatDock({ view }: { view: HeadView }) {
 
   return (
     <KeyboardStickyView style={DOCK} offset={{ opened: homeIndicator }}>
-      {agents ? null : controls}
-      <View ref={dockRef} onLayout={onDockLayout}>
-        {agents ? controls : null}
-        <ChatStatusLine />
-        {parent === undefined ? (
-          <ChatComposer view={view} />
-        ) : (
-          <SubagentBar
-            running={view.execution.kind !== "idle"}
-            stopping={active.chat.stopping}
-            onStop={active.actions.stop}
-            onOpenParent={() => router.dismissTo(`/chat/${parent.id}`)}
-          />
-        )}
-      </View>
+      <DockColumn>
+        {pills ? null : controls}
+        <View ref={dockRef} onLayout={onDockLayout}>
+          {pills ? controls : null}
+          <ChatStatusLine />
+          {parent === undefined ? (
+            <ChatComposer view={view} />
+          ) : (
+            <SubagentBar
+              running={view.execution.kind !== "idle"}
+              stopping={active.chat.stopping}
+              onStop={active.actions.stop}
+              onOpenParent={() => router.dismissTo(`/chat/${parent.id}`)}
+            />
+          )}
+        </View>
+      </DockColumn>
     </KeyboardStickyView>
   );
 }

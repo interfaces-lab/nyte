@@ -85,6 +85,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         },
       ],
       "./plugins/with-app-intents.cjs",
+      "./plugins/with-tailscale-core.cjs",
       ["./plugins/with-aps-environment.cjs", { environment: apsEnvironment(variantName) }],
     ],
   };

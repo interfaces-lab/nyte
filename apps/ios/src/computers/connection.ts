@@ -4,6 +4,8 @@ import { asId } from "@nyte-ai/schema";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { SHARE_LOCATION } from "./connect-copy.ts";
+import { pointsAtThisDevice } from "./tailnet-gate.ts";
+import { DEVICE } from "../ui/device.ts";
 
 /** Where a host answers and what this iPhone calls it. */
 export interface HostAddress {
@@ -87,12 +89,10 @@ export function parseHostAddress(value: HostAddress): HostAddress {
     throw new Error("Enter a valid address, such as my-mac.tailnet.ts.net.");
   }
 
-  const loopback =
-    url.hostname === "localhost" ||
-    url.hostname === "[::1]" ||
-    /^127(\.\d{1,3}){3}$/u.test(url.hostname);
-
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) {
+  if (
+    url.protocol !== "https:" &&
+    !(url.protocol === "http:" && pointsAtThisDevice(url.hostname))
+  ) {
     throw new Error("Use the HTTPS Tailscale address Nyte shows on your Mac.");
   }
 
@@ -163,7 +163,7 @@ export function describeHostError(cause: unknown, newerHost: boolean): string {
       return "Another device changed this first. Try again.";
     case "invalid":
       return newerHost
-        ? "Nyte on your Mac is newer than this app. Update Nyte on this iPhone."
+        ? `Nyte on your Mac is newer than this app. Update Nyte on this ${DEVICE}.`
         : "The host couldn't complete the request.";
     case "internal":
       return "The host couldn't complete the request.";

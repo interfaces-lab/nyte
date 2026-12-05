@@ -69,7 +69,7 @@ function WaitingBanner({ session, onDone }: { session: SessionInfo; onDone: () =
         title={title}
         shownFor={SHOWN_MS}
         accessibilityHint="Opens the chat"
-        onPress={() => router.push(`/chat/${session.id}`)}
+        onPress={() => router.navigate(`/chat/${session.id}`)}
         onDismissed={onDone}
       />
     </View>

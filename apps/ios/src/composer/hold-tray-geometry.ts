@@ -1,5 +1,7 @@
 import { Easing } from "react-native-reanimated";
 import { space } from "../ui/theme.ts";
+import { cardTop } from "./composer-geometry.ts";
+import type { CardGeometry } from "./composer-geometry.ts";
 
 export const HOLD_TRAY = {
   holdMs: 280,
@@ -7,7 +9,7 @@ export const HOLD_TRAY = {
   maxTileSize: 80,
   tileGap: space.control,
   tileRadius: 16,
-  trayInset: space.gutter + space.tight,
+  trayInset: space.tight,
   trayOffset: 14,
   hoverSlopY: 18,
   stackOffset: 4,
@@ -21,6 +23,12 @@ export const HOLD_TRAY = {
   trailFade: 0.35,
   bandFade: 96,
   settled: 0.001,
+  dragResistance: 0.2,
+  badge: 24,
+  badgeRing: 2,
+  badgeInset: 6,
+  badgeMark: 11,
+  selectedRing: 3,
 } as const;
 
 export const HOLD_MOTION = {
@@ -44,21 +52,32 @@ export interface TrayMetrics {
 }
 
 /**
- * The tray is one row of tiles, leading edge on the composer's, whose bottom edge sits `bottom`
- * points down the window.
+ * The tray is one row of tiles above the capsule, which spans `width` from `left`. The row's
+ * leading edge sits just inside the capsule's, and its bottom edge `bottom` points down the window.
  */
-export function trayMetrics(count: number, windowWidth: number, bottom: number): TrayMetrics {
+export function trayMetrics(
+  count: number,
+  capsule: { left: number; width: number },
+  bottom: number,
+): TrayMetrics {
   "worklet";
 
   const gaps = HOLD_TRAY.tileGap * (count - 1);
-  const available = windowWidth - HOLD_TRAY.trayInset * 2 - gaps;
+  const available = capsule.width - HOLD_TRAY.trayInset * 2 - gaps;
   const size = Math.min(available / Math.max(count, 1), HOLD_TRAY.maxTileSize);
 
   return {
     size,
-    startX: HOLD_TRAY.trayInset,
+    startX: capsule.left + HOLD_TRAY.trayInset,
     centerY: bottom - size / 2,
   };
+}
+
+/** The tray's metrics above `card` as it stands this frame, so the row rides the keyboard with it. */
+export function trayAbove(count: number, card: CardGeometry): TrayMetrics {
+  "worklet";
+
+  return trayMetrics(count, card, cardTop(card) - HOLD_TRAY.trayOffset);
 }
 
 export function tileCenterX(index: number, tray: TrayMetrics): number {

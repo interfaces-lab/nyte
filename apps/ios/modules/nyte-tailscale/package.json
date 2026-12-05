@@ -1,0 +1,6 @@
+{
+  "name": "nyte-tailscale",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nyte's own device on the tailnet: Tailscale's tsnet, sign-in, and sockets that dial through it."
+}

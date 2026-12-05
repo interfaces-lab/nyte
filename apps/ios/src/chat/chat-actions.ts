@@ -2,7 +2,7 @@ import { Alert, Keyboard } from "react-native";
 import { router } from "expo-router";
 import { asId } from "@nyte-ai/schema";
 import type { QuestionAnswers } from "@nyte-ai/plugin/question/schema";
-import type { ActOutcome, HeadName, PartId, SessionId, SessionInfo } from "@nyte-ai/sdk";
+import type { ActOutcome, HeadName, JobId, PartId, SessionId, SessionInfo } from "@nyte-ai/sdk";
 import type { HostClient } from "@nyte-ai/sdk/client";
 import { useChatDraft } from "../composer/drafts.ts";
 import { describeHostError } from "../computers/connection.ts";
@@ -20,6 +20,8 @@ type UserRow = Extract<TranscriptRow, { kind: "user" }>;
 /** What the person can do to a chat on the host. Each refuses with `away` while the host can't act. */
 export interface ChatActions {
   readonly stop: () => void;
+  /** Stops the chat's background terminals: one, or all of them at once. */
+  readonly stopTerminals: (jobs: readonly JobId[]) => void;
   readonly edit: (row: UserRow, text: string) => void;
   readonly sendNow: (row: UserRow) => void;
   readonly withdraw: (row: UserRow) => void;
@@ -70,6 +72,19 @@ export function useChatActions({
 
   return {
     stop: () => stopRun({ client, session, head, away, newerHost }),
+    stopTerminals: (jobs) => {
+      const title =
+        jobs.length === 1 ? "Couldn't stop the terminal" : "Couldn't stop the terminals";
+      const workspace = row?.workspace;
+
+      whileReachable(title, () => {
+        if (workspace === undefined) return;
+        haptic("medium");
+        void Promise.all(jobs.map((job) => client.workspace(workspace).job(job).stop())).catch(
+          toastFailure(title),
+        );
+      });
+    },
     edit: (message, text) =>
       whileReachable("Couldn't edit the message", () => {
         void handle

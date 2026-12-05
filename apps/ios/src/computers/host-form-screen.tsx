@@ -5,6 +5,7 @@ import {
   Button,
   HStack,
   Image,
+  Picker,
   ProgressView,
   Section,
   Text,
@@ -28,7 +29,9 @@ import {
   listRowBackground,
   listRowInsets,
   onSubmit,
+  pickerStyle,
   submitLabel,
+  tag,
   textContentType,
   textInputAutocapitalization,
   tint,
@@ -36,11 +39,13 @@ import {
 import { closeSheet, FormSheet } from "../ui/form-sheet.tsx";
 import { sizes, space, useTheme } from "../ui/theme.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
-import { ADD_HOST_HINT, failureLine, TAILNET_HINT } from "./connect-copy.ts";
+import { ADD_HOST_HINT, failureLine, ROUTE_CHOICES, tailnetHint } from "./connect-copy.ts";
 import type { ShownFailure } from "./connect-copy.ts";
 import { parseHostAddress } from "./connection.ts";
 import type { HostAddress, SavedHost } from "./connection.ts";
 import { pairWithin } from "./pairing.ts";
+import { tailnet, useTailnet } from "./tailnet.ts";
+import type { TailnetRoute } from "./tailnet-gate.ts";
 
 /** Add Host, optionally filled from a pairing link or a scan that failed, or Edit Host for a saved one. */
 export type HostFormMode =
@@ -50,7 +55,11 @@ export type HostFormMode =
 type FormStage =
   | { readonly kind: "idle" }
   | { readonly kind: "connecting"; readonly name: string }
-  | { readonly kind: "problem"; readonly message: string };
+  | {
+      readonly kind: "problem";
+      readonly message: string;
+      readonly signIn: boolean;
+    };
 
 const IDLE: FormStage = { kind: "idle" };
 
@@ -59,7 +68,8 @@ const IDLE: FormStage = { kind: "idle" };
  * saves once the host answers. Closing the sheet stops a connection in progress.
  */
 export function HostFormScreen({ mode }: { mode: HostFormMode }) {
-  const initial = initialForm(mode);
+  const route = useTailnet().route ?? "builtIn";
+  const initial = initialForm(mode, route);
   const editing = mode.kind === "edit" ? mode.host : undefined;
   const [url, setUrl] = useState(initial.url);
   const [name, setName] = useState(initial.name);
@@ -73,8 +83,8 @@ export function HostFormScreen({ mode }: { mode: HostFormMode }) {
 
   useMountEffect(() => () => attempt.current?.abort());
 
-  function showProblem(message: string) {
-    setStage({ kind: "problem", message });
+  function showProblem(message: string, signIn = false) {
+    setStage({ kind: "problem", message, signIn });
     AccessibilityInfo.announceForAccessibility(message);
   }
 
@@ -112,13 +122,16 @@ export function HostFormScreen({ mode }: { mode: HostFormMode }) {
 
         return;
       default:
-        showProblem(failureLine(outcome, target.name));
+        showProblem(failureLine(outcome, target.name, route), outcome.kind === "signIn");
     }
   }
 
   return (
     <FormSheet title={editing === undefined ? "Add Host" : "Edit Host"}>
-      <Section title="Host" footer={<FormFooter stage={stage} adding={editing === undefined} />}>
+      <Section
+        title="Host"
+        footer={<FormFooter stage={stage} adding={editing === undefined} route={route} />}
+      >
         <FieldRow
           label="Address"
           input={{
@@ -149,6 +162,22 @@ export function HostFormScreen({ mode }: { mode: HostFormMode }) {
           onReturn={() => void connect()}
         />
       </Section>
+      {editing === undefined ? (
+        <Section>
+          <Picker
+            label="Connect Through"
+            selection={route}
+            onSelectionChange={(next: TailnetRoute) => tailnet.choose(next)}
+            modifiers={[pickerStyle("menu"), disabled(connecting)]}
+          >
+            {ROUTE_CHOICES.map((choice) => (
+              <Text key={choice.value} modifiers={[tag(choice.value)]}>
+                {choice.label}
+              </Text>
+            ))}
+          </Picker>
+        </Section>
+      ) : null}
       <Section>
         <ConnectButton
           label={actionLabel(stage, editing !== undefined)}
@@ -193,7 +222,15 @@ function FieldRow({
   );
 }
 
-function FormFooter({ stage, adding }: { stage: FormStage; adding: boolean }) {
+function FormFooter({
+  stage,
+  adding,
+  route,
+}: {
+  stage: FormStage;
+  adding: boolean;
+  route: TailnetRoute;
+}) {
   const theme = useTheme();
 
   if (stage.kind === "problem") {
@@ -205,7 +242,9 @@ function FormFooter({ stage, adding }: { stage: FormStage; adding: boolean }) {
     );
   }
 
-  return <Text>{adding ? `${ADD_HOST_HINT} ${TAILNET_HINT}` : TAILNET_HINT}</Text>;
+  const hint = tailnetHint(route);
+
+  return <Text>{adding ? `${ADD_HOST_HINT} ${hint}` : hint}</Text>;
 }
 
 function ConnectButton({
@@ -249,14 +288,18 @@ function ConnectButton({
   );
 }
 
-function initialForm(mode: HostFormMode): { url: string; name: string; stage: FormStage } {
+function initialForm(
+  mode: HostFormMode,
+  route: TailnetRoute,
+): { url: string; name: string; stage: FormStage } {
   if (mode.kind === "edit") return { url: mode.host.url, name: mode.host.name, stage: IDLE };
 
   if (mode.failure === undefined) return { url: mode.address, name: "", stage: IDLE };
 
-  const message = failureLine(mode.failure, hostLabel(mode.address) || "your computer");
+  const message = failureLine(mode.failure, hostLabel(mode.address) || "your computer", route);
+  const signIn = mode.failure.kind === "signIn";
 
-  return { url: mode.address, name: "", stage: { kind: "problem", message } };
+  return { url: mode.address, name: "", stage: { kind: "problem", message, signIn } };
 }
 
 function actionLabel(stage: FormStage, editing: boolean): string {
@@ -264,7 +307,7 @@ function actionLabel(stage: FormStage, editing: boolean): string {
     case "connecting":
       return `Connecting to ${stage.name}\u2026`;
     case "problem":
-      return "Try Again";
+      return stage.signIn ? "Sign In to Tailscale" : "Try Again";
     case "idle":
       return editing ? "Save" : "Connect";
     default: {

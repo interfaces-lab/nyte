@@ -20,8 +20,9 @@ import { useMountEffect } from "../ui/use-mount-effect.ts";
 const SHUTTER = { outer: 56, ring: 4, inner: 44, rise: 20 } as const;
 
 /**
- * The popover's camera: a live preview and a shutter that grows in as the panel opens. A taken
- * photo is prepared like a picked one and handed to `onCapture`.
+ * The attachment surface's camera: a live preview and a shutter that grows in as the panel opens, on
+ * the dark backdrop the surrounding `DarkScheme` draws in. A taken photo is prepared like a picked
+ * one and handed to `onCapture`.
  */
 export function CameraPanel({
   disabled,
@@ -34,6 +35,7 @@ export function CameraPanel({
   onCapture: (image: PreparedImage) => void;
   onCapturing: (capturing: boolean) => void;
 }) {
+  const theme = useTheme();
   const device = useCameraDevice("back");
   const permission = useCameraPermission();
   const output = usePhotoOutput({ qualityPrioritization: "balanced" });
@@ -85,9 +87,11 @@ export function CameraPanel({
       );
   };
 
+  const backdrop = { backgroundColor: theme.paper };
+
   if (!live) {
     return (
-      <View style={frame.fill}>
+      <View style={[frame.fill, frame.centered, backdrop]}>
         <Unavailable
           title={permission.hasPermission ? "Camera unavailable" : "Camera access is off"}
           actions={
@@ -107,7 +111,7 @@ export function CameraPanel({
   }
 
   return (
-    <View style={frame.fill}>
+    <View style={[frame.fill, backdrop]}>
       <Camera
         style={StyleSheet.absoluteFill}
         device={device}
@@ -175,6 +179,7 @@ function Shutter({
 
 const frame = StyleSheet.create({
   fill: { flex: 1 },
+  centered: { justifyContent: "center" },
   top: { ...StyleSheet.absoluteFill, paddingTop: space.gutter },
   shutter: {
     ...StyleSheet.absoluteFill,

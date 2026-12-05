@@ -68,7 +68,12 @@ function userRow(message: UserMessage): TranscriptRow {
         text: contentText(message.content),
       };
     case "job":
-      return { kind: "relayed", id, from: { kind: "job" }, text: contentText(message.content) };
+      return {
+        kind: "relayed",
+        id,
+        from: { kind: "job", job: message.source.job },
+        text: contentText(message.content),
+      };
     default:
       return {
         kind: "user",

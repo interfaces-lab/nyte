@@ -30,6 +30,8 @@ import { openHost } from "./host-actions.ts";
 import { useHost, useHostStatus } from "./host-context.tsx";
 import type { HostStatus, StatusCopy } from "./host-status.ts";
 import { useSecondClock } from "./second-clock.ts";
+import { useTailnet } from "./tailnet.ts";
+import { signInToTailnet, tailnetSignInLabel } from "./tailnet-sign-in.ts";
 
 /**
  * The warning page: how the active host stands and what to do about it. The Inbox's and the chat's
@@ -44,11 +46,15 @@ export function ConnectionScreen() {
   const answering = status.kind === "live" || status.kind === "syncing";
   const others = hosts.filter((saved) => saved.id !== host.id);
   const retryTitle = retryLabel(status);
+  const route = useTailnet().route ?? "builtIn";
+  const signInTitle = tailnetSignInLabel(status);
 
   return (
     <FormSheet title={host.name}>
       <StatusHeader copy={copy} />
-      {status.kind === "blocked" ? <FixSection fix={blockedFix(status.reason, host.name)} /> : null}
+      {status.kind === "blocked" ? (
+        <FixSection fix={blockedFix(status.reason, host.name, route)} />
+      ) : null}
       <Section>
         <LabeledContent label="Address">
           <Text>{displayAddress(host)}</Text>
@@ -65,7 +71,14 @@ export function ConnectionScreen() {
         ) : null}
       </Section>
       <Section>
-        {retryTitle === undefined ? null : (
+        {signInTitle === undefined ? null : (
+          <Button
+            label={signInTitle}
+            systemImage="person.badge.key"
+            onPress={() => void signInToTailnet(() => client.retry())}
+          />
+        )}
+        {retryTitle === undefined || signInTitle !== undefined ? null : (
           <Button label={retryTitle} systemImage="arrow.clockwise" onPress={() => client.retry()} />
         )}
         <Button

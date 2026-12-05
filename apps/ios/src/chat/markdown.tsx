@@ -1,60 +1,16 @@
 import { useState } from "react";
-import { Linking, View, useColorScheme } from "react-native";
+import { View, useColorScheme } from "react-native";
 import { EnrichedMarkdownText } from "react-native-enriched-markdown";
-import { router } from "expo-router";
 import remend from "remend";
 import { setStringAsync } from "expo-clipboard";
-import { useTheme, typeScale } from "../ui/theme.ts";
+import { css, html } from "react-strict-dom";
+import { Loader } from "../ui/loader.tsx";
+import { useTheme, typeScale, iconSizes, space, textStyles, textTones } from "../ui/theme.ts";
 import { useTranscriptFont } from "../settings/preferences.ts";
-import { FILE_LINK, markdownStyle } from "./markdown-style.ts";
+import { markdownStyle } from "./markdown-style.ts";
 import type { MarkdownInk } from "./markdown-style.ts";
-import { toast } from "../ui/toast.tsx";
-import { parseSessionId } from "./view-helpers.ts";
-
-const linkContextMenuItems = {
-  [FILE_LINK]: [
-    {
-      text: "Copy Path",
-      icon: "doc.on.doc",
-      onPress: ({ url }: { url: string }) => void setStringAsync(filePath(url)),
-    },
-  ],
-};
-
-function filePath(url: string): string {
-  const path = url.replace(/^file:\/\//u, "");
-
-  try {
-    return decodeURI(path);
-  } catch {
-    return path;
-  }
-}
-
-export function openExternalLink(url: string): Promise<boolean> {
-  if (!/^https?:\/\//i.test(url)) return Promise.resolve(false);
-
-  return Linking.openURL(url).then(
-    () => true,
-    () => {
-      toast.error("Couldn't open link", url);
-
-      return false;
-    },
-  );
-}
-
-function openLink(url: string): void {
-  if (url.startsWith("agent:")) {
-    const session = parseSessionId(url.slice("agent:".length));
-
-    if (session !== undefined) router.push(`/chat/${session}`);
-
-    return;
-  }
-
-  void openExternalLink(url);
-}
+import { useReplyImages } from "./reply-image.tsx";
+import { fileName, useReplyLinks } from "./reply-links.tsx";
 
 export function Markdown({
   text,
@@ -70,8 +26,10 @@ export function Markdown({
   const theme = useTheme();
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
   const transcriptFont = useTranscriptFont();
+  const links = useReplyLinks();
   const [measuredWidth, setMeasuredWidth] = useState(0);
-  const style = markdownStyle(theme, transcriptFont.value, scheme, ink);
+  const images = useReplyImages();
+  const style = markdownStyle(theme, transcriptFont.value, scheme, ink, links.loading?.url);
 
   return (
     <View
@@ -99,10 +57,33 @@ export function Markdown({
               : undefined
           }
           containerStyle={{ width: measuredWidth }}
-          linkContextMenuItems={linkContextMenuItems}
-          onLinkPress={({ url }) => openLink(url)}
+          linkContextMenuItems={links.menus}
+          onLinkPress={({ url }) => links.open(url)}
+          renderers={images.renderers}
+          resolveImageSource={images.resolveSource}
+          onImagePress={images.press}
         />
       ) : null}
+      {images.viewer}
+      {links.loading === undefined ? null : (
+        <html.div role="status" style={styles.loading}>
+          <Loader size={iconSizes.status} color={theme.secondaryLabel} />
+          <html.span style={[textStyles.meta, textTones.secondaryLabel, styles.loadingText]}>
+            {`Loading ${fileName(links.loading.path)}\u2026`}
+          </html.span>
+        </html.div>
+      )}
     </View>
   );
 }
+
+const styles = css.create({
+  loading: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.control,
+    paddingTop: space.tight,
+  },
+  loadingText: { flexShrink: 1 },
+});

@@ -6,9 +6,7 @@ Read [README.md](README.md) and the root instructions first.
 
 - Keep runtime and provider work in the host.
 - Import remote data through `@nyte-ai/sdk`. It hands you a head's `HeadView` and the session rows from one host connection.
-- Import shared presentation from `@nyte-ai/plugin/client/presentation`.
 - Draw the view. Don't re-derive what the host already decided.
-- Never import `@nyte-ai/core` into Metro.
 - Leave Metro and other dev servers to the user. Verify with export, typecheck, tests and simulator build commands.
 
 ## Source layout
@@ -31,7 +29,7 @@ Read [README.md](README.md) and the root instructions first.
 - A top-level Settings row leads with a white SF Symbol on a rounded tile of one system colour, as iOS Settings draws it. Detail rows and profile images have no added border or tile. Keep their touch targets large.
 - The Paper page "iOS · Mobile (source of truth)" is the spec. Where it and this file disagree, Paper wins.
 - Screen actions are `Stack.Toolbar` items, where iOS draws the glass. Never wrap a bar item in glass.
-- `GlassButton` only floats over content where no bar exists. `GlassSurface` is only the composer capsule. Nothing in the content layer is glass.
+- `GlassButton` only floats over content where no bar exists. `GlassSurface` is only the composer capsule, its `@` and `/` completion menu, and the attachment surface that opens out of its + (`variant="morph"`). Nothing else in the content layer is glass. `GlassTitle` is the chat's title in the middle of its bar.
 - Content-layer actions use `Button`. Empty, error and not-found states use `Unavailable`.
 - Only `Inset`, `Bar` and `Row` place content against the screen edge. A feature never writes its own horizontal inset.
 - Take colours, type, `space`, `sizes` and `radii` from the theme. Never write a hex value or a font size in a feature.

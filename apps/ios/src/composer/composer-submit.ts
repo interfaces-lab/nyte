@@ -1,66 +1,83 @@
 import { useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { CommandInfo, Delivery, SessionId } from "@nyte-ai/sdk";
-import { returnedDraft } from "../answers/send-answer.ts";
+import { clearedDraft, returnedDraft } from "../answers/send-answer.ts";
 import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
-import { MAX_ATTACHMENTS } from "../media/attachments.ts";
+import { MAX_ATTACHMENTS } from "../media/attachment-limits.ts";
 import type { DraftPart } from "../media/attachments.ts";
-import { photoParts } from "../media/staged-photos.ts";
+import { discardAttachment } from "../media/files-picker.ts";
+import { fileParts } from "../media/staged-files.ts";
+import type { StagedFile } from "../media/staged-files.ts";
+import { commentParts, photoParts } from "../media/staged-photos.ts";
 import type { StagedPhoto } from "../media/staged-photos.ts";
 import { haptic } from "../ui/haptics.ts";
 import { parseCommandLine } from "./completions.ts";
 import type { CommandLine } from "./completions.ts";
 import type { ComposerAction } from "./composer-state.ts";
 import type { ComposerTarget, NewTarget, SessionTarget } from "./composer-target.ts";
-import type { PhotosUpdate } from "./drafts.ts";
+import type { FilesUpdate, PhotosUpdate } from "./drafts.ts";
 import { queueStart } from "./start-journal.ts";
 import { useOpenStartedChat } from "./waiting-starts.tsx";
 
 interface Submitted {
   readonly text: string;
   readonly photos: readonly StagedPhoto[];
+  readonly files: readonly StagedFile[];
   readonly content: readonly DraftPart[];
 }
 
 /**
  * Sends the draft: runs a slash command, sends into the chat, or starts a chat from New Agent.
  * Each hands the message to the send journal, which keeps it while the host is away. The draft
- * clears once the journal holds it, and comes back if the host refuses it.
+ * clears once the journal holds it, keeping anything typed after it meanwhile, and comes back if
+ * the host refuses it. This app's copy of a
+ * sent file is deleted once the host has answered, since a refused message needs it again.
  */
 export function useSubmit({
   target,
   draft,
   photos,
+  files,
   commands,
   delivery,
   dispatch,
   setDraft,
   updatePhotos,
+  updateFiles,
 }: {
   target: ComposerTarget;
   draft: string;
   photos: readonly StagedPhoto[];
+  files: readonly StagedFile[];
   commands: readonly CommandInfo[];
   delivery: Delivery;
   dispatch: (action: ComposerAction) => void;
   setDraft: Dispatch<SetStateAction<string>>;
   updatePhotos: (next: PhotosUpdate) => void;
+  updateFiles: (next: FilesUpdate) => void;
 }): () => void {
   const { client, store, newerHost } = useHost();
   const openStarted = useOpenStartedChat();
   const inFlight = useRef(false);
 
   const clear = (submitted: Submitted) => {
-    setDraft((current) => (current === submitted.text ? "" : current));
+    setDraft((current) => clearedDraft(current, submitted.text));
     const sent = new Set(submitted.photos.map((photo) => photo.id));
     updatePhotos((current) => current.filter((photo) => !sent.has(photo.id)));
+    const sentFiles = new Set(submitted.files.map((file) => file.id));
+    updateFiles((current) => current.filter((file) => !sentFiles.has(file.id)));
+  };
+
+  const discard = (submitted: Submitted) => {
+    for (const file of submitted.files) discardAttachment(file.uri);
   };
 
   const giveBack = (submitted: Submitted) => {
     haptic("error");
     setDraft((current) => returnedDraft(current, submitted.text));
     updatePhotos((current) => [...submitted.photos, ...current].slice(0, MAX_ATTACHMENTS));
+    updateFiles((current) => [...submitted.files, ...current].slice(0, MAX_ATTACHMENTS));
   };
 
   const runCommand = async (session: SessionId, line: CommandLine) => {
@@ -95,7 +112,8 @@ export function useSubmit({
   };
 
   const sendInChat = async (session: SessionTarget, submitted: Submitted) => {
-    const line = submitted.photos.length === 0 ? parseCommandLine(draft, commands) : undefined;
+    const attached = submitted.photos.length + submitted.files.length;
+    const line = attached === 0 ? parseCommandLine(draft, commands) : undefined;
     const ran = line === undefined ? "unknown" : await runCommand(session.sessionId, line);
 
     if (ran === "failed") return;
@@ -116,6 +134,7 @@ export function useSubmit({
     clear(submitted);
     void outcome.answer.then((answer) => {
       if (answer.kind === "refused") giveBack(submitted);
+      else discard(submitted);
     });
   };
 
@@ -140,7 +159,12 @@ export function useSubmit({
     void queued.ended.then((outcome) => {
       if (outcome.kind === "started") openStarted(outcome.session);
 
-      if (outcome.kind !== "refused") return;
+      if (outcome.kind !== "refused") {
+        discard(submitted);
+
+        return;
+      }
+
       giveBack(submitted);
       dispatch({ kind: "fail", text: outcome.message });
     });
@@ -154,7 +178,13 @@ export function useSubmit({
     const submitted: Submitted = {
       text: draft,
       photos,
-      content: [...(text === "" ? [] : [{ kind: "text" as const, text }]), ...photoParts(photos)],
+      files,
+      content: [
+        ...(text === "" ? [] : [{ kind: "text" as const, text }]),
+        ...photoParts(photos),
+        ...fileParts(files),
+        ...commentParts(photos),
+      ],
     };
 
     dispatch({ kind: "submit" });

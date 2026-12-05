@@ -2,22 +2,25 @@ import type { MarkdownStyle } from "react-native-enriched-markdown";
 import { platformScopes } from "@nyte-ai/ui/platform-colors";
 import { space, radii, MONOSPACE_FONT, typeScale } from "../ui/theme.ts";
 import type { ColorScheme, Theme } from "../ui/theme.ts";
+import { FILE_LINK, busyFileLink } from "./link-targets.ts";
 
 export type TranscriptFont = "system" | "monospaced";
 
 const AGENT_LINK = "^agent:.";
 
-export const FILE_LINK = String.raw`^(file:|(?![a-zA-Z][a-zA-Z\d+.-]*:|#))`;
-
 /** The ink of a Markdown block's prose: the label colour, or secondary for muted text such as thoughts. */
 export type MarkdownInk = "label" | "secondaryLabel";
 
-/** The transcript's Markdown look in `theme`, with prose in the chosen transcript font and `ink`. */
+/**
+ * The transcript's Markdown look in `theme`, with prose in the chosen transcript font and `ink`.
+ * The file link `busyLink` is dimmed while its file downloads.
+ */
 export function markdownStyle(
   theme: Theme,
   transcriptFont: TranscriptFont,
   colorScheme: ColorScheme,
   ink: MarkdownInk = "label",
+  busyLink?: string,
 ): MarkdownStyle {
   const prose = transcriptFont === "monospaced" ? { fontFamily: MONOSPACE_FONT } : undefined;
   const scopes = platformScopes[colorScheme];
@@ -60,6 +63,9 @@ export function markdownStyle(
     linkVariants: {
       [AGENT_LINK]: citation,
       [FILE_LINK]: citation,
+      ...(busyLink === undefined
+        ? {}
+        : { [busyFileLink(busyLink)]: { ...citation, color: theme.tertiaryLabel } }),
     },
     list: { ...body, bulletColor: theme.secondaryLabel, markerColor: theme.secondaryLabel },
     blockquote: {

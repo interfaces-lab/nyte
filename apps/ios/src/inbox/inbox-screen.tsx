@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { useIsFocused } from "expo-router";
 import { useHost } from "../computers/host-context.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
+import { useShown } from "../workspace/pane.ts";
 import { CommandPalette } from "./command-palette.tsx";
 import { useInboxActions } from "./inbox-actions.ts";
 import { useInbox } from "./inbox-data.ts";
@@ -19,7 +19,7 @@ import { SessionRowContext } from "./session-row.tsx";
  */
 export function InboxScreen({ activeOnly }: { activeOnly: boolean }) {
   const { host, hosts } = useHost();
-  const focused = useIsFocused();
+  const shown = useShown();
   const search = useInboxSearch();
   const [project, setProject] = useState<WorkspaceId>();
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -33,9 +33,9 @@ export function InboxScreen({ activeOnly }: { activeOnly: boolean }) {
     chooseProject: setProject,
   });
 
-  useKeyCommand("newAgent", focused ? () => actions.startAgent() : undefined);
+  useKeyCommand("newAgent", shown ? () => actions.startAgent() : undefined);
 
-  useKeyCommand("palette", focused ? actions.openPalette : undefined);
+  useKeyCommand("palette", shown ? actions.openPalette : undefined);
 
   return (
     <>

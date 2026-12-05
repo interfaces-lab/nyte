@@ -29,7 +29,7 @@ import {
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { mobileHostContext, shellEffect, shellScript, startupScript } from "./canvas-host.ts";
 import type { ShellBound } from "./canvas-host.ts";
-import { openExternalLink } from "./markdown.tsx";
+import { useOpenWebLink } from "./reply-links.tsx";
 
 const HOST_INFO = {
   name: "nyte-ios",
@@ -61,6 +61,7 @@ export function CanvasWebView({
   onReport: (message: string) => void;
 }) {
   const theme = useTheme();
+  const openWebLink = useOpenWebLink();
   const system = useColorScheme() === "dark" ? "dark" : "light";
   const scheme = useForcedScheme() ?? system;
   const webView = useRef<WebView<unknown>>(null);
@@ -118,7 +119,7 @@ export function CanvasWebView({
         onResize({ height: effect.height, scrolls: effect.scrolls });
         break;
       case "open-link":
-        void openExternalLink(effect.url).then((opened) =>
+        void openWebLink(effect.url).then((opened) =>
           inject(webView.current, openLinkResult(effect.id, !opened)),
         );
         break;
@@ -164,7 +165,7 @@ export function CanvasWebView({
           originWhitelist={EVERY_ORIGIN}
           onShouldStartLoadWithRequest={(request) => request.url === "about:blank"}
           onMessage={onMessage}
-          onOpenWindow={(event) => void openExternalLink(event.nativeEvent.targetUrl)}
+          onOpenWindow={(event) => void openWebLink(event.nativeEvent.targetUrl)}
           onContentProcessDidTerminate={restart}
           scrollEnabled={size.scrolls}
           bounces={false}

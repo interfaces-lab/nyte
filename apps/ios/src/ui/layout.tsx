@@ -1,9 +1,47 @@
+import { createContext, use } from "react";
 import type { ReactNode } from "react";
+import { useWindowDimensions } from "react-native";
 import { css, html } from "react-strict-dom";
 import { sizes, space } from "./theme.ts";
 
 /** Where content stops short of a screen edge: the screen gutter, a sheet's inset or the text column. */
 type InsetStop = "screen" | "sheet" | "text";
+
+const READING_WIDTH = 768;
+
+/**
+ * The width of the pane a screen is in, set by the workspace while the Inbox sits beside the chat.
+ * `undefined` means the whole window.
+ */
+export const PaneWidth = createContext<number | undefined>(undefined);
+
+const ColumnMargin = createContext(0);
+
+function useReadingColumn(): { width: number; margin: number } {
+  const windowWidth = useWindowDimensions().width;
+  const pane = use(PaneWidth) ?? windowWidth;
+  const width = Math.min(pane, READING_WIDTH + space.gutter * 2);
+
+  return { width, margin: (pane - width) / 2 };
+}
+
+/**
+ * Keeps scrolling content to a 768pt reading column in a wider pane. The scroll view still spans
+ * the pane, so its indicator stays at the edge; every `Inset` and `Bar` inside stands in instead.
+ */
+export function ReadingColumn({ children }: { children: ReactNode }) {
+  return <ColumnMargin value={useReadingColumn().margin}>{children}</ColumnMargin>;
+}
+
+/** Spans the whole window again inside a reading column, for a full-screen layer opened from it. */
+export function WholeWindow({ children }: { children: ReactNode }) {
+  return <ColumnMargin value={0}>{children}</ColumnMargin>;
+}
+
+/** Centres a dock, such as the composer's, on the reading column of a wide pane. */
+export function DockColumn({ children }: { children: ReactNode }) {
+  return <html.div style={styles.dock(useReadingColumn().width)}>{children}</html.div>;
+}
 
 /** The one way content meets the screen's sides. A feature never writes its own edge inset. */
 export function Inset({
@@ -17,8 +55,18 @@ export function Inset({
   align?: "stretch" | "start" | "center" | "end";
   children: ReactNode;
 }) {
+  const column = use(ColumnMargin);
+
   return (
-    <html.div style={[styles.inset, starts[start], ends[end], alignments[align]]}>
+    <html.div
+      style={[
+        styles.inset,
+        starts[start],
+        ends[end],
+        alignments[align],
+        column > 0 && styles.column(column),
+      ]}
+    >
       {children}
     </html.div>
   );
@@ -34,8 +82,19 @@ export function Bar({
   align?: "center" | "end";
   children: ReactNode;
 }) {
+  const column = use(ColumnMargin);
+
   return (
-    <html.div style={[styles.bar, justifications[justify], alignments[align]]}>{children}</html.div>
+    <html.div
+      style={[
+        styles.bar,
+        justifications[justify],
+        alignments[align],
+        column > 0 && styles.column(column),
+      ]}
+    >
+      {children}
+    </html.div>
   );
 }
 
@@ -50,6 +109,14 @@ const styles = css.create({
     paddingInline: space.gutter,
     paddingBlock: space.control,
   },
+  column: (margin: number) => ({ marginInline: margin }),
+  dock: (width: number) => ({
+    display: "flex",
+    flexDirection: "column",
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: width,
+  }),
 });
 
 const starts = css.create({

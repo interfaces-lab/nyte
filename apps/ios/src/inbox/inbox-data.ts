@@ -1,6 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AppState } from "react-native";
-import { useFocusEffect } from "expo-router";
 import type { SessionInfo, WorkspaceInfo } from "@nyte-ai/sdk";
 import { INBOX_WINDOW } from "../activity/attention.ts";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
@@ -11,6 +10,7 @@ import { projectName, useProjects } from "../composer/projects.ts";
 import type { Projects } from "../composer/projects.ts";
 import { useSaveWhenQuiet } from "../store/quiet.ts";
 import { INBOX_ROWS, inboxRecord } from "../store/records.ts";
+import { useShown } from "../workspace/pane.ts";
 import { tickWhileForeground } from "./inbox-clock.ts";
 import { unsettled, updatedLabel } from "./sessions.ts";
 
@@ -190,7 +190,14 @@ function useSessionList(
 function useInboxClock(): number {
   const [now, setNow] = useState(() => Date.now());
 
-  useFocusEffect(() => tickWhileForeground({ appState: AppState, tick: () => setNow(Date.now()) }));
+  const shown = useShown();
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the clock runs only while the Inbox is in front, as the top screen or as the sidebar
+  useEffect(() => {
+    if (!shown) return;
+
+    return tickWhileForeground({ appState: AppState, tick: () => setNow(Date.now()) });
+  }, [shown]);
 
   return now;
 }

@@ -9,8 +9,9 @@ import type { HostStore } from "../store/host-store.ts";
 import { loadStoreKey } from "../store/store-key.ts";
 import type { SavedHost } from "./connection.ts";
 import { createSavedHostStore } from "./connection-store.ts";
-import { nativeSocket } from "./live.ts";
 import { network } from "./network.ts";
+import { hostSocket, tailnet } from "./tailnet.ts";
+import type { TailnetRoute } from "./tailnet-gate.ts";
 
 const HOSTS_ITEM = "nyte.host";
 
@@ -57,7 +58,13 @@ let storeKeyLoad: Promise<string> | undefined;
 
 let state: ActiveHostState = { kind: "loading" };
 
-let running: { readonly runtime: HostRuntime; readonly stop: () => void } | undefined;
+let running:
+  | {
+      readonly runtime: HostRuntime;
+      readonly route: TailnetRoute | undefined;
+      readonly stop: () => void;
+    }
+  | undefined;
 
 let loaded = false;
 
@@ -81,6 +88,23 @@ export const activeHost = {
 savedHosts.subscribe(follow);
 
 network.onWake(() => running?.runtime.client.retry());
+
+let tailnetSeen = tailnet.snapshot();
+
+tailnet.subscribe(() => {
+  const previous = tailnetSeen;
+  tailnetSeen = tailnet.snapshot();
+
+  if (previous.route !== undefined && previous.route !== tailnetSeen.route) {
+    follow();
+
+    return;
+  }
+
+  if (tailnetSeen.status.state === "running" && previous.status.state !== "running") {
+    running?.runtime.client.retry();
+  }
+});
 
 export function switchHost(host: SavedHost): Promise<void> {
   return savedHosts.select(host);
@@ -131,6 +155,8 @@ function follow(): void {
     return;
   }
 
+  tailnet.settle(hosts.kind !== "none");
+
   if (hosts.kind !== "saved" || storeKey.kind === "failed") {
     stopRunning();
     publish({ kind: "pairing", notice: hosts.kind === "none" ? undefined : UNREADABLE_NOTICE });
@@ -144,9 +170,11 @@ function follow(): void {
 function runtimeFor(host: SavedHost, key: string): HostRuntime {
   const current = running;
   const dialed = current?.runtime.host;
+  const route = tailnet.snapshot().route;
 
   if (
     current !== undefined &&
+    current.route === route &&
     dialed?.id === host.id &&
     dialed.url === host.url &&
     dialed.hostId === host.hostId
@@ -167,12 +195,12 @@ function runtimeFor(host: SavedHost, key: string): HostRuntime {
     url: host.url,
     host: host.hostId,
     client: APP_CLIENT,
-    transport: { socket: nativeSocket },
+    transport: { socket: hostSocket },
     journal: store.journal,
   });
 
   const runtime = { host, client, store, startedAt: Date.now() };
-  running = { runtime, stop: watchRuntime(runtime) };
+  running = { runtime, route, stop: watchRuntime(runtime) };
 
   return runtime;
 }

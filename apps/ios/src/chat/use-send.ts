@@ -4,7 +4,7 @@ import type { HostClient } from "@nyte-ai/sdk/client";
 import { describeError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { chatFor } from "../computers/live.ts";
-import { uploadDraft } from "../media/attachments.ts";
+import { hasAttachments, uploadDraft } from "../media/attachments.ts";
 import type { DraftContent } from "../media/attachments.ts";
 import { sendAnswer } from "../answers/send-answer.ts";
 import type { SendAnswer } from "../answers/send-answer.ts";
@@ -53,9 +53,9 @@ export function useSend({
   const send = async (content: DraftContent, delivery?: Delivery): Promise<SendOutcome> => {
     if (blank(content) || sending) return { kind: "ignored" };
 
-    const photos = typeof content !== "string" && content.some((part) => part.kind === "image");
-
-    if (photos && away !== undefined) return fail(`Photos need ${host.name}. ${away}`);
+    if (hasAttachments(content) && away !== undefined) {
+      return fail(`Attachments need ${host.name}. ${away}`);
+    }
 
     setSending(true);
     setFailure(undefined);

@@ -1,13 +1,12 @@
 import type { Delivery } from "@nyte-ai/sdk";
 
 /**
- * What the composer is doing: waiting for input, taking dictation over `base`, preparing photos
- * (holding a strip slot for a photo picked from the hold tray), or handing a message over.
+ * What the composer is doing: waiting for input, taking dictation over `base`, or handing a
+ * message over. Photos on their way into the strip aren't a phase; they only hold Send back.
  */
 export type ComposerPhase =
   | { readonly kind: "idle" }
   | { readonly kind: "dictating"; readonly base: string }
-  | { readonly kind: "staging"; readonly reserved: boolean }
   | { readonly kind: "submitting" };
 
 /** The composer's one message: what went wrong, or what a command printed. */
@@ -23,7 +22,6 @@ export interface ComposerState {
 
 export type ComposerAction =
   | { readonly kind: "dictate"; readonly base: string }
-  | { readonly kind: "stage"; readonly reserved: boolean }
   | { readonly kind: "submit" }
   | { readonly kind: "settle" }
   | { readonly kind: "fail"; readonly text: string }
@@ -38,8 +36,6 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
   switch (action.kind) {
     case "dictate":
       return { phase: { kind: "dictating", base: action.base }, message: undefined };
-    case "stage":
-      return { phase: { kind: "staging", reserved: action.reserved }, message: undefined };
     case "submit":
       return { phase: { kind: "submitting" }, message: undefined };
     case "settle":
@@ -67,6 +63,8 @@ export type Trailing =
 export function trailingAction(input: {
   phase: ComposerPhase;
   hasContent: boolean;
+  /** Whether a photo is still on its way into the strip, which Send waits for. */
+  preparing: boolean;
   blocked: boolean;
   running: boolean;
   stopping: boolean;
@@ -79,7 +77,6 @@ export function trailingAction(input: {
       return { kind: "stop-dictation" };
     case "submitting":
       return { kind: "busy", label };
-    case "staging":
     case "idle":
       break;
     default: {
@@ -90,12 +87,12 @@ export function trailingAction(input: {
   }
 
   if (input.hasContent) {
-    return { kind: "send", label, blocked: input.blocked || input.phase.kind === "staging" };
+    return { kind: "send", label, blocked: input.blocked || input.preparing };
   }
 
   if (input.running) return { kind: "stop", stopping: input.stopping };
 
-  return { kind: "dictate", disabled: input.phase.kind !== "idle" };
+  return { kind: "dictate", disabled: input.preparing };
 }
 
 function sendLabel(running: boolean, delivery: Delivery): string {
@@ -109,7 +106,6 @@ export type ComposerStatus =
   | { readonly kind: "error"; readonly text: string }
   | { readonly kind: "blocked"; readonly text: string }
   | { readonly kind: "queued"; readonly text: string }
-  | { readonly kind: "preparing" }
   | { readonly kind: "limit" }
   | { readonly kind: "notice"; readonly text: string };
 
@@ -129,8 +125,6 @@ export function composerStatus(input: {
   if (input.blocked !== undefined) return { kind: "blocked", text: input.blocked };
 
   if (input.queued !== undefined) return { kind: "queued", text: input.queued };
-
-  if (state.phase.kind === "staging" && !state.phase.reserved) return { kind: "preparing" };
 
   if (input.atLimit) return { kind: "limit" };
 

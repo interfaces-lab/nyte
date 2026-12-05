@@ -14,6 +14,7 @@ import { iconSizes, useTheme } from "../ui/theme.ts";
 import { toast } from "../ui/toast.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { LEADING_CHAT_PATH, readLeadingChat } from "./activity-sync.ts";
+import { DEVICE } from "../ui/device.ts";
 
 const PENDING_LINK_MS = 60_000;
 
@@ -71,7 +72,7 @@ export function HostLinkScreen() {
     return (
       <NotFound
         title="Mac not found"
-        description="This link opens a Mac this iPhone isn’t connected to. Connect to it, then try again."
+        description={`This link opens a Mac this ${DEVICE} isn’t connected to. Connect to it, then try again.`}
       />
     );
   }

@@ -6,22 +6,26 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { useHost } from "../computers/host-context.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
+import { DockColumn } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { useTheme, tokens, space, iconSizes, textStyles } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
+import { useIsDetailRoot } from "../workspace/pane.ts";
 import { Composer } from "./composer.tsx";
 import { useProjects } from "./projects.ts";
 import type { Projects } from "./projects.ts";
 import { StartOptionsBar, useStartOptions } from "./start-options.tsx";
 
-/** New Agent: what the host's projects allow, the project, model and thinking, and the composer. */
+/** New Agent: the composer, with the project, model and thinking above it. */
 export function NewAgentScreen() {
   const headerHeight = useHeaderHeight();
   const homeIndicator = useSafeAreaInsets().bottom;
   const projects = useProjects();
   const start = useStartOptions();
   const focused = useIsFocused();
-  useKeyCommand("back", focused ? () => router.back() : undefined);
+  const detailRoot = useIsDetailRoot();
+
+  useKeyCommand("back", focused && !detailRoot ? () => router.back() : undefined);
 
   return (
     <html.div style={styles.screen}>
@@ -29,16 +33,18 @@ export function NewAgentScreen() {
         <ProjectsState projects={projects} />
       </View>
       <KeyboardStickyView style={sheet.dock} offset={{ opened: homeIndicator }}>
-        <StartOptionsBar projects={projects} start={start} />
-        <Composer
-          target={{
-            kind: "new",
-            projects,
-            model: start.model?.ref,
-            thinking: start.thinking,
-          }}
-          placeholder="What should it do?"
-        />
+        <DockColumn>
+          <StartOptionsBar projects={projects} start={start} />
+          <Composer
+            target={{
+              kind: "new",
+              projects,
+              model: start.model?.ref,
+              thinking: start.thinking,
+            }}
+            placeholder="What should it do?"
+          />
+        </DockColumn>
       </KeyboardStickyView>
     </html.div>
   );
@@ -76,13 +82,7 @@ function ProjectsState({ projects }: { projects: Projects }) {
         );
       }
 
-      return (
-        <Unavailable
-          title={`New agent on ${host}`}
-          description="Choose a project, then describe the task."
-          systemImage="bubble.left.and.text.bubble.right.fill"
-        />
-      );
+      return null;
     default: {
       const exhaustive: never = projects;
 

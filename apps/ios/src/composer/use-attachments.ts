@@ -1,116 +1,318 @@
 import { useRef, useState } from "react";
 import { router } from "expo-router";
 import { randomUUID } from "expo-crypto";
-import { useSharedValue, withSpring } from "react-native-reanimated";
+import { useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import type { SessionId } from "@nyte-ai/sdk";
-import { MAX_ATTACHMENTS, prepareImage } from "../media/attachments.ts";
+import {
+  fileRefusal,
+  intakeRefusal,
+  MAX_ATTACHMENTS,
+  videoRefusal,
+} from "../media/attachment-limits.ts";
+import { prepareImage } from "../media/attachments.ts";
 import type { PreparedImage } from "../media/attachments.ts";
+import { discardAttachment } from "../media/files-picker.ts";
+import type { PickedFile } from "../media/files-picker.ts";
+import { pasteboardHoldsAttachments, readPastedAttachments } from "../media/pasteboard.ts";
+import type { Intake } from "../media/pasteboard.ts";
 import {
   chooseSharedPhotos,
   readRecentPhotos,
   requestPhotoAccess,
 } from "../media/recent-photos.ts";
 import type { PhotoAccess, RecentPhoto } from "../media/recent-photos.ts";
+import type { StagedFile } from "../media/staged-files.ts";
 import type { StagedPhoto } from "../media/staged-photos.ts";
+import { cancelVideoExport, exportFailure, exportVideo } from "../media/video-export.ts";
+import { needsVideoExport } from "../media/videos.ts";
+import { haptic } from "../ui/haptics.ts";
+import { crossfadeTiming } from "../ui/motion.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
-import { useAttachmentFlight, useAttachmentLanding } from "./attachment-flight.ts";
+import { useAttachmentFlight } from "./attachment-flight.ts";
 import type { AttachmentFrame } from "./attachment-flight.ts";
+import {
+  selectionRoom,
+  sourceMark,
+  sourceOrder,
+  stripFiles,
+  toggleSource,
+} from "./attachment-selection.ts";
+import type {
+  ExportingVideo,
+  PendingPhoto,
+  Selection,
+  SourceMark,
+} from "./attachment-selection.ts";
 import type { ComposerAction } from "./composer-state.ts";
-import { MORPH_SPRING } from "./composer-geometry.ts";
+import { SURFACE_SPRINGS } from "./attachment-morph.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
-import type { PhotosUpdate } from "./drafts.ts";
+import type { FilesUpdate, PhotosUpdate } from "./drafts.ts";
+import { useHoldTray } from "./use-hold-tray.ts";
 
 const RECENT_PHOTOS = 24;
 
-type PopoverPhase = "closed" | "open" | "closing" | "settled";
+type SurfacePhase = "closed" | "open" | "closing";
+
+interface VideoPick {
+  readonly source: string | undefined;
+  readonly uri: string;
+  readonly name: string;
+  readonly poster: string | undefined;
+}
 
 /**
- * The composer's photos: the staged list, the drawn attachment popover that adds to it, and the
- * photo that flies or lands from the popover or the hold tray into the strip.
+ * The composer's attachments: the staged photos and files, the photos still on their way in, the
+ * surface the capsule grows into to add them, the hold tray, and the photo that flies into the
+ * strip. Choosing never waits for a confirmation: a tapped photo goes straight into the strip and
+ * the surface or tray it came from stays open. A photo shows as a pending thumbnail at once and its
+ * prepared JPEG takes that thumbnail's key, so the strip keeps one view. `remove` folds a photo's
+ * thumbnail away and `removed` then drops it; `dismiss` puts the surface and the tray away and
+ * leaves what is staged.
+ *
+ * A video, from the library, Files, a paste or a drop, shows as a chip with its progress while it
+ * exports small enough to send, and stages as a file once it does; removing the chip cancels the
+ * export. `files` is the strip's chips: staged files and videos, then the videos still exporting,
+ * and `preparing` holds Send back while any photo or video is still being made ready.
+ *
+ * A paste or a drop stages through the same path as Files, and refuses what is past the room
+ * left. `pasteOffered` says whether the pasteboard held an image, a video or a file when the
+ * surface last opened, for the menu's Paste row; checking reads only the pasteboard's types, so iOS
+ * doesn't ask. `pasteAttachments` stages what the pasteboard holds, and iOS asks the person to
+ * allow pasting from another app, so call it only from their choice. `dropZone` feeds the view
+ * around the capsule that takes drops and the field's pastes.
  */
 export function useAttachments({
   sessionId,
   photos,
+  files,
   updatePhotos,
+  updateFiles,
   idle,
   dispatch,
   card,
 }: {
   sessionId: SessionId | undefined;
   photos: readonly StagedPhoto[];
+  files: readonly StagedFile[];
   updatePhotos: (next: PhotosUpdate) => void;
-  /** Whether the composer is free to take photos: not dictating, preparing or sending. */
+  updateFiles: (next: FilesUpdate) => void;
+  /** Whether the composer is free to take attachments: not dictating or sending. */
   idle: boolean;
   dispatch: (action: ComposerAction) => void;
   card: CardGeometry;
 }) {
-  const [phase, setPhase] = useState<PopoverPhase>("closed");
+  const reduced = useReducedMotion();
+  const [phase, setPhase] = useState<SurfacePhase>("closed");
   const [recent, setRecent] = useState<PhotoAccess>();
+  const [pending, setPending] = useState<readonly PendingPhoto[]>([]);
+  const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
+  const [exporting, setExporting] = useState<readonly ExportingVideo[]>([]);
+  const [dropHover, setDropHover] = useState(false);
+  const [pasteOffered, setPasteOffered] = useState(false);
   const progress = useSharedValue(0);
   const extend = useSharedValue(0);
   const closings = useRef(0);
-  const landing = useAttachmentLanding();
+  const afterClose = useRef<() => void>(undefined);
+  const dropped = useRef(new Set<string>());
   const flight = useAttachmentFlight(card);
-  const remaining = MAX_ATTACHMENTS - photos.length;
-  const full = remaining <= 0;
-  const disabled = !idle || full || landing.active;
+  const tray = useHoldTray();
+  const selection: Selection = { photos, pending, files, exporting };
+  const remaining = selectionRoom(selection);
+  const disabled = !idle || remaining <= 0;
 
   const loadRecent = () =>
     readRecentPhotos(RECENT_PHOTOS)
       .then(setRecent)
       .catch(() => setRecent({ kind: "denied" }));
 
+  const checkPasteboard = () => setPasteOffered(pasteboardHoldsAttachments());
+
   useMountEffect(() => {
     void loadRecent();
+    checkPasteboard();
   });
 
-  const add = (prepared: readonly PreparedImage[]): readonly StagedPhoto[] => {
-    const staged = prepared.map((original) => ({ id: randomUUID(), original }));
-    updatePhotos((current) => [...current, ...staged].slice(0, MAX_ATTACHMENTS));
+  const fail = (cause: unknown, fallback: string) =>
+    dispatch({ kind: "fail", text: errorText(cause, fallback) });
 
-    return staged;
-  };
+  const addPhoto = (
+    photo: { source: string | undefined; uri: string },
+    prepared: () => Promise<PreparedImage>,
+    from?: AttachmentFrame,
+  ) => {
+    if (!idle || remaining <= 0) return;
+    const key = randomUUID();
+    setPending((current) => [...current, { key, source: photo.source, uri: photo.uri }]);
 
-  const prepare = async (
-    sources: readonly (() => Promise<PreparedImage>)[],
-    reserved = false,
-  ): Promise<readonly PreparedImage[]> => {
-    if (!idle || full) return [];
-    dispatch({ kind: "stage", reserved });
+    if (from !== undefined) flight.run(key, photo.uri, from, photos.length + pending.length);
 
-    const prepared = await Promise.all(sources.slice(0, remaining).map((source) => source())).catch(
+    void prepared().then(
+      (original) => {
+        setPending((current) => current.filter((item) => item.key !== key));
+        updatePhotos((current) =>
+          [...current, { id: key, source: photo.source, original }].slice(0, MAX_ATTACHMENTS),
+        );
+      },
       (cause: unknown) => {
-        dispatch({ kind: "fail", text: errorText(cause, "Couldn't attach the photo.") });
-
-        return undefined;
+        setPending((current) => current.filter((item) => item.key !== key));
+        fail(cause, "Couldn't attach the photo.");
       },
     );
-
-    if (prepared === undefined) return [];
-    dispatch({ kind: "settle" });
-
-    return prepared;
   };
 
-  const stage = async (
-    sources: readonly (() => Promise<PreparedImage>)[],
-    reserved = false,
-  ): Promise<readonly StagedPhoto[]> => add(await prepare(sources, reserved));
+  const leaveExport = (id: string) =>
+    setExporting((current) => current.filter((video) => video.id !== id));
+
+  const addVideo = (video: VideoPick) => {
+    if (!idle || remaining <= 0) return;
+    const id = randomUUID();
+    const kept = video.source === undefined ? video.uri : undefined;
+    const entry: ExportingVideo = { ...video, id, progress: 0 };
+    setExporting((current) => [...current, entry]);
+
+    const progressed = (progress: number) =>
+      setExporting((current) =>
+        current.map((item) => (item.id === id ? { ...item, progress } : item)),
+      );
+
+    void exportVideo(id, video.uri, progressed)
+      .then(
+        (exported) => {
+          leaveExport(id);
+
+          if (dropped.current.delete(id)) {
+            discardAttachment(exported.uri);
+
+            return;
+          }
+
+          updateFiles((current) =>
+            [
+              ...current,
+              {
+                id,
+                name: exported.name,
+                mime: exported.mime,
+                size: exported.size,
+                uri: exported.uri,
+                source: video.source,
+                poster: exported.poster,
+                seconds: exported.seconds,
+              },
+            ].slice(0, MAX_ATTACHMENTS),
+          );
+        },
+        (cause: unknown) => {
+          leaveExport(id);
+          dropped.current.delete(id);
+          const failure = exportFailure(cause);
+
+          if (failure === "cancelled") return;
+
+          dispatch({
+            kind: "fail",
+            text:
+              failure === "too-large"
+                ? videoRefusal(video.source === undefined ? video.name : "This video")
+                : "Couldn't attach the video.",
+          });
+        },
+      )
+      .finally(() => {
+        if (kept !== undefined) discardAttachment(kept);
+      });
+  };
+
+  const attachFiles = (
+    picked: readonly { uri: string; name: string; mime: string; size: number }[],
+  ) => {
+    const taken = picked.slice(0, remaining);
+    for (const file of picked.slice(remaining)) discardAttachment(file.uri);
+    const kept: StagedFile[] = [];
+
+    for (const file of taken) {
+      if (file.mime.startsWith("image/")) {
+        addPhoto({ source: undefined, uri: file.uri }, () =>
+          prepareImage(file.uri).finally(() => discardAttachment(file.uri)),
+        );
+        continue;
+      }
+
+      if (needsVideoExport(file.mime)) {
+        addVideo({ source: undefined, uri: file.uri, name: file.name, poster: undefined });
+        continue;
+      }
+
+      const refusal = fileRefusal(file);
+
+      if (refusal === undefined) {
+        kept.push({ id: randomUUID(), ...file });
+        continue;
+      }
+
+      discardAttachment(file.uri);
+      dispatch({ kind: "fail", text: refusal });
+    }
+
+    if (kept.length > 0) updateFiles((current) => [...current, ...kept]);
+  };
+
+  const receive = (intake: Intake) => {
+    if (!idle) {
+      for (const file of intake.files) discardAttachment(file.uri);
+
+      return;
+    }
+
+    if (intake.files.length > 0) haptic("light");
+    attachFiles(intake.files);
+    const refusal = intakeRefusal(intake);
+
+    if (refusal !== undefined) dispatch({ kind: "fail", text: refusal });
+  };
+
+  const removeFile = (id: string) => {
+    if (exporting.some((video) => video.id === id)) {
+      dropped.current.add(id);
+      cancelVideoExport(id);
+      leaveExport(id);
+
+      return;
+    }
+
+    const file = files.find((candidate) => candidate.id === id);
+
+    if (file !== undefined) discardAttachment(file.uri);
+    updateFiles((current) => current.filter((candidate) => candidate.id !== id));
+  };
 
   const markClosed = (closing: number) => {
     if (closings.current !== closing) return;
-    setPhase((current) => (current === "closing" ? "settled" : current));
+    setPhase((current) => (current === "closing" ? "closed" : current));
+    const then = afterClose.current;
+    afterClose.current = undefined;
+    then?.();
   };
 
-  const close = () => {
+  const springTo = (
+    target: number,
+    spring: (typeof SURFACE_SPRINGS)[keyof typeof SURFACE_SPRINGS],
+    done?: (finished?: boolean) => void,
+  ) => (reduced ? withTiming(target, crossfadeTiming, done) : withSpring(target, spring, done));
+
+  const morphTo = (target: number, done?: (finished?: boolean) => void) =>
+    springTo(target, SURFACE_SPRINGS.extend, done);
+
+  const close = (then?: () => void) => {
     if (phase !== "open") return;
     closings.current += 1;
     const closing = closings.current;
+    afterClose.current = then;
     setPhase("closing");
-    extend.set(withSpring(0, MORPH_SPRING));
+    extend.set(springTo(0, SURFACE_SPRINGS.close));
     progress.set(
-      withSpring(0, MORPH_SPRING, () => {
+      springTo(0, SURFACE_SPRINGS.close, () => {
         "worklet";
 
         scheduleOnRN(markClosed, closing);
@@ -118,62 +320,116 @@ export function useAttachments({
     );
   };
 
+  const removePhoto = (id: string) => {
+    setLeaving((current) => new Set(current).add(id));
+  };
+
   return {
     photos,
+    files: stripFiles(files, exporting),
+    pending,
+    exporting,
+    preparing: pending.length > 0 || exporting.length > 0,
+    leaving,
     recent,
     remaining,
     disabled,
-    landing,
     flight,
-    popover: {
+    tray,
+    surface: {
       progress,
       extend,
-      shown: phase === "open" || phase === "closing" || (phase === "settled" && landing.active),
+      shown: phase !== "closed",
       open: phase === "open",
+      morphTo,
       show: () => {
-        if (disabled || phase === "open" || phase === "closing") return;
+        if (disabled || phase !== "closed") return;
+        checkPasteboard();
+        tray.close();
         progress.set(0);
         extend.set(0);
         setPhase("open");
       },
       reveal: () => {
-        if (phase === "open") progress.set(withSpring(1, MORPH_SPRING));
+        if (phase === "open") progress.set(springTo(1, SURFACE_SPRINGS.open));
       },
       close,
     },
-    prepare,
+    dismiss: () => {
+      close();
+      tray.close();
+    },
     loadRecent,
     requestRecent: async () => setRecent(await requestPhotoAccess(RECENT_PHOTOS)),
     manageRecent: async () => {
       await chooseSharedPhotos();
       await loadRecent();
     },
-    add,
-    attachFiles: (uris: readonly string[]) => {
-      void stage(uris.map((uri) => () => prepareImage(uri)));
+    mark: (photo: RecentPhoto): SourceMark => sourceMark(photo.id, selection),
+    order: sourceOrder(selection),
+    toggleRecent: (photo: RecentPhoto, from?: AttachmentFrame) => {
+      const toggle = toggleSource(photo.id, selection);
+
+      if (toggle.kind === "remove") {
+        if (toggle.from === "photos") removePhoto(toggle.id);
+        else removeFile(toggle.id);
+
+        return;
+      }
+
+      if (toggle.kind !== "add") return;
+
+      if (photo.kind === "video") {
+        addVideo({ source: photo.id, uri: photo.uri, name: "Video", poster: photo.uri });
+
+        return;
+      }
+
+      addPhoto({ source: photo.id, uri: photo.uri }, () => prepareImage(photo.uri), from);
     },
-    fly: (prepared: PreparedImage, from: AttachmentFrame) => {
-      const token = landing.begin();
-      flight.run(prepared.uri, from, photos.length, () => landing.arrive(token));
-      const photo = add([prepared])[0];
+    addPrepared: (prepared: PreparedImage) =>
+      addPhoto({ source: undefined, uri: prepared.uri }, () => Promise.resolve(prepared)),
+    attachFiles: (picked: readonly PickedFile[]) => attachFiles(picked),
+    pasteOffered,
+    checkPasteboard,
+    pasteAttachments: async () => {
+      if (!idle || remaining <= 0) return;
+      const intake = await readPastedAttachments(remaining).catch(() => undefined);
+      checkPasteboard();
 
-      if (photo !== undefined) landing.commit(token, photo.id);
-      close();
+      if (intake === undefined) {
+        dispatch({ kind: "fail", text: "Couldn't paste." });
+
+        return;
+      }
+
+      if (intake.files.length + intake.skipped + intake.failed === 0) {
+        dispatch({ kind: "fail", text: "There's nothing to attach on the clipboard." });
+
+        return;
+      }
+
+      receive(intake);
     },
-    pickRecent: (recentPhoto: RecentPhoto): number => {
-      const token = landing.begin();
-
-      void stage([() => prepareImage(recentPhoto.uri)], true).then((staged) => {
-        const photo = staged[0];
-
-        if (photo === undefined) landing.cancel(token);
-        else landing.commit(token, photo.id);
-      });
-
-      return token;
+    dropZone: {
+      room: remaining,
+      accepting: idle,
+      hovering: dropHover,
+      onHover: setDropHover,
+      onReceive: receive,
     },
     reportError: (text: string) => dispatch({ kind: "fail", text }),
-    remove: (id: string) => updatePhotos((current) => current.filter((photo) => photo.id !== id)),
+    remove: removePhoto,
+    removed: (id: string) => {
+      setLeaving((current) => {
+        const next = new Set(current);
+        next.delete(id);
+
+        return next;
+      });
+      updatePhotos((current) => current.filter((photo) => photo.id !== id));
+    },
+    removeFile,
     markUp: (id: string) =>
       router.push({
         pathname: "/annotate",

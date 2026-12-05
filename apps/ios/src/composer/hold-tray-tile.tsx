@@ -1,5 +1,7 @@
 import { Image, StyleSheet } from "react-native";
+import { SymbolView } from "expo-symbols";
 import Animated, {
+  cubicBezier,
   Extrapolation,
   interpolate,
   useAnimatedReaction,
@@ -9,51 +11,53 @@ import Animated, {
   withDelay,
   withSpring,
 } from "react-native-reanimated";
-import type { SharedValue } from "react-native-reanimated";
 import type { RecentPhoto } from "../media/recent-photos.ts";
-import { useTheme } from "../ui/theme.ts";
-import { STRIP, slotOrigin } from "./composer-geometry.ts";
+import { spokenDuration } from "../media/videos.ts";
+import { useTheme, radii } from "../ui/theme.ts";
+import { addCenter } from "./composer-geometry.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
 import {
   HOLD_MOTION,
   HOLD_TRAY,
   spreadPeak,
   tileCenterX,
+  trayAbove,
   trayMetrics,
 } from "./hold-tray-geometry.ts";
+import type { HoldState } from "./use-hold-tray.ts";
+import { VideoBadge } from "./video-badge.tsx";
 
-/** What the + button's hold gesture drives, shared with the tray it opens. */
-export interface HoldState {
-  readonly anchorX: SharedValue<number>;
-  readonly anchorY: SharedValue<number>;
-  readonly trayBottom: SharedValue<number>;
-  readonly open: SharedValue<number>;
-  readonly isOpen: SharedValue<boolean>;
-  readonly hovered: SharedValue<number>;
-  readonly dockingIndex: SharedValue<number>;
-  readonly dockSlot: SharedValue<number>;
-  readonly dockProgress: SharedValue<number>;
-}
+const MARK = { duration: 180, easing: cubicBezier(0.23, 1, 0.32, 1) } as const;
 
 /**
- * One recent photo in the hold tray. It lifts off the + and spreads into its place in the row,
- * grows under the finger, and a picked tile docks into its strip slot. Under Reduce Motion the
- * tiles fade in place instead.
+ * One recent photo or video in the hold tray; a video carries how long it runs. It lifts off the + and spreads into its place in the row, and
+ * grows under a finger. A chosen one carries a ring and a check until it is taken back out of the
+ * strip. The row's gestures handle its touches; VoiceOver activates it directly. Under Reduce
+ * Motion the tiles fade in place instead.
  */
 export function HoldTrayTile({
   photo,
   index,
   count,
-  windowWidth,
   hold,
   card,
+  selected,
+  interactive,
+  disabled,
+  onToggle,
 }: {
   photo: RecentPhoto;
   index: number;
   count: number;
-  windowWidth: number;
   hold: HoldState;
   card: CardGeometry;
+  /** Whether the photo is in the strip, or on its way there. */
+  selected: boolean;
+  /** Whether the tray is open, so VoiceOver reads the tile. */
+  interactive: boolean;
+  /** Whether the strip is full, so an unchosen tile can't be added. */
+  disabled: boolean;
+  onToggle: () => void;
 }) {
   const theme = useTheme();
   const reduced = useReducedMotion();
@@ -61,8 +65,7 @@ export function HoldTrayTile({
   const move = useSharedValue(0);
   const hover = useSharedValue(0);
   const depth = count > 1 ? index / (count - 1) : 0;
-  const size = trayMetrics(count, windowWidth, 0).size;
-  const dockScale = STRIP.thumb / size;
+  const size = trayMetrics(count, card, 0).size;
 
   useAnimatedReaction(
     () => hold.isOpen.get(),
@@ -79,8 +82,6 @@ export function HoldTrayTile({
       }
 
       if (opened) {
-        lift.set(0);
-        move.set(0);
         lift.set(withSpring(1, HOLD_MOTION.tileLift));
         move.set(
           withDelay(
@@ -92,7 +93,6 @@ export function HoldTrayTile({
         return;
       }
 
-      if (hold.dockingIndex.get() >= 0) return;
       move.set(
         withDelay(
           (count - 1 - index) * HOLD_MOTION.closeStagger,
@@ -111,17 +111,19 @@ export function HoldTrayTile({
   );
 
   const tileStyle = useAnimatedStyle(() => {
-    const tray = trayMetrics(count, windowWidth, hold.trayBottom.get());
+    const tray = trayAbove(count, card);
+    const anchor = addCenter(card);
     const spread = Math.min(Math.max(move.get(), 0), 1);
-    const stackX = hold.anchorX.get() + index * HOLD_TRAY.stackOffset;
+    const stackX = anchor.x + index * HOLD_TRAY.stackOffset;
     const arc = HOLD_TRAY.trailArc * depth * spreadPeak(move.get());
     const centerX = stackX + (tileCenterX(index, tray) - stackX) * move.get();
 
     const centerY =
-      hold.anchorY.get() +
-      (tray.centerY - hold.anchorY.get()) * lift.get() -
+      anchor.y +
+      (tray.centerY - anchor.y) * lift.get() -
       index * HOLD_TRAY.stackOffset * (1 - spread) -
-      arc;
+      arc +
+      hold.drag.get() * spread;
 
     const scale =
       (HOLD_TRAY.startScale +
@@ -131,47 +133,12 @@ export function HoldTrayTile({
 
     const rotation = (HOLD_TRAY.startRotation + index * HOLD_TRAY.rotationStep) * (1 - spread);
     const trailFade = 1 - HOLD_TRAY.trailFade * depth * spreadPeak(move.get());
-    const docking = hold.dockingIndex.get();
     const at = [{ translateX: centerX - size / 2 }, { translateY: centerY - size / 2 }];
 
     if (reduced) {
-      const fade = interpolate(hold.open.get(), [0, 1], [0, 1], Extrapolation.CLAMP);
-
       return {
-        opacity: docking === index ? 1 - hold.dockProgress.get() : fade,
+        opacity: interpolate(hold.open.get(), [0, 1], [0, 1], Extrapolation.CLAMP),
         transform: [...at, { scale }],
-      };
-    }
-
-    if (docking === index) {
-      const docked = hold.dockProgress.get();
-      const slot = slotOrigin(card, hold.dockSlot.get());
-      const slotX = slot.x + STRIP.thumb / 2;
-      const slotY = slot.y + STRIP.thumb / 2;
-
-      return {
-        opacity: 1,
-        transform: [
-          { translateX: interpolate(docked, [0, 1], [centerX, slotX]) - size / 2 },
-          { translateY: interpolate(docked, [0, 1], [centerY, slotY]) - size / 2 },
-          { rotate: `${String(interpolate(docked, [0, 1], [rotation, 0]))}deg` },
-          { scale: interpolate(docked, [0, 1], [scale, dockScale]) },
-        ],
-      };
-    }
-
-    if (docking >= 0) {
-      const shown = interpolate(hold.open.get(), [0.25, 1], [0, 1], Extrapolation.CLAMP);
-      const shrink = interpolate(
-        hold.open.get(),
-        [0, 1],
-        [HOLD_TRAY.dismissScale, 1],
-        Extrapolation.CLAMP,
-      );
-
-      return {
-        opacity: trailFade * shown,
-        transform: [...at, { rotate: `${String(rotation)}deg` }, { scale: scale * shrink }],
       };
     }
 
@@ -184,29 +151,58 @@ export function HoldTrayTile({
     };
   });
 
-  const cornerStyle = useAnimatedStyle(() => ({
-    borderRadius:
-      hold.dockingIndex.get() === index
-        ? interpolate(
-            hold.dockProgress.get(),
-            [0, 1],
-            [HOLD_TRAY.tileRadius, STRIP.radius / dockScale],
-          )
-        : HOLD_TRAY.tileRadius,
-  }));
-
   return (
-    <Animated.View style={[frame.tile, { width: size, height: size }, tileStyle]}>
+    <Animated.View
+      accessible={interactive}
+      accessibilityElementsHidden={!interactive}
+      importantForAccessibility={interactive ? "yes" : "no-hide-descendants"}
+      accessibilityRole="button"
+      accessibilityLabel={
+        photo.kind === "video"
+          ? `Recent video ${String(index + 1)} of ${String(count)}, ${spokenDuration(photo.seconds)}`
+          : `Recent photo ${String(index + 1)} of ${String(count)}`
+      }
+      accessibilityHint={selected ? "Removes it from the message" : "Adds it to the message"}
+      accessibilityState={{ selected, disabled: disabled && !selected }}
+      onAccessibilityTap={onToggle}
+      style={[frame.tile, { width: size, height: size }, tileStyle]}
+    >
       <Animated.View
         style={[
           frame.photo,
-          { backgroundColor: theme.opaqueCard, boxShadow: theme.elevatedShadow },
-          cornerStyle,
+          {
+            backgroundColor: theme.opaqueCard,
+            boxShadow: selected
+              ? `0 0 0 ${String(HOLD_TRAY.selectedRing)}px ${theme.selectedAccent}, ${theme.elevatedShadow}`
+              : theme.elevatedShadow,
+          },
         ]}
       >
-        <Animated.View style={[frame.clip, cornerStyle]}>
+        <Animated.View style={frame.clip}>
           <Image source={{ uri: photo.uri }} resizeMode="cover" style={StyleSheet.absoluteFill} />
+          {photo.kind === "video" ? <VideoBadge seconds={photo.seconds} /> : null}
         </Animated.View>
+      </Animated.View>
+      <Animated.View
+        style={[
+          frame.badge,
+          {
+            backgroundColor: theme.selectedAccent,
+            borderColor: theme.inkOnSolid,
+            opacity: selected ? 1 : 0,
+            transform: [{ scale: selected ? 1 : 0.4 }],
+            transitionProperty: ["opacity", "transform"],
+            transitionDuration: reduced ? 0 : MARK.duration,
+            transitionTimingFunction: MARK.easing,
+          },
+        ]}
+      >
+        <SymbolView
+          name="checkmark"
+          size={HOLD_TRAY.badgeMark}
+          weight="bold"
+          tintColor={theme.inkOnSolid}
+        />
       </Animated.View>
     </Animated.View>
   );
@@ -214,6 +210,26 @@ export function HoldTrayTile({
 
 const frame = StyleSheet.create({
   tile: { position: "absolute" },
-  photo: { ...StyleSheet.absoluteFill, borderCurve: "continuous" },
-  clip: { ...StyleSheet.absoluteFill, overflow: "hidden", borderCurve: "continuous" },
+  photo: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: HOLD_TRAY.tileRadius,
+    borderCurve: "continuous",
+  },
+  clip: {
+    ...StyleSheet.absoluteFill,
+    overflow: "hidden",
+    borderRadius: HOLD_TRAY.tileRadius,
+    borderCurve: "continuous",
+  },
+  badge: {
+    position: "absolute",
+    top: HOLD_TRAY.badgeInset,
+    end: HOLD_TRAY.badgeInset,
+    width: HOLD_TRAY.badge,
+    height: HOLD_TRAY.badge,
+    borderRadius: radii.capsule,
+    borderWidth: HOLD_TRAY.badgeRing,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });
