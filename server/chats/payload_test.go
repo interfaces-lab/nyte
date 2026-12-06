@@ -2,9 +2,9 @@ package chats_test
 
 import (
 	"bytes"
-	"encoding/json/jsontext"
 	"compress/flate"
 	"encoding/base64"
+	"encoding/json/jsontext"
 	"fmt"
 	"io/fs"
 	"math/rand/v2"
@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/interfaces-lab/nyte/server/id"
 )
 
 // corpus is text shaped like what a chat carries: source files for tool
@@ -168,24 +170,20 @@ func heavyTurn(s *server, c *corpus, chat string, steps int, folder string) {
 	s.finish(held, "")
 }
 
-func TestPayload(t *testing.T) {
-	if os.Getenv("NYTE_PAYLOAD") == "" {
-		t.Skip("set NYTE_PAYLOAD=1 to measure payloads")
-	}
+// TestOpeningTheAppAndAChatStaysSmall holds what a client loads to open the
+// app and a long chat within 300 KB, with no compression: the chat list and
+// the chat's view. The view must also be at least 80% smaller than the
+// chat's whole tree, which is what opening a chat used to send.
+func TestOpeningTheAppAndAChatStaysSmall(t *testing.T) {
+	t.Parallel()
 
 	c := loadCorpus(t)
 	s := start(t)
 	folder := "/Users/someone/Developer/project"
 
-	// The chat list: chats of every size, a third of them short.
-	for i := range 300 {
+	for range 120 {
 		chat := newID("chat")
-		ask[written](s, owner, "chats.create", params{"id": chat, "folder": folder, "model": params{"provider": "openai-codex", "id": "gpt-6.2-astra"}, "thinking": "high"})
-		heavyTurn(s, c, chat, c.between(0, 2), folder)
-
-		if i%50 == 0 {
-			t.Logf("seeded %d chats", i)
-		}
+		ask[written](s, owner, "chats.create", params{"id": chat, "title": c.prose_(20, 80), "folder": folder, "model": params{"provider": "openai-codex", "id": "gpt-6.2-astra"}, "thinking": "high"})
 	}
 
 	heavy := newID("chat")
@@ -195,16 +193,32 @@ func TestPayload(t *testing.T) {
 		heavyTurn(s, c, heavy, c.between(6, 14), folder)
 	}
 
-	report := func(name string, method string, input params) {
-		result, refused := raw(s, owner, method, input)
-		if refused != nil {
-			t.Fatalf("%s: %v", method, refused)
-		}
+	listed := open[jsontext.Value, struct{}](s, owner, "chats.watch_list", params{}).next(t)
 
-		t.Logf("%-28s raw %8.1f KB   deflated %8.1f KB", name, float64(len(result))/1024, float64(deflated(result))/1024)
+	read, refused := raw(s, owner, "chats.read", params{"chat": heavy})
+	if refused != nil {
+		t.Fatal(refused)
 	}
 
-	listed := open[jsontext.Value, struct{}](s, owner, "chats.watch_list", params{}).next(t)
-	t.Logf("%-28s raw %8.1f KB   deflated %8.1f KB", "chats.watch_list snapshot", float64(len(listed))/1024, float64(deflated(listed))/1024)
-	report("chats.read (heavy chat)", "chats.read", params{"chat": heavy})
+	var named id.Chat
+	if err := named.UnmarshalText([]byte(heavy)); err != nil {
+		t.Fatal(err)
+	}
+
+	whole, err := s.chats.History(t.Context(), named)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Logf("chats.watch_list %6.1f KB (deflated %5.1f KB)", float64(len(listed))/1024, float64(deflated(listed))/1024)
+	t.Logf("chats.read       %6.1f KB (deflated %5.1f KB)", float64(len(read))/1024, float64(deflated(read))/1024)
+	t.Logf("whole tree       %6.1f KB (deflated %5.1f KB)", float64(len(whole))/1024, float64(deflated(whole))/1024)
+
+	if total := len(listed) + len(read); total > 300_000 {
+		t.Errorf("opening the app and the chat takes %d bytes, want at most 300,000", total)
+	}
+
+	if len(read)*5 > len(whole) {
+		t.Errorf("the chat's view is %d bytes of its tree's %d, want at most a fifth", len(read), len(whole))
+	}
 }

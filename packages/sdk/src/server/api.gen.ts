@@ -141,7 +141,7 @@ export interface ChatsRow {
 }
 export interface ChatsRunView {
   id: IdRun;
-  status: StoreRunStatus;
+  status?: StoreRunStatus;
   error?: string;
   created_at: string;
   ended_at?: string;
@@ -195,7 +195,7 @@ export interface ChatsWorkChange {
   snapshot?: boolean;
   head?: IdEntry;
   steps?: ChatsStep[];
-  earlier?: IdEntry;
+  earlier?: string;
   live?: ChatsLive;
 }
 export interface ChatsWrite {
@@ -707,7 +707,7 @@ export interface Methods {
     params: {
       chat: IdChat;
       turn: IdEntry;
-      before?: IdEntry;
+      before?: string;
     };
     events: ChatsWorkChange;
     result: {};
@@ -716,7 +716,7 @@ export interface Methods {
     params: {
       chat: IdChat;
       turn: IdEntry;
-      before?: IdEntry;
+      before?: string;
     };
     result: ChatsWorkChange;
   };

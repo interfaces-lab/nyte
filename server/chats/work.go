@@ -340,14 +340,14 @@ func workPage(ctx context.Context, from store.Reader, chat id.Chat, turn []store
 
 		made = merge(made)
 
-		for i := len(made) - 1; i >= 0; i-- {
+		for _, next := range slices.Backward(made) {
 			if !found {
-				found = made[i].Key == before
+				found = next.Key == before
 
 				continue
 			}
 
-			encoded, err := json.Marshal(made[i])
+			encoded, err := json.Marshal(next)
 			if err != nil {
 				return nil, "", err
 			}
@@ -359,7 +359,7 @@ func workPage(ctx context.Context, from store.Reader, chat id.Chat, turn []store
 			}
 
 			used += len(encoded)
-			taken = append(taken, made[i])
+			taken = append(taken, next)
 		}
 	}
 

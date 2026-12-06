@@ -252,7 +252,7 @@ func (c *Chats) deltaLiveFor(run id.Run, head *id.Entry, had sent) (live *Live, 
 		known, seen := had.lengths[item.key()]
 		now.lengths[item.key()] = len(item.text)
 
-		grew := known < len(item.text) && !(had.brief && item.kind != LiveText)
+		grew := known < len(item.text) && (!had.brief || item.kind == LiveText)
 
 		if reset || !seen || grew {
 			delta = append(delta, had.item(item, &budget))

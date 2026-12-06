@@ -37,6 +37,7 @@ const (
 	envelope = 2 << 10
 
 	cardFiles     = 10
+	cardBytes     = 16 << 10
 	inboxItems    = 10
 	openQuestions = 3
 )
@@ -70,7 +71,7 @@ type Branch struct {
 // Work counts what a turn did between its message and its answer: the
 // assistant's messages, the tool results and how many of them didn't end ok.
 // Last is the latest tool call, as a line, while the turn is the chat's
-// latest. Compacted says the chat was compacted in the turn.
+// latest and its latest message of the assistant's made calls. Compacted says the chat was compacted in the turn.
 type Work struct {
 	Steps     int    `json:"steps,omitzero"`
 	Calls     int    `json:"calls,omitzero"`
@@ -116,34 +117,77 @@ type Card struct {
 	After   string              `json:"after,omitzero"`
 }
 
-// clip cuts text to at most limit bytes on a character boundary. whole is
-// its length when it was cut, and 0 when it wasn't.
+// clip cuts text so that, written as a JSON string, it takes at most limit
+// bytes, on a character boundary. whole is its length in bytes when it was
+// cut, and 0 when it wasn't.
 func clip(text string, limit int) (cut string, whole int) {
-	if len(text) <= limit {
-		return text, 0
+	written := 0
+
+	for at, r := range text {
+		size := encoded(r, utf8.RuneLen(r))
+		if r == utf8.RuneError {
+			size = 6
+		}
+
+		if written+size > limit {
+			return text[:at], len(text)
+		}
+
+		written += size
 	}
 
-	end := limit
-	for end > 0 && !utf8.RuneStart(text[end]) {
-		end--
-	}
-
-	return text[:end], len(text)
+	return text, 0
 }
 
-// tail is the last limit bytes of text on a character boundary, and where
-// they start.
+// jsonSize is how many bytes text takes as a JSON string, quotes aside.
+func jsonSize(text string) int {
+	size := 0
+
+	for _, r := range text {
+		if r == utf8.RuneError {
+			size += 6
+		} else {
+			size += encoded(r, utf8.RuneLen(r))
+		}
+	}
+
+	return size
+}
+
+// encoded is how many bytes a character takes in a JSON string.
+func encoded(r rune, size int) int {
+	switch {
+	case r == '"' || r == '\\' || r == '\n' || r == '\r' || r == '\t' || r == '\b' || r == '\f':
+		return 2
+	case r < 0x20 || r == 0x2028 || r == 0x2029:
+		return 6
+	}
+
+	return size
+}
+
+// tail is where the end of text starts that, written as a JSON string,
+// takes at most limit bytes, on a character boundary.
 func tail(text []byte, limit int) int {
-	if len(text) <= limit {
-		return 0
+	sizes := 0
+
+	for at := len(text); at > 0; {
+		r, size := utf8.DecodeLastRune(text[:at])
+
+		weight := encoded(r, size)
+		if r == utf8.RuneError {
+			weight = 6
+		}
+
+		if sizes+weight > limit {
+			return at
+		}
+
+		sizes += weight
+		at -= size
 	}
 
-	start := len(text) - limit
-	for start < len(text) && !utf8.RuneStart(text[start]) {
-		start++
-	}
-
-	return start
+	return 0
 }
 
 // label says in a line what a tool call does.
@@ -206,13 +250,8 @@ func spoken(message Message) string {
 	return strings.Join(said, "\n\n")
 }
 
-// result is a tool result without its text, which a turn doesn't need.
-type result struct {
-	Outcome Outcome `json:"outcome,omitzero"`
-}
-
 // fold is a turn being put together from its entries in path order. Bodies
-// a turn needs: its message, its last entry, and every assistant message
+// a turn needs: its message, its last entry, and its last assistant message
 // when it is the chat's latest turn. Tool results need only their outcome.
 type fold struct {
 	turn Turn
@@ -245,6 +284,7 @@ func (f *fold) add(entry store.Outlined, message *Message, outcome *Outcome) {
 			return
 		}
 
+		f.turn.Work.Last = ""
 		text, whole := clip(spoken(*message), answerLimit)
 		f.turn.Answer = &Reply{ID: entry.ID, Text: text, Clipped: whole}
 	case RoleTool:
@@ -277,19 +317,29 @@ func segments(path []store.Outlined) [][]store.Outlined {
 	return turns
 }
 
-// bodies reads what folding the given turns needs. open is the chat's
-// latest turn, whose assistant messages are all read for its last call.
+// bodies reads what folding the given turns needs: the message and the last
+// entry of each, the latest turn's last assistant message, for its last
+// call, and only the outcome of each tool result.
 func bodies(ctx context.Context, from store.Reader, chat id.Chat, turns [][]store.Outlined, open []store.Outlined) (map[id.Entry]Message, map[id.Entry]Outcome, error) {
 	var messages, results []id.Entry
 
 	for _, turn := range turns {
+		latest := len(open) > 0 && open[0].ID == turn[0].ID
+		answering := -1
+
+		for i, entry := range slices.Backward(turn) {
+			if latest && Role(entry.Role) == RoleAssistant {
+				answering = i
+
+				break
+			}
+		}
+
 		for i, entry := range turn {
 			switch {
 			case Role(entry.Role) == RoleTool:
 				results = append(results, entry.ID)
-			case i == 0 || i == len(turn)-1:
-				messages = append(messages, entry.ID)
-			case len(open) > 0 && open[0].ID == turn[0].ID && Role(entry.Role) == RoleAssistant:
+			case i == 0 || i == len(turn)-1 || i == answering:
 				messages = append(messages, entry.ID)
 			}
 		}
@@ -300,7 +350,7 @@ func bodies(ctx context.Context, from store.Reader, chat id.Chat, turns [][]stor
 		return nil, nil, err
 	}
 
-	outcomes, err := store.EntriesByID[result](ctx, from, chat, results)
+	outcomes, err := store.Outcomes(ctx, from, chat, results)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -311,8 +361,8 @@ func bodies(ctx context.Context, from store.Reader, chat id.Chat, turns [][]stor
 	}
 
 	outcome := make(map[id.Entry]Outcome, len(outcomes))
-	for _, node := range outcomes {
-		outcome[node.ID] = node.Body.Outcome
+	for entry, said := range outcomes {
+		outcome[entry] = Outcome(said)
 	}
 
 	return byID, outcome, nil
@@ -374,9 +424,9 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 
 		full := false
 
-		for i := len(batch) - 1; i >= 0; i-- {
-			isOpen := len(open) > 0 && batch[i][0].ID == open[0].ID
-			f := folded(batch[i], messages, outcomes, isOpen)
+		for _, turn := range slices.Backward(batch) {
+			isOpen := len(open) > 0 && turn[0].ID == open[0].ID
+			f := folded(turn, messages, outcomes, isOpen)
 			f.turn.Branch = siblings[f.turn.ID]
 
 			encoded, err := json.Marshal(f.turn)
@@ -465,6 +515,9 @@ func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id
 
 	shown := make([]RunView, len(runs))
 
+	// The cards of one view share what their paths may take.
+	paths := cardBytes
+
 	for i, run := range runs {
 		view := RunView{ID: run.ID, CreatedAt: run.CreatedAt}
 
@@ -481,7 +534,16 @@ func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id
 		view.EndedAt, view.Before, view.After = run.EndedAt, run.Before, run.After
 
 		if run.Changes != nil {
-			card := Card{Before: run.Changes.Before, After: run.Changes.After, Files: run.Changes.Files[:min(len(run.Changes.Files), cardFiles)]}
+			card := Card{Before: run.Changes.Before, After: run.Changes.After, Files: []store.ChangedFile{}}
+
+			for _, file := range run.Changes.Files[:min(len(run.Changes.Files), cardFiles)] {
+				if paths -= len(file.Path); paths < 0 {
+					break
+				}
+
+				card.Files = append(card.Files, file)
+			}
+
 			card.More = len(run.Changes.Files) - len(card.Files)
 
 			for _, file := range run.Changes.Files {

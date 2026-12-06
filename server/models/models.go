@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/store"
@@ -136,7 +137,7 @@ type setListingParams struct {
 func (m *Models) Methods() []api.Method {
 	return []api.Method{
 		api.Define("models.list", "Read every provider once: whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, and listings, the models starred or hidden. Read it when a picker or sign-in opens; models.watch says when what it shows outside one has changed.", m.list),
-		api.Stream("models.watch", "Follow what a client needs before it opens a picker: connected, which says an engine is there (without one, every models.refresh and accounts call is refused), the owner's default model and thinking level, and the providers that can answer now or have accounts, each with whether it is configured, its accounts without their secrets and its subscription limits when it reported them, but not its models. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Read every provider with its models, how to sign in, and the owner's listings with models.list, when a picker or a sign-in opens. Cancel the request to stop.", m.watch),
+		api.Stream("models.watch", "Follow what a client needs before it opens a picker: connected, which says an engine is there (without one, every models.refresh and accounts call is refused), the owner's default model and thinking level, and up to 20 of the providers that can answer now or have accounts, each with whether it is configured, up to 10 of its accounts without their secrets and its subscription limits when it reported them, but not its models; names and labels are cut at 120 bytes. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Read every provider with its models, how to sign in, and the owner's listings with models.list, when a picker or a sign-in opens. Cancel the request to stop.", m.watch),
 		api.Define("models.set_default", "Choose what a chat that names no model of its own is answered with: the model, by its provider and its ID there, the thinking level, or both. What is left out stays as it was. It applies from the next run claimed; a chat with a model or thinking level of its own keeps it. A model the engine doesn't offer is refused. Answers with the default as it is now. Until a model is chosen here, a chat without one has none, and its run fails saying so.", m.setDefault),
 		api.Define("models.set_listing", "Hide a model from the picker, star it, or undo either: give hidden, starred or both as true or false. What is left out stays as it was.", m.setListing),
 		api.Define("models.refresh", "Have the engine download the model catalog again. Answers once it has, and models.watch then carries what changed.", m.refresh),
@@ -182,16 +183,72 @@ type Signed struct {
 	Limits     *Limits   `json:"limits,omitzero"`
 }
 
+// What a glance holds at most, so it stays small whatever an engine
+// publishes: providers, accounts and limit windows of each, and the bytes of
+// any one name, label or ID in it. models.list has them all.
+const (
+	glanceProviders = 20
+	glanceAccounts  = 10
+	glanceWindows   = 8
+	glanceText      = 120
+)
+
 func glance(view View) Glance {
 	seen := Glance{Connected: view.Connected, Default: view.Default, Providers: []Signed{}}
 
 	for _, provider := range view.Providers {
-		if provider.Configured || len(provider.Accounts) > 0 {
-			seen.Providers = append(seen.Providers, Signed{ID: provider.ID, Name: provider.Name, Agent: provider.Agent, Configured: provider.Configured, Accounts: provider.Accounts, Limits: provider.Limits})
+		if len(seen.Providers) == glanceProviders {
+			break
 		}
+
+		if !provider.Configured && len(provider.Accounts) == 0 {
+			continue
+		}
+
+		signed := Signed{ID: short(provider.ID), Name: short(provider.Name), Agent: provider.Agent, Configured: provider.Configured, Accounts: []Account{}}
+
+		for _, account := range provider.Accounts[:min(len(provider.Accounts), glanceAccounts)] {
+			signed.Accounts = append(signed.Accounts, Account{ID: short(account.ID), Label: short(account.Label), Method: short(account.Method), Active: account.Active})
+		}
+
+		if limits := provider.Limits; limits != nil {
+			kept := &Limits{Plan: short(limits.Plan), ObservedAt: limits.ObservedAt, Windows: []Window{}}
+
+			for _, window := range limits.Windows[:min(len(limits.Windows), glanceWindows)] {
+				window.ID, window.Label = short(window.ID), short(window.Label)
+				kept.Windows = append(kept.Windows, window)
+			}
+
+			signed.Limits = kept
+		}
+
+		seen.Providers = append(seen.Providers, signed)
 	}
 
 	return seen
+}
+
+// short cuts text on a character boundary so that, written as a JSON
+// string, it takes at most glanceText bytes.
+func short(text string) string {
+	written := 0
+
+	for at, r := range text {
+		size := utf8.RuneLen(r)
+
+		switch {
+		case r == utf8.RuneError || r < 0x20:
+			size = 6
+		case r == '"' || r == '\\':
+			size = 2
+		}
+
+		if written += size; written > glanceText {
+			return text[:at]
+		}
+	}
+
+	return text
 }
 
 func (m *Models) watch(ctx context.Context, _ api.Owner, _ api.None, emit func(Glance) error) (api.None, error) {

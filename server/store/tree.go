@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/id"
@@ -135,30 +136,65 @@ func UserOutline(ctx context.Context, from Reader, chat id.Chat) ([]Outlined, er
 	return outlined, nil
 }
 
+// batch is how many IDs one statement names, well under SQLite's limit on a
+// statement's variables.
+const batch = 500
+
 // RunTips reads the number of each run's latest entry.
 func RunTips(ctx context.Context, from Reader, runs []id.Run) (map[id.Run]int, error) {
-	rows, err := from.queries().RunTips(ctx, runs)
-	if err != nil {
-		return nil, err
-	}
+	tips := make(map[id.Run]int, len(runs))
 
-	tips := make(map[id.Run]int, len(rows))
+	for start := 0; start < len(runs); start += batch {
+		rows, err := from.queries().RunTips(ctx, runs[start:min(len(runs), start+batch)])
+		if err != nil {
+			return nil, err
+		}
 
-	for _, row := range rows {
-		tips[row.Run] = int(row.Number)
+		for _, row := range rows {
+			tips[row.Run] = int(row.Number)
+		}
 	}
 
 	return tips, nil
 }
 
+// Outcomes reads the outcome field of the bodies of the chat's entries with
+// the given IDs, without reading the rest of the bodies: "" where a body has
+// none.
+func Outcomes(ctx context.Context, from Reader, chat id.Chat, ids []id.Entry) (map[id.Entry]string, error) {
+	outcomes := make(map[id.Entry]string, len(ids))
+
+	for start := 0; start < len(ids); start += batch {
+		rows, err := from.queries().Outcomes(ctx, db.OutcomesParams{Chat: chat, Ids: ids[start:min(len(ids), start+batch)]})
+		if err != nil {
+			return nil, err
+		}
+
+		for _, row := range rows {
+			outcomes[row.ID] = row.Outcome
+		}
+	}
+
+	return outcomes, nil
+}
+
 // EntriesByID reads the chat's entries with the given IDs, in the order they
 // landed.
 func EntriesByID[T any](ctx context.Context, from Reader, chat id.Chat, ids []id.Entry) ([]Node[T], error) {
-	if len(ids) == 0 {
-		return nil, nil
+	var nodes []Node[T]
+
+	for start := 0; start < len(ids); start += batch {
+		read, err := nodesFrom[T](from.queries().EntriesByID(ctx, db.EntriesByIDParams{Chat: chat, Ids: ids[start:min(len(ids), start+batch)]}))
+		if err != nil {
+			return nil, err
+		}
+
+		nodes = append(nodes, read...)
 	}
 
-	return nodesFrom[T](from.queries().EntriesByID(ctx, db.EntriesByIDParams{Chat: chat, Ids: ids}))
+	slices.SortFunc(nodes, func(a, b Node[T]) int { return a.Number - b.Number })
+
+	return nodes, nil
 }
 
 // EntriesAfter reads the chat's entries written after the given position, in

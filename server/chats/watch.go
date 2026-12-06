@@ -55,7 +55,9 @@ type ChatHeader struct {
 }
 
 func header(chat store.Chat) *ChatHeader {
-	return &ChatHeader{ID: chat.ID, Title: chat.Title, Folder: chat.Folder, Model: chat.Model, Thinking: chat.Thinking, Held: chat.Held, Parent: chat.Parent}
+	title, _ := clip(chat.Title, titleSize)
+
+	return &ChatHeader{ID: chat.ID, Title: title, Folder: chat.Folder, Model: chat.Model, Thinking: chat.Thinking, Held: chat.Held, Parent: chat.Parent}
 }
 
 // follower is what one watcher of a chat has been sent, so the next event
@@ -158,8 +160,8 @@ func (c *Chats) next(ctx context.Context, following *follower) (Change, bool, er
 
 		change.Cursor, change.Chat, change.Head = cursor, header(chat), chat.Head
 
-		if err := controls(ctx, from, chat.ID, &change); err != nil {
-			return err
+		if waitErr := controls(ctx, from, chat.ID, &change); waitErr != nil {
+			return waitErr
 		}
 
 		run, live, err := store.LiveRun(ctx, from, chat.ID)
@@ -310,7 +312,7 @@ func (c *Chats) changes(ctx context.Context, from store.Reader, chat store.Chat,
 		entry := store.Outlined{ID: node.ID, Parent: node.Parent, Run: node.Run, Number: node.Number, Role: string(node.Body.Role)}
 		message := node.Body
 
-		if Role(message.Role) == RoleUser || following.open == nil {
+		if message.Role == RoleUser || following.open == nil {
 			if closed := following.open; closed != nil && (extending || closed.turn.Work.Last != "") {
 				closed.turn.Work.Last = ""
 				change.Turns = append(change.Turns, closed.turn)

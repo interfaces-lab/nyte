@@ -232,3 +232,6 @@ SELECT id, parent, run, number, role FROM entries WHERE chat = sqlc.arg(chat) AN
 
 -- name: RunTips :many
 SELECT run, CAST(max(number) AS INTEGER) AS number FROM entries WHERE run IN (sqlc.slice(runs)) GROUP BY run;
+
+-- name: Outcomes :many
+SELECT id, CAST(coalesce(body ->> '$.outcome', '') AS TEXT) AS outcome FROM entries WHERE chat = sqlc.arg(chat) AND id IN (sqlc.slice(ids));

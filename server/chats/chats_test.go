@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"os"
@@ -2652,5 +2653,312 @@ func TestACompactionIsAnEntryTheNextRunIsHandedInOrder(t *testing.T) {
 
 	if !slices.Equal(lines, want) {
 		t.Errorf("the next run was handed\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// holder applies chats.watch's events the way its description says a
+// client must.
+type holder struct {
+	turns []turn
+	runs  map[string]run
+}
+
+func (h *holder) apply(event change) {
+	if event.Snapshot {
+		h.turns, h.runs = nil, map[string]run{}
+	}
+
+	for _, r := range event.Runs {
+		h.runs[r.ID] = r
+	}
+
+	for _, sent := range event.Turns {
+		at := slices.IndexFunc(h.turns, func(held turn) bool { return held.ID == sent.ID })
+		if at < 0 {
+			h.turns = append(h.turns, sent)
+
+			continue
+		}
+
+		if sent.Text == "" && sent.From == "" && sent.Clipped == 0 {
+			sent.Text, sent.From, sent.Clipped = h.turns[at].Text, h.turns[at].From, h.turns[at].Clipped
+		}
+
+		h.turns[at] = sent
+	}
+}
+
+// matches reads the watch until it has caught up with a fresh chats.read,
+// and checks the watcher then holds what the read shows.
+func (h *holder) matches(t *testing.T, s *scene, watching *stream[change, struct{}], after string) {
+	t.Helper()
+
+	fresh := ask[change](s.server, owner, "chats.read", params{"chat": s.chat})
+	target, _ := strconv.Atoi(fresh.Cursor)
+
+	for {
+		event := watching.next(t)
+		h.apply(event)
+
+		if at, _ := strconv.Atoi(event.Cursor); at >= target && event.Chat.ID != "" {
+			break
+		}
+	}
+
+	held, _ := json.Marshal(h.turns)
+	read, _ := json.Marshal(fresh.Turns)
+
+	if string(held) != string(read) {
+		t.Errorf("after %s the watcher holds\n%s\nwhere chats.read shows\n%s", after, held, read)
+	}
+
+	for _, r := range fresh.Runs {
+		if h.runs[r.ID] != r {
+			t.Errorf("after %s the watcher holds the run %+v, where chats.read shows %+v", after, h.runs[r.ID], r)
+		}
+	}
+}
+
+func TestAWatcherHoldsWhatAFreshReadShows(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("A", "steer")
+
+	watching := s.watch(s.chat)
+	held := &holder{}
+
+	held.matches(t, s, watching, "a message")
+
+	s.claims()
+	s.call("c1")
+	held.matches(t, s, watching, "a call")
+
+	if refused := s.tell("runs.result", params{"call": "c1", "text": "boom", "outcome": "error"}); refused != nil {
+		t.Fatal(refused.Message)
+	}
+
+	s.reply(s.held, "done A")
+	s.finishes()
+	held.matches(t, s, watching, "a failed call and an answer")
+
+	s.say("B", "steer")
+	s.claims()
+	s.call("c2")
+	s.say("S", "steer")
+	s.result("c2", "contents")
+	s.takes()
+	held.matches(t, s, watching, "a steer landing mid-run")
+
+	s.reply(s.held, "after S")
+	s.finishes()
+	held.matches(t, s, watching, "the steered run's answer")
+
+	s.edit("B", "B again")
+	held.matches(t, s, watching, "an edit")
+
+	s.claims()
+	s.reply(s.held, "done B again")
+	s.finishes()
+	held.matches(t, s, watching, "the edited branch's answer")
+
+	if refused := s.move("done A"); refused != nil {
+		t.Fatalf("chats.move was refused: %s", refused.Message)
+	}
+
+	held.matches(t, s, watching, "a move")
+
+	s.say("C", "steer")
+	s.claims()
+
+	if refused := s.tell("runs.compact", params{"id": newID("entry"), "text": "what came before"}); refused != nil {
+		t.Fatalf("runs.compact was refused: %s", refused.Message)
+	}
+
+	s.call("c3")
+	s.stop()
+	held.matches(t, s, watching, "a compaction and a stop")
+}
+
+func TestATurnFoldsItsWork(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	message := s.say("look", "steer")
+	s.claims()
+
+	thought := []params{
+		{"type": "thinking", "text": "hmm", "signature": "opaque"},
+		{"type": "text", "text": "let me read it"},
+		called("c1", "read"),
+		called("c2", "shell"),
+	}
+
+	if refused := s.tell("runs.append", params{"parts": thought}); refused != nil {
+		t.Fatal(refused.Message)
+	}
+
+	s.result("c1", strings.Repeat("the file\n", 1000))
+	if refused := s.tell("runs.result", params{"call": "c2", "text": "no", "outcome": "error"}); refused != nil {
+		t.Fatal(refused.Message)
+	}
+
+	answered := s.reply(s.held, "It says the file.")
+	s.finishes()
+
+	read := ask[change](s.server, owner, "chats.read", params{"chat": s.chat})
+
+	if len(read.Turns) != 1 {
+		t.Fatalf("chats.read sent %d turns, want 1", len(read.Turns))
+	}
+
+	got := read.Turns[0]
+
+	if got.ID != message || got.Text != "look" || got.Work.Steps != 2 || got.Work.Calls != 2 || got.Work.Failed != 1 || got.Work.Last != "" || got.Answer == nil || got.Answer.ID != answered.ID || got.Answer.Text != "It says the file." {
+		t.Errorf("the turn is %+v (answer %+v), want the message, 2 steps, 2 calls with 1 failed and the reply as its answer", got, got.Answer)
+	}
+
+	// None of the work travels with the chat: no thinking, no signature,
+	// no output.
+	encoded, _ := json.Marshal(read)
+
+	for _, hidden := range []string{"hmm", "opaque", "the file\n", "let me read it"} {
+		if strings.Contains(string(encoded), hidden) {
+			t.Errorf("chats.read carries %q, which is the turn's work", hidden)
+		}
+	}
+
+	work := ask[workChange](s.server, owner, "chats.work", params{"chat": s.chat, "turn": message})
+
+	kinds := make([]string, len(work.Steps))
+	for i, done := range work.Steps {
+		kinds[i] = done.Kind + " " + done.Key[max(0, strings.Index(done.Key, "call:")):]
+	}
+
+	if want := []string{"thinking " + work.Steps[0].Key, "text " + work.Steps[1].Key, "tool call:c1", "tool call:c2", "text " + work.Steps[4].Key}; !slices.Equal(kinds, want) {
+		t.Errorf("chats.work sent steps %q, want %q", kinds, want)
+	}
+
+	if output := work.Steps[2]; output.Outcome != "ok" || output.Clipped != len(strings.Repeat("the file\n", 1000)) || len(output.Text) > 2<<10 || output.Result == "" {
+		t.Errorf("the read's step is %+v, want its output clipped to 2 KB with its whole length and its result", output)
+	}
+
+	whole := ask[struct {
+		Entry entry `json:"entry"`
+	}](s.server, owner, "chats.entry", params{"chat": s.chat, "entry": work.Steps[2].Result}).Entry
+
+	if whole.Message.text() != strings.Repeat("the file\n", 1000) {
+		t.Errorf("chats.entry read the result as %d bytes, want it whole", len(whole.Message.text()))
+	}
+
+	thinking := ask[struct {
+		Entry struct {
+			Message struct {
+				Parts []map[string]any `json:"parts"`
+			} `json:"message"`
+		} `json:"entry"`
+	}](s.server, owner, "chats.entry", params{"chat": s.chat, "entry": work.Steps[0].Entry}).Entry
+
+	if _, signed := thinking.Message.Parts[0]["signature"]; signed {
+		t.Errorf("chats.entry sent the thinking with its signature: %+v", thinking.Message.Parts[0])
+	}
+}
+
+func TestOlderTurnsComeAPageAtATime(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+
+	var sent []string
+
+	// Each answer is 9 KB, so the 64 KB a page holds takes a few at a time.
+	for i := range 30 {
+		sent = append(sent, s.say(fmt.Sprint("question ", i), "steer"))
+		s.claims()
+		s.reply(s.held, strings.Repeat("x", 9<<10))
+		s.finishes()
+	}
+
+	read := ask[change](s.server, owner, "chats.read", params{"chat": s.chat})
+
+	if encoded, _ := json.Marshal(read); len(encoded) > 72<<10 {
+		t.Errorf("chats.read is %d bytes, want a page of turns within 64 KB and little else", len(encoded))
+	}
+
+	var got []string
+
+	for _, held := range read.Turns {
+		got = append(got, held.ID)
+	}
+
+	for earlier := read.Earlier; earlier != ""; {
+		older := ask[struct {
+			Turns   []turn `json:"turns"`
+			Earlier string `json:"earlier"`
+		}](s.server, owner, "chats.turns", params{"chat": s.chat, "before": earlier})
+
+		ids := make([]string, len(older.Turns))
+		for i, held := range older.Turns {
+			ids[i] = held.ID
+		}
+
+		got = append(ids, got...)
+		earlier = older.Earlier
+	}
+
+	if !slices.Equal(got, sent) {
+		t.Errorf("the pages held %d turns, want every one of the %d once, in order", len(got), len(sent))
+	}
+
+	s.edit("question 3", "question 3 again")
+
+	if refused := refusal(s.server, owner, "chats.turns", params{"chat": s.chat, "before": sent[20]}); refused.Code != api.CodeConflict {
+		t.Errorf("chats.turns before a turn the edit left behind answered %s, want a conflict", refused.Code)
+	}
+}
+
+func TestTheTreeOffersOnlyWhatAMoveTakes(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("A", "steer")
+	s.claims()
+
+	if refused := s.tell("runs.append", params{"parts": []params{{"type": "text", "text": "let me look"}, called("c1", "read")}}); refused != nil {
+		t.Fatal(refused.Message)
+	}
+
+	s.result("c1", "found")
+	s.reply(s.held, "done")
+	s.finishes()
+	s.edit("A", "A again")
+
+	tree := ask[struct {
+		Nodes []struct {
+			ID     string `json:"id"`
+			Parent string `json:"parent"`
+			Role   string `json:"role"`
+			Label  string `json:"label"`
+			OnPath bool   `json:"on_path"`
+		} `json:"nodes"`
+	}](s.server, owner, "chats.tree", params{"chat": s.chat})
+
+	var labels []string
+
+	for _, node := range tree.Nodes {
+		labels = append(labels, fmt.Sprint(node.Role, " ", node.Label, " ", node.OnPath))
+	}
+
+	if want := []string{"user A false", "assistant done false", "user A again true"}; !slices.Equal(labels, want) {
+		t.Errorf("chats.tree listed %q, want %q", labels, want)
+	}
+
+	s.claims()
+	s.finishes()
+
+	for _, node := range tree.Nodes {
+		if _, refused := raw(s.server, owner, "chats.move", params{"chat": s.chat, "entry": node.ID}); refused != nil {
+			t.Errorf("chats.move to the tree's %s %q was refused: %s", node.Role, node.Label, refused.Message)
+		}
 	}
 }

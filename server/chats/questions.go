@@ -170,15 +170,15 @@ func questionProblem(p askParams) string {
 	switch {
 	case p.Text == "":
 		return "text is empty"
-	case len(p.Text) > questionText:
-		return fmt.Sprintf("text is %d bytes; a question holds at most %d", len(p.Text), questionText)
+	case jsonSize(p.Text) > questionText:
+		return fmt.Sprintf("text takes %d bytes written out; a question holds at most %d", jsonSize(p.Text), questionText)
 	case len(p.Options) > questionChoice:
 		return fmt.Sprintf("there are %d options; a question offers at most %d", len(p.Options), questionChoice)
 	}
 
 	for _, option := range p.Options {
-		if len(option.Label) > choiceLabel {
-			return fmt.Sprintf("option %s's label is %d bytes; a label holds at most %d", option.ID, len(option.Label), choiceLabel)
+		if jsonSize(option.Label)+jsonSize(option.ID) > choiceLabel {
+			return fmt.Sprintf("option %s takes %d bytes written out; an option holds at most %d", option.ID, jsonSize(option.Label)+jsonSize(option.ID), choiceLabel)
 		}
 	}
 

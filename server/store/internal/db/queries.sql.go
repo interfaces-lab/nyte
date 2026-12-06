@@ -920,6 +920,54 @@ func (q *Queries) OldestQueuedRun(ctx context.Context) (Run, error) {
 	return i, err
 }
 
+const outcomes = `-- name: Outcomes :many
+SELECT id, CAST(coalesce(body ->> '$.outcome', '') AS TEXT) AS outcome FROM entries WHERE chat = ?1 AND id IN (/*SLICE:ids*/?)
+`
+
+type OutcomesParams struct {
+	Chat id.Chat
+	Ids  []id.Entry
+}
+
+type OutcomesRow struct {
+	ID      id.Entry
+	Outcome string
+}
+
+func (q *Queries) Outcomes(ctx context.Context, arg OutcomesParams) ([]OutcomesRow, error) {
+	query := outcomes
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.Chat)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OutcomesRow
+	for rows.Next() {
+		var i OutcomesRow
+		if err := rows.Scan(&i.ID, &i.Outcome); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const outline = `-- name: Outline :many
 WITH RECURSIVE path (id, parent, depth) AS (
 	SELECT entries.id, entries.parent, 0

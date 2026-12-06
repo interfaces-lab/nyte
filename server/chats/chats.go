@@ -221,7 +221,7 @@ func (c *Chats) Methods() []api.Method {
 		api.Define("chats.entry", "Read one entry of a chat whole: a message or tool result with all its text, as the chat's tree keeps it, but without signatures. Use it for a text chats.watch or chats.work clipped.", c.entry),
 		api.Define("chats.work", "Read a turn's work once: the first event chats.watch_work would send, as a plain result. Pass a page's earlier as before to read the steps before that step.", c.work),
 		api.Stream("chats.watch_work", "Follow the work of one turn on the chat's path. The first event is a snapshot of its latest steps, up to 96 KB, oldest first, with earlier, the first step's key, when older ones are left: replace what you hold with it. A step is one piece of the work, named by key: text or thinking the assistant wrote, at most 2 KB, a compaction's summary, at most 2 KB, or a tool call, keyed call: and its ID, with its name and label, a line saying what it does, and once its result has landed result, the result's entry, outcome, at most 2 KB of its output and the files it wrote with their lines. clipped is a text's whole length when it was cut; read it whole with chats.entry. The turn's answer is its last step. The call then stays open and sends the steps that landed in the turn: replace the ones you hold with the same key and add the others. live is as chats.watch has it, but with the text of thinking and of tools' output, and only while the turn is the chat's latest. When the chat was edited or moved the turn is read again from the start, or the call is refused as a conflict once the turn is off the chat's path. Cancel the request to stop.", c.watchWork),
-		api.Define("chats.tree", "Read the outline of a chat's tree, to show its branches and move between them: each of the owner's messages and the assistant's messages with text, oldest first, as its first line, at most 120 bytes, under the nearest earlier one, so the tree branches where the chat was edited or moved. on_path marks the chat's path. Pass a node's id to chats.move to continue from it.", c.tree),
+		api.Define("chats.tree", "Read the outline of a chat's tree, to show its branches and move between them: each of the owner's messages and the assistant's messages with text and no tool calls, oldest first, as its first line, at most 120 bytes, under the nearest earlier one, so the tree branches where the chat was edited or moved. on_path marks the chat's path. Pass a node's id to chats.move to continue from it.", c.tree),
 		api.Define("chats.send", "Send a message. On an idle chat it lands at once and starts a run. While a run is live it waits in the inbox: a steer (the default) joins the run at its next step, and a queued message waits for the run to end. A message keeps its ID when it lands as an entry. Sending to a chat whose inbox is held lifts the hold."+ids, c.send),
 		api.Define("chats.edit", "Replace one of your messages: the new message becomes a sibling of the old one, the chat continues from it and a run starts. A run that is live is stopped first, as runs.stop would. The old branch stays. Editing a chat's first message starts another root, an entry with no parent. Messages waiting in the inbox stay, and are delivered after the new run."+ids, c.edit),
 		api.Define("chats.move", "Continue the chat from any of its entries, which makes that branch the transcript. It needs an idle chat: stop the run first. An entry that would leave a tool call without its result is refused; move to one after the results.", c.move),
@@ -367,11 +367,11 @@ func (c *Chats) nextList(ctx context.Context, following *listFollower) (ListChan
 		change = ListChange{Cursor: cursor, Snapshot: following.whole}
 
 		if !following.whole {
-			rows, err := store.ChangedRows(ctx, from, following.since)
+			rows, changedErr := store.ChangedRows(ctx, from, following.since)
 			change.Chats = rowsOf(rows)
 			*following = listFollower{since: cursor}
 
-			return err
+			return changedErr
 		}
 
 		roots, err := store.RootRows(ctx, from, store.Top, listRows+1)
