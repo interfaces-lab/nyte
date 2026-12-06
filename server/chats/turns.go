@@ -41,16 +41,16 @@ const (
 	// steps, so the whole of it fits pageBytes.
 	envelope = 2 << 10
 
-	cardFiles     = 10
-	cardBytes     = 2 << 10
-	stepEdits     = 20
+	cardFiles = 10
+	cardBytes = 2 << 10
+	stepEdits = 20
 
 	// liveItems is how many items a run may show at once.
 	liveItems = 64
 
 	// folderLimit is what a chat's folder may take written out, a path the
 	// longest any system takes.
-	folderLimit = 1 << 10
+	folderLimit   = 1 << 10
 	inboxItems    = 10
 	openQuestions = 3
 )
