@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { Bar } from "../ui/layout.tsx";
 import { ComposerCapsule } from "./composer-capsule.tsx";
@@ -11,11 +12,20 @@ import { SuggestionMenu } from "./suggestion-menu.tsx";
 
 /**
  * The composer: `@` and `/` suggestions, the notes above the capsule, and the one glass capsule
- * across the screen's gutters, whose + opens the attachment surface. The suggestions float over
+ * across the screen's gutters, whose + opens the attachment surface. `options` sit on the capsule's
+ * controls line beside the +, such as the project, model and thinking a chat runs with. The suggestions float over
  * the transcript, outside the composer's measured height, so opening them never moves it, and
  * step aside while the attachment surface is open.
  */
-export function Composer({ target, placeholder }: { target: ComposerTarget; placeholder: string }) {
+export function Composer({
+  target,
+  placeholder,
+  options,
+}: {
+  target: ComposerTarget;
+  placeholder: string;
+  options?: ReactNode;
+}) {
   const geometry = useCapsuleGeometry();
   const composer = useComposer(target, geometry.card);
   const completion = composer.attachments.surface.shown ? undefined : composer.completion;
@@ -40,7 +50,11 @@ export function Composer({ target, placeholder }: { target: ComposerTarget; plac
         </View>
         <Bar align="end">
           <ComposerDropZone>
-            <ComposerCapsule placeholder={placeholder} onPlace={geometry.placeCapsule} />
+            <ComposerCapsule
+              placeholder={placeholder}
+              options={options}
+              onPlace={geometry.placeCapsule}
+            />
           </ComposerDropZone>
         </Bar>
       </View>

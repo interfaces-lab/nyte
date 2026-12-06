@@ -24,6 +24,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/store"
 	"github.com/interfaces-lab/nyte/server/terminals"
 )
 
@@ -65,7 +67,37 @@ type rig struct {
 	owner  *client.Client
 }
 
+var chat = id.NewChat()
+
 func start(t *testing.T) *rig {
+	t.Helper()
+
+	return serve(t, records(t))
+}
+
+// records opens a store of its own for the test, with chat in it.
+func records(t *testing.T) *store.Store {
+	t.Helper()
+
+	opened, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = opened.Close() })
+
+	now := time.Now()
+
+	if err := opened.Write(t.Context(), func(tx *store.Tx) error {
+		return store.InsertChat(t.Context(), tx, store.Chat{ID: chat, Title: "terminals", CreatedAt: now, UpdatedAt: now})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	return opened
+}
+
+func serve(t *testing.T, recorded *store.Store) *rig {
 	t.Helper()
 
 	folder, err := os.MkdirTemp("/tmp", "nt-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
@@ -73,7 +105,12 @@ func start(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 
-	terms := terminals.New()
+	terms := terminals.New(recorded)
+
+	if err := terms.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
 	socket := filepath.Join(folder, "s")
 	serving, stop := context.WithCancel(context.Background())
 	served := make(chan error, 1)
@@ -328,7 +365,7 @@ func TestATerminalsLife(t *testing.T) {
 	stopped := call[written](t, r, "terminals.stop", params{"id": term})
 	ended := list.seen(t, "the exit", term, stopped.Cursor, func(listed terminals.Terminal, _ bool) bool { return listed.Exit != nil })
 
-	if ended.Exit.Code != -1 || ended.Busy {
+	if ended.Exit.Code == nil || *ended.Exit.Code != -1 || ended.Busy {
 		t.Errorf("a terminal ended by SIGHUP is listed with %+v, busy %v; want the code -1 and not busy", ended.Exit, ended.Busy)
 	}
 
@@ -502,6 +539,76 @@ func TestAFloodGoesAtTheFastestViewersPace(t *testing.T) {
 
 	if peak > before+growth {
 		t.Errorf("the heap grew by %d bytes under a flood, more than %d", peak-before, growth)
+	}
+}
+
+func TestAChatListsItsOwnTerminals(t *testing.T) {
+	t.Parallel()
+
+	r := start(t)
+	mine, other := newID(), newID()
+
+	call[written](t, r, "terminals.start", params{"id": mine, "folder": t.TempDir(), "command": "cat", "chat": chat.String(), "columns": 80, "rows": 24})
+	call[written](t, r, "terminals.start", params{"id": other, "folder": t.TempDir(), "command": "cat", "columns": 80, "rows": 24})
+
+	listed := call[terminals.Listed](t, r, "terminals.list", params{"chat": chat.String()})
+	if len(listed.Terminals) != 1 || listed.Terminals[0].ID.String() != mine || listed.Terminals[0].Chat == nil || *listed.Terminals[0].Chat != chat {
+		t.Errorf("the chat's list is %+v, want only %s, in %s", listed.Terminals, mine, chat)
+	}
+
+	if everything := call[terminals.Listed](t, r, "terminals.list", params{}); len(everything.Terminals) != 2 {
+		t.Errorf("the whole list has %d terminals, want 2", len(everything.Terminals))
+	}
+
+	first := <-follow[terminals.Listed](t, t.Context(), r, "terminals.watch", params{"chat": chat.String()})
+	if !first.Snapshot || len(first.Terminals) != 1 || first.Terminals[0].ID.String() != mine {
+		t.Errorf("the chat's watch began with %+v, want a snapshot of only %s", first, mine)
+	}
+
+	nowhere := newID()
+	if refusal := refused(t, r, "terminals.start", params{"id": nowhere, "folder": t.TempDir(), "chat": id.NewChat().String(), "columns": 80, "rows": 24}); refusal.Code != api.CodeNotFound {
+		t.Errorf("a start in a chat that doesn't exist was refused with %s %q, want not_found", refusal.Code, refusal.Message)
+	}
+
+	if refusal := refused(t, r, "terminals.read", params{"id": nowhere}); refusal.Code != api.CodeNotFound {
+		t.Errorf("the refused start left a terminal behind: reading it was refused with %s, want not_found", refusal.Code)
+	}
+}
+
+func TestAServerStartedAgainListsWhatTheLastOneRan(t *testing.T) {
+	t.Parallel()
+
+	recorded := records(t)
+	first := serve(t, recorded)
+	exited, running := newID(), newID()
+
+	call[written](t, first, "terminals.start", params{"id": exited, "folder": t.TempDir(), "command": "exit 3", "chat": chat.String(), "columns": 80, "rows": 24})
+	watch(t, first).seen(t, "the exit", exited, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Exit != nil })
+	call[written](t, first, "terminals.start", params{"id": running, "folder": t.TempDir(), "command": "cat", "chat": chat.String(), "columns": 80, "rows": 24})
+
+	second := serve(t, recorded)
+	listed := map[string]terminals.Terminal{}
+
+	for _, term := range call[terminals.Listed](t, second, "terminals.list", params{"chat": chat.String()}).Terminals {
+		listed[term.ID.String()] = term
+	}
+
+	if got := listed[exited].Exit; got == nil || got.Code == nil || *got.Code != 3 {
+		t.Errorf("the terminal that exited is listed with %+v, want the code 3", got)
+	}
+
+	if got := listed[running].Exit; got == nil || got.Code != nil {
+		t.Errorf("the terminal still running when the server went down is listed with %+v, want an exit with no code", got)
+	}
+
+	if refusal := refused(t, second, "terminals.write", params{"id": running, "data": "hello\n"}); refusal.Code != api.CodeConflict {
+		t.Errorf("typing into a lost terminal was refused with %s %q, want a conflict", refusal.Code, refusal.Message)
+	}
+
+	call[written](t, second, "terminals.remove", params{"id": exited})
+
+	if again := call[terminals.Listed](t, serve(t, recorded), "terminals.list", params{}); len(again.Terminals) != 1 || again.Terminals[0].ID.String() != running {
+		t.Errorf("after removing %s, a third server lists %+v, want only %s", exited, again.Terminals, running)
 	}
 }
 

@@ -7,6 +7,12 @@ import { uploadDraft } from "../media/attachments.ts";
 import type { DraftPart } from "../media/attachments.ts";
 import { decodeSaved, encodeSaved } from "../store/saved.ts";
 import type { KeyValue, Saved } from "../store/saved.ts";
+import {
+  dropTranscripts,
+  saveTranscript,
+  startingTranscript,
+  unsentMessage,
+} from "../store/transcripts.ts";
 
 /** The host store key of the new chats waiting for the host to start them. */
 export const WAITING_STARTS_KEY = "starts";
@@ -15,6 +21,8 @@ const PREVIEW_LENGTH = 60;
 
 const NAME_LENGTH = 48;
 
+const MAIN = asId<"head">("main");
+
 export interface StartRequest {
   readonly project: WorkspaceId;
   readonly content: readonly DraftPart[];
@@ -22,10 +30,14 @@ export interface StartRequest {
   readonly thinking: Thinking | undefined;
 }
 
-/** A new chat in the send journal, as New Agent shows it until the host starts it. */
+/**
+ * A new chat in the send journal, as its chat screen shows it until the host starts it. `refused`
+ * holds why, once the host has refused it, until the person goes back to New Agent.
+ */
 export interface WaitingStart {
   readonly session: string;
   readonly preview: string;
+  readonly refused?: string;
 }
 
 /**
@@ -41,18 +53,27 @@ const awaited = new Set<string>();
 
 /**
  * Puts a new chat in the SDK's journal, which keeps it until the host has it, across a quit, and
- * replays it under the same session id. It resolves once the journal holds the start, with how
- * the start ends. Photos and files upload first, so they need the host.
+ * replays it under the same session id. It resolves once the journal holds the start, with the
+ * chat's id and how the start ends. Photos and files upload first, so they need the host. The
+ * chat is saved on this iPhone as it stands, its first message unsent, so its screen can open at
+ * once rather than once the host answers.
  */
 export async function queueStart(
   client: HostClient,
   storage: KeyValue,
   request: StartRequest,
-): Promise<{ readonly ended: Promise<StartOutcome> }> {
+): Promise<{ readonly session: SessionId; readonly ended: Promise<StartOutcome> }> {
   const session = asId<"session">(crypto.randomUUID());
   const content = await uploadDraft(client.workspace(request.project), request.content);
   const preview = startPreview(request.content);
+  const at = Date.now();
   awaited.add(session);
+
+  saveTranscript(storage, session, MAIN, {
+    savedAt: at,
+    value: startingTranscript(unsentMessage({ id: session, content, at, delivery: undefined })),
+  });
+
   setWaitingStarts(storage, [...readWaitingStarts(storage), { session, preview }]);
 
   const started = client.sessions.start({
@@ -72,7 +93,7 @@ export async function queueStart(
     (cause: unknown) => startFailure(client, storage, session, cause),
   );
 
-  return { ended: ended.finally(() => awaited.delete(session)) };
+  return { session, ended: ended.finally(() => awaited.delete(session)) };
 }
 
 function startFailure(
@@ -84,16 +105,28 @@ function startFailure(
   const link = client.link.snapshot().kind;
 
   if (link === "refused" || link === "closed") return { kind: "queued" };
+
+  const message =
+    !(cause instanceof SdkError) || (cause.code !== "unknown" && cause.code !== "invalid")
+      ? describeHostError(cause, false)
+      : cause.code === "unknown"
+        ? "This project is no longer on the host."
+        : cause.message;
+
+  dropTranscripts(storage, session);
+  setWaitingStarts(
+    storage,
+    readWaitingStarts(storage).map((start) =>
+      start.session === session ? { ...start, refused: message } : start,
+    ),
+  );
+
+  return { kind: "refused", message };
+}
+
+/** Forgets a start the host refused, once the person has gone back to New Agent with its draft. */
+export function dismissRefusedStart(storage: KeyValue, session: string): void {
   dropWaitingStart(storage, session);
-
-  if (!(cause instanceof SdkError) || (cause.code !== "unknown" && cause.code !== "invalid")) {
-    return { kind: "refused", message: describeHostError(cause, false) };
-  }
-
-  return {
-    kind: "refused",
-    message: cause.code === "unknown" ? "This project is no longer on the host." : cause.message,
-  };
 }
 
 /** The waiting starts as `text` holds them, oldest first. */
@@ -173,6 +206,7 @@ function waitingStart(value: unknown): value is WaitingStart {
     "session" in value &&
     typeof value.session === "string" &&
     "preview" in value &&
-    typeof value.preview === "string"
+    typeof value.preview === "string" &&
+    (!("refused" in value) || typeof value.refused === "string")
   );
 }

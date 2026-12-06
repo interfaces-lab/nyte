@@ -62,7 +62,7 @@ function docsServer(origin: string): McpServer {
         page: z
           .string()
           .describe(
-            "The page's path from list_docs or search_docs, such as `sdk/guides/send-messages`; a /docs URL works too.",
+            "The page's path from list_docs or search_docs, such as `cli`; a /docs URL works too.",
           ),
       }),
       annotations: READ_ONLY,

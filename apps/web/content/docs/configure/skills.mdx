@@ -33,45 +33,17 @@ the agent to read when the skill points to them.
 
 ## Where skills live [#locations]
 
-| Folder                                        | Skills for                                                        |
-| --------------------------------------------- | ----------------------------------------------------------------- |
-| `.nyte/skills`, `.agents/skills` in a project | Chats in that project, once you [trust it](/docs/configure/trust) |
-| `~/.nyte/skills`, `~/.agents/skills`          | Every chat                                                        |
-| Paths in the `skills.paths` setting           | Every chat                                                        |
+| Folder                                                                  | Skills for                                                                     |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `.nyte/skills`, `.agents/skills`, `.gemini/skills` in the chat's folder | Chats in that folder, once you [trust it](/docs/configure/context-files#trust) |
+| `~/.nyte/skills`, `~/.agents/skills`, `~/.gemini/skills`                | Every chat                                                                     |
 
 Each skill is a folder directly inside one of these, holding `SKILL.md`. A symlink to a skill folder
-works too.
+works too. Folders above the chat's aren't searched for skills.
 
-When two skills share a name, Nyte keeps the first it finds, the project's before your own, and
-reports the other as shadowed.
-
-## Add skills from elsewhere [#paths]
-
-The `skills.paths` setting lists more places to find skills on the host's machine. An entry can
-name either of these:
-
-- A folder of skill folders, laid out like `~/.agents/skills`.
-- One Markdown file, which becomes a skill on its own. Its name defaults to the file name.
-
-Relative paths and paths starting with `~/` start from your home folder. Set it in `settings.json`
-or from the SDK; [Settings](/docs/configure/settings) shows how.
-
-```json title="~/.nyte/settings.json"
-{
-  "skills.paths": ["~/dotfiles/skills", "~/notes/deploy-checklist.md"]
-}
-```
+When two skills share a name, the project's wins and yours is left out.
 
 ## Use a skill [#use]
 
-The agent picks a skill on its own when your request matches its description. To point it at one,
-type `/` and the skill's name in the message box. The message then tells the agent to read that
-skill and follow it.
-
-To see what a chat can use:
-
-- Desktop: **Customize > Skills** lists the project's skills and yours, with each one's file.
-- Terminal: `/skills` lists them.
-
-Nyte watches the skill folders, so a new or edited skill reaches open chats without a restart. In the
-terminal, `/reload` reloads plugins and skills on demand.
+The agent picks a skill on its own when your request matches its description. A new or edited
+skill applies from the next message, without a restart.

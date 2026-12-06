@@ -1,15 +1,12 @@
 import { use } from "react";
-import { Keyboard, useWindowDimensions } from "react-native";
-import { router } from "expo-router";
+import { useWindowDimensions } from "react-native";
 import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
 import { openOnMacMenuAction, useOpenOnMac } from "../remote/open-on-mac.tsx";
 import { GLASS_TITLE_INSET, GlassTitle } from "../ui/glass.tsx";
-import { haptic } from "../ui/haptics.ts";
 import { PaneWidth } from "../ui/layout.tsx";
 import { pushMenuAction } from "../ui/navigation-menu.tsx";
 import { sizes, space, textStyles } from "../ui/theme.ts";
-import { toast } from "../ui/toast.tsx";
 import { useActiveChat } from "./active-chat.tsx";
 
 /**
@@ -21,21 +18,6 @@ export function ChatHeader() {
   const actions = active.actions;
   const mac = useOpenOnMac("chat.open");
   const pinned = active.row?.pinned === true;
-
-  const chooseModel = () => {
-    if (active.away !== undefined) {
-      haptic("error");
-      toast.error("Can't change the model", active.away);
-
-      return;
-    }
-
-    Keyboard.dismiss();
-    router.push({
-      pathname: "/model",
-      params: { session: active.session, head: active.head ?? "main" },
-    });
-  };
 
   return (
     <>
@@ -56,7 +38,7 @@ export function ChatHeader() {
               icon: "doc.on.doc",
               children: "Changed Files",
             })}
-            <Stack.Toolbar.MenuAction icon="cpu" onPress={chooseModel}>
+            <Stack.Toolbar.MenuAction icon="cpu" onPress={actions.chooseModel}>
               Model…
             </Stack.Toolbar.MenuAction>
             <Stack.Toolbar.MenuAction icon="pencil" onPress={actions.rename}>

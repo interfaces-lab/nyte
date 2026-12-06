@@ -1,6 +1,27 @@
-import type { AssistantMessage, Message, ToolResultMessage, UserMessage } from "@nyte-ai/ai/types";
+import type {
+  AssistantMessage,
+  ImageContent,
+  Message,
+  TextContent,
+  ToolResultMessage,
+  UserMessage,
+} from "@nyte-ai/ai/types";
 import { joinText } from "./turn.ts";
+import type { Turn } from "./turn.ts";
+import { ServerError } from "@nyte-ai/sdk/server";
 import type { ChatsEntry, ChatsMessage, ChatsPart } from "@nyte-ai/sdk/server";
+
+/** Where a transcript reads the files sent with the owner's messages. */
+export type Attachments = Pick<Turn, "attachment">;
+
+const IMAGE_TYPES: ReadonlySet<string> = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+]);
+
+const UNREADABLE: ReadonlySet<string> = new Set(["not_found", "bad_request"]);
 
 /** The model that wrote a message: its provider, wire format and ID. */
 export interface Origin {
@@ -116,20 +137,27 @@ export function partsFrom(message: AssistantMessage): ChatsPart[] {
 /**
  * A chat's entries as the transcript a model reads, from its latest compaction on: the summary
  * stands in for everything before it. An assistant message says which model wrote it when this
- * engine saved it, and `unknown` otherwise, so signatures go back only to their own model.
+ * engine saved it, and `unknown` otherwise, so signatures go back only to their own model. The
+ * images sent with the owner's messages are read through `attachments`, and every other file is
+ * named for the model to read with its tools.
  */
-export function transcriptFrom(entries: readonly ChatsEntry[]): Message[] {
+export async function transcriptFrom(
+  entries: readonly ChatsEntry[],
+  attachments: Attachments,
+): Promise<Message[]> {
   const compacted = entries.findLastIndex((entry) => entry.message.role === "compaction");
 
-  return entries.slice(Math.max(compacted, 0)).map((entry) => {
-    const timestamp = Date.parse(entry.created_at);
+  return Promise.all(
+    entries.slice(Math.max(compacted, 0)).map(async (entry): Promise<Message> => {
+      const timestamp = Date.parse(entry.created_at);
 
-    if (entry.message.role === "compaction") return summaryMessage(joinText(entry.message));
-    if (entry.message.role === "assistant") return assistantFrom(entry.message, timestamp);
-    if (entry.message.role === "tool") return toolResultFrom(entry.message, timestamp);
+      if (entry.message.role === "compaction") return summaryMessage(joinText(entry.message));
+      if (entry.message.role === "assistant") return assistantFrom(entry.message, timestamp);
+      if (entry.message.role === "tool") return toolResultFrom(entry.message, timestamp);
 
-    return userFrom(entry.message, timestamp);
-  });
+      return userFrom(entry.message, timestamp, attachments);
+    }),
+  );
 }
 
 /** A compaction's summary as the message a transcript starts with. */
@@ -188,11 +216,19 @@ export function transcriptText(transcript: readonly Message[], characters: numbe
     : text;
 }
 
-/** The messages among entries taken mid-run, which are the owner's and delegated chats' reports. */
-export function steeredFrom(entries: readonly ChatsEntry[]): UserMessage[] {
-  return entries
-    .filter((entry) => entry.message.role === "user")
-    .map((entry) => userFrom(entry.message, Date.parse(entry.created_at)));
+/**
+ * The messages among entries taken mid-run, which are the owner's and delegated chats' reports,
+ * with their files as `transcriptFrom` gives them.
+ */
+export async function steeredFrom(
+  entries: readonly ChatsEntry[],
+  attachments: Attachments,
+): Promise<UserMessage[]> {
+  return Promise.all(
+    entries
+      .filter((entry) => entry.message.role === "user")
+      .map((entry) => userFrom(entry.message, Date.parse(entry.created_at), attachments)),
+  );
 }
 
 export function toolResultFrom(message: ChatsMessage, timestamp: number): ToolResultMessage {
@@ -206,12 +242,51 @@ export function toolResultFrom(message: ChatsMessage, timestamp: number): ToolRe
   };
 }
 
-function userFrom(message: ChatsMessage, timestamp: number): UserMessage {
+async function userFrom(
+  message: ChatsMessage,
+  timestamp: number,
+  attachments: Attachments,
+): Promise<UserMessage> {
   const text = joinText(message);
-  const content =
+  const said =
     message.from === undefined ? text : `Report from the chat you delegated to:\n\n${text}`;
+  const files = message.parts.filter((part) => part.type === "file");
 
-  return { role: "user", content, timestamp };
+  if (files.length === 0) return { role: "user", content: said, timestamp };
+
+  const given = await Promise.all(files.map((file) => fileContent(file, attachments)));
+
+  return {
+    role: "user",
+    content: said === "" ? given : [{ type: "text", text: said }, ...given],
+    timestamp,
+  };
+}
+
+async function fileContent(
+  file: ChatsPart,
+  attachments: Attachments,
+): Promise<TextContent | ImageContent> {
+  const path = file.path ?? "";
+  const named = `${path} (${file.mime ?? "of unknown type"}, ${file.size ?? 0} bytes)`;
+
+  if (!IMAGE_TYPES.has(file.mime ?? "")) {
+    return { type: "text", text: `Attached file: ${named}` };
+  }
+
+  try {
+    const read = await attachments.attachment(path);
+
+    if (IMAGE_TYPES.has(read.mime)) {
+      return { type: "image", data: read.base64, mimeType: read.mime };
+    }
+
+    return { type: "text", text: `Attached file: ${path} (${read.mime}, no longer an image)` };
+  } catch (error) {
+    if (!(error instanceof ServerError) || !UNREADABLE.has(error.code)) throw error;
+
+    return { type: "text", text: `Attached file ${named} can no longer be read: ${error.message}` };
+  }
 }
 
 function assistantFrom(message: ChatsMessage, timestamp: number): AssistantMessage {

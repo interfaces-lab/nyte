@@ -2,6 +2,7 @@ import type { SFSymbol } from "expo-symbols";
 import type { SavedHost } from "../computers/connection.ts";
 import type { InboxActions } from "./inbox-actions.ts";
 import type { Inbox } from "./inbox-data.ts";
+import type { InboxShow } from "./inbox-show.ts";
 
 export interface PaletteCommand {
   readonly key: string;
@@ -18,13 +19,13 @@ export function paletteCommands({
   actions,
   host,
   hosts,
-  activeOnly,
+  show,
 }: {
   inbox: Inbox;
   actions: InboxActions;
   host: SavedHost;
   hosts: readonly SavedHost[];
-  activeOnly: boolean;
+  show: InboxShow;
 }): readonly PaletteCommand[] {
   const startable = new Set(
     inbox.folders.kind === "ready" ? inbox.folders.available.map((project) => project.id) : [],
@@ -66,12 +67,22 @@ export function paletteCommands({
     { key: "new", label: "New Agent", icon: "square.and.pencil", run: () => actions.startAgent() },
     ...newAgentIn,
     ...switchHost,
-    {
-      key: "active",
-      label: activeOnly ? "Show All Agents" : "Show Only Active Agents",
-      icon: "eye.fill",
-      run: () => actions.setActiveOnly(!activeOnly),
-    },
+    show === "active"
+      ? { key: "all", label: "Show All Agents", icon: "tray.full", run: () => actions.show("all") }
+      : {
+          key: "active",
+          label: "Show Only Active Agents",
+          icon: "bolt.fill",
+          run: () => actions.show("active"),
+        },
+    show === "archived"
+      ? { key: "all", label: "Show All Agents", icon: "tray.full", run: () => actions.show("all") }
+      : {
+          key: "archived",
+          label: "Show Archived Agents",
+          icon: "archivebox",
+          run: () => actions.show("archived"),
+        },
     {
       key: "scan",
       label: "Scan Pairing Code",

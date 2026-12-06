@@ -5,6 +5,8 @@
 package db
 
 import (
+	"database/sql"
+
 	"github.com/interfaces-lab/nyte/server/id"
 )
 
@@ -53,6 +55,7 @@ type Inbox struct {
 	Delivery string
 	Text     string
 	Source   *id.Chat
+	Files    string
 }
 
 type Question struct {
@@ -88,4 +91,17 @@ type Server struct {
 type Setting struct {
 	Name  string
 	Value string
+}
+
+type Terminal struct {
+	ID        id.Terminal
+	Chat      *id.Chat
+	Folder    string
+	Command   string
+	Columns   int64
+	Rows      int64
+	Pid       int64
+	StartedAt int64
+	Status    string
+	Code      sql.NullInt64
 }

@@ -141,8 +141,8 @@ UPDATE runs SET after = sqlc.arg(after), sequence = sqlc.arg(sequence) WHERE id 
 UPDATE runs SET changes = sqlc.arg(changes), sequence = sqlc.arg(sequence) WHERE id = sqlc.arg(id);
 
 -- name: Enqueue :exec
-INSERT INTO inbox (id, chat, delivery, text, source)
-VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(delivery), sqlc.arg(text), sqlc.narg(source));
+INSERT INTO inbox (id, chat, delivery, text, source, files)
+VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(delivery), sqlc.arg(text), sqlc.narg(source), sqlc.arg(files));
 
 -- name: InsertQuestion :exec
 INSERT INTO questions (id, chat, run, call, text, options)
@@ -235,3 +235,21 @@ SELECT run, CAST(max(number) AS INTEGER) AS number FROM entries WHERE run IN (sq
 
 -- name: Outcomes :many
 SELECT id, CAST(coalesce(body ->> '$.outcome', '') AS TEXT) AS outcome FROM entries WHERE chat = sqlc.arg(chat) AND id IN (sqlc.slice(ids));
+-- name: InsertTerminal :exec
+INSERT INTO terminals (id, chat, folder, command, columns, rows, pid, started_at, status)
+VALUES (sqlc.arg(id), sqlc.narg(chat), sqlc.arg(folder), sqlc.arg(command), sqlc.arg(columns), sqlc.arg(rows), sqlc.arg(pid), sqlc.arg(started_at), 'running');
+
+-- name: ExitTerminal :exec
+UPDATE terminals SET status = 'exited', code = sqlc.arg(code) WHERE id = sqlc.arg(id) AND status = 'running';
+
+-- name: ResizeTerminal :exec
+UPDATE terminals SET columns = sqlc.arg(columns), rows = sqlc.arg(rows) WHERE id = sqlc.arg(id);
+
+-- name: DeleteTerminal :exec
+DELETE FROM terminals WHERE id = sqlc.arg(id) AND status != 'running';
+
+-- name: LoseTerminals :exec
+UPDATE terminals SET status = 'lost' WHERE status = 'running';
+
+-- name: Terminals :many
+SELECT * FROM terminals ORDER BY id;

@@ -121,6 +121,7 @@ func newRoot(e *env) *cobra.Command {
 	root.AddCommand(
 		serverCommand(e),
 		apiCommand(e),
+		forwardCommand(e),
 		&cobra.Command{
 			Use:   "version",
 			Short: "Print the version",

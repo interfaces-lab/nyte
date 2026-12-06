@@ -10,6 +10,7 @@ import { hostUnavailableReason } from "../computers/host-status.ts";
 import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
 import { useSessions } from "../computers/live.ts";
 import { useOpenQuestion } from "../answers/open-question.ts";
+import { useWaitingStart } from "../composer/waiting-starts.tsx";
 import type { AskedQuestion } from "../answers/open-question.ts";
 import { useChatActions } from "./chat-actions.ts";
 import type { ChatActions } from "./chat-actions.ts";
@@ -32,6 +33,14 @@ export interface ActiveChat {
   /** The name of the chat whose agent delegated this one; undefined in a chat the person owns. */
   readonly parent: { readonly id: SessionId; readonly name: string } | undefined;
   readonly chat: ChatView;
+  /**
+   * The chat's start while the host hasn't taken it: `waiting` until the host starts it, or
+   * `refused` with why. Undefined for a chat the host has.
+   */
+  readonly start:
+    | { readonly kind: "waiting" }
+    | { readonly kind: "refused"; readonly message: string }
+    | undefined;
   readonly children: readonly SessionInfo[];
   readonly question: AskedQuestion | undefined;
   readonly host: { readonly status: HostStatus; readonly copy: StatusCopy };
@@ -55,9 +64,15 @@ export function useActiveChat(): ActiveChat {
 export function ChatProvider({ session, children }: { session: SessionId; children: ReactNode }) {
   const host = useHost();
   const [head, setHead] = useState<HeadName>();
-  const chat = useChatView(session, head);
+  const waiting = useWaitingStart(session);
+  const chat = useChatView(session, head, waiting === undefined);
   const view = chat.view;
-  const chatRow = useChatRow(session, view !== undefined && view.execution.kind !== "idle");
+
+  const chatRow = useChatRow(
+    waiting === undefined ? session : undefined,
+    view !== undefined && view.execution.kind !== "idle",
+  );
+
   const row = chatRow.row;
   const parentId = row === undefined || row.side === true ? undefined : (row.parent ?? undefined);
   const parentName = useChatRow(parentId).row?.name;
@@ -89,10 +104,16 @@ export function ChatProvider({ session, children }: { session: SessionId; childr
     head,
     chooseHead: setHead,
     row,
-    title: row === undefined ? "" : sessionTitle(row),
+    title: row === undefined ? (waiting?.preview ?? "") : sessionTitle(row),
     parent:
       parentId === undefined ? undefined : { id: parentId, name: parentName ?? "Parent agent" },
     chat,
+    start:
+      waiting === undefined
+        ? undefined
+        : waiting.refused === undefined
+          ? { kind: "waiting" }
+          : { kind: "refused", message: waiting.refused },
     children: subagents,
     question,
     host: status,

@@ -13,6 +13,7 @@ import {
   saveTranscript,
   touchTranscript,
   transcriptKey,
+  unsentMessage,
 } from "../store/transcripts.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 
@@ -37,12 +38,17 @@ export interface ChatView {
 /**
  * Reads a chat's head from the host and keeps a copy on this iPhone. It saves the host's view when
  * a run ends, when the screen loses focus and when the app leaves the foreground, never per
- * streamed token, and reads the copy only while the host's view is missing.
+ * streamed token, and reads the copy only while the host's view is missing. A chat the host hasn't
+ * started yet isn't `following` the host: it shows the copy New Agent saved until the start lands.
  */
-export function useChatView(session: SessionId, head: HeadName | undefined): ChatView {
+export function useChatView(
+  session: SessionId,
+  head: HeadName | undefined,
+  following = true,
+): ChatView {
   const { client, store } = useHost();
   const name = head ?? MAIN_HEAD;
-  const read = useChatRead(client, session, name);
+  const read = useChatRead(client, following ? session : undefined, name);
   const live = read !== undefined && "view" in read ? read : undefined;
   const text = useMMKVString(transcriptKey(session, name), store.data)[0];
   const saved = live === undefined ? decodeTranscript(text) : undefined;
@@ -73,17 +79,12 @@ export function useChatView(session: SessionId, head: HeadName | undefined): Cha
     stopping: live !== undefined && live.stopping !== "no",
     loadError: read !== undefined && "error" in read ? read.error : undefined,
     queue(id, content, delivery) {
-      queueInTranscript(store.records, session, name, {
-        id: asId<"message">(id),
-        turn: asId<"turn">(`pending:${id}`),
-        at: Date.now(),
-        kind: "user",
-        content,
-        source: { kind: "user" },
-        delivery: delivery ?? "steer",
-        status: { kind: "unsent", attempts: 0, retrying: null },
-        siblings: { index: 0, count: 1, ids: [] },
-      });
+      queueInTranscript(
+        store.records,
+        session,
+        name,
+        unsentMessage({ id, content, at: Date.now(), delivery }),
+      );
     },
   };
 }

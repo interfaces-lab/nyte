@@ -26,6 +26,8 @@ export interface ChatActions {
   readonly sendNow: (row: UserRow) => void;
   readonly withdraw: (row: UserRow) => void;
   readonly rename: () => void;
+  /** Opens the model sheet for this head, where its model and thinking level are set. */
+  readonly chooseModel: () => void;
   readonly togglePin: () => void;
   readonly remove: () => void;
   readonly answer: (
@@ -118,6 +120,11 @@ export function useChatActions({
           "plain-text",
           row?.name ?? "",
         );
+      }),
+    chooseModel: () =>
+      whileReachable("Can't change the model", () => {
+        Keyboard.dismiss();
+        router.push({ pathname: "/model", params: { session, head: head ?? MAIN_HEAD } });
       }),
     togglePin: () => {
       const title = pinned ? "Couldn't unpin" : "Couldn't pin";

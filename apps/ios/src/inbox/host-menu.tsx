@@ -113,6 +113,9 @@ export function HostMenu({
             />
             <Button label="Add Host by Address" systemImage="plus" onPress={actions.addHost} />
           </Section>
+          <Section>
+            <Button label="Settings" systemImage="gearshape" onPress={actions.openSettings} />
+          </Section>
         </Menu>
       </Host>
     </html.div>

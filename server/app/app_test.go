@@ -32,6 +32,8 @@ func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
 		{"accounts.select", "owner", false},
 		{"blobs.read", "engine", false},
 		{"blobs.write", "engine", false},
+		{"catalog.read", "owner", false},
+		{"catalog.watch", "owner", true},
 		{"chats.create", "owner", false},
 		{"chats.edit", "owner", false},
 		{"chats.entry", "owner", false},
@@ -46,6 +48,7 @@ func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
 		{"chats.watch_list", "owner", true},
 		{"chats.watch_work", "owner", true},
 		{"chats.work", "owner", false},
+		{"commands.run", "owner", false},
 		{"documents.change", "owner", false},
 		{"documents.open", "owner", true},
 		{"documents.read", "owner", false},
@@ -91,9 +94,13 @@ func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
 		{"models.set_default", "owner", false},
 		{"models.set_listing", "owner", false},
 		{"models.watch", "owner", true},
+		{"ports.forward", "owner", false},
+		{"ports.list", "owner", false},
+		{"ports.watch", "owner", true},
 		{"questions.answer", "owner", false},
 		{"runs.append", "engine", false},
 		{"runs.ask", "engine", false},
+		{"runs.attachment", "engine", false},
 		{"runs.claim", "engine", true},
 		{"runs.compact", "engine", false},
 		{"runs.finish", "engine", false},
@@ -119,6 +126,7 @@ func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
 		{"terminals.write", "owner", false},
 		{"tools.call", "engine", false},
 		{"tools.list", "engine", false},
+		{"workspace.trust", "owner", false},
 	}
 
 	var got []method

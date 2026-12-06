@@ -2,6 +2,7 @@ import { randomUUIDv7 } from "node:crypto";
 import { Type } from "typebox";
 import type { Models } from "@nyte-ai/ai";
 import type { Tool } from "@nyte-ai/ai/types";
+import type { ResourcesSection } from "@nyte-ai/sdk/server";
 import { runLoop } from "./loop.ts";
 import type { Engine } from "./manager.ts";
 import {
@@ -21,7 +22,10 @@ export interface ModelEngineOptions {
   readonly onRunEnd?: () => void;
   /** Resolves once the catalog is loaded. Every run waits for it. */
   readonly ready?: () => Promise<unknown>;
-  /** The system prompt. Without it, the one sentence the old server used, and the chat's folder. */
+  /**
+   * The system prompt. Without it, the base sentence and the workspace root are merged with the
+   * claim's instructions by order, each in a tag of its order and ID, as the old server wrote them.
+   */
   readonly instructions?: (turn: Turn) => string;
 }
 
@@ -62,7 +66,7 @@ export function modelEngine(options: ModelEngineOptions): Engine {
 
       try {
         await runLoop(
-          transcriptFrom(turn.history),
+          await transcriptFrom(turn.history, turn),
           {
             respond: (transcript, aborting) =>
               models.streamSimple(
@@ -97,7 +101,7 @@ export function modelEngine(options: ModelEngineOptions): Engine {
             },
 
             async takeSteered() {
-              return steeredFrom(await turn.take());
+              return steeredFrom(await turn.take(), turn);
             },
 
             async compact(transcript, aborting) {
@@ -155,10 +159,36 @@ Write:
 Write plain text. Do not address the user, and do not call any tool.`;
 
 function defaultInstructions(turn: Turn): string {
-  const base = "You are a coding agent running inside Nyte, working in the user's workspace.";
+  const { sections = [], system, append } = turn.instructions ?? {};
   const folder = turn.chat.folder;
 
-  return folder === undefined
-    ? base
-    : `${base}\n\nThe workspace root is ${folder}. Tool paths are relative to it.`;
+  const own: ResourcesSection[] = [
+    {
+      id: "system-prompt",
+      order: 0,
+      text: "You are a coding agent running inside Nyte, working in the user's workspace.",
+    },
+    ...(folder === undefined
+      ? []
+      : [
+          {
+            id: "cwd",
+            order: 100,
+            text: `The workspace root is ${folder}. Tool paths are relative to it.`,
+          },
+        ]),
+  ];
+
+  const body =
+    system ??
+    [...own, ...sections]
+      .toSorted((left, right) => left.order - right.order || left.id.localeCompare(right.id))
+      .map((section) => {
+        const tag = `${String(section.order).padStart(4, "0")}-${section.id}`;
+
+        return `<${tag}>\n${section.text}\n</${tag}>`;
+      })
+      .join("\n\n");
+
+  return [body, append ?? ""].filter((part) => part !== "").join("\n\n");
 }

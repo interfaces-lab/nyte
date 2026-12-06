@@ -24,8 +24,8 @@ replaces the preview. Double-click a file or its tab, or start editing, to keep 
 All three go-to shortcuts open the same box: type `:` for a line or `@` for a symbol. Click
 **Ln, Col** at the bottom right of the editor to go to a line too.
 
-Symbols come from the lines that start declarations: functions, classes, types and variables in
-TypeScript, JavaScript, Python, Go and Rust, and headings in Markdown. The **Outline** under the
+Symbols come from the lines that start declarations, such as functions, classes, types and
+variables, and from headings in Markdown. The **Outline** under the
 tree lists them; click one to go there.
 
 ## The file tree [#tree]
@@ -36,27 +36,21 @@ tree lists them; click one to go there.
 
 Right-click a file or folder for these actions:
 
-| Action               | What it does                                               |
-| -------------------- | ---------------------------------------------------------- |
-| New File, New Folder | Creates it inside the folder; type its name in the tree    |
-| Rename (`F2`)        | Renames in place, a folder with everything in it           |
-| Duplicate            | Copies the file or folder beside itself as `name copy`     |
-| Delete               | Deletes it; see [undo](#undo)                              |
-| Add File to Chat     | Mentions the file in the message you're writing            |
-| Copy Path            | Copies the absolute path, or the path inside the workspace |
-| Reveal in Finder     | Shows it in Finder                                         |
+| Action               | What it does                                            |
+| -------------------- | ------------------------------------------------------- |
+| New File, New Folder | Creates it inside the folder; type its name in the tree |
+| Rename (`F2`)        | Renames in place, a folder with everything in it        |
+| Delete               | Moves it to the Trash, where you can put it back from   |
+| Add File to Chat     | Mentions the file in the message you're writing         |
+| Copy Path            | Copies the absolute path                                |
+| Copy Relative Path   | Copies the path inside the workspace                    |
+| Reveal in Finder     | Shows it in Finder                                      |
 
-A rename, move or duplicate never replaces what's already at the new name. Renaming a folder moves
+A rename or move never replaces what's already at the new name. Renaming a folder moves
 it in one step with everything in it, including files git ignores such as `.env`, links, empty
 folders and file permissions. Open tabs and unsaved edits under it follow it to the new path.
 
 The right-click menu is part of the desktop app; in a browser, rename with `F2`.
-
-### Undo a delete [#undo]
-
-In a git repository, **Delete** shows **Undo** for a few seconds. Nyte keeps what you deleted in the
-repository's git folder until the host restarts, so undo brings back the whole folder, ignored files
-included. Outside a repository Nyte asks first, then deletes for good.
 
 ## Split editors [#split]
 
@@ -90,7 +84,8 @@ the file. Right-click the editor or a tab for **Add File to Chat**.
 
 - **Line Numbers**, **Word Wrap**, **Git Blame**, **Auto Save** and **Format on Save**
 - **Move Side Panel Left** or **Right**, for the tree and search
-- **View Source** or **View Document** for a Markdown file
 - **Discard Changes** to reload the file from disk
+
+For a Markdown file, the toolbar switches between **Document** and **Source**, or press `⇧⌘V`.
 
 Code folding and choosing the indentation or language by hand aren't available yet.

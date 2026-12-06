@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 
 	"github.com/interfaces-lab/nyte/server/id"
@@ -411,6 +412,15 @@ func (q *Queries) DeleteRunQuestions(ctx context.Context, run id.Run) error {
 	return err
 }
 
+const deleteTerminal = `-- name: DeleteTerminal :exec
+DELETE FROM terminals WHERE id = ?1 AND status != 'running'
+`
+
+func (q *Queries) DeleteTerminal(ctx context.Context, argID id.Terminal) error {
+	_, err := q.db.ExecContext(ctx, deleteTerminal, argID)
+	return err
+}
+
 const dequeue = `-- name: Dequeue :execrows
 DELETE FROM inbox WHERE chat = ?1 AND id = ?2
 `
@@ -429,8 +439,8 @@ func (q *Queries) Dequeue(ctx context.Context, arg DequeueParams) (int64, error)
 }
 
 const enqueue = `-- name: Enqueue :exec
-INSERT INTO inbox (id, chat, delivery, text, source)
-VALUES (?1, ?2, ?3, ?4, ?5)
+INSERT INTO inbox (id, chat, delivery, text, source, files)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6)
 `
 
 type EnqueueParams struct {
@@ -439,6 +449,7 @@ type EnqueueParams struct {
 	Delivery string
 	Text     string
 	Source   *id.Chat
+	Files    string
 }
 
 func (q *Queries) Enqueue(ctx context.Context, arg EnqueueParams) error {
@@ -448,6 +459,7 @@ func (q *Queries) Enqueue(ctx context.Context, arg EnqueueParams) error {
 		arg.Delivery,
 		arg.Text,
 		arg.Source,
+		arg.Files,
 	)
 	return err
 }
@@ -549,6 +561,20 @@ func (q *Queries) EntriesByID(ctx context.Context, arg EntriesByIDParams) ([]Ent
 	return items, nil
 }
 
+const exitTerminal = `-- name: ExitTerminal :exec
+UPDATE terminals SET status = 'exited', code = ?1 WHERE id = ?2 AND status = 'running'
+`
+
+type ExitTerminalParams struct {
+	Code sql.NullInt64
+	ID   id.Terminal
+}
+
+func (q *Queries) ExitTerminal(ctx context.Context, arg ExitTerminalParams) error {
+	_, err := q.db.ExecContext(ctx, exitTerminal, arg.Code, arg.ID)
+	return err
+}
+
 const getBlob = `-- name: GetBlob :one
 SELECT value, version FROM blobs WHERE name = ?1
 `
@@ -628,7 +654,7 @@ func (q *Queries) GetSetting(ctx context.Context, name string) (string, error) {
 }
 
 const inbox = `-- name: Inbox :many
-SELECT position, id, chat, delivery, text, source FROM inbox WHERE chat = ?1 ORDER BY position
+SELECT position, id, chat, delivery, text, source, files FROM inbox WHERE chat = ?1 ORDER BY position
 `
 
 func (q *Queries) Inbox(ctx context.Context, chat id.Chat) ([]Inbox, error) {
@@ -647,6 +673,7 @@ func (q *Queries) Inbox(ctx context.Context, chat id.Chat) ([]Inbox, error) {
 			&i.Delivery,
 			&i.Text,
 			&i.Source,
+			&i.Files,
 		); err != nil {
 			return nil, err
 		}
@@ -804,6 +831,36 @@ func (q *Queries) InsertServer(ctx context.Context, argID string) error {
 	return err
 }
 
+const insertTerminal = `-- name: InsertTerminal :exec
+INSERT INTO terminals (id, chat, folder, command, columns, rows, pid, started_at, status)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'running')
+`
+
+type InsertTerminalParams struct {
+	ID        id.Terminal
+	Chat      *id.Chat
+	Folder    string
+	Command   string
+	Columns   int64
+	Rows      int64
+	Pid       int64
+	StartedAt int64
+}
+
+func (q *Queries) InsertTerminal(ctx context.Context, arg InsertTerminalParams) error {
+	_, err := q.db.ExecContext(ctx, insertTerminal,
+		arg.ID,
+		arg.Chat,
+		arg.Folder,
+		arg.Command,
+		arg.Columns,
+		arg.Rows,
+		arg.Pid,
+		arg.StartedAt,
+	)
+	return err
+}
+
 const latestRun = `-- name: LatestRun :one
 SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence FROM runs WHERE chat = ?1 ORDER BY id DESC LIMIT 1
 `
@@ -881,6 +938,15 @@ func (q *Queries) LookupEntry(ctx context.Context, argID id.Entry) (Entry, error
 		&i.Role,
 	)
 	return i, err
+}
+
+const loseTerminals = `-- name: LoseTerminals :exec
+UPDATE terminals SET status = 'lost' WHERE status = 'running'
+`
+
+func (q *Queries) LoseTerminals(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, loseTerminals)
+	return err
 }
 
 const moveHead = `-- name: MoveHead :exec
@@ -1161,6 +1227,21 @@ func (q *Queries) RenameChat(ctx context.Context, arg RenameChatParams) error {
 	return err
 }
 
+const resizeTerminal = `-- name: ResizeTerminal :exec
+UPDATE terminals SET columns = ?1, rows = ?2 WHERE id = ?3
+`
+
+type ResizeTerminalParams struct {
+	Columns int64
+	Rows    int64
+	ID      id.Terminal
+}
+
+func (q *Queries) ResizeTerminal(ctx context.Context, arg ResizeTerminalParams) error {
+	_, err := q.db.ExecContext(ctx, resizeTerminal, arg.Columns, arg.Rows, arg.ID)
+	return err
+}
+
 const rootRows = `-- name: RootRows :many
 SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
 	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
@@ -1435,6 +1516,44 @@ func (q *Queries) SetRunStatus(ctx context.Context, arg SetRunStatusParams) erro
 	return err
 }
 
+const terminals = `-- name: Terminals :many
+SELECT id, chat, folder, command, columns, "rows", pid, started_at, status, code FROM terminals ORDER BY id
+`
+
+func (q *Queries) Terminals(ctx context.Context) ([]Terminal, error) {
+	rows, err := q.db.QueryContext(ctx, terminals)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Terminal
+	for rows.Next() {
+		var i Terminal
+		if err := rows.Scan(
+			&i.ID,
+			&i.Chat,
+			&i.Folder,
+			&i.Command,
+			&i.Columns,
+			&i.Rows,
+			&i.Pid,
+			&i.StartedAt,
+			&i.Status,
+			&i.Code,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const touchChat = `-- name: TouchChat :exec
 UPDATE chats SET sequence = ?1, updated_at = ?2 WHERE id = ?3
 `
@@ -1531,7 +1650,7 @@ func (q *Queries) UserOutline(ctx context.Context, chat id.Chat) ([]UserOutlineR
 }
 
 const waiting = `-- name: Waiting :one
-SELECT position, id, chat, delivery, text, source FROM inbox WHERE id = ?1
+SELECT position, id, chat, delivery, text, source, files FROM inbox WHERE id = ?1
 `
 
 func (q *Queries) Waiting(ctx context.Context, argID id.Entry) (Inbox, error) {
@@ -1544,6 +1663,7 @@ func (q *Queries) Waiting(ctx context.Context, argID id.Entry) (Inbox, error) {
 		&i.Delivery,
 		&i.Text,
 		&i.Source,
+		&i.Files,
 	)
 	return i, err
 }

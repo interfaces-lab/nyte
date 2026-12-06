@@ -81,7 +81,7 @@ func TestAFileThisServerCantReadIsRefused(t *testing.T) {
 		says    string
 	}{
 		{name: "another application's database", pragmas: "PRAGMA user_version = 1; PRAGMA application_id = 7", says: "wasn't created by this Nyte server"},
-		{name: "a schema newer than this server", pragmas: "PRAGMA user_version = 99; PRAGMA application_id = 1314477117", says: "newer than this nyte server reads"},
+		{name: "a schema newer than this server", pragmas: "PRAGMA user_version = 99; PRAGMA application_id = 1314477119", says: "newer than this nyte server reads"},
 	}
 
 	for _, c := range cases {

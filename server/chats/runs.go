@@ -10,6 +10,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/resources"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
@@ -69,6 +70,10 @@ type claimed struct {
 	// or the server's default for what the chat leaves out.
 	Model    *store.Model   `json:"model,omitzero"`
 	Thinking store.Thinking `json:"thinking,omitzero"`
+
+	// Instructions are what the chat's folder adds to the system prompt,
+	// read when the run is claimed.
+	Instructions resources.Instructions `json:"instructions,omitzero"`
 }
 
 type claimResult struct {
@@ -228,6 +233,12 @@ func (c *Chats) claimRun(ctx context.Context, engine api.Engine, p claimParams, 
 	if taken.Run.Before != "" {
 		if beforeErr := c.store.Write(ctx, func(tx *store.Tx) error { return store.SetRunBefore(ctx, tx, taken.Run, taken.Run.Before) }); beforeErr != nil {
 			return claimResult{}, c.dropped(ctx, taken.Run.ID, beforeErr)
+		}
+	}
+
+	if c.resources != nil {
+		if taken.Instructions, err = c.resources.Instructions(ctx, work.folder); err != nil {
+			return claimResult{}, c.dropped(ctx, taken.Run.ID, err)
 		}
 	}
 

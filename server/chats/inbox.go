@@ -132,7 +132,7 @@ func startRun(ctx context.Context, tx *store.Tx, chat id.Chat, parent *id.Entry,
 // from parent, and moves the chat's head to the last.
 func land(ctx context.Context, tx *store.Tx, chat id.Chat, parent *id.Entry, run id.Run, messages []store.Item) (id.Entry, error) {
 	for _, message := range messages {
-		landing := textMessage(RoleUser, message.Text)
+		landing := userMessage(message.Text, message.Files)
 		landing.From = message.From
 
 		node, err := store.Append(ctx, tx, chat, message.ID, parent, run, landing, "")

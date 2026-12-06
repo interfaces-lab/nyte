@@ -5,7 +5,7 @@ description: Nyte runs on your Mac as a desktop app, or in a terminal on macOS a
 
 import { PlatformIcon } from "~/components/mdx/install";
 
-Both run the agent on your machine and keep each session in a local SQLite database.
+Both talk to the Nyte server on your machine, which keeps every chat in a local SQLite database.
 
 ## <PlatformIcon name="IconFinderFace" /> macOS [#macos]
 
@@ -15,8 +15,6 @@ Both run the agent on your machine and keep each session in a local SQLite datab
   Open the disk image and drag Nyte to Applications. Older versions are on the [releases
   page](https://github.com/interfaces-lab/nyte/releases).
 </small>
-
-The desktop app includes its own host, so there is nothing else to install.
 
 ## <PlatformIcon name="IconConsole" /> Terminal [#terminal]
 
@@ -29,47 +27,31 @@ curl -fsSL https://nyte.sh/install | sh
 
 <small>
   Add `-s -- --version 0.2.0` after `sh` for a specific release, or `-s -- --no-modify-path` to
-  leave your shell files alone. With npm, run `npx nyte-ai` or `npm install --global nyte-ai`.
+  leave your shell files alone.
 </small>
 
-Sign in, then start a session:
+Start the server, then open a chat:
 
 ```sh
-nyte login
+nyte server start
 nyte
 ```
 
-`nyte` uses the same host as the desktop app, so the same chats show in both. Without the app, the
-first `nyte` starts the host in the background, and it keeps running after you quit. A host that's
-already running doesn't see an API key you export only in your shell; save it with `nyte login`.
+The server keeps running after you quit. To sign in to a provider, press Ctrl+K and choose **Sign
+in to a provider**. The desktop app and `nyte` use the same server, `~/.nyte/server/nyte.sock`, so
+the same chats show in both.
 
-[Terminal client](/docs/cli) covers commands, flags and settings. For a single answer without the
-interface, such as in a script, see [Print mode](/docs/cli/print-mode).
+[Terminal client](/docs/cli) covers the commands, options and keys, and print mode for a single
+answer in a script.
 
 ## Updates [#updates]
 
-The desktop app and the terminal client update separately, and each follows its own channel:
-**stable** releases, or **nightly** builds of every change on `main`.
-
-The desktop app downloads updates in the background and installs them when you restart. To
+The desktop app follows one of two channels: **stable** releases, or **nightly** builds of every
+change on `main`. It downloads updates in the background and installs them when you restart. To
 change its channel, open **Settings > Developer** and pick an **Update channel**.
 
-In a terminal, `nyte update` installs the newest release on the channel you're on. To switch
-channels:
-
-```sh
-nyte update nightly
-nyte update stable
-```
-
-Switching never installs an older release. Switching to stable installs the newest stable
-release when it's newer than the nightly you have; otherwise `nyte` stays on that nightly and
-installs the first stable release that passes it. Only a version, such as `nyte update 0.2.0`,
-goes back to an older release, and it asks first. To have `nyte` update itself when it starts, turn
-on **Auto-update** in `/settings`.
-
 <small>
-  Both apps keep your sessions in the same database, and a nightly can upgrade it to a format the
-  stable release can't read yet. Stable then refuses to open your sessions until the next stable
-  release, so keep both apps on nightly once either uses it.
+  A nightly can upgrade the database to a format the stable release can't read yet. Stable then
+  refuses to open it until the next stable release, so keep everything on nightly once anything uses
+  it.
 </small>

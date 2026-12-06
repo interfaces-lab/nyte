@@ -12,6 +12,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/store"
 )
 
 const (
@@ -122,11 +123,15 @@ func (t *Terminals) wait(term *terminal) {
 	_ = term.cmd.Wait()
 	_ = term.master.SetReadDeadline(time.Now().Add(drainFor))
 
+	code := term.cmd.ProcessState.ExitCode()
+
 	t.mu.Lock()
-	term.Exit = &Exit{Code: term.cmd.ProcessState.ExitCode()}
+	term.Exit = &Exit{Code: &code}
 	term.Busy = false
 	term.changed = t.advance()
 	t.mu.Unlock()
+
+	_ = t.store.Write(context.Background(), func(tx *store.Tx) error { return store.ExitTerminal(context.Background(), tx, term.ID, code) })
 
 	close(term.exited)
 }

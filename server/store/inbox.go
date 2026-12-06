@@ -29,12 +29,24 @@ func (Delivery) JSONSchema() *jsonschema.Schema {
 
 // Item is a message waiting in a chat's inbox. It keeps its ID when it lands
 // as an entry. From is the chat that sent it when it is a report from a chat
-// an agent started, and absent when the owner sent it.
+// an agent started, and absent when the owner sent it. Files are the files
+// sent with it, which land as its file parts.
 type Item struct {
 	ID       id.Entry `json:"id"`
 	Delivery Delivery `json:"delivery"`
 	Text     string   `json:"text"`
 	From     *id.Chat `json:"from,omitzero"`
+	Files    []File   `json:"files,omitzero"`
+}
+
+// File is a file on the server's host that was sent with a message: its
+// absolute path, its leaf name, its media type and its size in bytes when it
+// was sent.
+type File struct {
+	Path string `json:"path"`
+	Name string `json:"name"`
+	Mime string `json:"mime"`
+	Size int64  `json:"size"`
 }
 
 // Question is something a run is waiting on the owner to answer. Call names
@@ -58,7 +70,12 @@ func Enqueue(ctx context.Context, tx *Tx, chat id.Chat, item Item) error {
 		return err
 	}
 
-	return tx.write.Enqueue(ctx, db.EnqueueParams{ID: item.ID, Chat: chat, Delivery: string(item.Delivery), Text: item.Text, Source: item.From})
+	files, err := json.Marshal(item.Files, json.FormatNilSliceAsNull(true))
+	if err != nil {
+		return err
+	}
+
+	return tx.write.Enqueue(ctx, db.EnqueueParams{ID: item.ID, Chat: chat, Delivery: string(item.Delivery), Text: item.Text, Source: item.From, Files: string(files)})
 }
 
 // Inbox reads the chat's waiting messages in the order they arrived.
@@ -71,7 +88,9 @@ func Inbox(ctx context.Context, from Reader, chat id.Chat) ([]Item, error) {
 	waiting := make([]Item, len(rows))
 
 	for i, row := range rows {
-		waiting[i] = Item{ID: row.ID, Delivery: Delivery(row.Delivery), Text: row.Text, From: row.Source}
+		if waiting[i], err = itemFrom(row); err != nil {
+			return nil, err
+		}
 	}
 
 	return waiting, nil
@@ -89,7 +108,19 @@ func Waiting(ctx context.Context, from Reader, message id.Entry) (Item, id.Chat,
 		return Item{}, id.Chat{}, false, err
 	}
 
-	return Item{ID: row.ID, Delivery: Delivery(row.Delivery), Text: row.Text, From: row.Source}, row.Chat, true, nil
+	item, err := itemFrom(row)
+
+	return item, row.Chat, err == nil, err
+}
+
+func itemFrom(row db.Inbox) (Item, error) {
+	item := Item{ID: row.ID, Delivery: Delivery(row.Delivery), Text: row.Text, From: row.Source}
+
+	if err := json.Unmarshal([]byte(row.Files), &item.Files); err != nil {
+		return item, fmt.Errorf("waiting message %s: %w", row.ID, err)
+	}
+
+	return item, nil
 }
 
 // Dequeue takes a message out of the inbox and reports whether it was there.

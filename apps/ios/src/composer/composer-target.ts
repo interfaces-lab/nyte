@@ -14,6 +14,8 @@ import type { Projects } from "./projects.ts";
 /** New Agent: a chat that starts in the chosen project, with the chosen model and thinking. */
 export interface NewTarget {
   kind: "new";
+  /** How the started chat opens: in New Agent's place when it is a page, over it when it is the Home tab. */
+  opens: "replace" | "push";
   projects: Projects;
   model: ModelRef | undefined;
   thinking: Thinking | undefined;

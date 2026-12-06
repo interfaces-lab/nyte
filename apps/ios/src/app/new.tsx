@@ -1,5 +1,5 @@
 import { NewAgentScreen } from "../composer/new-agent-screen.tsx";
 
 export default function NewAgent() {
-  return <NewAgentScreen />;
+  return <NewAgentScreen place="page" />;
 }

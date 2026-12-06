@@ -8,8 +8,9 @@ import { Row } from "../ui/row.tsx";
 import { runStateTones } from "../ui/run-state.ts";
 import type { RunState } from "../ui/run-state.ts";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
+import { SwipeActions } from "../ui/swipe-actions.tsx";
 import { useSelectedChat } from "../workspace/pane.ts";
-import { textStyles, textTones } from "../ui/theme.ts";
+import { swipeTints, textStyles, textTones } from "../ui/theme.ts";
 import type { SessionActions } from "./session-actions.ts";
 import { formatActivity, rowStatus, sessionState } from "./sessions.ts";
 
@@ -17,7 +18,7 @@ const UNTITLED = "New chat";
 
 const SUBTITLE_GAP = 2;
 
-/** What every Inbox row reads: the time, since when the rows are stale, and the long-press actions. */
+/** What every Inbox row reads: the time, since when the rows are stale, and the swipe and long-press actions. */
 export interface SessionRowScope {
   readonly now: number;
   /** Set while the host isn't live: work last seen running then reads as last seen, not as running. */
@@ -28,8 +29,9 @@ export interface SessionRowScope {
 export const SessionRowContext = createContext<SessionRowScope | undefined>(undefined);
 
 /**
- * One chat in the Inbox. It always opens, live or saved, and long-pressing it offers Pin, Rename and
- * Archive. Beside the chat it opened, in a wide window, it shows as selected.
+ * One chat in the Inbox. It always opens, live or saved. Swiping right pins it and swiping left
+ * archives it, or brings an archived one back; long-pressing it offers the same and Rename. Beside
+ * the chat it opened, in a wide window, it shows as selected.
  */
 export function SessionRow({ session, last }: { session: SessionInfo; last: boolean }) {
   const scope = use(SessionRowContext);
@@ -52,32 +54,51 @@ export function SessionRow({ session, last }: { session: SessionInfo; last: bool
   const titled = session.name !== null && session.name !== "";
   const title = titled ? session.name : UNTITLED;
 
+  const actions = scope.actions;
+
   return (
-    <Row
-      href={`/chat/${session.id}`}
-      menu={sessionMenu(session, scope.actions)}
-      accessibilityLabel={[title, status, detail].filter((part) => part !== undefined).join(", ")}
-      height="tall"
-      separator={!last}
-      selected={selected}
-      leading={<StatusGlyph status={shownState} />}
-      title={
-        <html.span style={[textStyles.rowTitle, !titled && textTones.secondaryLabel, styles.line]}>
-          {title}
-        </html.span>
-      }
-      subtitle={
-        <html.span style={[textStyles.content, textTones.secondaryLabel, styles.subtitle]}>
-          <html.span style={textTones[runStateTones[shownState]]}>{status}</html.span>
-          {detail === undefined ? null : ` \u00B7 ${detail}`}
-        </html.span>
-      }
-      meta={
-        <html.span style={textStyles.meta}>
-          {formatActivity(session.lastActivityAt, scope.now)}
-        </html.span>
-      }
-    />
+    <SwipeActions
+      leading={{
+        label: session.pinned ? "Unpin" : "Pin",
+        icon: session.pinned ? "pin.slash.fill" : "pin.fill",
+        tint: swipeTints.pin,
+        run: () => actions.togglePin(session),
+      }}
+      trailing={{
+        label: session.archived ? "Unarchive" : "Archive",
+        icon: session.archived ? "tray.and.arrow.up.fill" : "archivebox.fill",
+        tint: swipeTints.archive,
+        run: () => actions.toggleArchived(session),
+      }}
+    >
+      <Row
+        href={`/chat/${session.id}`}
+        menu={sessionMenu(session, actions)}
+        accessibilityLabel={[title, status, detail].filter((part) => part !== undefined).join(", ")}
+        height="tall"
+        separator={!last}
+        selected={selected}
+        leading={<StatusGlyph status={shownState} />}
+        title={
+          <html.span
+            style={[textStyles.rowTitle, !titled && textTones.secondaryLabel, styles.line]}
+          >
+            {title}
+          </html.span>
+        }
+        subtitle={
+          <html.span style={[textStyles.content, textTones.secondaryLabel, styles.subtitle]}>
+            <html.span style={textTones[runStateTones[shownState]]}>{status}</html.span>
+            {detail === undefined ? null : ` \u00B7 ${detail}`}
+          </html.span>
+        }
+        meta={
+          <html.span style={textStyles.meta}>
+            {formatActivity(session.lastActivityAt, scope.now)}
+          </html.span>
+        }
+      />
+    </SwipeActions>
   );
 }
 
@@ -94,8 +115,11 @@ function sessionMenu(session: SessionInfo, actions: SessionActions) {
       <Link.MenuAction icon="pencil" onPress={() => actions.rename(session)}>
         Rename…
       </Link.MenuAction>
-      <Link.MenuAction icon="archivebox" onPress={() => actions.archive(session)}>
-        Archive
+      <Link.MenuAction
+        icon={session.archived ? "tray.and.arrow.up" : "archivebox"}
+        onPress={() => actions.toggleArchived(session)}
+      >
+        {session.archived ? "Unarchive" : "Archive"}
       </Link.MenuAction>
     </Link.Menu>
   );

@@ -1,13 +1,11 @@
-import { useRef } from "react";
 import { Keyboard } from "react-native";
-import { router, useNavigation } from "expo-router";
+import { router } from "expo-router";
 import { useMMKVString } from "react-native-mmkv";
 import { css, html } from "react-strict-dom";
 import type { SessionId } from "@nyte-ai/sdk";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { queuedStartCopy } from "../computers/host-status.ts";
 import { useTheme, space, iconSizes, textStyles } from "../ui/theme.ts";
-import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { Loader } from "../ui/loader.tsx";
 import { parseWaitingStarts, WAITING_STARTS_KEY } from "./start-journal.ts";
 import type { WaitingStart } from "./start-journal.ts";
@@ -20,20 +18,22 @@ export function useWaitingStarts(): readonly WaitingStart[] {
   return parseWaitingStarts(text);
 }
 
-/** Opens a chat the host just started, while New Agent is still on screen. */
-export function useOpenStartedChat(): (session: SessionId) => void {
-  const navigation = useNavigation();
-  const mounted = useRef(true);
+/** The start of `session` while the host hasn't started it, or has refused it. */
+export function useWaitingStart(session: SessionId): WaitingStart | undefined {
+  return useWaitingStarts().find((start) => start.session === session);
+}
 
-  useMountEffect(() => () => {
-    mounted.current = false;
-  });
+/**
+ * Opens the chat New Agent just queued, without a transition: in New Agent's place when it is a
+ * page, or over the Home tab. The chat shows the message it saved at once, and follows the host
+ * once the start lands.
+ */
+export function openStartingChat(session: SessionId, opens: "replace" | "push"): void {
+  Keyboard.dismiss();
+  const href = { pathname: "/chat/[id]", params: { id: session, from: "new" } } as const;
 
-  return (session) => {
-    if (!mounted.current || !navigation.isFocused()) return;
-    Keyboard.dismiss();
-    router.replace(`/chat/${session}`);
-  };
+  if (opens === "replace") router.replace(href);
+  else router.push(href);
 }
 
 /** The new chats waiting for the host, each with what it is waiting on. */

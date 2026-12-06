@@ -6,7 +6,8 @@
 // draw a screen with scrollback, and numbers every byte, so a client that
 // comes back asks only for what it missed.
 //
-// A terminal lives as long as the server: Close hangs every one up.
+// A terminal's process lives as long as the server: Close hangs every one
+// up. Its record outlives it, so the next server lists what it lost.
 package terminals
 
 import (
@@ -25,6 +26,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/store"
 )
 
 const (
@@ -45,6 +47,8 @@ const (
 // Terminals is every terminal the server runs, exited ones included until
 // they are removed.
 type Terminals struct {
+	store *store.Store
+
 	mu        sync.Mutex
 	terminals map[id.Terminal]*terminal
 
@@ -62,6 +66,7 @@ type Terminal struct {
 	ID        id.Terminal `json:"id"`
 	Folder    string      `json:"folder"`
 	Command   string      `json:"command,omitzero"`
+	Chat      *id.Chat    `json:"chat,omitzero"`
 	Columns   uint16      `json:"columns"`
 	Rows      uint16      `json:"rows"`
 	PID       int         `json:"pid"`
@@ -70,9 +75,11 @@ type Terminal struct {
 	Exit      *Exit       `json:"exit,omitzero"`
 }
 
-// Exit is how a terminal's process ended. Code is -1 when a signal ended it.
+// Exit is how a terminal's process ended. Code is -1 when a signal ended it,
+// and absent when the server went down while the process ran, so nothing saw
+// it end.
 type Exit struct {
-	Code int `json:"code"`
+	Code *int `json:"code,omitzero"`
 }
 
 // Cursor is a position in the changes to the list.
@@ -91,10 +98,17 @@ type Listed struct {
 	Removed   []id.Terminal `json:"removed"`
 }
 
+type listParams struct {
+	api.Object
+
+	Chat *id.Chat `json:"chat,omitzero"`
+}
+
 type watchParams struct {
 	api.Object
 
-	After *Cursor `json:"after,omitzero"`
+	After *Cursor  `json:"after,omitzero"`
+	Chat  *id.Chat `json:"chat,omitzero"`
 }
 
 type startParams struct {
@@ -103,6 +117,7 @@ type startParams struct {
 	ID      id.Terminal `json:"id"`
 	Folder  string      `json:"folder"`
 	Command string      `json:"command,omitzero"`
+	Chat    *id.Chat    `json:"chat,omitzero"`
 	Columns uint16      `json:"columns"`
 	Rows    uint16      `json:"rows"`
 }
@@ -140,12 +155,41 @@ type written struct {
 type follower struct {
 	seen Cursor
 	held map[id.Terminal]bool
+	chat *id.Chat
 }
 
 // New makes an empty list. Its cursor starts from the clock, so it is ahead
 // of any cursor an earlier run of the server gave out.
-func New() *Terminals {
-	return &Terminals{terminals: map[id.Terminal]*terminal{}, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{})}
+func New(records *store.Store) *Terminals {
+	return &Terminals{store: records, terminals: map[id.Terminal]*terminal{}, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{})}
+}
+
+// Recover lists the terminals an earlier server recorded. One it was still
+// running when it went down is lost: nothing saw its process end.
+func (t *Terminals) Recover(ctx context.Context) error {
+	var recorded []store.Terminal
+
+	err := t.store.Write(ctx, func(tx *store.Tx) (err error) {
+		recorded, err = store.RecoverTerminals(ctx, tx)
+
+		return err
+	})
+	if err != nil {
+		return err
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	for _, record := range recorded {
+		listed := Terminal{ID: record.ID, Folder: record.Folder, Command: record.Command, Chat: record.Chat, Columns: record.Columns, Rows: record.Rows, PID: record.PID, StartedAt: record.StartedAt, Exit: &Exit{Code: record.Code}}
+		exited := make(chan struct{})
+		close(exited)
+
+		t.terminals[record.ID] = &terminal{Terminal: listed, exited: exited, changed: t.cursor, done: true, wrote: make(chan struct{}), viewers: map[*viewer]bool{}, viewed: make(chan struct{})}
+	}
+
+	return nil
 }
 
 // Close hangs up every terminal and waits until each has exited and its
@@ -168,26 +212,26 @@ func (t *Terminals) Methods() []api.Method {
 	const changed = " The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change."
 
 	return []api.Method{
-		api.Define("terminals.list", "List the terminals once: the first event terminals.watch would send without after, as a plain result.", t.list),
-		api.Stream("terminals.watch", "Follow the list of terminals. The call stays open and sends an event whenever a terminal starts, is resized, becomes busy or idle, exits, or is removed. terminals are the terminals that are new or changed since your last event, each whole, and removed the IDs of the ones removed: replace the first by id and drop the second. A terminal has its folder, its command unless it runs the login shell, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. exit is there once the process has ended, with its code, which is -1 when a signal ended it; an exited terminal stays listed, with its output, until it is removed. Without after, or when after isn't the latest cursor, the first event is everything and says snapshot: replace what you hold. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop.", t.watch),
-		api.Define("terminals.start", "Start a terminal of columns by rows in folder, an absolute path. Without command it runs the user's login shell; a command is run by /bin/sh -c and the terminal exits when it does. The environment is the server's, with TERM set to xterm-256color, COLORTERM to truecolor and TERM_PROGRAM to Nyte. The caller makes the ID, and a start with an ID that is already used changes nothing, so it is safe to send again."+changed, t.start),
+		api.Define("terminals.list", "List the terminals once: the first event terminals.watch would send without after, as a plain result. With chat, only that chat's terminals.", t.list),
+		api.Stream("terminals.watch", "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is resized, becomes busy or idle, exits, or is removed. terminals are the terminals that are new or changed since your last event, each whole, and removed the IDs of the ones removed: replace the first by id and drop the second. A terminal has its folder, its command unless it runs the login shell, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server went down while the process ran, so nothing saw it end. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Without after, or when after isn't the latest cursor, the first event is everything and says snapshot: replace what you hold. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop.", t.watch),
+		api.Define("terminals.start", "Start a terminal of columns by rows in folder, an absolute path. Without command it runs the user's login shell; a command is run by /bin/sh -c and the terminal exits when it does. With chat, the terminal belongs to that chat, and terminals.watch with chat lists it; a chat that doesn't exist is not found. The environment is the server's, with TERM set to xterm-256color, COLORTERM to truecolor and TERM_PROGRAM to Nyte. The caller makes the ID, and a start with an ID that is already used changes nothing, so it is safe to send again."+changed, t.start),
 		api.Stream("terminals.attach", "Follow a terminal's output. Offsets count every byte the terminal has printed since it started, and each event's offset is the one after its last byte: pass the last offset you applied as after to get only what follows it. The server keeps the last 2 MiB of output. Without after, or when after is no longer kept, the first event says reset: clear what you hold and draw data from the start; once output has been dropped, that start is the beginning of a line. data is text: output is cut only between whole characters, and bytes that aren't UTF-8 arrive as U+FFFD, while offsets count the bytes printed. An event carries at most 64 KiB. The call ends once the process has exited and all its output has been sent. While every attached call is more than 1 MiB behind, the program waits for them to read, so read promptly; a call that falls behind what is kept gets a reset.", t.attach),
 		api.Define("terminals.read", "Read a terminal's output once: the first event terminals.attach would send for the same params, as a plain result. data is empty when nothing follows after.", t.read),
-		api.Define("terminals.write", "Type into a terminal. data reaches the program as keys typed in the terminal would: a carriage return is Enter, and a control character such as U+0003 is Ctrl+C.", t.write),
-		api.Define("terminals.resize", "Set a terminal's size in columns and rows. The program on it is told, as when a window is resized."+changed, t.resize),
+		api.Define("terminals.write", "Type into a terminal. data reaches the program as keys typed in the terminal would: a carriage return is Enter, and a control character such as U+0003 is Ctrl+C. A terminal that has exited is a conflict.", t.write),
+		api.Define("terminals.resize", "Set a terminal's size in columns and rows. The program on it is told, as when a window is resized. A terminal that has exited is a conflict."+changed, t.resize),
 		api.Define("terminals.stop", "End a terminal's process: its process group is sent SIGHUP, and SIGKILL 2 seconds later if it is still running. The call answers once the process has exited, and the terminal stays listed with its output until it is removed."+changed, t.stop),
 		api.Define("terminals.remove", "Remove a terminal that has exited from the list, with its output. One that is still running is a conflict: stop it first."+changed, t.remove),
 	}
 }
 
-func (t *Terminals) list(_ context.Context, _ api.Owner, _ api.None) (Listed, error) {
-	listed, _, _ := t.next(&follower{})
+func (t *Terminals) list(_ context.Context, _ api.Owner, p listParams) (Listed, error) {
+	listed, _, _ := t.next(&follower{chat: p.Chat})
 
 	return listed, nil
 }
 
 func (t *Terminals) watch(ctx context.Context, _ api.Owner, p watchParams, emit func(Listed) error) (api.None, error) {
-	following := &follower{}
+	following := &follower{chat: p.Chat}
 
 	if p.After != nil {
 		following.seen = *p.After
@@ -223,6 +267,10 @@ func (t *Terminals) next(following *follower) (listed Listed, moved bool, wake <
 	held := make(map[id.Terminal]bool, len(t.terminals))
 
 	for _, term := range t.terminals {
+		if following.chat != nil && (term.Chat == nil || *term.Chat != *following.chat) {
+			continue
+		}
+
 		held[term.ID] = true
 
 		if listed.Snapshot || term.changed > following.seen {
@@ -260,6 +308,19 @@ func (t *Terminals) start(ctx context.Context, _ api.Owner, p startParams) (writ
 		return written{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("folder is %q; give an absolute path", p.Folder)}
 	}
 
+	if p.Chat != nil {
+		err := t.store.Read(ctx, func(from *store.Snapshot) error {
+			if _, found, err := store.GetChat(ctx, from, *p.Chat); err != nil || found {
+				return err
+			}
+
+			return &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("chat %s doesn't exist", *p.Chat)}
+		})
+		if err != nil {
+			return written{}, err
+		}
+	}
+
 	// The lock is held while the process starts, so a start sent twice at
 	// once starts one.
 	t.mu.Lock()
@@ -289,7 +350,7 @@ func (t *Terminals) start(ctx context.Context, _ api.Owner, p startParams) (writ
 	}
 
 	term := &terminal{
-		ID: p.ID, Folder: p.Folder, Command: p.Command, Columns: p.Columns, Rows: p.Rows, PID: cmd.Process.Pid, StartedAt: time.Now().Unix(),
+		ID: p.ID, Folder: p.Folder, Command: p.Command, Chat: p.Chat, Columns: p.Columns, Rows: p.Rows, PID: cmd.Process.Pid, StartedAt: time.Now().Unix(),
 		cmd:     cmd,
 		master:  master,
 		exited:  make(chan struct{}),
@@ -297,6 +358,18 @@ func (t *Terminals) start(ctx context.Context, _ api.Owner, p startParams) (writ
 		viewers: map[*viewer]bool{},
 		viewed:  make(chan struct{}),
 	}
+
+	recorded := store.Terminal{ID: p.ID, Chat: p.Chat, Folder: p.Folder, Command: p.Command, Columns: p.Columns, Rows: p.Rows, PID: term.PID, StartedAt: term.StartedAt}
+
+	if err := t.store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error { return store.InsertTerminal(ctx, tx, recorded) }); err != nil {
+		_ = syscall.Kill(-term.PID, syscall.SIGKILL)
+		_ = master.Close()
+
+		t.running.Go(func() { _ = cmd.Wait() })
+
+		return written{}, err
+	}
+
 	term.settle = time.AfterFunc(settleFor, func() { t.readBusy(term) })
 	term.changed = t.advance()
 	t.terminals[p.ID] = term
@@ -354,7 +427,7 @@ func open(cmd *exec.Cmd, size *pty.Winsize) (*os.File, error) {
 }
 
 func (t *Terminals) write(_ context.Context, _ api.Owner, p writeParams) (api.None, error) {
-	term, err := t.find(p.ID)
+	term, err := t.findRunning(p.ID)
 	if err != nil {
 		return api.None{}, err
 	}
@@ -368,8 +441,8 @@ func (t *Terminals) write(_ context.Context, _ api.Owner, p writeParams) (api.No
 	return api.None{}, nil
 }
 
-func (t *Terminals) resize(_ context.Context, _ api.Owner, p resizeParams) (written, error) {
-	term, err := t.find(p.ID)
+func (t *Terminals) resize(ctx context.Context, _ api.Owner, p resizeParams) (written, error) {
+	term, err := t.findRunning(p.ID)
 	if err != nil {
 		return written{}, err
 	}
@@ -383,6 +456,10 @@ func (t *Terminals) resize(_ context.Context, _ api.Owner, p resizeParams) (writ
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
+	if err := t.store.Write(ctx, func(tx *store.Tx) error { return store.ResizeTerminal(ctx, tx, p.ID, p.Columns, p.Rows) }); err != nil {
+		return written{}, err
+	}
 
 	term.Columns, term.Rows = p.Columns, p.Rows
 	term.changed = t.advance()
@@ -410,7 +487,7 @@ func (t *Terminals) stop(ctx context.Context, _ api.Owner, p idParams) (written,
 	return written{Cursor: t.cursor}, nil
 }
 
-func (t *Terminals) remove(_ context.Context, _ api.Owner, p idParams) (written, error) {
+func (t *Terminals) remove(ctx context.Context, _ api.Owner, p idParams) (written, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -421,6 +498,10 @@ func (t *Terminals) remove(_ context.Context, _ api.Owner, p idParams) (written,
 
 	if term.Exit == nil {
 		return written{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("terminal %s is still running; stop it first", p.ID)}
+	}
+
+	if err := t.store.Write(ctx, func(tx *store.Tx) error { return store.DeleteTerminal(ctx, tx, p.ID) }); err != nil {
+		return written{}, err
 	}
 
 	delete(t.terminals, p.ID)
@@ -435,6 +516,22 @@ func (t *Terminals) find(termID id.Terminal) (*terminal, error) {
 	term, ok := t.terminals[termID]
 	if !ok {
 		return nil, notFound(termID)
+	}
+
+	return term, nil
+}
+
+func (t *Terminals) findRunning(termID id.Terminal) (*terminal, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	term, ok := t.terminals[termID]
+	if !ok {
+		return nil, notFound(termID)
+	}
+
+	if term.Exit != nil {
+		return nil, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("terminal %s has exited", termID)}
 	}
 
 	return term, nil

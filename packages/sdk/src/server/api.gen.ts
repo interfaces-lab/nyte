@@ -11,6 +11,9 @@ export interface ChatsAnswer {
   option?: string;
   text?: string;
 }
+export interface ChatsAttachment {
+  path: string;
+}
 export interface ChatsBranch {
   index: number;
   count: number;
@@ -121,8 +124,11 @@ export interface ChatsPart {
   name?: string;
   input?: ApiJSONObject;
   signature?: string;
+  path?: string;
+  mime?: string;
+  size?: number;
 }
-export type ChatsPartType = "text" | "thinking" | "tool_call";
+export type ChatsPartType = "text" | "thinking" | "tool_call" | "file";
 export interface ChatsReply {
   id: IdEntry;
   text: string;
@@ -299,6 +305,53 @@ export interface ModelsWindow {
   resets_at?: number;
   window_minutes?: number;
 }
+export interface PortsForward {
+  ticket: string;
+  expires: string;
+}
+export interface PortsListening {
+  ports: PortsPort[];
+  complete: boolean;
+}
+export interface PortsPort {
+  port: number;
+  address: string;
+  pid: number;
+  command?: string;
+}
+export interface ResourcesCatalog {
+  trusted: boolean;
+  context_files: ResourcesContextFile[];
+  skills: ResourcesSkill[];
+  commands: ResourcesCommand[];
+}
+export interface ResourcesCommand {
+  name: string;
+  description: string;
+}
+export interface ResourcesContextFile {
+  id: string;
+  name: string;
+  scope: ResourcesScope;
+  path: string;
+}
+export interface ResourcesInstructions {
+  sections: ResourcesSection[];
+  system?: string;
+  append?: string;
+}
+export type ResourcesScope = "user" | "ancestor" | "project";
+export interface ResourcesSection {
+  id: string;
+  order: number;
+  text: string;
+}
+export interface ResourcesSkill {
+  name: string;
+  description: string;
+  scope: ResourcesScope;
+  path: string;
+}
 export interface StoreChangedFile {
   path: string;
   added: number;
@@ -326,11 +379,18 @@ export interface StoreDefault {
   thinking?: StoreThinking;
 }
 export type StoreDelivery = "steer" | "queue";
+export interface StoreFile {
+  path: string;
+  name: string;
+  mime: string;
+  size: number;
+}
 export interface StoreItem {
   id: IdEntry;
   delivery: StoreDelivery;
   text: string;
   from?: IdChat;
+  files?: StoreFile[];
 }
 export interface StoreListing {
   model: StoreModel;
@@ -387,7 +447,7 @@ export interface TailscaleStatus {
   error?: string;
 }
 export interface TerminalsExit {
-  code: number;
+  code?: number;
 }
 export interface TerminalsListed {
   cursor: ApiCursor;
@@ -404,6 +464,7 @@ export interface TerminalsTerminal {
   id: IdTerminal;
   folder: string;
   command?: string;
+  chat?: IdChat;
   columns: number;
   rows: number;
   pid: number;
@@ -602,6 +663,19 @@ export interface Methods {
       version?: string;
     };
   };
+  "catalog.read": {
+    params: {
+      folder?: string;
+    };
+    result: ResourcesCatalog;
+  };
+  "catalog.watch": {
+    params: {
+      folder?: string;
+    };
+    events: ResourcesCatalog;
+    result: {};
+  };
   "chats.create": {
     params: {
       id: IdChat;
@@ -619,7 +693,8 @@ export interface Methods {
       chat: IdChat;
       id: IdEntry;
       entry: IdEntry;
-      text: string;
+      text?: string;
+      files?: ChatsAttachment[];
     };
     result: {
       cursor: StoreSequence;
@@ -660,7 +735,8 @@ export interface Methods {
     params: {
       chat: IdChat;
       id: IdEntry;
-      text: string;
+      text?: string;
+      files?: ChatsAttachment[];
       delivery?: StoreDelivery;
     };
     result: {
@@ -719,6 +795,16 @@ export interface Methods {
       before?: string;
     };
     result: ChatsWorkChange;
+  };
+  "commands.run": {
+    params: {
+      folder?: string;
+      name: string;
+      text?: string;
+    };
+    result: {
+      text: string;
+    };
   };
   "documents.change": {
     params: {
@@ -1124,6 +1210,22 @@ export interface Methods {
     events: ModelsGlance;
     result: {};
   };
+  "ports.forward": {
+    params: {
+      port: number;
+      host?: string;
+    };
+    result: PortsForward;
+  };
+  "ports.list": {
+    params: {};
+    result: PortsListening;
+  };
+  "ports.watch": {
+    params: {};
+    events: PortsListening;
+    result: {};
+  };
   "questions.answer": {
     params: {
       chat: IdChat;
@@ -1155,6 +1257,16 @@ export interface Methods {
     };
     result: ChatsAnswer;
   };
+  "runs.attachment": {
+    params: {
+      run: IdRun;
+      path: string;
+    };
+    result: {
+      base64: string;
+      mime: string;
+    };
+  };
   "runs.claim": {
     params: {
       wait?: boolean;
@@ -1165,6 +1277,7 @@ export interface Methods {
       history: ChatsEntry[];
       model?: StoreModel;
       thinking?: StoreThinking;
+      instructions?: ResourcesInstructions;
     };
     result: {
       run?: StoreRun;
@@ -1273,7 +1386,9 @@ export interface Methods {
     result: {};
   };
   "terminals.list": {
-    params: {};
+    params: {
+      chat?: IdChat;
+    };
     result: TerminalsListed;
   };
   "terminals.read": {
@@ -1306,6 +1421,7 @@ export interface Methods {
       id: IdTerminal;
       folder: string;
       command?: string;
+      chat?: IdChat;
       columns: number;
       rows: number;
     };
@@ -1324,6 +1440,7 @@ export interface Methods {
   "terminals.watch": {
     params: {
       after?: ApiCursor;
+      chat?: IdChat;
     };
     events: TerminalsListed;
     result: {};
@@ -1349,5 +1466,12 @@ export interface Methods {
     result: {
       tools: BrokerTool[];
     };
+  };
+  "workspace.trust": {
+    params: {
+      folder: string;
+      trusted?: boolean;
+    };
+    result: {};
   };
 }

@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { StyleSheet, TextInput, View, useColorScheme, useWindowDimensions } from "react-native";
 import type { TextInputInstance, ViewInstance } from "react-native";
 import Animated, { useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { html, css } from "react-strict-dom";
 import { GlassSurface } from "../ui/glass.tsx";
-import { useTheme, iconSizes, sizes, typeScale, textStyles, textTones } from "../ui/theme.ts";
+import { useTheme, iconSizes, typeScale, textStyles, textTones } from "../ui/theme.ts";
 import { sentImage } from "../media/staged-photos.ts";
 import { AddButton } from "./add-button.tsx";
 import { AttachmentSurface, FlyingPhoto } from "./attachment-surface.tsx";
@@ -21,8 +22,9 @@ const WAVE = { bar: 2, gap: 2 } as const;
 const REMEASURE_NUDGE = 0.01;
 
 /**
- * The composer's one glass capsule: staged photos and files on top, then the + inside the capsule,
- * the field and the trailing slot, which stay on the bottom line as the field grows. A tap on the +
+ * The composer's one glass capsule: staged photos and files on top, then the field across the
+ * capsule, then the controls line: the +, the `options` such as the model, and the trailing slot.
+ * The controls stay on the bottom line as the field grows. A tap on the +
  * opens the attachment surface, a separate glass shape over the capsule and the keyboard, and the
  * capsule itself stays as it is. Around the glass, in window coordinates, sits the overlay the hold
  * tray and the flying photo draw in; while the surface is up, the photo flies in the surface's
@@ -30,9 +32,11 @@ const REMEASURE_NUDGE = 0.01;
  */
 export function ComposerCapsule({
   placeholder,
+  options,
   onPlace,
 }: {
   placeholder: string;
+  options: ReactNode;
   onPlace: (left: number, width: number) => void;
 }) {
   const composer = useComposerContext();
@@ -62,9 +66,10 @@ export function ComposerCapsule({
             onLayout={(event) => body.set(event.nativeEvent.layout.height + CAPSULE.padding * 2)}
           >
             {composer.dictation.recording ? <DictationLine /> : null}
-            <View style={frame.row}>
+            <Field placeholder={placeholder} />
+            <View style={frame.controls}>
               <AddButton />
-              <Field placeholder={placeholder} />
+              <View style={frame.options}>{options}</View>
               <TrailingAction />
             </View>
           </View>
@@ -229,7 +234,7 @@ const frame = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: CAPSULE.gap * 2,
-    paddingStart: sizes.target + CAPSULE.gap,
+    paddingStart: FIELD.inline,
     paddingTop: FIELD.textBlock - CAPSULE.padding,
   },
   waveform: {
@@ -240,14 +245,16 @@ const frame = StyleSheet.create({
     overflow: "hidden",
   },
   waveBar: { width: WAVE.bar, borderRadius: WAVE.bar / 2 },
-  row: { flexDirection: "row", alignItems: "flex-end", gap: CAPSULE.gap },
-  field: {
+  controls: { flexDirection: "row", alignItems: "center", gap: CAPSULE.gap },
+  options: {
     flex: 1,
     minWidth: 0,
-    minHeight: sizes.target,
-    justifyContent: "center",
-    paddingVertical: FIELD.textBlock,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: CAPSULE.gap,
+    overflow: "hidden",
   },
+  field: { paddingTop: FIELD.inline, paddingHorizontal: FIELD.inline },
   input: {
     minWidth: 0,
     fontSize: typeScale.body.fontSize,

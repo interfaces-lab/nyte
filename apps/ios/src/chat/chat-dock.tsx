@@ -16,6 +16,7 @@ import { StatusLine } from "../ui/status-line.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { useActiveChat } from "./active-chat.tsx";
 import { AgentsPill } from "./agents-pill.tsx";
+import { ChatModelChip } from "./chat-model-chip.tsx";
 import { useScrollerContext } from "./message-scroller.tsx";
 import { SubagentBar } from "./subagent-bar.tsx";
 import { runningTerminals, TerminalsPill } from "./terminals-pill.tsx";
@@ -144,6 +145,7 @@ function ChatComposer({ view }: { view: HeadView }) {
         onChooseHead: active.chooseHead,
       }}
       placeholder={composerPlaceholder({ asking: active.question !== undefined, failed })}
+      options={<ChatModelChip view={view} />}
     />
   );
 }

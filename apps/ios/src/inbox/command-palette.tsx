@@ -19,7 +19,7 @@ import type { RunState } from "../ui/run-state.ts";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { sizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
 import type { PaletteCommand } from "./palette-commands.ts";
-import { SearchField } from "./search-field.tsx";
+import { SearchField } from "../ui/search-field.tsx";
 import { sessionState, unsettled } from "./sessions.ts";
 
 const SHOWN_CHATS = 5;
