@@ -64,7 +64,7 @@ function send(chat: IdChat, text: string): Promise<void> {
   return sendTo(rig.server, chat, text);
 }
 
-async function childOf(parent: IdChat): Promise<IdChat> {
+async function readChild(parent: IdChat): Promise<IdChat> {
   const { chats } = await rig.server.call("chats.list", { parent });
   const child = chats[0];
 
@@ -87,7 +87,6 @@ test("a message's lines end as a completed run with their entries", async () => 
 
     live ||= event.live?.items.some((item) => item.kind === "text" && item.text !== "") === true;
 
-    // The first of the assistant's messages is the said line.
     if (event.turns?.some((turn) => turn.work.steps === 1) === true) liveBeforeItsEntry ||= live;
 
     run = ended(event);
@@ -117,7 +116,6 @@ test("a message steered during a step is acted on before the lines left", async 
 
   await send(chat, `run ${command}\nsay last`);
 
-  // The call is on its way once the turn names it as its latest.
   while ((await events.next()).turns?.some((turn) => turn.work.last?.startsWith("$ ")) !== true) {
     continue;
   }
@@ -200,7 +198,7 @@ test("a delegate line hands its lines to another chat and says its report", asyn
     "assistant: Ran `delegate`: inner done",
   ]);
 
-  const child = await childOf(chat);
+  const child = await readChild(chat);
 
   expect(await transcript(rig.server, child)).toEqual([
     "user: say inner work\nsay inner done",
@@ -216,7 +214,6 @@ test("a background line goes on at once and reads the report when it comes", asy
 
   await send(chat, "background say from behind\nsay in front");
 
-  // The report lands as a turn from the child, and is answered by a run that completes.
   while (!reported || [...statuses.values()].some((status) => status !== "completed")) {
     const event = await events.next();
 
@@ -225,7 +222,7 @@ test("a background line goes on at once and reads the report when it comes", asy
   }
 
   const landed = await transcript(rig.server, chat);
-  const child = await childOf(chat);
+  const child = await readChild(chat);
   const report = landed.indexOf(`user from ${child}: from behind`);
 
   expect(landed).toContain("assistant: in front");
