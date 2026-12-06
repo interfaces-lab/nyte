@@ -73,8 +73,8 @@ func (c *corpus) slice(from []string, size int) string {
 
 func (c *corpus) between(lo, hi int) int { return lo + c.rng.IntN(hi-lo+1) }
 
-func (c *corpus) code_(lo, hi int) string  { return c.slice(c.code, c.between(lo, hi)) }
-func (c *corpus) prose_(lo, hi int) string { return c.slice(c.prose, c.between(lo, hi)) }
+func (c *corpus) someCode(lo, hi int) string  { return c.slice(c.code, c.between(lo, hi)) }
+func (c *corpus) someProse(lo, hi int) string { return c.slice(c.prose, c.between(lo, hi)) }
 
 // signature is opaque provider state, as incompressible as the real thing.
 func (c *corpus) signature(lo, hi int) string {
@@ -101,15 +101,15 @@ var tools = []string{"read", "bash", "grep", "edit", "write", "find"}
 // heavyTurn plays one run the way a coding agent does: steps of thinking,
 // some text and tool calls, each call answered, then a final reply.
 func heavyTurn(s *server, c *corpus, chat string, steps int, folder string) {
-	s.send(chat, c.prose_(120, 900), "")
+	s.send(chat, c.someProse(120, 900), "")
 
 	held := s.claim()
 
 	for step := range steps {
-		parts := []params{{"type": "thinking", "text": c.prose_(300, 2500), "signature": c.signature(400, 4000)}}
+		parts := []params{{"type": "thinking", "text": c.someProse(300, 2500), "signature": c.signature(400, 4000)}}
 
 		if c.rng.IntN(3) == 0 {
-			parts = append(parts, params{"type": "text", "text": c.prose_(80, 400)})
+			parts = append(parts, params{"type": "text", "text": c.someProse(80, 400)})
 		}
 
 		calls := c.between(1, 3)
@@ -122,14 +122,14 @@ func heavyTurn(s *server, c *corpus, chat string, steps int, folder string) {
 
 			switch name {
 			case "bash":
-				input = params{"command": "cd " + folder + " && go test ./... -run " + c.code_(10, 40)}
+				input = params{"command": "cd " + folder + " && go test ./... -run " + c.someCode(10, 40)}
 			case "grep":
-				input = params{"pattern": c.code_(6, 30), "path": folder}
+				input = params{"pattern": c.someCode(6, 30), "path": folder}
 			case "edit":
-				input["old_string"] = c.code_(80, 1500)
-				input["new_string"] = c.code_(80, 1800)
+				input["old_string"] = c.someCode(80, 1500)
+				input["new_string"] = c.someCode(80, 1800)
 			case "write":
-				input["content"] = c.code_(1500, 9000)
+				input["content"] = c.someCode(1500, 9000)
 			}
 
 			parts = append(parts, params{"type": "tool_call", "id": fmt.Sprintf("call_%d_%d_%s", step, i, newID("x")[2:14]), "name": name, "input": input})
@@ -146,16 +146,16 @@ func heavyTurn(s *server, c *corpus, chat string, steps int, folder string) {
 
 			switch names[i] {
 			case "read":
-				output = c.code_(1500, 16000)
+				output = c.someCode(1500, 16000)
 			case "bash":
-				output = c.code_(300, 6000)
+				output = c.someCode(300, 6000)
 			case "grep", "find":
-				output = c.code_(200, 3000)
+				output = c.someCode(200, 3000)
 			case "edit", "write":
 				output = "Edited the file."
 				path := p["input"].(params)["path"].(string)
-				old := c.code_(400, 4000)
-				updated := old + c.code_(20, 400)
+				old := c.someCode(400, 4000)
+				updated := old + c.someCode(20, 400)
 				result["edits"] = []params{{"path": path, "old_text": old, "new_text": updated}}
 			}
 
@@ -166,7 +166,7 @@ func heavyTurn(s *server, c *corpus, chat string, steps int, folder string) {
 		_ = appended
 	}
 
-	s.reply(held, c.prose_(600, 3500))
+	s.reply(held, c.someProse(600, 3500))
 	s.finish(held, "")
 }
 
@@ -183,7 +183,7 @@ func TestOpeningTheAppAndAChatStaysSmall(t *testing.T) {
 
 	for range 120 {
 		chat := newID("chat")
-		ask[written](s, owner, "chats.create", params{"id": chat, "title": c.prose_(20, 80), "folder": folder, "model": params{"provider": "openai-codex", "id": "gpt-6.2-astra"}, "thinking": "high"})
+		ask[written](s, owner, "chats.create", params{"id": chat, "title": c.someProse(20, 80), "folder": folder, "model": params{"provider": "openai-codex", "id": "gpt-6.2-astra"}, "thinking": "high"})
 	}
 
 	heavy := newID("chat")
