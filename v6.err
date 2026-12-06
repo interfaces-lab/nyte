@@ -1,0 +1,7 @@
+  Forwarding 127.0.0.1:52338 to port 18770 on the Nyte server's machine
+  Target          localhost:18770
+  Process         83822 python3 -c \x0aimport http.server, socket\x0aclass S(http.server.ThreadingHTTPServer): address_family = socket.AF_INET6\x0aclass H(http.server.BaseHTTPRequestHandler):\x0a    def do_GET(self):\x0a        self.send_response(200); self.send_header("Content-Length","9"); self.end_headers(); self.wfile.write(b"from ::1\n")\x0a    def log_message(self,*a): pass\x0aS(("::1", 18770), H).serve_forever()
+
+  Ctrl+C stops forwarding.
+
+  Stopped forwarding.
