@@ -1,20 +1,22 @@
 import { expect, test } from "bun:test";
-import type { ModelsView } from "@nyte-ai/sdk/server";
+import type { ModelsGlance, ModelsView } from "@nyte-ai/sdk/server";
 import type { Effect } from "../../src/model/effect.ts";
+import type { Msg } from "../../src/model/msg.ts";
 import { deriveScreen } from "../../src/model/screen.ts";
 import type { State } from "../../src/model/state.ts";
 import {
+  answered,
   change,
   CHAT,
   chatEvent,
-  entry,
+  chatRow,
   entryId,
   fresh,
   play,
   RUN,
   run,
-  says,
-  user,
+  step,
+  turn,
 } from "./fixture.ts";
 
 const calls = (effects: readonly Effect[]) =>
@@ -30,7 +32,7 @@ function idle(): State {
         snapshot: true,
         head: 2,
         runs: [run("completed")],
-        entries: [entry(1, user("hi")), entry(2, says("hello"))],
+        turns: [answered(1, "hi", { entry: 2, text: "hello" })],
       }),
     ),
   ).state;
@@ -44,7 +46,7 @@ function running(): State {
         snapshot: true,
         head: 1,
         runs: [run("running")],
-        entries: [entry(1, user("go"))],
+        turns: [turn(1, "go")],
       }),
     ),
   ).state;
@@ -189,15 +191,72 @@ test("editing a message sends it as an edit of that entry, and Esc gives the edi
   });
 });
 
-test("choosing an entry in the branch list continues the chat from it", () => {
-  const { effects } = play(
-    idle(),
-    { kind: "open", dialog: "tree" },
-    { kind: "typed", text: "you" },
-    { kind: "accept" },
-  );
+test("a message the watch sent only the start of is read whole before it goes in the composer", () => {
+  const cut = play(
+    fresh({ created: true }),
+    chatEvent(
+      change(1, {
+        snapshot: true,
+        head: 1,
+        runs: [run("completed")],
+        turns: [turn(1, "the start", { clipped: 9000 })],
+      }),
+    ),
+  ).state;
+  const asked = play(cut, { kind: "edit-last" });
 
-  expect(calls(effects)).toEqual([["chats.move", { chat: CHAT, entry: entryId(1) }]]);
+  expect(asked.state.editing).toBeNull();
+  expect(asked.effects).toEqual([
+    { kind: "read-entry", chat: CHAT, entry: entryId(1), purpose: "edit" },
+  ]);
+
+  const read = play(asked.state, {
+    kind: "entry-read",
+    chat: CHAT,
+    purpose: "edit",
+    entry: {
+      id: entryId(1),
+      number: 1,
+      run: RUN,
+      created_at: "2026-12-05T00:00:00Z",
+      message: { role: "user", parts: [{ type: "text", text: "the start and the rest" }] },
+    },
+  });
+
+  expect(read.state).toMatchObject({ editing: entryId(1), draft: "the start and the rest" });
+});
+
+test("the branch list reads the tree when it opens, and choosing a node continues the chat from it", () => {
+  const opened = play(idle(), { kind: "open", dialog: "tree" });
+
+  expect(opened.effects).toEqual([{ kind: "read-tree", chat: CHAT }]);
+  expect(deriveScreen(opened.state).dialog?.status).toBe("Reading the branches…");
+
+  const read = play(opened.state, {
+    kind: "tree-read",
+    chat: CHAT,
+    tree: {
+      head: entryId(4),
+      nodes: [
+        { id: entryId(1), role: "user", label: "hi", on_path: true },
+        { id: entryId(2), parent: entryId(1), role: "assistant", label: "hello" },
+        { id: entryId(3), parent: entryId(1), role: "assistant", label: "hey", on_path: true },
+        { id: entryId(4), parent: entryId(3), role: "user", label: "and then", on_path: true },
+      ],
+    },
+  }).state;
+  const screen = deriveScreen(read);
+
+  expect(screen.dialog?.kind === "list" ? screen.dialog.items : null).toEqual([
+    { id: entryId(1), label: "● you: hi", tone: "foreground" },
+    { id: entryId(2), label: "  ○ agent: hello", tone: "dim" },
+    { id: entryId(3), label: "  ● agent: hey", tone: "foreground" },
+    { id: entryId(4), label: "  ● you: and then", tone: "accent" },
+  ]);
+  expect(screen.dialog?.kind === "list" ? screen.dialog.selected : null).toBe(3);
+  expect(calls(play(read, { kind: "typed", text: "hello" }, { kind: "accept" }).effects)).toEqual([
+    ["chats.move", { chat: CHAT, entry: entryId(2) }],
+  ]);
 });
 
 test("typing @ lists the folder's files once and Tab puts the path in the message", () => {
@@ -223,11 +282,13 @@ test("a run's changes are loaded between its two snapshots, undone and put back"
       change(1, {
         snapshot: true,
         head: 2,
-        entries: [entry(1, user("edit")), entry(2, says("done"))],
+        turns: [answered(1, "edit", { entry: 2, text: "done" })],
         runs: [
           run("completed", {
             changes: {
               files: [{ path: "/work/a.txt", added: 1, removed: 0 }],
+              added: 1,
+              removed: 0,
               before: "tree-before",
               after: "tree-after",
             },
@@ -297,8 +358,8 @@ test("a run with a change card that hasn't ended can't be reviewed yet", () => {
       change(1, {
         snapshot: true,
         head: 1,
-        entries: [entry(1, user("edit"))],
-        runs: [run("running", { changes: { files: [] } })],
+        turns: [turn(1, "edit")],
+        runs: [run("running", { changes: { files: [], added: 0, removed: 0 } })],
       }),
     ),
   ).state;
@@ -345,6 +406,8 @@ test("git keys stage what isn't staged, unstage what is, and commit through a pr
   expect(deriveScreen(opened).footer.left).toBe("work · main");
 });
 
+const GLANCE: ModelsGlance = { connected: true, default: {}, providers: [] };
+
 const MODELS: ModelsView = {
   connected: true,
   default: {},
@@ -364,11 +427,27 @@ const MODELS: ModelsView = {
   ],
 };
 
+test("the model picker reads the catalog when it opens, and again when the glance changes under it", () => {
+  const opening = play(
+    fresh(),
+    { kind: "models", glance: GLANCE },
+    { kind: "open", dialog: "models" },
+  );
+
+  expect(opening.effects).toEqual([{ kind: "list-models" }]);
+  expect(deriveScreen(opening.state).dialog?.status).toBe("Reading the models…");
+  expect(play(opening.state, { kind: "models", glance: GLANCE }).effects).toEqual([
+    { kind: "list-models" },
+  ]);
+  expect(play(fresh(), { kind: "models", glance: GLANCE }).effects).toEqual([]);
+});
+
 test("the model picker leaves hidden models out, and a pick applies to the chat not yet created", () => {
   const opened = play(
     fresh(),
-    { kind: "models", view: MODELS },
+    { kind: "models", glance: GLANCE },
     { kind: "open", dialog: "models" },
+    { kind: "models-listed", catalog: MODELS },
   ).state;
   const screen = deriveScreen(opened);
 
@@ -378,8 +457,14 @@ test("the model picker leaves hidden models out, and a pick applies to the chat 
   expect(calls(play(opened, { kind: "key", key: "^d" }).effects)).toEqual([
     ["models.set_default", { model: { provider: "acme", id: "big" } }],
   ]);
-  expect(calls(play(opened, { kind: "key", key: "^s" }).effects)).toEqual([
-    ["models.set_listing", { model: { provider: "acme", id: "big" }, starred: true }],
+  expect(play(opened, { kind: "key", key: "^s" }).effects).toEqual([
+    {
+      kind: "call",
+      method: "models.set_listing",
+      params: { model: { provider: "acme", id: "big" }, starred: true },
+      done: null,
+      next: { kind: "list-models" },
+    },
   ]);
 
   const picked = play(opened, { kind: "accept" }).state;
@@ -391,8 +476,8 @@ test("the model picker leaves hidden models out, and a pick applies to the chat 
 test("a sign-in follows the provider's steps: paste is answered, done closes, Esc cancels", () => {
   const menu = play(
     fresh(),
-    { kind: "models", view: MODELS },
     { kind: "open", dialog: "accounts" },
+    { kind: "models-listed", catalog: MODELS },
     { kind: "accept" },
   );
   const started = play(menu.state, { kind: "accept" });
@@ -447,21 +532,6 @@ test("a sign-in page opens by itself only when the browser is on the server's ma
   ]);
 });
 
-function row(id: string, updated: string, parent?: true) {
-  return {
-    chat: {
-      id: `chat_${id}` as const,
-      title: id,
-      held: false,
-      created_at: updated,
-      updated_at: updated,
-      ...(parent ? { parent: { chat: CHAT, run: RUN, call: "c" } } : {}),
-    },
-    waiting: 0,
-    asking: 0,
-  };
-}
-
 test("--resume opens the newest chat that isn't a delegated one, once the list arrives", () => {
   const { state, effects } = play(fresh({ resumeLatest: true }), {
     kind: "chats-event",
@@ -469,9 +539,9 @@ test("--resume opens the newest chat that isn't a delegated one, once the list a
       cursor: "1",
       snapshot: true,
       chats: [
-        row("older", "2026-01-01"),
-        row("child", "2026-03-01", true),
-        row("newer", "2026-02-01"),
+        chatRow("older", "9"),
+        chatRow("child", "30", { parent: CHAT }),
+        chatRow("newer", "12"),
       ],
     },
   });
@@ -480,11 +550,163 @@ test("--resume opens the newest chat that isn't a delegated one, once the list a
   expect(effects).toEqual([{ kind: "follow", chat: "chat_newer" }]);
 });
 
+test("the chat list merges changed rows by ID, newest sequence first, and pages older chats", () => {
+  const listed = play(fresh(), {
+    kind: "chats-event",
+    event: {
+      cursor: "1",
+      snapshot: true,
+      more: true,
+      chats: [chatRow("b", "10"), chatRow("a", "9", { status: "running", waiting: 2 })],
+    },
+  }).state;
+  const changed = play(listed, {
+    kind: "chats-event",
+    event: { cursor: "2", chats: [chatRow("a", "11", { asking: 1 })] },
+  }).state;
+
+  expect(changed.chats.map((row) => row.id)).toEqual(["chat_a", "chat_b"]);
+  expect(changed.chatsMore).toBe(true);
+
+  const opened = play(changed, { kind: "open", dialog: "chats" }).state;
+  const screen = deriveScreen(opened);
+
+  expect(screen.dialog?.kind === "list" ? screen.dialog.items : null).toEqual([
+    { id: "chat_a", label: "a", detail: "asking", tone: "warning" },
+    { id: "chat_b", label: "b", detail: "", tone: "foreground" },
+    { id: "older", label: "Load older chats", tone: "dim" },
+  ]);
+
+  const older = play(opened, { kind: "move", by: -1 }, { kind: "accept" });
+
+  expect(older.effects).toEqual([
+    { kind: "load-chats", before: { sequence: "10", chat: "chat_b" } },
+  ]);
+
+  const paged = play(older.state, {
+    kind: "chats-listed",
+    page: { chats: [chatRow("b", "10"), chatRow("old", "8")] },
+  }).state;
+
+  expect(paged.chats.map((row) => row.id)).toEqual(["chat_a", "chat_b", "chat_old"]);
+  expect(paged.chatsMore).toBe(false);
+  expect(
+    play(paged, {
+      kind: "chats-event",
+      event: { cursor: "3", snapshot: true, chats: [chatRow("z", "100")] },
+    }).state.chats.map((row) => row.id),
+  ).toEqual(["chat_z"]);
+});
+
+test("opening the work reads every turn's and follows the latest; closing stops following", () => {
+  const two = play(
+    fresh({ created: true }),
+    chatEvent(
+      change(1, {
+        snapshot: true,
+        head: 3,
+        runs: [run("running")],
+        turns: [answered(1, "one", { entry: 2, text: "ok" }), turn(3, "two")],
+      }),
+    ),
+  ).state;
+  const generation = two.chat.view?.generation ?? 0;
+  const opened = play(two, { kind: "toggle-tools" });
+
+  expect(opened.effects).toEqual([
+    { kind: "load-work", chat: CHAT, turn: entryId(1), generation },
+    { kind: "watch-work", chat: CHAT, turn: entryId(3), generation },
+  ]);
+
+  const work: Extract<Msg, { readonly kind: "work-event" }> = {
+    kind: "work-event",
+    chat: CHAT,
+    generation,
+    turn: entryId(3),
+    event: {
+      cursor: "1",
+      snapshot: true,
+      steps: [step("call:c", 4, { kind: "tool", name: "shell" })],
+    },
+  };
+  const read = play(opened.state, work).state;
+
+  expect(read.chat.view?.work.get(entryId(3))?.steps).toHaveLength(1);
+  expect(play(opened.state, { ...work, generation: generation - 1 }).state).toBe(opened.state);
+
+  const closed = play(read, { kind: "toggle-tools" });
+
+  expect(closed.effects).toEqual([{ kind: "watch-work", chat: CHAT, turn: null, generation }]);
+  expect(closed.state.chat.view?.work.size).toBe(0);
+  expect(play(closed.state, work).state).toBe(closed.state);
+});
+
+test("with the work open, a new latest turn moves the watch and reads the last of the one before", () => {
+  const opened = play(running(), { kind: "toggle-tools" }).state;
+  const generation = opened.chat.view?.generation ?? 0;
+  const steered = play(opened, chatEvent(change(2, { head: 2, turns: [turn(2, "and lint")] })));
+
+  expect(steered.effects).toEqual([
+    { kind: "load-work", chat: CHAT, turn: entryId(1), generation },
+    { kind: "watch-work", chat: CHAT, turn: entryId(2), generation },
+  ]);
+
+  const again = play(
+    steered.state,
+    chatEvent(change(3, { snapshot: true, head: 2, turns: [turn(2, "and lint")] })),
+  );
+
+  expect(again.effects).toEqual([
+    { kind: "watch-work", chat: CHAT, turn: entryId(2), generation: generation + 1 },
+  ]);
+});
+
+test("ctrl+home reads the turns before the oldest held, and a page for an older view is dropped", () => {
+  const paged = play(
+    fresh({ created: true }),
+    chatEvent(
+      change(1, {
+        snapshot: true,
+        head: 5,
+        runs: [run("completed")],
+        turns: [turn(5, "latest")],
+        earlier: entryId(5),
+      }),
+    ),
+  ).state;
+  const generation = paged.chat.view?.generation ?? 0;
+
+  expect(play(paged, { kind: "read-earlier" }).effects).toEqual([
+    { kind: "load-turns", chat: CHAT, before: entryId(5), generation },
+  ]);
+  expect(play(idle(), { kind: "read-earlier" }).effects).toEqual([]);
+
+  const page: Extract<Msg, { readonly kind: "turns-loaded" }> = {
+    kind: "turns-loaded",
+    chat: CHAT,
+    generation,
+    before: entryId(5),
+    page: { turns: [turn(1, "first")], runs: [] },
+  };
+
+  expect(play(paged, page).state.chat.view?.turns.map((held) => held.text)).toEqual([
+    "first",
+    "latest",
+  ]);
+  expect(play(paged, { ...page, generation: generation + 1 }).state).toBe(paged);
+});
+
 test("a run that ends while the terminal is unfocused notifies and reads as done until a key is pressed", () => {
   const away = play(running(), { kind: "focus", focused: false }).state;
   const ended = play(
     away,
-    chatEvent(change(2, { head: 2, entries: [entry(2, says("done"))], runs: [run("completed")] })),
+    chatEvent(
+      change(2, {
+        head: 2,
+        turns: [answered(1, "go", { entry: 2, text: "done" })],
+        runs: [run("completed")],
+      }),
+    ),
   );
 
   expect(ended.effects).toEqual([{ kind: "notify", title: "Fix the build", body: "Finished" }]);
@@ -508,4 +730,31 @@ test("the status the terminal is told follows the run, and resume names the chat
   ).state;
 
   expect(deriveScreen(failed).program).toMatchObject({ state: "error", msg: "No model." });
+});
+
+test("an account change reads the catalog again, since the glance no longer carries accounts", () => {
+  const MODELS_WITH_ACCOUNT: ModelsView = {
+    ...MODELS,
+    providers: MODELS.providers.map((provider) => ({
+      ...provider,
+      accounts: [{ id: "work", label: "Work", method: "api_key" }],
+    })),
+  };
+  const provider = play(
+    fresh(),
+    { kind: "open", dialog: "accounts" },
+    { kind: "models-listed", catalog: MODELS_WITH_ACCOUNT },
+    { kind: "accept" },
+    { kind: "move", by: 1 },
+  ).state;
+
+  expect(play(provider, { kind: "accept" }).effects).toEqual([
+    {
+      kind: "call",
+      method: "accounts.select",
+      params: { provider: "acme", account: "work" },
+      done: "Switched account.",
+      next: { kind: "list-models" },
+    },
+  ]);
 });

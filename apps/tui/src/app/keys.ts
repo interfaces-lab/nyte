@@ -87,6 +87,7 @@ export function installKeys(renderer: CliRenderer, keymap: AppKeymap, store: Sto
         pageup: { kind: "scroll", to: "page-up" },
         pagedown: { kind: "scroll", to: "page-down" },
         "ctrl+end": { kind: "scroll", to: "latest" },
+        "ctrl+home": { kind: "read-earlier" },
       },
     },
   ];

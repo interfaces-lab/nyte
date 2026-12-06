@@ -4,6 +4,7 @@ import {
   dialogItems,
   lastReply,
   listDialog,
+  OLDER_CHATS,
   readModelKey,
   readThinking,
 } from "./dialogs.ts";
@@ -20,13 +21,17 @@ import {
   HELP,
   interrupt,
   mentionPaths,
+  readEarlier,
   stay,
+  toggleWork,
 } from "./steps.ts";
 import type { List, Step } from "./steps.ts";
 
 function prompt(state: State, purpose: PromptPurpose, value = ""): Step {
   return stay({ ...state, dialog: { kind: "prompt", purpose, value, back: state.dialog } });
 }
+
+const LIST_MODELS: Effect = { kind: "list-models" };
 
 export function open(state: State, name: DialogName): Step {
   const show = (dialog: Dialog, ...effects: Effect[]): Step =>
@@ -36,19 +41,23 @@ export function open(state: State, name: DialogName): Step {
     case "commands":
     case "chats":
     case "messages":
+      return show(listDialog({ kind: name }, true));
     case "models":
-      return show(listDialog({ kind: name }, true));
     case "accounts":
-      return show(listDialog({ kind: name }, true));
+      return stay(
+        { ...state, dialog: listDialog({ kind: name }, true), mention: null, catalog: null },
+        LIST_MODELS,
+      );
     case "thinking":
-      return show(listDialog({ kind: name }, false));
-    case "tree": {
-      const dialog = listDialog({ kind: "tree" }, true);
-      const head = state.chat.view?.info.head;
-      const selected = dialogItems(state, dialog).findIndex((item) => item.id === head);
-
-      return show({ ...dialog, selected: Math.max(0, selected) });
-    }
+      return stay(
+        { ...state, dialog: listDialog({ kind: name }, false), mention: null, catalog: null },
+        LIST_MODELS,
+      );
+    case "tree":
+      return show(listDialog({ kind: "tree", tree: null }, true), {
+        kind: "read-tree",
+        chat: state.chat.id,
+      });
 
     case "inbox":
       return show(listDialog({ kind: "inbox" }, false));
@@ -269,11 +278,12 @@ function acceptPrompt(state: State, dialog: Extract<Dialog, { readonly kind: "pr
     case "account-label":
       return stay(
         back,
-        call("accounts.rename", {
-          provider: purpose.provider,
-          account: purpose.account,
-          label: value,
-        }),
+        call(
+          "accounts.rename",
+          { provider: purpose.provider, account: purpose.account, label: value },
+          null,
+          LIST_MODELS,
+        ),
       );
     default: {
       const _exhaustive: never = purpose;
@@ -291,20 +301,7 @@ function acceptItem(state: State, dialog: List, id: string): Step {
     case "commands":
       return runCommand(closed, id);
     case "chats":
-      return id === state.chat.id
-        ? stay(closed, FOCUS)
-        : stay(
-            {
-              ...emptied(closed),
-              editing: null,
-              sending: [],
-              unseen: null,
-              chat: { id, created: true, view: null },
-            },
-            CLEAR,
-            { kind: "follow", chat: id },
-            FOCUS,
-          );
+      return chosenChat(state, closed, id);
     case "models": {
       const model = readModelKey(id);
 
@@ -374,6 +371,42 @@ function acceptItem(state: State, dialog: List, id: string): Step {
   }
 }
 
+function chosenChat(state: State, closed: State, id: string): Step {
+  if (id === OLDER_CHATS) {
+    const last = state.chats.findLast((row) => row.parent === undefined);
+
+    return last === undefined
+      ? stay(state)
+      : stay(state, { kind: "load-chats", before: { sequence: last.sequence, chat: last.id } });
+  }
+
+  if (id === state.chat.id) return stay(closed, FOCUS);
+  const view = state.chat.view;
+
+  return stay(
+    {
+      ...emptied(closed),
+      editing: null,
+      sending: [],
+      unseen: null,
+      chat: { id, created: true, view: null },
+    },
+    CLEAR,
+    { kind: "follow", chat: id },
+    ...(state.toolsOpen
+      ? [
+          {
+            kind: "watch-work",
+            chat: state.chat.id,
+            turn: null,
+            generation: view?.generation ?? 0,
+          } as const,
+        ]
+      : []),
+    FOCUS,
+  );
+}
+
 function providerAction(state: State, provider: string, id: string): Step {
   const colon = id.indexOf(":");
   const action = id.slice(0, colon);
@@ -385,10 +418,13 @@ function providerAction(state: State, provider: string, id: string): Step {
     case "select":
       return stay(
         state,
-        call("accounts.select", { provider, account: target }, "Switched account."),
+        call("accounts.select", { provider, account: target }, "Switched account.", LIST_MODELS),
       );
     case "remove":
-      return stay(state, call("accounts.remove", { provider, account: target }, "Signed out."));
+      return stay(
+        state,
+        call("accounts.remove", { provider, account: target }, "Signed out.", LIST_MODELS),
+      );
     case "rename":
       return prompt(state, { kind: "account-label", provider, account: target });
     default:
@@ -439,16 +475,37 @@ function runCommand(state: State, id: string): Step {
       return interrupt(state);
     case "deliver":
       return stay(state, call("inbox.deliver", { chat: state.chat.id }), FOCUS);
-    case "tools":
-      return stay({ ...state, toolsOpen: !state.toolsOpen }, FOCUS);
+    case "tools": {
+      const toggled = toggleWork(state);
+
+      return stay(toggled.state, ...toggled.effects, FOCUS);
+    }
+
+    case "earlier": {
+      const read = readEarlier(state);
+
+      return stay(read.state, ...read.effects, FOCUS);
+    }
+
     case "copy": {
       const reply = lastReply(view);
 
-      return reply === null
-        ? stay({ ...state, notice: { tone: "dim", text: "There is no reply to copy yet." } }, FOCUS)
-        : stay(
+      if (reply === null) {
+        return stay(
+          { ...state, notice: { tone: "dim", text: "There is no reply to copy yet." } },
+          FOCUS,
+        );
+      }
+
+      return reply.clipped === undefined
+        ? stay(
             { ...state, notice: { tone: "ok", text: "Copied the last reply." } },
-            { kind: "copy", text: reply },
+            { kind: "copy", text: reply.text },
+            FOCUS,
+          )
+        : stay(
+            state,
+            { kind: "read-entry", chat: state.chat.id, entry: reply.id, purpose: "copy" },
             FOCUS,
           );
     }
@@ -483,7 +540,7 @@ export function listKey(state: State, dialog: List, key: string): Step {
   if (purpose.kind === "models" && selected !== undefined) {
     const model = readModelKey(selected);
 
-    const listing = state.models?.listings.find(
+    const listing = state.catalog?.listings.find(
       (candidate) => candidate.model.provider === model.provider && candidate.model.id === model.id,
     );
 
@@ -495,11 +552,19 @@ export function listKey(state: State, dialog: List, key: string): Step {
     }
 
     if (key === "^s") {
-      return stay(state, call("models.set_listing", { model, starred: listing?.starred !== true }));
+      return stay(
+        state,
+        call(
+          "models.set_listing",
+          { model, starred: listing?.starred !== true },
+          null,
+          LIST_MODELS,
+        ),
+      );
     }
 
     return key === "^x"
-      ? stay(state, call("models.set_listing", { model, hidden: true }))
+      ? stay(state, call("models.set_listing", { model, hidden: true }, null, LIST_MODELS))
       : stay(state);
   }
 

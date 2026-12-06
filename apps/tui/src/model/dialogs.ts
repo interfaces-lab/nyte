@@ -1,6 +1,12 @@
-import type { ChatsEntry, ChatsSummary, StoreModel, StoreThinking } from "@nyte-ai/sdk/server";
+import type {
+  ChatsRow,
+  ChatsTree,
+  ModelsView,
+  StoreModel,
+  StoreThinking,
+} from "@nyte-ai/sdk/server";
 import { basename } from "../lib/paths.ts";
-import { entryText, headPath, liveRun } from "./chat.ts";
+import { liveRun, userTurns } from "./chat.ts";
 import type { ChatView } from "./chat.ts";
 import type { Dialog, ListPurpose, PromptPurpose, State, Tone } from "./state.ts";
 import { chatFolder } from "./state.ts";
@@ -20,6 +26,9 @@ export interface DialogFrame {
 
 type List = Extract<Dialog, { readonly kind: "list" }>;
 
+/** The chat list's last item, which reads the page of chats after the ones listed. */
+export const OLDER_CHATS = "older";
+
 const COMMANDS: readonly (Item & { readonly when?: (state: State) => boolean })[] = [
   { id: "new", label: "New chat", detail: "in this folder" },
   { id: "chats", label: "Switch chat", detail: "ctrl+r" },
@@ -31,6 +40,12 @@ const COMMANDS: readonly (Item & { readonly when?: (state: State) => boolean })[
   { id: "messages", label: "Edit a message", when: (state) => state.chat.created },
   { id: "tree", label: "Switch branch", when: (state) => state.chat.created },
   {
+    id: "earlier",
+    label: "Read the earlier turns",
+    detail: "ctrl+home",
+    when: (state) => (state.chat.view?.earlier ?? null) !== null,
+  },
+  {
     id: "stop",
     label: "Stop the run",
     detail: "esc",
@@ -40,7 +55,7 @@ const COMMANDS: readonly (Item & { readonly when?: (state: State) => boolean })[
     id: "inbox",
     label: "Waiting messages",
     detail: "ctrl+q",
-    when: (state) => (state.chat.view?.inbox.length ?? 0) > 0,
+    when: (state) => (state.chat.view?.waiting ?? 0) > 0,
   },
   {
     id: "deliver",
@@ -55,7 +70,7 @@ const COMMANDS: readonly (Item & { readonly when?: (state: State) => boolean })[
   { id: "git", label: "Git: status, stage, commit, push" },
   { id: "search", label: "Search the folder's files" },
   { id: "remote", label: "Remote access over Tailscale" },
-  { id: "tools", label: "Show or hide tool output", detail: "ctrl+o" },
+  { id: "tools", label: "Show or hide the work", detail: "ctrl+o" },
   { id: "copy", label: "Copy the last reply" },
   { id: "editor", label: "Write the message in your editor", detail: "ctrl+g" },
   { id: "help", label: "Keys" },
@@ -65,21 +80,13 @@ const COMMANDS: readonly (Item & { readonly when?: (state: State) => boolean })[
 /** The newest run on the transcript that has a change card. */
 export function changedRun(view: ChatView | null) {
   if (view === null) return null;
-  const onPath = new Set(headPath(view).map((entry) => entry.run));
+  const onPath = new Set(view.turns.map((turn) => turn.run));
 
   return (
     [...view.runs.values()]
-      .filter((run) => onPath.has(run.id) && run.changes !== undefined)
+      .filter((run) => onPath.has(run.id) && run.changes !== undefined && run.partial !== true)
       .toSorted((a, b) => (a.created_at < b.created_at ? 1 : -1))[0] ?? null
   );
-}
-
-export function userEntries(view: ChatView | null): readonly ChatsEntry[] {
-  return view === null
-    ? []
-    : headPath(view).filter(
-        (entry) => entry.message.role === "user" && entry.message.from === undefined,
-      );
 }
 
 function firstLine(text: string): string {
@@ -88,26 +95,28 @@ function firstLine(text: string): string {
   return line === "" ? "(empty)" : line;
 }
 
-function chatItem(row: ChatsSummary, state: State): Item {
-  const status = row.run?.status;
+function chatItem(row: ChatsRow, state: State): Item {
+  const status = row.status;
+  const asking = (row.asking ?? 0) > 0;
+  const waiting = row.waiting ?? 0;
 
   const detail = [
-    row.chat.id === state.chat.id ? "open here" : null,
-    row.asking > 0 ? "asking" : null,
+    row.id === state.chat.id ? "open here" : null,
+    asking ? "asking" : null,
     status === "queued" || status === "running" || status === "stopping" ? status : null,
     status === "failed" ? "failed" : null,
-    row.waiting > 0 ? `${String(row.waiting)} waiting` : null,
-    row.chat.folder === undefined ? null : basename(row.chat.folder),
+    waiting > 0 ? `${String(waiting)} waiting` : null,
+    row.folder === undefined ? null : basename(row.folder),
   ].filter((part) => part !== null);
 
   return {
-    id: row.chat.id,
-    label: `${row.chat.parent === undefined ? "" : "↳ "}${row.chat.title === "" ? "New chat" : row.chat.title}`,
+    id: row.id,
+    label: `${row.parent === undefined ? "" : "↳ "}${row.title === "" ? "New chat" : row.title}`,
     detail: detail.join(" · "),
     tone:
-      row.chat.id === state.chat.id
+      row.id === state.chat.id
         ? "accent"
-        : row.asking > 0
+        : asking
           ? "warning"
           : status === "running"
             ? "running"
@@ -117,38 +126,34 @@ function chatItem(row: ChatsSummary, state: State): Item {
   };
 }
 
-function treeItems(view: ChatView | null): readonly Item[] {
-  if (view === null) return [];
-  const children = new Map<string, ChatsEntry[]>();
+function treeItems(tree: ChatsTree | null): readonly Item[] {
+  if (tree === null) return [];
+  const known = new Set(tree.nodes.map((node) => node.id));
+  const children = new Map<string, ChatsTree["nodes"][number][]>();
 
-  for (const entry of view.entries.values()) {
-    const siblings = children.get(entry.parent ?? "root") ?? [];
-    siblings.push(entry);
-    children.set(entry.parent ?? "root", siblings);
+  for (const node of tree.nodes) {
+    const parent = node.parent !== undefined && known.has(node.parent) ? node.parent : "";
+    children.set(parent, [...(children.get(parent) ?? []), node]);
   }
-  const onPath = new Set(headPath(view).map((entry) => entry.id));
   const items: Item[] = [];
 
   const walk = (parent: string, depth: number): void => {
-    const branches = (children.get(parent) ?? []).toSorted((a, b) => a.number - b.number);
+    const branches = children.get(parent) ?? [];
+    const indent = depth + (branches.length > 1 ? 1 : 0);
 
-    for (const entry of branches) {
-      const text = entryText(entry);
-      const speaks = entry.message.role !== "tool" && text.trim() !== "";
+    for (const node of branches) {
+      const onPath = node.on_path === true;
 
-      if (speaks) {
-        items.push({
-          id: entry.id,
-          label: `${"  ".repeat(depth)}${onPath.has(entry.id) ? "●" : "○"} ${entry.message.role === "user" ? "you" : "agent"}: ${firstLine(text)}`,
-          tone:
-            entry.id === view.info.head ? "accent" : onPath.has(entry.id) ? "foreground" : "dim",
-        });
-      }
-      walk(entry.id, depth + (branches.length > 1 ? 1 : 0));
+      items.push({
+        id: node.id,
+        label: `${"  ".repeat(indent)}${onPath ? "●" : "○"} ${node.role === "user" ? "you" : "agent"}: ${firstLine(node.label)}`,
+        tone: node.id === tree.head ? "accent" : onPath ? "foreground" : "dim",
+      });
+      walk(node.id, indent);
     }
   };
 
-  walk("root", 0);
+  walk("", 0);
 
   return items;
 }
@@ -192,7 +197,7 @@ export function modelInEffect(state: State): StoreModel | null {
 }
 
 function modelItems(state: State): readonly Item[] {
-  const view = state.models;
+  const view = state.catalog;
 
   if (view === null) return [];
   const listings = new Map(view.listings.map((listing) => [modelKey(listing.model), listing]));
@@ -234,7 +239,7 @@ function modelItems(state: State): readonly Item[] {
 function thinkingItems(state: State): readonly Item[] {
   const chosen = modelInEffect(state);
 
-  const model = state.models?.providers
+  const model = state.catalog?.providers
     .find((provider) => provider.id === chosen?.provider)
     ?.models.find((candidate) => candidate.id === chosen?.id);
 
@@ -248,7 +253,7 @@ function thinkingItems(state: State): readonly Item[] {
 }
 
 function providerItems(state: State, id: string): readonly Item[] {
-  const provider = state.models?.providers.find((candidate) => candidate.id === id);
+  const provider = state.catalog?.providers.find((candidate) => candidate.id === id);
 
   if (provider === undefined) return [];
 
@@ -272,7 +277,7 @@ function providerItems(state: State, id: string): readonly Item[] {
 }
 
 function limits(state: State, id: string): string | null {
-  const found = state.models?.providers.find((candidate) => candidate.id === id)?.limits;
+  const found = state.catalog?.providers.find((candidate) => candidate.id === id)?.limits;
 
   if (found === undefined) return null;
 
@@ -286,16 +291,14 @@ function limits(state: State, id: string): string | null {
     .join(" · ");
 }
 
-function engineStatus(state: State): string | null {
-  if (state.models === null) return "Reading the models…";
+function engineStatus(catalog: ModelsView | null): string | null {
+  if (catalog === null) return "Reading the models…";
 
-  if (!state.models.connected && state.models.providers.length === 0) {
+  if (!catalog.connected && catalog.providers.length === 0) {
     return "The server's engine hasn't published any models or providers yet.";
   }
 
-  return state.models.connected
-    ? null
-    : "No engine is connected; this is what the last one published.";
+  return catalog.connected ? null : "No engine is connected; this is what the last one published.";
 }
 
 function purposeItems(state: State, purpose: ListPurpose): readonly Item[] {
@@ -307,12 +310,9 @@ function purposeItems(state: State, purpose: ListPurpose): readonly Item[] {
     case "chats":
       return state.chats.map((row) => chatItem(row, state));
     case "tree":
-      return treeItems(view);
+      return treeItems(purpose.tree);
     case "messages":
-      return userEntries(view).map((entry) => ({
-        id: entry.id,
-        label: firstLine(entryText(entry)),
-      }));
+      return userTurns(view).map((turn) => ({ id: turn.id, label: firstLine(turn.text ?? "") }));
     case "inbox":
       return (view?.inbox ?? []).map((item) => ({
         id: item.id,
@@ -327,7 +327,7 @@ function purposeItems(state: State, purpose: ListPurpose): readonly Item[] {
     case "thinking":
       return thinkingItems(state);
     case "accounts":
-      return (state.models?.providers ?? [])
+      return (state.catalog?.providers ?? [])
         .filter((provider) => provider.sign_in.length > 0 || provider.accounts.length > 0)
         .toSorted((a, b) => b.accounts.length - a.accounts.length)
         .map((provider): Item => ({
@@ -383,13 +383,21 @@ export function dialogItems(state: State, dialog: List): readonly Item[] {
   const items = purposeItems(state, dialog.purpose);
   const words = (dialog.filter ?? "").toLowerCase().split(/\s+/u).filter(Boolean);
 
-  if (words.length === 0 || dialog.purpose.kind === "search") return items;
+  const older: readonly Item[] =
+    dialog.purpose.kind === "chats" && state.chatsMore
+      ? [{ id: OLDER_CHATS, label: "Load older chats", tone: "dim" }]
+      : [];
 
-  return items.filter((item) => {
-    const text = `${item.label} ${item.detail ?? ""}`.toLowerCase();
+  if (words.length === 0 || dialog.purpose.kind === "search") return [...items, ...older];
 
-    return words.every((word) => text.includes(word));
-  });
+  return [
+    ...items.filter((item) => {
+      const text = `${item.label} ${item.detail ?? ""}`.toLowerCase();
+
+      return words.every((word) => text.includes(word));
+    }),
+    ...older,
+  ];
 }
 
 function gitStatus(state: State): string {
@@ -463,7 +471,10 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
     case "tree":
       return {
         title: "Branches",
-        status: "● is the transcript. Enter continues the chat from an entry.",
+        status:
+          purpose.tree === null
+            ? "Reading the branches…"
+            : "● is the transcript. Enter continues the chat from an entry.",
         hint: "enter continue from here · esc close",
       };
     case "messages":
@@ -479,30 +490,32 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
     case "models":
       return {
         title: "Model for new chats",
-        status: engineStatus(state),
+        status: engineStatus(state.catalog),
         hint: "enter choose · ctrl+d make it the default · ctrl+s star · ctrl+x hide · esc close",
       };
     case "thinking":
       return {
         title: "How hard the model thinks, for new chats",
         status:
-          dialogItems(state, dialog).length === 0
-            ? "The model in effect has no thinking levels."
-            : null,
+          state.catalog === null
+            ? "Reading the models…"
+            : dialogItems(state, dialog).length === 0
+              ? "The model in effect has no thinking levels."
+              : null,
         hint: "enter choose · ctrl+d make it the default · esc close",
       };
     case "accounts":
       return {
         title: "Providers and accounts",
-        status: engineStatus(state),
+        status: engineStatus(state.catalog),
         hint: "type to filter · enter open · esc close",
       };
     case "provider":
       return {
         title:
-          state.models?.providers.find((provider) => provider.id === purpose.provider)?.name ??
+          state.catalog?.providers.find((provider) => provider.id === purpose.provider)?.name ??
           purpose.provider,
-        status: limits(state, purpose.provider),
+        status: state.catalog === null ? "Reading the models…" : limits(state, purpose.provider),
         hint: "enter run · esc back",
       };
     case "git":
@@ -599,14 +612,17 @@ export function changesDialog(state: State): List | null {
   );
 }
 
-export function lastReply(view: ChatView | null): string | null {
-  if (view === null) return null;
+/** The latest answer on the transcript, which may be only the start of its text. */
+export function lastReply(view: ChatView | null) {
+  return view?.turns.findLast((turn) => (turn.answer?.text.trim() ?? "") !== "")?.answer ?? null;
+}
 
-  const reply = headPath(view).findLast(
-    (entry) => entry.message.role === "assistant" && entryText(entry).trim() !== "",
-  );
+/** A picker or sign-in that reads the catalog `models.list` answers with. */
+export function readsCatalog(dialog: Dialog | null): boolean {
+  if (dialog?.kind !== "list") return false;
+  const kind = dialog.purpose.kind;
 
-  return reply === undefined ? null : entryText(reply);
+  return kind === "models" || kind === "thinking" || kind === "accounts" || kind === "provider";
 }
 
 export const THINKING_LEVELS = [

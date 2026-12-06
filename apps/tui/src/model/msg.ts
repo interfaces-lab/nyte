@@ -1,10 +1,17 @@
 import type {
+  ChatsChange,
+  ChatsEntry,
+  ChatsListChange,
+  ChatsListPage,
+  ChatsTree,
+  ChatsTurns,
+  ChatsWorkChange,
+  IdChat,
+  IdEntry,
+  IdRun,
+  ModelsGlance,
   ModelsStep,
   ModelsView,
-  ChatsChange,
-  ChatsListChange,
-  IdChat,
-  IdRun,
   Result,
   TailscaleStatus,
   WorkspaceChange,
@@ -12,6 +19,9 @@ import type {
 } from "@nyte-ai/sdk/server";
 import type { LinkState } from "../server/link.ts";
 import type { SearchMatch, Tone } from "./state.ts";
+
+/** What a whole entry was read for, once `chats.watch` sent only the start of its text. */
+export type EntryPurpose = "edit" | "copy";
 
 export type DialogName =
   | "commands"
@@ -32,12 +42,35 @@ export type Fact =
   | { readonly kind: "link"; readonly state: LinkState }
   | { readonly kind: "focus"; readonly focused: boolean }
   | { readonly kind: "chats-event"; readonly event: ChatsListChange }
+  | { readonly kind: "chats-listed"; readonly page: ChatsListPage }
   | { readonly kind: "chat-event"; readonly chat: IdChat; readonly event: ChatsChange }
+  | {
+      readonly kind: "turns-loaded";
+      readonly chat: IdChat;
+      readonly generation: number;
+      readonly before: IdEntry;
+      readonly page: ChatsTurns;
+    }
+  | {
+      readonly kind: "work-event";
+      readonly chat: IdChat;
+      readonly generation: number;
+      readonly turn: IdEntry;
+      readonly event: ChatsWorkChange;
+    }
+  | {
+      readonly kind: "entry-read";
+      readonly chat: IdChat;
+      readonly entry: ChatsEntry;
+      readonly purpose: EntryPurpose;
+    }
+  | { readonly kind: "tree-read"; readonly chat: IdChat; readonly tree: ChatsTree }
   | { readonly kind: "chat-missing"; readonly chat: IdChat; readonly message: string }
   | { readonly kind: "files"; readonly folder: string; readonly paths: readonly string[] }
   | { readonly kind: "git-event"; readonly folder: string; readonly event: WorkspaceChange }
   | { readonly kind: "remote"; readonly status: TailscaleStatus }
-  | { readonly kind: "models"; readonly view: ModelsView }
+  | { readonly kind: "models"; readonly glance: ModelsGlance }
+  | { readonly kind: "models-listed"; readonly catalog: ModelsView }
   | { readonly kind: "login-started"; readonly id: string; readonly provider: string }
   | { readonly kind: "login-step"; readonly id: string; readonly step: ModelsStep }
   | { readonly kind: "blank"; readonly chat: IdChat }
@@ -88,6 +121,7 @@ export type Intent =
   | { readonly kind: "typed"; readonly text: string }
   | { readonly kind: "key"; readonly key: string }
   | { readonly kind: "toggle-tools" }
+  | { readonly kind: "read-earlier" }
   | { readonly kind: "edit-last" }
   | { readonly kind: "editor" }
   | { readonly kind: "scroll"; readonly to: "page-up" | "page-down" | "latest" }

@@ -1,7 +1,7 @@
 import type { Method, Params } from "@nyte-ai/sdk/server";
 import fuzzysort from "fuzzysort";
-import { entryText, liveRun } from "./chat.ts";
-import { userEntries } from "./dialogs.ts";
+import { liveRun, userTurns } from "./chat.ts";
+import type { ChatView } from "./chat.ts";
 import type { Effect } from "./effect.ts";
 import type { Dialog, State } from "./state.ts";
 
@@ -22,7 +22,8 @@ export const HELP = [
   "ctrl+k           every command",
   "ctrl+r           switch chat",
   "ctrl+q           waiting messages",
-  "ctrl+o           show or hide tool output",
+  "ctrl+o           show or hide the work: steps, thinking and tool output",
+  "ctrl+home        read the earlier turns",
   "ctrl+g           write the message in your editor",
   "pgup pgdn        scroll, ctrl+end for the latest",
 ].join("\n");
@@ -37,11 +38,13 @@ export const call = <M extends Method>(
   method: M,
   params: Params<M>,
   done: string | null = null,
+  next: Effect | null = null,
 ): Effect => ({
   kind: "call",
   method,
   params,
   done,
+  next,
 });
 
 export const FOCUS: Effect = { kind: "composer", op: { kind: "focus" } };
@@ -73,15 +76,74 @@ export function interrupt(state: State): Step {
     : stay(state, call("runs.stop", { chat: state.chat.id, run: run.id }));
 }
 
-export function beginEdit(state: State, entry: string): Step {
-  const found = userEntries(state.chat.view).find((candidate) => candidate.id === entry);
+/** Puts one of the owner's messages in the composer to rewrite, reading it whole first when it was cut. */
+export function beginEdit(state: State, turn: string): Step {
+  const found = userTurns(state.chat.view).find((candidate) => candidate.id === turn);
 
   if (found === undefined) return stay(state);
-  const text = entryText(found);
 
+  if (found.clipped !== undefined) {
+    return stay(
+      { ...state, dialog: null, notice: { tone: "dim", text: "Reading the whole message…" } },
+      { kind: "read-entry", chat: state.chat.id, entry: found.id, purpose: "edit" },
+    );
+  }
+
+  return editWith(state, found.id, found.text ?? "");
+}
+
+export function editWith(state: State, turn: string, text: string): Step {
   return stay(
-    { ...state, dialog: null, editing: found.id, draft: text, cursor: text.length, mention: null },
+    { ...state, dialog: null, editing: turn, draft: text, cursor: text.length, mention: null },
     { kind: "composer", op: { kind: "set", text, cursor: text.length } },
     FOCUS,
   );
+}
+
+/** Follows the work of every turn held: one read per turn, and a watch on the latest. */
+export function followWork(chat: string, view: ChatView): readonly Effect[] {
+  const latest = view.turns.at(-1);
+  const generation = view.generation;
+
+  return [
+    ...view.turns
+      .filter((turn) => turn !== latest)
+      .map((turn): Effect => ({ kind: "load-work", chat, turn: turn.id, generation })),
+    { kind: "watch-work", chat, turn: latest?.id ?? null, generation },
+  ];
+}
+
+/** Opens the work of every turn, or closes it and stops following the latest turn's. */
+export function toggleWork(state: State): Step {
+  const view = state.chat.view;
+
+  if (!state.toolsOpen) {
+    return stay(
+      { ...state, toolsOpen: true },
+      ...(view === null ? [] : followWork(state.chat.id, view)),
+    );
+  }
+
+  return stay(
+    {
+      ...state,
+      toolsOpen: false,
+      chat: view === null ? state.chat : { ...state.chat, view: { ...view, work: new Map() } },
+    },
+    { kind: "watch-work", chat: state.chat.id, turn: null, generation: view?.generation ?? 0 },
+  );
+}
+
+/** Reads the page of turns before the oldest one held. */
+export function readEarlier(state: State): Step {
+  const view = state.chat.view;
+
+  if (view === null || view.earlier === null) return stay(state);
+
+  return stay(state, {
+    kind: "load-turns",
+    chat: state.chat.id,
+    before: view.earlier,
+    generation: view.generation,
+  });
 }

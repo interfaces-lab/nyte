@@ -18,6 +18,14 @@ function reason(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
+async function unlessChatMovedOn(read: () => Promise<void>): Promise<void> {
+  try {
+    await read();
+  } catch (cause) {
+    if (!(cause instanceof ServerError && cause.code === "conflict")) throw cause;
+  }
+}
+
 export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner {
   const { link } = ports;
   const life = new AbortController();
@@ -41,11 +49,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     const signal = onlyStream("chat");
 
     try {
-      const events = link.follow(
-        "chats.watch",
-        (after) => (after === undefined ? { chat } : { chat, after }),
-        signal,
-      );
+      const events = link.follow("chats.watch", () => ({ chat }), signal);
 
       for await (const event of events) dispatch({ kind: "chat-event", chat, event });
     } catch (cause) {
@@ -63,6 +67,58 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     follow: (effect) => follow(effect.chat),
 
     "new-chat": () => dispatch({ kind: "blank", chat: ports.ids.chat() }),
+
+    async "load-chats"(effect) {
+      const page = await link.call("chats.list", { before: effect.before });
+
+      dispatch({ kind: "chats-listed", page });
+    },
+
+    "load-turns": ({ chat, before, generation }) =>
+      unlessChatMovedOn(async () => {
+        const page = await link.call("chats.turns", { chat, before });
+
+        dispatch({ kind: "turns-loaded", chat, generation, before, page });
+      }),
+
+    "load-work": ({ chat, turn, generation }) =>
+      unlessChatMovedOn(async () => {
+        const event = await link.call("chats.work", { chat, turn });
+
+        dispatch({ kind: "work-event", chat, generation, turn, event });
+      }),
+
+    async "watch-work"({ chat, turn, generation }) {
+      const signal = onlyStream("work");
+
+      if (turn === null) return;
+
+      await unlessChatMovedOn(async () => {
+        const events = link.follow("chats.watch_work", () => ({ chat, turn }), signal);
+
+        for await (const event of events) {
+          dispatch({ kind: "work-event", chat, generation, turn, event });
+        }
+      });
+    },
+
+    async "read-entry"({ chat, entry, purpose }) {
+      const read = await link.call("chats.entry", { chat, entry });
+
+      dispatch({ kind: "entry-read", chat, entry: read.entry, purpose });
+    },
+
+    async "read-tree"({ chat }) {
+      const tree = await link.call("chats.tree", { chat });
+
+      dispatch({ kind: "tree-read", chat, tree });
+    },
+
+    async "list-models"() {
+      const catalog = await link.call("models.list", {});
+
+      dispatch({ kind: "models-listed", catalog });
+    },
 
     async send(effect) {
       const settle = (failure: string | null): void =>
@@ -131,6 +187,8 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       await link.call(effect.method, effect.params);
 
       if (effect.done !== null) dispatch({ kind: "notice", tone: "ok", text: effect.done });
+
+      if (effect.next !== null) run(effect.next);
     },
 
     async push(effect) {
@@ -316,18 +374,14 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
   };
 
   const watchChats = async (): Promise<void> => {
-    const events = link.follow(
-      "chats.watch_list",
-      (after) => (after === undefined ? {} : { after }),
-      life.signal,
-    );
+    const events = link.follow("chats.watch_list", () => ({}), life.signal);
 
     for await (const event of events) dispatch({ kind: "chats-event", event });
   };
 
   const watchModels = async (): Promise<void> => {
-    for await (const view of link.follow("models.watch", () => ({}), life.signal)) {
-      dispatch({ kind: "models", view });
+    for await (const glance of link.follow("models.watch", () => ({}), life.signal)) {
+      dispatch({ kind: "models", glance });
     }
   };
 

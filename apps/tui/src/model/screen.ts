@@ -25,6 +25,8 @@ export interface ScreenModel {
   readonly rows: readonly Row[];
   readonly sending: readonly string[];
   readonly inbox: readonly StoreItem[];
+  /** Waiting messages past the ones `inbox` holds. */
+  readonly moreWaiting: number;
   readonly held: boolean;
   readonly question: { readonly question: StoreQuestion; readonly selected: number } | null;
   readonly mention: { readonly paths: readonly string[]; readonly selected: number } | null;
@@ -52,7 +54,7 @@ export function deriveScreen(state: State): ScreenModel {
   const view = state.chat.view;
   const run = liveRun(view);
   const question = state.editing === null ? (view?.questions[0] ?? null) : null;
-  const rows = transcript(view);
+  const rows = transcript(view, state.toolsOpen);
   const paths = mentionPaths(state);
 
   const working =
@@ -66,6 +68,7 @@ export function deriveScreen(state: State): ScreenModel {
     rows,
     sending: state.sending.map((sent) => sent.text),
     inbox: view?.inbox ?? [],
+    moreWaiting: Math.max(0, (view?.waiting ?? 0) - (view?.inbox.length ?? 0)),
     held: view?.info.held === true,
     question: question === null ? null : { question, selected: state.option },
     mention: state.mention === null ? null : { paths, selected: state.mention.selected },
@@ -222,7 +225,7 @@ export function programStatus(state: State): ProgramStatus {
     ...readProgramStatus({
       running: liveRun(view) !== null,
       last:
-        last === null || !ENDED.has(last.status)
+        last?.status === undefined || last.partial === true || !ENDED.has(last.status)
           ? null
           : {
               end:

@@ -1,4 +1,14 @@
-import type { IdChat, IdEntry, StoreQuestion, StoreRun, Server } from "@nyte-ai/sdk/server";
+import type {
+  ChatsReply,
+  ChatsRunView,
+  ChatsStep,
+  ChatsTurn,
+  IdChat,
+  IdEntry,
+  IdRun,
+  Server,
+  StoreQuestion,
+} from "@nyte-ai/sdk/server";
 import process from "node:process";
 import { createInterface } from "node:readline/promises";
 import { ServerError } from "@nyte-ai/sdk/server";
@@ -9,7 +19,7 @@ import { nextJson, paint, printable } from "./cli/report.ts";
 import type { Flags } from "./flags.ts";
 import { encode } from "./lib/program-status.ts";
 import type { ProgramState } from "./lib/program-status.ts";
-import { applyChatEvent, choices, entryText, headPath } from "./model/chat.ts";
+import { applyChatEvent, choices, entryText } from "./model/chat.ts";
 import type { ChatView } from "./model/chat.ts";
 import { dialer } from "./server/endpoint.ts";
 import type { Endpoint } from "./server/endpoint.ts";
@@ -21,6 +31,8 @@ interface PrintOptions {
   readonly cwd: string;
   readonly signal: AbortSignal;
 }
+
+const ENDED: ReadonlySet<string> = new Set(["completed", "failed", "stopped"]);
 
 export function serverNotRunning(endpoint: Endpoint, cause: string): CliError {
   return endpoint.kind === "local"
@@ -68,7 +80,7 @@ async function targetChat(server: Server, options: PrintOptions): Promise<IdChat
 
   if (flags.target.kind === "latest") {
     const { chats } = await server.call("chats.list", {});
-    const latest = chats.find((row) => row.chat.parent === undefined);
+    const latest = chats.find((row) => row.parent === undefined);
 
     if (latest === undefined) {
       throw new CliError("not_found", "Can't continue the latest chat. There are no chats yet.", {
@@ -76,7 +88,7 @@ async function targetChat(server: Server, options: PrintOptions): Promise<IdChat
       });
     }
 
-    return latest.chat.id;
+    return latest.id;
   }
   const chat: IdChat = `chat_${crypto.randomUUID()}`;
 
@@ -114,6 +126,41 @@ async function ask(
   } finally {
     prompt.close();
   }
+}
+
+async function readWork(
+  server: Server,
+  chat: IdChat,
+  turn: IdEntry,
+): Promise<readonly ChatsStep[]> {
+  const pages: (readonly ChatsStep[])[] = [];
+  let before: string | undefined;
+
+  do {
+    const page = await server.call(
+      "chats.work",
+      before === undefined ? { chat, turn } : { chat, turn, before },
+    );
+    pages.unshift(page.steps ?? []);
+    before = page.earlier;
+  } while (before !== undefined);
+
+  return pages.flat();
+}
+
+async function stepText(server: Server, chat: IdChat, step: ChatsStep): Promise<string> {
+  if (step.clipped === undefined) return step.text ?? "";
+  const read = await server.call("chats.entry", { chat, entry: step.entry });
+  const part = Number(step.key.slice(step.key.lastIndexOf(":") + 1));
+
+  return read.entry.message.parts[part]?.text ?? step.text ?? "";
+}
+
+async function answerText(server: Server, chat: IdChat, answer: ChatsReply): Promise<string> {
+  if (answer.clipped === undefined) return answer.text;
+  const read = await server.call("chats.entry", { chat, entry: answer.id });
+
+  return entryText(read.entry);
 }
 
 function out(document: object | string): void {
@@ -155,9 +202,10 @@ export async function printRun(options: PrintOptions): Promise<number> {
     report({ state: "working", msg: "Working" });
 
     let view: ChatView | null = null;
-    const printed = new Set<string>();
-    let ended: StoreRun | null = null;
-    let followed: StoreRun["id"] | null = null;
+    let mine: ChatsTurn | null = null;
+    let ended: ChatsRunView | null = null;
+    let followed: IdRun | null = null;
+    let progress = "";
 
     const stop = (): void => {
       void server
@@ -169,39 +217,25 @@ export async function printRun(options: PrintOptions): Promise<number> {
 
     for await (const event of server.watch("chats.watch", { chat })) {
       view = applyChatEvent(view, event);
-      const path = headPath(view);
-      const mine = path.find((entry) => entry.id === sent);
+      mine = view.turns.find((turn) => turn.id === sent) ?? mine;
 
-      if (mine === undefined) continue;
-      followed = mine.run;
+      if (mine === null) continue;
+      const turnRun = mine.run;
+      followed = turnRun;
+      const last = mine.work.last ?? "";
 
-      for (const entry of path) {
-        if (entry.run !== mine.run || entry.number <= mine.number || printed.has(entry.id)) {
-          continue;
-        }
-        printed.add(entry.id);
-        const text = entryText(entry);
-
-        if (entry.message.role === "assistant" && text !== "") {
-          out(flags.json ? { type: "text", text } : `${printable(text)}\n`);
-        }
-
-        if (entry.message.role === "tool") {
-          const name = entry.message.name ?? "tool";
-          const outcome = entry.message.outcome ?? "ok";
-
-          if (flags.json) out({ type: "tool", name, outcome });
-          else process.stderr.write(`  ${name} ${outcome}\n`);
-        }
+      if (!flags.json && last !== "" && last !== progress) {
+        process.stderr.write(`  ${printable(last)}\n`);
+        progress = last;
       }
-      const question = view.questions.find((candidate) => candidate.run === mine.run);
+      const question = view.questions.find((candidate) => candidate.run === turnRun);
 
       if (question !== undefined) {
         if (!mode.interactive) {
           report({ state: "blocked", kind: "question", msg: question.text });
 
           if (flags.json) {
-            out({ type: "result", outcome: "asked", chat, run: mine.run, next: nextJson([open]) });
+            out({ type: "result", outcome: "asked", chat, run: turnRun, next: nextJson([open]) });
           }
 
           throw new CliError("input_required", `The run asked: ${printable(question.text)}`, {
@@ -215,9 +249,9 @@ export async function printRun(options: PrintOptions): Promise<number> {
           ...(await ask(question)),
         });
       }
-      const run = view.runs.get(mine.run);
+      const run = view.runs.get(turnRun);
 
-      if (run !== undefined && ["completed", "failed", "stopped"].includes(run.status)) {
+      if (run?.status !== undefined && ENDED.has(run.status)) {
         ended = run;
         break;
       }
@@ -225,7 +259,7 @@ export async function printRun(options: PrintOptions): Promise<number> {
 
     options.signal.removeEventListener("abort", stop);
 
-    if (ended === null) {
+    if (ended === null || ended.status === undefined || mine === null) {
       throw new CliError(
         "network_error",
         "The Nyte server closed the connection before the run ended.",
@@ -234,7 +268,20 @@ export async function printRun(options: PrintOptions): Promise<number> {
     }
 
     if (flags.json) {
+      for (const step of await readWork(server, chat, mine.id)) {
+        if (step.kind === "tool") {
+          out({
+            type: "tool",
+            name: step.name ?? "tool",
+            outcome: step.outcome ?? (step.result === undefined ? "unknown" : "ok"),
+          });
+        }
+
+        if (step.kind === "text") out({ type: "text", text: await stepText(server, chat, step) });
+      }
       out({ type: "result", outcome: ended.status, chat, run: ended.id, next: nextJson([open]) });
+    } else if (mine.answer !== undefined) {
+      out(`${printable(await answerText(server, chat, mine.answer))}\n`);
     }
 
     if (ended.status === "failed") {

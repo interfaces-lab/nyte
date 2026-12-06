@@ -1,13 +1,35 @@
-import type { ChatsSummary, ModelsStep, WorkspaceFile } from "@nyte-ai/sdk/server";
-import { applyChatEvent, choices, liveRun } from "./chat.ts";
+import type { ChatsRow, ChatsTree, ModelsStep, WorkspaceFile } from "@nyte-ai/sdk/server";
+import {
+  applyChatEvent,
+  applyTurnsPage,
+  applyWorkEvent,
+  choices,
+  entryText,
+  liveRun,
+  userTurns,
+} from "./chat.ts";
+import type { ChatView } from "./chat.ts";
+import { dialogItems, readsCatalog } from "./dialogs.ts";
 import type { Effect } from "./effect.ts";
 import type { Fact, Intent, Msg } from "./msg.ts";
 import { accept, close, listKey, move, open, typed } from "./reduce-dialog.ts";
 import { chatFolder } from "./state.ts";
 import type { Dialog, Mention, State } from "./state.ts";
-import { beginEdit, call, CLEAR, emptied, FOCUS, interrupt, MENTION, stay } from "./steps.ts";
+import {
+  beginEdit,
+  call,
+  CLEAR,
+  editWith,
+  emptied,
+  FOCUS,
+  followWork,
+  interrupt,
+  MENTION,
+  readEarlier,
+  stay,
+  toggleWork,
+} from "./steps.ts";
 import type { List, Step } from "./steps.ts";
-import { userEntries } from "./dialogs.ts";
 
 export type { Step } from "./steps.ts";
 export { mentionPaths } from "./steps.ts";
@@ -17,12 +39,18 @@ export function reduce(state: State, msg: Msg): Step {
     case "link":
     case "focus":
     case "chats-event":
+    case "chats-listed":
     case "chat-event":
+    case "turns-loaded":
+    case "work-event":
+    case "entry-read":
+    case "tree-read":
     case "chat-missing":
     case "files":
     case "git-event":
     case "remote":
     case "models":
+    case "models-listed":
     case "login-started":
     case "login-step":
     case "blank":
@@ -48,9 +76,24 @@ function fact(state: State, msg: Fact): Step {
     case "focus":
       return stay({ ...state, focused: msg.focused, unseen: msg.focused ? null : state.unseen });
     case "chats-event":
-      return chatsArrived(state, msg.event.snapshot === true, msg.event.chats);
+      return chatsArrived(
+        state,
+        msg.event.snapshot === true ? [] : state.chats,
+        msg.event.chats,
+        msg.event.snapshot === true ? msg.event.more === true : state.chatsMore,
+      );
+    case "chats-listed":
+      return chatsArrived(state, msg.page.chats, state.chats, msg.page.more === true);
     case "chat-event":
       return msg.chat === state.chat.id ? chatArrived(state, msg) : stay(state);
+    case "turns-loaded":
+      return turnsArrived(state, msg);
+    case "work-event":
+      return workArrived(state, msg);
+    case "entry-read":
+      return entryArrived(state, msg);
+    case "tree-read":
+      return msg.chat === state.chat.id ? treeArrived(state, msg.tree) : stay(state);
     case "chat-missing":
       return msg.chat === state.chat.id
         ? stay({ ...state, notice: { tone: "error", text: msg.message } })
@@ -62,7 +105,11 @@ function fact(state: State, msg: Fact): Step {
     case "remote":
       return stay({ ...state, remote: msg.status });
     case "models":
-      return stay({ ...state, models: msg.view });
+      return readsCatalog(state.dialog)
+        ? stay({ ...state, models: msg.glance }, { kind: "list-models" })
+        : stay({ ...state, models: msg.glance });
+    case "models-listed":
+      return stay({ ...state, catalog: msg.catalog });
     case "login-started":
       return stay({
         ...state,
@@ -90,6 +137,16 @@ function fact(state: State, msg: Fact): Step {
         CLEAR,
         FOCUS,
         { kind: "watch-git", folder: state.cwd },
+        ...(state.toolsOpen
+          ? [
+              {
+                kind: "watch-work",
+                chat: state.chat.id,
+                turn: null,
+                generation: state.chat.view?.generation ?? 0,
+              } as const,
+            ]
+          : []),
       );
     case "settled": {
       const sending = state.sending.filter((sent) => sent.seq !== msg.seq);
@@ -259,21 +316,33 @@ function gitAfter(state: State, msg: Extract<Fact, { readonly kind: "git-event" 
   return { folder: msg.folder, repository: msg.event.repository ?? null, files };
 }
 
-function chatsArrived(state: State, snapshot: boolean, changed: readonly ChatsSummary[]): Step {
-  const ids = new Set(changed.map((row) => row.chat.id));
+function bySequenceNewestFirst(a: ChatsRow, b: ChatsRow): number {
+  const longer = b.sequence.length - a.sequence.length;
 
-  const chats = [
-    ...changed,
-    ...(snapshot ? [] : state.chats.filter((row) => !ids.has(row.chat.id))),
-  ].toSorted((a, b) => (a.chat.updated_at < b.chat.updated_at ? 1 : -1));
+  if (longer !== 0) return longer;
 
-  if (!state.resumeLatest) return stay({ ...state, chats });
-  const latest = chats.find((row) => row.chat.parent === undefined);
+  return a.sequence < b.sequence ? 1 : a.sequence > b.sequence ? -1 : 0;
+}
+
+function chatsArrived(
+  state: State,
+  older: readonly ChatsRow[],
+  fresher: readonly ChatsRow[],
+  more: boolean,
+): Step {
+  const ids = new Set(fresher.map((row) => row.id));
+  const chats = [...fresher, ...older.filter((row) => !ids.has(row.id))].toSorted(
+    bySequenceNewestFirst,
+  );
+
+  if (!state.resumeLatest) return stay({ ...state, chats, chatsMore: more });
+  const latest = chats.find((row) => row.parent === undefined);
 
   if (latest === undefined) {
     return stay({
       ...state,
       chats,
+      chatsMore: more,
       resumeLatest: false,
       notice: { tone: "dim", text: "There are no chats to continue yet, so this is a new one." },
     });
@@ -283,10 +352,11 @@ function chatsArrived(state: State, snapshot: boolean, changed: readonly ChatsSu
     {
       ...state,
       chats,
+      chatsMore: more,
       resumeLatest: false,
-      chat: { id: latest.chat.id, created: true, view: null },
+      chat: { id: latest.id, created: true, view: null },
     },
-    { kind: "follow", chat: latest.chat.id },
+    { kind: "follow", chat: latest.id },
   );
 }
 
@@ -311,6 +381,8 @@ function chatArrived(state: State, msg: Extract<Fact, { readonly kind: "chat-eve
     });
   }
 
+  if (state.toolsOpen) effects.push(...workToFollow(state.chat.id, before, view));
+
   return stay(
     {
       ...state,
@@ -320,6 +392,90 @@ function chatArrived(state: State, msg: Extract<Fact, { readonly kind: "chat-eve
     },
     ...effects,
   );
+}
+
+function workToFollow(chat: string, before: ChatView | null, view: ChatView): readonly Effect[] {
+  if (before === null || before.generation !== view.generation) return followWork(chat, view);
+  const was = before.turns.at(-1);
+  const latest = view.turns.at(-1);
+
+  if (latest === undefined || was?.id === latest.id) return [];
+  const held = new Set(before.turns.map((turn) => turn.id));
+  const generation = view.generation;
+
+  const reads = view.turns
+    .filter((turn) => turn !== latest && (!held.has(turn.id) || turn.id === was?.id))
+    .map((turn): Effect => ({ kind: "load-work", chat, turn: turn.id, generation }));
+
+  return [...reads, { kind: "watch-work", chat, turn: latest.id, generation }];
+}
+
+function viewFor(state: State, chat: string, generation: number): ChatView | null {
+  const view = state.chat.view;
+
+  return chat === state.chat.id && view !== null && view.generation === generation ? view : null;
+}
+
+function withView(state: State, view: ChatView): State {
+  return { ...state, chat: { ...state.chat, view } };
+}
+
+function turnsArrived(state: State, msg: Extract<Fact, { readonly kind: "turns-loaded" }>): Step {
+  const view = viewFor(state, msg.chat, msg.generation);
+
+  if (view === null || view.earlier !== msg.before) return stay(state);
+  const next = applyTurnsPage(view, msg.page);
+  const held = new Set(view.turns.map((turn) => turn.id));
+
+  const reads = state.toolsOpen
+    ? msg.page.turns
+        .filter((turn) => !held.has(turn.id))
+        .map((turn): Effect => ({
+          kind: "load-work",
+          chat: msg.chat,
+          turn: turn.id,
+          generation: msg.generation,
+        }))
+    : [];
+
+  return stay(withView(state, next), ...reads);
+}
+
+function workArrived(state: State, msg: Extract<Fact, { readonly kind: "work-event" }>): Step {
+  const view = viewFor(state, msg.chat, msg.generation);
+
+  if (!state.toolsOpen || view === null || !view.turns.some((turn) => turn.id === msg.turn)) {
+    return stay(state);
+  }
+  const work = new Map(view.work);
+  work.set(msg.turn, applyWorkEvent(view.work.get(msg.turn), msg.event));
+
+  return stay(withView(state, { ...view, work }));
+}
+
+function entryArrived(state: State, msg: Extract<Fact, { readonly kind: "entry-read" }>): Step {
+  if (msg.chat !== state.chat.id) return stay(state);
+  const text = entryText(msg.entry);
+
+  if (msg.purpose === "copy") {
+    return stay(
+      { ...state, notice: { tone: "ok", text: "Copied the last reply." } },
+      { kind: "copy", text },
+    );
+  }
+  const onPath = userTurns(state.chat.view).some((turn) => turn.id === msg.entry.id);
+
+  return onPath ? editWith({ ...state, notice: null }, msg.entry.id, text) : stay(state);
+}
+
+function treeArrived(state: State, tree: ChatsTree): Step {
+  const dialog = state.dialog;
+
+  if (dialog?.kind !== "list" || dialog.purpose.kind !== "tree") return stay(state);
+  const filled: List = { ...dialog, purpose: { kind: "tree", tree } };
+  const selected = dialogItems(state, filled).findIndex((item) => item.id === tree.head);
+
+  return stay({ ...state, dialog: { ...filled, selected: Math.max(0, selected) } });
 }
 
 function intent(state: State, msg: Intent): Step {
@@ -358,9 +514,11 @@ function intent(state: State, msg: Intent): Step {
 
       return state.dialog?.kind === "list" ? listKey(state, state.dialog, msg.key) : stay(state);
     case "toggle-tools":
-      return stay({ ...state, toolsOpen: !state.toolsOpen });
+      return toggleWork(state);
+    case "read-earlier":
+      return readEarlier(state);
     case "edit-last": {
-      const last = userEntries(state.chat.view).at(-1);
+      const last = userTurns(state.chat.view).at(-1);
 
       return last === undefined ? stay(state) : beginEdit(state, last.id);
     }

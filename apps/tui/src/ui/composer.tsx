@@ -18,6 +18,9 @@ function WaitingRows(): JSX.Element {
             </text>
           )}
         </For>
+        <Show when={screen().moreWaiting > 0}>
+          <text fg={theme().dim}>{`and ${String(screen().moreWaiting)} more waiting`}</text>
+        </Show>
         <Show when={screen().held}>
           <text fg={theme().warning}>
             Held since the run was stopped. Send a message, or ctrl+q then d, to deliver them.

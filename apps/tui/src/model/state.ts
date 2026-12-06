@@ -1,9 +1,11 @@
 import type {
+  ChatsRow,
+  ChatsTree,
+  ModelsGlance,
   ModelsStep,
   ModelsView,
   StoreModel,
   StoreThinking,
-  ChatsSummary,
   IdChat,
   IdEntry,
   IdRun,
@@ -44,7 +46,7 @@ export interface SearchMatch {
 export type ListPurpose =
   | { readonly kind: "commands" }
   | { readonly kind: "chats" }
-  | { readonly kind: "tree" }
+  | { readonly kind: "tree"; readonly tree: ChatsTree | null }
   | { readonly kind: "messages" }
   | { readonly kind: "inbox" }
   | { readonly kind: "remote" }
@@ -126,7 +128,10 @@ export interface State {
   readonly cwd: string;
   readonly link: LinkState;
   readonly focused: boolean;
-  readonly chats: readonly ChatsSummary[];
+  /** The chat list, newest change first. */
+  readonly chats: readonly ChatsRow[];
+  /** Older chats are left for `chats.list`. */
+  readonly chatsMore: boolean;
   /** Set until the chat list arrives, when `--resume` opens the newest chat. */
   readonly resumeLatest: boolean;
   readonly chat: OpenChat;
@@ -142,14 +147,17 @@ export interface State {
   readonly files: { readonly folder: string; readonly paths: readonly string[] } | null;
   readonly git: GitFacts | null;
   readonly remote: TailscaleStatus | null;
-  /** The providers, their models and accounts, and the owner's choices, as `models.watch` last sent them. */
-  readonly models: ModelsView | null;
+  /** The owner's defaults and the providers that can answer, as `models.watch` last sent them. */
+  readonly models: ModelsGlance | null;
+  /** Every provider with its models and the owner's listings, read with `models.list` when a picker opens. */
+  readonly catalog: ModelsView | null;
   /** The model and thinking level a new chat starts with. Null follows the server's default. */
   readonly model: StoreModel | null;
   readonly thinking: StoreThinking | null;
   /** Where a sign-in's browser is: on the server's machine, or elsewhere, which makes a provider give a code to copy. */
   readonly browser: "host" | "elsewhere";
   readonly option: number;
+  /** The work of every turn is shown, read with `chats.work` and followed for the latest turn. */
   readonly toolsOpen: boolean;
   /** The run whose end the user hasn't looked at yet, for the `done` status. */
   readonly unseen: IdRun | null;
@@ -169,6 +177,7 @@ export function initialState(options: {
     link: { kind: "connecting" },
     focused: true,
     chats: [],
+    chatsMore: false,
     resumeLatest: options.resumeLatest,
     chat: { id: options.chat, created: options.created, view: null },
     draft: "",
@@ -183,6 +192,7 @@ export function initialState(options: {
     git: null,
     remote: null,
     models: null,
+    catalog: null,
     model: options.model,
     thinking: options.thinking,
     browser: options.browser,
