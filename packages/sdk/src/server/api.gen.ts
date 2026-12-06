@@ -90,6 +90,7 @@ export interface ChatsLiveItem {
   kind: ChatsLiveKind;
   offset: number;
   text: string;
+  fresh?: boolean;
 }
 export type ChatsLiveKind = "text" | "thinking" | "tool";
 export interface ChatsMark {

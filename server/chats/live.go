@@ -2,6 +2,7 @@ package chats
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -41,12 +42,14 @@ type Live struct {
 // is the whole item so far. Items the watcher hasn't seen come with at most
 // 16 KB in all, the end of each, from the offset they start at; Text is empty for
 // thinking and a tool's output in chats.watch, which shows only that they
-// are there.
+// are there. Fresh says the watcher hasn't been sent the item as it is now
+// begun: replace what it holds of it, whatever the offset.
 type LiveItem struct {
 	ID     string   `json:"id"`
 	Kind   LiveKind `json:"kind"`
 	Offset int      `json:"offset"`
 	Text   string   `json:"text"`
+	Fresh  bool     `json:"fresh,omitzero"`
 }
 
 type progressParams struct {
@@ -97,14 +100,22 @@ func (c *Chats) progress(ctx context.Context, engine api.Engine, p progressParam
 		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "runs.progress: item and text can't be empty"}
 	}
 
+	if jsonSize(p.Item) > nameLimit {
+		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("runs.progress: item takes at most %d bytes written out", nameLimit)}
+	}
+
 	// Hot path: a claimed, active run is tracked in memory with its chat and
 	// current head, so streaming token chunks never touch SQLite.
 	c.mu.Lock()
 	work := c.working[p.Run]
 	if work != nil && !work.ending && work.connection == engine.Connection {
 		chat := work.chat
-		work.draft.append(work.head, p.Item, p.Kind, p.Text)
+		taken := work.draft.append(work.head, p.Item, p.Kind, p.Text)
 		c.mu.Unlock()
+
+		if !taken {
+			return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("runs.progress: a run shows at most %d items at once; save one with runs.append or runs.result first", liveItems)}
+		}
 
 		c.store.Wake(chat)
 
@@ -135,13 +146,14 @@ func (c *Chats) extendDraft(run store.Run, item string, kind LiveKind, text stri
 		return
 	}
 
-	work.draft.append(work.head, item, kind, text)
+	_ = work.draft.append(work.head, item, kind, text)
 	c.mu.Unlock()
 
 	c.store.Wake(run.Chat)
 }
 
-func (d *draft) append(head id.Entry, item string, kind LiveKind, text string) {
+// append adds text to an item, and refuses to start one past liveItems.
+func (d *draft) append(head id.Entry, item string, kind LiveKind, text string) bool {
 	items := &d.tools
 
 	if kind != LiveTool {
@@ -156,11 +168,17 @@ func (d *draft) append(head id.Entry, item string, kind LiveKind, text string) {
 
 	at := slices.IndexFunc(*items, func(existing *draftItem) bool { return existing.id == item })
 	if at < 0 {
+		if len(d.reply)+len(d.tools) >= liveItems {
+			return false
+		}
+
 		*items = append(*items, &draftItem{id: item, kind: kind})
 		at = len(*items) - 1
 	}
 
 	(*items)[at].text = append((*items)[at].text, text...)
+
+	return true
 }
 
 func (d *draft) forget(call string) {
@@ -272,16 +290,18 @@ func (c *Chats) deltaLiveFor(run id.Run, head *id.Entry, had sent) (live *Live, 
 // thinking and a tool's output as their kind alone.
 func (had sent) item(item *draftItem, budget *int) LiveItem {
 	if had.brief && item.kind != LiveText {
-		return LiveItem{ID: item.id, Kind: item.kind}
+		return LiveItem{ID: item.id, Kind: item.kind, Fresh: true}
 	}
 
-	offset := min(had.lengths[item.key()], len(item.text))
-	if offset == 0 {
+	offset, seen := had.lengths[item.key()]
+	offset = min(offset, len(item.text))
+
+	if !seen {
 		offset = tail(item.text, *budget)
 		*budget -= jsonSize(string(item.text[offset:]))
 	}
 
-	return LiveItem{ID: item.id, Kind: item.kind, Offset: offset, Text: string(item.text[offset:])}
+	return LiveItem{ID: item.id, Kind: item.kind, Offset: offset, Text: string(item.text[offset:]), Fresh: !seen}
 }
 
 // key names an item apart from the others: a tool's by its call, the

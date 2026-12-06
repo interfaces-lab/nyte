@@ -13,8 +13,8 @@ import { answered, change, entryId, progress, RUN, run, step, turn } from "./fix
 
 const OTHER_RUN = "run_00000000-0000-7000-8000-000000000002";
 
-function liveText(offset: number, text: string) {
-  return progress(2, { run: RUN, items: [{ id: "a", kind: "text", offset, text }] });
+function liveText(offset: number, text: string, fresh = false) {
+  return progress(2, { run: RUN, items: [{ id: "a", kind: "text", offset, text, fresh }] });
 }
 
 function snapshotRows(turns: readonly ChatsTurn[], shown: ChatsRunView) {
@@ -116,15 +116,19 @@ test("an event progress caused keeps the chat, head, inbox and questions, and li
   expect(next.live).toBeNull();
 });
 
-test("live text is appended after its offset and taken whole at offset 0", () => {
+test("live text is appended after its offset and replaced when it comes fresh", () => {
   let view = opened([turn(1, "go")]);
 
-  view = applyChatEvent(view, liveText(0, "Hel"));
+  view = applyChatEvent(view, liveText(0, "Hel", true));
   view = applyChatEvent(view, liveText(3, "lo"));
 
   expect(view.live?.items).toEqual([{ id: "a", kind: "text", text: "Hello" }]);
 
-  view = applyChatEvent(view, liveText(0, "Again"));
+  view = applyChatEvent(view, liveText(100, "the end of a longer reply", true));
+
+  expect(view.live?.items[0]?.text).toBe("the end of a longer reply");
+
+  view = applyChatEvent(view, liveText(0, "Again", true));
 
   expect(view.live?.items[0]?.text).toBe("Again");
   expect(transcript(view, false).at(-1)).toEqual({

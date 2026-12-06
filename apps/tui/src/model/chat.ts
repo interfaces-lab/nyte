@@ -231,7 +231,7 @@ function liveAfter(held: Live | null, next: ChatsLive | undefined): Live | null 
     return {
       id: item.id,
       kind: item.kind,
-      text: item.offset === 0 || known === undefined ? item.text : known.text + item.text,
+      text: item.fresh === true || known === undefined ? item.text : known.text + item.text,
     };
   });
 

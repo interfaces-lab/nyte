@@ -259,7 +259,7 @@ func step(entry id.Entry, message Message, calls map[string]Step) []Step {
 		paths := cardBytes
 
 		for i, edit := range message.Edits {
-			if paths -= len(edit.Path); i == stepEdits || paths < 0 {
+			if paths -= jsonSize(edit.Path) + 40; i == stepEdits || paths < 0 {
 				called.More = len(message.Edits) - i
 
 				break
@@ -428,6 +428,11 @@ type workFollower struct {
 	head     *id.Entry
 	calls    map[string]Step
 
+	// shown holds the keys of the steps the watcher was sent. A result for
+	// a call it wasn't sent, on a page it didn't read, isn't sent: it is on
+	// that page when the watcher reads it.
+	shown map[string]bool
+
 	// closed says a message has started the next turn, so nothing more
 	// lands in this one.
 	closed bool
@@ -518,9 +523,11 @@ func (c *Chats) workWhole(ctx context.Context, from store.Reader, chat store.Cha
 		return WorkChange{}, err
 	}
 
-	following.calls = map[string]Step{}
+	following.calls, following.shown = map[string]Step{}, map[string]bool{}
 
 	for _, s := range steps {
+		following.shown[s.Key] = true
+
 		if call, ok := strings.CutPrefix(s.Key, "call:"); ok {
 			following.calls[call] = s
 		}
@@ -583,9 +590,18 @@ func (c *Chats) workChanges(ctx context.Context, from store.Reader, chat store.C
 			if err := c.recall(ctx, from, chat, following, node.Body.Call); err != nil {
 				return WorkChange{}, err
 			}
+
+			if called := step(node.ID, node.Body, following.calls); following.shown["call:"+node.Body.Call] {
+				change.Steps = append(change.Steps, called...)
+			}
+
+			continue
 		}
 
-		change.Steps = append(change.Steps, step(node.ID, node.Body, following.calls)...)
+		for _, made := range step(node.ID, node.Body, following.calls) {
+			following.shown[made.Key] = true
+			change.Steps = append(change.Steps, made)
+		}
 	}
 
 	change.Steps = merge(change.Steps)

@@ -181,6 +181,7 @@ type liveItem struct {
 	Kind   string `json:"kind"`
 	Offset int    `json:"offset"`
 	Text   string `json:"text"`
+	Fresh  bool   `json:"fresh"`
 }
 
 // listChange is an event of chats.watch_list, and what chats.list answers.

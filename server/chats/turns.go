@@ -31,7 +31,8 @@ const (
 
 	// pageBytes is how much a page of steps may fill, and turnBytes how much
 	// of a chat's view its turns may, so that with every other part at its
-	// limit a chat opens in under 200 KB. A page always has at least one.
+	// limit a chat and the list open in under 300 KB. A page always has at
+	// least one.
 	pageBytes = 96 << 10
 	turnBytes = 64 << 10
 	pageTurns = 20
@@ -43,6 +44,13 @@ const (
 	cardFiles     = 10
 	cardBytes     = 2 << 10
 	stepEdits     = 20
+
+	// liveItems is how many items a run may show at once.
+	liveItems = 64
+
+	// folderLimit is what a chat's folder may take written out, a path the
+	// longest any system takes.
+	folderLimit = 1 << 10
 	inboxItems    = 10
 	openQuestions = 3
 )
@@ -543,7 +551,7 @@ func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id
 			paths := cardBytes
 
 			for _, file := range run.Changes.Files[:min(len(run.Changes.Files), cardFiles)] {
-				if paths -= len(file.Path); paths < 0 {
+				if paths -= jsonSize(file.Path) + 40; paths < 0 {
 					break
 				}
 

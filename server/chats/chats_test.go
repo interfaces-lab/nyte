@@ -2962,3 +2962,38 @@ func TestTheTreeOffersOnlyWhatAMoveTakes(t *testing.T) {
 		}
 	}
 }
+
+func TestAReplyBegunAgainComesFresh(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "steer")
+	s.claims()
+	s.progress(s.held, "reply", "text", "first draft")
+
+	watching := s.watch(s.chat)
+
+	if first := watching.next(t); first.Live == nil || !first.Live.Items[0].Fresh || first.Live.Items[0].Text != "first draft" {
+		t.Fatalf("the first event shows %+v as live, want the draft fresh", first.Live)
+	}
+
+	// The draft is saved and a longer one begins under the same item: the
+	// watcher gets its end, and must not add it to the draft it holds.
+	s.reply(s.held, "first draft")
+	watching.next(t)
+
+	longer := strings.Repeat("B", 20<<10)
+	s.progress(s.held, "reply", "text", longer)
+
+	again := watching.until(t, func(seen change) bool { return seen.Live != nil })
+
+	if got := again.Live.Items[0]; !got.Fresh || got.Offset != len(longer)-16<<10 || got.Text != longer[got.Offset:] {
+		t.Errorf("the new draft comes as offset %d, %d bytes, fresh %t; want its last 16 KB, fresh", got.Offset, len(got.Text), got.Fresh)
+	}
+
+	s.progress(s.held, "reply", "text", "C")
+
+	if grown := watching.next(t); grown.Live == nil || grown.Live.Items[0].Fresh || grown.Live.Items[0].Text != "C" {
+		t.Errorf("the draft's growth comes as %+v, want only what was added, not fresh", grown.Live)
+	}
+}
