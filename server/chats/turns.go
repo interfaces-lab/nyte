@@ -25,9 +25,9 @@ const (
 
 	// nameLimit is what an ID or name the engine makes, such as a tool
 	// call's, may take written out. A view sends those whole.
-	nameLimit = 256
-	labelLimit   = 160
-	liveLimit    = 16 << 10
+	nameLimit  = 256
+	labelLimit = 160
+	liveLimit  = 16 << 10
 
 	// pageBytes is how much a page of steps may fill, and turnBytes how much
 	// of a chat's view its turns may, so that with every other part at its
