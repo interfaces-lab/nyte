@@ -21,7 +21,11 @@ const (
 	answerLimit  = 16 << 10
 	inboxLimit   = 1 << 10
 	stepLimit    = 2 << 10
-	errorLimit   = 1 << 10
+	errorLimit   = 512
+
+	// nameLimit is what an ID or name the engine makes, such as a tool
+	// call's, may take written out. A view sends those whole.
+	nameLimit = 256
 	labelLimit   = 160
 	liveLimit    = 16 << 10
 

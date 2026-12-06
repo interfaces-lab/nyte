@@ -172,6 +172,8 @@ func questionProblem(p askParams) string {
 		return "text is empty"
 	case jsonSize(p.Text) > questionText:
 		return fmt.Sprintf("text takes %d bytes written out; a question holds at most %d", jsonSize(p.Text), questionText)
+	case jsonSize(p.Call) > nameLimit:
+		return fmt.Sprintf("call takes %d bytes written out; it names a tool call, which takes at most %d", jsonSize(p.Call), nameLimit)
 	case len(p.Options) > questionChoice:
 		return fmt.Sprintf("there are %d options; a question offers at most %d", len(p.Options), questionChoice)
 	}

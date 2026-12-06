@@ -1377,7 +1377,7 @@
         "events": { "$ref": "#/$defs/models.Glance" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow what a client needs before it opens a picker: connected, which says an engine is there (without one, every models.refresh and accounts call is refused), the owner's default model and thinking level, and up to 20 of the providers that can answer now or have accounts, each with whether it is configured, up to 10 of its accounts without their secrets and its subscription limits when it reported them, but not its models; names and labels are cut at 120 bytes. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Read every provider with its models, how to sign in, and the owner's listings with models.list, when a picker or a sign-in opens. Cancel the request to stop.",
+      "description": "Follow what a client needs before it opens a picker: connected, which says an engine is there (without one, every models.refresh and accounts call is refused), the owner's default model and thinking level, and up to 20 of the providers that can answer now or have accounts, each with its id, its name cut at 120 bytes and whether it is configured; their models, accounts and limits are in models.list. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Read every provider with its models, how to sign in, and the owner's listings with models.list, when a picker or a sign-in opens. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -2357,11 +2357,9 @@
         "id": { "type": "string" },
         "name": { "type": "string" },
         "agent": { "type": "boolean" },
-        "configured": { "type": "boolean" },
-        "accounts": { "type": "array", "items": { "$ref": "#/$defs/models.Account" } },
-        "limits": { "$ref": "#/$defs/models.Limits" }
+        "configured": { "type": "boolean" }
       },
-      "required": ["id", "name", "configured", "accounts"]
+      "required": ["id", "name", "configured"]
     },
     "models.Step": {
       "type": "object",

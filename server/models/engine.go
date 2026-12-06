@@ -331,6 +331,18 @@ func (m *Models) step(_ context.Context, engine api.Engine, p stepParams) (api.N
 }
 
 func (m *Models) publish(_ context.Context, _ api.Engine, p publishParams) (api.None, error) {
+	for _, provider := range p.Providers {
+		if written(provider.ID) > idLimit {
+			return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("engine.publish: provider %.40q… has an id over %d bytes written out", provider.ID, idLimit)}
+		}
+
+		for _, model := range provider.Models {
+			if written(model.ID) > idLimit {
+				return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("engine.publish: provider %s has a model whose id is over %d bytes written out", provider.ID, idLimit)}
+			}
+		}
+	}
+
 	encoded, _ := json.Marshal(p.Providers)
 
 	m.mu.Lock()

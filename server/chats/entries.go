@@ -375,6 +375,10 @@ func partProblem(part Part) string {
 		if part.ID == "" || part.Name == "" || part.Input == nil || part.Text != "" {
 			return "a tool_call part takes id, name and input, and no text"
 		}
+
+		if jsonSize(part.ID) > nameLimit || jsonSize(part.Name) > nameLimit {
+			return fmt.Sprintf("a tool_call's id and name take at most %d bytes each written out", nameLimit)
+		}
 	}
 
 	return ""

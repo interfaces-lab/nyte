@@ -274,8 +274,6 @@ export interface ModelsSigned {
   name: string;
   agent?: boolean;
   configured: boolean;
-  accounts: ModelsAccount[];
-  limits?: ModelsLimits;
 }
 export interface ModelsStep {
   type: ModelsStepType;

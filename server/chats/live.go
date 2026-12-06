@@ -278,7 +278,7 @@ func (had sent) item(item *draftItem, budget *int) LiveItem {
 	offset := min(had.lengths[item.key()], len(item.text))
 	if offset == 0 {
 		offset = tail(item.text, *budget)
-		*budget -= len(item.text) - offset
+		*budget -= jsonSize(string(item.text[offset:]))
 	}
 
 	return LiveItem{ID: item.id, Kind: item.kind, Offset: offset, Text: string(item.text[offset:])}
