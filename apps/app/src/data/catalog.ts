@@ -2,14 +2,7 @@ import { useMutation, useMutationState, useQuery, useQueryClient } from "@tansta
 import type { MutationState } from "@tanstack/react-query";
 import { toast } from "@nyte-ai/ui/toast";
 import { enabledModels } from "@nyte-ai/schema";
-import type {
-  ModelCatalogView,
-  ModelInfo,
-  ModelListing,
-  ModelRef,
-  SessionId,
-  Thinking,
-} from "@nyte-ai/sdk";
+import type { ModelCatalogView, ModelInfo, ModelListing, ModelRef, Thinking } from "@nyte-ai/sdk";
 import { connected } from "./connection.ts";
 import { keys, queryClient } from "./query-client.ts";
 import { hostWatch } from "./watches.ts";
@@ -34,12 +27,12 @@ export interface DesktopModelOption {
   readonly listed: boolean;
 }
 
-export interface ListingChange {
+interface ListingChange {
   readonly models: readonly ModelRef[];
   readonly listing: ModelListing;
 }
 
-export function applyListings(
+function applyListings(
   view: ModelCatalogView,
   changes: readonly ListingChange[],
 ): ModelCatalogView {
@@ -140,7 +133,7 @@ export function useCatalogGeneration(): string {
   return useWatchSelect(hostWatch("host"), (state) => state.value?.catalog) ?? "initial";
 }
 
-export function useCatalog(_sessionId?: SessionId) {
+export function useCatalog() {
   const generation = useCatalogGeneration();
 
   const pending = useMutationState<MutationState<unknown, Error, ModelRef>>({

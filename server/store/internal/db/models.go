@@ -8,60 +8,83 @@ import (
 	"github.com/interfaces-lab/nyte/server/id"
 )
 
-type Content struct {
-	Hash string
-	Body string
+type Blob struct {
+	Name    string
+	Value   string
+	Version string
+}
+
+type Chat struct {
+	ID         id.Chat
+	Title      string
+	Folder     string
+	Provider   string
+	Model      string
+	Thinking   string
+	Head       *id.Entry
+	Held       bool
+	Parent     *id.Chat
+	ParentRun  *id.Run
+	ParentCall string
+	Background bool
+	Reported   bool
+	CreatedAt  string
+	UpdatedAt  string
+	Sequence   int64
 }
 
 type Entry struct {
 	ID       id.Entry
 	Chat     id.Chat
-	Parent   *id.Entry
-	At       string
-	Content  string
 	Number   int64
+	Parent   *id.Entry
+	Run      id.Run
+	At       string
+	Body     string
+	Snapshot string
 	Sequence int64
-	Run      *id.Run
-}
-
-type Head struct {
-	Chat id.Chat
-	Tip  id.Entry
-	Held int64
 }
 
 type Inbox struct {
+	Position int64
 	ID       id.Entry
 	Chat     id.Chat
-	Position int64
-	Kind     string
 	Delivery string
 	Text     string
-	Target   *id.Entry
+	Source   *id.Chat
 }
 
-type Record struct {
-	Key   string
-	Value string
+type Question struct {
+	Position int64
+	ID       id.Question
+	Chat     id.Chat
+	Run      id.Run
+	Call     string
+	Text     string
+	Options  string
 }
 
 type Run struct {
-	ID       id.Run
-	Chat     id.Chat
-	Input    id.Entry
-	Tip      id.Entry
-	Status   string
-	Error    string
+	ID        id.Run
+	Chat      id.Chat
+	Input     id.Entry
+	Status    string
+	Error     string
+	CreatedAt string
+	EndedAt   string
+	Before    string
+	After     string
+	Changes   string
+	Sequence  int64
+}
+
+type Server struct {
+	One      int64
+	ID       string
 	Sequence int64
-	Ending   string
 }
 
-type Sequence struct {
-	One    int64
-	Latest int64
-}
-
-type StartedCall struct {
-	Run  id.Run
-	Call string
+type Setting struct {
+	Name  string
+	Value string
 }

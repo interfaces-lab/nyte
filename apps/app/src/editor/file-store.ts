@@ -42,6 +42,8 @@ interface FileLocation {
   readonly target?: FileTarget;
 }
 
+type OpenRequest = FileLocation & { readonly preview?: boolean; readonly readOnly?: boolean };
+
 export type DocumentHolder = `tab:${WorkbenchTabId}` | "design";
 
 interface HeldDocument {
@@ -172,16 +174,18 @@ function rekey<Value>(
   map: Map<string, Value>,
   key: WorkbenchViewKey,
   target: (path: string) => string | undefined,
-): void {
+): [string, Value][] {
   const prefix = fileKey(key, "");
 
-  for (const [held, value] of Array.from(map)) {
+  return Array.from(map).flatMap(([held, value]): [string, Value][] => {
     const path = held.startsWith(prefix) ? target(held.slice(prefix.length)) : undefined;
 
-    if (path === undefined) continue;
+    if (path === undefined) return [];
     map.delete(held);
     map.set(fileKey(key, path), value);
-  }
+
+    return [[path, value]];
+  });
 }
 
 function fileKey(key: WorkbenchViewKey, path: string): string {
@@ -288,11 +292,23 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
     return view;
   };
 
-  const inGroup = (
+  const tabById = (
     key: WorkbenchViewKey,
-    path: string,
-    group: EditorGroupId = store.getView(key).group,
-  ): FileTab | undefined => fileTabs(key).find((tab) => tab.path === path && tab.group === group);
+    id: WorkbenchTabId | null | undefined,
+  ): FileTab | undefined => fileTabs(key).find((tab) => tab.id === id);
+
+  const waitsForSave = (key: WorkbenchViewKey, tab: FileTab): boolean =>
+    (tab.dirty || tab.saving) &&
+    !fileTabs(key).some((other) => other.id !== tab.id && other.path === tab.path);
+
+  const dequeue = (key: WorkbenchViewKey, id: WorkbenchTabId): void => {
+    const current = getRuntimeView(key);
+
+    views.set(key, {
+      ...current,
+      closeQueue: current.closeQueue.filter((pending) => pending !== id),
+    });
+  };
 
   const setFileState = (key: WorkbenchViewKey, path: string, change: Partial<FileState>): void => {
     const current = fileState(key, path);
@@ -354,8 +370,7 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
   };
 
   const remove = (key: WorkbenchViewKey, id: WorkbenchTabId): void => {
-    const current = getRuntimeView(key);
-    const tab = fileTabs(key).find((candidate) => candidate.id === id);
+    const tab = tabById(key, id);
 
     if (tab === undefined) return;
     navigations.delete(id);
@@ -367,30 +382,20 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
     }
 
     places.delete(id);
-    views.set(key, {
-      ...current,
-      closeQueue: current.closeQueue.filter((pending) => pending !== id),
-    });
+    dequeue(key, id);
     commit(key, { kind: "close", id });
   };
 
   const advanceCloseQueue = (key: WorkbenchViewKey): void => {
     for (const id of getRuntimeView(key).closeQueue) {
-      const tabs = fileTabs(key);
-      const tab = tabs.find((candidate) => candidate.id === id);
+      const tab = tabById(key, id);
 
       if (tab === undefined) {
-        const current = getRuntimeView(key);
-        views.set(key, {
-          ...current,
-          closeQueue: current.closeQueue.filter((pending) => pending !== id),
-        });
+        dequeue(key, id);
         continue;
       }
 
-      const shared = tabs.some((other) => other.id !== id && other.path === tab.path);
-
-      if (!shared && (tab.dirty || tab.saving)) return;
+      if (waitsForSave(key, tab)) return;
       remove(key, id);
     }
   };
@@ -406,12 +411,12 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
 
   const open = (
     key: WorkbenchViewKey,
-    location: FileLocation & { readonly preview?: boolean; readonly readOnly?: boolean },
+    location: OpenRequest,
     next: (current: FileViewRuntime) => FileViewRuntime,
   ): void => {
     const preview = location.preview === true;
     const group = store.getView(key).group;
-    const existing = inGroup(key, location.path, group);
+    const existing = fileTabs(key).find((tab) => tab.path === location.path && tab.group === group);
     const id = existing?.id ?? crypto.randomUUID();
 
     const replace =
@@ -421,7 +426,7 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
           )?.id
         : undefined;
 
-    const replaced = fileTabs(key).find((tab) => tab.id === replace);
+    const replaced = tabById(key, replace);
 
     if (replaced !== undefined) {
       navigations.delete(replaced.id);
@@ -431,10 +436,12 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
     navigate(id, location);
 
     if (location.target !== undefined || location.readOnly === true) {
+      const state = fileState(key, location.path);
+
       files.set(fileKey(key, location.path), {
-        ...fileState(key, location.path),
-        showSource: location.target !== undefined || fileState(key, location.path).showSource,
-        readOnly: location.readOnly === true || fileState(key, location.path).readOnly,
+        ...state,
+        showSource: location.target !== undefined || state.showSource,
+        readOnly: location.readOnly === true || state.readOnly,
       });
     }
 
@@ -466,10 +473,7 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
       });
       commit(key);
     },
-    open(
-      key: WorkbenchViewKey,
-      location: FileLocation & { readonly preview?: boolean; readonly readOnly?: boolean },
-    ): void {
+    open(key: WorkbenchViewKey, location: OpenRequest): void {
       const here = currentPlace(key);
 
       open(key, location, (current) =>
@@ -518,13 +522,11 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
       );
     },
     close(key: WorkbenchViewKey, id: WorkbenchTabId): boolean {
-      const tab = fileTabs(key).find((candidate) => candidate.id === id);
+      const tab = tabById(key, id);
 
       if (tab === undefined) return true;
 
-      const shared = fileTabs(key).some((other) => other.id !== id && other.path === tab.path);
-
-      if (!shared && (tab.dirty || tab.saving)) {
+      if (waitsForSave(key, tab)) {
         const current = getRuntimeView(key);
 
         if (!current.closeQueue.includes(tab.id)) {
@@ -599,7 +601,7 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
       advanceCloseQueue(key);
     },
     pin(key: WorkbenchViewKey, id: WorkbenchTabId): void {
-      const tab = fileTabs(key).find((candidate) => candidate.id === id);
+      const tab = tabById(key, id);
 
       if (tab?.preview === true) {
         store.dispatch(key, {
@@ -610,7 +612,7 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
       }
     },
     split(key: WorkbenchViewKey, side: "before" | "after", id?: WorkbenchTabId): void {
-      const source = fileTabs(key).find((tab) => tab.id === (id ?? store.getView(key).active));
+      const source = tabById(key, id ?? store.getView(key).active);
 
       if (source === undefined) return;
 
@@ -681,29 +683,21 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
 
       const current = getRuntimeView(key);
 
+      const retarget = (location: FileLocation): FileLocation => ({
+        ...location,
+        path: target(location.path) ?? location.path,
+      });
+
       views.set(key, {
         ...current,
         recent: [...new Set(current.recent.map((path) => target(path) ?? path))],
-        back: current.back.map((location) => ({
-          ...location,
-          path: target(location.path) ?? location.path,
-        })),
-        forward: current.forward.map((location) => ({
-          ...location,
-          path: target(location.path) ?? location.path,
-        })),
+        back: current.back.map(retarget),
+        forward: current.forward.map(retarget),
       });
 
-      const prefix = fileKey(key, "");
-
-      for (const [held, entry] of buffers) {
-        const path = held.startsWith(prefix) ? target(held.slice(prefix.length)) : undefined;
-
-        if (path !== undefined) entry.buffer.move(path);
-      }
-
       rekey(files, key, target);
-      rekey(buffers, key, target);
+
+      for (const [path, entry] of rekey(buffers, key, target)) entry.buffer.move(path);
 
       for (const tab of fileTabs(key)) {
         const path = target(tab.path);

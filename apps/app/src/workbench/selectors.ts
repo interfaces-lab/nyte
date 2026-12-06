@@ -7,7 +7,6 @@ import {
   tabSlot,
   WORKBENCH_KINDS,
   workbenchShowsChat,
-  workbenchTabAvailable,
   workbenchTabLabel,
 } from "./model.ts";
 import type {
@@ -25,7 +24,7 @@ export function visibleTabs(
 ): readonly WorkbenchTab[] {
   return view.tabs.filter(
     (tab) =>
-      workbenchTabAvailable(scope, tab.kind, capabilities) &&
+      WORKBENCH_KINDS[tab.kind].available(scope, capabilities) &&
       (tab.kind !== "file" || tab.group === view.group),
   );
 }
@@ -39,7 +38,7 @@ export function workbenchStripTabs(
   const target = activeEditorFile(view) ?? editor;
 
   return view.tabs.flatMap((tab): WorkbenchStripTab[] => {
-    if (!workbenchTabAvailable(scope, tab.kind, capabilities)) return [];
+    if (!WORKBENCH_KINDS[tab.kind].available(scope, capabilities)) return [];
 
     if (tab.kind !== "file" && tab.kind !== "editor") return [tab];
 

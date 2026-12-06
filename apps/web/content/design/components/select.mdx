@@ -100,16 +100,14 @@ Takes Base UI trigger props except `render`. Style callbacks receive Button stat
 
 The popup is the listbox. `render`, `className`, `style`, and `xstyle` target the popup.
 
-| Prop                   | Type                                                                       | Default                                                      | Description                                    |
-| ---------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------- |
-| `side`                 | `"top" \| "bottom" \| "left" \| "right" \| "inline-start" \| "inline-end"` | `"bottom"`                                                   |                                                |
-| `align`                | `"start" \| "center" \| "end"`                                             | `"end"`                                                      |                                                |
-| `sideOffset`           | `number \| OffsetFunction`                                                 | `4`                                                          | Ignored during trigger alignment.              |
-| `alignOffset`          | `number \| OffsetFunction`                                                 | `0`                                                          |                                                |
-| `alignItemWithTrigger` | `boolean`                                                                  | `true`                                                       | Aligns selection over trigger for mouse input. |
-| `collisionAvoidance`   | `CollisionAvoidance`                                                       | `{ side: "flip", align: "shift", fallbackAxisSide: "none" }` |                                                |
-| `tint`                 | `Tint`                                                                     |                                                              |                                                |
-| `xstyle`               | `Restyle<"SelectContent">`                                                 |                                                              |                                                |
+| Prop                 | Type                                                                       | Default                                                      | Description                       |
+| -------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------ | --------------------------------- |
+| `side`               | `"top" \| "bottom" \| "left" \| "right" \| "inline-start" \| "inline-end"` | `"bottom"`                                                   |                                   |
+| `align`              | `"start" \| "center" \| "end"`                                             | `"end"`                                                      |                                   |
+| `sideOffset`         | `number \| OffsetFunction`                                                 | `4`                                                          | Ignored during trigger alignment. |
+| `alignOffset`        | `number \| OffsetFunction`                                                 | `0`                                                          |                                   |
+| `collisionAvoidance` | `CollisionAvoidance`                                                       | `{ side: "flip", align: "shift", fallbackAxisSide: "none" }` |                                   |
+| `xstyle`             | `Restyle<"SelectContent">`                                                 |                                                              |                                   |
 
 ### SelectItem
 

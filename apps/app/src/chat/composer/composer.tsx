@@ -1,5 +1,5 @@
 import { props } from "@stylexjs/stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { ReactElement, ReactNode } from "react";
@@ -9,6 +9,7 @@ import { PLANNING_LABEL, runMark, taskLabel } from "@nyte-ai/plugin/client/prese
 import type { RunStatus, UserMessage } from "@nyte-ai/plugin/client/presentation";
 import { errorMessage } from "../../contract/errors.ts";
 import { Icon } from "@nyte-ai/ui/icon";
+import type { IconName } from "@nyte-ai/ui/icon";
 import { Button } from "@nyte-ai/ui/button";
 import { useCatalog } from "../../data/catalog.ts";
 import { useHostLink } from "../../data/host.ts";
@@ -21,7 +22,6 @@ import { connected, connection } from "../../data/connection.ts";
 import { chatStore, resendMessage, stopChat, useChatStopping } from "../../data/chat-store.ts";
 import { useWatchSelect } from "../../data/watch-store.ts";
 import { useChatFolder, useChats } from "../../chats/index.ts";
-import { nyte } from "../../contract/nyte.ts";
 import { usePaneViewStateStore } from "../../panes/pane-context.tsx";
 import type { ComposerDocumentState, ComposerSubmission } from "../../panes/composer-document.ts";
 import type { ComposerEditorHandle } from "./composer-editor.tsx";
@@ -29,21 +29,16 @@ import { ComposerFrame } from "./composer-frame.tsx";
 import type { ComposerSurface } from "./composer-frame.tsx";
 import { sessionModel } from "./model-picker-state.ts";
 import { SessionModelChip } from "./composer-model-chip.tsx";
-import {
-  cycleModes,
-  modeControl,
-  modeTriggers,
-  runModeTrigger,
-  useSessionModes,
-} from "./composer-modes.tsx";
-import { ComposerQueue } from "./composer-queue.tsx";
+import { useSessionModes } from "./composer-modes.tsx";
+import { ComposerQueue, stopReceipt, usePendingRows } from "./composer-queue.tsx";
 import { composerSource } from "./composer-suggestions.tsx";
 import { bindComposerFileDrop } from "../../references/composer-file-drop.ts";
 import { takeFiles } from "./composer-files.ts";
 import type { ComposerFile } from "../../references/composer-file-drop.ts";
 import { ComposerFooter } from "./composer-footer.tsx";
 import { loadedPrompts } from "./composer-history.ts";
-import { deliveryChoices, draftEmpty, nextToSteer } from "./composer-keys.ts";
+import type { RecallDirection } from "./composer-history.ts";
+import { draftEmpty } from "./composer-keys.ts";
 import { deliver, draftCommands } from "./composer-send.ts";
 import { planSubmission } from "./composer-plan.ts";
 import {
@@ -54,8 +49,7 @@ import {
   shownNotice,
 } from "../../panes/composer-draft.ts";
 import type { ComposerNotice } from "../../panes/composer-draft.ts";
-import { editBlock, FILES_WHILE_SAVING, saving } from "./composer-session.ts";
-import type { PendingRowAction } from "./composer-session.ts";
+import { editBlock, saving } from "./composer-session.ts";
 import { composerSession } from "./composer-effects.ts";
 import { preferences, useSetting } from "../../preferences/index.ts";
 import { TaskMark } from "../../components/task-mark.tsx";
@@ -70,24 +64,12 @@ import {
   useTranscriptDock,
 } from "../transcript/transcript.tsx";
 import { QuestionDockContext, useQuestionDock } from "../trays/questions-state.ts";
+import { Tray } from "../trays/tray.tsx";
 import { useCommitCount } from "../../lib/work-counts.ts";
 import { useDebouncedValue } from "../../lib/use-debounced-value.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 
-const FOLLOW_UP_PLACEHOLDER = "Add a follow-up";
-
 const OUTAGE_GRACE_MS = 1500;
-
-function messageReceipt(sessionId: SessionId, message: UserMessage) {
-  return connection().session(sessionId).receipt(asId<"receipt">(message.id));
-}
-
-function portalHost(): HTMLDivElement {
-  const host = document.createElement("div");
-  host.style.display = "contents";
-
-  return host;
-}
 
 export function Composer({
   sessionId,
@@ -121,12 +103,10 @@ export function Composer({
 }): ReactElement {
   useCommitCount("render:composer");
   const runningMessage = useSetting(preferences.runningMessage);
-  const catalog = useCatalog(sessionId);
-  const choice = useSessionChoice(sessionId);
-
-  const steers = sessionModel(catalog.data, choice).steers;
-
-  const runningMessagePreference = steers ? runningMessage : "queue";
+  const catalog = useCatalog();
+  const runningMessagePreference = sessionModel(catalog.data, useSessionChoice(sessionId)).steers
+    ? runningMessage
+    : "queue";
   const attachTranscriptDock = useTranscriptDock();
   const transcript = useTranscriptControls();
   const viewStore = usePaneViewStateStore();
@@ -154,8 +134,6 @@ export function Composer({
   const target = draft.edit;
   const savingEdit = saving(state);
   const folder = useChatFolder();
-  const [modelPickerOpen, setModelPickerOpen] = useState(false);
-  const mac = nyte.platform === "darwin";
   const link = useHostLink();
 
   const asked = useChatStopping(sessionId) === "asked";
@@ -174,7 +152,12 @@ export function Composer({
   const modes = useSessionModes(sessionId, pluginCatalog.data?.settings);
   const showsModes = questions === undefined && surface !== "side-chat";
   const floating = floatingMount !== null;
-  const [portal] = useState(portalHost);
+  const [portal] = useState(() => {
+    const host = document.createElement("div");
+    host.style.display = "contents";
+
+    return host;
+  });
   const inlineSlot = useRef<HTMLDivElement | null>(null);
 
   const [attachInlineSlot] = useState(() => (slot: HTMLDivElement | null): void => {
@@ -205,20 +188,13 @@ export function Composer({
     composer.editor()?.focus({ preventScroll: true });
   }, [composer, floatingMount, portal]);
 
-  const triggers = showsModes ? modeTriggers(modes, pluginCatalog.data?.commands ?? []) : [];
-
   const suggestionCatalog = composerSource(
-    surface === "side-chat" && pluginCatalog.data !== undefined
-      ? {
-          ...pluginCatalog.data,
-          commands: pluginCatalog.data.commands.filter(
-            (command) => command.name !== SIDECHAT_COMMAND.name,
-          ),
-        }
-      : pluginCatalog.data && {
-          ...pluginCatalog.data,
-          commands: [...pluginCatalog.data.commands, ...triggers],
-        },
+    pluginCatalog.data && {
+      ...pluginCatalog.data,
+      commands: pluginCatalog.data.commands.filter(
+        (command) => surface !== "side-chat" || command.name !== SIDECHAT_COMMAND.name,
+      ),
+    },
     pluginCatalog.isError,
   );
 
@@ -228,6 +204,11 @@ export function Composer({
   const notify = (notice: ComposerNotice | null): void => {
     dispatch({ kind: "notice", notice });
   };
+
+  const notifyFailure =
+    (action: string) =>
+    (cause: unknown): void =>
+      notify(errorNotice(`Couldn't ${action}: ${errorMessage(cause)}`));
 
   useMountEffect(() => {
     const show = (): void => setDraft(viewStore.readSession(sessionId).draft);
@@ -255,7 +236,9 @@ export function Composer({
     files: readonly ComposerFile[],
     signal?: AbortSignal,
   ): Promise<string | undefined> => {
-    if (!dispatch({ kind: "files" })) return FILES_WHILE_SAVING;
+    if (!dispatch({ kind: "files" })) {
+      return "Finish editing the message, then attach the image again.";
+    }
 
     return takeFiles({
       files,
@@ -266,26 +249,18 @@ export function Composer({
     });
   };
 
-  const setRowAction = (id: string, action: PendingRowAction | null): void => {
-    dispatch({ kind: "row", id, action, pending: pending.map((item) => item.id) });
-  };
-
   const send = async (
     submission: ComposerSubmission,
     delivery: Delivery,
     document: ComposerDocumentState,
   ): Promise<void> => {
-    if (runModeTrigger({ modes, triggers, editor: composer.editor(), text: document.text })) return;
-
-    if (!dispatch({ kind: "submit" })) return;
-    const sentAttachments = attachments;
     const submittingTab = windowTabs.paneTabId();
     const receipt = asId<"receipt">(crypto.randomUUID());
     const chat = steer?.session ?? sessionId;
 
     const plan = planSubmission({
       submission,
-      attachments: sentAttachments,
+      attachments,
       commands: await draftCommands(chat, submission.text),
       delivery,
     });
@@ -300,17 +275,14 @@ export function Composer({
 
     const live = await connected();
     windowTabs.dispatch({ kind: "keep-tab", tabId: submittingTab });
-    dispatch({ kind: "sent", document, attachments: sentAttachments, receipt });
+    dispatch({ kind: "sent", document, attachments, receipt });
     const sending = await deliver(live, chat, plan, receipt);
 
     if (sending.journaled) dispatch({ kind: "handed-off", receipt });
 
     void sending.ended.then((end) => {
       viewStore.updateDraft(sessionId, (current) =>
-        endedDraft(handedOff(current, receipt), end, {
-          text: document.text,
-          attachments: sentAttachments,
-        }),
+        endedDraft(handedOff(current, receipt), end, { text: document.text, attachments }),
       );
 
       if (end.kind === "refused") viewStore.persist();
@@ -342,103 +314,16 @@ export function Composer({
   };
 
   const abort = (): void => {
-    if (liveRun === undefined || stopping) return;
-    stopChat(sessionId).catch((cause: unknown) =>
-      notify(errorNotice(`Couldn't stop the response: ${errorMessage(cause)}`)),
-    );
+    if (!stopping) stopChat(sessionId).catch(notifyFailure("stop the response"));
   };
 
-  const cancelPending = (item: UserMessage): void => {
-    setRowAction(item.id, { kind: "cancelling" });
-    messageReceipt(sessionId, item)
-      .stop()
-      .catch((cause: unknown) =>
-        setRowAction(item.id, {
-          kind: "failed",
-          message: `Couldn't cancel: ${errorMessage(cause)}`,
-        }),
-      );
-  };
-
-  const steerPending = (item: UserMessage): void => {
-    setRowAction(item.id, { kind: "sending" });
-    connection()
-      .session(sessionId)
-      .revise(item.id, item.content, { delivery: deliveryChoices.steer })
-      .then(
-        (outcome) => {
-          switch (outcome.kind) {
-            case "sent":
-            case "missing":
-              return;
-            case "revised":
-              setRowAction(item.id, null);
-
-              return;
-            default: {
-              const _exhaustive: never = outcome;
-
-              return _exhaustive;
-            }
-          }
-        },
-        (cause: unknown) =>
-          setRowAction(item.id, {
-            kind: "failed",
-            message: `Couldn't steer: ${errorMessage(cause)}`,
-          }),
-      );
-  };
-
-  const movePending = (item: UserMessage, after: MessageId | null): void => {
-    setRowAction(item.id, { kind: "sending" });
-
-    const failed = (reason: string): void =>
-      setRowAction(item.id, { kind: "failed", message: `Couldn't move the message: ${reason}` });
-
-    connection()
-      .session(sessionId)
-      .reorder(item.id, { after })
-      .then(
-        (outcome) => {
-          if (outcome.kind === "moved") setRowAction(item.id, null);
-          else if (outcome.kind === "stale") failed("the queue changed.");
-        },
-        (cause: unknown) => failed(errorMessage(cause)),
-      );
-  };
-
-  const nextQueued = nextToSteer(pending);
-  const nextQueuedAction = nextQueued === undefined ? undefined : state.rows.get(nextQueued.id);
-
-  const nextIdleQueued =
-    nextQueuedAction === undefined || nextQueuedAction.kind === "failed" ? nextQueued : undefined;
+  const queue = usePendingRows(sessionId, pending);
 
   const emptyEnterSteers =
     questions === undefined &&
     target === null &&
     draftEmpty(shownView.draft, attachments.length) &&
-    nextIdleQueued !== undefined;
-
-  const blocked = editBlock(draft, questions !== undefined);
-  const queuedEditReason =
-    blocked === "editing" ? "Finish editing the queued message first." : undefined;
-
-  const removeOutboxRow = (row: UserMessage): void => {
-    messageReceipt(sessionId, row)
-      .stop()
-      .catch((cause: unknown) =>
-        notify(errorNotice(`Couldn't remove the message: ${errorMessage(cause)}`)),
-      );
-  };
-
-  const resendOutboxRow = (row: UserMessage): void => {
-    resendMessage(sessionId, row.id).catch((cause: unknown) =>
-      notify(errorNotice(`Couldn't send the message: ${errorMessage(cause)}`)),
-    );
-  };
-
-  const returnToEditor = (): void => composer.editor()?.focus({ preventScroll: true });
+    queue.steerNext !== undefined;
 
   const dock = (
     <div ref={attachTranscriptDock} {...props(composerStyles.dock)}>
@@ -453,73 +338,67 @@ export function Composer({
         <div {...props(composerStyles.inputStack)}>
           <div {...props(composerStyles.preComposerOverlay)}>
             <div {...props(composerStyles.preComposerStack)}>
-              {feedback !== null && (
-                <div
-                  role={feedback.kind === "error" ? "alert" : "status"}
-                  {...props(composerStyles.queued)}
-                >
-                  <Icon
-                    name={
+              <Notice
+                notice={
+                  feedback && {
+                    role: feedback.kind === "error" ? "alert" : "status",
+                    icon:
                       feedback.kind === "error"
                         ? "bubble-question"
                         : feedback.kind === "command"
                           ? "command"
-                          : "sparkle"
-                    }
-                  />
-                  <span {...props(composerStyles.queuedText)}>{feedback.message}</span>
-                  {feedback.restore !== null && (
-                    <Button variant="text" onClick={() => dispatch({ kind: "restored" })}>
-                      Restore Draft
-                    </Button>
-                  )}
-                  <Button
-                    iconOnly
-                    icon="x"
-                    aria-label="Dismiss notification"
-                    onClick={() => notify(null)}
-                  />
-                </div>
-              )}
-              {away !== null && lostAWhile ? (
-                <div role={away.role} {...props(composerStyles.queued)}>
-                  <Icon name="refresh" />
-                  <span {...props(composerStyles.queuedText)}>{away.text}</span>
-                </div>
-              ) : (
-                staleSince !== undefined &&
-                staleAWhile && (
-                  <div role="status" {...props(composerStyles.queued)}>
-                    <Icon name="clock" />
-                    <span {...props(composerStyles.queuedText)}>
-                      {`Chat last updated at ${new Date(staleSince).toLocaleTimeString(undefined, {
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })}.`}
-                    </span>
-                  </div>
-                )
-              )}
+                          : "sparkle",
+                    message: feedback.message,
+                  }
+                }
+              >
+                {feedback !== null && feedback.restore !== null && (
+                  <Button variant="text" onClick={() => dispatch({ kind: "restored" })}>
+                    Restore Draft
+                  </Button>
+                )}
+                <Button
+                  iconOnly
+                  icon="x"
+                  aria-label="Dismiss notification"
+                  onClick={() => notify(null)}
+                />
+              </Notice>
+              <Notice
+                notice={
+                  away !== null && lostAWhile
+                    ? { role: away.role, icon: "refresh", message: away.text }
+                    : staleSince !== undefined && staleAWhile
+                      ? {
+                          role: "status",
+                          icon: "clock",
+                          message: `Chat last updated at ${new Date(staleSince).toLocaleTimeString(
+                            undefined,
+                            { hour: "numeric", minute: "2-digit" },
+                          )}.`,
+                        }
+                      : null
+                }
+              />
               <ComposerQueue
                 pending={pending}
                 unsent={unsent}
                 expired={expired}
-                rowActions={state.rows}
+                queue={queue}
                 editingId={target === null ? undefined : target.message.id}
-                canEdit={blocked === null}
-                editBlocked={queuedEditReason}
+                editBlock={editBlock(draft, questions !== undefined)}
                 enterSteers={emptyEnterSteers}
-                mac={mac}
                 onEdit={(message) =>
                   dispatch({ kind: "edit", message, asking: questions !== undefined })
                 }
-                onSteer={steerPending}
-                onMove={movePending}
-                onCancel={cancelPending}
-                onRemoveUnsent={removeOutboxRow}
-                onResend={resendOutboxRow}
+                onRemoveUnsent={(row) =>
+                  void stopReceipt(sessionId, row).catch(notifyFailure("remove the message"))
+                }
+                onResend={(row) =>
+                  void resendMessage(sessionId, row.id).catch(notifyFailure("send the message"))
+                }
                 onEditBlocked={(message) => notify({ kind: "status", message, restore: null })}
-                onReturn={returnToEditor}
+                onReturn={() => composer.editor()?.focus({ preventScroll: true })}
               />
             </div>
             <div {...props(composerStyles.preComposerPills)}>
@@ -529,7 +408,7 @@ export function Composer({
                   {liveRun !== undefined && (
                     <span {...props(text.base, composerStyles.floatingStatus)}>
                       <TaskMark state={mark} />
-                      <span {...props(composerStyles.floatingStatusText, markerStyles.shimmer)}>
+                      <span {...props(truncate, composerStyles.shrink, markerStyles.shimmer)}>
                         {mark === "waiting" ? taskLabel(mark) : (activity ?? PLANNING_LABEL)}
                       </span>
                     </span>
@@ -553,96 +432,70 @@ export function Composer({
           </div>
           <ComposerFrame
             surface={surface}
-            document={
-              questions?.document ?? {
-                text: shownView.draft,
-                selectionStart: shownView.selectionStart,
-                selectionEnd: shownView.selectionEnd,
-              }
-            }
-            onDocumentChange={(document) => {
-              if (questions !== undefined) {
-                questions.changeDocument(document);
-
-                return;
-              }
-
-              dispatch({ kind: "typed", document });
-            }}
-            onSubmit={
-              questions === undefined
-                ? target !== null
-                  ? composer.save
-                  : send
-                : async (_submission, _delivery, document) => {
-                    await questions.advance(document);
-                  }
-            }
-            placeholder={steer === undefined ? FOLLOW_UP_PLACEHOLDER : `Message ${steer.title}`}
+            placeholder={steer === undefined ? "Add a follow-up" : `Message ${steer.title}`}
             floating={floating}
             disabled={questions?.pending === true || questions?.settled === true || savingEdit}
-            busy={liveRun !== undefined}
-            runningMessagePreference={runningMessagePreference}
-            answering={questions !== undefined}
+            onStop={liveRun === undefined ? undefined : abort}
             stopping={stopping}
-            onAbort={abort}
-            tray={
-              questions === undefined
-                ? backgroundWork?.tray
-                : { open: true, close: () => void questions.dismiss() }
-            }
-            onSteerQueued={
-              questions === undefined && nextIdleQueued !== undefined
-                ? () => steerPending(nextIdleQueued)
-                : undefined
-            }
-            onCycleMode={showsModes ? cycleModes(modes) : undefined}
-            modes={showsModes ? modeControl(modes) : undefined}
-            onRecall={
-              questions === undefined && target === null
-                ? (direction) =>
-                    dispatch({
-                      kind: "recall",
-                      direction,
-                      loaded: loadedPrompts(chatStore(sessionId).value),
-                    })
-                : undefined
-            }
+            runningMessagePreference={runningMessagePreference}
+            modes={showsModes ? modes : undefined}
             completeCommand={(name, prefix) =>
               connection().session(sessionId).completeCommand(name, prefix)
             }
-            suggestionCatalog={
-              questions === undefined
-                ? suggestionCatalog
-                : { status: "ready", data: { commands: [], skills: [] } }
-            }
-            mentionFiles={questions === undefined ? mentionFiles : { status: "ready", data: [] }}
             hasConversationContext
-            attachments={questions === undefined ? attachments : []}
-            attachmentBusy={questions === undefined && state.intake.reads !== 0}
-            attachmentError={questions === undefined ? state.intake.error : undefined}
-            onFilesSelected={questions === undefined ? addFiles : undefined}
-            onAttachmentRemove={(id) => dispatch({ kind: "detached", id })}
-            model={
-              questions === undefined ? (
-                <SessionModelChip
-                  sessionId={sessionId}
-                  open={modelPickerOpen}
-                  onOpenChange={setModelPickerOpen}
-                />
-              ) : undefined
-            }
             inputRef={attachInput}
-            onMoveToNewChat={questions === undefined && target === null ? moveToNewChat : undefined}
-            editing={
-              questions !== undefined || target === null
-                ? undefined
-                : {
-                    kind: "queued",
-                    delivery: target.message.delivery,
-                    onCancel: () => dispatch({ kind: "edit-cancelled" }),
-                  }
-            }
+            onAttachmentRemove={(id) => dispatch({ kind: "detached", id })}
+            {...(questions === undefined
+              ? {
+                  document: {
+                    text: shownView.draft,
+                    selectionStart: shownView.selectionStart,
+                    selectionEnd: shownView.selectionEnd,
+                  },
+                  onDocumentChange: (document: ComposerDocumentState) =>
+                    dispatch({ kind: "typed", document }),
+                  onSubmit: target === null ? send : composer.save,
+                  tray: backgroundWork?.tray,
+                  onSteerQueued: queue.steerNext,
+                  onRecall:
+                    target === null
+                      ? (direction: RecallDirection) =>
+                          dispatch({
+                            kind: "recall",
+                            direction,
+                            loaded: loadedPrompts(chatStore(sessionId).value),
+                          })
+                      : undefined,
+                  suggestionCatalog,
+                  mentionFiles,
+                  attachments,
+                  attachmentBusy: state.intake.reads !== 0,
+                  attachmentError: state.intake.error,
+                  onFilesSelected: addFiles,
+                  onMoveToNewChat: target === null ? moveToNewChat : undefined,
+                  editing:
+                    target === null
+                      ? undefined
+                      : {
+                          kind: "queued" as const,
+                          delivery: target.message.delivery,
+                          onCancel: () => dispatch({ kind: "edit-cancelled" }),
+                        },
+                  model: <SessionModelChip sessionId={sessionId} />,
+                }
+              : {
+                  answering: true,
+                  document: questions.document,
+                  onDocumentChange: questions.changeDocument,
+                  onSubmit: async (
+                    _submission: ComposerSubmission,
+                    _delivery: Delivery,
+                    document: ComposerDocumentState,
+                  ) => {
+                    await questions.advance(document);
+                  },
+                  tray: { open: true, close: () => void questions.dismiss() },
+                })}
           />
           {!floating && surface === "follow-up" && (
             <ComposerFooter sessionId={sessionId} active={active} />
@@ -660,6 +513,30 @@ export function Composer({
         <FileDrop element={fileDropRoot} onFiles={(files) => void addFiles(files)} />
       )}
     </>
+  );
+}
+
+function Notice({
+  notice,
+  children,
+}: {
+  readonly notice: {
+    readonly role: "alert" | "status";
+    readonly icon: IconName;
+    readonly message: string;
+  } | null;
+  readonly children?: ReactNode;
+}): ReactElement {
+  return (
+    <Tray open={notice !== null}>
+      {notice !== null && (
+        <Tray.Header role={notice.role}>
+          <Icon name={notice.icon} />
+          <Tray.Title>{notice.message}</Tray.Title>
+          {children}
+        </Tray.Header>
+      )}
+    </Tray>
   );
 }
 

@@ -214,12 +214,7 @@ async function importTheme(file: File): Promise<void> {
 
   try {
     const theme = parseVscodeTheme(content, file.name);
-    preferences.importedThemes.set([
-      ...preferences.importedThemes
-        .get()
-        .filter((other) => other.name !== theme.name || other.scheme !== theme.scheme),
-      theme,
-    ]);
+    preferences.importedThemes.set([...importedWithout(theme), theme]);
     preferences.themes.set({
       ...preferences.themes.get(),
       [theme.scheme]: { source: "imported", name: theme.name },
@@ -240,11 +235,13 @@ function removeTheme(theme: VscodeTheme): void {
   if (choice.source === "imported" && choice.name === theme.name) {
     preferences.themes.set({ ...choices, [theme.scheme]: { source: "nyte" } });
   }
-  preferences.importedThemes.set(
-    preferences.importedThemes
-      .get()
-      .filter((other) => other.name !== theme.name || other.scheme !== theme.scheme),
-  );
+  preferences.importedThemes.set(importedWithout(theme));
+}
+
+function importedWithout(theme: VscodeTheme): VscodeTheme[] {
+  return preferences.importedThemes
+    .get()
+    .filter((other) => other.name !== theme.name || other.scheme !== theme.scheme);
 }
 
 const CARD_WIDTH = 112;

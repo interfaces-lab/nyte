@@ -10,6 +10,10 @@ export type BrowserHolder =
   | { readonly kind: "board"; readonly window: HostWindow }
   | { readonly kind: "session"; readonly session: SessionId };
 
+export function ownerPath(owner: BrowserOwner): string | null {
+  return owner.kind === "home" ? null : owner.path;
+}
+
 export function holderKey(holder: BrowserHolder): string {
   return holder.kind === "session"
     ? `session:${holder.session}`

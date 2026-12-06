@@ -1,3 +1,4 @@
+// oxlint-disable-next-line import/no-namespace -- fumadocs names its page tree types for namespace use, as PageTree.Node.
 import type * as PageTree from "fumadocs-core/page-tree";
 import type { AdvancedIndex } from "fumadocs-core/search/server";
 import { loader } from "fumadocs-core/source";

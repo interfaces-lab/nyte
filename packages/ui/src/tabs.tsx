@@ -7,6 +7,7 @@ import { focus } from "./styles/a11y.stylex.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
 import { button, control, media, radius, space, target } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
+import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { text } from "./styles/text.stylex.ts";
@@ -273,33 +274,10 @@ function TabsTab({ variant: own, xstyle, className, style, ...rest }: TabsTabPro
   );
 }
 
-function TabsPanel({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<TabsPrimitive.Panel.Props>): ReactElement {
-  return <TabsPrimitive.Panel {...rest} {...mergeStyleProps(props(xstyle), className, style)} />;
-}
-
-function TabsIndicator({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<TabsPrimitive.Indicator.Props, Restyle<"Tabs.Indicator">>): ReactElement {
-  return (
-    <TabsPrimitive.Indicator
-      {...rest}
-      {...mergeStyleProps(props(indicator.base, xstyle), className, style)}
-    />
-  );
-}
-
 export const Tabs = {
   Root: TabsRoot,
   List: TabsList,
   Tab: TabsTab,
-  Panel: TabsPanel,
-  Indicator: TabsIndicator,
+  Panel: styled("Tabs.Panel", TabsPrimitive.Panel),
+  Indicator: styled("Tabs.Indicator", TabsPrimitive.Indicator, indicator.base),
 };

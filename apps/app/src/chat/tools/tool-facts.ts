@@ -1,6 +1,6 @@
 import { toolOutput, toolStatus } from "@nyte-ai/plugin/client/presentation";
 import type { ToolMessage, ToolStatus, ToolVerbs } from "@nyte-ai/plugin/client/presentation";
-import type { ToolPartState } from "@nyte-ai/schema";
+import type { Schema, ToolPartState } from "@nyte-ai/schema";
 
 export interface ToolFacts {
   readonly status: ToolStatus;
@@ -10,27 +10,19 @@ export interface ToolFacts {
   readonly verb: string | undefined;
 }
 
-type OutputPolicy = "settled" | "progress-while-running" | "progress-while-unsettled";
-
-const OUTPUT_POLICY = {
-  edit: "settled",
-  mcp: "settled",
-  script: "settled",
-  browser: "settled",
-  web: "settled",
-  secret: "settled",
-  shell: "progress-while-running",
-  line: "progress-while-running",
-  subagent: "progress-while-unsettled",
-} as const satisfies Record<string, OutputPolicy>;
-
-export type ToolCardKind = keyof typeof OUTPUT_POLICY;
+export type OutputPolicy = "settled" | "progress-while-running" | "progress-while-unsettled";
 
 export function toolFacts(
   message: ToolMessage,
-  state: ToolPartState,
-  verbs: ToolVerbs | undefined,
-  card: ToolCardKind,
+  {
+    state = message.state,
+    verbs,
+    output = "settled",
+  }: {
+    readonly state?: ToolPartState;
+    readonly verbs?: ToolVerbs;
+    readonly output?: OutputPolicy;
+  } = {},
 ): ToolFacts {
   const status = toolStatus(message);
   const running = status.tense === "running";
@@ -38,10 +30,16 @@ export function toolFacts(
   return {
     status,
     running,
-    output: shownOutput(state, running, OUTPUT_POLICY[card]),
+    output: shownOutput(state, running, output),
     durationMs: message.status.kind === "settled" ? message.status.endedAt - message.at : undefined,
     verb: status.tense === "none" ? undefined : verbs?.[status.tense],
   };
+}
+
+export function checked<T>(schema: Schema<T>, value: unknown): T | undefined {
+  const result = schema["~standard"].validate(value);
+
+  return result instanceof Promise || result.issues !== undefined ? undefined : result.value;
 }
 
 export function fileUrl(path: string, cwd: string | undefined): string | undefined {

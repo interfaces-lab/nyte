@@ -2,8 +2,6 @@ import { useState, useSyncExternalStore } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useTranscriptScope } from "./transcript.tsx";
 
-const REMEMBERED_STEP_GROUPS = 64;
-
 const SHOWN_LIVE = "live:";
 
 type Scope = NonNullable<ReturnType<typeof useTranscriptScope>>;
@@ -32,7 +30,7 @@ function writeGroup(scope: Scope, key: string, value: boolean): void {
       (kept) => kept.startsWith(SHOWN_LIVE) === key.startsWith(SHOWN_LIVE),
     );
 
-    const oldest = kind.slice(0, Math.max(0, kind.length - REMEMBERED_STEP_GROUPS));
+    const oldest = kind.slice(0, Math.max(0, kind.length - 64));
 
     for (const stale of oldest) groups.delete(stale);
 

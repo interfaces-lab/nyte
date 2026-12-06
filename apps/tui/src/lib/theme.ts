@@ -164,50 +164,11 @@ function gray(hex: string): string {
 }
 
 function monochrome(theme: CliTheme): CliTheme {
+  const colors = Object.entries(theme).filter(([, value]) => value.startsWith("#"));
+
   return Object.freeze({
-    mode: theme.mode,
-    transparent: theme.transparent,
-    backdrop: gray(theme.backdrop),
-    terminal: gray(theme.terminal),
-    background: gray(theme.background),
-    hover: gray(theme.hover),
-    codeBackground: gray(theme.codeBackground),
-    foreground: gray(theme.foreground),
-    dim: gray(theme.dim),
-    muted: gray(theme.muted),
-    accent: gray(theme.accent),
-    moon: gray(theme.moon),
-    user: gray(theme.user),
-    thinking: gray(theme.thinking),
-    tool: gray(theme.tool),
-    error: gray(theme.error),
-    warning: gray(theme.warning),
-    ok: gray(theme.ok),
-    running: gray(theme.running),
-    link: gray(theme.link),
-    path: gray(theme.path),
-    code: gray(theme.code),
-    number: gray(theme.number),
-    string: gray(theme.string),
-    type: gray(theme.type),
-    operator: gray(theme.operator),
-    promptBorder: gray(theme.promptBorder),
-    promptBorderFocused: gray(theme.promptBorderFocused),
-    selectionBackground: gray(theme.selectionBackground),
-    selectionForeground: gray(theme.selectionForeground),
-    userBackground: gray(theme.userBackground),
-    pasteBackground: gray(theme.pasteBackground),
-    pasteForeground: gray(theme.pasteForeground),
-    scrollbarTrack: gray(theme.scrollbarTrack),
-    scrollbarThumb: gray(theme.scrollbarThumb),
-    diffAdded: gray(theme.diffAdded),
-    diffRemoved: gray(theme.diffRemoved),
-    diffAddedBackground: gray(theme.diffAddedBackground),
-    diffRemovedBackground: gray(theme.diffRemovedBackground),
-    diffAddedGutterBackground: gray(theme.diffAddedGutterBackground),
-    diffRemovedGutterBackground: gray(theme.diffRemovedGutterBackground),
-    diffAddedEmphasis: gray(theme.diffAddedEmphasis),
-    diffRemovedEmphasis: gray(theme.diffRemovedEmphasis),
+    ...theme,
+    ...Object.fromEntries(colors.map(([key, value]) => [key, gray(value)])),
   });
 }
 
@@ -244,22 +205,6 @@ function byColorFgBg(raw: string | undefined): ThemeMode | undefined {
   return background <= 15 ? "light" : undefined;
 }
 
-function resolveThemeMode(
-  choice: ThemeChoice,
-  terminal: ThemeMode | null,
-  env: NodeJS.ProcessEnv = process.env,
-): ThemeMode {
-  if (choice !== "auto") return choice;
-
-  return (
-    terminal ??
-    byName(env["NYTE_THEME"]) ??
-    byName(env["LC_NYTE_THEME"]) ??
-    byColorFgBg(env["COLORFGBG"]) ??
-    "dark"
-  );
-}
-
 function palette(env: NodeJS.ProcessEnv): "color" | "plain" {
   return env["NO_COLOR"] ? "plain" : "color";
 }
@@ -273,7 +218,14 @@ export function themeFor(
   reported: ThemeMode | null,
   env: NodeJS.ProcessEnv = process.env,
 ): CliTheme {
-  const mode = resolveThemeMode(choice, reported, env);
+  const mode =
+    choice === "auto"
+      ? (reported ??
+        byName(env["NYTE_THEME"]) ??
+        byName(env["LC_NYTE_THEME"]) ??
+        byColorFgBg(env["COLORFGBG"]) ??
+        "dark")
+      : choice;
   const forms = THEMES[mode][palette(env)];
 
   return mode === reported ? forms.seeThrough : forms.solid;

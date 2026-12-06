@@ -20,8 +20,6 @@ const MAIN_WIDTH_MIN = 240;
 const WIDTH_VARIABLE = "--nyte-workbench-file-list-width";
 
 function clampWidth(width: number, max: number): number {
-  if (!Number.isFinite(width)) return WIDTH_DEFAULT;
-
   return Math.min(max, Math.max(WIDTH_MIN, Math.round(width)));
 }
 
@@ -77,12 +75,6 @@ const styles = create({
   },
 });
 
-function widthGrowth(seat: HTMLElement | null, side: "start" | "end"): 1 | -1 {
-  const rtl = seat !== null && getComputedStyle(seat).direction === "rtl";
-
-  return (side === "end") !== rtl ? 1 : -1;
-}
-
 interface ResizeState {
   readonly pointerId: number;
   readonly startX: number;
@@ -119,7 +111,12 @@ export function SidePanel({
     return () => observer.disconnect();
   }, []);
 
-  const growth = (): 1 | -1 => widthGrowth(seatRef.current, side);
+  const growth = (): 1 | -1 => {
+    const seat = seatRef.current;
+    const rtl = seat !== null && getComputedStyle(seat).direction === "rtl";
+
+    return (side === "end") !== rtl ? 1 : -1;
+  };
 
   const beginResize = (event: PointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0) return;
@@ -145,26 +142,13 @@ export function SidePanel({
     seatRef.current?.style.setProperty("width", `${String(resize.nextWidth)}px`);
   };
 
-  const endResize = (event: PointerEvent<HTMLDivElement>): void => {
-    const resize = resizeRef.current;
-
-    if (resize === undefined || resize.pointerId !== event.pointerId) return;
-
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-
-    resizeRef.current = undefined;
-    setWidth(resize.nextWidth);
-    seatRef.current?.style.removeProperty("width");
-    setResizing(false);
-  };
-
-  const cancelResize = (event: PointerEvent<HTMLDivElement>): void => {
+  const endResize = (event: PointerEvent<HTMLDivElement>, commit: boolean): void => {
     const resize = resizeRef.current;
 
     if (resize === undefined || resize.pointerId !== event.pointerId) return;
     resizeRef.current = undefined;
+
+    if (commit) setWidth(resize.nextWidth);
     seatRef.current?.style.removeProperty("width");
     setResizing(false);
   };
@@ -202,8 +186,8 @@ export function SidePanel({
         onKeyDown={resizeWithKeyboard}
         onPointerDown={beginResize}
         onPointerMove={moveResize}
-        onPointerUp={endResize}
-        onPointerCancel={cancelResize}
+        onPointerUp={(event) => endResize(event, true)}
+        onPointerCancel={(event) => endResize(event, false)}
       />
       {children}
     </div>

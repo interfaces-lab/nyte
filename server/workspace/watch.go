@@ -56,8 +56,11 @@ type Upstream struct {
 	Behind int    `json:"behind"`
 }
 
+// File is one file that differs from HEAD. Status folds the rest into one
+// word: added, deleted, modified, renamed, untracked or conflicted.
 type File struct {
 	Path     string `json:"path"`
+	Status   string `json:"status"`
 	Index    string `json:"index,omitzero"`
 	Worktree string `json:"worktree,omitzero"`
 	Conflict string `json:"conflict,omitzero"`
@@ -78,7 +81,7 @@ type follower struct {
 	none bool
 }
 
-func (w *Workspace) status(ctx context.Context, _ api.Owner, p watchParams) (Change, error) {
+func (w *Workspace) status(ctx context.Context, _ api.Owner, p folderParams) (Change, error) {
 	// A caller that wrote a file and then asks must see it, and the system
 	// reports a write a few milliseconds late. A watch needs no such wait:
 	// its next event brings what its first one missed.
@@ -104,6 +107,16 @@ func (w *Workspace) watch(ctx context.Context, _ api.Owner, p watchParams, emit 
 			if err := emit(change); err != nil {
 				return api.None{}, err
 			}
+		}
+
+		if wake == nil {
+			select {
+			case <-time.After(lookEvery):
+			case <-ctx.Done():
+				return api.None{}, ctx.Err()
+			}
+
+			continue
 		}
 
 		select {
@@ -166,17 +179,14 @@ func (w *Workspace) next(ctx context.Context, following *follower) (change Chang
 	return change, true, wake, nil
 }
 
-// absent tells a watcher, once, that its folder is in no repository, and
-// has it look again later.
+// absent tells a watcher, once, that its folder is in no repository. Returning
+// a nil wake channel asks watch to sleep lookEvery without allocating a timer
+// for one-shot git.status calls.
 func (f *follower) absent() (Change, bool, <-chan struct{}, error) {
 	told := f.none
 	f.sent, f.after, f.none = nil, nil, true
 
-	look := make(chan struct{})
-
-	time.AfterFunc(lookEvery, func() { close(look) })
-
-	return Change{Snapshot: true}, !told, look, nil
+	return Change{Snapshot: true}, !told, nil, nil
 }
 
 // difference lists what a watcher holding one list of files needs to hold

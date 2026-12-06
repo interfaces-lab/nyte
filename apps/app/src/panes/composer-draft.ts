@@ -46,8 +46,6 @@ export interface SessionDraft {
   readonly omitted: number;
 }
 
-const UNSENT_NOTICE = "Nyte closed before this message was sent.";
-
 export function restorable(draft: SessionDraft): ComposerNotice | null {
   const notice = draft.notice;
 
@@ -63,7 +61,11 @@ export function unsentNotice(
   const restored = joinedRestore(restore === null ? unsent : [restore, ...unsent]);
 
   if (notice === null || restore === null) {
-    return { kind: "error", message: UNSENT_NOTICE, restore: restored };
+    return {
+      kind: "error",
+      message: "Nyte closed before this message was sent.",
+      restore: restored,
+    };
   }
 
   return { ...notice, restore: restored };
@@ -97,13 +99,11 @@ export function omissionShown(draft: SessionDraft): SessionDraft {
   return draft.omitted === 0 ? draft : { ...draft, omitted: 0 };
 }
 
-export function movedDraft(draft: SessionDraft): SessionDraft {
-  if (draft.edit !== null) return draft;
-
-  return {
-    ...draft,
-    composer: { ...draft.composer, draft: "", attachments: [], selectionStart: 0, selectionEnd: 0 },
-  };
+export function textView(
+  text: string,
+  attachments: readonly ComposerImageAttachment[] = [],
+): ComposerViewState {
+  return { draft: text, attachments, selectionStart: text.length, selectionEnd: text.length };
 }
 
 export function handedOff(draft: SessionDraft, receipt: ReceiptId): SessionDraft {
@@ -153,19 +153,9 @@ export function typedDraft(draft: SessionDraft, document: ComposerDocumentState)
 }
 
 export function openedEdit(draft: SessionDraft, message: UserMessage): SessionDraft {
-  const text = contentDraftText(message.content);
-
   return {
     ...draft,
-    edit: {
-      message,
-      view: {
-        draft: text,
-        attachments: [],
-        selectionStart: text.length,
-        selectionEnd: text.length,
-      },
-    },
+    edit: { message, view: textView(contentDraftText(message.content)) },
     notice: null,
   };
 }
@@ -178,7 +168,7 @@ export function lostEdit(draft: SessionDraft): SessionDraft {
 
 export function foldEdit(draft: SessionDraft, edit: "folded" | "kept"): SessionDraft {
   if (draft.edit === null && draft.notice === null) return draft;
-  const notice = draft.notice?.restore === null ? null : draft.notice;
+  const notice = restorable(draft);
 
   if (edit === "kept") return notice === draft.notice ? draft : { ...draft, notice };
 
@@ -197,9 +187,7 @@ export function leftDraft(
   return {
     ...draft,
     composer:
-      composer.draft === sent.text
-        ? { ...composer, draft: "", attachments: kept, selectionStart: 0, selectionEnd: 0 }
-        : { ...composer, attachments: kept },
+      composer.draft === sent.text ? textView("", kept) : { ...composer, attachments: kept },
     sending: [...draft.sending, { receipt, text: sent.text, attachments }],
   };
 }
@@ -210,7 +198,7 @@ export function keptSending(draft: SessionDraft, sent: Sending): SessionDraft {
   return { ...draft, sending: [...draft.sending, sent] };
 }
 
-export function refusedDraft(draft: SessionDraft, message: string, sent: Restore): SessionDraft {
+function refusedDraft(draft: SessionDraft, message: string, sent: Restore): SessionDraft {
   const offered = draft.notice?.restore ?? null;
 
   if (draft.composer.draft !== "") {
@@ -269,13 +257,8 @@ export function restoredDraft(draft: SessionDraft): SessionDraft {
 }
 
 function draftWith(view: ComposerViewState, front: Restore): ComposerViewState {
-  const joined = view.draft === "" ? front.text : `${front.text}\n${view.draft}`;
-
-  return {
-    ...view,
-    draft: joined,
-    attachments: [...front.attachments, ...view.attachments],
-    selectionStart: joined.length,
-    selectionEnd: joined.length,
-  };
+  return textView(view.draft === "" ? front.text : `${front.text}\n${view.draft}`, [
+    ...front.attachments,
+    ...view.attachments,
+  ]);
 }

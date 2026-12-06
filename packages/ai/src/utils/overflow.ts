@@ -1,4 +1,4 @@
-import type { AssistantMessage } from "@nyte-ai/schema/model";
+import type { AssistantMessage } from "../messages.ts";
 import { classifyAssistantFailure } from "./failure.ts";
 
 export function overflowsContext(message: AssistantMessage, contextWindow?: number): boolean {

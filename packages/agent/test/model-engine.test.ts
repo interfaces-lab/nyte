@@ -1,0 +1,239 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import type { Message } from "@nyte-ai/ai/types";
+import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
+import type { TestServer } from "@nyte-ai/sdk/server/testing";
+import { modelEngine, runManager } from "../src/index.ts";
+import { VERSION } from "../src/version.ts";
+import { followNewChat, sendTo, settle } from "./chats.ts";
+import { assistantMessage, fakeModel } from "./fake-model.ts";
+
+function textOfLatest(transcript: readonly Message[]): string {
+  const latest = transcript.at(-1);
+
+  if (latest === undefined || latest.role === "assistant") return "";
+  if (typeof latest.content === "string") return latest.content;
+
+  return latest.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+}
+
+const fake = fakeModel((transcript) => {
+  const latest = transcript.at(-1);
+  const said = textOfLatest(transcript);
+
+  const instructions = transcript[0]?.role === "system" ? transcript[0].content : "";
+
+  if (typeof instructions === "string" && instructions.startsWith("You are summarizing")) {
+    return assistantMessage([{ type: "text", text: `A summary of: ${said.slice(0, 40)}` }]);
+  }
+
+  if (said === "too much" && transcript.length > 2) {
+    return { ...assistantMessage([], "error"), errorMessage: "prompt is too long: 9 > 1" };
+  }
+
+  if (latest?.role === "toolResult") {
+    return assistantMessage([{ type: "text", text: `The tool said: ${said.trim()}` }]);
+  }
+
+  if (said === "break") {
+    return { ...assistantMessage([], "error"), errorMessage: "The model refused the request." };
+  }
+
+  if (said.startsWith("both ")) {
+    const [first = "", second = ""] = said.slice(5).split(" & ");
+
+    return assistantMessage(
+      [
+        { type: "toolCall", id: `a_${said}`, name: "shell", arguments: { command: first } },
+        { type: "toolCall", id: `b_${said}`, name: "shell", arguments: { command: second } },
+      ],
+      "toolUse",
+    );
+  }
+
+  if (said.startsWith("long ")) {
+    return assistantMessage(
+      [{ type: "toolCall", id: "call_cut", name: "shell", arguments: { command: "echo x" } }],
+      "length",
+    );
+  }
+
+  if (!said.startsWith("run ")) return assistantMessage([{ type: "text", text: `Echo: ${said}` }]);
+
+  return assistantMessage(
+    [
+      { type: "thinking", thinking: "A command.", thinkingSignature: "sig-1" },
+      { type: "text", text: "Running it." },
+      { type: "toolCall", id: "call_a", name: "shell", arguments: { command: said.slice(4) } },
+    ],
+    "toolUse",
+  );
+});
+
+const stopping = new AbortController();
+
+let rig: TestServer;
+
+let managed: Promise<void>;
+
+beforeAll(async () => {
+  rig = await startServer();
+  await rig.server.call("models.set_default", { model: { provider: "fake", id: "fake-1" } });
+
+  managed = runManager({
+    socket: rig.engineSocket,
+    engines: [
+      modelEngine({
+        models: fake.models,
+      }),
+    ],
+    version: VERSION,
+    signal: stopping.signal,
+    log: () => undefined,
+  });
+}, SERVER_START_MS);
+
+afterAll(async () => {
+  stopping.abort();
+  await managed;
+  await rig.stop();
+});
+
+test("the model's tool call runs on the server, and a later run replays the chat to the model", async () => {
+  const { chat, events } = await followNewChat(rig.server, stopping.signal);
+
+  await sendTo(rig.server, chat, "run echo hi");
+
+  const first = await settle(events);
+
+  expect(first.run).toMatchObject({ status: "completed" });
+
+  expect(first.landed).toEqual([
+    "user: run echo hi",
+    'assistant: (thinking A command.) Running it. shell {"command":"echo hi"}',
+    "tool ok: hi\n",
+    "assistant: The tool said: hi",
+  ]);
+
+  await sendTo(rig.server, chat, "thanks");
+
+  const second = await settle(events);
+
+  expect(second.landed).toEqual(["user: thanks", "assistant: Echo: thanks"]);
+
+  const replayed = fake.transcripts.at(-1) ?? [];
+
+  expect(replayed.map((message) => message.role)).toEqual([
+    "system",
+    "user",
+    "assistant",
+    "toolResult",
+    "assistant",
+    "user",
+  ]);
+
+  expect(replayed[0]).toMatchObject({
+    toolsAdded: expect.arrayContaining([expect.objectContaining({ name: "shell" })]),
+  });
+
+  expect(replayed[2]).toMatchObject({
+    provider: "fake",
+    api: "fake-api",
+    model: "fake-1",
+    stopReason: "toolUse",
+    content: [
+      { type: "thinking", thinking: "A command.", thinkingSignature: "sig-1" },
+      { type: "text", text: "Running it." },
+      { type: "toolCall", id: "call_a", name: "shell", arguments: { command: "echo hi" } },
+    ],
+  });
+
+  expect(replayed[3]).toMatchObject({ toolCallId: "call_a", toolName: "shell", isError: false });
+});
+
+test("a response that fails ends the run failed with the provider's reason", async () => {
+  const { chat, events } = await followNewChat(rig.server, stopping.signal);
+
+  await sendTo(rig.server, chat, "break");
+
+  const { run } = await settle(events);
+
+  expect(run).toMatchObject({ status: "failed", error: "The model refused the request." });
+});
+
+test("a response's tool calls run side by side on the server", async () => {
+  const gate = join(mkdtempSync(join(tmpdir(), "nyte-agent-")), "gate");
+
+  execFileSync("mkfifo", [gate]);
+
+  const { chat, events } = await followNewChat(rig.server, stopping.signal);
+
+  await sendTo(rig.server, chat, `both cat '${gate}' & echo open > '${gate}'`);
+
+  const { landed, run } = await settle(events);
+
+  expect(run).toMatchObject({ status: "completed" });
+  expect(landed).toContain("tool ok: open\n");
+  expect(landed.filter((line) => line.startsWith("tool ok: "))).toHaveLength(2);
+});
+
+test("a call in a response cut off at its output limit is refused, not run", async () => {
+  const { chat, events } = await followNewChat(rig.server, stopping.signal);
+
+  await sendTo(rig.server, chat, "long edit");
+
+  const { landed, run } = await settle(events);
+
+  expect(run).toMatchObject({ status: "completed" });
+  expect(landed.find((line) => line.startsWith("tool "))).toMatch(
+    /^tool error: This call was not run/u,
+  );
+});
+
+test("a run is answered with the chat's own model and thinking level", async () => {
+  const thinking = await followNewChat(rig.server, stopping.signal, { thinking: "high" });
+
+  await sendTo(rig.server, thinking.chat, "hello");
+  expect((await settle(thinking.events)).run).toMatchObject({ status: "completed" });
+  expect(fake.reasoning.at(-1)).toBe("high");
+
+  const unknown = await followNewChat(rig.server, stopping.signal, {
+    model: { provider: "fake", id: "gone-1" },
+  });
+
+  await sendTo(rig.server, unknown.chat, "hello");
+
+  expect((await settle(unknown.events)).run).toMatchObject({
+    status: "failed",
+    error: "The model fake/gone-1 isn't in the catalog. Choose another, then send again.",
+  });
+});
+
+test("a chat that has outgrown its model is summarized, and later runs start from the summary", async () => {
+  const { chat, events } = await followNewChat(rig.server, stopping.signal);
+
+  await sendTo(rig.server, chat, "hello");
+  await settle(events);
+  await sendTo(rig.server, chat, "too much");
+
+  const { landed, run } = await settle(events);
+
+  expect(run).toMatchObject({ status: "completed" });
+
+  expect(landed).toHaveLength(3);
+  expect(landed[1]).toMatch(/^compaction: A summary of: User: hello/u);
+  expect(landed[2]).toMatch(/^assistant: Echo: The conversation before this point was summarized/u);
+
+  await sendTo(rig.server, chat, "and now");
+  await settle(events);
+
+  expect((fake.transcripts.at(-1) ?? []).map((message) => message.role)).toEqual([
+    "system",
+    "user",
+    "assistant",
+    "user",
+  ]);
+});

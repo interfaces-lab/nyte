@@ -1,239 +1,63 @@
-import type {
-  BlobId,
-  CommandCompletion,
-  CommandOutcome,
-  CommitId,
-  ConfigureOutcome,
-  GitHubAccountState,
-  GitHubState,
-  HostView,
-  Json,
-  McpChange,
-  McpView,
-  MessageId,
-  ModelAccount,
-  ModelCatalogView,
-  ModelRef,
-  MoveOptions,
-  MoveOutcome,
-  PartId,
-  Position,
-  ProviderUsage,
-  RunId,
-  SendOptions,
-  SessionId,
-  SessionInfo,
-  SettingOutcome,
-  SubmitDraft,
-  Thinking,
-  ToolPartState,
-  TreeView,
-  UserContent,
-  WorkspaceCatalogView,
-  WorkspaceCommandOutcome,
-  WorkspaceId,
-} from "@nyte-ai/sdk";
-import type { FolderTrust, Freshness, HeadView, LinkState } from "@nyte-ai/sdk/client";
-import type { ApprovalDecision } from "@nyte-ai/plugin/approvals/schema";
-import type { QuestionAnswers } from "@nyte-ai/plugin/question/schema";
-import type { Clock } from "@opentui/core";
-import type { ResolvedSettings, SettingsPatch } from "../lib/settings-schema.ts";
-import type { Task } from "../lib/tasks.ts";
-import type { MentionFile } from "../model/completion.ts";
-import type { DraftInsert } from "../model/draft.ts";
-import type { ComposerPort, ScrollPort } from "../model/native.ts";
-import type { Selection } from "../model/state.ts";
-import type { McpAction } from "../model/effect.ts";
-import type { LoginDriver, LogoutReceipt } from "../services/auth.ts";
-import type { SettingsRead } from "../services/settings.ts";
+import type { IdChat, IdEntry, IdPush } from "@nyte-ai/sdk/server";
+import type { ProgramStatus } from "../lib/program-status.ts";
+import type { ComposerOp } from "../model/effect.ts";
+import type { Link } from "../server/link.ts";
 
+/** Everything an effect may touch. Handlers reach the server and the terminal through these and nothing else. */
 export interface Ports {
-  readonly host: HostPort;
+  readonly link: Link;
   readonly terminal: TerminalPort;
-  readonly composer: Handle<ComposerPort>;
-  readonly scroll: Handle<ScrollPort>;
-  readonly settings: SettingsPort;
-  readonly plugins: PluginsPort;
-  readonly shell: ShellPort;
-  readonly files: FilesPort;
-  readonly clock: Clock;
-  readonly log: CrashLog;
+  readonly composer: Handle<(op: ComposerOp) => void>;
+  readonly scroll: Handle<(to: "page-up" | "page-down" | "latest") => void>;
+  readonly ids: Ids;
 }
 
-export interface HostPort {
-  session(id: SessionId): SessionPort;
-  workspace(id: WorkspaceId): WorkspacePort;
-  openFolder(path: string | null): Promise<WorkspaceId>;
-  start(input: {
-    readonly id: SessionId;
-    readonly workspace: WorkspaceId;
-    readonly selection: Selection;
-    readonly content: UserContent;
-  }): Promise<
-    { readonly kind: "started"; readonly message: MessageId } | { readonly kind: "taken" }
-  >;
-  rootSessions(): AsyncIterable<SessionInfo>;
-  catalog(): AsyncIterable<Pick<HostView, "catalog" | "settings" | "version">>;
-  sessionInfos(): AsyncIterable<readonly SessionInfo[]>;
-  link(): AsyncIterable<LinkState>;
-  listModels(): Promise<ModelCatalogView>;
-  accounts(provider: string | null): Promise<readonly ModelAccount[]>;
-  selectAccount(provider: string, account: string): Promise<void>;
-  renameAccount(provider: string, account: string, label: string): Promise<void>;
-  usage(): Promise<readonly ProviderUsage[]>;
-  refreshModels(provider: string): Promise<void>;
-  login(
-    provider: string | null,
-    driver: LoginDriver,
-  ): Promise<{ readonly provider: string; readonly name: string }>;
-  logout(provider: string | null, driver: LoginDriver): Promise<LogoutReceipt>;
-  hostPlugins(): Promise<HostView["plugins"]>;
-  github(
-    workspace: WorkspaceId,
-  ): Promise<{ readonly account: GitHubAccountState; readonly folder: GitHubState } | null>;
-  mcp(workspace: WorkspaceId): Promise<McpView>;
-  mcpAction(workspace: WorkspaceId, server: string, action: McpAction): Promise<McpChange>;
-  mcpLogin(workspace: WorkspaceId, server: string, driver: LoginDriver): Promise<void>;
-  trustInfo(workspace: WorkspaceId): Promise<{
-    readonly path: string;
-    readonly trust: FolderTrust;
-    readonly sources: readonly string[];
-  }>;
-  trust(workspace: WorkspaceId, value: boolean | null, at: "folder" | "parent"): Promise<void>;
-  applySetting(id: string, value: Json): Promise<SettingOutcome>;
-  tasks(session: SessionId): AsyncIterable<readonly Task[]>;
-  blob(id: string): AsyncIterable<Uint8Array>;
-  refusedSends(): AsyncIterable<readonly RefusedSend[]>;
+/** The caller makes the ID of what it creates, which is what makes sending it again safe. */
+export interface Ids {
+  chat(): IdChat;
+  entry(): IdEntry;
+  push(): IdPush;
+  login(): string;
 }
 
-export interface RefusedSend {
-  readonly session: SessionId;
-  readonly content: UserContent;
-  readonly reason: string;
+export interface TerminalPort {
+  setTitle(title: string): void;
+  programStatus(status: ProgramStatus): void;
+  /** The chat a restarted terminal should reopen, or null while the server has none for this screen. */
+  programResume(chat: IdChat | null): void;
+  notify(title: string, body: string): void;
+  copy(text: string): void;
+  open(url: string): void;
+  /** Hands the terminal to the user's editor and answers with what they saved, or null if they didn't. */
+  edit(text: string): Promise<string | null>;
 }
 
-export type SendEnd =
-  | { readonly kind: "sent"; readonly message: MessageId }
-  | { readonly kind: "unsent" }
-  | { readonly kind: "removed" }
-  | { readonly kind: "refused"; readonly reason: string };
-
-export interface ChatUpdate {
-  readonly view: HeadView;
-  readonly freshness: Freshness;
-}
-
-export interface WorkspacePort {
-  readonly id: WorkspaceId;
-  catalog(): Promise<WorkspaceCatalogView>;
-  command(name: string, text: string): Promise<WorkspaceCommandOutcome>;
-  completeCommand(name: string, prefix: string): Promise<readonly CommandCompletion[]>;
-  cwd(): Promise<string | null>;
-  upload(bytes: Uint8Array): Promise<BlobId>;
-  mentions(signal: AbortSignal): Promise<readonly string[]>;
-}
-
-export interface SessionPort {
-  readonly id: SessionId;
-  watch(): AsyncIterable<ChatUpdate>;
-  earlier(limit: number): Promise<number>;
-  see(commit: CommitId): Promise<void>;
-  info(): Promise<SessionInfo>;
-  workspace(): Promise<{ readonly id: WorkspaceId; readonly cwd: string | null }>;
-  send(
-    content: UserContent,
-    options: SendOptions,
-  ): Promise<{ readonly message: MessageId; readonly delivered: Promise<SendEnd> }>;
-  withdraw(message: MessageId): Promise<"withdrawn" | "landed-first" | "gone">;
-  revise(
-    message: MessageId,
-    content: UserContent,
-    options: SendOptions,
-  ): Promise<"revised" | "landed-first" | "gone">;
-  stopRun(run: RunId): Promise<"stopped" | "missing">;
-  answer(part: PartId, answers: QuestionAnswers): Promise<boolean>;
-  toolState(part: PartId, signal: AbortSignal): Promise<ToolPartState | null>;
-  approve(part: PartId, decision: ApprovalDecision): Promise<string | null>;
-  move(position: Position, options: MoveOptions): Promise<MoveOutcome>;
-  tree(): Promise<TreeView>;
-  compact(instructions: string | null): Promise<"started" | "busy" | "nothing">;
-  configure(patch: {
-    readonly model?: ModelRef;
-    readonly effort?: Thinking;
-  }): Promise<ConfigureOutcome>;
-  applySetting(id: string, value: Json): Promise<ConfigureOutcome>;
-  command(name: string, text: string): Promise<CommandOutcome>;
-  completeCommand(name: string, prefix: string): Promise<readonly CommandCompletion[]>;
-  stopTask(
-    task:
-      | { readonly kind: "agent"; readonly session: SessionId }
-      | { readonly kind: "job"; readonly job: string },
-  ): Promise<"stopped" | "missing">;
-  reload(): Promise<"updated" | "missing">;
-  upload(bytes: Uint8Array): Promise<BlobId>;
-  mentions(signal: AbortSignal): Promise<readonly string[]>;
-}
-
+/** A place a mounted component leaves the thing only it can do, such as moving the composer's cursor. */
 export interface Handle<T> {
   attach(value: T): () => void;
   current(): T | null;
 }
 
-export interface TerminalPort {
-  setTitle(title: string): void;
-  programStatus(encoded: string): void;
-  notify(title: string, body: string, sound: boolean): void;
-  copy(text: string): void;
-  readClipboard(): Promise<
-    | { readonly kind: "text"; readonly text: string }
-    | { readonly kind: "image"; readonly bytes: Uint8Array }
-    | { readonly kind: "empty" }
-  >;
-  suspended<T>(work: () => Promise<T>): Promise<T>;
-  open(target: string): void;
+export function createHandle<T>(): Handle<T> {
+  let held: T | null = null;
+
+  return {
+    attach(value) {
+      held = value;
+
+      return () => {
+        if (held === value) held = null;
+      };
+    },
+    current: () => held,
+  };
 }
 
-export interface SettingsPort {
-  read(cwd: string): SettingsRead;
-  write(cwd: string, patch: SettingsPatch): Promise<ResolvedSettings>;
-  settled(): Promise<void>;
-}
-
-export interface PluginsPort {
-  readonly ids: readonly string[];
-  beforeSubmit(
-    draft: SubmitDraft,
-  ): Promise<
-    | { readonly kind: "accept"; readonly draft: SubmitDraft }
-    | { readonly kind: "reject"; readonly reason: string }
-  >;
-  switched(previous: SessionId | null, next: SessionId): Promise<void>;
-}
-
-export type ShellEnd =
-  | { readonly kind: "exited"; readonly code: number }
-  | { readonly kind: "signalled"; readonly signal: string }
-  | { readonly kind: "cancelled" }
-  | { readonly kind: "failed"; readonly message: string };
-
-export interface ShellPort {
-  start(
-    id: string,
-    command: string,
-    cwd: string,
-    update: (output: string) => void,
-  ): Promise<ShellEnd>;
-  stop(id: string): void;
-}
-
-export interface FilesPort {
-  resolvePaste(text: string, bytes: Uint8Array | null, cwd: string): Promise<DraftInsert>;
-  resolveMention(query: string, cwd: string): Promise<MentionFile | null>;
-  readText(path: string): Promise<string | null>;
-  editor(text: string, command: string | null): Promise<string | null>;
-}
-
-export interface CrashLog {
-  readonly path: string;
-  write(origin: string, error: unknown): void;
+export function uuidIds(): Ids {
+  return {
+    chat: () => `chat_${crypto.randomUUID()}`,
+    entry: () => `entry_${crypto.randomUUID()}`,
+    push: () => `push_${crypto.randomUUID()}`,
+    login: () => `login_${crypto.randomUUID()}`,
+  };
 }

@@ -10,7 +10,6 @@ const UNREADABLE_FOLDER = {
 export async function registerFolder(
   host: () => Promise<Pick<Connection, "workspaces" | "workspace">>,
   path: string,
-  trust: boolean,
   folders: keyof typeof UNREADABLE_FOLDER,
 ): Promise<RegisterWorkspaceOutcome> {
   try {
@@ -29,7 +28,6 @@ export async function registerFolder(
       return { kind: "failed", message: UNREADABLE_FOLDER[folders] };
     }
 
-    if (trust) await connection.workspace(added.workspace).update({ trusted: true });
     const workspace = await connection.workspace(added.workspace).info();
     const folder = "path" in workspace.target ? workspace.target.path : path;
 
@@ -40,7 +38,7 @@ export async function registerFolder(
         path: folder,
         name: folder.split(/[\\/]/u).findLast(Boolean) ?? folder,
       },
-      needsTrust: workspace.trust.state === "undecided" && workspace.trust.notice === "ask",
+      trust: workspace.trust,
     };
   } catch (cause) {
     return { kind: "failed", message: errorMessage(cause) };

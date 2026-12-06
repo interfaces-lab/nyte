@@ -1,19 +1,20 @@
-import { normalizeContext } from "@nyte-ai/schema/model";
+import { normalizeContext } from "../src/utils/transcript.ts";
 import type { ResponseUsage } from "openai/resources/responses/responses.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stream } from "../src/api/openai-codex-responses.ts";
 import type { Model } from "../src/types.ts";
 
-const model: Model<"openai-codex-responses"> = {
+const model: Model<"openai-responses"> = {
   id: "gpt-5.4",
   name: "Usage fixture",
-  api: "openai-codex-responses",
+  api: "openai-responses",
   provider: "openai-codex",
   baseUrl: "https://codex.test",
   reasoning: true,
   input: ["text"],
   cost: { input: 1_000_000, output: 2_000_000, cacheRead: 3_000_000, cacheWrite: 4_000_000 },
   contextWindow: 400_000,
+  serviceTiers: { priority: 2, flex: 0.5 },
   maxTokens: 128_000,
 };
 const apiKey = `test.${Buffer.from(

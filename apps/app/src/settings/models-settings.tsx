@@ -36,7 +36,7 @@ import { ConnectionMenu, ConnectionRow, ConnectionStatus } from "../components/c
 import { cancelLogin, startLogin, useLoginAttempt } from "../account/login-attempts.ts";
 import { modelsSettingsStyles as styles } from "./models-settings.stylex.ts";
 import { signInStyles } from "../account/sign-in.stylex.ts";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { BrowserSignInPanel, DeviceCodePanel } from "../account/sign-in-panels.tsx";
 import { formatTokens } from "../lib/format.ts";
@@ -67,10 +67,6 @@ const popularProviders = [
     recommended: false,
   },
 ];
-
-const outsideSignIn = new Map([
-  ["claude-code", "Install Claude Code and run claude once to sign in"],
-]);
 
 function ModelList({
   provider,
@@ -114,7 +110,7 @@ function ModelList({
           return (
             <li key={option.key} {...props(styles.modelRow)}>
               <span {...props(text.base, styles.modelName, !shown && styles.modelHidden)}>
-                <span {...props(styles.modelNameText)}>{option.name}</span>
+                <span {...props(truncate)}>{option.name}</span>
                 {!agents && (
                   <span {...props(text.sm, styles.modelMeta)}>
                     {formatTokens(option.contextWindow)}
@@ -131,11 +127,7 @@ function ModelList({
                   setListing.mutate({ models: model, listing: favorite ? "shown" : "favorite" })
                 }
               >
-                {favorite ? (
-                  <Icon name="star" variant="filled" size="sm" />
-                ) : (
-                  <Icon name="star" size="sm" />
-                )}
+                <Icon name="star" variant={favorite ? "filled" : "outlined"} size="sm" />
               </Button>
               <Switch
                 label={`Show ${option.name}`}
@@ -164,87 +156,32 @@ function modelSummary(models: readonly DesktopModelOption[]): string {
   return favorites === 0 ? count : `${count} \u00B7 ${favorites} starred`;
 }
 
-function ApiKeyForm({
+function InlineForm({
+  field,
   label,
+  current = "",
+  secret = false,
+  placeholder,
+  submitLabel,
+  hint,
   pending,
-  field,
   onSubmit,
   onCancel,
 }: {
-  label: string;
-  pending: boolean;
-  field: RefObject<HTMLInputElement | null>;
-  onSubmit: (key: string) => void;
-  onCancel: () => void;
+  readonly field: RefObject<HTMLInputElement | null>;
+  readonly label: string;
+  readonly current?: string;
+  readonly secret?: boolean;
+  readonly placeholder: string;
+  readonly submitLabel: string;
+  readonly hint?: string;
+  readonly pending: boolean;
+  readonly onSubmit: (value: string) => void;
+  readonly onCancel: () => void;
 }): ReactElement {
-  const [key, setKey] = useState("");
-
-  useMountEffect(() => {
-    field.current?.focus();
-  });
-
-  return (
-    <form
-      {...props(styles.keyForm)}
-      onSubmit={(event) => {
-        event.preventDefault();
-
-        if (!pending && key.trim() !== "") onSubmit(key.trim());
-      }}
-    >
-      <div {...props(signInStyles.keyRow)}>
-        <Input
-          ref={field}
-          variant="code"
-          type="password"
-          aria-label={label}
-          autoComplete="off"
-          spellCheck={false}
-          placeholder={`Paste your ${label}`}
-          value={key}
-          disabled={pending}
-          xstyle={signInStyles.keyInput}
-          onValueChange={setKey}
-        />
-        <Button
-          type="submit"
-          variant="solid"
-          tone="primary"
-          loading={pending}
-          disabled={key.trim() === ""}
-        >
-          Save API Key
-        </Button>
-        <Button variant="outline" disabled={pending} onClick={onCancel}>
-          Cancel
-        </Button>
-      </div>
-      <span {...props(text.sm, styles.keyHint)}>
-        {nyte.clientSurface === "web"
-          ? "Stored on the machine running the server"
-          : "Stored on this Mac"}
-      </span>
-    </form>
-  );
-}
-
-function AccountNameForm({
-  provider,
-  current,
-  pending,
-  field,
-  onSubmit,
-  onCancel,
-}: {
-  provider: string;
-  current: string;
-  pending: boolean;
-  field: RefObject<HTMLInputElement | null>;
-  onSubmit: (label: string) => void;
-  onCancel: () => void;
-}): ReactElement {
-  const [name, setName] = useState(current);
-  const label = name.trim();
+  const [draft, setDraft] = useState(current);
+  const value = draft.trim();
+  const ready = value !== "" && value !== current;
 
   useMountEffect(() => {
     field.current?.focus();
@@ -257,34 +194,31 @@ function AccountNameForm({
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (!pending && label !== "" && label !== current) onSubmit(label);
+        if (!pending && ready) onSubmit(value);
       }}
     >
       <div {...props(signInStyles.keyRow)}>
         <Input
           ref={field}
-          aria-label={`${provider} account name`}
+          variant={secret ? "code" : undefined}
+          type={secret ? "password" : undefined}
+          aria-label={label}
           autoComplete="off"
           spellCheck={false}
-          placeholder="Account name"
-          value={name}
+          placeholder={placeholder}
+          value={draft}
           disabled={pending}
           xstyle={signInStyles.keyInput}
-          onValueChange={setName}
+          onValueChange={setDraft}
         />
-        <Button
-          type="submit"
-          variant="solid"
-          tone="primary"
-          loading={pending}
-          disabled={label === "" || label === current}
-        >
-          Save
+        <Button type="submit" variant="solid" tone="primary" loading={pending} disabled={!ready}>
+          {submitLabel}
         </Button>
         <Button variant="outline" disabled={pending} onClick={onCancel}>
           Cancel
         </Button>
       </div>
+      {hint !== undefined && <span {...props(text.sm, styles.keyHint)}>{hint}</span>}
     </form>
   );
 }
@@ -304,10 +238,9 @@ function ProviderRow({
   const [renameOpen, setRenameOpen] = useState(false);
   const keyField = useRef<HTMLInputElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
-  const running = useLoginAttempt(provider.id);
+  const attempt = useLoginAttempt(provider.id);
   const disconnected = provider.credential === "missing";
   const unknown = provider.credential === "unknown";
-  const attempt = running;
 
   const refreshAccounts = () =>
     Promise.all([
@@ -371,8 +304,17 @@ function ProviderRow({
       toast.add({ type: "error", title: `Couldn't check ${provider.name}. Try again.` }),
   });
 
-  const stopLogin = (): void => {
-    if (attempt !== undefined) cancelLogin(provider.id);
+  const signIn = (): void => {
+    setRenameOpen(false);
+    setModelsOpen(false);
+    login.mutate({ kind: "browser" });
+  };
+
+  const addKey = (): void => {
+    login.reset();
+    setRenameOpen(false);
+    setModelsOpen(false);
+    setKeyFormOpen(true);
   };
 
   const busy = login.isPending || logout.isPending || setPreference.isPending;
@@ -410,10 +352,11 @@ function ProviderRow({
             ? "Add an API key to connect"
             : browser !== undefined
               ? "Sign in to connect"
-              : (outsideSignIn.get(provider.id) ??
-                (provider.agent
+              : provider.id === "claude-code"
+                ? "Install Claude Code and run claude once to sign in"
+                : provider.agent
                   ? `Install ${provider.name} and sign in from a terminal`
-                  : "Connects through the environment")))));
+                  : "Connects through the environment")));
 
   const signsInHere = browser !== undefined || apiKey !== undefined;
   const canSignOut = !disconnected && !unknown && signsInHere;
@@ -431,8 +374,6 @@ function ProviderRow({
   const status = canSignOut ? (
     <ConnectionMenu
       label={provider.name}
-      tone="on"
-      status="Connected"
       loading={logout.isPending || switchAccount.isPending}
       disabled={login.isPending || setPreference.isPending}
       finalFocus={() => nameField.current ?? keyField.current ?? true}
@@ -464,42 +405,22 @@ function ProviderRow({
         )
       )}
       {active !== undefined && (
-        <>
-          <MenuItem
-            icon="pencil"
-            onClick={() => {
-              rename.reset();
-              setModelsOpen(false);
-              setRenameOpen(true);
-            }}
-          >
-            Rename Account…
-          </MenuItem>
-        </>
+        <MenuItem
+          icon="pencil"
+          onClick={() => {
+            rename.reset();
+            setModelsOpen(false);
+            setRenameOpen(true);
+          }}
+        >
+          Rename Account…
+        </MenuItem>
       )}
       <MenuGroup>
         <MenuGroupLabel>Add Account</MenuGroupLabel>
-        {browser !== undefined && (
-          <MenuItem
-            onClick={() => {
-              setRenameOpen(false);
-              setModelsOpen(false);
-              login.mutate({ kind: "browser" });
-            }}
-          >
-            Sign In
-          </MenuItem>
-        )}
+        {browser !== undefined && <MenuItem onClick={signIn}>Sign In</MenuItem>}
         {apiKey !== undefined && (
-          <MenuItem
-            icon="key"
-            onClick={() => {
-              login.reset();
-              setRenameOpen(false);
-              setModelsOpen(false);
-              setKeyFormOpen(true);
-            }}
-          >
+          <MenuItem icon="key" onClick={addKey}>
             Add API Key…
           </MenuItem>
         )}
@@ -527,7 +448,11 @@ function ProviderRow({
         unknown ? (
           <ConnectionStatus tone="off">Not checked</ConnectionStatus>
         ) : attempt !== undefined && attempt.method === "browser" ? (
-          <Button variant="outline" loading={attempt.cancelling} onClick={stopLogin}>
+          <Button
+            variant="outline"
+            loading={attempt.cancelling}
+            onClick={() => cancelLogin(provider.id)}
+          >
             Cancel
           </Button>
         ) : disconnected ? (
@@ -548,14 +473,8 @@ function ProviderRow({
                 }
               />
               <MenuContent align="end" finalFocus={() => keyField.current ?? true}>
-                <MenuItem onClick={() => login.mutate({ kind: "browser" })}>Sign In</MenuItem>
-                <MenuItem
-                  icon="key"
-                  onClick={() => {
-                    login.reset();
-                    setKeyFormOpen(true);
-                  }}
-                >
+                <MenuItem onClick={signIn}>Sign In</MenuItem>
+                <MenuItem icon="key" onClick={addKey}>
                   Add API Key…
                 </MenuItem>
               </MenuContent>
@@ -604,23 +523,33 @@ function ProviderRow({
         ) : attempt?.browser !== undefined ? (
           <BrowserSignInPanel login={provider.id} browser={attempt.browser} />
         ) : keyFormOpen && apiKey !== undefined ? (
-          <ApiKeyForm
-            label="API key"
-            pending={login.isPending}
+          <InlineForm
             field={keyField}
+            label="API key"
+            secret
+            placeholder="Paste your API key"
+            submitLabel="Save API Key"
+            hint={
+              nyte.clientSurface === "web"
+                ? "Stored on the machine running the server"
+                : "Stored on this Mac"
+            }
+            pending={login.isPending}
             onSubmit={(key) => login.mutate({ kind: "api_key", key })}
             onCancel={() => {
-              stopLogin();
+              cancelLogin(provider.id);
               login.reset();
               setKeyFormOpen(false);
             }}
           />
         ) : renameOpen && canSignOut && active !== undefined ? (
-          <AccountNameForm
-            provider={provider.name}
-            current={active.label}
-            pending={rename.isPending}
+          <InlineForm
             field={nameField}
+            label={`${provider.name} account name`}
+            current={active.label}
+            placeholder="Account name"
+            submitLabel="Save"
+            pending={rename.isPending}
             onSubmit={(label) => rename.mutate({ account: active.id, label })}
             onCancel={() => setRenameOpen(false)}
           />
@@ -670,39 +599,33 @@ export function ProvidersSettings(): ReactElement | null {
   );
 
   return (
-    <>
-      <section {...props(styles.providers)}>
-        {[
-          { title: "Connected providers", providers: connected },
-          { title: "Providers", providers: unknown },
-          { title: "Popular providers", providers: popular },
-          { title: "Other providers", providers: other },
-        ].map((group) =>
-          group.providers.length === 0 ? null : (
-            <section
-              key={group.title}
-              aria-label={group.title}
-              {...props(settingsPatterns.section)}
-            >
-              <div {...props(settingsPatterns.sectionHeader)}>
-                <h3 {...props(settingsPatterns.sectionTitle)}>{group.title}</h3>
-              </div>
-              <div {...props(settingsPatterns.group, styles.providerList)}>
-                {group.providers.map((provider) => (
-                  <ProviderRow
-                    key={provider.id}
-                    provider={provider}
-                    models={catalog.data.models.filter((option) => option.provider === provider.id)}
-                  />
-                ))}
-              </div>
-            </section>
-          ),
-        )}
-        {catalog.data.providers.length === 0 && (
-          <p {...props(settingsPatterns.sectionDescription)}>No model providers available.</p>
-        )}
-      </section>
-    </>
+    <section {...props(styles.providers)}>
+      {[
+        { title: "Connected providers", providers: connected },
+        { title: "Providers", providers: unknown },
+        { title: "Popular providers", providers: popular },
+        { title: "Other providers", providers: other },
+      ].map((group) =>
+        group.providers.length === 0 ? null : (
+          <section key={group.title} aria-label={group.title} {...props(settingsPatterns.section)}>
+            <div {...props(settingsPatterns.sectionHeader)}>
+              <h3 {...props(settingsPatterns.sectionTitle)}>{group.title}</h3>
+            </div>
+            <div {...props(settingsPatterns.group, styles.providerList)}>
+              {group.providers.map((provider) => (
+                <ProviderRow
+                  key={provider.id}
+                  provider={provider}
+                  models={catalog.data.models.filter((option) => option.provider === provider.id)}
+                />
+              ))}
+            </div>
+          </section>
+        ),
+      )}
+      {catalog.data.providers.length === 0 && (
+        <p {...props(settingsPatterns.sectionDescription)}>No model providers available.</p>
+      )}
+    </section>
   );
 }

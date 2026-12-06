@@ -3,14 +3,13 @@ import { avatar, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
-import type { IconName } from "@nyte-ai/ui/icon";
 import { Menu, MenuContent, MenuTrigger } from "@nyte-ai/ui/menu";
 import { create, props } from "@stylexjs/stylex";
-import type { ComponentProps, ReactElement, ReactNode, Ref } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { settings } from "../theme/schema.stylex.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 
 const styles = create({
   row: {
@@ -41,13 +40,7 @@ const styles = create({
     overflow: "clip",
   },
   body: { display: "flex", flexDirection: "column", minWidth: 0, gap: space.s0_5 },
-  title: {
-    color: role.contentPrimary,
-    fontWeight: type.weightRegular,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  title: { color: role.contentPrimary, fontWeight: type.weightRegular },
   detail: {
     color: role.contentSecondary,
     overflowWrap: "anywhere",
@@ -83,20 +76,11 @@ const styles = create({
   },
 });
 
-const ROW_MARK = { "data-settings-row": "" } as const;
-
-type ConnectionTone = "on" | "off" | "warn" | "err";
-
-export interface ConnectionStanding {
-  readonly tone: ConnectionTone;
-  readonly status: string;
-}
-
 export function ConnectionStatus({
   tone,
   children,
 }: {
-  tone: ConnectionTone;
+  tone: "on" | "off" | "warn" | "err";
   children: ReactNode;
 }): ReactElement {
   return (
@@ -117,28 +101,24 @@ export function ConnectionStatus({
 
 export function ConnectionMenu({
   label,
-  tone,
-  status,
-  loading = false,
-  disabled = false,
-  ref,
+  loading,
+  disabled,
   finalFocus,
   children,
-}: ConnectionStanding & {
+}: {
   readonly label: string;
-  readonly loading?: boolean;
-  readonly disabled?: boolean;
-  readonly ref?: Ref<HTMLButtonElement>;
-  readonly finalFocus?: ComponentProps<typeof MenuContent>["finalFocus"];
+  readonly loading: boolean;
+  readonly disabled: boolean;
+  readonly finalFocus: ComponentProps<typeof MenuContent>["finalFocus"];
   readonly children: ReactNode;
 }): ReactElement {
   return (
     <Menu>
       <MenuTrigger
         render={
-          <Button ref={ref} loading={loading} disabled={disabled}>
+          <Button loading={loading} disabled={disabled}>
             <span {...props(srOnly)}>{label}: </span>
-            <ConnectionStatus tone={tone}>{status}</ConnectionStatus>
+            <ConnectionStatus tone="on">Connected</ConnectionStatus>
             <Icon name="chevron-down" size="xs" />
           </Button>
         }
@@ -151,26 +131,20 @@ export function ConnectionMenu({
 }
 
 export function FactRow({
-  icon,
   glyph,
   title,
   detail,
   children,
 }: {
-  readonly icon?: IconName;
   readonly glyph?: ReactNode;
   readonly title: ReactNode;
   readonly detail?: ReactNode;
   readonly children?: ReactNode;
 }): ReactElement {
   return (
-    <div {...ROW_MARK} {...props(settingsPatterns.rowRule, settingsPatterns.row)}>
+    <div data-settings-row="" {...props(settingsPatterns.rowRule, settingsPatterns.row)}>
       <span {...props(styles.fact)}>
-        {(icon !== undefined || glyph !== undefined) && (
-          <span {...props(styles.factGlyph)}>
-            {glyph ?? (icon !== undefined && <Icon name={icon} size="md" />)}
-          </span>
-        )}
+        {glyph !== undefined && <span {...props(styles.factGlyph)}>{glyph}</span>}
         <span {...props(settingsPatterns.rowCopy)}>
           <span {...props(settingsPatterns.rowTitle)}>{title}</span>
           {detail !== undefined && (
@@ -200,7 +174,7 @@ export function ConnectionRow({
     <div {...props(styles.row)}>
       <span {...props(styles.glyph)}>{glyph}</span>
       <span {...props(styles.body)}>
-        <span {...props(text.base, styles.title)}>{title}</span>
+        <span {...props(text.base, truncate, styles.title)}>{title}</span>
         {detail !== undefined && (
           <span {...props(settingsPatterns.rowDescription, styles.detail)}>{detail}</span>
         )}

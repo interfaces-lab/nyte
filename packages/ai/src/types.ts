@@ -1,83 +1,14 @@
-import type {
-  Api,
-  CacheRetention,
-  DeferredHandle,
-  Model,
-  ThinkingLevel,
-  TranscriptContext,
-  UserMessage,
-} from "@nyte-ai/schema/model";
-import type {
-  CommitId,
-  HeadName,
-  Json,
-  MessageId,
-  MessageSource,
-  Position,
-  ProviderContinuationId,
-  RunId,
-  RunView,
-  SessionId,
-  ToolClass,
-  ToolInfo,
-  ToolOutcome,
-} from "@nyte-ai/schema";
+import type { Api, CacheRetention, Model, ThinkingLevel } from "./model.ts";
 import type { AssistantMessageEventStream } from "./utils/event-stream.ts";
+import type { TranscriptContext } from "./utils/transcript.ts";
 
 export type { AssistantMessageEventStream } from "./utils/event-stream.ts";
 
-export type {
-  KnownProvider,
-  OpenAICompletionsCompat,
-  BedrockCompat,
-  CacheRetention,
-  ModelPromptCache,
-  OpenRouterRouting,
-  VercelGatewayRouting,
-  ChatTemplateKwargValue,
-  ThinkingTokenBudgetField,
-  AnthropicAllowedFallbackModel,
-  AnthropicMessagesCompat,
-  Api,
-  AssistantMessage,
-  AssistantMessageDiagnostic,
-  AssistantMessageEvent,
-  ConstrainedSamplingConfig,
-  Context,
-  ProviderCheckpointMaterial,
-  ProviderCheckpointSeal,
-  DeferredHandle,
-  DiagnosticErrorInfo,
-  GrammarFormat,
-  GrammarVariants,
-  ImageContent,
-  JsonValue,
-  KnownApi,
-  Message,
-  Model,
-  ModelCost,
-  ModelCostRates,
-  ModelCostTier,
-  ModelMode,
-  ModelThinkingLevel,
-  OpenAIResponsesCompat,
-  ProviderId,
-  SessionAffinityFormat,
-  StopReason,
-  SystemMessage,
-  TextContent,
-  TextSignatureV1,
-  ThinkingContent,
-  ThinkingLevel,
-  ThinkingLevelMap,
-  Tool,
-  ToolCall,
-  ToolReference,
-  ToolResultMessage,
-  TranscriptContext,
-  Usage,
-  UserMessage,
-} from "@nyte-ai/schema/model";
+export type { TranscriptContext } from "./utils/transcript.ts";
+
+export type * from "./messages.ts";
+
+export type * from "./model.ts";
 
 export type ToolChoice = "auto" | "none";
 
@@ -86,13 +17,6 @@ export interface ThinkingBudgets {
   low?: number;
   medium?: number;
   high?: number;
-}
-
-export type CachedRetention = Exclude<CacheRetention, "none">;
-
-/** Provider-owned lower bounds for prompt-cache lifetime after a confirmed read or write. */
-export interface PromptCachePolicy {
-  readonly minimumRetentionMs: Readonly<Record<CachedRetention, number>>;
 }
 
 export type Transport = "sse" | "websocket" | "websocket-cached" | "auto";
@@ -143,14 +67,14 @@ export type AccountLimitsResult =
       readonly message: string;
     };
 
-export type AccountLimitsTarget = Pick<Model<Api>, "provider" | "baseUrl" | "headers">;
+export type AccountLimitsTarget = Pick<Model, "provider" | "baseUrl" | "headers">;
 
 export type AccountLimitsFetchOptions = Pick<
   ProviderRequestOptions,
   "apiKey" | "headers" | "fetch" | "signal" | "timeoutMs"
 >;
 
-export interface ProviderRequestOptions<TModel = Model<Api>> {
+export interface ProviderRequestOptions<TModel = Model> {
   signal?: AbortSignal;
   fast?: boolean;
   /** Asks OpenAI for Daybreak's reduced cyber refusals; the account must be approved for it. */
@@ -192,74 +116,12 @@ export interface ProviderRequestOptions<TModel = Model<Api>> {
   maxRetryDelayMs?: number;
 }
 
-export type ProviderCheckpointState =
-  | { readonly kind: "absent" }
-  | { readonly kind: "uncertain"; readonly dispatchId: string; readonly run: RunId }
-  | { readonly kind: "clean"; readonly anchor: Position; readonly data: Json };
-
-export interface ProviderCheckpointAccess {
-  readonly state: ProviderCheckpointState;
-  reserve(input: {
-    readonly dispatchId: string;
-    readonly kind: "prompt" | "detached";
-  }): Promise<"reserved" | "stale" | "uncertain">;
-}
-
-export interface ProviderInput {
-  readonly commit: CommitId;
-  readonly message: MessageId;
-  readonly source: MessageSource;
-  readonly projection: UserMessage;
-}
-
-export interface ProviderToolPort {
-  offered(): Promise<readonly ToolInfo[]>;
-  invoke(input: {
-    readonly operation: string;
-    readonly name: string;
-    readonly args: Json;
-    readonly signal: AbortSignal;
-  }): Promise<ToolOutcome>;
-  authorize(input: {
-    readonly operation: string;
-    readonly name: string;
-    readonly subjectName: string;
-    readonly args: Json;
-    readonly class: ToolClass;
-    readonly signal: AbortSignal;
-  }): Promise<{ readonly kind: "allow" } | { readonly kind: "deny"; readonly reason: string }>;
-}
-
-export interface ProviderHeadRequest {
-  readonly kind: "head";
-  readonly session: SessionId;
-  readonly head: HeadName;
-  readonly run: RunId;
-  readonly request: number;
-  readonly attempt: number;
-  readonly origin: RunView["origin"];
-  readonly history: {
-    readonly epoch: number;
-    readonly tip: Position;
-    readonly inputs: readonly ProviderInput[];
-  };
-  readonly lifetime: AbortSignal;
-  readonly checkpoint: ProviderCheckpointAccess;
-  readonly tools: ProviderToolPort;
-  claimContinuation(id: ProviderContinuationId): Promise<"claimed" | "stale">;
-}
-
-export type ProviderExecution =
-  | { readonly kind: "standalone"; readonly purpose: "plugin" | "summary" | "compaction" }
-  | ProviderHeadRequest;
-
 export interface StreamOptions extends ProviderRequestOptions {
-  execution?: ProviderExecution;
   /**
    * Optional callback invoked after an HTTP response is received and before
    * its body stream is consumed.
    */
-  onResponse?: (response: ProviderResponse, model: Model<Api>) => void | Promise<void>;
+  onResponse?: (response: ProviderResponse, model: Model) => void | Promise<void>;
   temperature?: number;
   /**
    * Arbitrary sampling parameters merged into the request body as-is, after the named request
@@ -292,45 +154,23 @@ export interface StreamOptions extends ProviderRequestOptions {
 
 export type ProviderStreamOptions = StreamOptions & Record<string, unknown>;
 
-export interface DeferredFetchOptions extends ProviderRequestOptions {
-  /**
-   * Maximum provider long-poll duration in milliseconds.
-   * Defaults to 0, which performs one status check.
-   */
-  wait?: number;
-}
-
-export type DeferredCancelOptions = ProviderRequestOptions;
-
 export interface ProviderStreams {
   stream(
-    model: Model<Api>,
+    model: Model,
     context: TranscriptContext,
     options?: StreamOptions,
   ): AssistantMessageEventStream;
   streamSimple(
-    model: Model<Api>,
+    model: Model,
     context: TranscriptContext,
     options?: SimpleStreamOptions,
   ): AssistantMessageEventStream;
-  fetchDeferred?(
-    model: Model<Api>,
-    handle: DeferredHandle,
-    options?: DeferredFetchOptions,
-  ): AssistantMessageEventStream;
-  cancelDeferred?(
-    model: Model<Api>,
-    handle: DeferredHandle,
-    options?: DeferredCancelOptions,
-  ): Promise<void>;
 }
 
 export interface SimpleStreamOptions extends StreamOptions {
   /** Provider-neutral tool selection for simple requests. Default: "auto". */
   toolChoice?: ToolChoice;
   reasoning?: ThinkingLevel;
-  /** Ask a capable provider to return a durable handle and continue the request asynchronously. */
-  deferred?: boolean | { window?: "15m" | "1h" | "24h" };
   thinkingBudgets?: ThinkingBudgets;
 }
 

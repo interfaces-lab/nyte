@@ -24,7 +24,7 @@ const PLACE_MS = 5000;
 export const designFile = (design: string): boolean =>
   design.startsWith("design/") && (design.endsWith(".jsx") || design.endsWith(".css"));
 
-export interface AgentLights {
+interface AgentLights {
   notice(edits: readonly ChatEdit[] | undefined): void;
   place(): void;
   dispose(): void;

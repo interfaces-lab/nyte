@@ -1,0 +1,164 @@
+import { randomUUIDv7 } from "node:crypto";
+import { Type } from "typebox";
+import type { Models } from "@nyte-ai/ai";
+import type { Tool } from "@nyte-ai/ai/types";
+import { runLoop } from "./loop.ts";
+import type { Engine } from "./manager.ts";
+import {
+  partsFrom,
+  steeredFrom,
+  summaryMessage,
+  toolResultFrom,
+  transcriptFrom,
+  transcriptText,
+} from "./transcript.ts";
+import type { Turn } from "./turn.ts";
+
+export interface ModelEngineOptions {
+  /** Where the model, its provider's account and the call to it come from. */
+  readonly models: Models;
+  /** Called when a run has ended, after which a subscription's limits may have changed. */
+  readonly onRunEnd?: () => void;
+  /** Resolves once the catalog is loaded. Every run waits for it. */
+  readonly ready?: () => Promise<unknown>;
+  /** The system prompt. Without it, the one sentence the old server used, and the chat's folder. */
+  readonly instructions?: (turn: Turn) => string;
+}
+
+/**
+ * Nyte's own engine: the loop, calling the model the run was claimed with through `packages/ai`,
+ * and running every tool on the server. It saves each response before its tools run, and what the model was writing shows
+ * meanwhile. A call the loop refuses to run is recorded as a result of the engine's own.
+ */
+export function modelEngine(options: ModelEngineOptions): Engine {
+  const { models } = options;
+
+  return {
+    name: "nyte",
+    answers: (model) => models.getProvider(model.provider)?.api !== undefined,
+
+    async run(turn, signal) {
+      await options.ready?.();
+
+      if (turn.model === undefined) throw new Error("The run names no model.");
+
+      const model = models.getModel(turn.model.provider, turn.model.id);
+
+      if (model === undefined) {
+        throw new Error(
+          `The model ${turn.model.provider}/${turn.model.id} isn't in the catalog. Choose another, then send again.`,
+        );
+      }
+
+      const reasoning = turn.thinking === "off" ? undefined : turn.thinking;
+
+      const systemPrompt = (options.instructions ?? defaultInstructions)(turn);
+      const tools = (await turn.tools()).map((tool): Tool => ({
+        name: tool.name,
+        description: tool.description,
+        parameters: Type.Unsafe(tool.input),
+      }));
+      let liveItems = new Map<string, string>();
+
+      try {
+        await runLoop(
+          transcriptFrom(turn.history),
+          {
+            respond: (transcript, aborting) =>
+              models.streamSimple(
+                model,
+                { systemPrompt, tools, messages: [...transcript] },
+                { signal: aborting, reasoning, sessionId: turn.chat.id },
+              ),
+
+            show({ kind, contentIndex, text }) {
+              const block = `${kind}:${contentIndex}`;
+              const item = liveItems.get(block) ?? `${kind}_${randomUUIDv7()}`;
+
+              liveItems.set(block, item);
+              turn.progress(item, kind, text);
+            },
+
+            async save(message) {
+              const parts = partsFrom(message);
+
+              liveItems = new Map();
+              if (parts.length > 0) await turn.append(parts);
+            },
+
+            async callTool(call) {
+              return toolResultFrom(await turn.callTool(call.id), Date.now());
+            },
+
+            async refuseTool(call, reason) {
+              const refused = await turn.result({ call: call.id, text: reason, outcome: "error" });
+
+              return toolResultFrom(refused.message, Date.now());
+            },
+
+            async takeSteered() {
+              return steeredFrom(await turn.take());
+            },
+
+            async compact(transcript, aborting) {
+              const written = await models.completeSimple(
+                model,
+                {
+                  systemPrompt: SUMMARY_INSTRUCTIONS,
+                  messages: [
+                    {
+                      role: "user",
+                      content: transcriptText(transcript, model.contextWindow * CHARACTERS_A_TOKEN),
+                      timestamp: Date.now(),
+                    },
+                  ],
+                },
+                { signal: aborting, sessionId: turn.chat.id },
+              );
+
+              const summary = written.content
+                .map((part) => (part.type === "text" ? part.text : ""))
+                .join("")
+                .trim();
+
+              if (written.stopReason === "error" || summary === "") {
+                throw new Error(
+                  `The chat has outgrown the model's context window and couldn't be summarized: ${written.errorMessage ?? "the model wrote no summary"}`,
+                );
+              }
+
+              await turn.compact(summary);
+
+              return [summaryMessage(summary)];
+            },
+          },
+          signal,
+          { contextWindow: model.contextWindow },
+        );
+      } finally {
+        options.onRunEnd?.();
+      }
+    },
+  };
+}
+
+const CHARACTERS_A_TOKEN = 2;
+
+const SUMMARY_INSTRUCTIONS = `You are summarizing a conversation between a user and a coding agent, because it has grown too long for the agent to keep reading. The agent will go on from your summary alone, so write everything it needs and nothing else.
+
+Write:
+- What the user asked for, in their words where they matter, and the latest request in full.
+- What has been done: files read, created and changed, with their paths, commands run and what they showed.
+- What was decided, and why.
+- What is still to do, starting with the very next step.
+
+Write plain text. Do not address the user, and do not call any tool.`;
+
+function defaultInstructions(turn: Turn): string {
+  const base = "You are a coding agent running inside Nyte, working in the user's workspace.";
+  const folder = turn.chat.folder;
+
+  return folder === undefined
+    ? base
+    : `${base}\n\nThe workspace root is ${folder}. Tool paths are relative to it.`;
+}

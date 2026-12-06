@@ -2,7 +2,7 @@ import type { ResponseCreateParamsStreaming } from "openai/resources/responses/r
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { applyServiceTierPricing } from "../model-pricing.ts";
-import { codexFrameLimits } from "../providers/openai-codex-limits.ts";
+import { codexFrameLimits } from "../limits/chatgpt.ts";
 import type {
   AccountLimits,
   AssistantMessage,
@@ -63,7 +63,7 @@ export interface RequestBody {
 }
 
 export interface CodexRequest {
-  readonly model: Model<"openai-codex-responses">;
+  readonly model: Model<"openai-responses">;
   readonly body: RequestBody;
   readonly accountId: string;
   readonly cacheSessionId: string | undefined;
@@ -91,11 +91,7 @@ export const DEFAULT_MAX_RETRIES = 0;
 
 const REQUEST_COMPRESSION_ZSTD_LEVEL = 3;
 
-export const CODEX_TOOL_CALL_PROVIDERS: ReadonlySet<string> = new Set([
-  "openai",
-  "openai-codex",
-  "opencode",
-]);
+export const CODEX_TOOL_CALL_PROVIDERS: ReadonlySet<string> = new Set(["openai", "openai-codex"]);
 
 export function compressRequestBodyZstd(bodyJson: string): Uint8Array<ArrayBuffer> | null {
   if (typeof process === "undefined" || !(process.versions?.node || process.versions?.bun)) {
@@ -115,7 +111,7 @@ export function compressRequestBodyZstd(bodyJson: string): Uint8Array<ArrayBuffe
 }
 
 export function buildRequestBody(
-  model: Model<"openai-codex-responses">,
+  model: Model<"openai-responses">,
   context: TranscriptContext,
   options: OpenAICodexResponsesOptions | undefined,
   cacheSessionId: string | undefined,

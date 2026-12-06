@@ -4,7 +4,7 @@ import { Value } from "typebox/value";
 import { applyServiceTierPricing } from "../model-pricing.ts";
 import { calculateCost } from "../model-capabilities.ts";
 import { emptyCost } from "./assistant-stream.ts";
-import type { Api, JsonValue, Model, Usage } from "../types.ts";
+import type { JsonValue, Model, Usage } from "../types.ts";
 
 const tokenCount = Type.Number({ minimum: 0 });
 
@@ -45,7 +45,7 @@ export interface OpenAICompactResult {
 
 export async function readOpenAICompactResponse(
   response: Response,
-  model: Model<Api>,
+  model: Model,
   requestedServiceTier?: ResponseCreateParamsStreaming["service_tier"],
 ): Promise<OpenAICompactResult> {
   const decoded: unknown = await response.json();

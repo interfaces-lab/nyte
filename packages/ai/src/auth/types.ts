@@ -1,4 +1,4 @@
-import { typed } from "@nyte-ai/schema/model";
+import { typed } from "../utils/typebox-helpers.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import type { ProviderEnv, ProviderHeaders } from "../types.ts";
@@ -157,6 +157,8 @@ export interface AuthContext {
   env(name: string): Promise<string | undefined>;
   /** Check whether a file exists. Supports a leading `~`. Always false in browsers. */
   fileExists(path: string): Promise<boolean>;
+  /** Runs a shell command and resolves its standard output, for a `!command` in `models.json`. Absent in browsers. */
+  run?(command: string, signal: AbortSignal): Promise<string>;
 }
 
 export interface AuthResult {
@@ -277,47 +279,13 @@ export interface OAuthAuth {
 
   /**
    * Side-effect-free derivation of request auth from a valid credential.
-   * Covers per-credential baseUrl (GitHub Copilot). Async so lazy wrappers
-   * can load the implementation on first use.
+   * Covers a per-credential address. Async so a flow can load lazily.
    */
   toAuth(credential: OAuthCredential): Promise<ModelAuth>;
 }
 
-/**
- * Provider auth. At least one of `apiKey`/`oauth` must be present: even
- * ambient-credential providers and keyless local servers provide `apiKey`
- * auth whose `resolve()` reports whether the provider is configured.
- */
+/** How a provider row signs in, resolved to code: the API key reader and the OAuth flow it names. */
 export interface ProviderAuth {
   apiKey?: ApiKeyAuth;
   oauth?: OAuthAuth;
-
-  /**
-   * Prove resolved auth against the provider with one cheap, non-generating
-   * request. Network failures may throw; `Models.verifyAuth()` reports them as
-   * `unreachable`. Results must not carry secret material.
-   */
-  verify?(input: {
-    auth: ModelAuth;
-    ctx: AuthContext;
-    signal: AbortSignal;
-  }): Promise<ProviderAuthVerification>;
 }
-
-export type AuthVerification =
-  | {
-      readonly ok: true;
-      readonly source: string;
-      /** False when a credential is present but no provider request proved it. */
-      readonly verified: boolean;
-      readonly detail?: string;
-    }
-  | {
-      readonly ok: false;
-      readonly reason: "unconfigured" | "rejected" | "unreachable";
-      readonly message: string;
-    };
-
-export type ProviderAuthVerification =
-  | { readonly ok: true; readonly verified?: false; readonly detail?: string }
-  | Extract<AuthVerification, { ok: false }>;

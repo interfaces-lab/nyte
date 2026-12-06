@@ -20,10 +20,6 @@ const FINDER = 7;
 
 const HOLE = 9;
 
-const MOON = "M10 2.5a7.5 7.5 0 1 0 5.6 12.5A6 6 0 0 1 10 2.5z";
-
-const PLACEHOLDER = pairingLink("https://nyte.tailnet.ts.net");
-
 export function PairDeviceDialog({
   open,
   address,
@@ -86,7 +82,7 @@ function PairDevice({ address }: { readonly address: string | undefined }): Reac
         </Dialog.Description>
       </Dialog.Header>
       <div {...props(styles.tile, address === undefined && styles.tilePending)}>
-        <QrCode value={address === undefined ? PLACEHOLDER : pairingLink(address)} />
+        <QrCode value={pairingLink(address ?? "https://nyte.tailnet.ts.net")} />
       </div>
       <div {...props(styles.identity)}>
         <span {...props(text.baseCompact, styles.name)}>
@@ -183,7 +179,7 @@ function QrCode({ value }: { readonly value: string }): ReactElement {
         {...props(styles.fill)}
       />
       <path
-        d={MOON}
+        d="M10 2.5a7.5 7.5 0 1 0 5.6 12.5A6 6 0 0 1 10 2.5z"
         transform={`translate(${String(middle - 1.75)} ${String(middle - 1.75)}) scale(0.175)`}
         {...props(styles.moon)}
       />

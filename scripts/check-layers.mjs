@@ -59,26 +59,6 @@ const ENTRIES = [
     ]),
     unplaced: new Set(["vite-env.d.ts"]),
   },
-  {
-    source: "packages/core/src",
-    layers: [
-      ["util"],
-      ["contract"],
-      ["store"],
-      ["fold"],
-      ["watch"],
-      ["engine"],
-      ["env"],
-      ["extend"],
-      ["builtins"],
-      ["agent"],
-      ["drive"],
-      ["api"],
-      ["client.ts", "compose.ts", "harness.ts", "index.ts", "server.ts", "store.ts", "testing.ts"],
-    ],
-    typeReach: new Map(),
-    unplaced: new Set(),
-  },
 ];
 
 const TEST = /\.(?:test|browser-test)\.tsx?$|\.fixtures?\.ts$|\/fixtures\//;

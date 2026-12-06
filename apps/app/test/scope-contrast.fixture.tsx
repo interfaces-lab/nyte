@@ -16,7 +16,7 @@ import { ChangeStats } from "../src/components/change-stats.tsx";
 import { turnStyles } from "../src/chat/transcript/turn.stylex.ts";
 import { intent, surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { TaskMark } from "../src/components/task-mark.tsx";
-import { trayParts } from "../src/chat/trays/tray.tsx";
+import { Tray } from "../src/chat/trays/tray.tsx";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 
 const styles = create({
@@ -114,12 +114,9 @@ export async function mount(): Promise<void> {
           Warning
         </span>
         <div {...props(styles.elevated)}>
-          <div
-            data-danger-case="error-notice"
-            {...props(intent.danger, trayParts.notice, trayParts.error)}
-          >
+          <Tray.Status data-danger-case="error-notice" role="alert">
             Could not run the task.
-          </div>
+          </Tray.Status>
         </div>
         {(["ghost", "soft", "outline", "plain", "quiet", "text"] as const).flatMap((variant) =>
           ["rest", "open", "disabled"].map((state) => (

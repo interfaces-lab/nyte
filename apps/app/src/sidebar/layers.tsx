@@ -34,8 +34,6 @@ const styles = create({
 
 const INSTANT: Transition = { duration: 0 };
 
-const LAYER_SHIFT = 12;
-
 function sidebarLayerTransition(node: HTMLElement): Transition {
   const css = getComputedStyle(node);
   const durationToken = css.getPropertyValue("--_sidebar-motion-duration").trim();
@@ -89,7 +87,7 @@ export function SidebarLayers({
     return () => reducedMotion.removeEventListener("change", update);
   }, []);
 
-  const shift = transition === INSTANT ? 0 : LAYER_SHIFT;
+  const shift = transition === INSTANT ? 0 : 12;
 
   return (
     <nav

@@ -1,4 +1,10 @@
-import type { Json } from "@nyte-ai/sdk";
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly Json[]
+  | { readonly [key: string]: Json };
 
 const REASONS = {
   unknown_command: "usage",
@@ -7,7 +13,7 @@ const REASONS = {
   missing_input: "missing_input",
   not_found: "not_found",
   conflict: "conflict",
-  host_not_running: "missing_input",
+  server_not_running: "missing_input",
   input_required: "missing_input",
   run_stopped: "conflict",
   auth_required: "auth",

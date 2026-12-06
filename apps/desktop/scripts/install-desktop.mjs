@@ -62,7 +62,7 @@ const stdoutStyle = resolvePresentation(process.stdout);
 
 const stderrStyle = resolvePresentation(process.stderr);
 
-const interactive = Boolean(process.stdin.isTTY && process.stderr.isTTY && !process.env["CI"]);
+const interactive = process.stdin.isTTY && process.stderr.isTTY && !process.env["CI"];
 
 let activeChild = null;
 

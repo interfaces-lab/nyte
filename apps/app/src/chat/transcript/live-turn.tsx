@@ -5,6 +5,7 @@ import { useAwaitLabel } from "../../data/sessions.ts";
 import { activityStyles } from "./activity.stylex.ts";
 import { usePlanningTime } from "./planning-time.ts";
 import { stepGroupStyles } from "./step-group.stylex.ts";
+import { MorphText } from "../../components/morph-text.tsx";
 import {
   PLANNING_LABEL,
   planningLabel,
@@ -49,7 +50,7 @@ function PlanningLine({ live }: { live: LiveRowFacts }): ReactElement {
             label === undefined ? liveTurnStyles.waiting : activityStyles.shimmer,
           )}
         >
-          {label ?? PLANNING_LABEL}
+          <MorphText text={label ?? PLANNING_LABEL} />
         </span>
       </div>
     </div>

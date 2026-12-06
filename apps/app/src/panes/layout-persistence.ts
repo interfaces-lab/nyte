@@ -12,13 +12,12 @@ import type {
   SplitChild,
   TabContent,
 } from "./layout.ts";
+import { strict } from "./pane-layout.ts";
 
 export interface StoredContent {
   readonly kind: string;
   readonly fields: unknown;
 }
-
-const strict = { additionalProperties: false };
 
 const nonEmpty = Type.String({ minLength: 1 });
 

@@ -5,14 +5,14 @@ import type { LanguageApi, TextPosition, TextRange, WorkspaceId } from "@nyte-ai
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { errorMessage } from "../contract/errors.ts";
-import { languageFor } from "../data/language.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { workspaceFile } from "../workbench/paths.ts";
-import { findDeclaration, identifierAt, navigable, NOWHERE } from "./declaration.ts";
+import { findDeclaration, identifierAt, NOWHERE } from "./declaration.ts";
 import type { DeclarationQuery, Landing } from "./declaration.ts";
 import type { DeclarationPopup } from "./declaration-popups.tsx";
 import type { FileBuffer } from "./file-document.ts";
 import { fileActions } from "./file-store.ts";
+import { lineAt } from "./indentation.ts";
 import { languageDocuments } from "./language-documents.ts";
 import { applyWorkspaceEdit } from "./workspace-edit.ts";
 
@@ -69,22 +69,13 @@ export function useDeclarations(input: {
   const dwell = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const primary = (event: { readonly metaKey: boolean; readonly ctrlKey: boolean }): boolean =>
-    input.mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-
   const connectTo = async (workspace: {
     readonly id: WorkspaceId;
     readonly path: string;
   }): Promise<LanguageApi> => {
-    const found = api ?? (await languageFor(workspace.id));
+    const found = await languageDocuments.connect(input.viewKey, workspace, input.path, api);
 
     setApi(found);
-    await languageDocuments.prepare(
-      workspace.path,
-      found,
-      input.path,
-      fileActions.documents(input.viewKey),
-    );
 
     return found;
   };
@@ -105,6 +96,14 @@ export function useDeclarations(input: {
     });
   };
 
+  const hint = (anchor: DOMRect, message: string, detail?: string): void =>
+    setPopup({ kind: "hint", anchor, message, detail, busy: false });
+
+  const close = (): void => {
+    ticket.current += 1;
+    setPopup(undefined);
+  };
+
   const resolving = (anchor: DOMRect, message: string, mine: number) =>
     setTimeout(() => {
       if (ticket.current === mine) setPopup({ kind: "hint", anchor, message, busy: true });
@@ -118,12 +117,15 @@ export function useDeclarations(input: {
     ticket.current += 1;
     const mine = ticket.current;
     const revision = input.buffer.getSnapshot().revision;
-    const word = identifierAt(readLine(input.buffer.text(), position.line), position);
+    const word = identifierAt(
+      lineAt(input.buffer.text(), position.line).replace(/\r$/u, ""),
+      position,
+    );
     const at = anchor ?? (word === undefined ? undefined : input.rangeRect(word.range));
     const place = at ?? input.fallbackRect();
 
     if (word === undefined) {
-      setPopup({ kind: "hint", anchor: place, message: NOWHERE, busy: false });
+      hint(place, NOWHERE);
 
       return;
     }
@@ -152,13 +154,7 @@ export function useDeclarations(input: {
     if (ticket.current !== mine || input.buffer.getSnapshot().revision !== revision) return;
 
     if (outcome.kind === "none") {
-      setPopup({
-        kind: "hint",
-        anchor: place,
-        message: outcome.message,
-        detail: outcome.detail,
-        busy: false,
-      });
+      hint(place, outcome.message, outcome.detail);
 
       return;
     }
@@ -205,13 +201,7 @@ export function useDeclarations(input: {
     if (ticket.current !== mine || input.buffer.getSnapshot().revision !== revision) return;
 
     if (prepared.target === null) {
-      setPopup({
-        kind: "hint",
-        anchor: place,
-        message: "This can't be renamed",
-        detail: prepared.detail,
-        busy: false,
-      });
+      hint(place, "This can't be renamed", prepared.detail);
 
       return;
     }
@@ -227,8 +217,7 @@ export function useDeclarations(input: {
   };
 
   const dismiss = (): void => {
-    ticket.current += 1;
-    setPopup(undefined);
+    close();
     input.focus();
   };
 
@@ -266,13 +255,7 @@ export function useDeclarations(input: {
       return;
     }
 
-    setPopup({
-      kind: "hint",
-      anchor: target.anchor,
-      message: failed,
-      detail: failure,
-      busy: false,
-    });
+    hint(target.anchor, failed, failure);
   };
 
   const rename = (
@@ -325,13 +308,7 @@ export function useDeclarations(input: {
     if (ticket.current !== mine || input.buffer.getSnapshot().revision !== revision) return;
 
     if (listed.actions.length === 0) {
-      setPopup({
-        kind: "hint",
-        anchor: place,
-        message: "No actions here",
-        detail: listed.detail,
-        busy: false,
-      });
+      hint(place, "No actions here", listed.detail);
 
       return;
     }
@@ -405,7 +382,10 @@ export function useDeclarations(input: {
     readonly anchor: (range: TextRange) => DOMRect;
     readonly current: () => boolean;
   }): Promise<void> => {
-    const word = identifierAt(readLine(input.buffer.text(), at.position.line), at.position);
+    const word = identifierAt(
+      lineAt(input.buffer.text(), at.position.line).replace(/\r$/u, ""),
+      at.position,
+    );
 
     if (word === undefined || (!at.pinned && input.diagnosed(at.position))) return;
 
@@ -449,8 +429,10 @@ export function useDeclarations(input: {
     const answer =
       cached ??
       (await connect()
-        .then((connected) =>
-          connected === undefined ? false : navigable(connected, input.path, found.position),
+        .then(
+          async (connected) =>
+            connected !== undefined &&
+            (await connected.definition({ path: input.path, position: found.position })).length > 0,
         )
         .catch(() => false));
 
@@ -466,7 +448,7 @@ export function useDeclarations(input: {
   };
 
   const modifierChanged = useEffectEvent((event: globalThis.KeyboardEvent | FocusEvent): void => {
-    const held = "metaKey" in event && primary(event) && !event.altKey;
+    const held = "metaKey" in event && primaryKey(event, input.mac) && !event.altKey;
 
     if (held === holding.current) return;
     holding.current = held;
@@ -502,10 +484,7 @@ export function useDeclarations(input: {
     peekAt: (index: number): void => {
       if (popup?.kind === "peek") setPopup({ ...popup, index });
     },
-    close: (): void => {
-      ticket.current += 1;
-      setPopup(undefined);
-    },
+    close,
     hoverPopup: { enter: keepHover, leave: releaseHover },
     rename: {
       submit: (name: string): void => {
@@ -530,7 +509,7 @@ export function useDeclarations(input: {
         const found = { element: word.element, position: word.position };
 
         hovered.current = found;
-        holding.current = primary(event) && !event.altKey;
+        holding.current = primaryKey(event, input.mac) && !event.altKey;
         clearTimeout(dwell.current);
 
         if (holding.current) {
@@ -575,7 +554,7 @@ export function useDeclarations(input: {
         if (linked.current === element) unlink();
       },
       click(word: PointedWord, event: globalThis.MouseEvent): void {
-        if (event.button !== 0 || !primary(event) || event.altKey) return;
+        if (event.button !== 0 || !primaryKey(event, input.mac) || event.altKey) return;
         unlink();
         void run(
           word.position,
@@ -604,10 +583,7 @@ export function useDeclarations(input: {
 
       if (!["Shift", "Control", "Alt", "Meta", "Escape"].includes(event.key)) dismissHover();
 
-      if (event.key === "Escape" && popup !== undefined) {
-        ticket.current += 1;
-        setPopup(undefined);
-      }
+      if (event.key === "Escape" && popup !== undefined) close();
 
       if (renameKey(event) && !input.readOnly) {
         event.preventDefault();
@@ -651,6 +627,13 @@ export function useDeclarations(input: {
   };
 }
 
+function primaryKey(
+  event: { readonly metaKey: boolean; readonly ctrlKey: boolean },
+  mac: boolean,
+): boolean {
+  return mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+}
+
 function passing(popup: DeclarationPopup): boolean {
   return popup.kind === "hover" || (popup.kind === "hint" && !popup.busy);
 }
@@ -661,7 +644,7 @@ function declarationKey(
 ): DeclarationQuery | undefined {
   if (event.nativeEvent.isComposing) return undefined;
   const key = event.code;
-  const primary = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  const primary = primaryKey(event, mac);
 
   if (primary && !event.altKey && !event.shiftKey && key === "KeyB") return "declaration";
 
@@ -690,8 +673,8 @@ function actionsKey(event: KeyboardEvent<HTMLElement>, mac: boolean): boolean {
   const altEnter =
     event.key === "Enter" && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
 
-  const primary = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-  const quickFix = primary && !event.altKey && !event.shiftKey && event.code === "Period";
+  const quickFix =
+    primaryKey(event, mac) && !event.altKey && !event.shiftKey && event.code === "Period";
 
   return altEnter || quickFix;
 }
@@ -700,19 +683,4 @@ function renameKey(event: KeyboardEvent<HTMLElement>): boolean {
   if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return false;
 
   return event.shiftKey ? event.key === "F6" : event.key === "F2";
-}
-
-function readLine(text: string, line: number): string {
-  let start = 0;
-
-  for (let at = 0; at < line; at += 1) {
-    const next = text.indexOf("\n", start);
-
-    if (next < 0) return "";
-    start = next + 1;
-  }
-
-  const end = text.indexOf("\n", start);
-
-  return text.slice(start, end < 0 ? text.length : end).replace(/\r$/u, "");
 }

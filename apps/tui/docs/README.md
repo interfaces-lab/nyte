@@ -5,12 +5,14 @@ the `nyte` version you use.
 
 ## Get started
 
-Sign in to a model provider. Then start a session in the folder you want the agent to work in:
+Start the Nyte server, then open a chat in the folder you want the agent to work in:
 
 ```sh
-nyte login
+nyte server start
 nyte
 ```
+
+In the chat, Ctrl+K lists every command. Sign in to a model provider and choose a model there.
 
 To run one prompt and print the answer:
 
@@ -18,14 +20,7 @@ To run one prompt and print the answer:
 nyte -p "Summarize this project's README"
 ```
 
-To check the install:
-
-```sh
-nyte doctor
-```
-
-`nyte triage` starts an agent on the problems `nyte doctor` finds. Run `nyte --help` to list every
-command.
+Run `nyte --help` to list every option.
 
 ## Examples
 

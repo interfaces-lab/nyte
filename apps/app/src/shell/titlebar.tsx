@@ -1,6 +1,6 @@
 import { useSettingsOpen } from "../tabs/use-settings-open.ts";
 import { titlebarStyles } from "./titlebar.stylex.ts";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { createLink } from "@tanstack/react-router";
 import { useState, useSyncExternalStore } from "react";
@@ -28,11 +28,10 @@ import { useWorkbenchView, workbench } from "../workbench/store.ts";
 import { workbenchNarrow, workbenchShowsChat } from "../workbench/model.ts";
 import { ChatHistory } from "./chat-history.tsx";
 import { shellActions, useStagePage } from "../tabs/shell-state.ts";
-import { attachSidebarWidth } from "../sidebar/window-sidebar.ts";
+import { attachSidebarWidth, useSidebarOpen, windowSidebar } from "../sidebar/window-sidebar.ts";
 import { attachActiveWorkbenchWidth } from "../workbench/width.ts";
 import { attachWindowActions } from "../workbench/window-actions.ts";
 import { chatWindow } from "../window/index.ts";
-import { useSidebar } from "../sidebar/use-sidebar.ts";
 import {
   clientActionAriaShortcut,
   clientActionKeys,
@@ -75,11 +74,11 @@ function SessionTitle({ sessionId }: { sessionId: SessionId }): ReactElement {
   return (
     <span {...props(titlebarStyles.sessionTitleGroup)}>
       {parentSessionId !== undefined && (
-        <span {...props(titlebarStyles.sessionBack)}>
+        <span {...props(titlebarStyles.control)}>
           <ParentLink parent={parentSessionId} />
         </span>
       )}
-      <span title={title} {...props(text.sm, titlebarStyles.sessionTitle)}>
+      <span title={title} {...props(text.sm, truncate, titlebarStyles.sessionTitle)}>
         {title}
       </span>
     </span>
@@ -167,18 +166,13 @@ export function Titlebar(): ReactElement {
   const host = useHostState();
   const panes = usePaneActions();
   const canSplit = useCanSplitPane();
-  const sidebarControl = useSidebar();
-  const sidebarVisible = sidebarControl.open;
+  const sidebarVisible = useSidebarOpen();
   const page = useStagePage();
   const mac = nyte.platform === "darwin";
   const capabilities = clientCapabilities(nyte.host);
   const selection = usePaneLayout(activeSelection, sameSelection);
   const onePane = usePaneLayout((layout) => chatPanes(layout).length === 1);
-  const workspacePath = host.data.workspace?.path;
-  const workbenchView = useWorkbenchView(workspacePath);
-  const viewKey = workbenchView.key;
-  const view = workbenchView.view;
-  const scope = workbenchView.scope;
+  const { key: viewKey, view, scope } = useWorkbenchView(host.data.workspace?.path);
 
   const settingsOpen = useSettingsOpen();
 
@@ -200,26 +194,15 @@ export function Titlebar(): ReactElement {
       {...props(titlebarStyles.sidebarSlot, !sidebarVisible && titlebarStyles.sidebarSlotHidden)}
     >
       <span {...props(titlebarStyles.actionTrack)}>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Toggle
-                iconOnly
-                indicator="glyph"
-                aria-label={`${sidebarVisible ? "Hide" : "Show"} ${leftLabel.toLowerCase()}`}
-                pressed={sidebarVisible}
-                aria-keyshortcuts={clientActionAriaShortcut(clientActions.sidebar, mac)}
-                onPressedChange={sidebarControl.toggleSidebar}
-                title={undefined}
-              >
-                <PanelToggleIcon side="left" visible={sidebarVisible} />
-              </Toggle>
-            }
-          />
-          <TooltipContent shortcut={clientActionKeys(clientActions.sidebar, mac)}>
-            {`${sidebarVisible ? "Hide" : "Show"} ${leftLabel}`}
-          </TooltipContent>
-        </Tooltip>
+        <PanelToggle
+          panel="left"
+          label={`${sidebarVisible ? "Hide" : "Show"} ${leftLabel.toLowerCase()}`}
+          tip={`${sidebarVisible ? "Hide" : "Show"} ${leftLabel}`}
+          action={clientActions.sidebar}
+          mac={mac}
+          pressed={sidebarVisible}
+          onPressedChange={windowSidebar.toggle}
+        />
       </span>
       {nyte.host.switchApp !== undefined && (
         <span {...props(titlebarStyles.appSlot, sidebarVisible && titlebarStyles.appSlotDocked)}>
@@ -246,47 +229,28 @@ export function Titlebar(): ReactElement {
       )}
       {workbenchOpen && !workbenchNarrow(view.layout) && (
         <span {...props(titlebarStyles.control)}>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Toggle
-                  iconOnly
-                  indicator="glyph"
-                  icon={maximized ? "minimize" : "expand"}
-                  aria-label={maximized ? "Restore split view" : "Expand workbench"}
-                  pressed={!maximized}
-                  onPressedChange={() => workbench.dispatch(viewKey, { kind: "toggle-maximized" })}
-                  title={undefined}
-                />
-              }
-            />
-            <TooltipContent>{maximized ? "Restore Split View" : "Expand Workbench"}</TooltipContent>
-          </Tooltip>
+          <PanelToggle
+            icon={maximized ? "minimize" : "expand"}
+            label={maximized ? "Restore split view" : "Expand workbench"}
+            tip={maximized ? "Restore Split View" : "Expand Workbench"}
+            mac={mac}
+            pressed={!maximized}
+            onPressedChange={() => workbench.dispatch(viewKey, { kind: "toggle-maximized" })}
+          />
         </span>
       )}
       {workspaceVisible && (
         <span {...props(titlebarStyles.control)}>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Toggle
-                  iconOnly
-                  indicator="glyph"
-                  id="workbench-toggle"
-                  aria-label={workbenchOpen ? "Close workbench panel" : "Open workbench panel"}
-                  pressed={workbenchOpen}
-                  aria-keyshortcuts={clientActionAriaShortcut(clientActions.workbench, mac)}
-                  onPressedChange={() => workbench.dispatch(viewKey, { kind: "toggle" })}
-                  title={undefined}
-                >
-                  <PanelToggleIcon side="right" visible={workbenchOpen} />
-                </Toggle>
-              }
-            />
-            <TooltipContent shortcut={clientActionKeys(clientActions.workbench, mac)}>
-              {workbenchOpen ? "Close Workbench Panel" : "Open Workbench Panel"}
-            </TooltipContent>
-          </Tooltip>
+          <PanelToggle
+            id="workbench-toggle"
+            panel="right"
+            label={workbenchOpen ? "Close workbench panel" : "Open workbench panel"}
+            tip={workbenchOpen ? "Close Workbench Panel" : "Open Workbench Panel"}
+            action={clientActions.workbench}
+            mac={mac}
+            pressed={workbenchOpen}
+            onPressedChange={() => workbench.dispatch(viewKey, { kind: "toggle" })}
+          />
         </span>
       )}
       <span {...props(titlebarStyles.control)}>
@@ -314,29 +278,18 @@ export function Titlebar(): ReactElement {
                 <span ref={attachWindowActions} {...props(titlebarStyles.windowActions)} />
                 <ChatHistory />
                 <span {...props(titlebarStyles.control)}>
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Toggle
-                          iconOnly
-                          indicator="glyph"
-                          id="workbench-toggle"
-                          aria-label={chatOpen ? "Hide chat" : "Show chat"}
-                          pressed={chatOpen}
-                          aria-keyshortcuts={clientActionAriaShortcut(clientActions.workbench, mac)}
-                          onPressedChange={() =>
-                            workbench.dispatch(viewKey, { kind: "toggle-maximized" })
-                          }
-                          title={undefined}
-                        >
-                          <PanelToggleIcon side="right" visible={chatOpen} />
-                        </Toggle>
-                      }
-                    />
-                    <TooltipContent shortcut={clientActionKeys(clientActions.workbench, mac)}>
-                      {chatOpen ? "Hide Chat" : "Show Chat"}
-                    </TooltipContent>
-                  </Tooltip>
+                  <PanelToggle
+                    id="workbench-toggle"
+                    panel="right"
+                    label={chatOpen ? "Hide chat" : "Show chat"}
+                    tip={chatOpen ? "Hide Chat" : "Show Chat"}
+                    action={clientActions.workbench}
+                    mac={mac}
+                    pressed={chatOpen}
+                    onPressedChange={() =>
+                      workbench.dispatch(viewKey, { kind: "toggle-maximized" })
+                    }
+                  />
                 </span>
               </>
             )}
@@ -394,6 +347,47 @@ export function Titlebar(): ReactElement {
   );
 }
 
+function PanelToggle({
+  label,
+  tip,
+  action,
+  mac,
+  panel,
+  ...toggle
+}: {
+  readonly label: string;
+  readonly tip: string;
+  readonly action?: ShortcutAction;
+  readonly mac: boolean;
+  readonly panel?: "left" | "right";
+  readonly id?: string;
+  readonly icon?: IconName;
+  readonly pressed: boolean;
+  readonly onPressedChange: () => void;
+}): ReactElement {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Toggle
+            iconOnly
+            indicator="glyph"
+            aria-label={label}
+            aria-keyshortcuts={action && clientActionAriaShortcut(action, mac)}
+            title={undefined}
+            {...toggle}
+          >
+            {panel !== undefined && <PanelToggleIcon side={panel} visible={toggle.pressed} />}
+          </Toggle>
+        }
+      />
+      <TooltipContent shortcut={action && clientActionKeys(action, mac)}>{tip}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+type ShortcutAction = (typeof clientActions)[keyof typeof clientActions];
+
 const APP_ICONS = {
   nyte: "moon",
   code: "code-brackets",
@@ -404,7 +398,7 @@ const APP_ACTIONS = {
   nyte: clientActions.openNyte,
   code: clientActions.openCode,
   studio: clientActions.openStudio,
-} as const satisfies Record<DesktopApp, (typeof clientActions)[keyof typeof clientActions]>;
+} as const satisfies Record<DesktopApp, ShortcutAction>;
 
 function watchWindowFocus(notice: () => void): () => void {
   window.addEventListener("focus", notice);

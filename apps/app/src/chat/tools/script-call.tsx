@@ -4,20 +4,12 @@ import { isJsonObject } from "@nyte-ai/schema";
 import { codemodeParameters } from "@nyte-ai/plugin/codemode/schema";
 import { readMcpCall } from "@nyte-ai/plugin/client/presentation";
 import type { ToolMessage } from "@nyte-ai/plugin/client/presentation";
-import { Icon } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import {
-  ToolCard,
-  ToolMark,
-  ToolSpinner,
-  ToolVerb,
-  brandName,
-  toolCardStyles,
-} from "./tool-card.tsx";
+import { ToolCard, ToolMark, ToolVerb, brandName, toolCardStyles } from "./tool-card.tsx";
 import { ToolOutcome } from "./tool-line.tsx";
-import { toolFacts } from "./tool-facts.ts";
+import { checked, toolFacts } from "./tool-facts.ts";
 
 const styles = create({
   calls: {
@@ -36,11 +28,7 @@ export function ScriptCallView({
   readonly message: ToolMessage;
   readonly calls: readonly ToolMessage[];
 }): ReactElement {
-  const facts = toolFacts(message, message.state, undefined, "script");
-  const status = facts.status;
-  const running = facts.running;
-  const checked = codemodeParameters["~standard"].validate(message.state.args);
-  const code = checked instanceof Promise || checked.issues !== undefined ? "" : checked.value.code;
+  const { status, running } = toolFacts(message);
 
   const places = [...new Set(calls.map((call) => callName(call).place))].filter(
     (place) => place !== undefined,
@@ -49,13 +37,7 @@ export function ScriptCallView({
   return (
     <ToolCard
       label="Script"
-      lead={
-        <span aria-hidden="true" {...props(toolCardStyles.glyph)}>
-          <Icon name="script" size="sm" />
-        </span>
-      }
-      running={running}
-      spins={false}
+      mark={<ToolMark icon="script" />}
       title={
         <>
           <ToolVerb running={running}>{running ? "Running script" : "Ran script"}</ToolVerb>
@@ -78,25 +60,22 @@ export function ScriptCallView({
         )
       }
     >
-      <pre {...props(toolCardStyles.mono, styles.code)}>{code}</pre>
+      <pre {...props(toolCardStyles.mono, styles.code)}>
+        {checked(codemodeParameters, message.state.args)?.code}
+      </pre>
     </ToolCard>
   );
 }
 
 function ScriptCallRow({ call }: { readonly call: ToolMessage }): ReactElement {
-  const facts = toolFacts(call, call.state, undefined, "script");
-  const status = facts.status;
+  const { status, running, output } = toolFacts(call);
   const name = callName(call);
   const args = call.state.args;
 
   return (
     <div {...props(toolCardStyles.stack)}>
       <div {...props(toolCardStyles.line)}>
-        {status.tense === "running" ? (
-          <ToolSpinner />
-        ) : (
-          <ToolMark name={name.server ?? ""} fallback="mcp" />
-        )}
+        <ToolMark brand={name.server} icon="mcp" running={running} />
         <span {...props(toolCardStyles.subject)}>{name.title}</span>
         {isJsonObject(args) && (
           <span {...props(toolCardStyles.muted)}>
@@ -108,7 +87,7 @@ function ScriptCallRow({ call }: { readonly call: ToolMessage }): ReactElement {
         <ToolOutcome status={status} />
       </div>
       {status.tone === "failure" && (
-        <p {...props(text.sm, toolCardStyles.failure, toolCardStyles.hang)}>{facts.output}</p>
+        <p {...props(text.sm, toolCardStyles.failure, toolCardStyles.hang)}>{output}</p>
       )}
     </div>
   );

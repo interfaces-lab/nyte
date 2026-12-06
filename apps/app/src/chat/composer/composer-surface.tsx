@@ -5,9 +5,9 @@ import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
-import type { EditorContentProps, ReactNodeViewProps } from "@tiptap/react";
-import { useLayoutEffect, useState } from "react";
+import { NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
+import type { ReactNodeViewProps } from "@tiptap/react";
+import { useLayoutEffect } from "react";
 import type { KeyboardEvent, MouseEvent, ReactElement, ReactNode } from "react";
 import { ComposerChipView } from "./composer-chip.tsx";
 import {
@@ -17,7 +17,6 @@ import {
   ComposerParagraph,
   ComposerReference,
   ComposerText,
-  composerContent,
   composerReference,
   composerReferencesPlugin,
 } from "../../panes/composer-document.ts";
@@ -25,7 +24,6 @@ import type { MentionFile } from "../../data/files.ts";
 import { openConversationLink } from "../../markdown/external-link.ts";
 import { messageParts } from "../../references/message-references.ts";
 import { useReferenceOpener } from "../../references/reference-opener.tsx";
-import type { ReferenceOpener } from "../../references/reference-opener.tsx";
 import { composerStyles } from "./composer.stylex.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 
@@ -34,7 +32,9 @@ const URL_PATTERN =
 
 const URL_SEPARATOR = /[.,;\s]/u;
 
-export const editorContentStyle = { display: "contents" } as const;
+const LINK_CLASS = props(intent.primary, composerStyles.composerUrlPill).className;
+
+const SELECTED_MARKER = props(defaultMarker()).className;
 
 function balancedUrl(text: string): string {
   let depth = 0;
@@ -54,13 +54,7 @@ function balancedUrl(text: string): string {
   return url;
 }
 
-interface UrlRange {
-  readonly start: number;
-  readonly end: number;
-  readonly href: string;
-}
-
-function urlRanges(text: string, startsLine: boolean, endsLine: boolean): readonly UrlRange[] {
+function urlRanges(text: string, startsLine: boolean, endsLine: boolean) {
   return [...text.matchAll(URL_PATTERN)].flatMap((match) => {
     const url = balancedUrl(match[0]);
     const start = match.index;
@@ -74,18 +68,16 @@ function urlRanges(text: string, startsLine: boolean, endsLine: boolean): readon
   });
 }
 
-function linkDecorations(doc: ProseMirrorNode, className: string): DecorationSet {
+function linkDecorations(doc: ProseMirrorNode): DecorationSet {
   const decorations: Decoration[] = [];
   doc.descendants((node, pos, parent, index) => {
-    const text = node.text;
-
-    if (text === undefined || parent === null) return;
+    if (node.text === undefined || parent === null) return;
 
     const lineEdge = (sibling: ProseMirrorNode | null): boolean =>
       sibling === null || sibling.type.name === ComposerHardBreak.name;
 
     for (const range of urlRanges(
-      text,
+      node.text,
       lineEdge(parent.maybeChild(index - 1)),
       lineEdge(parent.maybeChild(index + 1)),
     )) {
@@ -93,7 +85,7 @@ function linkDecorations(doc: ProseMirrorNode, className: string): DecorationSet
         Decoration.inline(pos + range.start, pos + range.end, {
           nodeName: "a",
           href: range.href,
-          class: className,
+          class: LINK_CLASS,
         }),
       );
     }
@@ -102,59 +94,11 @@ function linkDecorations(doc: ProseMirrorNode, className: string): DecorationSet
   return DecorationSet.create(doc, decorations);
 }
 
-const LINK_CLASS = props(intent.primary, composerStyles.composerUrlPill).className ?? "";
+export function useComposerLinkHandlers() {
+  const opener = useReferenceOpener();
 
-function composerLinks(): Plugin {
-  return new Plugin<DecorationSet>({
-    state: {
-      init: (_, state) => linkDecorations(state.doc, LINK_CLASS),
-      apply: (tr, links) => (tr.docChanged ? linkDecorations(tr.doc, LINK_CLASS) : links),
-    },
-    props: {
-      decorations(state) {
-        return this.getState(state);
-      },
-    },
-  });
-}
-
-const SELECTED_MARKER = props(defaultMarker()).className ?? "";
-
-function selectedReferences(): Plugin {
-  return new Plugin({
-    props: {
-      decorations(state) {
-        const selection = state.selection;
-
-        if (selection.empty) return DecorationSet.empty;
-        const decorations: Decoration[] = [];
-        state.doc.nodesBetween(selection.from, selection.to, (node, pos) => {
-          if (
-            composerReference(node) !== undefined &&
-            pos >= selection.from &&
-            pos + node.nodeSize <= selection.to
-          ) {
-            decorations.push(
-              Decoration.node(pos, pos + node.nodeSize, {
-                "data-composer-selected": "",
-                class: SELECTED_MARKER,
-              }),
-            );
-          }
-        });
-
-        return DecorationSet.create(state.doc, decorations);
-      },
-    },
-  });
-}
-
-function composerLinkHandlers(opener: ReferenceOpener | undefined) {
   const intercept = (event: MouseEvent): void => {
-    const target = event.target;
-
-    if (!(target instanceof Element)) return;
-    const link = target.closest("a");
+    const link = event.target instanceof Element ? event.target.closest("a") : null;
 
     if (link === null) return;
     event.preventDefault();
@@ -172,10 +116,6 @@ function composerLinkHandlers(opener: ReferenceOpener | undefined) {
       }
     },
   };
-}
-
-export function editorRoot(editor: Editor): HTMLElement | null {
-  return editor.isDestroyed ? null : editor.view.dom;
 }
 
 export function focusComposer(editor: Editor, options?: FocusOptions): void {
@@ -203,53 +143,73 @@ function ReferenceChip({ node, editor, getPos }: ReactNodeViewProps) {
   );
 }
 
-export function useComposerSurface({
-  text,
-  files,
-}: {
-  readonly text: string;
-  readonly files: () => ReadonlyMap<string, MentionFile>;
-}): Editor {
-  const [editor] = useState(
-    () =>
-      new Editor({
-        extensions: [
-          ComposerDocument,
-          ComposerParagraph.configure({
-            HTMLAttributes: { class: props(composerStyles.editorParagraph).className ?? "" },
-          }),
-          ComposerText,
-          ComposerHardBreak,
-          ComposerReference.extend({
-            addNodeView: () =>
-              ReactNodeViewRenderer(ReferenceChip, {
-                as: "span",
-                attrs: ({ node }) => ({
-                  "data-composer-reference": composerReference(node)?.kind ?? "",
-                  style:
-                    "display: inline-block; vertical-align: baseline; white-space: nowrap; max-width: 100%",
-                }),
-              }),
-          }),
-          Extension.create({
-            name: "composerPlugins",
-            addProseMirrorPlugins: () => [
-              composerReferencesPlugin(files),
-              composerLinks(),
-              selectedReferences(),
-            ],
-          }),
-          ComposerEditing,
-        ],
-        content: composerContent(text, files()),
-        injectCSS: false,
+export function createComposerEditor(files: ReadonlyMap<string, MentionFile>): Editor {
+  return new Editor({
+    extensions: [
+      ComposerDocument,
+      ComposerParagraph.configure({
+        HTMLAttributes: { class: props(composerStyles.editorParagraph).className ?? "" },
       }),
-  );
+      ComposerText,
+      ComposerHardBreak,
+      ComposerReference.extend({
+        addNodeView: () =>
+          ReactNodeViewRenderer(ReferenceChip, {
+            as: "span",
+            className: props(composerStyles.reference).className,
+            attrs: ({ node }) => ({
+              "data-composer-reference": composerReference(node)?.kind ?? "",
+            }),
+          }),
+      }),
+      Extension.create({
+        name: "composerPlugins",
+        addProseMirrorPlugins: () => [
+          composerReferencesPlugin(files),
+          new Plugin<DecorationSet>({
+            state: {
+              init: (_, state) => linkDecorations(state.doc),
+              apply: (tr, links) => (tr.docChanged ? linkDecorations(tr.doc) : links),
+            },
+            props: {
+              decorations(state) {
+                return this.getState(state);
+              },
+            },
+          }),
+          new Plugin({
+            props: {
+              decorations: ({ doc, selection }) => {
+                if (selection.empty) return DecorationSet.empty;
+                const decorations: Decoration[] = [];
+                doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+                  if (
+                    composerReference(node) !== undefined &&
+                    pos >= selection.from &&
+                    pos + node.nodeSize <= selection.to
+                  ) {
+                    decorations.push(
+                      Decoration.node(pos, pos + node.nodeSize, {
+                        "data-composer-selected": "",
+                        class: SELECTED_MARKER,
+                      }),
+                    );
+                  }
+                });
 
-  return editor;
+                return DecorationSet.create(doc, decorations);
+              },
+            },
+          }),
+        ],
+      }),
+      ComposerEditing,
+    ],
+    injectCSS: false,
+  });
 }
 
-function EditorViewLifetime({ editor }: { readonly editor: Editor }): null {
+export function EditorViewLifetime({ editor }: { readonly editor: Editor }): null {
   // oxlint-disable-next-line nyte-code/no-direct-effect -- remounts a reused, destroyed Tiptap view before paint
   useLayoutEffect(() => {
     if (editor.isDestroyed) editor.mount(document.createElement("div"));
@@ -258,29 +218,6 @@ function EditorViewLifetime({ editor }: { readonly editor: Editor }): null {
 
   return null;
 }
-
-export function ComposerSurfaceContent({
-  editor,
-  ...content
-}: Omit<EditorContentProps, "editor" | "ref"> & { readonly editor: Editor }): ReactElement {
-  const opener = useReferenceOpener();
-
-  return (
-    <>
-      <EditorViewLifetime editor={editor} />
-      <EditorContent editor={editor} {...content} {...composerLinkHandlers(opener)} />
-    </>
-  );
-}
-
-const noFiles: ReadonlyMap<string, MentionFile> = new Map();
-
-const REFERENCE_STYLE = {
-  display: "inline-block",
-  verticalAlign: "baseline",
-  whiteSpace: "nowrap",
-  maxWidth: "100%",
-} as const;
 
 function LinkedText({
   text,
@@ -304,53 +241,48 @@ function LinkedText({
   ]);
 }
 
-function ReadOnlyMessage({ draft }: { readonly draft: string }): ReactElement {
-  const opener = useReferenceOpener();
-
-  const lines = draft
+export function ComposerReadOnly({ text }: { readonly text: string }): ReactElement {
+  const lines = text
+    .replaceAll(/\n{3,}/gu, "\n\n")
+    .replaceAll(/^\n+|\n+$/gu, "")
     .split(/\r?\n/u)
-    .map((line) => messageParts(line, { files: noFiles, complete: true }));
+    .map((line) => messageParts(line, {}));
+
+  const linkHandlers = useComposerLinkHandlers();
 
   return (
-    <div style={editorContentStyle} {...composerLinkHandlers(opener)}>
-      <div
-        contentEditable={false}
-        translate="no"
-        data-composer-readonly=""
-        {...props(composerStyles.readOnly)}
-      >
-        <p {...props(composerStyles.editorParagraph)}>
-          {lines.flatMap((parts, line) => [
-            ...(line === 0 ? [] : [<br key={`${String(line)}:break`} />]),
-            ...parts.map((part, index) =>
-              part.kind === "text" ? (
-                <LinkedText
-                  key={`${String(line)}:${String(index)}`}
-                  text={part.text}
-                  startsLine={index === 0}
-                  endsLine={index === parts.length - 1}
-                />
-              ) : (
-                <span
-                  key={`${String(line)}:${String(index)}`}
-                  data-composer-reference={part.reference.kind}
-                  style={REFERENCE_STYLE}
-                >
-                  <span data-node-view-wrapper="" style={{ whiteSpace: "normal" }}>
-                    <ComposerChipView reference={part.reference} />
-                  </span>
+    <div
+      contentEditable={false}
+      translate="no"
+      data-composer-readonly=""
+      {...props(composerStyles.readOnly)}
+      {...linkHandlers}
+    >
+      <p {...props(composerStyles.editorParagraph)}>
+        {lines.flatMap((parts, line) => [
+          ...(line === 0 ? [] : [<br key={`${String(line)}:break`} />]),
+          ...parts.map((part, index) =>
+            part.kind === "text" ? (
+              <LinkedText
+                key={`${String(line)}:${String(index)}`}
+                text={part.text}
+                startsLine={index === 0}
+                endsLine={index === parts.length - 1}
+              />
+            ) : (
+              <span
+                key={`${String(line)}:${String(index)}`}
+                data-composer-reference={part.reference.kind}
+                {...props(composerStyles.reference)}
+              >
+                <span data-node-view-wrapper="" style={{ whiteSpace: "normal" }}>
+                  <ComposerChipView reference={part.reference} />
                 </span>
-              ),
+              </span>
             ),
-          ])}
-        </p>
-      </div>
+          ),
+        ])}
+      </p>
     </div>
   );
-}
-
-export function ComposerReadOnly({ text }: { readonly text: string }) {
-  const draft = text.replaceAll(/\n{3,}/gu, "\n\n").replaceAll(/^\n+|\n+$/gu, "");
-
-  return <ReadOnlyMessage draft={draft} />;
 }

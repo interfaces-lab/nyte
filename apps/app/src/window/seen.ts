@@ -1,7 +1,7 @@
 import type { CommitId, SessionId } from "@nyte-ai/sdk";
 import type { ChatDirectory } from "../chats/index.ts";
 
-export interface SeenStep {
+interface SeenStep {
   readonly sent: ReadonlyMap<SessionId, CommitId>;
   readonly see: readonly SessionId[];
 }

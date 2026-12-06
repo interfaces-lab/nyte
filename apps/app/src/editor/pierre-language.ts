@@ -1,6 +1,7 @@
 import type { TokenEventBase } from "@nyte-ai/ui/diffs";
 import type { EditorChange, EditorSelection, Range } from "@nyte-ai/ui/diffs/edit";
 import type { TextChange, TextPosition, TextRange } from "@nyte-ai/sdk";
+import { WORD_CHARACTER } from "./completion.ts";
 import type { PointedWord } from "./use-declarations.ts";
 
 export function caretPosition(selection: EditorSelection | undefined): TextPosition | undefined {
@@ -11,11 +12,13 @@ export function caretPosition(selection: EditorSelection | undefined): TextPosit
 }
 
 export function selectionRange(selection: EditorSelection | undefined): TextRange | undefined {
-  if (selection === undefined) return undefined;
+  return selection === undefined ? undefined : textRange(selection);
+}
 
+function textRange(range: Range): TextRange {
   return {
-    start: { line: selection.start.line, utf16Column: selection.start.character },
-    end: { line: selection.end.line, utf16Column: selection.end.character },
+    start: { line: range.start.line, utf16Column: range.start.character },
+    end: { line: range.end.line, utf16Column: range.end.character },
   };
 }
 
@@ -30,17 +33,11 @@ export function editorRange(range: TextRange): Range {
 export function textChanges(changes: readonly EditorChange[]): readonly TextChange[] {
   return changes
     .toSorted((first, second) => second.start - first.start)
-    .map((change) => ({
-      range: {
-        start: { line: change.range.start.line, utf16Column: change.range.start.character },
-        end: { line: change.range.end.line, utf16Column: change.range.end.character },
-      },
-      text: change.text,
-    }));
+    .map((change) => ({ range: textRange(change.range), text: change.text }));
 }
 
 function pointedWord(token: TokenEventBase): PointedWord {
-  const offset = Math.max(0, token.tokenText.search(/[\p{L}\p{N}_$]/u));
+  const offset = Math.max(0, token.tokenText.search(WORD_CHARACTER));
 
   return {
     position: { line: token.lineNumber - 1, utf16Column: token.lineCharStart + offset },

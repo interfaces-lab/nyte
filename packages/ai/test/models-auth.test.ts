@@ -1,104 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { storedAccounts } from "./credential-fixture.ts";
 import { InMemoryCredentialStore } from "../src/auth/credential-store.ts";
-import type {
-  ApiKeyAuth,
-  CredentialStore,
-  OAuthCredential,
-  ProviderAuth,
-} from "../src/auth/types.ts";
-import { createModels } from "../src/models.ts";
-import { testModel, testProvider, context, envKeyAuth, testOAuth } from "./models-fixture.ts";
+import type { CredentialStore, OAuthCredential } from "../src/auth/types.ts";
+import { context, testFlow, testModels, testRow } from "./models-fixture.ts";
 import type { ProviderCall } from "./models-fixture.ts";
 
 describe("Models runtime auth", () => {
-  it("passes caller signals to provider auth callbacks", async () => {
-    const controller = new AbortController();
-    const received: AbortSignal[] = [];
-    const apiKey: ApiKeyAuth = {
-      name: "Signal auth",
-      login: async (interaction) => {
-        received.push(interaction.signal);
-        return { type: "api_key", key: "saved" };
-      },
-      check: async (input) => {
-        received.push(input.signal);
-        return { type: "api_key" };
-      },
-      resolve: async (input) => {
-        received.push(input.signal);
-        return { auth: { apiKey: "resolved" } };
-      },
-    };
-    const models = createModels();
-    models.setProvider(testProvider({ id: "p1", auth: { apiKey } }));
-
-    await models.checkAuth("p1", { signal: controller.signal });
-    await models.getAuth("p1", { signal: controller.signal });
-    await models.login("p1", "api_key", {
-      signal: controller.signal,
-      prompt: async () => "unused",
-      notify: () => {},
-    });
-
-    expect(received).toEqual([controller.signal, controller.signal, controller.signal]);
-  });
-
-  it("stops waiting for non-cooperative auth callbacks", async () => {
-    let startCheck: (() => void) | undefined;
-    let finishCheck: (() => void) | undefined;
-    const checkStarted = new Promise<void>((resolve) => {
-      startCheck = resolve;
-    });
-    const blockedCheck = new Promise<void>((resolve) => {
-      finishCheck = resolve;
-    });
-    let startResolve: (() => void) | undefined;
-    let finishResolve: (() => void) | undefined;
-    const resolveStarted = new Promise<void>((resolve) => {
-      startResolve = resolve;
-    });
-    const blockedResolve = new Promise<void>((resolve) => {
-      finishResolve = resolve;
-    });
-    const models = createModels();
-    models.setProvider(
-      testProvider({
-        id: "p1",
-        auth: {
-          apiKey: {
-            name: "Blocked auth",
-            check: async () => {
-              startCheck?.();
-              await blockedCheck;
-              return { type: "api_key" };
-            },
-            resolve: async () => {
-              startResolve?.();
-              await blockedResolve;
-              return { auth: { apiKey: "key" } };
-            },
-          },
-        },
-      }),
-    );
-
-    const availableController = new AbortController();
-    const available = models.getAvailable(undefined, { signal: availableController.signal });
-    await checkStarted;
-    availableController.abort();
-    await expect(available).rejects.toMatchObject({ name: "AbortError" });
-
-    const authController = new AbortController();
-    const auth = models.getAuth("p1", { signal: authController.signal });
-    await resolveStarted;
-    authController.abort();
-    await expect(auth).rejects.toMatchObject({ name: "AbortError" });
-
-    finishCheck?.();
-    finishResolve?.();
-  });
-
   it("cancels queued credential mutations without running them later", async () => {
     const credentials = new InMemoryCredentialStore();
     let finishFirst: (() => void) | undefined;
@@ -148,21 +55,16 @@ describe("Models runtime auth", () => {
       finishRefresh = resolve;
     });
     let receivedSignal: AbortSignal | undefined;
-    const models = createModels({ credentials });
-    models.setProvider(
-      testProvider({
-        id: "p1",
-        auth: {
-          oauth: testOAuth({
-            refresh: async (_credential, signal) => {
-              receivedSignal = signal;
-              startRefresh?.();
-              return blockedRefresh;
-            },
-          }),
+    const models = testModels({
+      credentials,
+      flow: testFlow({
+        refresh: async (_credential, signal) => {
+          receivedSignal = signal;
+          startRefresh?.();
+          return blockedRefresh;
         },
       }),
-    );
+    });
     const controller = new AbortController();
     const auth = models.getAuth("p1", { signal: controller.signal });
     await refreshStarted;
@@ -179,11 +81,10 @@ describe("Models runtime auth", () => {
 
   it("resolves auth: stored credential owns the provider, ambient only when nothing stored", async () => {
     const credentials = new InMemoryCredentialStore();
-    const models = createModels({ credentials });
-    models.setProvider(
-      testProvider({ id: "p1", auth: { apiKey: envKeyAuth("env-key"), oauth: testOAuth() } }),
-    );
-    const model = testModel("p1", "model-a");
+    const models = testModels({ credentials, env: { P1_KEY: "env-key" } });
+    const model = models.getModel("p1", "model-a");
+
+    if (model === undefined) throw new Error("p1 lists model-a");
 
     expect((await models.getAuth(model))?.auth.apiKey).toBe("env-key");
     expect((await models.getAuth(model.provider))?.auth.apiKey).toBe("env-key");
@@ -208,28 +109,27 @@ describe("Models runtime auth", () => {
     );
     const apiKeyResolution = await models.getAuth(model.provider);
     expect(apiKeyResolution?.auth.apiKey).toBe("stored-key");
-    expect(apiKeyResolution?.source).toBe("stored");
+    expect(apiKeyResolution?.source).toBe("stored credential");
   });
 
   it("checks provider auth without refreshing OAuth and filters available models", async () => {
     const credentials = new InMemoryCredentialStore();
     let refreshes = 0;
-    const models = createModels({ credentials });
-    models.setProvider(testProvider({ id: "ambient", auth: { apiKey: envKeyAuth("env-key") } }));
-    models.setProvider(testProvider({ id: "missing", auth: { apiKey: envKeyAuth(undefined) } }));
-    models.setProvider(
-      testProvider({
-        id: "oauth",
-        auth: {
-          oauth: testOAuth({
-            refresh: async (credential) => {
-              refreshes++;
-              return credential;
-            },
-          }),
+    const models = testModels({
+      credentials,
+      env: { AMBIENT_KEY: "env-key" },
+      flow: testFlow({
+        refresh: async (credential) => {
+          refreshes++;
+          return credential;
         },
       }),
-    );
+      rows: [
+        testRow("ambient", [{ method: "api_key", env: ["AMBIENT_KEY"] }]),
+        testRow("missing", [{ method: "api_key", env: ["MISSING_KEY"] }]),
+        testRow("oauth", [{ method: "oauth", flow: "test-flow" }]),
+      ],
+    });
     await credentials.modify("oauth", async () =>
       storedAccounts({
         type: "oauth",
@@ -239,7 +139,7 @@ describe("Models runtime auth", () => {
       }),
     );
 
-    expect(await models.checkAuth("ambient")).toEqual({ source: "env", type: "api_key" });
+    expect(await models.checkAuth("ambient")).toEqual({ source: "AMBIENT_KEY", type: "api_key" });
     expect(await models.checkAuth("missing")).toBeUndefined();
     expect(await models.checkAuth("oauth")).toEqual({ source: "OAuth", type: "oauth" });
     expect(refreshes).toBe(0);
@@ -254,15 +154,12 @@ describe("Models runtime auth", () => {
 
   it("runs provider login and logout through the credential store", async () => {
     const credentials = new InMemoryCredentialStore();
-    const apiKey = envKeyAuth(undefined);
-    apiKey.login = async () => ({ type: "api_key", key: "logged-in" });
-    const models = createModels({ credentials });
-    models.setProvider(testProvider({ id: "p1", auth: { apiKey } }));
+    const models = testModels({ credentials });
 
     const credential = await models.login(
       "p1",
       "api_key",
-      { prompt: async () => "unused", notify: () => {} },
+      { prompt: async () => "logged-in", notify: () => {} },
       " Work ",
     );
     expect(credential).toEqual({ type: "api_key", key: "logged-in" });
@@ -276,26 +173,21 @@ describe("Models runtime auth", () => {
   });
 
   it.each(["", " \t\n"])("rejects a blank API key before saving an account", async (key) => {
-    const models = createModels();
-    models.setProvider(
-      testProvider({
-        id: "p1",
-        auth: {
-          apiKey: { ...envKeyAuth(undefined), login: async () => ({ type: "api_key", key }) },
-        },
-      }),
-    );
+    const models = testModels({});
 
     await expect(
-      models.login("p1", "api_key", { prompt: async () => "Personal", notify: () => {} }),
+      models.login("p1", "api_key", { prompt: async () => key, notify: () => {} }),
     ).rejects.toThrow("Enter an API key.");
     expect(await models.listAccounts("p1")).toEqual([]);
   });
 
   it("a stored credential without a matching handler blocks ambient fallback", async () => {
     const credentials = new InMemoryCredentialStore();
-    const models = createModels({ credentials });
-    models.setProvider(testProvider({ id: "p1", auth: { apiKey: envKeyAuth("env-key") } }));
+    const models = testModels({
+      credentials,
+      env: { P1_KEY: "env-key" },
+      rows: [testRow("p1", [{ method: "api_key", env: ["P1_KEY"] }])],
+    });
     await credentials.modify("p1", async () =>
       storedAccounts({
         type: "oauth",
@@ -328,8 +220,7 @@ describe("Models runtime auth", () => {
         access: "new-token",
         expires: Date.now() + 60 * 60_000,
       }));
-      const models = createModels({ credentials });
-      models.setProvider(testProvider({ id: "p1", auth: { oauth: testOAuth({ refresh }) } }));
+      const models = testModels({ credentials, flow: testFlow({ refresh }) });
       await credentials.modify("p1", async () =>
         storedAccounts({
           type: "oauth",
@@ -349,13 +240,12 @@ describe("Models runtime auth", () => {
 
   it("rejects with code oauth when refresh fails, keeping the reason and the stored credential", async () => {
     const credentials = new InMemoryCredentialStore();
-    const oauth = testOAuth({
+    const flow = testFlow({
       refresh: async () => {
         throw new Error("token refresh failed (400): invalid_grant");
       },
     });
-    const models = createModels({ credentials });
-    models.setProvider(testProvider({ id: "p1", auth: { oauth } }));
+    const models = testModels({ credentials, flow });
     await credentials.modify("p1", async () =>
       storedAccounts({
         type: "oauth",
@@ -388,7 +278,7 @@ describe("Models runtime auth", () => {
     let refreshes = 0;
     const refreshStarted = Promise.withResolvers<void>();
     const refreshReleased = Promise.withResolvers<void>();
-    const oauth = testOAuth({
+    const flow = testFlow({
       refresh: async () => {
         refreshes++;
         refreshStarted.resolve();
@@ -401,11 +291,9 @@ describe("Models runtime auth", () => {
         };
       },
     });
-    const models = createModels({ credentials });
-    models.setProvider(testProvider({ id: "p1", auth: { oauth } }));
-    const model = testModel("p1", "model-a");
+    const models = testModels({ credentials, flow });
 
-    const pending = Promise.all([models.getAuth(model.provider), models.getAuth(model.provider)]);
+    const pending = Promise.all([models.getAuth("p1"), models.getAuth("p1")]);
     await refreshStarted.promise;
     refreshReleased.resolve();
     const [a, b] = await pending;
@@ -414,103 +302,82 @@ describe("Models runtime auth", () => {
     expect(b?.auth.apiKey).toBe("new-1");
   });
 
-  it.each(["request", "catalog"] as const)(
-    "pins %s refresh to the account selected before a concurrent switch",
-    async (kind) => {
-      const base = new InMemoryCredentialStore();
-      await base.modify("p1", async () => ({
-        active: "personal",
-        accounts: [
-          {
-            id: "personal",
-            label: "Personal",
-            credential: {
-              type: "oauth",
-              access: "personal-old",
-              refresh: "personal-refresh",
-              expires: 0,
-            },
+  it("pins a request's token refresh to the account selected before a concurrent switch", async () => {
+    const base = new InMemoryCredentialStore();
+    await base.modify("p1", async () => ({
+      active: "personal",
+      accounts: [
+        {
+          id: "personal",
+          label: "Personal",
+          credential: {
+            type: "oauth",
+            access: "personal-old",
+            refresh: "personal-refresh",
+            expires: 0,
           },
-          {
-            id: "work",
-            label: "Work",
-            credential: {
-              type: "oauth",
-              access: "work-token",
-              refresh: "work-refresh",
-              expires: Date.now() + 60 * 60_000,
-            },
-          },
-        ],
-      }));
-      const entered = Promise.withResolvers<void>();
-      const resume = Promise.withResolvers<void>();
-      let waiting = true;
-      const credentials: CredentialStore = {
-        read: (provider, options) => base.read(provider, options),
-        list: (options) => base.list(options),
-        async modify(provider, fn, options) {
-          if (waiting) {
-            waiting = false;
-            entered.resolve();
-            await resume.promise;
-          }
-
-          return base.modify(provider, fn, options);
         },
-        delete: (provider, options) => base.delete(provider, options),
-      };
-      const models = createModels({ credentials });
-      let catalogAccess: string | undefined;
-      models.setProvider(
-        testProvider({
-          id: "p1",
-          auth: {
-            oauth: testOAuth({
-              refresh: async (credential) => ({
-                ...credential,
-                access: `${credential.access}-fresh`,
-                expires: Date.now() + 60 * 60_000,
-              }),
-            }),
+        {
+          id: "work",
+          label: "Work",
+          credential: {
+            type: "oauth",
+            access: "work-token",
+            refresh: "work-refresh",
+            expires: Date.now() + 60 * 60_000,
           },
-          refreshModels: async (context) => {
-            if (context.allowNetwork && context.credential?.type === "oauth") {
-              catalogAccess = context.credential.access;
-            }
-          },
+        },
+      ],
+    }));
+    const entered = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    let waiting = true;
+    const credentials: CredentialStore = {
+      read: (provider, options) => base.read(provider, options),
+      list: (options) => base.list(options),
+      async modify(provider, fn, options) {
+        if (waiting) {
+          waiting = false;
+          entered.resolve();
+          await resume.promise;
+        }
+
+        return base.modify(provider, fn, options);
+      },
+      delete: (provider, options) => base.delete(provider, options),
+    };
+    const models = testModels({
+      credentials,
+      flow: testFlow({
+        refresh: async (credential) => ({
+          ...credential,
+          access: `${credential.access}-fresh`,
+          expires: Date.now() + 60 * 60_000,
         }),
-      );
+      }),
+    });
 
-      const auth = kind === "request" ? models.getAuth("p1") : undefined;
-      const refresh = kind === "catalog" ? models.refresh() : undefined;
-      await entered.promise;
-      await base.modify("p1", async (current) =>
-        current ? { ...current, active: "work" } : undefined,
-      );
-      resume.resolve();
+    const auth = models.getAuth("p1");
+    await entered.promise;
+    await base.modify("p1", async (current) =>
+      current ? { ...current, active: "work" } : undefined,
+    );
+    resume.resolve();
 
-      if (auth) {
-        expect(await auth).toMatchObject({
-          accountId: "personal",
-          auth: { apiKey: "personal-old-fresh" },
-        });
-      }
-      if (refresh) {
-        expect((await refresh).errors.size).toBe(0);
-        expect(catalogAccess).toBe("personal-old-fresh");
-      }
+    expect(await auth).toMatchObject({
+      accountId: "personal",
+      auth: { apiKey: "personal-old-fresh" },
+    });
 
-      expect(await models.getAuth("p1")).toMatchObject({
-        accountId: "work",
-        auth: { apiKey: "work-token" },
-      });
-      expect(await models.listAccounts("p1")).toEqual([
-        { providerId: "p1", id: "personal", label: "Personal", type: "oauth", active: false },
-        { providerId: "p1", id: "work", label: "Work", type: "oauth", active: true },
-      ]);
-    },
-  );
+    expect(await models.getAuth("p1")).toMatchObject({
+      accountId: "work",
+      auth: { apiKey: "work-token" },
+    });
+    expect(await models.listAccounts("p1")).toEqual([
+      { providerId: "p1", id: "personal", label: "Personal", type: "oauth", active: false },
+      { providerId: "p1", id: "work", label: "Work", type: "oauth", active: true },
+    ]);
+  });
 
   it("valid oauth tokens resolve without touching modify", async () => {
     let modifies = 0;
@@ -532,14 +399,13 @@ describe("Models runtime auth", () => {
         expires: Date.now() + 10 * 60_000,
       }),
     );
-    const models = createModels({ credentials });
-    models.setProvider(testProvider({ id: "p1", auth: { oauth: testOAuth() } }));
+    const models = testModels({ credentials });
 
     expect((await models.getAuth("p1"))?.auth.apiKey).toBe("valid");
     expect(modifies).toBe(0);
   });
 
-  it.each<{ name: string; credentials?: CredentialStore; auth: ProviderAuth }>([
+  it.each<{ name: string; credentials: CredentialStore }>([
     {
       name: "a credential store read failure",
       credentials: {
@@ -550,7 +416,6 @@ describe("Models runtime auth", () => {
         modify: async () => undefined,
         delete: async () => {},
       },
-      auth: { apiKey: envKeyAuth("env-key") },
     },
     {
       name: "a credential store modify failure",
@@ -565,49 +430,25 @@ describe("Models runtime auth", () => {
         },
         delete: async () => {},
       },
-      auth: { oauth: testOAuth() },
-    },
-    {
-      name: "an api-key auth failure",
-      auth: {
-        apiKey: {
-          name: "Failing",
-          resolve: async () => {
-            throw new Error("nope");
-          },
-        },
-      },
     },
   ])("wraps $name in ModelsError", async (input) => {
-    const models = createModels({ credentials: input.credentials });
-    models.setProvider(testProvider({ id: "p1", auth: input.auth }));
+    const models = testModels({ credentials: input.credentials, env: { P1_KEY: "env-key" } });
     await expect(models.getAuth("p1")).rejects.toMatchObject({ code: "auth" });
   });
 
-  it("uses explicit request api key and env during provider auth resolution", async () => {
+  it("sends an explicit request API key and env through to the wire format", async () => {
     const calls: ProviderCall[] = [];
-    const apiKey: ApiKeyAuth = {
-      name: "Scoped",
-      resolve: async (input) => {
-        const account = input.credential?.env?.ACCOUNT_ID ?? (await input.ctx.env("ACCOUNT_ID"));
-        if (!input.credential?.key || !account) return undefined;
-        return {
-          auth: { apiKey: input.credential.key, baseUrl: `https://example.test/${account}` },
-          env: { ACCOUNT_ID: account },
-        };
-      },
-    };
-    const models = createModels();
-    models.setProvider(testProvider({ id: "p1", auth: { apiKey }, calls }));
-    const model = testModel("p1", "model-a");
+    const models = testModels({ calls });
+    const model = models.getModel("p1", "model-a");
 
+    if (model === undefined) throw new Error("p1 lists model-a");
     await models.completeSimple(model, context, {
       apiKey: "explicit-key",
       env: { ACCOUNT_ID: "acct" },
     });
 
-    expect(calls[0].model.baseUrl).toBe("https://example.test/acct");
-    expect(calls[0].options?.apiKey).toBe("explicit-key");
-    expect(calls[0].options?.env).toEqual({ ACCOUNT_ID: "acct" });
+    expect(calls[0]?.model.baseUrl).toBe("https://example.test/v1");
+    expect(calls[0]?.options?.apiKey).toBe("explicit-key");
+    expect(calls[0]?.options?.env).toEqual({ ACCOUNT_ID: "acct" });
   });
 });

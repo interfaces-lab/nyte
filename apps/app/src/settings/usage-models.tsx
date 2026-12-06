@@ -5,8 +5,7 @@ import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
-import { useState } from "react";
-import type { KeyboardEvent, ReactElement } from "react";
+import type { ReactElement } from "react";
 import {
   formatPercent,
   formatTokens,
@@ -20,6 +19,7 @@ import {
   Swatch,
   tintScope,
   tipSurface,
+  useChartCursor,
   useUsageFocus,
 } from "./usage-parts.tsx";
 import { usageStyles } from "./usage-settings.stylex.ts";
@@ -28,12 +28,6 @@ import type { ModelUsage, UsageBucket, UsageDerived, UsageSeries } from "./usage
 const figure = { fontVariantNumeric: "tabular-nums" } as const;
 
 const CHART_HEIGHT = 128;
-
-const MIN_LAYER_PX = 2;
-
-const LEADERS = 3;
-
-const SPARK_BUCKETS = 30;
 
 const chart = create({
   figure: { display: "flex", flexDirection: "column", gap: space.s2, margin: 0, minWidth: 0 },
@@ -152,19 +146,7 @@ const cards = create({
       ":hover": { [media.hover]: role.fillTertiary },
     },
   },
-  cardPinned: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "stretch",
-    gap: space.s1_5,
-    width: "100%",
-    minWidth: 0,
-    paddingBlock: space.s2_5,
-    "--_row-padding-inline": space.s3,
-    overflow: "clip",
-    borderRadius: radius.card,
-    "--_row-fill": role.fillSecondary,
-  },
+  cardPinned: { "--_row-fill": role.fillSecondary },
   watermark: {
     position: "absolute",
     zIndex: -1,
@@ -202,44 +184,19 @@ const cards = create({
 
 export function ModelColumns({ usage }: { readonly usage: UsageDerived }): ReactElement {
   const focus = useUsageFocus();
-  const [active, setActive] = useState<number | undefined>(undefined);
   const buckets = usage.buckets;
+  const [active, setActive, chartProps] = useChartCursor(buckets.length - 1);
   const peak = Math.max(...buckets.map((bucket) => bucket.total), 0);
   const top = peak === 0 ? 1 : peak * 1.08;
   const pointed = active === undefined ? undefined : buckets[active];
   const unit = usage.grain;
   const format = usage.measure === "cost" ? formatUsd : formatTokens;
 
-  const step = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const last = buckets.length - 1;
-    const current = active ?? last;
-
-    const next =
-      event.key === "ArrowLeft"
-        ? Math.max(current - 1, 0)
-        : event.key === "ArrowRight"
-          ? Math.min(current + 1, last)
-          : event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? last
-              : undefined;
-
-    if (next === undefined) return;
-    event.preventDefault();
-    setActive(next);
-  };
-
   return (
     <figure {...props(chart.figure)}>
       <div
-        role="group"
-        aria-roledescription="chart"
+        {...chartProps}
         aria-label={`${usage.measure === "cost" ? "Spend" : "Tokens"} per ${unit} by model. Use the arrow keys to read each ${unit}.`}
-        tabIndex={0}
-        onKeyDown={step}
-        onFocus={() => setActive((current) => current ?? buckets.length - 1)}
-        onBlur={() => setActive(undefined)}
         onPointerLeave={() => {
           setActive(undefined);
           focus.hover(undefined);
@@ -344,7 +301,7 @@ function Column({
         {bucket.values.map((value, index) => {
           const layer = series[index];
 
-          if (layer === undefined || pixels(value) < MIN_LAYER_PX) return null;
+          if (layer === undefined || pixels(value) < 2) return null;
           const other = layer.rank === undefined;
           const tint = other ? undefined : modelTint(focus, layer.key);
 
@@ -426,7 +383,7 @@ function ColumnTip({
 export function TopModels({ usage }: { readonly usage: UsageDerived }): ReactElement {
   return (
     <div role="list" aria-label="Top models" {...props(cards.grid)}>
-      {usage.models.slice(0, LEADERS).map((model, rank) => (
+      {usage.models.slice(0, 3).map((model, rank) => (
         <TopModel key={model.key} model={model} rank={rank} usage={usage} />
       ))}
     </div>
@@ -445,7 +402,7 @@ function TopModel({
   const focus = useUsageFocus();
   const tint = modelTint(focus, model.key);
   const pinned = focus.pinned === model.key;
-  const recent = model.series.slice(-SPARK_BUCKETS);
+  const recent = model.series.slice(-30);
   const peak = Math.max(...recent, 0);
   const amount = usage.measure === "cost" ? formatUsd(model.amount) : formatTokens(model.amount);
 
@@ -466,7 +423,7 @@ function TopModel({
         onFocus={() => focus.hover(model.key)}
         onBlur={() => focus.hover(undefined)}
         onClick={() => focus.toggle(model.key)}
-        xstyle={pinned ? cards.cardPinned : cards.card}
+        xstyle={[cards.card, pinned && cards.cardPinned]}
       >
         <span
           aria-hidden="true"

@@ -9,10 +9,8 @@ const PANE_VIEWS: { readonly [K in PaneKindName]: PaneView<PaneFieldsMap[K]> } =
 
 export function renderPaneContent<K extends PaneKindName>(input: PaneTabInput<K>): ReactNode {
   return PANE_VIEWS[input.content.kind]({
-    tab: input.tab,
     pane: input.pane,
     fields: input.content.fields,
-    visible: input.visible,
     focused: input.focused,
   });
 }

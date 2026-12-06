@@ -25,8 +25,6 @@ import type { ModelUsage, ShareRow, UsageDerived } from "./usage-view.ts";
 
 const figure = { fontVariantNumeric: "tabular-nums" } as const;
 
-const SHOWN_ROWS = 6;
-
 const NARROW = "@container usage (max-width: 560px)";
 
 const styles = create({
@@ -349,6 +347,11 @@ function ModelRow({
   const anchor = first === undefined ? 0 : "share" in first ? first.share : first.cache;
   const spoken = [value, measure].filter((part) => part !== "").join(" ");
 
+  const point = (key: string | undefined): void => {
+    setShown(key !== undefined);
+    focus.hover(key);
+  };
+
   return (
     <div role="listitem">
       <Row
@@ -357,22 +360,10 @@ function ModelRow({
         aria-pressed={pinned}
         aria-label={`${model.model}, ${spoken}${warn ? ", low" : ""}`}
         aria-describedby={describedBy}
-        onPointerEnter={() => {
-          setShown(true);
-          focus.hover(model.key);
-        }}
-        onPointerLeave={() => {
-          setShown(false);
-          focus.hover(undefined);
-        }}
-        onFocus={() => {
-          setShown(true);
-          focus.hover(model.key);
-        }}
-        onBlur={() => {
-          setShown(false);
-          focus.hover(undefined);
-        }}
+        onPointerEnter={() => point(model.key)}
+        onPointerLeave={() => point(undefined)}
+        onFocus={() => point(model.key)}
+        onBlur={() => point(undefined)}
         onClick={() => focus.toggle(model.key)}
         xstyle={styles.row}
       >
@@ -499,7 +490,7 @@ export function ShareRows({
   readonly noun: string;
 }): ReactElement {
   const [all, setAll] = useState(false);
-  const shown = all ? rows : rows.slice(0, SHOWN_ROWS);
+  const shown = all ? rows : rows.slice(0, 6);
 
   return (
     <div {...props(styles.table)}>
@@ -529,7 +520,7 @@ export function ShareRows({
           </div>
         ))}
       </div>
-      {rows.length > SHOWN_ROWS && (
+      {rows.length > 6 && (
         <Button
           variant="text"
           size="sm"

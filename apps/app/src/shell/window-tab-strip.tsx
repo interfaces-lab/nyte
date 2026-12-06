@@ -12,6 +12,7 @@ import {
 } from "@nyte-ai/ui/context-menu";
 import { Icon } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { Input } from "@nyte-ai/ui/input";
 import { Kbd } from "@nyte-ai/ui/kbd";
 import { Tabs } from "@nyte-ai/ui/tabs";
@@ -54,7 +55,7 @@ export interface WindowTabStripProps {
   readonly chat: WindowTabChatActions;
 }
 
-export interface WindowTabChatActions {
+interface WindowTabChatActions {
   readonly rename: (sessionId: SessionId, name: string) => void;
   readonly pin: (session: SessionInfo) => void;
   readonly markRead: (sessionId: SessionId) => void;
@@ -113,7 +114,6 @@ function TabView({
   position,
   active,
   closable,
-  othersClosable,
   rightClosable,
   held,
   strip,
@@ -124,7 +124,6 @@ function TabView({
   readonly position: number;
   readonly active: boolean;
   readonly closable: boolean;
-  readonly othersClosable: boolean;
   readonly rightClosable: boolean;
   readonly held: HeldKeys;
   readonly strip: WindowTabStripProps;
@@ -224,7 +223,9 @@ function TabView({
               tab.glyph !== undefined && <Icon name={tab.glyph} size="sm" />
             )}
           </span>
-          <span {...props(stripStyles.label, unread && stripStyles.labelUnread)}>{tab.title}</span>
+          <span {...props(truncate, stripStyles.label, unread && stripStyles.labelUnread)}>
+            {tab.title}
+          </span>
           {tab.split !== undefined && (
             <span {...props(stripStyles.splitMark)}>
               <Icon name={tab.split === "down" ? "split-down" : "split-right"} size="xs" />
@@ -289,7 +290,7 @@ function TabView({
         </ContextMenuItem>
         <ContextMenuItem
           icon="circle-x"
-          disabled={!othersClosable}
+          disabled={!closable}
           onClick={() => strip.onCloseOthers(tab.id)}
         >
           Close Other Tabs
@@ -348,11 +349,7 @@ function TabChatItems({
   );
 }
 
-export function RevealSelected({
-  list,
-}: {
-  readonly list: RefObject<HTMLDivElement | null>;
-}): null {
+function RevealSelected({ list }: { readonly list: RefObject<HTMLDivElement | null> }): null {
   useMountEffect(() => {
     list.current
       ?.querySelector('[role="tab"][aria-selected="true"]')
@@ -394,7 +391,6 @@ export function WindowTabStrip(strip: WindowTabStripProps): ReactElement {
                     position={position}
                     active={tab.id === activeTabId}
                     closable={tabs.length > 1}
-                    othersClosable={tabs.length > 1}
                     rightClosable={position < tabs.length - 1}
                     held={held}
                     strip={strip}

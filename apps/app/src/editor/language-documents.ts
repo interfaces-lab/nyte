@@ -1,7 +1,10 @@
 import { findLanguage } from "@nyte-ai/schema";
 import type { LanguageName } from "@nyte-ai/schema";
 import { languageDocument } from "@nyte-ai/sdk";
-import type { LanguageApi, LanguageDocument, TextChange } from "@nyte-ai/sdk";
+import type { LanguageApi, LanguageDocument, TextChange, WorkspaceId } from "@nyte-ai/sdk";
+import { languageFor } from "../data/language.ts";
+import type { WorkbenchViewKey } from "../workbench/model.ts";
+import { fileActions } from "./file-store.ts";
 
 interface Held {
   readonly document: Promise<LanguageDocument | null>;
@@ -43,25 +46,27 @@ export const languageDocuments = {
     });
   },
 
-  async prepare(
-    workspace: string,
-    api: LanguageApi,
+  /** The workspace's language API, `api` if already connected, once the view's unsaved files of `path`'s language are open in it. */
+  async connect(
+    view: WorkbenchViewKey,
+    project: { readonly id: WorkspaceId; readonly path: string },
     path: string,
-    buffers: Iterable<{
-      readonly path: string;
-      readonly contents: string;
-      readonly savedContents: string;
-    }>,
-  ): Promise<void> {
+    api?: LanguageApi,
+  ): Promise<LanguageApi> {
+    const connected = api ?? (await languageFor(project.id));
     const language = findLanguage(path)?.name;
-    const found = workspaces.get(workspace) ?? { api, held: new Map(), wanted: new Set() };
+    const found = workspaces.get(project.path) ?? {
+      api: connected,
+      held: new Map(),
+      wanted: new Set(),
+    };
 
-    workspaces.set(workspace, found);
+    workspaces.set(project.path, found);
 
-    if (language === undefined) return;
+    if (language === undefined) return connected;
     found.wanted.add(language);
 
-    for (const buffer of buffers) {
+    for (const buffer of fileActions.documents(view)) {
       if (
         findLanguage(buffer.path)?.name === language &&
         !found.held.has(buffer.path) &&
@@ -74,6 +79,8 @@ export const languageDocuments = {
     await Promise.all(
       [...found.held.values()].map((held) => Promise.all([held.document, held.sent])),
     ).catch(() => undefined);
+
+    return connected;
   },
 
   /** Hands a file back to the disk when no editor holds it any more. */

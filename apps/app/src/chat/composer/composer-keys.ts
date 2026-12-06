@@ -1,24 +1,11 @@
 import type { Delivery } from "@nyte-ai/sdk";
-
-import type { UserMessage } from "@nyte-ai/plugin/client/presentation";
 import type { RunningMessagePreference } from "../../preferences/index.ts";
 import type { RecallDirection } from "./composer-history.ts";
 
-interface DeliveryChoices {
-  readonly steer: Delivery;
-  readonly queue: Delivery;
-}
-
-export const deliveryChoices: DeliveryChoices = { steer: "steer", queue: "queue" };
-
-interface EnterKeyState {
-  readonly key: string;
-  readonly keyCode: number;
-  readonly shiftKey: boolean;
-  readonly metaKey: boolean;
-  readonly ctrlKey: boolean;
-  readonly isComposing: boolean;
-}
+type EnterKeyState = Pick<
+  KeyboardEvent,
+  "key" | "keyCode" | "shiftKey" | "metaKey" | "ctrlKey" | "isComposing"
+>;
 
 export type SubmitAction = "submit" | "submit-alternate";
 
@@ -36,11 +23,7 @@ export interface KeySituation {
   readonly canCycleMode: boolean;
 }
 
-type KeyState = EnterKeyState & {
-  readonly altKey: boolean;
-  readonly repeat: boolean;
-  readonly defaultPrevented: boolean;
-};
+type KeyState = EnterKeyState & Pick<KeyboardEvent, "altKey" | "repeat" | "defaultPrevented">;
 
 export type KeyAction =
   | { readonly kind: "pass" }
@@ -58,7 +41,16 @@ const PASS: KeyAction = { kind: "pass" };
 export const IME_KEY_CODE = 229;
 
 export function composerKey(situation: KeySituation, key: KeyState): KeyAction {
-  if (situation.from === "form") return formKey(situation, key);
+  if (situation.from === "form") {
+    return key.key !== "Escape" ||
+      key.defaultPrevented ||
+      situation.disabled ||
+      situation.submitting ||
+      situation.menuOpen ||
+      !situation.editing
+      ? PASS
+      : { kind: "cancel-edit" };
+  }
   const recall = recallDirection(key);
 
   if (recall !== undefined) {
@@ -66,14 +58,11 @@ export function composerKey(situation: KeySituation, key: KeyState): KeyAction {
   }
   const enter = composerEnterAction(key);
 
-  if ((enter === "submit" || enter === "submit-alternate") && key.repeat) {
-    return { kind: "swallow" };
-  }
+  if (enter === "submit" || enter === "submit-alternate") {
+    if (key.repeat) return { kind: "swallow" };
 
-  if (enter === "submit-alternate") return { kind: "submit", action: enter };
-
-  if (enter === "submit") {
-    return situation.empty &&
+    return enter === "submit" &&
+      situation.empty &&
       situation.steerQueued &&
       !situation.disabled &&
       !situation.submitting &&
@@ -109,21 +98,6 @@ export function draftEmpty(text: string, attachments: number): boolean {
   return text.trim() === "" && attachments === 0;
 }
 
-function formKey(situation: KeySituation, key: KeyState): KeyAction {
-  if (
-    key.key !== "Escape" ||
-    key.defaultPrevented ||
-    situation.disabled ||
-    situation.submitting ||
-    situation.menuOpen ||
-    !situation.editing
-  ) {
-    return PASS;
-  }
-
-  return { kind: "cancel-edit" };
-}
-
 type ComposerEnterAction = SubmitAction | "newline" | "none";
 
 export function composerEnterAction(event: EnterKeyState): ComposerEnterAction {
@@ -136,9 +110,7 @@ export function composerEnterAction(event: EnterKeyState): ComposerEnterAction {
   return "submit";
 }
 
-export function recallDirection(
-  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "altKey" | "metaKey" | "shiftKey">,
-): RecallDirection | undefined {
+function recallDirection(event: KeyState): RecallDirection | undefined {
   if (!event.ctrlKey || !event.altKey || event.metaKey || event.shiftKey) return undefined;
 
   if (event.key === "ArrowUp") return "older";
@@ -146,7 +118,7 @@ export function recallDirection(
   return event.key === "ArrowDown" ? "newer" : undefined;
 }
 
-export type ComposerSituation =
+type ComposerSituation =
   | { readonly kind: "idle" }
   | { readonly kind: "running"; readonly preference: RunningMessagePreference }
   | { readonly kind: "answering" }
@@ -162,7 +134,7 @@ interface EnterBehavior {
 
 export function enterBehavior(situation: ComposerSituation, mac: boolean): EnterBehavior {
   const modifier = modifierKeyLabel(mac);
-  const send = { delivery: deliveryChoices.steer, label: "Send message" };
+  const send = { delivery: "steer", label: "Send message" } as const;
 
   switch (situation.kind) {
     case "idle":
@@ -171,7 +143,7 @@ export function enterBehavior(situation: ComposerSituation, mac: boolean): Enter
       return situation.preference === "queue"
         ? {
             ...send,
-            delivery: deliveryChoices.queue,
+            delivery: "queue",
             title: `Queue (Enter) · Steer (${modifier}Enter)`,
             placeholder: "Queue for next turn",
           }
@@ -192,7 +164,7 @@ export function enterBehavior(situation: ComposerSituation, mac: boolean): Enter
         ...send,
         delivery: situation.delivery,
         title:
-          situation.delivery === deliveryChoices.steer
+          situation.delivery === "steer"
             ? `Update (Enter) · Queue Instead (${modifier}Enter)`
             : `Update (Enter) · Steer Instead (${modifier}Enter)`,
       };
@@ -207,15 +179,9 @@ export function enterBehavior(situation: ComposerSituation, mac: boolean): Enter
 }
 
 export function submissionDelivery(action: SubmitAction, primary: Delivery): Delivery {
-  if (action === "submit") return primary;
-
-  return primary === deliveryChoices.steer ? deliveryChoices.queue : deliveryChoices.steer;
+  return action === "submit" ? primary : primary === "steer" ? "queue" : "steer";
 }
 
 export function modifierKeyLabel(mac: boolean): string {
   return mac ? "⌘" : "Ctrl+";
-}
-
-export function nextToSteer(items: readonly UserMessage[]): UserMessage | undefined {
-  return items.find((item) => item.delivery !== deliveryChoices.steer);
 }

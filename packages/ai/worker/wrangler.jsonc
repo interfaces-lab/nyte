@@ -1,0 +1,12 @@
+{
+  "name": "nyte-catalog",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": {
+    "bindings": [{ "name": "CATALOG", "class_name": "CatalogObject" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CatalogObject"] }],
+  // Cron runs in UTC: midnight and noon.
+  "triggers": { "crons": ["0 0,12 * * *"] },
+  "workers_dev": true,
+}

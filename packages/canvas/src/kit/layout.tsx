@@ -3,7 +3,7 @@ import { Children } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { GRID_COLUMN_FLOOR, findLayoutRole, flowItems, pairFloor, snapStep } from "./floor.ts";
 import type { FlowItem } from "./floor.ts";
@@ -264,13 +264,7 @@ const pane = create({
     backgroundColor: role.bgMutedTranslucent,
     color: role.contentSecondary,
   },
-  title: {
-    minWidth: 0,
-    fontWeight: type.weightMedium,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  title: { minWidth: 0, fontWeight: type.weightMedium },
   actions: {
     display: "flex",
     alignItems: "center",
@@ -315,7 +309,7 @@ export function Pane({
     >
       {title === undefined && actions === undefined ? null : (
         <header {...props(text.xs, pane.head, hairline.blockEnd)}>
-          <span {...props(pane.title)}>{title}</span>
+          <span {...props(truncate, pane.title)}>{title}</span>
           {actions === undefined ? null : <span {...props(pane.actions)}>{actions}</span>}
         </header>
       )}

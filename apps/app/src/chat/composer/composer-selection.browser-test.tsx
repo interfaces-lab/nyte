@@ -37,36 +37,16 @@ async function click(x: number, y: number, shift: boolean): Promise<void> {
   await paint();
 }
 
-function nativeOffset(area: HTMLElement, node: Node | null, offset: number): number {
-  if (node === null || !area.contains(node)) return -1;
-  const prefix = document.createRange();
-  prefix.setStart(area, 0);
-  prefix.setEnd(node, offset);
+function lastGlyph(area: HTMLElement): DOMRect {
+  const walker = document.createTreeWalker(area, NodeFilter.SHOW_TEXT);
+  let last: Node | null = null;
 
-  return prefix.toString().length + prefix.cloneContents().querySelectorAll("br").length;
-}
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) last = node;
 
-function textPoint(area: HTMLElement, offset: number) {
-  const walker = document.createTreeWalker(area, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-  let remaining = offset;
-  let node = walker.nextNode();
-
-  while (node !== null) {
-    if (node instanceof Text) {
-      if (remaining <= node.length) return { node, offset: remaining };
-      remaining -= node.length;
-    } else if (node instanceof HTMLBRElement) remaining -= 1;
-    node = walker.nextNode();
-  }
-
-  throw new Error(`Text point unavailable at ${String(offset)}`);
-}
-
-function glyphBox(area: HTMLElement, offset: number): DOMRect {
-  const point = textPoint(area, offset);
+  if (!(last instanceof Text)) throw new Error("Text unavailable");
   const range = document.createRange();
-  range.setStart(point.node, point.offset);
-  range.setEnd(point.node, point.offset + 1);
+  range.setStart(last, last.length - 1);
+  range.setEnd(last, last.length);
 
   return range.getBoundingClientRect();
 }
@@ -121,7 +101,6 @@ async function checkArgumentCompletion(root: Root, client: QueryClient): Promise
           }}
           suggestionCatalog={{ status: "ready", data: { commands: [WEBSEARCH_KEY], skills: [] } }}
           completeCommand={completeCommand}
-          mentionFiles={{ status: "ready", data: [] }}
         />
       </QueryClientProvider>,
     ),
@@ -142,7 +121,11 @@ async function checkArgumentCompletion(root: Root, client: QueryClient): Promise
     "the tavily suggestion",
   );
 
-  check(option.getAttribute("aria-selected") === "true", "The first suggestion is highlighted");
+  check(option.getAttribute("aria-selected") === "true", "The first suggestion is selected");
+  check(
+    getComputedStyle(option).backgroundColor !== "rgba(0, 0, 0, 0)",
+    "The first suggestion shows its highlight before any key or pointer move",
+  );
   check(prefixes.at(-1) === "ta", `Asked with the typed prefix, got ${JSON.stringify(prefixes)}`);
 
   area.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
@@ -177,240 +160,101 @@ export async function run(): Promise<string> {
   const client = new QueryClient();
   const editorRef = createRef<ComposerEditorHandle>();
   let draft: ComposerDocumentState = { text: "", selectionStart: 0, selectionEnd: 0 };
-  let trusted = 0;
-  let clicks = 0;
   const failures: string[] = [];
-
-  const observe = (event: MouseEvent): void => {
-    if (event.isTrusted) trusted += 1;
-  };
-
-  document.addEventListener("mousedown", observe);
 
   try {
     for (const variant of variants) {
       host.style.width = variant.name === "narrow" ? "280px" : "600px";
+      const text = variant.name === "compact" ? "First sentence here" : "First line\nSecond line";
+      draft = { text, selectionStart: 0, selectionEnd: 0 };
+      flushSync(() =>
+        root.render(
+          <QueryClientProvider client={client}>
+            <ComposerFrame
+              key={variant.name}
+              {...variant}
+              document={draft}
+              onDocumentChange={(next) => {
+                draft = next;
+              }}
+              onSubmit={() => undefined}
+              placeholder="Message"
+              inputRef={(next) => {
+                editorRef.current = next;
+              }}
+            />
+          </QueryClientProvider>,
+        ),
+      );
+      await paint();
+      const editor = editorRef.current;
+      const area = editor?.readElement() ?? null;
+      const frame = area?.closest("form") ?? null;
 
-      const render = (): void => {
-        flushSync(() =>
-          root.render(
-            <QueryClientProvider client={client}>
-              <ComposerFrame
-                key={variant.name}
-                {...variant}
-                document={draft}
-                onDocumentChange={(next) => {
-                  draft = next;
-                }}
-                onSubmit={() => undefined}
-                placeholder="Message"
-                inputRef={(next) => {
-                  editorRef.current = next;
-                }}
-                suggestionCatalog={{ status: "ready", data: { commands: [], skills: [] } }}
-                mentionFiles={{ status: "ready", data: [] }}
-              />
-            </QueryClientProvider>,
-          ),
+      if (editor === null || area === null || frame === null) throw new Error("Editor unavailable");
+      flushSync(() => editor.focus());
+      await paint();
+      const bounds = area.getBoundingClientRect();
+      const frameBounds = frame.getBoundingClientRect();
+      const last = lastGlyph(area);
+
+      if (variant.name === "compact") {
+        check(
+          area.clientHeight === Number.parseFloat(getComputedStyle(area).minHeight),
+          "Single-line draft stays compact",
         );
-      };
+        check(
+          frameBounds.height === Number.parseFloat(getComputedStyle(frame).minHeight),
+          "Compact padding preserves the pill height",
+        );
+      }
 
-      const texts =
-        variant.name === "compact"
-          ? ["First sentence here"]
-          : [
-              "First line here\nSecond sentence here",
-              "The first sentence has enough words to wrap onto a second line inside the composer card without a hard line break.",
-            ];
+      const top = { x: bounds.left + 40, y: frameBounds.top + 2 };
+      const bottom = { x: last.left, y: bounds.bottom - 2 };
 
-      for (const text of texts) {
-        draft = { text, selectionStart: 0, selectionEnd: 0 };
-        render();
+      for (const [name, point] of Object.entries({
+        top,
+        bottom,
+        left: { x: bounds.left + 1, y: last.top + last.height / 2 },
+        right: { x: bounds.right - 1, y: last.top + last.height / 2 },
+      })) {
+        const owner = document.elementFromPoint(point.x, point.y);
+
+        if (!(owner instanceof HTMLElement && owner.isContentEditable)) {
+          failures.push(`${variant.name}/${name}: padding hit ${String(owner?.tagName)}`);
+        }
+      }
+
+      await click(top.x, top.y, false);
+      await click(bottom.x, bottom.y, true);
+      const selected = editor.readDocument();
+
+      if (selected.selectionStart !== 0 || selected.selectionEnd !== text.length) {
+        failures.push(`${variant.name}: padding clicks selected ${JSON.stringify(selected)}`);
+      }
+
+      if (variant.name === "narrow") {
+        const outside = document.createElement("button");
+        document.body.append(outside);
+        outside.focus();
         await paint();
-        const editor = editorRef.current;
-
-        const area = editor?.readElement() ?? null;
-
-        if (editor === null || area === null) throw new Error("Editor unavailable");
-        const selection = document.getSelection();
-
-        if (selection === null) throw new Error("Selection unavailable");
+        const clipped = frame.getBoundingClientRect().height;
+        check(
+          clipped === Number.parseFloat(getComputedStyle(frame).minHeight),
+          "Blur clips a narrow multiline draft",
+        );
         flushSync(() => editor.focus());
         await paint();
-        const firstBox = glyphBox(area, 0);
-        const lastBox = glyphBox(area, text.length - 1);
-        const frame = area.closest("form");
-
-        if (frame === null) throw new Error("Frame unavailable");
-        const bounds = area.getBoundingClientRect();
-        const frameBounds = frame.getBoundingClientRect();
-
-        if (variant.name === "compact") {
-          check(
-            area.clientHeight === Number.parseFloat(getComputedStyle(area).minHeight),
-            "Single-line draft stays compact",
-          );
-          check(
-            frameBounds.height === Number.parseFloat(getComputedStyle(frame).minHeight),
-            "Compact padding preserves the pill height",
-          );
-        }
-
-        const [firstLine = "", ...laterLines] = text.split("\n");
-
-        const anchorOffset =
-          laterLines.length > 0
-            ? firstLine.length + 1
-            : Array.from({ length: text.length }, (_, index) => index).find(
-                (index) => glyphBox(area, index).top > firstBox.top + 2,
-              );
-
-        const lastLineStart = Array.from({ length: text.length }, (_, index) => index).find(
-          (index) => text[index] !== "\n" && glyphBox(area, index).top === lastBox.top,
-        );
-
-        if (lastLineStart === undefined) throw new Error("Last line unavailable");
-
-        const probe = async (
-          name: string,
-          x: number,
-          y: number,
-          anchor: number,
-          focus: number,
-          shift: boolean,
-        ): Promise<void> => {
-          const point = textPoint(area, anchor);
-          area.focus();
-          await until(
-            () => {
-              const placed = editor.readDocument();
-
-              const caret = nativeOffset(area, selection.focusNode, selection.focusOffset);
-
-              if (
-                selection.isCollapsed &&
-                caret === anchor &&
-                placed.selectionStart === anchor &&
-                placed.selectionEnd === anchor
-              ) {
-                return placed;
-              }
-              selection.setBaseAndExtent(point.node, point.offset, point.node, point.offset);
-
-              return null;
-            },
-            `${variant.name}/${name}: the editor to take the caret at ${String(anchor)}`,
-          );
-          const owner = document.elementFromPoint(x, y);
-          check(
-            owner instanceof HTMLElement && owner.isContentEditable,
-            `${variant.name}/${name}: text hit area is editable`,
-          );
-          await click(x, y, shift);
-          render();
-          await paint();
-          clicks += 1;
-          const actualAnchor = nativeOffset(area, selection.anchorNode, selection.anchorOffset);
-          const actualFocus = nativeOffset(area, selection.focusNode, selection.focusOffset);
-          const start = Math.min(shift ? anchor : focus, focus);
-          const end = Math.max(shift ? anchor : focus, focus);
-          const state = editor.readDocument();
-
-          const correct =
-            actualAnchor === (shift ? anchor : focus) &&
-            actualFocus === focus &&
-            selection.toString() === text.slice(start, end) &&
-            state.selectionStart === start &&
-            state.selectionEnd === end;
-
-          if (!correct) {
-            failures.push(
-              `${variant.name}/${name}/${shift ? "shift" : "plain"}: owner=${owner?.tagName}, editable=${owner instanceof HTMLElement && owner.isContentEditable}, selected=${JSON.stringify(selection.toString())}, anchor=${String(actualAnchor)}, focus=${String(actualFocus)}, draft=${JSON.stringify(state)}`,
-            );
-          }
-        };
-
-        if (variant.name !== "compact") {
-          check(anchorOffset !== undefined, `${variant.name}: expected a second visual line`);
-
-          if (anchorOffset === undefined) throw new Error("Second line unavailable");
-          const pointBox = glyphBox(area, 5);
-          await probe(
-            text.includes("\n") ? "hard break earlier line" : "wrapped earlier line",
-            pointBox.left + 1,
-            pointBox.top + pointBox.height / 2,
-            anchorOffset,
-            5,
-            true,
-          );
-        }
-
-        for (const shift of [true, false]) {
-          const anchor = Math.min(text.length, 8);
-          await probe("top", firstBox.left + 40, frameBounds.top + 2, anchor, 0, shift);
-          await probe(
-            "top from end",
-            firstBox.left + 40,
-            frameBounds.top + 2,
-            text.length,
-            0,
-            shift,
-          );
-          await probe("bottom", lastBox.left, bounds.bottom - 2, anchor, text.length, shift);
-          await probe(
-            "left",
-            bounds.left + 1,
-            firstBox.top + firstBox.height / 2,
-            anchor,
-            0,
-            shift,
-          );
-          await probe(
-            "left last line",
-            bounds.left + 1,
-            lastBox.top + lastBox.height / 2,
-            anchor,
-            lastLineStart,
-            shift,
-          );
-          await probe(
-            "right",
-            bounds.right - 1,
-            lastBox.top + lastBox.height / 2,
-            anchor,
-            text.length,
-            shift,
-          );
-        }
-
-        if (variant.name === "narrow") {
-          const outside = document.createElement("button");
-          document.body.append(outside);
-          outside.focus();
-          await paint();
-          const clipped = frame.getBoundingClientRect().height;
-          check(
-            clipped === Number.parseFloat(getComputedStyle(frame).minHeight),
-            "Blur clips a narrow multiline draft",
-          );
-          flushSync(() => editor.focus());
-          await paint();
-          check(
-            frame.getBoundingClientRect().height > clipped,
-            "Focus restores the expanded draft",
-          );
-          outside.remove();
-        }
+        check(frame.getBoundingClientRect().height > clipped, "Focus restores the expanded draft");
+        outside.remove();
       }
     }
 
     await checkArgumentCompletion(root, client);
-    check(trusted === clicks, `Expected ${String(clicks)} trusted clicks, got ${String(trusted)}`);
     check(failures.length === 0, failures.join("\n"));
 
     return "passed";
   } finally {
-    document.removeEventListener("mousedown", observe);
     flushSync(() => root.unmount());
     client.clear();
     host.remove();

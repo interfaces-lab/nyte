@@ -5,8 +5,6 @@ export const TRANSCRIPT_PADDING_START = 16;
 
 export const TRANSCRIPT_PADDING_END = 114;
 
-const NEAR_END = 60;
-
 function setDataState(element: HTMLElement, name: string, active: boolean): void {
   const value = active ? "true" : "false";
 
@@ -103,10 +101,10 @@ export function navigatesUp(event: KeyboardEvent): boolean {
 }
 
 export function syncScrollButton(viewport: HTMLElement, dock: HTMLElement | null): void {
-  const shown = distanceFromEnd(viewport) > NEAR_END;
+  const shown = distanceFromEnd(viewport) > 60;
   const button = dock?.querySelector<HTMLElement>("[data-slot='scroll-to-bottom']");
 
-  if (button === null || button === undefined) return;
+  if (button == null) return;
   setDataState(button, "scrollShown", shown);
   button.ariaHidden = shown ? null : "true";
   const control = button.querySelector("button");

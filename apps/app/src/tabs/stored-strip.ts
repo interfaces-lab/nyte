@@ -8,12 +8,10 @@ import type { Layout, Pane, PaneId } from "../panes/layout.ts";
 import { persistLayout, restoreLayout, storedLayoutSchema } from "../panes/layout-persistence.ts";
 import { persistPaneContent, restorePaneContent } from "../panes/pane-kinds.ts";
 import type { PaneContent } from "../panes/pane-kinds.ts";
-import { chatContent, paneSelectionSchema } from "../panes/pane-layout.ts";
+import { BLANK, chatContent, paneSelectionSchema, strict } from "../panes/pane-layout.ts";
 import type { PaneSelection } from "../panes/pane-layout.ts";
 import { withChatsInOneTab } from "./model.ts";
 import type { LastingTab, WindowState } from "./model.ts";
-
-const strict = { additionalProperties: false };
 
 const pageSchema = Type.Object(
   {
@@ -108,7 +106,7 @@ export function parseStrip(stored: unknown, createId: () => string): WindowState
         stored,
         (layout) =>
           restoreLayout(layout, restorePaneContent) ??
-          createLayout(chatContent({ kind: "blank" }), { newId: createId }),
+          createLayout(chatContent(BLANK), { newId: createId }),
       )
     : Value.Check(earlierStripSchema, stored)
       ? restoreStrip(stored, migrateLayout)

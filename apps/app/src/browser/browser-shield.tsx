@@ -39,14 +39,6 @@ const allowedHostsSetting = pluginSetting(
   DESKTOP_SETTING_SCHEMAS.adblockAllowedHosts,
 );
 
-function readHost(url: string): string {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return "";
-  }
-}
-
 interface ShieldMenuProps {
   readonly state: BrowserSurfaceState;
   readonly onChanged: () => void;
@@ -55,7 +47,7 @@ interface ShieldMenuProps {
 export function ShieldMenu({ state, onChanged }: ShieldMenuProps): ReactElement {
   const blockAds = useSetting(blockAdsSetting) ?? true;
   const allowedHosts = useSetting(allowedHostsSetting) ?? [];
-  const host = readHost(state.url);
+  const host = URL.parse(state.url)?.hostname ?? "";
   const unavailable = blockAds && state.blocking === "off";
   const active = state.blocking === "on";
 

@@ -4,18 +4,15 @@ import type { Static } from "typebox";
 import { useQuery } from "@tanstack/react-query";
 import { keys } from "./query-client.ts";
 import type { SelectedWorkspace } from "../contract/bridge.ts";
-import { connected } from "./connection.ts";
+import { available, connected } from "./connection.ts";
 import { startupReadsReleased } from "./startup.ts";
 
 const NO_FOLDER_FILES = "Open a workspace to read its files";
 
 export async function filesFor(workspace: WorkspaceId | undefined): Promise<FilesApi> {
   if (workspace === undefined) throw new Error(NO_FOLDER_FILES);
-  const capability = await (await connected()).workspace(workspace).files();
 
-  if (capability.kind !== "available") throw new Error(capability.reason);
-
-  return capability.api;
+  return available(await (await connected()).workspace(workspace).files());
 }
 
 async function scanFiles(folder: SelectedWorkspace | undefined): Promise<readonly MentionFile[]> {

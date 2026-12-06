@@ -6,21 +6,15 @@ import type {
 } from "@nyte-ai/ui/trees";
 import type { QueryClient } from "@tanstack/react-query";
 import type { RefObject } from "react";
-import type { WorkspaceId } from "@nyte-ai/sdk";
+import type { FileBatch, WorkspaceId } from "@nyte-ai/sdk";
 import { toast } from "@nyte-ai/ui/toast";
 import { errorMessage } from "../contract/errors.ts";
+import { filesFor } from "../data/files.ts";
 import { keys } from "../data/query-client.ts";
 import { refreshVcs } from "../data/vcs.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import type { ExplorerLatest } from "./explorer-tree.ts";
 import { fileActions } from "./file-store.ts";
-import {
-  applyChange,
-  createFile,
-  removeEntry,
-  restoreEntry,
-  trashEntry,
-} from "./file-operations.ts";
 
 /** The tree, view and latest values the explorer's file operations act on. */
 export interface Explorer {
@@ -46,8 +40,7 @@ export function absolute(explorer: Explorer, relative: string): string | undefin
   return `${root.replace(/\/$/u, "")}/${relative.replace(/\/$/u, "")}`;
 }
 
-/** Refetches a workspace's file index and version-control state. */
-export function refreshWorkspace(queryClient: QueryClient, id: WorkspaceId | undefined): void {
+function refreshWorkspace(queryClient: QueryClient, id: WorkspaceId | undefined): void {
   void queryClient.invalidateQueries({ queryKey: keys.mentionFiles(id) });
   void refreshVcs(id);
 }
@@ -137,11 +130,13 @@ export async function createEntry(
       ? await applyChange(explorer.latest.current.workspace?.id, (batch) =>
           batch.mkdir({ path: bare(path) }),
         ).catch(errorMessage)
-      : await createFile(explorer.latest.current.workspace?.id, target).then(
-          (outcome) =>
-            outcome.kind === "saved" ? undefined : "A file with that name already exists.",
-          errorMessage,
-        );
+      : await filesFor(explorer.latest.current.workspace?.id)
+          .then((files) => files.write(target, "", { expect: "absent", parents: true }))
+          .then(
+            (outcome) =>
+              outcome.kind === "saved" ? undefined : "A file with that name already exists.",
+            errorMessage,
+          );
 
   if (failure !== undefined) {
     explorer.model.remove(path, { recursive: true });
@@ -207,10 +202,9 @@ export async function remove(
   const name = path.split("/").at(-1) ?? path;
   const workspace = explorer.latest.current.workspace?.id;
 
-  const held = await trashEntry(workspace, path).then(
-    (outcome) => outcome,
-    (cause: unknown) => ({ kind: "failed" as const, message: errorMessage(cause) }),
-  );
+  const held = await filesFor(workspace)
+    .then((files) => files.trash(path))
+    .catch((cause: unknown) => ({ kind: "failed" as const, message: errorMessage(cause) }));
 
   if (held.kind === "unavailable") {
     confirm({ workspace, path, name });
@@ -245,28 +239,30 @@ export async function remove(
       children: "Undo",
       onClick: () => {
         toast.close(id);
-        void restoreEntry(workspace, token).then(
-          (restored) => {
-            if (restored.kind !== "restored") {
+        void filesFor(workspace)
+          .then((files) => files.restore(token))
+          .then(
+            (restored) => {
+              if (restored.kind !== "restored") {
+                toast.add({
+                  type: "error",
+                  title: `Couldn't restore ${name}`,
+                  description:
+                    restored.reason === "exists"
+                      ? `Something is at ${path} now.`
+                      : "It's no longer held. The host restarted since.",
+                });
+              }
+
+              refresh(explorer);
+            },
+            (cause: unknown) =>
               toast.add({
                 type: "error",
                 title: `Couldn't restore ${name}`,
-                description:
-                  restored.reason === "exists"
-                    ? `Something is at ${path} now.`
-                    : "It's no longer held. The host restarted since.",
-              });
-            }
-
-            refresh(explorer);
-          },
-          (cause: unknown) =>
-            toast.add({
-              type: "error",
-              title: `Couldn't restore ${name}`,
-              description: errorMessage(cause),
-            }),
-        );
+                description: errorMessage(cause),
+              }),
+          );
       },
     },
   });
@@ -278,15 +274,37 @@ export async function removeForGood(
   workspace: WorkspaceId | undefined,
   path: string,
 ): Promise<void> {
-  const failure = await removeEntry(workspace, path).then(
-    (outcome) => (outcome.kind === "saved" ? undefined : `${path} changed.`),
-    errorMessage,
-  );
+  const failure = await filesFor(workspace)
+    .then((files) => files.remove(path))
+    .then((outcome) => (outcome.kind === "saved" ? undefined : `${path} changed.`), errorMessage);
 
   if (failure !== undefined) {
     toast.add({ type: "error", title: `Couldn't delete ${path}`, description: failure });
   }
   refreshWorkspace(queryClient, workspace);
+}
+
+async function applyChange(
+  workspace: WorkspaceId | undefined,
+  change: (batch: FileBatch) => FileBatch,
+): Promise<string | undefined> {
+  const outcome = await (await change((await filesFor(workspace)).batch()).apply()).settled();
+
+  switch (outcome.kind) {
+    case "applied":
+      return undefined;
+    case "stale":
+      return `${outcome.paths[0] ?? "A file"} changed.`;
+    case "partial":
+      return outcome.reason;
+    case "stopped":
+      return "The change was stopped before it finished.";
+    default: {
+      const exhaustive: never = outcome;
+
+      return exhaustive;
+    }
+  }
 }
 
 function bare(path: string): string {

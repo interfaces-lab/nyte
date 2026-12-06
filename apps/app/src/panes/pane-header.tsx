@@ -3,6 +3,7 @@ import { props } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@nyte-ai/ui/menu";
 import { Button } from "@nyte-ai/ui/button";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { usePaneActions, useCanSplitPane } from "./pane-context.tsx";
 import type { PaneId } from "./layout.ts";
 import { nyte } from "../contract/nyte.ts";
@@ -26,7 +27,7 @@ export function PaneHeader({
 
   return (
     <div {...props(sessionScreenStyles.header)}>
-      <span {...props(sessionScreenStyles.title)}>{title}</span>
+      <span {...props(truncate, sessionScreenStyles.title)}>{title}</span>
       <span {...props(sessionScreenStyles.headerActions)}>
         <Menu>
           <MenuTrigger

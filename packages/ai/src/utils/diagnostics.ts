@@ -1,4 +1,4 @@
-import type { AssistantMessageDiagnostic, DiagnosticErrorInfo } from "@nyte-ai/schema/model";
+import type { AssistantMessageDiagnostic, DiagnosticErrorInfo } from "../messages.ts";
 
 export type { AssistantMessageDiagnostic, DiagnosticErrorInfo };
 

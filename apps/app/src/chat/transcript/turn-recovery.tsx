@@ -21,7 +21,14 @@ export function RecoveryAction({ recovery }: { readonly recovery: Recovery }): R
     case "compact":
       return <CompactButton sessionId={sessionId} />;
     case "sign-in":
-      return showsSettingsSection("providers") ? <SignInButton /> : null;
+      return showsSettingsSection("providers") ? (
+        <Button
+          variant="text"
+          onClick={() => appActions.run("settings.open", { page: "providers" })}
+        >
+          Sign In Again
+        </Button>
+      ) : null;
     case "switch-model":
       return <SessionModelChip sessionId={sessionId} />;
     default: {
@@ -57,14 +64,6 @@ function CompactButton({ sessionId }: { readonly sessionId: SessionId }): ReactE
   return (
     <Button variant="text" loading={compacting} onClick={() => void compact()}>
       Compact Chat
-    </Button>
-  );
-}
-
-function SignInButton(): ReactElement {
-  return (
-    <Button variant="text" onClick={() => appActions.run("settings.open", { page: "providers" })}>
-      Sign In Again
     </Button>
   );
 }

@@ -1,6 +1,6 @@
 import type { LinkState } from "@nyte-ai/sdk/client";
 
-export interface LinkNotice {
+interface LinkNotice {
   readonly role: "status" | "alert";
   readonly text: string;
   readonly restart: boolean;

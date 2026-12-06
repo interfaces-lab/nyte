@@ -9,12 +9,14 @@ import type {
 import { CodeView, EditProvider } from "@nyte-ai/ui/diffs/react";
 import type { CodeViewHandle, CodeViewItem, CodeViewReactOptions } from "@nyte-ai/ui/diffs/react";
 import { Button } from "@nyte-ai/ui/button";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { selectionAction } from "./editor-selection.ts";
 import { EDITOR_KEYMAP } from "./editor-keymap.ts";
 import { editorWidgetSheet } from "./editor-view-options.ts";
+import { flatLength } from "./file-document.ts";
 import type { DocumentEditor, FileBuffer } from "./file-document.ts";
 import type { FileTab } from "./file-store.ts";
 import { viewerStyles } from "./file-viewers.tsx";
@@ -186,7 +188,7 @@ export function documentEditor(editor: ItemEditor): DocumentEditor {
     length: () => {
       const text = editor.getEditState()?.document;
 
-      if (text === undefined) return editor.getText().replaceAll(/\r\n|\r/gu, "\n").length;
+      if (text === undefined) return flatLength(editor.getText());
       const last = text.lineCount - 1;
 
       return text.offsetAt({ line: last, character: text.getLineLength(last) });
@@ -289,7 +291,7 @@ export function BlameText(input: {
   const text = input.describe(shownCaret(current, input.revision, input.target).line);
 
   return (
-    <span title={text} {...props(viewerStyles.statusText)}>
+    <span title={text} {...props(truncate, viewerStyles.statusText)}>
       {text}
     </span>
   );

@@ -1,6 +1,7 @@
 import { toast } from "@nyte-ai/ui/toast";
 import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
+import { listenerSet } from "./listeners.ts";
 
 export type StorageArea = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -45,7 +46,7 @@ export function removeStored(area: StorageArea | undefined, key: string): void {
   guardWrite(() => area.removeItem(key));
 }
 
-export function guardWrite(write: () => void): void {
+function guardWrite(write: () => void): void {
   try {
     write();
   } catch {
@@ -81,13 +82,12 @@ export function persisted<S extends TSchema, Fallback>(
   fallback: Fallback,
   area: StorageArea | undefined = localArea(),
 ): Persisted<Static<S> | Fallback> {
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   let loaded: { readonly value: Static<S> | Fallback } | undefined;
 
   const publish = (value: Static<S> | Fallback): void => {
     loaded = { value };
-
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
 
   return {
@@ -100,10 +100,6 @@ export function persisted<S extends TSchema, Fallback>(
       publish(fallback);
       removeStored(area, key);
     },
-    subscribe(listener) {
-      listeners.add(listener);
-
-      return () => listeners.delete(listener);
-    },
+    subscribe: listeners.subscribe,
   };
 }

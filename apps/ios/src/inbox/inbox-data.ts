@@ -99,6 +99,13 @@ export function useInbox(filter: InboxFilter): Inbox {
   const sessions = (list.rows ?? []).filter((session) => !session.archived);
   const visible = sessions.filter((session) => passesFilter(session, filter));
   const live = status.kind === "live" || status.kind === "syncing";
+  const view = JSON.stringify(filter);
+  const [pressed, setPressed] = useState<ShowMorePress>();
+
+  const pageAddedNoVisibleRow =
+    pressed !== undefined && pressed.view === view && visible.length <= pressed.shown;
+
+  if (pageAddedNoVisibleRow && list.paging === "more") list.showMore();
 
   const unreachable =
     copy.shown &&
@@ -127,8 +134,16 @@ export function useInbox(filter: InboxFilter): Inbox {
         ? updatedLabel(list.updatedAt, now)
         : undefined,
     now,
-    showMore: list.showMore,
+    showMore: () => {
+      setPressed({ view, shown: visible.length });
+      list.showMore();
+    },
   };
+}
+
+interface ShowMorePress {
+  readonly view: string;
+  readonly shown: number;
 }
 
 function useSessionList(

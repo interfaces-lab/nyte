@@ -95,14 +95,7 @@ OS.
 `release.packages` in the root `package.json` lists the packages that share the release version.
 `release-version.mjs` resolves that version and writes it into each of them. A stable release
 commits the version to `main` before it builds. A prerelease or nightly writes it only at publish
-time. The workflow installs dependencies from the frozen lockfile. The TUI and desktop app bundle
-their core and built-in plugins from that checkout. They never load a separately upgraded core at
-runtime.
-
-Pin the app release, not individual internal workspace packages. A plugin loaded from a user or
-project directory uses the running host's API. The API has no compatibility layer, so update that
-plugin's source together with the host when the plugin API changes. An older app keeps its bundled
-API and may not run plugins written for a newer release.
+time. The workflow installs dependencies from the frozen lockfile.
 
 ## Archive contents
 

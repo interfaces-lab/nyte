@@ -17,10 +17,6 @@ import (
 const playServer = "NYTE_TEST_SERVER_RUNS"
 
 func TestMain(m *testing.M) {
-	if code, ok := supervisor.Watcher(os.Args[1:]); ok {
-		os.Exit(code)
-	}
-
 	if command := os.Getenv(playServer); command != "" {
 		_, _ = supervisor.Run(context.Background(), supervisor.Command{Path: "/bin/sh", Args: []string{"-c", command}, Dir: os.TempDir()})
 

@@ -1,11 +1,10 @@
-import { normalizeContext } from "@nyte-ai/schema/model";
+import { normalizeContext } from "../src/utils/transcript.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { describe, expect, test } from "vitest";
-import { anthropicMessagesApi } from "../src/api/anthropic-messages.lazy.ts";
-import { openAICompletionsApi } from "../src/api/openai-completions.lazy.ts";
-import { openAIResponsesApi } from "../src/api/openai-responses.lazy.ts";
-import type { Api, Context, Model, ProviderStreams, Tool } from "../src/types.ts";
+import { anthropicMessagesApi, openaiResponsesApi } from "../src/apis.ts";
+import type { WireApi } from "../src/plugin.ts";
+import type { Api, Context, Model, Tool } from "../src/types.ts";
 
 function tool(name: string): Tool {
   return { name, description: `${name} tool`, parameters: Type.Object({}) };
@@ -18,7 +17,7 @@ interface CapturedRequest {
 }
 
 async function captureRequest<TApi extends Api>(
-  api: ProviderStreams,
+  api: WireApi,
   model: Model<TApi>,
   context: Context,
 ): Promise<CapturedRequest> {
@@ -139,31 +138,9 @@ function responsesPayload(body: unknown) {
   return body;
 }
 
-const CompletionsPayload = Type.Object({
-  tools: Type.Optional(
-    Type.Array(Type.Object({ function: Type.Optional(Type.Object({ name: Type.String() })) })),
-  ),
-  messages: Type.Array(
-    Type.Object({
-      role: Type.String(),
-      content: Type.Optional(Type.Unknown()),
-      tools: Type.Optional(
-        Type.Array(Type.Object({ function: Type.Optional(Type.Object({ name: Type.String() })) })),
-      ),
-    }),
-  ),
-});
-
-function completionsPayload(body: unknown) {
-  if (!Value.Check(CompletionsPayload, body)) {
-    throw new Error("Unexpected Chat Completions request body");
-  }
-  return body;
-}
-
 describe("transcript system messages", () => {
   test("sends Anthropic updates and tool changes in native system messages, declaring the placeholder from the first request so its scaffolding caches", async () => {
-    const request = await captureRequest(anthropicMessagesApi(), anthropicNativeModel, context);
+    const request = await captureRequest(anthropicMessagesApi, anthropicNativeModel, context);
     const payload = anthropicPayload(request.body);
 
     expect(request.url).toBe(`${modelBase.baseUrl}/v1/messages`);
@@ -197,7 +174,7 @@ describe("transcript system messages", () => {
 
     const initial = anthropicPayload(
       (
-        await captureRequest(anthropicMessagesApi(), anthropicNativeModel, {
+        await captureRequest(anthropicMessagesApi, anthropicNativeModel, {
           messages: context.messages.slice(0, 2),
         })
       ).body,
@@ -235,7 +212,7 @@ describe("transcript system messages", () => {
     };
     for (const fallbackContext of [sameNameRedefinition, noInitialTool]) {
       const request = await captureRequest(
-        anthropicMessagesApi(),
+        anthropicMessagesApi,
         anthropicNativeModel,
         fallbackContext,
       );
@@ -254,7 +231,7 @@ describe("transcript system messages", () => {
 
   test("loads tools named by a tool result only when the transcript did not anchor them", async () => {
     const loadedTool = tool("loaded_tool");
-    const request = await captureRequest(anthropicMessagesApi(), anthropicNativeModel, {
+    const request = await captureRequest(anthropicMessagesApi, anthropicNativeModel, {
       messages: [
         {
           role: "system",
@@ -319,7 +296,7 @@ describe("transcript system messages", () => {
       compat: { supportsMidConvoToolChanges: true },
     };
     for (const model of [unsupported, toolChangesOnly]) {
-      const request = await captureRequest(anthropicMessagesApi(), model, context);
+      const request = await captureRequest(anthropicMessagesApi, model, context);
       const payload = anthropicPayload(request.body);
 
       expect(request.headers.get("anthropic-beta") ?? "").not.toContain(
@@ -343,7 +320,7 @@ describe("transcript system messages", () => {
       compat: { supportsMidConvoSystemMessages: true, supportsAdditionalTools: true },
     };
     const payload = responsesPayload(
-      (await captureRequest(openAIResponsesApi(), model, additionContext)).body,
+      (await captureRequest(openaiResponsesApi, model, additionContext)).body,
     );
 
     expect(payload.tools?.map((value) => value.name)).toEqual(["base_tool"]);
@@ -369,7 +346,7 @@ describe("transcript system messages", () => {
       compat: { supportsMidConvoSystemMessages: true, supportsToolSearch: true },
     };
     const payload = responsesPayload(
-      (await captureRequest(openAIResponsesApi(), model, additionContext)).body,
+      (await captureRequest(openaiResponsesApi, model, additionContext)).body,
     );
 
     expect(payload.tools?.map((value) => value.name)).toEqual(["base_tool"]);
@@ -391,7 +368,7 @@ describe("transcript system messages", () => {
       compat: { supportsAdditionalTools: true },
     };
     const payload = responsesPayload(
-      (await captureRequest(openAIResponsesApi(), model, context)).body,
+      (await captureRequest(openaiResponsesApi, model, context)).body,
     );
 
     expect(payload.tools?.map((value) => value.name)).toEqual(["late_tool"]);
@@ -411,83 +388,11 @@ describe("transcript system messages", () => {
       compat: { supportsMidConvoSystemMessages: true, supportsAdditionalTools: true },
     };
     const payload = responsesPayload(
-      (await captureRequest(openAIResponsesApi(), model, context)).body,
+      (await captureRequest(openaiResponsesApi, model, context)).body,
     );
 
     expect(payload.tools?.map((value) => value.name)).toEqual(["late_tool"]);
     expect(payload.input.some((item) => item.type === "additional_tools")).toBe(false);
     expect(payload.input.filter((item) => item.role === "developer")).toHaveLength(2);
-  });
-
-  test("anchors Kimi additions in tool-bearing system messages", async () => {
-    const model: Model<"openai-completions"> = {
-      ...modelBase,
-      id: "kimi-k3",
-      name: "Kimi K3",
-      api: "openai-completions",
-      provider: "moonshotai",
-      compat: {
-        supportsDeveloperRole: false,
-        supportsMidConvoSystemMessages: true,
-        supportsMidConvoToolAdditions: true,
-      },
-    };
-    const payload = completionsPayload(
-      (await captureRequest(openAICompletionsApi(), model, additionContext)).body,
-    );
-
-    expect(payload.tools?.map((value) => value.function?.name)).toEqual(["base_tool"]);
-    expect(
-      payload.messages
-        .find((message) => message.tools)
-        ?.tools?.map((value) => value.function?.name),
-    ).toEqual(["late_tool"]);
-    expect(
-      payload.messages
-        .filter((message) => message.role === "system")
-        .map((message) => message.content),
-    ).toEqual(["base prompt", undefined, "updated guidance"]);
-  });
-
-  test("keeps Kimi K2 system text inline without dynamic tool messages", async () => {
-    const model: Model<"openai-completions"> = {
-      ...modelBase,
-      id: "kimi-k2.7-code",
-      name: "Kimi K2.7 Code",
-      api: "openai-completions",
-      provider: "moonshotai",
-      compat: { supportsDeveloperRole: false, supportsMidConvoSystemMessages: true },
-    };
-    const payload = completionsPayload(
-      (await captureRequest(openAICompletionsApi(), model, additionContext)).body,
-    );
-
-    expect(payload.tools?.map((value) => value.function?.name)).toEqual(["base_tool", "late_tool"]);
-    expect(payload.messages.some((message) => message.tools !== undefined)).toBe(false);
-    expect(
-      payload.messages
-        .filter((message) => message.role === "system")
-        .map((message) => message.content),
-    ).toEqual(["base prompt", "updated guidance"]);
-  });
-
-  test("folds OpenAI-compatible updates into the system prompt without native support", async () => {
-    const model: Model<"openai-completions"> = {
-      ...modelBase,
-      id: "custom-model",
-      name: "Custom model",
-      api: "openai-completions",
-      provider: "custom-provider",
-      reasoning: false,
-    };
-    const payload = completionsPayload(
-      (await captureRequest(openAICompletionsApi(), model, context)).body,
-    );
-
-    expect(payload.tools?.map((value) => value.function?.name)).toEqual(["late_tool"]);
-    expect(payload.messages.map((message) => message.role)).toEqual(["system", "user"]);
-    expect(payload.messages[0]?.content).toBe(
-      "base prompt\n\nupdated guidance\n\n<rules>\nnew rules\n</rules>",
-    );
   });
 });

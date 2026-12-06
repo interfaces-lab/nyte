@@ -22,24 +22,7 @@ const styles = create({
     pointerEvents: "none",
   },
   statusSpinner: { width: glyph.md, height: glyph.md, color: role.contentSecondary },
-  statusWaiting: {
-    width: glyph.sm,
-    height: glyph.sm,
-    backgroundColor: "transparent",
-    color: role.contentSecondary,
-  },
-  statusBackground: {
-    width: glyph.sm,
-    height: glyph.sm,
-    backgroundColor: "transparent",
-    color: role.contentSecondary,
-  },
-  statusFailed: {
-    width: glyph.sm,
-    height: glyph.sm,
-    backgroundColor: "transparent",
-    color: role.contentSecondary,
-  },
+  statusIcon: { width: glyph.sm, height: glyph.sm, color: role.contentSecondary },
   statusUnread: { backgroundColor: role.contentAccent },
 });
 
@@ -50,11 +33,11 @@ function statusMarkStyle(state: TaskState) {
     case "retrying":
       return [intent.warning, styles.statusSpinner];
     case "waiting":
-      return [intent.warning, styles.statusWaiting];
+      return [intent.warning, styles.statusIcon];
     case "background":
-      return styles.statusBackground;
+      return styles.statusIcon;
     case "failed":
-      return [intent.danger, styles.statusFailed];
+      return [intent.danger, styles.statusIcon];
     case "done":
       return [intent.primary, styles.statusUnread];
     default: {

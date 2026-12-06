@@ -51,8 +51,6 @@ import { EditorStatusSlot } from "./status-slot.ts";
 import { EditorWindowActions, MoreMenuItems } from "./editor-window-actions.tsx";
 import { tabSuffixes } from "./tab-suffix.ts";
 
-const NO_SUFFIXES: ReadonlyMap<string, string> = new Map();
-
 const styles = create({
   panel: {
     display: "flex",
@@ -160,8 +158,8 @@ export function EditorPanel({
   const mod = mac ? "⌘" : "Ctrl";
   const shift = mac ? "⇧" : "Shift";
 
-  const dockShown =
-    shownDockTab(view, workbenchScope(viewKey), clientCapabilities(nyte.host)) !== undefined;
+  const capabilities = clientCapabilities(nyte.host);
+  const dockShown = shownDockTab(view, workbenchScope(viewKey), capabilities) !== undefined;
 
   const copyPath = (value: string): void => {
     void navigator.clipboard
@@ -334,10 +332,8 @@ export function EditorPanel({
                   aria-keyshortcuts={clientActionAriaShortcut(clientActions.markdownSource, mac)}
                   value={[activeFile.showSource ? "source" : "document"]}
                   onValueChange={(value) => {
-                    const next = value[0];
-
-                    if (next === "document" || next === "source") {
-                      fileActions.setShowSource(viewKey, activeFile.path, next === "source");
+                    if (value.length > 0) {
+                      fileActions.setShowSource(viewKey, activeFile.path, value[0] === "source");
                     }
                   }}
                 >
@@ -401,7 +397,7 @@ export function EditorPanel({
       workspace={workspace}
       files={files}
       changes={changes}
-      outline={{ path: activeFile?.path, symbols }}
+      outline={{ file: activeFile, symbols }}
       tabs={tabs.tabs}
       sidebar={sidebar}
       searchRef={searchRef}
@@ -445,9 +441,7 @@ export function EditorPanel({
 
         const primary =
           !event.altKey &&
-          (nyte.platform === "darwin"
-            ? event.metaKey && !event.ctrlKey
-            : event.ctrlKey && !event.metaKey);
+          (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
 
         const docked =
           event.target instanceof Element && event.target.closest("[data-workbench-dock]") !== null;
@@ -515,7 +509,7 @@ export function EditorPanel({
                         tabs.tabs.map((file) => file.displayPath),
                         workspace?.name ?? "",
                       )
-                    : NO_SUFFIXES
+                    : new Map()
                 }
                 onClose={closeFile}
                 onCloseGroup={closeGroup}
@@ -598,9 +592,7 @@ export function EditorPanel({
         activeFile={activeFile}
         activeContents={activeContents}
         symbols={symbols}
-        commands={
-          main ? [...editorCommands, ...appCommands(mac, clientCapabilities(nyte.host))] : undefined
-        }
+        commands={main ? [...editorCommands, ...appCommands(mac, capabilities)] : undefined}
         shortcut={main ? [shift, mod, "P"] : undefined}
         onQueryChange={setPalette}
       />

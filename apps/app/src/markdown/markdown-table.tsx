@@ -25,8 +25,6 @@ const features = tableFeatures({ columnSizingFeature, columnResizingFeature });
 
 const helper = createColumnHelper<typeof features, MarkdownRow>();
 
-const EMPTY: MarkdownCell = { html: "", align: "start" };
-
 export function MarkdownTable({
   head,
   rows,
@@ -63,15 +61,11 @@ export function MarkdownTable({
       <TableBody>
         {table.getRowModel().rows.map((row) => (
           <TableRow key={row.id}>
-            {row.getAllCells().map((cell, index) => {
-              const value = row.original[index] ?? EMPTY;
-
-              return (
-                <TableCell key={cell.id} align={value.align}>
-                  <Html html={value.html} />
-                </TableCell>
-              );
-            })}
+            {row.getAllCells().map((cell, index) => (
+              <TableCell key={cell.id} align={row.original[index]?.align}>
+                <Html html={row.original[index]?.html ?? ""} />
+              </TableCell>
+            ))}
           </TableRow>
         ))}
       </TableBody>

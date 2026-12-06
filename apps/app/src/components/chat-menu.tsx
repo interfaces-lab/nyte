@@ -4,7 +4,7 @@ import { MenuItem, MenuSeparator } from "@nyte-ai/ui/menu";
 import { forkChat } from "../data/session-actions.ts";
 import { ChatCopyMenuItems } from "./chat-card.tsx";
 
-export interface ChatMenuHandlers {
+interface ChatMenuHandlers {
   readonly onPin: () => void;
   readonly onRename: () => void;
   readonly onMarkRead: () => void;

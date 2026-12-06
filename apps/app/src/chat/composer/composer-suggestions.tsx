@@ -3,14 +3,17 @@ import { props } from "@stylexjs/stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { Popover } from "@nyte-ai/ui/popover";
-import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { PreviewCard, PreviewCardContent } from "@nyte-ai/ui/preview-card";
+import { Row } from "@nyte-ai/ui/row";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import {
+  Fragment,
   useDeferredValue,
   useId,
   useLayoutEffect,
   // oxlint-disable-next-line no-restricted-imports -- the compiler skips memoizing the file index because later closures capture it, so it would rebuild on every keystroke
   useMemo,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -40,19 +43,13 @@ import {
   menuKey,
   nextMenu,
   pickFor,
-  suggestionAttribution,
-  suggestionEmptyText,
-  suggestionGroup,
-  suggestionPreviewTitle,
+  startsGroup,
   suggestionReference,
   suggestionsFor,
 } from "./composer-suggestion-menu.ts";
 import type {
   ArgumentSuggestion,
-  ComposerSource,
   ComposerSuggestion,
-  MenuEvent,
-  MenuState,
   SuggestionSources,
   SuggestionToken,
 } from "./composer-suggestion-menu.ts";
@@ -67,17 +64,12 @@ import { composerStyles } from "./composer.stylex.ts";
 
 const NONE: readonly never[] = [];
 
-const ARGUMENT_DELAY_MS = 120;
+const NYTE_COMMAND_OWNERS = new Set(["", "rename", "web"]);
 
-type ArgumentResult =
-  | { readonly status: "ready"; readonly suggestions: readonly ArgumentSuggestion[] }
-  | { readonly status: "error"; readonly message: string };
-
-interface ArgumentAnswer {
-  readonly command: string;
-  readonly query: string;
-  readonly result: ArgumentResult;
-}
+type ComposerSource<T> =
+  | { readonly status: "loading" }
+  | { readonly status: "error" }
+  | { readonly status: "ready"; readonly data: T };
 
 export type ComposerSuggestionCatalog = ComposerSource<
   Pick<SessionCatalogView, "commands" | "skills">
@@ -89,15 +81,6 @@ export function composerSource<T>(data: T | undefined, failed: boolean): Compose
   if (data !== undefined) return { status: "ready", data };
 
   return failed ? { status: "error" } : { status: "loading" };
-}
-
-function revealSuggestion(list: HTMLElement | null, option: HTMLElement): void {
-  if (list === null) return;
-  const top = option.offsetTop;
-  const bottom = top + option.offsetHeight;
-
-  if (top < list.scrollTop) list.scrollTop = top;
-  else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
 }
 
 function HighlightedSuggestionText({
@@ -128,28 +111,28 @@ function MentionPathPreview({ file }: { readonly file: MentionFile }): ReactElem
   return (
     <div {...props(composerStyles.suggestionPreviewPath)}>
       {rows.map((row, depth) => (
-        <div
+        <Row
           key={`${String(depth)}:${row.label}`}
-          {...props(
+          xstyle={[
             text.base,
             composerStyles.suggestionPreviewPathRow,
-            depth === rows.length - 1 && composerStyles.suggestionPreviewPathLeaf,
-          )}
+            depth < rows.length - 1 && composerStyles.suggestionPreviewPathFolder,
+          ]}
         >
           {Array.from({ length: depth }, (_, level) => (
             <span key={level} aria-hidden="true" {...props(composerStyles.suggestionPreviewGuide)}>
               <span {...props(composerStyles.suggestionPreviewGuideLine, hairline.inlineStart)} />
             </span>
           ))}
-          <span aria-hidden="true" {...props(composerStyles.suggestionPreviewPathIcon)}>
+          <Row.Leading aria-hidden="true">
             {row.kind === "file" ? (
               <FileTypeIcon path={row.label} />
             ) : (
               <Icon name="folder" size="xs" />
             )}
-          </span>
-          <span {...props(composerStyles.suggestionPreviewPathLabel)}>{row.label}</span>
-        </div>
+          </Row.Leading>
+          <Row.Label>{row.label}</Row.Label>
+        </Row>
       ))}
     </div>
   );
@@ -158,29 +141,38 @@ function MentionPathPreview({ file }: { readonly file: MentionFile }): ReactElem
 function SuggestionPreview({
   suggestion,
 }: {
-  readonly suggestion: ComposerSuggestion;
+  readonly suggestion: Exclude<ComposerSuggestion, ArgumentSuggestion>;
 }): ReactElement {
   if (suggestion.kind === "file") return <MentionPathPreview file={suggestion.file} />;
-  const attribution = suggestionAttribution(suggestion);
+
+  if (suggestion.kind === "mention") {
+    return (
+      <div {...props(text.base, composerStyles.suggestionPreviewTitle)}>{suggestion.label}</div>
+    );
+  }
+  const skill = suggestion.kind === "skill" ? suggestion.skill : undefined;
+  const owner = suggestion.kind === "plugin-command" ? suggestion.command.owner : "";
 
   return (
     <>
       <div {...props(text.base, composerStyles.suggestionPreviewTitle)}>
-        {suggestionPreviewTitle(suggestion)}
+        {skill === undefined
+          ? suggestion.label
+          : suggestion.label
+              .split(/[-_]/u)
+              .filter((part) => part !== "")
+              .map((part) => `${part.slice(0, 1).toLocaleUpperCase()}${part.slice(1)}`)
+              .join(" ")}
       </div>
-      {attribution !== undefined && (
-        <div {...props(text.sm, composerStyles.suggestionPreviewAttribution)}>
-          <span aria-hidden="true" {...props(composerStyles.suggestionPreviewIcon)}>
-            <Icon name={suggestion.icon} size="xs" />
-          </span>
-          {attribution}
-        </div>
-      )}
-      {suggestion.kind !== "mention" && (
-        <div {...props(text.base, composerStyles.suggestionPreviewDescription)}>
-          {suggestion.description}
-        </div>
-      )}
+      <div {...props(text.sm, composerStyles.suggestionPreviewAttribution)}>
+        <span aria-hidden="true" {...props(composerStyles.suggestionPreviewIcon)}>
+          <Icon name={suggestion.icon} size="xs" />
+        </span>
+        {skill?.location ?? `Created by ${NYTE_COMMAND_OWNERS.has(owner) ? "Nyte" : owner}`}
+      </div>
+      <div {...props(text.base, composerStyles.suggestionPreviewDescription)}>
+        {suggestion.description}
+      </div>
     </>
   );
 }
@@ -213,9 +205,11 @@ interface ComposerSuggestions {
   readonly menu: ReactElement;
 }
 
-interface LiveToken {
+interface LiveMenu {
   readonly token: SuggestionToken;
   readonly text: string;
+  readonly fresh: boolean;
+  readonly rows: () => readonly ComposerSuggestion[];
 }
 
 export function useComposerSuggestions({
@@ -231,13 +225,7 @@ export function useComposerSuggestions({
 }: ComposerSuggestionsOptions): ComposerSuggestions {
   const listRef = useRef<HTMLDivElement>(null);
   const [activeOption, setActiveOption] = useState<HTMLDivElement | null>(null);
-  const [menuState, setMenuState] = useState<MenuState>(CLOSED_MENU);
-  const [argumentAnswer, setArgumentAnswer] = useState<ArgumentAnswer>();
-  const generation = useRef(0);
-  const requested = useRef<string | undefined>(undefined);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const menu = menuState.token;
-  const highlighted = menuState.highlighted;
+  const [{ token: menu, active }, dispatch] = useReducer(nextMenu, CLOSED_MENU);
   const popupId = useId();
   const deferredQuery = useDeferredValue(menu?.query ?? "");
   const root = useChatFolder()?.path;
@@ -299,21 +287,31 @@ export function useComposerSuggestions({
   const kind = menu?.kind;
   const argument = menu?.kind === "argument" ? menu : undefined;
 
-  const answerFor = (token: SuggestionToken): ArgumentAnswer | undefined =>
-    token.kind === "argument" &&
-    argumentAnswer?.command === token.command &&
-    argumentAnswer.query === token.query
-      ? argumentAnswer
-      : undefined;
+  const completion = useQuery({
+    queryKey: ["command-completion", argument?.command, argument?.query],
+    queryFn:
+      argument === undefined || completeCommand === undefined
+        ? skipToken
+        : async ({ signal }) => {
+            await new Promise((resolve) => setTimeout(resolve, 120));
+            signal.throwIfAborted();
+            const answer = await completeCommand(argument.command, argument.query);
 
-  const argumentResult = argument === undefined ? undefined : answerFor(argument)?.result;
+            return answer.map((option): ArgumentSuggestion => ({
+              kind: "argument",
+              id: `argument:${option.value}`,
+              label: option.label,
+              description: option.description ?? "",
+              icon: "command",
+              value: option.value,
+            }));
+          },
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === argument?.command ? previous : undefined,
+    gcTime: 0,
+  });
 
-  const heldArguments =
-    argument !== undefined &&
-    argumentAnswer?.command === argument.command &&
-    argumentAnswer.result.status === "ready"
-      ? argumentAnswer.result.suggestions
-      : NONE;
+  const answered = completion.isError || (completion.isSuccess && !completion.isPlaceholderData);
 
   const listed = useMemo(
     () =>
@@ -323,7 +321,7 @@ export function useComposerSuggestions({
     [kind, deferredQuery, sources],
   );
 
-  const suggestions = kind === "argument" ? heldArguments : listed;
+  const suggestions = argument === undefined ? listed : (completion.data ?? NONE);
 
   const typedInFull = listed.some(
     (suggestion) =>
@@ -337,107 +335,53 @@ export function useComposerSuggestions({
     !typedInFull &&
     (menu.kind !== "argument" || completeCommand !== undefined);
 
-  const activeSuggestion =
-    suggestions.find((suggestion) => suggestion.id === menuState.active) ?? suggestions[0];
+  const activeIndex = Math.max(
+    0,
+    suggestions.findIndex((suggestion) => suggestion.id === active),
+  );
 
-  const activeIndex = activeSuggestion === undefined ? -1 : suggestions.indexOf(activeSuggestion);
-
-  if (
-    menuState.active !== undefined &&
-    !suggestions.some((suggestion) => suggestion.id === menuState.active)
-  ) {
-    setMenuState((current) =>
-      nextMenu(current, { kind: "rows", ids: suggestions.map((suggestion) => suggestion.id) }),
-    );
-  }
+  const activeSuggestion = suggestions[activeIndex];
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- scrolls the active suggestion into view before paint
   useLayoutEffect(() => {
-    if (activeOption !== null) revealSuggestion(listRef.current, activeOption);
+    const list = listRef.current;
+
+    if (activeOption === null || list === null) return;
+    const { scrollTop, clientHeight } = list;
+    const top = activeOption.offsetTop;
+    const bottom = top + activeOption.offsetHeight;
+
+    if (top < scrollTop) list.scrollTop = top;
+    else if (bottom > scrollTop + clientHeight) list.scrollTop = bottom - clientHeight;
   }, [activeOption]);
 
-  const dispatch = (event: MenuEvent): void => setMenuState((current) => nextMenu(current, event));
+  const close = (): void => dispatch({ kind: "token", token: undefined });
 
-  const requestArguments = (token: SuggestionToken | undefined): void => {
-    const request = token?.kind === "argument" ? token : undefined;
-    const key = request === undefined ? undefined : `${request.command}\n${request.query}`;
-
-    if (key === requested.current) return;
-    requested.current = key;
-    generation.current += 1;
-    clearTimeout(timer.current);
-
-    if (request === undefined || completeCommand === undefined) return;
-    const ticket = generation.current;
-
-    const settle = (result: ArgumentResult): void => {
-      if (ticket === generation.current) {
-        setArgumentAnswer({ command: request.command, query: request.query, result });
-      }
-    };
-
-    timer.current = setTimeout(() => {
-      void completeCommand(request.command, request.query).then(
-        (answer) =>
-          settle({
-            status: "ready",
-            suggestions: answer.map((completion) => ({
-              kind: "argument",
-              id: `argument:${completion.value}`,
-              label: completion.label,
-              description: completion.description ?? "",
-              icon: "command",
-              value: completion.value,
-            })),
-          }),
-        (error: unknown) =>
-          settle({
-            status: "error",
-            message: error instanceof Error ? error.message : "Couldn’t load suggestions",
-          }),
-      );
-    }, ARGUMENT_DELAY_MS);
-  };
-
-  useMountEffect(() => () => {
-    generation.current += 1;
-    clearTimeout(timer.current);
-  });
-
-  const show = (token: SuggestionToken | undefined): void => {
-    dispatch({ kind: "token", token });
-    requestArguments(nextMenu(menuState, { kind: "token", token }).token);
-  };
-
-  const readToken = (): LiveToken | undefined => {
+  const readLive = (): LiveMenu | undefined => {
     const document = editorRef.current?.readDocument();
 
-    const token =
-      menu === undefined || document === undefined
-        ? undefined
-        : liveToken(document, menu, commands);
+    if (menu === undefined || document === undefined) return undefined;
+    const token = liveToken(document, menu, commands);
 
-    return token === undefined || document === undefined
-      ? undefined
-      : { token, text: document.text };
+    if (token === undefined) return undefined;
+
+    return {
+      token,
+      text: document.text,
+      fresh:
+        token.kind === "argument"
+          ? answered && token.query === argument?.query
+          : token.query === deferredQuery,
+      rows: () =>
+        token.kind === "argument" ? NONE : suggestionsFor(token.kind, token.query, sources),
+    };
   };
 
-  const addReference = (reference: MessageReference, start: number, end: number): void => {
-    if (
-      reference.kind !== "file" &&
-      references.some((candidate) => sameReference(candidate, reference))
-    ) {
-      editorRef.current?.replaceText(start, end, "");
+  const select = (suggestion: ComposerSuggestion, { token, text }: LiveMenu): void => {
+    const editor = editorRef.current;
 
-      return;
-    }
-
-    editorRef.current?.insertReference(reference, start, end);
-  };
-
-  const select = (suggestion: ComposerSuggestion, token: SuggestionToken, text: string): void => {
     if (suggestion.kind === "argument") {
-      editorRef.current?.replaceText(token.start, token.end, suggestion.value);
+      editor?.replaceText(token.start, token.end, suggestion.value);
     } else if (suggestion.kind === "plugin-command") {
       const runs =
         !suggestion.command.takesText &&
@@ -445,83 +389,49 @@ export function useComposerSuggestions({
         references.length === 0 &&
         `${text.slice(0, token.start)}${text.slice(token.end)}`.trim() === "";
 
-      editorRef.current?.replaceText(token.start, token.end, `/${suggestion.command.name} `);
+      editor?.replaceText(token.start, token.end, `/${suggestion.command.name} `);
 
       if (runs) queueMicrotask(onCommand);
     } else {
-      addReference(suggestionReference(suggestion), token.start, token.end);
+      const reference = suggestionReference(suggestion);
+
+      if (
+        reference.kind !== "file" &&
+        references.some((candidate) => sameReference(candidate, reference))
+      ) {
+        editor?.replaceText(token.start, token.end, "");
+      } else {
+        editor?.insertReference(reference, token.start, token.end);
+      }
     }
 
     if (suggestion.kind !== "argument") rememberSuggestion(suggestion.id);
-    show(undefined);
-  };
-
-  const rankLive = (token: SuggestionToken): readonly ComposerSuggestion[] => {
-    if (token.kind !== "argument") return suggestionsFor(token.kind, token.query, sources);
-    const result = answerFor(token)?.result;
-
-    return result?.status === "ready" ? result.suggestions : NONE;
-  };
-
-  const showsLive = (token: SuggestionToken): boolean =>
-    token.kind === "argument" ? answerFor(token) !== undefined : token.query === deferredQuery;
-
-  const offered = (suggestion: ComposerSuggestion): LiveToken | undefined => {
-    const live = readToken();
-
-    if (live === undefined) return undefined;
-
-    return showsLive(live.token) ||
-      rankLive(live.token).some((candidate) => candidate.id === suggestion.id)
-      ? live
-      : undefined;
-  };
-
-  const click = (suggestion: ComposerSuggestion): void => {
-    const live = offered(suggestion);
-
-    if (live !== undefined) select(suggestion, live.token, live.text);
-  };
-
-  const insertTrigger = (trigger: "@" | "/"): void => {
-    const editor = editorRef.current;
-
-    if (editor === null) return;
-    const current = editor.readDocument();
-    const start = current.selectionStart;
-    const leadingSpace = start > 0 && !/\s/.test(current.text[start - 1] ?? "") ? " " : "";
-    editor.replaceText(start, current.selectionEnd, `${leadingSpace}${trigger}`);
+    close();
   };
 
   const pick = (): void => {
-    const live = readToken();
+    const live = readLive();
 
     if (live === undefined) {
-      show(undefined);
+      close();
 
       return;
     }
+    const choice = pickFor(live.fresh, suggestions, activeSuggestion?.id, live.rows);
 
-    const choice = pickFor(showsLive(live.token), suggestions, activeSuggestion?.id, () =>
-      rankLive(live.token),
-    );
-
-    if (choice.kind === "accept") select(choice.suggestion, live.token, live.text);
+    if (choice.kind === "accept") select(choice.suggestion, live);
 
     if (choice.kind === "select") dispatch({ kind: "select", id: choice.id });
   };
 
   const onKeyDown = (event: KeyboardEvent): boolean => {
-    if (menu === undefined || !open) return false;
-    const key = menuKey(event, { index: Math.max(0, activeIndex), count: suggestions.length });
+    if (!open) return false;
+    const key = menuKey(event, { index: activeIndex, count: suggestions.length });
 
     if (key.kind === "pass") return false;
     event.preventDefault();
 
-    if (key.kind === "close") {
-      dispatch({ kind: "dismiss" });
-      requestArguments(undefined);
-    }
+    if (key.kind === "close") dispatch({ kind: "dismiss" });
 
     const moved = key.kind === "move" ? suggestions[key.to] : undefined;
 
@@ -532,29 +442,50 @@ export function useComposerSuggestions({
     return true;
   };
 
-  const status = (): string | undefined => {
-    if (menu === undefined) return undefined;
+  const describe = (): { label: string; busy: boolean; status?: string } => {
+    const empty = suggestions.length === 0;
 
-    if (menu.kind === "argument") {
-      if (argumentResult?.status === "error") return argumentResult.message;
+    if (argument !== undefined) {
+      const waiting = answered ? "No matches" : "Loading…";
 
-      if (suggestions.length > 0) return undefined;
-
-      return argumentResult === undefined ? "Loading…" : "No matches";
+      return {
+        label: `/${argument.command} suggestions`,
+        busy: !answered,
+        status: completion.error?.message ?? (empty ? waiting : undefined),
+      };
     }
 
-    if (menu.kind === "mention" && scanning) return "Loading files…";
+    if (kind === "mention") {
+      const missing =
+        mentionFiles.status === "error" ? "Couldn’t load workspace files" : "No Context Found";
 
-    return suggestions.length === 0
-      ? suggestionEmptyText(
-          menu.kind,
-          menu.kind === "mention" ? mentionFiles : suggestionCatalog,
-          onCommand === undefined ? "skills" : "commands and skills",
-        )
-      : undefined;
+      return {
+        label: "Mention files and context",
+        busy: scanning,
+        status: scanning ? "Loading files…" : empty ? missing : undefined,
+      };
+    }
+    const subject = onCommand === undefined ? "skills" : "commands and skills";
+
+    const missing = {
+      loading: `Loading ${subject}…`,
+      error: `Couldn’t load ${subject}`,
+      ready: "No matches",
+    }[suggestionCatalog.status];
+
+    return {
+      label: onCommand === undefined ? "Skills" : "Commands and skills",
+      busy: suggestionCatalog.status === "loading",
+      status: empty ? missing : undefined,
+    };
   };
 
-  const statusText = status();
+  const description = describe();
+
+  const previewed =
+    activeSuggestion === undefined || activeSuggestion.kind === "argument" || activeOption === null
+      ? undefined
+      : activeSuggestion;
 
   const menuElement = (
     <>
@@ -576,7 +507,7 @@ export function useComposerSuggestions({
             return;
           }
 
-          show(undefined);
+          close();
         }}
       >
         <Popover.Portal>
@@ -591,87 +522,74 @@ export function useComposerSuggestions({
               id={popupId}
               role="listbox"
               initialFocus={false}
-              aria-busy={
-                menu?.kind === "mention"
-                  ? scanning
-                  : menu?.kind === "argument"
-                    ? argumentResult === undefined
-                    : suggestionCatalog.status === "loading"
-              }
-              aria-label={
-                menu?.kind === "mention"
-                  ? "Mention files and context"
-                  : menu?.kind === "argument"
-                    ? `/${menu.command} suggestions`
-                    : onCommand === undefined
-                      ? "Skills"
-                      : "Commands and skills"
-              }
+              aria-busy={description.busy}
+              aria-label={description.label}
               onMouseDown={(event) => event.preventDefault()}
               xstyle={composerStyles.suggestionMenu}
             >
               <div ref={listRef} {...props(composerStyles.suggestionList)}>
                 {suggestions.map((suggestion, optionIndex) => {
                   const previous = suggestions[optionIndex - 1];
-
-                  const startsGroup =
-                    previous !== undefined &&
-                    suggestionGroup(previous) !== suggestionGroup(suggestion);
-
-                  const optionId = `${popupId}-${String(optionIndex)}`;
                   const selected = activeIndex === optionIndex;
 
-                  const description =
-                    suggestion.kind === "file"
-                      ? suggestion.description
-                      : descriptionExcerpt(suggestion.description, deferredQuery);
-
                   return (
-                    <div
-                      key={suggestion.id}
-                      id={optionId}
-                      ref={selected ? setActiveOption : undefined}
-                      role="option"
-                      tabIndex={-1}
-                      aria-selected={selected}
-                      {...props(
-                        text.base,
-                        composerStyles.suggestionItem,
-                        selected && highlighted && composerStyles.suggestionItemHighlighted,
-                        startsGroup && composerStyles.suggestionGroupStart,
+                    <Fragment key={suggestion.id}>
+                      {previous !== undefined && startsGroup(previous, suggestion) && (
+                        <div aria-hidden="true" {...props(composerStyles.suggestionSeparator)} />
                       )}
-                      onPointerMove={() => dispatch({ kind: "select", id: suggestion.id })}
-                      onPointerDown={(event) => event.preventDefault()}
-                      onClick={() => click(suggestion)}
-                    >
-                      <span aria-hidden="true" {...props(composerStyles.suggestionIcon)}>
-                        {suggestion.kind === "file" && suggestion.file.kind === "file" ? (
-                          <FileTypeIcon path={suggestion.file.path} />
-                        ) : (
-                          <Icon name={suggestion.icon} size="xs" />
-                        )}
-                      </span>
-                      <span {...props(composerStyles.suggestionText)}>
-                        <span {...props(composerStyles.suggestionLabel)}>
+                      <Row
+                        id={`${popupId}-${String(optionIndex)}`}
+                        ref={selected ? setActiveOption : undefined}
+                        role="option"
+                        tabIndex={-1}
+                        aria-selected={selected}
+                        size="lg"
+                        interactive
+                        selected={selected}
+                        xstyle={[text.base, composerStyles.suggestionItem]}
+                        onPointerMove={() => dispatch({ kind: "select", id: suggestion.id })}
+                        onPointerDown={(event) => event.preventDefault()}
+                        onClick={() => {
+                          const live = readLive();
+
+                          if (
+                            live !== undefined &&
+                            (live.fresh || live.rows().some((row) => row.id === suggestion.id))
+                          ) {
+                            select(suggestion, live);
+                          }
+                        }}
+                      >
+                        <Row.Leading aria-hidden="true" xstyle={composerStyles.suggestionIcon}>
+                          {suggestion.kind === "file" && suggestion.file.kind === "file" ? (
+                            <FileTypeIcon path={suggestion.file.path} />
+                          ) : (
+                            <Icon name={suggestion.icon} size="xs" />
+                          )}
+                        </Row.Leading>
+                        <Row.Label xstyle={composerStyles.suggestionLabel}>
                           <HighlightedSuggestionText
                             text={suggestion.label}
                             query={deferredQuery}
                           />
-                        </span>
-                        <span {...props(text.base, composerStyles.suggestionDescription)}>
+                        </Row.Label>
+                        <Row.Description xstyle={[text.base, composerStyles.suggestionDescription]}>
                           {suggestion.kind === "file" ? (
-                            description
+                            suggestion.description
                           ) : (
-                            <HighlightedSuggestionText text={description} query={deferredQuery} />
+                            <HighlightedSuggestionText
+                              text={descriptionExcerpt(suggestion.description, deferredQuery)}
+                              query={deferredQuery}
+                            />
                           )}
-                        </span>
-                      </span>
-                    </div>
+                        </Row.Description>
+                      </Row>
+                    </Fragment>
                   );
                 })}
-                {statusText !== undefined && (
+                {description.status !== undefined && (
                   <div role="status" {...props(text.base, composerStyles.suggestionEmpty)}>
-                    {statusText}
+                    {description.status}
                   </div>
                 )}
               </div>
@@ -679,17 +597,8 @@ export function useComposerSuggestions({
           </Popover.Positioner>
         </Popover.Portal>
       </Popover.Root>
-      <PreviewCard
-        open={
-          highlighted &&
-          activeSuggestion !== undefined &&
-          activeSuggestion.kind !== "argument" &&
-          activeOption !== null
-        }
-      >
-        {activeSuggestion === undefined ||
-        activeSuggestion.kind === "argument" ||
-        activeOption === null ? null : (
+      <PreviewCard open={active !== undefined && previewed !== undefined}>
+        {previewed === undefined ? null : (
           <PreviewCardContent
             anchor={listRef}
             side="right"
@@ -697,10 +606,10 @@ export function useComposerSuggestions({
             sideOffset={-12}
             alignOffset={-8}
             collisionAvoidance={{ side: "flip", align: "shift", fallbackAxisSide: "end" }}
-            aria-label={`Details for ${activeSuggestion.label}`}
+            aria-label={`Details for ${previewed.label}`}
             xstyle={composerStyles.suggestionPreview}
           >
-            <SuggestionPreview suggestion={activeSuggestion} />
+            <SuggestionPreview suggestion={previewed} />
           </PreviewCardContent>
         )}
       </PreviewCard>
@@ -712,22 +621,33 @@ export function useComposerSuggestions({
     combobox: {
       expanded: open,
       popupId: open ? popupId : undefined,
-      activeOption: !open || activeIndex === -1 ? undefined : `${popupId}-${String(activeIndex)}`,
+      activeOption:
+        !open || activeSuggestion === undefined ? undefined : `${popupId}-${String(activeIndex)}`,
     },
     files,
     onCompletionChange: (completion, document) =>
-      show(
-        completion === undefined
-          ? argumentToken(document, commands)
-          : {
-              kind: completion.kind === "@" ? "mention" : "slash",
-              start: completion.start,
-              end: completion.end,
-              query: completion.query,
-            },
-      ),
+      dispatch({
+        kind: "token",
+        token:
+          completion === undefined
+            ? argumentToken(document, commands)
+            : {
+                kind: completion.kind === "@" ? "mention" : "slash",
+                start: completion.start,
+                end: completion.end,
+                query: completion.query,
+              },
+      }),
     onKeyDown,
-    insertTrigger,
+    insertTrigger: (trigger) => {
+      const editor = editorRef.current;
+
+      if (editor === null) return;
+      const { text, selectionStart, selectionEnd } = editor.readDocument();
+      const leadingSpace =
+        selectionStart > 0 && !/\s/.test(text[selectionStart - 1] ?? "") ? " " : "";
+      editor.replaceText(selectionStart, selectionEnd, `${leadingSpace}${trigger}`);
+    },
     menu: menuElement,
   };
 }

@@ -24,10 +24,11 @@ export async function applyWorkspaceEdit(input: {
 
   const outside = files.filter((file) => workspaceFile(file.path, [input.root]) === undefined);
 
-  if (outside.length > 0)
+  if (outside.length > 0) {
     throw new Error(
       `The edit reaches outside the workspace, so nothing changed: ${outside.map((file) => file.path).join(", ")}`,
     );
+  }
 
   const closed = await Promise.all(
     files
@@ -35,8 +36,9 @@ export async function applyWorkspaceEdit(input: {
       .map(async (file) => ({ ...file, document: await readText(file.path) })),
   );
 
-  for (const file of files)
+  for (const file of files) {
     if (file.buffer !== undefined) editBuffer(input.root, file.path, file.buffer, file.edits);
+  }
 
   const written = await Promise.all(
     closed.map(async (file) => ({
@@ -55,10 +57,11 @@ export async function applyWorkspaceEdit(input: {
 
   const stale = written.filter((file) => file.outcome.kind !== "saved").map((file) => file.path);
 
-  if (stale.length > 0)
+  if (stale.length > 0) {
     throw new Error(
       `The edit skipped ${stale.join(", ")}, which changed on disk since it was read.`,
     );
+  }
 }
 
 function editBuffer(

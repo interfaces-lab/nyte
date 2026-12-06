@@ -2,6 +2,7 @@
 node = "26"
 go = "1.27"
 golangci-lint = "2.15.0"
+sqlc = "1.31.1"
 zig = "0.17.1"
 pnpm = "latest"
 bun = "1.4.4"

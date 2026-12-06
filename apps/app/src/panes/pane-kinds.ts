@@ -37,9 +37,7 @@ export function persistPaneContent<K extends PaneKindName>(
 }
 
 export function restorePaneContent(stored: StoredContent): PaneContent | undefined {
-  const kind = Object.keys(registry).find(
-    (name): name is PaneKindName => Object.hasOwn(registry, name) && name === stored.kind,
-  );
+  const kind = Object.keys(registry).find((name): name is PaneKindName => name === stored.kind);
 
   return kind === undefined ? undefined : restoreKnown(kind, stored.fields);
 }

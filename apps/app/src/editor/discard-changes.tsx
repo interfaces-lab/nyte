@@ -33,10 +33,12 @@ export function DiscardChanges({
     if (discardPath === undefined) return;
     setDiscarding(true);
     const holder = tabs.find((tab) => tab.path === discardPath);
+    const editor = holder === undefined ? undefined : editors.current.get(holder.id);
 
-    const failure = await discardEdits(
-      holder === undefined ? undefined : editors.current.get(holder.id),
-    );
+    const failure =
+      editor === undefined
+        ? "The file is not ready to reload."
+        : await editor.discard().then(() => undefined, errorMessage);
 
     setDiscarding(false);
 
@@ -66,16 +68,4 @@ export function DiscardChanges({
       onConfirm={() => void discard()}
     />
   );
-}
-
-async function discardEdits(editor: FileEditorHandle | undefined): Promise<string | undefined> {
-  if (editor === undefined) return "The file is not ready to reload.";
-
-  try {
-    await editor.discard();
-
-    return undefined;
-  } catch (cause: unknown) {
-    return errorMessage(cause);
-  }
 }

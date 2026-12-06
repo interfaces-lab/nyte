@@ -2,15 +2,14 @@ import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import { fetchParameters, searchOutput, searchParameters } from "@nyte-ai/plugin/web/schema";
 import type { ToolMessage } from "@nyte-ai/plugin/client/presentation";
-import { Icon } from "@nyte-ai/ui/icon";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { useReferenceOpener } from "../../references/reference-opener.tsx";
-import { ToolMark, ToolSpinner, ToolVerb, toolCardStyles } from "./tool-card.tsx";
+import { ToolMark, ToolVerb, toolCardStyles } from "./tool-card.tsx";
 import { ToolOutcome } from "./tool-line.tsx";
-import { toolFacts } from "./tool-facts.ts";
+import { checked, toolFacts } from "./tool-facts.ts";
 
 const SHOWN_SOURCES = 4;
 
@@ -44,39 +43,26 @@ function site(url: URL): string {
 }
 
 export function SearchCallView({ message }: { readonly message: ToolMessage }): ReactElement {
-  const facts = toolFacts(message, message.state, undefined, "web");
-  const status = facts.status;
-  const running = facts.running;
-  const args = searchParameters["~standard"].validate(message.state.args);
-  const query = args instanceof Promise || args.issues !== undefined ? "" : args.value.query;
+  const { status, running } = toolFacts(message);
   const state = message.state;
 
   const output =
     state.phase === "settled" && state.outcome.kind === "ok"
-      ? searchOutput["~standard"].validate(state.outcome.output)
+      ? checked(searchOutput, state.outcome.output)
       : undefined;
 
-  const sources =
-    output === undefined || output instanceof Promise || output.issues !== undefined
-      ? []
-      : output.value.results.flatMap((result) => {
-          const url = URL.parse(result.url);
+  const sources = (output?.results ?? []).flatMap((result) => {
+    const url = URL.parse(result.url);
 
-          return url === null ? [] : [{ url, title: result.title }];
-        });
+    return url === null ? [] : [{ url, title: result.title }];
+  });
 
   return (
     <div {...props(toolCardStyles.stack)}>
       <div {...props(toolCardStyles.line)}>
-        {running ? (
-          <ToolSpinner />
-        ) : (
-          <span aria-hidden="true" {...props(toolCardStyles.glyph)}>
-            <Icon name="search" size="sm" />
-          </span>
-        )}
+        <ToolMark icon="search" running={running} />
         <ToolVerb running={running}>{running ? "Searching web" : "Searched web"}</ToolVerb>
-        <span {...props(toolCardStyles.muted)}>{query}</span>
+        <span {...props(toolCardStyles.muted)}>{checked(searchParameters, state.args)?.query}</span>
         <ToolOutcome status={status} />
       </div>
       {sources.length > 0 && (
@@ -94,23 +80,13 @@ export function SearchCallView({ message }: { readonly message: ToolMessage }): 
 }
 
 export function FetchCallView({ message }: { readonly message: ToolMessage }): ReactElement {
-  const facts = toolFacts(message, message.state, undefined, "web");
-  const status = facts.status;
-  const running = facts.running;
-  const args = fetchParameters["~standard"].validate(message.state.args);
-
-  const url =
-    args instanceof Promise || args.issues !== undefined ? null : URL.parse(args.value.url);
+  const { status, running } = toolFacts(message);
+  const args = checked(fetchParameters, message.state.args);
+  const url = args === undefined ? null : URL.parse(args.url);
 
   return (
     <div {...props(toolCardStyles.line)}>
-      {running ? (
-        <ToolSpinner />
-      ) : (
-        <span aria-hidden="true" {...props(toolCardStyles.glyph)}>
-          <Icon name="globe" size="sm" />
-        </span>
-      )}
+      <ToolMark icon="globe" running={running} />
       <ToolVerb running={running}>{running ? "Reading" : "Read"}</ToolVerb>
       {url !== null && <SiteChip url={url} path />}
       <ToolOutcome status={status} />
@@ -143,7 +119,7 @@ function SiteChip({
       }}
       {...props(text.sm, styles.chip, focus.ring)}
     >
-      <ToolMark name={site(url)} fallback="globe" small />
+      <ToolMark brand={site(url)} icon="globe" small />
       <span {...props(styles.chipText)}>{site(url)}</span>
       {path && (
         <span {...props(styles.chipText, styles.chipMuted)}>

@@ -3,8 +3,6 @@ import { contentDraftText } from "../../references/message-references.ts";
 
 const RECALLED_PROMPTS = 10;
 
-const PROMPT_PAGE = 10;
-
 export type RecallDirection = "older" | "newer";
 
 export interface PromptHistory {
@@ -15,10 +13,9 @@ export interface PromptHistory {
 type PromptPage = Pick<SessionView, "messages" | "leadingPrompt" | "turns">;
 
 export function loadedPrompts(view: PromptPage | undefined): PromptHistory {
-  return morePrompts(
-    { prompts: [], before: null },
-    view ?? { messages: [], leadingPrompt: null, turns: [] },
-  );
+  return view === undefined
+    ? { prompts: [], before: null }
+    : morePrompts({ prompts: [], before: null }, view);
 }
 
 export async function readPrompts(
@@ -27,23 +24,9 @@ export async function readPrompts(
   count: number,
 ): Promise<PromptHistory> {
   if (history.before === null || history.prompts.length >= count) return history;
-  const page = await head.history({ before: history.before, limit: PROMPT_PAGE });
+  const page = await head.history({ before: history.before, limit: RECALLED_PROMPTS });
 
   return readPrompts(head, morePrompts(history, page), count);
-}
-
-export function recallStep(
-  count: number,
-  position: number | undefined,
-  direction: RecallDirection,
-): number | undefined {
-  if (direction === "newer") {
-    return position === undefined || position === 0 ? undefined : position - 1;
-  }
-
-  if (count === 0) return undefined;
-
-  return position === undefined ? 0 : Math.min(position + 1, count - 1);
 }
 
 function morePrompts(history: PromptHistory, page: PromptPage): PromptHistory {

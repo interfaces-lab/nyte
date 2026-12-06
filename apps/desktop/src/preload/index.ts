@@ -39,28 +39,16 @@ import type {
 import { bridgeError } from "@nyte-ai/app/contract/errors.ts";
 import { DESKTOP_APPS, parseDesktopApp } from "@nyte-ai/app/contract/desktop-app.ts";
 
-async function call<P extends CallPath>(path: P, input: CallInput<P>): Promise<CallOutput<P>> {
-  const result: CallReplyFor<P> = await ipcRenderer.invoke(CALL_CHANNEL, { path, input });
-
-  if (!result.ok) return Promise.reject(bridgeError(result.error));
-
-  if (result.path !== path) throw new Error("Malformed reply from the host: path mismatch");
-
-  return result.value;
-}
-
-type NoneCallPath = {
-  [P in CallPath]: [CallInput<P>] extends [undefined] ? P : never;
-}[CallPath];
-
-function none<P extends NoneCallPath>(path: P): () => Promise<CallOutput<P>> {
-  return () => call(path, undefined);
-}
-
-function object<P extends Exclude<CallPath, NoneCallPath>>(
+function call<P extends CallPath>(
   path: P,
-): (input: CallInput<P>) => Promise<CallOutput<P>> {
-  return (input) => call(path, input);
+): (...input: [CallInput<P>] extends [undefined] ? [] : [CallInput<P>]) => Promise<CallOutput<P>> {
+  return async (...[input]): Promise<CallOutput<P>> => {
+    const result: CallReplyFor<P> = await ipcRenderer.invoke(CALL_CHANNEL, { path, input });
+
+    if (!result.ok) throw bridgeError(result.error);
+
+    return result.value;
+  };
 }
 
 function argumentValue(name: string): string | undefined {
@@ -98,10 +86,7 @@ const bridge = {
   ...(canvasShell === undefined ? {} : { canvasShell }),
   host: {
     onMenuCommand(listener: (command: AppMenuCommand) => void) {
-      const wrapped = (_event: Electron.IpcRendererEvent, command: AppMenuCommand): void => {
-        listener(command);
-      };
-
+      const wrapped = (_event: unknown, command: AppMenuCommand): void => listener(command);
       ipcRenderer.on(APP_MENU_COMMAND_CHANNEL, wrapped);
       ipcRenderer.send(APP_MENU_READY_CHANNEL);
 
@@ -109,56 +94,55 @@ const bridge = {
     },
     setThemePreference: (preference) => ipcRenderer.send(THEME_PREFERENCE_CHANNEL, preference),
     openPort: (nonce: string) => ipcRenderer.send(HOST_PORT_CHANNEL, nonce),
-    endpoint: none("host.endpoint"),
-    restore: object("host.restore"),
-    fonts: none("host.fonts"),
-    openWorkspace: object("host.openWorkspace"),
-    registerWorkspace: object("host.registerWorkspace"),
-    pickWorkspace: none("host.pickWorkspace"),
-    pickFolder: none("host.pickFolder"),
-    trustWorkspace: object("host.trustWorkspace"),
+    endpoint: call("host.endpoint"),
+    restore: call("host.restore"),
+    fonts: call("host.fonts"),
+    openWorkspace: call("host.openWorkspace"),
+    registerWorkspace: call("host.registerWorkspace"),
+    pickWorkspace: call("host.pickWorkspace"),
+    pickFolder: call("host.pickFolder"),
     updates: {
-      state: none("host.updates.state"),
-      check: none("host.updates.check"),
-      channel: none("host.updates.channel"),
-      setChannel: object("host.updates.setChannel"),
+      state: call("host.updates.state"),
+      check: call("host.updates.check"),
+      channel: call("host.updates.channel"),
+      setChannel: call("host.updates.setChannel"),
     },
     hostProcess: {
-      state: none("host.hostProcess.state"),
-      confirm: object("host.hostProcess.confirm"),
-      start: none("host.hostProcess.start"),
+      state: call("host.hostProcess.state"),
+      confirm: call("host.hostProcess.confirm"),
+      start: call("host.hostProcess.start"),
     },
-    bundledCli: none("host.bundledCli"),
+    bundledCli: call("host.bundledCli"),
     server: {
-      state: none("host.server.state"),
-      connect: object("host.server.connect"),
-      disconnect: none("host.server.disconnect"),
+      state: call("host.server.state"),
+      connect: call("host.server.connect"),
+      disconnect: call("host.server.disconnect"),
     },
-    openExternal: object("host.openExternal"),
-    confirmExternal: object("host.confirmExternal"),
-    revealPath: object("host.revealPath"),
-    openInBrowser: object("host.openInBrowser"),
-    openPluginsFolder: none("host.openPluginsFolder"),
+    openExternal: call("host.openExternal"),
+    confirmExternal: call("host.confirmExternal"),
+    revealPath: call("host.revealPath"),
+    openInBrowser: call("host.openInBrowser"),
+    openPluginsFolder: call("host.openPluginsFolder"),
     pathForFile: (file: File) => webUtils.getPathForFile(file),
-    contextMenu: object("host.contextMenu"),
+    contextMenu: call("host.contextMenu"),
     browser: {
-      open: object("host.browser.open"),
-      navigate: object("host.browser.navigate"),
-      menu: object("host.browser.menu"),
-      perform: object("host.browser.perform"),
-      close: object("host.browser.close"),
-      captureFrame: object("host.browser.captureFrame"),
-      design: object("host.browser.design"),
-      find: object("host.browser.find"),
-      cancelDownload: object("host.browser.cancelDownload"),
-      login: object("host.browser.login"),
-      history: object("host.browser.history"),
-      forgetHistory: object("host.browser.forgetHistory"),
+      open: call("host.browser.open"),
+      navigate: call("host.browser.navigate"),
+      menu: call("host.browser.menu"),
+      perform: call("host.browser.perform"),
+      close: call("host.browser.close"),
+      captureFrame: call("host.browser.captureFrame"),
+      design: call("host.browser.design"),
+      find: call("host.browser.find"),
+      cancelDownload: call("host.browser.cancelDownload"),
+      login: call("host.browser.login"),
+      history: call("host.browser.history"),
+      forgetHistory: call("host.browser.forgetHistory"),
       setFocus: (message: BrowserFocusMessage) => ipcRenderer.send(BROWSER_FOCUS_CHANNEL, message),
-      guests: none("host.browser.guests"),
-      attach: object("host.browser.attach"),
+      guests: call("host.browser.guests"),
+      attach: call("host.browser.attach"),
       setShown: (message: BrowserShownMessage) => ipcRenderer.send(BROWSER_SHOWN_CHANNEL, message),
-      setEntered: object("host.browser.setEntered"),
+      setEntered: call("host.browser.setEntered"),
     },
     attention: {
       viewing: (session) => ipcRenderer.send(VIEWING_CHANNEL, session),
@@ -167,29 +151,22 @@ const bridge = {
     setUnsavedEdits: (held) => ipcRenderer.send(UNSAVED_EDITS_CHANNEL, held),
     setWorkspace: (workspace) => ipcRenderer.send(WINDOW_WORKSPACE_CHANNEL, workspace),
     closeWindow: () => ipcRenderer.send(WINDOW_CLOSE_CHANNEL),
-    switchApp: object("host.switchApp"),
-    openSettings: object("host.openSettings"),
+    switchApp: call("host.switchApp"),
+    openSettings: call("host.openSettings"),
     onEvent(listener: (event: HostEvent) => void) {
-      const wrapped = (_event: Electron.IpcRendererEvent, event: HostEvent): void => {
-        listener(event);
-      };
-
+      const wrapped = (_event: unknown, event: HostEvent): void => listener(event);
       ipcRenderer.on(HOST_EVENT_CHANNEL, wrapped);
 
-      return () => {
-        ipcRenderer.removeListener(HOST_EVENT_CHANNEL, wrapped);
-      };
+      return () => ipcRenderer.removeListener(HOST_EVENT_CHANNEL, wrapped);
     },
   },
 } satisfies DesktopBridge;
 
 contextBridge.exposeInMainWorld("nyte", bridge);
 
-function handOverHostPort(event: Electron.IpcRendererEvent, nonce: string): void {
-  window.postMessage({ channel: HOST_PORT_CHANNEL, nonce }, "*", event.ports);
-}
-
-ipcRenderer.on(HOST_PORT_CHANNEL, handOverHostPort);
+ipcRenderer.on(HOST_PORT_CHANNEL, (event, nonce: string) =>
+  window.postMessage({ channel: HOST_PORT_CHANNEL, nonce }, "*", event.ports),
+);
 
 let windowZoomFactor: number | undefined;
 
@@ -204,12 +181,9 @@ function syncWindowZoom(): void {
 
 window.addEventListener("resize", syncWindowZoom);
 
-function markFullscreen(_event: Electron.IpcRendererEvent, fullscreen: boolean): void {
-  if (fullscreen) document.documentElement.dataset["fullscreen"] = "";
-  else delete document.documentElement.dataset["fullscreen"];
-}
-
-ipcRenderer.on(WINDOW_FULLSCREEN_CHANNEL, markFullscreen);
+ipcRenderer.on(WINDOW_FULLSCREEN_CHANNEL, (_event, fullscreen: boolean) =>
+  document.documentElement.toggleAttribute("data-fullscreen", fullscreen),
+);
 
 window.addEventListener(
   "DOMContentLoaded",

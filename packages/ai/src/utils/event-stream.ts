@@ -1,4 +1,4 @@
-import type { AssistantMessage, AssistantMessageEvent } from "@nyte-ai/schema/model";
+import type { AssistantMessage, AssistantMessageEvent } from "../messages.ts";
 import { FifoQueue } from "./fifo-queue.ts";
 
 export class EventStream<T, R = T> implements AsyncIterable<T> {

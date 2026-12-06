@@ -1,29 +1,21 @@
-import type { Api, Model, Usage } from "./types.ts";
 import type { ResponseCreateParamsStreaming } from "openai/resources/responses/responses.js";
+import type { Model, Usage } from "./types.ts";
 
-export const ANTHROPIC_FAST_MODE_COST_MULTIPLIER = 2;
-
-function getServiceTierCostMultiplier(
-  model: Pick<Model<Api>, "id">,
-  serviceTier: ResponseCreateParamsStreaming["service_tier"] | "fast",
-): number {
-  switch (serviceTier) {
-    case "flex":
-      return 0.5;
-    case "priority":
-    case "fast":
-      return model.id === "gpt-5.5" ? 2.5 : 2;
-    default:
-      return 1;
-  }
+function fastTier(model: Pick<Model, "api">): string {
+  return model.api === "anthropic-messages" ? "fast" : "priority";
 }
 
+/** Scales `usage.cost` by the price factor models.dev gives the service tier the request ran on. */
 export function applyServiceTierPricing(
   usage: Usage,
   serviceTier: ResponseCreateParamsStreaming["service_tier"] | "fast" | undefined,
-  model: Pick<Model<Api>, "id">,
-) {
-  const multiplier = getServiceTierCostMultiplier(model, serviceTier ?? undefined);
+  model: Pick<Model, "serviceTiers">,
+): void {
+  const tiers = model.serviceTiers ?? {};
+  const multiplier =
+    serviceTier === undefined || serviceTier === null
+      ? 1
+      : (tiers[serviceTier] ?? (serviceTier === "fast" ? tiers.priority : undefined) ?? 1);
 
   if (multiplier === 1) return;
 
@@ -35,14 +27,9 @@ export function applyServiceTierPricing(
     usage.cost.input + usage.cost.output + usage.cost.cacheRead + usage.cost.cacheWrite;
 }
 
-export function getFastModeCostMultiplier(model: Model<Api>): number | undefined {
-  switch (model.api) {
-    case "openai-responses":
-    case "openai-codex-responses":
-      return getServiceTierCostMultiplier(model, "priority");
-    case "anthropic-messages":
-      return model.provider === "anthropic" ? ANTHROPIC_FAST_MODE_COST_MULTIPLIER : undefined;
-    default:
-      return undefined;
-  }
+/** How much more fast mode costs, or undefined when models.dev doesn't say. */
+export function getFastModeCostMultiplier(
+  model: Pick<Model, "api" | "serviceTiers">,
+): number | undefined {
+  return model.serviceTiers?.[fastTier(model)];
 }

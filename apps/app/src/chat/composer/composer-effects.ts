@@ -1,12 +1,14 @@
 import { flushSync } from "react-dom";
 import type { Delivery, HeldMessage, MessageId, ReceiptId, SessionId } from "@nyte-ai/sdk";
 import { errorMessage } from "../../contract/errors.ts";
+import { listenerSet } from "../../lib/listeners.ts";
 import { connection, currentConnection, installedLive } from "../../data/connection.ts";
 import { windowTabs } from "../../tabs/window-tabs.ts";
 import type {
   SessionViewStateStore,
   ComposerImageAttachment,
 } from "../../panes/session-view-state.ts";
+import { imageAttachment } from "./composer-files.ts";
 import type { ComposerSubmission } from "../../panes/composer-document.ts";
 import type { ComposerEditorHandle } from "./composer-editor.tsx";
 import type { RefusedSend } from "@nyte-ai/sdk/client";
@@ -24,13 +26,11 @@ import type {
   SessionStep,
 } from "./composer-session.ts";
 
-export interface ComposerPorts {
+interface ComposerPorts {
   readonly sessionId: SessionId;
   readonly drafts: SessionViewStateStore;
   readonly revised: () => void;
 }
-
-type SaveEffect = Extract<ComposerSessionEffect, { readonly kind: "save" }>;
 
 const refusedSends = installedLive((current) => current.refused);
 
@@ -75,23 +75,20 @@ async function readImage(file: MessageFile): Promise<ComposerImageAttachment> {
   const chunks: Uint8Array<ArrayBuffer>[] = [];
 
   for await (const chunk of reader.chunks()) chunks.push(new Uint8Array(chunk));
-  const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
 
-  return {
-    id: crypto.randomUUID(),
-    name: file.name,
-    content: { type: "image", data: bytes.toBase64(), mimeType: file.mime },
-  };
+  return imageAttachment(
+    file.name,
+    file.mime,
+    new Uint8Array(await new Blob(chunks).arrayBuffer()),
+  );
 }
 
 refusedSends.subscribe(giveBackRefused);
 giveBackRefused();
 
-type ReadEffect = Extract<ComposerSessionEffect, { readonly kind: "read-prompts" }>;
-
 export function composerSession(ports: ComposerPorts) {
   let state = CLOSED_SESSION;
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   const holds = new Map<number, HeldMessage>();
   let editor: ComposerEditorHandle | null = null;
 
@@ -101,8 +98,7 @@ export function composerSession(ports: ComposerPorts) {
 
     if (next.state !== state) {
       state = next.state;
-
-      for (const listener of listeners) listener();
+      listeners.notify();
     }
 
     if (next.draft !== before) ports.drafts.updateDraft(ports.sessionId, () => next.draft);
@@ -144,12 +140,9 @@ export function composerSession(ports: ComposerPorts) {
       );
   };
 
-  const release = (token: number): void => {
-    void holds.get(token)?.release();
-    holds.delete(token);
-  };
-
-  const saveEdit = async (effect: SaveEffect): Promise<void> => {
+  const saveEdit = async (
+    effect: Extract<ComposerSessionEffect, { readonly kind: "save" }>,
+  ): Promise<void> => {
     const held = effect.held === null ? undefined : holds.get(effect.held);
 
     if (effect.held !== null) holds.delete(effect.held);
@@ -166,27 +159,9 @@ export function composerSession(ports: ComposerPorts) {
           : connection().session(ports.sessionId).revise(effect.message.id, content, options),
     });
 
-    if (held !== undefined) await held.release();
+    await held?.release();
     const next = flushSync(() => apply({ kind: "saved", token: effect.token, saved }));
     await perform(next.effects);
-  };
-
-  const readEarlier = (effect: ReadEffect): void => {
-    void readPrompts(connection().session(ports.sessionId), effect.history, effect.count).then(
-      (history) =>
-        dispatch({
-          kind: "prompts-read",
-          token: effect.token,
-          direction: effect.direction,
-          history,
-        }),
-      (cause: unknown) =>
-        dispatch({
-          kind: "prompts-failed",
-          token: effect.token,
-          message: `Couldn't read earlier prompts: ${errorMessage(cause)}`,
-        }),
-    );
   };
 
   async function run(effect: ComposerSessionEffect): Promise<void> {
@@ -196,7 +171,8 @@ export function composerSession(ports: ComposerPorts) {
 
         return;
       case "release":
-        release(effect.token);
+        void holds.get(effect.token)?.release();
+        holds.delete(effect.token);
 
         return;
       case "save":
@@ -204,7 +180,21 @@ export function composerSession(ports: ComposerPorts) {
 
         return;
       case "read-prompts":
-        readEarlier(effect);
+        void readPrompts(connection().session(ports.sessionId), effect.history, effect.count).then(
+          (history) =>
+            dispatch({
+              kind: "prompts-read",
+              token: effect.token,
+              direction: effect.direction,
+              history,
+            }),
+          (cause: unknown) =>
+            dispatch({
+              kind: "prompts-failed",
+              token: effect.token,
+              message: `Couldn't read earlier prompts: ${errorMessage(cause)}`,
+            }),
+        );
 
         return;
       case "focus":
@@ -225,13 +215,7 @@ export function composerSession(ports: ComposerPorts) {
 
   return {
     read: (): ComposerSession => state,
-    subscribe: (listener: () => void): (() => void) => {
-      listeners.add(listener);
-
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     dispatch,
     editor: (): ComposerEditorHandle | null => editor,
     attach: (handle: ComposerEditorHandle | null): void => {

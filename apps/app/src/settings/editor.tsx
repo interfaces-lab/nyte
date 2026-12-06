@@ -3,11 +3,6 @@ import { Deferred } from "../lib/deferred.tsx";
 import { preferences } from "../preferences/index.ts";
 import { SelectRow, SettingsSection, SwitchRow } from "../settings-rows/rows.tsx";
 
-const LAYOUTS = [
-  { value: "unified", label: "Unified" },
-  { value: "split", label: "Split" },
-] as const;
-
 export function EditorSettings(): ReactElement {
   return (
     <>
@@ -53,7 +48,14 @@ export function EditorSettings(): ReactElement {
         preview={<Deferred entry="previews">{(previews) => <previews.ChangesPreview />}</Deferred>}
         note="Each repository can still pick its own layout from the Changes menu."
       >
-        <SelectRow setting={preferences.changesLayout} title="Diff layout" options={LAYOUTS} />
+        <SelectRow
+          setting={preferences.changesLayout}
+          title="Diff layout"
+          options={[
+            { value: "unified", label: "Unified" },
+            { value: "split", label: "Split" },
+          ]}
+        />
         <SwitchRow
           setting={preferences.changesIgnoreWhitespace}
           title="Ignore whitespace"

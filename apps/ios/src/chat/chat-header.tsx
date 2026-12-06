@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
 import { openOnMacMenuAction, useOpenOnMac } from "../remote/open-on-mac.tsx";
-import { GlassTitle } from "../ui/glass.tsx";
+import { GLASS_TITLE_INSET, GlassTitle } from "../ui/glass.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { PaneWidth } from "../ui/layout.tsx";
 import { pushMenuAction } from "../ui/navigation-menu.tsx";
@@ -83,6 +83,12 @@ const SOFT_EDGES = { top: "soft", bottom: "soft" } as const;
 
 const HIDDEN_EDGES = { top: "hidden", bottom: "hidden" } as const;
 
+const BAR_EDGE_MARGIN = space.sheet;
+
+const TITLE_GAP = space.slot;
+
+const BAR_ITEM_SPAN = BAR_EDGE_MARGIN + sizes.target + TITLE_GAP;
+
 function renderChatTitle(props: { children: string }) {
   return <ChatTitle {...props} />;
 }
@@ -90,13 +96,13 @@ function renderChatTitle(props: { children: string }) {
 function ChatTitle({ children: title }: { children: string }) {
   const windowWidth = useWindowDimensions().width;
   const pane = use(PaneWidth) ?? windowWidth;
-  const barItems = 2 * (sizes.target + space.gutter * 2);
+  const maxWidth = pane - 2 * BAR_ITEM_SPAN - 2 * GLASS_TITLE_INSET;
 
   if (title === "") return null;
 
   return (
     <GlassTitle>
-      <html.span role="heading" style={[textStyles.title, styles.title(pane - barItems)]}>
+      <html.span role="heading" style={[textStyles.title, styles.title(maxWidth)]}>
         {title}
       </html.span>
     </GlassTitle>

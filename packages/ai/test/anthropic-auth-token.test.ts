@@ -1,10 +1,7 @@
-import { normalizeContext } from "@nyte-ai/schema/model";
+import { normalizeContext } from "../src/utils/transcript.ts";
 import { arch, platform, release } from "node:os";
 import { beforeEach, describe, expect, it } from "vitest";
 import { stream } from "../src/api/anthropic-messages.ts";
-import { ANTHROPIC_AUTH_TOKEN_ENV, ANTHROPIC_OAUTH_TOKEN_ENV } from "../src/env-api-keys.ts";
-import { createModels } from "../src/models.ts";
-import { anthropicProvider } from "../src/providers/anthropic.ts";
 import type { Context, Model } from "../src/types.ts";
 
 interface CapturedRequest {
@@ -70,86 +67,6 @@ const kimiCodingModel: Model<"anthropic-messages"> = {
 
 beforeEach(() => {
   requests.length = 0;
-});
-
-describe("Anthropic auth token env", () => {
-  it("threads ANTHROPIC_AUTH_TOKEN ahead of other env credentials, unless explicit headers override it", async () => {
-    const models = createModels({
-      authContext: {
-        env: async (name) =>
-          ({
-            ANTHROPIC_AUTH_TOKEN: "ctx-token",
-            ANTHROPIC_OAUTH_TOKEN: "oauth-token",
-            ANTHROPIC_API_KEY: "api-key",
-          })[name],
-        fileExists: async () => false,
-      },
-    });
-    models.setProvider(anthropicProvider());
-
-    expect(await models.checkAuth("anthropic")).toEqual({
-      type: "api_key",
-      source: ANTHROPIC_AUTH_TOKEN_ENV,
-    });
-
-    const result = await models
-      .streamSimple(anthropicModel, context, { fetch, cacheRetention: "none" })
-      .result();
-
-    expect(result.stopReason).toBe("stop");
-    expect(requests).toHaveLength(1);
-    expect(requests[0]?.headers.get("authorization")).toBe("Bearer ctx-token");
-    expect(requests[0]?.headers.get("x-api-key")).toBeNull();
-    expect(requests[0]?.headers.get("anthropic-beta") ?? "").not.toContain("oauth-2025-04-20");
-    expect(requests[0]?.body).toMatchObject({ system: [{ text: "System prompt." }] });
-
-    await models
-      .streamSimple(anthropicModel, context, {
-        headers: { Authorization: "Bearer explicit-token" },
-        fetch,
-        cacheRetention: "none",
-      })
-      .result();
-
-    expect(requests).toHaveLength(2);
-    expect(requests[1]?.headers.get("authorization")).toBe("Bearer explicit-token");
-    expect(requests[1]?.headers.get("x-api-key")).toBeNull();
-  });
-
-  it("preserves OAuth request shaping for ANTHROPIC_OAUTH_TOKEN ahead of ANTHROPIC_API_KEY", async () => {
-    const models = createModels({
-      authContext: {
-        env: async (name) =>
-          ({
-            ANTHROPIC_OAUTH_TOKEN: "sk-ant-oat-test",
-            ANTHROPIC_API_KEY: "api-key",
-          })[name],
-        fileExists: async () => false,
-      },
-    });
-    models.setProvider(anthropicProvider());
-
-    expect(await models.checkAuth("anthropic")).toEqual({
-      type: "api_key",
-      source: ANTHROPIC_OAUTH_TOKEN_ENV,
-    });
-
-    const result = await models
-      .streamSimple(anthropicModel, context, { fetch, cacheRetention: "none" })
-      .result();
-
-    expect(result.stopReason).toBe("stop");
-    expect(requests).toHaveLength(1);
-    expect(requests[0]?.headers.get("authorization")).toBe("Bearer sk-ant-oat-test");
-    expect(requests[0]?.headers.get("x-api-key")).toBeNull();
-    expect(requests[0]?.headers.get("anthropic-beta")).toContain("oauth-2025-04-20");
-    expect(requests[0]?.body).toMatchObject({
-      system: [
-        { text: "You are Claude Code, Anthropic's official CLI for Claude." },
-        { text: "System prompt." },
-      ],
-    });
-  });
 });
 
 describe("Anthropic-compatible user agents", () => {

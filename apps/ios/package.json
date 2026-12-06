@@ -27,8 +27,6 @@
     "@expo/ui": "~58.0.30",
     "@legendapp/list": "^3.9.1",
     "@nyte-ai/canvas": "workspace:*",
-    "@nyte-ai/plugin": "workspace:*",
-    "@nyte-ai/schema": "workspace:*",
     "@nyte-ai/sdk": "workspace:*",
     "@nyte-ai/ui": "workspace:*",
     "@tanstack/react-query": "^5.108.4",

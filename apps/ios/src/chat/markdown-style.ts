@@ -26,16 +26,20 @@ export function markdownStyle(
   const scopes = platformScopes[colorScheme];
 
   const body = {
-    ...typeScale.body,
+    ...typeScale.reading,
     ...prose,
-    fontWeight: String(typeScale.body.fontWeight),
+    fontWeight: String(typeScale.reading.fontWeight),
     color: theme[ink],
   };
+
+  const block = { marginTop: 0, marginBottom: space.gutter };
 
   const heading = {
     ...typeScale.title,
     fontWeight: String(typeScale.title.fontWeight),
     color: theme[ink],
+    marginTop: space.turn,
+    marginBottom: space.control,
   };
 
   const citation = {
@@ -46,11 +50,12 @@ export function markdownStyle(
   };
 
   return {
-    paragraph: body,
+    paragraph: { ...body, ...block },
     h1: {
+      ...heading,
       ...typeScale.sheetTitle,
       fontWeight: String(typeScale.sheetTitle.fontWeight),
-      color: theme[ink],
+      marginBottom: space.slot,
     },
     h2: heading,
     h3: heading,
@@ -67,9 +72,19 @@ export function markdownStyle(
         ? {}
         : { [busyFileLink(busyLink)]: { ...citation, color: theme.tertiaryLabel } }),
     },
-    list: { ...body, bulletColor: theme.secondaryLabel, markerColor: theme.secondaryLabel },
+    list: {
+      ...body,
+      ...block,
+      bulletColor: theme.secondaryLabel,
+      markerColor: theme.secondaryLabel,
+      gapWidth: space.control,
+      marginLeft: space.gutter,
+      itemSpacing: space.control,
+    },
     blockquote: {
       ...body,
+      ...block,
+      gapWidth: space.slot,
       color: theme.secondaryLabel,
       borderColor: theme.divider,
       backgroundColor: "transparent",
@@ -89,6 +104,7 @@ export function markdownStyle(
       borderWidth: 0,
       borderRadius: radii.code,
       padding: space.slot,
+      ...block,
       syntaxColors: {
         keyword: scopes.purple.contentSecondary,
         string: scopes.green.contentSecondary,
@@ -112,15 +128,19 @@ export function markdownStyle(
       color: theme.label,
       backgroundColor: theme.translucentCard,
       padding: space.control,
+      ...block,
     },
     inlineMath: { color: theme.label },
     highlight: { backgroundColor: theme.translucentCard },
-    thematicBreak: { color: theme.divider },
+    thematicBreak: { color: theme.divider, marginTop: space.control, marginBottom: space.turn },
     table: {
       ...typeScale.content,
       ...prose,
       fontWeight: String(typeScale.content.fontWeight),
       color: theme.label,
+      ...block,
+      cellPaddingHorizontal: space.slot,
+      cellPaddingVertical: space.control,
       borderColor: theme.divider,
       borderRadius: radii.code,
       headerBackgroundColor: theme.opaqueCard,

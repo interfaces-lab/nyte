@@ -179,14 +179,20 @@ export function StraightenDial(input: {
     input.onChange(rubber(next));
   };
 
-  const up = (event: PointerEvent<HTMLDivElement>): void => {
+  const release = (event: PointerEvent<HTMLDivElement>) => {
     const drag = gesture.current;
 
-    if (drag === null || drag.pointer !== event.pointerId) return;
+    if (drag === null || drag.pointer !== event.pointerId) return undefined;
     gesture.current = null;
     setDragging(false);
 
-    if (!drag.picked) return;
+    return drag.picked ? drag : undefined;
+  };
+
+  const up = (event: PointerEvent<HTMLDivElement>): void => {
+    const drag = release(event);
+
+    if (drag === undefined) return;
 
     const resting = rubber(drag.last);
     const first = drag.samples.find((sample) => event.timeStamp - sample.time < 90);
@@ -196,26 +202,19 @@ export function StraightenDial(input: {
         ? 0
         : (drag.last - first.angle) / (event.timeStamp - first.time);
 
-    if (Math.abs(velocity) < 0.02) {
-      if (resting !== clamp(resting, -MAX_ANGLE, MAX_ANGLE)) {
-        settleTo(resting, clamp(resting, -MAX_ANGLE, MAX_ANGLE), 380);
-      } else end();
+    const clamped = clamp(resting, -MAX_ANGLE, MAX_ANGLE);
 
-      return;
-    }
-
-    const thrown = clamp(resting + velocity * THROW_MS, -MAX_ANGLE, MAX_ANGLE);
-    settleTo(resting, Math.abs(thrown) < SNAP ? 0 : Math.round(thrown * 10) / 10, 650);
+    if (Math.abs(velocity) >= 0.02) {
+      const thrown = clamp(resting + velocity * THROW_MS, -MAX_ANGLE, MAX_ANGLE);
+      settleTo(resting, Math.abs(thrown) < SNAP ? 0 : tenths(thrown), 650);
+    } else if (resting !== clamped) settleTo(resting, clamped, 380);
+    else end();
   };
 
   const cancel = (event: PointerEvent<HTMLDivElement>): void => {
-    const drag = gesture.current;
+    const drag = release(event);
 
-    if (drag === null || drag.pointer !== event.pointerId) return;
-    gesture.current = null;
-    setDragging(false);
-
-    if (!drag.picked) return;
+    if (drag === undefined) return;
     input.onChange(drag.angle);
     end();
   };
@@ -238,7 +237,7 @@ export function StraightenDial(input: {
     if (next === undefined) return;
     event.preventDefault();
     begin();
-    input.onChange(clamp(Math.round(next * 10) / 10, -MAX_ANGLE, MAX_ANGLE));
+    input.onChange(clamp(tenths(next), -MAX_ANGLE, MAX_ANGLE));
     end();
   };
 
@@ -254,8 +253,8 @@ export function StraightenDial(input: {
         aria-label="Straighten"
         aria-valuemin={-MAX_ANGLE}
         aria-valuemax={MAX_ANGLE}
-        aria-valuenow={Math.round(input.angle * 10) / 10}
-        aria-valuetext={`${(Math.round(input.angle * 10) / 10).toFixed(1)} degrees`}
+        aria-valuenow={tenths(input.angle)}
+        aria-valuetext={`${tenths(input.angle).toFixed(1)} degrees`}
         data-dragging={dragging ? "" : undefined}
         {...props(styles.ruler, focus.ring)}
         onPointerDown={down}
@@ -319,8 +318,10 @@ function rubber(angle: number): number {
   return limit + (angle - limit) / 3;
 }
 
-function formatAngle(angle: number): string {
-  const tenths = Math.round(angle * 10) / 10;
+function tenths(angle: number): number {
+  return Math.round(angle * 10) / 10;
+}
 
-  return `${tenths < 0 ? "\u2212" : ""}${Math.abs(tenths).toFixed(1)}°`;
+function formatAngle(angle: number): string {
+  return `${tenths(angle) < 0 ? "\u2212" : ""}${Math.abs(tenths(angle)).toFixed(1)}°`;
 }

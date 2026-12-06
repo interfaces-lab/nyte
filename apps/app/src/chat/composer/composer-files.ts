@@ -2,7 +2,6 @@ import { nyte } from "../../contract/nyte.ts";
 import type { ComposerEditorHandle } from "./composer-editor.tsx";
 import { mentionFileAt } from "../../data/files.ts";
 import type { ComposerFile } from "../../references/composer-file-drop.ts";
-import type { MessageReference } from "../../references/message-references.ts";
 import type { ComposerImageAttachment } from "../../panes/session-view-state.ts";
 
 const INLINE_IMAGE_TYPE_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
@@ -15,11 +14,6 @@ const INLINE_IMAGE_TYPE_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
 ]);
 
 const INLINE_IMAGE_TYPES: ReadonlySet<string> = new Set(INLINE_IMAGE_TYPE_BY_EXTENSION.values());
-
-type ComposerFileIntake =
-  | { readonly kind: "image"; readonly file: File; readonly mimeType: string }
-  | { readonly kind: "reference"; readonly reference: MessageReference }
-  | { readonly kind: "unreachable"; readonly name: string };
 
 function inlineImageType(file: File): string | undefined {
   const type = file.type.toLowerCase();
@@ -35,69 +29,16 @@ function inlineImageType(file: File): string | undefined {
   return INLINE_IMAGE_TYPE_BY_EXTENSION.get(file.name.slice(dot + 1).toLowerCase());
 }
 
-function classifyComposerFile(entry: ComposerFile): ComposerFileIntake {
-  const file = entry.file;
-  const mimeType = entry.kind === "file" ? inlineImageType(file) : undefined;
-
-  if (mimeType !== undefined) return { kind: "image", file, mimeType };
-  const path = nyte.host.pathForFile(file);
-
-  if (path === "") return { kind: "unreachable", name: file.name };
-
+export function imageAttachment(
+  name: string,
+  mimeType: string,
+  bytes: Uint8Array,
+): ComposerImageAttachment {
   return {
-    kind: "reference",
-    reference: { kind: "file", file: mentionFileAt(path, entry.kind) },
+    id: crypto.randomUUID(),
+    name,
+    content: { type: "image", data: bytes.toBase64(), mimeType },
   };
-}
-
-function readImageAttachment(args: {
-  readonly file: File;
-  readonly mimeType: string;
-}): Promise<ComposerImageAttachment> {
-  const { file, mimeType } = args;
-
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.addEventListener(
-      "load",
-      () => {
-        const result = reader.result;
-
-        if (result === null || result instanceof ArrayBuffer) {
-          reject(new Error(`Could not read ${file.name}`));
-
-          return;
-        }
-
-        const [header = "", ...payload] = result.split(";base64,");
-
-        if (!header.startsWith("data:") || payload.length === 0) {
-          reject(new Error(`Could not encode ${file.name}`));
-
-          return;
-        }
-
-        const data = payload.join(";base64,");
-        resolve({
-          id: crypto.randomUUID(),
-          name: file.name,
-          content: { type: "image", data, mimeType },
-        });
-      },
-      { once: true },
-    );
-    reader.addEventListener("error", () => reject(new Error(`Could not read ${file.name}`)), {
-      once: true,
-    });
-    reader.addEventListener(
-      "abort",
-      () => reject(new Error(`Reading ${file.name} was cancelled`)),
-      {
-        once: true,
-      },
-    );
-    reader.readAsDataURL(file);
-  });
 }
 
 export async function attachComposerFiles(args: {
@@ -107,20 +48,31 @@ export async function attachComposerFiles(args: {
   readonly attachments: readonly ComposerImageAttachment[];
   readonly error: string | undefined;
 }> {
-  const intake = args.files.map(classifyComposerFile);
+  const images: { readonly file: File; readonly mimeType: string }[] = [];
+  const unreachable: string[] = [];
 
-  for (const item of intake) {
-    if (item.kind === "reference") args.editor?.insertReference(item.reference);
+  for (const { kind, file } of args.files) {
+    const mimeType = kind === "file" ? inlineImageType(file) : undefined;
+
+    if (mimeType !== undefined) {
+      images.push({ file, mimeType });
+      continue;
+    }
+    const path = nyte.host.pathForFile(file);
+
+    if (path === "") unreachable.push(file.name);
+    else args.editor?.insertReference({ kind: "file", file: mentionFileAt(path, kind) });
   }
 
-  const images = intake.flatMap((item) => (item.kind === "image" ? [item] : []));
-  const results = await Promise.allSettled(images.map(readImageAttachment));
+  const results = await Promise.allSettled(
+    images.map(async ({ file, mimeType }) =>
+      imageAttachment(file.name, mimeType, new Uint8Array(await file.arrayBuffer())),
+    ),
+  );
 
   const attachments = results.flatMap((result) =>
     result.status === "fulfilled" ? [result.value] : [],
   );
-
-  const unreachable = intake.flatMap((item) => (item.kind === "unreachable" ? [item.name] : []));
 
   const error =
     attachments.length !== images.length

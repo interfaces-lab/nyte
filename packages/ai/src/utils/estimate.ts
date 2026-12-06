@@ -6,10 +6,10 @@ import type {
   Tool,
   ToolCall,
   ToolReference,
-  TranscriptContext,
   Usage,
-} from "@nyte-ai/schema/model";
-import { getSystemMessageText } from "@nyte-ai/schema/model";
+} from "../messages.ts";
+import { getSystemMessageText } from "./text.ts";
+import type { TranscriptContext } from "./transcript.ts";
 
 export interface ContextUsageEstimate {
   tokens: number;

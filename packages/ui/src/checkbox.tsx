@@ -1,17 +1,15 @@
 import { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox";
-import { Field } from "@base-ui/react/field";
 import { create, props } from "@stylexjs/stylex";
-import { useId } from "react";
 import type { ComponentProps, ReactElement } from "react";
 
 import { focus } from "./styles/a11y.stylex.ts";
-import { checkbox, media, radius, row, space, target } from "./styles/schema.stylex.ts";
-import { selectionWithin } from "./selection.ts";
+import { checkbox, media, radius, target } from "./styles/schema.stylex.ts";
+import { ControlField } from "./control-field.tsx";
+import type { ControlFieldProps } from "./control-field.tsx";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { intent } from "./surface-theme.ts";
-import { text } from "./styles/text.stylex.ts";
 import { appearance, role } from "./styles/vars.stylex.ts";
 import { Icon } from "./icon.tsx";
 
@@ -24,17 +22,6 @@ const styles = create({
     width: `max(${target.min}, var(--_checkbox-size))`,
     height: `max(${target.min}, var(--_checkbox-size))`,
   },
-  field: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.s2,
-    width: "100%",
-    minHeight: row.heightMd,
-    color: role.contentPrimary,
-    cursor: appearance.cursorInteractive,
-  },
-  copy: { display: "flex", flexDirection: "column", gap: space.s0_5, minWidth: 0 },
-  description: { color: role.contentSecondary },
   box: {
     position: "relative",
     width: "var(--_checkbox-size)",
@@ -156,50 +143,10 @@ export function CheckboxField({
   ComponentProps<typeof Checkbox>,
   "aria-label" | "aria-labelledby" | "nativeButton" | "className" | "style" | "xstyle"
 > &
-  Pick<
-    StyledProps<Field.Root.Props, Restyle<"CheckboxField">>,
-    "className" | "style" | "xstyle"
-  > & {
-    readonly label: string;
-    readonly description?: string;
-  }): ReactElement {
-  const generatedId = useId();
-  const controlId = id ?? generatedId;
-  const labelId = `${controlId}-label`;
-
+  ControlFieldProps<Restyle<"CheckboxField">>): ReactElement {
   return (
-    <Field.Root
-      {...mergeStyleProps(props(text.base, styles.field, xstyle), className, style)}
-      render={
-        <label
-          htmlFor={controlId}
-          onClickCapture={(event) => {
-            const { target, currentTarget } = event;
-
-            if (
-              target instanceof Element &&
-              (target === currentTarget.control || target.closest('[role="checkbox"]'))
-            ) {
-              return;
-            }
-
-            if (event.shiftKey || selectionWithin(currentTarget)) {
-              event.preventDefault();
-              event.stopPropagation();
-            }
-          }}
-        />
-      }
-    >
-      <Checkbox {...rest} id={controlId} aria-labelledby={labelId} />
-      <span {...props(styles.copy)}>
-        <span id={labelId}>{label}</span>
-        {description !== undefined && (
-          <Field.Description render={<span />} {...props(text.sm, styles.description)}>
-            {description}
-          </Field.Description>
-        )}
-      </span>
-    </Field.Root>
+    <ControlField kind="checkbox" field={{ label, description, id, xstyle, className, style }}>
+      {(control) => <Checkbox {...rest} {...control} />}
+    </ControlField>
   );
 }

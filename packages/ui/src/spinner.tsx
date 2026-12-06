@@ -47,13 +47,15 @@ const styles = create({
   earthshine: { opacity: 0.22 },
 });
 
-export interface SpinnerProps {
+export function Spinner({
+  className,
+  style,
+  xstyle,
+}: {
   readonly className?: string;
   readonly style?: CSSProperties;
   readonly xstyle?: Restyle<"Spinner">;
-}
-
-export function Spinner({ className, style, xstyle }: SpinnerProps = {}): ReactElement {
+}): ReactElement {
   const root = useRef<HTMLSpanElement>(null);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- sets the animation phase before the first frame paints

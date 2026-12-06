@@ -180,9 +180,9 @@ function askedRows(): StoreSource<AskedRows> {
 
       const wanted = (): WantedReads =>
         wantedReads(interest, {
-          all: sessionList("all").value,
-          roots: sessionList("roots").value,
-          pinned: sessionList("pinned").value,
+          all: lists.all.value,
+          roots: lists.roots.value,
+          pinned: lists.pinned.value,
           children: [...interest.parents.keys()].map((parent) => childList(parent).value),
         });
 
@@ -219,11 +219,7 @@ function askedRows(): StoreSource<AskedRows> {
 
       interest.changed.add(sync);
 
-      const leave = [
-        sessionList("all").subscribeByFrame(relist),
-        sessionList("roots").subscribeByFrame(relist),
-        sessionList("pinned").subscribeByFrame(relist),
-      ];
+      const leave = Object.values(lists).map((list) => list.subscribeByFrame(relist));
 
       sync();
 

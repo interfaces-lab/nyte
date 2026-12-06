@@ -1,11 +1,12 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { readFile } from "node:fs/promises";
 import { serial } from "@nyte-ai/schema/serial";
 import { Type } from "typebox";
 import { Compile } from "typebox/compile";
 import type { BrowserHistoryEntry } from "@nyte-ai/app/contract/bridge.ts";
+import { ownerPath } from "../../shared/browser-agent.ts";
 import type { BrowserOwner } from "../../shared/browser-agent.ts";
 import { retainDiagnostic } from "../../shared/errors.ts";
+import { writeAtomically } from "../write-atomically.ts";
 
 export const HISTORY_LIMIT = 200;
 
@@ -39,20 +40,9 @@ type Writer = (path: string, contents: string) => Promise<void>;
 
 type Listener = (owner: string | null, entries: readonly BrowserHistoryEntry[]) => void;
 
-function ownerKey(owner: BrowserOwner): string | null {
-  return owner.kind === "home" ? null : owner.path;
-}
-
 function assign(history: History, key: string | null, entries: readonly BrowserHistoryEntry[]) {
   if (entries.length === 0) history.delete(key);
   else history.set(key, entries);
-}
-
-async function writeAtomically(path: string, contents: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  const temporary = `${path}.tmp`;
-  await writeFile(temporary, contents, { mode: 0o600 });
-  await rename(temporary, path);
 }
 
 export class BrowserHistoryStore {
@@ -77,7 +67,7 @@ export class BrowserHistoryStore {
   }
 
   async entries(owner: BrowserOwner): Promise<readonly BrowserHistoryEntry[]> {
-    return (await this.read()).get(ownerKey(owner)) ?? [];
+    return (await this.read()).get(ownerPath(owner)) ?? [];
   }
 
   record(
@@ -141,7 +131,7 @@ export class BrowserHistoryStore {
   private change(owner: BrowserOwner, change: Change): Promise<void> {
     return this.writes.run(async () => {
       const history = await this.read();
-      const key = ownerKey(owner);
+      const key = ownerPath(owner);
       const next = change(history.get(key) ?? []);
 
       if (next === undefined) return;
@@ -155,7 +145,7 @@ export class BrowserHistoryStore {
   private commit(owner: BrowserOwner, change: Change): Promise<void> {
     return this.writes.run(async () => {
       const history = await this.read();
-      const key = ownerKey(owner);
+      const key = ownerPath(owner);
       const next = change(history.get(key) ?? []);
 
       if (next === undefined) return;

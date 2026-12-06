@@ -33,7 +33,7 @@ export function Markdown({
 
   return (
     <View
-      style={{ width: "100%", minHeight: typeScale.body.lineHeight }}
+      style={{ width: "100%", minHeight: typeScale.reading.lineHeight }}
       onLayout={(event) => setMeasuredWidth(Math.max(0, event.nativeEvent.layout.width))}
     >
       {measuredWidth > 0 ? (

@@ -1,6 +1,6 @@
 import { create, props } from "@stylexjs/stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import type { JobView, PartId, SessionId, ToolClass } from "@nyte-ai/sdk";
+import type { PartId, SessionId, ToolClass } from "@nyte-ai/sdk";
 import { condensedCommand, formatDuration, toolVerbs } from "@nyte-ai/plugin/client/presentation";
 import type { ToolMessage } from "@nyte-ai/plugin/client/presentation";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
@@ -8,6 +8,7 @@ import { Button } from "@nyte-ai/ui/button";
 import type { ButtonSize } from "@nyte-ai/ui/button";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Icon } from "@nyte-ai/ui/icon";
+import type { IconName } from "@nyte-ai/ui/icon";
 import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { toast } from "@nyte-ai/ui/toast";
@@ -23,11 +24,13 @@ import { useTask } from "../../chats/index.ts";
 import { openJobOutput } from "./job-output.ts";
 import { moveToBackground } from "./shell-background.ts";
 import { terminalText } from "./terminal-text.ts";
+import { toolCardStyles } from "./tool-card.tsx";
 import { ToolOutcome, toolLineStyles } from "./tool-line.tsx";
 import { useTranscriptScope } from "../transcript/transcript.tsx";
 import { useWholeToolState } from "./whole-tool-state.ts";
 import { toolFacts } from "./tool-facts.ts";
 import { useCopyConfirmation } from "../../components/copy-confirmation.ts";
+import { MorphText } from "../../components/morph-text.tsx";
 
 type ShellToolClass = Extract<ToolClass, { readonly kind: "shell" }>;
 
@@ -104,17 +107,6 @@ const styles = create({
     userSelect: "text",
   },
   card: {
-    position: "relative",
-    display: "flex",
-    flexDirection: "column",
-    minWidth: 0,
-    marginBlock: space.s0_5,
-    overflow: "clip",
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: role.strokeQuaternary,
-    borderRadius: radius.control,
-    backgroundColor: role.bgBase,
     "--_icon-default": {
       default: "inline-flex",
       ":hover": { [media.hover]: "none" },
@@ -164,11 +156,6 @@ const styles = create({
       default: motion.durationNormal,
       "@media (prefers-reduced-motion: reduce)": "0s",
     },
-  },
-  cardBody: {
-    borderTopWidth: 1,
-    borderTopStyle: "solid",
-    borderTopColor: role.strokeQuaternary,
   },
   preview: {
     display: "flex",
@@ -256,10 +243,6 @@ function outputTail(text: string) {
   return { text: text.slice(-PREVIEW_CHARS), clipped: text.length > PREVIEW_CHARS };
 }
 
-function Facts({ durationMs }: { readonly durationMs: number }): ReactElement {
-  return <span {...props(styles.facts)}>{formatDuration(durationMs)}</span>;
-}
-
 function CommandCode({
   tokens,
   withMenu,
@@ -292,26 +275,52 @@ function CommandCode({
   );
 }
 
-function CopyCommand({ command }: { readonly command: string }): ReactElement {
-  const confirmation = useCopyConfirmation();
-  const copied = confirmation.copied;
-
+function ShellAction({
+  label,
+  tip = label,
+  icon,
+  size,
+  loading,
+  onClick,
+}: {
+  readonly label: string;
+  readonly tip?: string;
+  readonly icon: IconName;
+  readonly size: ButtonSize;
+  readonly loading?: boolean;
+  readonly onClick: () => void;
+}): ReactElement {
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <Button
             variant="ghost"
-            size="xs"
+            size={size}
             iconOnly
-            icon={copied ? "checkmark" : "copy"}
-            aria-label="Copy command"
-            onClick={() => confirmation.copy(command)}
+            icon={icon}
+            aria-label={label}
+            loading={loading}
+            onClick={onClick}
           />
         }
       />
-      <TooltipContent>{copied ? "Copied" : "Copy command"}</TooltipContent>
+      <TooltipContent>{tip}</TooltipContent>
     </Tooltip>
+  );
+}
+
+function CopyCommand({ command }: { readonly command: string }): ReactElement {
+  const { copied, copy } = useCopyConfirmation();
+
+  return (
+    <ShellAction
+      label="Copy command"
+      tip={copied ? "Copied" : "Copy command"}
+      icon={copied ? "checkmark" : "copy"}
+      size="xs"
+      onClick={() => copy(command)}
+    />
   );
 }
 
@@ -335,50 +344,13 @@ function MoveToBackground({
   });
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size={size}
-            iconOnly
-            icon="minimize"
-            aria-label="Move to background"
-            loading={move.isPending || move.isSuccess}
-            onClick={() => move.mutate()}
-          />
-        }
-      />
-      <TooltipContent>Move to background</TooltipContent>
-    </Tooltip>
-  );
-}
-
-function OpenJobOutput({
-  sessionId,
-  job,
-  size,
-}: {
-  readonly sessionId: SessionId;
-  readonly job: JobView;
-  readonly size: ButtonSize;
-}): ReactElement {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size={size}
-            iconOnly
-            icon="console"
-            aria-label="Open in terminal"
-            onClick={() => openJobOutput(sessionId, job)}
-          />
-        }
-      />
-      <TooltipContent>Open in terminal</TooltipContent>
-    </Tooltip>
+    <ShellAction
+      label="Move to background"
+      icon="minimize"
+      size={size}
+      loading={move.isPending || move.isSuccess}
+      onClick={() => move.mutate()}
+    />
   );
 }
 
@@ -440,7 +412,7 @@ function OutputPreview({ output }: { readonly output: string }): ReactElement {
       ref={rootRef}
       variant="plain"
       aria-label="Show full command output"
-      xstyle={[styles.cardBody, styles.preview, focus.ringInset]}
+      xstyle={[toolCardStyles.framedBody, styles.preview, focus.ringInset]}
     >
       <span ref={textRef} {...props(styles.output, styles.previewText)}>
         {tail.text}
@@ -462,9 +434,11 @@ export function ShellCallView({
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const state = useWholeToolState(message, open);
-  const facts = toolFacts(message, state, toolVerbs(toolClass), "shell");
-  const status = facts.status;
-  const running = facts.running;
+  const { status, running, durationMs, ...facts } = toolFacts(message, {
+    state,
+    verbs: toolVerbs(toolClass),
+    output: "progress-while-running",
+  });
   const sessionId = useTranscriptScope()?.sessionId;
   const task = useTask(sessionId, { kind: "job", call: state.call });
   const job = task?.kind === "job" ? task.job : undefined;
@@ -474,7 +448,6 @@ export function ShellCallView({
 
   const opens = sessionId !== undefined && job !== undefined && job !== null;
 
-  const durationMs = facts.durationMs;
   const output = terminalText(facts.output).trim();
   const tokens = shellTokens(toolClass.command);
   const description = toolClass.description?.trim() ?? "";
@@ -493,13 +466,33 @@ export function ShellCallView({
     <>
       <CommandCode tokens={tokens} withMenu={withMenu} />
       {output !== "" && <pre {...props(styles.output)}>{output}</pre>}
-      {durationMs !== undefined && <Facts durationMs={durationMs} />}
+      {durationMs !== undefined && (
+        <span {...props(styles.facts)}>{formatDuration(durationMs)}</span>
+      )}
+    </>
+  );
+
+  const actions = (size: ButtonSize): ReactNode => (
+    <>
+      {movable && <MoveToBackground sessionId={sessionId} part={message.part} size={size} />}
+      {opens && (
+        <ShellAction
+          label="Open in terminal"
+          icon="console"
+          size={size}
+          onClick={() => openJobOutput(sessionId, job)}
+        />
+      )}
     </>
   );
 
   if (density === "detailed") {
     return (
-      <Collapsible.Root open={open} onOpenChange={setOpen} xstyle={styles.card}>
+      <Collapsible.Root
+        open={open}
+        onOpenChange={setOpen}
+        xstyle={[toolCardStyles.card, toolCardStyles.framed, styles.card]}
+      >
         <div {...props(styles.headerRow)}>
           <Collapsible.Trigger
             variant="plain"
@@ -523,13 +516,17 @@ export function ShellCallView({
             <ToolOutcome status={status} />
           </Collapsible.Trigger>
           <span {...props(styles.headerActions)}>
-            {movable && <MoveToBackground sessionId={sessionId} part={message.part} size="xs" />}
-            {opens && <OpenJobOutput sessionId={sessionId} job={job} size="xs" />}
+            {actions("xs")}
             <CopyCommand command={toolClass.command} />
           </span>
         </div>
         {open ? (
-          <div data-tool-body role="region" aria-label="Command output" {...props(styles.cardBody)}>
+          <div
+            data-tool-body
+            role="region"
+            aria-label="Command output"
+            {...props(toolCardStyles.framedBody)}
+          >
             <FollowScroll follow={follow} height="card">
               {body(false)}
             </FollowScroll>
@@ -553,7 +550,9 @@ export function ShellCallView({
       ]}
     >
       {verb !== undefined && (
-        <span {...props(toolLineStyles.action, running && activityStyles.shimmer)}>{verb}</span>
+        <span {...props(toolLineStyles.action, running && activityStyles.shimmer)}>
+          <MorphText text={verb} />
+        </span>
       )}
       <span {...props(toolLineStyles.details)}>{label}</span>
       <ToolOutcome status={status} />
@@ -562,12 +561,11 @@ export function ShellCallView({
   );
 
   return (
-    <Collapsible.Root open={open} onOpenChange={setOpen} xstyle={toolLineStyles.root}>
+    <Collapsible.Root open={open} onOpenChange={setOpen} xstyle={toolCardStyles.stack}>
       {movable || opens ? (
         <div {...props(styles.lineRow)}>
           {line}
-          {movable && <MoveToBackground sessionId={sessionId} part={message.part} size="2xs" />}
-          {opens && <OpenJobOutput sessionId={sessionId} job={job} size="2xs" />}
+          {actions("2xs")}
         </div>
       ) : (
         line

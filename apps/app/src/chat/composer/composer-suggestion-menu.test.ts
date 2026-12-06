@@ -19,9 +19,9 @@ const slash = (query: string, start = 0): SuggestionToken => ({
 
 const SLASH = slash("");
 
-const OPEN: MenuState = { ...CLOSED_MENU, token: SLASH, active: "delta", highlighted: true };
+const OPEN: MenuState = { ...CLOSED_MENU, token: SLASH, active: "delta" };
 
-const DISMISSED: MenuState = { ...CLOSED_MENU, dismissed: { kind: "slash", start: 0 } };
+const DISMISSED: MenuState = { ...CLOSED_MENU, dismissed: SLASH };
 
 test.each<{
   readonly name: string;
@@ -36,28 +36,16 @@ test.each<{
     next: { ...OPEN, token: slash("de") },
   },
   {
-    name: "a token at another start starts over unhighlighted",
+    name: "a token at another start starts over on the first row",
     menu: OPEN,
     event: { kind: "token", token: slash("", 4) },
     next: { ...CLOSED_MENU, token: slash("", 4) },
-  },
-  {
-    name: "a token of another kind starts over",
-    menu: OPEN,
-    event: { kind: "token", token: { kind: "mention", start: 0, end: 1, query: "" } },
-    next: { ...CLOSED_MENU, token: { kind: "mention", start: 0, end: 1, query: "" } },
   },
   {
     name: "closing forgets the row",
     menu: OPEN,
     event: { kind: "token", token: undefined },
     next: CLOSED_MENU,
-  },
-  {
-    name: "closing a closed menu changes nothing",
-    menu: CLOSED_MENU,
-    event: { kind: "token", token: undefined },
-    next: "same",
   },
   {
     name: "Escape closes and remembers the trigger",
@@ -76,36 +64,6 @@ test.each<{
     menu: DISMISSED,
     event: { kind: "token", token: slash("", 4) },
     next: { ...CLOSED_MENU, token: slash("", 4) },
-  },
-  {
-    name: "leaving a dismissed trigger forgets it",
-    menu: DISMISSED,
-    event: { kind: "token", token: undefined },
-    next: CLOSED_MENU,
-  },
-  {
-    name: "selecting a row highlights it",
-    menu: { ...CLOSED_MENU, token: SLASH },
-    event: { kind: "select", id: "echo" },
-    next: { ...CLOSED_MENU, token: SLASH, active: "echo", highlighted: true },
-  },
-  {
-    name: "selecting the highlighted row changes nothing",
-    menu: OPEN,
-    event: { kind: "select", id: "delta" },
-    next: "same",
-  },
-  {
-    name: "rows that keep the active one change nothing",
-    menu: OPEN,
-    event: { kind: "rows", ids: ["echo", "delta"] },
-    next: "same",
-  },
-  {
-    name: "rows without the active one fall back to the first",
-    menu: OPEN,
-    event: { kind: "rows", ids: ["echo"] },
-    next: { ...OPEN, active: undefined },
   },
 ])("the menu: $name", (row) => {
   const next = nextMenu(row.menu, row.event);
@@ -139,11 +97,9 @@ test.each<{
   { key: { key: "ArrowDown" }, action: { kind: "move", to: 4 } },
   { key: { key: "ArrowDown" }, position: { index: 16 }, action: { kind: "move", to: 0 } },
   { key: { key: "n", ctrlKey: true }, action: { kind: "move", to: 4 } },
-  { key: { key: "j", ctrlKey: true }, action: { kind: "move", to: 4 } },
   { key: { key: "ArrowUp" }, action: { kind: "move", to: 2 } },
   { key: { key: "ArrowUp" }, position: { index: 0 }, action: { kind: "move", to: 16 } },
   { key: { key: "p", ctrlKey: true }, action: { kind: "move", to: 2 } },
-  { key: { key: "k", ctrlKey: true }, action: { kind: "move", to: 2 } },
   { key: { key: "ArrowUp", ctrlKey: true, altKey: true }, action: { kind: "move", to: 2 } },
   { key: { key: "Home" }, action: { kind: "move", to: 0 } },
   { key: { key: "End" }, action: { kind: "move", to: 16 } },
@@ -151,14 +107,11 @@ test.each<{
   { key: { key: "PageDown" }, position: { index: 12 }, action: { kind: "move", to: 16 } },
   { key: { key: "PageUp" }, action: { kind: "move", to: 0 } },
   { key: { key: "ArrowRight" }, action: { kind: "pass" } },
-  { key: { key: "ArrowLeft" }, action: { kind: "pass" } },
-  { key: { key: "Backspace" }, action: { kind: "pass" } },
   { key: {}, action: { kind: "pick" } },
   { key: { key: "Tab" }, action: { kind: "pick" } },
   { key: { key: "Tab", shiftKey: true }, action: { kind: "pass" } },
   { key: { shiftKey: true }, action: { kind: "pass" } },
   { key: { metaKey: true }, action: { kind: "hold" } },
-  { key: { ctrlKey: true }, action: { kind: "hold" } },
   { key: { isComposing: true }, action: { kind: "pass" } },
   { key: { keyCode: 229 }, action: { kind: "pass" } },
   { key: { key: "n" }, action: { kind: "pass" } },

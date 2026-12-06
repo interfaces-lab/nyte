@@ -1,7 +1,7 @@
-import { MODEL_THINKING_LEVELS } from "@nyte-ai/schema/model";
+import { MODEL_THINKING_LEVELS } from "./model.ts";
 import type { Api, Model, ModelCostRates, ModelThinkingLevel, Usage } from "./types.ts";
 
-export function hasApi<TApi extends Api>(model: Model<Api>, api: TApi): model is Model<TApi> {
+export function hasApi<TApi extends Api>(model: Model, api: TApi): model is Model<TApi> {
   return model.api === api;
 }
 

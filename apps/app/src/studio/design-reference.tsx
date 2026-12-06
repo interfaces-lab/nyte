@@ -1,22 +1,17 @@
 import type { ReactElement } from "react";
 import { Button } from "@nyte-ai/ui/button";
-import { currentLights, useLights } from "../light/light.ts";
+import { currentLights } from "../light/light.ts";
 import { ADD_TO_CHAT_LABEL, addToChat } from "../references/add-to-chat.ts";
 import { parseDesign } from "./design-source.ts";
 import type { DesignStore } from "./designs.ts";
 
-export function AddDesignToChat(input: { readonly store: DesignStore }): ReactElement | null {
-  const store = input.store;
-  const selected = useLights((lights) => store.lights(lights).you?.subject.kind === "span");
-
-  if (!selected) return null;
-
+export function AddDesignToChat(input: { readonly store: DesignStore }): ReactElement {
   return (
     <Button
       variant="ghost"
       size="sm"
       icon="paperclip"
-      onClick={() => void addSelectionToChat(store)}
+      onClick={() => void addSelectionToChat(input.store)}
     >
       {ADD_TO_CHAT_LABEL}
     </Button>

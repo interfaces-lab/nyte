@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"slices"
@@ -30,42 +31,69 @@ func apiCommand(e *env) *cobra.Command {
 	return group("api", "Call the running server's API directly",
 		list,
 		&cobra.Command{
-			Use:     "describe <METHOD>",
-			Short:   "Print one method's description and its params and result schemas",
-			Args:    exactlyOne,
+			Use:   "describe <METHOD>",
+			Short: "Print one method's description, its params and result schemas, and the types they name",
+			Args: func(cmd *cobra.Command, args []string) error {
+				if len(args) == 1 {
+					return nil
+				}
+
+				return usage(cmd.CommandPath()+" takes one method name", append(strings.Fields(cmd.CommandPath()), "--help")...)
+			},
 			Example: "  See what chats.send takes:\n    nyte api describe chats.send",
 			RunE:    func(_ *cobra.Command, args []string) error { return e.apiDescribe(args[0]) },
 		},
 		&cobra.Command{
-			Use:     "call <METHOD> [<JSON> | -]",
-			Short:   "Call a method as the owner and print its result",
-			Long:    "A method that sends events, such as chats.watch, prints each event as one JSON document and keeps going until you press Ctrl+C.",
-			Args:    oneOrTwo,
-			Example: "  Read a chat:\n    nyte api call chats.get '{\"chat\":\"<CHAT_ID>\"}'\n\n  Read the params from stdin:\n    nyte api call chats.send - < params.json\n\n  Follow a chat:\n    nyte api call chats.watch '{\"chat\":\"<CHAT_ID>\"}'",
+			Use:   "call <METHOD> [<JSON> | -]",
+			Short: "Call a method as the owner and print its result",
+			Long:  "A method that sends events, such as chats.watch, prints each event as one JSON document and keeps going until you press Ctrl+C.",
+			Args: func(cmd *cobra.Command, args []string) error {
+				if len(args) == 1 || len(args) == 2 {
+					return nil
+				}
+
+				return usage(cmd.CommandPath()+" takes a method name and optional JSON params", append(strings.Fields(cmd.CommandPath()), "--help")...)
+			},
+			Example: "  Read a chat:\n    nyte api call chats.read '{\"chat\":\"<CHAT_ID>\"}'\n\n  Read the params from stdin:\n    nyte api call chats.send - < params.json\n\n  Follow a chat:\n    nyte api call chats.watch '{\"chat\":\"<CHAT_ID>\"}'",
 			RunE:    func(_ *cobra.Command, args []string) error { return e.apiCall(args) },
 		},
 	)
 }
 
 func (e *env) apiList() error {
-	dir, err := serverDir(e.home)
+	p, err := e.paths()
 	if err != nil {
 		return err
 	}
 
-	found, err := fetchManifest(context.Background(), dir)
-	if err != nil {
+	// The manifest is a JSON Schema whose properties are the methods.
+	var found struct {
+		Methods map[string]struct {
+			Callers     []string `json:"callers"`
+			Description string   `json:"description"`
+		} `json:"properties"`
+	}
+
+	if err := fetchHelp(context.Background(), p, "", &found); err != nil {
 		return err
 	}
+
+	names := slices.Sorted(maps.Keys(found.Methods))
 
 	if e.json {
-		listed := make([]map[string]any, len(found.Methods))
-
-		for i, method := range found.Methods {
-			listed[i] = map[string]any{"name": method.Name, "callers": method.Callers, "description": method.Description}
+		type listed struct {
+			Name        string   `json:"name"`
+			Callers     []string `json:"callers"`
+			Description string   `json:"description"`
 		}
 
-		return e.printJSON(listed)
+		methods := make([]listed, len(names))
+
+		for i, name := range names {
+			methods[i] = listed{name, found.Methods[name].Callers, found.Methods[name].Description}
+		}
+
+		return e.printJSON(methods)
 	}
 
 	if !isTerminal(e.stdout) {
@@ -73,8 +101,8 @@ func (e *env) apiList() error {
 			return err
 		}
 
-		for _, method := range found.Methods {
-			if _, err := fmt.Fprintln(e.stdout, method.Name+"\t"+strings.Join(method.Callers, ", ")+"\t"+method.Description); err != nil {
+		for _, name := range names {
+			if _, err := fmt.Fprintln(e.stdout, name+"\t"+strings.Join(found.Methods[name].Callers, ", ")+"\t"+found.Methods[name].Description); err != nil {
 				return err
 			}
 		}
@@ -86,26 +114,23 @@ func (e *env) apiList() error {
 
 	_, _ = fmt.Fprintln(table, "  Method\tCallers\tDescription")
 
-	for _, method := range found.Methods {
-		_, _ = fmt.Fprintln(table, "  "+method.Name+"\t"+strings.Join(method.Callers, ", ")+"\t"+method.Description)
+	for _, name := range names {
+		_, _ = fmt.Fprintln(table, "  "+name+"\t"+strings.Join(found.Methods[name].Callers, ", ")+"\t"+found.Methods[name].Description)
 	}
 
 	return table.Flush()
 }
 
 func (e *env) apiDescribe(name string) error {
-	dir, err := serverDir(e.home)
+	p, err := e.paths()
 	if err != nil {
 		return err
 	}
 
-	found, err := fetchManifest(context.Background(), dir)
-	if err != nil {
-		return err
-	}
+	var described jsontext.Value
 
-	at := slices.IndexFunc(found.Methods, func(method described) bool { return method.Name == name })
-	if at < 0 {
+	err = fetchHelp(context.Background(), p, name, &described)
+	if errors.Is(err, errNoSuchMethod) {
 		return &failure{
 			reason:   "not_found",
 			exit:     exitFailed,
@@ -114,7 +139,11 @@ func (e *env) apiDescribe(name string) error {
 		}
 	}
 
-	return e.printJSON(found.Methods[at])
+	if err != nil {
+		return err
+	}
+
+	return e.printJSON(described)
 }
 
 func (e *env) apiCall(args []string) error {
@@ -139,7 +168,7 @@ func (e *env) apiCall(args []string) error {
 		}
 	}
 
-	dir, err := serverDir(e.home)
+	p, err := e.paths()
 	if err != nil {
 		return err
 	}
@@ -147,22 +176,17 @@ func (e *env) apiCall(args []string) error {
 	ctx, release := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer release()
 
-	result, refused, err := call(ctx, dir, method, params, func(event jsontext.Value) error { return e.printJSON(event) })
-
-	switch {
-	case ctx.Err() != nil:
+	result, err := call(ctx, p, method, params, answerWithin, func(event jsontext.Value) error { return e.printJSON(event) })
+	if ctx.Err() != nil {
 		return &failure{reason: "canceled", exit: exitCanceled, headline: "Stopped waiting."}
-	case errors.Is(err, errSilent):
-		return &failure{
-			reason:   "unknown_outcome",
-			exit:     exitFailed,
-			headline: fmt.Sprintf("Couldn't confirm %s finished: the server sent nothing for %d s", method, int(answerWithin.Seconds())),
-			next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
-		}
-	case err != nil:
-		return err
-	case refused != nil:
+	}
+
+	if refused, ok := errors.AsType[*api.Error](err); ok {
 		return refusal(method, refused)
+	}
+
+	if err != nil {
+		return err
 	}
 
 	return e.printJSON(result)
@@ -188,20 +212,4 @@ func refusal(method string, refused *api.Error) *failure {
 	}
 
 	return failed
-}
-
-func exactlyOne(cmd *cobra.Command, args []string) error {
-	if len(args) == 1 {
-		return nil
-	}
-
-	return usage(cmd.CommandPath()+" takes one method name", append(strings.Fields(cmd.CommandPath()), "--help")...)
-}
-
-func oneOrTwo(cmd *cobra.Command, args []string) error {
-	if len(args) == 1 || len(args) == 2 {
-		return nil
-	}
-
-	return usage(cmd.CommandPath()+" takes a method name and optional JSON params", append(strings.Fields(cmd.CommandPath()), "--help")...)
 }

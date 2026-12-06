@@ -2,7 +2,7 @@ import type { KeyInput, Terminal } from "./vt/index.ts";
 import { addsToChat } from "../references/add-to-chat.ts";
 import { nyte } from "../contract/nyte.ts";
 
-export interface InputHost {
+interface InputHost {
   readonly terminal: Terminal;
   readonly element: HTMLElement;
   readonly textarea: HTMLTextAreaElement;

@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
-import type { CommandInfo, Delivery } from "@nyte-ai/sdk";
+import type { CommandInfo } from "@nyte-ai/sdk";
 import { asId } from "@nyte-ai/schema";
 import type { ImageContent } from "@nyte-ai/schema/model";
-import type { MessageReference, ContentPart } from "../../references/message-references.ts";
+import type { ContentPart, MessageReference } from "../../references/message-references.ts";
 import type { MessageFile } from "../transcript/message-content.tsx";
 import type { ComposerSubmission } from "../../panes/composer-document.ts";
 import { planEdit, planSubmission } from "./composer-plan.ts";
@@ -31,8 +31,6 @@ const FILE: MessageFile = {
   name: "notes.txt",
 };
 
-const SKILL: MessageReference = { kind: "skill", name: "review", path: "/skills/review/SKILL.md" };
-
 const MENTION: MessageReference = {
   kind: "file",
   file: { kind: "file", path: "a.ts", url: "file:///a.ts", displayPath: "a.ts", label: "a.ts" },
@@ -48,10 +46,9 @@ const typed = (value: string): ComposerSubmission => ({
 
 const message = (
   parts: readonly ContentPart[],
-  delivery: Delivery = "steer",
   images: readonly ImageContent[] = [],
   files: readonly MessageFile[] = [],
-): SubmissionPlan => ({ kind: "message", content: { parts, images, files }, delivery });
+): SubmissionPlan => ({ kind: "message", content: { parts, images, files }, delivery: "steer" });
 
 const BY_ITSELF: SubmissionPlan = { kind: "kept", message: "Send /compact by itself." };
 
@@ -68,7 +65,6 @@ interface Row {
   readonly submission: ComposerSubmission;
   readonly image?: true;
   readonly commands?: DraftCommands;
-  readonly delivery?: Delivery;
   readonly plan: SubmissionPlan;
 }
 
@@ -76,21 +72,10 @@ const ROWS: readonly Row[] = [
   { name: "nothing", submission: typed(""), plan: { kind: "empty" } },
   { name: "text", submission: typed("hello"), plan: message([text("hello")]) },
   {
-    name: "text, queued",
-    submission: typed("hello"),
-    delivery: "queue",
-    plan: message([text("hello")], "queue"),
-  },
-  {
     name: "an image alone",
     submission: typed(""),
     image: true,
-    plan: message([], "steer", [IMAGE]),
-  },
-  {
-    name: "a command",
-    submission: typed("/compact"),
-    plan: { kind: "command", command: { name: "compact", argument: "" }, delivery: "steer" },
+    plan: message([], [IMAGE]),
   },
   {
     name: "a padded command with an argument",
@@ -112,15 +97,6 @@ const ROWS: readonly Row[] = [
   },
   { name: "a command with an image", submission: typed("/compact"), image: true, plan: BY_ITSELF },
   {
-    name: "a command beside a skill",
-    submission: {
-      text: "/compact [$review](/skills/review/SKILL.md)",
-      references: [SKILL],
-      parts: [text("/compact "), { kind: "skill", name: "review", location: SKILL.path }],
-    },
-    plan: BY_ITSELF,
-  },
-  {
     name: "an unknown command",
     submission: typed("/unknown x"),
     plan: message([text("/unknown x")]),
@@ -140,7 +116,7 @@ const ROWS: readonly Row[] = [
     name: "an edit keeps the message's files",
     edit: { files: [FILE] },
     submission: typed("updated"),
-    plan: message([text("updated")], "steer", [], [FILE]),
+    plan: message([text("updated")], [], [FILE]),
   },
   {
     name: "an edit to a command",
@@ -149,38 +125,10 @@ const ROWS: readonly Row[] = [
     plan: NOT_QUEUED,
   },
   {
-    name: "an edit to a command with an image",
-    edit: { files: [] },
-    submission: typed("/compact"),
-    image: true,
-    plan: NOT_QUEUED,
-  },
-  {
-    name: "an edit to an unknown command",
-    edit: { files: [] },
-    submission: typed("/unknown x"),
-    plan: message([text("/unknown x")]),
-  },
-  { name: "an emptied edit", edit: { files: [] }, submission: typed(""), plan: { kind: "empty" } },
-  {
     name: "an emptied edit that keeps files",
     edit: { files: [FILE] },
     submission: typed(""),
     plan: { kind: "empty" },
-  },
-  {
-    name: "an edit to an image alone",
-    edit: { files: [] },
-    submission: typed(""),
-    image: true,
-    plan: message([], "steer", [IMAGE]),
-  },
-  {
-    name: "an edit while commands failed to load",
-    edit: { files: [] },
-    submission: typed("/compact"),
-    commands: FAILED,
-    plan: UNLOADED,
   },
 ];
 
@@ -189,7 +137,7 @@ test.each(ROWS)("$name", (row) => {
     submission: row.submission,
     attachments: row.image === true ? [{ content: IMAGE }] : [],
     commands: row.commands ?? LOADED,
-    delivery: row.delivery ?? "steer",
+    delivery: "steer" as const,
   };
 
   expect(

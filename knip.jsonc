@@ -7,11 +7,10 @@
     "server/**",
     "packages/host/test/fixtures/language/**",
     "apps/app/test/design-board/fixtures/**",
-    "apps/desktop/e2e/design-sample/**",
   ],
   "workspaces": {
     ".": {
-      "entry": ["scripts/editor-grammars.mjs", "scripts/release-guard.mjs"],
+      "entry": ["scripts/editor-grammars.mjs"],
       "ignoreBinaries": ["playwright", "e2e"],
       "ignoreDependencies": ["tsrs"],
     },

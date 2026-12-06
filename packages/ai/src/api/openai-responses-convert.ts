@@ -13,7 +13,7 @@ import type {
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
-import { TextSignatureV1Schema } from "@nyte-ai/schema/model";
+import { TextSignatureV1Schema } from "../messages.ts";
 import type {
   Api,
   AssistantMessage,
@@ -53,9 +53,9 @@ interface ResponsesToolSearchOutputItem extends Omit<ResponseToolSearchOutputIte
 
 const ReplayedItemSchema = Type.Object({ type: Type.String() });
 
-const CheckpointItemsSchema = Type.Array(ReplayedItemSchema);
-
 const ReplayedReasoningSchema = Type.Object({ type: Type.Literal("reasoning") });
+
+const CheckpointItemsSchema = Type.Array(ReplayedItemSchema);
 
 type ReplayedResponsesItem = Static<typeof ReplayedItemSchema>;
 
@@ -142,7 +142,7 @@ interface ConvertResponsesToolsOptions {
 }
 
 export function convertResponsesMessages(
-  model: Model<"openai-responses" | "azure-openai-responses" | "openai-codex-responses">,
+  model: Model<"openai-responses">,
   context: TranscriptContext,
   allowedToolCallProviders: ReadonlySet<string>,
   options?: ConvertResponsesMessagesOptions,
@@ -182,7 +182,7 @@ export function convertResponsesMessages(
 
   const normalizeToolCallId = (
     id: string,
-    _targetModel: Model<"openai-responses" | "azure-openai-responses" | "openai-codex-responses">,
+    _targetModel: Model<"openai-responses">,
     source: AssistantMessage,
   ): string => {
     if (!allowedToolCallProviders.has(model.provider)) return normalizeIdPart(id);

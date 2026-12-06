@@ -3,6 +3,8 @@ import type { BrowserKey } from "@nyte-ai/app/contract/bridge.ts";
 import { BROWSER_PAGE_BOARD_CHANNEL, BROWSER_PAGE_KEY_CHANNEL } from "../../shared/browser-page.ts";
 import type { BoardMainMessage } from "../../shared/browser-page.ts";
 import {
+  MODIFIER_KEYS,
+  NET_ERROR_ABORTED,
   crashRetryDelay,
   onLocalNetwork,
   plainRetry,
@@ -12,11 +14,9 @@ import {
 } from "./browser-policy.ts";
 import { wireDesign } from "./browser-design.ts";
 import { attachConsoleCapture } from "./browser-runtime.ts";
-import { countHolders, followsTabPolicy } from "./browser-surface.ts";
+import { countHolders, followsTabPolicy, liveGuest } from "./browser-surface.ts";
 import type { Surface, SurfaceRegistry } from "./browser-surface.ts";
-import { decodeBrowserKey, pageWheel } from "../../shared/ipc-inputs.ts";
-
-const ABORTED = -3;
+import { browserKey, pageWheel } from "../../shared/ipc-inputs.ts";
 
 export function guardGuest(contents: WebContents): void {
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -75,12 +75,7 @@ function wirePopups(registry: SurfaceRegistry, surface: Surface, contents: WebCo
   });
   contents.on("did-create-window", (popup) => {
     surface.popup = popup;
-    const child = popup.webContents;
-
-    child.setWindowOpenHandler(() => ({ action: "deny" }));
-    child.on("will-navigate", (event, url) => {
-      if (webUrl(url) === undefined) event.preventDefault();
-    });
+    guardGuest(popup.webContents);
     popup.once("closed", () => {
       if (surface.popup === popup) surface.popup = undefined;
     });
@@ -101,11 +96,9 @@ function wireTrust(registry: SurfaceRegistry, surface: Surface, contents: WebCon
     });
   });
   contents.on("certificate-error", (event, url, _error, _certificate, callback, isMainFrame) => {
-    let parsed: URL;
+    const parsed = URL.parse(url);
 
-    try {
-      parsed = new URL(url);
-    } catch {
+    if (parsed === null) {
       callback(false);
 
       return;
@@ -132,17 +125,10 @@ async function watchPauses(contents: WebContents): Promise<void> {
 function wireKeys(registry: SurfaceRegistry, surface: Surface, contents: WebContents): void {
   const forwardFrom =
     (source: WebContents, user: (key: BrowserKey) => boolean) =>
-    (event: IpcMainEvent, message: BrowserKey): void => {
-      if (event.senderFrame !== source.mainFrame) return;
-      let key: BrowserKey;
-
-      try {
-        key = decodeBrowserKey(message);
-      } catch {
-        return;
+    (event: IpcMainEvent, key: unknown): void => {
+      if (event.senderFrame === source.mainFrame && browserKey.Check(key) && user(key)) {
+        registry.forwardKey(surface, source, key);
       }
-
-      if (user(key)) registry.forwardKey(surface, source, key);
     };
 
   contents.ipc.on(
@@ -196,7 +182,7 @@ function wireKeys(registry: SurfaceRegistry, surface: Surface, contents: WebCont
 
     if (!(input.control || input.alt || input.meta) && !/^F\d+$/.test(input.key)) return;
 
-    if (["Control", "Shift", "Alt", "Meta"].includes(input.key)) return;
+    if (MODIFIER_KEYS.has(input.key)) return;
     event.preventDefault();
     registry.forwardKey(surface, contents, key);
   });
@@ -214,11 +200,17 @@ function wireKeys(registry: SurfaceRegistry, surface: Surface, contents: WebCont
 export function enterBoard(surface: Surface, entered: boolean): void {
   if (surface.entered === entered) return;
   surface.entered = entered;
-  const contents = surface.guest;
+  liveGuest(surface)?.send(BROWSER_PAGE_BOARD_CHANNEL, { entered } satisfies BoardMainMessage);
+}
 
-  if (contents !== undefined && !contents.isDestroyed()) {
-    contents.send(BROWSER_PAGE_BOARD_CHANNEL, { entered } satisfies BoardMainMessage);
+export function leaveFullscreen(surface: Surface): void {
+  const window = surface.host?.window;
+
+  if (surface.windowWasWindowed && window !== undefined && !window.isDestroyed()) {
+    window.setFullScreen(false);
   }
+  surface.fullscreen = false;
+  surface.windowWasWindowed = false;
 }
 
 function wireBoard(registry: SurfaceRegistry, surface: Surface, contents: WebContents): void {
@@ -281,13 +273,7 @@ function wireFullscreen(registry: SurfaceRegistry, surface: Surface, contents: W
     registry.publish(surface);
   });
   contents.on("leave-html-full-screen", () => {
-    const window = surface.host?.window;
-    surface.fullscreen = false;
-
-    if (surface.windowWasWindowed && window !== undefined && !window.isDestroyed()) {
-      window.setFullScreen(false);
-    }
-    surface.windowWasWindowed = false;
+    leaveFullscreen(surface);
     registry.publish(surface);
   });
 }
@@ -295,9 +281,6 @@ function wireFullscreen(registry: SurfaceRegistry, surface: Surface, contents: W
 function wireNavigation(registry: SurfaceRegistry, surface: Surface, contents: WebContents): void {
   const guestSession = surface.guestSession;
 
-  contents.on("will-navigate", (event, url) => {
-    if (webUrl(url) === undefined) event.preventDefault();
-  });
   contents.on("did-start-navigation", (details) => {
     if (!details.isMainFrame || details.isSameDocument) return;
     surface.blocked = 0;
@@ -364,7 +347,7 @@ function wireFailures(registry: SurfaceRegistry, surface: Surface, contents: Web
       return;
     }
 
-    if (errorCode === ABORTED) return;
+    if (errorCode === NET_ERROR_ABORTED) return;
     surface.error =
       surface.untrustedHost === undefined
         ? { code: errorCode, description: errorDescription }

@@ -1,8 +1,6 @@
 import { create, props } from "@stylexjs/stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { Type } from "typebox";
-import { Value } from "typebox/value";
 import {
   createRootRouteWithContext,
   createRoute,
@@ -69,8 +67,6 @@ function WorkspaceRouteStage(): ReactElement {
   return <CustomizeSurface sessionId={page.sessionId} />;
 }
 
-const searchText = Type.String();
-
 interface StartupContext {
   pending: boolean;
   readonly openLastChatOnArrival: () => void;
@@ -80,9 +76,9 @@ const rootRoute = createRootRouteWithContext<{ startup: StartupContext }>()({
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
   validateSearch: (search): ShellSearch => ({
-    customize: Value.Check(searchText, search.customize) ? search.customize : undefined,
-    usage: Value.Check(searchText, search.usage) ? search.usage : undefined,
-    usageRange: Value.Check(searchText, search.usageRange) ? search.usageRange : undefined,
+    customize: typeof search.customize === "string" ? search.customize : undefined,
+    usage: typeof search.usage === "string" ? search.usage : undefined,
+    usageRange: typeof search.usageRange === "string" ? search.usageRange : undefined,
   }),
 });
 
@@ -130,25 +126,20 @@ function lastSession(directory: readonly SessionInfo[]): SessionId | undefined {
 }
 
 function openLastChatOnArrival(router: AppRouter): void {
-  const directory = sessionList("roots");
   const controller = new AbortController();
   const options = { capture: true, signal: controller.signal } as const;
   const stop = (): void => controller.abort();
   window.addEventListener("keydown", stop, options);
   window.addEventListener("pointerdown", stop, options);
 
-  const leave = directory.subscribe(() => {
-    const { value, error } = directory;
-
-    if (value === undefined && error === undefined) return;
+  void readDirectory().then((directory) => {
+    if (controller.signal.aborted) return;
     stop();
-    const sessionId = value === undefined ? undefined : lastSession(value);
+    const sessionId = lastSession(directory);
 
     if (sessionId === undefined || router.state.location.pathname !== "/") return;
     void router.navigate({ to: sessionRoute.to, params: { sessionId }, replace: true });
   });
-
-  controller.signal.addEventListener("abort", leave, { once: true });
 }
 
 function RouteError(): ReactElement {
@@ -261,7 +252,7 @@ export function startWindowTabs(desktopWindow: DesktopWindow): void {
   const open = parseWindowOpen(desktopWindow.open);
 
   if (open.kind === "file") openWindowInEditor(open);
-  else openAppWindow(open.kind === "app" ? open : { kind: "app", workspace: open.workspace });
+  else openAppWindow(open);
 }
 
 export function windowTabRoute(): string {

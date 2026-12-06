@@ -18,13 +18,7 @@ import { composerSendPlan } from "./composer-plan.ts";
 import { omittedMessage } from "../../panes/composer-draft.ts";
 import { startDraft } from "./draft-start.ts";
 import { ModelPicker } from "./model-picker.tsx";
-import {
-  cycleModes,
-  modeControl,
-  modeTriggers,
-  readModes,
-  runModeTrigger,
-} from "./composer-modes.tsx";
+import { readModes } from "./composer-modes.tsx";
 import { WorkspaceContext } from "../../panes/workspace-context.tsx";
 import {
   usePaneActions,
@@ -52,11 +46,7 @@ function useBlankViewBinding(
 ): readonly [ChatDraft, (update: BlankViewUpdate) => void] {
   const store = usePaneViewStateStore();
 
-  const state = useSyncExternalStore(
-    store.subscribe,
-    () => store.readBlank(paneId),
-    () => store.readBlank(paneId),
-  );
+  const state = useSyncExternalStore(store.subscribe, () => store.readBlank(paneId));
 
   const [, redraw] = useReducer((value: number) => value + 1, 0);
   const draftId = state.id;
@@ -121,6 +111,14 @@ function BlankScreen({ paneId, inputRef }: BlankConversationProps): ReactElement
     inputRef(handle);
   };
 
+  const updateComposer = (
+    change: (composer: ChatDraft["composer"]) => Partial<ChatDraft["composer"]>,
+  ) =>
+    updateViewState((state) => ({
+      ...state,
+      composer: { ...state.composer, ...change(state.composer) },
+    }));
+
   const { choice } = viewState;
 
   const selected = selectedModelOption(
@@ -128,19 +126,11 @@ function BlankScreen({ paneId, inputRef }: BlankConversationProps): ReactElement
     draftModel(choice, project, catalog.data?.defaults),
   );
 
-  const current = selected?.option;
-
-  const triggers = modeTriggers(modes, []);
-
   const start = (
     submission: ComposerSubmission,
     delivery: Delivery,
     document: ComposerDocumentState,
   ): void | Promise<void> => {
-    if (intake.reads !== 0) return;
-
-    if (runModeTrigger({ modes, triggers, editor: editorRef.current, text: document.text })) return;
-
     const plan = composerSendPlan({ submission, attachments, commands: [], delivery });
 
     if (plan.kind !== "message") return;
@@ -175,10 +165,7 @@ function BlankScreen({ paneId, inputRef }: BlankConversationProps): ReactElement
       signal,
       step: (event) => setIntake((current) => nextIntake(current, event)),
       attach: (taken) =>
-        updateViewState((state) => ({
-          ...state,
-          composer: { ...state.composer, attachments: [...state.composer.attachments, ...taken] },
-        })),
+        updateComposer((composer) => ({ attachments: [...composer.attachments, ...taken] })),
     });
 
   const bindFileDrop = (element: HTMLDivElement | null): (() => void) | undefined =>
@@ -223,14 +210,10 @@ function BlankScreen({ paneId, inputRef }: BlankConversationProps): ReactElement
               selectionEnd: viewState.composer.selectionEnd,
             }}
             onDocumentChange={(document) =>
-              updateViewState((state) => ({
-                ...state,
-                composer: {
-                  ...state.composer,
-                  draft: document.text,
-                  selectionStart: document.selectionStart,
-                  selectionEnd: document.selectionEnd,
-                },
+              updateComposer(() => ({
+                draft: document.text,
+                selectionStart: document.selectionStart,
+                selectionEnd: document.selectionEnd,
               }))
             }
             onSubmit={start}
@@ -238,17 +221,13 @@ function BlankScreen({ paneId, inputRef }: BlankConversationProps): ReactElement
             disabled={held}
             suggestionCatalog={
               catalogWorkspace === undefined
-                ? { status: "ready", data: { commands: triggers, skills: [] } }
+                ? undefined
                 : composerSource(
-                    workspaceCatalog.data && { ...workspaceCatalog.data, commands: triggers },
+                    workspaceCatalog.data && { skills: workspaceCatalog.data.skills, commands: [] },
                     workspaceCatalog.isError,
                   )
             }
-            mentionFiles={
-              scansFiles
-                ? composerSource(mentions.data, mentions.isError)
-                : { status: "ready", data: [] }
-            }
+            mentionFiles={scansFiles ? composerSource(mentions.data, mentions.isError) : undefined}
             attachments={attachments}
             attachmentBusy={intake.reads !== 0}
             attachmentError={
@@ -257,24 +236,17 @@ function BlankScreen({ paneId, inputRef }: BlankConversationProps): ReactElement
             }
             onFilesSelected={addFiles}
             onAttachmentRemove={(id) => {
-              updateViewState((state) => ({
-                ...state,
-                composer: {
-                  ...state.composer,
-                  attachments: state.composer.attachments.filter(
-                    (attachment) => attachment.id !== id,
-                  ),
-                },
+              updateComposer((composer) => ({
+                attachments: composer.attachments.filter((attachment) => attachment.id !== id),
               }));
               setIntake((current) => nextIntake(current, { kind: "cleared" }));
             }}
             inputRef={attachInput}
-            onCycleMode={cycleModes(modes)}
-            modes={modeControl(modes)}
+            modes={modes}
             model={
               <ModelPicker
                 catalog={catalog.data}
-                current={current}
+                current={selected?.option}
                 thinkingLevel={choice?.thinking}
                 modes={selected?.modes ?? []}
                 open={pickerOpen}

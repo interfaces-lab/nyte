@@ -1,169 +1,200 @@
 #!/bin/sh
-# vt.sh builds Ghostty's libghostty-vt static library from the tagged release
-# ghostty-vt.json pins, for the Go target (GOOS and GOARCH), then runs its
-# arguments with cgo pointed at that build:
-#
-#	scripts/vt.sh go test ./...
-#	GOOS=linux GOARCH=amd64 scripts/vt.sh go build ./cmd/nyte
-#	scripts/vt.sh            # build only, then print the install prefix
-#
-# The pin is shared with the app's ghostty-vt.wasm, because a snapshot the
-# server encodes decodes only in a client built from the same release.
-#
-# It needs curl, tar, pkg-config, go and zig (mise.toml pins it). The build
-# itself is offline: Zig reads its packages from the release's deps tarball.
-# Builds are cached by release and target under $NYTE_VT_CACHE, by default
-# ${XDG_CACHE_HOME:-$HOME/.cache}/nyte/libghostty-vt.
 set -eu
 
-# recipe names the build flags below. Change it when they change, so cached
-# builds made with the old flags are rebuilt.
-recipe=1
+readonly RECIPE=1
+readonly RELEASE_URL='https://release.files.ghostty.org/libghostty-vt'
 
-here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-pin="$here/../../ghostty-vt.json"
-
-field() {
-	sed -n "s/^ *\"$1\": *\"\([^\"]*\)\".*/\1/p" "$pin"
+err() {
+  echo "vt.sh: $*" >&2
 }
 
-tag=$(field tag)
-version=${tag#vt-}
-source_sha=$(field sourceSha256)
-deps_sha=$(field depsSha256)
-if [ "$version" = "$tag" ] || [ ${#source_sha} -ne 64 ] || [ ${#deps_sha} -ne 64 ]; then
-	echo "vt.sh: $pin needs a vt-X.Y.Z tag, a sourceSha256 and a depsSha256" >&2
-	exit 1
-fi
-
-goos=$(go env GOOS)
-goarch=$(go env GOARCH)
-case "$goos/$goarch" in
-darwin/arm64) triple=aarch64-macos ;;
-darwin/amd64) triple=x86_64-macos ;;
-linux/amd64) triple=x86_64-linux-gnu ;;
-linux/arm64) triple=aarch64-linux-gnu ;;
-windows/amd64) triple=x86_64-windows-gnu ;;
-*)
-	echo "vt.sh: no libghostty-vt build for $goos/$goarch" >&2
-	exit 1
-	;;
-esac
-
-# Resolve zig here, in the checkout: a mise shim run from the build directory
-# outside it finds no version.
-zig=${ZIG:-$(mise which zig 2>/dev/null || command -v zig || true)}
-
-cache=${NYTE_VT_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/nyte/libghostty-vt}
-prefix="$cache/$version/$goos-$goarch"
-stamp="$source_sha $deps_sha $triple $recipe"
-
-sha256() {
-	if command -v sha256sum >/dev/null; then
-		sha256sum "$1" | cut -d' ' -f1
-	else
-		shasum -a 256 "$1" | cut -d' ' -f1
-	fi
+die() {
+  err "$*"
+  exit 1
 }
 
-# fetch downloads one release file into the cache unless it is there with
-# the pinned sha256.
-fetch() {
-	file="$cache/$version/$1"
-	if [ -f "$file" ] && [ "$(sha256 "$file")" = "$2" ]; then
-		return
-	fi
-	echo "vt.sh: downloading $1" >&2
-	curl -fsSL --retry 3 -o "$file.part" "https://release.files.ghostty.org/libghostty-vt/$version/$1"
-	got=$(sha256 "$file.part")
-	if [ "$got" != "$2" ]; then
-		rm -f "$file.part"
-		echo "vt.sh: $1 has sha256 $got, ghostty-vt.json pins $2" >&2
-		exit 1
-	fi
-	mv "$file.part" "$file"
+read_pin_field() {
+  sed -n "s/^ *\"$1\": *\"\([^\"]*\)\".*/\1/p" "${PIN_FILE}"
 }
 
-build() {
-	if [ -z "$zig" ]; then
-		echo "vt.sh: zig is not installed; run mise install" >&2
-		exit 1
-	fi
-	fetch "libghostty-vt-$version.tar.gz" "$source_sha"
-	fetch "libghostty-vt-$version-deps.tar.gz" "$deps_sha"
-
-	work="$cache/$version/work-$goos-$goarch"
-	rm -rf "$work" "$prefix"
-	mkdir -p "$work"
-	tar -xzf "$cache/$version/libghostty-vt-$version.tar.gz" -C "$work"
-	tar -xzf "$cache/$version/libghostty-vt-$version-deps.tar.gz" -C "$work"
-	echo "vt.sh: building libghostty-vt $version for $triple" >&2
-	# DESTDIR stages the install so the pkg-config file names the final
-	# prefix. Ghostty's packaging notes ask for an empty Zig cache with
-	# --system: Zig 0.17 can crash on a cache that holds package archives.
-	(
-		cd "$work/libghostty-vt-$version"
-		DESTDIR="$work/stage" ZIG_GLOBAL_CACHE_DIR="$work/zig-cache" "$zig" build \
-			--prefix "$prefix" \
-			--system "$work/libghostty-vt-$version-deps" \
-			-Doptimize=ReleaseFast \
-			-Dcpu=baseline \
-			-Dtarget="$triple" \
-			-Demit-xcframework=false
-	) >&2
-	mv "$work/stage$prefix" "$prefix"
-	rm -rf "$work"
-	echo "$stamp" >"$prefix/.stamp"
+sha256_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
 }
 
-# lock serializes builds of one target, because turbo runs build, test and
-# lint at once. A lock whose owner died is taken over.
-lock="$prefix.lock"
+fetch_tarball() {
+  tarball_name="$1"
+  expected_sha="$2"
+  tarball_path="${CACHE_DIR}/${VERSION}/${tarball_name}"
+
+  if [ -f "${tarball_path}" ] \
+    && [ "$(sha256_file "${tarball_path}")" = "${expected_sha}" ]; then
+    return
+  fi
+
+  err "downloading ${tarball_name}"
+  curl -fsSL --retry 3 \
+    -o "${tarball_path}.part" \
+    "${RELEASE_URL}/${VERSION}/${tarball_name}"
+
+  got_sha=$(sha256_file "${tarball_path}.part")
+  if [ "${got_sha}" != "${expected_sha}" ]; then
+    rm -f "${tarball_path}.part"
+    die "${tarball_name} has sha256 ${got_sha}, pin expects ${expected_sha}"
+  fi
+
+  mv "${tarball_path}.part" "${tarball_path}"
+}
+
+build_library() {
+  if [ -z "${ZIG_BIN}" ]; then
+    die 'zig is not installed; run mise install'
+  fi
+
+  fetch_tarball "libghostty-vt-${VERSION}.tar.gz" "${SOURCE_SHA}"
+  fetch_tarball "libghostty-vt-${VERSION}-deps.tar.gz" "${DEPS_SHA}"
+
+  work_dir="${CACHE_DIR}/${VERSION}/work-${GOOS_TARGET}-${GOARCH_TARGET}"
+  rm -rf "${work_dir}" "${PREFIX}"
+  mkdir -p "${work_dir}"
+  tar -xzf "${CACHE_DIR}/${VERSION}/libghostty-vt-${VERSION}.tar.gz" \
+    -C "${work_dir}"
+  tar -xzf "${CACHE_DIR}/${VERSION}/libghostty-vt-${VERSION}-deps.tar.gz" \
+    -C "${work_dir}"
+
+  err "building libghostty-vt ${VERSION} for ${TRIPLE}"
+  (
+    cd "${work_dir}/libghostty-vt-${VERSION}"
+    DESTDIR="${work_dir}/stage" \
+      ZIG_GLOBAL_CACHE_DIR="${work_dir}/zig-cache" \
+      "${ZIG_BIN}" build \
+      --prefix "${PREFIX}" \
+      --system "${work_dir}/libghostty-vt-${VERSION}-deps" \
+      -Doptimize=ReleaseFast \
+      -Dcpu=baseline \
+      -Dtarget="${TRIPLE}" \
+      -Demit-xcframework=false
+  ) >&2
+
+  mv "${work_dir}/stage${PREFIX}" "${PREFIX}"
+  rm -rf "${work_dir}"
+  printf '%s\n' "${STAMP}" >"${PREFIX}/.stamp"
+}
+
 unlock() {
-	rm -rf "$lock"
+  rm -rf "${LOCK_DIR}"
 }
 
-if [ "$(cat "$prefix/.stamp" 2>/dev/null || true)" != "$stamp" ]; then
-	mkdir -p "$cache/$version"
-	while ! mkdir "$lock" 2>/dev/null; do
-		owner=$(cat "$lock/pid" 2>/dev/null || true)
-		if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
-			rm -rf "$lock"
-			continue
-		fi
-		sleep 1
-	done
-	echo $$ >"$lock/pid"
-	trap unlock EXIT
-	trap 'exit 130' INT TERM
-	if [ "$(cat "$prefix/.stamp" 2>/dev/null || true)" != "$stamp" ]; then
-		build
-	fi
-	unlock
-	trap - EXIT
-fi
+stamp_matches() {
+  [ "$(cat "${PREFIX}/.stamp" 2>/dev/null || true)" = "${STAMP}" ]
+}
 
-if [ $# -eq 0 ]; then
-	echo "$prefix"
-	exit 0
-fi
+ensure_built() {
+  if stamp_matches; then
+    return
+  fi
 
-PKG_CONFIG_PATH="$prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-CGO_ENABLED=1
-# Go's build cache doesn't see a new library behind pkg-config, and would
-# keep linking the old one after a pin bump. It does hash CGO_CFLAGS, so name
-# the build there. -O2 -g is Go's default.
-CGO_CFLAGS="${CGO_CFLAGS:--O2 -g} -DNYTE_LIBGHOSTTY_VT=$version-$(printf %.12s "$source_sha")-$triple-$recipe"
-export PKG_CONFIG_PATH CGO_ENABLED CGO_CFLAGS
+  mkdir -p "${CACHE_DIR}/${VERSION}"
+  while ! mkdir "${LOCK_DIR}" 2>/dev/null; do
+    owner=$(cat "${LOCK_DIR}/pid" 2>/dev/null || true)
+    if [ -n "${owner}" ] && ! kill -0 "${owner}" 2>/dev/null; then
+      rm -rf "${LOCK_DIR}"
+      continue
+    fi
+    sleep 1
+  done
 
-# Go drives the host's C compiler for a darwin target on a Mac. Any other
-# cross build links with Zig's, which carries every target's libc.
-hostos=$(go env GOHOSTOS)
-hostarch=$(go env GOHOSTARCH)
-if [ -z "${CC:-}" ] && { [ "$goos" != "$hostos" ] || { [ "$goos" != darwin ] && [ "$goarch" != "$hostarch" ]; }; }; then
-	CC="$zig cc -target $triple"
-	CXX="$zig c++ -target $triple"
-	export CC CXX
-fi
+  printf '%s\n' "$$" >"${LOCK_DIR}/pid"
+  trap unlock EXIT
+  trap 'exit 130' INT TERM
 
-exec "$@"
+  if ! stamp_matches; then
+    build_library
+  fi
+
+  unlock
+  trap - EXIT INT TERM
+}
+
+needs_zig_cc() {
+  if [ -n "${CC:-}" ]; then
+    return 1
+  fi
+
+  hostos=$(go env GOHOSTOS)
+  hostarch=$(go env GOHOSTARCH)
+  if [ "${GOOS_TARGET}" != "${hostos}" ]; then
+    return 0
+  fi
+
+  [ "${GOOS_TARGET}" != 'darwin' ] && [ "${GOARCH_TARGET}" != "${hostarch}" ]
+}
+
+main() {
+  script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+  PIN_FILE="${script_dir}/../../ghostty-vt.json"
+  readonly PIN_FILE
+
+  tag=$(read_pin_field tag)
+  VERSION="${tag#vt-}"
+  SOURCE_SHA=$(read_pin_field sourceSha256)
+  DEPS_SHA=$(read_pin_field depsSha256)
+  readonly VERSION SOURCE_SHA DEPS_SHA
+
+  if [ "${VERSION}" = "${tag}" ] \
+    || [ "${#SOURCE_SHA}" -ne 64 ] \
+    || [ "${#DEPS_SHA}" -ne 64 ]; then
+    die "${PIN_FILE} needs a vt-X.Y.Z tag, a sourceSha256 and a depsSha256"
+  fi
+
+  GOOS_TARGET=$(go env GOOS)
+  GOARCH_TARGET=$(go env GOARCH)
+  readonly GOOS_TARGET GOARCH_TARGET
+
+  case "${GOOS_TARGET}/${GOARCH_TARGET}" in
+    darwin/arm64) TRIPLE='aarch64-macos' ;;
+    darwin/amd64) TRIPLE='x86_64-macos' ;;
+    linux/amd64) TRIPLE='x86_64-linux-gnu' ;;
+    linux/arm64) TRIPLE='aarch64-linux-gnu' ;;
+    windows/amd64) TRIPLE='x86_64-windows-gnu' ;;
+    *)
+      die "no libghostty-vt build for ${GOOS_TARGET}/${GOARCH_TARGET}"
+      ;;
+  esac
+  readonly TRIPLE
+
+  ZIG_BIN="${ZIG:-$(mise which zig 2>/dev/null || command -v zig || true)}"
+  default_cache="${XDG_CACHE_HOME:-${HOME}/.cache}/nyte/libghostty-vt"
+  CACHE_DIR="${NYTE_VT_CACHE:-${default_cache}}"
+  PREFIX="${CACHE_DIR}/${VERSION}/${GOOS_TARGET}-${GOARCH_TARGET}"
+  STAMP="${SOURCE_SHA} ${DEPS_SHA} ${TRIPLE} ${RECIPE}"
+  LOCK_DIR="${PREFIX}.lock"
+  readonly ZIG_BIN CACHE_DIR PREFIX STAMP LOCK_DIR
+
+  ensure_built
+
+  if [ "$#" -eq 0 ]; then
+    printf '%s\n' "${PREFIX}"
+    exit 0
+  fi
+
+  short_sha=$(printf '%.12s' "${SOURCE_SHA}")
+  build_id="${VERSION}-${short_sha}-${TRIPLE}-${RECIPE}"
+  PKG_CONFIG_PATH="${PREFIX}/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
+  CGO_ENABLED=1
+  CGO_CFLAGS="${CGO_CFLAGS:--O2 -g} -DNYTE_LIBGHOSTTY_VT=${build_id}"
+  export PKG_CONFIG_PATH CGO_ENABLED CGO_CFLAGS
+
+  if needs_zig_cc; then
+    CC="${ZIG_BIN} cc -target ${TRIPLE}"
+    CXX="${ZIG_BIN} c++ -target ${TRIPLE}"
+    export CC CXX
+  fi
+
+  exec "$@"
+}
+
+main "$@"

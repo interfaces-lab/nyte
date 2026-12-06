@@ -34,11 +34,6 @@
       "types": "./dist/checkbox.d.ts",
       "default": "./dist/checkbox.js"
     },
-    "./attachment": {
-      "nyte-source": "./src/attachment.tsx",
-      "types": "./dist/attachment.d.ts",
-      "default": "./dist/attachment.js"
-    },
     "./bubble": {
       "nyte-source": "./src/bubble.tsx",
       "types": "./dist/bubble.d.ts",
@@ -289,7 +284,6 @@
       "default": "./stylex.mjs"
     },
     "./platform-colors": "./src/platform-colors.ts",
-    "./spinner-frames": "./src/spinner-frames.ts",
     "./platform-ramps": "./src/platform-ramps.ts",
     "./styles/tokens.stylex": "./src/styles/tokens.stylex.ts",
     "./styles/vars.stylex": "./src/styles/vars.stylex.ts",

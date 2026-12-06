@@ -1,4 +1,4 @@
-import type { FileDiffMetadata, LineAnnotation } from "@nyte-ai/ui/diffs";
+import type { FileDiffMetadata } from "@nyte-ai/ui/diffs";
 import type { CodeViewItem } from "@nyte-ai/ui/diffs/react";
 import type { LineStat } from "@nyte-ai/sdk";
 import { patchDigest } from "../diff/changes-viewed.ts";
@@ -9,10 +9,6 @@ export type ChangesStackItem = ChangeStackSection & { readonly stat: LineStat };
 interface CachedItem {
   readonly payload: string;
   readonly item: CodeViewItem<string>;
-}
-
-function itemId(path: string, index: number): string {
-  return index === 0 ? path : `${path}\u0000${String(index)}`;
 }
 
 function placeholderDiff(path: string): FileDiffMetadata {
@@ -33,72 +29,15 @@ function placeholderDiff(path: string): FileDiffMetadata {
 export function createChangesCodeViewItems() {
   const cachedById = new Map<string, CachedItem>();
 
-  const version = (id: string): number => (cachedById.get(id)?.item.version ?? -1) + 1;
-
-  const diffItem = ({
-    id,
-    payload,
-    fileDiff,
-    collapsed,
-  }: {
-    readonly id: string;
-    readonly payload: string;
-    readonly fileDiff: FileDiffMetadata;
-    readonly collapsed: boolean;
-  }): CodeViewItem<string> => {
+  const cachedItem = (
+    id: string,
+    payload: string,
+    make: (cached: CodeViewItem<string> | undefined) => CodeViewItem<string>,
+  ): CodeViewItem<string> => {
     const cached = cachedById.get(id);
 
     if (cached?.payload === payload) return cached.item;
-
-    const item: CodeViewItem<string> = {
-      id,
-      type: "diff",
-      fileDiff,
-      collapsed,
-      version: version(id),
-    };
-
-    cachedById.set(id, { payload, item });
-
-    return item;
-  };
-
-  const fileItem = ({
-    id,
-    payload,
-    path,
-    contents,
-    notice,
-    collapsed,
-  }: {
-    readonly id: string;
-    readonly payload: string;
-    readonly path: string;
-    readonly contents: string;
-    readonly notice: string | undefined;
-    readonly collapsed: boolean;
-  }): CodeViewItem<string> => {
-    const cached = cachedById.get(id);
-
-    if (cached?.payload === payload) return cached.item;
-
-    const annotation: LineAnnotation<string> | undefined =
-      notice === undefined ? undefined : { lineNumber: 0, metadata: notice };
-
-    const cacheKey = `${path}\u0000${patchDigest(contents)}`;
-
-    const item: CodeViewItem<string> = {
-      id,
-      type: "file",
-      file:
-        cached?.item.type === "file" && cached.item.file.cacheKey === cacheKey
-          ? cached.item.file
-          : { name: path, contents, lang: "text", cacheKey },
-      annotations: annotation === undefined ? undefined : [annotation],
-      collapsed,
-      version: version(id),
-    };
-
+    const item = { ...make(cached?.item), version: (cached?.item.version ?? -1) + 1 };
     cachedById.set(id, { payload, item });
 
     return item;
@@ -110,54 +49,65 @@ export function createChangesCodeViewItems() {
     const sourceById = new Map<string, ChangesStackItem>();
 
     for (const source of sources) {
-      const pathCollapsed = collapsed.has(source.path);
+      const { path } = source;
+      const pathCollapsed = collapsed.has(path);
+      const folded = pathCollapsed ? "c" : "e";
 
       if (source.kind === "diff" && source.files.length > 0) {
         source.files.forEach((fileDiff, index) => {
-          const id = itemId(source.path, index);
-          const payload = `diff\u0000${source.digest}\u0000${pathCollapsed ? "c" : "e"}`;
-          nextItems.push(diffItem({ id, payload, fileDiff, collapsed: pathCollapsed }));
+          const id = index === 0 ? path : `${path}\u0000${String(index)}`;
+          const payload = `diff\u0000${source.digest}\u0000${folded}`;
+          nextItems.push(
+            cachedItem(id, payload, () => ({
+              id,
+              type: "diff",
+              fileDiff,
+              collapsed: pathCollapsed,
+            })),
+          );
           sourceById.set(id, source);
         });
         continue;
       }
 
-      const id = itemId(source.path, 0);
+      sourceById.set(path, source);
 
       if (source.kind === "pending") {
         nextItems.push(
-          diffItem({
-            id,
-            payload: "pending",
-            fileDiff: placeholderDiff(source.path),
+          cachedItem(path, "pending", () => ({
+            id: path,
+            type: "diff",
+            fileDiff: placeholderDiff(path),
             collapsed: true,
-          }),
+          })),
         );
-        sourceById.set(id, source);
         continue;
       }
 
       const contents = source.kind === "diff" ? source.patch : "";
-
       const notice = source.kind === "notice" ? source.text : undefined;
-      const nativeCollapsed = pathCollapsed;
 
       const payload =
         source.kind === "diff"
-          ? `unparsed\u0000${source.digest}\u0000${nativeCollapsed ? "c" : "e"}`
-          : `${source.kind}\u0000${contents}\u0000${notice ?? ""}\u0000${nativeCollapsed ? "c" : "e"}`;
+          ? `unparsed\u0000${source.digest}\u0000${folded}`
+          : `${source.kind}\u0000${contents}\u0000${notice ?? ""}\u0000${folded}`;
 
       nextItems.push(
-        fileItem({
-          id,
-          payload,
-          path: source.path,
-          contents,
-          notice,
-          collapsed: nativeCollapsed,
+        cachedItem(path, payload, (cached) => {
+          const cacheKey = `${path}\u0000${patchDigest(contents)}`;
+
+          return {
+            id: path,
+            type: "file",
+            file:
+              cached?.type === "file" && cached.file.cacheKey === cacheKey
+                ? cached.file
+                : { name: path, contents, lang: "text", cacheKey },
+            annotations: notice === undefined ? undefined : [{ lineNumber: 0, metadata: notice }],
+            collapsed: pathCollapsed,
+          };
         }),
       );
-      sourceById.set(id, source);
     }
 
     for (const id of cachedById.keys()) {

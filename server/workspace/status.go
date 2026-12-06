@@ -77,6 +77,7 @@ func (r *repository) readPaths(ctx context.Context, held *status, paths map[stri
 		}
 
 		file.Worktree, file.stamp.size, file.stamp.modified = now.Worktree, now.stamp.size, now.stamp.modified
+		file.Status = file.fold()
 
 		if file.Worktree != "" || file.Index != "" || file.Conflict != "" {
 			merged = append(merged, file)
@@ -173,7 +174,36 @@ func (r *repository) parseStatus(out string, described *Repository) []File {
 		merged = append(merged, file)
 	}
 
+	for i := range merged {
+		merged[i].Status = merged[i].fold()
+	}
+
 	return merged
+}
+
+// fold says in one word how a file differs from HEAD, for a client that
+// shows one mark per file. What is in the folder wins over what is staged: a
+// file staged as new and then removed reads deleted, and one deleted from
+// the index and still in the folder reads modified.
+func (f *File) fold() string {
+	switch {
+	case f.Conflict != "":
+		return "conflicted"
+	case f.Worktree == "deleted":
+		return "deleted"
+	case f.Index == "added" || f.Worktree == "added":
+		return "added"
+	case f.Index == "renamed":
+		return "renamed"
+	case f.Index == "deleted" && f.Worktree == "untracked":
+		return "modified"
+	case f.Index == "deleted":
+		return "deleted"
+	case f.Worktree == "untracked":
+		return "untracked"
+	}
+
+	return "modified"
 }
 
 // readBranch reads one of the branch headers of a status.

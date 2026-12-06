@@ -4,7 +4,7 @@ import type { CommitBarResult } from "./changes-commit-bar.tsx";
 import type { CommitAction } from "./changes-view-options.ts";
 
 /** The push or pull request still owed after a commit landed, for the branch it landed on. */
-export interface CommitRetry {
+interface CommitRetry {
   readonly action: CommitAction;
   readonly message: string;
   readonly branch: string | null;

@@ -65,6 +65,17 @@ runs:
       with:
         version: v${{ steps.golangci.outputs.version }}
         install-only: true
+    - id: sqlc
+      if: inputs.go == 'true'
+      shell: bash
+      run: |
+        version=$(sed -n 's/^sqlc = "\(.*\)"$/\1/p' mise.toml)
+        [ -n "$version" ] || { echo "::error::mise.toml has no sqlc = \"<version>\" line."; exit 1; }
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+    - if: inputs.go == 'true'
+      uses: sqlc-dev/setup-sqlc@v4
+      with:
+        sqlc-version: ${{ steps.sqlc.outputs.version }}
     # setup-bun's bun-version-file does not read mise.toml.
     - id: bun
       if: inputs.bun == 'true'

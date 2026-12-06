@@ -1,16 +1,15 @@
 import { compile, idSchema, isJson, SdkError, SOCKET_LIMITS } from "@nyte-ai/schema";
 import type { ActionDeclaration, Awaitable, Disposer, Json } from "@nyte-ai/schema";
 import type { SessionId } from "@nyte-ai/sdk";
-import type { ClientConnection, OpenWireSocket } from "@nyte-ai/sdk/client";
+import type { ClientConnection } from "@nyte-ai/sdk/client";
 import { BROWSER_ACTION, BrowserCallType } from "@nyte-ai/plugin/core/browser-client";
 import type { BrowserCall } from "@nyte-ai/plugin/core/browser-client";
 import { CANVAS_PREVIEW_ACTION, CanvasPreviewCallType } from "@nyte-ai/plugin/core/canvas-client";
 import type { CanvasPreviewer } from "@nyte-ai/plugin/core/canvas-preview";
 import { Type } from "typebox";
-import WebSocket from "ws";
 import type { BrowserAgent } from "./browser-agent.ts";
 
-export const OPEN_ACTION = {
+const OPEN_ACTION = {
   name: "open",
   summary: "Opens a chat in this app and brings its window forward.",
   input: {
@@ -27,17 +26,6 @@ const FRAME_MARGIN = 64 * 1024;
 const browserCalls = compile(BrowserCallType);
 
 const previewCalls = compile(CanvasPreviewCallType);
-
-export function appSocket(socket: string): OpenWireSocket {
-  return (url, protocol) =>
-    new WebSocket(
-      `ws+unix://${socket}:${new URL(url).pathname}`,
-      protocol === undefined ? [] : [protocol],
-      {
-        maxPayload: SOCKET_LIMITS.maxFrameBytes,
-      },
-    );
-}
 
 /**
  * Declares what the desktop process does for its host and answers requests for it. A request runs

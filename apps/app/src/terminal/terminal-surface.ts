@@ -5,10 +5,6 @@ import { colorScheme, terminalAppearance } from "./terminal-appearance.ts";
 import type { TerminalLink } from "./terminal-links.ts";
 import { createRenderer, measureCell } from "./terminal-renderer.ts";
 
-const BLINK_MS = 600;
-
-const HELD_REDRAW_MS = 1050;
-
 /** A grid of `cols` by `rows` cells of `cell` CSS pixels. */
 interface GridSize {
   readonly cols: number;
@@ -34,7 +30,7 @@ export interface TerminalSurface {
   dispose(): void;
 }
 
-export interface SurfaceOptions {
+interface SurfaceOptions {
   /**
    * What sizes the grid: the element, at once, or a program's terminal, whose grid waits for `resize` until the program
    * has the new size, so output it wrote for one width never lands in a grid of another.
@@ -115,7 +111,7 @@ export async function openTerminalSurface(
     blinkTimer = setInterval(() => {
       blinkOn = !blinkOn;
       draw(false);
-    }, BLINK_MS);
+    }, 600);
   };
 
   const applyRestyle = (): void => {
@@ -204,7 +200,7 @@ export async function openTerminalSurface(
     }
 
     clearTimeout(heldTimer);
-    heldTimer = next.held ? setTimeout(() => draw(false), HELD_REDRAW_MS) : undefined;
+    heldTimer = next.held ? setTimeout(() => draw(false), 1050) : undefined;
     options.painted(next.cursor);
   };
 

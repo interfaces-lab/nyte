@@ -5,14 +5,13 @@ import type { ReactElement } from "react";
 import { focus } from "./styles/a11y.stylex.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
-import { control, glyph, layer, menu, radius, row, space } from "./styles/schema.stylex.ts";
+import { control, glyph, menu, radius, row, space } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
+import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
-import { surfaceTheme } from "./surface-theme.ts";
-import type { Tint } from "./surface-theme.ts";
-import { text } from "./styles/text.stylex.ts";
-import { appearance, motion, role, type } from "./styles/vars.stylex.ts";
+import { text, truncate } from "./styles/text.stylex.ts";
+import { appearance, role, type } from "./styles/vars.stylex.ts";
 import { PickerTrigger } from "./button.tsx";
 import type { PickerTriggerProps } from "./button.tsx";
 import { Icon } from "./icon.tsx";
@@ -22,7 +21,6 @@ const styles = create({
     minWidth: row.heightMd,
     minHeight: row.heightMd,
   },
-  positioner: { zIndex: layer.menu, outline: "none" },
   popup: {
     display: "flex",
     flexDirection: "column",
@@ -32,31 +30,9 @@ const styles = create({
     maxHeight: "min(320px, var(--available-height))",
     padding: 0,
     overflowY: "clip",
-    borderStyle: "none",
     borderRadius: radius.control,
     outline: "none",
     color: role.contentPrimary,
-    transformOrigin: "var(--transform-origin)",
-    opacity: { default: 1, "[data-starting-style]": 0, "[data-ending-style]": 0 },
-    transform: {
-      default: "none",
-      "[data-starting-style][data-side='top']": "translate3d(0, 2px, 0) scale(0.98)",
-      "[data-ending-style][data-side='top']": "translate3d(0, 2px, 0) scale(0.98)",
-      "[data-starting-style][data-side='right']": "translate3d(-2px, 0, 0) scale(0.98)",
-      "[data-ending-style][data-side='right']": "translate3d(-2px, 0, 0) scale(0.98)",
-      "[data-starting-style][data-side='bottom']": "translate3d(0, -2px, 0) scale(0.98)",
-      "[data-ending-style][data-side='bottom']": "translate3d(0, -2px, 0) scale(0.98)",
-      "[data-starting-style][data-side='left']": "translate3d(2px, 0, 0) scale(0.98)",
-      "[data-ending-style][data-side='left']": "translate3d(2px, 0, 0) scale(0.98)",
-      "@media (prefers-reduced-motion: reduce)": "none",
-    },
-    transitionProperty: "opacity, transform",
-    transitionDuration: {
-      default: motion.durationNormal,
-      "[data-ending-style]": motion.durationFast,
-      "@media (prefers-reduced-motion: reduce)": "0s",
-    },
-    transitionTimingFunction: motion.easeOutQuint,
   },
   input: {
     boxSizing: "border-box",
@@ -106,12 +82,7 @@ const styles = create({
     cursor: "default",
     userSelect: "none",
   },
-  itemText: {
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  itemText: { minWidth: 0 },
   itemIndicator: {
     display: "inline-flex",
     alignItems: "center",
@@ -170,20 +141,6 @@ const itemIndicatorVariants = create({
   inline: { width: glyph.sm },
 });
 
-const groupLabelVariants = create({
-  popup: {},
-  inline: {
-    display: "flex",
-    alignItems: "baseline",
-    gap: space.s1_5,
-    paddingBlockStart: space.s1,
-    paddingInline: space.s2,
-    fontSize: type.fontXs,
-    lineHeight: type.leadingXs,
-    userSelect: "none",
-  },
-});
-
 type AutocompleteVariant = keyof typeof inputVariants;
 
 export const Autocomplete = Combobox.Root;
@@ -213,20 +170,12 @@ export function AutocompleteTrigger({
   );
 }
 
-export function AutocompleteClear({
-  className,
-  style,
-  xstyle,
-  ...rest
-}: StyledProps<Combobox.Clear.Props, Restyle<"AutocompleteClear">>): ReactElement {
-  return (
-    <Combobox.Clear
-      data-slot="autocomplete-clear"
-      {...mergeStyleProps(props(styles.clear, focus.ring, xstyle), className, style)}
-      {...rest}
-    />
-  );
-}
+export const AutocompleteClear = styled(
+  "AutocompleteClear",
+  Combobox.Clear,
+  [styles.clear, focus.ring],
+  "autocomplete-clear",
+);
 
 export type AutocompleteContentProps = StyledProps<
   Combobox.Popup.Props,
@@ -235,9 +184,7 @@ export type AutocompleteContentProps = StyledProps<
   Pick<
     Combobox.Positioner.Props,
     "side" | "align" | "sideOffset" | "alignOffset" | "anchor" | "collisionAvoidance"
-  > & {
-    readonly tint?: Tint;
-  };
+  >;
 
 export function AutocompleteContent({
   side = "bottom",
@@ -246,7 +193,6 @@ export function AutocompleteContent({
   alignOffset,
   anchor,
   collisionAvoidance,
-  tint,
   className,
   style,
   xstyle,
@@ -263,15 +209,15 @@ export function AutocompleteContent({
         anchor={anchor}
         collisionAvoidance={collisionAvoidance}
         collisionPadding={8}
-        {...props(styles.positioner)}
+        {...props(floatingSurfaceStyles.positioner)}
       >
         <Combobox.Popup
           data-slot="autocomplete-content"
           {...mergeStyleProps(
             props(
-              tint !== undefined && surfaceTheme[tint],
               floatingSurfaceStyles.popup,
               styles.popup,
+              floatingSurfaceStyles.sideMotion,
               xstyle,
             ),
             className,
@@ -350,7 +296,7 @@ export function AutocompleteItem({
       )}
       {...rest}
     >
-      <span {...props(styles.itemText)}>{children}</span>
+      <span {...props(truncate, styles.itemText)}>{children}</span>
       <Combobox.ItemIndicator {...props(styles.itemIndicator, itemIndicatorVariants[variant])}>
         <Icon name="checkmark" size="2xs" />
       </Combobox.ItemIndicator>
@@ -358,69 +304,30 @@ export function AutocompleteItem({
   );
 }
 
-export function AutocompleteGroupLabel({
-  variant = "popup",
-  className,
-  style,
-  xstyle,
-  ...rest
-}: StyledProps<Combobox.GroupLabel.Props, Restyle<"AutocompleteGroupLabel">> & {
-  readonly variant?: AutocompleteVariant;
-}): ReactElement {
-  return (
-    <Combobox.GroupLabel
-      data-slot="autocomplete-group-label"
-      {...mergeStyleProps(
-        props(text.sm, styles.groupLabel, groupLabelVariants[variant], xstyle),
-        className,
-        style,
-      )}
-      {...rest}
-    />
-  );
-}
+export const AutocompleteGroupLabel = styled(
+  "AutocompleteGroupLabel",
+  Combobox.GroupLabel,
+  [text.sm, styles.groupLabel],
+  "autocomplete-group-label",
+);
 
-export function AutocompleteSeparator({
-  className,
-  style,
-  xstyle,
-  ...rest
-}: StyledProps<Combobox.Separator.Props, Restyle<"AutocompleteSeparator">>): ReactElement {
-  return (
-    <Combobox.Separator
-      data-slot="autocomplete-separator"
-      {...mergeStyleProps(props(styles.separator, xstyle), className, style)}
-      {...rest}
-    />
-  );
-}
+export const AutocompleteSeparator = styled(
+  "AutocompleteSeparator",
+  Combobox.Separator,
+  styles.separator,
+  "autocomplete-separator",
+);
 
-export function AutocompleteEmpty({
-  className,
-  style,
-  xstyle,
-  ...rest
-}: StyledProps<Combobox.Empty.Props, Restyle<"AutocompleteEmpty">>): ReactElement {
-  return (
-    <Combobox.Empty
-      data-slot="autocomplete-empty"
-      {...mergeStyleProps(props(text.sm, styles.empty, xstyle), className, style)}
-      {...rest}
-    />
-  );
-}
+export const AutocompleteEmpty = styled(
+  "AutocompleteEmpty",
+  Combobox.Empty,
+  [text.sm, styles.empty],
+  "autocomplete-empty",
+);
 
-export function AutocompleteStatus({
-  className,
-  style,
-  xstyle,
-  ...rest
-}: StyledProps<Combobox.Status.Props, Restyle<"AutocompleteStatus">>): ReactElement {
-  return (
-    <Combobox.Status
-      data-slot="autocomplete-status"
-      {...mergeStyleProps(props(text.sm, styles.empty, xstyle), className, style)}
-      {...rest}
-    />
-  );
-}
+export const AutocompleteStatus = styled(
+  "AutocompleteStatus",
+  Combobox.Status,
+  [text.sm, styles.empty],
+  "autocomplete-status",
+);

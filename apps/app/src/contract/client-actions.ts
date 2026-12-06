@@ -506,18 +506,18 @@ export function resolveClientAction(
   });
 }
 
+const CODE_KEYS = new Map([
+  ["Period", "."],
+  ["Backquote", "`"],
+  ["BracketLeft", "["],
+  ["BracketRight", "]"],
+  ["Space", "space"],
+]);
+
 function pressedKey(event: Pick<KeyboardEvent, "key" | "code">): string {
-  if (event.code === "Period") return ".";
-
-  if (event.code === "Backquote") return "`";
-
-  if (event.code === "BracketLeft") return "[";
-
-  if (event.code === "BracketRight") return "]";
-
-  if (event.code === "Space") return "space";
-
-  return /^Digit(\d)$/.exec(event.code)?.[1] ?? event.key.toLowerCase();
+  return (
+    CODE_KEYS.get(event.code) ?? /^Digit(\d)$/.exec(event.code)?.[1] ?? event.key.toLowerCase()
+  );
 }
 
 type TabShortcut =
@@ -571,26 +571,7 @@ export function clientActionKeys(action: ActionDefinition, mac: boolean): string
   }
 }
 
-export function clientActionShortcut(action: ActionDefinition, mac: boolean): string;
-export function clientActionShortcut(
-  action: ActionDefinition,
-  mac: boolean,
-  stage: ClientStage,
-  capabilities: ClientCapabilities,
-): string;
-export function clientActionShortcut(
-  action: ActionDefinition,
-  mac: boolean,
-  stage?: ClientStage,
-  capabilities?: ClientCapabilities,
-): string {
-  if (
-    stage !== undefined &&
-    (capabilities === undefined || !clientActionAvailable(action, stage, capabilities))
-  ) {
-    return "";
-  }
-
+export function clientActionShortcut(action: ActionDefinition, mac: boolean): string {
   return clientActionKeys(action, mac).join(mac ? "" : "+");
 }
 

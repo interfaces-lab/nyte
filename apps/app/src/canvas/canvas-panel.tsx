@@ -10,7 +10,7 @@ import { Spinner } from "@nyte-ai/ui/spinner";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { formatTimeAgo } from "../lib/format.ts";
 import { CanvasFrame } from "./canvas-frame.tsx";
@@ -30,14 +30,7 @@ const styles = create({
     minHeight: 0,
   },
   toolbar: { gap: space.s2, paddingInlineStart: space.s3 },
-  title: {
-    flex: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    color: role.contentPrimary,
-  },
+  title: { flex: 1, minWidth: 0, color: role.contentPrimary },
   editing: {
     display: "flex",
     alignItems: "center",
@@ -87,15 +80,10 @@ export function CanvasPanel({
   const editing = useCanvasEditing(sessionId, part);
   const now = useNowMinute();
 
-  if (view === undefined) {
-    return (
-      <section aria-label="Canvas" {...props(styles.panel)}>
-        {error !== undefined && <p {...props(text.base, styles.message)}>{error.message}</p>}
-      </section>
-    );
-  }
-
-  const checked = view === null ? undefined : canvas.state["~standard"].validate(view.state);
+  const checked =
+    view === undefined || view === null
+      ? undefined
+      : canvas.state["~standard"].validate(view.state);
 
   const state =
     checked === undefined || checked instanceof Promise || checked.issues !== undefined
@@ -103,11 +91,16 @@ export function CanvasPanel({
       : checked.value;
 
   if (state === undefined) {
+    const message =
+      view === undefined
+        ? error?.message
+        : view === null
+          ? "This canvas is no longer in its chat."
+          : "This canvas can't be shown.";
+
     return (
       <section aria-label="Canvas" {...props(styles.panel)}>
-        <p {...props(text.base, styles.message)}>
-          {view === null ? "This canvas is no longer in its chat." : "This canvas can't be shown."}
-        </p>
+        {message !== undefined && <p {...props(text.base, styles.message)}>{message}</p>}
       </section>
     );
   }
@@ -130,7 +123,7 @@ export function CanvasPanel({
   return (
     <section aria-label={state.title} {...props(styles.panel)}>
       <div {...props(workbenchStyles.toolbar, hairline.blockEnd, styles.toolbar)}>
-        <span {...props(text.base, styles.title)}>{state.title}</span>
+        <span {...props(text.base, truncate, styles.title)}>{state.title}</span>
         {staleSince !== null && (
           <span role="status" {...props(text.sm, styles.editing)}>
             <Icon name="clock" size="xs" />

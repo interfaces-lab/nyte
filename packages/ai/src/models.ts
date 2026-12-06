@@ -1,13 +1,16 @@
-import { normalizeContext } from "@nyte-ai/schema/model";
 import { lazyStream } from "./api/lazy.ts";
+import type { ApiStreamOptions } from "./api-options.ts";
 import { AccountLimitsCache } from "./account-limits-cache.ts";
-import { defaultProviderAuthContext as defaultAuthContext } from "./auth/context.ts";
+import { BUILTIN_APIS, BUILTIN_PROVIDERS, BUILTIN_SIGN_INS } from "./builtin.ts";
+import { configureModels, configureRows } from "./catalog/config.ts";
+import type { ModelsConfig } from "./catalog/config.ts";
+import { readCatalog } from "./catalog/schemas.ts";
+import type { CatalogFile } from "./catalog/schemas.ts";
+import { defaultProviderAuthContext } from "./auth/context.ts";
 import { InMemoryCredentialStore } from "./auth/credential-store.ts";
-import {
-  DEFAULT_OAUTH_REFRESH_TIMEOUT_MS,
-  ModelsError,
-  resolveProviderAuth,
-} from "./auth/resolve.ts";
+import { resolveHeaders } from "./auth/config-value.ts";
+import { envApiKeyAuth } from "./auth/helpers.ts";
+import { ModelsError, resolveProviderAuth } from "./auth/resolve.ts";
 import type { AuthResolutionOverrides } from "./auth/resolve.ts";
 import type {
   AuthCheck,
@@ -16,15 +19,15 @@ import type {
   AuthOperationOptions,
   AuthResult,
   AuthType,
-  AuthVerification,
   Credential,
-  CredentialAccounts,
   CredentialInfo,
   CredentialStore,
+  ProviderAuth,
 } from "./auth/types.ts";
 import { InMemoryModelsStore } from "./models-store.ts";
 import type { ModelsStore } from "./models-store.ts";
 import { baseModel, providerRequest, withModeVariants } from "./model-variants.ts";
+import type { ProviderRow, SignInFlow, WireApi } from "./plugin.ts";
 import type {
   AccountLimits,
   AccountLimitsResult,
@@ -32,28 +35,17 @@ import type {
   AssistantMessage,
   AssistantMessageEventStream,
   Context,
-  DeferredHandle,
+  FetchFunction,
   Model,
+  ProviderHeaders,
   ProviderRequestOptions,
+  SimpleStreamOptions,
 } from "./types.ts";
 import { operationSignal, raceWithAbortSignal } from "./utils/abort.ts";
 import { mergeProviderHeaders } from "./utils/headers.ts";
+import { serial } from "./utils/serial.ts";
+import { normalizeContext } from "./utils/transcript.ts";
 import { uuidv7 } from "./utils/uuid.ts";
-import { CatalogRefreshes } from "./models-refresh.ts";
-import type {
-  CreateModelsOptions,
-  Models,
-  ModelsApiStreamOptions,
-  ModelsDeferredCancelOptions,
-  ModelsDeferredFetchOptions,
-  ModelsRefreshOptions,
-  ModelsRefreshResult,
-  ModelsRequestTransforms,
-  ModelsSimpleStreamOptions,
-  MutableModels,
-  Provider,
-  RefreshModelsContext,
-} from "./models-types.ts";
 
 export { ModelsError, type ModelsErrorCode } from "./auth/resolve.ts";
 
@@ -65,299 +57,256 @@ export {
   modelsAreEqual,
 } from "./model-capabilities.ts";
 
-export type {
-  CreateModelsOptions,
-  Models,
-  ModelsApiStreamOptions,
-  ModelsDeferredCancelOptions,
-  ModelsDeferredFetchOptions,
-  ModelsPublication,
-  ModelsRefreshOptions,
-  ModelsRefreshResult,
-  ModelsRequestTransforms,
-  ModelsSimpleStreamOptions,
-  MutableModels,
-  Provider,
-  RefreshModelsContext,
-} from "./models-types.ts";
+/** Where Nyte's catalog Worker publishes `catalog.json`. */
+export const NYTE_CATALOG_URL = "https://nyte-catalog.daniel-fu90.workers.dev/v1/catalog.json";
 
-export { createProvider, type CreateProviderOptions } from "./provider.ts";
+const CATALOG_KEY = "catalog";
 
-export const DEFAULT_MODELS_CATALOG_URL = "https://pub-426b80ba181f408387bc9361b2fcbe3f.r2.dev";
+export interface ModelsRefreshOptions {
+  /** False restores the stored copy without any network request. */
+  allowNetwork?: boolean;
+  signal?: AbortSignal;
+}
 
-class ModelsImpl implements MutableModels {
-  private providers = new Map<string, Provider>();
-  private credentials: CredentialStore;
-  private modelsStore: ModelsStore;
-  private authContext: AuthContext;
-  private catalog: RefreshModelsContext["catalog"];
-  private accountLimits: AccountLimitsCache;
-  private activeAccounts: Map<string, string | null>;
-  private refreshes: CatalogRefreshes;
+export interface ModelsRefreshResult {
+  aborted: boolean;
+  /** Why the catalog couldn't be updated. The last good copy stays. */
+  error?: Error;
+}
 
-  constructor(
-    options?: CreateModelsOptions,
-    accountLimits = new AccountLimitsCache(),
-    activeAccounts = new Map<string, string | null>(),
-  ) {
-    this.credentials = options?.credentials ?? new InMemoryCredentialStore();
-    this.modelsStore = options?.modelsStore ?? new InMemoryModelsStore();
-    this.authContext = options?.authContext ?? defaultAuthContext();
-    this.catalog = {
-      url: options?.catalog?.url ?? DEFAULT_MODELS_CATALOG_URL,
-      fetch: options?.catalog?.fetch ?? globalThis.fetch,
-    };
-    this.accountLimits = accountLimits;
-    this.activeAccounts = activeAccounts;
-    this.refreshes = new CatalogRefreshes(this.modelsStore, this.catalog);
-  }
+export interface ModelsRequestTransforms {
+  transformHeaders?: (headers: ProviderHeaders) => ProviderHeaders | Promise<ProviderHeaders>;
+}
 
-  withProvider(provider: Provider): Models {
-    const models = new ModelsImpl(
-      {
-        credentials: this.credentials,
-        modelsStore: this.modelsStore,
-        authContext: this.authContext,
-        catalog: this.catalog,
-      },
-      this.accountLimits,
-      this.activeAccounts,
-    );
+export type ModelsApiStreamOptions<TApi extends Api> = ApiStreamOptions<TApi> &
+  ModelsRequestTransforms;
 
-    for (const entry of this.providers.values()) models.setProvider(entry);
-    models.setProvider(provider);
+export type ModelsSimpleStreamOptions = SimpleStreamOptions & ModelsRequestTransforms;
 
-    return models;
-  }
+export interface CreateModelsOptions {
+  credentials?: CredentialStore;
+  modelsStore?: ModelsStore;
+  authContext?: AuthContext;
+  /** Used for the catalog and for requests that bring no fetch of their own. Defaults to `globalThis.fetch`. */
+  fetch?: FetchFunction;
+  /** Where to download `catalog.json`. Tests point it elsewhere. */
+  catalogUrl?: string;
+  /** False leaves out the built-in provider rows; the built-in wire formats and sign-ins are always there. */
+  builtinProviders?: boolean;
+}
 
-  setProvider(provider: Provider): void {
-    this.refreshes.supersede(provider.id);
-    this.providers.set(provider.id, provider);
-  }
+function asError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error), { cause: error });
+}
 
-  deleteProvider(id: string): void {
-    this.refreshes.supersede(id);
-    this.providers.delete(id);
-  }
+/**
+ * The providers, their models and accounts, and the calls to them. A plugin
+ * extends it with `addProvider`, `addApi` and `addSignIn`.
+ */
+export class Models {
+  private readonly registered = new Map<string, ProviderRow>();
+  private rows = new Map<string, ProviderRow>();
+  private published = new Map<string, CatalogFile["providers"][number]>();
+  private catalog: CatalogFile | undefined;
+  private ownConfig: ModelsConfig = { providers: {} };
+  private readonly apis = new Map<string, WireApi>();
+  private readonly flows = new Map<string, SignInFlow>();
+  private readonly built = new Map<string, readonly Model[]>();
+  private readonly refreshes = serial();
+  private readonly accountLimits = new AccountLimitsCache();
+  private readonly activeAccounts = new Map<string, string | null>();
+  private readonly credentials: CredentialStore;
+  private readonly modelsStore: ModelsStore;
+  private readonly authContext: AuthContext;
+  private readonly fetch: FetchFunction;
+  private readonly catalogUrl: string;
 
-  clearProviders(): void {
-    for (const id of new Set([...this.providers.keys(), ...this.refreshes.running()])) {
-      this.refreshes.supersede(id);
+  constructor(options: CreateModelsOptions = {}) {
+    this.credentials = options.credentials ?? new InMemoryCredentialStore();
+    this.modelsStore = options.modelsStore ?? new InMemoryModelsStore();
+    this.authContext = options.authContext ?? defaultProviderAuthContext();
+    this.fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.catalogUrl = options.catalogUrl ?? NYTE_CATALOG_URL;
+
+    for (const api of BUILTIN_APIS) this.apis.set(api.id, api);
+
+    for (const flow of BUILTIN_SIGN_INS) this.flows.set(flow.id, flow);
+
+    for (const row of options.builtinProviders === false ? [] : BUILTIN_PROVIDERS) {
+      this.registered.set(row.id, row);
     }
 
-    this.providers.clear();
+    this.configure();
   }
 
-  getProviders(): readonly Provider[] {
-    return Array.from(this.providers.values());
+  /** Registers a provider row, replacing one with the same id. It takes the catalog's address and models under its id. */
+  addProvider(row: ProviderRow): void {
+    this.registered.set(row.id, row);
+    this.configure();
   }
 
-  getProvider(id: string): Provider | undefined {
-    return this.providers.get(id);
+  /** Registers a wire format, replacing one with the same id. */
+  addApi(api: WireApi): void {
+    this.apis.set(api.id, api);
+    this.built.clear();
   }
 
-  getModels(provider?: string): readonly Model<Api>[] {
-    if (provider !== undefined) {
-      const entry = this.providers.get(provider);
-
-      if (!entry) return [];
-
-      try {
-        return withModeVariants(entry.getModels());
-      } catch {
-        return [];
-      }
-    }
-
-    const models: Model<Api>[] = [];
-
-    for (const entry of this.providers.values()) {
-      try {
-        models.push(...withModeVariants(entry.getModels()));
-      } catch {
-        continue;
-      }
-    }
-
-    return models;
+  /** Registers a sign-in flow, replacing one with the same id. */
+  addSignIn(flow: SignInFlow): void {
+    this.flows.set(flow.id, flow);
   }
 
-  getModel(provider: string, id: string): Model<Api> | undefined {
+  /**
+   * The owner's own config, in the shape of Pi's `models.json`, replacing the
+   * previous one. It applies last, on top of Nyte's catalog, so it can change
+   * a model, add one, or add a provider.
+   */
+  setModelsConfig(config: ModelsConfig): void {
+    this.ownConfig = config;
+    this.configure();
+  }
+
+  private configure(): void {
+    this.published = new Map((this.catalog?.providers ?? []).map((each) => [each.row.id, each]));
+    const rows = [
+      ...[...this.published.values()].map(({ row }) => ({
+        ...row,
+        ...this.registered.get(row.id),
+      })),
+      ...[...this.registered.values()].filter((row) => !this.published.has(row.id)),
+    ];
+    this.rows = new Map(configureRows(rows, this.ownConfig).map((row) => [row.id, row]));
+    this.built.clear();
+  }
+
+  getProviders(): readonly ProviderRow[] {
+    return [...this.rows.values()];
+  }
+
+  getProvider(id: string): ProviderRow | undefined {
+    return this.rows.get(id);
+  }
+
+  getSignIn(flow: string): SignInFlow | undefined {
+    return this.flows.get(flow);
+  }
+
+  /** The last known models of one provider or all, with their fast and Daybreak variants. Never a network call. */
+  getModels(provider?: string): readonly Model[] {
+    const rows = provider === undefined ? this.getProviders() : [this.rows.get(provider)];
+
+    return rows.flatMap((row) => (row === undefined ? [] : this.providerModels(row)));
+  }
+
+  getModel(provider: string, id: string): Model | undefined {
     return this.getModels(provider).find((model) => model.id === id);
   }
 
-  async refresh(options: ModelsRefreshOptions = {}): Promise<ModelsRefreshResult> {
-    const allowNetwork = options.allowNetwork ?? true;
-    const callerSignal = operationSignal(options.signal);
-    const errors = new Map<string, Error>();
+  private providerModels(row: ProviderRow): readonly Model[] {
+    const cached = this.built.get(row.id);
 
-    if (callerSignal.aborted) return { aborted: true, errors };
-    const selected = options.providers ? new Set(options.providers) : undefined;
-
-    const refresh = Promise.all(
-      Array.from(this.providers.values()).map(async (provider) => {
-        if (provider.refreshModels === undefined || (selected && !selected.has(provider.id))) {
-          return;
-        }
-
-        const error = await this.refreshes.run(
-          provider,
-          allowNetwork,
-          options.force,
-          callerSignal,
-          (signal) => this.readAccounts(provider.id, signal),
-          (accounts, signal) => this.resolveRefreshCredential(provider, accounts, signal),
-        );
-
-        if (error !== undefined) errors.set(provider.id, error);
-      }),
+    if (cached !== undefined) return cached;
+    const usable = row.api === undefined || this.apis.has(row.api);
+    const catalog = (this.published.get(row.id)?.models ?? []).filter(
+      (model) => model.api === row.api,
     );
+    const models = usable ? withModeVariants(configureModels(catalog, row, this.ownConfig)) : [];
+    this.built.set(row.id, models);
+
+    return models;
+  }
+
+  /**
+   * Restores the stored catalog, then, with the network allowed, asks Nyte's
+   * catalog whether it changed and keeps the new copy if it did. A failure
+   * is returned, not thrown, and leaves the last good copy.
+   */
+  async refresh(options: ModelsRefreshOptions = {}): Promise<ModelsRefreshResult> {
+    const signal = operationSignal(options.signal);
+
+    if (signal.aborted) return { aborted: true };
+    const run = this.refreshes.run(() => this.update(options.allowNetwork ?? true, signal));
 
     try {
-      await raceWithAbortSignal(refresh, callerSignal);
+      const error = await raceWithAbortSignal(run, signal);
+
+      return error === undefined ? { aborted: false } : { aborted: false, error };
     } catch (error) {
-      if (!callerSignal.aborted) throw error;
-    }
+      if (!signal.aborted) throw error;
 
-    return { aborted: callerSignal.aborted, errors: new Map(errors) };
-  }
-
-  private async resolveRefreshCredential(
-    provider: Provider,
-    stored: CredentialAccounts | undefined,
-    signal: AbortSignal,
-  ): Promise<Credential | undefined> {
-    const account = stored?.accounts.find((entry) => entry.id === stored.active);
-
-    if (stored && !account) return undefined;
-    const credential = account?.credential;
-
-    if (credential?.type === "oauth") {
-      const oauth = provider.auth.oauth;
-
-      if (!oauth) return undefined;
-
-      if (Date.now() < credential.expires) return credential;
-
-      if (signal.aborted) return undefined;
-
-      let refreshed: { readonly token: string; readonly credential: Credential } | undefined;
-      const post = await this.credentials.modify(
-        provider.id,
-        async (current) => {
-          const selected = current?.accounts.find((entry) => entry.id === account?.id);
-
-          if (!current || selected?.credential.type !== "oauth") return undefined;
-          const previous = selected.credential;
-
-          if (Date.now() < previous.expires) return undefined;
-
-          if (refreshed?.token !== previous.refresh) {
-            const next = await oauth.refresh(
-              previous,
-              AbortSignal.any([signal, AbortSignal.timeout(DEFAULT_OAUTH_REFRESH_TIMEOUT_MS)]),
-            );
-            refreshed = { token: previous.refresh, credential: next };
-          }
-
-          const next = refreshed.credential;
-
-          return {
-            ...current,
-            accounts: current.accounts.map((entry) =>
-              entry.id === account?.id ? { ...entry, credential: next } : entry,
-            ),
-          };
-        },
-        { signal },
-      );
-
-      const updated = post?.accounts.find((entry) => entry.id === account?.id)?.credential;
-
-      return updated?.type === "oauth" ? updated : undefined;
-    }
-
-    const apiKey = provider.auth.apiKey;
-
-    if (!apiKey) return undefined;
-    const result = await apiKey.resolve({
-      ctx: this.authContext,
-      credential: credential?.type === "api_key" ? credential : undefined,
-      signal,
-    });
-
-    if (!result) return undefined;
-
-    return { type: "api_key", key: result.auth.apiKey, env: result.env };
-  }
-
-  private async readAccounts(
-    providerId: string,
-    signal: AbortSignal,
-  ): Promise<CredentialAccounts | undefined> {
-    try {
-      return await this.credentials.read(providerId, { signal });
-    } catch (error) {
-      throw new ModelsError("auth", `Credential store read failed for ${providerId}`, {
-        cause: error,
-      });
+      return { aborted: true };
     }
   }
 
-  private async checkOAuthAuth(
-    provider: Provider,
-    signal: AbortSignal,
-  ): Promise<AuthCheck | undefined> {
-    const oauth = provider.auth.oauth;
+  private async update(allowNetwork: boolean, signal: AbortSignal): Promise<Error | undefined> {
+    const stored = await this.modelsStore.read(CATALOG_KEY, { signal });
 
-    if (!oauth) return undefined;
-    if (!oauth.check) return { source: "OAuth", type: "oauth" };
+    if (this.catalog === undefined) {
+      this.catalog = readCatalog(stored?.data);
+      this.configure();
+    }
+
+    if (!allowNetwork) return undefined;
 
     try {
-      return await oauth.check({ ctx: this.authContext, signal });
-    } catch (error) {
-      throw new ModelsError("auth", `OAuth auth check failed for provider ${provider.id}`, {
-        cause: error,
-      });
-    }
-  }
+      const headers = new Headers({ Accept: "application/json" });
 
-  private async checkProviderAuth(
-    provider: Provider,
-    credential: Credential | undefined,
-    signal: AbortSignal,
-  ): Promise<AuthCheck | undefined> {
-    if (credential?.type === "oauth") return this.checkOAuthAuth(provider, signal);
-
-    const apiKey = provider.auth.apiKey;
-
-    if (!apiKey) return undefined;
-
-    if (apiKey.check) {
-      try {
-        return await apiKey.check({
-          ctx: this.authContext,
-          credential: credential?.type === "api_key" ? credential : undefined,
-          signal,
-        });
-      } catch (error) {
-        throw new ModelsError("auth", `API key auth check failed for provider ${provider.id}`, {
-          cause: error,
-        });
+      if (this.catalog !== undefined && stored?.etag !== undefined) {
+        headers.set("If-None-Match", stored.etag);
       }
-    }
 
-    try {
-      const resolution = await apiKey.resolve({ ctx: this.authContext, credential, signal });
+      const response = await this.fetch(this.catalogUrl, { headers, signal });
 
-      return resolution ? { source: resolution.source, type: "api_key" } : undefined;
-    } catch (error) {
-      throw new ModelsError("auth", `API key auth check failed for provider ${provider.id}`, {
-        cause: error,
+      if (response.status === 304) return undefined;
+
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new ModelsError("model_source", `Nyte's catalog answered HTTP ${response.status}`);
+      }
+
+      const data: unknown = await response.json();
+      const catalog = readCatalog(data);
+
+      if (catalog === undefined) {
+        throw new ModelsError("model_source", "Nyte's catalog sent a file of an unexpected shape");
+      }
+
+      const etag = response.headers.get("ETag");
+      await this.modelsStore.write(CATALOG_KEY, etag === null ? { data } : { data, etag }, {
+        signal,
       });
+      this.catalog = catalog;
+      this.configure();
+
+      return undefined;
+    } catch (error) {
+      signal.throwIfAborted();
+
+      return asError(error);
     }
   }
 
+  private flow(row: ProviderRow | undefined): SignInFlow | undefined {
+    for (const signIn of row?.signIn ?? []) {
+      if (signIn.method === "oauth") return this.flows.get(signIn.flow);
+    }
+
+    return undefined;
+  }
+
+  private auth(row: ProviderRow): ProviderAuth {
+    const apiKey = row.signIn.find((signIn) => signIn.method === "api_key");
+    const oauth = this.flow(row);
+
+    return {
+      ...(apiKey?.method === "api_key"
+        ? { apiKey: envApiKeyAuth(`${row.name} API key`, apiKey.env ?? [], apiKey.key) }
+        : {}),
+      ...(oauth === undefined ? {} : { oauth }),
+    };
+  }
+
+  /** The account state a provider last reported on one of this collection's requests. Never a network call. */
   getAccountLimits(providerId: string, accountId?: string | null): AccountLimits | undefined {
     return this.accountLimits.get(
       providerId,
@@ -365,17 +314,17 @@ class ModelsImpl implements MutableModels {
     );
   }
 
+  /** Read cached subscription windows, joining a bounded fetch when they are stale. */
   async fetchAccountLimits(
     providerId: string,
     options?: AuthOperationOptions,
   ): Promise<AccountLimitsResult> {
     const signal = operationSignal(options?.signal);
     signal.throwIfAborted();
-    const provider = this.providers.get(providerId);
     const scope = this.accountLimits.scope(providerId);
-    const fetchLimits = provider?.fetchAccountLimits;
+    const flow = this.flow(this.rows.get(providerId));
 
-    if (!fetchLimits) {
+    if (flow?.fetchAccountLimits === undefined) {
       return scope.fetch(this.activeAccounts.get(providerId) ?? undefined, async () => undefined, {
         signal,
       });
@@ -406,12 +355,17 @@ class ModelsImpl implements MutableModels {
           return undefined;
         }
 
-        return fetchLimits({ auth: resolution.auth, signal: fetchSignal });
+        return flow.fetchAccountLimits?.({
+          providerId,
+          auth: resolution.auth,
+          signal: fetchSignal,
+        });
       },
       { signal },
     );
   }
 
+  /** List stored accounts without reading secrets or resolving auth. */
   async listAccounts(
     providerId?: string,
     options?: AuthOperationOptions,
@@ -420,7 +374,7 @@ class ModelsImpl implements MutableModels {
       const rows = await this.credentials.list(options);
       const selected =
         providerId === undefined ? rows : rows.filter((row) => row.providerId === providerId);
-      const providers = providerId === undefined ? this.providers.keys() : [providerId];
+      const providers = providerId === undefined ? this.rows.keys() : [providerId];
 
       for (const provider of providers) {
         this.activeAccounts.set(
@@ -439,6 +393,7 @@ class ModelsImpl implements MutableModels {
     }
   }
 
+  /** Select the account used by new requests; already-started requests retain their account. */
   async selectAccount(
     providerId: string,
     accountId: string,
@@ -447,9 +402,10 @@ class ModelsImpl implements MutableModels {
     const signal = operationSignal(options?.signal);
     signal.throwIfAborted();
 
-    if (!this.providers.has(providerId)) {
+    if (!this.rows.has(providerId)) {
       throw new ModelsError("provider", `Unknown provider: ${providerId}`);
     }
+
     let changed = false;
 
     await this.credentials.modify(
@@ -469,12 +425,10 @@ class ModelsImpl implements MutableModels {
 
     this.activeAccounts.set(providerId, accountId);
 
-    if (!changed) return;
-
-    this.accountLimits.invalidate(providerId);
-    this.refreshes.supersede(providerId);
+    if (changed) this.accountLimits.invalidate(providerId);
   }
 
+  /** Rename a stored account; the label is trimmed and must not be empty. */
   async renameAccount(
     providerId: string,
     accountId: string,
@@ -487,7 +441,7 @@ class ModelsImpl implements MutableModels {
 
     if (name === "") throw new ModelsError("auth", "Enter an account name.");
 
-    if (!this.providers.has(providerId)) {
+    if (!this.rows.has(providerId)) {
       throw new ModelsError("provider", `Unknown provider: ${providerId}`);
     }
 
@@ -513,154 +467,104 @@ class ModelsImpl implements MutableModels {
     );
   }
 
+  /**
+   * Check whether a provider has complete auth configuration without refreshing OAuth. A stored
+   * credential answers from `CredentialStore.list()`, so no secret is read.
+   */
   checkAuth(providerId: string, options?: AuthOperationOptions): Promise<AuthCheck | undefined> {
     const signal = operationSignal(options?.signal);
 
     const check = (async (): Promise<AuthCheck | undefined> => {
       signal.throwIfAborted();
-      const provider = this.providers.get(providerId);
+      const row = this.rows.get(providerId);
 
-      if (!provider) return undefined;
+      if (!row) return undefined;
       const accounts = await this.listAccounts(providerId, { signal });
       const stored = accounts.find((account) => account.active);
+      const { apiKey, oauth } = this.auth(row);
 
       if (accounts.length > 0 && stored === undefined) return undefined;
 
-      if (stored?.type === "oauth") return this.checkOAuthAuth(provider, signal);
-
-      if (stored?.type === "api_key" && provider.auth.apiKey?.check === undefined) {
-        return provider.auth.apiKey ? { source: "stored credential", type: "api_key" } : undefined;
+      if (stored?.type === "api_key") {
+        return apiKey ? { source: "stored credential", type: "api_key" } : undefined;
       }
 
-      const current =
-        stored === undefined ? undefined : await this.readAccounts(providerId, signal);
+      try {
+        if (stored?.type === "oauth") {
+          if (oauth?.check) return await oauth.check({ ctx: this.authContext, signal });
 
-      return this.checkProviderAuth(
-        provider,
-        current?.accounts.find((account) => account.id === stored?.id)?.credential,
-        signal,
-      );
+          return oauth && { source: "OAuth", type: "oauth" };
+        }
+
+        const input = { ctx: this.authContext, credential: undefined, signal };
+
+        if (apiKey?.check) return await apiKey.check(input);
+        const resolution = await apiKey?.resolve(input);
+
+        return resolution && { source: resolution.source, type: "api_key" };
+      } catch (error) {
+        throw new ModelsError("auth", `Auth check failed for provider ${row.id}`, { cause: error });
+      }
     })();
 
     return raceWithAbortSignal(check, signal);
   }
 
-  verifyAuth(providerId: string, options?: AuthOperationOptions): Promise<AuthVerification> {
-    const signal = operationSignal(options?.signal);
-
-    const verification = (async (): Promise<AuthVerification> => {
-      signal.throwIfAborted();
-      const provider = this.providers.get(providerId);
-
-      if (!provider) {
-        return { ok: false, reason: "unconfigured", message: `Unknown provider: ${providerId}` };
-      }
-
-      const resolution = await resolveProviderAuth(provider, this.credentials, this.authContext, {
-        signal,
-      });
-
-      if (!resolution) {
-        return {
-          ok: false,
-          reason: "unconfigured",
-          message: `${provider.name} has no credential configured`,
-        };
-      }
-
-      const source = resolution.source ?? provider.name;
-      const verify = provider.auth.verify;
-
-      if (!verify) return { ok: true, source, verified: false };
-
-      try {
-        const result = await verify({ auth: resolution.auth, ctx: this.authContext, signal });
-
-        return result.ok ? { ...result, source, verified: result.verified ?? true } : result;
-      } catch {
-        signal.throwIfAborted();
-
-        return {
-          ok: false,
-          reason: "unreachable",
-          message: `${provider.name} could not be reached to verify the credential`,
-        };
-      }
-    })();
-
-    return raceWithAbortSignal(verification, signal);
-  }
-
-  getAvailable(
-    providerId?: string,
-    options?: AuthOperationOptions,
-  ): Promise<readonly Model<Api>[]> {
+  /** The models of every provider the owner is signed in to, and of every provider that keeps its own sign-in. */
+  getAvailable(providerId?: string, options?: AuthOperationOptions): Promise<readonly Model[]> {
     const signal = operationSignal(options?.signal);
 
     const available = (async () => {
       signal.throwIfAborted();
-
-      const providers = providerId
-        ? [this.providers.get(providerId)].filter((entry) => entry !== undefined)
-        : this.getProviders();
-
-      const checks = await Promise.all(
-        providers.map(async (provider) => {
-          const stored = await this.readAccounts(provider.id, signal);
-          const credential = stored?.accounts.find(
-            (account) => account.id === stored.active,
-          )?.credential;
-
-          return {
-            provider,
-            credential,
-            auth:
-              stored && !credential
-                ? undefined
-                : await this.checkProviderAuth(provider, credential, signal),
-          };
-        }),
+      const rows =
+        providerId === undefined
+          ? this.getProviders()
+          : [this.rows.get(providerId)].filter((row) => row !== undefined);
+      const signedIn = await Promise.all(
+        rows.map(
+          async (row) =>
+            row.signIn.length === 0 || (await this.checkAuth(row.id, { signal })) !== undefined,
+        ),
       );
 
-      return checks.flatMap(({ provider, credential, auth }) => {
-        if (!auth) return [];
-        const models = provider.getModels();
-
-        return withModeVariants(provider.filterModels?.(models, credential) ?? models);
-      });
+      return rows.flatMap((row, index) => (signedIn[index] ? this.providerModels(row) : []));
     })();
 
     return raceWithAbortSignal(available, signal);
   }
 
+  /**
+   * Resolve provider-scoped auth by provider id, or provider auth plus static
+   * model headers when passed a model. Resolves `undefined` when the provider
+   * is unknown or unconfigured. Rejects with `ModelsError`: code "oauth" when a
+   * token refresh fails (the stored credential is kept for retry), code "auth"
+   * when api-key resolution or the credential store fails.
+   */
   getAuth(providerId: string, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
-  getAuth(model: Model<Api>, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
+  getAuth(model: Model, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
   async getAuth(
-    providerOrModel: string | Model<Api>,
+    providerOrModel: string | Model,
     overrides?: AuthResolutionOverrides,
   ): Promise<AuthResult | undefined> {
     const signal = operationSignal(overrides?.signal);
-
     const providerId =
       typeof providerOrModel === "string" ? providerOrModel : providerOrModel.provider;
+    const row = this.rows.get(providerId);
 
-    const provider = this.providers.get(providerId);
-
-    if (!provider) return undefined;
-
-    const result = await resolveProviderAuth(provider, this.credentials, this.authContext, {
-      ...overrides,
-      signal,
-    });
+    if (!row) return undefined;
+    const result = await resolveProviderAuth(
+      { id: row.id, auth: this.auth(row) },
+      this.credentials,
+      this.authContext,
+      { ...overrides, signal },
+    );
 
     if (!result || typeof providerOrModel === "string" || !providerOrModel.headers) return result;
+    const headers = await resolveHeaders(providerOrModel.headers, this.authContext, signal);
 
     return {
       ...result,
-      auth: {
-        ...result.auth,
-        headers: mergeProviderHeaders(result.auth.headers, providerOrModel.headers),
-      },
+      auth: { ...result.auth, headers: mergeProviderHeaders(result.auth.headers, headers) },
     };
   }
 
@@ -672,19 +576,19 @@ class ModelsImpl implements MutableModels {
   ): Promise<Credential> {
     const signal = operationSignal(interaction.signal);
     signal.throwIfAborted();
-    const provider = this.providers.get(providerId);
+    const row = this.rows.get(providerId);
 
-    if (!provider) throw new ModelsError("provider", `Unknown provider: ${providerId}`);
-    const method = type === "oauth" ? provider.auth.oauth : provider.auth.apiKey;
+    if (!row) throw new ModelsError("provider", `Unknown provider: ${providerId}`);
+    const auth = this.auth(row);
+    const method = type === "oauth" ? auth.oauth : auth.apiKey;
 
     if (!method?.login) {
-      throw new ModelsError("auth", `${provider.name} does not support ${type} login`);
+      throw new ModelsError("auth", `${row.name} does not support ${type} login`);
     }
 
     const accounts = await this.listAccounts(providerId, { signal });
     const name =
       label?.trim() || (accounts.length === 0 ? "Default" : `Account ${accounts.length + 1}`);
-
     const loginOperation: Promise<Credential> = method.login({ ...interaction, signal });
     const credential = await raceWithAbortSignal(loginOperation, signal);
 
@@ -741,33 +645,27 @@ class ModelsImpl implements MutableModels {
       });
     }
 
-    this.refreshes.supersede(providerId);
     this.activeAccounts.set(providerId, id);
     this.accountLimits.invalidate(providerId);
 
     return credential;
   }
 
+  /** Remove the active account, keeping other accounts without selecting a replacement. */
   async logout(providerId: string, options?: AuthOperationOptions): Promise<void> {
     const signal = operationSignal(options?.signal);
     signal.throwIfAborted();
 
     try {
-      const stored = await this.readAccounts(providerId, signal);
-      const id = stored?.active;
-
-      if (id === undefined || id === null) return;
-
       const post = await this.credentials.modify(
         providerId,
         async (current) => {
-          if (!current?.accounts.some((account) => account.id === id)) return undefined;
+          const id = current?.active;
+
+          if (!current || id === undefined || id === null) return undefined;
           const accounts = current.accounts.filter((account) => account.id !== id);
 
-          return {
-            active: current.active === id ? (accounts[0]?.id ?? null) : current.active,
-            accounts,
-          };
+          return { active: accounts[0]?.id ?? null, accounts };
         },
         { signal },
       );
@@ -779,27 +677,31 @@ class ModelsImpl implements MutableModels {
       });
     }
 
-    this.refreshes.supersede(providerId);
     this.accountLimits.invalidate(providerId);
   }
 
-  private requireProvider(model: Model<Api>): Provider {
-    const provider = this.providers.get(model.provider);
+  private requireApi(model: Model): WireApi {
+    const row = this.rows.get(model.provider);
+    const api = row?.api === undefined ? undefined : this.apis.get(row.api);
 
-    if (!provider) {
-      throw new ModelsError("provider", `Unknown provider: ${model.provider}`);
+    if (!row) throw new ModelsError("provider", `Unknown provider: ${model.provider}`);
+
+    if (!api || api.id !== model.api) {
+      throw new ModelsError(
+        "provider",
+        `${row.name} has no wire format registered for "${model.api}"`,
+      );
     }
 
-    return provider;
+    return api;
   }
 
   private async applyAuth<
-    TModel extends Model<Api>,
+    TModel extends Model,
     TOptions extends ProviderRequestOptions & ModelsRequestTransforms,
   >(selected: TModel, selectedOptions: TOptions | undefined) {
     const { model, options } = providerRequest(selected, selectedOptions);
     const scope = this.accountLimits.scope(model.provider);
-
     const resolution = await this.getAuth(model, {
       apiKey: options?.apiKey,
       env: options?.env,
@@ -811,8 +713,6 @@ class ModelsImpl implements MutableModels {
     }
 
     const auth = resolution.auth;
-
-    const apiKey = options?.apiKey ?? auth.apiKey;
     let headers =
       auth.headers || options?.headers
         ? mergeProviderHeaders(auth.headers, options?.headers)
@@ -824,10 +724,7 @@ class ModelsImpl implements MutableModels {
       resolution.env || options?.env
         ? { ...(resolution.env ?? {}), ...(options?.env ?? {}) }
         : undefined;
-
-    const requestModel = auth.baseUrl ? { ...model, baseUrl: auth.baseUrl } : model;
     const { transformHeaders: _transformHeaders, ...providerOptions } = options ?? {};
-
     const onAccountLimits: ProviderRequestOptions["onAccountLimits"] = async (
       limits,
       requested,
@@ -836,9 +733,17 @@ class ModelsImpl implements MutableModels {
       await options?.onAccountLimits?.(limits, requested);
     };
 
-    const requestOptions = { ...providerOptions, apiKey, headers, env, onAccountLimits };
-
-    return { requestModel, requestOptions };
+    return {
+      requestModel: auth.baseUrl ? { ...model, baseUrl: auth.baseUrl } : model,
+      requestOptions: {
+        ...providerOptions,
+        fetch: options?.fetch ?? this.fetch,
+        apiKey: options?.apiKey ?? auth.apiKey,
+        headers,
+        env,
+        onAccountLimits,
+      },
+    };
   }
 
   stream<TApi extends Api>(
@@ -849,11 +754,10 @@ class ModelsImpl implements MutableModels {
     const transcript = normalizeContext(context);
 
     return lazyStream(baseModel(model), async () => {
-      const provider = this.requireProvider(model);
-
+      const api = this.requireApi(model);
       const { requestModel, requestOptions } = await this.applyAuth(model, options);
 
-      return provider.stream<Api>(requestModel, transcript, requestOptions);
+      return api.stream(requestModel, transcript, requestOptions);
     });
   }
 
@@ -866,68 +770,30 @@ class ModelsImpl implements MutableModels {
   }
 
   streamSimple(
-    model: Model<Api>,
+    model: Model,
     context: Context,
     options?: ModelsSimpleStreamOptions,
   ): AssistantMessageEventStream {
     const transcript = normalizeContext(context);
 
     return lazyStream(baseModel(model), async () => {
-      const provider = this.requireProvider(model);
+      const api = this.requireApi(model);
       const { requestModel, requestOptions } = await this.applyAuth(model, options);
 
-      return provider.streamSimple(requestModel, transcript, requestOptions);
+      return api.streamSimple(requestModel, transcript, requestOptions);
     });
   }
 
   async completeSimple(
-    model: Model<Api>,
+    model: Model,
     context: Context,
     options?: ModelsSimpleStreamOptions,
   ): Promise<AssistantMessage> {
     return this.streamSimple(model, context, options).result();
   }
-
-  async fetchDeferred(
-    model: Model<Api>,
-    handle: DeferredHandle,
-    options?: ModelsDeferredFetchOptions,
-  ): Promise<AssistantMessage> {
-    return lazyStream(baseModel(model), async () => {
-      const provider = this.requireProvider(model);
-
-      if (!provider.fetchDeferred) {
-        throw new ModelsError(
-          "provider",
-          `Provider ${model.provider} does not support deferred responses`,
-        );
-      }
-
-      const { requestModel, requestOptions } = await this.applyAuth(model, options);
-
-      return provider.fetchDeferred(requestModel, handle, requestOptions);
-    }).result();
-  }
-
-  async cancelDeferred(
-    model: Model<Api>,
-    handle: DeferredHandle,
-    options?: ModelsDeferredCancelOptions,
-  ): Promise<void> {
-    const provider = this.requireProvider(model);
-
-    if (!provider.cancelDeferred) {
-      throw new ModelsError(
-        "provider",
-        `Provider ${model.provider} does not support deferred responses`,
-      );
-    }
-
-    const { requestModel, requestOptions } = await this.applyAuth(model, options);
-    await provider.cancelDeferred(requestModel, handle, requestOptions);
-  }
 }
 
-export function createModels(options?: CreateModelsOptions): MutableModels {
-  return new ModelsImpl(options);
+/** A model collection with the built-in wire formats, sign-ins and, unless turned off, provider rows. */
+export function createModels(options?: CreateModelsOptions): Models {
+  return new Models(options);
 }

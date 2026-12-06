@@ -42,8 +42,6 @@ export interface WorkbenchArrangement {
   readonly main: boolean;
 }
 
-const SIDE_PANEL: WorkbenchArrangement = { initial: DEFAULT_VIEW, main: false };
-
 function holdMain(view: WorkbenchViewState, closing: boolean): WorkbenchViewState {
   const active = view.tabs.find((tab) => tab.id === view.active);
   const docks = !closing && active !== undefined && tabSlot(active) !== EDITOR_SLOT;
@@ -69,7 +67,7 @@ function holdMain(view: WorkbenchViewState, closing: boolean): WorkbenchViewStat
 export function createWorkbenchStore(
   capabilities: () => ClientCapabilities,
   persistence?: WorkbenchPersistence,
-  arrangement: () => WorkbenchArrangement = () => SIDE_PANEL,
+  arrangement: () => WorkbenchArrangement = () => ({ initial: DEFAULT_VIEW, main: false }),
 ): WorkbenchStore {
   const listeners = new Set<() => void>();
   let snapshot: WorkbenchSnapshot | undefined;

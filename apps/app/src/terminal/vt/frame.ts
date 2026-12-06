@@ -13,7 +13,7 @@ import {
   StyleColorTag,
 } from "./constants.ts";
 import { check } from "./memory.ts";
-import { CellFlag, NO_COLOR, UnderlineStyle, createGrid } from "./screen.ts";
+import { CellFlag, NO_COLOR, createGrid } from "./screen.ts";
 
 import type { Context } from "./context.ts";
 import type { Cursor, CursorStyle as CursorKind, Frame, Rgb, Screen } from "./index.ts";
@@ -32,7 +32,7 @@ const defaultStyle: Style = {
   bg: NO_COLOR,
   underlineColor: NO_COLOR,
   flags: 0,
-  underline: UnderlineStyle.NONE,
+  underline: SgrUnderline.NONE,
 };
 
 const hashPrime = 16_777_619;
@@ -44,14 +44,9 @@ const cursorStyles = new Map<number, CursorKind>([
   [CursorStyle.BLOCK_HOLLOW, "block-hollow"],
 ]);
 
-const underlineTable = new Uint8Array(8).fill(UnderlineStyle.SINGLE);
+const underlineTable = new Uint8Array(8).fill(SgrUnderline.SINGLE);
 
-underlineTable[SgrUnderline.NONE] = UnderlineStyle.NONE;
-underlineTable[SgrUnderline.SINGLE] = UnderlineStyle.SINGLE;
-underlineTable[SgrUnderline.DOUBLE] = UnderlineStyle.DOUBLE;
-underlineTable[SgrUnderline.CURLY] = UnderlineStyle.CURLY;
-underlineTable[SgrUnderline.DOTTED] = UnderlineStyle.DOTTED;
-underlineTable[SgrUnderline.DASHED] = UnderlineStyle.DASHED;
+for (const style of Object.values(SgrUnderline)) underlineTable[style] = style;
 
 interface Frames {
   readonly frame: (full: boolean, live: boolean) => Frame;
@@ -141,10 +136,7 @@ export function createFrames(context: Context): Frames {
     let offset = colors + layout.colors.palette;
 
     for (let index = 0; index < 256; index += 1) {
-      palette[index] =
-        ((bytes[offset + rgbR] ?? 0) << 16) |
-        ((bytes[offset + rgbG] ?? 0) << 8) |
-        (bytes[offset + rgbB] ?? 0);
+      palette[index] = readRgbBytes(bytes, offset);
       offset += rgbSize;
     }
 
@@ -189,7 +181,7 @@ export function createFrames(context: Context): Frames {
       bg: readColor(bytes, styleBgOffset, currentPalette),
       underlineColor: readColor(bytes, styleUlOffset, currentPalette),
       flags,
-      underline: underlineTable[underlineBits] ?? UnderlineStyle.SINGLE,
+      underline: underlineTable[underlineBits] ?? SgrUnderline.SINGLE,
     };
   };
 

@@ -1,4 +1,4 @@
-import { normalizeContext } from "@nyte-ai/schema/model";
+import { normalizeContext } from "../src/utils/transcript.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -14,19 +14,20 @@ import type { Context, JsonValue, Model } from "../src/types.ts";
 import { compactOpenAICodexContext } from "../src/api/openai-codex-compact.ts";
 import { OpenAICodexCompactionError } from "../src/api/openai-codex-compaction-error.ts";
 import { stream } from "../src/api/openai-codex-responses.ts";
-import { fetchOpenAICodexAccountLimits } from "../src/providers/openai-codex-limits.ts";
+import { fetchOpenAICodexAccountLimits } from "../src/limits/chatgpt.ts";
 
-function model(baseUrl: string): Model<"openai-codex-responses"> {
+function model(baseUrl: string): Model<"openai-responses"> {
   return {
     id: "gpt-5.4",
     name: "gpt-5.4",
-    api: "openai-codex-responses",
+    api: "openai-responses",
     provider: "openai-codex",
     baseUrl,
     reasoning: true,
     input: ["text", "image"],
     cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1 },
     contextWindow: 100_000,
+    serviceTiers: { priority: 2, flex: 0.5 },
     maxTokens: 10_000,
   };
 }
@@ -148,7 +149,7 @@ async function persist(
     return {
       type: "provider",
       provider: "openai-codex",
-      api: "openai-codex-responses",
+      api: "openai-responses",
       model: "gpt-5.4",
       data,
     };

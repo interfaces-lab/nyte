@@ -45,6 +45,7 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { ReviewCheckbox } from "./changes-sidebar.tsx";
+import { changesShortcutAction } from "./changes-toolbar.tsx";
 import { FindWidget } from "../workbench/find-widget.tsx";
 import type { FindWidgetHandle } from "../workbench/find-widget.tsx";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
@@ -429,15 +430,7 @@ export function ChangesStack({
       ref={root}
       {...props(styles.stack)}
       onKeyDown={(event) => {
-        if (
-          event.nativeEvent.isComposing ||
-          event.altKey ||
-          event.shiftKey ||
-          (mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey) ||
-          event.key.toLowerCase() !== "f"
-        ) {
-          return;
-        }
+        if (changesShortcutAction(event.nativeEvent, mac) !== "filter-files") return;
 
         const next = viewer.current?.getInstance()?.openHeadlessSearch({ scope: "all" });
 
@@ -560,12 +553,7 @@ function StackHeader({
   );
 
   if (view === undefined) return null;
-  const path = view.path;
-  const added = view.added;
-  const removed = view.removed;
-  const collapsed = view.collapsed;
-  const viewed = view.viewed;
-  const demand = view.demand;
+  const { path, added, removed, collapsed, viewed, demand } = view;
   const mac = nyte.platform === "darwin";
 
   return (

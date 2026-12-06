@@ -2,6 +2,7 @@ import { avatar, radius } from "./styles/schema.stylex.ts";
 import { Avatar as AvatarPrimitive } from "@base-ui/react/avatar";
 import { create, props } from "@stylexjs/stylex";
 import { mergeStyleProps } from "./style.ts";
+import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { surfaceTheme } from "./surface-theme.ts";
@@ -104,32 +105,16 @@ export function Avatar({
   );
 }
 
-export function AvatarImage({
-  className,
-  style,
-  xstyle,
-  ...rest
-}: StyledProps<AvatarPrimitive.Image.Props, Restyle<"AvatarImage">>) {
-  return (
-    <AvatarPrimitive.Image
-      data-slot="avatar-image"
-      {...mergeStyleProps(props(styles.image, xstyle), className, style)}
-      {...rest}
-    />
-  );
-}
+export const AvatarImage = styled(
+  "AvatarImage",
+  AvatarPrimitive.Image,
+  styles.image,
+  "avatar-image",
+);
 
-export function AvatarFallback({
-  className,
-  style,
-  xstyle,
-  ...rest
-}: StyledProps<AvatarPrimitive.Fallback.Props, Restyle<"AvatarFallback">>) {
-  return (
-    <AvatarPrimitive.Fallback
-      data-slot="avatar-fallback"
-      {...mergeStyleProps(props(styles.fallback, xstyle), className, style)}
-      {...rest}
-    />
-  );
-}
+export const AvatarFallback = styled(
+  "AvatarFallback",
+  AvatarPrimitive.Fallback,
+  styles.fallback,
+  "avatar-fallback",
+);

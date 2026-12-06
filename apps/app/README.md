@@ -24,7 +24,6 @@ Then mount `App` from `@nyte-ai/app`. It takes the embedding's product mark as `
 - `@nyte-ai/app/contract/*` holds the bridge contract. `bridge.ts` defines `NyteBridge` and the host, usage and browser types. `nyte.ts` exports `installBridge` and the `nyte` object that reads the installed bridge.
 - `@nyte-ai/app/vite` holds the Vite plugins an embedding's build needs, such as `deferredChunks` and `stylex`.
 - Other modules have their own subpath in `package.json`, such as `@nyte-ai/app/boot/theme.ts`.
-- `@nyte-ai/app/e2e/errors`, `@nyte-ai/app/e2e/scenario-d`, `@nyte-ai/app/e2e/scenario-u-fixture` and `@nyte-ai/app/e2e/scenario-u-trace` share helpers with the desktop's end-to-end suite.
 
 Exports are TypeScript source. The embedding's bundler compiles them.
 

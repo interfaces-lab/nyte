@@ -55,23 +55,19 @@ export function TranscriptSkeleton(): ReactElement {
 
   return (
     <div role="status" aria-label="Loading chat" {...props(styles.rows)}>
-      <div {...props(styles.turn)}>
-        <div {...props(styles.card)} />
-        <div {...props(styles.row)}>
-          <div {...props(styles.line("28%"))} />
-          <div {...props(styles.line("92%"))} />
-          <div {...props(styles.line("84%"))} />
-          <div {...props(styles.line("61%"))} />
+      {[
+        ["28%", "92%", "84%", "61%"],
+        ["36%", "88%", "47%"],
+      ].map((lines) => (
+        <div key={lines[0]} {...props(styles.turn)}>
+          <div {...props(styles.card)} />
+          <div {...props(styles.row)}>
+            {lines.map((width) => (
+              <div key={width} {...props(styles.line(width))} />
+            ))}
+          </div>
         </div>
-      </div>
-      <div {...props(styles.turn)}>
-        <div {...props(styles.card)} />
-        <div {...props(styles.row)}>
-          <div {...props(styles.line("36%"))} />
-          <div {...props(styles.line("88%"))} />
-          <div {...props(styles.line("47%"))} />
-        </div>
-      </div>
+      ))}
     </div>
   );
 }

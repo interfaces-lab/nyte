@@ -25,10 +25,13 @@ import type { Scope } from "./explorer-paths.ts";
 import { openRowMenu } from "./explorer-row-menu.ts";
 import { useExplorerTree } from "./explorer-tree.ts";
 import { fileActions, useFileTabs } from "./file-store.ts";
+import type { FileTab } from "./file-store.ts";
 import { workspaceFile } from "../workbench/paths.ts";
 import { useWorkbenchWorkspace } from "../workbench/workbench-workspace.tsx";
 import { ExplorerFolderMenu, ExplorerFolderState } from "./explorer-folder.tsx";
 import { FileOutline } from "./file-outline.tsx";
+import { fileRow } from "./tree-paths.ts";
+import { treeStatus } from "./tree-theme.ts";
 import type { OutlineSymbol } from "./outline.ts";
 import type { WorktreeFile } from "./worktree-files.ts";
 
@@ -60,10 +63,7 @@ export function FilesExplorer({
   readonly changes: readonly WorktreeFile[];
   /** The active file's outline, shown under the tree. Undefined where the sidebar shows it under every view. */
   readonly outline:
-    | {
-        readonly path: string | undefined;
-        readonly symbols: readonly OutlineSymbol[];
-      }
+    | { readonly file: FileTab | undefined; readonly symbols: readonly OutlineSymbol[] }
     | undefined;
   /** The Editor is the window's main area: its sidebar header holds the folder menu, and Changes has its own view. */
   readonly main: boolean;
@@ -146,13 +146,9 @@ export function FilesExplorer({
       return;
     }
 
-    const row = event
-      .composedPath()
-      .find((target) => target instanceof HTMLElement && target.dataset.type === "item");
+    const row = fileRow(event);
 
-    if (!(row instanceof HTMLElement) || row.dataset.itemType !== "file") return;
-
-    if (selectionWithin(row)) return;
+    if (row === undefined || selectionWithin(row)) return;
     const file = files.data?.find((candidate) => candidate.displayPath === row.dataset.itemPath);
 
     if (file !== undefined) fileActions.open(viewKey, { ...file, preview });
@@ -211,12 +207,7 @@ export function FilesExplorer({
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- pushes worktree statuses into the imperative Pierre tree
   useLayoutEffect(() => {
-    model.setGitStatus(
-      changes.map((file) => ({
-        path: file.path,
-        status: file.kind === "conflicted" ? "modified" : file.kind,
-      })),
-    );
+    model.setGitStatus(changes.map((file) => ({ path: file.path, status: treeStatus(file.kind) })));
   }, [model, changes]);
   const unmatched = filter !== "" && treePaths(files.data, changes, scope, filter).length === 0;
 
@@ -339,19 +330,7 @@ export function FilesExplorer({
         )}
       />
       {outline !== undefined && (
-        <FileOutline
-          path={tabs.active?.displayPath}
-          symbols={outline.symbols}
-          empty={outline.path === undefined ? "Open a file to see its outline" : "No symbols"}
-          onOpen={(line) => {
-            if (outline.path !== undefined) {
-              fileActions.open(viewKey, {
-                path: outline.path,
-                target: { kind: "position", line },
-              });
-            }
-          }}
-        />
+        <FileOutline viewKey={viewKey} file={outline.file} symbols={outline.symbols} />
       )}
       <DeleteConfirmation confirming={confirming} onClose={() => setConfirming(undefined)} />
     </div>

@@ -7,6 +7,7 @@ import { sessionMark, taskEnded } from "@nyte-ai/plugin/client/presentation";
 import type { HeadView } from "@nyte-ai/sdk/client";
 import { Composer } from "../composer/composer.tsx";
 import { useHost } from "../computers/host-context.tsx";
+import { useJobs } from "../computers/live.ts";
 import { useSecondClock } from "../computers/second-clock.ts";
 import { updatedLabel } from "../inbox/sessions.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
@@ -17,7 +18,7 @@ import { useActiveChat } from "./active-chat.tsx";
 import { AgentsPill } from "./agents-pill.tsx";
 import { useScrollerContext } from "./message-scroller.tsx";
 import { SubagentBar } from "./subagent-bar.tsx";
-import { TerminalsPill, useRunningTerminals } from "./terminals-pill.tsx";
+import { runningTerminals, TerminalsPill } from "./terminals-pill.tsx";
 import { MAIN_HEAD } from "./use-chat-view.ts";
 
 const DOCK = { position: "absolute", width: "100%", bottom: 0, zIndex: 1 } as const;
@@ -33,7 +34,8 @@ export function ChatDock({ view }: { view: HeadView }) {
   const { dockRef, onDockLayout, away } = useScrollerContext();
   const active = useActiveChat();
   const parent = active.parent;
-  const terminals = useRunningTerminals();
+  const jobs = useJobs(useHost().client, active.row?.workspace);
+  const terminals = runningTerminals(jobs, active.session);
   const pills =
     terminals.length > 0 || active.children.some((child) => !taskEnded(sessionMark(child)));
 
@@ -41,7 +43,7 @@ export function ChatDock({ view }: { view: HeadView }) {
     pills || away ? (
       <Bar>
         <AgentsPill />
-        <TerminalsPill />
+        <TerminalsPill terminals={terminals} />
         <html.div style={styles.spacer} />
         <JumpToLatest />
       </Bar>

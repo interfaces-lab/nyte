@@ -34,14 +34,10 @@ function settle(next: ClientPlugins | undefined): void {
 function subscribeMounted(listener: () => void): () => void {
   listeners.add(listener);
 
-  return () => {
-    listeners.delete(listener);
-  };
+  return () => listeners.delete(listener);
 }
 
-function readMounted(): ClientPlugins | undefined {
-  return mounted;
-}
+const readMounted = (): ClientPlugins | undefined => mounted;
 
 function mount(session: () => SessionId | undefined): void {
   const started = connected().then((current) =>
@@ -179,17 +175,16 @@ function PluginPart({
 
   if (plugins === undefined) return null;
   const drawn = plugins.draw(connection().session(sessionId), message, placement);
-  const origin = { sessionId, part: message.part };
 
-  if (isValidElement(drawn)) return <PartOrigin value={origin}>{drawn}</PartOrigin>;
+  const shown = isValidElement(drawn) ? (
+    drawn
+  ) : view === undefined ? undefined : (
+    <PartView sessionId={sessionId} message={message} view={view} />
+  );
 
-  if (view !== undefined) {
-    return (
-      <PartOrigin value={origin}>
-        <PartView sessionId={sessionId} message={message} view={view} />
-      </PartOrigin>
-    );
-  }
-
-  return <RawPartView message={message} />;
+  return shown === undefined ? (
+    <RawPartView message={message} />
+  ) : (
+    <PartOrigin value={{ sessionId, part: message.part }}>{shown}</PartOrigin>
+  );
 }

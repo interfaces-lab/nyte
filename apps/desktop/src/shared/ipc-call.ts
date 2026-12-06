@@ -36,12 +36,10 @@ export function callIpc<R extends CallRequest>(
   window: HostWindow,
   request: R,
 ): Promise<R extends CallRequest ? CallReplyFor<R["path"]> : never>;
-export async function callIpc(route: CallRoute, window: HostWindow, request: CallRequest) {
-  const result = await ipcResult(async () => {
+export function callIpc(route: CallRoute, window: HostWindow, request: CallRequest) {
+  return ipcResult(async () => {
     const { path, input } = decodeCallRequest(request);
 
-    return { path, value: await route(window, path, decodeCallInput(path, input)) };
+    return route(window, path, decodeCallInput(path, input));
   });
-
-  return result.ok ? { ok: true as const, ...result.value } : result;
 }

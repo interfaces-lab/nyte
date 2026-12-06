@@ -1,3 +1,4 @@
+import { focusedElement } from "../lib/focus-owner.ts";
 import { applyFocusModality } from "./appearance.ts";
 
 const NON_TEXT_INPUT_TYPES = new Set([
@@ -24,12 +25,6 @@ const QUIET_KEYS = new Set([
   "Shift",
 ]);
 
-function innermostFocus(element: Element | null): Element | null {
-  const inner = element?.shadowRoot?.activeElement ?? null;
-
-  return inner === null ? element : innermostFocus(inner);
-}
-
 function editingText(element: Element | null): boolean {
   if (!(element instanceof HTMLElement)) return false;
 
@@ -45,7 +40,7 @@ window.addEventListener("pointerdown", () => applyFocusModality("pointer"), { ca
 window.addEventListener(
   "keydown",
   (event) => {
-    const navigates = editingText(innermostFocus(document.activeElement))
+    const navigates = editingText(focusedElement())
       ? event.key === "Tab"
       : !QUIET_KEYS.has(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey;
 

@@ -19,7 +19,7 @@ export interface ChatPane {
 
 export const MIN_PANE_SIZE = 320;
 
-const BLANK: PaneSelection = { kind: "blank" };
+export const BLANK: PaneSelection = { kind: "blank" };
 
 export function sameSelection(left: PaneSelection, right: PaneSelection): boolean {
   if (left.kind !== right.kind) return false;
@@ -87,7 +87,7 @@ export function canSplitPane(layout: Layout<PaneContent>, windowWidth: number): 
   );
 }
 
-const strict = { additionalProperties: false };
+export const strict = { additionalProperties: false };
 
 export const paneSelectionSchema = Type.Union([
   Type.Object({ kind: Type.Literal("blank") }, strict),

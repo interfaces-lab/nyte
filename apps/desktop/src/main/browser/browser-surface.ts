@@ -104,13 +104,7 @@ export function countHolders(
   surface: Pick<Surface, "holders">,
   kind: BrowserHolder["kind"],
 ): number {
-  let count = 0;
-
-  for (const holder of surface.holders.values()) {
-    if (holder.kind === kind) count += 1;
-  }
-
-  return count;
+  return [...surface.holders.values()].filter((holder) => holder.kind === kind).length;
 }
 
 export function followsTabPolicy(surface: Pick<Surface, "holders">): boolean {
@@ -147,14 +141,10 @@ export function dropWindowHolders(
   page: HeldPage,
   window: HostWindow,
 ): ReturnType<typeof dropHolder> {
-  const dropped = [
-    page.holders.delete(holderKey({ kind: "tab", window })),
-    page.holders.delete(holderKey({ kind: "board", window })),
-  ];
+  const tab = dropHolder(page, { kind: "tab", window });
+  const board = dropHolder(page, { kind: "board", window });
 
-  if (!dropped.includes(true)) return "absent";
-
-  return page.holders.size === 0 ? "unheld" : "held";
+  return board === "absent" ? tab : board;
 }
 
 export function leaveWindow(page: HeldPage, window: HostWindow): ReturnType<typeof dropHolder> {
@@ -166,53 +156,35 @@ export function leaveWindow(page: HeldPage, window: HostWindow): ReturnType<type
   return dropWindowHolders(page, window);
 }
 
-export function pageAddress(surface: Surface): string | undefined {
-  const contents = surface.guest;
+export function liveGuest(surface: Pick<Surface, "guest"> | undefined): WebContents | undefined {
+  const contents = surface?.guest;
 
-  return contents === undefined || contents.isDestroyed() ? surface.address : contents.getURL();
+  return contents === undefined || contents.isDestroyed() ? undefined : contents;
+}
+
+export function pageAddress(surface: Surface): string | undefined {
+  return liveGuest(surface)?.getURL() ?? surface.address;
 }
 
 export function surfaceState(
   surface: Surface,
   blocking: (url: string) => BrowserSurfaceState["blocking"],
 ): BrowserSurfaceState {
-  const contents = surface.guest;
-  const agentHolders = countHolders(surface, "session");
-
-  if (contents === undefined || contents.isDestroyed()) {
-    const url = surface.address ?? "";
-
-    return {
-      url,
-      title: "",
-      loading: url !== "" && surface.error === undefined,
-      canGoBack: false,
-      canGoForward: false,
-      secure: surfaceSecurity(url),
-      blocking: blocking(url),
-      blocked: surface.blocked,
-      error: surface.error,
-      agentHolders,
-      fullscreen: false,
-      deniedPermissions: [...surface.deniedPermissions],
-      design: surface.design,
-    };
-  }
-
-  const url = contents.getURL();
+  const contents = liveGuest(surface);
+  const url = contents?.getURL() ?? surface.address ?? "";
 
   return {
     url,
-    title: contents.getTitle(),
-    loading: contents.isLoading(),
-    canGoBack: contents.navigationHistory.canGoBack(),
-    canGoForward: contents.navigationHistory.canGoForward(),
+    title: contents?.getTitle() ?? "",
+    loading: contents?.isLoading() ?? (url !== "" && surface.error === undefined),
+    canGoBack: contents?.navigationHistory.canGoBack() ?? false,
+    canGoForward: contents?.navigationHistory.canGoForward() ?? false,
     secure: surfaceSecurity(url),
     blocking: blocking(url),
     blocked: surface.blocked,
     error: surface.error,
-    agentHolders,
-    fullscreen: surface.fullscreen,
+    agentHolders: countHolders(surface, "session"),
+    fullscreen: contents !== undefined && surface.fullscreen,
     deniedPermissions: [...surface.deniedPermissions],
     design: surface.design,
   };

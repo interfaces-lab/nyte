@@ -17,7 +17,7 @@ import {
   EditorPopupSignature,
 } from "@nyte-ai/ui/editor/popup";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { PIERRE_EDITOR_HIGHLIGHTER_OPTIONS } from "@nyte-ai/ui/worker-pool";
 import type { SelectedWorkspace, ThemePreference } from "../contract/bridge.ts";
@@ -107,9 +107,6 @@ const styles = create({
   peekWhere: {
     flex: 1,
     minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     color: role.contentTertiary,
     direction: "rtl",
     textAlign: "start",
@@ -135,7 +132,6 @@ const styles = create({
 export function DeclarationPopups({
   popup,
   api,
-  root,
   theme,
   mac,
   onPick,
@@ -148,7 +144,6 @@ export function DeclarationPopups({
 }: {
   readonly popup: DeclarationPopup | undefined;
   readonly api: LanguageApi | undefined;
-  readonly root: string | undefined;
   readonly theme: ThemePreference;
   readonly mac: boolean;
   readonly onPick: (landing: Landing) => void;
@@ -161,6 +156,7 @@ export function DeclarationPopups({
 }): ReactElement | null {
   if (popup === undefined) return null;
   const anchor = { getBoundingClientRect: () => popup.anchor };
+  const root = folder?.path;
 
   switch (popup.kind) {
     case "choose":
@@ -376,7 +372,7 @@ function Peek({
           >
             <div {...props(text.sm, styles.peekHeader)}>
               <span {...props(styles.peekName)}>{popup.name}</span>
-              <span {...props(styles.peekWhere)}>
+              <span {...props(truncate, styles.peekWhere)}>
                 <bdi>
                   {landing === undefined
                     ? ""

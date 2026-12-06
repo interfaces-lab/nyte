@@ -10,6 +10,9 @@ import { radii, sizes, space, useForcedScheme, useTheme } from "./theme.ts";
 
 const MATERIALIZE_SECONDS = 0.16;
 
+/** The space `GlassTitle` adds on each side of its title. */
+export const GLASS_TITLE_INSET = space.gutter;
+
 const AnimatedGlassView = Animated.createAnimatedComponent(GlassView);
 
 let reduceTransparency = false;
@@ -157,7 +160,7 @@ const surface = StyleSheet.create({
   },
   menu: { flex: 1, borderRadius: radii.group, borderCurve: "continuous" },
   title: {
-    paddingInline: space.gutter,
+    paddingInline: GLASS_TITLE_INSET,
     paddingBlock: space.control,
     borderRadius: radii.capsule,
     borderCurve: "continuous",

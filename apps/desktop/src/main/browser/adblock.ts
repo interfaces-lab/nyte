@@ -38,15 +38,7 @@ export function createBlocker(engine: FiltersEngine): Blocker {
       return response.match ? { kind: "block" } : { kind: "allow" };
     },
     stylesFor(url) {
-      let parsed: URL;
-
-      try {
-        parsed = new URL(url);
-      } catch {
-        return "";
-      }
-
-      const { hostname } = parsed;
+      const hostname = URL.parse(url)?.hostname ?? "";
 
       if (hostname === "") return "";
       const domain = hostname.split(".").slice(-2).join(".");
@@ -66,15 +58,12 @@ export function createBlocker(engine: FiltersEngine): Blocker {
 }
 
 export function shieldPaused(url: string, allowedHosts: readonly string[]): boolean {
-  let hostname: string;
+  const hostname = URL.parse(url)?.hostname;
 
-  try {
-    hostname = new URL(url).hostname;
-  } catch {
-    return false;
-  }
-
-  return allowedHosts.some((host) => hostname === host || hostname.endsWith(`.${host}`));
+  return (
+    hostname !== undefined &&
+    allowedHosts.some((host) => hostname === host || hostname.endsWith(`.${host}`))
+  );
 }
 
 export function parseFilterLists(text: string): FiltersEngine {
@@ -86,16 +75,8 @@ export function parseFilterLists(text: string): FiltersEngine {
 }
 
 export async function loadBlocker(path: string): Promise<Blocker | undefined> {
-  let bytes: Uint8Array;
-
   try {
-    bytes = await readFile(path);
-  } catch {
-    return undefined;
-  }
-
-  try {
-    return createBlocker(FiltersEngine.deserialize(bytes));
+    return createBlocker(FiltersEngine.deserialize(await readFile(path)));
   } catch {
     return undefined;
   }

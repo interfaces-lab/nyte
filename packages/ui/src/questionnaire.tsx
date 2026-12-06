@@ -1,12 +1,13 @@
 import { Questionnaire } from "@shadcn/react/questionnaire";
 import { create, props, when } from "@stylexjs/stylex";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactElement } from "react";
 
 import { srOnly } from "./styles/a11y.stylex.ts";
 import { ChatButton } from "./chat-button.tsx";
 import { Icon } from "./icon.tsx";
 import { Input } from "./input.tsx";
 import { mergeStyleProps } from "./style.ts";
+import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { choiceInput } from "./styles/questionnaire.stylex.ts";
@@ -123,158 +124,42 @@ const styles = create({
   actions: { display: "flex", alignItems: "center", justifyContent: "flex-end", gap: space.s2 },
 });
 
-export type QuestionnaireProps = StyledProps<
-  ComponentProps<typeof Questionnaire.Root>,
-  Restyle<"Questionnaire">
->;
+const Root = styled("Questionnaire", Questionnaire.Root, [text.base, styles.root], "questionnaire");
 
-export type QuestionnaireProgressProps = StyledProps<
-  ComponentProps<typeof Questionnaire.Progress>,
-  Restyle<"QuestionnaireProgress">
->;
+export const QuestionnaireProgress = styled(
+  "QuestionnaireProgress",
+  Questionnaire.Progress,
+  [text.sm, styles.progress],
+  "questionnaire-progress",
+);
 
-export type QuestionnaireItemProps = StyledProps<
-  ComponentProps<typeof Questionnaire.Item>,
-  Restyle<"QuestionnaireItem">
->;
+export const QuestionnaireItem = styled(
+  "QuestionnaireItem",
+  Questionnaire.Item,
+  styles.item,
+  "questionnaire-item",
+);
 
-export type QuestionnaireTitleProps = StyledProps<
-  ComponentProps<typeof Questionnaire.Title>,
-  Restyle<"QuestionnaireTitle">
->;
+export const QuestionnaireTitle = styled(
+  "QuestionnaireTitle",
+  Questionnaire.Title,
+  [text.base, styles.inset, styles.title],
+  "questionnaire-title",
+);
 
-export type QuestionnaireDescriptionProps = StyledProps<
-  ComponentProps<typeof Questionnaire.Description>,
-  Restyle<"QuestionnaireDescription">
->;
+export const QuestionnaireDescription = styled(
+  "QuestionnaireDescription",
+  Questionnaire.Description,
+  [text.sm, styles.inset, styles.description],
+  "questionnaire-description",
+);
 
-export type QuestionnaireChoicesProps = StyledProps<
-  ComponentProps<typeof Questionnaire.Choices>,
-  Restyle<"QuestionnaireChoices">
->;
-
-export type QuestionnaireChoiceProps = StyledProps<
-  ComponentProps<typeof Questionnaire.Choice>,
-  Restyle<"QuestionnaireChoice">
->;
-
-export type QuestionnaireChoiceDescriptionProps = StyledProps<
-  ComponentProps<"span">,
-  Restyle<"QuestionnaireChoiceDescription">
->;
-
-export type QuestionnaireInputProps = ComponentProps<typeof Questionnaire.Input>;
-
-export type QuestionnaireErrorProps = StyledProps<
-  ComponentProps<typeof Questionnaire.Error>,
-  Restyle<"QuestionnaireError">
->;
-
-export type QuestionnaireActionsProps = StyledProps<
-  ComponentProps<"div">,
-  Restyle<"QuestionnaireActions">
->;
-
-export type QuestionnairePreviousProps = ComponentProps<typeof Questionnaire.Previous> &
-  Pick<ComponentProps<typeof ChatButton>, "size" | "variant">;
-
-export type QuestionnaireSkipProps = ComponentProps<typeof Questionnaire.Skip> &
-  Pick<ComponentProps<typeof ChatButton>, "size" | "variant">;
-
-export type QuestionnaireNextProps = ComponentProps<typeof Questionnaire.Next> &
-  Pick<ComponentProps<typeof ChatButton>, "size" | "variant">;
-
-export type QuestionnaireSubmitProps = ComponentProps<typeof Questionnaire.Submit> &
-  Pick<ComponentProps<typeof ChatButton>, "size" | "variant">;
-
-function QuestionnaireRoot({ xstyle, className, style, ...componentProps }: QuestionnaireProps) {
-  return (
-    <Questionnaire.Root
-      data-slot="questionnaire"
-      {...componentProps}
-      {...mergeStyleProps(props(text.base, styles.root, xstyle), className, style)}
-    />
-  );
-}
-
-export function QuestionnaireProgress({
-  xstyle,
-  className,
-  style,
-  ...componentProps
-}: QuestionnaireProgressProps) {
-  return (
-    <Questionnaire.Progress
-      data-slot="questionnaire-progress"
-      {...componentProps}
-      {...mergeStyleProps(props(text.sm, styles.progress, xstyle), className, style)}
-    />
-  );
-}
-
-export function QuestionnaireItem({
-  xstyle,
-  className,
-  style,
-  ...componentProps
-}: QuestionnaireItemProps) {
-  return (
-    <Questionnaire.Item
-      data-slot="questionnaire-item"
-      {...componentProps}
-      {...mergeStyleProps(props(styles.item, xstyle), className, style)}
-    />
-  );
-}
-
-export function QuestionnaireTitle({
-  xstyle,
-  className,
-  style,
-  ...componentProps
-}: QuestionnaireTitleProps) {
-  return (
-    <Questionnaire.Title
-      data-slot="questionnaire-title"
-      {...componentProps}
-      {...mergeStyleProps(props(text.base, styles.inset, styles.title, xstyle), className, style)}
-    />
-  );
-}
-
-export function QuestionnaireDescription({
-  xstyle,
-  className,
-  style,
-  ...componentProps
-}: QuestionnaireDescriptionProps) {
-  return (
-    <Questionnaire.Description
-      data-slot="questionnaire-description"
-      {...componentProps}
-      {...mergeStyleProps(
-        props(text.sm, styles.inset, styles.description, xstyle),
-        className,
-        style,
-      )}
-    />
-  );
-}
-
-export function QuestionnaireChoices({
-  xstyle,
-  className,
-  style,
-  ...componentProps
-}: QuestionnaireChoicesProps) {
-  return (
-    <Questionnaire.Choices
-      data-slot="questionnaire-choices"
-      {...componentProps}
-      {...mergeStyleProps(props(styles.choices, xstyle), className, style)}
-    />
-  );
-}
+export const QuestionnaireChoices = styled(
+  "QuestionnaireChoices",
+  Questionnaire.Choices,
+  styles.choices,
+  "questionnaire-choices",
+);
 
 export function QuestionnaireChoice({
   children,
@@ -282,7 +167,10 @@ export function QuestionnaireChoice({
   className,
   style,
   ...componentProps
-}: QuestionnaireChoiceProps) {
+}: StyledProps<
+  ComponentProps<typeof Questionnaire.Choice>,
+  Restyle<"QuestionnaireChoice">
+>): ReactElement {
   return (
     <Questionnaire.Choice
       data-slot="questionnaire-choice"
@@ -311,22 +199,17 @@ export function QuestionnaireChoice({
   );
 }
 
-export function QuestionnaireChoiceDescription({
-  xstyle,
-  className,
-  style,
-  ...componentProps
-}: QuestionnaireChoiceDescriptionProps) {
-  return (
-    <span
-      data-slot="questionnaire-choice-description"
-      {...componentProps}
-      {...mergeStyleProps(props(text.sm, styles.choiceDescription, xstyle), className, style)}
-    />
-  );
-}
+export const QuestionnaireChoiceDescription = styled(
+  "QuestionnaireChoiceDescription",
+  "span",
+  [text.sm, styles.choiceDescription],
+  "questionnaire-choice-description",
+);
 
-export function QuestionnaireInput({ render, ...componentProps }: QuestionnaireInputProps) {
+export function QuestionnaireInput({
+  render,
+  ...componentProps
+}: ComponentProps<typeof Questionnaire.Input>): ReactElement {
   return (
     <Questionnaire.Input
       data-slot="questionnaire-input"
@@ -336,118 +219,64 @@ export function QuestionnaireInput({ render, ...componentProps }: QuestionnaireI
   );
 }
 
-export function QuestionnaireError({
-  xstyle,
-  className,
-  style,
-  ...componentProps
-}: QuestionnaireErrorProps) {
-  return (
-    <Questionnaire.Error
-      data-slot="questionnaire-error"
-      {...componentProps}
-      {...mergeStyleProps(
-        props(intent.danger, text.sm, styles.inset, styles.error, xstyle),
-        className,
-        style,
-      )}
-    />
-  );
+export const QuestionnaireError = styled(
+  "QuestionnaireError",
+  Questionnaire.Error,
+  [intent.danger, text.sm, styles.inset, styles.error],
+  "questionnaire-error",
+);
+
+export const QuestionnaireActions = styled(
+  "QuestionnaireActions",
+  "div",
+  styles.actions,
+  "questionnaire-actions",
+);
+
+function step(
+  Step: typeof Questionnaire.Next,
+  slot: string,
+  label: string,
+  defaultVariant: "default" | "outline",
+) {
+  return function QuestionnaireStep({
+    children,
+    size = "default",
+    variant = defaultVariant,
+    render,
+    ...componentProps
+  }: ComponentProps<typeof Step> &
+    Pick<ComponentProps<typeof ChatButton>, "size" | "variant">): ReactElement {
+    return (
+      <Step
+        data-slot={slot}
+        data-size={size}
+        data-variant={variant}
+        render={render ?? <ChatButton size={size} variant={variant} />}
+        {...componentProps}
+      >
+        {children ?? label}
+      </Step>
+    );
+  };
 }
 
-export function QuestionnaireActions({
-  xstyle,
-  className,
-  style,
-  ...componentProps
-}: QuestionnaireActionsProps) {
-  return (
-    <div
-      data-slot="questionnaire-actions"
-      {...componentProps}
-      {...mergeStyleProps(props(styles.actions, xstyle), className, style)}
-    />
-  );
-}
+export const QuestionnairePrevious = step(
+  Questionnaire.Previous,
+  "questionnaire-previous",
+  "Previous",
+  "outline",
+);
 
-export function QuestionnairePrevious({
-  children,
-  size = "default",
-  variant = "outline",
-  render,
-  ...componentProps
-}: QuestionnairePreviousProps) {
-  return (
-    <Questionnaire.Previous
-      data-slot="questionnaire-previous"
-      data-size={size}
-      data-variant={variant}
-      render={render ?? <ChatButton size={size} variant={variant} />}
-      {...componentProps}
-    >
-      {children ?? "Previous"}
-    </Questionnaire.Previous>
-  );
-}
+export const QuestionnaireSkip = step(Questionnaire.Skip, "questionnaire-skip", "Skip", "outline");
 
-export function QuestionnaireSkip({
-  children,
-  size = "default",
-  variant = "outline",
-  render,
-  ...componentProps
-}: QuestionnaireSkipProps) {
-  return (
-    <Questionnaire.Skip
-      data-slot="questionnaire-skip"
-      data-size={size}
-      data-variant={variant}
-      render={render ?? <ChatButton size={size} variant={variant} />}
-      {...componentProps}
-    >
-      {children ?? "Skip"}
-    </Questionnaire.Skip>
-  );
-}
+export const QuestionnaireNext = step(Questionnaire.Next, "questionnaire-next", "Next", "default");
 
-export function QuestionnaireNext({
-  children,
-  size = "default",
-  variant = "default",
-  render,
-  ...componentProps
-}: QuestionnaireNextProps) {
-  return (
-    <Questionnaire.Next
-      data-slot="questionnaire-next"
-      data-size={size}
-      data-variant={variant}
-      render={render ?? <ChatButton size={size} variant={variant} />}
-      {...componentProps}
-    >
-      {children ?? "Next"}
-    </Questionnaire.Next>
-  );
-}
+export const QuestionnaireSubmit = step(
+  Questionnaire.Submit,
+  "questionnaire-submit",
+  "Submit",
+  "default",
+);
 
-export function QuestionnaireSubmit({
-  children,
-  size = "default",
-  variant = "default",
-  render,
-  ...componentProps
-}: QuestionnaireSubmitProps) {
-  return (
-    <Questionnaire.Submit
-      data-slot="questionnaire-submit"
-      data-size={size}
-      data-variant={variant}
-      render={render ?? <ChatButton size={size} variant={variant} />}
-      {...componentProps}
-    >
-      {children ?? "Submit"}
-    </Questionnaire.Submit>
-  );
-}
-
-export { QuestionnaireRoot as Questionnaire };
+export { Root as Questionnaire };

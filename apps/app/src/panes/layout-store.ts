@@ -1,4 +1,3 @@
-import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 import { reduceLayout } from "./layout.ts";
 import type { Layout, LayoutAction, PaneId } from "./layout.ts";
 import { paneRules } from "./pane-kinds.ts";
@@ -53,18 +52,4 @@ function createFocusRequests(): Pick<LayoutStore, "onFocusRequest" | "requestFoc
       for (const listener of listeners) listener(pane);
     },
   };
-}
-
-export function useLayoutSelect<T>(
-  store: LayoutStore,
-  select: (layout: Layout<PaneContent>) => T,
-  equal?: (left: T, right: T) => boolean,
-): T {
-  return useSyncExternalStoreWithSelector(
-    store.subscribe,
-    store.getSnapshot,
-    store.getSnapshot,
-    select,
-    equal,
-  );
 }

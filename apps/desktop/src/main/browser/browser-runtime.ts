@@ -15,14 +15,10 @@ import type { Static } from "typebox";
 import { Value } from "typebox/value";
 import { sanitizeLine } from "@nyte-ai/plugin/core/browser-client";
 
-const REF_PREFIX = "s";
-
-const SEP = "e";
-
 const REF_PATTERN = /^s(\d{1,9})e(\d{1,9})$/;
 
 function encodeRef(generation: number, index: number): string {
-  return `${REF_PREFIX}${generation}${SEP}${index}`;
+  return `s${generation}e${index}`;
 }
 
 function decodeRef(
@@ -39,16 +35,6 @@ function decodeRef(
   return { generation, index };
 }
 
-function classifyRef(ref: string, currentGeneration: number): "unknown_ref" | undefined {
-  const decoded = decodeRef(ref);
-
-  if (decoded === undefined) return "unknown_ref";
-
-  if (decoded.generation !== currentGeneration) return "unknown_ref";
-
-  return undefined;
-}
-
 const NAME_CAP = 200;
 
 function escapeName(raw: string): string {
@@ -61,11 +47,11 @@ function escapeName(raw: string): string {
   return `${escaped.slice(0, NAME_CAP)}\u2026`;
 }
 
-function snapshotScript(generation: number, maxNodes: number, subtreeRef?: string): string {
-  const sub = subtreeRef !== undefined ? JSON.stringify(subtreeRef) : "null";
+function snapshotScript(generation: number, subtree: number | undefined): string {
+  const sub = subtree === undefined ? "null" : JSON.stringify(String(subtree));
 
   return `(function() {
-  var G = ${generation}, M = ${maxNodes}, SUB = ${sub};
+  var G = ${generation}, M = ${MAX_SNAPSHOT_NODES}, SUB = ${sub};
   if (!window.__nyte_doc_token) window.__nyte_doc_token = Math.random().toString(36).slice(2) + Date.now().toString(36);
   if (!window.__nyte_refs) window.__nyte_refs = new Map();
   window.__nyte_refs.clear();
@@ -258,17 +244,12 @@ type PageResult = Static<typeof PageResultSchema>;
 
 type SnapshotResult = Extract<PageResult, { cmd: "snapshot" }>;
 
-const PageJsonSchema = Type.String();
-
 async function runPageScript(contents: WebContents, code: string): Promise<PageResult | undefined> {
   const json: unknown = await contents.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD_ID, [
     { code },
   ]);
 
-  if (!Value.Check(PageJsonSchema, json)) return undefined;
-  const raw: unknown = JSON.parse(json);
-
-  return Value.Parse(PageResultSchema, raw);
+  return typeof json === "string" ? Value.Parse(PageResultSchema, JSON.parse(json)) : undefined;
 }
 
 function buildNodes(generation: number, rawNodes: SnapshotResult["nodes"]): readonly BrowserNode[] {
@@ -297,10 +278,6 @@ const KEY_MAP: ReadonlyMap<string, CdpKeyDescriptor> = new Map([
   ["ArrowLeft", { key: "ArrowLeft", code: "ArrowLeft", keyCode: 37 }],
   ["ArrowRight", { key: "ArrowRight", code: "ArrowRight", keyCode: 39 }],
 ]);
-
-function resolveKey(name: string): CdpKeyDescriptor | undefined {
-  return KEY_MAP.get(name);
-}
 
 const MODIFIER_BITS: ReadonlyMap<string, number> = new Map([
   ["Alt", 1],
@@ -331,33 +308,24 @@ function parseKeyExpression(
   return { modifiers, key: keyPart };
 }
 
-function cdpMouseButton(button: string): string {
-  if (button === "right") return "right";
-
-  if (button === "middle") return "middle";
-
-  return "left";
-}
-
 function scrollDelta(
-  direction: "up" | "down" | "top" | "bottom",
+  direction: BrowserScrollInput["direction"],
   viewportHeight: number,
   scrollHeight: number,
   scrollY: number,
-  pages?: number,
-) {
+  pages = 1,
+): number {
   const perPage = viewportHeight > 0 ? viewportHeight : 600;
-  const count = pages ?? 1;
 
   switch (direction) {
     case "up":
-      return { deltaX: 0, deltaY: -(perPage * count) };
+      return -(perPage * pages);
     case "down":
-      return { deltaX: 0, deltaY: perPage * count };
+      return perPage * pages;
     case "top":
-      return { deltaX: 0, deltaY: -scrollY };
+      return -scrollY;
     case "bottom":
-      return { deltaX: 0, deltaY: Math.max(0, scrollHeight - scrollY - viewportHeight) };
+      return Math.max(0, scrollHeight - scrollY - viewportHeight);
   }
 }
 
@@ -379,7 +347,7 @@ const HOST_FOCUS_MS = 500;
 
 const FOCUS_ARRIVAL_MS = 500;
 
-const CLOSED = { kind: "failed", failure: { kind: "closed" } } as const;
+export const CLOSED = { kind: "failed", failure: { kind: "closed" } } as const;
 
 export interface SurfaceRuntime {
   generation: number;
@@ -446,54 +414,40 @@ function emptyState(contents: WebContents, runtime: SurfaceRuntime, gen: number)
 
 async function cdpClick(
   contents: WebContents,
-  x: number,
-  y: number,
-  button: string,
-  clickCount: number,
+  rect: BrowserRect,
+  button: ClickButton = "left",
+  clickCount = 1,
 ): Promise<void> {
-  await contents.debugger.sendCommand("Input.dispatchMouseEvent", {
-    type: "mousePressed",
-    x,
-    y,
-    button,
-    clickCount,
-  });
-  await contents.debugger.sendCommand("Input.dispatchMouseEvent", {
-    type: "mouseReleased",
-    x,
-    y,
-    button,
-    clickCount,
-  });
+  const x = rect.x + rect.width / 2;
+  const y = rect.y + rect.height / 2;
+
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await contents.debugger.sendCommand("Input.dispatchMouseEvent", {
+      type,
+      x,
+      y,
+      button,
+      clickCount,
+    });
+  }
 }
 
 async function cdpKey(
   contents: WebContents,
-  descriptor: {
-    readonly key: string;
-    readonly code: string;
-    readonly keyCode: number;
-    readonly text?: string;
-  },
-  modifiers?: number,
+  descriptor: CdpKeyDescriptor,
+  modifiers = 0,
 ): Promise<void> {
-  await contents.debugger.sendCommand("Input.dispatchKeyEvent", {
-    type: "keyDown",
-    key: descriptor.key,
-    code: descriptor.code,
-    windowsVirtualKeyCode: descriptor.keyCode,
-    nativeVirtualKeyCode: descriptor.keyCode,
-    text: descriptor.text ?? "",
-    modifiers: modifiers ?? 0,
-  });
-  await contents.debugger.sendCommand("Input.dispatchKeyEvent", {
-    type: "keyUp",
-    key: descriptor.key,
-    code: descriptor.code,
-    windowsVirtualKeyCode: descriptor.keyCode,
-    nativeVirtualKeyCode: descriptor.keyCode,
-    modifiers: modifiers ?? 0,
-  });
+  for (const type of ["keyDown", "keyUp"]) {
+    await contents.debugger.sendCommand("Input.dispatchKeyEvent", {
+      type,
+      key: descriptor.key,
+      code: descriptor.code,
+      windowsVirtualKeyCode: descriptor.keyCode,
+      nativeVirtualKeyCode: descriptor.keyCode,
+      ...(type === "keyDown" ? { text: descriptor.text ?? "" } : {}),
+      modifiers,
+    });
+  }
 }
 
 const SAVE_HOST_FOCUS = `(() => {
@@ -526,7 +480,7 @@ async function keepingKeyboard<T>(contents: WebContents, act: () => Promise<T>):
   const host = contents.hostWebContents;
 
   if (host === null || host.isDestroyed() || contents.focusedFrame !== null) return act();
-  await settledWithin(host.executeJavaScript(SAVE_HOST_FOCUS), HOST_FOCUS_MS);
+  await within(host.executeJavaScript(SAVE_HOST_FOCUS), HOST_FOCUS_MS);
 
   try {
     return await act();
@@ -534,7 +488,7 @@ async function keepingKeyboard<T>(contents: WebContents, act: () => Promise<T>):
     const taken = !contents.isDestroyed() && contents.focusedFrame !== null;
 
     if (!host.isDestroyed()) {
-      await settledWithin(
+      await within(
         host.executeJavaScript(restoreHostFocus(contents.id, taken)),
         HOST_FOCUS_MS + FOCUS_ARRIVAL_MS,
       );
@@ -542,16 +496,16 @@ async function keepingKeyboard<T>(contents: WebContents, act: () => Promise<T>):
   }
 }
 
-function settledWithin(work: Promise<unknown>, ms: number): Promise<void> {
+function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
+    const timer = setTimeout(() => resolve(undefined), ms);
 
-    const done = (): void => {
+    const done = (value: T | undefined): void => {
       clearTimeout(timer);
-      resolve();
+      resolve(value);
     };
 
-    work.then(done, done);
+    work.then(done, () => done(undefined));
   });
 }
 
@@ -563,17 +517,8 @@ export async function takeSnapshot(
   runtime.generation += 1;
   const gen = runtime.generation;
 
-  let subtreeIndex: string | undefined;
-
-  if (subtreeRef !== undefined) {
-    const decoded = decodeRef(subtreeRef);
-
-    if (decoded !== undefined) subtreeIndex = String(decoded.index);
-  }
-
-  const script = snapshotScript(gen, MAX_SNAPSHOT_NODES, subtreeIndex);
-
-  const result = await runPageScript(contents, script);
+  const subtree = subtreeRef === undefined ? undefined : decodeRef(subtreeRef)?.index;
+  const result = await runPageScript(contents, snapshotScript(gen, subtree));
 
   if (result?.cmd !== "snapshot") return emptyState(contents, runtime, gen);
 
@@ -600,22 +545,16 @@ async function checkElement(
   runtime: SurfaceRuntime,
   ref: string,
 ): Promise<
-  | { readonly kind: "ok"; readonly rect: BrowserRect }
+  | { readonly kind: "ok"; readonly rect: BrowserRect; readonly index: number }
   | { readonly kind: "failed"; readonly failure: BrowserActionFailure }
 > {
   const decoded = decodeRef(ref);
 
-  if (decoded === undefined) return { kind: "failed", failure: { kind: "unknown_ref", ref } };
-
-  const classification = classifyRef(ref, runtime.generation);
-
-  if (classification === "unknown_ref") {
+  if (decoded === undefined || decoded.generation !== runtime.generation) {
     return { kind: "failed", failure: { kind: "unknown_ref", ref } };
   }
 
-  const script = checkScript(decoded.index);
-
-  const check = await runPageScript(contents, script);
+  const check = await runPageScript(contents, checkScript(decoded.index));
 
   if (check?.cmd !== "check") return { kind: "failed", failure: { kind: "stale_document", ref } };
 
@@ -640,21 +579,34 @@ async function checkElement(
     };
   }
 
-  return { kind: "ok", rect: check.rect };
+  return { kind: "ok", rect: check.rect, index: decoded.index };
+}
+
+type ClickButton = "left" | "right" | "middle";
+
+const NO_WINDOW = { kind: "failed", failure: { kind: "no_window" } } as const;
+
+async function settledSnapshot(
+  contents: WebContents,
+  runtime: SurfaceRuntime,
+  ms: number,
+  signal?: AbortSignal,
+): Promise<BrowserActionResult> {
+  await sleep(ms, signal);
+
+  return { kind: "ok", state: await takeSnapshot(contents, runtime) };
 }
 
 export async function performClick(
   contents: WebContents,
   runtime: SurfaceRuntime,
   ref: string,
-  button: string,
+  button: ClickButton,
   double: boolean,
   windowShown: boolean,
   signal?: AbortSignal,
 ): Promise<BrowserActionResult> {
-  if (contents.isDestroyed()) return CLOSED;
-
-  if (!windowShown) return { kind: "failed", failure: { kind: "no_window" } };
+  if (!windowShown) return NO_WINDOW;
   ensureDebugger(contents);
 
   const check = await checkElement(contents, runtime, ref);
@@ -662,16 +614,9 @@ export async function performClick(
   if (check.kind === "failed") return check;
 
   if (signal?.aborted) return CLOSED;
+  await keepingKeyboard(contents, () => cdpClick(contents, check.rect, button, double ? 2 : 1));
 
-  const cx = check.rect.x + check.rect.width / 2;
-  const cy = check.rect.y + check.rect.height / 2;
-
-  await keepingKeyboard(contents, () =>
-    cdpClick(contents, cx, cy, cdpMouseButton(button), double ? 2 : 1),
-  );
-  await sleep(100, signal);
-
-  return { kind: "ok", state: await takeSnapshot(contents, runtime) };
+  return settledSnapshot(contents, runtime, 100, signal);
 }
 
 export async function performType(
@@ -684,9 +629,7 @@ export async function performType(
   windowShown: boolean,
   signal?: AbortSignal,
 ): Promise<BrowserActionResult> {
-  if (contents.isDestroyed()) return CLOSED;
-
-  if (!windowShown) return { kind: "failed", failure: { kind: "no_window" } };
+  if (!windowShown) return NO_WINDOW;
   ensureDebugger(contents);
 
   const check = await checkElement(contents, runtime, ref);
@@ -695,33 +638,22 @@ export async function performType(
 
   if (signal?.aborted) return CLOSED;
 
-  const decoded = decodeRef(ref);
-
-  if (decoded === undefined) return { kind: "failed", failure: { kind: "unknown_ref", ref } };
-
-  const focusCode = focusScript(decoded.index, clear);
-  const cx = check.rect.x + check.rect.width / 2;
-  const cy = check.rect.y + check.rect.height / 2;
-
   const typed = await keepingKeyboard(contents, async () => {
-    const focusResult = await runPageScript(contents, focusCode);
+    const focused = await runPageScript(contents, focusScript(check.index, clear));
 
-    if (focusResult !== undefined && (focusResult.cmd !== "focus" || focusResult.kind !== "ok")) {
-      return false;
-    }
-    await cdpClick(contents, cx, cy, "left", 1);
+    if (focused !== undefined && (focused.cmd !== "focus" || focused.kind !== "ok")) return false;
+    await cdpClick(contents, check.rect);
     await contents.debugger.sendCommand("Input.insertText", { text });
-    const enterKey = submit ? resolveKey("Enter") : undefined;
+    const enter = KEY_MAP.get("Enter");
 
-    if (enterKey !== undefined) await cdpKey(contents, enterKey);
+    if (submit && enter !== undefined) await cdpKey(contents, enter);
 
     return true;
   });
 
   if (!typed) return { kind: "failed", failure: { kind: "detached", ref } };
-  await sleep(100, signal);
 
-  return { kind: "ok", state: await takeSnapshot(contents, runtime) };
+  return settledSnapshot(contents, runtime, 100, signal);
 }
 
 export async function performPress(
@@ -732,9 +664,7 @@ export async function performPress(
   windowShown: boolean,
   signal?: AbortSignal,
 ): Promise<BrowserActionResult> {
-  if (contents.isDestroyed()) return CLOSED;
-
-  if (!windowShown) return { kind: "failed", failure: { kind: "no_window" } };
+  if (!windowShown) return NO_WINDOW;
   ensureDebugger(contents);
 
   const check = ref === undefined ? undefined : await checkElement(contents, runtime, ref);
@@ -743,24 +673,15 @@ export async function performPress(
 
   if (signal?.aborted) return CLOSED;
   const parsed = parseKeyExpression(keyExpression);
-  const descriptor = parsed === undefined ? undefined : resolveKey(parsed.key);
+  const descriptor = parsed === undefined ? undefined : KEY_MAP.get(parsed.key);
 
   await keepingKeyboard(contents, async () => {
-    if (check !== undefined) {
-      await cdpClick(
-        contents,
-        check.rect.x + check.rect.width / 2,
-        check.rect.y + check.rect.height / 2,
-        "left",
-        1,
-      );
-    }
+    if (check !== undefined) await cdpClick(contents, check.rect);
 
     if (descriptor !== undefined) await cdpKey(contents, descriptor, parsed?.modifiers);
   });
-  await sleep(100, signal);
 
-  return { kind: "ok", state: await takeSnapshot(contents, runtime) };
+  return settledSnapshot(contents, runtime, 100, signal);
 }
 
 export async function performScroll(
@@ -770,40 +691,34 @@ export async function performScroll(
   windowShown: boolean,
   signal?: AbortSignal,
 ): Promise<BrowserActionResult> {
-  if (contents.isDestroyed()) return CLOSED;
-
-  if (!windowShown) return { kind: "failed", failure: { kind: "no_window" } };
+  if (!windowShown) return NO_WINDOW;
   ensureDebugger(contents);
 
-  let targetX = 400;
-  let targetY = 300;
+  const check =
+    input.ref === undefined ? undefined : await checkElement(contents, runtime, input.ref);
 
-  if (input.ref !== undefined) {
-    const check = await checkElement(contents, runtime, input.ref);
+  if (check?.kind === "failed") return check;
+  const snapshot = runtime.lastSnapshot;
 
-    if (check.kind === "failed") return check;
-    targetX = check.rect.x + check.rect.width / 2;
-    targetY = check.rect.y + check.rect.height / 2;
-  }
+  const deltaY = scrollDelta(
+    input.direction,
+    snapshot?.viewport.height ?? 800,
+    snapshot?.scroll.height ?? 3000,
+    snapshot?.scroll.y ?? 0,
+    input.pages,
+  );
 
-  const vh = runtime.lastSnapshot?.viewport.height ?? 800;
-  const sh = runtime.lastSnapshot?.scroll.height ?? 3000;
-  const sy = runtime.lastSnapshot?.scroll.y ?? 0;
-  const delta = scrollDelta(input.direction, vh, sh, sy, input.pages);
-
-  if (delta.deltaY !== 0 || delta.deltaX !== 0) {
+  if (deltaY !== 0) {
     await contents.debugger.sendCommand("Input.dispatchMouseEvent", {
       type: "mouseWheel",
-      x: targetX,
-      y: targetY,
-      deltaX: delta.deltaX,
-      deltaY: delta.deltaY,
+      x: check === undefined ? 400 : check.rect.x + check.rect.width / 2,
+      y: check === undefined ? 300 : check.rect.y + check.rect.height / 2,
+      deltaX: 0,
+      deltaY,
     });
   }
 
-  await sleep(200, signal);
-
-  return { kind: "ok", state: await takeSnapshot(contents, runtime) };
+  return settledSnapshot(contents, runtime, 200, signal);
 }
 
 export async function performWait(
@@ -812,18 +727,9 @@ export async function performWait(
   input: BrowserWaitInput,
   signal?: AbortSignal,
 ): Promise<BrowserActionResult> {
-  if (contents.isDestroyed()) return CLOSED;
-
-  if (input.until === "load") {
-    await waitForLoad(contents, signal);
-
-    if (contents.isDestroyed()) return CLOSED;
-
-    return { kind: "ok", state: await takeSnapshot(contents, runtime) };
-  }
-
-  if (input.until === "time") {
-    await sleep(input.seconds * 1000, signal);
+  if (input.until === "load" || input.until === "time") {
+    if (input.until === "load") await waitForLoad(contents, 30_000, signal);
+    else await sleep(input.seconds * 1000, signal);
 
     if (contents.isDestroyed()) return CLOSED;
 
@@ -837,9 +743,7 @@ export async function performWait(
     if (signal?.aborted) break;
 
     if (contents.isDestroyed()) return CLOSED;
-    const script = waitScript(input.until, input.text);
-
-    const result = await runPageScript(contents, script);
+    const result = await runPageScript(contents, waitScript(input.until, input.text));
 
     if (result?.cmd === "wait" && result.found) break;
 
@@ -850,9 +754,12 @@ export async function performWait(
   return { kind: "ok", state: await takeSnapshot(contents, runtime) };
 }
 
-const LOAD_LIMIT_MS = 30_000;
-
-function waitForLoad(contents: WebContents, signal?: AbortSignal): Promise<void> {
+export function waitForLoad(
+  contents: WebContents,
+  limitMs: number,
+  signal?: AbortSignal,
+  endOnFailure = false,
+): Promise<void> {
   if (contents.isDestroyed() || !contents.isLoading() || signal?.aborted === true) {
     return Promise.resolve();
   }
@@ -861,13 +768,16 @@ function waitForLoad(contents: WebContents, signal?: AbortSignal): Promise<void>
     const done = () => {
       clearTimeout(timer);
       contents.removeListener("did-stop-loading", done);
+      contents.removeListener("did-fail-load", done);
       contents.removeListener("destroyed", done);
       signal?.removeEventListener("abort", done);
       resolve();
     };
 
-    const timer = setTimeout(done, LOAD_LIMIT_MS);
+    const timer = setTimeout(done, limitMs);
     contents.on("did-stop-loading", done);
+
+    if (endOnFailure) contents.on("did-fail-load", done);
     contents.on("destroyed", done);
     signal?.addEventListener("abort", done, { once: true });
   });
@@ -884,7 +794,6 @@ export async function performEvaluate(
   expression: string,
   ref: string | undefined,
 ): Promise<BrowserEvaluateResult> {
-  if (contents.isDestroyed()) return { kind: "threw", message: "Page is closed" };
   ensureDebugger(contents);
 
   let wrapped = expression;
@@ -909,7 +818,7 @@ export async function performEvaluate(
       },
     ]);
 
-    if (!Value.Check(PageJsonSchema, result)) {
+    if (typeof result !== "string") {
       return { kind: "threw", message: "Evaluation returned no result" };
     }
     const parsed = Value.Parse(EvalResultSchema, JSON.parse(result));
@@ -940,7 +849,10 @@ export async function capturePageRetrying(
   const deadline = performance.now() + CAPTURE_BUDGET_MS;
 
   while (!contents.isDestroyed()) {
-    const image = await capturePageWithin(contents, rect);
+    const image = await within(
+      contents.capturePage(rect, { stayHidden: true }),
+      CAPTURE_ATTEMPT_MS,
+    );
 
     if (image !== undefined && !image.isEmpty()) return image;
 
@@ -949,26 +861,6 @@ export async function capturePageRetrying(
   }
 
   return undefined;
-}
-
-function capturePageWithin(
-  contents: WebContents,
-  rect: Rectangle | undefined,
-): Promise<NativeImage | undefined> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(undefined), CAPTURE_ATTEMPT_MS);
-
-    contents.capturePage(rect, { stayHidden: true }).then(
-      (image) => {
-        clearTimeout(timer);
-        resolve(image);
-      },
-      () => {
-        clearTimeout(timer);
-        resolve(undefined);
-      },
-    );
-  });
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {

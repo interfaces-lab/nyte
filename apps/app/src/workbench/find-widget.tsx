@@ -1,5 +1,5 @@
 import { create, props } from "@stylexjs/stylex";
-import type { StyleXStyles } from "@stylexjs/stylex";
+import type { CompiledStyles, StyleXStyles } from "@stylexjs/stylex";
 import { useImperativeHandle, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement, Ref } from "react";
 import { Button } from "@nyte-ai/ui/button";
@@ -11,11 +11,14 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 
-interface FindQuery {
-  readonly text: string;
+export interface SearchOptionValues {
   readonly caseSensitive: boolean;
   readonly wholeWord: boolean;
   readonly regex: boolean;
+}
+
+interface FindQuery extends SearchOptionValues {
+  readonly text: string;
 }
 
 export interface FindTarget {
@@ -72,8 +75,41 @@ const styles = create({
   },
   quiet: { color: role.contentTertiary },
   replaceSpacer: { gridColumn: 1 },
-  replaceActions: { display: "flex", alignItems: "center", gap: space.px },
 });
+
+export function SearchOptions<Values extends SearchOptionValues>({
+  values,
+  onChange,
+  xstyle,
+}: {
+  readonly values: Values;
+  readonly onChange: (values: Values) => void;
+  readonly xstyle: CompiledStyles;
+}): ReactElement {
+  return (
+    <div role="group" aria-label="Search options" {...props(xstyle)}>
+      {(
+        [
+          ["caseSensitive", "Match case", "Aa"],
+          ["wholeWord", "Match whole word", "ab"],
+          ["regex", "Use regular expression", ".*"],
+        ] as const
+      ).map(([option, label, glyph]) => (
+        <Toggle
+          key={option}
+          iconOnly
+          size="sm"
+          aria-label={label}
+          title={label}
+          pressed={values[option]}
+          onPressedChange={(pressed) => onChange({ ...values, [option]: pressed })}
+        >
+          {glyph}
+        </Toggle>
+      ))}
+    </div>
+  );
+}
 
 function countLabel(query: string, snapshot: ReturnType<FindTarget["getSnapshot"]>): string {
   if (query === "") return "";
@@ -190,38 +226,7 @@ export function FindWidget({
             else target.next();
           }}
         />
-        <div role="group" aria-label="Search options" {...props(styles.options)}>
-          <Toggle
-            iconOnly
-            size="sm"
-            aria-label="Match case"
-            title="Match case"
-            pressed={query.caseSensitive}
-            onPressedChange={(caseSensitive) => search({ ...query, caseSensitive })}
-          >
-            Aa
-          </Toggle>
-          <Toggle
-            iconOnly
-            size="sm"
-            aria-label="Match whole word"
-            title="Match whole word"
-            pressed={query.wholeWord}
-            onPressedChange={(wholeWord) => search({ ...query, wholeWord })}
-          >
-            ab
-          </Toggle>
-          <Toggle
-            iconOnly
-            size="sm"
-            aria-label="Use regular expression"
-            title="Use regular expression"
-            pressed={query.regex}
-            onPressedChange={(regex) => search({ ...query, regex })}
-          >
-            .*
-          </Toggle>
-        </div>
+        <SearchOptions values={query} onChange={search} xstyle={styles.options} />
       </InputGroup>
       <div {...props(styles.actions)}>
         <span aria-live="polite" {...props(styles.count, !found && styles.quiet)}>
@@ -278,7 +283,7 @@ export function FindWidget({
               }}
             />
           </InputGroup>
-          <div {...props(styles.replaceActions)}>
+          <div {...props(styles.actions)}>
             <Button size="sm" disabled={!found} onClick={() => replace.target.replace()}>
               Replace
             </Button>

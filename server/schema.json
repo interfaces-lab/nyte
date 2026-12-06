@@ -1,0 +1,2611 @@
+{
+  "type": "object",
+  "properties": {
+    "accounts.answer": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "id": { "type": "string" }, "value": { "type": "string" } },
+          "required": ["id", "value"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Answer the latest paste or choose step of a sign-in: with the text, or the ID of the option chosen. What is sent goes to the engine and is never given back by any method.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "accounts.cancel": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "id": { "type": "string" } },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "End a sign-in that hasn't finished. Its accounts.login calls get the step failed.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "accounts.login": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string" },
+            "provider": { "type": "string" },
+            "method": { "type": "string" },
+            "label": { "type": "string" },
+            "browser": { "type": "string" }
+          },
+          "required": ["id", "provider", "method"],
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/models.Step" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Sign in to a provider, with one of the methods its sign_in lists. The caller makes the ID. The call sends each step of the sign-in: open, a URL to open in a browser, with a code to enter there when there is one; paste, something to send back with accounts.answer, which is secret when it says so; choose, options to pick one of with accounts.answer; waiting, nothing to do yet; then done or failed, after which it answers. browser says where the browser is: host when it is on the server's machine, elsewhere otherwise, which makes the provider give a code or a page to copy from instead of calling back to the server. The sign-in belongs to the ID, not to this call: when the call is canceled or its connection drops, as when a phone suspends the app behind its browser, the sign-in goes on, and calling again with the same ID sends every step so far and follows it from there. A sign-in nobody follows is kept ten minutes, then canceled. accounts.cancel ends one at once.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "accounts.remove": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "provider": { "type": "string" }, "account": { "type": "string" } },
+          "required": ["provider", "account"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Sign out of one of a provider's accounts: what it signed in with is deleted.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "accounts.rename": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "provider": { "type": "string" },
+            "account": { "type": "string" },
+            "label": { "type": "string" }
+          },
+          "required": ["provider", "account", "label"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Give one of a provider's accounts another label.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "accounts.select": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "provider": { "type": "string" }, "account": { "type": "string" } },
+          "required": ["provider", "account"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Make one of a provider's accounts the one new runs use.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "blobs.read": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "name": { "type": "string" } },
+          "required": ["name"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "value": { "type": "string" }, "version": { "type": "string" } }
+        }
+      },
+      "description": "Read a value the engine keeps in the server's store, by its name, with the version of it this is. A name nothing was written under answers with neither. Only the engine reads a blob: this is where a provider's accounts rest, and no method gives one to the owner or to a client.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "blobs.write": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string" },
+            "value": { "type": "string" },
+            "expect": { "type": "string" }
+          },
+          "required": ["name"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": { "version": { "type": "string" } } }
+      },
+      "description": "Keep a value in the server's store under a name, replacing what was there, or remove it when no value is given. The server never reads a value. expect is the version that was read, or absent for a name that must hold nothing yet: when the blob is no longer that, the write is refused as a conflict and changes nothing, so a writer that read, decided and wrote can't undo another's write. Without expect the write always happens. Answers with the new value's version.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "chats.create": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "id": { "$ref": "#/$defs/id.Chat" },
+            "title": { "type": "string" },
+            "folder": { "type": "string" },
+            "model": { "$ref": "#/$defs/store.Model" },
+            "thinking": { "$ref": "#/$defs/store.Thinking" }
+          },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "chats.edit": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "id": { "$ref": "#/$defs/id.Entry" },
+            "entry": { "$ref": "#/$defs/id.Entry" },
+            "text": { "type": "string" }
+          },
+          "required": ["chat", "id", "entry", "text"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Replace one of your messages: the new message becomes a sibling of the old one, the chat continues from it and a run starts. A run that is live is stopped first, as runs.stop would. The old branch stays. Editing a chat's first message starts another root, an entry with no parent. Messages waiting in the inbox stay, and are delivered after the new run. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "chats.list": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": { "$ref": "#/$defs/chats.ListChange" }
+      },
+      "description": "Read every chat, newest first, each with its newest run, how many messages wait in its inbox and how many questions its run is asking. It is the first event of chats.watch_list as a plain result.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "chats.move": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "entry": { "$ref": "#/$defs/id.Entry" }
+          },
+          "required": ["chat", "entry"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Continue the chat from any of its entries, which makes that branch the transcript. It needs an idle chat: stop the run first. An entry that would leave a tool call without its result is refused; move to one after the results.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "chats.read": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "after": { "$ref": "#/$defs/store.Sequence" }
+          },
+          "required": ["chat"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/chats.Change" }
+      },
+      "description": "Read a chat once: the first event chats.watch would send for the same params, as a plain result.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "chats.send": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "id": { "$ref": "#/$defs/id.Entry" },
+            "text": { "type": "string" },
+            "delivery": { "$ref": "#/$defs/store.Delivery" }
+          },
+          "required": ["chat", "id", "text"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Send a message. On an idle chat it lands at once and starts a run. While a run is live it waits in the inbox: a steer (the default) joins the run at its next step, and a queued message waits for the run to end. A message keeps its ID when it lands as an entry. Sending to a chat whose inbox is held lifts the hold. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "chats.update": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "title": { "type": "string" },
+            "model": { "$ref": "#/$defs/store.Model" },
+            "thinking": { "$ref": "#/$defs/store.Thinking" }
+          },
+          "required": ["chat"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Change a chat: give it another title, another model or another thinking level, whichever are given. A model or thinking level takes effect with the chat's next run; the run that is going keeps what it was claimed with.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "chats.watch": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "after": { "$ref": "#/$defs/store.Sequence" }
+          },
+          "required": ["chat"],
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/chats.Change" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow one chat. The call stays open and sends an event whenever the chat has changed. An event brings the chat up to date through its cursor: the chat as it is now, with its head and whether its inbox is held; the entries that landed since; the runs that started or changed, as they are now; the whole inbox; and every question its run is waiting on. Entries form a tree through parent, and the transcript is the path from a root to the chat's head. A run carries before and after, snapshots of the chat's folder from when it was claimed and when it ended, and a tool result's entry carries after, the folder's state once that tool had run; they hold everyone's changes to the folder, not only this chat's, and are absent when the folder is in no git repository. A tool result carries edits, the edit records of what that call wrote: each file's path, status, the lines added and removed, and old and new, the text before and after as git blobs when the folder is in a repository. A run carries changes, its change card, once one of its results has an edit record: files lists each file its own records name, once, in the order it first changed them, with every record's lines summed, so a line added and removed again counts +1 −1. When the run has ended, changes also has before and after, two trees that hold just those files as they were before the run's first edit of each and after its last, in the folder's repository: pass them to git.changes and git.patches as old and new to review what the run left changed, where that line shows nothing, and to git.restore as to and from to undo it. A shell command's writes have no record, so they are on no card. Several changes can arrive as one event, so a state a run only passed through may never be seen. To apply an event, add its entries, replace the runs it names, and replace the chat, the inbox and the questions. live is the run's unsaved work, from runs.progress and from tools the server is running: each item carries the text added after offset, so append it to what you hold of that item, or replace the item when offset is 0, and drop every item an event doesn't list. A tool item is named by its call's ID and is gone once the call's result has landed; if an event brings both, the result is what counts. Without after, or when after is from another history, the first event is the whole chat and says snapshot: replace what you hold. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "chats.watch_list": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "after": { "$ref": "#/$defs/store.Sequence" } },
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/chats.ListChange" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow the list of chats. The call stays open and sends an event whenever any chat has changed: was created or renamed, got a message, or its run or inbox changed. An event carries each changed chat as it is now, newest first; replace the ones you hold. Without after, or when after is from another history, the first event carries every chat and says snapshot. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "documents.change": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "path": { "type": "string" },
+            "version": { "type": "integer" },
+            "changes": { "type": "array", "items": { "$ref": "#/$defs/workspace.Edit" } },
+            "origin": { "type": "string" }
+          },
+          "required": ["folder", "path", "version", "changes"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "version": { "type": "integer" } },
+          "required": ["version"]
+        }
+      },
+      "description": "Change a document's text. changes are applied in order; each replaces the span from start to end with text, where a position is a line counted from 0 and a character counted in UTF-16 units, or replaces the whole text when it has no range. version is the version the changes were made against, and they are taken only when that is the latest: otherwise the call is a conflict that changes nothing, and the changes you missed are on your documents.open. Pass an origin to know your own changes when they come back to you. The answer is the new version. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "documents.open": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "required": ["folder", "path"],
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/workspace.Revision" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow a file's text as its editors share it, unsaved changes included. The first event is a snapshot with the whole text and its version, a number that goes up by one with each change. Each later event has the changes that make its version from the one before, to apply in order, and origin, which is whatever the one who made them called itself; skip the events with your own. disk is the version of the file the text was read from or last saved as, dirty says the text differs from that file, and conflict that the file changed on disk under unsaved text. A file that changes on disk under text that isn't dirty is taken as a change with the origin disk. A file that isn't there yet opens as an empty text. The text is kept while anyone follows it, and while it is dirty. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "documents.read": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "required": ["folder", "path"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/workspace.Revision" }
+      },
+      "description": "Read a file's text as its editors share it, unsaved changes included: the first event documents.open would send. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "documents.reload": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "path": { "type": "string" },
+            "merge": { "type": "boolean" }
+          },
+          "required": ["folder", "path"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "version": { "type": "integer" } },
+          "required": ["version"]
+        }
+      },
+      "description": "Replace a document's text with its file's, which drops the unsaved changes. With merge, the unsaved changes are kept and merged with the file's as git merge-file merges them: where both changed the same lines, both stay in the text between conflict markers. Either way the conflict is settled, and the text arrives as a change with the origin disk or merge. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "documents.save": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "path": { "type": "string" },
+            "overwrite": { "type": "boolean" }
+          },
+          "required": ["folder", "path"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "cursor": { "$ref": "#/$defs/api.Cursor" },
+            "version": { "type": "string" }
+          },
+          "required": ["cursor", "version"]
+        }
+      },
+      "description": "Write a document's text to its file. If the file changed on disk since the document read it, the save is a conflict that writes nothing and marks the document; overwrite writes anyway. The answer is what files.write answers. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "engine.hello": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "version": { "type": "string" } },
+          "required": ["version"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Say that this engine is the server's own, once after connecting. version is the engine's and must be the server's, which server.version reports: the two ship together, and an engine of another version is refused as denied. What the engine offers it says with engine.publish.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "engine.publish": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "providers": { "type": "array", "items": { "$ref": "#/$defs/models.Provider" } }
+          },
+          "required": ["providers"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Say which providers there are, each with its sign-in methods, its accounts, its limits and its models, replacing what was published before. Publish after connecting and whenever any of it changes. No secret belongs in it: the server gives it to every client.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "engine.reply": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "id": { "type": "string" }, "error": { "type": "string" } },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Answer a request that engine.serve brought, by its id: done, or failed when an error is given. Replying to a sign-in ends it, as done or as failed with the error.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "engine.serve": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "events": { "$ref": "#/$defs/models.Request" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Take the owner's requests, for as long as the call is open: one call per engine, opened after engine.hello, and the latest one opened is the one that gets them. Each event is a request: its id, its action, and what the action needs. models.refresh downloads the catalog again. accounts.select, accounts.rename and accounts.remove name a provider and an account, and rename a label. accounts.login starts a sign-in under its id, with the provider, the method, a label when the owner gave one and where the browser is; show its steps with engine.step. accounts.answer carries a value for the sign-in named by login, and accounts.cancel ends that sign-in. Answer every request with engine.reply. When this call ends, every request still open fails.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "engine.step": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "id": { "type": "string" }, "step": { "$ref": "#/$defs/models.Step" } },
+          "required": ["id", "step"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Show the next step of a sign-in, by the id its request came with: open, paste, choose or waiting. Every accounts.login call following the sign-in gets it, and one that follows later gets every step so far.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "files.follow": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "path": { "type": "string" },
+            "base64": { "type": "boolean" },
+            "version": { "type": "string" }
+          },
+          "required": ["folder", "path"],
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/workspace.Content" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow one file's content: files.read that stays open. The first event is what files.read answers, and another comes whenever the file holds something else. Since version names the content, a file touched or rewritten with the same bytes sends nothing. A file caught while it is being written is sent as it is, and again when the write is done. A file that is gone, or not there yet, is an event that says absent, with absent as its version, and the call stays open for its return. Pass the version you hold and the first event waits until the file differs from it. Open one per file a user has open; cancel it when they close the file. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "files.list": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" } },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/workspace.Listed" }
+      },
+      "description": "List a folder's files once: the first event files.watch would send for the same params, as a plain result. folder is an absolute path. Paths in the answer are relative to root, which is that folder, use slashes, and end in one for a folder. Inside a repository, what git ignores is listed in ignored and not looked into; list an ignored folder itself to see inside it. Git directories are never listed, and a symbolic link is listed as a file. truncated says the folder holds more than the 200,000 paths listed, which are then the ones nearest the top.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "files.mkdir": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "required": ["folder", "path"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/api.Cursor" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Make a folder, and the folders above it. One that is already there is left as it is. The answer has the folder's cursor after the change: a files.watch that has reached it has seen the change. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "files.move": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "from": { "type": "string" },
+            "to": { "type": "string" }
+          },
+          "required": ["folder", "from", "to"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/api.Cursor" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Move or rename a file or a folder, making the folders above where it goes. A path that is already taken is a conflict. The answer has the folder's cursor after the change: a files.watch that has reached it has seen the change. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "files.read": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "path": { "type": "string" },
+            "base64": { "type": "boolean" }
+          },
+          "required": ["folder", "path"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/workspace.Content" }
+      },
+      "description": "Read a file. A file that is UTF-8 text has text, and any other says binary; with base64 the bytes come as base64 whatever they are. version names the content: pass it to files.write as expect. A file over the limit has no content and no version, and limit says how many bytes that is. An empty file has no text and is not binary. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "files.remove": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "paths": { "type": "array", "items": { "type": "string" } }
+          },
+          "required": ["folder", "paths"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "cursor": { "$ref": "#/$defs/api.Cursor" },
+            "before": { "type": "string" }
+          },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Remove files and folders by moving them to the user's Trash, where they can be put back from. In a repository a snapshot of the folder is taken first and returned as before, so git.restore can bring back what git doesn't ignore. The answer has the folder's cursor after the change: a files.watch that has reached it has seen the change. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "files.search": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "query": { "type": "string" },
+            "regex": { "type": "boolean" },
+            "case_sensitive": { "type": "boolean" },
+            "whole_word": { "type": "boolean" },
+            "include": { "type": "array", "items": { "type": "string" } },
+            "exclude": { "type": "array", "items": { "type": "string" } },
+            "limit": { "type": "integer", "minimum": 0 }
+          },
+          "required": ["folder", "query"],
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/workspace.Found" },
+        "result": { "type": "object", "properties": { "truncated": { "type": "boolean" } } }
+      },
+      "description": "Search the text of a folder's files, in everything git doesn't ignore, hidden files included. query is taken as written unless regex says it is a pattern; case is ignored unless case_sensitive. include and exclude are globs, and one without a slash matches a name in any folder. Each event is one file with its matches: line and column count from 1, column and length are in UTF-16 units, and text is the line, cut when very long. The search stops at limit matches, 2000 unless given, and the result says truncated. It is run by ripgrep when the machine has it and by git grep when not; git grep reads extended regular expressions and gives a length only for a query taken as written. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "files.watch": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "after": { "$ref": "#/$defs/api.Cursor" }
+          },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/workspace.Listed" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow the files in a folder. The call stays open and sends an event whenever a file or folder was added or removed; a write to a file that is already listed sends nothing. files are the files and folders that are new since your last event, ignored the new ones that git ignores, and removed the ones that are gone: add the first two, marking the second, and drop the third. A path that went from ignored to not is in files, and the other way in ignored. Without after, or when after isn't the folder's latest cursor, the first event is everything and says snapshot: replace what you hold. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop. When the folder itself is removed the call ends with not_found. folder is an absolute path. Paths in the answer are relative to root, which is that folder, use slashes, and end in one for a folder. Inside a repository, what git ignores is listed in ignored and not looked into; list an ignored folder itself to see inside it. Git directories are never listed, and a symbolic link is listed as a file. truncated says the folder holds more than the 200,000 paths listed, which are then the ones nearest the top.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "files.write": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "path": { "type": "string" },
+            "text": { "type": "string" },
+            "base64": { "type": "string" },
+            "expect": { "type": "string" }
+          },
+          "required": ["folder", "path"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "cursor": { "$ref": "#/$defs/api.Cursor" },
+            "version": { "type": "string" }
+          },
+          "required": ["cursor", "version"]
+        }
+      },
+      "description": "Write a file, making it and the folders above it when they aren't there. Give text, or base64 for other bytes; neither makes an empty file. With expect, the write happens only if the file is still as you read it: expect is the version files.read answered, or absent for a file that must not be there yet, and anything else on disk is a conflict that changes nothing. Without expect the file is replaced whatever it holds. The answer has the new content's version. The answer has the folder's cursor after the change: a files.watch that has reached it has seen the change. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "git.blame": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "required": ["folder", "path"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "ranges": { "type": "array", "items": { "$ref": "#/$defs/workspace.Range" } },
+            "commits": { "type": "array", "items": { "$ref": "#/$defs/workspace.Commit" } }
+          },
+          "required": ["ranges", "commits"]
+        }
+      },
+      "description": "Say which commit last changed each line of a file as it is in the work tree. ranges cover the file's lines in order; a range without a commit is lines not committed yet. commits has each commit the ranges name, once. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "git.branch": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" }, "name": { "type": "string" } },
+          "required": ["folder", "name"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/api.Cursor" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Create a branch at HEAD and switch to it. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "git.changes": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "old": { "type": "string" },
+            "new": { "type": "string" },
+            "ignore_whitespace": { "type": "boolean" }
+          },
+          "required": ["folder", "old", "new"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "files": { "type": "array", "items": { "$ref": "#/$defs/workspace.Changed" } }
+          },
+          "required": ["files"]
+        }
+      },
+      "description": "List the files that differ between two states, with renames paired as git diff -M pairs them. Each file has its status, the lines added and removed unless it is binary or too large to count, and an id that changes whenever its patch would. An untracked file is an added file that says untracked. An unmerged file is conflicted when the new side is the work tree, with no counts, and is left out when it is the index. A commit with no parent is compared against the empty tree, 4b825dc642cb6eb9a060e54bf8d69288fbee4904. old and new each name a state of the files: worktree, index, or a revision, which is HEAD, a branch, a tag, a commit, a tree or a snapshot, as git reads it. worktree is only ever new; index is new against a revision, or old against worktree. As old, A...B names the merge base of two revisions, HEAD where a side is empty. Unstaged changes are index against worktree, staged ones HEAD against index, and what a run changed is its changes.before against its changes.after. A revision git can't read is not_found with what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "git.checkout": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" }, "branch": { "type": "string" } },
+          "required": ["folder", "branch"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/api.Cursor" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Switch to a branch. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "git.commit": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" }, "message": { "type": "string" } },
+          "required": ["folder", "message"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/api.Cursor" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Commit what is staged, with the user's git, so their hooks, signing and identity apply. To commit everything, stage it first. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "git.discard": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "paths": { "type": "array", "items": { "type": "string" } }
+          },
+          "required": ["folder", "paths"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "cursor": { "$ref": "#/$defs/api.Cursor" },
+            "before": { "type": "string" }
+          },
+          "required": ["cursor", "before"]
+        }
+      },
+      "description": "Throw away the changes to files in the work tree: a tracked file goes back to what the index has, and an untracked file is removed. A snapshot of the folder is taken first and returned as before, so git.restore can bring the changes back. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "git.file": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "old": { "type": "string" },
+            "new": { "type": "string" },
+            "path": { "type": "string" }
+          },
+          "required": ["folder", "old", "new", "path"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "old": { "$ref": "#/$defs/workspace.Side" },
+            "new": { "$ref": "#/$defs/workspace.Side" }
+          }
+        }
+      },
+      "description": "Read both sides of one file between two states, to draw a full diff or to edit against. A side that has no such file is absent. Text longer than the limit is cut and says truncated; a binary side carries no text. For a renamed file, path is its new name and old is read from where it came from. old and new each name a state of the files: worktree, index, or a revision, which is HEAD, a branch, a tag, a commit, a tree or a snapshot, as git reads it. worktree is only ever new; index is new against a revision, or old against worktree. As old, A...B names the merge base of two revisions, HEAD where a side is empty. Unstaged changes are index against worktree, staged ones HEAD against index, and what a run changed is its changes.before against its changes.after. A revision git can't read is not_found with what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "git.log": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "rev": { "type": "string" },
+            "skip": { "type": "integer", "minimum": 0 },
+            "limit": { "type": "integer", "minimum": 0 }
+          },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "commits": { "type": "array", "items": { "$ref": "#/$defs/workspace.Commit" } },
+            "more": { "type": "boolean" }
+          },
+          "required": ["commits", "more"]
+        }
+      },
+      "description": "List commits from a revision back through history, newest first as git log does: HEAD unless rev is given, limit at a time, skipping the first skip. more says whether there are older ones. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "git.patches": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "old": { "type": "string" },
+            "new": { "type": "string" },
+            "paths": { "type": "array", "items": { "type": "string" } },
+            "ignore_whitespace": { "type": "boolean" }
+          },
+          "required": ["folder", "old", "new", "paths"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "patches": { "type": "array", "items": { "$ref": "#/$defs/workspace.Changed" } }
+          },
+          "required": ["patches"]
+        }
+      },
+      "description": "Read the patches of some of the files that differ between two states. patch is what git diff prints for the file, from its diff --git line to its last hunk, with full object names on the index line. A binary file's patch is git's one line saying so. A file too large to diff has no patch, and limit says how many bytes that is. A conflicted file has no patch either: read it with git.file, whose new side has the conflict markers. A path that doesn't differ is left out. Ask for the files in view, not for all of them. old and new each name a state of the files: worktree, index, or a revision, which is HEAD, a branch, a tag, a commit, a tree or a snapshot, as git reads it. worktree is only ever new; index is new against a revision, or old against worktree. As old, A...B names the merge base of two revisions, HEAD where a side is empty. Unstaged changes are index against worktree, staged ones HEAD against index, and what a run changed is its changes.before against its changes.after. A revision git can't read is not_found with what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "git.push": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" }, "id": { "$ref": "#/$defs/id.Push" } },
+          "required": ["folder", "id"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/workspace.Push" }
+      },
+      "description": "Push the current branch with the user's git. It goes to its upstream, or when it has none, to the repository's only remote, else origin, under the same name, which becomes its upstream. The caller makes the ID, and one ID pushes once: the intent is saved before git runs and the outcome after, and sending the ID again answers with what was saved. If the server died in between, the same call asks the remote what it has and answers pushed, failed if the push never arrived, or unknown with what the remote holds. The server never pushes again on its own. outcome is pushed, up_to_date, rejected, failed or unknown. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "git.refs": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" } },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "head": { "type": "string" },
+            "branch": { "type": "string" },
+            "branches": { "type": "array", "items": { "$ref": "#/$defs/workspace.Branch" } },
+            "remotes": { "type": "array", "items": { "type": "string" } }
+          },
+          "required": ["branches", "remotes"]
+        }
+      },
+      "description": "List a repository's branches, each with its commit and its upstream, the commit and branch HEAD is on, and the remotes. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "git.restore": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "to": { "type": "string" },
+            "from": { "type": "string" }
+          },
+          "required": ["folder", "to"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "cursor": { "$ref": "#/$defs/api.Cursor" },
+            "before": { "type": "string" },
+            "restored": { "type": "array", "items": { "type": "string" } },
+            "kept": { "type": "array", "items": { "type": "string" } }
+          },
+          "required": ["cursor", "before", "restored", "kept"]
+        }
+      },
+      "description": "Return files to how a snapshot has them. Only the files that differ between from and to are looked at, and each is changed only if it is still as from has it; a file changed since is left alone and listed in kept. Without from, a snapshot taken now is used, which makes it a full restore. To undo what a run did and keep everything else, pass its changes.after as from and its changes.before as to. before in the answer is a snapshot taken just before, to undo the restore. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "git.stage": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "paths": { "type": "array", "items": { "type": "string" } }
+          },
+          "required": ["folder", "paths"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/api.Cursor" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Stage files: record them in the index as they are in the work tree, deletions included. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "git.status": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" } },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/workspace.Change" }
+      },
+      "description": "Read a folder's repository once: the first event git.watch would send for the same params, as a plain result. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "git.unstage": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "paths": { "type": "array", "items": { "type": "string" } }
+          },
+          "required": ["folder", "paths"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/api.Cursor" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Unstage files: make the index match HEAD for them. The work tree is not changed. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "git.watch": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "after": { "$ref": "#/$defs/api.Cursor" }
+          },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/workspace.Change" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow a folder's repository. The call stays open and sends an event whenever the status has changed. repository is whole in every event: the root of the work tree, the commit and the branch HEAD is on, the branch's upstream with how far ahead and behind it is, and an operation in progress such as a merge. It is absent while the folder is in no repository, and the call stays open and says when one appears. files are the files whose status is new or has changed since your last event, and removed the files that no longer differ from HEAD: add or replace the first, drop the second. A file has status, which says in one word how it differs from HEAD: added, deleted, modified, renamed, untracked or conflicted, where what is in the folder wins over what is staged. Beside it are the parts: index, how the index differs from HEAD; worktree, how the file differs from the index, with untracked for a file the index doesn't know; or conflict when it is unmerged. A file is sent again when its content changed even if its status reads the same, so every path an event names is one whose patch to read again. Without after, or when after isn't the repository's latest cursor, the first event is everything and says snapshot: replace what you hold. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "inbox.deliver": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "chat": { "$ref": "#/$defs/id.Chat" } },
+          "required": ["chat"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Deliver a held inbox: start the next run from it, as the end of a run would. Nothing starts when a run is live or nothing waits, so calling it again is safe.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "inbox.remove": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "item": { "$ref": "#/$defs/id.Entry" }
+          },
+          "required": ["chat", "item"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Take a waiting message out of the inbox.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "language.diagnostics": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "required": ["folder", "path"],
+          "additionalProperties": false
+        },
+        "events": {
+          "type": "object",
+          "properties": {
+            "diagnostics": { "type": "array", "items": { "$ref": "#/$defs/api.JSONObject" } }
+          },
+          "required": ["diagnostics"]
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow the diagnostics for a file. The call stays open, and sends an event whenever the list is another: diagnostics has every one the server has for the file, as LSP diagnostics. The first event comes once the server is ready. The server is shown the file's text as its editors share it, again whenever it changes, so unsaved changes are diagnosed too. Cancel the call to stop. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. A server is looked for in each node_modules/.bin from the file's folder up to folder, then on the PATH. It runs for the project the file is in, whose root is the nearest folder holding a file that marks one, such as go.mod or package.json, and else folder. A file no server serves, or whose server isn't installed, is not_found with what to install.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "language.request": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "path": { "type": "string" },
+            "method": { "type": "string" },
+            "params": { "$ref": "#/$defs/api.JSONObject" }
+          },
+          "required": ["folder", "path", "method", "params"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": { "result": true }, "required": ["result"] }
+      },
+      "description": "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it. method is the LSP method, such as textDocument/definition, and params are its LSP params, passed on untouched: name the file in them as a file:// URI of its absolute path, and expect file:// URIs in the answer. Before the request goes, the server is shown the file's text as its editors share it, unsaved changes included. A server that is starting is waited for. An error the server answers with is a bad_request carrying its message. Cancel the call to cancel the request. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. A server is looked for in each node_modules/.bin from the file's folder up to folder, then on the PATH. It runs for the project the file is in, whose root is the nearest folder holding a file that marks one, such as go.mod or package.json, and else folder. A file no server serves, or whose server isn't installed, is not_found with what to install.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "language.status": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "required": ["folder", "path"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "servers": { "type": "array", "items": { "$ref": "#/$defs/language.Status" } }
+          },
+          "required": ["servers"]
+        }
+      },
+      "description": "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what it said, or missing with message naming the commands looked for. A server that failed is started again by the next language.request or language.diagnostics. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. A server is looked for in each node_modules/.bin from the file's folder up to folder, then on the PATH. It runs for the project the file is in, whose root is the nearest folder holding a file that marks one, such as go.mod or package.json, and else folder. A file no server serves, or whose server isn't installed, is not_found with what to install.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "models.list": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": { "$ref": "#/$defs/models.View" }
+      },
+      "description": "Read the providers, their models and accounts, and the owner's choices once: the first event models.watch would send, as a plain result.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "models.refresh": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Have the engine download the model catalog again. Answers once it has, and models.watch then carries what changed.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "models.set_default": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "model": { "$ref": "#/$defs/store.Model" },
+            "thinking": { "$ref": "#/$defs/store.Thinking" }
+          },
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "model": { "$ref": "#/$defs/store.Model" },
+            "thinking": { "$ref": "#/$defs/store.Thinking" }
+          }
+        }
+      },
+      "description": "Choose what a chat that names no model of its own is answered with: the model, by its provider and its ID there, the thinking level, or both. What is left out stays as it was. It applies from the next run claimed; a chat with a model or thinking level of its own keeps it. A model the engine doesn't offer is refused. Answers with the default as it is now. Until a model is chosen here, a chat without one has none, and its run fails saying so.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "models.set_listing": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "model": { "$ref": "#/$defs/store.Model" },
+            "hidden": { "type": "boolean" },
+            "starred": { "type": "boolean" }
+          },
+          "required": ["model"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Hide a model from the picker, star it, or undo either: give hidden, starred or both as true or false. What is left out stays as it was.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "models.watch": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "events": { "$ref": "#/$defs/models.View" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow the providers, their models and accounts, and the owner's choices. The call stays open and sends everything again whenever any of it has changed; replace what you hold. A provider says whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models. connected says an engine is there: without one the providers are the last an engine published, or none, and every models.refresh and accounts call is refused. default and listings are the owner's choices. Cancel the request to stop.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "questions.answer": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "question": { "$ref": "#/$defs/id.Question" },
+            "option": { "type": "string" },
+            "text": { "type": "string" }
+          },
+          "required": ["chat", "question"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Answer a question a run is waiting on: with one of its options, or with text when it gave none. The first answer counts: answering a question that was answered, or whose run has ended, is refused as a conflict. The question is then gone from the chat, and what came of it shows in what the run writes next.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "runs.append": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "run": { "$ref": "#/$defs/id.Run" },
+            "id": { "$ref": "#/$defs/id.Entry" },
+            "parts": { "type": "array", "items": { "$ref": "#/$defs/chats.Part" } }
+          },
+          "required": ["run", "id", "parts"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "entry": { "$ref": "#/$defs/chats.Entry" } },
+          "required": ["entry"]
+        }
+      },
+      "description": "Add the assistant's message after the chat's latest entry: its text, thinking and tool_call parts, in the order the model produced them. A tool_call part carries the model's id for the call, the tool's name and its input. signature holds whatever the provider needs back with a part; the server keeps it as it is. Every call needs a result before the next message, so appending with a call still open is refused. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "runs.ask": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "run": { "$ref": "#/$defs/id.Run" },
+            "id": { "$ref": "#/$defs/id.Question" },
+            "call": { "type": "string" },
+            "text": { "type": "string" },
+            "options": { "type": "array", "items": { "$ref": "#/$defs/store.Option" } }
+          },
+          "required": ["run", "id", "text"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/chats.Answer" }
+      },
+      "description": "Put a question to the owner and wait for the answer. The call stays open until it is answered and answers with the option chosen, or the text given when the question had no options. call names the tool call the question is about, when it is about one, such as a call the owner must approve. While it is open the question shows in chats.watch and counts in the chat list, on every client. The question is gone, and this call refused as ended, once the run is asked to end; canceling the call withdraws it. The engine makes the question's ID.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "runs.claim": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "wait": { "type": "boolean" } },
+          "additionalProperties": false
+        },
+        "events": {
+          "type": "object",
+          "properties": {
+            "run": { "$ref": "#/$defs/store.Run" },
+            "chat": { "$ref": "#/$defs/store.Chat" },
+            "history": { "type": "array", "items": { "$ref": "#/$defs/chats.Entry" } },
+            "model": { "$ref": "#/$defs/store.Model" },
+            "thinking": { "$ref": "#/$defs/store.Thinking" }
+          },
+          "required": ["run", "chat", "history"]
+        },
+        "result": { "type": "object", "properties": { "run": { "$ref": "#/$defs/store.Run" } } }
+      },
+      "description": "Take the oldest queued run and hold it. Messages steered while it waited land first, so the history is complete. The call sends one event with the run, its chat and its history, and with the model and thinking level to answer with: the chat's own, or the server's default for what the chat leaves out, and absent when neither names one. It then stays open and answers with the run once it has been asked to end, so a Stop reaches the engine at once. Only the connection holding the claim can write to the run. If the call is canceled or its connection closes first, the run fails as interrupted and the chat's next waiting message starts. With wait, the call waits for a run to be queued; without it, it answers with no run when none is waiting.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "runs.compact": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "run": { "$ref": "#/$defs/id.Run" },
+            "id": { "$ref": "#/$defs/id.Entry" },
+            "text": { "type": "string" }
+          },
+          "required": ["run", "id", "text"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "entry": { "$ref": "#/$defs/chats.Entry" } },
+          "required": ["entry"]
+        }
+      },
+      "description": "Save a compaction after the chat's latest entry: the engine's summary of the chat so far, which a model is given in place of every entry before it, so a chat that has outgrown its model's context window can go on. The entries before it stay in the chat, and chats.watch carries the compaction as an entry with the role compaction, to show where the chat was shortened. Compacting with a tool call open is refused. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "runs.finish": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "run": { "$ref": "#/$defs/id.Run" }, "error": { "type": "string" } },
+          "required": ["run"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "run": { "$ref": "#/$defs/store.Run" } },
+          "required": ["run"]
+        }
+      },
+      "description": "End a claimed run: completed, or failed when an error is given, then start the chat's next waiting message. Completing with a tool call still open is refused. The call answers once the tools the server was running for the run have exited. A run that is stopping or has ended is returned as it is.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "runs.progress": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "run": { "$ref": "#/$defs/id.Run" },
+            "item": { "type": "string" },
+            "kind": { "$ref": "#/$defs/chats.LiveKind" },
+            "text": { "type": "string" }
+          },
+          "required": ["run", "item", "kind", "text"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Show work the run hasn't saved yet: the text or thinking of the reply being written, or the output of a tool the engine is running. text is added to the end of the item named by item: an ID of the engine's choosing, or the call's ID for a tool. Nothing is saved and no cursor moves; chats.watch carries the items as live. Text and thinking are gone from it in the same event that brings the next entry, so call runs.append as before; a tool's output is gone once its result is recorded. Send text in batches a few times a second, not one call per token.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "runs.result": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "run": { "$ref": "#/$defs/id.Run" },
+            "call": { "type": "string" },
+            "text": { "type": "string" },
+            "outcome": { "$ref": "#/$defs/chats.Outcome" },
+            "edits": { "type": "array", "items": { "$ref": "#/$defs/chats.Write" } }
+          },
+          "required": ["run", "call", "text"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "entry": { "$ref": "#/$defs/chats.Entry" } },
+          "required": ["entry"]
+        }
+      },
+      "description": "Record the result of a tool call the engine ran itself, after the chat's latest entry: its text and its outcome, ok unless given. edits are the files it wrote, each with its absolute path and its whole text before and after as old_text and new_text, leaving out old_text for a file it made and new_text for one it removed; they become the result's edit records, and the run's change card. Each call takes one result; recording one again answers with the first. A call the server is running through tools.call takes its result from there. A call still open when its run ends gets a result with the outcome unknown from the server, because nothing saved whether the tool ran.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "runs.stop": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "run": { "$ref": "#/$defs/id.Run" }
+          },
+          "required": ["chat"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Stop the chat's run, if one is queued or going, and answer once it has stopped. Pass run to stop only that run: if it has already ended nothing is stopped, so a Stop that arrives late or is sent twice can't stop the run after it. The run takes no more writes from its engine at once and reads stopping while the server ends the processes of the tools it is running; it reads stopped only when they have exited. Text the run was showing through runs.progress and hadn't saved is saved as its last message, so what was read stays. A tool call left open gets a result with the outcome unknown, and a tool the server was running gets the outcome stopped. Messages still waiting are then held, and the chat says so, until inbox.deliver, until another message is sent, or until an edit starts a run.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "runs.take": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "run": { "$ref": "#/$defs/id.Run" },
+            "after": { "$ref": "#/$defs/id.Entry" }
+          },
+          "required": ["run", "after"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "entries": { "type": "array", "items": { "$ref": "#/$defs/chats.Entry" } }
+          },
+          "required": ["entries"]
+        }
+      },
+      "description": "Between steps, take the messages steered into the run: they land after the chat's latest entry. While a tool call is open nothing lands, so a call and its result stay together. Returns the entries after the given one on the run's branch, so a retry misses nothing.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "server.stop": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Stop the server. The calls in progress are canceled and answered, every connection closes, and the store is closed last; the server has stopped once its sockets and its store are free.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "server.tailscale.disable": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": { "$ref": "#/$defs/tailscale.Status" }
+      },
+      "description": "Take the server off the tailnet while keeping its signed-in device identity.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "server.tailscale.enable": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "hostname": { "type": "string" } },
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/tailscale.Status" }
+      },
+      "description": "Put the server on the owner's tailnet across restarts (hostname defaults to nyte). HTTPS requires MagicDNS and HTTPS certificates.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "server.tailscale.logout": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": { "$ref": "#/$defs/tailscale.Status" }
+      },
+      "description": "Take the server off the tailnet and sign its device out.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "server.tailscale.status": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": { "$ref": "#/$defs/tailscale.Status" }
+      },
+      "description": "Read the server's Tailscale device status once.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "server.tailscale.watch": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "events": { "$ref": "#/$defs/tailscale.Status" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow the server's Tailscale device status, emitting whenever it changes.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "server.version": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": {
+          "type": "object",
+          "properties": {
+            "version": { "type": "string" },
+            "build": { "type": "string" },
+            "id": { "type": "string" },
+            "name": { "type": "string" }
+          },
+          "required": ["version", "build", "id", "name"]
+        }
+      },
+      "description": "Report the server's version, its build, its ID and its machine's name. The build is a short hash of the server's executable, so two servers with the same version can still be told apart. The ID is made once with the server's store, so a client can tell that an address now leads to another server.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner", "engine"]
+    },
+    "terminals.attach": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "id": { "$ref": "#/$defs/id.Terminal" }, "after": { "type": "integer" } },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/terminals.Output" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow a terminal's output. Offsets count every byte the terminal has printed since it started, and each event's offset is the one after its last byte: pass the last offset you applied as after to get only what follows it. The server keeps the last 2 MiB of output. Without after, or when after is no longer kept, the first event says reset: clear what you hold and draw data from the start; once output has been dropped, that start is the beginning of a line. data is text: output is cut only between whole characters, and bytes that aren't UTF-8 arrive as U+FFFD, while offsets count the bytes printed. An event carries at most 64 KiB. The call ends once the process has exited and all its output has been sent. While every attached call is more than 1 MiB behind, the program waits for them to read, so read promptly; a call that falls behind what is kept gets a reset.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "terminals.list": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": { "$ref": "#/$defs/terminals.Listed" }
+      },
+      "description": "List the terminals once: the first event terminals.watch would send without after, as a plain result.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "terminals.read": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "id": { "$ref": "#/$defs/id.Terminal" }, "after": { "type": "integer" } },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/terminals.Output" }
+      },
+      "description": "Read a terminal's output once: the first event terminals.attach would send for the same params, as a plain result. data is empty when nothing follows after.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "terminals.remove": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "id": { "$ref": "#/$defs/id.Terminal" } },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/api.Cursor" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Remove a terminal that has exited from the list, with its output. One that is still running is a conflict: stop it first. The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "terminals.resize": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "id": { "$ref": "#/$defs/id.Terminal" },
+            "columns": { "type": "integer", "minimum": 0, "maximum": 65535 },
+            "rows": { "type": "integer", "minimum": 0, "maximum": 65535 }
+          },
+          "required": ["id", "columns", "rows"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/api.Cursor" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Set a terminal's size in columns and rows. The program on it is told, as when a window is resized. The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "terminals.start": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "id": { "$ref": "#/$defs/id.Terminal" },
+            "folder": { "type": "string" },
+            "command": { "type": "string" },
+            "columns": { "type": "integer", "minimum": 0, "maximum": 65535 },
+            "rows": { "type": "integer", "minimum": 0, "maximum": 65535 }
+          },
+          "required": ["id", "folder", "columns", "rows"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/api.Cursor" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Start a terminal of columns by rows in folder, an absolute path. Without command it runs the user's login shell; a command is run by /bin/sh -c and the terminal exits when it does. The environment is the server's, with TERM set to xterm-256color, COLORTERM to truecolor and TERM_PROGRAM to Nyte. The caller makes the ID, and a start with an ID that is already used changes nothing, so it is safe to send again. The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "terminals.stop": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "id": { "$ref": "#/$defs/id.Terminal" } },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/api.Cursor" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "End a terminal's process: its process group is sent SIGHUP, and SIGKILL 2 seconds later if it is still running. The call answers once the process has exited, and the terminal stays listed with its output until it is removed. The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "terminals.watch": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "after": { "$ref": "#/$defs/api.Cursor" } },
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/terminals.Listed" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow the list of terminals. The call stays open and sends an event whenever a terminal starts, is resized, becomes busy or idle, exits, or is removed. terminals are the terminals that are new or changed since your last event, each whole, and removed the IDs of the ones removed: replace the first by id and drop the second. A terminal has its folder, its command unless it runs the login shell, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. exit is there once the process has ended, with its code, which is -1 when a signal ended it; an exited terminal stays listed, with its output, until it is removed. Without after, or when after isn't the latest cursor, the first event is everything and says snapshot: replace what you hold. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "terminals.write": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "id": { "$ref": "#/$defs/id.Terminal" }, "data": { "type": "string" } },
+          "required": ["id", "data"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Type into a terminal. data reaches the program as keys typed in the terminal would: a carriage return is Enter, and a control character such as U+0003 is Ctrl+C.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "tools.call": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "run": { "$ref": "#/$defs/id.Run" }, "call": { "type": "string" } },
+          "required": ["run", "call"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "entry": { "$ref": "#/$defs/chats.Entry" } },
+          "required": ["entry"]
+        }
+      },
+      "description": "Run one of the run's open tool calls and record its result. The call must already be saved by runs.append; its part names the tool and carries the input. Only the connection holding the run's claim can call it, and each call runs once: calling it again is refused. The request stays open while the tool runs and answers with the result's entry. A tool the server doesn't run, or input the tool doesn't accept, is recorded as an error result, so the model can correct it; tools.list names the tools, and runs.result records a tool the engine ran itself. The tool's processes are ended when the request is canceled, or when the run is stopped, fails or is let go; what the tool printed until then is the result.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "tools.list": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": {
+          "type": "object",
+          "properties": {
+            "tools": { "type": "array", "items": { "$ref": "#/$defs/broker.Tool" } }
+          },
+          "required": ["tools"]
+        }
+      },
+      "description": "List the tools the server runs, each with a description and the JSON Schema of its input, to offer them to the model.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "api.Cursor": { "type": "string", "pattern": "^[0-9]+$" },
+    "api.JSONObject": { "type": "object", "additionalProperties": true },
+    "broker.Tool": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "input": { "$ref": "#/$defs/api.JSONObject" }
+      },
+      "required": ["name", "description", "input"]
+    },
+    "chats.Answer": {
+      "type": "object",
+      "properties": { "option": { "type": "string" }, "text": { "type": "string" } }
+    },
+    "chats.Change": {
+      "type": "object",
+      "properties": {
+        "cursor": { "$ref": "#/$defs/store.Sequence" },
+        "snapshot": { "type": "boolean" },
+        "chat": { "$ref": "#/$defs/store.Chat" },
+        "entries": { "type": "array", "items": { "$ref": "#/$defs/chats.Entry" } },
+        "runs": { "type": "array", "items": { "$ref": "#/$defs/store.Run" } },
+        "inbox": { "type": "array", "items": { "$ref": "#/$defs/store.Item" } },
+        "questions": { "type": "array", "items": { "$ref": "#/$defs/store.Question" } },
+        "live": { "$ref": "#/$defs/chats.Live" }
+      },
+      "required": ["cursor"]
+    },
+    "chats.Edit": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string" },
+        "status": { "$ref": "#/$defs/chats.EditStatus" },
+        "added": { "type": "integer" },
+        "removed": { "type": "integer" },
+        "old": { "type": "string" },
+        "new": { "type": "string" }
+      },
+      "required": ["path", "status", "added", "removed"]
+    },
+    "chats.EditStatus": { "type": "string", "enum": ["added", "modified", "deleted"] },
+    "chats.Entry": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id.Entry" },
+        "number": { "type": "integer" },
+        "parent": { "$ref": "#/$defs/id.Entry" },
+        "run": { "$ref": "#/$defs/id.Run" },
+        "created_at": { "type": "string" },
+        "message": { "$ref": "#/$defs/chats.Message" },
+        "after": { "type": "string" }
+      },
+      "required": ["id", "number", "run", "created_at", "message"]
+    },
+    "chats.ListChange": {
+      "type": "object",
+      "properties": {
+        "cursor": { "$ref": "#/$defs/store.Sequence" },
+        "snapshot": { "type": "boolean" },
+        "chats": { "type": "array", "items": { "$ref": "#/$defs/chats.Summary" } }
+      },
+      "required": ["cursor", "chats"]
+    },
+    "chats.Live": {
+      "type": "object",
+      "properties": {
+        "run": { "$ref": "#/$defs/id.Run" },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/chats.LiveItem" } }
+      },
+      "required": ["run", "items"]
+    },
+    "chats.LiveItem": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "$ref": "#/$defs/chats.LiveKind" },
+        "offset": { "type": "integer" },
+        "text": { "type": "string" }
+      },
+      "required": ["id", "kind", "offset", "text"]
+    },
+    "chats.LiveKind": { "type": "string", "enum": ["text", "thinking", "tool"] },
+    "chats.Message": {
+      "type": "object",
+      "properties": {
+        "role": { "$ref": "#/$defs/chats.Role" },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/chats.Part" } },
+        "call": { "type": "string" },
+        "name": { "type": "string" },
+        "outcome": { "$ref": "#/$defs/chats.Outcome" },
+        "edits": { "type": "array", "items": { "$ref": "#/$defs/chats.Edit" } },
+        "from": { "$ref": "#/$defs/id.Chat" }
+      },
+      "required": ["role", "parts"]
+    },
+    "chats.Outcome": { "type": "string", "enum": ["ok", "error", "unknown", "stopped"] },
+    "chats.Part": {
+      "type": "object",
+      "properties": {
+        "type": { "$ref": "#/$defs/chats.PartType" },
+        "text": { "type": "string" },
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "input": { "$ref": "#/$defs/api.JSONObject" },
+        "signature": { "type": "string" }
+      },
+      "required": ["type"]
+    },
+    "chats.PartType": { "type": "string", "enum": ["text", "thinking", "tool_call"] },
+    "chats.Role": { "type": "string", "enum": ["user", "assistant", "tool", "compaction"] },
+    "chats.Summary": {
+      "type": "object",
+      "properties": {
+        "chat": { "$ref": "#/$defs/store.Chat" },
+        "run": { "$ref": "#/$defs/store.Run" },
+        "waiting": { "type": "integer" },
+        "asking": { "type": "integer" }
+      },
+      "required": ["chat", "waiting", "asking"]
+    },
+    "chats.Write": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string" },
+        "old_text": { "type": "string" },
+        "new_text": { "type": "string" }
+      },
+      "required": ["path"]
+    },
+    "id.Chat": {
+      "type": "string",
+      "description": "chat_ followed by a lowercase UUID, as in chat_01890a5d-ac96-774b-bcce-b302099a8057",
+      "format": "chat-id"
+    },
+    "id.Entry": {
+      "type": "string",
+      "description": "entry_ followed by a lowercase UUID, as in entry_01890a5d-ac96-774b-bcce-b302099a8057",
+      "format": "entry-id"
+    },
+    "id.Push": {
+      "type": "string",
+      "description": "push_ followed by a lowercase UUID, as in push_01890a5d-ac96-774b-bcce-b302099a8057",
+      "format": "push-id"
+    },
+    "id.Question": {
+      "type": "string",
+      "description": "question_ followed by a lowercase UUID, as in question_01890a5d-ac96-774b-bcce-b302099a8057",
+      "format": "question-id"
+    },
+    "id.Run": {
+      "type": "string",
+      "description": "run_ followed by a lowercase UUID, as in run_01890a5d-ac96-774b-bcce-b302099a8057",
+      "format": "run-id"
+    },
+    "id.Terminal": {
+      "type": "string",
+      "description": "term_ followed by a lowercase UUID, as in term_01890a5d-ac96-774b-bcce-b302099a8057",
+      "format": "term-id"
+    },
+    "language.State": { "type": "string", "enum": ["starting", "ready", "failed", "missing"] },
+    "language.Status": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "root": { "type": "string" },
+        "state": { "$ref": "#/$defs/language.State" },
+        "message": { "type": "string" }
+      },
+      "required": ["name", "root", "state"]
+    },
+    "models.Account": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "method": { "type": "string" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "label", "method"]
+    },
+    "models.Action": {
+      "type": "string",
+      "enum": [
+        "models.refresh",
+        "accounts.select",
+        "accounts.rename",
+        "accounts.remove",
+        "accounts.login",
+        "accounts.answer",
+        "accounts.cancel"
+      ]
+    },
+    "models.Limits": {
+      "type": "object",
+      "properties": {
+        "plan": { "type": "string" },
+        "windows": { "type": "array", "items": { "$ref": "#/$defs/models.Window" } },
+        "observed_at": { "type": "integer" }
+      },
+      "required": ["windows", "observed_at"]
+    },
+    "models.Model": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "context_window": { "type": "integer" },
+        "max_tokens": { "type": "integer" },
+        "images": { "type": "boolean" },
+        "thinking": { "type": "array", "items": { "$ref": "#/$defs/store.Thinking" } },
+        "status": { "type": "string" }
+      },
+      "required": ["id", "name", "context_window", "max_tokens"]
+    },
+    "models.Provider": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "agent": { "type": "boolean" },
+        "configured": { "type": "boolean" },
+        "sign_in": { "type": "array", "items": { "$ref": "#/$defs/models.SignIn" } },
+        "accounts": { "type": "array", "items": { "$ref": "#/$defs/models.Account" } },
+        "limits": { "$ref": "#/$defs/models.Limits" },
+        "models": { "type": "array", "items": { "$ref": "#/$defs/models.Model" } }
+      },
+      "required": ["id", "name", "configured", "sign_in", "accounts", "models"]
+    },
+    "models.Request": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "action": { "$ref": "#/$defs/models.Action" },
+        "provider": { "type": "string" },
+        "account": { "type": "string" },
+        "label": { "type": "string" },
+        "method": { "type": "string" },
+        "browser": { "type": "string" },
+        "login": { "type": "string" },
+        "value": { "type": "string" }
+      },
+      "required": ["id", "action"]
+    },
+    "models.SignIn": {
+      "type": "object",
+      "properties": {
+        "method": { "type": "string" },
+        "name": { "type": "string" },
+        "subscription": { "type": "boolean" }
+      },
+      "required": ["method", "name"]
+    },
+    "models.Step": {
+      "type": "object",
+      "properties": {
+        "type": { "$ref": "#/$defs/models.StepType" },
+        "message": { "type": "string" },
+        "url": { "type": "string" },
+        "code": { "type": "string" },
+        "placeholder": { "type": "string" },
+        "secret": { "type": "boolean" },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/store.Option" } }
+      },
+      "required": ["type"]
+    },
+    "models.StepType": {
+      "type": "string",
+      "enum": ["open", "paste", "choose", "waiting", "done", "failed"]
+    },
+    "models.View": {
+      "type": "object",
+      "properties": {
+        "connected": { "type": "boolean" },
+        "providers": { "type": "array", "items": { "$ref": "#/$defs/models.Provider" } },
+        "default": { "$ref": "#/$defs/store.Default" },
+        "listings": { "type": "array", "items": { "$ref": "#/$defs/store.Listing" } }
+      },
+      "required": ["connected", "providers", "default", "listings"]
+    },
+    "models.Window": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "used_percent": { "type": "number" },
+        "resets_at": { "type": "integer" },
+        "window_minutes": { "type": "integer" }
+      },
+      "required": ["id", "label", "used_percent"]
+    },
+    "store.ChangedFile": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string" },
+        "added": { "type": "integer" },
+        "removed": { "type": "integer" }
+      },
+      "required": ["path", "added", "removed"]
+    },
+    "store.Changes": {
+      "type": "object",
+      "properties": {
+        "files": { "type": "array", "items": { "$ref": "#/$defs/store.ChangedFile" } },
+        "before": { "type": "string" },
+        "after": { "type": "string" }
+      },
+      "required": ["files"]
+    },
+    "store.Chat": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id.Chat" },
+        "title": { "type": "string" },
+        "folder": { "type": "string" },
+        "model": { "$ref": "#/$defs/store.Model" },
+        "thinking": { "$ref": "#/$defs/store.Thinking" },
+        "head": { "$ref": "#/$defs/id.Entry" },
+        "held": { "type": "boolean" },
+        "parent": { "$ref": "#/$defs/store.Parent" },
+        "created_at": { "type": "string" },
+        "updated_at": { "type": "string" }
+      },
+      "required": ["id", "title", "held", "created_at", "updated_at"]
+    },
+    "store.Default": {
+      "type": "object",
+      "properties": {
+        "model": { "$ref": "#/$defs/store.Model" },
+        "thinking": { "$ref": "#/$defs/store.Thinking" }
+      }
+    },
+    "store.Delivery": { "type": "string", "enum": ["steer", "queue"] },
+    "store.Item": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id.Entry" },
+        "delivery": { "$ref": "#/$defs/store.Delivery" },
+        "text": { "type": "string" },
+        "from": { "$ref": "#/$defs/id.Chat" }
+      },
+      "required": ["id", "delivery", "text"]
+    },
+    "store.Listing": {
+      "type": "object",
+      "properties": {
+        "model": { "$ref": "#/$defs/store.Model" },
+        "hidden": { "type": "boolean" },
+        "starred": { "type": "boolean" }
+      },
+      "required": ["model"]
+    },
+    "store.Model": {
+      "type": "object",
+      "properties": { "provider": { "type": "string" }, "id": { "type": "string" } },
+      "required": ["provider", "id"]
+    },
+    "store.Option": {
+      "type": "object",
+      "properties": { "id": { "type": "string" }, "label": { "type": "string" } },
+      "required": ["id", "label"]
+    },
+    "store.Parent": {
+      "type": "object",
+      "properties": {
+        "chat": { "$ref": "#/$defs/id.Chat" },
+        "run": { "$ref": "#/$defs/id.Run" },
+        "call": { "type": "string" },
+        "background": { "type": "boolean" }
+      },
+      "required": ["chat", "run", "call"]
+    },
+    "store.Question": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id.Question" },
+        "run": { "$ref": "#/$defs/id.Run" },
+        "call": { "type": "string" },
+        "text": { "type": "string" },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/store.Option" } }
+      },
+      "required": ["id", "run", "text"]
+    },
+    "store.Run": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id.Run" },
+        "chat": { "$ref": "#/$defs/id.Chat" },
+        "input": { "$ref": "#/$defs/id.Entry" },
+        "status": { "$ref": "#/$defs/store.RunStatus" },
+        "error": { "type": "string" },
+        "created_at": { "type": "string" },
+        "ended_at": { "type": "string" },
+        "before": { "type": "string" },
+        "after": { "type": "string" },
+        "changes": { "$ref": "#/$defs/store.Changes" }
+      },
+      "required": ["id", "chat", "input", "status", "created_at"]
+    },
+    "store.RunStatus": {
+      "type": "string",
+      "enum": ["queued", "running", "stopping", "completed", "failed", "stopped"]
+    },
+    "store.Sequence": { "type": "string", "pattern": "^[0-9]+$" },
+    "store.Thinking": {
+      "type": "string",
+      "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+    },
+    "tailscale.HTTPS": { "type": "string", "enum": ["pending", "available", "unavailable"] },
+    "tailscale.State": {
+      "type": "string",
+      "enum": ["disabled", "starting", "needs_login", "running", "stopped"]
+    },
+    "tailscale.Status": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "state": { "$ref": "#/$defs/tailscale.State" },
+        "hostname": { "type": "string" },
+        "dns_name": { "type": "string" },
+        "address": { "type": "string" },
+        "login_name": { "type": "string" },
+        "auth_url": { "type": "string" },
+        "https": { "$ref": "#/$defs/tailscale.HTTPS" },
+        "error": { "type": "string" }
+      },
+      "required": ["enabled", "state", "hostname", "https"]
+    },
+    "terminals.Exit": {
+      "type": "object",
+      "properties": { "code": { "type": "integer" } },
+      "required": ["code"]
+    },
+    "terminals.Listed": {
+      "type": "object",
+      "properties": {
+        "cursor": { "$ref": "#/$defs/api.Cursor" },
+        "snapshot": { "type": "boolean" },
+        "terminals": { "type": "array", "items": { "$ref": "#/$defs/terminals.Terminal" } },
+        "removed": { "type": "array", "items": { "$ref": "#/$defs/id.Terminal" } }
+      },
+      "required": ["cursor", "terminals", "removed"]
+    },
+    "terminals.Output": {
+      "type": "object",
+      "properties": {
+        "offset": { "type": "integer" },
+        "data": { "type": "string" },
+        "reset": { "type": "boolean" }
+      },
+      "required": ["offset", "data"]
+    },
+    "terminals.Terminal": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id.Terminal" },
+        "folder": { "type": "string" },
+        "command": { "type": "string" },
+        "columns": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "rows": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "pid": { "type": "integer" },
+        "busy": { "type": "boolean" },
+        "started_at": { "type": "integer" },
+        "exit": { "$ref": "#/$defs/terminals.Exit" }
+      },
+      "required": ["id", "folder", "columns", "rows", "pid", "busy", "started_at"]
+    },
+    "workspace.Branch": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "commit": { "type": "string" },
+        "upstream": { "type": "string" }
+      },
+      "required": ["name", "commit"]
+    },
+    "workspace.Change": {
+      "type": "object",
+      "properties": {
+        "cursor": { "$ref": "#/$defs/api.Cursor" },
+        "snapshot": { "type": "boolean" },
+        "repository": { "$ref": "#/$defs/workspace.Repository" },
+        "files": { "type": "array", "items": { "$ref": "#/$defs/workspace.File" } },
+        "removed": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["cursor", "files", "removed"]
+    },
+    "workspace.Changed": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string" },
+        "from": { "type": "string" },
+        "status": { "type": "string" },
+        "untracked": { "type": "boolean" },
+        "id": { "type": "string" },
+        "binary": { "type": "boolean" },
+        "added": { "type": "integer" },
+        "removed": { "type": "integer" },
+        "patch": { "type": "string" },
+        "limit": { "type": "integer" }
+      },
+      "required": ["path", "status", "id", "added", "removed"]
+    },
+    "workspace.Commit": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "parents": { "type": "array", "items": { "type": "string" } },
+        "author": { "type": "string" },
+        "email": { "type": "string" },
+        "time": { "type": "integer" },
+        "subject": { "type": "string" }
+      },
+      "required": ["id", "parents", "author", "email", "time", "subject"]
+    },
+    "workspace.Content": {
+      "type": "object",
+      "properties": {
+        "absent": { "type": "boolean" },
+        "text": { "type": "string" },
+        "base64": { "type": "string" },
+        "binary": { "type": "boolean" },
+        "size": { "type": "integer" },
+        "version": { "type": "string" },
+        "limit": { "type": "integer" }
+      },
+      "required": ["size"]
+    },
+    "workspace.Edit": {
+      "type": "object",
+      "properties": { "range": { "$ref": "#/$defs/workspace.Span" }, "text": { "type": "string" } },
+      "required": ["text"]
+    },
+    "workspace.File": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string" },
+        "status": { "type": "string" },
+        "index": { "type": "string" },
+        "worktree": { "type": "string" },
+        "conflict": { "type": "string" },
+        "from": { "type": "string" }
+      },
+      "required": ["path", "status"]
+    },
+    "workspace.Found": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string" },
+        "matches": { "type": "array", "items": { "$ref": "#/$defs/workspace.Match" } }
+      },
+      "required": ["path", "matches"]
+    },
+    "workspace.Listed": {
+      "type": "object",
+      "properties": {
+        "cursor": { "$ref": "#/$defs/api.Cursor" },
+        "snapshot": { "type": "boolean" },
+        "root": { "type": "string" },
+        "files": { "type": "array", "items": { "type": "string" } },
+        "ignored": { "type": "array", "items": { "type": "string" } },
+        "removed": { "type": "array", "items": { "type": "string" } },
+        "truncated": { "type": "boolean" }
+      },
+      "required": ["cursor", "root", "files", "ignored", "removed"]
+    },
+    "workspace.Match": {
+      "type": "object",
+      "properties": {
+        "line": { "type": "integer" },
+        "column": { "type": "integer" },
+        "length": { "type": "integer" },
+        "text": { "type": "string" }
+      },
+      "required": ["line", "column", "length", "text"]
+    },
+    "workspace.Outcome": {
+      "type": "string",
+      "enum": ["pushed", "up_to_date", "rejected", "failed", "unknown"]
+    },
+    "workspace.Position": {
+      "type": "object",
+      "properties": { "line": { "type": "integer" }, "character": { "type": "integer" } },
+      "required": ["line", "character"]
+    },
+    "workspace.Push": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id.Push" },
+        "root": { "type": "string" },
+        "branch": { "type": "string" },
+        "remote": { "type": "string" },
+        "ref": { "type": "string" },
+        "old": { "type": "string" },
+        "new": { "type": "string" },
+        "outcome": { "$ref": "#/$defs/workspace.Outcome" },
+        "detail": { "type": "string" }
+      },
+      "required": ["id", "root", "branch", "remote", "ref", "new"]
+    },
+    "workspace.Range": {
+      "type": "object",
+      "properties": {
+        "start": { "type": "integer" },
+        "count": { "type": "integer" },
+        "commit": { "type": "string" }
+      },
+      "required": ["start", "count"]
+    },
+    "workspace.Repository": {
+      "type": "object",
+      "properties": {
+        "root": { "type": "string" },
+        "head": { "type": "string" },
+        "branch": { "type": "string" },
+        "upstream": { "$ref": "#/$defs/workspace.Upstream" },
+        "operation": { "type": "string" }
+      },
+      "required": ["root"]
+    },
+    "workspace.Revision": {
+      "type": "object",
+      "properties": {
+        "version": { "type": "integer" },
+        "snapshot": { "type": "boolean" },
+        "text": { "type": "string" },
+        "changes": { "type": "array", "items": { "$ref": "#/$defs/workspace.Edit" } },
+        "origin": { "type": "string" },
+        "disk": { "type": "string" },
+        "dirty": { "type": "boolean" },
+        "conflict": { "type": "boolean" }
+      },
+      "required": ["version", "disk"]
+    },
+    "workspace.Side": {
+      "type": "object",
+      "properties": {
+        "text": { "type": "string" },
+        "binary": { "type": "boolean" },
+        "truncated": { "type": "boolean" }
+      }
+    },
+    "workspace.Span": {
+      "type": "object",
+      "properties": {
+        "start": { "$ref": "#/$defs/workspace.Position" },
+        "end": { "$ref": "#/$defs/workspace.Position" }
+      },
+      "required": ["start", "end"]
+    },
+    "workspace.Upstream": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "ahead": { "type": "integer" },
+        "behind": { "type": "integer" }
+      },
+      "required": ["name", "ahead", "behind"]
+    }
+  },
+  "title": "Methods",
+  "required": [
+    "accounts.answer",
+    "accounts.cancel",
+    "accounts.login",
+    "accounts.remove",
+    "accounts.rename",
+    "accounts.select",
+    "blobs.read",
+    "blobs.write",
+    "chats.create",
+    "chats.edit",
+    "chats.list",
+    "chats.move",
+    "chats.read",
+    "chats.send",
+    "chats.update",
+    "chats.watch",
+    "chats.watch_list",
+    "documents.change",
+    "documents.open",
+    "documents.read",
+    "documents.reload",
+    "documents.save",
+    "engine.hello",
+    "engine.publish",
+    "engine.reply",
+    "engine.serve",
+    "engine.step",
+    "files.follow",
+    "files.list",
+    "files.mkdir",
+    "files.move",
+    "files.read",
+    "files.remove",
+    "files.search",
+    "files.watch",
+    "files.write",
+    "git.blame",
+    "git.branch",
+    "git.changes",
+    "git.checkout",
+    "git.commit",
+    "git.discard",
+    "git.file",
+    "git.log",
+    "git.patches",
+    "git.push",
+    "git.refs",
+    "git.restore",
+    "git.stage",
+    "git.status",
+    "git.unstage",
+    "git.watch",
+    "inbox.deliver",
+    "inbox.remove",
+    "language.diagnostics",
+    "language.request",
+    "language.status",
+    "models.list",
+    "models.refresh",
+    "models.set_default",
+    "models.set_listing",
+    "models.watch",
+    "questions.answer",
+    "runs.append",
+    "runs.ask",
+    "runs.claim",
+    "runs.compact",
+    "runs.finish",
+    "runs.progress",
+    "runs.result",
+    "runs.stop",
+    "runs.take",
+    "server.stop",
+    "server.tailscale.disable",
+    "server.tailscale.enable",
+    "server.tailscale.logout",
+    "server.tailscale.status",
+    "server.tailscale.watch",
+    "server.version",
+    "terminals.attach",
+    "terminals.list",
+    "terminals.read",
+    "terminals.remove",
+    "terminals.resize",
+    "terminals.start",
+    "terminals.stop",
+    "terminals.watch",
+    "terminals.write",
+    "tools.call",
+    "tools.list"
+  ],
+  "additionalProperties": false,
+  "callers": [
+    { "name": "owner", "socket": "nyte.sock", "description": "the server's owner" },
+    { "name": "engine", "socket": "engine.sock", "description": "the agent engine" }
+  ],
+  "control": "GET /api/control on a caller's socket opens a WebSocket. Send {\"type\":\"request\",\"id\":\"…\",\"method\":\"…\",\"params\":{…}}; the id is yours to choose and must not be in use by a request still running on the connection. A method with events answers with any number of {\"type\":\"event\",\"id\":\"…\",\"event\":{…}} frames first. Every request ends with one {\"type\":\"response\",\"id\":\"…\"} frame carrying either \"result\" or \"error\":{\"code\":\"…\",\"message\":\"…\"}. Send {\"type\":\"cancel\",\"id\":\"…\"} to end a running request; it answers with the error canceled. Closing the connection cancels its requests.",
+  "errors": [
+    {
+      "code": "bad_request",
+      "description": "The call is malformed: a param is missing, unknown or has the wrong shape. Fix the call; a retry fails the same way."
+    },
+    {
+      "code": "denied",
+      "description": "This caller may not make the call: the method is for another caller, or the run is held by another connection."
+    },
+    {
+      "code": "not_found",
+      "description": "The method, or something the call names, doesn't exist."
+    },
+    {
+      "code": "conflict",
+      "description": "The call can't apply to the state things are in now, such as a tool call that already has its result, or an ID reused for something else."
+    },
+    {
+      "code": "ended",
+      "description": "The run the call is for is stopping or has ended, so it takes no more writes."
+    },
+    {
+      "code": "canceled",
+      "description": "The call was ended before it finished, by a cancel frame or because the server is stopping."
+    },
+    {
+      "code": "internal",
+      "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
+    }
+  ]
+}

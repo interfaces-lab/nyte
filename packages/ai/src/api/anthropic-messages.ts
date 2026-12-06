@@ -8,13 +8,12 @@ import type {
   BetaTextBlockParam,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages.js";
 import { calculateCost, clampThinkingLevel } from "../model-capabilities.ts";
-import { ANTHROPIC_FAST_MODE_COST_MULTIPLIER } from "../model-pricing.ts";
+import { applyServiceTierPricing } from "../model-pricing.ts";
 import { resolveCacheRetention } from "../prompt-cache.ts";
 import type {
   CacheRetention,
   Model,
   ProviderEnv,
-  ProviderHeaders,
   SimpleStreamOptions,
   StopReason,
   StreamFunction,
@@ -24,7 +23,6 @@ import type {
   Tool,
   ToolCall,
   TranscriptContext,
-  Usage,
 } from "../types.ts";
 import { splitDeferredTools } from "../utils/deferred-tools.ts";
 import {
@@ -52,7 +50,6 @@ import {
   IgnoredAnthropicEventSchema,
 } from "./anthropic-events.ts";
 import type { AnthropicEvent } from "./anthropic-events.ts";
-import { buildCopilotDynamicHeaders } from "./github-copilot-headers.ts";
 import {
   adjustMaxTokensForThinking,
   buildBaseOptions,
@@ -60,7 +57,7 @@ import {
 } from "./simple-options.ts";
 import { transformMessages } from "./transform-messages.ts";
 import { toClaudeCodeName, fromClaudeCodeName } from "./claude-code.ts";
-import { claudeHeaderLimits } from "../providers/anthropic-limits.ts";
+import { claudeHeaderLimits } from "../limits/anthropic.ts";
 import {
   FAST_MODE_BETA,
   MID_CONVERSATION_TOOL_CHANGES_BETA,
@@ -69,7 +66,6 @@ import {
   mergeAnthropicHeaders,
   appendAnthropicBeta,
   assertRequestAuth,
-  getAnthropicFederation,
   createClient,
   shouldUseFineGrainedToolStreamingBeta,
 } from "./anthropic-client.ts";
@@ -110,16 +106,6 @@ const DEFERRED_TOOL_PLACEHOLDER: BetaTool = {
   input_schema: { type: "object", properties: {}, required: [] },
   defer_loading: true,
 };
-
-function applyAnthropicFastModePricing(usage: Usage, fast: boolean): void {
-  if (!fast) return;
-  usage.cost.input *= ANTHROPIC_FAST_MODE_COST_MULTIPLIER;
-  usage.cost.output *= ANTHROPIC_FAST_MODE_COST_MULTIPLIER;
-  usage.cost.cacheRead *= ANTHROPIC_FAST_MODE_COST_MULTIPLIER;
-  usage.cost.cacheWrite *= ANTHROPIC_FAST_MODE_COST_MULTIPLIER;
-  usage.cost.total =
-    usage.cost.input + usage.cost.output + usage.cost.cacheRead + usage.cost.cacheWrite;
-}
 
 function usesNativeToolChanges(
   model: Model<"anthropic-messages">,
@@ -311,18 +297,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
         isOAuth = false;
       } else {
         const apiKey = options?.apiKey;
-        const federation = getAnthropicFederation(model, apiKey, options?.headers, options?.env);
-
-        if (!federation) assertRequestAuth(model.provider, apiKey, options?.headers);
-
-        let copilotDynamicHeaders: ProviderHeaders | undefined;
-
-        if (model.provider === "github-copilot") {
-          copilotDynamicHeaders = buildCopilotDynamicHeaders({
-            messages: normalizedContext.messages,
-            sessionId: options?.sessionId,
-          });
-        }
+        assertRequestAuth(model.provider, apiKey, options?.headers);
 
         const cacheRetention = resolveCacheRetention(options?.cacheRetention, options?.env);
         const cacheSessionId = cacheRetention === "none" ? undefined : options?.sessionId;
@@ -337,9 +312,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
           nativeToolChanges,
           options?.headers,
           options?.fetch,
-          copilotDynamicHeaders,
           cacheSessionId,
-          federation,
         );
 
         client = created.client;
@@ -464,7 +437,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
             output.usage.cacheRead +
             output.usage.cacheWrite;
           calculateCost(usageModel, output.usage);
-          applyAnthropicFastModePricing(output.usage, usedFastMode);
+          applyServiceTierPricing(output.usage, usedFastMode ? "fast" : undefined, model);
         } else if (event.type === "content_block_start") {
           const content = event.content_block;
           let block: TextContent | ThinkingContent | ToolCall;
@@ -607,7 +580,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
             output.usage.cacheRead +
             output.usage.cacheWrite;
           calculateCost(usageModel, output.usage);
-          applyAnthropicFastModePricing(output.usage, usedFastMode);
+          applyServiceTierPricing(output.usage, usedFastMode ? "fast" : undefined, model);
         }
       }
     },
@@ -642,9 +615,7 @@ export const streamSimple: StreamFunction<"anthropic-messages", SimpleStreamOpti
   context: TranscriptContext,
   options?: SimpleStreamOptions,
 ): AssistantMessageEventStream => {
-  if (!getAnthropicFederation(model, options?.apiKey, options?.headers, options?.env)) {
-    assertRequestAuth(model.provider, options?.apiKey, options?.headers);
-  }
+  assertRequestAuth(model.provider, options?.apiKey, options?.headers);
 
   const base: AnthropicOptions = {
     ...buildBaseOptions(model, context, options),

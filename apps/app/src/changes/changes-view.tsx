@@ -1,4 +1,4 @@
-import type { FileStatus, GitOutcome, GitRevision, GitStatus, WorkspaceId } from "@nyte-ai/sdk";
+import type { FileStatus, GitRevision, GitStatus, WorkspaceId } from "@nyte-ai/sdk";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { Button, ButtonLink, SplitButton } from "@nyte-ai/ui/button";
 import { Checkbox } from "@nyte-ai/ui/checkbox";
@@ -7,7 +7,7 @@ import { Row } from "@nyte-ai/ui/row";
 import { Input, Textarea } from "@nyte-ai/ui/input";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@nyte-ai/ui/menu";
 import { row, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent, surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import type { Tint } from "@nyte-ai/ui/surface-theme";
@@ -16,16 +16,16 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { useGitHub, useGitHubAccountState, useGitHubState } from "../account/github-account.ts";
-import { gitFor, refreshVcs, useVcsSnapshot } from "../data/vcs.ts";
+import { refreshVcs, useVcsSnapshot } from "../data/vcs.ts";
 import { resolveHeight } from "../editor/tree-theme.ts";
 import { worktreeFiles } from "../editor/worktree-files.ts";
 import type { WorktreeFile } from "../editor/worktree-files.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { useWorkbenchWorkspace } from "../workbench/workbench-workspace.tsx";
-import { commitActionDisabledReason, runCommitAction } from "./changes-commit-bar.tsx";
+import { commitActionDisabled, runCommitAction } from "./changes-commit-bar.tsx";
 import type { CommitBarState, RunOptions } from "./changes-commit-bar.tsx";
 import { branchReadout } from "./change-scopes.ts";
-import { revertConfirmation } from "./changes-model.ts";
+import { discardFile, revertConfirmation } from "./changes-model.ts";
 import type { CommitAction } from "./changes-view-options.ts";
 import { useCommitChecks } from "./commit-checks.ts";
 import { updateCommitDraft, useCommitDraft } from "./commit-draft.ts";
@@ -136,11 +136,7 @@ function RepositoryChanges({
     github: githubState.data,
   };
 
-  const blocked = (action: CommitAction): boolean =>
-    running ||
-    count === 0 ||
-    message.trim() === "" ||
-    commitActionDisabledReason(action, state) !== undefined;
+  const blocked = (action: CommitAction): boolean => running || commitActionDisabled(action, state);
 
   const listed = new Set(files.map((file) => file.path));
 
@@ -181,7 +177,6 @@ function RepositoryChanges({
         });
         checks.setAll(false);
       },
-      onPushInterrupted: () => undefined,
     });
 
     update({
@@ -240,17 +235,6 @@ function RepositoryChanges({
       });
     }
   };
-
-  const absolute = (path: string): string => `${root.replace(/\/$/u, "")}/${path}`;
-
-  const confirmation =
-    discarding === undefined
-      ? undefined
-      : revertConfirmation({
-          path: discarding.file.path,
-          untracked: discarding.file.kind === "untracked",
-          added: discarding.file.kind === "added",
-        });
 
   const successText = result?.tone === "success" ? result.text.trim() : "";
 
@@ -408,20 +392,21 @@ function RepositoryChanges({
           files={files}
           checked={checks.checked}
           onCheck={checks.toggle}
-          onOpen={(file) => onOpen(absolute(file.path))}
+          onOpen={(file) => onOpen(`${root.replace(/\/$/u, "")}/${file.path}`)}
           onDiscard={(file) => {
             setDiscardError(undefined);
             setDiscarding({ file, revision: status.revision });
           }}
         />
       </div>
-      {confirmation !== undefined && discarding !== undefined && (
+      {discarding !== undefined && (
         <ConfirmDialog
           open
-          title={confirmation.title}
-          description={confirmation.description}
-          confirmLabel={confirmation.confirmLabel}
-          pendingLabel={confirmation.pendingLabel}
+          {...revertConfirmation({
+            path: discarding.file.path,
+            untracked: discarding.file.kind === "untracked",
+            added: discarding.file.kind === "added",
+          })}
           pending={discardPending}
           error={discardError}
           tint="red"
@@ -433,52 +418,6 @@ function RepositoryChanges({
       )}
     </div>
   );
-}
-
-type DiscardOutcome =
-  | { readonly kind: "done" }
-  | { readonly kind: "stale"; readonly revision: GitRevision }
-  | { readonly kind: "failed"; readonly reason: string };
-
-async function discardFile(
-  workspace: WorkspaceId,
-  paths: readonly string[],
-  staged: boolean,
-  revision: GitRevision,
-): Promise<DiscardOutcome> {
-  try {
-    const git = await gitFor(workspace);
-    const unstaged = staged ? await git.unstage(paths, { expect: revision }) : undefined;
-
-    if (unstaged !== undefined && unstaged.kind !== "applied" && unstaged.kind !== "unchanged") {
-      return refused(unstaged);
-    }
-
-    const discarded = await git.discard(paths, {
-      expect: unstaged?.kind === "applied" ? unstaged.revision : revision,
-    });
-
-    return discarded.kind === "applied" || discarded.kind === "unchanged"
-      ? { kind: "done" }
-      : refused(discarded);
-  } catch (error) {
-    return {
-      kind: "failed",
-      reason: error instanceof Error ? error.message : "Couldn’t discard this file.",
-    };
-  }
-}
-
-function refused(
-  outcome: Exclude<GitOutcome, { readonly kind: "applied" | "unchanged" }>,
-): DiscardOutcome {
-  if (outcome.kind === "stale") return outcome;
-
-  if (outcome.kind === "busy") {
-    return { kind: "failed", reason: "A run is still writing to this workspace." };
-  }
-
-  return { kind: "failed", reason: outcome.reason };
 }
 
 function ChangeRows({
@@ -542,7 +481,9 @@ function ChangeRows({
                   </Row.Leading>
                   <Row.Label>
                     <span {...props(file.kind === "deleted" && styles.deleted)}>{name}</span>
-                    {folder !== "" && <span {...props(text.sm, styles.folder)}>{folder}</span>}
+                    {folder !== "" && (
+                      <span {...props(text.sm, truncate, styles.folder)}>{folder}</span>
+                    )}
                   </Row.Label>
                 </Row.Primary>
                 <Row.Actions>
@@ -630,14 +571,7 @@ const styles = create({
     color: role.contentTertiary,
   },
   deleted: { textDecorationLine: "line-through" },
-  folder: {
-    marginInlineStart: space.s1_5,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    color: role.contentTertiary,
-  },
+  folder: { marginInlineStart: space.s1_5, minWidth: 0, color: role.contentTertiary },
   status: {
     flexShrink: 0,
     width: space.s3,

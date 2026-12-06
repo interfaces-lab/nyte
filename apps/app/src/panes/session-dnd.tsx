@@ -1,5 +1,5 @@
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import {
   DndContext,
   DragOverlay,
@@ -10,13 +10,7 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import type {
-  ClientRect,
-  CollisionDetection,
-  Data,
-  DragEndEvent,
-  DroppableContainer,
-} from "@dnd-kit/core";
+import type { CollisionDetection, Data, DroppableContainer, Over } from "@dnd-kit/core";
 import { create, props } from "@stylexjs/stylex";
 import { Type } from "typebox";
 import type { Static } from "typebox";
@@ -33,8 +27,6 @@ import { dropTarget } from "./pane-commands.ts";
 import type { SessionDropTarget } from "./pane-commands.ts";
 import { chatPanes } from "./pane-layout.ts";
 import type { DropPlacement } from "./pane-layout.ts";
-import { SESSION_DRAG_ACTIVATION_DISTANCE } from "./session-dnd-geometry.ts";
-import type { SessionDragPoint } from "./session-dnd-geometry.ts";
 
 const DROP_PLACEMENTS = ["center", "top", "bottom", "left", "right"] as const;
 
@@ -70,32 +62,19 @@ const styles = create({
     pointerEvents: "none",
     userSelect: "none",
   },
-  overlayTitle: {
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  overlayTitle: { minWidth: 0 },
 });
 
 function parseSessionDragData(value: Data | undefined): SessionDragData | undefined {
   return Value.Check(sessionDragDataSchema, value) ? value : undefined;
 }
 
-function parseSessionDropData(value: Data | undefined): SessionDropData | undefined {
-  return Value.Check(sessionDropDataSchema, value) ? value : undefined;
-}
+function overTarget(over: Over | null): SessionDropTarget | undefined {
+  const data: unknown = over?.data.current;
 
-function pointForCollision(
-  pointerCoordinates: SessionDragPoint | null,
-  collisionRect: ClientRect,
-): SessionDragPoint {
-  return (
-    pointerCoordinates ?? {
-      x: collisionRect.left + collisionRect.width / 2,
-      y: collisionRect.top + collisionRect.height / 2,
-    }
-  );
+  return Value.Check(sessionDropDataSchema, data)
+    ? { paneId: asId<"pane">(data.paneId), placement: data.placement }
+    : undefined;
 }
 
 function sessionDropId(paneId: PaneId, placement: DropPlacement): string {
@@ -134,7 +113,10 @@ function collisionDetector(store: LayoutStore): CollisionDetection {
     const target = dropTarget(
       layout,
       rects,
-      pointForCollision(pointerCoordinates, collisionRect),
+      pointerCoordinates ?? {
+        x: collisionRect.left + collisionRect.width / 2,
+        y: collisionRect.top + collisionRect.height / 2,
+      },
       dragged.sessionId,
       window.innerWidth,
     );
@@ -146,15 +128,6 @@ function collisionDetector(store: LayoutStore): CollisionDetection {
       ? []
       : [{ id: container.id, data: { droppableContainer: container, value: 0 } }];
   };
-}
-
-function dropTargetFromEvent(event: DragEndEvent): SessionDropTarget | undefined {
-  if (event.over === null) return undefined;
-  const data = parseSessionDropData(event.over.data.current);
-
-  return data === undefined
-    ? undefined
-    : { paneId: asId<"pane">(data.paneId), placement: data.placement };
 }
 
 function SessionDragSurface({ children }: { readonly children: ReactNode }): ReactElement {
@@ -172,7 +145,7 @@ function SessionDragSurface({ children }: { readonly children: ReactNode }): Rea
       <DragOverlay dropAnimation={null} zIndex={10_000}>
         {dragged === undefined ? null : (
           <div data-slot="drag-overlay" {...props(text.base, styles.overlay)}>
-            <span {...props(styles.overlayTitle)}>{dragged.title}</span>
+            <span {...props(truncate, styles.overlayTitle)}>{dragged.title}</span>
           </div>
         )}
       </DragOverlay>
@@ -185,26 +158,20 @@ export function SessionDndProvider({ children }: { readonly children: ReactNode 
   const panes = usePaneActions();
   const detectCollision = collisionDetector(store);
 
-  const pointerSensor = useSensor(PointerSensor, {
-    activationConstraint: { distance: SESSION_DRAG_ACTIVATION_DISTANCE },
-  });
-
-  const sensors = useSensors(pointerSensor);
-
-  const handleDragEnd = (event: DragEndEvent): void => {
-    const dragged = parseSessionDragData(event.active.data.current);
-    const target = dropTargetFromEvent(event);
-
-    if (dragged === undefined || target === undefined) return;
-    panes.drop(dragged.sessionId, target.paneId, target.placement);
-  };
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
 
   return (
     <DndContext
       autoScroll={false}
       collisionDetection={detectCollision}
       sensors={sensors}
-      onDragEnd={handleDragEnd}
+      onDragEnd={(event) => {
+        const dragged = parseSessionDragData(event.active.data.current);
+        const target = overTarget(event.over);
+
+        if (dragged === undefined || target === undefined) return;
+        panes.drop(dragged.sessionId, target.paneId, target.placement);
+      }}
     >
       <SessionDragSurface>{children}</SessionDragSurface>
     </DndContext>
@@ -244,12 +211,6 @@ export function useSessionPaneDropTarget(paneId: PaneId): (element: HTMLElement 
 
 export function useSessionDropTarget(): SessionDropTarget | undefined {
   const { active, over } = useDndContext();
-  const dragged = parseSessionDragData(active?.data.current);
 
-  if (dragged === undefined || over === null) return undefined;
-  const target = parseSessionDropData(over.data.current);
-
-  return target === undefined
-    ? undefined
-    : { paneId: asId<"pane">(target.paneId), placement: target.placement };
+  return parseSessionDragData(active?.data.current) === undefined ? undefined : overTarget(over);
 }

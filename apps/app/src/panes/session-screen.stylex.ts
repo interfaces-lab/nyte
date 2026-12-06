@@ -73,9 +73,6 @@ export const sessionScreenStyles = create({
   title: {
     flex: 1,
     minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     fontSize: type.fontBase,
     lineHeight: type.leadingBase,
     fontWeight: type.weightSemibold,

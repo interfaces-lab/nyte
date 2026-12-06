@@ -1,7 +1,7 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { create, defaultMarker, props, when } from "@stylexjs/stylex";
 import { controlRoot } from "./styles/control.stylex.ts";
-import type { ComponentProps, ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { focus } from "./styles/a11y.stylex.ts";
 
@@ -17,11 +17,12 @@ import {
   switchControl,
 } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
+import { styled } from "./styled.tsx";
 import type { StateStyledProps, StyledProps, XStyle } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
-import { intent, surfaceTheme } from "./surface-theme.ts";
-import type { Tint } from "./surface-theme.ts";
+import { intent } from "./surface-theme.ts";
 import { appearance, motion, role, shadow, type } from "./styles/vars.stylex.ts";
+import { truncate } from "./styles/text.stylex.ts";
 import { Icon } from "./icon.tsx";
 import type { IconName } from "./icon.tsx";
 
@@ -33,9 +34,8 @@ export const MENU_COLLISION: NonNullable<MenuPrimitive.Positioner.Props["collisi
 
 const THUMB_TRAVEL = `calc(${switchControl.widthMd} - ${switchControl.knobMd} - ${switchControl.paddingMd} * 2)`;
 
-export const menuStyles = create({
-  positioner: { zIndex: layer.menu, outline: "none" },
-  submenuPositioner: { zIndex: layer.submenu, outline: "none" },
+const styles = create({
+  submenuPositioner: { zIndex: layer.submenu },
   popup: {
     display: "flex",
     flexDirection: "column",
@@ -43,36 +43,13 @@ export const menuStyles = create({
     maxWidth: `min(max(320px, var(--anchor-width)), var(--available-width))`,
     maxHeight: "var(--available-height)",
     padding: menu.padding,
-    borderStyle: "none",
     borderRadius: menu.radius,
     outline: "none",
     color: role.contentPrimary,
     overflowY: "auto",
     overscrollBehavior: "contain",
-    transformOrigin: "var(--transform-origin)",
   },
   anchorWidth: { width: "var(--anchor-width)", minWidth: 0, maxWidth: "none" },
-  rootPopupMotion: {
-    opacity: { default: 1, "[data-starting-style]": 0, "[data-ending-style]": 0 },
-    transform: {
-      default: "none",
-      "[data-starting-style][data-side='top']": "translate3d(0, 2px, 0) scale(0.98)",
-      "[data-ending-style][data-side='top']": "translate3d(0, 2px, 0) scale(0.98)",
-      "[data-starting-style][data-side='right']": "translate3d(-2px, 0, 0) scale(0.98)",
-      "[data-ending-style][data-side='right']": "translate3d(-2px, 0, 0) scale(0.98)",
-      "[data-starting-style][data-side='bottom']": "translate3d(0, -2px, 0) scale(0.98)",
-      "[data-ending-style][data-side='bottom']": "translate3d(0, -2px, 0) scale(0.98)",
-      "[data-starting-style][data-side='left']": "translate3d(2px, 0, 0) scale(0.98)",
-      "[data-ending-style][data-side='left']": "translate3d(2px, 0, 0) scale(0.98)",
-    },
-    transitionProperty: "opacity, transform",
-    transitionDuration: {
-      default: motion.durationNormal,
-      "[data-ending-style]": motion.durationFast,
-      "@media (prefers-reduced-motion: reduce)": "0s",
-    },
-    transitionTimingFunction: motion.easeOutQuint,
-  },
   submenuPopupMotion: {
     opacity: { default: 1, "[data-starting-style]": 0, "[data-ending-style]": 0 },
     transform: "none",
@@ -115,13 +92,7 @@ export const menuStyles = create({
     width: glyph.sm,
     height: type.leadingBase,
   },
-  label: {
-    minWidth: 0,
-    overflow: "hidden",
-    lineHeight: type.leadingBase,
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  label: { minWidth: 0, lineHeight: type.leadingBase },
   link: { textDecoration: "none" },
   meta: {
     display: "inline-flex",
@@ -196,13 +167,10 @@ export const menuStyles = create({
   },
   submenuValue: {
     maxWidth: 112,
-    overflow: "hidden",
     color: {
       default: role.contentSecondary,
       [when.ancestor("[data-disabled]")]: role.contentDisabled,
     },
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   switchTrack: {
     boxSizing: "border-box",
@@ -246,8 +214,6 @@ const itemVariants = create({
   },
 });
 
-export type MenuItemVariant = keyof typeof itemVariants;
-
 const itemLayouts = create({
   menu: {},
   plain: { gridTemplateColumns: `minmax(0, 1fr) minmax(${menu.metaMinWidth}, auto)` },
@@ -268,52 +234,63 @@ const itemLayouts = create({
   },
 });
 
-export interface MenuItemBodyProps {
+interface ItemBody {
   readonly icon?: IconName;
   readonly leading?: ReactNode;
   readonly meta?: ReactNode;
   readonly layout?: keyof typeof itemLayouts;
 }
 
-export function MenuItemBody({
-  icon,
-  leading,
-  meta,
-  layout = "menu",
-  children,
-}: MenuItemBodyProps & { readonly children?: ReactNode }): ReactElement {
-  return (
-    <>
-      {layout === "menu" && (
-        <span aria-hidden="true" {...props(menuStyles.icon)}>
-          {leading ?? (icon !== undefined && <Icon name={icon} size="sm" />)}
-        </span>
-      )}
-      <span {...props(menuStyles.label)}>{children}</span>
-      {meta !== undefined && <span {...props(menuStyles.meta)}>{meta}</span>}
-    </>
-  );
-}
+type ItemProps<Props> = StyledProps<Props, Restyle<"MenuItem">> & ItemBody;
 
-export function menuItemStyle<State>(
-  { layout = "menu" }: Pick<MenuItemBodyProps, "layout">,
-  variant: MenuItemVariant,
-  { xstyle, className, style }: StateStyledProps<State> & { readonly xstyle?: XStyle },
-): StateStyledProps<State> {
-  return mergeStyleProps(
-    props(
-      variant === "danger" && intent.danger,
-      menuStyles.item,
-      controlRoot,
-      defaultMarker(),
-      itemVariants[variant],
-      itemLayouts[layout],
-      xstyle,
-    ),
+function item<Rest, State>(
+  {
+    layout = "menu",
+    icon,
+    leading,
+    meta,
+    xstyle,
     className,
     style,
-  );
+    children,
+    ...rest
+  }: Rest &
+    ItemBody &
+    StateStyledProps<State> & { readonly xstyle?: XStyle; readonly children?: ReactNode },
+  variant: keyof typeof itemVariants = "default",
+  own?: XStyle,
+) {
+  return {
+    ...rest,
+    ...mergeStyleProps(
+      props(
+        variant === "danger" && intent.danger,
+        styles.item,
+        controlRoot,
+        defaultMarker(),
+        itemVariants[variant],
+        itemLayouts[layout],
+        own,
+        xstyle,
+      ),
+      className,
+      style,
+    ),
+    children: (
+      <>
+        {layout === "menu" && (
+          <span aria-hidden="true" {...props(styles.icon)}>
+            {leading ?? (icon !== undefined && <Icon name={icon} size="sm" />)}
+          </span>
+        )}
+        <span {...props(truncate, styles.label)}>{children}</span>
+        {meta !== undefined && <span {...props(styles.meta)}>{meta}</span>}
+      </>
+    ),
+  };
 }
+
+const checkmark = <Icon name="checkmark" size="2xs" />;
 
 export const Menu = MenuPrimitive.Root;
 
@@ -327,53 +304,16 @@ export const MenuSub = MenuPrimitive.SubmenuRoot;
 
 export const MenuFilterProvider = MenuPrimitive.FilterProvider;
 
-export function MenuInput({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<MenuPrimitive.Input.Props, Restyle<"MenuInput">>): ReactElement {
-  return (
-    <MenuPrimitive.Input
-      data-slot="menu-input"
-      {...mergeStyleProps(props(menuStyles.input, focus.ringInset, xstyle), className, style)}
-      {...rest}
-    />
-  );
-}
+export const MenuInput = styled(
+  "MenuInput",
+  MenuPrimitive.Input,
+  [styles.input, focus.ringInset],
+  "menu-input",
+);
 
-export function MenuList({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<MenuPrimitive.List.Props, Restyle<"MenuList">>): ReactElement {
-  return (
-    <MenuPrimitive.List
-      data-slot="menu-list"
-      {...mergeStyleProps(props(menuStyles.list, xstyle), className, style)}
-      {...rest}
-    />
-  );
-}
+export const MenuList = styled("MenuList", MenuPrimitive.List, styles.list, "menu-list");
 
-export function MenuContent({
-  side = "bottom",
-  align = "start",
-  sideOffset = 4,
-  alignOffset,
-  anchor,
-  collisionAvoidance = MENU_COLLISION,
-  collisionPadding = 8,
-  tint,
-  matchAnchorWidth = false,
-  footer,
-  xstyle,
-  className,
-  style,
-  children,
-  ...rest
-}: StyledProps<MenuPrimitive.Popup.Props, Restyle<"MenuContent">> &
+export type MenuContentProps = StyledProps<MenuPrimitive.Popup.Props, Restyle<"MenuContent">> &
   Pick<
     MenuPrimitive.Positioner.Props,
     | "side"
@@ -383,11 +323,25 @@ export function MenuContent({
     | "anchor"
     | "collisionAvoidance"
     | "collisionPadding"
-  > & {
-    readonly tint?: Tint;
-    readonly matchAnchorWidth?: boolean;
-    readonly footer?: ReactNode;
-  }): ReactElement {
+  >;
+
+export function MenuLayer({
+  submenu = false,
+  side,
+  align,
+  sideOffset,
+  alignOffset,
+  anchor,
+  collisionAvoidance,
+  collisionPadding = 8,
+  xstyle,
+  className,
+  style,
+  ...rest
+}: Omit<MenuContentProps, "xstyle"> & {
+  readonly submenu?: boolean;
+  readonly xstyle?: XStyle;
+}): ReactElement {
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
@@ -399,296 +353,189 @@ export function MenuContent({
         alignOffset={alignOffset}
         collisionAvoidance={collisionAvoidance}
         collisionPadding={collisionPadding}
-        {...props(menuStyles.positioner)}
+        {...props(floatingSurfaceStyles.positioner, submenu && styles.submenuPositioner)}
       >
         <MenuPrimitive.Popup
-          data-slot="menu-content"
+          {...rest}
           {...mergeStyleProps(
             props(
-              tint !== undefined && surfaceTheme[tint],
               floatingSurfaceStyles.popup,
-              menuStyles.popup,
-              matchAnchorWidth && menuStyles.anchorWidth,
-              menuStyles.rootPopupMotion,
+              styles.popup,
+              submenu ? styles.submenuPopupMotion : floatingSurfaceStyles.sideMotion,
               xstyle,
             ),
             className,
             style,
           )}
-          {...rest}
-        >
-          {footer === undefined ? (
-            children
-          ) : (
-            <>
-              <div {...props(menuStyles.body)}>{children}</div>
-              <div {...props(menuStyles.footer)}>
-                <MenuSeparator />
-                {footer}
-              </div>
-            </>
-          )}
-        </MenuPrimitive.Popup>
-      </MenuPrimitive.Positioner>
-    </MenuPrimitive.Portal>
-  );
-}
-
-export function MenuSubContent({
-  side,
-  align,
-  sideOffset = 6,
-  alignOffset,
-  anchor,
-  collisionAvoidance,
-  collisionPadding = 8,
-  tint,
-  xstyle,
-  className,
-  style,
-  ...rest
-}: Omit<ComponentProps<typeof MenuContent>, "matchAnchorWidth" | "footer">): ReactElement {
-  return (
-    <MenuPrimitive.Portal>
-      <MenuPrimitive.Positioner
-        positionMethod="fixed"
-        anchor={anchor}
-        side={side}
-        align={align}
-        sideOffset={sideOffset}
-        alignOffset={alignOffset ?? (align === "center" ? 0 : -4)}
-        collisionAvoidance={collisionAvoidance}
-        collisionPadding={collisionPadding}
-        {...props(menuStyles.submenuPositioner)}
-      >
-        <MenuPrimitive.Popup
-          data-slot="menu-sub-content"
-          {...mergeStyleProps(
-            props(
-              tint !== undefined && surfaceTheme[tint],
-              floatingSurfaceStyles.popup,
-              menuStyles.popup,
-              menuStyles.submenuPopupMotion,
-              xstyle,
-            ),
-            className,
-            style,
-          )}
-          {...rest}
         />
       </MenuPrimitive.Positioner>
     </MenuPrimitive.Portal>
   );
 }
 
-export function MenuItem({
-  variant = "default",
-  layout,
-  icon,
-  leading,
-  meta,
+export function MenuContent({
+  side = "bottom",
+  align = "start",
+  sideOffset = 4,
+  collisionAvoidance = MENU_COLLISION,
+  matchAnchorWidth,
+  footer,
   xstyle,
-  className,
-  style,
   children,
   ...rest
-}: StyledProps<MenuPrimitive.Item.Props, Restyle<"MenuItem">> &
-  MenuItemBodyProps & {
-    readonly variant?: MenuItemVariant;
-  }): ReactElement {
+}: MenuContentProps & {
+  readonly matchAnchorWidth?: boolean;
+  readonly footer?: ReactNode;
+}): ReactElement {
   return (
-    <MenuPrimitive.Item
-      data-slot="menu-item"
-      {...menuItemStyle({ layout }, variant, { xstyle, className, style })}
+    <MenuLayer
+      data-slot="menu-content"
+      side={side}
+      align={align}
+      sideOffset={sideOffset}
+      collisionAvoidance={collisionAvoidance}
+      xstyle={[matchAnchorWidth === true && styles.anchorWidth, xstyle]}
       {...rest}
     >
-      <MenuItemBody icon={icon} leading={leading} meta={meta} layout={layout}>
-        {children}
-      </MenuItemBody>
-    </MenuPrimitive.Item>
+      {footer === undefined ? (
+        children
+      ) : (
+        <>
+          <div {...props(styles.body)}>{children}</div>
+          <div {...props(styles.footer)}>
+            <MenuSeparator />
+            {footer}
+          </div>
+        </>
+      )}
+    </MenuLayer>
   );
 }
 
-export function MenuLinkItem({
-  layout,
-  icon,
-  leading,
-  meta,
-  xstyle,
-  className,
-  style,
-  children,
+export function MenuSubContent({
+  sideOffset = 6,
+  align,
+  alignOffset,
   ...rest
-}: StyledProps<MenuPrimitive.LinkItem.Props, Restyle<"MenuLinkItem">> &
-  MenuItemBodyProps): ReactElement {
+}: MenuContentProps): ReactElement {
   return (
-    <MenuPrimitive.LinkItem
-      data-slot="menu-link-item"
-      {...menuItemStyle({ layout }, "default", {
-        xstyle: [menuStyles.link, xstyle],
-        className,
-        style,
-      })}
+    <MenuLayer
+      submenu
+      data-slot="menu-sub-content"
+      sideOffset={sideOffset}
+      align={align}
+      alignOffset={alignOffset ?? (align === "center" ? 0 : -4)}
       {...rest}
-    >
-      <MenuItemBody icon={icon} leading={leading} meta={meta} layout={layout}>
-        {children}
-      </MenuItemBody>
-    </MenuPrimitive.LinkItem>
+    />
+  );
+}
+
+export function MenuItem({
+  variant,
+  ...rest
+}: ItemProps<MenuPrimitive.Item.Props> & {
+  readonly variant?: keyof typeof itemVariants;
+}): ReactElement {
+  return <MenuPrimitive.Item data-slot="menu-item" {...item(rest, variant)} />;
+}
+
+export function MenuLinkItem(rest: ItemProps<MenuPrimitive.LinkItem.Props>): ReactElement {
+  return (
+    <MenuPrimitive.LinkItem data-slot="menu-link-item" {...item(rest, "default", styles.link)} />
   );
 }
 
 export function MenuRadioItem({
   closeOnClick = true,
-  layout,
-  icon,
-  leading,
   meta,
-  xstyle,
-  className,
-  style,
-  children,
   ...rest
-}: StyledProps<MenuPrimitive.RadioItem.Props, Restyle<"MenuRadioItem">> &
-  MenuItemBodyProps): ReactElement {
+}: ItemProps<MenuPrimitive.RadioItem.Props>): ReactElement {
   return (
     <MenuPrimitive.RadioItem
       data-slot="menu-radio-item"
       closeOnClick={closeOnClick}
-      {...menuItemStyle({ layout }, "default", { xstyle, className, style })}
-      {...rest}
-    >
-      <MenuItemBody
-        icon={icon}
-        leading={leading}
-        layout={layout}
-        meta={
+      {...item({
+        ...rest,
+        meta: (
           <>
             {meta}
-            <MenuPrimitive.RadioItemIndicator {...props(menuStyles.indicator)}>
-              <Icon name="checkmark" size="2xs" />
+            <MenuPrimitive.RadioItemIndicator {...props(styles.indicator)}>
+              {checkmark}
             </MenuPrimitive.RadioItemIndicator>
           </>
-        }
-      >
-        {children}
-      </MenuItemBody>
-    </MenuPrimitive.RadioItem>
+        ),
+      })}
+    />
   );
 }
 
 export function MenuCheckboxItem({
-  layout,
-  icon,
-  leading,
   meta,
-  xstyle,
-  className,
-  style,
-  children,
   ...rest
-}: StyledProps<MenuPrimitive.CheckboxItem.Props, Restyle<"MenuCheckboxItem">> &
-  MenuItemBodyProps): ReactElement {
+}: ItemProps<MenuPrimitive.CheckboxItem.Props>): ReactElement {
   return (
     <MenuPrimitive.CheckboxItem
       data-slot="menu-checkbox-item"
-      {...menuItemStyle({ layout }, "default", { xstyle, className, style })}
-      {...rest}
-    >
-      <MenuItemBody
-        icon={icon}
-        leading={leading}
-        layout={layout}
-        meta={
+      {...item({
+        ...rest,
+        meta: (
           <>
             {meta}
-            <MenuPrimitive.CheckboxItemIndicator {...props(menuStyles.indicator)}>
-              <Icon name="checkmark" size="2xs" />
+            <MenuPrimitive.CheckboxItemIndicator {...props(styles.indicator)}>
+              {checkmark}
             </MenuPrimitive.CheckboxItemIndicator>
           </>
-        }
-      >
-        {children}
-      </MenuItemBody>
-    </MenuPrimitive.CheckboxItem>
+        ),
+      })}
+    />
   );
 }
 
-export function MenuSwitchItem({
-  layout,
-  icon,
-  leading,
-  xstyle,
-  className,
-  style,
-  children,
-  ...rest
-}: StyledProps<MenuPrimitive.CheckboxItem.Props, Restyle<"MenuSwitchItem">> &
-  Omit<MenuItemBodyProps, "meta">): ReactElement {
+export function MenuSwitchItem(
+  rest: Omit<ItemProps<MenuPrimitive.CheckboxItem.Props>, "meta">,
+): ReactElement {
   return (
     <MenuPrimitive.CheckboxItem
       data-slot="menu-switch-item"
-      {...menuItemStyle({ layout }, "default", { xstyle, className, style })}
-      {...rest}
-    >
-      <MenuItemBody
-        icon={icon}
-        leading={leading}
-        layout={layout}
-        meta={
+      {...item({
+        ...rest,
+        meta: (
           <MenuPrimitive.CheckboxItemIndicator
             keepMounted
-            {...props(intent.primary, menuStyles.switchTrack)}
+            {...props(intent.primary, styles.switchTrack)}
           />
-        }
-      >
-        {children}
-      </MenuItemBody>
-    </MenuPrimitive.CheckboxItem>
+        ),
+      })}
+    />
   );
 }
 
 export function MenuSubTrigger({
   value,
-  layout,
-  icon,
-  leading,
   meta,
-  xstyle,
-  className,
-  style,
-  children,
   ...rest
-}: StyledProps<MenuPrimitive.SubmenuTrigger.Props, Restyle<"MenuSubTrigger">> &
-  MenuItemBodyProps & {
-    readonly value?: ReactNode;
-  }): ReactElement {
+}: ItemProps<MenuPrimitive.SubmenuTrigger.Props> & {
+  readonly value?: ReactNode;
+}): ReactElement {
   return (
     <MenuPrimitive.SubmenuTrigger
       data-slot="menu-sub-trigger"
-      {...menuItemStyle({ layout }, "default", {
-        xstyle: [menuStyles.submenuTriggerOpen, xstyle],
-        className,
-        style,
-      })}
-      {...rest}
-    >
-      <MenuItemBody
-        icon={icon}
-        leading={leading}
-        layout={layout}
-        meta={
-          meta ?? (
+      {...item(
+        {
+          ...rest,
+          meta: meta ?? (
             <>
-              {value !== undefined && <span {...props(menuStyles.submenuValue)}>{value}</span>}
+              {value !== undefined && (
+                <span {...props(truncate, styles.submenuValue)}>{value}</span>
+              )}
               <Icon name="chevron-right" size="2xs" />
             </>
-          )
-        }
-      >
-        {children}
-      </MenuItemBody>
-    </MenuPrimitive.SubmenuTrigger>
+          ),
+        },
+        "default",
+        styles.submenuTriggerOpen,
+      )}
+    />
   );
 }
 
@@ -705,7 +552,7 @@ export function MenuSeparator({
     <MenuPrimitive.Separator
       data-slot="menu-separator"
       {...mergeStyleProps(
-        props(menuStyles.separator, inset && menuStyles.separatorInset, xstyle),
+        props(styles.separator, inset && styles.separatorInset, xstyle),
         className,
         style,
       )}
@@ -714,17 +561,9 @@ export function MenuSeparator({
   );
 }
 
-export function MenuGroupLabel({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<MenuPrimitive.GroupLabel.Props, Restyle<"MenuGroupLabel">>): ReactElement {
-  return (
-    <MenuPrimitive.GroupLabel
-      data-slot="menu-group-label"
-      {...mergeStyleProps(props(menuStyles.groupLabel, xstyle), className, style)}
-      {...rest}
-    />
-  );
-}
+export const MenuGroupLabel = styled(
+  "MenuGroupLabel",
+  MenuPrimitive.GroupLabel,
+  styles.groupLabel,
+  "menu-group-label",
+);

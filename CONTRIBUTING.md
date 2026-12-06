@@ -29,56 +29,52 @@ pnpm dev:desktop
 
 To start the documentation site, run `pnpm --dir apps/web dev`. Agents leave dev servers to the user.
 
-The Go server links Ghostty's libghostty-vt through cgo. Run Go commands in `server` through `scripts/vt.sh`, as in `scripts/vt.sh go test ./...`. It builds the library once, from the release [ghostty-vt.json](ghostty-vt.json) pins, then points cgo at it. It needs Zig from mise and `pkg-config`. `pnpm build:server` and `pnpm test:server` use it too. To move both the server and the app's wasm to a new Ghostty release, run `pnpm --dir apps/app update:vt [vt-X.Y.Z]`.
+The server's SQL lives in `server/store/migrations` and `server/store/queries.sql`. sqlc turns it into typed Go in `server/store/internal/db`. After changing either, run `sqlc generate` in `server`; `pnpm lint` fails while the generated code is stale. A migration that has shipped never changes, because the store runs each file once. Add the next numbered file instead.
+
+The server's parked `vt` package links Ghostty's libghostty-vt through cgo, and `server/scripts/vt.sh` builds that library. The new server doesn't build `vt` until terminals move in. To move both the server and the app's wasm to a new Ghostty release, run `pnpm --dir apps/app update:vt [vt-X.Y.Z]`.
 
 ## Packages
 
 | Package | Responsibility |
 | --- | --- |
 | [ai](packages/ai/README.md) | Provider streaming, authentication and model catalog |
-| [schema](packages/schema) | Shared data schemas |
-| [core](packages/core/README.md) | Durable sessions, execution, storage and session views |
-| [host](packages/host/README.md) | The TypeScript runtime the server spawns: stores, local workspace and language servers |
-| [server](server) | Go `nyte server`: the `/api/control` and `/api/data` WebSockets, sessions and blocks |
+| [server](server) | Go `nyte`: the server and every one-shot command (`nyte server`, `nyte api`). The full-screen chat is the terminal app, `nyte-tui`. WHY.md lists the modules the server grows into |
 | [sdk](packages/sdk) | `sdk.open` and `sdk.connect`, the one API every client uses |
-| [plugin](packages/plugin) | Plugin contracts (`/core`, `/client`), supplied plugins and renderers |
 | [tui](apps/tui/README.md) | Terminal client and native binary |
 | [desktop](apps/desktop/README.md) | Electron desktop client |
 | [app](apps/app/README.md) | React interface for the desktop and web clients |
 | [canvas](packages/canvas) | Inline canvases: the `nyte/canvas` kit and the runtime every client loads it in |
 | [ios](apps/ios/README.md) | iOS companion for a remote host |
 | [ui](packages/ui/README.md) | Shared UI components and design tokens |
-| [bench](packages/bench/README.md) | Test fixtures: scripted models, cassettes, scenarios and a host simulation |
 | [docs](apps/web/README.md) | Documentation website and design system reference |
-| [examples](packages/examples) | Small programs built on the SDK |
 
-Read the affected package's README for details. Before you edit, read the root `AGENTS.md` and every `AGENTS.md` above the files you change. `pnpm guidance` lists those files and the skills that apply to your change.
+Read the affected package's README for details. Before you edit, read the root `AGENTS.md` and every `AGENTS.md` above the files you change. `pnpm guidance` lists those files.
 
 ## Verification
 
 Build and test the affected package with the scripts its `package.json` defines:
 
 ```sh
-pnpm --dir packages/core test
-pnpm --dir packages/core typecheck
+pnpm --dir packages/ai test
+pnpm --dir packages/ai typecheck
 pnpm --dir apps/desktop build
 ```
 
-Run tests from a package. The root `test` script only prints that instruction and fails. Some packages, including `ui` and `docs`, have no test script. To test the TUI's compiled binary, run `pnpm --dir apps/tui test:binary`. See the TUI's [verification instructions](apps/tui/AGENTS.md#verification).
+Run tests from a package. The root `test` script only prints that instruction and fails. Some packages, including `ui` and `docs`, have no test script. See the TUI's [verification instructions](apps/tui/AGENTS.md#verification).
 
-Run the repository checks with `pnpm check`. It runs `pnpm format`, `pnpm lint`, `pnpm typecheck` and `pnpm operations`. `pnpm typecheck` includes the docs site, which builds its workspace dependencies, such as `ui`, before it typechecks. To check only the docs site and its dependencies, run:
+Run the repository checks with `pnpm check`. It runs `pnpm format`, `pnpm lint` and `pnpm typecheck`. `pnpm typecheck` includes the docs site, which builds its workspace dependencies, such as `ui`, before it typechecks. To check only the docs site and its dependencies, run:
 
 ```sh
 pnpm exec turbo typecheck --filter=@nyte-ai/web
 ```
 
-The formatter skips `.md` files, so `pnpm format` doesn't check READMEs or agent instructions. `pnpm lint` runs `node scripts/check-agents.mjs`, which checks that relative Markdown links resolve and that no `AGENTS.md` names a file path. For a Markdown-only edit, run that script and `git diff --check`. Build or typecheck the site when you change MDX or site code.
+The formatter skips `.md` files, so `pnpm format` doesn't check READMEs or agent instructions. For a Markdown-only edit, run `git diff --check`. Build or typecheck the site when you change MDX or site code.
 
 `pnpm format:fix` formats the whole repository. To format only the files you edited, run `pnpm exec oxfmt <file> ...`. Keep unrelated changes as they are, and report failures outside your change.
 
 ## Commits and pull requests
 
-Write commit messages as `type(scope): summary`, for example `fix(core): preserve tool errors` or `docs: clarify repository instructions`. The scope names a package directory or a repository area. Leave it out for repository-wide changes. [AGENTS.md](AGENTS.md#branches-and-commits) has the full convention.
+Write commit messages as `type(scope): summary`, for example `fix(ai): preserve tool errors` or `docs: clarify repository instructions`. The scope names a package directory or a repository area. Leave it out for repository-wide changes. [AGENTS.md](AGENTS.md#branches-and-commits) has the full convention.
 
 In the pull request, explain the problem, the resulting behavior and how you checked it. Include screenshots for visible UI changes when they help. Keep each change focused, and stage only its files or hunks.
 

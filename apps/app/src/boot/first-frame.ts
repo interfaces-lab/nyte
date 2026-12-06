@@ -20,8 +20,8 @@ import { hostWatch } from "../data/watches.ts";
 import type { WatchStore } from "../data/watch-store.ts";
 import { sessionId } from "../data/schemas.ts";
 import { startupConnection } from "../data/startup.ts";
-import { activeTab, tabPlace } from "../tabs/model.ts";
 import { windowTabs } from "../tabs/window-tabs.ts";
+import { viewedChat } from "../window/index.ts";
 import { localArea, readStored, removeStored, writeStored } from "../lib/storage.ts";
 
 const FIRST_FRAME_KEY = "nyte.first-frame.v1";
@@ -88,13 +88,11 @@ export function seedFirstFrame(host: string, workspace: SelectedWorkspace | unde
   queryClient.setQueryData(keys.firstFrameWorkspaces, frame.workspaces, { updatedAt: 0 });
   queryClient.setQueryData(keys.firstFrameRoots, frame.sessions, { updatedAt: 0 });
   queryClient.setQueryData(keys.firstFrameHome, frame.home, { updatedAt: 0 });
-  const place = tabPlace(activeTab(windowTabs.getSnapshot()));
 
   if (
     workspace === undefined &&
     frame.folder !== null &&
-    place.kind === "session" &&
-    place.sessionId === frame.folder.session
+    viewedChat(windowTabs.getSnapshot()) === frame.folder.session
   ) {
     queryClient.setQueryData(keys.host, { workspace: frame.folder.workspace } satisfies HostState, {
       updatedAt: 0,
@@ -121,12 +119,10 @@ function recentRoots(directory: readonly SessionInfo[]): readonly SessionInfo[] 
 }
 
 function windowFolder(): FirstFrame["folder"] {
-  const place = tabPlace(activeTab(windowTabs.getSnapshot()));
+  const session = viewedChat(windowTabs.getSnapshot());
   const workspace = queryClient.getQueryData<HostState>(keys.host)?.workspace;
 
-  return place.kind === "session" && workspace !== undefined
-    ? { session: place.sessionId, workspace }
-    : null;
+  return session !== null && workspace !== undefined ? { session, workspace } : null;
 }
 
 function write(): void {
@@ -166,10 +162,8 @@ export function recordFirstFrame(host: string, hostId: HostId): void {
   recording = { host, hostId };
 }
 
-const CONTENT_WAIT_MS = 2000;
-
 export async function windowContentReady(): Promise<void> {
-  const place = tabPlace(activeTab(windowTabs.getSnapshot()));
+  const viewed = viewedChat(windowTabs.getSnapshot());
   const noContent = Promise.withResolvers<void>();
 
   const check = (): void => {
@@ -179,7 +173,7 @@ export async function windowContentReady(): Promise<void> {
   };
 
   const leave = startupConnection.subscribe(check);
-  const limit = setTimeout(noContent.resolve, CONTENT_WAIT_MS);
+  const limit = setTimeout(noContent.resolve, 2000);
   check();
 
   try {
@@ -189,7 +183,7 @@ export async function windowContentReady(): Promise<void> {
         queryClient.getQueryData(keys.firstFrameRoots) === undefined
           ? arrived(sessionList("roots"))
           : undefined,
-        place.kind === "session" ? arrived(chatStore(place.sessionId)) : undefined,
+        viewed === null ? undefined : arrived(chatStore(viewed)),
       ]),
     ]);
   } finally {
@@ -198,13 +192,8 @@ export async function windowContentReady(): Promise<void> {
   }
 }
 
-function arrived<T>(store: WatchStore<T>): Promise<void> | undefined {
+function arrived<T>(store: WatchStore<T>): Promise<unknown> | undefined {
   return store.active && store.error === undefined
-    ? store
-        .until(() => true)
-        .then(
-          () => undefined,
-          () => undefined,
-        )
+    ? store.until(() => true).catch(() => undefined)
     : undefined;
 }

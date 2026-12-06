@@ -177,20 +177,6 @@ export function focusGuest(surface: string): void {
   element.focus({ preventScroll: true });
 }
 
-function hostElement(surface: string, element: HTMLWebViewElement): () => void {
-  elements.set(surface, element);
-
-  return () => {
-    if (elements.get(surface) === element) elements.delete(surface);
-  };
-}
-
-function markAttached(surface: string, element: HTMLWebViewElement): void {
-  attached.add(element);
-
-  if (focusOnAttach.delete(surface)) focusGuest(surface);
-}
-
 let pressed = false;
 
 let dragging = false;
@@ -215,25 +201,19 @@ function subscribeGesture(listener: () => void): () => void {
   const drop = (): void => update({ pressed, dragging: false });
   const reset = (): void => update({ pressed: false, dragging: false });
 
-  window.addEventListener("pointerdown", press, true);
-  window.addEventListener("pointerup", release, true);
-  window.addEventListener("pointercancel", release, true);
-  window.addEventListener("dragstart", drag, true);
-  window.addEventListener("dragend", drop, true);
-  window.addEventListener("drop", drop, true);
-  window.addEventListener("blur", reset);
-  window.addEventListener("contextmenu", reset, true);
+  const listening = new AbortController();
+  const captured = { capture: true, signal: listening.signal };
 
-  return () => {
-    window.removeEventListener("pointerdown", press, true);
-    window.removeEventListener("pointerup", release, true);
-    window.removeEventListener("pointercancel", release, true);
-    window.removeEventListener("dragstart", drag, true);
-    window.removeEventListener("dragend", drop, true);
-    window.removeEventListener("drop", drop, true);
-    window.removeEventListener("blur", reset);
-    window.removeEventListener("contextmenu", reset, true);
-  };
+  window.addEventListener("pointerdown", press, captured);
+  window.addEventListener("pointerup", release, captured);
+  window.addEventListener("pointercancel", release, captured);
+  window.addEventListener("dragstart", drag, captured);
+  window.addEventListener("dragend", drop, captured);
+  window.addEventListener("drop", drop, captured);
+  window.addEventListener("blur", reset, { signal: listening.signal });
+  window.addEventListener("contextmenu", reset, captured);
+
+  return () => listening.abort();
 }
 
 const styles = create({
@@ -320,7 +300,9 @@ function HostedGuest({
             toast.add({ type: "error", title: errorMessage(cause) });
           }
         });
-      markAttached(surface, element);
+      attached.add(element);
+
+      if (focusOnAttach.delete(surface)) focusGuest(surface);
     };
 
     const dismissPopups = (): void => {
@@ -337,14 +319,15 @@ function HostedGuest({
     element.addEventListener("dom-ready", ready);
     element.addEventListener("focus", dismissPopups);
     element.addEventListener("ipc-message", pagePressed);
-    const release = hostElement(surface, element);
+    elements.set(surface, element);
     page.append(element);
 
     return () => {
       element.removeEventListener("dom-ready", ready);
       element.removeEventListener("focus", dismissPopups);
       element.removeEventListener("ipc-message", pagePressed);
-      release();
+
+      if (elements.get(surface) === element) elements.delete(surface);
       element.remove();
     };
   });

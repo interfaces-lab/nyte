@@ -1,5 +1,5 @@
 import type { IconName } from "@nyte-ai/ui/icon";
-import { available, settingsContext } from "./capability.ts";
+import { available } from "./capability.ts";
 import type { Capability } from "./capability.ts";
 
 export interface SectionInfo {
@@ -281,33 +281,23 @@ export function readCustomSection(section: CustomSection): string {
   return section.slice(CUSTOM.length);
 }
 
-const ORDER = Object.keys(SETTINGS_SECTIONS).filter(namesSettingsSection);
-
 export function namesSettingsSection(value: string): value is SettingsSection {
   return Object.hasOwn(SETTINGS_SECTIONS, value);
 }
 
-export function settingsSectionGroups(
-  context = settingsContext(),
-): readonly (readonly SettingsSection[])[] {
+export function settingsSectionGroups(): readonly (readonly SettingsSection[])[] {
   const groups: SettingsSection[][] = [];
+  let group: SectionInfo["group"] | undefined;
 
-  for (const id of ORDER) {
+  for (const id of Object.keys(SETTINGS_SECTIONS).filter(namesSettingsSection)) {
     const section = SETTINGS_SECTIONS[id];
 
-    if (!available(section.needs, context)) continue;
+    if (!available(section.needs)) continue;
     const last = groups.at(-1);
-    const lastId = last?.at(-1);
 
-    if (
-      last !== undefined &&
-      lastId !== undefined &&
-      SETTINGS_SECTIONS[lastId].group === section.group
-    ) {
-      last.push(id);
-    } else {
-      groups.push([id]);
-    }
+    if (last !== undefined && group === section.group) last.push(id);
+    else groups.push([id]);
+    group = section.group;
   }
 
   return groups;

@@ -8,8 +8,6 @@ export { setUpdateStateForDemo } from "./data/host.ts";
 
 export { createAppRouter, startWindowTabs, windowTabRoute } from "./shell/routes.tsx";
 
-export type { DesktopWindow } from "./contract/desktop-window.ts";
-
 export { startRendererStartup } from "./boot/startup.ts";
 
 export { StartupFailure } from "./boot/startup-failure.tsx";

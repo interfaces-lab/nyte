@@ -1,11 +1,11 @@
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Row } from "@nyte-ai/ui/row";
 import { BubbleContent } from "@nyte-ai/ui/bubble";
 import { Message } from "@nyte-ai/ui/message";
-import { AttachmentGroup } from "@nyte-ai/ui/attachment";
 import { useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
@@ -19,6 +19,7 @@ import { useTranscriptControls, useTranscriptScope } from "./transcript.tsx";
 import type { ModelMode, ModelThinkingLevel } from "@nyte-ai/schema/model";
 import { isPart, branchSummary, compaction } from "@nyte-ai/plugin/client";
 import { Button } from "@nyte-ai/ui/button";
+import { Icon } from "@nyte-ai/ui/icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import type { ToolCallDensity } from "../../preferences/index.ts";
 import { useNowMinute } from "../../lib/use-now-minute.ts";
@@ -27,8 +28,7 @@ import { usePluginCatalog } from "../../data/plugins.ts";
 import { Prose } from "../../markdown/prose.tsx";
 import { SubagentGroupView, SubagentReportLine } from "../tools/subagent-call.tsx";
 import { ResponseView } from "./reply-view.tsx";
-import { AnswerLine } from "./answer-line.tsx";
-import { ActionLine } from "./action-line.tsx";
+import { toolLineStyles } from "../tools/tool-line.tsx";
 import type { ComposerSubmission } from "../../panes/composer-document.ts";
 import { ComposerFrame } from "../composer/composer-frame.tsx";
 import type { ComposerEditorHandle } from "../composer/composer-editor.tsx";
@@ -62,6 +62,7 @@ import { errorMessage } from "../../contract/errors.ts";
 import type { DesktopCatalog, DesktopModelOption } from "../../data/catalog.ts";
 import { beginEdit, decideSave, dismissible, nextEdit } from "./user-edit.ts";
 import type { UserEditEvent, UserEditState } from "./user-edit.ts";
+import { MorphText } from "../../components/morph-text.tsx";
 
 function UserMessagePreview({
   expandable,
@@ -116,24 +117,10 @@ function UserMessagePreview({
           xstyle={turnStyles.userPreviewToggle}
           onClick={() => setExpanded((current) => !current)}
         >
-          {expanded ? "Show Less" : "Show More"}
+          <MorphText text={expanded ? "Show Less" : "Show More"} />
         </Button>
       )}
     </>
-  );
-}
-
-function UserMessageImages({ content }: { content: UserContent }): ReactElement | null {
-  const images = messageImages(content);
-
-  if (images.length === 0) return null;
-
-  return (
-    <AttachmentGroup {...props(turnStyles.userImages)}>
-      {images.map((item) => (
-        <BlobImage key={item.blob} file={item} />
-      ))}
-    </AttachmentGroup>
   );
 }
 
@@ -171,6 +158,7 @@ export function UserMessageView({
   const editorRef = useRef<ComposerEditorHandle | null>(null);
   const editGeneration = useRef(0);
   const original = contentDraftText(content);
+  const images = messageImages(content);
 
   const canDismissEdit = edit !== undefined && dismissible(edit, content, branchModel);
 
@@ -268,7 +256,13 @@ export function UserMessageView({
       <Message align="end" {...props(messageStyles.end)}>
         {edit === undefined ? (
           <BubbleContent render={<Row variant="bare" xstyle={bubbleStyles.default} />}>
-            <UserMessageImages content={content} />
+            {images.length > 0 && (
+              <div {...props(turnStyles.userImages)}>
+                {images.map((item) => (
+                  <BlobImage key={item.blob} file={item} />
+                ))}
+              </div>
+            )}
             {original !== "" && (
               <UserMessagePreview expandable={onEdit === undefined}>
                 <UserMessageText text={original} />
@@ -304,7 +298,10 @@ export function UserMessageView({
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <span role="alert" {...props(intent.danger, turnStyles.userEditError)}>
+                    <span
+                      role="alert"
+                      {...props(intent.danger, truncate, turnStyles.userEditError)}
+                    >
                       {edit.error}
                     </span>
                   }
@@ -473,50 +470,47 @@ function userRow(
   onEditUser: EditUserMessage | undefined,
   branchModel: BranchModelPicker | undefined,
 ): ReactElement {
-  switch (view.kind) {
-    case "report": {
-      const line = (
-        <SubagentReportLine source={view.source} content={view.content} held={view.held} />
-      );
-
-      return view.wrapped ? <div {...props(liveTurnStyles.root)}>{line}</div> : line;
-    }
-
-    case "answer": {
-      const line = <AnswerLine message={view.message} held={view.held} />;
-
-      return view.wrapped ? <div {...props(liveTurnStyles.root)}>{line}</div> : line;
-    }
-
-    case "action": {
-      const line = <ActionLine label={view.label} held={view.held} />;
-
-      return view.wrapped ? <div {...props(liveTurnStyles.root)}>{line}</div> : line;
-    }
-
-    case "user": {
-      const message = view.message;
-
-      return (
-        <UserMessageView
-          content={view.content}
-          pending={view.pending}
-          onEdit={
-            onEditUser === undefined || !view.editable
-              ? undefined
-              : (content, choice) => onEditUser(message, content, choice)
-          }
-          branchModel={branchModel}
-        />
-      );
-    }
-
-    default: {
-      const _exhaustive: never = view;
-
-      return _exhaustive;
-    }
+  if (view.kind === "user") {
+    return (
+      <UserMessageView
+        content={view.content}
+        pending={view.pending}
+        onEdit={
+          onEditUser === undefined || !view.editable
+            ? undefined
+            : (content, choice) => onEditUser(view.message, content, choice)
+        }
+        branchModel={branchModel}
+      />
+    );
   }
+
+  const line =
+    view.kind === "report" ? (
+      <SubagentReportLine source={view.source} content={view.content} held={view.held} />
+    ) : (
+      <div {...props(toolLineStyles.line)}>
+        {view.kind === "answer" ? (
+          <>
+            <span {...props(toolLineStyles.action)}>Answered</span>
+            <span {...props(toolLineStyles.details)}>{view.message.source.label}</span>
+            <span {...props(toolLineStyles.outcome)}>· after the agent moved on</span>
+          </>
+        ) : (
+          <>
+            <Icon name="return" size="xs" />
+            <span {...props(toolLineStyles.action)}>{view.label}</span>
+          </>
+        )}
+        {view.held && (
+          <span {...props(intent.warning, toolLineStyles.outcome)}>
+            · Held until your next message
+          </span>
+        )}
+      </div>
+    );
+
+  return view.wrapped ? <div {...props(liveTurnStyles.root)}>{line}</div> : line;
 }
 
 export function TurnItemView({

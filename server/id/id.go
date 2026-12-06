@@ -14,6 +14,7 @@ import (
 
 type Kind interface {
 	prefix() string
+	schemaName() string
 }
 
 type ID[K Kind] struct {
@@ -22,7 +23,8 @@ type ID[K Kind] struct {
 
 type chat struct{}
 
-func (chat) prefix() string { return "chat" }
+func (chat) prefix() string     { return "chat" }
+func (chat) schemaName() string { return "id.Chat" }
 
 type Chat = ID[chat]
 
@@ -30,7 +32,8 @@ func NewChat() Chat { return Chat{value: uuid.NewV7()} }
 
 type run struct{}
 
-func (run) prefix() string { return "run" }
+func (run) prefix() string     { return "run" }
+func (run) schemaName() string { return "id.Run" }
 
 type Run = ID[run]
 
@@ -38,23 +41,33 @@ func NewRun() Run { return Run{value: uuid.NewV7()} }
 
 type entry struct{}
 
-func (entry) prefix() string { return "entry" }
+func (entry) prefix() string     { return "entry" }
+func (entry) schemaName() string { return "id.Entry" }
 
 type Entry = ID[entry]
 
 func NewEntry() Entry { return Entry{value: uuid.NewV7()} }
 
-type request struct{}
+type question struct{}
 
-func (request) prefix() string { return "request" }
+func (question) prefix() string     { return "question" }
+func (question) schemaName() string { return "id.Question" }
 
-type Request = ID[request]
+type Question = ID[question]
 
-func (ID[K]) Kind() string {
-	var kind K
+type push struct{}
 
-	return kind.prefix()
-}
+func (push) prefix() string     { return "push" }
+func (push) schemaName() string { return "id.Push" }
+
+type Push = ID[push]
+
+type terminal struct{}
+
+func (terminal) prefix() string     { return "term" }
+func (terminal) schemaName() string { return "id.Terminal" }
+
+type Terminal = ID[terminal]
 
 func (i ID[K]) String() string {
 	var kind K
@@ -104,6 +117,14 @@ func (i *ID[K]) Scan(src any) error {
 	}
 
 	return i.UnmarshalText([]byte(text))
+}
+
+// SchemaName names an ID's type in the API's manifest as Go code names it,
+// like id.Chat. Reflection can't: Chat is an alias, and all it sees is ID[chat].
+func (ID[K]) SchemaName() string {
+	var kind K
+
+	return kind.schemaName()
 }
 
 func (ID[K]) JSONSchema() *jsonschema.Schema {

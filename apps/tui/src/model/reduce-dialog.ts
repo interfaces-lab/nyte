@@ -1,0 +1,594 @@
+import { choices } from "./chat.ts";
+import {
+  changesDialog,
+  dialogItems,
+  lastReply,
+  listDialog,
+  readModelKey,
+  readThinking,
+} from "./dialogs.ts";
+import type { Effect } from "./effect.ts";
+import type { DialogName } from "./msg.ts";
+import { chatFolder } from "./state.ts";
+import type { Dialog, PromptPurpose, State } from "./state.ts";
+import {
+  beginEdit,
+  call,
+  CLEAR,
+  emptied,
+  FOCUS,
+  HELP,
+  interrupt,
+  mentionPaths,
+  stay,
+} from "./steps.ts";
+import type { List, Step } from "./steps.ts";
+
+function prompt(state: State, purpose: PromptPurpose, value = ""): Step {
+  return stay({ ...state, dialog: { kind: "prompt", purpose, value, back: state.dialog } });
+}
+
+export function open(state: State, name: DialogName): Step {
+  const show = (dialog: Dialog, ...effects: Effect[]): Step =>
+    stay({ ...state, dialog, mention: null }, ...effects);
+
+  switch (name) {
+    case "commands":
+    case "chats":
+    case "messages":
+    case "models":
+      return show(listDialog({ kind: name }, true));
+    case "accounts":
+      return show(listDialog({ kind: name }, true));
+    case "thinking":
+      return show(listDialog({ kind: name }, false));
+    case "tree": {
+      const dialog = listDialog({ kind: "tree" }, true);
+      const head = state.chat.view?.info.head;
+      const selected = dialogItems(state, dialog).findIndex((item) => item.id === head);
+
+      return show({ ...dialog, selected: Math.max(0, selected) });
+    }
+
+    case "inbox":
+      return show(listDialog({ kind: "inbox" }, false));
+    case "remote":
+      return show(listDialog({ kind: "remote" }, false), { kind: "watch-remote", open: true });
+    case "git":
+      return show(listDialog({ kind: "git", folder: chatFolder(state) }, false));
+    case "changes": {
+      const dialog = changesDialog(state);
+
+      if (dialog === null) {
+        return stay({
+          ...state,
+          dialog: null,
+          notice: { tone: "dim", text: "A run's changes can be reviewed once it has ended." },
+        });
+      }
+      const { purpose } = dialog;
+
+      return purpose.kind === "changes"
+        ? show(dialog, {
+            kind: "load-changes",
+            run: purpose.run,
+            folder: purpose.folder,
+            old: purpose.old,
+            new: purpose.new,
+          })
+        : show(dialog);
+    }
+
+    case "help":
+      return show({ kind: "text", title: "Keys", text: HELP, diff: false, back: null });
+    default: {
+      const _exhaustive: never = name;
+
+      return _exhaustive;
+    }
+  }
+}
+
+export function move(state: State, by: number): Step {
+  const wrap = (index: number, count: number): number =>
+    count === 0
+      ? 0
+      : Math.abs(by) > 1
+        ? Math.max(0, Math.min(count - 1, index + by))
+        : (index + by + count) % count;
+
+  if (state.dialog?.kind === "list") {
+    const count = dialogItems(state, state.dialog).length;
+
+    return stay({
+      ...state,
+      dialog: { ...state.dialog, selected: wrap(state.dialog.selected, count) },
+    });
+  }
+
+  if (state.dialog?.kind === "login") {
+    const count = state.dialog.step?.options?.length ?? 0;
+
+    return stay({
+      ...state,
+      dialog: { ...state.dialog, selected: wrap(state.dialog.selected, count) },
+    });
+  }
+
+  if (state.dialog !== null) return stay(state);
+
+  if (state.mention !== null) {
+    const count = mentionPaths(state).length;
+
+    return stay({
+      ...state,
+      mention: { ...state.mention, selected: wrap(state.mention.selected, count) },
+    });
+  }
+  const options = choices(state.chat.view?.questions[0]);
+
+  return options === null
+    ? stay(state)
+    : stay({ ...state, option: wrap(state.option, options.length) });
+}
+
+export function typed(state: State, text: string): Step {
+  const { dialog } = state;
+
+  if (dialog?.kind === "prompt" || dialog?.kind === "login") {
+    return stay({ ...state, dialog: { ...dialog, value: text } });
+  }
+
+  if (dialog?.kind === "list" && dialog.filter !== null && dialog.filter !== text) {
+    return stay({ ...state, dialog: { ...dialog, filter: text, selected: 0 } });
+  }
+
+  return stay(state);
+}
+
+export function close(state: State): Step {
+  const { dialog } = state;
+
+  if (dialog === null) return stay(state);
+
+  if (dialog.kind === "login") {
+    return stay({ ...state, dialog: null }, call("accounts.cancel", { id: dialog.id }), FOCUS);
+  }
+
+  const back =
+    dialog.kind !== "list"
+      ? dialog.back
+      : dialog.purpose.kind === "provider"
+        ? listDialog({ kind: "accounts" }, true)
+        : null;
+
+  const remote =
+    dialog.kind === "list" && dialog.purpose.kind === "remote"
+      ? [{ kind: "watch-remote", open: false } as const]
+      : [];
+
+  return stay({ ...state, dialog: back }, ...remote, ...(back === null ? [FOCUS] : []));
+}
+
+export function accept(state: State): Step {
+  const { dialog } = state;
+
+  if (dialog === null) return acceptMention(state);
+
+  if (dialog.kind === "text") return close(state);
+
+  if (dialog.kind === "login") return acceptLogin(state, dialog);
+
+  if (dialog.kind === "prompt") return acceptPrompt(state, dialog);
+  const item = dialogItems(state, dialog)[dialog.selected];
+
+  return item === undefined ? stay(state) : acceptItem(state, dialog, item.id);
+}
+
+function acceptLogin(state: State, dialog: Extract<Dialog, { readonly kind: "login" }>): Step {
+  const step = dialog.step;
+
+  if (step?.type === "open" && step.url !== undefined) {
+    return stay(state, { kind: "open-url", url: step.url });
+  }
+
+  if (step?.type === "paste" && dialog.value !== "") {
+    return stay(
+      { ...state, dialog: { ...dialog, step: null, value: "" } },
+      call("accounts.answer", { id: dialog.id, value: dialog.value }),
+    );
+  }
+  const option = step?.type === "choose" ? step.options?.[dialog.selected] : undefined;
+
+  return option === undefined
+    ? stay(state)
+    : stay(
+        { ...state, dialog: { ...dialog, step: null } },
+        call("accounts.answer", { id: dialog.id, value: option.id }),
+      );
+}
+
+function acceptMention(state: State): Step {
+  const { mention } = state;
+  const path = mentionPaths(state)[mention?.selected ?? 0];
+
+  if (mention === null || path === undefined) return stay({ ...state, mention: null });
+  const text = `${state.draft.slice(0, mention.from)}@${path} ${state.draft.slice(state.cursor)}`;
+  const cursor = mention.from + path.length + 2;
+
+  return stay(
+    { ...state, draft: text, cursor, mention: null },
+    {
+      kind: "composer",
+      op: { kind: "set", text, cursor },
+    },
+  );
+}
+
+function acceptPrompt(state: State, dialog: Extract<Dialog, { readonly kind: "prompt" }>): Step {
+  const value = dialog.value.trim();
+  const { purpose } = dialog;
+
+  if (value === "" && purpose.kind !== "hostname") return stay(state);
+  const back: State = { ...state, dialog: dialog.back };
+
+  switch (purpose.kind) {
+    case "rename":
+      return stay(
+        { ...state, dialog: null },
+        call("chats.update", { chat: state.chat.id, title: value }),
+        FOCUS,
+      );
+    case "search":
+      return stay(
+        {
+          ...state,
+          dialog: listDialog(
+            { kind: "search", folder: purpose.folder, query: value, matches: [], searching: true },
+            true,
+          ),
+        },
+        { kind: "search", folder: purpose.folder, query: value },
+      );
+    case "commit":
+      return stay(
+        back,
+        call("git.commit", { folder: purpose.folder, message: value }, "Committed."),
+      );
+    case "branch":
+      return stay(
+        back,
+        call(
+          "git.branch",
+          { folder: purpose.folder, name: value },
+          `Switched to a new branch, ${value}.`,
+        ),
+      );
+    case "hostname":
+      return stay(back, call("server.tailscale.enable", value === "" ? {} : { hostname: value }));
+    case "account-label":
+      return stay(
+        back,
+        call("accounts.rename", {
+          provider: purpose.provider,
+          account: purpose.account,
+          label: value,
+        }),
+      );
+    default: {
+      const _exhaustive: never = purpose;
+
+      return _exhaustive;
+    }
+  }
+}
+
+function acceptItem(state: State, dialog: List, id: string): Step {
+  const { purpose } = dialog;
+  const closed: State = { ...state, dialog: null };
+
+  switch (purpose.kind) {
+    case "commands":
+      return runCommand(closed, id);
+    case "chats":
+      return id === state.chat.id
+        ? stay(closed, FOCUS)
+        : stay(
+            {
+              ...emptied(closed),
+              editing: null,
+              sending: [],
+              unseen: null,
+              chat: { id, created: true, view: null },
+            },
+            CLEAR,
+            { kind: "follow", chat: id },
+            FOCUS,
+          );
+    case "models": {
+      const model = readModelKey(id);
+
+      return stay(
+        {
+          ...closed,
+          model,
+          thinking: null,
+          notice: {
+            tone: "dim",
+            text: state.chat.created
+              ? `New chats will be answered by ${model.id}. This chat keeps its own model.`
+              : `This chat will be answered by ${model.id}.`,
+          },
+        },
+        FOCUS,
+      );
+    }
+
+    case "thinking":
+      return stay({ ...closed, thinking: readThinking(id) ?? null }, FOCUS);
+    case "accounts":
+      return stay({ ...state, dialog: listDialog({ kind: "provider", provider: id }, false) });
+    case "provider":
+      return providerAction(state, purpose.provider, id);
+    case "tree":
+      return stay(closed, call("chats.move", { chat: state.chat.id, entry: id }), FOCUS);
+    case "messages":
+      return beginEdit(state, id);
+    case "inbox":
+      return stay(state, call("inbox.remove", { chat: state.chat.id, item: id }));
+    case "remote":
+      return remoteAction(state, id);
+    case "git":
+      return listKey(state, dialog, " ");
+    case "refs":
+      return stay(
+        { ...state, dialog: listDialog({ kind: "git", folder: purpose.folder }, false) },
+        call("git.checkout", { folder: purpose.folder, branch: id }, `Switched to ${id}.`),
+      );
+    case "search": {
+      const text = `${state.draft}${state.draft === "" || state.draft.endsWith(" ") ? "" : " "}@${id} `;
+
+      return stay(
+        { ...closed, draft: text, cursor: text.length },
+        {
+          kind: "composer",
+          op: { kind: "set", text, cursor: text.length },
+        },
+        FOCUS,
+      );
+    }
+
+    case "changes":
+      return stay(state, {
+        kind: "load-patch",
+        folder: purpose.folder,
+        old: purpose.undone ? purpose.new : purpose.old,
+        new: purpose.undone ? purpose.old : purpose.new,
+        path: id,
+      });
+    default: {
+      const _exhaustive: never = purpose;
+
+      return _exhaustive;
+    }
+  }
+}
+
+function providerAction(state: State, provider: string, id: string): Step {
+  const colon = id.indexOf(":");
+  const action = id.slice(0, colon);
+  const target = id.slice(colon + 1);
+
+  switch (action) {
+    case "login":
+      return stay(state, { kind: "login", provider, method: target, browser: state.browser });
+    case "select":
+      return stay(
+        state,
+        call("accounts.select", { provider, account: target }, "Switched account."),
+      );
+    case "remove":
+      return stay(state, call("accounts.remove", { provider, account: target }, "Signed out."));
+    case "rename":
+      return prompt(state, { kind: "account-label", provider, account: target });
+    default:
+      return stay(state);
+  }
+}
+
+function remoteAction(state: State, id: string): Step {
+  const remote = state.remote;
+
+  switch (id) {
+    case "open":
+      return remote?.auth_url === undefined
+        ? stay(state)
+        : stay(state, { kind: "open-url", url: remote.auth_url });
+    case "copy-link":
+      return remote?.auth_url === undefined
+        ? stay(state)
+        : stay(state, { kind: "copy", text: remote.auth_url });
+    case "copy":
+      return remote?.address === undefined
+        ? stay(state)
+        : stay(state, { kind: "copy", text: remote.address });
+    case "enable":
+      return stay(state, call("server.tailscale.enable", {}));
+    case "disable":
+      return stay(state, call("server.tailscale.disable", {}));
+    case "logout":
+      return stay(state, call("server.tailscale.logout", {}));
+    case "hostname":
+      return prompt(state, { kind: "hostname" }, remote?.hostname ?? "");
+    default:
+      return stay(state);
+  }
+}
+
+function runCommand(state: State, id: string): Step {
+  const view = state.chat.view;
+
+  switch (id) {
+    case "new":
+      return stay(state, { kind: "new-chat" });
+    case "rename":
+      return prompt(state, { kind: "rename" }, view?.info.title ?? "");
+    case "search":
+      return prompt(state, { kind: "search", folder: chatFolder(state) });
+    case "stop":
+      return interrupt(state);
+    case "deliver":
+      return stay(state, call("inbox.deliver", { chat: state.chat.id }), FOCUS);
+    case "tools":
+      return stay({ ...state, toolsOpen: !state.toolsOpen }, FOCUS);
+    case "copy": {
+      const reply = lastReply(view);
+
+      return reply === null
+        ? stay({ ...state, notice: { tone: "dim", text: "There is no reply to copy yet." } }, FOCUS)
+        : stay(
+            { ...state, notice: { tone: "ok", text: "Copied the last reply." } },
+            { kind: "copy", text: reply },
+            FOCUS,
+          );
+    }
+
+    case "editor":
+      return stay(state, { kind: "editor", text: state.draft });
+    case "quit":
+      return stay(state, { kind: "exit", code: 0 });
+    case "refresh-models":
+      return stay(state, call("models.refresh", {}, "Downloaded the model catalog."), FOCUS);
+    case "chats":
+    case "models":
+    case "thinking":
+    case "accounts":
+    case "messages":
+    case "tree":
+    case "inbox":
+    case "changes":
+    case "git":
+    case "remote":
+    case "help":
+      return open(state, id);
+    default:
+      return stay(state, FOCUS);
+  }
+}
+
+export function listKey(state: State, dialog: List, key: string): Step {
+  const { purpose } = dialog;
+  const selected = dialogItems(state, dialog)[dialog.selected]?.id;
+
+  if (purpose.kind === "models" && selected !== undefined) {
+    const model = readModelKey(selected);
+
+    const listing = state.models?.listings.find(
+      (candidate) => candidate.model.provider === model.provider && candidate.model.id === model.id,
+    );
+
+    if (key === "^d") {
+      return stay(
+        state,
+        call("models.set_default", { model }, `${model.id} is the default for new chats.`),
+      );
+    }
+
+    if (key === "^s") {
+      return stay(state, call("models.set_listing", { model, starred: listing?.starred !== true }));
+    }
+
+    return key === "^x"
+      ? stay(state, call("models.set_listing", { model, hidden: true }))
+      : stay(state);
+  }
+
+  const level = purpose.kind === "thinking" && key === "^d" ? readThinking(selected) : undefined;
+
+  if (level !== undefined) {
+    return stay(
+      state,
+      call("models.set_default", { thinking: level }, `New chats think at ${level} by default.`),
+    );
+  }
+
+  if (purpose.kind === "inbox") {
+    if (key === "x" && selected !== undefined) {
+      return stay(state, call("inbox.remove", { chat: state.chat.id, item: selected }));
+    }
+
+    return key === "d"
+      ? stay({ ...state, dialog: null }, call("inbox.deliver", { chat: state.chat.id }), FOCUS)
+      : stay(state);
+  }
+
+  if (purpose.kind === "changes") {
+    const restore = (undo: boolean): Step =>
+      stay(state, {
+        kind: "restore",
+        run: purpose.run,
+        folder: purpose.folder,
+        to: undo ? purpose.new : purpose.old,
+        from: undo ? purpose.old : purpose.new,
+        undo,
+      });
+
+    if (key === "u" && !purpose.undone) return restore(false);
+
+    return key === "r" && purpose.undone ? restore(true) : stay(state);
+  }
+
+  if (purpose.kind !== "git") return stay(state);
+  const { folder } = purpose;
+  const file = selected === undefined ? undefined : state.git?.files.get(selected);
+
+  switch (key) {
+    case " ":
+      if (file === undefined) return stay(state);
+
+      return stay(
+        state,
+        call(
+          file.worktree === undefined && file.conflict === undefined ? "git.unstage" : "git.stage",
+          {
+            folder,
+            paths: [file.path],
+          },
+        ),
+      );
+    case "a":
+      return stay(
+        state,
+        call("git.stage", { folder, paths: [...(state.git?.files.keys() ?? [])] }),
+      );
+    case "d":
+      return file === undefined
+        ? stay(state)
+        : stay(state, {
+            kind: "load-patch",
+            folder,
+            old: file.worktree === undefined ? "HEAD" : "index",
+            new: file.worktree === undefined ? "index" : "worktree",
+            path: file.path,
+          });
+    case "c":
+      return prompt(state, { kind: "commit", folder });
+    case "b":
+      return prompt(state, { kind: "branch", folder });
+    case "p":
+      return stay(
+        { ...state, notice: { tone: "dim", text: "Pushing…" } },
+        { kind: "push", folder },
+      );
+    case "o":
+      return stay(
+        {
+          ...state,
+          dialog: listDialog({ kind: "refs", folder, branches: null, current: null }, true),
+        },
+        { kind: "load-refs", folder },
+      );
+    default:
+      return stay(state);
+  }
+}

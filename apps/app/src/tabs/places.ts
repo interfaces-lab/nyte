@@ -83,35 +83,5 @@ export function samePlaceAt(place: Place, location: Place): boolean {
 }
 
 export function navigateTo(router: AppRouter, place: Place): void {
-  switch (place.kind) {
-    case "blank":
-      void router.navigate({ to: "/", search: {} });
-
-      return;
-    case "session":
-      void router.navigate({
-        to: "/session/$sessionId",
-        params: { sessionId: place.sessionId },
-        search: {},
-      });
-
-      return;
-    case "customize":
-      void router.navigate({ to: "/", search: { customize: pageSection(place) } });
-
-      return;
-    case "project":
-      void router.navigate({
-        to: "/project/$projectId",
-        params: { projectId: place.projectId },
-        search: {},
-      });
-
-      return;
-    default: {
-      const _exhaustive: never = place;
-
-      return _exhaustive;
-    }
-  }
+  void router.navigate({ href: placeHref(place) });
 }

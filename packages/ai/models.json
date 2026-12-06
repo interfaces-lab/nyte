@@ -1,0 +1,73 @@
+{
+  "providers": {
+    "anthropic": {
+      "modelOverrides": {
+        "claude-opus-4-6": { "compat": { "forceAdaptiveThinking": true } },
+        "claude-sonnet-4-6": { "compat": { "forceAdaptiveThinking": true } },
+        "claude-fable-5": {
+          "compat": {
+            "allowedFallbackModels": [
+              { "provider": "anthropic", "model": "claude-opus-4-8" },
+              { "provider": "anthropic", "model": "claude-opus-5" }
+            ]
+          }
+        },
+        "claude-opus-5": {
+          "compat": {
+            "allowedFallbackModels": [{ "provider": "anthropic", "model": "claude-opus-4-8" }]
+          }
+        }
+      }
+    },
+    "openai": {
+      "modelOverrides": {
+        "gpt-5.5": { "modes": ["fast", "daybreak"] },
+        "gpt-5.6-sol": { "modes": ["fast", "daybreak"] },
+        "gpt-6-astra": { "modes": ["fast", "daybreak"] },
+        "gpt-6-sol": { "modes": ["fast", "daybreak"] },
+        "gpt-6-luna": { "modes": ["fast", "daybreak"] },
+        "gpt-6.1-sol": { "modes": ["fast", "daybreak"] },
+        "gpt-6.2-astra": { "modes": ["fast", "daybreak"] },
+        "gpt-6.2-sol": { "modes": ["fast", "daybreak"] }
+      }
+    },
+    "openai-codex": {
+      "modelOverrides": {
+        "gpt-5.6-sol": {
+          "modes": ["fast", "daybreak"],
+          "compat": { "supportsToolSearch": true, "supportsAdditionalTools": true }
+        },
+        "gpt-5.6-terra": {
+          "compat": { "supportsToolSearch": true, "supportsAdditionalTools": true }
+        },
+        "gpt-5.6-luna": {
+          "compat": { "supportsToolSearch": true, "supportsAdditionalTools": true }
+        },
+        "gpt-6-astra": {
+          "modes": ["fast", "daybreak"],
+          "compat": { "supportsToolSearch": true, "supportsAdditionalTools": true }
+        },
+        "gpt-6-sol": {
+          "modes": ["fast", "daybreak"],
+          "compat": { "supportsToolSearch": true, "supportsAdditionalTools": true }
+        },
+        "gpt-6-luna": {
+          "modes": ["fast", "daybreak"],
+          "compat": { "supportsToolSearch": true, "supportsAdditionalTools": true }
+        },
+        "gpt-6.1-sol": {
+          "modes": ["fast", "daybreak"],
+          "compat": { "supportsToolSearch": true, "supportsAdditionalTools": true }
+        },
+        "gpt-6.2-astra": {
+          "modes": ["fast", "daybreak"],
+          "compat": { "supportsToolSearch": true, "supportsAdditionalTools": true }
+        },
+        "gpt-6.2-sol": {
+          "modes": ["fast", "daybreak"],
+          "compat": { "supportsToolSearch": true, "supportsAdditionalTools": true }
+        }
+      }
+    }
+  }
+}

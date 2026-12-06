@@ -1,4 +1,3 @@
-import { AttachmentTrigger } from "@nyte-ai/ui/attachment";
 import { Button } from "@nyte-ai/ui/button";
 import { Morph } from "@nyte-ai/ui/morph";
 import { floatingSurfaceStyles } from "@nyte-ai/ui/styles/floating-surface.stylex";
@@ -120,14 +119,13 @@ export function ImageViewer(input: {
       <Tooltip>
         <TooltipTrigger
           render={
-            <AttachmentTrigger
+            <Morph.Trigger
+              id={id}
               aria-label={`Preview ${input.name}`}
-              render={
-                <Morph.Trigger id={id} xstyle={[surfaceTheme.gray, styles.trigger, focus.ring]} />
-              }
+              xstyle={[surfaceTheme.gray, styles.trigger, focus.ring]}
             >
               {input.children}
-            </AttachmentTrigger>
+            </Morph.Trigger>
           }
         />
         <TooltipContent>{input.name}</TooltipContent>

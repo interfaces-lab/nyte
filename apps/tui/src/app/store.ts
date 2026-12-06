@@ -1,7 +1,5 @@
-import { batch, createMemo, createRoot, createSignal } from "solid-js";
+import { batch, createMemo, createSignal } from "solid-js";
 import type { Accessor } from "solid-js";
-import type { Runner } from "../effects/runner.ts";
-import type { RunnerContext } from "../effects/scope.ts";
 import type { Effect } from "../model/effect.ts";
 import type { Msg } from "../model/msg.ts";
 import { reduce } from "../model/reduce.ts";
@@ -12,53 +10,21 @@ import type { State } from "../model/state.ts";
 export interface Store {
   readonly state: Accessor<State>;
   readonly screen: Accessor<ScreenModel>;
-  readonly runner: Runner;
-  readonly dispatch: (msg: Msg) => void;
-  settled(): Promise<void>;
-  dispose(): void;
+  dispatch(msg: Msg): void;
 }
 
-interface StoreOptions {
-  readonly initial: State;
-  readonly now: () => number;
-  readonly runner: (context: Pick<RunnerContext, "dispatch" | "read">) => Runner;
-  readonly report: (origin: "reducer", error: unknown) => void;
-}
-
-export function createStore(options: StoreOptions): Store {
-  let current = options.initial;
+/** The one loop: a message goes through `reduce`, the screen is derived from the state, and the effects go to `run`. */
+export function createStore(initial: State, run: (effect: Effect) => void): Store {
+  let current = initial;
+  const [state, setState] = createSignal(current);
+  const screen = createMemo(() => deriveScreen(state()));
   const queue: Msg[] = [];
-  const effects: Effect[] = [];
   let draining = false;
 
-  return createRoot((dispose) => {
-    const [state, setState] = createSignal(current);
-    let lastGood: ScreenModel | null = null;
-
-    const screen = createMemo(() => {
-      const next = state();
-
-      try {
-        lastGood = deriveScreen(next, lastGood);
-      } catch (error) {
-        if (lastGood === null) throw error;
-        queueMicrotask(() => options.report("reducer", error));
-      }
-
-      return lastGood;
-    });
-
-    const step = (msg: Msg): void => {
-      try {
-        const result = reduce(current, msg, options.now());
-        current = result.state;
-        effects.push(...result.effects);
-      } catch (error) {
-        if (msg.kind !== "failure") options.report("reducer", error);
-      }
-    };
-
-    const dispatch = (msg: Msg): void => {
+  return {
+    state,
+    screen,
+    dispatch(msg) {
       queue.push(msg);
 
       if (draining) return;
@@ -66,29 +32,23 @@ export function createStore(options: StoreOptions): Store {
 
       try {
         while (queue.length > 0) {
+          const effects: Effect[] = [];
+
           batch(() => {
-            for (let next = queue.shift(); next !== undefined; next = queue.shift()) step(next);
+            for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+              const step = reduce(current, next);
+              current = step.state;
+              effects.push(...step.effects);
+            }
+
             setState(() => current);
           });
 
-          for (const effect of effects.splice(0)) runner.run(effect);
+          for (const effect of effects) run(effect);
         }
-
-        runner.changed();
       } finally {
         draining = false;
       }
-    };
-
-    const runner = options.runner({ dispatch, read: () => current });
-
-    return {
-      state,
-      screen,
-      runner,
-      dispatch,
-      settled: () => runner.settled(),
-      dispose,
-    };
-  });
+    },
+  };
 }

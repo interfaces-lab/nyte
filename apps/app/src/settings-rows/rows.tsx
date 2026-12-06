@@ -1,5 +1,6 @@
 import { Input } from "@nyte-ai/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@nyte-ai/ui/select";
+import type { PickerTriggerProps } from "@nyte-ai/ui/button";
 import { Slider } from "@nyte-ai/ui/slider";
 import { SwitchField } from "@nyte-ai/ui/switch";
 import type { SwitchFieldProps } from "@nyte-ai/ui/switch";
@@ -20,7 +21,7 @@ import { available } from "../settings-sections/capability.ts";
 import type { Capability } from "../settings-sections/capability.ts";
 import { settingsStyles } from "./settings.stylex.ts";
 
-const ROW_MARK = { "data-settings-row": "" } as const;
+export const ROW_MARK = { "data-settings-row": "" } as const;
 
 export function SettingsSection({
   title,
@@ -129,7 +130,7 @@ interface Bound<T> extends Copy {
 }
 
 function hidden<T>(input: Bound<T>): boolean {
-  return !input.setting.available() || !available(input.needs ?? []);
+  return !available(input.needs ?? []);
 }
 
 export function SwitchRow(input: Bound<boolean>): ReactElement | null {
@@ -153,6 +154,48 @@ interface Option<T extends string> {
   readonly label: string;
 }
 
+export function OptionSelect<T extends string>({
+  label,
+  options,
+  value,
+  disabled,
+  placeholder,
+  width,
+  xstyle,
+  onValueChange,
+}: {
+  readonly label: string;
+  readonly options: readonly Option<T>[];
+  readonly value: NoInfer<T> | null;
+  readonly disabled?: boolean;
+  readonly placeholder?: string;
+  readonly width?: PickerTriggerProps["width"];
+  readonly xstyle?: PickerTriggerProps["xstyle"];
+  readonly onValueChange: (value: T) => void;
+}): ReactElement {
+  return (
+    <Select
+      items={options}
+      value={value}
+      disabled={disabled}
+      onValueChange={(next) => {
+        if (next !== null) onValueChange(next);
+      }}
+    >
+      <SelectTrigger aria-label={label} width={width} xstyle={xstyle}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((option) => (
+          <SelectItem key={option.value} value={option.value} label={option.label}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 export function SelectRow<T extends string>(
   input: Bound<T> & {
     readonly options: readonly [Option<NoInfer<T>>, ...Option<NoInfer<T>>[]];
@@ -169,29 +212,15 @@ export function SelectRow<T extends string>(
       description={input.description}
       controlWidth={input.controlWidth}
     >
-      <Select
-        items={input.options}
+      <OptionSelect
+        label={input.title}
+        options={input.options}
         value={value ?? null}
         disabled={value === undefined}
-        onValueChange={(next) => {
-          if (next !== null) input.setting.set(next);
-        }}
-      >
-        <SelectTrigger
-          xstyle={settingsStyles.valueField}
-          aria-label={input.title}
-          width={input.controlWidth === "wide" ? "wide" : undefined}
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {input.options.map((option) => (
-            <SelectItem key={option.value} value={option.value} label={option.label}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        width={input.controlWidth}
+        xstyle={settingsStyles.valueField}
+        onValueChange={(next) => input.setting.set(next)}
+      />
     </SettingsRow>
   );
 }

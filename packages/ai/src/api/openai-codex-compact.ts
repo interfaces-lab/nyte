@@ -163,7 +163,7 @@ function addUsage(total: Usage | undefined, next: Usage): Usage {
 
 function terminalUsage(
   terminal: Record<string, unknown> | undefined,
-  model: Model<"openai-codex-responses">,
+  model: Model<"openai-responses">,
   options: OpenAICodexResponsesOptions | undefined,
 ): Usage | undefined {
   const tokens = terminal?.usage;
@@ -223,7 +223,7 @@ function readOutputItem(item: unknown, output: CodexCompactionOutput): CodexComp
 }
 
 export async function compactOpenAICodexContext(
-  model: Model<"openai-codex-responses">,
+  model: Model<"openai-responses">,
   context: Context,
   requested?: OpenAICodexResponsesOptions,
 ): Promise<OpenAICodexCompactResult> {

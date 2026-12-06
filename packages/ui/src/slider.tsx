@@ -4,6 +4,7 @@ import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 
 import { mergeStyleProps } from "./style.ts";
+import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { intent } from "./surface-theme.ts";
@@ -70,91 +71,17 @@ const styles = create({
   rangeThumb: { pointerEvents: "none" },
 });
 
-export type SliderRootProps<Value extends number | readonly number[]> = StyledProps<
-  SliderPrimitive.Root.Props<Value>
->;
-
 function SliderRoot<Value extends number | readonly number[]>({
   xstyle,
   className,
   style,
   ...rest
-}: SliderRootProps<Value>): ReactElement {
+}: StyledProps<SliderPrimitive.Root.Props<Value>>): ReactElement {
   return (
     <SliderPrimitive.Root<Value>
       thumbAlignment="edge"
       {...rest}
       {...mergeStyleProps(props(xstyle), className, style)}
-    />
-  );
-}
-
-function SliderLabel({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<SliderPrimitive.Label.Props, Restyle<"Slider.Label">>): ReactElement {
-  return (
-    <SliderPrimitive.Label
-      {...rest}
-      {...mergeStyleProps(props(text.base, styles.label, xstyle), className, style)}
-    />
-  );
-}
-
-function SliderValue({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<SliderPrimitive.Value.Props, Restyle<"Slider.Value">>): ReactElement {
-  return (
-    <SliderPrimitive.Value
-      {...rest}
-      {...mergeStyleProps(props(styles.value, xstyle), className, style)}
-    />
-  );
-}
-
-function SliderControl({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<SliderPrimitive.Control.Props, Restyle<"Slider.Control">>): ReactElement {
-  return (
-    <SliderPrimitive.Control
-      {...rest}
-      {...mergeStyleProps(props(styles.control, xstyle), className, style)}
-    />
-  );
-}
-
-function SliderTrack({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<SliderPrimitive.Track.Props, Restyle<"Slider.Track">>): ReactElement {
-  return (
-    <SliderPrimitive.Track
-      {...rest}
-      {...mergeStyleProps(props(styles.track, xstyle), className, style)}
-    />
-  );
-}
-
-function SliderIndicator({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<SliderPrimitive.Indicator.Props, Restyle<"Slider.Indicator">>): ReactElement {
-  return (
-    <SliderPrimitive.Indicator
-      {...rest}
-      {...mergeStyleProps(props(intent.primary, styles.indicator, xstyle), className, style)}
     />
   );
 }
@@ -181,10 +108,13 @@ function SliderThumb({
 
 export const Slider = {
   Root: SliderRoot,
-  Label: SliderLabel,
-  Value: SliderValue,
-  Control: SliderControl,
-  Track: SliderTrack,
-  Indicator: SliderIndicator,
+  Label: styled("Slider.Label", SliderPrimitive.Label, [text.base, styles.label]),
+  Value: styled("Slider.Value", SliderPrimitive.Value, styles.value),
+  Control: styled("Slider.Control", SliderPrimitive.Control, styles.control),
+  Track: styled("Slider.Track", SliderPrimitive.Track, styles.track),
+  Indicator: styled("Slider.Indicator", SliderPrimitive.Indicator, [
+    intent.primary,
+    styles.indicator,
+  ]),
   Thumb: SliderThumb,
 };

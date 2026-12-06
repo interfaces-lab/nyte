@@ -14,7 +14,7 @@ import { mergeSessionRows } from "../src/data/session-rows.ts";
 import type { RowSources } from "../src/data/session-rows.ts";
 import type { TurnMessages } from "../src/chats/turns.ts";
 
-export const USAGE = {
+const USAGE = {
   input: 1,
   output: 1,
   cacheRead: 0,
@@ -24,7 +24,7 @@ export const USAGE = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-export const COMPLETED: Execution = {
+const COMPLETED: Execution = {
   kind: "idle",
   lastRun: { id: asId<"run">("run"), end: { kind: "completed", usage: USAGE }, endedAt: 2 },
 };

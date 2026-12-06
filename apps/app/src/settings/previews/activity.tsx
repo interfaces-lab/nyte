@@ -1,17 +1,13 @@
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { appearance, role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
 import { use } from "react";
 import type { ReactElement } from "react";
 import { AppIcon } from "../../components/app-icon.ts";
-import { WorkspaceRow } from "../../chat-list/lists.tsx";
-import { ChatCardGroup } from "../../components/chat-card.tsx";
-import { SessionRowView } from "../../chat-list/rows.tsx";
-import { chatListStyles } from "../../chat-list/chat-list.stylex.ts";
 import { sidebar } from "../../theme/schema.stylex.ts";
-import { PREVIEW_PATH, previewChat } from "./fixtures.ts";
+import { PreviewWorkspace } from "./fixtures.tsx";
 
 const ASKING = "Fix flaky login test";
 
@@ -29,52 +25,20 @@ export function ActivityPreview({
   return (
     <div {...props(styles.scene)}>
       <div {...props(styles.sidebar)}>
-        <WorkspaceRow
-          name="nyte"
-          path={PREVIEW_PATH}
-          available
-          active
-          expanded
-          onExpandedChange={() => undefined}
-          onNewChat={undefined}
-          onArchiveAll={undefined}
-          onRemove={() => undefined}
-        >
-          <ChatCardGroup placement="row">
-            <div {...props(chatListStyles.section)}>
-              <SessionRowView
-                session={previewChat("asking", ASKING, 60_000)}
-                selected={false}
-                draggable={false}
-                unreachable={false}
-                showUpdated
-                mark="waiting"
-                unread={false}
-                ask={undefined}
-              />
-              <SessionRowView
-                session={previewChat("notes", "Update release notes", 3 * 3_600_000)}
-                selected={false}
-                draggable={false}
-                unreachable={false}
-                showUpdated
-                mark="done"
-                unread={false}
-                ask={undefined}
-              />
-            </div>
-          </ChatCardGroup>
-        </WorkspaceRow>
+        <PreviewWorkspace
+          chats={[
+            { id: "asking", name: ASKING, age: 60_000, mark: "waiting" },
+            { id: "notes", name: "Update release notes", age: 3 * 3_600_000, mark: "done" },
+          ]}
+        />
       </div>
       <div {...props(styles.desktop)}>
         {notification && (
           <div {...props(styles.banner)}>
             {icon !== undefined && <img src={icon} alt="" {...props(styles.bannerIcon)} />}
             <span {...props(styles.bannerCopy)}>
-              <span {...props(text.baseCompact, styles.bannerLine, styles.bannerTitle)}>
-                {ASKING}
-              </span>
-              <span {...props(text.baseCompact, styles.bannerLine)}>Needs your answer</span>
+              <span {...props(text.baseCompact, truncate, styles.bannerTitle)}>{ASKING}</span>
+              <span {...props(text.baseCompact, truncate)}>Needs your answer</span>
             </span>
             <span {...props(text.sm, styles.bannerTime)}>now</span>
           </div>
@@ -92,8 +56,6 @@ export function ActivityPreview({
     </div>
   );
 }
-
-const SYSTEM_FONT = "system-ui";
 
 const styles = create({
   scene: {
@@ -120,7 +82,7 @@ const styles = create({
     flex: 1,
     minWidth: 0,
     padding: space.s3,
-    fontFamily: SYSTEM_FONT,
+    fontFamily: "system-ui",
   },
   banner: {
     position: "absolute",
@@ -143,7 +105,6 @@ const styles = create({
   },
   bannerIcon: { width: 40, height: 40, flexShrink: 0 },
   bannerCopy: { display: "flex", flexDirection: "column", flex: 1, minWidth: 0 },
-  bannerLine: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   bannerTitle: { fontWeight: type.weightSemibold },
   bannerTime: { alignSelf: "flex-start", flexShrink: 0, color: role.contentSecondary },
   dock: {

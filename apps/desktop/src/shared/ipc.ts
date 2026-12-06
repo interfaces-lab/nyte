@@ -1,6 +1,6 @@
 import type { HostBridge, NyteBridge } from "@nyte-ai/app/contract/bridge.ts";
 import type { DesktopWindow } from "@nyte-ai/app/contract/desktop-window.ts";
-import type { IpcFailure } from "@nyte-ai/app/contract/errors.ts";
+import type { IpcResult } from "@nyte-ai/app/contract/errors.ts";
 
 export const CALL_CHANNEL = "nyte:call";
 
@@ -86,7 +86,6 @@ const HOST_PROCESS_PATHS = [
   "host.restore",
   "host.openWorkspace",
   "host.registerWorkspace",
-  "host.trustWorkspace",
   "host.server.state",
   "host.server.connect",
   "host.server.disconnect",
@@ -134,7 +133,6 @@ export interface DesktopBridge {
         | "restore"
         | "pickWorkspace"
         | "pickFolder"
-        | "trustWorkspace"
         | "updates"
         | "hostProcess"
         | "bundledCli"
@@ -174,9 +172,7 @@ type CallRequestFor<P extends CallPath> = P extends CallPath
 
 export type CallRequest = { readonly [P in CallPath]: CallRequestFor<P> }[CallPath];
 
-export type CallReplyFor<P extends CallPath> =
-  | { readonly path: P; readonly ok: true; readonly value: CallOutput<P> }
-  | { readonly ok: false; readonly error: IpcFailure };
+export type CallReplyFor<P extends CallPath> = IpcResult<CallOutput<P>>;
 
 export type CallHandler<P extends CallPath> = (
   window: number,

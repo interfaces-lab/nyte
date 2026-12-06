@@ -53,8 +53,6 @@ const MEASURES = [
   { value: "tokens", label: "Tokens" },
 ] as const satisfies readonly { readonly value: UsageMeasure; readonly label: string }[];
 
-const CHARTED_MODELS = 5;
-
 const layout = create({
   overview: { display: "flex", flexWrap: "wrap", gap: settings.cardGap },
   slot: { display: "flex", flexDirection: "column", flex: "1 1 12rem", minWidth: 0 },
@@ -118,7 +116,6 @@ export function UsageSettings(): ReactElement {
             grain,
             measure,
             prices,
-            charted: CHARTED_MODELS,
           }),
     [read, grain, measure, prices],
   );

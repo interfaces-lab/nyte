@@ -10,7 +10,6 @@ import { useLayoutEffect, useRef } from "react";
 import type { ReactElement } from "react";
 // oxlint-disable-next-line no-restricted-imports -- the compiler merges the patch parse into the theme/layout scope; keep it keyed on diff.patch alone
 import { useMemo } from "react";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import {
   PIERRE_HIGHLIGHTER_OPTIONS,
   PIERRE_TOKEN_CSS,
@@ -22,9 +21,6 @@ import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { patchDigest } from "./changes-viewed.ts";
 import { diffStyles } from "./diff.stylex.ts";
 import type { DiffFilesLoader } from "./diff-expansion.ts";
-import { ChangeStats } from "../components/change-stats.tsx";
-
-type DiffViewVariant = "inline" | "card" | "workbench" | "stack";
 
 export const DIFF_SEPARATOR_HEIGHT = `calc(${control.heightMd} + 16px)`;
 
@@ -264,6 +260,8 @@ export function adaptDiffExpanders(node: HTMLElement): void {
   }
 }
 
+export const EXPANSION_LINE_COUNT = 20;
+
 function onPostRender(...[node, , phase]: [HTMLElement, unknown, PostRenderPhase]): void {
   if (phase === "unmount") {
     node.shadowRoot?.querySelector("pre")?.remove();
@@ -281,9 +279,10 @@ const PATCH_OPTIONS = {
   disableFileHeader: true,
   lineDiffType: "word",
   unsafeCSS: SHADOW_CSS,
+  diffStyle: "unified",
+  overflow: "scroll",
+  expansionLineCount: EXPANSION_LINE_COUNT,
 } satisfies FileDiffOptions<undefined, undefined>;
-
-export const EXPANSION_LINE_COUNT = 20;
 
 const rawStyles = create({
   raw: {
@@ -310,47 +309,23 @@ function renderablePatch(patch: string): RenderablePatch {
   }
 }
 
-interface DiffFacts {
-  readonly patch: string;
-  readonly added: number;
-  readonly removed: number;
-}
-
 export function DiffView({
-  path,
-  label,
   diff,
   variant,
-  layout = "unified",
-  wordWrap,
-  expandContext = true,
   loadDiffFiles,
 }: {
-  readonly path: string;
-  readonly label?: string;
-  readonly diff: DiffFacts;
-  readonly variant: DiffViewVariant;
-  readonly layout?: "unified" | "split";
-  readonly wordWrap?: boolean;
-  readonly expandContext?: boolean;
+  readonly diff: { readonly patch: string };
+  readonly variant: "inline" | "card";
   readonly loadDiffFiles?: DiffFilesLoader;
 }): ReactElement {
-  const headed = variant === "workbench";
-  const stacked = variant === "stack";
   const shown = useAppearance();
-  const theme = shown.theme;
   const root = useRef<HTMLDivElement>(null);
   const renderable = useMemo(() => renderablePatch(diff.patch), [diff.patch]);
-  const wrapped = wordWrap ?? stacked;
-  const expansion = expandContext ? loadDiffFiles : undefined;
 
   const options = {
     ...PATCH_OPTIONS,
-    diffStyle: layout,
-    overflow: wrapped ? "wrap" : "scroll",
-    themeType: theme,
-    loadDiffFiles: expansion,
-    expansionLineCount: EXPANSION_LINE_COUNT,
+    themeType: shown.theme,
+    loadDiffFiles,
   } satisfies FileDiffOptions<undefined, undefined>;
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- gives the diffs their change colours once per appearance on the root they inherit from, instead of on every render
@@ -361,46 +336,16 @@ export function DiffView({
   return (
     <div
       ref={root}
-      {...props(
-        stacked ? diffStyles.stack : diffStyles.surface,
-        stacked
-          ? undefined
-          : headed
-            ? diffStyles.workbench
-            : variant === "card"
-              ? diffStyles.card
-              : diffStyles.inline,
-      )}
+      {...props(diffStyles.surface, variant === "card" ? diffStyles.card : diffStyles.inline)}
     >
-      {headed && (
-        <div {...props(diffStyles.header)}>
-          <Tooltip>
-            <TooltipTrigger render={<span {...props(diffStyles.path)}>{label ?? path}</span>} />
-            <TooltipContent>{path}</TooltipContent>
-          </Tooltip>
-          <span {...props(diffStyles.stats)}>
-            <ChangeStats added={diff.added} removed={diff.removed} />
-          </span>
-        </div>
-      )}
-      <div
-        {...(!stacked ? { "data-nyte-scrollport": "balanced" } : {})}
-        {...props(
-          diffStyles.body,
-          stacked
-            ? diffStyles.bodyStack
-            : headed
-              ? diffStyles.bodyWorkbench
-              : diffStyles.bodyInline,
-        )}
-      >
+      <div data-nyte-scrollport="balanced" {...props(diffStyles.body)}>
         {renderable.kind === "raw" ? (
           <pre {...props(text.code, rawStyles.raw)}>{renderable.text}</pre>
         ) : (
           <PierreWorkerProvider>
             {renderable.files.map((fileDiff, index) => (
               <FileDiff
-                key={`${String(index)}:${fileDiff.name ?? path}`}
+                key={`${String(index)}:${fileDiff.name}`}
                 fileDiff={fileDiff}
                 options={options}
                 className={props(diffStyles.patch).className}

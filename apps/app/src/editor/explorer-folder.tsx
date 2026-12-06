@@ -1,4 +1,5 @@
 import { button, glyph, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useSyncExternalStore } from "react";
@@ -62,7 +63,7 @@ export function ExplorerFolderMenu({
         <MenuTrigger
           render={
             <Button size="sm">
-              <span {...props(styles.name)}>{folderLabel(browsed, home)}</span>
+              <span {...props(truncate, styles.name)}>{folderLabel(browsed, home)}</span>
               <span {...props(styles.chevron)}>
                 <Icon name="chevron-down" size="2xs" />
               </span>
@@ -242,9 +243,6 @@ const styles = create({
   },
   name: {
     maxWidth: `calc(100cqi - 2 * ${button.paddingInlineSm} - ${button.gapSm} - ${glyph["2xs"]})`,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   chevron: { display: "inline-flex", flexShrink: 0 },
   menu: { maxWidth: "min(320px, var(--available-width))" },

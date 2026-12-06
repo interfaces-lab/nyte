@@ -89,10 +89,6 @@ interface TerminalSnapshot {
 
 const KEPT_OUTPUT = 64 * 1024;
 
-const SAVE_DELAY_MS = 2000;
-
-const SAVED_PREFIX = "nyte.terminal.";
-
 const savedShell = Type.Object({
   workspace: idSchema<"workspace">(),
   key: Type.Union([idSchema<"job-key">(), Type.Null()]),
@@ -162,12 +158,6 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export function useTerminal(id: WorkbenchTabId): TerminalTab | undefined {
-  const current = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-
-  return current.tabs.get(id);
-}
-
 export function useTerminalRuntime(): ReadonlyMap<WorkbenchTabId, TerminalTab> {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot).tabs;
 }
@@ -233,7 +223,30 @@ function print(id: WorkbenchTabId, data: Uint8Array, text: string): void {
 function shellTab(id: WorkbenchTabId): ShellTerminalTab | undefined {
   const tab = getTerminal(id);
 
-  return tab !== undefined && tab.kind === "shell" ? tab : undefined;
+  return tab?.kind === "shell" ? tab : undefined;
+}
+
+function newShellTab(
+  id: WorkbenchTabId,
+  workspacePath: string | null,
+  state: ShellTerminalState,
+): ShellTerminalTab {
+  return { id, title: "Terminal", cwd: workspacePath ?? "", program: [], kind: "shell", state };
+}
+
+function newFeed(
+  job: Job,
+  workspace: WorkspaceId,
+  source: Parameters<typeof createTerminalReader>[0],
+): Feed {
+  return {
+    job,
+    workspace,
+    printed: [],
+    reader: createTerminalReader(source),
+    printedHead: 0,
+    length: 0,
+  };
 }
 
 async function follow(id: WorkbenchTabId, feed: Feed): Promise<void> {
@@ -332,7 +345,7 @@ function postNotices(id: WorkbenchTabId, notices: readonly OscNotice[]): void {
 }
 
 function savedOutput(id: WorkbenchTabId) {
-  return persisted(SAVED_PREFIX + id, savedShell, null);
+  return persisted(`nyte.terminal.${id}`, savedShell, null);
 }
 
 function save(id: WorkbenchTabId): void {
@@ -352,7 +365,7 @@ function scheduleSave(id: WorkbenchTabId): void {
   if (saving.has(id)) return;
   saving.set(
     id,
-    setTimeout(() => save(id), SAVE_DELAY_MS),
+    setTimeout(() => save(id), 2000),
   );
 }
 
@@ -385,14 +398,7 @@ async function reattach(
     .catch(() => null);
 
   return recovered !== null && "id" in recovered
-    ? {
-        job: recovered,
-        workspace: saved.workspace,
-        printed: [],
-        reader: createTerminalReader({ kind: "shell", history }),
-        printedHead: 0,
-        length: 0,
-      }
+    ? newFeed(recovered, saved.workspace, { kind: "shell", history })
     : null;
 }
 
@@ -403,14 +409,7 @@ async function spawnShell(connection: Connection, workspacePath: string | null):
     .workspace(workspace)
     .jobs.start({ pty: { columns: 80, rows: 24 }, title: "Terminal" });
 
-  return {
-    job,
-    workspace,
-    printed: [],
-    reader: createTerminalReader({ kind: "shell", history: "" }),
-    printedHead: 0,
-    length: 0,
-  };
+  return newFeed(job, workspace, { kind: "shell", history: "" });
 }
 
 async function findShellWorkspace(
@@ -436,9 +435,7 @@ async function findShellWorkspace(
 }
 
 function writeFailed(id: WorkbenchTabId, cause: unknown): void {
-  const current = getTerminal(id);
-
-  if (current === undefined || current.kind !== "shell" || current.state.kind !== "running") return;
+  if (shellTab(id)?.state.kind !== "running") return;
   toast.add({
     type: "error",
     title: "Couldn't write to terminal",
@@ -453,16 +450,7 @@ function startShell(
   restore: { readonly workspace: WorkspaceId; readonly key: JobKey } | null,
   printed: string,
 ): Promise<void> {
-  publish(
-    new Map(snapshot.tabs).set(id, {
-      id,
-      title: "Terminal",
-      cwd: workspacePath ?? "",
-      program: [],
-      kind: "shell",
-      state: { kind: "starting" },
-    }),
-  );
+  publish(new Map(snapshot.tabs).set(id, newShellTab(id, workspacePath, { kind: "starting" })));
 
   const pending = (async () => {
     const connection = await connected();
@@ -494,7 +482,7 @@ function startShell(
       flushing.set(
         id,
         feed.job
-          .write(joinBytes(ahead))
+          .write(Uint8Array.from(ahead.flatMap((chunk) => [...chunk])))
           .catch((cause: unknown) => writeFailed(id, cause))
           .finally(() => flushing.delete(id)),
       );
@@ -545,16 +533,7 @@ export function reattachShells(
         return;
       }
 
-      publish(
-        new Map(snapshot.tabs).set(id, {
-          id,
-          title: "Terminal",
-          cwd: workspacePath ?? "",
-          program: [],
-          kind: "shell",
-          state: { kind: "running" },
-        }),
-      );
+      publish(new Map(snapshot.tabs).set(id, newShellTab(id, workspacePath, { kind: "running" })));
       feeds.set(id, feed);
       void follow(id, feed);
     })()
@@ -618,11 +597,10 @@ function followJob(tab: JobTerminalTab): void {
       if (creating.get(id) !== pending) return;
 
       const feed: Feed = {
-        job: connection.workspace(tab.workspace).job(tab.jobId),
-        workspace: tab.workspace,
-        printed: previous === undefined ? [] : previous.printed.slice(previous.printedHead),
-        reader: createTerminalReader({ kind: "job" }),
-        printedHead: 0,
+        ...newFeed(connection.workspace(tab.workspace).job(tab.jobId), tab.workspace, {
+          kind: "job",
+        }),
+        printed: previous?.printed.slice(previous.printedHead) ?? [],
         length: previous?.length ?? 0,
       };
 
@@ -697,9 +675,7 @@ export const terminalActions = {
     readonly workspace: WorkspaceId;
     readonly job: JobView;
   }): void {
-    const existing = snapshot.tabs.get(id);
-
-    if (existing !== undefined && existing.kind === "job") {
+    if (snapshot.tabs.get(id)?.kind === "job") {
       syncJobs(workspace, [job]);
 
       return;
@@ -738,7 +714,7 @@ export const terminalActions = {
       return Promise.resolve();
     }
 
-    if (tab === undefined || tab.kind !== "shell" || tab.state.kind !== "running" || !feed) {
+    if (tab?.kind !== "shell" || tab.state.kind !== "running" || feed === undefined) {
       return Promise.resolve();
     }
 
@@ -753,9 +729,7 @@ export const terminalActions = {
     await feeds.get(id)?.job.resize({ columns, rows });
   },
   async idle(id: WorkbenchTabId): Promise<boolean> {
-    const feed = feeds.get(id);
-
-    return feed === undefined ? true : feed.job.idle();
+    return (await feeds.get(id)?.job.idle()) ?? true;
   },
   title(id: WorkbenchTabId, title: string): void {
     const clean = Array.from(title)
@@ -766,7 +740,7 @@ export const terminalActions = {
 
     const tab = getTerminal(id);
 
-    if (tab === undefined || tab.kind === "job" || clean === "" || tab.title === clean) return;
+    if (tab?.kind !== "shell" || clean === "" || tab.title === clean) return;
     update(id, (current) => (current.kind === "job" ? current : { ...current, title: clean }));
   },
   fail(id: WorkbenchTabId, message: string): void {
@@ -835,12 +809,9 @@ export const terminalActions = {
     return startShell(id, workspacePath, null, "");
   },
   async close(id: WorkbenchTabId): Promise<void> {
-    const tab = getTerminal(id);
-
-    if (tab !== undefined && tab.kind === "shell") {
+    if (getTerminal(id)?.kind === "shell") {
       await creating.get(id);
-      const feed = feeds.get(id);
-      await feed?.job.stop();
+      await feeds.get(id)?.job.stop();
     }
 
     const feed = feeds.get(id);
@@ -848,14 +819,3 @@ export const terminalActions = {
     await feed?.job.close();
   },
 };
-
-function joinBytes(chunks: readonly Uint8Array[]): Uint8Array {
-  const joined = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0));
-  chunks.reduce((at, chunk) => {
-    joined.set(chunk, at);
-
-    return at + chunk.length;
-  }, 0);
-
-  return joined;
-}

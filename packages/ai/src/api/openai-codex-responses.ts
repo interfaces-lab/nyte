@@ -1,4 +1,4 @@
-import { codexHeaderLimits } from "../providers/openai-codex-limits.ts";
+import { codexHeaderLimits } from "../limits/chatgpt.ts";
 import type {
   AssistantMessage,
   Model,
@@ -39,7 +39,7 @@ import { processResponsesStream, withPriorityTier } from "./openai-responses-str
 import { buildBaseOptions, simpleReasoningEffort } from "./simple-options.ts";
 
 async function openCodexSse(
-  model: Model<"openai-codex-responses">,
+  model: Model<"openai-responses">,
   headers: Headers,
   body: string | Uint8Array<ArrayBuffer>,
   timeoutMs: number | undefined,
@@ -135,8 +135,8 @@ async function streamOverSse(
   );
 }
 
-export const stream: StreamFunction<"openai-codex-responses", OpenAICodexResponsesOptions> = (
-  model: Model<"openai-codex-responses">,
+export const stream: StreamFunction<"openai-responses", OpenAICodexResponsesOptions> = (
+  model: Model<"openai-responses">,
   context: TranscriptContext,
   requested?: OpenAICodexResponsesOptions,
 ): AssistantMessageEventStream => {
@@ -199,8 +199,8 @@ export const stream: StreamFunction<"openai-codex-responses", OpenAICodexRespons
   });
 };
 
-export const streamSimple: StreamFunction<"openai-codex-responses", SimpleStreamOptions> = (
-  model: Model<"openai-codex-responses">,
+export const streamSimple: StreamFunction<"openai-responses", SimpleStreamOptions> = (
+  model: Model<"openai-responses">,
   context: TranscriptContext,
   options?: SimpleStreamOptions,
 ): AssistantMessageEventStream => {

@@ -38,7 +38,18 @@ import { shellActions } from "../tabs/shell-state.ts";
 import { hideFromPanes } from "../tabs/window-panes.tsx";
 import { TaskMark } from "../components/task-mark.tsx";
 
-const WARM_DELAY_MS = 50;
+const CONFIRMATIONS = {
+  delete: {
+    title: "Delete Chat",
+    confirmLabel: "Delete Chat",
+    description: "The chat disappears now. Undo from the notification before it closes.",
+  },
+  archive: {
+    title: "Archive Working Chat",
+    confirmLabel: "Archive Chat",
+    description: "It keeps working in the archive. Restore it from the Archived filter.",
+  },
+} as const;
 
 function TimeAgo({ timestamp }: { readonly timestamp: number }): string {
   return formatTimeAgo(timestamp, useNowMinute());
@@ -57,7 +68,6 @@ export function DraftRow({
   readonly draft: ChatDraft;
   readonly selected: boolean;
 }): ReactElement {
-  const onOpen = (): void => windowTabs.showDraft(draft.id);
   const onDelete = () => windowTabs.removeDraft(draft.id);
   const preview = draftPreviewText(useDebouncedValue(draft.composer.draft, 100));
   const starting = draft.status.kind === "starting";
@@ -77,7 +87,7 @@ export function DraftRow({
       <Row.Primary
         title={starting ? preview : `Draft: ${preview}`}
         aria-current={selected ? "page" : undefined}
-        onClick={onOpen}
+        onClick={() => windowTabs.showDraft(draft.id)}
       >
         <Row.Leading xstyle={styles.rowIcon}>
           {starting ? (
@@ -181,27 +191,16 @@ export function SessionRowView({
   readonly ask: string | undefined;
 }): ReactElement {
   const onOpen = (intent: OpenIntent): void => showSession(session.id, intent);
-  const onOpenBeside = (): void => showSession(session.id, "beside");
-
-  const onRename = (name: string): void =>
-    void sessionActions.rename({ sessionId: session.id, name });
-
   const onPin = (): void => sessionActions.pin({ sessionId: session.id, pinned: !session.pinned });
   const title = sessionTitle(session);
 
   const [draftName, setDraftName] = useState<string | undefined>();
-  const [confirming, setConfirming] = useState<"archive" | "delete">();
+  const [confirming, setConfirming] = useState<keyof typeof CONFIRMATIONS>();
   const returnFocus = useRef<HTMLButtonElement>(null);
 
   const onArchive = (): void => {
     if (!session.archived && sessionIsRunning(session, chatDirectory())) setConfirming("archive");
     else sessionActions.archive([session.id], !session.archived);
-  };
-
-  const onDelete = (): void => setConfirming("delete");
-
-  const closeOnDismiss = (open: boolean): void => {
-    if (!open) setConfirming(undefined);
   };
 
   const warming = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -226,7 +225,7 @@ export function SessionRowView({
     const name = draftName.replaceAll(/\s+/g, " ").trim();
     setDraftName(undefined);
 
-    if (name !== "" && name !== title) onRename(name);
+    if (name !== "" && name !== title) void sessionActions.rename({ sessionId: session.id, name });
   };
 
   if (draftName !== undefined) {
@@ -268,9 +267,9 @@ export function SessionRowView({
         onPin,
         onRename: () => setDraftName(title),
         onMarkRead: () => chatWindow.markRead([session.id]),
-        onOpenBeside,
+        onOpenBeside: () => showSession(session.id, "beside"),
         onArchive,
-        onDelete,
+        onDelete: () => setConfirming("delete"),
       }}
     />
   );
@@ -308,7 +307,7 @@ export function SessionRowView({
         onDoubleClick={() => setDraftName(title)}
         onPointerEnter={() => {
           cancelWarm();
-          warming.current = setTimeout(warm, WARM_DELAY_MS);
+          warming.current = setTimeout(warm, 50);
         }}
         onPointerLeave={cancelWarm}
         onPointerDownCapture={warm}
@@ -370,31 +369,19 @@ export function SessionRowView({
         />
         <ContextMenuContent aria-label={`Options for ${title}`}>{menuItems}</ContextMenuContent>
       </ContextMenu>
-      {confirming === "delete" && (
+      {confirming !== undefined && (
         <ConfirmDialog
           open
-          title="Delete Chat"
-          confirmLabel="Delete Chat"
-          description="The chat disappears now. Undo from the notification before it closes."
           finalFocus={returnFocus}
-          onOpenChange={closeOnDismiss}
-          onConfirm={() => {
-            setConfirming(undefined);
-            sessionActions.delete(session.id, hideFromPanes);
+          {...CONFIRMATIONS[confirming]}
+          onOpenChange={(open) => {
+            if (!open) setConfirming(undefined);
           }}
-        />
-      )}
-      {confirming === "archive" && (
-        <ConfirmDialog
-          open
-          finalFocus={returnFocus}
-          title="Archive Working Chat"
-          description="It keeps working in the archive. Restore it from the Archived filter."
-          confirmLabel="Archive Chat"
-          onOpenChange={closeOnDismiss}
           onConfirm={() => {
             setConfirming(undefined);
-            sessionActions.archive([session.id], true);
+
+            if (confirming === "delete") sessionActions.delete(session.id, hideFromPanes);
+            else sessionActions.archive([session.id], true);
           }}
         />
       )}

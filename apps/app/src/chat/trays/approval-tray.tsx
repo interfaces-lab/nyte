@@ -1,28 +1,22 @@
 import { create, props } from "@stylexjs/stylex";
 import { useId } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
-import { APPROVAL_ACTIONS, approvalPrompt } from "@nyte-ai/plugin/approvals/schema";
+import { APPROVAL_ACTIONS, approvalPrompt, openApprovals } from "@nyte-ai/plugin/approvals/schema";
+import type { ApprovalDecision, OpenApproval } from "@nyte-ai/plugin/approvals/schema";
 import type { SessionId } from "@nyte-ai/sdk";
+import { useMutation } from "@tanstack/react-query";
 import { Button } from "@nyte-ai/ui/button";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { tray } from "../../theme/schema.stylex.ts";
-import { Tray, trayParts } from "./tray.tsx";
-import { useAnswerApproval, useApprovalRequest } from "./approval-state.ts";
-import type { ApprovalRequest } from "./approval-state.ts";
+import { connection } from "../../data/connection.ts";
+import { requireAnswered, useOpenAsks } from "./asks.ts";
+import type { Ask } from "./asks.ts";
+import { Tray } from "./tray.tsx";
 
 const styles = create({
-  card: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space.s2,
-    paddingBlock: space.s3,
-    paddingInline: tray.paddingInline,
-  },
   title: { margin: 0, color: role.contentPrimary, fontWeight: type.weightMedium },
-  origin: { margin: 0, color: role.contentSecondary },
   detail: {
     margin: 0,
     maxHeight: 160,
@@ -38,8 +32,6 @@ const styles = create({
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
   },
-  actions: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.s2 },
-  status: { margin: 0, color: role.contentSecondary },
 });
 
 const NEXT = new Set(["ArrowRight", "ArrowDown"]);
@@ -67,19 +59,29 @@ function takeFocus(card: HTMLDivElement | null): void {
 }
 
 function ApprovalCard({
-  request,
+  ask,
   disabled,
 }: {
-  readonly request: ApprovalRequest;
+  readonly ask: Ask<OpenApproval>;
   readonly disabled: boolean;
 }): ReactElement {
   const id = useId();
-  const answer = useAnswerApproval();
-  const prompt = approvalPrompt(request.approval);
+
+  const answer = useMutation({
+    mutationKey: ["approval", "answer"],
+    retry: false,
+    mutationFn: async (decision: ApprovalDecision) =>
+      requireAnswered(
+        await connection().session(ask.sessionId).part(ask.request.part).act(decision, {}),
+        "approval",
+      ),
+  });
+
+  const prompt = approvalPrompt(ask.request);
   const blocked = disabled || answer.isPending || answer.isSuccess;
 
   return (
-    <div
+    <Tray.Card
       onKeyDown={(event) => {
         if (event.key !== "Escape") {
           moveFocus(event);
@@ -90,7 +92,7 @@ function ApprovalCard({
         if (event.defaultPrevented || blocked) return;
         event.preventDefault();
         event.stopPropagation();
-        answer.mutate({ request, decision: "deny" });
+        answer.mutate("deny");
       }}
       role="group"
       tabIndex={-1}
@@ -98,20 +100,18 @@ function ApprovalCard({
       aria-labelledby={`${id}-title`}
       aria-describedby={prompt.detail === "" ? undefined : `${id}-detail`}
       data-part="ask/approval"
-      {...props(styles.card, focus.ringInset)}
+      xstyle={focus.ringInset}
     >
       <h2 id={`${id}-title`} {...props(text.base, styles.title)}>
         {prompt.title}
       </h2>
-      {request.origin !== undefined && (
-        <p {...props(text.sm, styles.origin)}>Asked by {request.origin}</p>
-      )}
+      {ask.origin !== undefined && <Tray.Status>Asked by {ask.origin.title}</Tray.Status>}
       {prompt.detail !== "" && (
         <pre id={`${id}-detail`} {...props(text.code, styles.detail)}>
           {prompt.detail}
         </pre>
       )}
-      <div {...props(styles.actions)}>
+      <Tray.Actions>
         {APPROVAL_ACTIONS.map(({ action, label }, index) => (
           <Button
             key={action}
@@ -119,23 +119,15 @@ function ApprovalCard({
             variant={index === 0 ? "solid" : "outline"}
             aria-keyshortcuts={action === "deny" ? "Escape" : undefined}
             disabled={blocked}
-            onClick={() => answer.mutate({ request, decision: action })}
+            onClick={() => answer.mutate(action)}
           >
             {label}
           </Button>
         ))}
-      </div>
-      {answer.isPending && (
-        <p role="status" {...props(text.sm, styles.status)}>
-          Sending your answer…
-        </p>
-      )}
-      {answer.isError && (
-        <p role="alert" {...props(text.sm, styles.status)}>
-          {answer.error.message}
-        </p>
-      )}
-    </div>
+      </Tray.Actions>
+      {answer.isPending && <Tray.Status role="status">Sending your answer…</Tray.Status>}
+      {answer.isError && <Tray.Status role="alert">{answer.error.message}</Tray.Status>}
+    </Tray.Card>
   );
 }
 
@@ -146,19 +138,13 @@ export function ApprovalTray({
   readonly sessionId: SessionId;
   readonly disabled: boolean;
 }): ReactElement {
-  const request = useApprovalRequest(sessionId);
+  const [ask] = useOpenAsks(openApprovals, sessionId);
 
   return (
-    <div {...props(trayParts.root)}>
-      <Tray open={request !== undefined} label="Approval">
-        {request !== undefined && (
-          <ApprovalCard
-            key={`${request.sessionId}:${request.approval.part}`}
-            request={request}
-            disabled={disabled}
-          />
-        )}
-      </Tray>
-    </div>
+    <Tray open={ask !== undefined} label="Approval">
+      {ask !== undefined && (
+        <ApprovalCard key={`${ask.sessionId}:${ask.request.part}`} ask={ask} disabled={disabled} />
+      )}
+    </Tray>
   );
 }

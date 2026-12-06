@@ -302,13 +302,8 @@ export function boardPages(input: {
 
     const shoot = (): void => capture(frame, guest);
 
-    if (!guest.design) {
-      shoot();
-
-      return;
-    }
-
-    void designOff(guest).then(shoot, shoot);
+    if (guest.design) void designOff(guest).then(shoot, shoot);
+    else shoot();
   };
 
   const drawStill = (frame: Frame): void => {
@@ -397,9 +392,7 @@ export function boardPages(input: {
     if (wait > 0) {
       retry ??= setTimeout(() => {
         retry = undefined;
-        host();
-        place();
-        announce();
+        refresh();
       }, wait);
 
       return;
@@ -491,21 +484,22 @@ export function boardPages(input: {
     return next;
   };
 
-  const read = (pages: readonly BoardPage[]): void => {
-    frames = match(pages);
+  const refresh = (): void => {
     host();
     place();
     announce();
+  };
+
+  const read = (pages: readonly BoardPage[]): void => {
+    frames = match(pages);
+    refresh();
   };
 
   void workspaceTrusted(input.owner).then(
     (answer) => {
       trusted = answer;
 
-      if (!answer) return;
-      host();
-      place();
-      announce();
+      if (answer) refresh();
     },
     () => undefined,
   );

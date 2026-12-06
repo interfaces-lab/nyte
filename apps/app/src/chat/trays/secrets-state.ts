@@ -1,28 +1,11 @@
-import { openSecretRequests, SAVE_SECRET_COMMAND } from "@nyte-ai/plugin/secret/schema";
+import { SAVE_SECRET_COMMAND } from "@nyte-ai/plugin/secret/schema";
 import type { OpenSecretRequest, SaveRequest, SecretDays } from "@nyte-ai/plugin/secret/schema";
-import type { SessionId } from "@nyte-ai/sdk";
 import { useMutation } from "@tanstack/react-query";
-import { useWaitingDescendants } from "../../chats/index.ts";
 import { connection } from "../../data/connection.ts";
-import { chatStore } from "../../data/chat-store.ts";
-import { useWatchSelect } from "../../data/watch-store.ts";
-import { openAsks, requireAnswered } from "./asks.ts";
+import { requireAnswered } from "./asks.ts";
+import type { Ask } from "./asks.ts";
 
-export interface SecretRequest {
-  readonly sessionId: SessionId;
-  readonly request: OpenSecretRequest;
-  readonly origin: string | undefined;
-}
-
-export function useSecretRequest(sessionId: SessionId): SecretRequest | undefined {
-  const parts = useWatchSelect(chatStore(sessionId), (state) => state.value?.parts);
-  const waiting = useWaitingDescendants(sessionId);
-  const [first] = openAsks(openSecretRequests, { sessionId, parts }, waiting);
-
-  return first === undefined
-    ? undefined
-    : { sessionId: first.sessionId, request: first.request, origin: first.origin?.title };
-}
+export type SecretRequest = Ask<OpenSecretRequest>;
 
 export function useSaveSecret() {
   return useMutation({

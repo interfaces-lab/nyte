@@ -128,9 +128,7 @@ function parseReport(payload: string): Report | undefined {
   if (values.has("id") && !ID.test(id)) return undefined;
   const state = values.get("state");
 
-  if (state === "clear") return { state, id };
-
-  if (state === "idle") return { state, id };
+  if (state === "clear" || state === "idle") return { state, id };
 
   if (state !== "working" && state !== "blocked" && state !== "done" && state !== "error") {
     return undefined;

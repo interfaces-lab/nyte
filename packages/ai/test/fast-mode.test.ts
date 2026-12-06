@@ -1,4 +1,4 @@
-import { normalizeContext } from "@nyte-ai/schema/model";
+import { normalizeContext } from "../src/utils/transcript.ts";
 import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 import { streamSimple as streamCodex } from "../src/api/openai-codex-responses.ts";
@@ -10,10 +10,10 @@ const context: Context = {
   messages: [{ role: "user", content: "hi", timestamp: 0 }],
 };
 
-const codexModel: Model<"openai-codex-responses"> = {
+const codexModel: Model<"openai-responses"> = {
   id: "gpt-test",
   name: "GPT Test",
-  api: "openai-codex-responses",
+  api: "openai-responses",
   provider: "openai-codex",
   baseUrl: "https://chatgpt.test/backend-api",
   reasoning: true,

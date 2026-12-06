@@ -13,15 +13,6 @@ export const CellFlag = {
   CLUSTER: 128,
 } as const;
 
-export const UnderlineStyle = {
-  NONE: 0,
-  SINGLE: 1,
-  DOUBLE: 2,
-  CURLY: 3,
-  DOTTED: 4,
-  DASHED: 5,
-} as const;
-
 export interface Grid {
   readonly screen: Screen;
   readonly clusters: Map<number, string>;

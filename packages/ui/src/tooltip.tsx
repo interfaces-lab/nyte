@@ -3,12 +3,11 @@ import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 
 import { Kbd } from "./kbd.tsx";
+import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
 import { layer, radius, space } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
-import { surfaceTheme } from "./surface-theme.ts";
-import type { Tint } from "./surface-theme.ts";
 import { text } from "./styles/text.stylex.ts";
 import { motion, role, shadow } from "./styles/vars.stylex.ts";
 
@@ -24,21 +23,11 @@ const styles = create({
     color: role.contentSecondary,
     whiteSpace: "pre-line",
     overflowWrap: "anywhere",
-    transformOrigin: "var(--transform-origin)",
-    opacity: { default: 1, "[data-starting-style]": 0, "[data-ending-style]": 0 },
-    scale: {
-      default: 1,
-      "[data-starting-style]": 0.98,
-      "[data-ending-style]": 0.98,
-      "@media (prefers-reduced-motion: reduce)": 1,
-    },
-    transitionProperty: "opacity, scale",
     transitionDuration: {
       default: motion.durationFast,
       "[data-instant]": "0s",
       "@media (prefers-reduced-motion: reduce)": "0s",
     },
-    transitionTimingFunction: motion.easeOutQuint,
   },
   shortcut: {
     display: "flex",
@@ -73,7 +62,6 @@ export function TooltipContent({
   align,
   sideOffset = 6,
   alignOffset,
-  tint,
   shortcut = [],
   children,
   xstyle,
@@ -85,7 +73,6 @@ export function TooltipContent({
     TooltipPrimitive.Positioner.Props,
     "anchor" | "side" | "align" | "sideOffset" | "alignOffset"
   > & {
-    readonly tint?: Tint;
     readonly shortcut?: readonly string[];
   }): ReactElement {
   return (
@@ -105,7 +92,7 @@ export function TooltipContent({
           {...mergeStyleProps(
             props(
               text.sm,
-              tint !== undefined && surfaceTheme[tint],
+              floatingSurfaceStyles.scaleMotion,
               styles.popup,
               shortcut.length > 0 && styles.shortcut,
               xstyle,

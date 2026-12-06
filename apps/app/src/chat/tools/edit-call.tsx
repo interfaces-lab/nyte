@@ -7,7 +7,7 @@ import { editPatch } from "../../chats/index.ts";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Icon } from "@nyte-ai/ui/icon";
-import { control, glyph, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, glyph, media, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useState } from "react";
@@ -20,6 +20,7 @@ import { diffView } from "../../theme/schema.stylex.ts";
 import { fileFromUrl } from "../../references/message-references.ts";
 import { useReferenceOpener } from "../../references/reference-opener.tsx";
 import { activityStyles } from "../transcript/activity.stylex.ts";
+import { toolCardStyles } from "./tool-card.tsx";
 import { ToolOutcome } from "./tool-line.tsx";
 import { basename, fileUrl, toolFacts } from "./tool-facts.ts";
 
@@ -36,7 +37,6 @@ const TRANSITION = {
 } as const;
 
 const styles = create({
-  root: { display: "flex", flexDirection: "column", minWidth: 0 },
   line: {
     display: "flex",
     alignItems: "center",
@@ -98,17 +98,6 @@ const styles = create({
     ...TRANSITION,
   },
   card: {
-    position: "relative",
-    display: "flex",
-    flexDirection: "column",
-    minWidth: 0,
-    marginBlock: space.s0_5,
-    overflow: "clip",
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: role.strokeQuaternary,
-    borderRadius: radius.control,
-    backgroundColor: role.bgBase,
     "--_expand-opacity": {
       default: 0,
       ":hover": { [media.hover]: 1 },
@@ -145,11 +134,6 @@ const styles = create({
     textOverflow: "ellipsis",
     color: role.contentSecondary,
   },
-  cardBody: {
-    borderTopWidth: 1,
-    borderTopStyle: "solid",
-    borderTopColor: role.strokeQuaternary,
-  },
   cardBodyCollapsed: {
     maxHeight: `calc(${CARD_PREVIEW_ROWS} * ${diffView.lineHeight})`,
     overflow: "clip",
@@ -176,24 +160,6 @@ const styles = create({
   expandIconOpen: { transform: "rotate(180deg)" },
 });
 
-function Stats({
-  added,
-  removed,
-  line,
-}: {
-  readonly added: number;
-  readonly removed: number;
-  readonly line: boolean;
-}): ReactElement | null {
-  if (added === 0 && removed === 0) return null;
-
-  const stats = <ChangeStats added={added} removed={removed} />;
-
-  if (!line) return stats;
-
-  return <span {...props(styles.statsLine)}>{stats}</span>;
-}
-
 export function EditCallView({
   message,
   toolClass,
@@ -205,32 +171,24 @@ export function EditCallView({
   readonly cwd: string | undefined;
   readonly density: ToolCallDensity;
 }): ReactElement {
-  const tool = toolFacts(message, message.state, toolVerbs(toolClass), "edit");
-  const status = tool.status;
-  const running = tool.running;
+  const tool = toolFacts(message, { verbs: toolVerbs(toolClass) });
+  const { status, running } = tool;
   const opener = useReferenceOpener();
   const [open, setOpen] = useState(false);
   const facts = editPatch(message);
   const path = tidyPath(toolClass.path, cwd);
   const name = basename(path);
-  const added = facts?.added ?? 0;
-  const removed = facts?.removed ?? 0;
-  const created = facts?.created === true;
-
-  const verb = status.tone === "success" && created ? "Created" : tool.verb;
+  const verb = status.tone === "success" && facts?.created === true ? "Created" : tool.verb;
 
   const file = running ? undefined : fileFromUrl(fileUrl(toolClass.path, cwd) ?? "");
   const openFile = file === undefined ? undefined : opener?.({ kind: "file", file });
 
   const diff =
-    facts === undefined || (added === 0 && removed === 0)
-      ? undefined
-      : { patch: facts.patch, added, removed };
-
-  const rows = facts?.patch.split("\n").length;
+    facts === undefined || (facts.added === 0 && facts.removed === 0) ? undefined : facts;
+  const stats = diff && <ChangeStats added={diff.added} removed={diff.removed} />;
 
   if (density === "detailed" && diff !== undefined) {
-    const expandable = (rows ?? 0) > CARD_PREVIEW_ROWS;
+    const expandable = diff.patch.split("\n").length > CARD_PREVIEW_ROWS;
 
     const header = (
       <>
@@ -238,13 +196,17 @@ export function EditCallView({
           <FileTypeIcon path={path} />
         </span>
         <span {...props(styles.headerFile)}>{name}</span>
-        <Stats added={added} removed={removed} line={false} />
+        {stats}
         <ToolOutcome status={status} />
       </>
     );
 
     return (
-      <Collapsible.Root open={open} onOpenChange={setOpen} xstyle={styles.card}>
+      <Collapsible.Root
+        open={open}
+        onOpenChange={setOpen}
+        xstyle={[toolCardStyles.card, toolCardStyles.framed, styles.card]}
+      >
         <Tooltip>
           <TooltipTrigger
             render={
@@ -268,10 +230,10 @@ export function EditCallView({
         </Tooltip>
         <div
           data-tool-body
-          {...props(styles.cardBody, expandable && !open && styles.cardBodyCollapsed)}
+          {...props(toolCardStyles.framedBody, expandable && !open && styles.cardBodyCollapsed)}
         >
           <Deferred entry="code">
-            {({ DiffView }) => <DiffView path={path} diff={diff} variant="card" />}
+            {({ DiffView }) => <DiffView diff={diff} variant="card" />}
           </Deferred>
         </div>
         {expandable && (
@@ -294,7 +256,7 @@ export function EditCallView({
       open={open}
       onOpenChange={setOpen}
       disabled={diff === undefined}
-      xstyle={styles.root}
+      xstyle={toolCardStyles.stack}
     >
       <Collapsible.Trigger
         variant="plain"
@@ -332,14 +294,14 @@ export function EditCallView({
           <TooltipContent>{path}</TooltipContent>
         </Tooltip>
         {verb === undefined && <span {...props(styles.action)}>{toolNoun(toolClass)}</span>}
-        {!running && <Stats added={added} removed={removed} line />}
+        {stats && <span {...props(styles.statsLine)}>{stats}</span>}
         <ToolOutcome status={status} />
         {diff !== undefined && <Collapsible.Chevron size="2xs" xstyle={styles.chevron} />}
       </Collapsible.Trigger>
       {diff !== undefined && (
         <Collapsible.Panel data-tool-body>
           <Deferred entry="code">
-            {({ DiffView }) => <DiffView path={path} diff={diff} variant="inline" />}
+            {({ DiffView }) => <DiffView diff={diff} variant="inline" />}
           </Deferred>
         </Collapsible.Panel>
       )}

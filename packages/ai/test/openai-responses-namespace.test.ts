@@ -1,4 +1,4 @@
-import { normalizeContext } from "@nyte-ai/schema/model";
+import { normalizeContext } from "../src/utils/transcript.ts";
 import { describe, expect, it } from "vitest";
 import { Type } from "typebox";
 import { stream } from "../src/api/openai-responses.ts";
@@ -160,12 +160,12 @@ describe("OpenAI Responses tool-call namespaces", () => {
         namespace: "dynamic_tools",
       },
     );
-    const targetModels: Model<"openai-responses" | "openai-codex-responses">[] = [
+    const targetModels: Model<"openai-responses">[] = [
       { ...model, id: "gpt-5.2", name: "GPT-5.2" },
       { ...model, provider: "azure-openai-responses" },
       {
         ...model,
-        api: "openai-codex-responses",
+        api: "openai-responses",
         provider: "openai-codex",
         id: "gpt-5.3-codex-spark",
         name: "GPT-5.3 Codex Spark",

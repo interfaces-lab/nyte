@@ -13,8 +13,6 @@ export interface TerminalLink {
 
 const WEB_URL = /https?:\/\/[^\s<>"'`]+/gu;
 
-const NOT_URL = " ";
-
 export function findLink(
   at: CellPoint,
   screen: Screen,
@@ -73,7 +71,7 @@ function lineCells(row: number, screen: Screen) {
       return {
         row: y,
         column,
-        text: screen.width[index] === 1 && text.length <= 1 ? text || " " : NOT_URL,
+        text: screen.width[index] === 1 && text.length === 1 ? text : " ",
       };
     }),
   );

@@ -109,14 +109,12 @@ export class WatchStore<T> {
   }
 
   dispose(): void {
-    this.stop?.();
-    this.stop = undefined;
+    this.halt();
     this.publish({ value: undefined, error: undefined });
   }
 
   retry = (): void => {
-    this.stop?.();
-    this.stop = undefined;
+    this.halt();
     this.publish({ value: this.state.value, error: undefined });
 
     if (this.active) this.stop = this.start();
@@ -124,8 +122,7 @@ export class WatchStore<T> {
 
   reset(carry?: (value: T) => T): void {
     const value = this.state.value;
-    this.stop?.();
-    this.stop = undefined;
+    this.halt();
     this.failures = 0;
     this.publish(
       carry === undefined || value === undefined
@@ -193,11 +190,15 @@ export class WatchStore<T> {
       listeners.delete(listener);
       queueMicrotask(() => {
         if (this.active) return;
-        this.stop?.();
-        this.stop = undefined;
+        this.halt();
         this.idle();
       });
     };
+  }
+
+  private halt(): void {
+    this.stop?.();
+    this.stop = undefined;
   }
 
   private start(): () => void {
@@ -395,7 +396,7 @@ export function useWatch<T>(
   return { value: state.value, error: state.error, retry: store?.retry ?? noRetry };
 }
 
-export type WatchSource<T> = Pick<WatchStore<T>, "subscribeByFrame" | "getState">;
+type WatchSource<T> = Pick<WatchStore<T>, "subscribeByFrame" | "getState">;
 
 export function useWatchSelect<T, S>(
   store: WatchSource<T> | undefined,

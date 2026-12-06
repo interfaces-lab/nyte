@@ -2,30 +2,20 @@ import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 
-import { hairline } from "./styles/hairline.stylex.ts";
-import { layer, menu, row } from "./styles/schema.stylex.ts";
+import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
+import { menu, row } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
-import { surfaceTheme } from "./surface-theme.ts";
-import type { Tint } from "./surface-theme.ts";
-import { text } from "./styles/text.stylex.ts";
-import { appearance, motion, role, shadow } from "./styles/vars.stylex.ts";
+import { text, truncate } from "./styles/text.stylex.ts";
+import { appearance, role } from "./styles/vars.stylex.ts";
 import { PickerTrigger } from "./button.tsx";
 import type { PickerTriggerProps } from "./button.tsx";
 import { Icon } from "./icon.tsx";
-
-const COLLISION: NonNullable<SelectPrimitive.Positioner.Props["collisionAvoidance"]> = {
-  side: "flip",
-  align: "shift",
-  fallbackAxisSide: "none",
-};
+import { MENU_COLLISION } from "./menu.tsx";
 
 const styles = create({
-  positioner: { zIndex: layer.menu, outline: "none" },
   popup: {
-    boxSizing: "border-box",
-    position: "relative",
     display: "flex",
     flexDirection: "column",
     minWidth: "var(--anchor-width)",
@@ -34,34 +24,9 @@ const styles = create({
     padding: menu.padding,
     overflowY: "auto",
     overscrollBehavior: "contain",
-    borderStyle: "none",
     borderRadius: menu.radius,
     outline: "none",
-    backgroundColor: role.popupMaterial,
-    backdropFilter: appearance.popupMaterialFilter,
-    "--nyte-hairline-elevation": shadow.shadowLg,
     color: role.contentPrimary,
-    transformOrigin: "var(--transform-origin)",
-    opacity: { default: 1, "[data-starting-style]": 0, "[data-ending-style]": 0 },
-    transform: {
-      default: "none",
-      "[data-starting-style][data-side='top']": "translate3d(0, 2px, 0) scale(0.98)",
-      "[data-ending-style][data-side='top']": "translate3d(0, 2px, 0) scale(0.98)",
-      "[data-starting-style][data-side='right']": "translate3d(-2px, 0, 0) scale(0.98)",
-      "[data-ending-style][data-side='right']": "translate3d(-2px, 0, 0) scale(0.98)",
-      "[data-starting-style][data-side='bottom']": "translate3d(0, -2px, 0) scale(0.98)",
-      "[data-ending-style][data-side='bottom']": "translate3d(0, -2px, 0) scale(0.98)",
-      "[data-starting-style][data-side='left']": "translate3d(2px, 0, 0) scale(0.98)",
-      "[data-ending-style][data-side='left']": "translate3d(2px, 0, 0) scale(0.98)",
-      "@media (prefers-reduced-motion: reduce)": "none",
-    },
-    transitionProperty: "opacity, transform",
-    transitionDuration: {
-      default: motion.durationNormal,
-      "[data-ending-style]": motion.durationFast,
-      "@media (prefers-reduced-motion: reduce)": "0s",
-    },
-    transitionTimingFunction: motion.easeOutQuint,
   },
   item: {
     display: "grid",
@@ -84,12 +49,7 @@ const styles = create({
     cursor: "default",
     userSelect: "none",
   },
-  itemText: {
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  itemText: { minWidth: 0 },
   itemIndicator: {
     display: "inline-flex",
     alignItems: "center",
@@ -124,9 +84,7 @@ export function SelectContent({
   align = "end",
   sideOffset = 4,
   alignOffset,
-  alignItemWithTrigger = true,
-  collisionAvoidance = COLLISION,
-  tint,
+  collisionAvoidance = MENU_COLLISION,
   xstyle,
   className,
   style,
@@ -134,10 +92,8 @@ export function SelectContent({
 }: StyledProps<SelectPrimitive.Popup.Props, Restyle<"SelectContent">> &
   Pick<
     SelectPrimitive.Positioner.Props,
-    "side" | "align" | "sideOffset" | "alignOffset" | "alignItemWithTrigger" | "collisionAvoidance"
-  > & {
-    readonly tint?: Tint;
-  }): ReactElement {
+    "side" | "align" | "sideOffset" | "alignOffset" | "collisionAvoidance"
+  >): ReactElement {
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner
@@ -146,18 +102,17 @@ export function SelectContent({
         align={align}
         sideOffset={sideOffset}
         alignOffset={alignOffset}
-        alignItemWithTrigger={alignItemWithTrigger}
         collisionPadding={8}
         collisionAvoidance={collisionAvoidance}
-        {...props(styles.positioner)}
+        {...props(floatingSurfaceStyles.positioner)}
       >
         <SelectPrimitive.Popup
           data-slot="select-content"
           {...mergeStyleProps(
             props(
-              tint !== undefined && surfaceTheme[tint],
+              floatingSurfaceStyles.popup,
               styles.popup,
-              hairline.ringAfter,
+              floatingSurfaceStyles.sideMotion,
               xstyle,
             ),
             className,
@@ -183,7 +138,9 @@ export function SelectItem({
       {...mergeStyleProps(props(text.base, styles.item, xstyle), className, style)}
       {...rest}
     >
-      <SelectPrimitive.ItemText {...props(styles.itemText)}>{children}</SelectPrimitive.ItemText>
+      <SelectPrimitive.ItemText {...props(truncate, styles.itemText)}>
+        {children}
+      </SelectPrimitive.ItemText>
       <SelectPrimitive.ItemIndicator {...props(styles.itemIndicator)}>
         <Icon name="checkmark" size="2xs" />
       </SelectPrimitive.ItemIndicator>

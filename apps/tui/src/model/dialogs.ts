@@ -1,0 +1,624 @@
+import type { ChatsEntry, ChatsSummary, StoreModel, StoreThinking } from "@nyte-ai/sdk/server";
+import { basename } from "../lib/paths.ts";
+import { entryText, headPath, liveRun } from "./chat.ts";
+import type { ChatView } from "./chat.ts";
+import type { Dialog, ListPurpose, PromptPurpose, State, Tone } from "./state.ts";
+import { chatFolder } from "./state.ts";
+
+export interface Item {
+  readonly id: string;
+  readonly label: string;
+  readonly detail?: string;
+  readonly tone?: Tone;
+}
+
+export interface DialogFrame {
+  readonly title: string;
+  readonly status: string | null;
+  readonly hint: string;
+}
+
+type List = Extract<Dialog, { readonly kind: "list" }>;
+
+const COMMANDS: readonly (Item & { readonly when?: (state: State) => boolean })[] = [
+  { id: "new", label: "New chat", detail: "in this folder" },
+  { id: "chats", label: "Switch chat", detail: "ctrl+r" },
+  { id: "rename", label: "Rename this chat", when: (state) => state.chat.created },
+  { id: "models", label: "Choose the model for new chats" },
+  { id: "thinking", label: "Choose how hard the model thinks" },
+  { id: "accounts", label: "Sign in to a provider, or switch account" },
+  { id: "refresh-models", label: "Download the model catalog again" },
+  { id: "messages", label: "Edit a message", when: (state) => state.chat.created },
+  { id: "tree", label: "Switch branch", when: (state) => state.chat.created },
+  {
+    id: "stop",
+    label: "Stop the run",
+    detail: "esc",
+    when: (state) => liveRun(state.chat.view) !== null,
+  },
+  {
+    id: "inbox",
+    label: "Waiting messages",
+    detail: "ctrl+q",
+    when: (state) => (state.chat.view?.inbox.length ?? 0) > 0,
+  },
+  {
+    id: "deliver",
+    label: "Deliver the waiting messages",
+    when: (state) => state.chat.view?.info.held === true,
+  },
+  {
+    id: "changes",
+    label: "Review what the run changed",
+    when: (state) => changedRun(state.chat.view) !== null,
+  },
+  { id: "git", label: "Git: status, stage, commit, push" },
+  { id: "search", label: "Search the folder's files" },
+  { id: "remote", label: "Remote access over Tailscale" },
+  { id: "tools", label: "Show or hide tool output", detail: "ctrl+o" },
+  { id: "copy", label: "Copy the last reply" },
+  { id: "editor", label: "Write the message in your editor", detail: "ctrl+g" },
+  { id: "help", label: "Keys" },
+  { id: "quit", label: "Quit", detail: "ctrl+c" },
+];
+
+/** The newest run on the transcript that has a change card. */
+export function changedRun(view: ChatView | null) {
+  if (view === null) return null;
+  const onPath = new Set(headPath(view).map((entry) => entry.run));
+
+  return (
+    [...view.runs.values()]
+      .filter((run) => onPath.has(run.id) && run.changes !== undefined)
+      .toSorted((a, b) => (a.created_at < b.created_at ? 1 : -1))[0] ?? null
+  );
+}
+
+export function userEntries(view: ChatView | null): readonly ChatsEntry[] {
+  return view === null
+    ? []
+    : headPath(view).filter(
+        (entry) => entry.message.role === "user" && entry.message.from === undefined,
+      );
+}
+
+function firstLine(text: string): string {
+  const line = text.trim().split("\n")[0] ?? "";
+
+  return line === "" ? "(empty)" : line;
+}
+
+function chatItem(row: ChatsSummary, state: State): Item {
+  const status = row.run?.status;
+
+  const detail = [
+    row.chat.id === state.chat.id ? "open here" : null,
+    row.asking > 0 ? "asking" : null,
+    status === "queued" || status === "running" || status === "stopping" ? status : null,
+    status === "failed" ? "failed" : null,
+    row.waiting > 0 ? `${String(row.waiting)} waiting` : null,
+    row.chat.folder === undefined ? null : basename(row.chat.folder),
+  ].filter((part) => part !== null);
+
+  return {
+    id: row.chat.id,
+    label: `${row.chat.parent === undefined ? "" : "↳ "}${row.chat.title === "" ? "New chat" : row.chat.title}`,
+    detail: detail.join(" · "),
+    tone:
+      row.chat.id === state.chat.id
+        ? "accent"
+        : row.asking > 0
+          ? "warning"
+          : status === "running"
+            ? "running"
+            : status === "failed"
+              ? "error"
+              : "foreground",
+  };
+}
+
+function treeItems(view: ChatView | null): readonly Item[] {
+  if (view === null) return [];
+  const children = new Map<string, ChatsEntry[]>();
+
+  for (const entry of view.entries.values()) {
+    const siblings = children.get(entry.parent ?? "root") ?? [];
+    siblings.push(entry);
+    children.set(entry.parent ?? "root", siblings);
+  }
+  const onPath = new Set(headPath(view).map((entry) => entry.id));
+  const items: Item[] = [];
+
+  const walk = (parent: string, depth: number): void => {
+    const branches = (children.get(parent) ?? []).toSorted((a, b) => a.number - b.number);
+
+    for (const entry of branches) {
+      const text = entryText(entry);
+      const speaks = entry.message.role !== "tool" && text.trim() !== "";
+
+      if (speaks) {
+        items.push({
+          id: entry.id,
+          label: `${"  ".repeat(depth)}${onPath.has(entry.id) ? "●" : "○"} ${entry.message.role === "user" ? "you" : "agent"}: ${firstLine(text)}`,
+          tone:
+            entry.id === view.info.head ? "accent" : onPath.has(entry.id) ? "foreground" : "dim",
+        });
+      }
+      walk(entry.id, depth + (branches.length > 1 ? 1 : 0));
+    }
+  };
+
+  walk("root", 0);
+
+  return items;
+}
+
+function remoteItems(state: State): readonly Item[] {
+  const remote = state.remote;
+
+  if (remote === null) return [];
+
+  return [
+    ...(remote.auth_url === undefined
+      ? []
+      : [
+          { id: "open", label: "Open the Tailscale sign-in page", tone: "warning" as const },
+          { id: "copy-link", label: "Copy the sign-in link" },
+        ]),
+    ...(remote.address === undefined ? [] : [{ id: "copy", label: `Copy ${remote.address}` }]),
+    ...(remote.enabled
+      ? [
+          { id: "disable", label: "Turn remote access off" },
+          { id: "logout", label: "Sign this server out of Tailscale" },
+        ]
+      : [{ id: "enable", label: "Turn remote access on" }]),
+    { id: "hostname", label: "Turn it on under another device name" },
+  ];
+}
+
+export function modelKey(model: StoreModel): string {
+  return `${model.provider}/${model.id}`;
+}
+
+export function readModelKey(key: string): StoreModel {
+  const slash = key.indexOf("/");
+
+  return { provider: key.slice(0, slash), id: key.slice(slash + 1) };
+}
+
+/** The model a new chat would be answered with: the one picked here, else the server's default. */
+export function modelInEffect(state: State): StoreModel | null {
+  return state.model ?? state.models?.default.model ?? null;
+}
+
+function modelItems(state: State): readonly Item[] {
+  const view = state.models;
+
+  if (view === null) return [];
+  const listings = new Map(view.listings.map((listing) => [modelKey(listing.model), listing]));
+  const chosen = modelInEffect(state);
+  const byDefault = view.default.model;
+
+  return view.providers
+    .flatMap((provider) =>
+      provider.models.map((model) => {
+        const key = modelKey({ provider: provider.id, id: model.id });
+        const starred = listings.get(key)?.starred === true;
+
+        const item: Item = {
+          id: key,
+          label: `${starred ? "★ " : ""}${model.name}`,
+          detail: [
+            provider.name,
+            byDefault !== undefined && modelKey(byDefault) === key ? "the default" : null,
+            provider.configured ? null : "not signed in",
+            model.status ?? null,
+          ]
+            .filter((part) => part !== null)
+            .join(" · "),
+          tone: chosen !== null && modelKey(chosen) === key ? "accent" : "foreground",
+        };
+
+        return {
+          hidden: listings.get(key)?.hidden === true,
+          rank: starred ? 0 : provider.configured ? 1 : 2,
+          item,
+        };
+      }),
+    )
+    .filter((row) => !row.hidden)
+    .toSorted((a, b) => a.rank - b.rank)
+    .map((row) => row.item);
+}
+
+function thinkingItems(state: State): readonly Item[] {
+  const chosen = modelInEffect(state);
+
+  const model = state.models?.providers
+    .find((provider) => provider.id === chosen?.provider)
+    ?.models.find((candidate) => candidate.id === chosen?.id);
+
+  const level = state.thinking ?? state.models?.default.thinking;
+
+  return (model?.thinking ?? []).map((name): Item => ({
+    id: name,
+    label: name,
+    tone: name === level ? "accent" : "foreground",
+  }));
+}
+
+function providerItems(state: State, id: string): readonly Item[] {
+  const provider = state.models?.providers.find((candidate) => candidate.id === id);
+
+  if (provider === undefined) return [];
+
+  return [
+    ...provider.sign_in.map((method) => ({
+      id: `login:${method.method}`,
+      label: `Sign in with ${method.name}`,
+      detail: method.subscription === true ? "uses your subscription" : "",
+    })),
+    ...provider.accounts.flatMap((account): Item[] => [
+      {
+        id: `select:${account.id}`,
+        label: `Use ${account.label}`,
+        detail: account.active === true ? "in use" : "",
+        tone: account.active === true ? "accent" : "foreground",
+      },
+      { id: `rename:${account.id}`, label: `Rename ${account.label}` },
+      { id: `remove:${account.id}`, label: `Sign out of ${account.label}` },
+    ]),
+  ];
+}
+
+function limits(state: State, id: string): string | null {
+  const found = state.models?.providers.find((candidate) => candidate.id === id)?.limits;
+
+  if (found === undefined) return null;
+
+  return [
+    found.plan ?? null,
+    ...found.windows.map(
+      (window) => `${window.label} ${String(Math.round(window.used_percent))}% used`,
+    ),
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
+}
+
+function engineStatus(state: State): string | null {
+  if (state.models === null) return "Reading the models…";
+
+  if (!state.models.connected && state.models.providers.length === 0) {
+    return "The server's engine hasn't published any models or providers yet.";
+  }
+
+  return state.models.connected
+    ? null
+    : "No engine is connected; this is what the last one published.";
+}
+
+function purposeItems(state: State, purpose: ListPurpose): readonly Item[] {
+  const view = state.chat.view;
+
+  switch (purpose.kind) {
+    case "commands":
+      return COMMANDS.filter((command) => command.when?.(state) ?? true);
+    case "chats":
+      return state.chats.map((row) => chatItem(row, state));
+    case "tree":
+      return treeItems(view);
+    case "messages":
+      return userEntries(view).map((entry) => ({
+        id: entry.id,
+        label: firstLine(entryText(entry)),
+      }));
+    case "inbox":
+      return (view?.inbox ?? []).map((item) => ({
+        id: item.id,
+        label: firstLine(item.text),
+        detail:
+          item.delivery === "steer" ? "joins the run at its next step" : "waits for the run to end",
+      }));
+    case "remote":
+      return remoteItems(state);
+    case "models":
+      return modelItems(state);
+    case "thinking":
+      return thinkingItems(state);
+    case "accounts":
+      return (state.models?.providers ?? [])
+        .filter((provider) => provider.sign_in.length > 0 || provider.accounts.length > 0)
+        .toSorted((a, b) => b.accounts.length - a.accounts.length)
+        .map((provider): Item => ({
+          id: provider.id,
+          label: provider.name,
+          detail:
+            provider.accounts.length === 0
+              ? "not signed in"
+              : provider.accounts
+                  .map((account) => `${account.label}${account.active === true ? " (in use)" : ""}`)
+                  .join(", "),
+          tone: provider.configured ? "foreground" : "dim",
+        }));
+    case "provider":
+      return providerItems(state, purpose.provider);
+    case "git":
+      return [...(state.git?.files.values() ?? [])]
+        .toSorted((a, b) => (a.path < b.path ? -1 : 1))
+        .map((file) => ({
+          id: file.path,
+          label: `${file.index === undefined ? " " : "●"} ${file.path}`,
+          detail: file.conflict === undefined ? file.status : "conflicted",
+          tone: file.conflict === undefined ? ("foreground" as const) : ("error" as const),
+        }));
+    case "refs":
+      return (purpose.branches ?? []).map((name) => ({
+        id: name,
+        label: name,
+        tone: name === purpose.current ? ("accent" as const) : ("foreground" as const),
+      }));
+    case "search":
+      return purpose.matches.map((match) => ({
+        id: `${match.path}:${String(match.line)}`,
+        label: `${match.path}:${String(match.line)}`,
+        detail: match.text.trim(),
+      }));
+    case "changes":
+      return (purpose.files ?? []).map((file) => ({
+        id: file.path,
+        label: file.path,
+        detail: file.binary === true ? "binary" : `+${String(file.added)} −${String(file.removed)}`,
+      }));
+    default: {
+      const _exhaustive: never = purpose;
+
+      return _exhaustive;
+    }
+  }
+}
+
+/** The rows a list dialog shows: its purpose's items, narrowed by what was typed. */
+export function dialogItems(state: State, dialog: List): readonly Item[] {
+  const items = purposeItems(state, dialog.purpose);
+  const words = (dialog.filter ?? "").toLowerCase().split(/\s+/u).filter(Boolean);
+
+  if (words.length === 0 || dialog.purpose.kind === "search") return items;
+
+  return items.filter((item) => {
+    const text = `${item.label} ${item.detail ?? ""}`.toLowerCase();
+
+    return words.every((word) => text.includes(word));
+  });
+}
+
+function gitStatus(state: State): string {
+  const repository = state.git?.repository;
+
+  if (repository === undefined || repository === null) {
+    return "This folder is in no git repository.";
+  }
+  const upstream = repository.upstream;
+
+  return [
+    repository.branch ?? `detached at ${(repository.head ?? "").slice(0, 7)}`,
+    upstream === undefined
+      ? "no upstream"
+      : `↑${String(upstream.ahead)} ↓${String(upstream.behind)} ${upstream.name}`,
+    repository.operation ?? null,
+    state.git?.files.size === 0 ? "clean" : null,
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
+}
+
+function remoteStatus(state: State): string {
+  const remote = state.remote;
+
+  if (remote === null) return "Reading the server's Tailscale device…";
+
+  return [
+    remote.state.replace("_", " "),
+    remote.address ?? remote.hostname,
+    remote.login_name === undefined ? null : `for ${remote.login_name}`,
+    remote.https === "available" ? null : `https ${remote.https}`,
+    remote.error ?? null,
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
+}
+
+const PROMPTS: Readonly<Record<PromptPurpose["kind"], DialogFrame>> = {
+  rename: { title: "Rename this chat", status: null, hint: "enter rename · esc cancel" },
+  search: { title: "Search the folder's files", status: null, hint: "enter search · esc cancel" },
+  commit: { title: "Commit what is staged", status: null, hint: "enter commit · esc back" },
+  branch: {
+    title: "Create a branch and switch to it",
+    status: null,
+    hint: "enter create · esc back",
+  },
+  "account-label": { title: "Rename the account", status: null, hint: "enter rename · esc back" },
+  hostname: {
+    title: "Name this server's device on your tailnet",
+    status: null,
+    hint: "enter turn on · esc back",
+  },
+};
+
+export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
+  if (dialog.kind === "text") {
+    return { title: dialog.title, status: null, hint: "↑↓ scroll · esc back" };
+  }
+
+  if (dialog.kind === "prompt") return PROMPTS[dialog.purpose.kind];
+
+  if (dialog.kind === "login") return loginFrame(dialog);
+  const { purpose } = dialog;
+
+  switch (purpose.kind) {
+    case "commands":
+      return { title: "Commands", status: null, hint: "type to filter · enter run · esc close" };
+    case "chats":
+      return { title: "Chats", status: null, hint: "type to filter · enter open · esc close" };
+    case "tree":
+      return {
+        title: "Branches",
+        status: "● is the transcript. Enter continues the chat from an entry.",
+        hint: "enter continue from here · esc close",
+      };
+    case "messages":
+      return { title: "Edit a message", status: null, hint: "enter edit · esc close" };
+    case "inbox":
+      return {
+        title: "Waiting messages",
+        status: state.chat.view?.info.held === true ? "Held since the run was stopped." : null,
+        hint: `x remove${state.chat.view?.info.held === true ? " · d deliver" : ""} · esc close`,
+      };
+    case "remote":
+      return { title: "Remote access", status: remoteStatus(state), hint: "enter run · esc close" };
+    case "models":
+      return {
+        title: "Model for new chats",
+        status: engineStatus(state),
+        hint: "enter choose · ctrl+d make it the default · ctrl+s star · ctrl+x hide · esc close",
+      };
+    case "thinking":
+      return {
+        title: "How hard the model thinks, for new chats",
+        status:
+          dialogItems(state, dialog).length === 0
+            ? "The model in effect has no thinking levels."
+            : null,
+        hint: "enter choose · ctrl+d make it the default · esc close",
+      };
+    case "accounts":
+      return {
+        title: "Providers and accounts",
+        status: engineStatus(state),
+        hint: "type to filter · enter open · esc close",
+      };
+    case "provider":
+      return {
+        title:
+          state.models?.providers.find((provider) => provider.id === purpose.provider)?.name ??
+          purpose.provider,
+        status: limits(state, purpose.provider),
+        hint: "enter run · esc back",
+      };
+    case "git":
+      return {
+        title: `Git · ${basename(purpose.folder)}`,
+        status: gitStatus(state),
+        hint: "space stage/unstage · a stage all · d diff · c commit · p push · b branch · o checkout · esc",
+      };
+    case "refs":
+      return {
+        title: "Switch to a branch",
+        status: purpose.branches === null ? "Reading the branches…" : null,
+        hint: "type to filter · enter switch · esc back",
+      };
+    case "search":
+      return {
+        title: `Search: ${purpose.query}`,
+        status: purpose.searching
+          ? "Searching…"
+          : purpose.matches.length === 0
+            ? "No matches."
+            : null,
+        hint: "enter put the place in your message · esc close",
+      };
+    case "changes":
+      return {
+        title: "What the run changed",
+        status:
+          purpose.files === null
+            ? "Reading the changes…"
+            : purpose.undone
+              ? "Undone. The files are as they were before the run."
+              : purpose.files.length === 0
+                ? "The run left nothing changed."
+                : null,
+        hint: `enter diff · ${purpose.undone ? "r put the changes back" : "u undo the run's changes"} · esc close`,
+      };
+    default: {
+      const _exhaustive: never = purpose;
+
+      return _exhaustive;
+    }
+  }
+}
+
+function loginFrame(dialog: Extract<Dialog, { readonly kind: "login" }>): DialogFrame {
+  const title = `Sign in to ${dialog.provider}`;
+  const step = dialog.step;
+
+  switch (step?.type) {
+    case "open":
+      return {
+        title,
+        status: [step.message, step.url, step.code === undefined ? null : `Code: ${step.code}`]
+          .filter((part) => part !== null && part !== undefined)
+          .join("\n"),
+        hint: "enter open the page · c copy the link · esc cancel the sign-in",
+      };
+    case "paste":
+      return { title, status: step.message ?? null, hint: "enter send · esc cancel the sign-in" };
+    case "choose":
+      return { title, status: step.message ?? null, hint: "enter choose · esc cancel the sign-in" };
+    default:
+      return {
+        title,
+        status:
+          step?.message ?? (step === null ? "Starting the sign-in…" : "Waiting for the provider…"),
+        hint: "esc cancel the sign-in",
+      };
+  }
+}
+
+export function listDialog(purpose: ListPurpose, filterable: boolean): List {
+  return { kind: "list", purpose, filter: filterable ? "" : null, selected: 0 };
+}
+
+export function changesDialog(state: State): List | null {
+  const run = changedRun(state.chat.view);
+  const changes = run?.changes;
+
+  if (run === null || changes?.before === undefined || changes.after === undefined) return null;
+
+  return listDialog(
+    {
+      kind: "changes",
+      run: run.id,
+      folder: chatFolder(state),
+      old: changes.before,
+      new: changes.after,
+      files: null,
+      undone: false,
+    },
+    false,
+  );
+}
+
+export function lastReply(view: ChatView | null): string | null {
+  if (view === null) return null;
+
+  const reply = headPath(view).findLast(
+    (entry) => entry.message.role === "assistant" && entryText(entry).trim() !== "",
+  );
+
+  return reply === undefined ? null : entryText(reply);
+}
+
+export const THINKING_LEVELS = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const satisfies readonly StoreThinking[];
+
+export function readThinking(name: string | undefined): StoreThinking | undefined {
+  return THINKING_LEVELS.find((level) => level === name);
+}

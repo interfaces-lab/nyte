@@ -1,56 +1,123 @@
-import { intent } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { KeyboardEvent, ReactElement } from "react";
-import type { MessageId, UserContent } from "@nyte-ai/sdk";
+import type { KeyboardEvent, ReactElement, ReactNode } from "react";
+import type { MessageId, SessionId } from "@nyte-ai/sdk";
+import { asId } from "@nyte-ai/schema";
 import { Button } from "@nyte-ai/ui/button";
+import type { IconName } from "@nyte-ai/ui/icon";
+import { Row } from "@nyte-ai/ui/row";
 import type { UserMessage } from "@nyte-ai/plugin/client/presentation";
-import { trayStyles } from "../../theme/tray.stylex.ts";
-import { deliveryChoices } from "./composer-keys.ts";
+import { errorMessage } from "../../contract/errors.ts";
+import { nyte } from "../../contract/nyte.ts";
+import { connection } from "../../data/connection.ts";
 import { UserMessageText, messageImages } from "../transcript/message-content.tsx";
 import { contentDraftText } from "../../references/message-references.ts";
+import { Tray } from "../trays/tray.tsx";
 import { composerStyles } from "./composer.stylex.ts";
-import type { PendingRowAction } from "./composer-session.ts";
+
+const PRIMARY = '[data-slot="row-primary"]';
+
+type PendingRowAction =
+  | { readonly kind: "cancelling" }
+  | { readonly kind: "sending" }
+  | { readonly kind: "failed"; readonly message: string };
+
+export function stopReceipt(sessionId: SessionId, message: UserMessage): Promise<unknown> {
+  return connection().session(sessionId).receipt(asId<"receipt">(message.id)).stop();
+}
+
+/** The queue's in-flight row actions; `steerNext` steers the first queued message not already busy. */
+export function usePendingRows(sessionId: SessionId, pending: readonly UserMessage[]) {
+  const [rows, setRows] = useState<ReadonlyMap<string, PendingRowAction>>(new Map());
+
+  const setRow = (id: string, action: PendingRowAction | null): void =>
+    setRows((current) => {
+      const next = new Map(
+        [...current].filter(([shown]) => shown !== id && pending.some((item) => item.id === shown)),
+      );
+
+      if (action !== null) next.set(id, action);
+
+      return next;
+    });
+
+  const act = (
+    item: UserMessage,
+    action: PendingRowAction,
+    verb: string,
+    done: () => Promise<boolean>,
+  ): void => {
+    setRow(item.id, action);
+    done().then(
+      (cleared) => {
+        if (cleared) setRow(item.id, null);
+      },
+      (cause: unknown) =>
+        setRow(item.id, { kind: "failed", message: `Couldn't ${verb}: ${errorMessage(cause)}` }),
+    );
+  };
+
+  const session = () => connection().session(sessionId);
+
+  const steer = (item: UserMessage): void =>
+    act(item, { kind: "sending" }, "steer", async () => {
+      const outcome = await session().revise(item.id, item.content, { delivery: "steer" });
+
+      return outcome.kind === "revised";
+    });
+
+  const next = pending.find((item) => item.delivery !== "steer");
+  const nextAction = next === undefined ? undefined : rows.get(next.id);
+
+  return {
+    rows,
+    steer,
+    steerNext:
+      next !== undefined && (nextAction === undefined || nextAction.kind === "failed")
+        ? () => steer(next)
+        : undefined,
+    cancel: (item: UserMessage): void =>
+      act(item, { kind: "cancelling" }, "cancel", async () => {
+        await stopReceipt(sessionId, item);
+
+        return false;
+      }),
+    move: (item: UserMessage, after: MessageId | null): void =>
+      act(item, { kind: "sending" }, "move the message", async () => {
+        const outcome = await session().reorder(item.id, { after });
+
+        if (outcome.kind === "stale") throw new Error("the queue changed.");
+
+        return outcome.kind === "moved";
+      }),
+  };
+}
 
 interface ComposerQueueProps {
   readonly pending: readonly UserMessage[];
   readonly unsent: readonly UserMessage[];
   readonly expired: readonly MessageId[];
-  readonly rowActions: ReadonlyMap<string, PendingRowAction>;
+  readonly queue: ReturnType<typeof usePendingRows>;
   readonly editingId: string | undefined;
-  readonly canEdit: boolean;
-  readonly editBlocked: string | undefined;
+  readonly editBlock: "asking" | "editing" | null;
   readonly enterSteers: boolean;
-  readonly mac: boolean;
   readonly onEdit: (message: UserMessage) => void;
-  readonly onSteer: (message: UserMessage) => void;
-  /** Moves the message right after `after`, or first when it is null. */
-  readonly onMove: (message: UserMessage, after: MessageId | null) => void;
-  readonly onCancel: (message: UserMessage) => void;
   readonly onRemoveUnsent: (message: UserMessage) => void;
   readonly onResend: (message: UserMessage) => void;
   readonly onEditBlocked: (reason: string) => void;
   readonly onReturn: () => void;
 }
 
-function QueuedMessageContent({ content }: { readonly content: UserContent }): ReactElement {
+function QueuedMessageContent({ message }: { readonly message: UserMessage }): ReactElement {
+  const content = message.source.kind === "action" ? message.source.label : message.content;
   const words = contentDraftText(content);
-
-  if (words === "") {
-    const imageCount = messageImages(content).length;
-    const summary = imageCount === 1 ? "1 image" : `${String(imageCount)} images`;
-
-    return (
-      <span title={summary} {...props(composerStyles.queuePreview)}>
-        {summary}
-      </span>
-    );
-  }
+  const imageCount = messageImages(content).length;
+  const summary = imageCount === 1 ? "1 image" : `${String(imageCount)} images`;
 
   return (
-    <span title={words} {...props(composerStyles.queuePreview)}>
-      <UserMessageText text={words} />
+    <span title={words === "" ? summary : words} {...props(composerStyles.queuePreview)}>
+      {words === "" ? summary : <UserMessageText text={words} />}
     </span>
   );
 }
@@ -59,21 +126,16 @@ export function ComposerQueue({
   pending,
   unsent,
   expired,
-  rowActions,
+  queue: { rows: rowActions, steer: onSteer, move: onMove, cancel: onCancel },
   editingId,
-  canEdit,
-  editBlocked,
+  editBlock,
   enterSteers,
-  mac,
   onEdit,
-  onSteer,
-  onMove,
-  onCancel,
   onRemoveUnsent,
   onResend,
   onEditBlocked,
   onReturn,
-}: ComposerQueueProps): ReactElement | null {
+}: ComposerQueueProps): ReactElement {
   const listRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<UserMessage["id"]>();
   const moving = useRef<UserMessage["id"]>(undefined);
@@ -86,13 +148,14 @@ export function ComposerQueue({
 
     if (id === undefined || document.activeElement !== document.body) return;
     moving.current = undefined;
-    const row = listRef.current?.querySelector(`[data-queue-row="${CSS.escape(id)}"]`);
-
-    if (row instanceof HTMLElement) row.focus({ preventScroll: true });
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-queue-row="${CSS.escape(id)}"] ${PRIMARY}`)
+      ?.focus({ preventScroll: true });
   }, [order]);
 
-  if (count === 0) return null;
-
+  const mac = nyte.platform === "darwin";
+  const editBlocked =
+    editBlock === "editing" ? "Finish editing the queued message first." : undefined;
   const keys = [...pending, ...unsent].map((item) => item.id);
   const focusKey = active !== undefined && keys.includes(active) ? active : keys[0];
   const deleteKey = mac ? "Meta+Backspace" : "Control+Delete";
@@ -111,31 +174,38 @@ export function ComposerQueue({
     return index === 0 ? undefined : (pending[index - 2]?.id ?? null);
   };
 
-  const release = (button: Element): void => {
-    if (button === document.activeElement) onReturn();
-  };
+  const rowButton = (icon: IconName, label: string, run: () => void, title?: string) => (
+    <Button
+      iconOnly
+      icon={icon}
+      aria-label={label}
+      title={title}
+      onClick={(event) => {
+        if (event.currentTarget === document.activeElement) onReturn();
+        run();
+      }}
+    />
+  );
 
   const keyDown = (
-    event: KeyboardEvent<HTMLDivElement>,
+    event: KeyboardEvent<HTMLElement>,
     item: UserMessage,
     unsentRow: boolean,
   ): void => {
     if (event.defaultPrevented || event.target !== event.currentTarget) return;
+    const action = rowActions.get(item.id);
+
+    const locked =
+      event.repeat ||
+      editingId === item.id ||
+      action?.kind === "sending" ||
+      action?.kind === "cancelling";
 
     if (!unsentRow && event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
-      const action = rowActions.get(item.id);
       const after = placeAfter(item, event.key === "ArrowUp" ? -1 : 1);
 
-      if (
-        event.repeat ||
-        after === undefined ||
-        editingId === item.id ||
-        action?.kind === "sending" ||
-        action?.kind === "cancelling"
-      ) {
-        return;
-      }
+      if (locked || after === undefined) return;
       moving.current = item.id;
       onMove(item, after);
 
@@ -144,7 +214,7 @@ export function ComposerQueue({
 
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
-      const rows = [...(listRef.current?.querySelectorAll("[data-queue-row]") ?? [])];
+      const rows = [...(listRef.current?.querySelectorAll(`[data-queue-row] ${PRIMARY}`) ?? [])];
       const index = rows.indexOf(event.currentTarget);
       const step = event.key === "ArrowUp" ? -1 : 1;
       const next = rows[Math.max(0, Math.min(rows.length - 1, index + step))];
@@ -154,19 +224,7 @@ export function ComposerQueue({
       return;
     }
 
-    if (event.key === "Escape") {
-      event.preventDefault();
-      onReturn();
-
-      return;
-    }
-
-    if (event.repeat) return;
-    const action = rowActions.get(item.id);
-
-    if (editingId === item.id || action?.kind === "sending" || action?.kind === "cancelling") {
-      return;
-    }
+    if (locked) return;
 
     const remove = mac
       ? event.metaKey && event.key === "Backspace"
@@ -197,7 +255,7 @@ export function ComposerQueue({
       event.preventDefault();
       onReturn();
 
-      if (item.delivery !== deliveryChoices.steer) onSteer(item);
+      if (item.delivery !== "steer") onSteer(item);
 
       return;
     }
@@ -209,183 +267,135 @@ export function ComposerQueue({
     else onEditBlocked(editBlocked);
   };
 
+  const row = ({
+    item,
+    unsentRow,
+    shortcuts,
+    rowDescription,
+    failed,
+    status,
+    actions,
+  }: {
+    readonly item: UserMessage;
+    readonly unsentRow: boolean;
+    readonly shortcuts: string;
+    readonly rowDescription: string;
+    readonly failed: boolean;
+    readonly status: ReactNode;
+    readonly actions: ReactNode;
+  }): ReactElement => (
+    <Tray.Row
+      key={item.id}
+      role="listitem"
+      data-queue-row={item.id}
+      selected={editingId === item.id}
+      revealActions={!failed}
+    >
+      <Row.Primary
+        render={<div />}
+        tabIndex={focusKey === item.id ? 0 : -1}
+        aria-keyshortcuts={`${shortcuts} Escape ${deleteKey}`}
+        aria-description={rowDescription}
+        onFocus={() => setActive(item.id)}
+        onKeyDown={(event) => keyDown(event, item, unsentRow)}
+        xstyle={composerStyles.queuePrimary}
+      >
+        <Row.Body xstyle={composerStyles.queueBody}>
+          <QueuedMessageContent message={item} />
+          {status}
+        </Row.Body>
+      </Row.Primary>
+      {actions !== false && <Tray.RowActions>{actions}</Tray.RowActions>}
+    </Tray.Row>
+  );
+
   return (
-    <section aria-label="Queued messages" {...props(trayStyles.surface)}>
-      <div {...props(trayStyles.header)}>
-        <span {...props(trayStyles.title)}>
+    <Tray open={count > 0} label="Queued messages" onClose={onReturn}>
+      <Tray.Header>
+        <Tray.Title>
           {String(count)} queued {count === 1 ? "message" : "messages"}
-          {enterSteers && <span {...props(composerStyles.queueHint)}> · Enter to steer</span>}
-        </span>
-      </div>
-      <div ref={listRef} role="list" {...props(trayStyles.list, composerStyles.queueList)}>
+          {enterSteers && <span {...props(text.sm)}> · Enter to steer</span>}
+        </Tray.Title>
+      </Tray.Header>
+      <Tray.List ref={listRef} role="list" aria-label="Queued messages">
         {pending.map((item) => {
           const action = rowActions.get(item.id);
-          const editingThis = editingId === item.id;
-          const busyRow = action?.kind === "cancelling" || action?.kind === "sending";
           const above = placeAfter(item, -1);
           const below = placeAfter(item, 1);
 
-          return (
-            <div
-              role="listitem"
-              key={item.id}
-              data-queue-row={item.id}
-              tabIndex={focusKey === item.id ? 0 : -1}
-              aria-keyshortcuts={`ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown Enter Space ArrowRight Escape ${deleteKey}`}
-              aria-description={description}
-              onFocus={() => setActive(item.id)}
-              onKeyDown={(event) => keyDown(event, item, false)}
-              data-editing={editingThis}
-              data-error={action?.kind === "failed"}
-              {...props(composerStyles.queueRow)}
-            >
-              <div {...props(composerStyles.queueMessage)}>
-                <QueuedMessageContent
-                  content={item.source.kind === "action" ? item.source.label : item.content}
-                />
-                {action?.kind === "cancelling" && (
-                  <span {...props(text.xs, composerStyles.queuedState)}>Cancelling…</span>
-                )}
-                {action?.kind === "failed" && (
-                  <span
-                    role="alert"
-                    {...props(
-                      text.xs,
-                      intent.danger,
-                      composerStyles.queuedState,
-                      composerStyles.queuedError,
-                    )}
-                  >
-                    {action.message}
-                  </span>
-                )}
-              </div>
-              {!busyRow && !editingThis && (
-                <div {...props(composerStyles.queueActions)}>
+          return row({
+            item,
+            unsentRow: false,
+            shortcuts: "ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown Enter Space ArrowRight",
+            rowDescription: description,
+            failed: action?.kind === "failed",
+            status:
+              action?.kind === "cancelling" ? (
+                <Tray.Status role="status">Cancelling…</Tray.Status>
+              ) : (
+                action?.kind === "failed" && (
+                  <Tray.Status role="alert">{action.message}</Tray.Status>
+                )
+              ),
+            actions: action?.kind !== "cancelling" &&
+              action?.kind !== "sending" &&
+              editingId !== item.id && (
+                <>
                   {item.source.kind !== "action" && (
                     <Button
                       iconOnly
                       icon="pencil"
                       aria-label="Edit queued message"
-                      disabled={!canEdit}
+                      disabled={editBlock !== null}
                       disabledReason={editBlocked}
                       onClick={() => onEdit(item)}
                     />
                   )}
-                  {item.delivery !== deliveryChoices.steer && (
-                    <Button
-                      iconOnly
-                      icon="arrow-up"
-                      aria-label="Steer"
-                      title="Sends without stopping the agent"
-                      onClick={(event) => {
-                        release(event.currentTarget);
-                        onSteer(item);
-                      }}
-                    />
-                  )}
-                  {above !== undefined && (
-                    <Button
-                      iconOnly
-                      icon="arrow-up"
-                      aria-label="Move Up"
-                      onClick={(event) => {
-                        release(event.currentTarget);
-                        onMove(item, above);
-                      }}
-                    />
-                  )}
-                  {below !== undefined && (
-                    <Button
-                      iconOnly
-                      icon="arrow-down"
-                      aria-label="Move Down"
-                      onClick={(event) => {
-                        release(event.currentTarget);
-                        onMove(item, below);
-                      }}
-                    />
-                  )}
-                  <Button
-                    iconOnly
-                    icon="trash"
-                    aria-label="Remove queued message"
-                    onClick={(event) => {
-                      release(event.currentTarget);
-                      onCancel(item);
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-          );
+                  {item.delivery !== "steer" &&
+                    rowButton(
+                      "arrow-up",
+                      "Steer",
+                      () => onSteer(item),
+                      "Sends without stopping the agent",
+                    )}
+                  {above !== undefined &&
+                    rowButton("arrow-up", "Move Up", () => onMove(item, above))}
+                  {below !== undefined &&
+                    rowButton("arrow-down", "Move Down", () => onMove(item, below))}
+                  {rowButton("trash", "Remove queued message", () => onCancel(item))}
+                </>
+              ),
+          });
         })}
-        {unsent.map((row) => {
-          const retrying = row.status.kind === "unsent" ? row.status.retrying : null;
-          const stopped = expired.includes(row.id);
+        {unsent.map((item) => {
+          const retrying = item.status.kind === "unsent" ? item.status.retrying : null;
+          const stopped = expired.includes(item.id);
 
           const reason =
             retrying === null || /[.!?]$/u.test(retrying.reason)
               ? (retrying?.reason ?? "")
               : `${retrying.reason}.`;
 
-          return (
-            <div
-              role="listitem"
-              key={row.id}
-              data-queue-row={row.id}
-              tabIndex={focusKey === row.id ? 0 : -1}
-              aria-keyshortcuts={`ArrowUp ArrowDown ${stopped ? "Enter " : ""}Escape ${deleteKey}`}
-              aria-description={stopped ? `Enter sends. ${unsentDescription}` : unsentDescription}
-              onFocus={() => setActive(row.id)}
-              onKeyDown={(event) => keyDown(event, row, true)}
-              data-error={retrying !== null}
-              {...props(composerStyles.queueRow)}
-            >
-              <div {...props(composerStyles.queueMessage)}>
-                <QueuedMessageContent
-                  content={row.source.kind === "action" ? row.source.label : row.content}
-                />
-                {retrying !== null && (
-                  <span
-                    role="alert"
-                    {...props(
-                      text.xs,
-                      intent.danger,
-                      composerStyles.queuedState,
-                      composerStyles.queuedError,
-                    )}
-                  >
-                    {stopped ? `Couldn't send: ${reason}` : `Couldn't send: ${reason} Retrying…`}
-                  </span>
-                )}
-              </div>
-              <div {...props(composerStyles.queueActions)}>
-                {stopped && (
-                  <Button
-                    iconOnly
-                    icon="arrow-up"
-                    aria-label="Send queued message"
-                    onClick={(event) => {
-                      release(event.currentTarget);
-                      onResend(row);
-                    }}
-                  />
-                )}
-                <Button
-                  iconOnly
-                  icon="trash"
-                  aria-label="Remove queued message"
-                  onClick={(event) => {
-                    release(event.currentTarget);
-                    onRemoveUnsent(row);
-                  }}
-                />
-              </div>
-            </div>
-          );
+          return row({
+            item,
+            unsentRow: true,
+            shortcuts: `ArrowUp ArrowDown${stopped ? " Enter" : ""}`,
+            rowDescription: stopped ? `Enter sends. ${unsentDescription}` : unsentDescription,
+            failed: retrying !== null,
+            status: retrying !== null && (
+              <Tray.Status role="alert">
+                {`Couldn't send: ${reason}${stopped ? "" : " Retrying…"}`}
+              </Tray.Status>
+            ),
+            actions: (
+              <>
+                {stopped && rowButton("arrow-up", "Send queued message", () => onResend(item))}
+                {rowButton("trash", "Remove queued message", () => onRemoveUnsent(item))}
+              </>
+            ),
+          });
         })}
-      </div>
-    </section>
+      </Tray.List>
+    </Tray>
   );
 }

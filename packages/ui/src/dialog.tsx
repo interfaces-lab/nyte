@@ -1,11 +1,12 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { create, props } from "@stylexjs/stylex";
-import type { ComponentProps, ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
 import { dialog, layer, space } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
+import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { surfaceTheme } from "./surface-theme.ts";
@@ -43,19 +44,10 @@ const styles = create({
     outline: "none",
     color: role.contentPrimary,
     transform: "translate(-50%, -50%)",
-    opacity: { default: 1, "[data-starting-style]": 0, "[data-ending-style]": 0 },
-    scale: {
-      default: 1,
-      "[data-starting-style]": 0.98,
-      "[data-ending-style]": 0.98,
-      "@media (prefers-reduced-motion: reduce)": 1,
-    },
-    transitionProperty: "opacity, scale",
     transitionDuration: {
       default: motion.durationFast,
       "@media (prefers-reduced-motion: reduce)": "0s",
     },
-    transitionTimingFunction: motion.easeOutQuint,
   },
   header: { display: "flex", flexDirection: "column", gap: space.s1 },
   title: {
@@ -69,24 +61,6 @@ const styles = create({
   },
   footer: { display: "flex", justifyContent: "flex-end", gap: space.s2 },
 });
-
-function DialogTrigger({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<Dialog.Trigger.Props>): ReactElement {
-  return <Dialog.Trigger {...rest} {...mergeStyleProps(props(xstyle), className, style)} />;
-}
-
-function DialogClose({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<Dialog.Close.Props>): ReactElement {
-  return <Dialog.Close {...rest} {...mergeStyleProps(props(xstyle), className, style)} />;
-}
 
 function DialogPopup({
   tint,
@@ -106,6 +80,7 @@ function DialogPopup({
         {...mergeStyleProps(
           props(
             tint !== undefined && surfaceTheme[tint],
+            floatingSurfaceStyles.scaleMotion,
             styles.popup,
             floatingSurfaceStyles.material,
             floatingSurfaceStyles.modalPopup,
@@ -120,61 +95,15 @@ function DialogPopup({
   );
 }
 
-function DialogHeader({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<ComponentProps<"div">, Restyle<"Dialog.Header">>): ReactElement {
-  return <div {...rest} {...mergeStyleProps(props(styles.header, xstyle), className, style)} />;
-}
-
-function DialogTitle({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<Dialog.Title.Props, Restyle<"Dialog.Title">>): ReactElement {
-  return (
-    <Dialog.Title
-      {...rest}
-      {...mergeStyleProps(props(text.lg, styles.title, xstyle), className, style)}
-    />
-  );
-}
-
-function DialogDescription({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<Dialog.Description.Props, Restyle<"Dialog.Description">>): ReactElement {
-  return (
-    <Dialog.Description
-      {...rest}
-      {...mergeStyleProps(props(text.base, styles.description, xstyle), className, style)}
-    />
-  );
-}
-
-function DialogFooter({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<ComponentProps<"div">, Restyle<"Dialog.Footer">>): ReactElement {
-  return <div {...rest} {...mergeStyleProps(props(styles.footer, xstyle), className, style)} />;
-}
-
 const dialogParts = {
   Root: Dialog.Root,
-  Trigger: DialogTrigger,
+  Trigger: styled("Dialog.Trigger", Dialog.Trigger),
   Popup: DialogPopup,
-  Header: DialogHeader,
-  Title: DialogTitle,
-  Description: DialogDescription,
-  Footer: DialogFooter,
-  Close: DialogClose,
+  Header: styled("Dialog.Header", "div", styles.header),
+  Title: styled("Dialog.Title", Dialog.Title, [text.lg, styles.title]),
+  Description: styled("Dialog.Description", Dialog.Description, [text.base, styles.description]),
+  Footer: styled("Dialog.Footer", "div", styles.footer),
+  Close: styled("Dialog.Close", Dialog.Close),
 };
 
 export { dialogParts as Dialog };

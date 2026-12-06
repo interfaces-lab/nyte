@@ -6,7 +6,7 @@ Every JavaScript workspace package is private (`"private": true`). Nothing in th
 
 | Directory | Purpose |
 | --- | --- |
-| `server` | Go `nyte` server and CLI binary, wired into Turborepo via `go.work` |
+| `server` | Go `nyte` server and CLI binary, wired into Turborepo via `go.work`. Old packages it hasn't adopted yet wait in `server/_legacy` |
 
 ## Apps
 
@@ -15,17 +15,17 @@ Every JavaScript workspace package is private (`"private": true`). Nothing in th
 | `apps/app` | Shared React renderer and web app (including `src/terminal/vt` WASM binding) |
 | `apps/desktop` | Electron desktop wrapper |
 | `apps/tui` | Terminal client |
-| `apps/ios`, `apps/ios-native` | Mobile clients |
+| `apps/ios` | Mobile client |
 
 ## Internal packages
 
 | Package directories | Purpose |
 | --- | --- |
-| `schema`, `ai`, `core`, `plugin`, `host`, `sdk` | TypeScript runtime kernel (spawned by `server`) and client protocol/stores |
+| `agent` | The worker that claims the server's runs and answers them with an engine. `nyte server` runs it with Node. So far the claim manager, the agent loop, Nyte's own model engine and a scripted engine |
+| `ai` | Model providers, authentication and the model catalog |
+| `sdk` | Client protocol and stores, until the SDK generated from `nyte server schema` replaces it |
 | `canvas` | Inline canvas shell and kit, bundled into the apps |
 | `ui` | Shared component library |
-| `bench` | Test fixtures: scripted models, cassettes, scenarios and simulation |
-| `lab`, `examples/*` | Experiments and plugin examples |
 
 ## Services
 

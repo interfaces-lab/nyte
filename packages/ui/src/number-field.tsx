@@ -5,6 +5,7 @@ import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 
 import { mergeStyleProps } from "./style.ts";
+import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { appearance, role, shadow, type } from "./styles/vars.stylex.ts";
@@ -81,20 +82,19 @@ const styles = create({
 
 export const NumberField = NumberFieldPrimitive.Root;
 
-export function NumberFieldGroup({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<NumberFieldPrimitive.Group.Props, Restyle<"NumberFieldGroup">>): ReactElement {
-  return (
-    <NumberFieldPrimitive.Group
-      data-slot="number-field-group"
-      {...mergeStyleProps(props(styles.group, hairline.controlRing, xstyle), className, style)}
-      {...rest}
-    />
-  );
-}
+export const NumberFieldGroup = styled(
+  "NumberFieldGroup",
+  NumberFieldPrimitive.Group,
+  [styles.group, hairline.controlRing],
+  "number-field-group",
+);
+
+export const NumberFieldInput = styled(
+  "NumberFieldInput",
+  NumberFieldPrimitive.Input,
+  [styles.value, hairline.inlineStart],
+  "number-field-input",
+);
 
 export function NumberFieldDecrement({
   children = "−",
@@ -114,21 +114,6 @@ export function NumberFieldDecrement({
     >
       {children}
     </NumberFieldPrimitive.Decrement>
-  );
-}
-
-export function NumberFieldInput({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<NumberFieldPrimitive.Input.Props, Restyle<"NumberFieldInput">>): ReactElement {
-  return (
-    <NumberFieldPrimitive.Input
-      data-slot="number-field-input"
-      {...mergeStyleProps(props(styles.value, hairline.inlineStart, xstyle), className, style)}
-      {...rest}
-    />
   );
 }
 

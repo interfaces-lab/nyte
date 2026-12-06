@@ -1,143 +1,64 @@
 # @nyte-ai/ai
 
-Provider streaming, authentication and model catalogs for Nyte. Every Nyte client composes the same providers over the same credential and model stores. A login made in one client counts in all of them.
+Providers, sign-in and the model catalog for Nyte's engine. A provider is a row of data; the catalog comes from models.dev at run time; a plugin can add a provider.
+
+The row format and the plugin interface are in `src/plugin.ts`. How the server and worker share models and sign-in is explained in [WHY.md](../../WHY.md).
 
 ## Quick start
 
-`createNyteModels` registers every provider over the stores in `~/.nyte`:
-
 ```ts
-import { createNyteModels } from "@nyte-ai/ai";
+import { createModels, FileCredentialStore } from "@nyte-ai/ai";
 
-const models = createNyteModels();
-await models.refresh({ providers: ["openai"] });
-const available = await models.getAvailable("openai");
+const models = createModels({ credentials: new FileCredentialStore(), modelsStore });
+await models.refresh();
+const available = await models.getAvailable();
 ```
 
-The main entry also exports the Node file stores. In a browser or a server that keeps credentials elsewhere, import the narrow entries instead. The [GitHub Copilot example](#browser-and-server-hosts) shows how.
-
-## Configuration
-
-| Variable | Default | What it does |
-| --- | --- | --- |
-| `NYTE_HOME` | `~/.nyte` | Directory that holds `auth.json` and `models-store.json` |
-| `NYTE_MODELS_URL` | `DEFAULT_MODELS_CATALOG_URL` | Origin of the hosted model catalogs |
-| `NYTE_GITHUB_COPILOT_CLIENT_ID` | `Iv1.b507a08c87ecfe98` | GitHub OAuth client for Copilot sign-in |
-
-Provider API keys come from the environment variables in the next table or from a stored key.
+`createModels` registers the built-in wire formats, sign-ins and providers. Nothing about models is built in: `refresh()` downloads Nyte's catalog, and the host's `ModelsStore` keeps the last good copy.
 
 ## Providers
 
-| Provider | Auth | Catalog |
+| Row | Wire format | Sign-in |
 | --- | --- | --- |
-| `openai-codex` | ChatGPT OAuth, in the browser or with a device code | Hosted JSON feed |
-| `openai` | `OPENAI_API_KEY` or a stored key | Hosted JSON feed |
-| `anthropic` | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_OAUTH_TOKEN`, a stored key, OAuth, or workload identity federation | Hosted JSON feed |
-| `opencode`, `opencode-go` | `OPENCODE_API_KEY` or a stored key | Hosted JSON feed |
-| `github-copilot` | GitHub device sign-in, or a bearer token in `COPILOT_GITHUB_TOKEN` | Hosted JSON feed, filtered by the account's model IDs |
-| `vercel-ai-gateway` | `AI_GATEWAY_API_KEY`, `VERCEL_OIDC_TOKEN` or a stored key | Hosted JSON feed |
-| `openrouter` | `OPENROUTER_API_KEY` or a stored key | Hosted JSON feed |
+| `anthropic` | `anthropic-messages` | Claude Pro/Max OAuth, or `ANTHROPIC_API_KEY` or a stored key |
+| `openai` | `openai-responses` | `OPENAI_API_KEY` or a stored key |
+| `openai-codex` | `openai-responses` at the ChatGPT backend | ChatGPT OAuth, in the browser or with a device code |
 
-Anthropic workload identity federation needs `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID` and `ANTHROPIC_IDENTITY_TOKEN_FILE`. `ANTHROPIC_SERVICE_ACCOUNT_ID` and `ANTHROPIC_WORKSPACE_ID` are optional.
+Anthropic's terms say third-party tools may not collect a Claude.ai login. The OAuth sign-in is kept by the owner's choice.
 
-Clients fetch the catalog file for each provider from the R2 bucket at `DEFAULT_MODELS_CATALOG_URL` and cache it in `~/.nyte/models-store.json`. To rebuild and upload the catalogs, run:
+A plugin adds a provider with `models.addProvider(row)`. It adds a wire format with `models.addApi(api)` and a sign-in with `models.addSignIn(flow)` only when the row names one nothing has registered.
+
+## The catalog
+
+Clients read one file, `catalog.json`, from Nyte's catalog Worker at `https://nyte-catalog.daniel-fu90.workers.dev/v1/`, never models.dev directly. It holds a row for every provider and ACP agent, each with its finished model records. Every `refresh()` asks with `If-None-Match`, so an unchanged catalog costs nothing; a file that fails the shape check leaves the last good copy.
+
+The Worker (`worker/`, one Cloudflare Durable Object) regenerates it at 00:00 and 12:00 UTC from models.dev's chat catalog and the ACP registry, with Nyte's `models.json` applied. Publishing `models.json` regenerates it at once. The owner's own config, in the same shape as Pi's `models.json`, goes in through `models.setModelsConfig(config)` and applies last.
 
 ```sh
-pnpm --dir packages/ai models:generate
-pnpm --dir packages/ai models:publish
+pnpm --dir packages/ai catalog:deploy    # wrangler deploy
+pnpm --dir packages/ai catalog:publish   # PUT models.json, then regenerate
 ```
 
-`models:generate` writes one JSON array per provider under `catalog.generated/`. `models:publish` uploads those files to the `nyte-models` R2 bucket with `wrangler`. Before you publish, run `wrangler login` or set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+`catalog:publish` reads the admin token from `~/.config/nyte/catalog-admin-token`. The Worker refuses a `models.json` with an `apiKey`, or a header that would run a command or read a variable on a client.
 
 ## Layout
 
 | Path | What it holds |
 | --- | --- |
-| `src/models.ts` | `Provider`, `Models`, `createProvider`, auth resolution, hosted catalog refresh and caching |
-| `src/auth/` | Credential types and stores, API-key helpers, and the OAuth flows under `auth/oauth/` |
-| `src/api/` | Wire adapters for Anthropic Messages, OpenAI Responses and Chat Completions, Codex and Google |
-| `src/providers/` | Provider factories and provider-specific account filtering |
-| `src/providers/nyte-catalog.ts` | The provider list and default models each client starts from |
-| `scripts/` | Hosted catalog generation and R2 publishing |
+| `src/plugin.ts` | `ProviderRow`, `SignIn`, `WireApi`, `SignInFlow`: what a plugin registers |
+| `src/builtin.ts` | The provider rows, wire formats and sign-ins that ship |
+| `src/models.ts` | `createModels`: rows to models, accounts, auth resolution, requests |
+| `src/catalog/` | `models.json` and the shape of `catalog.json` |
+| `worker/` | The catalog Worker, its Durable Object, and how it reads models.dev |
+| `models.json` | Nyte's config, the seed of the Worker's copy; the format is in `src/catalog/config.ts` |
+| `src/apis.ts` | The two wire formats as `WireApi`s |
+| `src/api/` | The Anthropic Messages and OpenAI Responses adapters, and `openai-codex-*` for the ChatGPT backend's transport |
+| `src/auth/` | Credential types and stores, and the OAuth flows under `auth/oauth/` |
+| `src/limits/` | Subscription usage windows for Claude and ChatGPT |
 
 ## Credential storage
 
-`FileCredentialStore`, which `createNyteModels` uses, keeps one credential per provider in `~/.nyte/auth.json`. Several processes can write that file at once. Every change takes `auth.json.lock` and holds it across the whole read-modify-write. That includes the OAuth refresh that `Models` runs inside `modify`. A rotating refresh token is then spent once, not once per client.
-
-A host from `openHost` in `@nyte-ai/host` keeps logins in its own store instead, through `credentialStore` from `@nyte-ai/host/credentials`.
-
-The lock names its owning process, host and acquisition. When a client on this machine crashes, the next client takes over its lock at once. Any lock older than a minute is reclaimed even if a process still claims it. Pids get reused, and a suspended machine wakes with held locks. A refresh interrupted this way costs the user a sign-in, so refreshes time out well before a minute. A holder whose lock was reclaimed reports that it wrote nothing instead of overwriting the new holder's work.
-
-Writes publish by renaming a temporary file over `auth.json`. Readers take no lock and never see a half-written file. A file that can't be read fails the operation instead of reading as empty. This holds even for providers that would otherwise fall back to an environment variable. A typo in `auth.json` then never overwrites every stored login. This version reports entries it can't parse as no credential and leaves them on disk. A downgrade can't drop credentials a newer build wrote.
-
-## GitHub Copilot
-
-The OAuth flow follows [Pi at `71dca871`](https://github.com/earendil-works/pi/blob/71dca871bc80b6bc97be37f0ca3189399d651fff/packages/ai/src/auth/oauth/github-copilot.ts):
-
-```text
-Host starts GitHub device authorization
-  -> UI displays verification URL and code
-  -> host polls GitHub for its access token
-  -> host exchanges that token at /copilot_internal/v2/token
-  -> host fetches /models with the Copilot session token
-  -> credential store saves both tokens and account model IDs
-```
-
-The credential stores the GitHub token in `refresh` and the short-lived Copilot session token in `access`. `expires` is the session token's real expiry. Shared auth resolution refreshes five minutes early under the credential store lock. A refresh repeats the exchange and the account model lookup without another device login. A failed lookup saves neither a partial login nor a partial refresh. Credential reads validate both tokens, the expiry and the account model IDs through one schema. An incomplete credential or an old direct-token credential needs a fresh sign-in.
-
-### Client identity
-
-Sign-in uses GitHub's Copilot OAuth client, `Iv1.b507a08c87ecfe98`, with Copilot's editor headers. This is not Nyte's own OAuth app, and the device-code instructions say so. The `clientId` option or `NYTE_GITHUB_COPILOT_CLIENT_ID` selects another client. That client must be allowed to use Copilot's token exchange. A successful GitHub device grant doesn't prove that it is. Nyte is not an official Copilot client.
-
-### Security
-
-- The session token's `proxy-ep` chooses the API origin. The host accepts only HTTPS origins under `*.githubcopilot.com` on the default port. An untrusted origin fails before the session token leaves the host.
-- A token without `proxy-ep` uses `https://api.individual.githubcopilot.com`.
-- Requests refuse redirects and time out after 15 seconds, including reading the body.
-- Errors carry the HTTP status or a known OAuth error code. They never carry remote response bodies or transport messages that contain tokens.
-- Device polling can be cancelled and stops when the code expires.
-- Verification URLs must point to a GitHub HTTPS login page.
-
-### Model definitions and account access
-
-The hosted catalog supplies Copilot endpoint routes, limits, reasoning controls and prices. The authenticated `/models` response supplies which models the account can use. A known model stays in the list when `/models` omits `supported_endpoints`, limits or billing data. An unknown model ID waits for a catalog update and never gets a guessed route.
-
-`getModels()` returns the cached hosted definitions. `getAvailable()` applies the account's `availableModelIds`. Those IDs live with the credential, so another client can restore them offline. Login and token refresh replace the list, even with an empty one. Models with a disabled policy or no tool support are excluded. When every picker flag is false, only the Individual endpoint falls back to models whose policy is enabled. Nyte never enables a model policy for you. It reports that the account needs approval and leaves those models unavailable until you enable them.
-
-Catalog prices estimate model rates. They don't calculate Copilot subscription charges or premium-request usage.
-
-### Browser and server hosts
-
-Use the narrow package entries instead of the main index, which also exports Node file stores:
-
-```ts
-import { InMemoryCredentialStore } from "@nyte-ai/ai/auth/credential-store";
-import type { AuthInteraction } from "@nyte-ai/ai/auth/types";
-import { createModels } from "@nyte-ai/ai/models";
-import { githubCopilotProvider } from "@nyte-ai/ai/providers/github-copilot";
-
-const credentials = new InMemoryCredentialStore();
-const models = createModels({ credentials });
-models.setProvider(githubCopilotProvider());
-
-async function connect(interaction: AuthInteraction) {
-  await models.refresh({ providers: ["github-copilot"] });
-  await models.login("github-copilot", "oauth", interaction);
-  return models.getAvailable("github-copilot");
-}
-```
-
-`@nyte-ai/ai/auth/oauth/github-copilot` exposes the fetch-only flow directly. Both entries accept an injected `fetch`. They need no terminal, browser opener, callback listener or file system. The tests run this login without Node globals against a simulated HTTP boundary. They don't show that GitHub's CORS policy allows the requests from a browser.
-
-In a web application, keep both tokens and the credential store on the server. Send the browser only the device-code instructions, progress and safe completion details. The server polls and refreshes. The browser's cancel action aborts the signal the host owns. Use a durable `CredentialStore` that keeps each user apart instead of the in-memory store in the example. Never share one user's credentials across tenants.
-
-The API-key method accepts `COPILOT_GITHUB_TOKEN`, a stored bearer token or an explicit request token for headless hosts. It passes the token through as it is. It doesn't exchange or refresh the token or look up the account's model IDs. Supply a token the Copilot API accepts. Use OAuth to get token exchange, expiry handling and account filtering.
-
-The integration doesn't support GitHub Enterprise domains or turn on model policies for you. It has not been checked live with a fresh sign-in and an inference request.
-
-## Account usage windows
-
-The Claude and Codex account-limit fetchers report the percentage used and the reset time of each window, apart from token consumption. For Claude, they read the 5-hour and weekly buckets and the model-specific `weekly_scoped` entries in the response's `limits` array. Scoped windows use `seven_day_<display_name>` IDs and `<display_name> weekly` labels. The fetchers omit missing or malformed windows. A missing reset time stays unknown. Requests can be cancelled up to the end of the response body.
+`FileCredentialStore` keeps accounts in `~/.nyte/auth.json` (`NYTE_HOME` moves it). Every change takes `auth.json.lock` and holds it across the read-modify-write, including the OAuth refresh `Models` runs inside `modify`, so a rotating refresh token is spent once. A host with its own store implements `CredentialStore` instead.
 
 ## Development
 
@@ -146,4 +67,4 @@ pnpm --dir packages/ai test
 pnpm --dir packages/ai typecheck
 ```
 
-The tests live in `test/` and run with Vitest. Transport tests inject HTTP or WebSocket fixtures at the network boundary and exercise the real adapters. They need no provider credentials and make no live API calls.
+Tests inject HTTP or WebSocket fixtures at the network boundary and exercise the real adapters. They need no credentials and make no live calls.

@@ -27,7 +27,7 @@ export function forgetAddress(): void {
   removeStored(localArea(), STORAGE_KEY);
 }
 
-export type PairingRequest =
+type PairingRequest =
   | { readonly kind: "valid"; readonly address: string }
   | { readonly kind: "invalid"; readonly text: string };
 

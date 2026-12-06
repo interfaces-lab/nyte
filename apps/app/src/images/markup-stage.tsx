@@ -172,10 +172,12 @@ export function Stage(input: {
   const showOutside = cropping || input.straightening;
   const at = cursor ?? { x: input.viewport.width / 2, y: input.viewport.height / 2 };
 
-  const toSample = (point: Point): Sample => {
+  const eraseReach = input.width / 2 / scale;
+
+  const toSample = (point: Point, pressure = 0.5): Sample => {
     const source = toSource.transformPoint(point);
 
-    return { x: source.x, y: source.y, pressure: 0.5 };
+    return { x: source.x, y: source.y, pressure };
   };
 
   const preview = (points: readonly Sample[], straight: boolean): Mark | undefined =>
@@ -219,42 +221,25 @@ export function Stage(input: {
   const wheeled = (event: WheelEvent, box: DOMRect): Edit => {
     const crop = input.edit.crop;
     const inverse = view.inverse();
-
-    if (event.ctrlKey) {
-      const w = clamp(crop.w * Math.exp(event.deltaY * 0.01), MIN_CROP / scale, bounds.width * 4);
-      const k = w / crop.w;
-
-      const focus = inverse.transformPoint({
-        x: event.clientX - box.left,
-        y: event.clientY - box.top,
-      });
-
-      return {
-        ...input.edit,
-        crop: settle(
-          {
-            cx: focus.x + (crop.cx - focus.x) * k,
-            cy: focus.y + (crop.cy - focus.y) * k,
-            w,
-            h: crop.h * k,
-          },
-          input.edit.angle,
-          bounds,
-        ),
-      };
-    }
-
+    const w = clamp(crop.w * Math.exp(event.deltaY * 0.01), MIN_CROP / scale, bounds.width * 4);
+    const k = w / crop.w;
+    const focus = inverse.transformPoint({
+      x: event.clientX - box.left,
+      y: event.clientY - box.top,
+    });
     const from = inverse.transformPoint({ x: 0, y: 0 });
     const to = inverse.transformPoint({ x: event.deltaX, y: event.deltaY });
 
-    return {
-      ...input.edit,
-      crop: settle(
-        { ...crop, cx: crop.cx + to.x - from.x, cy: crop.cy + to.y - from.y },
-        input.edit.angle,
-        bounds,
-      ),
-    };
+    const wanted = event.ctrlKey
+      ? {
+          cx: focus.x + (crop.cx - focus.x) * k,
+          cy: focus.y + (crop.cy - focus.y) * k,
+          w,
+          h: crop.h * k,
+        }
+      : { ...crop, cx: crop.cx + to.x - from.x, cy: crop.cy + to.y - from.y };
+
+    return { ...input.edit, crop: settle(wanted, input.edit.angle, bounds) };
   };
 
   const attachWheel = (element: SVGSVGElement | null) => {
@@ -273,14 +258,11 @@ export function Stage(input: {
     return { x: event.clientX - (box?.left ?? 0), y: event.clientY - (box?.top ?? 0) };
   };
 
-  const sample = (event: globalThis.PointerEvent, box: DOMRect): Sample => {
-    const point = toSource.transformPoint({
-      x: event.clientX - box.left,
-      y: event.clientY - box.top,
-    });
-
-    return { x: point.x, y: point.y, pressure: event.pressure > 0 ? event.pressure : 0.5 };
-  };
+  const sample = (event: globalThis.PointerEvent, box: DOMRect): Sample =>
+    toSample(
+      { x: event.clientX - box.left, y: event.clientY - box.top },
+      event.pressure > 0 ? event.pressure : 0.5,
+    );
 
   const down = (event: PointerEvent<SVGSVGElement>): void => {
     if (!event.isPrimary || (event.button !== 0 && event.button !== 1)) return;
@@ -320,10 +302,8 @@ export function Stage(input: {
 
     if (current?.kind !== "erase") return;
 
-    const reach = input.width / 2 / scale;
-
     const found = input.marks.filter(
-      (mark) => !current.hits.has(mark.id) && touches(mark, from, to, reach),
+      (mark) => !current.hits.has(mark.id) && touches(mark, from, to, eraseReach),
     );
 
     if (found.length === 0) return;
@@ -457,15 +437,14 @@ export function Stage(input: {
       return;
     }
 
-    if (current.kind !== "draw") {
-      setCropping(false);
-      setSizing(false);
-      input.onCropEnd(input.edit);
+    if (current.kind === "draw") commit(current.points, event.shiftKey);
+    else endCrop();
+  };
 
-      return;
-    }
-
-    commit(current.points, event.shiftKey);
+  const endCrop = (): void => {
+    setCropping(false);
+    setSizing(false);
+    input.onCropEnd(input.edit);
   };
 
   const commit = (points: readonly Sample[], straight: boolean): void => {
@@ -489,8 +468,7 @@ export function Stage(input: {
       setKeyboard(true);
 
       const point = toSample(at);
-      const reach = input.width / 2 / scale;
-      const hits = input.marks.filter((mark) => touches(mark, point, point, reach));
+      const hits = input.marks.filter((mark) => touches(mark, point, point, eraseReach));
 
       if (hits.length > 0) input.onErase(hits.map((mark) => mark.id));
 
@@ -554,10 +532,7 @@ export function Stage(input: {
 
     if (current.kind === "draw") input.onDraft(undefined);
 
-    if (current.kind === "draw" || current.kind === "erase") return;
-    setCropping(false);
-    setSizing(false);
-    input.onCropEnd(input.edit);
+    if (current.kind !== "draw" && current.kind !== "erase") endCrop();
   };
 
   const finishMark = (tool: Tool, points: readonly Sample[], shift: boolean): Mark | undefined => {

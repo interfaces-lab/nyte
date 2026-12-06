@@ -7,7 +7,7 @@ import { MENU_COLLISION } from "@nyte-ai/ui/menu";
 import { Popover } from "@nyte-ai/ui/popover";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { radius, row, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import type { SelectedWorkspace } from "../contract/bridge.ts";
 import { ReferenceScope } from "./reference-scope.tsx";
@@ -172,7 +172,7 @@ function CompletionRow({
       onClick={onPick}
     >
       <SymbolKindGlyph kind={item.kind} />
-      <span {...props(styles.label, item.deprecated && styles.deprecated)}>
+      <span {...props(truncate, styles.label, item.deprecated && styles.deprecated)}>
         {parts.map((part, index) => (
           <span key={index} {...props(part.matched && styles.match)}>
             {part.text}
@@ -180,7 +180,7 @@ function CompletionRow({
         ))}
         <span {...props(styles.tail)}>{item.tail}</span>
       </span>
-      {selected && <span {...props(styles.type)}>{item.type}</span>}
+      {selected && <span {...props(truncate, styles.type)}>{item.type}</span>}
     </div>
   );
 }
@@ -219,13 +219,7 @@ const styles = create({
   },
   offset: (pixels: number) => ({ transform: `translateY(${String(pixels)}px)` }),
   selected: { backgroundColor: role.fillSecondary },
-  label: {
-    flex: "1 1 auto",
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  label: { flex: "1 1 auto", minWidth: 0 },
   deprecated: { textDecorationLine: "line-through" },
   match: { color: role.contentAccent },
   tail: { color: role.contentTertiary },
@@ -233,9 +227,6 @@ const styles = create({
     flex: "0 1 auto",
     minWidth: 0,
     maxWidth: "50%",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     color: role.contentTertiary,
   },
   empty: { paddingBlock: space.s2, paddingInline: space.s3, color: role.contentSecondary },

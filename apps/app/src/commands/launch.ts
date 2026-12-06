@@ -1,11 +1,19 @@
+import type { HostState } from "../contract/bridge.ts";
 import { clientCapabilities } from "../contract/client-actions.ts";
 import { nyte } from "../contract/nyte.ts";
+import { keys, queryDataReader } from "../data/query-client.ts";
 import { terminalActions } from "../terminal/terminal-store.ts";
 import { WORKBENCH_KINDS, workbenchShowsChat } from "../workbench/model.ts";
 import type { LaunchKind, WorkbenchTabId, WorkbenchViewKey } from "../workbench/model.ts";
-import { workbenchScope, workspacePathForView } from "../workbench/paths.ts";
+import { workbenchScope, workbenchViewKey, workspacePathForView } from "../workbench/paths.ts";
 import { dockTabs, shownDockTab } from "../workbench/selectors.ts";
 import { workbench } from "../workbench/store.ts";
+
+const readHost = queryDataReader<HostState>(keys.host);
+
+export function currentView(): WorkbenchViewKey {
+  return workbenchViewKey(readHost()?.workspace?.path);
+}
 
 /** Opens a tab of `kind`, a terminal in `folder` when given. Answers the id of the tab it added, or undefined when it added none. */
 export function launch(

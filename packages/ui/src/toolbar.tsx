@@ -1,10 +1,8 @@
 import { Toolbar as ToolbarPrimitive } from "@base-ui/react/toolbar";
-import { create, props } from "@stylexjs/stylex";
+import { create } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 
-import { mergeStyleProps } from "./style.ts";
-import type { StyledProps } from "./style.ts";
-import type { Restyle } from "./styles/contracts.ts";
+import { styled } from "./styled.tsx";
 import { role } from "./styles/vars.stylex.ts";
 import { Button } from "./button.tsx";
 import type { ButtonProps } from "./button.tsx";
@@ -27,48 +25,6 @@ const styles = create({
     backgroundColor: role.strokeQuaternary,
   },
 });
-
-function ToolbarRoot({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<ToolbarPrimitive.Root.Props, Restyle<"Toolbar.Root">>): ReactElement {
-  return (
-    <ToolbarPrimitive.Root
-      {...rest}
-      {...mergeStyleProps(props(styles.row, xstyle), className, style)}
-    />
-  );
-}
-
-function ToolbarGroup({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<ToolbarPrimitive.Group.Props, Restyle<"Toolbar.Group">>): ReactElement {
-  return (
-    <ToolbarPrimitive.Group
-      {...rest}
-      {...mergeStyleProps(props(styles.row, xstyle), className, style)}
-    />
-  );
-}
-
-function ToolbarSeparator({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<ToolbarPrimitive.Separator.Props, Restyle<"Toolbar.Separator">>): ReactElement {
-  return (
-    <ToolbarPrimitive.Separator
-      {...rest}
-      {...mergeStyleProps(props(styles.separator, xstyle), className, style)}
-    />
-  );
-}
 
 function ToolbarButton(
   buttonProps:
@@ -94,8 +50,8 @@ function ToolbarButton(
 }
 
 export const Toolbar = {
-  Root: ToolbarRoot,
-  Group: ToolbarGroup,
-  Separator: ToolbarSeparator,
+  Root: styled("Toolbar.Root", ToolbarPrimitive.Root, styles.row),
+  Group: styled("Toolbar.Group", ToolbarPrimitive.Group, styles.row),
+  Separator: styled("Toolbar.Separator", ToolbarPrimitive.Separator, styles.separator),
   Button: ToolbarButton,
 };

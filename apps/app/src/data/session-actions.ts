@@ -1,10 +1,12 @@
+import { replaceEqualDeep } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { Type } from "typebox";
-import { Value } from "typebox/value";
 import { keyedSerial } from "@nyte-ai/schema/serial";
 import type { CommitId, Connection, SessionId, SessionInfo } from "@nyte-ai/sdk";
 import { toast } from "@nyte-ai/ui/toast";
 import { ActionToasts } from "../lib/action-toasts.ts";
+import { listenerSet } from "../lib/listeners.ts";
+import { readStored, removeStored, sessionArea, writeStored } from "../lib/storage.ts";
 import { keys } from "./query-client.ts";
 import { connection } from "./connection.ts";
 import { sessionId as sessionIdSchema } from "./schemas.ts";
@@ -36,56 +38,35 @@ export interface HeldDeletes {
 
 const HELD_DELETES = "nyte:pending-deletes";
 
-const heldDeletesSchema = Type.Array(sessionIdSchema);
-
 const pageDeletes: HeldDeletes = {
-  read() {
-    const stored: unknown = JSON.parse(sessionStorage.getItem(HELD_DELETES) ?? "[]");
-
-    return Value.Check(heldDeletesSchema, stored) ? stored : [];
-  },
+  read: () => readStored(sessionArea(), HELD_DELETES, Type.Array(sessionIdSchema), []),
   write(sessions) {
-    if (sessions.length === 0) sessionStorage.removeItem(HELD_DELETES);
-    else sessionStorage.setItem(HELD_DELETES, JSON.stringify(sessions));
+    if (sessions.length === 0) removeStored(sessionArea(), HELD_DELETES);
+    else writeStored(sessionArea(), HELD_DELETES, sessions);
   },
 };
 
+function sessionPatch(change: SessionChange) {
+  if (change.kind === "delete") return null;
+
+  return change.kind === "archive"
+    ? { archived: change.archived }
+    : change.kind === "pin"
+      ? { pinned: change.pinned }
+      : { name: change.name };
+}
+
 export function reflects(row: SessionInfo | undefined, change: SessionChange): boolean {
   if (row === undefined) return true;
+  const applied = applyChange(row, change);
 
-  switch (change.kind) {
-    case "archive":
-      return row.archived === change.archived;
-    case "pin":
-      return row.pinned === change.pinned;
-    case "rename":
-      return row.name === change.name;
-    case "delete":
-      return false;
-    default: {
-      const exhaustive: never = change;
-
-      return exhaustive;
-    }
-  }
+  return applied !== null && replaceEqualDeep(row, applied) === row;
 }
 
 function applyChange(session: SessionInfo, change: SessionChange): SessionInfo | null {
-  switch (change.kind) {
-    case "archive":
-      return { ...session, archived: change.archived };
-    case "pin":
-      return { ...session, pinned: change.pinned };
-    case "rename":
-      return { ...session, name: change.name };
-    case "delete":
-      return null;
-    default: {
-      const exhaustive: never = change;
+  const patch = sessionPatch(change);
 
-      return exhaustive;
-    }
-  }
+  return patch === null ? null : { ...session, ...patch };
 }
 
 export async function forkChat(sessionId: SessionId, from?: CommitId): Promise<void> {
@@ -114,7 +95,7 @@ export class SessionActions {
   private readonly toasts: ActionToasts;
   private readonly held: HeldDeletes;
   private resumed: readonly PendingChange[];
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = listenerSet();
   private readonly queues = keyedSerial<SessionId>();
   private readonly archives = new Map<
     SessionId,
@@ -156,11 +137,7 @@ export class SessionActions {
     }
   }
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-
-    return () => this.listeners.delete(listener);
-  };
+  readonly subscribe = this.listeners.subscribe;
 
   readonly getSnapshot = (): readonly PendingChange[] => this.pending;
 
@@ -279,18 +256,14 @@ export class SessionActions {
   private add(sessionId: SessionId, change: SessionChange): PendingChange {
     const pending = { sessionId, change };
     this.pending = [...this.pending, pending];
-    this.emit();
+    this.listeners.notify();
 
     return pending;
   }
 
   private remove(pending: PendingChange): void {
     this.pending = this.pending.filter((item) => item !== pending);
-    this.emit();
-  }
-
-  private emit(): void {
-    for (const listener of this.listeners) listener();
+    this.listeners.notify();
   }
 
   private run(pending: PendingChange): Promise<boolean> {
@@ -299,17 +272,8 @@ export class SessionActions {
         const { sessionId, change } = pending;
 
         const session = this.connection().session(sessionId);
-
-        const outcome =
-          change.kind === "delete"
-            ? await session.remove()
-            : await session.update(
-                change.kind === "archive"
-                  ? { archived: change.archived }
-                  : change.kind === "pin"
-                    ? { pinned: change.pinned }
-                    : { name: change.name },
-              );
+        const patch = sessionPatch(change);
+        const outcome = patch === null ? await session.remove() : await session.update(patch);
 
         if (outcome.kind !== "updated" && outcome.kind !== "removed") {
           throw new Error(`The host answered ${outcome.kind}`);
@@ -353,7 +317,7 @@ export class SessionActions {
           item.sessionId !== pending.sessionId ||
           item.change.kind !== pending.change.kind,
       );
-      this.emit();
+      this.listeners.notify();
     };
 
     const check = (): void => {

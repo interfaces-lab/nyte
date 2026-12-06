@@ -7,149 +7,208 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"net"
+	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 
-	"github.com/coder/websocket"
-
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
 )
 
-const answerWithin = 30 * time.Second
+const (
+	answerWithin = 30 * time.Second
+	probeWithin  = 2 * time.Second
+
+	reasonNotRunning = "server_not_running"
+)
 
 var errSilent = errors.New("the server sent nothing in time")
 
-type manifest struct {
-	Methods []described `json:"methods"`
+// paths are where a home keeps its server's files.
+type paths struct {
+	home      string
+	server    string
+	owner     string
+	engine    string
+	database  string
+	workspace string
+	tailscale string
+	log       string
 }
 
-type described struct {
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	Callers     []string       `json:"callers"`
-	Params      jsontext.Value `json:"params"`
-	Events      jsontext.Value `json:"events,omitzero"`
-	Result      jsontext.Value `json:"result"`
+func (e *env) paths() (paths, error) {
+	home := cmp.Or(e.home, os.Getenv("NYTE_HOME"))
+
+	if home == "" {
+		user, err := os.UserHomeDir()
+		if err != nil {
+			return paths{}, err
+		}
+
+		home = filepath.Join(user, ".nyte")
+	}
+
+	server := filepath.Join(home, "server")
+
+	return paths{
+		home:      home,
+		server:    server,
+		owner:     filepath.Join(server, api.OwnerSocket),
+		engine:    filepath.Join(server, api.EngineSocket),
+		database:  filepath.Join(server, "nyte.db"),
+		workspace: filepath.Join(server, "workspace"),
+		tailscale: filepath.Join(server, "tailscale"),
+		log:       filepath.Join(server, "server.log"),
+	}, nil
 }
 
-func connectionLost(dir, method string) *failure {
+func serverNotRunning(p paths) *failure {
 	return &failure{
-		reason:   "unknown_outcome",
+		reason:   reasonNotRunning,
+		exit:     exitUsage,
+		headline: "Can't reach the Nyte server: it isn't running",
+		rows:     []row{{"Home", p.home}},
+		next:     []step{{label: "Start it", argv: []string{"nyte", "server", "start"}}},
+	}
+}
+
+func notRunning(err error) bool {
+	failed, ok := errors.AsType[*failure](err)
+
+	return ok && failed.reason == reasonNotRunning
+}
+
+// unreachable explains a connection that couldn't be opened. Only a socket
+// that is missing, or that nothing listens on, means the server isn't
+// running. Any other failure is a server in trouble, and a command that took
+// it for a stopped one would report a stop that never happened.
+func unreachable(p paths, err error) *failure {
+	_, statErr := os.Stat(p.owner)
+
+	if errors.Is(statErr, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+		return serverNotRunning(p)
+	}
+
+	return &failure{
+		reason:   "server_unreachable",
 		exit:     exitFailed,
-		headline: "Lost the connection to the Nyte server before " + method + " answered",
-		rows:     []row{{"Home", filepath.Dir(dir)}},
+		headline: "Can't reach the Nyte server: its socket is there, but connecting failed",
+		rows:     []row{{"Home", p.home}, {"Reason", printable(err.Error())}},
 		next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
 	}
 }
 
-func serverDir(home string) (string, error) {
-	home = cmp.Or(home, os.Getenv("NYTE_HOME"))
+var errNoSuchMethod = errors.New("the server has no such method")
 
-	if home != "" {
-		return filepath.Join(home, "server"), nil
-	}
-
-	user, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-
-	return filepath.Join(user, ".nyte", "server"), nil
-}
-
-func ownerSocket(dir string) string {
-	return filepath.Join(dir, api.OwnerSocket)
-}
-
-func engineSocket(dir string) string {
-	return filepath.Join(dir, api.EngineSocket)
-}
-
-func httpClient(dir string) *http.Client {
-	return &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", ownerSocket(dir))
-	}}}
-}
-
-func fetchManifest(ctx context.Context, dir string) (manifest, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+// fetchHelp reads the running server's manifest into found, or one method of
+// it, with the types its schemas name, when method isn't empty. What the
+// server sent is kept as it is, because decoding a schema loses the order of
+// its properties.
+func fetchHelp(ctx context.Context, p paths, method string, found any) error {
+	ctx, cancel := context.WithTimeout(ctx, probeWithin)
 	defer cancel()
 
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://nyte/api/help", http.NoBody)
-	if err != nil {
-		return manifest{}, err
+	address := "http://nyte/api/help"
+
+	if method != "" {
+		address += "?method=" + url.QueryEscape(method)
 	}
 
-	response, err := httpClient(dir).Do(request)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
 	if err != nil {
-		return manifest{}, serverNotRunning(dir)
+		return err
+	}
+
+	response, err := connections.Client(p.owner).Do(request)
+	if err != nil {
+		return unreachable(p, err)
 	}
 
 	defer func() { _ = response.Body.Close() }()
 
-	var found manifest
-
-	if err := json.UnmarshalRead(response.Body, &found); err != nil {
-		return manifest{}, fmt.Errorf("read the server's /api/help: %w", err)
+	if response.StatusCode == http.StatusNotFound {
+		return errNoSuchMethod
 	}
 
-	return found, nil
+	if err := json.UnmarshalRead(response.Body, found); err != nil {
+		return fmt.Errorf("read the server's /api/help: %w", err)
+	}
+
+	return nil
 }
 
-// call sends one request and returns its response, passing events to onEvent
-// on the way. It gives up if the server sends nothing for answerWithin; once a
-// first frame has arrived a stream may run for as long as it likes.
-func call(ctx context.Context, dir, method string, params jsontext.Value, onEvent func(jsontext.Value) error) (jsontext.Value, *api.Error, error) {
+// call sends one request and returns its result, passing events to onEvent on
+// the way. A refusal comes back as the server's *api.Error. It gives up if the
+// server sends nothing for within; once a first frame has arrived a stream may
+// run for as long as it likes.
+func call(ctx context.Context, p paths, method string, params jsontext.Value, within time.Duration, onEvent func(jsontext.Value) error) (jsontext.Value, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
-	silent := time.AfterFunc(answerWithin, func() { cancel(errSilent) })
+	silent := time.AfterFunc(within, func() { cancel(errSilent) })
 	defer silent.Stop()
 
-	conn, _, err := websocket.Dial(ctx, "ws://nyte/api/control", &websocket.DialOptions{HTTPClient: httpClient(dir)})
+	lost := func(broken *failure) error {
+		cause := context.Cause(ctx)
+
+		if errors.Is(cause, errSilent) {
+			return &failure{
+				reason:   "unknown_outcome",
+				exit:     exitFailed,
+				headline: fmt.Sprintf("The Nyte server didn't answer %s within %d s", method, int(within.Seconds())),
+				rows:     []row{{"Home", p.home}},
+				next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
+			}
+		}
+
+		if cause != nil {
+			return cause
+		}
+
+		return broken
+	}
+
+	conn, err := client.Dial(ctx, p.owner)
 	if err != nil {
-		return nil, nil, serverNotRunning(dir)
+		return nil, lost(unreachable(p, err))
 	}
 
-	defer func() { _ = conn.CloseNow() }()
+	defer func() { _ = conn.Close() }()
 
-	// The library stops reading at 32 KB unless told otherwise, and a chat's
-	// history is larger than that. The server is this machine's own.
-	conn.SetReadLimit(-1)
+	var wrap func(jsontext.Value) error
+	if onEvent != nil {
+		wrap = func(event jsontext.Value) error {
+			silent.Stop()
 
-	frame, err := json.Marshal(connections.Request{Type: "request", ID: "1", Method: method, Params: params})
-	if err != nil {
-		return nil, nil, err
-	}
-
-	if writeErr := conn.Write(ctx, websocket.MessageText, frame); writeErr != nil {
-		return nil, nil, cmp.Or(context.Cause(ctx), error(connectionLost(dir, method)))
-	}
-
-	for {
-		_, data, err := conn.Read(ctx)
-		if err != nil {
-			return nil, nil, cmp.Or(context.Cause(ctx), error(connectionLost(dir, method)))
-		}
-
-		silent.Stop()
-
-		var reply connections.Frame
-
-		if err := json.Unmarshal(data, &reply); err != nil {
-			return nil, nil, fmt.Errorf("read the server's reply to %s: %w", method, err)
-		}
-
-		if reply.Type != "event" {
-			return reply.Result, reply.Error, nil
-		}
-
-		if err := onEvent(reply.Event); err != nil {
-			return nil, nil, err
+			return onEvent(event)
 		}
 	}
+
+	var result jsontext.Value
+
+	err = conn.Stream(ctx, method, params, wrap, &result)
+	if err == nil {
+		return result, nil
+	}
+
+	if refused, ok := errors.AsType[*api.Error](err); ok {
+		return nil, refused
+	}
+
+	if errors.Is(err, client.ErrClosed) || ctx.Err() != nil {
+		return nil, lost(&failure{
+			reason:   "unknown_outcome",
+			exit:     exitFailed,
+			headline: "Lost the connection to the Nyte server before " + method + " answered",
+			rows:     []row{{"Home", p.home}},
+			next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
+		})
+	}
+
+	return nil, err
 }

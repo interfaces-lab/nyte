@@ -5,7 +5,7 @@ import { Kbd } from "@nyte-ai/ui/kbd";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { BROWSER_DESIGN_VIEW_KEYS } from "../contract/bridge.ts";
 import type { BrowserDesignChange, BrowserDesignViews } from "../contract/bridge.ts";
@@ -59,7 +59,7 @@ export function DesignBar({
         aria-label="Exit Design Mode"
         onClick={() => onChange({ kind: "off" })}
       />
-      <span {...props(text.sm, styles.hint)}>
+      <span {...props(text.sm, truncate, styles.hint)}>
         <b {...props(styles.verb)}>Click</b> an element or <b {...props(styles.verb)}>drag</b> an
         area to add it to the chat · <Kbd keys={["↑"]} /> for the parent · <Kbd keys={["Esc"]} /> to
         exit
@@ -90,13 +90,6 @@ const styles = create({
     paddingBlock: space.s1,
     paddingInline: space.s1_5,
   },
-  hint: {
-    flex: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    color: role.contentSecondary,
-  },
+  hint: { flex: 1, minWidth: 0, color: role.contentSecondary },
   verb: { color: role.contentPrimary, fontWeight: type.weightMedium },
 });

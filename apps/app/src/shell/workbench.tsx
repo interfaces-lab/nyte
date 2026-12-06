@@ -44,11 +44,8 @@ import { CanvasPanel } from "../canvas/canvas-panel.tsx";
 import { SideChatPanel } from "../chat/side-chat/side-chat-panel.tsx";
 import { Deferred, loadDeferred } from "../lib/deferred.tsx";
 import { preferences, useSetting } from "../preferences/index.ts";
-import { useSidebar } from "../sidebar/use-sidebar.ts";
-import { windowSidebar } from "../sidebar/window-sidebar.ts";
+import { useSidebarOpen, windowSidebar } from "../sidebar/window-sidebar.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-
-const MOUNTED_VIEWS = 3;
 
 interface ResizeState {
   readonly pointerId: number;
@@ -103,7 +100,7 @@ function PanelContent({
   readonly dock: ReactNode;
 }): ReactElement {
   const uiFontSize = useSetting(preferences.uiFontSize);
-  const windowSidebarOpen = useSidebar().open;
+  const windowSidebarOpen = useSidebarOpen();
   const main = appShape().panel === "chat";
   const languageSetting = useSetting(preferences.fileLanguageServers);
   const languageServers = appShape().languageServers === "always" || languageSetting;
@@ -273,9 +270,6 @@ function WorkbenchViewHost({
 
   const setWidth = (width: number): void =>
     workbench.dispatch(viewKey, { kind: "set-width", pixels: width });
-
-  const resetWidth = () =>
-    workbench.dispatch(viewKey, { kind: "set-width", pixels: DEFAULT_WIDTH.pixels });
 
   const beginResize = (event: PointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0) return;
@@ -474,7 +468,7 @@ function WorkbenchViewHost({
               onPointerMove={moveResize}
               onPointerUp={endResize}
               onPointerCancel={endResize}
-              onDoubleClick={resetWidth}
+              onDoubleClick={() => setWidth(DEFAULT_WIDTH.pixels)}
             />
           )}
           {editorTab !== undefined && renderSlot(editorTab, editorVisible, dock)}
@@ -534,7 +528,7 @@ export function Workbench({
   const [visited, setVisited] = useState<readonly WorkbenchViewKey[]>([viewKey]);
 
   if (visited.at(-1) !== viewKey) {
-    setVisited([...visited.filter((key) => key !== viewKey), viewKey].slice(-MOUNTED_VIEWS));
+    setVisited([...visited.filter((key) => key !== viewKey), viewKey].slice(-3));
   }
 
   useMountEffect(prefetchWorkbench);

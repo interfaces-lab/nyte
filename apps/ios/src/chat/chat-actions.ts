@@ -72,19 +72,16 @@ export function useChatActions({
 
   return {
     stop: () => stopRun({ client, session, head, away, newerHost }),
-    stopTerminals: (jobs) => {
-      const title =
-        jobs.length === 1 ? "Couldn't stop the terminal" : "Couldn't stop the terminals";
-      const workspace = row?.workspace;
+    stopTerminals: (jobs) =>
+      whileReachable("Couldn't stop", () => {
+        const workspace = row?.workspace;
 
-      whileReachable(title, () => {
         if (workspace === undefined) return;
         haptic("medium");
         void Promise.all(jobs.map((job) => client.workspace(workspace).job(job).stop())).catch(
-          toastFailure(title),
+          toastFailure("Couldn't stop"),
         );
-      });
-    },
+      }),
     edit: (message, text) =>
       whileReachable("Couldn't edit the message", () => {
         void handle

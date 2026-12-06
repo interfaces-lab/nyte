@@ -3,16 +3,14 @@ import type { WindowDrafts } from "../drafts/drafts.ts";
 import type { PaneId } from "../panes/layout.ts";
 import type { LayoutStore } from "../panes/layout-store.ts";
 import type { PaneCommand, PaneFocus } from "../panes/pane-commands.ts";
-import { chatPanes } from "../panes/pane-layout.ts";
-import type { ChatPane, PaneSelection } from "../panes/pane-layout.ts";
+import { BLANK, chatPanes } from "../panes/pane-layout.ts";
+import type { ChatPane } from "../panes/pane-layout.ts";
 import { SessionViewStateStore } from "../panes/session-view-state.ts";
 import type { ComposerViewState, DraftStart } from "../panes/session-view-state.ts";
 import { focusRequests, reduce, shownLayout } from "./model.ts";
 import type { WindowAction, WindowState } from "./model.ts";
 
-const BLANK: PaneSelection = { kind: "blank" };
-
-const newId = (): string => crypto.randomUUID();
+export const newId = (): string => crypto.randomUUID();
 
 export interface TabPanes {
   readonly window: WindowStore;

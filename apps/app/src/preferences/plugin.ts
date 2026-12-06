@@ -1,6 +1,7 @@
 import { isJson } from "@nyte-ai/schema";
 import type { Json } from "@nyte-ai/sdk";
 import { toast } from "@nyte-ai/ui/toast";
+import { Type } from "typebox";
 import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { errorMessage } from "../contract/errors.ts";
@@ -21,7 +22,20 @@ export function pluginSetting<S extends TSchema>(id: string, schema: S): Setting
       if (isJson(value)) void applyPluginSetting(id, value);
     },
     subscribe: store.subscribeByFrame,
-    available: () => true,
+  };
+}
+
+export function pluginTextSetting(id: string): Setting<string | null> {
+  const setting = pluginSetting(id, Type.String());
+
+  return {
+    ...setting,
+    get: () => {
+      const value = setting.get();
+
+      return value === "" ? null : value;
+    },
+    set: (value) => setting.set(value ?? ""),
   };
 }
 

@@ -37,7 +37,7 @@ export type Reply =
       readonly message: string;
     };
 
-export interface DockView {
+interface DockView {
   readonly asks: readonly Ask<OpenQuestion>[];
   readonly ask: Ask<OpenQuestion>;
   readonly draft: RequestDraft;
@@ -68,7 +68,7 @@ export type DockOutcome =
   | { readonly kind: "next" }
   | { readonly kind: "send"; readonly answers: QuestionAnswers | null };
 
-export interface DockStep {
+interface DockStep {
   readonly drafts: readonly RequestDraft[];
   readonly outcome: DockOutcome;
 }

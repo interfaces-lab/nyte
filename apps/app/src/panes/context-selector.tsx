@@ -1,11 +1,11 @@
 import { props } from "@stylexjs/stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { useEffectEvent, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { Button, buttonGlyphSize } from "@nyte-ai/ui/button";
 import type { ButtonProps } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
-import type { GlyphSize, IconName } from "@nyte-ai/ui/icon";
+import type { IconName } from "@nyte-ai/ui/icon";
 import { Kbd } from "@nyte-ai/ui/kbd";
 import type { KbdProps } from "@nyte-ai/ui/kbd";
 import { Menu, MenuContent, MenuTrigger } from "@nyte-ai/ui/menu";
@@ -23,7 +23,7 @@ import { contextStyles } from "./context-selector.stylex.ts";
 
 export type ContextSize = "xs" | "md";
 
-const CHEVRON_SIZES = { xs: "2xs", md: "xs" } as const satisfies Record<ContextSize, GlyphSize>;
+type ContextAction = (typeof clientActions)["selectWorkspace" | "selectEnvironment"];
 
 export function ContextHint({
   label,
@@ -42,7 +42,7 @@ export function ContextHint({
           </span>
         )}
       </div>
-      <div {...props(text.sm, contextStyles.hintValue, contextStyles.text)}>{value}</div>
+      <div {...props(text.sm, contextStyles.hintValue, truncate, contextStyles.text)}>{value}</div>
     </>
   );
 }
@@ -74,10 +74,10 @@ export function ContextTrigger({
           <Icon name={icon} size={buttonGlyphSize(size, false)} />
         </span>
       )}
-      <span {...props(contextStyles.text)}>{value}</span>
+      <span {...props(truncate, contextStyles.text)}>{value}</span>
       {chevron && (
         <span {...props(contextStyles.icon)}>
-          <Icon name="chevron-down" size={CHEVRON_SIZES[size]} />
+          <Icon name="chevron-down" size={size === "xs" ? "2xs" : "xs"} />
         </span>
       )}
     </Button>
@@ -93,7 +93,7 @@ export function ContextSelector({
   footer,
   children,
 }: {
-  readonly action: (typeof clientActions)["selectWorkspace" | "selectEnvironment"];
+  readonly action: ContextAction;
   readonly value: string;
   readonly icon?: IconName;
   readonly size?: ContextSize;
@@ -151,7 +151,7 @@ function ContextShortcut({
   onShortcut,
   onInactive,
 }: {
-  readonly action: (typeof clientActions)["selectWorkspace" | "selectEnvironment"];
+  readonly action: ContextAction;
   readonly mac: boolean;
   readonly onShortcut: () => void;
   readonly onInactive: () => void;

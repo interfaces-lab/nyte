@@ -3,14 +3,14 @@ import { createRequire } from "node:module";
 import { describe, test } from "node:test";
 
 import { ICON_CONSUMERS, iconSet } from "./icons.mjs";
-/* oxlint-disable nyte-code/no-cross-package-relative-imports -- this test covers the Lucide sets of three packages; none of them is a package export */
+/* oxlint-disable nyte-code/no-cross-package-relative-imports, import/no-namespace -- this test covers the Lucide sets of three packages; none of them is a package export, and it compares every export of each module */
 import * as uiNames from "../packages/ui/src/icon-names.ts";
 import * as uiLucide from "../packages/ui/src/glyphs/lucide.ts";
 import * as docsNames from "../apps/web/src/lib/icon-set/names.ts";
 import * as docsLucide from "../apps/web/src/lib/icon-set/lucide.ts";
 import { MOBILE_GLYPH_NAMES } from "../apps/ios/scripts/icon-set/names.mjs";
 import * as mobileLucide from "../apps/ios/scripts/icon-set/lucide.mjs";
-/* oxlint-enable nyte-code/no-cross-package-relative-imports */
+/* oxlint-enable nyte-code/no-cross-package-relative-imports, import/no-namespace */
 
 const require = createRequire(new URL("../packages/ui/package.json", import.meta.url));
 

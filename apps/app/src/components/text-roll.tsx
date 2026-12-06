@@ -2,6 +2,7 @@ import { create, keyframes, props } from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { motion } from "@nyte-ai/ui/styles/vars.stylex";
 
 const HOLD_MS = 1200;
@@ -31,9 +32,6 @@ const styles = create({
   item: {
     gridArea: "1 / 1",
     minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     animationDuration: motion.durationSlow,
     animationTimingFunction: motion.easeOutQuint,
     animationFillMode: "both",
@@ -89,13 +87,13 @@ export function TextRoll({
           key="out"
           aria-hidden="true"
           onAnimationEnd={() => setShown((current) => ({ ...current, outgoing: undefined }))}
-          {...props(styles.item, styles.out)}
+          {...props(truncate, styles.item, styles.out)}
         >
           <span {...props(itemStyle)}>{shown.outgoing}</span>
         </span>
       )}
       {shown.text !== "" && (
-        <span key={shown.at} {...props(styles.item, rolling && styles.in)}>
+        <span key={shown.at} {...props(truncate, styles.item, rolling && styles.in)}>
           <span {...props(itemStyle)}>{shown.text}</span>
         </span>
       )}

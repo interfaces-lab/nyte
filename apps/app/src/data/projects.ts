@@ -13,13 +13,13 @@ const NONE: readonly ProjectInfo[] = [];
 
 export function useProjects(): readonly ProjectInfo[] {
   return (
-    useWatchSelect(hostWatch("host"), (state) => state.value?.projects, sameProjects)?.filter(
+    useWatchSelect(hostWatch("host"), (state) => state.value?.projects, sameJson)?.filter(
       (project) => !project.archived,
     ) ?? NONE
   );
 }
 
-export type ProjectResult =
+type ProjectResult =
   | { readonly kind: "loading" }
   | { readonly kind: "missing" }
   | { readonly kind: "ready"; readonly project: ProjectInfo };
@@ -35,7 +35,7 @@ export function useProject(id: ProjectId): ProjectResult {
 
       return project === undefined ? { kind: "missing" } : { kind: "ready", project };
     },
-    (left, right) => JSON.stringify(left) === JSON.stringify(right),
+    sameJson,
   );
 }
 
@@ -57,9 +57,6 @@ export async function updateProject(id: ProjectId, patch: ProjectPatch): Promise
   return (await connected()).project(id).update(patch);
 }
 
-function sameProjects(
-  left: readonly ProjectInfo[] | undefined,
-  right: readonly ProjectInfo[] | undefined,
-): boolean {
+function sameJson<T>(left: T, right: T): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }

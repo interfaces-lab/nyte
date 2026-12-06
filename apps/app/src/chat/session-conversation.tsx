@@ -61,12 +61,6 @@ const NONE_CLEARED: ReadonlySet<string> = new Set();
 
 const NONE_EXPIRED: ChatView["expired"] = [];
 
-const HISTORY_PAGE = 200;
-
-type SessionDeletionState =
-  | { readonly kind: "closed" }
-  | { readonly kind: "open"; readonly sessionId: SessionId };
-
 async function applyMessageEdit({
   sessionId,
   message,
@@ -256,7 +250,13 @@ function TrustNotice({ sessionId }: { readonly sessionId: SessionId }): ReactEle
 }
 
 function TrustOffer({ workspace }: { readonly workspace: WorkspaceInfo }): null {
-  useMountEffect(() => observeTrust(workspace));
+  useMountEffect(() =>
+    observeTrust(
+      workspace.id,
+      "path" in workspace.target ? workspace.target.path : workspace.id,
+      workspace.trust,
+    ),
+  );
 
   return null;
 }
@@ -276,9 +276,9 @@ function ConversationScreen(conversation: SessionConversationProps): ReactElemen
   const cwd = useChatFolder()?.path;
   const split = useSplitPanes();
   const chat = useChat(sessionId);
-  const catalog = useCatalog(sessionId);
+  const catalog = useCatalog();
   const [draftName, setDraftName] = useState<string | undefined>();
-  const [deletion, setDeletion] = useState<SessionDeletionState>({ kind: "closed" });
+  const [deleting, setDeleting] = useState(false);
   const [savingEdits, setSavingEdits] = useState(0);
   const navigating = savingEdits > 0;
 
@@ -336,7 +336,7 @@ function ConversationScreen(conversation: SessionConversationProps): ReactElemen
   const expired = useWatchSelect(store, (state) => state.value?.expired ?? NONE_EXPIRED);
   const choice = useSessionChoice(sessionId);
 
-  const loadEarlier = () => loadEarlierMessages(sessionId, HISTORY_PAGE);
+  const loadEarlier = () => loadEarlierMessages(sessionId, 200);
 
   const [scroll, setScroll] = useState<HTMLDivElement | null>(null);
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
@@ -352,16 +352,22 @@ function ConversationScreen(conversation: SessionConversationProps): ReactElemen
 
   const title = chatTitle(chat.kind === "ready" ? chat.chat : undefined);
 
+  const composer = {
+    sessionId,
+    status,
+    pending: messages.queued,
+    unsent: messages.unsent,
+    expired,
+    fileDropRoot: column,
+    inputRef: attachComposer,
+  };
+
   const commitRename = (): void => {
     if (draftName === undefined) return;
     const name = draftName.replaceAll(/\s+/g, " ").trim();
     setDraftName(undefined);
 
     if (name !== "" && name !== title) void sessionActions.rename({ sessionId, name });
-  };
-
-  const requestDelete = (): void => {
-    setDeletion({ kind: "open", sessionId });
   };
 
   const editUserMessage = async (
@@ -421,7 +427,7 @@ function ConversationScreen(conversation: SessionConversationProps): ReactElemen
                 Rename Chat…
               </MenuItem>
               <MenuSeparator />
-              <MenuItem icon="trash" variant="danger" onClick={requestDelete}>
+              <MenuItem icon="trash" variant="danger" onClick={() => setDeleting(true)}>
                 Delete Chat…
               </MenuItem>
             </>
@@ -460,7 +466,7 @@ function ConversationScreen(conversation: SessionConversationProps): ReactElemen
               <PaneFocus pane={paneId}>
                 {(focus) => (
                   <Composer
-                    sessionId={sessionId}
+                    {...composer}
                     active={focus.focused}
                     floatingMount={conversation.floatingMount}
                     backgroundWork={{
@@ -493,6 +499,7 @@ function ConversationScreen(conversation: SessionConversationProps): ReactElemen
                             terminals={terminals}
                             open={shownTrayView.kind === "terminals"}
                             onViewChange={setTrayView}
+                            onRelease={() => composerRef.current?.focus({ preventScroll: true })}
                             viewport={scroll}
                           />
                         </>
@@ -502,12 +509,6 @@ function ConversationScreen(conversation: SessionConversationProps): ReactElemen
                         close: () => setTrayView({ kind: "closed" }),
                       },
                     }}
-                    status={status}
-                    pending={messages.queued}
-                    unsent={messages.unsent}
-                    expired={expired}
-                    fileDropRoot={column}
-                    inputRef={attachComposer}
                     steer={
                       subagentTray.kind === "detail"
                         ? {
@@ -522,36 +523,21 @@ function ConversationScreen(conversation: SessionConversationProps): ReactElemen
                 )}
               </PaneFocus>
             )}
-            {presentation === "side" && (
-              <Composer
-                surface="side-chat"
-                sessionId={sessionId}
-                status={status}
-                pending={messages.queued}
-                unsent={messages.unsent}
-                expired={expired}
-                fileDropRoot={column}
-                inputRef={attachComposer}
-              />
-            )}
+            {presentation === "side" && <Composer surface="side-chat" {...composer} />}
           </TranscriptColumn>
         </TranscriptProvider>
       </div>
-      {presentation === "full" && deletion.kind === "open" && (
+      {presentation === "full" && deleting && (
         <ConfirmDialog
           open
           title="Delete Chat"
           confirmLabel="Delete Chat"
           description="The chat disappears now. Undo from the notification before it closes."
           finalFocus={paneMenuTrigger}
-          onOpenChange={(nextOpen) => {
-            if (nextOpen) return;
-            setDeletion({ kind: "closed" });
-          }}
+          onOpenChange={setDeleting}
           onConfirm={() => {
-            const { sessionId: targetSessionId } = deletion;
-            setDeletion({ kind: "closed" });
-            sessionActions.delete(targetSessionId, hideFromPanes);
+            setDeleting(false);
+            sessionActions.delete(sessionId, hideFromPanes);
           }}
         />
       )}

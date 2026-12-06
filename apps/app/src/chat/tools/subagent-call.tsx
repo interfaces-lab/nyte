@@ -2,7 +2,7 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import { useState } from "react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type { MessageSource, SessionId, ToolClass, UserContent } from "@nyte-ai/sdk";
 import {
   agentGroupSummary,
@@ -17,12 +17,12 @@ import type { TaskState, ToolMessage } from "@nyte-ai/plugin/client/presentation
 import { TextRoll } from "../../components/text-roll.tsx";
 import { TaskMark } from "../../components/task-mark.tsx";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Icon } from "@nyte-ai/ui/icon";
 import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from "@nyte-ai/ui/preview-card";
 import { Row } from "@nyte-ai/ui/row";
-import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, glyph, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useCatalog } from "../../data/catalog.ts";
 import { useSessionActivity, useSessionChoice } from "../../data/sessions.ts";
@@ -44,24 +44,53 @@ import { useTranscriptScope } from "../transcript/transcript.tsx";
 import { proseStyles } from "../../markdown/prose.stylex.ts";
 import type { AgentCitation } from "../../markdown/prose.tsx";
 import { openJobOutput } from "./job-output.ts";
-import { subagentCallStyles } from "./subagent-call.stylex.ts";
+import { toolCardStyles } from "./tool-card.tsx";
 import { ToolOutcome, toolLineStyles } from "./tool-line.tsx";
 import { excerptText, outputExcerpt } from "./tool-output.tsx";
 import { useWholeToolState } from "./whole-tool-state.ts";
 import { toolFacts } from "./tool-facts.ts";
 import { useCommitCount } from "../../lib/work-counts.ts";
+import { MorphText } from "../../components/morph-text.tsx";
 
 type DelegateToolClass = Extract<ToolClass, { readonly kind: "delegate" }>;
 
-const lineStyles = create({
-  detailsRow: { display: "flex", alignItems: "center", gap: space.s1 },
-  agent: {
+const styles = create({
+  row: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: space.s2,
+    width: "100%",
     minWidth: 0,
-    maxWidth: "100%",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
+    paddingBlock: 0,
+    paddingInline: 0,
+    minHeight: control.heightSm,
+    textAlign: "start",
   },
+  header: { paddingBlock: space.s1_5 },
+  nested: { display: "flex", flexDirection: "column", marginTop: space.s2_5 },
+  nestedRow: { paddingBlock: space.s0_5, paddingInlineStart: space.s3 },
+  indicator: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+    width: glyph.lg,
+    height: type.leadingLg,
+    paddingInlineStart: space.s0_5,
+  },
+  text: {
+    display: "flex",
+    flex: "1 1 0",
+    flexDirection: "column",
+    gap: space.s0_5,
+    minWidth: 0,
+  },
+  titleRow: { display: "flex", alignItems: "center", gap: space.s1_5, minWidth: 0 },
+  title: { minWidth: 0, color: role.contentPrimary },
+  model: { flexShrink: 2, minWidth: 0, color: role.contentSecondary },
+  status: { display: "flex", minWidth: 0, color: role.contentSecondary },
+  detailsRow: { display: "flex", alignItems: "center", gap: space.s1 },
+  agent: { minWidth: 0, maxWidth: "100%" },
   agentButton: {
     display: "inline-block",
     flex: "0 1 auto",
@@ -116,6 +145,37 @@ function openChild(child: SessionId): void {
   windowTabs.openChat(child, "next-to-parent");
 }
 
+function AgentIcon(): ReactElement {
+  return (
+    <span aria-hidden="true" {...props(styles.agentIcon)}>
+      <Icon name="agent" size="sm" />
+    </span>
+  );
+}
+
+function AgentLink({
+  open,
+  children,
+}: {
+  readonly open: (() => void) | undefined;
+  readonly children: ReactNode;
+}): ReactElement {
+  return (
+    <span {...props(toolLineStyles.details, styles.detailsRow)}>
+      {open === undefined ? (
+        <span {...props(truncate, styles.agent)}>{children}</span>
+      ) : (
+        <Row.Primary
+          onClick={open}
+          xstyle={[truncate, styles.agent, styles.agentButton, focus.ring]}
+        >
+          {children}
+        </Row.Primary>
+      )}
+    </span>
+  );
+}
+
 function SubagentModel({ session }: { readonly session: SessionId }): ReactElement | null {
   const catalog = useCatalog();
   const choice = useSessionChoice(session);
@@ -123,7 +183,7 @@ function SubagentModel({ session }: { readonly session: SessionId }): ReactEleme
 
   if (name === undefined) return null;
 
-  return <span {...props(subagentCallStyles.model)}>{name}</span>;
+  return <span {...props(truncate, styles.model)}>{name}</span>;
 }
 
 function SubagentStatusLine({
@@ -140,13 +200,7 @@ function SubagentStatusLine({
   const activity = useSessionActivity(watched, cwd);
 
   return (
-    <span
-      {...props(
-        subagentCallStyles.status,
-        state === "waiting" && intent.warning,
-        state === "waiting" && subagentCallStyles.statusAttention,
-      )}
-    >
+    <span {...props(styles.status, state === "waiting" && intent.warning)}>
       <TextRoll
         text={activity ?? words}
         itemStyle={state === "working" ? activityStyles.shimmer : undefined}
@@ -176,12 +230,12 @@ function SubagentRow({
 
   const content = (
     <>
-      <span aria-hidden="true" {...props(subagentCallStyles.indicator)}>
+      <span aria-hidden="true" {...props(styles.indicator)}>
         <TaskMark state={state} unread={unread} />
       </span>
-      <span {...props(subagentCallStyles.text)}>
-        <span {...props(subagentCallStyles.titleRow)}>
-          <span {...props(subagentCallStyles.title)}>{title}</span>
+      <span {...props(styles.text)}>
+        <span {...props(styles.titleRow)}>
+          <span {...props(truncate, styles.title)}>{title}</span>
           {id !== undefined && <SubagentModel session={id} />}
         </span>
         <SubagentStatusLine
@@ -194,13 +248,10 @@ function SubagentRow({
     </>
   );
 
-  if (id === undefined) return <div {...props(subagentCallStyles.row, xstyle)}>{content}</div>;
+  if (id === undefined) return <div {...props(styles.row, xstyle)}>{content}</div>;
 
   return (
-    <Row.Primary
-      onClick={() => openChild(id)}
-      xstyle={[subagentCallStyles.row, xstyle, focus.ring]}
-    >
+    <Row.Primary onClick={() => openChild(id)} xstyle={[styles.row, xstyle, focus.ring]}>
       {content}
     </Row.Primary>
   );
@@ -218,7 +269,7 @@ function SubagentNestedRows({
   if (children.length === 0) return null;
 
   return (
-    <div {...props(subagentCallStyles.nested)}>
+    <div {...props(styles.nested)}>
       {children.map((child) => (
         <SubagentRow
           key={child.id}
@@ -226,7 +277,7 @@ function SubagentNestedRows({
           task={child}
           callState={child.state}
           cwd={cwd}
-          xstyle={subagentCallStyles.nestedRow}
+          xstyle={styles.nestedRow}
         />
       ))}
     </div>
@@ -251,13 +302,13 @@ export function SubagentCallView({
   const task = asChild(useTask(session, delegateKey(toolClass, message.state.call)));
 
   return (
-    <div {...props(subagentCallStyles.root)}>
+    <div {...props(toolCardStyles.stack)}>
       <SubagentRow
         title={task?.title ?? childTitle(undefined, toolClass.title)}
         task={task}
         callState={callTaskState(toolStatus(message))}
         cwd={cwd}
-        xstyle={subagentCallStyles.header}
+        xstyle={styles.header}
       />
       {task !== undefined && <SubagentNestedRows session={task.id} cwd={cwd} />}
     </div>
@@ -290,11 +341,11 @@ export function SubagentGroupView({
   const going = states.some((state) => !taskEnded(state));
 
   return (
-    <div {...props(subagentCallStyles.root)}>
+    <div {...props(toolCardStyles.stack)}>
       {messages.length > 1 && (
         <div {...props(toolLineStyles.line)}>
           <span {...props(toolLineStyles.action, going && activityStyles.shimmer)}>
-            {summary.title}
+            <MorphText text={summary.title} />
           </span>
           {summary.detail !== undefined && (
             <span {...props(toolLineStyles.outcome)}>{summary.detail}</span>
@@ -321,25 +372,17 @@ export function SubagentLineView({
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const state = useWholeToolState(message, open);
-  const facts = toolFacts(message, state, toolVerbs(toolClass), "subagent");
+  const { status, running, verb, ...facts } = toolFacts(message, {
+    state,
+    verbs: toolVerbs(toolClass),
+    output: "progress-while-unsettled",
+  });
   const output = excerptText(outputExcerpt(facts.output));
-  const status = facts.status;
-  const running = facts.running;
   const session = useTranscriptScope()?.sessionId;
   const task = asChild(useTask(session, delegateKey(toolClass, message.state.call)));
   const child = task?.id ?? toolClass.child ?? undefined;
   const label = task?.title ?? childTitle(undefined, toolClass.title);
-  const verb = facts.verb;
   const expandable = output.trim() !== "";
-
-  const agent = (
-    <>
-      <span aria-hidden="true" {...props(lineStyles.agentIcon)}>
-        <Icon name="agent" size="sm" />
-      </span>
-      {label}
-    </>
-  );
 
   const line = (
     <div
@@ -357,30 +400,24 @@ export function SubagentLineView({
             aria-hidden="true"
             xstyle={[toolLineStyles.action, running && activityStyles.shimmer]}
           >
-            {verb}
+            <MorphText text={verb} />
           </Collapsible.Trigger>
         ) : (
-          <span {...props(toolLineStyles.action, running && activityStyles.shimmer)}>{verb}</span>
+          <span {...props(toolLineStyles.action, running && activityStyles.shimmer)}>
+            <MorphText text={verb} />
+          </span>
         ))}
-      <span {...props(toolLineStyles.details, lineStyles.detailsRow)}>
-        {child === undefined ? (
-          <span {...props(lineStyles.agent)}>{agent}</span>
-        ) : (
-          <Row.Primary
-            onClick={() => openChild(child)}
-            xstyle={[lineStyles.agent, lineStyles.agentButton, focus.ring]}
-          >
-            {agent}
-          </Row.Primary>
-        )}
-      </span>
+      <AgentLink open={child === undefined ? undefined : () => openChild(child)}>
+        <AgentIcon />
+        {label}
+      </AgentLink>
       {verb === undefined && <span {...props(toolLineStyles.action)}>{toolNoun(toolClass)}</span>}
       <ToolOutcome status={status} />
       {expandable && (
         <Collapsible.Trigger
           variant="plain"
           aria-label="Show result"
-          xstyle={[lineStyles.chevronTrigger, focus.ringInset]}
+          xstyle={[styles.chevronTrigger, focus.ringInset]}
         >
           <Collapsible.Chevron size="xs" xstyle={toolLineStyles.chevron} />
         </Collapsible.Trigger>
@@ -391,10 +428,10 @@ export function SubagentLineView({
   if (!expandable) return line;
 
   return (
-    <Collapsible.Root open={open} onOpenChange={setOpen} xstyle={toolLineStyles.root}>
+    <Collapsible.Root open={open} onOpenChange={setOpen} xstyle={toolCardStyles.stack}>
       {line}
       <Collapsible.Panel data-tool-body role="region" aria-label="Result">
-        <div data-nyte-scrollport {...props(lineStyles.output)}>
+        <div data-nyte-scrollport {...props(styles.output)}>
           {output.trimEnd()}
         </div>
       </Collapsible.Panel>
@@ -441,37 +478,23 @@ export function SubagentReportLine({
         ? undefined
         : () => openJobOutput(session, job);
 
-  const label =
-    source.kind === "child" ? (
-      <>
-        <span aria-hidden="true" {...props(lineStyles.agentIcon)}>
-          <Icon name="agent" size="sm" />
-        </span>
-        {task?.title ?? childTitle(undefined)}
-      </>
-    ) : (
-      (task?.title ?? reportTitle(content))
-    );
-
   return (
     <div {...props(toolLineStyles.line, open !== undefined && toolLineStyles.clickable)}>
       {state !== undefined && (
         <span {...props(state === "failed" && intent.danger, toolLineStyles.action)}>
-          {taskLabel(state)}
+          <MorphText text={taskLabel(state)} />
         </span>
       )}
-      <span {...props(toolLineStyles.details, lineStyles.detailsRow)}>
-        {open === undefined ? (
-          <span {...props(lineStyles.agent)}>{label}</span>
+      <AgentLink open={open}>
+        {source.kind === "child" ? (
+          <>
+            <AgentIcon />
+            {task?.title ?? childTitle(undefined)}
+          </>
         ) : (
-          <Row.Primary
-            onClick={open}
-            xstyle={[lineStyles.agent, lineStyles.agentButton, focus.ring]}
-          >
-            {label}
-          </Row.Primary>
+          (task?.title ?? reportTitle(content))
         )}
-      </span>
+      </AgentLink>
       {source.kind === "job" && (task === undefined || job === null) && (
         <span {...props(toolLineStyles.outcome)}>· Output no longer available</span>
       )}
@@ -499,7 +522,6 @@ const citationStyles = create({
     columnGap: space.s2,
     color: role.contentSecondary,
   },
-  detailText: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
 });
 
 function CitationModel({ session }: { readonly session: SessionId }): ReactElement | null {
@@ -514,7 +536,7 @@ function CitationModel({ session }: { readonly session: SessionId }): ReactEleme
   return (
     <span {...props(citationStyles.detail)}>
       <Icon name={modelIcon(model)} size="xs" />
-      <span {...props(citationStyles.detailText)}>
+      <span {...props(truncate)}>
         {thinkingLevel === undefined || thinkingLevel === "off"
           ? name
           : `${name} ${THINKING_LABELS[thinkingLevel]}`}
@@ -532,7 +554,7 @@ function CitationFolder({ chat }: { readonly chat: Chat }): ReactElement | null 
   return (
     <span title={location.path} {...props(citationStyles.detail)}>
       <Icon name={branch === undefined ? "folder" : "git-branch"} size="xs" />
-      <span {...props(citationStyles.detailText)}>{branch ?? location.name}</span>
+      <span {...props(truncate)}>{branch ?? location.name}</span>
     </span>
   );
 }

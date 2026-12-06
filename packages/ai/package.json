@@ -6,18 +6,14 @@
   "exports": {
     ".": "./src/index.ts",
     "./auth/context": "./src/auth/context.ts",
-    "./auth/helpers": "./src/auth/helpers.ts",
-    "./auth/types": "./src/auth/types.ts",
     "./auth/credential-store": "./src/auth/credential-store.ts",
-    "./auth/oauth/github-copilot": "./src/auth/oauth/github-copilot.ts",
+    "./auth/helpers": "./src/auth/helpers.ts",
+    "./auth/oauth/anthropic": "./src/auth/oauth/anthropic.ts",
     "./auth/oauth/openai-codex": "./src/auth/oauth/openai-codex.ts",
     "./auth/store": "./src/auth/store.ts",
-    "./bun-oauth": "./src/bun-oauth.ts",
+    "./auth/types": "./src/auth/types.ts",
     "./models": "./src/models.ts",
-    "./providers/github-copilot": "./src/providers/github-copilot.ts",
-    "./providers/openai-codex": "./src/providers/openai-codex.ts",
-    "./providers/openrouter": "./src/providers/openrouter.ts",
-    "./providers/vercel-ai-gateway": "./src/providers/vercel-ai-gateway.ts",
+    "./plugin": "./src/plugin.ts",
     "./session-resources": "./src/session-resources.ts",
     "./types": "./src/types.ts",
     "./utils/estimate": "./src/utils/estimate.ts",
@@ -28,20 +24,17 @@
     "./utils/retry": "./src/utils/retry.ts",
     "./utils/text": "./src/utils/text.ts",
     "./utils/transcript": "./src/utils/transcript.ts",
-    "./utils/uuid": "./src/utils/uuid.ts",
-    "./auth/oauth/anthropic": "./src/auth/oauth/anthropic.ts"
+    "./utils/uuid": "./src/utils/uuid.ts"
   },
   "scripts": {
     "clean": "rm -rf node_modules .turbo",
-    "models:generate": "node scripts/generate-models.ts",
-    "models:publish": "node scripts/publish-models.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest --run"
+    "test": "vitest --run",
+    "catalog:deploy": "pnpm dlx wrangler@4 deploy --config worker/wrangler.jsonc",
+    "catalog:publish": "curl --fail-with-body -X PUT -H \"Authorization: Bearer $(cat ~/.config/nyte/catalog-admin-token)\" --data-binary @models.json https://nyte-catalog.daniel-fu90.workers.dev/v1/models.json"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "~1.9.0",
-    "@google/genai": "^3.3.0",
-    "@nyte-ai/schema": "workspace:*",
     "openai": "^7.57.0",
     "partial-json": "^0.1.7",
     "typebox": "^1.4.7"

@@ -8,7 +8,7 @@ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { intent, surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import type { Tint } from "@nyte-ai/ui/surface-theme";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { FlushCardContext } from "./surface.tsx";
 
@@ -105,14 +105,7 @@ const stat = create({
     minWidth: 0,
     minHeight: space.s5,
   },
-  label: {
-    minWidth: 0,
-    color: role.contentSecondary,
-    fontWeight: type.weightMedium,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  label: { minWidth: 0, color: role.contentSecondary, fontWeight: type.weightMedium },
   figure: {
     display: "flex",
     flexWrap: "wrap",
@@ -151,7 +144,7 @@ export function Stat({
   return (
     <div {...props(stat.root)}>
       <div {...props(stat.head)}>
-        <span {...props(text.sm, stat.label)}>{label}</span>
+        <span {...props(text.sm, truncate, stat.label)}>{label}</span>
         {delta === undefined ? null : <Delta value={delta} invert={invert} />}
       </div>
       <div {...props(stat.figure)}>
@@ -169,7 +162,7 @@ export function Stat({
 
 const meter = create({
   head: { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: space.s3 },
-  label: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  label: { minWidth: 0 },
   reading: {
     display: "flex",
     alignItems: "baseline",
@@ -202,7 +195,7 @@ export function Meter({
       {label === undefined && detail === undefined ? null : (
         <div {...props(meter.head)}>
           {label === undefined ? null : (
-            <MeterControl.Label xstyle={meter.label}>{label}</MeterControl.Label>
+            <MeterControl.Label xstyle={[truncate, meter.label]}>{label}</MeterControl.Label>
           )}
           <span {...props(meter.reading)}>
             {detail === undefined ? null : (
@@ -460,16 +453,13 @@ const bars = create({
     paddingBlock: space.s1,
     paddingInline: space.s2,
     color: role.contentPrimary,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   value: { color: role.contentSecondary, fontVariantNumeric: "tabular-nums", textAlign: "end" },
 });
 
 export function BarList({
   data,
-  format = (value) => value.toLocaleString(),
+  format,
   tint = "blue",
 }: {
   readonly data: readonly { readonly label: string; readonly value: number }[];
@@ -484,9 +474,11 @@ export function BarList({
         <li key={entry.label} {...props(bars.row)}>
           <span {...props(bars.track)}>
             <span {...props(surfaceTheme[tint], bars.bar(peak === 0 ? 0 : entry.value / peak))} />
-            <span {...props(bars.label)}>{entry.label}</span>
+            <span {...props(truncate, bars.label)}>{entry.label}</span>
           </span>
-          <span {...props(bars.value)}>{format(entry.value)}</span>
+          <span {...props(bars.value)}>
+            {format === undefined ? entry.value.toLocaleString() : format(entry.value)}
+          </span>
         </li>
       ))}
     </ul>

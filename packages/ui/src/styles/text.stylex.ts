@@ -22,3 +22,9 @@ export const text = create({
     letterSpacing: "normal",
   },
 });
+
+const overflow = create({
+  truncate: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+});
+
+export const truncate = overflow.truncate;

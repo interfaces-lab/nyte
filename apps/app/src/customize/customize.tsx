@@ -154,12 +154,6 @@ interface SkillView {
 
 const ABSOLUTE = /^(?:[A-Za-z]:)?[\\/]/u;
 
-function loadFailure(plugin: PluginInfo): string | undefined {
-  const errors = plugin.issues.filter((issue) => issue.severity === "error");
-
-  return errors.length === 0 ? undefined : errors.map((issue) => issue.message).join("\n");
-}
-
 function presentPlugin(
   info: PluginInfo,
   owned: {
@@ -170,7 +164,8 @@ function presentPlugin(
 ): PluginView | undefined {
   const shipped = info.source === "builtin" || info.source === "inline";
   const presentation = SHIPPED.get(info.id);
-  const failure = loadFailure(info);
+  const errors = info.issues.filter((issue) => issue.severity === "error");
+  const failure = errors.length === 0 ? undefined : errors.map((issue) => issue.message).join("\n");
 
   if (shipped && presentation === undefined && failure === undefined) return undefined;
   const owns = (owner: string): boolean => owner === info.id;
@@ -339,10 +334,9 @@ function PluginsTab({
   readonly term: string;
   readonly sessionId: SessionId | undefined;
 }): ReactElement {
-  const openPluginsFolder = nyte.host.openPluginsFolder;
   const builtIn = plugins.filter((plugin) => plugin.shipped);
   const yours = plugins.filter((plugin) => !plugin.shipped);
-  const adding = term === "" ? openPluginsFolder : undefined;
+  const adding = term === "" ? nyte.host.openPluginsFolder : undefined;
 
   if (plugins.length === 0 && term !== "") {
     return <Notice>No plugins match &ldquo;{term}&rdquo;</Notice>;
@@ -607,7 +601,7 @@ export function CustomizeSurface({
                 Try Again
               </Button>
             </Notice>
-          ) : shown.mcp === undefined || mcp.value === undefined ? (
+          ) : shown.mcp === undefined ? (
             <ListLoading />
           ) : (
             <McpServersTab workspace={workspace} servers={shown.mcp} issues={issues} term={term} />

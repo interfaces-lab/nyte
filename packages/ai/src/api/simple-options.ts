@@ -1,6 +1,5 @@
 import { clampThinkingLevel } from "../model-capabilities.ts";
 import type {
-  Api,
   Model,
   ModelThinkingLevel,
   SimpleStreamOptions,
@@ -16,7 +15,7 @@ const CONTEXT_SAFETY_TOKENS = 4096;
 const MIN_MAX_TOKENS = 1;
 
 export function clampMaxTokensToContext(
-  model: Model<Api>,
+  model: Model,
   context: TranscriptContext,
   maxTokens: number,
 ): number {
@@ -29,7 +28,7 @@ export function clampMaxTokensToContext(
 }
 
 export function buildBaseOptions(
-  model: Model<Api>,
+  model: Model,
   context: TranscriptContext,
   options?: SimpleStreamOptions,
 ): StreamOptions & Pick<SimpleStreamOptions, "toolChoice"> {
@@ -65,7 +64,7 @@ export function buildBaseOptions(
 }
 
 export function simpleReasoningEffort(
-  model: Model<Api>,
+  model: Model,
   reasoning: ThinkingLevel | undefined,
 ): Exclude<ModelThinkingLevel, "off"> | undefined {
   const clamped = reasoning ? clampThinkingLevel(model, reasoning) : undefined;

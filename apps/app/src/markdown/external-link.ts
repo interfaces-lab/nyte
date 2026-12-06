@@ -22,19 +22,6 @@ async function confirmAndOpen(url: URL): Promise<void> {
   openExternal(url.href);
 }
 
-function openExternalLink(href: string): void {
-  const url = URL.parse(href);
-
-  if (url === null || (url.protocol !== "http:" && url.protocol !== "https:")) return;
-  void confirmAndOpen(url).catch((cause: unknown) =>
-    toast.add({
-      type: "error",
-      title: "Couldn't open the link.",
-      description: errorMessage(cause),
-    }),
-  );
-}
-
 export function openConversationLink(href: string, opener: ReferenceOpener | undefined): void {
   const url = URL.parse(href);
 
@@ -45,11 +32,17 @@ export function openConversationLink(href: string, opener: ReferenceOpener | und
       ? opener?.({ kind: "url", url: url.href })
       : undefined;
 
-  if (builtIn === undefined) {
-    openExternalLink(url.href);
+  if (builtIn !== undefined) {
+    builtIn();
 
     return;
   }
 
-  builtIn();
+  void confirmAndOpen(url).catch((cause: unknown) =>
+    toast.add({
+      type: "error",
+      title: "Couldn't open the link.",
+      description: errorMessage(cause),
+    }),
+  );
 }

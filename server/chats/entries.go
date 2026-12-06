@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -20,10 +20,14 @@ const (
 	RoleUser      Role = "user"
 	RoleAssistant Role = "assistant"
 	RoleTool      Role = "tool"
+
+	// RoleCompaction is a summary that stands in for every entry before it
+	// when the chat is given to a model.
+	RoleCompaction Role = "compaction"
 )
 
 func (Role) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{RoleUser, RoleAssistant, RoleTool}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{RoleUser, RoleAssistant, RoleTool, RoleCompaction}}
 }
 
 type PartType string
@@ -44,10 +48,14 @@ const (
 	OutcomeOK      Outcome = "ok"
 	OutcomeError   Outcome = "error"
 	OutcomeUnknown Outcome = "unknown"
+
+	// OutcomeStopped is a tool that was ended before it finished, because
+	// its run was. It didn't fail.
+	OutcomeStopped Outcome = "stopped"
 )
 
 func (Outcome) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{OutcomeOK, OutcomeError, OutcomeUnknown}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{OutcomeOK, OutcomeError, OutcomeUnknown, OutcomeStopped}}
 }
 
 // Part is one piece of a message. Which fields it uses depends on Type: text
@@ -62,63 +70,60 @@ type Part struct {
 }
 
 // Message is an entry's content. A tool message is the result of one tool
-// call: Call and Name say which, and Outcome says how it went.
+// call: Call and Name say which, Outcome says how it went, and Edits are the
+// edit records of the files it wrote.
+//
+// A user message is the owner's unless From names the chat that sent it: the
+// report of a chat an agent started.
+//
+// A compaction is the engine's summary of the chat so far, as one text part.
+// The entries before it stay in the chat for the owner to read; a model is
+// given the summary in their place.
 type Message struct {
-	Role    Role    `json:"role"`
-	Parts   []Part  `json:"parts"`
-	Call    string  `json:"call,omitzero"`
-	Name    string  `json:"name,omitzero"`
-	Outcome Outcome `json:"outcome,omitzero"`
+	Role    Role     `json:"role"`
+	Parts   []Part   `json:"parts"`
+	Call    string   `json:"call,omitzero"`
+	Name    string   `json:"name,omitzero"`
+	Outcome Outcome  `json:"outcome,omitzero"`
+	Edits   []Edit   `json:"edits,omitzero"`
+	From    *id.Chat `json:"from,omitzero"`
 }
 
+// Entry is a message in a chat's tree. Snapshot names the state of the
+// chat's folder right after the tool whose result the entry is.
 type Entry struct {
 	ID        id.Entry  `json:"id"`
 	Number    int       `json:"number"`
 	Parent    *id.Entry `json:"parent,omitzero"`
-	Run       *id.Run   `json:"run,omitzero"`
+	Run       id.Run    `json:"run"`
 	CreatedAt time.Time `json:"created_at"`
 	Message   Message   `json:"message"`
+	Snapshot  string    `json:"after,omitzero"`
 }
 
 type sendParams struct {
 	api.Object
 
-	Chat     id.Chat    `json:"chat"`
-	Request  id.Request `json:"request"`
-	Text     string     `json:"text"`
-	Delivery Delivery   `json:"delivery,omitzero"`
+	Chat     id.Chat        `json:"chat"`
+	ID       id.Entry       `json:"id"`
+	Text     string         `json:"text"`
+	Delivery store.Delivery `json:"delivery,omitzero"`
 }
 
 type editParams struct {
 	api.Object
 
-	Chat    id.Chat    `json:"chat"`
-	Request id.Request `json:"request"`
-	Entry   id.Entry   `json:"entry"`
-	Text    string     `json:"text"`
+	Chat  id.Chat  `json:"chat"`
+	ID    id.Entry `json:"id"`
+	Entry id.Entry `json:"entry"`
+	Text  string   `json:"text"`
 }
 
 type moveParams struct {
 	api.Object
 
-	Chat    id.Chat    `json:"chat"`
-	Request id.Request `json:"request"`
-	Entry   id.Entry   `json:"entry"`
-}
-
-type historyParams struct {
-	api.Object
-
-	Chat  id.Chat   `json:"chat"`
-	Entry *id.Entry `json:"entry,omitzero"`
-}
-
-type compareParams struct {
-	api.Object
-
-	Chat id.Chat  `json:"chat"`
-	A    id.Entry `json:"a"`
-	B    id.Entry `json:"b"`
+	Chat  id.Chat  `json:"chat"`
+	Entry id.Entry `json:"entry"`
 }
 
 type entryResult struct {
@@ -127,237 +132,193 @@ type entryResult struct {
 	Entry Entry `json:"entry"`
 }
 
-type deliveryResult struct {
-	api.Object
-
-	Item   id.Entry       `json:"item"`
-	Entry  *Entry         `json:"entry,omitzero"`
-	Run    *Run           `json:"run,omitzero"`
-	Cursor store.Sequence `json:"cursor"`
-}
-
-type moveResult struct {
-	api.Object
-
-	Item   id.Entry       `json:"item"`
-	Entry  *Entry         `json:"entry,omitzero"`
-	Cursor store.Sequence `json:"cursor"`
-}
-
-type historyResult struct {
-	api.Object
-
-	Entries []Entry `json:"entries"`
-}
-
-type treeResult struct {
-	api.Object
-
-	Head    *id.Entry `json:"head,omitzero"`
-	Entries []Entry   `json:"entries"`
-}
-
-type compareResult struct {
-	api.Object
-
-	Ancestor *Entry  `json:"ancestor,omitzero"`
-	A        []Entry `json:"a"`
-	B        []Entry `json:"b"`
-}
-
-func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (deliveryResult, error) {
+func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (written, error) {
 	if p.Text == "" {
-		return deliveryResult{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.send: text is empty"}
+		return written{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.send: text is empty"}
 	}
 
-	return writeOnce(ctx, c.store, methodSend, p.Request, p, func(tx *store.Tx) (deliveryResult, error) {
-		if _, err := requireChat(ctx, tx, p.Chat); err != nil {
-			return deliveryResult{}, err
+	return c.write(ctx, func(tx *store.Tx) error {
+		chat, err := requireChat(ctx, tx, p.Chat)
+		if err != nil {
+			return err
 		}
 
-		return enqueue(ctx, tx, p.Chat, store.Item{
-			ID:       id.NewEntry(),
-			Kind:     string(KindMessage),
-			Delivery: string(cmp.Or(p.Delivery, DeliverySteer)),
-			Text:     p.Text,
-		})
+		again, err := resent(ctx, tx, p.Chat, p.ID, p.Text)
+		if err != nil || again {
+			return err
+		}
+
+		if chat.Title == "" {
+			if err := store.RenameChat(ctx, tx, p.Chat, titleFrom(p.Text)); err != nil {
+				return err
+			}
+		}
+
+		return enqueue(ctx, tx, chat, store.Item{ID: p.ID, Delivery: cmp.Or(p.Delivery, store.DeliverySteer), Text: p.Text})
 	})
 }
 
-func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (deliveryResult, error) {
+func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (written, error) {
 	if p.Text == "" {
-		return deliveryResult{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.edit: text is empty"}
+		return written{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.edit: text is empty"}
 	}
 
-	return writeOnce(ctx, c.store, methodEdit, p.Request, p, func(tx *store.Tx) (deliveryResult, error) {
-		target, err := requireEntry(ctx, tx, p.Chat, p.Entry)
+	// An edit that will be refused, or that already applied, must not stop a
+	// run. So it is checked before the run is stopped, and stopping takes as
+	// long as the run's tools take to end, so it can't happen inside a write.
+	again, err := resent(ctx, c.store, p.Chat, p.ID, p.Text)
+	if err != nil {
+		return written{}, err
+	}
+
+	if again {
+		return written{Cursor: c.store.Seq()}, nil
+	}
+
+	if _, targetErr := editable(ctx, c.store, p); targetErr != nil {
+		return written{}, targetErr
+	}
+
+	live, running, err := store.LiveRun(ctx, c.store, p.Chat)
+	if err != nil {
+		return written{}, err
+	}
+
+	if running {
+		if _, err := c.stop(ctx, live); err != nil {
+			return written{}, err
+		}
+	}
+
+	return c.write(ctx, func(tx *store.Tx) error {
+		target, err := editable(ctx, tx, p)
 		if err != nil {
-			return deliveryResult{}, err
+			return err
 		}
 
-		if target.Body.Role != RoleUser {
-			return deliveryResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("entry %s isn't your message, so it can't be edited", p.Entry)}
+		if err := requireIdle(ctx, tx, p.Chat, "edit a message"); err != nil {
+			return err
 		}
 
-		return enqueue(ctx, tx, p.Chat, store.Item{ID: id.NewEntry(), Kind: string(KindEdit), Text: p.Text, Target: &target.ID})
+		return startRun(ctx, tx, p.Chat, target.Parent, []store.Item{{ID: p.ID, Text: p.Text}})
 	})
 }
 
-func (c *Chats) move(ctx context.Context, _ api.Owner, p moveParams) (moveResult, error) {
-	return writeOnce(ctx, c.store, methodMove, p.Request, p, func(tx *store.Tx) (moveResult, error) {
+// editable returns the message an edit replaces, which has to be one of the
+// owner's.
+func editable(ctx context.Context, from store.Reader, p editParams) (store.Node[Message], error) {
+	target, err := requireEntry(ctx, from, p.Chat, p.Entry)
+	if err != nil {
+		return target, err
+	}
+
+	if target.Body.Role != RoleUser {
+		return target, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("entry %s isn't your message, so it can't be edited", p.Entry)}
+	}
+
+	return target, nil
+}
+
+func (c *Chats) move(ctx context.Context, _ api.Owner, p moveParams) (written, error) {
+	return c.write(ctx, func(tx *store.Tx) error {
 		target, err := requireEntry(ctx, tx, p.Chat, p.Entry)
 		if err != nil {
-			return moveResult{}, err
+			return err
 		}
 
-		path, err := requirePath(ctx, tx, p.Chat, target.ID)
+		if idleErr := requireIdle(ctx, tx, p.Chat, "move to another entry"); idleErr != nil {
+			return idleErr
+		}
+
+		path, err := store.Path[Message](ctx, tx, p.Chat, target.ID)
 		if err != nil {
-			return moveResult{}, err
+			return err
 		}
 
 		// A branch that continued from here would carry a tool call with no
 		// result, and nothing could ever give it one: its results are on the
 		// branch being left.
-		if open := unanswered(path); len(open) > 0 {
-			return moveResult{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("entry %s leaves tool call %q without its result; move to an entry after the results", target.ID, open[0].ID)}
+		if _, open := calls(path); len(open) > 0 {
+			return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("entry %s leaves tool call %q without its result; move to an entry after the results", target.ID, open[0].ID)}
 		}
 
-		moved, err := enqueue(ctx, tx, p.Chat, store.Item{ID: id.NewEntry(), Kind: string(KindMove), Target: &target.ID})
-
-		return moveResult{Item: moved.Item, Entry: moved.Entry, Cursor: moved.Cursor}, err
+		return store.MoveHead(ctx, tx, p.Chat, target.ID)
 	})
 }
 
-func (c *Chats) history(ctx context.Context, _ api.Owner, p historyParams) (historyResult, error) {
-	result := historyResult{Entries: []Entry{}}
-
-	err := c.store.Read(ctx, func(from *store.Snapshot) error {
-		if _, err := requireChat(ctx, from, p.Chat); err != nil {
-			return err
-		}
-
-		tip := p.Entry
-
-		if tip == nil {
-			head, err := store.Head(ctx, from, p.Chat)
-			if err != nil {
-				return err
-			}
-
-			if head == nil {
-				return nil
-			}
-
-			tip = head
-		}
-
-		path, err := requirePath(ctx, from, p.Chat, *tip)
-		result.Entries = entriesFrom(path)
-
-		return err
-	})
-
-	return result, err
-}
-
-func (c *Chats) tree(ctx context.Context, _ api.Owner, p chatParams) (treeResult, error) {
-	var result treeResult
-
-	err := c.store.Read(ctx, func(from *store.Snapshot) error {
-		if _, err := requireChat(ctx, from, p.Chat); err != nil {
-			return err
-		}
-
-		nodes, err := store.Tree[Message](ctx, from, p.Chat)
-		if err != nil {
-			return err
-		}
-
-		result.Entries = entriesFrom(nodes)
-		result.Head, err = store.Head(ctx, from, p.Chat)
-
-		return err
-	})
-
-	return result, err
-}
-
-func (c *Chats) compare(ctx context.Context, _ api.Owner, p compareParams) (compareResult, error) {
-	var result compareResult
-
-	err := c.store.Read(ctx, func(from *store.Snapshot) error {
-		a, err := requirePath(ctx, from, p.Chat, p.A)
-		if err != nil {
-			return err
-		}
-
-		b, err := requirePath(ctx, from, p.Chat, p.B)
-		if err != nil {
-			return err
-		}
-
-		shared := 0
-
-		for shared < min(len(a), len(b)) && a[shared].ID == b[shared].ID {
-			shared++
-		}
-
-		result.A, result.B = entriesFrom(a[shared:]), entriesFrom(b[shared:])
-
-		if shared > 0 {
-			result.Ancestor = new(entryFrom(a[shared-1]))
-		}
-
-		return nil
-	})
-
-	return result, err
-}
-
-// unanswered lists the tool calls on a branch that have no result on it.
-func unanswered(path []store.Node[Message]) []Part {
-	var open []Part
-
-	for _, node := range path {
-		switch node.Body.Role {
-		case RoleAssistant:
-			for _, part := range node.Body.Parts {
-				if part.Type == PartToolCall {
-					open = append(open, part)
-				}
-			}
-		case RoleTool:
-			open = slices.DeleteFunc(open, func(call Part) bool { return call.ID == node.Body.Call })
-		}
+// resent reports whether the chat already has this message under this ID,
+// landed or waiting: the call is then a resend of one that took effect. An
+// ID that names anything else is refused, because answering as if the message
+// had been taken would lose it.
+func resent(ctx context.Context, from store.Reader, chat id.Chat, message id.Entry, text string) (bool, error) {
+	landed, found, err := store.Lookup[Message](ctx, from, message)
+	if err != nil {
+		return false, err
 	}
 
-	return open
+	if found {
+		if landed.Chat != chat || landed.Body.Role != RoleUser || len(landed.Body.Parts) != 1 || landed.Body.Parts[0].Text != text {
+			return true, idConflict(message)
+		}
+
+		return true, nil
+	}
+
+	waiting, in, found, err := store.Waiting(ctx, from, message)
+	if err != nil || !found {
+		return false, err
+	}
+
+	if in != chat || waiting.Text != text {
+		return true, idConflict(message)
+	}
+
+	return true, nil
+}
+
+// idConflict refuses an ID that was already used for something else.
+func idConflict(used id.Entry) error {
+	return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("the ID %s is already used for something else; make a new ID for each message", used)}
+}
+
+// requireIdle refuses a change of branch while a run is live: the run writes
+// after the chat's head, which the change would move from under it.
+func requireIdle(ctx context.Context, from store.Reader, chat id.Chat, change string) error {
+	run, live, err := store.LiveRun(ctx, from, chat)
+	if err != nil {
+		return err
+	}
+
+	if live {
+		return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("run %s is %s in chat %s; stop it to %s", run.ID, run.Status, chat, change)}
+	}
+
+	return nil
 }
 
 func requireEntry(ctx context.Context, from store.Reader, chat id.Chat, entry id.Entry) (store.Node[Message], error) {
-	node, found, err := store.Lookup[Message](ctx, from, chat, entry)
+	node, found, err := store.Lookup[Message](ctx, from, entry)
 	if err != nil {
 		return node, err
 	}
 
-	if !found {
+	if !found || node.Chat != chat {
 		return node, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("entry %s isn't in chat %s", entry, chat)}
 	}
 
 	return node, nil
 }
 
-func requirePath(ctx context.Context, from store.Reader, chat id.Chat, tip id.Entry) ([]store.Node[Message], error) {
-	path, err := store.Path[Message](ctx, from, chat, tip)
-	if err != nil {
-		return nil, err
+// titleFrom makes a chat's title from its first message: the first line, cut
+// to a length that fits a list.
+func titleFrom(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+
+	if cut := []rune(line); len(cut) > 60 {
+		return strings.TrimSpace(string(cut[:60])) + "…"
 	}
 
-	if len(path) == 0 {
-		return nil, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("entry %s isn't in chat %s", tip, chat)}
-	}
-
-	return path, nil
+	return line
 }
 
 // textMessage builds a message of plain text. No text makes a message with
@@ -420,7 +381,7 @@ func partProblem(part Part) string {
 }
 
 func entryFrom(node store.Node[Message]) Entry {
-	return Entry{ID: node.ID, Number: node.Number, Parent: node.Parent, Run: node.Run, CreatedAt: node.At, Message: node.Body}
+	return Entry{ID: node.ID, Number: node.Number, Parent: node.Parent, Run: node.Run, CreatedAt: node.At, Message: node.Body, Snapshot: node.Snapshot}
 }
 
 func entriesFrom(nodes []store.Node[Message]) []Entry {

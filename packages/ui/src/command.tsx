@@ -17,11 +17,10 @@ import {
   target,
 } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
+import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
-import { surfaceTheme } from "./surface-theme.ts";
-import type { Tint } from "./surface-theme.ts";
-import { text } from "./styles/text.stylex.ts";
+import { text, truncate } from "./styles/text.stylex.ts";
 import { appearance, motion, role, type } from "./styles/vars.stylex.ts";
 import { Icon } from "./icon.tsx";
 
@@ -57,7 +56,6 @@ const styles = create({
     flexDirection: "column",
     width: "min(560px, 100%)",
     maxHeight: "min(432px, 100%)",
-    borderStyle: "none",
     borderRadius: `calc(${radius.card} + 8px)`,
     outline: "none",
     overflow: "clip",
@@ -160,12 +158,7 @@ const styles = create({
     width: glyph.md,
     height: glyph.md,
   },
-  itemLabel: {
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  itemLabel: { minWidth: 0 },
   itemMeta: {
     display: "inline-flex",
     alignItems: "center",
@@ -191,24 +184,6 @@ const styles = create({
   },
 });
 
-function CommandTrigger({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<Dialog.Trigger.Props>): ReactElement {
-  return <Dialog.Trigger {...rest} {...mergeStyleProps(props(xstyle), className, style)} />;
-}
-
-function CommandClose({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<Dialog.Close.Props>): ReactElement {
-  return <Dialog.Close {...rest} {...mergeStyleProps(props(xstyle), className, style)} />;
-}
-
 type PaletteProps<ItemValue> = Pick<
   Autocomplete.Root.Props<ItemValue>,
   | "value"
@@ -223,8 +198,6 @@ type PaletteProps<ItemValue> = Pick<
 
 function CommandPopup<ItemValue>({
   title = "Command palette",
-  description,
-  tint,
   items,
   loopFocus,
   value,
@@ -240,8 +213,6 @@ function CommandPopup<ItemValue>({
 }: StyledProps<Dialog.Popup.Props, Restyle<"Command.Popup">> &
   PaletteProps<ItemValue> & {
     readonly title?: string;
-    readonly description?: string;
-    readonly tint?: Tint;
   }): ReactElement {
   return (
     <Dialog.Portal>
@@ -252,7 +223,6 @@ function CommandPopup<ItemValue>({
           {...rest}
           {...mergeStyleProps(
             props(
-              tint !== undefined && surfaceTheme[tint],
               floatingSurfaceStyles.popup,
               floatingSurfaceStyles.modalPopup,
               styles.popup,
@@ -263,9 +233,6 @@ function CommandPopup<ItemValue>({
           )}
         >
           <Dialog.Title {...props(srOnly)}>{title}</Dialog.Title>
-          {description !== undefined && (
-            <Dialog.Description {...props(srOnly)}>{description}</Dialog.Description>
-          )}
           <Autocomplete.Root
             open
             inline
@@ -318,21 +285,6 @@ function CommandInput({
   );
 }
 
-function CommandList({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<Autocomplete.List.Props, Restyle<"Command.List">>): ReactElement {
-  return (
-    <Autocomplete.List
-      data-slot="command-list"
-      {...rest}
-      {...mergeStyleProps(props(styles.list, xstyle), className, style)}
-    />
-  );
-}
-
 function CommandGroup({
   heading,
   children,
@@ -356,21 +308,6 @@ function CommandGroup({
       )}
       {children}
     </Autocomplete.Group>
-  );
-}
-
-function CommandSeparator({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<Autocomplete.Separator.Props, Restyle<"Command.Separator">>): ReactElement {
-  return (
-    <Autocomplete.Separator
-      data-slot="command-separator"
-      {...rest}
-      {...mergeStyleProps(props(styles.separator, xstyle), className, style)}
-    />
   );
 }
 
@@ -398,38 +335,28 @@ function CommandItem({
       <span aria-hidden="true" {...props(styles.itemLeading)}>
         {leading}
       </span>
-      <span {...props(styles.itemLabel)}>{children}</span>
+      <span {...props(truncate, styles.itemLabel)}>{children}</span>
       {meta !== undefined && <span {...props(text.base, styles.itemMeta)}>{meta}</span>}
     </Autocomplete.Item>
   );
 }
 
-function CommandEmpty({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<Autocomplete.Empty.Props, Restyle<"Command.Empty">>): ReactElement {
-  return (
-    <Autocomplete.Empty
-      data-slot="command-empty"
-      {...rest}
-      {...mergeStyleProps(props(text.base, styles.empty, xstyle), className, style)}
-    />
-  );
-}
-
 const commandParts = {
   Root: Dialog.Root,
-  Trigger: CommandTrigger,
+  Trigger: styled("Command.Trigger", Dialog.Trigger),
   Popup: CommandPopup,
   Input: CommandInput,
-  List: CommandList,
+  List: styled("Command.List", Autocomplete.List, styles.list, "command-list"),
   Group: CommandGroup,
-  Separator: CommandSeparator,
+  Separator: styled(
+    "Command.Separator",
+    Autocomplete.Separator,
+    styles.separator,
+    "command-separator",
+  ),
   Item: CommandItem,
-  Empty: CommandEmpty,
-  Close: CommandClose,
+  Empty: styled("Command.Empty", Autocomplete.Empty, [text.base, styles.empty], "command-empty"),
+  Close: styled("Command.Close", Dialog.Close),
 };
 
 export { commandParts as Command };

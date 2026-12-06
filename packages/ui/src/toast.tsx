@@ -20,8 +20,6 @@ import { Button, buttonStyle } from "./button.tsx";
 import { Icon } from "./icon.tsx";
 import { Spinner } from "./spinner.tsx";
 
-const COPIED_MS = 1500;
-
 export interface ToastData {
   readonly at?: number;
   readonly count?: number;
@@ -233,7 +231,7 @@ function CopyButton({ value }: { readonly value: string }): ReactElement {
     await navigator.clipboard.writeText(value);
     clearTimeout(reset.current);
     setCopied(true);
-    reset.current = setTimeout(() => setCopied(false), COPIED_MS);
+    reset.current = setTimeout(() => setCopied(false), 1500);
   };
 
   return (
@@ -393,15 +391,11 @@ function close(id?: string): void {
   else release(id);
 }
 
-function hold(id: string): void {
-  manager.close(id);
-}
-
 export const toast: ToastManager<ToastData> & { readonly hold: (id: string) => void } = {
   ...manager,
   add,
   close,
-  hold,
+  hold: (id) => manager.close(id),
 };
 
 function subscribeHeld(listener: () => void): () => void {
@@ -414,15 +408,9 @@ export function useHeldToasts(): readonly HeldToast[] {
   return useSyncExternalStore(subscribeHeld, () => held);
 }
 
-export function ToastProvider({
-  children,
-  limit = 3,
-}: {
-  readonly children: ReactNode;
-  readonly limit?: number;
-}): ReactElement {
+export function ToastProvider({ children }: { readonly children: ReactNode }): ReactElement {
   return (
-    <Toast.Provider toastManager={toast} limit={limit}>
+    <Toast.Provider toastManager={toast} limit={3}>
       {children}
     </Toast.Provider>
   );

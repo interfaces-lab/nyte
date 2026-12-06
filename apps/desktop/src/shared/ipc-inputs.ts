@@ -10,7 +10,6 @@ import { DESIGN_PICK_CHARS, WHEEL_DELTA_LIMIT } from "./browser-page.ts";
 import { BROWSER_DESIGN_VIEW_KEYS, TERMINAL_NOTICE_LIMITS } from "@nyte-ai/app/contract/bridge.ts";
 import { DESKTOP_APPS } from "@nyte-ai/app/contract/desktop-app.ts";
 import { ArrivalSubjectType, SelectedWorkspaceType } from "@nyte-ai/app/contract/desktop-window.ts";
-import type { BrowserKey } from "@nyte-ai/app/contract/bridge.ts";
 
 type Parser<T> = Pick<Validator<TProperties, TSchema, T>, "Parse">;
 
@@ -55,7 +54,7 @@ const designView = strict({
 
 type CallInputParsers = { readonly [P in CallPath]: Parser<CallInput<P>> };
 
-export const CALL_INPUT_SCHEMAS: CallInputParsers = {
+const CALL_INPUT_SCHEMAS: CallInputParsers = {
   "host.endpoint": compile(noInput),
   "host.restore": compile(strict({ session: nonEmpty })),
   "host.fonts": compile(noInput),
@@ -63,7 +62,6 @@ export const CALL_INPUT_SCHEMAS: CallInputParsers = {
   "host.registerWorkspace": compile(strict({ path: nonEmpty })),
   "host.pickWorkspace": compile(noInput),
   "host.pickFolder": compile(noInput),
-  "host.trustWorkspace": compile(strict({ path: nonEmpty })),
   "host.updates.state": compile(noInput),
   "host.updates.check": compile(noInput),
   "host.updates.channel": compile(noInput),
@@ -213,15 +211,9 @@ const callRequest = compile(
   }),
 );
 
-function checked<T>(validator: Parser<unknown>, value: T): T {
-  validator.Parse(value);
-
-  return value;
-}
-
 const keyName = Type.String({ maxLength: 32 });
 
-const browserKey = compile(
+export const browserKey = Compile(
   strict({
     key: keyName,
     code: keyName,
@@ -234,7 +226,9 @@ const browserKey = compile(
 );
 
 export function decodeCallRequest(input: CallRequest): CallRequest {
-  return checked(callRequest, input);
+  callRequest.Parse(input);
+
+  return input;
 }
 
 export function decodeCallInput<P extends CallPath>(
@@ -244,10 +238,6 @@ export function decodeCallInput<P extends CallPath>(
   return CALL_INPUT_SCHEMAS[path].Parse(input);
 }
 
-export function decodeBrowserKey(input: BrowserKey): BrowserKey {
-  return checked(browserKey, input);
-}
-
 const pageBox = strict({
   x: Type.Number(),
   y: Type.Number(),
@@ -255,7 +245,7 @@ const pageBox = strict({
   height: Type.Number({ minimum: 0 }),
 });
 
-const designPageMessage = Type.Union([
+const designPageMessageType = Type.Union([
   designOff,
   designView,
   strict({
@@ -268,13 +258,9 @@ const designPageMessage = Type.Union([
   }),
 ]);
 
-export type DesignPageMessage = Static<typeof designPageMessage>;
+export type DesignPageMessage = Static<typeof designPageMessageType>;
 
-const designPageMessageParser = compile(designPageMessage);
-
-export function decodeDesignPageMessage(input: unknown): DesignPageMessage {
-  return designPageMessageParser.Parse(input);
-}
+export const designPageMessage = Compile(designPageMessageType);
 
 const pagePoint = Type.Number({ minimum: -100_000, maximum: 100_000 });
 

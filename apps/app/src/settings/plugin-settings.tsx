@@ -1,6 +1,5 @@
 import { Button } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@nyte-ai/ui/select";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
@@ -10,8 +9,18 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 import type { Json, SettingInfo } from "@nyte-ai/sdk";
 import { useApplyPluginSetting } from "../data/plugins.ts";
-import type { PluginGroup } from "./plugin-pages.ts";
-import { SettingsRow, SettingsSection } from "../settings-rows/rows.tsx";
+import { hostWatch } from "../data/watches.ts";
+import { useWatchSelect } from "../data/watch-store.ts";
+import { placePluginSettings } from "./plugin-pages.ts";
+import type { PlacedSettings, PluginGroup } from "./plugin-pages.ts";
+import { OptionSelect, SettingsRow, SettingsSection } from "../settings-rows/rows.tsx";
+
+export function usePlacedSettings(): PlacedSettings {
+  const plugins = useWatchSelect(hostWatch("host"), (state) => state.value?.plugins) ?? [];
+  const settings = useWatchSelect(hostWatch("host"), (state) => state.value?.settings) ?? [];
+
+  return placePluginSettings(plugins, settings);
+}
 
 /** Plugin settings on a page: one section per plugin, each setting with the field its definition calls for. A page with one plugin's settings needs no heading. */
 export function PluginGroups({
@@ -60,61 +69,46 @@ export function PluginSetting({
 }): ReactElement {
   const choices = setting.choices ?? [];
 
-  if (choices.length === 0 && setting.secret === true) {
-    return <SecretField setting={setting} disabled={disabled} onApply={onApply} />;
-  }
+  if (choices.length === 0) {
+    if (setting.secret === true) {
+      return <SecretField setting={setting} disabled={disabled} onApply={onApply} />;
+    }
 
-  if (choices.length === 0 && typeof setting.value === "boolean") {
-    return (
-      <Switch
-        label={setting.title}
-        checked={setting.value}
-        disabled={disabled}
-        onCheckedChange={(checked) => onApply(checked)}
-      />
-    );
-  }
+    if (typeof setting.value === "boolean") {
+      return (
+        <Switch
+          label={setting.title}
+          checked={setting.value}
+          disabled={disabled}
+          onCheckedChange={(checked) => onApply(checked)}
+        />
+      );
+    }
 
-  if (choices.length === 0 && setting.schema.type === "string") {
-    return <TextField setting={setting} disabled={disabled} onApply={onApply} />;
-  }
+    if (setting.schema.type === "string") {
+      return <TextField setting={setting} disabled={disabled} onApply={onApply} />;
+    }
 
-  if (
-    choices.length === 0 &&
-    (setting.schema.type === "number" || setting.schema.type === "integer")
-  ) {
-    return <NumberField setting={setting} disabled={disabled} onApply={onApply} />;
+    if (setting.schema.type === "number" || setting.schema.type === "integer") {
+      return <NumberField setting={setting} disabled={disabled} onApply={onApply} />;
+    }
   }
 
   const note = choices.find((choice) => choiceKey(choice.value) === choiceKey(setting.value))?.note;
 
   return (
     <>
-      <Select
-        items={choices.map((choice) => ({ value: choiceKey(choice.value), label: choice.title }))}
-        disabled={disabled || choices.length === 0}
+      <OptionSelect
+        label={setting.title}
+        options={choices.map((choice) => ({ value: choiceKey(choice.value), label: choice.title }))}
         value={choiceKey(setting.value)}
+        disabled={disabled || choices.length === 0}
         onValueChange={(key) => {
           const choice = choices.find((candidate) => choiceKey(candidate.value) === key);
 
           if (choice !== undefined) onApply(choice.value);
         }}
-      >
-        <SelectTrigger aria-label={setting.title}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {choices.map((choice) => (
-            <SelectItem
-              key={choiceKey(choice.value)}
-              value={choiceKey(choice.value)}
-              label={choice.title}
-            >
-              {choice.title}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      />
       {note !== undefined && <span {...props(text.sm, styles.note)}>{note}</span>}
     </>
   );

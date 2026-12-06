@@ -6,7 +6,7 @@ import type { Blocker } from "./adblock.ts";
 import type { BrowserOwner } from "../../shared/browser-agent.ts";
 import type { BrowserDownloads } from "./browser-downloads.ts";
 import { httpsUpgrade, permissionAllowed } from "./browser-policy.ts";
-import { countHolders, followsTabPolicy } from "./browser-surface.ts";
+import { countHolders, followsTabPolicy, liveGuest } from "./browser-surface.ts";
 import type { BrowserSurfacesDependencies, GuestSession, Surface } from "./browser-surface.ts";
 
 function partitionName(owner: BrowserOwner): string {
@@ -139,11 +139,7 @@ export class GuestSessions {
       const surface =
         details.webContentsId === undefined ? undefined : surfaceFor(details.webContentsId);
 
-      const contents = surface?.guest;
-
-      const blocking = this.blocking(
-        contents === undefined || contents.isDestroyed() ? "" : contents.getURL(),
-      );
+      const blocking = this.blocking(liveGuest(surface)?.getURL() ?? "");
 
       if (this.blocker !== undefined && blocking === "on") {
         const decision = this.blocker.decide(details);

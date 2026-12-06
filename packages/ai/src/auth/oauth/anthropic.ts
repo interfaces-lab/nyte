@@ -6,7 +6,6 @@ import { OAuthTokenResponseSchema } from "../types.ts";
 import type { OAuthAuth, OAuthCredential, ProviderAuthInteraction } from "../types.ts";
 import { parseAuthorizationInput } from "./authorization-input.ts";
 import { oauthErrorHtml, oauthSuccessHtml } from "./oauth-page.ts";
-import { registerOAuthFlow } from "./load.ts";
 import { generatePKCE } from "./pkce.ts";
 
 interface CallbackServerInfo {
@@ -417,5 +416,3 @@ export const anthropicOAuth: OAuthAuth = {
     return { apiKey: credential.access };
   },
 };
-
-registerOAuthFlow("anthropic", anthropicOAuth);

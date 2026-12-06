@@ -101,9 +101,6 @@ export const needsYouListStyles = create({
   title: {
     gridArea: "title",
     minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     color: role.contentSecondary,
     pointerEvents: "none",
   },

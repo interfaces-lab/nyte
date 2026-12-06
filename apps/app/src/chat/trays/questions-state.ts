@@ -4,12 +4,9 @@ import type { PartId, SessionId } from "@nyte-ai/sdk";
 import { useMutation } from "@tanstack/react-query";
 import type { UseMutationResult } from "@tanstack/react-query";
 import { createContext, useRef, useState } from "react";
-import { useWaitingDescendants } from "../../chats/index.ts";
 import { connection } from "../../data/connection.ts";
-import { chatStore } from "../../data/chat-store.ts";
-import { useWatchSelect } from "../../data/watch-store.ts";
 import type { ComposerDocumentState } from "../../panes/composer-document.ts";
-import { openAsks, requireAnswered } from "./asks.ts";
+import { requireAnswered, useOpenAsks } from "./asks.ts";
 import { dockView, stepDock } from "./question-dock.ts";
 import type { DockEvent, DockOutcome, Reply, RequestDraft } from "./question-dock.ts";
 
@@ -62,9 +59,7 @@ export interface QuestionDock {
 export const QuestionDockContext = createContext<QuestionDock | undefined>(undefined);
 
 export function useQuestionDock(sessionId: SessionId): QuestionDock | undefined {
-  const parts = useWatchSelect(chatStore(sessionId), (state) => state.value?.parts);
-  const waiting = useWaitingDescendants(sessionId);
-
+  const requests = useOpenAsks(openQuestions, sessionId);
   const [stored, setStored] = useState<readonly RequestDraft[]>([]);
 
   const submitting = useRef(false);
@@ -78,8 +73,6 @@ export function useQuestionDock(sessionId: SessionId): QuestionDock | undefined 
       return { sessionId: submission.sessionId, part: submission.request.part };
     },
   });
-
-  const requests = openAsks(openQuestions, { sessionId, parts }, waiting);
 
   const view = dockView(requests, stored, replyState(reply));
 

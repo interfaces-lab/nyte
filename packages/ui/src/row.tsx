@@ -2,14 +2,17 @@ import { mergeProps } from "@base-ui/react/merge-props";
 import type { BaseUIEvent } from "@base-ui/react/types";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { useRender } from "@base-ui/react/use-render";
-import { create, props, type StyleXStyles } from "@stylexjs/stylex";
+import { create, props } from "@stylexjs/stylex";
+import type { StyleXStyles } from "@stylexjs/stylex";
 
 import { focus } from "./styles/a11y.stylex.ts";
 import { controlRoot } from "./styles/control.stylex.ts";
 import { glyph, media, row, space, target } from "./styles/schema.stylex.ts";
 import { selectionWithin } from "./selection.ts";
-import { mergeStyleProps, type StyledProps, type XStyle } from "./style.ts";
+import { mergeStyleProps } from "./style.ts";
+import type { StyledProps, XStyle } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
+import { truncate } from "./styles/text.stylex.ts";
 import { appearance, motion, role, type } from "./styles/vars.stylex.ts";
 
 const styles = create({
@@ -145,17 +148,8 @@ const styles = create({
     flex: 1,
     minWidth: 0,
   },
-  label: {
-    flex: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  label: { flex: 1, minWidth: 0 },
   description: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     color: role.contentSecondary,
     fontSize: type.fontSm,
     lineHeight: type.leadingSm,
@@ -205,7 +199,7 @@ type RowProps =
       RowOwnProps & {
         readonly variant: "nav";
       })
-  | (StyledProps<useRender.ComponentProps<"div">, Restyle<"Row[variant=bare]">> &
+  | (StyledProps<useRender.ComponentProps<"div">> &
       RowOwnProps & {
         readonly variant: "bare";
       });
@@ -359,9 +353,12 @@ const RowLeading = rowPart<Restyle<"Row.Leading">>("row-leading", styles.leading
 
 const RowBody = rowPart<Restyle<"Row.Body">>("row-body", styles.body);
 
-const RowLabel = rowPart<Restyle<"Row.Label">>("row-label", styles.label);
+const RowLabel = rowPart<Restyle<"Row.Label">>("row-label", [truncate, styles.label]);
 
-const RowDescription = rowPart<Restyle<"Row.Description">>("row-description", styles.description);
+const RowDescription = rowPart<Restyle<"Row.Description">>("row-description", [
+  truncate,
+  styles.description,
+]);
 
 const RowMeta = rowPart<Restyle<"Row.Meta">>("row-meta", styles.meta);
 

@@ -162,7 +162,7 @@ function ReceiveExcerpts({
       const composer = input.current;
       const element = composer?.readElement();
 
-      if (composer === null || element === null || element === undefined) return false;
+      if (composer === null || element == null) return false;
 
       if ("reference" in excerpt) composer.insertReference(excerpt.reference);
 

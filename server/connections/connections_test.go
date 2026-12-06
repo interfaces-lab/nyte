@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -47,11 +46,6 @@ func wait(ctx context.Context, _ api.Owner, p text, emit func(text) error) (text
 func serve(t *testing.T, methods ...api.Method) (string, func() error) {
 	t.Helper()
 
-	registry, err := api.NewRegistry(methods...)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	folder, err := os.MkdirTemp("/tmp", "nyte-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
 	if err != nil {
 		t.Fatal(err)
@@ -64,8 +58,8 @@ func serve(t *testing.T, methods ...api.Method) (string, func() error) {
 	served := make(chan error, 1)
 
 	go func() {
-		served <- connections.Serve(serving, registry, slog.New(slog.NewTextHandler(io.Discard, nil)),
-			connections.Socket{Path: socket, Caller: func(uint64) api.Caller { return api.Owner{Transport: api.TransportUnix} }})
+		served <- connections.Serve(serving, api.NewRegistry(methods...), slog.New(slog.NewTextHandler(io.Discard, nil)),
+			connections.Socket{Path: socket, Caller: func(uint64) api.Caller { return api.Owner{} }})
 	}()
 
 	t.Cleanup(stop)
@@ -80,18 +74,10 @@ func serve(t *testing.T, methods ...api.Method) (string, func() error) {
 func dial(t *testing.T, socket string) *websocket.Conn {
 	t.Helper()
 
-	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-	}}}
-
 	deadline := time.Now().Add(10 * time.Second)
 
 	for {
-		conn, response, err := websocket.Dial(t.Context(), "ws://nyte/api/control", &websocket.DialOptions{HTTPClient: client})
-		if response != nil && response.Body != nil {
-			_ = response.Body.Close()
-		}
-
+		conn, err := connections.Dial(t.Context(), socket)
 		if err == nil {
 			t.Cleanup(func() { _ = conn.CloseNow() })
 
@@ -292,4 +278,165 @@ func closeReason(err error) string {
 	}
 
 	return err.Error()
+}
+
+// Tone is exported, so the manifest defines it and a method only refers to it.
+type Tone struct {
+	Loud bool `json:"loud"`
+}
+
+type toned struct {
+	api.Object
+
+	Text string `json:"text"`
+	Tone Tone   `json:"tone"`
+}
+
+func TestHelpDescribesOneMethodWithTheTypesItNames(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := serve(t,
+		api.Define("test.echo", "Say it back.", echo),
+		api.Define("test.shout", "Say it back in a tone.", func(_ context.Context, _ api.Owner, p toned) (toned, error) { return p, nil }),
+	)
+
+	dial(t, socket)
+
+	const shout = `{"name":"test.shout","description":"Say it back in a tone.","callers":["owner"],` +
+		`"params":{"type":"object","properties":{"text":{"type":"string"},"tone":{"$ref":"#/$defs/connections_test.Tone"}},"required":["text","tone"],"additionalProperties":false},` +
+		`"result":{"type":"object","properties":{"text":{"type":"string"},"tone":{"$ref":"#/$defs/connections_test.Tone"}},"required":["text","tone"]},` +
+		`"$defs":{"connections_test.Tone":{"type":"object","properties":{"loud":{"type":"boolean"}},"required":["loud"]}}}`
+
+	const echoed = `{"name":"test.echo","description":"Say it back.","callers":["owner"],` +
+		`"params":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"],"additionalProperties":false},` +
+		`"result":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}`
+
+	cases := []struct {
+		query  string
+		status int
+		body   string
+	}{
+		{"?method=test.shout", http.StatusOK, shout},
+		{"?method=test.echo", http.StatusOK, echoed},
+		{"?method=test.nothing", http.StatusNotFound, "unknown method \"test.nothing\"\n"},
+	}
+
+	for _, c := range cases {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://nyte/api/help"+c.query, http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		response, err := connections.Client(socket).Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		body, err := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if response.StatusCode != c.status || string(body) != c.body {
+			t.Errorf("/api/help%s answered %d\n%s\nwant %d\n%s", c.query, response.StatusCode, body, c.status, c.body)
+		}
+	}
+}
+
+func BenchmarkControlFraming(b *testing.B) {
+	noop := api.Define("test.noop", "Answer empty.", func(context.Context, api.Owner, api.None) (api.None, error) {
+		return api.None{}, nil
+	})
+	echoMethod := api.Define("test.echo", "Say it back.", echo)
+
+	folder, err := os.MkdirTemp("/tmp", "nb-") //nolint:usetesting // b.TempDir is too long for a Unix socket path.
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = os.RemoveAll(folder) })
+
+	socket := filepath.Join(folder, "s")
+	ctx, stop := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+
+	go func() {
+		served <- connections.Serve(ctx, api.NewRegistry(noop, echoMethod), slog.New(slog.NewTextHandler(io.Discard, nil)),
+			connections.Socket{Path: socket, Caller: func(uint64) api.Caller { return api.Owner{} }})
+	}()
+
+	b.Cleanup(func() {
+		stop()
+		if serveErr := <-served; serveErr != nil {
+			b.Errorf("server stopped: %v", serveErr)
+		}
+	})
+
+	var conn *websocket.Conn
+
+	for range 5000 {
+		conn, err = connections.Dial(b.Context(), socket)
+		if err == nil {
+			break
+		}
+
+		time.Sleep(time.Millisecond)
+	}
+
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	b.Cleanup(func() { _ = conn.CloseNow() })
+
+	b.Run("text_noop", func(b *testing.B) {
+		req := []byte(`{"type":"request","id":"1","method":"test.noop","params":{}}`)
+		var totalBytes int64
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if err := conn.Write(b.Context(), websocket.MessageText, req); err != nil {
+				b.Fatal(err)
+			}
+
+			_, resp, err := conn.Read(b.Context())
+			if err != nil {
+				b.Fatal(err)
+			}
+
+			totalBytes += int64(len(req) + len(resp))
+		}
+		b.ReportMetric(float64(totalBytes)/float64(b.N), "wire-B/op")
+	})
+
+	b.Run("binary_noop", func(b *testing.B) {
+		// Prime slot 1 once via TagRequestDef; steady-state calls use TagRequestRef.
+		def := connections.EncodeBinaryRequest(1, 1, "test.noop", nil, true)
+		if err := conn.Write(b.Context(), websocket.MessageBinary, def); err != nil {
+			b.Fatal(err)
+		}
+
+		if _, _, err := conn.Read(b.Context()); err != nil {
+			b.Fatal(err)
+		}
+
+		req := connections.EncodeBinaryRequest(2, 1, "test.noop", nil, false)
+		var totalBytes int64
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if err := conn.Write(b.Context(), websocket.MessageBinary, req); err != nil {
+				b.Fatal(err)
+			}
+
+			_, resp, err := conn.Read(b.Context())
+			if err != nil {
+				b.Fatal(err)
+			}
+
+			totalBytes += int64(len(req) + len(resp))
+		}
+		b.ReportMetric(float64(totalBytes)/float64(b.N), "wire-B/op")
+	})
 }

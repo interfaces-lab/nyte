@@ -2,8 +2,6 @@ import type { ScrollViewState } from "../../panes/session-view-state.ts";
 
 const FOLLOW_TOLERANCE = 4;
 
-const INPUT_WINDOW = 250;
-
 export interface ReaderInput {
   readonly at: number;
   readonly upward: boolean;
@@ -13,7 +11,7 @@ export interface ReaderInput {
 export const NO_INPUT: ReaderInput = { at: -Infinity, upward: false, pressed: false };
 
 export function touching(input: ReaderInput, now: number): boolean {
-  return input.pressed || now - input.at <= INPUT_WINDOW;
+  return input.pressed || now - input.at <= 250;
 }
 
 export function steeringUp(input: ReaderInput, now: number): boolean {
@@ -89,10 +87,6 @@ export function nextMode(mode: TranscriptMode, event: TranscriptEvent): Transcri
   }
 }
 
-const OWN_WRITE_TOLERANCE = 1.5;
-
-const DRIFT_TOLERANCE = 0.5;
-
 export interface TranscriptScroll {
   readonly mode: TranscriptMode;
   readonly input: ReaderInput;
@@ -135,8 +129,7 @@ export interface ScrollSample {
 }
 
 export function sampleScroll(state: TranscriptScroll, sample: ScrollSample): SampledScroll {
-  const own =
-    state.written !== null && Math.abs(sample.offset - state.written) < OWN_WRITE_TOLERANCE;
+  const own = state.written !== null && Math.abs(sample.offset - state.written) < 1.5;
 
   const grown = sample.height >= state.last.height;
   const upward = sample.offset < state.last.offset && grown;
@@ -236,7 +229,7 @@ export function settleScroll(state: TranscriptScroll, measure: SettleMeasure): S
 
   return {
     state: { ...state, mode },
-    action: Math.abs(drift) > DRIFT_TOLERANCE ? { kind: "offset", by: drift } : NO_ACTION,
+    action: Math.abs(drift) > 0.5 ? { kind: "offset", by: drift } : NO_ACTION,
   };
 }
 
@@ -275,12 +268,6 @@ export const IDLE_HISTORY: HistoryPager = {
   exhausted: null,
 };
 
-const EMPTY_PAGES = 3;
-
-const RETRY_MS = 1000;
-
-const RETRY_MAX_MS = 30_000;
-
 export type HistoryEvent =
   | ({
       readonly kind: "present";
@@ -316,8 +303,20 @@ export function nextHistory(pager: HistoryPager, event: HistoryEvent): HistorySt
       return pager.loading
         ? none(pager)
         : { pager: { ...pager, loading: true, stalled: false, from: from(event) }, action: "load" };
-    case "loaded":
-      return loaded(pager, event.count);
+    case "loaded": {
+      if (event.count > 0) return { pager: IDLE_HISTORY, action: "next-frame" };
+
+      if (pager.from?.older !== true) {
+        return none({ ...IDLE_HISTORY, exhausted: pager.from?.top ?? null });
+      }
+      const empty = pager.empty + 1;
+      const stalled = empty >= 3;
+
+      return {
+        pager: { ...IDLE_HISTORY, stalled, empty },
+        action: stalled ? "none" : "next-frame",
+      };
+    }
     case "failed": {
       const failures = pager.failures + 1;
 
@@ -326,7 +325,7 @@ export function nextHistory(pager: HistoryPager, event: HistoryEvent): HistorySt
         loading: false,
         stalled: true,
         failures,
-        retryAt: event.now + Math.min(RETRY_MS * 2 ** (failures - 1), RETRY_MAX_MS),
+        retryAt: event.now + Math.min(1000 * 2 ** (failures - 1), 30_000),
         from: null,
       });
     }
@@ -345,19 +344,4 @@ function none(pager: HistoryPager): HistoryStep {
 
 function from(event: HistoryTop): HistoryTop {
   return { top: event.top, older: event.older };
-}
-
-function loaded(pager: HistoryPager, count: number): HistoryStep {
-  if (count > 0) return { pager: IDLE_HISTORY, action: "next-frame" };
-
-  if (pager.from?.older !== true) {
-    return none({ ...IDLE_HISTORY, exhausted: pager.from?.top ?? null });
-  }
-  const empty = pager.empty + 1;
-  const stalled = empty >= EMPTY_PAGES;
-
-  return {
-    pager: { ...IDLE_HISTORY, stalled, empty },
-    action: stalled ? "none" : "next-frame",
-  };
 }

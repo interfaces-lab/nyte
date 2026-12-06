@@ -160,7 +160,7 @@ export function EditorSidebar({
   readonly files: EditorData["files"];
   readonly changes: readonly WorktreeFile[];
   readonly outline: {
-    readonly path: string | undefined;
+    readonly file: FileTab | undefined;
     readonly symbols: readonly OutlineSymbol[];
   };
   readonly tabs: readonly FileTab[];
@@ -182,7 +182,6 @@ export function EditorSidebar({
   );
 
   const views = VIEWS.filter((view) => view.value !== "changes" || changesView !== undefined);
-  const activeTab = tabs.find((tab) => tab.path === outline.path);
 
   const aside = (
     <aside
@@ -256,21 +255,7 @@ export function EditorSidebar({
           {changesView}
         </div>
       )}
-      {main && (
-        <FileOutline
-          path={activeTab?.displayPath}
-          symbols={outline.symbols}
-          empty={outline.path === undefined ? "Open a file to see its outline" : "No symbols"}
-          onOpen={(line) => {
-            if (outline.path !== undefined) {
-              fileActions.open(viewKey, {
-                path: outline.path,
-                target: { kind: "position", line },
-              });
-            }
-          }}
-        />
-      )}
+      {main && <FileOutline viewKey={viewKey} file={outline.file} symbols={outline.symbols} />}
     </aside>
   );
 

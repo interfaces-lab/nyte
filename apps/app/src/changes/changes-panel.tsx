@@ -34,9 +34,7 @@ import {
   sameTurnOptions,
   sessionScopeOption,
   turnChangeOptions,
-  turnScopeOption,
   vcsRequestForScope,
-  workingTreeScopeOptions,
 } from "./change-scopes.ts";
 import type { TurnChangeOption } from "./change-scopes.ts";
 import { ChangesSidebar } from "./changes-sidebar.tsx";
@@ -56,6 +54,7 @@ import {
   changeRows,
   changeTotals,
   changesEmptyState,
+  discardFile,
   patchIdentity,
   preparationOrder,
   resolveChangesScope,
@@ -175,34 +174,15 @@ async function revertFile(
   revision: string | undefined,
 ): Promise<string | undefined> {
   if (revision === undefined) return "Refresh changes and try again.";
+  const outcome = await discardFile(workspace, [path], false, asId<"git-revision">(revision));
 
-  try {
-    const result = await (
-      await gitFor(workspace)
-    ).discard([path], {
-      expect: asId<"git-revision">(revision),
-    });
+  if (outcome.kind === "stale") {
+    void refreshVcs(workspace);
 
-    if (result.kind === "stale") {
-      void refreshVcs(workspace);
-
-      return "Changes changed. Review them and try again.";
-    }
-
-    if (result.kind === "rejected") return result.reason;
-
-    if (result.kind === "busy") return "A run is still writing to this workspace.";
-
-    return undefined;
-  } catch (error) {
-    return error instanceof Error ? error.message : "Couldn’t revert this file.";
+    return "Changes changed. Review them and try again.";
   }
-}
 
-function focusFileFilter(field: HTMLInputElement | null): void {
-  if (field === null) return;
-  field.focus();
-  field.select();
+  return outcome.kind === "failed" ? outcome.reason : undefined;
 }
 
 interface ChangesPanelProps {
@@ -407,10 +387,6 @@ function ChangesPanelView({
     });
   };
 
-  const setFileViewed = (path: string, viewed: boolean): void => {
-    setViewed([path], viewed);
-  };
-
   const workingScope = resolved.rows === "working";
   const expandable = repository !== undefined && workingScope;
 
@@ -419,7 +395,10 @@ function ChangesPanelView({
 
   const filterFiles = (): void => {
     if (!fileTreeVisible) onToggleFileTree();
-    requestAnimationFrame(() => focusFileFilter(filterInput.current));
+    requestAnimationFrame(() => {
+      filterInput.current?.focus();
+      filterInput.current?.select();
+    });
   };
 
   const askToRevert = (path: string): void => {
@@ -431,8 +410,6 @@ function ChangesPanelView({
     setRevertError(undefined);
     setRevertTarget({ path, untracked: row.status === "untracked" });
   };
-
-  const revertPath = workingScope ? askToRevert : undefined;
 
   const confirmRevert = async (target: RevertTarget): Promise<void> => {
     setReverting(true);
@@ -450,8 +427,6 @@ function ChangesPanelView({
     void refreshVcs(gitWorkspace);
     setRevertTarget(undefined);
   };
-
-  const revertCopy = revertConfirmation(revertTarget ?? { path: "", untracked: false });
 
   const toggleCollapseAll = (): void => {
     setCollapsedSections({
@@ -482,31 +457,15 @@ function ChangesPanelView({
         if (action === undefined) return;
         event.preventDefault();
 
-        if (action === "filter-files") {
-          filterFiles();
-
-          return;
-        }
-
-        if (action === "refresh") {
-          refresh.mutate();
-
-          return;
-        }
-
-        setChangesViewOptions(optionsScopeId, {
-          ignoreWhitespace: !options.ignoreWhitespace,
-        });
+        if (action === "filter-files") filterFiles();
+        else if (action === "refresh") refresh.mutate();
+        else setChangesViewOptions(optionsScopeId, { ignoreWhitespace: !ignoreWhitespace });
       }}
     >
       <FileTypeIconSprite />
       <ChangesToolbar
         scope={activeScope}
-        scopeLabel={changesScopeLabel(activeScope, [
-          ...workingTreeScopeOptions(snapshot.data),
-          ...(sessionOption === undefined ? [] : [sessionOption]),
-          ...turnOptions.map(turnScopeOption),
-        ])}
+        scopeLabel={changesScopeLabel(activeScope, turnOptions)}
         scopeStats={totals.stats}
         scopeFileCount={
           snapshot.data?.kind === "none" && resolved.rows === "working"
@@ -523,9 +482,7 @@ function ChangesPanelView({
         viewOptions={options}
         fileTreeVisible={fileTreeVisible}
         onScopeChange={onScopeChange}
-        onViewOptionsChange={(changes) => {
-          setChangesViewOptions(optionsScopeId, changes);
-        }}
+        onViewOptionsChange={(changes) => setChangesViewOptions(optionsScopeId, changes)}
         onToggleFileTree={onToggleFileTree}
         onRefresh={() => refresh.mutate()}
         refreshing={refresh.isPending}
@@ -580,8 +537,8 @@ function ChangesPanelView({
             wordWrap={options.wordWrap}
             loadDiffFiles={loadDiffFiles}
             viewedState={viewedState}
-            onViewedChange={setFileViewed}
-            onRevertPath={revertPath}
+            onViewedChange={(path, viewed) => setViewed([path], viewed)}
+            onRevertPath={workingScope ? askToRevert : undefined}
             onScrollTop={onScrollTop}
             onActivePath={(path) =>
               setScrolled({ scope: activeScopeValue, revision: revealPathRevision, path })
@@ -600,10 +557,7 @@ function ChangesPanelView({
         pending={reverting}
         error={revertError}
         finalFocus={revertReturnRef}
-        title={revertCopy.title}
-        description={revertCopy.description}
-        confirmLabel={revertCopy.confirmLabel}
-        pendingLabel={revertCopy.pendingLabel}
+        {...revertConfirmation(revertTarget ?? { path: "", untracked: false })}
         onOpenChange={(open) => {
           if (!open) setRevertTarget(undefined);
         }}

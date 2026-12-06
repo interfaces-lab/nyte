@@ -1,6 +1,8 @@
 import type { BrowserKey, BrowserSurfaceState } from "@nyte-ai/app/contract/bridge.ts";
 
-const NET_ERROR_ABORTED = -3;
+export const NET_ERROR_ABORTED = -3;
+
+export const MODIFIER_KEYS: ReadonlySet<string> = new Set(["Control", "Shift", "Alt", "Meta"]);
 
 const ALLOWED_PERMISSIONS: ReadonlySet<string> = new Set([
   "fullscreen",
@@ -8,15 +10,9 @@ const ALLOWED_PERMISSIONS: ReadonlySet<string> = new Set([
 ]);
 
 export function webUrl(input: string): string | undefined {
-  let url: URL;
+  const url = URL.parse(input.trim());
 
-  try {
-    url = new URL(input.trim());
-  } catch {
-    return undefined;
-  }
-
-  return url.protocol === "https:" || url.protocol === "http:" ? url.href : undefined;
+  return url?.protocol === "https:" || url?.protocol === "http:" ? url.href : undefined;
 }
 
 export function onLocalNetwork(hostname: string): boolean {
@@ -34,15 +30,9 @@ export function onLocalNetwork(hostname: string): boolean {
 }
 
 export function httpsUpgrade(url: string, plainHosts: ReadonlySet<string>): string | undefined {
-  let parsed: URL;
+  const parsed = URL.parse(url);
 
-  try {
-    parsed = new URL(url);
-  } catch {
-    return undefined;
-  }
-
-  if (parsed.protocol !== "http:") return undefined;
+  if (parsed?.protocol !== "http:") return undefined;
 
   if (onLocalNetwork(parsed.hostname) || plainHosts.has(parsed.host)) return undefined;
   parsed.protocol = "https:";
@@ -111,7 +101,7 @@ export function crashRetryDelay(crashes: readonly number[], now: number): number
 const PRESSED_LIMIT = 8;
 
 export function rememberPressedKey(pressed: BrowserKey[], key: BrowserKey): void {
-  if (["Control", "Shift", "Alt", "Meta"].includes(key.key)) return;
+  if (MODIFIER_KEYS.has(key.key)) return;
   pressed.push(key);
   pressed.splice(0, pressed.length - PRESSED_LIMIT);
 }

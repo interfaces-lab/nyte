@@ -48,18 +48,14 @@ export function McpCallView({
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const state = useWholeToolState(message, open);
-  const facts = toolFacts(message, state, undefined, "mcp");
-  const status = facts.status;
-  const running = facts.running;
+  const { status, running, durationMs, ...facts } = toolFacts(message, { state });
   const output = facts.output.trimEnd();
   const args = message.state.args;
-  const durationMs = facts.durationMs;
 
   return (
     <ToolCard
       label={`${title} in ${brandName(server)}`}
-      lead={<ToolMark name={server} fallback="mcp" />}
-      running={running}
+      mark={<ToolMark brand={server} icon="mcp" running={running} />}
       onOpenChange={setOpen}
       title={
         <>

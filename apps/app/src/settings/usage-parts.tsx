@@ -6,8 +6,8 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { intent, surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import type { Tint } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
-import { createContext, use } from "react";
-import type { ReactElement, ReactNode } from "react";
+import { createContext, use, useState } from "react";
+import type { KeyboardEvent, ReactElement, ReactNode } from "react";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { usageStyles as styles } from "./usage-settings.stylex.ts";
 
@@ -42,6 +42,38 @@ export function tintScope(tint: Tint | undefined): (typeof surfaceTheme)[Tint] |
 export const focusRing = focus.ringInset;
 
 export const tipSurface = [floatingSurfaceStyles.material, styles.tip] as const;
+
+export function useChartCursor(last: number) {
+  const [cursor, setCursor] = useState<number | undefined>(undefined);
+
+  const chart = {
+    role: "group",
+    "aria-roledescription": "chart",
+    tabIndex: 0,
+    onKeyDown: (event: KeyboardEvent<HTMLDivElement>): void => {
+      const current = cursor ?? last;
+
+      const next =
+        event.key === "ArrowLeft"
+          ? Math.max(current - 1, 0)
+          : event.key === "ArrowRight"
+            ? Math.min(current + 1, last)
+            : event.key === "Home"
+              ? 0
+              : event.key === "End"
+                ? last
+                : undefined;
+
+      if (next === undefined) return;
+      event.preventDefault();
+      setCursor(next);
+    },
+    onFocus: () => setCursor((current) => current ?? last),
+    onBlur: () => setCursor(undefined),
+  };
+
+  return [cursor, setCursor, chart] as const;
+}
 
 export function SectionHead({
   title,
@@ -133,16 +165,15 @@ export function Empty({
 }
 
 export function PinnedModel(): ReactElement | null {
-  const focus = useUsageFocus();
+  const { pinned, names, toggle } = useUsageFocus();
 
-  if (focus.pinned === undefined) return null;
-  const pinned = focus.pinned;
+  if (pinned === undefined) return null;
 
   return (
     <span {...props(text.sm, styles.pinned)}>
       <Icon name="pin" size="sm" {...props(styles.pinIcon)} />
-      <span {...props(styles.pinnedName)}>{focus.names.get(pinned) ?? pinned}</span>
-      <Button variant="text" size="sm" onClick={() => focus.toggle(pinned)}>
+      <span {...props(styles.pinnedName)}>{names.get(pinned) ?? pinned}</span>
+      <Button variant="text" size="sm" onClick={() => toggle(pinned)}>
         Clear Focus
       </Button>
     </span>

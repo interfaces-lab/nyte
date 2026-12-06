@@ -65,7 +65,7 @@ function nightly() {
 function released() {
   const { release } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
-  const manifests = globSync(["packages/*/package.json", "packages/examples/*/package.json"], {
+  const manifests = globSync(["apps/*/package.json", "packages/*/package.json"], {
     cwd: root,
   }).map((file) => ({
     file: join(root, file),

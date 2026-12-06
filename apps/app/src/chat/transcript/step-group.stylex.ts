@@ -54,13 +54,7 @@ export const stepGroupStyles = create({
     },
   },
   verb: { flexShrink: 0 },
-  summary: {
-    minWidth: 0,
-    overflow: "hidden",
-    color: role.contentSecondary,
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  summary: { minWidth: 0, color: role.contentSecondary },
   calls: {
     display: "flex",
     flexDirection: "column",

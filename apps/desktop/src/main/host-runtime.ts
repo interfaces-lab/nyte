@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { app, dialog, MessageChannelMain, shell } from "electron";
@@ -7,7 +6,7 @@ import { servePort, HOST_PORT_ORIGIN } from "../shared/host-port.ts";
 import type { PortEnd, DialSocket } from "../shared/host-port.ts";
 import { DesktopHost } from "../host/desktop-host.ts";
 import type { DesktopHostDependencies } from "../host/desktop-host.ts";
-import { hostAgent } from "./host-agent.ts";
+import { hostAgent, LOGIN_ITEMS_SETTINGS } from "./host-agent.ts";
 import type { AgentRegistration, HostAgent } from "./host-agent.ts";
 import type { ByteRange } from "@nyte-ai/schema";
 import type { ByteReader, SessionId } from "@nyte-ai/sdk";
@@ -16,19 +15,17 @@ import type { ClientConnection, Live, LinkState } from "@nyte-ai/sdk/client";
 import type { CanvasPreviewer } from "@nyte-ai/plugin/core/canvas-preview";
 import type { HostProcess } from "@nyte-ai/app/contract/bridge.ts";
 import type { BrowserAgent } from "../shared/browser-agent.ts";
-import { appSocket, offerAppActions } from "../shared/host-client.ts";
-import { socketDial } from "./host-socket.ts";
+import { offerAppActions } from "../shared/host-client.ts";
+import { hostSocketPath } from "../shared/host-agent-job.ts";
+import { appSocket, socketDial } from "./host-socket.ts";
 import { followHostProcess } from "./host-process.ts";
 import type { HostProcessFollower } from "./host-process.ts";
 import type { PackagedBuild } from "../shared/desktop-builds.ts";
-
-export interface HostRoute {
-  readonly dial: DialSocket;
-}
+import { errorMessage } from "@nyte-ai/app/contract/errors.ts";
 
 export interface HostRuntime {
   readonly agent: HostAgent;
-  readonly route: HostRoute;
+  readonly dial: DialSocket;
   readonly bytes: (path: string, range?: ByteRange) => Promise<ByteReader>;
   readonly link: Live<LinkState>;
   readonly hostProcess: HostProcessFollower;
@@ -37,7 +34,7 @@ export interface HostRuntime {
   close(): Promise<void>;
 }
 
-export type HostRuntimeOptions = Pick<
+type HostRuntimeOptions = Pick<
   DesktopHostDependencies,
   "emitHostEvent" | "keepAwake" | "settingsChanged" | "alert" | "badge" | "mediaOrigin"
 > & {
@@ -49,9 +46,9 @@ export type HostRuntimeOptions = Pick<
   readonly preview: CanvasPreviewer;
   previewSignal(): AbortSignal;
   openChat(session: SessionId): void;
-  readonly linkChanged?: (state: LinkState) => void;
-  readonly hostProcessChanged?: (state: HostProcess) => void;
-  readonly registrationChanged?: (registration: AgentRegistration) => void;
+  linkChanged(state: LinkState): void;
+  hostProcessChanged(state: HostProcess): void;
+  registrationChanged(registration: AgentRegistration): void;
 };
 
 export function startHostRuntime(options: HostRuntimeOptions): HostRuntime {
@@ -65,35 +62,32 @@ export function startHostRuntime(options: HostRuntimeOptions): HostRuntime {
     label: options.build === null ? process.env["NYTE_DESKTOP_HOST_LABEL"] : undefined,
   });
 
-  const socket = join(options.nyteHome, "server", "nyte.sock");
-  const route: HostRoute = { dial: socketDial(socket) };
+  const socket = hostSocketPath(options.nyteHome);
   const stop = new AbortController();
 
   const connection = connect({
     url: HOST_PORT_ORIGIN,
     client: { kind: "app", name: "Nyte", version: app.getVersion() },
-    transport: {
-      socket: appSocket(socket),
-    },
+    transport: { socket: appSocket(socket) },
     wait: stop.signal,
   });
 
   const link = connectedLink(connection);
-  link.subscribe(() => options.linkChanged?.(link.snapshot()));
+  link.subscribe(() => options.linkChanged(link.snapshot()));
 
   const hostProcess = followHostProcess({
     agent,
     link,
     activity: () => desktop.updateActivity(),
-    changed: (state) => options.hostProcessChanged?.(state),
+    changed: (state) => options.hostProcessChanged(state),
   });
 
   void agent.start().then(
     (registration) => {
-      options.registrationChanged?.(registration);
+      options.registrationChanged(registration);
       announce(registration);
     },
-    (cause: unknown) => dialog.showErrorBox("Nyte couldn't start its host", describe(cause)),
+    (cause: unknown) => dialog.showErrorBox("Nyte couldn't start its host", errorMessage(cause)),
   );
 
   const offered = connection.then(
@@ -121,7 +115,7 @@ export function startHostRuntime(options: HostRuntimeOptions): HostRuntime {
 
   return {
     agent,
-    route,
+    dial: socketDial(socket),
     bytes: async (path, range) => (await connection).documents.bytes(path, range),
     link,
     hostProcess,
@@ -129,7 +123,7 @@ export function startHostRuntime(options: HostRuntimeOptions): HostRuntime {
     resume() {
       void connection.then((opened) => opened.retry());
       desktop.resume();
-      options.hostProcessChanged?.(hostProcess.state());
+      options.hostProcessChanged(hostProcess.state());
     },
     async close() {
       stop.abort();
@@ -172,9 +166,9 @@ function connectedLink(connection: Promise<ClientConnection>): Live<LinkState> {
   };
 }
 
-export function bridgeHostPort(route: HostRoute): MessagePortMain {
+export function bridgeHostPort(dial: DialSocket): MessagePortMain {
   const channel = new MessageChannelMain();
-  servePort(mainPortEnd(channel.port1), route.dial);
+  servePort(mainPortEnd(channel.port1), dial);
 
   return channel.port2;
 }
@@ -207,11 +201,7 @@ function announce(registration: AgentRegistration): void {
         noLink: true,
       })
       .then(({ response }) => {
-        if (response === 0) {
-          void shell.openExternal(
-            "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
-          );
-        }
+        if (response === 0) void shell.openExternal(LOGIN_ITEMS_SETTINGS);
       });
 
     return;
@@ -223,8 +213,4 @@ function announce(registration: AgentRegistration): void {
       ? "This copy of Nyte is missing its host. Reinstall Nyte."
       : "macOS didn't register the Nyte host. Quit and reopen Nyte.",
   );
-}
-
-function describe(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
 }

@@ -343,14 +343,7 @@ export class SessionViewStateStore {
       target.parked.set(target.active.id, target.active);
     }
 
-    const source = this.window.pane(located.tabId, located.paneId);
-
-    if (located.kind === "active") {
-      source.active = this.window.createDraft();
-    } else {
-      source.parked.delete(draftId);
-    }
-
+    this.takeOut(located);
     target.active = located.draft;
     this.window.emit();
 
@@ -361,14 +354,7 @@ export class SessionViewStateStore {
     const located = this.window.find(draftId);
 
     if (located === undefined) return false;
-    const drafts = this.window.pane(located.tabId, located.paneId);
-
-    if (located.kind === "active") {
-      drafts.active = this.window.createDraft();
-    } else {
-      drafts.parked.delete(draftId);
-    }
-
+    this.takeOut(located);
     this.window.save(
       `draft:${draftId}`,
       located.draft.composer,
@@ -378,6 +364,13 @@ export class SessionViewStateStore {
     this.window.emit();
 
     return true;
+  }
+
+  private takeOut(located: NonNullable<ReturnType<DraftStore["find"]>>): void {
+    const drafts = this.window.pane(located.tabId, located.paneId);
+
+    if (located.kind === "active") drafts.active = this.window.createDraft();
+    else drafts.parked.delete(located.draft.id);
   }
 
   readDraft(draftId: string): ChatDraft | undefined {
@@ -405,11 +398,13 @@ export class SessionViewStateStore {
     return status;
   }
 
-  commitSend(draftId: string, waiting: DraftStatus): boolean {
-    if (this.window.find(draftId)?.draft.status !== waiting) return false;
+  commitSend(draftId: string, waiting: DraftStatus): ChatDraft | undefined {
+    const draft = this.readDraft(draftId);
+
+    if (draft?.status !== waiting) return undefined;
     this.setStatus(draftId, { kind: "starting" });
 
-    return true;
+    return draft;
   }
 
   cancelSend(draftId: string): void {

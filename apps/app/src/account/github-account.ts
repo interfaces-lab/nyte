@@ -12,23 +12,12 @@ import { nyte } from "../contract/nyte.ts";
 import { connected } from "../data/connection.ts";
 import { startupReadsReleased } from "../data/startup.ts";
 
-const SIGNING_IN_POLL_MS = 2000;
-
-const CHECKS_POLL_MS = 15_000;
-
 const AUTH_KEY = ["github-auth"];
 
 export function signOutDescription(login: string): string {
   return nyte.clientSurface === "web"
     ? `This removes the CLI login for @${login} on the machine running the server. Terminal commands and other apps using this login there will also be signed out.`
     : `This removes the CLI login for @${login} on github.com. Terminal commands and other apps using this login will also be signed out.`;
-}
-
-function usePendingAuth() {
-  return useMutationState({
-    filters: { mutationKey: AUTH_KEY, status: "pending" },
-    select: (mutation) => mutation.state.variables,
-  });
 }
 
 export function useGitHub(workspace: WorkspaceId | undefined): GitHubApi | undefined {
@@ -65,7 +54,7 @@ export function useGitHubState(workspace: WorkspaceId | undefined, github: GitHu
 
       return pullRequest?.kind === "ready" &&
         pullRequest.pullRequest.checks.some((check) => check.state === "pending")
-        ? CHECKS_POLL_MS
+        ? 15_000
         : false;
     },
   });
@@ -83,8 +72,7 @@ export function useGitHubAccountState() {
         throw error;
       }
     },
-    refetchInterval: (current) =>
-      current.state.data?.kind === "signing_in" ? SIGNING_IN_POLL_MS : false,
+    refetchInterval: (current) => (current.state.data?.kind === "signing_in" ? 2000 : false),
   });
 }
 
@@ -113,7 +101,10 @@ export function useGitHubAuth() {
       ]),
   });
 
-  const pending = usePendingAuth();
+  const pending = useMutationState({
+    filters: { mutationKey: AUTH_KEY, status: "pending" },
+    select: (mutation) => mutation.state.variables,
+  });
 
   return { auth, busy: pending.length > 0, connecting: pending.includes("signIn") };
 }

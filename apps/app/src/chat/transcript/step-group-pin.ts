@@ -1,7 +1,3 @@
-const END_SLACK_PX = 4;
-
-const READER_INPUT_MS = 250;
-
 export interface StepGroupPin {
   readonly pinned: boolean;
   readonly scrollTop: number;
@@ -36,8 +32,8 @@ export function nextPin(pin: StepGroupPin, event: StepGroupPinEvent): StepGroupP
     case "pointer":
       return { ...pin, pointerDown: event.down };
     case "scrolled": {
-      const atEnd = event.scrollHeight - event.clientHeight - event.scrollTop <= END_SLACK_PX;
-      const byReader = pin.pointerDown || event.at - pin.inputAt <= READER_INPUT_MS;
+      const atEnd = event.scrollHeight - event.clientHeight - event.scrollTop <= 4;
+      const byReader = pin.pointerDown || event.at - pin.inputAt <= 250;
 
       const up =
         byReader && event.scrollTop < pin.scrollTop && event.scrollHeight >= pin.scrollHeight;

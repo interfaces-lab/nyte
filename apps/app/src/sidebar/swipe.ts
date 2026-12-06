@@ -4,21 +4,15 @@ import type { RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { sidebarMotion } from "../theme/tokens.stylex.ts";
-import { useSidebar } from "./use-sidebar.ts";
-
-const THRESHOLD = 16;
+import { useSidebarOpen, windowSidebar } from "./window-sidebar.ts";
 
 const AXIS_RATIO = 1.5;
-
-const IDLE_MS = 140;
-
-const PUSH_MS = 550;
 
 export const sidebarPush = createTheme(sidebarMotion, {
   "--nyte-sidebar-slide-duration": "0s",
   "--nyte-sidebar-slide-offset": "0%",
   "--nyte-sidebar-resize-duration": {
-    default: `${String(PUSH_MS)}ms`,
+    default: "550ms",
     "@media (prefers-reduced-motion: reduce)": "0s",
   },
   "--nyte-sidebar-resize-delay": "0s",
@@ -42,7 +36,7 @@ interface SwipeStep {
 
 /** Opens and closes the sidebar with a two-finger swipe over `root`. */
 export function useSidebarSwipe(root: RefObject<HTMLElement | null>): boolean {
-  const sidebar = useSidebar();
+  const open = useSidebarOpen();
   const [pushing, setPushing] = useState(false);
   const gesture = useRef<Swipe | undefined>(undefined);
   const idleTimer = useRef<number | undefined>(undefined);
@@ -64,7 +58,7 @@ export function useSidebarSwipe(root: RefObject<HTMLElement | null>): boolean {
         return;
       }
 
-      gesture.current = startSwipe(sidebar.open ? 1 : -1);
+      gesture.current = startSwipe(open ? 1 : -1);
     }
 
     const step = stepSwipe(gesture.current, event.deltaX, event.deltaY, (direction) =>
@@ -76,14 +70,14 @@ export function useSidebarSwipe(root: RefObject<HTMLElement | null>): boolean {
 
     idleTimer.current = window.setTimeout(() => {
       gesture.current = undefined;
-    }, IDLE_MS);
+    }, 140);
 
     if (!step.toggles) return;
     const push = pushes.current + 1;
     pushes.current = push;
     flushSync(() => {
       setPushing(true);
-      sidebar.setOpen(step.swipe.toward < 0);
+      windowSidebar.setOpen(step.swipe.toward < 0);
     });
 
     const transitions = element
@@ -142,7 +136,7 @@ function stepSwipe(
     return { swipe: { ...next, phase: "scroller" }, toggles: false };
   }
 
-  if (Math.hypot(next.x, next.y) < THRESHOLD) return { swipe: next, toggles: false };
+  if (Math.hypot(next.x, next.y) < 16) return { swipe: next, toggles: false };
 
   if (Math.abs(next.x) < Math.abs(next.y) * AXIS_RATIO) {
     return { swipe: { ...next, phase: "vertical" }, toggles: false };

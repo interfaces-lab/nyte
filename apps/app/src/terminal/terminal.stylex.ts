@@ -75,7 +75,6 @@ export const terminalStyles = create({
     paddingInline: space.s3,
     color: role.contentSecondary,
   },
-  failure: { color: role.contentSecondary },
   empty: {
     display: "flex",
     flex: 1,

@@ -88,7 +88,6 @@ async function compose(steps: readonly string[], commit: string): Promise<void> 
   await paint();
 }
 
-/** The client point of a line's column, read from the editor's own geometry. */
 function point(
   editor: { getRangeRect(range: EditorSelection): DOMRect | undefined },
   line: number,

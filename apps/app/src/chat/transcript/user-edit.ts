@@ -9,8 +9,6 @@ import { messageFiles } from "./message-content.tsx";
 import type { MessageFile } from "./message-content.tsx";
 import type { BranchModelChoice, BranchModelPicker } from "./turn-view.tsx";
 
-const EMPTY_MESSAGE = "A message cannot be empty.";
-
 export interface UserEditState extends BranchModelChoice {
   readonly document: ComposerDocumentState;
   readonly attachments: readonly ComposerImageAttachment[];
@@ -118,7 +116,7 @@ export function decideSave(edit: UserEditState, draft: ComposerContent): SaveDec
   if (edit.saving) return { kind: "busy" };
 
   if (composerContentEmpty(draft)) {
-    return { kind: "empty", edit: { ...edit, error: EMPTY_MESSAGE } };
+    return { kind: "empty", edit: { ...edit, error: "A message cannot be empty." } };
   }
 
   return {

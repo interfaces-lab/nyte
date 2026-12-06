@@ -3,8 +3,7 @@ import { create, props } from "@stylexjs/stylex";
 import { useRef } from "react";
 import type { ReactElement, ReactNode } from "react";
 
-import { mergeStyleProps } from "./style.ts";
-import type { StyledProps } from "./style.ts";
+import { styled } from "./styled.tsx";
 import { intent } from "./surface-theme.ts";
 import type { Tint } from "./surface-theme.ts";
 import { text } from "./styles/text.stylex.ts";
@@ -19,18 +18,9 @@ const styles = create({
   },
 });
 
-function AlertDialogTrigger({
-  xstyle,
-  className,
-  style,
-  ...rest
-}: StyledProps<AlertDialog.Trigger.Props>): ReactElement {
-  return <AlertDialog.Trigger {...rest} {...mergeStyleProps(props(xstyle), className, style)} />;
-}
-
 const alertDialogParts = {
   Root: AlertDialog.Root,
-  Trigger: AlertDialogTrigger,
+  Trigger: styled("AlertDialog.Trigger", AlertDialog.Trigger),
   Popup: Dialog.Popup,
   Header: Dialog.Header,
   Title: Dialog.Title,

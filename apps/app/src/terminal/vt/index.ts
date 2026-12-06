@@ -73,7 +73,7 @@ export interface Frame {
   readonly cursorColor: Rgb | null;
 }
 
-export interface Scrollbar {
+interface Scrollbar {
   readonly total: number;
   readonly offset: number;
   readonly length: number;
@@ -168,4 +168,6 @@ export { loadEngine } from "./engine.ts";
 
 export { createTerminal, restoreTerminal } from "./terminal.ts";
 
-export { CellFlag, NO_COLOR, UnderlineStyle } from "./screen.ts";
+export { CellFlag, NO_COLOR } from "./screen.ts";
+
+export { SgrUnderline as UnderlineStyle } from "./constants.ts";

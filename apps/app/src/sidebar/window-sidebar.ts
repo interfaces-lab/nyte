@@ -1,6 +1,6 @@
 import { elementVariable } from "../lib/element-variable.ts";
 import type { ElementVariable } from "../lib/element-variable.ts";
-import { SIDEBAR_WIDTH } from "../preferences/index.ts";
+import { SIDEBAR_WIDTH, useSetting } from "../preferences/index.ts";
 import { appShape } from "../workbench/app-shape.ts";
 
 let width: ElementVariable | undefined;
@@ -20,9 +20,11 @@ function widthVariable(): ElementVariable {
   return created;
 }
 
-export function clampSidebarWidth(value: number): number {
-  if (!Number.isFinite(value)) return appShape().sidebar.width.get();
+export function useSidebarOpen(): boolean {
+  return useSetting(appShape().sidebar.visible);
+}
 
+export function clampSidebarWidth(value: number): number {
   return Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, Math.round(value)));
 }
 

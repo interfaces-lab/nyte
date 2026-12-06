@@ -1,17 +1,7 @@
+/** A stored download: the body as it arrived, and its ETag for asking whether it changed. */
 export interface ModelsStoreEntry {
-  /**
-   * Hosted catalog response as received. Each client validates and filters on
-   * read, so a client whose schema rejects a model never persists the loss.
-   */
-  models: readonly unknown[];
-  /** Unix timestamp from the remote catalog's Last-Modified header. */
-  lastModified?: number;
-  /** Unix timestamp of the last completed remote check. */
-  checkedAt?: number;
-  /**
-   * Opaque validator from the remote catalog's ETag header, stored verbatim
-   * (quotes included) and echoed back as If-None-Match.
-   */
+  /** Readers check its shape again on load. */
+  data: unknown;
   etag?: string;
 }
 
@@ -19,43 +9,34 @@ export interface ModelsStoreOperationOptions {
   signal?: AbortSignal;
 }
 
+/**
+ * Where the last good copy of Nyte's catalog rests between runs. Keys are
+ * opaque strings. The host injects it; the server's store backs it.
+ */
 export interface ModelsStore {
-  read(
-    providerId: string,
-    options?: ModelsStoreOperationOptions,
-  ): Promise<ModelsStoreEntry | undefined>;
-  write(
-    providerId: string,
-    entry: ModelsStoreEntry,
-    options?: ModelsStoreOperationOptions,
-  ): Promise<void>;
-  delete(providerId: string, options?: ModelsStoreOperationOptions): Promise<void>;
+  read(key: string, options?: ModelsStoreOperationOptions): Promise<ModelsStoreEntry | undefined>;
+  write(key: string, entry: ModelsStoreEntry, options?: ModelsStoreOperationOptions): Promise<void>;
 }
 
 export class InMemoryModelsStore implements ModelsStore {
   private readonly entries = new Map<string, ModelsStoreEntry>();
 
   async read(
-    providerId: string,
+    key: string,
     options?: ModelsStoreOperationOptions,
   ): Promise<ModelsStoreEntry | undefined> {
     options?.signal?.throwIfAborted();
-    const entry = this.entries.get(providerId);
+    const entry = this.entries.get(key);
 
     return entry ? structuredClone(entry) : undefined;
   }
 
   async write(
-    providerId: string,
+    key: string,
     entry: ModelsStoreEntry,
     options?: ModelsStoreOperationOptions,
   ): Promise<void> {
     options?.signal?.throwIfAborted();
-    this.entries.set(providerId, structuredClone(entry));
-  }
-
-  async delete(providerId: string, options?: ModelsStoreOperationOptions): Promise<void> {
-    options?.signal?.throwIfAborted();
-    this.entries.delete(providerId);
+    this.entries.set(key, structuredClone(entry));
   }
 }

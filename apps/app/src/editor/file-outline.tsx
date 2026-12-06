@@ -6,8 +6,12 @@ import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Row } from "@nyte-ai/ui/row";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@nyte-ai/ui/tooltip";
 import { row, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { preferences, useSetting } from "../preferences/index.ts";
+import type { WorkbenchViewKey } from "../workbench/model.ts";
+import { fileActions } from "./file-store.ts";
+import type { FileTab } from "./file-store.ts";
 import type { OutlineSymbol } from "./outline.ts";
 import { SymbolKindGlyph } from "@nyte-ai/ui/editor/symbol-kind";
 import { resolveHeight } from "./tree-theme.ts";
@@ -15,17 +19,16 @@ import { resolveHeight } from "./tree-theme.ts";
 const OVERSCAN = 8;
 
 export function FileOutline({
-  path,
+  viewKey,
+  file,
   symbols,
-  empty,
-  onOpen,
 }: {
-  readonly path: string | undefined;
+  readonly viewKey: WorkbenchViewKey;
+  readonly file: FileTab | undefined;
   readonly symbols: readonly OutlineSymbol[];
-  readonly empty: string;
-  readonly onOpen: (line: number) => void;
 }): ReactElement {
   const open = useSetting(preferences.fileOutline);
+  const path = file?.displayPath;
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const [rowHeight] = useState(() => resolveHeight(row.heightMd));
 
@@ -40,20 +43,26 @@ export function FileOutline({
           <Collapsible.Chevron />
           Outline
           {path !== undefined && (
-            <span {...props(styles.filename)}>{path.slice(path.lastIndexOf("/") + 1)}</span>
+            <span {...props(truncate, styles.filename)}>
+              {path.slice(path.lastIndexOf("/") + 1)}
+            </span>
           )}
         </TooltipTrigger>
         {path !== undefined && <TooltipContent>{path}</TooltipContent>}
       </Tooltip>
       <Collapsible.Panel ref={setViewport} xstyle={styles.panel}>
-        {symbols.length === 0 ? (
-          <p {...props(styles.empty)}>{empty}</p>
+        {file === undefined || symbols.length === 0 ? (
+          <p {...props(styles.empty)}>
+            {file === undefined ? "Open a file to see its outline" : "No symbols"}
+          </p>
         ) : (
           <OutlineRows
             viewport={viewport}
             rowHeight={rowHeight}
             symbols={symbols}
-            onOpen={onOpen}
+            onOpen={(line) =>
+              fileActions.open(viewKey, { path: file.path, target: { kind: "position", line } })
+            }
           />
         )}
       </Collapsible.Panel>
@@ -129,9 +138,6 @@ const styles = create({
     color: role.contentTertiary,
     fontWeight: type.weightRegular,
     minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   panel: { flex: 1, minHeight: 0, overflowY: "auto" },
   list: { position: "relative", margin: 0, padding: space.s1, listStyle: "none" },

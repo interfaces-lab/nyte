@@ -1,4 +1,4 @@
-import { normalizeContext } from "@nyte-ai/schema/model";
+import { normalizeContext } from "../src/utils/transcript.ts";
 import type { ResponseUsage } from "openai/resources/responses/responses.js";
 import { describe, expect, it } from "vitest";
 import { stream } from "../src/api/openai-responses.ts";
@@ -14,6 +14,7 @@ const model = {
   input: ["text"],
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   contextWindow: 400_000,
+  serviceTiers: { priority: 2, flex: 0.5 },
   maxTokens: 128_000,
 } satisfies Model<"openai-responses">;
 

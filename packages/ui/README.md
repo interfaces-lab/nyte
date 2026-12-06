@@ -52,7 +52,7 @@ Every component has its own subpath, such as `@nyte-ai/ui/popover`. Import compo
 
 Style a control through `xstyle` with styles from `create()`, `className` with any class, or `style` with inline values. Each one beats the component's own styles. Set a property through `xstyle` or `className`, not both. Domain adapters stay in the app.
 
-The chat parts `message`, `bubble`, `marker` and `attachment` take layout and paint through `className` and `style`, with no `xstyle`. Their buttons reuse Nyte's control styles. Custom `render` elements own their appearance. Base UI supplies polymorphic elements and button behavior. `@shadcn/react` supplies scrolling in `message-scroller` and state in `questionnaire`.
+The chat parts `message`, `bubble` and `marker` take layout and paint through `className` and `style`, with no `xstyle`. Their buttons reuse Nyte's control styles. Custom `render` elements own their appearance. Base UI supplies polymorphic elements and button behavior. `@shadcn/react` supplies scrolling in `message-scroller` and state in `questionnaire`.
 
 The `@nyte-ai/ui/styles/*.stylex` subpaths always resolve to source, for apps that write StyleX against the same tokens. They are `tokens`, `vars`, `schema`, `text`, `floating-surface` and `a11y`.
 

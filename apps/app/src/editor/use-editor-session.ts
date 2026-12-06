@@ -77,11 +77,11 @@ export function useEditorSession(input: {
     appliedNavigation.current = request.revision;
 
     if (shown.kind === "view") {
+      const primary = shown.view.selections?.at(-1);
+
       editor.setViewState(shown.view);
       editor.focus({ preventScroll: true });
-      showCaret(shown.view.selections?.at(-1), navigation.current.revision);
-
-      const primary = shown.view.selections?.at(-1);
+      showCaret(primary, navigation.current.revision);
 
       if (primary !== undefined) {
         viewer.current?.scrollTo({

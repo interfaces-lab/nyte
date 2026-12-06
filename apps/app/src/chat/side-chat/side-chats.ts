@@ -13,14 +13,6 @@ import { focusSideChat, showSideChatTab } from "../../commands/side-chat.ts";
 import { chatWindow, resolveSideChat, sideChats, useChatWindow } from "../../window/index.ts";
 import type { SideChatShown } from "../../window/index.ts";
 
-const CONTEXT_CHARS = 24_000;
-
-const FRAMING = [
-  "You are in a side chat beside the user's main chat. The main chat may still be running in the same workspace.",
-  "Answer the user's questions about it. Read and search the workspace when it helps, but don't edit files, run commands that change anything, or carry on the main chat's task.",
-  "The main chat's recent history, as it stood when this side chat opened, is below. It may have moved on since.",
-].join(" ");
-
 export function useSideChats(parent: SessionId): readonly SessionInfo[] {
   return sideChats(useWatch(childList(parent)).value ?? []);
 }
@@ -52,20 +44,18 @@ export function useSideChatMark(parent: SessionId): {
  * or on a new question, which takes focus.
  */
 export function askOnTheSide(parent: SessionId, question: string): Promise<void> {
-  if (question.trim() === "") focusSideChat();
-  else showSideChatTab();
+  const asked = question.trim();
 
-  return openSideChat(parent, question);
-}
+  if (asked !== "") {
+    showSideChatTab();
 
-export function openSideChat(parent: SessionId, question: string): Promise<void> {
-  if (question.trim() === "") {
-    chatWindow.moveSideChat(parent, { kind: "show", shown: newQuestion("", null) });
-
-    return Promise.resolve();
+    return startSideChat(parent, asked);
   }
 
-  return startSideChat(parent, question.trim());
+  focusSideChat();
+  chatWindow.moveSideChat(parent, { kind: "show", shown: newQuestion("", null) });
+
+  return Promise.resolve();
 }
 
 export function showSideChat(parent: SessionId, id: SessionId): void {
@@ -127,7 +117,13 @@ export async function archiveSideChat(parent: SessionId, id: SessionId): Promise
 }
 
 function sideChatPrompt(messages: readonly Message[]): string {
-  return `${FRAMING}\n\n<main_chat>\n${conversationText(messages, CONTEXT_CHARS)}\n</main_chat>`;
+  const framing = [
+    "You are in a side chat beside the user's main chat. The main chat may still be running in the same workspace.",
+    "Answer the user's questions about it. Read and search the workspace when it helps, but don't edit files, run commands that change anything, or carry on the main chat's task.",
+    "The main chat's recent history, as it stood when this side chat opened, is below. It may have moved on since.",
+  ].join(" ");
+
+  return `${framing}\n\n<main_chat>\n${conversationText(messages, 24_000)}\n</main_chat>`;
 }
 
 export function sideChatExcerpt(
@@ -146,9 +142,8 @@ function conversationText(messages: readonly Message[], budget: number): string 
   const kept: string[] = [];
   let used = 0;
 
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    const line = message === undefined ? null : messageLine(message);
+  for (const message of messages.toReversed()) {
+    const line = messageLine(message);
 
     if (line === null) continue;
 

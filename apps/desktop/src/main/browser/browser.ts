@@ -17,7 +17,7 @@ import type {
 import { NO_DESIGN } from "@nyte-ai/app/contract/bridge.ts";
 import { SurfaceAgent } from "./browser-agent-surface.ts";
 import type { AgentSurfaces } from "./browser-agent-surface.ts";
-import { holderKey } from "../../shared/browser-agent.ts";
+import { holderKey, ownerPath } from "../../shared/browser-agent.ts";
 import type { BrowserAgent, BrowserHolder, BrowserOwner } from "../../shared/browser-agent.ts";
 import { BrowserDownloads } from "./browser-downloads.ts";
 import { GuestSessions } from "./browser-guest-session.ts";
@@ -29,20 +29,19 @@ import {
   dropWindowHolders,
   followsTabPolicy,
   leaveWindow,
+  liveGuest,
   pageAddress,
   reportVisibility,
   surfaceGuest,
   surfaceState,
 } from "./browser-surface.ts";
 import type { BrowserSurfacesDependencies, Surface, SurfaceRegistry } from "./browser-surface.ts";
-import { enterBoard, guardGuest, wireSurface } from "./browser-surface-events.ts";
+import { enterBoard, guardGuest, leaveFullscreen, wireSurface } from "./browser-surface-events.ts";
 import { ExpectedHostError } from "../../shared/errors.ts";
 import { WINDOW_ZOOM_CHANNEL } from "../../shared/ipc.ts";
 import type { HostWindow } from "../../shared/host-window.ts";
 
 const WARM_POOL_LIMIT = 6;
-
-const FRAME_QUALITY = 80;
 
 const GUEST_WAIT_MS = 10_000;
 
@@ -52,23 +51,14 @@ function readOwner(path: string | null): BrowserOwner {
   return path === null ? { kind: "home" } : { kind: "project", path };
 }
 
-function ownerPath(owner: BrowserOwner): string | null {
-  return owner.kind === "home" ? null : owner.path;
-}
-
 function reclaimable(surface: Surface): boolean {
-  if (
-    surface.operations > 0 ||
-    surface.captures > 0 ||
-    surface.visible ||
-    [...surface.holders.values()].some((holder) => holder.kind !== "session")
-  ) {
-    return false;
-  }
-
-  const contents = surface.guest;
-
-  return contents === undefined || contents.isDestroyed() || !contents.isLoading();
+  return (
+    surface.operations === 0 &&
+    surface.captures === 0 &&
+    !surface.visible &&
+    [...surface.holders.values()].every((holder) => holder.kind === "session") &&
+    liveGuest(surface)?.isLoading() !== true
+  );
 }
 
 function pinPreferences(preferences: WebPreferences, forced: WebPreferences): void {
@@ -162,9 +152,9 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
   }
 
   guest(surface: Surface, signal?: AbortSignal): Promise<WebContents | undefined> {
-    const bound = surface.guest;
+    const bound = liveGuest(surface);
 
-    if (bound !== undefined && !bound.isDestroyed()) return Promise.resolve(bound);
+    if (bound !== undefined) return Promise.resolve(bound);
 
     if (surface.destroyed || signal?.aborted) return Promise.resolve(undefined);
 
@@ -298,10 +288,9 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
 
   navigate(input: { readonly surface: string; readonly action: BrowserNavigationAction }): void {
     const surface = this.surfaces.get(input.surface);
+    const contents = liveGuest(surface);
 
-    const contents = surface?.guest;
-
-    if (surface === undefined || contents === undefined || contents.isDestroyed()) return;
+    if (surface === undefined || contents === undefined) return;
     const action = input.action;
 
     switch (action) {
@@ -372,12 +361,10 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     window: HostWindow,
   ): ReturnType<BrowserBridge["menu"]> {
     const surface = this.surfaces.get(input.surface);
-    const contents = surface?.guest;
-    const hasPage = contents !== undefined && !contents.isDestroyed() && contents.getURL() !== "";
 
     return showBrowserMenu({
       window: this.dependencies.window(window),
-      hasPage,
+      hasPage: (liveGuest(surface)?.getURL() ?? "") !== "",
       owner: surface?.owner ?? readOwner(input.owner),
       input,
     });
@@ -394,15 +381,9 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
       await this.dependencies.history.clear(owner);
 
       for (const other of this.surfaces.values()) {
-        const contents = other.guest;
+        const contents = liveGuest(other);
 
-        if (
-          ownerPath(other.owner) !== ownerPath(owner) ||
-          contents === undefined ||
-          contents.isDestroyed()
-        ) {
-          continue;
-        }
+        if (ownerPath(other.owner) !== ownerPath(owner) || contents === undefined) continue;
         contents.navigationHistory.clear();
         other.visited = undefined;
         this.publish(other);
@@ -427,9 +408,9 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
 
   async captureFrame(input: { readonly surface: string }): Promise<BrowserCapture | undefined> {
     const surface = this.surfaces.get(input.surface);
-    const contents = surface?.guest;
+    const contents = liveGuest(surface);
 
-    if (surface === undefined || contents === undefined || contents.isDestroyed()) return undefined;
+    if (surface === undefined || contents === undefined) return undefined;
     const url = contents.getURL();
     const generation = surface.generation;
 
@@ -444,7 +425,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
       const size = image.getSize();
 
       return {
-        src: `data:image/jpeg;base64,${image.toJPEG(FRAME_QUALITY).toString("base64")}`,
+        src: `data:image/jpeg;base64,${image.toJPEG(80).toString("base64")}`,
         generation,
         url,
         width: size.width,
@@ -464,12 +445,10 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
 
   find(input: Parameters<BrowserBridge["find"]>[0]): ReturnType<BrowserBridge["find"]> {
     const surface = this.surfaces.get(input.surface);
-    const contents = surface?.guest;
+    const contents = liveGuest(surface);
     const none = { active: 0, total: 0 };
 
-    if (surface === undefined || contents === undefined || contents.isDestroyed()) {
-      return Promise.resolve(none);
-    }
+    if (surface === undefined || contents === undefined) return Promise.resolve(none);
     surface.find?.resolve(none);
     surface.find = undefined;
 
@@ -547,10 +526,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
 
     if (ours && surface.guest === contents) return;
 
-    const free =
-      ours &&
-      (surface.guest === undefined || surface.guest.isDestroyed()) &&
-      !this.byWebContents.has(contents.id);
+    const free = ours && liveGuest(surface) === undefined && !this.byWebContents.has(contents.id);
 
     if (!free) {
       throw new ExpectedHostError({
@@ -623,11 +599,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     });
     window.webContents.ipc.on(WINDOW_ZOOM_CHANNEL, () => {
       for (const surface of this.surfaces.values()) {
-        const contents = surface.guest;
-
-        if (surface.host?.window === window && contents !== undefined && !contents.isDestroyed()) {
-          contents.setZoomFactor(surface.zoom);
-        }
+        if (surface.host?.window === window) liveGuest(surface)?.setZoomFactor(surface.zoom);
       }
     });
   }
@@ -651,10 +623,10 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     const focusedContents = webContents.getFocusedWebContents();
 
     for (const surface of this.surfaces.values()) {
-      const contents = surface.guest;
+      const contents = liveGuest(surface);
       const host = surface.host;
 
-      if (contents === undefined || contents.isDestroyed() || host === undefined) continue;
+      if (contents === undefined || host === undefined) continue;
 
       if (focusedContents !== null && contents.devToolsWebContents === focusedContents) {
         return surface.id;
@@ -811,13 +783,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
 
     if (surface.popup !== undefined && !surface.popup.isDestroyed()) surface.popup.close();
     surface.popup = undefined;
-    const window = surface.host?.window;
-
-    if (surface.windowWasWindowed && window !== undefined && !window.isDestroyed()) {
-      window.setFullScreen(false);
-    }
-    surface.fullscreen = false;
-    surface.windowWasWindowed = false;
+    leaveFullscreen(surface);
 
     if (!contents.isDestroyed()) contents.close();
     this.publish(surface);

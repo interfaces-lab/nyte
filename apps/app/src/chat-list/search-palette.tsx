@@ -65,23 +65,12 @@ function matches(action: PaletteAction, query: string): boolean {
   );
 }
 
-function tabLabel(tab: PaletteTab): string {
-  switch (tab) {
-    case "all":
-      return "All";
-    case "agents":
-      return "Chats";
-    case "actions":
-      return "Actions";
-    case "settings":
-      return "Settings";
-    default: {
-      const _exhaustive: never = tab;
-
-      return _exhaustive;
-    }
-  }
-}
+const TAB_LABELS = {
+  all: "All",
+  agents: "Chats",
+  actions: "Actions",
+  settings: "Settings",
+} as const satisfies Readonly<Record<PaletteTab, string>>;
 
 function ChatGroup({
   heading,
@@ -147,22 +136,16 @@ export function SearchPalette({
   const actions: readonly PaletteAction[] = Object.values(clientActions).flatMap((action) => {
     if (!("palette" in action)) return [];
 
-    if (action.id === "model-settings" && !settingsSections.has(settingsActionPages[action.id])) {
-      return [];
-    }
-
-    if (action.id === "profile-settings" && !settingsSections.has(settingsActionPages[action.id])) {
+    if (
+      (action.id === "model-settings" || action.id === "profile-settings") &&
+      !settingsSections.has(settingsActionPages[action.id])
+    ) {
       return [];
     }
 
     if (action.id === "open-folder" && nyte.host.pickWorkspace === undefined) return [];
 
     if (action.id === "open-home" && !home) return [];
-
-    const run = (): void => {
-      appActions.run(action.action, "input" in action ? action.input : {});
-      onRan?.(action.action);
-    };
 
     const keys = clientActionKeys(action, mac);
 
@@ -173,7 +156,10 @@ export function SearchPalette({
         ...action.palette,
         icon: actionIcons[action.id],
         meta: keys.length === 0 ? undefined : <Kbd keys={keys} plain />,
-        run,
+        run: () => {
+          appActions.run(action.action, "input" in action ? action.input : {});
+          onRan?.(action.action);
+        },
       },
     ];
   });
@@ -217,7 +203,7 @@ export function SearchPalette({
   );
 
   const actionGroup = visibleActions.length > 0 && (
-    <Command.Group heading={tab === "all" ? "Actions" : tabLabel(tab)}>
+    <Command.Group heading={tab === "all" ? "Actions" : TAB_LABELS[tab]}>
       {visibleActions.map((action) => (
         <Command.Item
           key={action.key}
@@ -257,7 +243,7 @@ export function SearchPalette({
           <Tabs.List aria-label="Search categories" xstyle={styles.tabs}>
             {TABS.map((option) => (
               <Tabs.Tab key={option} value={option} variant="bare" xstyle={[text.base, styles.tab]}>
-                {tabLabel(option)}
+                {TAB_LABELS[option]}
               </Tabs.Tab>
             ))}
           </Tabs.List>
@@ -265,7 +251,7 @@ export function SearchPalette({
         <div role="status" {...props(srOnly)}>
           {`${String(rows.length)} ${rows.length === 1 ? "result" : "results"}`}
         </div>
-        <Command.List aria-label={tabLabel(tab)}>
+        <Command.List aria-label={TAB_LABELS[tab]}>
           <Command.Empty aria-busy={includesAgents && chatsPending}>{emptyMessage()}</Command.Empty>
           {includesAgents && chatGroup}
           {tab !== "agents" && actionGroup}

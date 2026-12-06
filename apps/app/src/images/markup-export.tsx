@@ -15,8 +15,7 @@ export async function exportMarkup(
 ): Promise<File> {
   await image.decode();
   const size: Size = { width: image.naturalWidth, height: image.naturalHeight };
-  const width = Math.max(1, Math.round(edit.crop.w));
-  const height = Math.max(1, Math.round(edit.crop.h));
+  const { width, height } = outputSize(edit);
 
   const url = URL.createObjectURL(
     new Blob([drawing(await embed(image, size), size, edit, marks, tone, { width, height })], {
@@ -38,19 +37,25 @@ export async function exportMarkup(
   if (context === null) throw new Error("The marked image could not be created. Try again.");
   context.drawImage(art, 0, 0);
 
-  const blob = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((encoded) => {
-      if (encoded === null) {
-        reject(new Error("The marked image could not be saved. Try again."));
-
-        return;
-      }
-
-      resolve(encoded);
-    }, "image/png"),
-  );
+  const blob = await png(canvas, "The marked image could not be saved. Try again.");
 
   return new File([blob], name, { type: "image/png" });
+}
+
+function png(canvas: HTMLCanvasElement, failure: string): Promise<Blob> {
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (encoded) => (encoded === null ? reject(new Error(failure)) : resolve(encoded)),
+      "image/png",
+    ),
+  );
+}
+
+export function outputSize(edit: Edit): Size {
+  return {
+    width: Math.max(1, Math.round(edit.crop.w)),
+    height: Math.max(1, Math.round(edit.crop.h)),
+  };
 }
 
 function drawing(
@@ -92,8 +97,10 @@ function drawing(
 }
 
 export function outputTransform(size: Size, edit: Edit): DOMMatrix {
+  const output = outputSize(edit);
+
   return new DOMMatrix()
-    .translate(Math.max(1, Math.round(edit.crop.w)) / 2, Math.max(1, Math.round(edit.crop.h)) / 2)
+    .translate(output.width / 2, output.height / 2)
     .rotate(edit.angle)
     .translate(-edit.crop.cx, -edit.crop.cy)
     .multiply(orientation(size, edit));
@@ -106,17 +113,7 @@ async function embed(image: HTMLImageElement, size: Size): Promise<string> {
   canvas.height = size.height;
   canvas.getContext("2d")?.drawImage(image, 0, 0);
 
-  const blob = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((encoded) => {
-      if (encoded === null) {
-        reject(new Error("The image could not be read. Try opening it again."));
-
-        return;
-      }
-
-      resolve(encoded);
-    }, "image/png"),
-  );
+  const blob = await png(canvas, "The image could not be read. Try opening it again.");
 
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();

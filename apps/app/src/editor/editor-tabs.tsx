@@ -1,5 +1,5 @@
 import { create, props } from "@stylexjs/stylex";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import type { DragEvent, ReactElement, ReactNode } from "react";
 import { Button } from "@nyte-ai/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@nyte-ai/ui/context-menu";
@@ -19,7 +19,7 @@ import { setWorkbenchDrag } from "../references/composer-file-drop.ts";
 import { tab as tabSize } from "../theme/schema.stylex.ts";
 import type { EditorGroupId, WorkbenchTabId, WorkbenchViewKey } from "../workbench/model.ts";
 import { workbench } from "../workbench/store.ts";
-import { carriesEditorDrop, FILE_TAB_DRAG, readEditorDrop } from "./editor-drop.ts";
+import { FILE_TAB_DRAG, focusFileTab, useEditorDrop } from "./editor-drop.ts";
 import { fileActions } from "./file-store.ts";
 import type { FileGroup } from "./file-store.ts";
 import { FileTabMenuItems } from "./file-tab-menu.tsx";
@@ -44,7 +44,6 @@ export function EditorTabs(input: {
   readonly suffixes: ReadonlyMap<string, string>;
 }): ReactElement {
   const track = useRef<HTMLDivElement>(null);
-  const [insertion, setInsertion] = useState<{ readonly before: WorkbenchTabId | null }>();
   const group = input.group;
   const selected = group.active?.id;
   const [room, attachStrip, watchSize] = useTabRoom(measureFiles);
@@ -54,9 +53,7 @@ export function EditorTabs(input: {
 
   const focusTab = (id: WorkbenchTabId): void => {
     workbench.dispatch(input.viewKey, { kind: "activate", id });
-    requestAnimationFrame(() =>
-      document.getElementById(`${input.viewKey}-file-tab-${id}`)?.focus(),
-    );
+    focusFileTab(input.viewKey, id);
   };
 
   const beforeTab = (event: DragEvent<HTMLElement>): WorkbenchTabId | null => {
@@ -77,6 +74,14 @@ export function EditorTabs(input: {
     return null;
   };
 
+  const drop = useEditorDrop({
+    viewKey: input.viewKey,
+    group,
+    focused: input.focused,
+    hover: (event) => ({ before: beforeTab(event) }),
+    target: (event) => ({ kind: "tabs", group: group.id, before: beforeTab(event) }),
+  });
+
   return (
     <div
       ref={attachStrip}
@@ -84,44 +89,7 @@ export function EditorTabs(input: {
       data-editor-tabs=""
       data-focused={input.focused ? "" : undefined}
       {...props(styles.row, input.many && input.index > 0 && hairline.inlineStart)}
-      onPointerDownCapture={() => {
-        if (!input.focused) fileActions.focusGroup(input.viewKey, group.id);
-      }}
-      onFocusCapture={() => {
-        if (!input.focused) fileActions.focusGroup(input.viewKey, group.id);
-      }}
-      onDragOver={(event) => {
-        if (!carriesEditorDrop(event)) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "move";
-        setInsertion({ before: beforeTab(event) });
-      }}
-      onDragLeave={(event) => {
-        if (
-          !event.currentTarget.contains(
-            event.relatedTarget instanceof Node ? event.relatedTarget : null,
-          )
-        ) {
-          setInsertion(undefined);
-        }
-      }}
-      onDrop={(event) => {
-        setInsertion(undefined);
-        const source = readEditorDrop(event);
-
-        if (source === undefined) return;
-        event.preventDefault();
-        event.stopPropagation();
-        setWorkbenchDrag([]);
-        fileActions.place(input.viewKey, source, {
-          kind: "tabs",
-          group: group.id,
-          before: beforeTab(event),
-        });
-        const active = workbench.getView(input.viewKey).active;
-
-        if (active !== null) focusTab(active);
-      }}
+      {...drop.handlers}
     >
       {input.many && input.focused && <span aria-hidden="true" {...props(styles.focused)} />}
       {input.leading}
@@ -139,6 +107,7 @@ export function EditorTabs(input: {
           {group.tabs.map((file, index) => {
             const name = file.displayPath.split(/[\\/]/).at(-1) ?? file.displayPath;
             const active = file.id === selected;
+            const suffix = input.suffixes.get(file.displayPath);
 
             if (overflow.has(file.id)) return null;
 
@@ -155,7 +124,7 @@ export function EditorTabs(input: {
                         styles.item,
                         active && [styles.selected, styles.kept, cap],
                         active && input.main && styles.closeShown,
-                        insertion?.before === file.id && styles.insertBefore,
+                        drop.hover?.before === file.id && styles.insertBefore,
                       )}
                     >
                       <Tabs.Tab
@@ -176,7 +145,7 @@ export function EditorTabs(input: {
                           ]);
                         }}
                         onDragEnd={() => {
-                          setInsertion(undefined);
+                          drop.clear();
                           setWorkbenchDrag([]);
                         }}
                         onDoubleClick={() => fileActions.pin(input.viewKey, file.id)}
@@ -217,20 +186,12 @@ export function EditorTabs(input: {
                                   : (group.tabs[index + 2]?.id ?? null),
                             },
                           );
-                          requestAnimationFrame(() =>
-                            document
-                              .getElementById(`${input.viewKey}-file-tab-${file.id}`)
-                              ?.focus(),
-                          );
+                          focusFileTab(input.viewKey, file.id);
                         }}
                       >
                         <FileTypeIcon path={file.path} />
                         <span {...props(styles.label, file.preview && styles.preview)}>{name}</span>
-                        {input.suffixes.has(file.displayPath) && (
-                          <span {...props(styles.suffix)}>
-                            {input.suffixes.get(file.displayPath)}
-                          </span>
-                        )}
+                        {suffix !== undefined && <span {...props(styles.suffix)}>{suffix}</span>}
                         {file.dirty && (
                           <span aria-hidden="true" {...props(surfaceTheme.yellow, styles.dirty)} />
                         )}
@@ -267,7 +228,7 @@ export function EditorTabs(input: {
               </ContextMenu>
             );
           })}
-          {insertion?.before === null && <span aria-hidden="true" {...props(styles.insertEnd)} />}
+          {drop.hover?.before === null && <span aria-hidden="true" {...props(styles.insertEnd)} />}
         </Tabs.List>
       </Tabs.Root>
       {input.path}
@@ -309,11 +270,7 @@ export function EditorTabs(input: {
             aria-label="Split Editor Right"
             title={`Split Editor Right (${nyte.platform === "darwin" ? "⌘\\" : "Ctrl+\\"})`}
             disabled={group.active === undefined}
-            onClick={() => {
-              if (group.active !== undefined) {
-                fileActions.split(input.viewKey, "after", group.active.id);
-              }
-            }}
+            onClick={() => fileActions.split(input.viewKey, "after", group.active?.id)}
           />
         )}
         {input.many && (

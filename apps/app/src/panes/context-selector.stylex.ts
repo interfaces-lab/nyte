@@ -12,12 +12,7 @@ export const contextStyles = create({
   },
   controlLayout: { minWidth: 0, maxWidth: 280, flexShrink: 1 },
   footerLayout: { maxWidth: conversation.composerFooterSegmentMaxWidth },
-  text: {
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  text: { minWidth: 0 },
   icon: { display: "inline-flex", flexShrink: 0 },
   menu: {
     minWidth: `min(${menu.width}, var(--available-width))`,

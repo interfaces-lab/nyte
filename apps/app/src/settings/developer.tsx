@@ -2,7 +2,6 @@ import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { Input } from "@nyte-ai/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@nyte-ai/ui/select";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
@@ -13,45 +12,32 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { ORIGIN_PATTERN } from "@nyte-ai/schema";
-import { Type } from "typebox";
 import type { BundledCli, HostBridge, UpdateChannel } from "../contract/bridge.ts";
 import { DESKTOP_SETTING_SCHEMAS } from "../contract/desktop-settings.ts";
 import { errorMessage } from "../contract/errors.ts";
 import { nyte } from "../contract/nyte.ts";
 import { preferences, useSetting } from "../preferences/index.ts";
-import type { Setting } from "../preferences/index.ts";
-import { pluginSetting } from "../preferences/plugin.ts";
+import { pluginSetting, pluginTextSetting } from "../preferences/plugin.ts";
 import { keys } from "../data/query-client.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { settings as settingsSchema } from "../theme/schema.stylex.ts";
 import { APP_ORIGINS } from "../contract/origins.ts";
 import { available } from "../settings-sections/capability.ts";
 import { SettingsDialog } from "../settings-rows/dialog.tsx";
-import { SettingsRow, SettingsSection, SwitchRow, TextRow } from "../settings-rows/rows.tsx";
+import {
+  OptionSelect,
+  SettingsRow,
+  SettingsSection,
+  SwitchRow,
+  TextRow,
+} from "../settings-rows/rows.tsx";
 import { settingsStyles } from "../settings-rows/settings.stylex.ts";
-
-const UPDATE_CHANNEL = [
-  { value: "stable", label: "Stable" },
-  { value: "nightly", label: "Nightly" },
-] as const;
 
 const DEFAULT_ORIGIN = APP_ORIGINS[0];
 
-const ORIGIN = new RegExp(ORIGIN_PATTERN);
-
 const webOrigins = pluginSetting("desktop.webOrigins", DESKTOP_SETTING_SCHEMAS.webOrigins);
 
-const traceEndpoint = pluginSetting("telemetry.endpoint", Type.String());
-
-const traceEndpointRow: Setting<string | null> = {
-  ...traceEndpoint,
-  get: () => {
-    const value = traceEndpoint.get();
-
-    return value === "" ? null : value;
-  },
-  set: (value) => traceEndpoint.set(value ?? ""),
-};
+const traceEndpoint = pluginTextSetting("telemetry.endpoint");
 
 export function DeveloperSettings(): ReactElement {
   const developer = useSetting(preferences.developerMode);
@@ -79,7 +65,7 @@ export function DeveloperSettings(): ReactElement {
           {available(["desktop"]) && <WebOriginsSection />}
           <SettingsSection title="Diagnostics">
             <TextRow
-              setting={traceEndpointRow}
+              setting={traceEndpoint}
               type="url"
               title="Trace endpoint"
               description="Send OpenTelemetry traces of agent runs to this OTLP URL"
@@ -120,25 +106,18 @@ function UpdateChannelSection({
         title="Update channel"
         description="Nightly builds every commit on main, so expect rough edges"
       >
-        <Select
-          items={UPDATE_CHANNEL}
+        <OptionSelect<UpdateChannel>
+          label="Update channel"
+          options={[
+            { value: "stable", label: "Stable" },
+            { value: "nightly", label: "Nightly" },
+          ]}
           value={channel.data ?? null}
           disabled={channel.data === undefined || change.isPending}
-          onValueChange={(next) => {
-            if (next !== null) change.mutate(next);
-          }}
-        >
-          <SelectTrigger aria-label="Update channel" xstyle={settingsStyles.valueField}>
-            <SelectValue placeholder={channel.isError ? "Unavailable" : "Loading…"} />
-          </SelectTrigger>
-          <SelectContent>
-            {UPDATE_CHANNEL.map((option) => (
-              <SelectItem key={option.value} value={option.value} label={option.label}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          placeholder={channel.isError ? "Unavailable" : "Loading…"}
+          xstyle={settingsStyles.valueField}
+          onValueChange={(next) => change.mutate(next)}
+        />
       </SettingsRow>
     </SettingsSection>
   );
@@ -294,7 +273,7 @@ function WebOriginsSection(): ReactElement {
 }
 
 function originProblem(value: string, allowed: readonly string[]): string | undefined {
-  if (!ORIGIN.test(value.toLowerCase())) {
+  if (!new RegExp(ORIGIN_PATTERN).test(value.toLowerCase())) {
     return "Origins start with https://, like https://example.com or https://*.example.com.";
   }
 

@@ -6,7 +6,7 @@ import type { IconName } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { intent, surfaceTheme } from "@nyte-ai/ui/surface-theme";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { findLayoutRole, flowItems, snapStep } from "./floor.ts";
 import { spaceFlow } from "./layout.tsx";
@@ -250,9 +250,6 @@ const code = create({
     paddingBlock: space.s1_5,
     paddingInline: space.s3,
     color: role.contentSecondary,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   pre: {
     margin: 0,
@@ -279,7 +276,9 @@ export function Code({
   return (
     <figure {...props(hairline.ring, code.frame)}>
       {title === undefined ? null : (
-        <figcaption {...props(text.code, code.head, hairline.blockEnd)}>{title}</figcaption>
+        <figcaption {...props(text.code, truncate, code.head, hairline.blockEnd)}>
+          {title}
+        </figcaption>
       )}
       <pre {...props(text.code, code.pre)}>
         <code>{children}</code>

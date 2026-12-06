@@ -5,8 +5,6 @@ import { toast } from "@nyte-ai/ui/toast";
 import { Button } from "@nyte-ai/ui/button";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 
-const COPIED_MS = 1500;
-
 export function CopyButton({
   label,
   value,
@@ -27,7 +25,7 @@ export function CopyButton({
           void navigator.clipboard.writeText(value).then(
             () => {
               setCopied(true);
-              setTimeout(() => setCopied(false), COPIED_MS);
+              setTimeout(() => setCopied(false), 1500);
             },
             () => {
               setCopied(false);

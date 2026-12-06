@@ -9,6 +9,7 @@ import { Prose } from "../../markdown/prose.tsx";
 import type { ThinkingMessage } from "@nyte-ai/plugin/client/presentation";
 import { thoughtView } from "./transcript-row-views.ts";
 import { useShownLive } from "./step-group-open.ts";
+import { MorphText } from "../../components/morph-text.tsx";
 
 export function ThinkingLine({
   message,
@@ -30,7 +31,7 @@ export function ThinkingLine({
 
   const label = (
     <span {...props(stepGroupStyles.verb, streaming && activityStyles.shimmer)}>
-      {thought.label}
+      <MorphText text={thought.label} />
     </span>
   );
 

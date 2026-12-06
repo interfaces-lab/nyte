@@ -12,36 +12,22 @@ export {
   useMessageScrollerVisibility,
 } from "@shadcn/react/message-scroller";
 
-export type MessageScrollerProviderProps = ComponentProps<typeof MessageScroller.Provider>;
-
-export type MessageScrollerProps = ComponentProps<typeof MessageScroller.Root>;
-
-export type MessageScrollerViewportProps = ComponentProps<typeof MessageScroller.Viewport>;
-
-export type MessageScrollerContentProps = ComponentProps<typeof MessageScroller.Content>;
-
-export type MessageScrollerItemProps = ComponentProps<typeof MessageScroller.Item>;
-
-export type MessageScrollerButtonProps = ComponentProps<typeof MessageScroller.Button> &
-  Pick<ComponentProps<typeof ChatButton>, "variant" | "size">;
-
-function ScrollerProvider(properties: MessageScrollerProviderProps) {
-  return <MessageScroller.Provider {...properties} />;
-}
-
-function Scroller(properties: MessageScrollerProps) {
+function Scroller(properties: ComponentProps<typeof MessageScroller.Root>) {
   return <MessageScroller.Root data-slot="message-scroller" {...properties} />;
 }
 
-function ScrollerViewport(properties: MessageScrollerViewportProps) {
+function ScrollerViewport(properties: ComponentProps<typeof MessageScroller.Viewport>) {
   return <MessageScroller.Viewport data-slot="message-scroller-viewport" {...properties} />;
 }
 
-function ScrollerContent(properties: MessageScrollerContentProps) {
+function ScrollerContent(properties: ComponentProps<typeof MessageScroller.Content>) {
   return <MessageScroller.Content data-slot="message-scroller-content" {...properties} />;
 }
 
-function ScrollerItem({ scrollAnchor = false, ...properties }: MessageScrollerItemProps) {
+function ScrollerItem({
+  scrollAnchor = false,
+  ...properties
+}: ComponentProps<typeof MessageScroller.Item>) {
   return (
     <MessageScroller.Item
       data-slot="message-scroller-item"
@@ -59,7 +45,8 @@ function ScrollerButton({
   variant = "secondary",
   size = "icon-sm",
   ...properties
-}: MessageScrollerButtonProps) {
+}: ComponentProps<typeof MessageScroller.Button> &
+  Pick<ComponentProps<typeof ChatButton>, "variant" | "size">) {
   const reducedMotion = useReducedMotion();
 
   return (
@@ -85,8 +72,9 @@ function ScrollerButton({
   );
 }
 
+export const MessageScrollerProvider = MessageScroller.Provider;
+
 export {
-  ScrollerProvider as MessageScrollerProvider,
   Scroller as MessageScroller,
   ScrollerViewport as MessageScrollerViewport,
   ScrollerContent as MessageScrollerContent,

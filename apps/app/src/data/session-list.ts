@@ -26,15 +26,11 @@ export function groupByWorkspace(
     groups.set(folder, group);
   }
 
-  return [...groups].map(([workspace, rows]) => {
-    const info = workspaces.find((candidate) => candidate.id === workspace);
-
-    return {
-      workspace,
-      workspacePath: info === undefined ? null : info.path,
-      sessions: rows,
-    };
-  });
+  return [...groups].map(([workspace, rows]) => ({
+    workspace,
+    workspacePath: workspaces.find((candidate) => candidate.id === workspace)?.path ?? null,
+    sessions: rows,
+  }));
 }
 
 export function localSessions(

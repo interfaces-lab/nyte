@@ -1,4 +1,4 @@
-import { keyedSerial } from "@nyte-ai/schema/serial";
+import { keyedSerial } from "../utils/serial.ts";
 import { operationSignal, raceWithAbortSignal } from "../utils/abort.ts";
 import type {
   AuthOperationOptions,

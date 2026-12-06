@@ -7,13 +7,13 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
+import { listenerSet } from "../lib/listeners.ts";
 
 const styles = create({
   popup: {
     gap: space.s3,
     width: "min(460px, calc(100vw - 48px))",
     padding: space.s5,
-    borderStyle: "none",
   },
   title: { lineHeight: type.leadingBase },
   field: {
@@ -31,20 +31,11 @@ interface FolderPrompt {
 
 let prompt: FolderPrompt | undefined;
 
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 
 function setPrompt(next: FolderPrompt | undefined): void {
   prompt = next;
-
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-
-  return () => {
-    listeners.delete(listener);
-  };
+  listeners.notify();
 }
 
 export function requestFolderPath(hostId: string): Promise<string | undefined> {
@@ -103,7 +94,7 @@ function FolderPromptDialog({ current }: { readonly current: FolderPrompt }): Re
 }
 
 export function AddFolderDialogHost(): ReactElement | null {
-  const current = useSyncExternalStore(subscribe, () => prompt);
+  const current = useSyncExternalStore(listeners.subscribe, () => prompt);
 
   if (current === undefined) return null;
 

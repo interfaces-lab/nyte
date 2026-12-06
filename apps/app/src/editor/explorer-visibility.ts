@@ -4,14 +4,6 @@ import { sidePanelWidth } from "../workbench/side-panel.tsx";
 
 const EDITOR_MIN_WIDTH = 700;
 
-/** Whether the editor's explorer shows, and the body it measures to decide. */
-export interface ExplorerVisibility {
-  readonly bodyRef: RefObject<HTMLDivElement | null>;
-  readonly explorerShown: boolean;
-  readonly showSidebar: () => void;
-  readonly toggleSidebar: () => void;
-}
-
 /** Decides whether the explorer shows beside the editor, and opens it when the file store asks for a reveal. */
 export function useExplorerVisibility({
   shown,
@@ -25,7 +17,7 @@ export function useExplorerVisibility({
   readonly sidebarVisible: boolean;
   readonly main: boolean;
   readonly onToggleSidebar: () => void;
-}): ExplorerVisibility {
+}) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const cramped = useCramped(bodyRef);
   const [choice, setChoice] = useState({ shown: false, revision: revealRevision });

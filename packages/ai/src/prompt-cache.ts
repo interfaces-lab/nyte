@@ -1,4 +1,4 @@
-import type { CacheRetention, PromptCachePolicy, ProviderEnv } from "./types.ts";
+import type { CacheRetention, Model, ProviderEnv } from "./types.ts";
 import { getProviderEnvValue } from "./utils/provider-env.ts";
 
 export function resolveCacheRetention(
@@ -10,11 +10,13 @@ export function resolveCacheRetention(
   return getProviderEnvValue("NYTE_CACHE_RETENTION", env) === "short" ? "short" : "long";
 }
 
+/** How long a model's prompt cache lives after a read or write at `retention`, when models.dev says. */
 export function promptCacheMinimumTtlMs(
-  policy: PromptCachePolicy | undefined,
+  model: Pick<Model, "promptCache">,
   retention: CacheRetention,
 ): number | undefined {
-  if (policy === undefined || retention === "none") return undefined;
+  if (retention === "none") return undefined;
+  const seconds = model.promptCache?.[retention];
 
-  return policy.minimumRetentionMs[retention];
+  return seconds === undefined ? undefined : seconds * 1000;
 }

@@ -17,13 +17,7 @@ const overlayListeners = new Set<() => void>();
 function subscribeOverlays(listener: () => void): () => void {
   overlayListeners.add(listener);
 
-  return () => {
-    overlayListeners.delete(listener);
-  };
-}
-
-function readOverlays(): Overlays {
-  return overlays;
+  return () => overlayListeners.delete(listener);
 }
 
 function showOverlays(next: Overlays): void {
@@ -34,7 +28,11 @@ function showOverlays(next: Overlays): void {
 }
 
 export function useOverlays(): Overlays {
-  return useSyncExternalStore(subscribeOverlays, readOverlays, readOverlays);
+  return useSyncExternalStore(
+    subscribeOverlays,
+    () => overlays,
+    () => overlays,
+  );
 }
 
 function stagePage(): Page | undefined {

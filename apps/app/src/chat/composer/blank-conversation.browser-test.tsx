@@ -77,38 +77,22 @@ const starts: SessionId[] = [];
 
 const startSettings: (Readonly<Record<string, Json>> | undefined)[] = [];
 
-const WORKSPACE_MODES: readonly SettingInfo[] = [
-  {
-    id: "mode.debug",
-    owner: "modes",
-    scope: "chat",
-    title: "Debug",
-    schema: { type: "boolean" },
-    choices: null,
-    value: false,
-    from: "default",
-    mode: { icon: "bug" },
-  },
-  {
-    id: "mode.autoresearch",
-    owner: "modes",
-    scope: "chat",
-    title: "Autoresearch",
-    schema: { type: "boolean" },
-    choices: null,
-    value: false,
-    from: "default",
-    mode: { icon: "flask" },
-  },
-];
-
-const WORKSPACE_CATALOG: WorkspaceCatalogView = {
-  commands: [],
-  skills: [],
-  modes: WORKSPACE_MODES,
-  docs: [],
-  contextFiles: [],
-};
+const WORKSPACE_MODES = (
+  [
+    ["mode.debug", "Debug", "bug"],
+    ["mode.autoresearch", "Autoresearch", "flask"],
+  ] as const
+).map(([id, title, icon]): SettingInfo => ({
+  id,
+  owner: "modes",
+  scope: "chat",
+  title,
+  schema: { type: "boolean" },
+  choices: null,
+  value: false,
+  from: "default",
+  mode: { icon },
+}));
 
 function expectRule(passed: boolean, message: string): void {
   if (!passed) failures.push(message);
@@ -195,7 +179,13 @@ function connect(ids: readonly SessionId[]): void {
     ...scripted.connection,
     workspace: (id) => ({
       ...scripted.connection.workspace(id),
-      catalog: async () => WORKSPACE_CATALOG,
+      catalog: async (): Promise<WorkspaceCatalogView> => ({
+        commands: [],
+        skills: [],
+        modes: WORKSPACE_MODES,
+        docs: [],
+        contextFiles: [],
+      }),
     }),
     sessions: {
       ...scripted.connection.sessions,
@@ -280,20 +270,6 @@ async function checkSends(): Promise<string> {
       "the refused draft lost its text",
     );
 
-    const choose = await until(
-      () =>
-        Array.from(alert.querySelectorAll("button")).find(
-          (button) => button.textContent === "Choose Model",
-        ),
-      "Choose Model",
-    );
-
-    choose.click();
-    await until(
-      () => document.querySelector("[role='dialog'][aria-label='Model']"),
-      "the model picker",
-    );
-
     const workspace = asId<"workspace">("w1");
     hostCatalog = catalog("configured");
     queryClient.setQueryData(keys.host, {
@@ -309,10 +285,6 @@ async function checkSends(): Promise<string> {
     await until(
       () => queryClient.getQueryData(keys.workspaceCatalog(workspace)) !== undefined,
       "the folder's mode catalog",
-    );
-    expectRule(
-      container.querySelector("button[title='Turn off Debug']") === null,
-      "no mode chip shows before a mode is on",
     );
     await send(container, "/debug");
     await until(

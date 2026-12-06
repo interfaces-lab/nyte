@@ -142,21 +142,12 @@ const nyteHome = process.env["NYTE_HOME"] ?? join(home, ".nyte");
 
 if (process.platform === "linux") app.commandLine.appendSwitch("gtk-version", "3");
 
-function send(window: HostWindow, channel: string, payload: HostEvent): void {
-  const entry = windows.get(window);
-
-  if (entry !== undefined && !entry.window.isDestroyed()) {
-    entry.window.webContents.send(channel, payload);
-  }
-}
-
-function broadcast(event: HostEvent): void {
-  for (const window of windows.keys()) send(window, HOST_EVENT_CHANNEL, event);
-}
-
 function emitHostEvent(event: HostEvent, window?: HostWindow): void {
-  if (window === undefined) broadcast(event);
-  else send(window, HOST_EVENT_CHANNEL, event);
+  for (const [id, entry] of windows) {
+    if ((window === undefined || id === window) && !entry.window.isDestroyed()) {
+      entry.window.webContents.send(HOST_EVENT_CHANNEL, event);
+    }
+  }
 }
 
 function currentWindow(): NyteWindow | undefined {
@@ -201,7 +192,7 @@ const browserSurfaces = new BrowserSurfaces({
       menu === null ? undefined : menuItemForKey(menu, key, process.platform === "darwin");
 
     if (item === undefined) {
-      send(window, HOST_EVENT_CHANNEL, { kind: "browser_key", surface, key });
+      emitHostEvent({ kind: "browser_key", surface, key }, window);
 
       return;
     }
@@ -233,7 +224,7 @@ const alerts = new Alerts(() => settings, {
 
     if (entry !== undefined) reveal(entry);
   },
-  send: (window, event) => send(window, HOST_EVENT_CHANNEL, event),
+  send: (window, event) => emitHostEvent(event, window),
 });
 
 const unsavedEdits = createUnsavedEdits((options, id) => {
@@ -429,78 +420,57 @@ function sendFullscreen(window: BrowserWindow): void {
   window.webContents.send(WINDOW_FULLSCREEN_CHANNEL, window.isFullScreen());
 }
 
-function registerIpc(): void {
-  if (process.platform === "darwin") {
-    ipcMain.on(WINDOW_ZOOM_CHANNEL, (event) => {
-      placeWindowButtons(senderWindow(event).window);
-    });
-  }
-
-  ipcMain.on(WINDOW_PAINTED_CHANNEL, (event) => {
-    senderWindow(event).present();
-  });
-
-  ipcMain.on(WINDOW_CLOSE_CHANNEL, (event) => {
-    senderWindow(event).window.close();
-  });
-
-  ipcMain.on(APP_MENU_READY_CHANNEL, (event) => {
-    senderWindow(event).menuCommands.ready();
-  });
-
-  ipcMain.on(THEME_PREFERENCE_CHANNEL, (event, value) => {
-    senderWindow(event);
-
-    if (!themePreference.Check(value)) return;
-    nativeTheme.themeSource = value;
-    launchState.setTheme(value);
-  });
-
-  ipcMain.on(BROWSER_SHOWN_CHANNEL, (event, message) => {
-    senderWindow(event);
-
-    if (browserShown.Check(message)) browserSurfaces.setShown(message, event.sender.id);
-  });
-
-  ipcMain.on(VIEWING_CHANNEL, (event, viewed) => {
-    senderWindow(event);
-
-    if (viewedChat.Check(viewed)) alerts.viewing(event.sender.id, viewed);
-  });
-
-  ipcMain.on(TERMINAL_NOTIFICATION_CHANNEL, (event, notice) => {
-    senderWindow(event);
-
-    if (terminalNotice.Check(notice)) alerts.terminal(event.sender.id, notice);
-  });
-
-  ipcMain.on(UNSAVED_EDITS_CHANNEL, (event, held) => {
-    senderWindow(event);
-
-    if (unsavedEditsHeld.Check(held)) unsavedEdits.report(event.sender.id, held);
-  });
-
-  ipcMain.on(WINDOW_WORKSPACE_CHANNEL, (event, shown) => {
+function onChecked<T>(
+  channel: string,
+  validator: { Check(value: unknown): value is T },
+  handle: (value: T, entry: NyteWindow, window: HostWindow) => void,
+): void {
+  ipcMain.on(channel, (event, value: unknown) => {
     const entry = senderWindow(event);
 
-    if (!windowWorkspace.Check(shown)) return;
+    if (validator.Check(value)) handle(value, entry, event.sender.id);
+  });
+}
+
+function registerIpc(): void {
+  if (process.platform === "darwin") {
+    ipcMain.on(WINDOW_ZOOM_CHANNEL, (event) => placeWindowButtons(senderWindow(event).window));
+  }
+
+  ipcMain.on(WINDOW_PAINTED_CHANNEL, (event) => senderWindow(event).present());
+  ipcMain.on(WINDOW_CLOSE_CHANNEL, (event) => senderWindow(event).window.close());
+  ipcMain.on(APP_MENU_READY_CHANNEL, (event) => senderWindow(event).menuCommands.ready());
+  onChecked(THEME_PREFERENCE_CHANNEL, themePreference, (theme) => {
+    nativeTheme.themeSource = theme;
+    launchState.setTheme(theme);
+  });
+  onChecked(BROWSER_SHOWN_CHANNEL, browserShown, (message, _entry, window) =>
+    browserSurfaces.setShown(message, window),
+  );
+  onChecked(BROWSER_FOCUS_CHANNEL, browserFocus, (message, _entry, window) =>
+    browserSurfaces.setFocus(message, window),
+  );
+  onChecked(VIEWING_CHANNEL, viewedChat, (viewed, _entry, window) =>
+    alerts.viewing(window, viewed),
+  );
+  onChecked(TERMINAL_NOTIFICATION_CHANNEL, terminalNotice, (notice, _entry, window) =>
+    alerts.terminal(window, notice),
+  );
+  onChecked(UNSAVED_EDITS_CHANNEL, unsavedEditsHeld, (held, _entry, window) =>
+    unsavedEdits.report(window, held),
+  );
+  onChecked(WINDOW_WORKSPACE_CHANNEL, windowWorkspace, (shown, entry, window) => {
     const workspace = shown ?? undefined;
-    windowWorkspaces.shown(event.sender.id, workspace?.path);
+    windowWorkspaces.shown(window, workspace?.path);
     entry.window.setTitle(windowTitle(entry.app, workspace?.path));
     launchState.keepWindow(entry.windowId, entry.app, workspace);
-  });
-
-  ipcMain.on(BROWSER_FOCUS_CHANNEL, (event, message) => {
-    senderWindow(event);
-
-    if (browserFocus.Check(message)) browserSurfaces.setFocus(message, event.sender.id);
   });
 
   ipcMain.on(HOST_PORT_CHANNEL, (event, nonce: unknown) => {
     senderWindow(event);
 
     if (typeof nonce !== "string" || hostRuntime === undefined) return;
-    event.sender.postMessage(HOST_PORT_CHANNEL, nonce, [bridgeHostPort(hostRuntime.route)]);
+    event.sender.postMessage(HOST_PORT_CHANNEL, nonce, [bridgeHostPort(hostRuntime.dial)]);
   });
 
   ipcMain.handle(CALL_CHANNEL, async (event, request: CallRequest) => {
@@ -521,8 +491,6 @@ function onScreen(bounds: Electron.Rectangle): boolean {
         bounds.y + bounds.height > workArea.y,
     );
 }
-
-const FIRST_FRAME_LIMIT_MS = 4000;
 
 const MIN_WIDTH = 500;
 
@@ -650,7 +618,7 @@ function createWindow(
 
   nativeTheme.on("updated", updateWindowBackground);
   created.once("ready-to-show", () => {
-    setTimeout(entry.present, FIRST_FRAME_LIMIT_MS);
+    setTimeout(entry.present, 4000);
   });
 
   created.webContents.setWindowOpenHandler(({ url }) => {
@@ -750,8 +718,6 @@ function confirmQuit(): boolean {
   return quitting;
 }
 
-const SHUTDOWN_LIMIT_MS = 5000;
-
 let shuttingDown: Promise<void> | undefined;
 
 let shutDown = false;
@@ -759,7 +725,7 @@ let shutDown = false;
 function shutdown(): Promise<void> {
   shuttingDown ??= Promise.race([
     Promise.allSettled([browserHistory.flush(), hostRuntime?.close()]),
-    new Promise((resolve) => setTimeout(resolve, SHUTDOWN_LIMIT_MS)),
+    new Promise((resolve) => setTimeout(resolve, 5000)),
   ]).then(() => {
     shutDown = true;
   });
@@ -767,9 +733,7 @@ function shutdown(): Promise<void> {
   return shuttingDown;
 }
 
-const hasSingleInstanceLock = app.requestSingleInstanceLock();
-
-if (!hasSingleInstanceLock) {
+if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   const scheme = rendererScheme(build);
@@ -802,9 +766,9 @@ if (!hasSingleInstanceLock) {
     nativeTheme.themeSource = launchState.theme();
     registerIpc();
 
-    const devDockIcon = !app.isPackaged && process.platform === "darwin";
-
-    if (devDockIcon) app.dock?.setIcon(join(app.getAppPath(), "resources", "icon.png"));
+    if (!app.isPackaged && process.platform === "darwin") {
+      app.dock?.setIcon(join(app.getAppPath(), "resources", "icon.png"));
+    }
 
     desktopHost = startHost();
     powerMonitor.on("suspend", () => desktopHost?.suspend());
@@ -844,8 +808,8 @@ if (!hasSingleInstanceLock) {
 
     if (updateItem !== null) {
       updates = await registerUpdates({
-        publish: (state) => broadcast({ kind: "update_changed", state }),
-        publishChannel: (channel) => broadcast({ kind: "update_channel_changed", channel }),
+        publish: (state) => emitHostEvent({ kind: "update_changed", state }),
+        publishChannel: (channel) => emitHostEvent({ kind: "update_channel_changed", channel }),
         item: updateItem,
         activity: () => startedHost().updateActivity(),
         confirmQuit,

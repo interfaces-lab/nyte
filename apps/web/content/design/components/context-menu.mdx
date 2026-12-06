@@ -109,7 +109,6 @@ Only the positioning props in this table are accepted. `ref`, `className`, and `
 | `anchor`             | `Element \| VirtualElement \| RefObject<Element \| null> \| (() => Element \| VirtualElement \| null) \| null` | the pointer                                                              |
 | `collisionAvoidance` | `CollisionAvoidance`                                                                                           | `{ fallbackAxisSide: "none" }`                                           |
 | `collisionPadding`   | `number \| Padding`                                                                                            | `8`                                                                      |
-| `tint`               | `Tint`                                                                                                         |                                                                          |
 
 ### ContextMenuSubContent
 
@@ -172,9 +171,10 @@ Accepts `onItemHighlighted` as described for `ContextMenu`.
 
 Takes `icon`, `leading`, and `layout` from the row table.
 
-| Prop    | Type        | Description                |
-| ------- | ----------- | -------------------------- |
-| `value` | `ReactNode` | Choice before the chevron. |
+| Prop    | Type        | Description                       |
+| ------- | ----------- | --------------------------------- |
+| `value` | `ReactNode` | Choice before the chevron.        |
+| `meta`  | `ReactNode` | Replaces `value` and the chevron. |
 
 ## Accessibility
 

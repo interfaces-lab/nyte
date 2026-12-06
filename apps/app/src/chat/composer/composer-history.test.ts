@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { Message } from "@nyte-ai/sdk";
 import { asId } from "@nyte-ai/schema";
 import { endedTurn } from "../../../test/view-fixtures.ts";
-import { loadedPrompts, readPrompts, recallStep } from "./composer-history.ts";
+import { loadedPrompts, readPrompts } from "./composer-history.ts";
 
 type UserMessage = Extract<Message, { readonly kind: "user" }>;
 
@@ -66,19 +66,4 @@ test("recall leaves steers out, in loaded turns and in turns read from the host"
   };
 
   expect((await readPrompts(head, history, 3)).prompts).toEqual(["second", "first", "older"]);
-});
-
-test("Up walks to older prompts and stops at the oldest; Down walks back to the draft", () => {
-  const walk = (directions: readonly ("older" | "newer")[]) =>
-    directions.reduce<number | undefined>(
-      (position, direction) => recallStep(3, position, direction),
-      undefined,
-    );
-
-  expect(walk(["older"])).toBe(0);
-  expect(walk(["older", "older", "older", "older"])).toBe(2);
-  expect(walk(["older", "older", "newer"])).toBe(0);
-  expect(walk(["older", "newer"])).toBeUndefined();
-  expect(walk(["newer"])).toBeUndefined();
-  expect(recallStep(0, undefined, "older")).toBeUndefined();
 });

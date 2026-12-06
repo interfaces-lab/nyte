@@ -67,7 +67,6 @@ const MAIN_ENTRIES = {
 
 const HOST_ENTRIES = {
   "nyte-host": resolve("src/workers/nyte-host.ts"),
-  "host-worker": resolve("src/workers/host-worker.ts"),
   "codemode-worker": resolve("src/workers/codemode-worker.ts"),
   "image-worker": resolve("src/workers/image-worker.ts"),
   "usage-worker": resolve("src/workers/usage-worker.ts"),

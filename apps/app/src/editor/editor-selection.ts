@@ -10,10 +10,7 @@ import type { FileTarget } from "./file-store.ts";
 
 const SURFACE = "editor";
 
-interface TextPosition {
-  readonly line: number;
-  readonly character: number;
-}
+type TextPosition = Range["start"];
 
 export const SELECTION_ACTION_CSS = `
 [data-add-selection] {
@@ -147,7 +144,14 @@ export function revealSelection(
   },
 ): void {
   const head = input.selection.start;
-  const shown = inView(editor.getRangeRect({ start: head, end: head }), input.box);
+  const caret = editor.getRangeRect({ start: head, end: head });
+  const bounds = input.box?.getBoundingClientRect();
+
+  const shown =
+    caret !== undefined &&
+    bounds !== undefined &&
+    caret.top >= bounds.top &&
+    caret.bottom <= bounds.bottom;
 
   editor.setSelections([input.selection]);
   editor.focus({ preventScroll: true });
@@ -155,17 +159,6 @@ export function revealSelection(
   if (!shown) {
     viewer.scrollTo({ type: "line", id: input.path, lineNumber: head.line + 1, align: "center" });
   }
-}
-
-function inView(caret: DOMRect | undefined, box: HTMLElement | null): boolean {
-  const bounds = box?.getBoundingClientRect();
-
-  return (
-    caret !== undefined &&
-    bounds !== undefined &&
-    caret.top >= bounds.top &&
-    caret.bottom <= bounds.bottom
-  );
 }
 
 /**

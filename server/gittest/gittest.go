@@ -7,7 +7,6 @@ package gittest
 
 import (
 	"bytes"
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,24 +48,6 @@ func At(tb testing.TB, dir string) *Repo {
 	return &Repo{Dir: dir, tb: tb, home: tb.TempDir()}
 }
 
-// Enclosing is the repository this source tree is checked out in, for tests
-// that want real history. It is only ever read: its commands take no locks
-// and so never rewrite its index. The test is skipped outside a checkout.
-func Enclosing(tb testing.TB) *Repo {
-	tb.Helper()
-
-	r := &Repo{Dir: ".", tb: tb, home: tb.TempDir()}
-
-	top, err := r.Try("rev-parse", "--show-toplevel")
-	if err != nil {
-		tb.Skip("not in a git checkout")
-	}
-
-	r.Dir = strings.TrimSuffix(string(top), "\n")
-
-	return r
-}
-
 // With returns the repository with variables added to every command's
 // environment, such as a fixed GIT_COMMITTER_DATE. They win over the ones
 // this package sets.
@@ -93,12 +74,7 @@ func (r *Repo) Git(args ...string) []byte {
 // Try runs git and returns what it printed to stdout, with the error when it
 // failed. What it printed to stderr is in the error's output then.
 func (r *Repo) Try(args ...string) ([]byte, error) {
-	return r.Input(nil, args...)
-}
-
-// Input runs git with stdin.
-func (r *Repo) Input(stdin []byte, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(context.Background(), "git", args...)
+	cmd := exec.CommandContext(r.tb.Context(), "git", args...)
 	cmd.Dir = r.Dir
 
 	// These two change what git diff prints even with configuration off.
@@ -118,7 +94,6 @@ func (r *Repo) Input(stdin []byte, args ...string) ([]byte, error) {
 		"LC_ALL=C",
 	)
 	cmd.Env = append(cmd.Env, r.env...)
-	cmd.Stdin = bytes.NewReader(stdin)
 
 	var stdout, stderr bytes.Buffer
 

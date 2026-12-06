@@ -1,7 +1,6 @@
 import type { TaskState } from "@nyte-ai/plugin/client/presentation";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Row } from "@nyte-ai/ui/row";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@nyte-ai/ui/select";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { glyph, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
@@ -30,26 +29,24 @@ import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { available } from "../settings-sections/capability.ts";
 import { SettingsDialog, SettingsDialogCard } from "../settings-rows/dialog.tsx";
 import {
+  OptionSelect,
   SettingsRow,
   SettingsSection,
   SettingsSwitchRow,
   SwitchRow,
 } from "../settings-rows/rows.tsx";
 
-const CHANNEL_LABEL: Readonly<Record<AlertChannel, string>> = {
-  notification: "Notification",
-  badge: "Dock badge",
-  sound: "Sound",
-  bounce: "Bounce Dock",
-  remind: "Remind until answered",
-};
-
-const CHANNEL_DETAIL: Readonly<Record<AlertChannel, string>> = {
-  notification: "A system notification while Nyte is in the background",
-  badge: "Count it on the Dock icon",
-  sound: "Play a sound with the notification",
-  bounce: "Bounce the Dock icon until you switch to Nyte",
-  remind: "Notify again until you answer",
+const CHANNELS: Readonly<
+  Record<AlertChannel, { readonly label: string; readonly detail: string }>
+> = {
+  notification: {
+    label: "Notification",
+    detail: "A system notification while Nyte is in the background",
+  },
+  badge: { label: "Dock badge", detail: "Count it on the Dock icon" },
+  sound: { label: "Sound", detail: "Play a sound with the notification" },
+  bounce: { label: "Bounce Dock", detail: "Bounce the Dock icon until you switch to Nyte" },
+  remind: { label: "Remind until answered", detail: "Notify again until you answer" },
 };
 
 const MASTER_LABEL = {
@@ -110,6 +107,7 @@ type State = (typeof STATES)[number];
 export function NotificationsSettings(): ReactElement {
   const mac = available(["mac"]);
   const [open, setOpen] = useState<AlertState | undefined>(undefined);
+  const openState = STATES.find((state) => state.id === open);
   const terminal = useSetting(terminalNotifications);
   const every = useSetting(remindMinutes) ?? 2;
 
@@ -167,7 +165,9 @@ export function NotificationsSettings(): ReactElement {
                 title={state.title}
                 description={[
                   "Sidebar",
-                  ...effectiveChannels(state.id, settings).map((channel) => CHANNEL_LABEL[channel]),
+                  ...effectiveChannels(state.id, settings).map(
+                    (channel) => CHANNELS[channel].label,
+                  ),
                 ].join(", ")}
               />
               <span {...props(styles.chevron)}>
@@ -180,19 +180,15 @@ export function NotificationsSettings(): ReactElement {
           <StateCopy mark="working" title="Working" description="Sidebar" />
         </div>
       </SettingsSection>
-      {STATES.flatMap((state) =>
-        state.id === open
-          ? [
-              <ChannelsDialog
-                key={state.id}
-                state={state}
-                settings={settings}
-                mac={mac}
-                every={every}
-                onClose={() => setOpen(undefined)}
-              />,
-            ]
-          : [],
+      {openState !== undefined && (
+        <ChannelsDialog
+          key={openState.id}
+          state={openState}
+          settings={settings}
+          mac={mac}
+          every={every}
+          onClose={() => setOpen(undefined)}
+        />
       )}
 
       <SettingsSection>
@@ -278,42 +274,28 @@ function ChannelsDialog({
           return (
             <SettingsRow
               key={channel}
-              title={CHANNEL_LABEL[channel]}
+              title={CHANNELS[channel].label}
               description={
                 blocker === undefined
-                  ? CHANNEL_DETAIL[channel]
+                  ? CHANNELS[channel].detail
                   : `Turn on ${blockerLabel(blocker)} first`
               }
             >
               <span {...props(styles.inline)}>
                 {channel === "remind" && checked && (
-                  <Select
-                    items={INTERVALS}
+                  <OptionSelect
+                    label="Remind every"
+                    options={INTERVALS}
                     value={String(every)}
                     onValueChange={(next) => {
                       const minutes = REMIND_MINUTES.find((each) => String(each) === next);
 
                       if (minutes !== undefined) remindMinutes.set(minutes);
                     }}
-                  >
-                    <SelectTrigger aria-label="Remind every">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {INTERVALS.map((interval) => (
-                        <SelectItem
-                          key={interval.value}
-                          value={interval.value}
-                          label={interval.label}
-                        >
-                          {interval.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  />
                 )}
                 <Switch
-                  label={CHANNEL_LABEL[channel]}
+                  label={CHANNELS[channel].label}
                   checked={checked}
                   disabled={blocker !== undefined}
                   onCheckedChange={(next) =>
@@ -355,7 +337,9 @@ function saveChannels(state: AlertState, channels: readonly AlertChannel[]): voi
 }
 
 function blockerLabel(blocker: AlertBlocker): string {
-  return blocker.kind === "master" ? MASTER_LABEL[blocker.setting] : CHANNEL_LABEL[blocker.channel];
+  return blocker.kind === "master"
+    ? MASTER_LABEL[blocker.setting]
+    : CHANNELS[blocker.channel].label;
 }
 
 function reminderNote(waiting: readonly AlertChannel[], every: number): string | undefined {

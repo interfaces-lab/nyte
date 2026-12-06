@@ -3,32 +3,21 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 import { Type } from "typebox";
 import { formatTimeAgo } from "../lib/format.ts";
-import type { Setting } from "../preferences/index.ts";
-import { pluginSetting } from "../preferences/plugin.ts";
+import { pluginSetting, pluginTextSetting } from "../preferences/plugin.ts";
 import { useWorkspaces } from "../data/workspaces.ts";
 import { sessionList } from "../data/directory.ts";
 import { useWatch } from "../data/watch-store.ts";
 import { NumberRow, SettingsRow, SettingsSection, TextRow } from "../settings-rows/rows.tsx";
 import { StorageSection } from "./storage-cleanup.tsx";
 
-const branchPrefix = pluginSetting("worktrees.branchPrefix", Type.String());
-
-const branchPrefixRow: Setting<string | null> = {
-  ...branchPrefix,
-  get: () => {
-    const value = branchPrefix.get();
-
-    return value === "" ? null : value;
-  },
-  set: (value) => branchPrefix.set(value ?? ""),
-};
+const branchPrefix = pluginTextSetting("worktrees.branchPrefix");
 
 export function SourceControlSettings(): ReactElement {
   return (
     <>
       <SettingsSection title="Branches">
         <TextRow
-          setting={branchPrefixRow}
+          setting={branchPrefix}
           title="Branch prefix"
           description="Starts the name of each new worktree branch, such as nyte/ or your name"
           placeholder="nyte/"

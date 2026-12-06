@@ -5,6 +5,7 @@ import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Loader } from "@nyte-ai/ui/loader";
 import { glyph, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { revealLabel } from "../components/context-menu.ts";
 import { nyte } from "../contract/nyte.ts";
@@ -31,13 +32,7 @@ const styles = create({
     lineHeight: type.leadingSm,
   },
   glyph: { display: "inline-flex", flexShrink: 0, width: glyph.sm, justifyContent: "center" },
-  name: {
-    flex: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  name: { flex: 1, minWidth: 0 },
   detail: {
     flexShrink: 0,
     color: role.contentTertiary,
@@ -86,7 +81,7 @@ export function DownloadsBar({ surface, downloads }: DownloadsBarProps): ReactEl
             <span {...props(styles.glyph)}>
               {running ? <Loader /> : <Icon name={done ? "checkmark" : "x"} size="xs" />}
             </span>
-            <span {...props(styles.name)} title={download.path}>
+            <span {...props(truncate, styles.name)} title={download.path}>
               {download.filename}
             </span>
             <span {...props(styles.detail)}>{detail(download)}</span>

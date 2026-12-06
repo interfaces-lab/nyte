@@ -17,6 +17,8 @@ import type { CanvasState } from "@nyte-ai/plugin/canvas/schema";
 
 export type CanvasPost = ReturnType<typeof renderNotification>;
 
+export const DEFAULT_CANVAS_SHELL = "/canvas/index.html";
+
 type CanvasFrameEffect =
   | { readonly kind: "post"; readonly message: CanvasPost }
   | { readonly kind: "rendered" }

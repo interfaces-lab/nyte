@@ -8,6 +8,7 @@ linters:
     - bodyclose
     - canonicalheader
     - copyloopvar
+    - depguard
     - errcheck
     - errorlint
     - gocritic
@@ -28,6 +29,124 @@ linters:
     - usetesting
 
   settings:
+    # WHY.md's module layout: a module imports only the modules below it. The
+    # tests are left out, because a module's tests may build the whole server.
+    # cli ends in $ because the plain path is also the start of server/client.
+    depguard:
+      rules:
+        foundation:
+          list-mode: lax
+          files: ["!$test", "**/id/*.go", "**/store/*.go", "**/supervisor/*.go"]
+          deny:
+            - {pkg: github.com/interfaces-lab/nyte/server/api, desc: "id, store and supervisor are below the API"}
+            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "id, store and supervisor are below chats"}
+            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "id, store and supervisor are below the broker"}
+            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "id, store and supervisor are below connections"}
+            - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "id, store and supervisor are below the workspace"}
+            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
+            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+        api:
+          list-mode: lax
+          files: ["!$test", "**/api/*.go"]
+          deny:
+            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "the registry knows no module"}
+            - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "the registry knows no module"}
+            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "the registry knows no module"}
+            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "the registry knows no module"}
+            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "the registry knows no module"}
+            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
+            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+        chats:
+          list-mode: lax
+          files: ["!$test", "**/chats/*.go"]
+          deny:
+            - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "chats starts no processes; the broker does"}
+            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "the broker calls chats, never the reverse"}
+            - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "chats is handed Folders, what it needs from the workspace"}
+            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "chats is below connections"}
+            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
+            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+        broker:
+          list-mode: lax
+          files: ["!$test", "**/broker/*.go"]
+          deny:
+            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "only chats writes saved state"}
+            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "the broker is below connections"}
+            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
+            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+        connections:
+          list-mode: lax
+          files: ["!$test", "**/connections/*.go"]
+          deny:
+            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "connections reaches modules only through the registry"}
+            - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "connections reaches modules only through the registry"}
+            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "connections reaches modules only through the registry"}
+            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "connections reaches modules only through the registry"}
+            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
+            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+        workspace:
+          list-mode: lax
+          files: ["!$test", "**/workspace/*.go", "**/workspace/**/*.go"]
+          deny:
+            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "the workspace never touches the store"}
+            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "the workspace is below chats and the broker"}
+            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "the broker calls the workspace, never the reverse"}
+            - {pkg: github.com/interfaces-lab/nyte/server/language, desc: "language servers sit on the workspace, never the reverse"}
+            - {pkg: github.com/interfaces-lab/nyte/server/terminals, desc: "terminals sit beside the workspace"}
+            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "the workspace is below connections"}
+            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
+            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+        terminals:
+          list-mode: lax
+          files: ["!$test", "**/terminals/*.go"]
+          deny:
+            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "terminals keep nothing in the store"}
+            - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "a terminal's process lives on its PTY, not under a watcher"}
+            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "terminals are below chats and the broker"}
+            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "terminals are below chats and the broker"}
+            - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "terminals sit beside the workspace, not on it"}
+            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "terminals are below connections"}
+            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
+            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+        language:
+          list-mode: lax
+          files: ["!$test", "**/language/*.go"]
+          deny:
+            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "language servers keep nothing in the store"}
+            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "language is below chats and the broker"}
+            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "language is below chats and the broker"}
+            - {pkg: github.com/interfaces-lab/nyte/server/terminals, desc: "language sits on the workspace alone"}
+            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "language is below connections"}
+            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
+            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+        tailscale:
+          list-mode: lax
+          files: ["!$test", "**/tailscale/*.go"]
+          deny:
+            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "tailscale keeps nothing in the store"}
+            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "tailscale lets a caller in; it knows no module"}
+            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "tailscale lets a caller in; it knows no module"}
+            - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "tailscale lets a caller in; it knows no module"}
+            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "cli hands tailscale what to serve"}
+            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
+            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+        client:
+          list-mode: lax
+          files: ["!$test", "**/client/*.go"]
+          deny:
+            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "a client reaches chats only over a socket"}
+            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "a client reaches the store only over a socket"}
+            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "a client reaches the broker only over a socket"}
+            - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "a client starts no processes; the server's tools run over a socket"}
+            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
+            # $ keeps the rule off server/client.
+            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+        app:
+          list-mode: lax
+          files: ["!$test", "**/app/*.go"]
+          deny:
+            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "the app is served by connections, which cli wires"}
+            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
     govet:
       enable: [shadow]
     gocritic:
@@ -49,12 +168,27 @@ linters:
       - path: cli/
         linters: [gosec]
         text: G204|G703
-      - path: cli/client\.go
+      # gittest is test support: it runs git and writes the files a test asks for.
+      - path: gittest/
+        linters: [gosec]
+      # ask runs the user's git, found once on the PATH, with arguments the
+      # workspace builds. A name a caller gives that git could read as an
+      # option is refused before it gets there.
+      - path: workspace/git\.go
+        linters: [gosec]
+        text: G204|G702
+      # The workspace reads the folders the owner names, on the owner's own
+      # machine. A path inside a folder goes through os.Root, which is what
+      # keeps it inside.
+      - path: workspace/
+        linters: [gosec]
+        text: G703
+      - path: connections/connections\.go
         linters: [bodyclose]
       # The supervisor exists to start the commands it is given.
       - path: supervisor/
         linters: [gosec]
-        text: G204
+        text: G204|G702
 
 formatters:
   enable:

@@ -11,7 +11,6 @@ import type {
 import type { EditorChange } from "@nyte-ai/ui/diffs/edit";
 import type { LanguageApi, TextPosition, WorkspaceId } from "@nyte-ai/sdk";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { languageFor } from "../data/language.ts";
 import { useWatchSelect } from "../data/watch-store.ts";
 import { languageStatusWatch } from "../data/watches.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
@@ -24,8 +23,8 @@ import {
   wordStart,
 } from "./completion.ts";
 import type { RankedCompletion } from "./completion.ts";
+import { servesFile } from "./declaration.ts";
 import type { ItemEditor } from "./file-code-view.tsx";
-import { fileActions } from "./file-store.ts";
 import { languageDocuments } from "./language-documents.ts";
 import { editorRange } from "./pierre-language.ts";
 
@@ -69,23 +68,20 @@ export function useCompletion(input: {
   const pause = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const queryClient = useQueryClient();
   const language = findLanguage(input.path)?.name;
+  const workspace = input.workspace;
 
   const relative =
-    input.workspace === undefined
-      ? undefined
-      : workspaceFile(input.path, [input.workspace.path])?.relative;
+    workspace === undefined ? undefined : workspaceFile(input.path, [workspace.path])?.relative;
 
   const triggers = useWatchSelect(
-    input.workspace === undefined || language === undefined || relative === undefined
+    workspace === undefined || language === undefined || relative === undefined
       ? undefined
-      : languageStatusWatch(input.workspace.id),
+      : languageStatusWatch(workspace.id),
     (state) => {
       const offering = (state.value ?? []).filter(
         (view) =>
-          language !== undefined &&
-          view.languages.includes(language) &&
-          relative !== undefined &&
-          (view.root === "" || relative.startsWith(`${view.root}/`)) &&
+          workspace !== undefined &&
+          servesFile(view, input.path, workspace.path) &&
           (view.features.includes("completion") || view.state.kind === "idle"),
       );
 
@@ -140,13 +136,15 @@ export function useCompletion(input: {
     setPopup(undefined);
   };
 
-  const show = (current: Session): void => {
-    const at = caretNow();
-
-    const anchor = input.editor()?.getRangeRect({
+  const wordRect = (current: Asked): DOMRect | undefined =>
+    input.editor()?.getRangeRect({
       start: { line: current.line, character: current.start },
       end: { line: current.line, character: current.start },
     });
+
+  const show = (current: Session): void => {
+    const at = caretNow();
+    const anchor = wordRect(current);
 
     if (
       at === undefined ||
@@ -173,25 +171,7 @@ export function useCompletion(input: {
     setPopup({ anchor, ranked: rows, selected: 0 });
   };
 
-  const connect = async (workspace: {
-    readonly id: WorkspaceId;
-    readonly path: string;
-  }): Promise<LanguageApi> => {
-    const found = api.current ?? (await languageFor(workspace.id));
-
-    api.current = found;
-    await languageDocuments.prepare(
-      workspace.path,
-      found,
-      input.path,
-      fileActions.documents(input.viewKey),
-    );
-
-    return found;
-  };
-
   const begin = async (trigger: CompletionTrigger, explicit: boolean): Promise<void> => {
-    const workspace = input.workspace;
     const at = caretNow();
 
     if (workspace === undefined || at === undefined || input.readOnly || triggers === undefined) {
@@ -212,8 +192,13 @@ export function useCompletion(input: {
 
     asked.current = question;
 
-    const list = await connect(workspace)
-      .then((found) => found.completion({ path: input.path, position: at.position, trigger }))
+    const list = await languageDocuments
+      .connect(input.viewKey, workspace, input.path, api.current)
+      .then((found) => {
+        api.current = found;
+
+        return found.completion({ path: input.path, position: at.position, trigger });
+      })
       .catch(() => undefined);
 
     if (ticket.current !== mine || list === undefined) return;
@@ -460,11 +445,7 @@ export function useCompletion(input: {
       const current = session.current;
 
       if (current === undefined) return;
-
-      const anchor = input.editor()?.getRangeRect({
-        start: { line: current.line, character: current.start },
-        end: { line: current.line, character: current.start },
-      });
+      const anchor = wordRect(current);
 
       if (anchor === undefined) close();
       else setPopup((shown) => (shown === undefined ? shown : { ...shown, anchor }));

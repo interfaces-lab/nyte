@@ -89,7 +89,7 @@ export function viewStream<T = SessionView>(first: T): ViewStream<T> {
         listeners.delete(listener);
       };
     },
-    watch: async function* () {
+    async *watch() {
       let shown = latest;
       yield shown;
 
@@ -311,8 +311,9 @@ export function scriptedConnection(script: ConnectionScript = {}): {
       open(window) {
         const parents = window?.parents;
 
-        if (parents?.kind === "children")
+        if (parents?.kind === "children") {
           return sessionsStore(constant(script.children?.get(parents.session) ?? []));
+        }
 
         return sessionsStore(sessions);
       },
@@ -361,8 +362,9 @@ export function scriptedConnection(script: ConnectionScript = {}): {
       take(id) {
         const listed = script.refused?.latest() ?? NO_REFUSALS;
 
-        if (listed.some((send) => send.id === id))
+        if (listed.some((send) => send.id === id)) {
           script.refused?.push(listed.filter((send) => send.id !== id));
+        }
       },
     },
     tailscale: {
@@ -428,12 +430,13 @@ function scriptedChat(store: HeadStore, handle: Session, link: LiveSource<LinkSt
     const freshness = store.freshness();
     const base = rows === null ? null : headView(rows);
 
-    if (base !== null && (paged?.base !== base || paged.older !== older))
+    if (base !== null && (paged?.base !== base || paged.older !== older)) {
       paged = {
         base,
         older,
         view: older === NO_PAGES ? base : withPages(base, older),
       };
+    }
     const view = base === null ? null : (paged?.view ?? base);
     const execution = view?.execution;
 
@@ -446,8 +449,13 @@ function scriptedChat(store: HeadStore, handle: Session, link: LiveSource<LinkSt
             ? "asked"
             : "no";
 
-    if (view === shown.view && sameJson(freshness, shown.freshness) && stopping === shown.stopping)
+    if (
+      view === shown.view &&
+      sameJson(freshness, shown.freshness) &&
+      stopping === shown.stopping
+    ) {
       return shown;
+    }
     const seq = freshness.kind === "fresh" ? freshness.seq : shown.seq;
     shown = { view, seq, freshness, expired: NO_MESSAGES, stopping };
 
@@ -491,8 +499,9 @@ function scriptedChat(store: HeadStore, handle: Session, link: LiveSource<LinkSt
       const current = snapshot();
       const execution = current.view?.execution;
 
-      if (execution === undefined || execution.kind === "idle" || current.stopping !== "no")
+      if (execution === undefined || execution.kind === "idle" || current.stopping !== "no") {
         return Promise.resolve();
+      }
       const ask = { run: execution.run.id, link: link.latest() };
       asked = ask;
       notify();

@@ -4,8 +4,6 @@ import { appearance, motion, role, shadow, type } from "@nyte-ai/ui/styles/vars.
 
 const USER_PROMPT_PADDING_BLOCK = 8;
 
-const USER_PROMPT_PADDING_INLINE = 10;
-
 const USER_IMAGES_GAP = 8;
 
 export const USER_MESSAGE_PREVIEW_LINES = 3.5;
@@ -17,8 +15,6 @@ const userPendingIn = keyframes({
 
 const USER_PREVIEW_BLEED_TOP = 2;
 
-const USER_PREVIEW_FADE = `calc(${type.leadingLg} * ${(USER_MESSAGE_PREVIEW_LINES % 1) + 1} + ${USER_PROMPT_PADDING_BLOCK}px)`;
-
 const CHANGES_BORDER = 1;
 
 const CHANGES_PADDING_BLOCK = space.s2;
@@ -28,8 +24,6 @@ const CHANGES_GAP = space.s0_5;
 const CHANGES_LEADING = type.leadingBase;
 
 const CHANGES_REVIEW_BLEED = space.s0_5;
-
-const CHANGES_RESERVE_FLOOR = 320;
 
 export const messageStyles = create({
   end: {
@@ -48,7 +42,7 @@ export const bubbleStyles = create({
     width: "100%",
     minWidth: 0,
     paddingBlock: USER_PROMPT_PADDING_BLOCK,
-    paddingInline: USER_PROMPT_PADDING_INLINE,
+    paddingInline: space.s2_5,
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: {
@@ -114,7 +108,7 @@ export const turnStyles = create({
     marginTop: -USER_PREVIEW_BLEED_TOP,
     paddingBottom: USER_PROMPT_PADDING_BLOCK,
     marginBottom: -USER_PROMPT_PADDING_BLOCK,
-    maskImage: `linear-gradient(to bottom, #000 calc(100% - ${USER_PREVIEW_FADE}), transparent 100%)`,
+    maskImage: `linear-gradient(to bottom, #000 calc(100% - calc(${type.leadingLg} * ${(USER_MESSAGE_PREVIEW_LINES % 1) + 1} + ${USER_PROMPT_PADDING_BLOCK}px)), transparent 100%)`,
   },
   userPreviewToggle: { marginBlockStart: space.s1 },
   userImages: {
@@ -142,7 +136,7 @@ export const turnStyles = create({
     letterSpacing: type.letterBase,
   },
   changesFooter: (files: number) => ({
-    minHeight: `clamp(0px, 100cqb - ${String(CHANGES_RESERVE_FLOOR)}px, calc(2 * ${String(CHANGES_BORDER)}px + 2 * ${CHANGES_PADDING_BLOCK} + max(${CHANGES_LEADING}, ${control.heightSm} - 2 * ${CHANGES_REVIEW_BLEED}) + ${String(files)} * (${CHANGES_GAP} + ${row.heightMd})))`,
+    minHeight: `clamp(0px, 100cqb - 320px, calc(2 * ${String(CHANGES_BORDER)}px + 2 * ${CHANGES_PADDING_BLOCK} + max(${CHANGES_LEADING}, ${control.heightSm} - 2 * ${CHANGES_REVIEW_BLEED}) + ${String(files)} * (${CHANGES_GAP} + ${row.heightMd})))`,
   }),
   changesHeader: {
     display: "flex",
@@ -182,11 +176,8 @@ export const turnStyles = create({
   userEditError: {
     minWidth: 0,
     paddingInlineStart: space.s1,
-    overflow: "hidden",
     color: role.contentSecondary,
     fontSize: type.fontXs,
     lineHeight: type.leadingXs,
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
 });

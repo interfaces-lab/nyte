@@ -140,8 +140,12 @@ export function useSessionModes(
 }
 
 /** The composer's Shift+Tab: off, then each mode in turn, with the others off. Undefined with no modes. */
-export function cycleModes(modes: ComposerModes): (() => void) | undefined {
-  return modes.modes.length === 0 ? undefined : () => modes.set(nextModes(modes.modes));
+export function cycleModes({ modes, set }: ComposerModes): (() => void) | undefined {
+  if (modes.length === 0) return undefined;
+  const current = modes.findIndex((mode) => mode.on);
+  const next = current === modes.length - 1 ? -1 : current + 1;
+
+  return () => set(Object.fromEntries(modes.map((mode, index) => [mode.id, index === next])));
 }
 
 /** The active mode as a chip that turns it off; undefined while no mode is on, since Shift+Tab picks one. */
@@ -172,11 +176,4 @@ export function modeControl(modes: ComposerModes): ReactElement | undefined {
       </Button>
     </span>
   );
-}
-
-function nextModes(modes: readonly ComposerMode[]): Readonly<Record<string, boolean>> {
-  const current = modes.findIndex((mode) => mode.on);
-  const next = current === modes.length - 1 ? -1 : current + 1;
-
-  return Object.fromEntries(modes.map((mode, index) => [mode.id, index === next]));
 }

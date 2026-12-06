@@ -1,10 +1,9 @@
 import { create, props } from "@stylexjs/stylex";
 import { Tabs } from "@nyte-ai/ui/tabs";
-import { useRef, useSyncExternalStore } from "react";
+import { useRef } from "react";
 import type { ReactElement } from "react";
 import type { SessionId } from "@nyte-ai/sdk";
 import type { ClientCapabilities } from "../contract/client-actions.ts";
-import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { TaskMark } from "../components/task-mark.tsx";
 import {
   MOVE_SHORTCUTS,
@@ -54,12 +53,8 @@ import type {
 import { activeWorkbenchTab, tabPresentation, workbenchStripTabs } from "../workbench/selectors.ts";
 import { workbench } from "../workbench/store.ts";
 import { launch } from "../commands/launch.ts";
-import {
-  closeTab,
-  confirmTerminalClose,
-  dismissTerminalClose,
-  pendingTerminalClose,
-} from "../commands/close-tab.ts";
+import { closeTab } from "../commands/close-tab.ts";
+import { TerminalCloseDialog } from "./workbench-dock.tsx";
 import { readDeferred } from "../lib/deferred.tsx";
 import { useCanvasEditing } from "../canvas/canvas-activity.ts";
 import { useSideChatMark } from "../chat/side-chat/side-chats.ts";
@@ -78,7 +73,6 @@ const styles = create({
     minWidth: 0,
     WebkitAppRegion: "drag",
   },
-  control: { display: "inline-flex", flexShrink: 0, WebkitAppRegion: "no-drag" },
   tabs: {
     display: "flex",
     minWidth: 0,
@@ -316,8 +310,6 @@ export function WorkbenchTabStrip({
   };
 
   const terminalCloseRef = useRef<HTMLButtonElement>(null);
-  const pending = useSyncExternalStore(pendingTerminalClose.subscribe, pendingTerminalClose.read);
-  const terminalClose = pending.kind !== "closed" && pending.view === viewKey ? pending : undefined;
 
   const chatPanel = appShape().panel === "chat";
   const listed = workbenchStripTabs(view, scope, capabilities);
@@ -600,7 +592,7 @@ export function WorkbenchTabStrip({
         </Tabs.List>
       </Tabs.Root>
       {overflow.length > 0 && (
-        <span {...props(styles.control)}>
+        <span {...props(stripStyles.control)}>
           <Menu>
             <Tooltip>
               <TooltipTrigger
@@ -648,7 +640,7 @@ export function WorkbenchTabStrip({
         </span>
       )}
       {(chatTab || tabs.length > 0 || chatPanel) && (
-        <span data-strip-plus="" {...props(styles.control)}>
+        <span data-strip-plus="" {...props(stripStyles.control)}>
           <Menu>
             <Tooltip>
               <TooltipTrigger
@@ -681,21 +673,10 @@ export function WorkbenchTabStrip({
           </Menu>
         </span>
       )}
-      <ConfirmDialog
-        open={terminalClose !== undefined}
-        pending={terminalClose?.kind === "closing"}
-        error={terminalClose?.kind === "confirming" ? terminalClose.error : undefined}
+      <TerminalCloseDialog
+        viewKey={viewKey}
         finalFocus={terminalCloseRef}
-        title="Close Terminal"
-        description="This ends this shell session and any processes running in it."
-        confirmLabel="Close Terminal"
-        pendingLabel="Closing…"
-        onOpenChange={dismissTerminalClose}
-        onConfirm={() => {
-          void confirmTerminalClose().then((closed) => {
-            if (closed) focusSelectedTab();
-          });
-        }}
+        onClosed={focusSelectedTab}
       />
     </div>
   );

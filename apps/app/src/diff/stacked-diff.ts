@@ -1,15 +1,7 @@
 import type { FileDiffMetadata } from "@nyte-ai/ui/diffs";
 import type { PatchEntry } from "./changes-patches.ts";
 
-const FAILED_PATCH = "The patch could not be read.";
-
 export const EMPTY_PATCH = "No text diff is available for this file.";
-
-const BINARY_PATCH = "Binary file";
-
-function tooLargeText(limit: number): string {
-  return `This diff is larger than ${String(Math.round(limit / 1_000_000))} MB, so it isn’t shown.`;
-}
 
 export type ChangeStackSection =
   | {
@@ -35,13 +27,17 @@ export function patchStackSection({
     case "ready":
       return { kind: "diff", path, patch: entry.patch, digest: entry.digest, files: entry.files };
     case "binary":
-      return { kind: "notice", path, text: BINARY_PATCH };
+      return { kind: "notice", path, text: "Binary file" };
     case "empty":
       return { kind: "notice", path, text: EMPTY_PATCH };
     case "too_large":
-      return { kind: "notice", path, text: tooLargeText(entry.limit) };
+      return {
+        kind: "notice",
+        path,
+        text: `This diff is larger than ${String(Math.round(entry.limit / 1_000_000))} MB, so it isn’t shown.`,
+      };
     case "failed":
-      return { kind: "notice", path, text: FAILED_PATCH };
+      return { kind: "notice", path, text: "The patch could not be read." };
     default: {
       const _exhaustive: never = entry;
 

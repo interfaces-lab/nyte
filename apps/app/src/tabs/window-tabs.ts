@@ -5,7 +5,7 @@ import { Type } from "typebox";
 import { initialWindow, paneTabId, tabLayout, withoutPreviews } from "./model.ts";
 import type { OpenIntent, WindowAction } from "./model.ts";
 import { parseStrip, storeStrip } from "./stored-strip.ts";
-import { WindowStore } from "./window-store.ts";
+import { newId, WindowStore } from "./window-store.ts";
 import type { TabPanes } from "./window-store.ts";
 import type { DesktopWindow } from "../contract/desktop-window.ts";
 import type { DraftStart } from "../panes/session-view-state.ts";
@@ -17,10 +17,6 @@ const WINDOW_KEY_PREFIX = "nyte.window.v1:";
 const EARLIER_STRIP_KEY = "nyte.desktop.tabs.v1";
 
 const EARLIER_TAB_KEY_PREFIX = "nyte.desktop.tab.v1:";
-
-const SAVE_DELAY_MS = 250;
-
-const newId = (): string => crypto.randomUUID();
 
 function forgetWindows(windowIds: readonly string[]): void {
   const local = localArea();
@@ -97,7 +93,7 @@ class WindowTabs {
 
   newChat(start: DraftStart = {}): void {
     if (start.folder !== undefined) preferences.draftFolder.set(start.folder);
-    this.dispatch(this.strip ? { kind: "new-tab" } : { kind: "leave-page" });
+    this.dispatch({ kind: this.strip ? "new-tab" : "leave-page" });
     this.store.newChat(this.paneTabId(), start);
   }
 
@@ -116,8 +112,7 @@ class WindowTabs {
         : undefined;
 
     if (owner !== undefined) this.dispatch({ kind: "activate-tab", tabId: owner.id });
-    else if (this.strip) this.dispatch({ kind: "new-tab" });
-    else this.dispatch({ kind: "leave-page" });
+    else this.dispatch({ kind: this.strip ? "new-tab" : "leave-page" });
     this.store.selectDraft(this.paneTabId(), draftId);
   }
 
@@ -143,13 +138,13 @@ class WindowTabs {
 
   private save(): void {
     if (!this.stored) return;
-    this.saveTimer ??= setTimeout(this.flush, SAVE_DELAY_MS);
+    this.saveTimer ??= setTimeout(this.flush, 250);
   }
 
   private readonly flush = (): void => {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
-    const lasting = withoutPreviews(this.getSnapshot(), () => crypto.randomUUID());
+    const lasting = withoutPreviews(this.getSnapshot(), newId);
 
     writeStored(localArea(), `${this.windowKey}:tabs`, storeStrip(lasting));
   };

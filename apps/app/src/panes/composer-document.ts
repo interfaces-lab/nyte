@@ -31,7 +31,8 @@ export function composerReference(node: ProseMirrorNode): MessageReference | und
     : undefined;
 }
 
-function draftLeafText(node: ProseMirrorNode): string {
+function leafText(node: ProseMirrorNode): string {
+  if (node.text !== undefined) return node.text;
   if (node.type.name === HARD_BREAK) return "\n";
   const reference = composerReference(node);
 
@@ -71,8 +72,8 @@ export const ComposerReference = Node.create({
   atom: true,
   selectable: false,
   addAttributes: () => ({ reference: { default: null, rendered: false } }),
-  renderHTML: ({ node }) => ["span", draftLeafText(node)],
-  renderText: ({ node }) => draftLeafText(node),
+  renderHTML: ({ node }) => ["span", leafText(node)],
+  renderText: ({ node }) => leafText(node),
 });
 
 export function deleteComposerReference(tr: Transaction, direction: -1 | 1): boolean {
@@ -142,15 +143,11 @@ export interface ComposerCompletion extends CompletionTrigger {
   readonly end: number;
 }
 
-const projections = new WeakMap<
-  ProseMirrorNode,
-  { readonly text: string; readonly references: readonly MessageReference[] }
->();
+function draftText(doc: ProseMirrorNode): string {
+  return doc.textBetween(0, doc.content.size, "", leafText);
+}
 
-function projected(doc: ProseMirrorNode) {
-  const cached = projections.get(doc);
-
-  if (cached !== undefined) return cached;
+export function composerReferences(doc: ProseMirrorNode): readonly MessageReference[] {
   const references: MessageReference[] = [];
   doc.descendants((node) => {
     const reference = composerReference(node);
@@ -158,29 +155,10 @@ function projected(doc: ProseMirrorNode) {
     if (reference !== undefined) references.push(reference);
   });
 
-  const projection = {
-    text: doc.textBetween(0, doc.content.size, "\n\n", draftLeafText),
-    references,
-  };
-
-  projections.set(doc, projection);
-
-  return projection;
-}
-
-export function composerReferences(doc: ProseMirrorNode): readonly MessageReference[] {
-  return projected(doc).references;
+  return references;
 }
 
 export function composerSubmission(doc: ProseMirrorNode): ComposerSubmission {
-  return {
-    text: projected(doc).text,
-    references: composerReferences(doc),
-    parts: submissionParts(doc),
-  };
-}
-
-function submissionParts(doc: ProseMirrorNode): readonly ContentPart[] {
   const parts: ContentPart[] = [];
   let text = "";
 
@@ -189,49 +167,44 @@ function submissionParts(doc: ProseMirrorNode): readonly ContentPart[] {
     text = "";
   };
 
-  doc.forEach((paragraph, _offset, index) => {
-    if (index > 0) text += "\n\n";
+  doc.child(0).forEach((node) => {
+    const reference = composerReference(node);
+    const part = reference === undefined ? undefined : referencePart(reference);
 
-    paragraph.forEach((node) => {
-      if (node.type.name === HARD_BREAK) text += "\n";
-      const reference = composerReference(node);
-      const part = reference === undefined ? null : referencePart(reference);
-
-      if (node.isText) text += node.text ?? "";
-      else if (part?.kind === "text") text += part.text;
-      else if (part !== null) {
-        flush();
-        parts.push(part);
-      }
-    });
+    if (part === undefined) text += leafText(node);
+    else if (part?.kind === "text") text += part.text;
+    else if (part !== null) {
+      flush();
+      parts.push(part);
+    }
   });
   flush();
 
-  return trimParts(parts);
-}
-
-function trimParts(parts: readonly ContentPart[]): readonly ContentPart[] {
   const first = parts.at(0);
   const last = parts.at(-1);
 
-  return parts.flatMap((part): readonly ContentPart[] => {
-    if (part.kind !== "text") return [part];
-    const start = part === first ? part.text.trimStart() : part.text;
-    const trimmed = part === last ? start.trimEnd() : start;
+  return {
+    text: draftText(doc),
+    references: composerReferences(doc),
+    parts: parts.flatMap((part): readonly ContentPart[] => {
+      if (part.kind !== "text") return [part];
+      const start = part === first ? part.text.trimStart() : part.text;
+      const trimmed = part === last ? start.trimEnd() : start;
 
-    return trimmed === "" ? [] : [{ kind: "text", text: trimmed }];
-  });
+      return trimmed === "" ? [] : [{ kind: "text", text: trimmed }];
+    }),
+  };
 }
 
 function draftOffset(doc: ProseMirrorNode, position: number): number {
   let offset = 0;
   let start = 1;
 
-  for (const child of doc.firstChild?.children ?? []) {
+  for (const child of doc.child(0).children) {
     if (start >= position) break;
     offset +=
       child.text === undefined
-        ? draftLeafText(child).length
+        ? leafText(child).length
         : Math.min(child.text.length, position - start);
     start += child.nodeSize;
   }
@@ -243,11 +216,11 @@ function draftPosition(doc: ProseMirrorNode, offset: number): number {
   let remaining = Math.max(0, offset);
   let position = 1;
 
-  for (const child of doc.firstChild?.children ?? []) {
-    const size = child.text === undefined ? draftLeafText(child).length : child.text.length;
+  for (const child of doc.child(0).children) {
+    const size = leafText(child).length;
 
-    if (remaining < size || (remaining === size && child.text !== undefined)) {
-      return position + (child.text === undefined ? Number(remaining > 0) : remaining);
+    if (remaining < size || (remaining === size && child.isText)) {
+      return position + (child.isText ? remaining : Number(remaining > 0));
     }
     remaining -= size;
     position += child.nodeSize;
@@ -257,21 +230,14 @@ function draftPosition(doc: ProseMirrorNode, offset: number): number {
 }
 
 export function readComposerDocument(state: EditorState): ComposerDocumentState {
-  const { anchor, head } = state.selection;
-  const anchorOffset = draftOffset(state.doc, anchor);
-  const headOffset = anchor === head ? anchorOffset : draftOffset(state.doc, head);
-
   return {
-    text: projected(state.doc).text,
-    selectionStart: Math.min(anchorOffset, headOffset),
-    selectionEnd: Math.max(anchorOffset, headOffset),
+    text: draftText(state.doc),
+    selectionStart: draftOffset(state.doc, state.selection.from),
+    selectionEnd: draftOffset(state.doc, state.selection.to),
   };
 }
 
-export function composerCompletion(
-  state: EditorState,
-  caretOffset?: number,
-): ComposerCompletion | undefined {
+export function composerCompletion(state: EditorState): ComposerCompletion | undefined {
   const cursor = state.selection instanceof TextSelection ? state.selection.$cursor : null;
 
   if (cursor === null) return undefined;
@@ -284,7 +250,7 @@ export function composerCompletion(
   if (trigger === undefined || (trigger.kind === "@" && trigger.query.startsWith("file://"))) {
     return undefined;
   }
-  const start = (caretOffset ?? draftOffset(state.doc, cursor.pos)) - offset;
+  const start = draftOffset(state.doc, cursor.pos) - offset;
 
   return { ...trigger, start: start + trigger.start, end: start + trigger.end };
 }
@@ -295,48 +261,13 @@ export function selectComposerRange(tr: Transaction, start: number, end = start)
   );
 }
 
-function plainText(line: string): readonly JSONContent[] {
-  return line === "" ? [] : [{ type: "text", text: line }];
-}
-
-interface ComposerReferenceCatalog {
-  readonly files: ReadonlyMap<string, MentionFile>;
-  readonly complete: boolean;
-}
-
-function referenceContent(
-  catalog: ComposerReferenceCatalog,
-): (line: string) => readonly JSONContent[] {
-  return (line) =>
-    messageParts(line, catalog).map((part) =>
-      part.kind === "text"
-        ? { type: "text", text: part.text }
-        : { type: REFERENCE, attrs: { reference: part.reference } },
-    );
-}
-
-function draftContent(
-  text: string,
-  inline: (line: string) => readonly JSONContent[],
-): JSONContent[] {
+function draftContent(text: string): JSONContent[] {
   return text
     .split(/\r?\n/u)
-    .flatMap((line, index) => [...(index === 0 ? [] : [{ type: HARD_BREAK }]), ...inline(line)]);
-}
-
-export function composerContent(
-  text: string,
-  files: ReadonlyMap<string, MentionFile>,
-): JSONContent {
-  return {
-    type: "doc",
-    content: [
-      {
-        type: "paragraph",
-        content: draftContent(text, referenceContent({ files, complete: true })),
-      },
-    ],
-  };
+    .flatMap((line, index) => [
+      ...(index === 0 ? [] : [{ type: HARD_BREAK }]),
+      ...(line === "" ? [] : [{ type: "text", text: line }]),
+    ]);
 }
 
 function insertComposerContent(tr: Transaction, content: readonly JSONContent[]): Transaction {
@@ -355,11 +286,11 @@ export function replaceComposerText(
   end: number,
   text: string,
 ): Transaction {
-  return insertComposerContent(selectComposerRange(tr, start, end), draftContent(text, plainText));
+  return insertComposerContent(selectComposerRange(tr, start, end), draftContent(text));
 }
 
 export function pasteComposerText(tr: Transaction, text: string): Transaction {
-  return insertComposerContent(tr, draftContent(text, plainText)).setMeta("paste", true);
+  return insertComposerContent(tr, draftContent(text)).setMeta("paste", true);
 }
 
 export function restoreComposerDocument(
@@ -369,19 +300,13 @@ export function restoreComposerDocument(
   tr.replaceWith(
     1,
     tr.doc.content.size - 1,
-    Fragment.fromJSON(tr.doc.type.schema, draftContent(document.text, plainText)),
-  );
-  const end = tr.doc.content.size - 1;
-  const position = (offset: number): number => Math.min(1 + Math.max(offset, 0), end);
-  tr.setSelection(
-    TextSelection.create(
-      tr.doc,
-      position(document.selectionStart),
-      position(document.selectionEnd),
-    ),
+    Fragment.fromJSON(tr.doc.type.schema, draftContent(document.text)),
   );
 
-  return tr.setMeta(COMPOSER_RESTORE, true);
+  return selectComposerRange(tr, document.selectionStart, document.selectionEnd).setMeta(
+    COMPOSER_RESTORE,
+    true,
+  );
 }
 
 export function clearComposerHistory(state: EditorState): EditorState {
@@ -405,7 +330,7 @@ export function insertComposerReference(
 function referenceTokens(
   tr: Transaction,
   ranges: readonly { readonly from: number; readonly to: number }[],
-  catalog: ComposerReferenceCatalog,
+  catalog: Parameters<typeof messageParts>[1],
 ): Transaction {
   const texts = new Map<number, string>();
 
@@ -421,9 +346,9 @@ function referenceTokens(
 
   const replacements = [...texts]
     .flatMap(([pos, text]) => {
-      const content = referenceContent(catalog)(text);
+      const parts = messageParts(text, catalog);
 
-      return content.some((node) => node.type === REFERENCE) ? [{ pos, text, content }] : [];
+      return parts.some((part) => part.kind === "reference") ? [{ pos, text, parts }] : [];
     })
     .toSorted((left, right) => right.pos - left.pos);
 
@@ -431,8 +356,19 @@ function referenceTokens(
   const anchor = draftOffset(tr.doc, tr.selection.anchor);
   const head = draftOffset(tr.doc, tr.selection.head);
 
-  for (const { pos, text, content } of replacements) {
-    tr.replaceWith(pos, pos + text.length, Fragment.fromJSON(tr.doc.type.schema, content));
+  for (const { pos, text, parts } of replacements) {
+    tr.replaceWith(
+      pos,
+      pos + text.length,
+      Fragment.fromJSON(
+        tr.doc.type.schema,
+        parts.map((part) =>
+          part.kind === "text"
+            ? { type: "text", text: part.text }
+            : { type: REFERENCE, attrs: { reference: part.reference } },
+        ),
+      ),
+    );
   }
 
   return tr.setSelection(
@@ -440,7 +376,7 @@ function referenceTokens(
   );
 }
 
-export function composerReferencesPlugin(files: () => ReadonlyMap<string, MentionFile>): Plugin {
+export function composerReferencesPlugin(files: ReadonlyMap<string, MentionFile>): Plugin {
   return new Plugin({
     appendTransaction(transactions, oldState, newState) {
       if (!transactions.some((transaction) => transaction.docChanged)) return null;
@@ -455,7 +391,7 @@ export function composerReferencesPlugin(files: () => ReadonlyMap<string, Mentio
       const tr = referenceTokens(
         newState.tr,
         ranges.map(({ newRange }) => newRange),
-        { files: files(), complete },
+        { files, complete },
       );
 
       return tr.docChanged ? tr : null;

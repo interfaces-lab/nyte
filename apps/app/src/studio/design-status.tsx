@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 import { Button } from "@nyte-ai/ui/button";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { errorMessage } from "../contract/errors.ts";
 import { viewerStyles } from "../editor/file-viewers.tsx";
@@ -52,7 +53,7 @@ function TroubleRow(input: {
 
   return (
     <div {...props(viewerStyles.status, hairline.blockEnd)}>
-      <span role="alert" {...props(intent.danger, viewerStyles.statusText)}>
+      <span role="alert" {...props(intent.danger, truncate, viewerStyles.statusText)}>
         {message}
       </span>
       {trouble.status.kind === "conflict" ? (

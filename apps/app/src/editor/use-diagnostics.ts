@@ -9,10 +9,8 @@ import type {
 } from "@nyte-ai/schema";
 import type { Marker, MarkerSeverity } from "@nyte-ai/ui/diffs/edit";
 import { diagnosticGlyph } from "@nyte-ai/ui/editor/diagnostic";
-import { languageFor } from "../data/language.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { workspaceFile } from "../workbench/paths.ts";
-import { fileActions } from "./file-store.ts";
 import { languageDocuments } from "./language-documents.ts";
 import { editorRange } from "./pierre-language.ts";
 
@@ -106,9 +104,11 @@ async function follow(
   signal: AbortSignal,
   show: (diagnostics: readonly LanguageDiagnostic[]) => void,
 ): Promise<void> {
-  const api = await languageFor(file.id);
-
-  await languageDocuments.prepare(file.root, api, file.path, fileActions.documents(file.viewKey));
+  const api = await languageDocuments.connect(
+    file.viewKey,
+    { id: file.id, path: file.root },
+    file.path,
+  );
 
   if (signal.aborted) return;
   const stream = api.diagnostics()[Symbol.asyncIterator]();

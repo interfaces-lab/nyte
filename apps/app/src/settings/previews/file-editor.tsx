@@ -1,6 +1,7 @@
 import { CodeView, EditProvider } from "@nyte-ai/ui/diffs/react";
 import type { CodeViewItem } from "@nyte-ai/ui/diffs/react";
 import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import { diffStyles } from "../../diff/diff.stylex.ts";
@@ -41,7 +42,7 @@ export function FileEditorPreview(): ReactElement {
   const codeFontSize = useSetting(preferences.codeFontSize);
 
   return (
-    <div {...props(styles.frame(wordWrap ? WRAPPED_LINES : LINES, gitBlame))}>
+    <div {...props(styles.frame(wordWrap ? LINES + 1 : LINES, gitBlame))}>
       <div {...props(viewerStyles.root)}>
         <EditProvider createEditor={createEditor}>
           <CodeView
@@ -53,7 +54,7 @@ export function FileEditorPreview(): ReactElement {
         {gitBlame && (
           <div {...props(viewerStyles.status)}>
             <span>Line 1</span>
-            <span {...props(viewerStyles.statusText)}>{BLAME}</span>
+            <span {...props(truncate, viewerStyles.statusText)}>{BLAME}</span>
           </div>
         )}
       </div>
@@ -62,8 +63,6 @@ export function FileEditorPreview(): ReactElement {
 }
 
 const LINES = CONTENTS.split("\n").length;
-
-const WRAPPED_LINES = LINES + 1;
 
 const styles = create({
   frame: (lines: number, status: boolean) => ({

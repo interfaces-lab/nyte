@@ -1,13 +1,9 @@
 const SEARCH_URL = "https://duckduckgo.com/?q=";
 
 export function parseWebUrl(value: string): string | undefined {
-  try {
-    const url = new URL(value);
+  const url = URL.parse(value);
 
-    return url.protocol === "https:" || url.protocol === "http:" ? url.href : undefined;
-  } catch {
-    return undefined;
-  }
+  return url?.protocol === "https:" || url?.protocol === "http:" ? url.href : undefined;
 }
 
 function looksLikeHost(value: string): boolean {
@@ -43,19 +39,11 @@ export function searchAddress(query: string): string {
 }
 
 export function displayAddress(url: string): string {
-  try {
-    const parsed = new URL(url);
+  const parsed = URL.parse(url);
 
-    if (parsed.protocol !== "https:") return url;
-    const rest = `${parsed.host}${parsed.pathname}${parsed.search}${parsed.hash}`;
+  if (parsed?.protocol !== "https:") return url;
 
-    return rest.endsWith("/") &&
-      parsed.pathname === "/" &&
-      parsed.search === "" &&
-      parsed.hash === ""
-      ? rest.slice(0, -1)
-      : rest;
-  } catch {
-    return url;
-  }
+  return parsed.pathname === "/" && parsed.search === "" && parsed.hash === ""
+    ? parsed.host
+    : `${parsed.host}${parsed.pathname}${parsed.search}${parsed.hash}`;
 }

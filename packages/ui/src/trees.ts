@@ -1,8 +1,11 @@
+export { FileTree, preloadFileTree } from "@pierre/trees";
+
 export type {
   ContextMenuItem,
   ContextMenuOpenContext,
-  FileTree,
   FileTreeBatchOperation,
   FileTreeDropResult,
+  FileTreeGitStatusPatch,
   FileTreeRenameEvent,
+  GitStatusEntry,
 } from "@pierre/trees";

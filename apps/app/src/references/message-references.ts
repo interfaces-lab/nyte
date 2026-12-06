@@ -46,28 +46,14 @@ export const CONVERSATION_MENTION: MessageReference = {
 
 const CONVERSATION_MENTION_TEXT = "@current-conversation";
 
-const CLIPBOARD_PASTE_MAX_INLINE_CHARS = 10_000;
-
-const LENGTH_TOKEN_HEADER = /@(clipboard|excerpt)\/([0-9]+):/gu;
-
-const SKILL_LINK_PATTERN = /\[\$(?<name>[^\]\r\n]+)\]\((?<path>[^)\r\n]*)\)/gu;
-
-const FILE_URL_PATTERN = /@file:\/\/(?:[^\s<>"()]|\([^\s<>"()]*\)?)+/gu;
-
-const LINE_FRAGMENT = /#L([0-9]+)-([0-9]+)$/u;
-
 const DRAFT_TOKEN_PATTERN = new RegExp(
   [
-    FILE_URL_PATTERN.source,
-    SKILL_LINK_PATTERN.source,
+    /@file:\/\/(?:[^\s<>"()]|\([^\s<>"()]*\)?)+/u.source,
+    /\[\$(?<name>[^\]\r\n]+)\]\((?<path>[^)\r\n]*)\)/u.source,
     `(?<=^|[\\s(])${CONVERSATION_MENTION_TEXT}(?=[\\s)]|$)`,
   ].join("|"),
   "gu",
 );
-
-const clipboardBody = Type.String({ minLength: 1 });
-
-const excerptPayload = Type.Object({ source: ExcerptSourceType, text: Type.String() });
 
 function encodeLengthToken(
   kind: "clipboard" | "excerpt",
@@ -88,10 +74,12 @@ function parseLengthToken(kind: string, json: string): MessageReference | undefi
   }
 
   if (kind === "clipboard") {
-    return Value.Check(clipboardBody, parsed) ? { kind: "clipboard", body: parsed } : undefined;
+    return Value.Check(Type.String({ minLength: 1 }), parsed)
+      ? { kind: "clipboard", body: parsed }
+      : undefined;
   }
 
-  return Value.Check(excerptPayload, parsed)
+  return Value.Check(Type.Object({ source: ExcerptSourceType, text: Type.String() }), parsed)
     ? { kind: "excerpt", source: parsed.source, text: parsed.text }
     : undefined;
 }
@@ -102,7 +90,7 @@ function nextLengthToken(
 ):
   | { readonly start: number; readonly end: number; readonly reference: MessageReference }
   | undefined {
-  const header = new RegExp(LENGTH_TOKEN_HEADER.source, "gu");
+  const header = /@(clipboard|excerpt)\/([0-9]+):/gu;
   header.lastIndex = from;
 
   for (let match = header.exec(text); match !== null; match = header.exec(text)) {
@@ -121,7 +109,7 @@ function nextLengthToken(
 export function clipboardReferenceFromPaste(text: string): ClipboardReference | undefined {
   const normalized = text.replaceAll("\r\n", "\n").replace(/\n+$/u, "");
 
-  if (normalized.length <= CLIPBOARD_PASTE_MAX_INLINE_CHARS) return undefined;
+  if (normalized.length <= 10_000) return undefined;
 
   return { kind: "clipboard", body: normalized };
 }
@@ -376,7 +364,7 @@ function draftReference(
   const groups = match.groups ?? {};
 
   if (token.startsWith("@file://")) {
-    const range = LINE_FRAGMENT.exec(token);
+    const range = /#L([0-9]+)-([0-9]+)$/u.exec(token);
     const url = token.slice(1, range?.index);
     const file = options.files?.get(url) ?? fileFromUrl(url);
 
@@ -413,14 +401,8 @@ export function messageParts(text: string, options: DraftParseOptions): readonly
     }
 
     const token = tokens[tokenIndex];
-    const lengthStart = lengthToken?.start;
-    const tokenStart = token?.index;
 
-    if (
-      lengthToken !== undefined &&
-      lengthStart !== undefined &&
-      (tokenStart === undefined || lengthStart <= tokenStart)
-    ) {
+    if (lengthToken !== undefined && (token === undefined || lengthToken.start <= token.index)) {
       if (lengthToken.start > cursor) {
         parts.push({ kind: "text", text: text.slice(cursor, lengthToken.start) });
       }
@@ -434,7 +416,7 @@ export function messageParts(text: string, options: DraftParseOptions): readonly
       continue;
     }
 
-    if (token === undefined || tokenStart === undefined) {
+    if (token === undefined) {
       parts.push({ kind: "text", text: text.slice(cursor) });
 
       return parts;

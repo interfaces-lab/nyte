@@ -18,9 +18,11 @@ import type {
 import { fileFromUrl } from "../../references/message-references.ts";
 import { useReferenceOpener } from "../../references/reference-opener.tsx";
 import { activityStyles } from "../transcript/activity.stylex.ts";
+import { toolCardStyles } from "./tool-card.tsx";
 import { ToolOutputText, excerptText, outputExcerpt } from "./tool-output.tsx";
 import { useWholeToolState } from "./whole-tool-state.ts";
 import { fileUrl, toolFacts } from "./tool-facts.ts";
+import { MorphText } from "../../components/morph-text.tsx";
 
 type LineToolClass = Extract<ToolClass, { readonly kind: "read" | "list" | "custom" }>;
 
@@ -34,7 +36,6 @@ const COLOR_TRANSITION = {
 } as const;
 
 export const toolLineStyles = create({
-  root: { display: "flex", flexDirection: "column", minWidth: 0 },
   line: {
     appearance: "none",
     display: "flex",
@@ -201,10 +202,12 @@ export function ToolLineView({
   const [expanded, setExpanded] = useState(false);
   const [hovered, setHovered] = useState(false);
   const state = useWholeToolState(message, expanded);
-  const facts = toolFacts(message, state, toolVerbs(toolClass), "line");
-  const status = facts.status;
-  const running = facts.running;
-  const raw = facts.output;
+  const facts = toolFacts(message, {
+    state,
+    verbs: toolVerbs(toolClass),
+    output: "progress-while-running",
+  });
+  const { status, running, output: raw } = facts;
   const excerpt = outputExcerpt(raw.trimEnd());
   const copy = lineCopy(toolClass, cwd, status.tense);
 
@@ -227,7 +230,7 @@ export function ToolLineView({
             running && activityStyles.shimmer,
           )}
         >
-          {facts.verb}
+          {hasDetails && facts.verb !== undefined ? <MorphText text={facts.verb} /> : facts.verb}
         </span>
       )}
       {hasDetails && (
@@ -264,7 +267,7 @@ export function ToolLineView({
 
   return (
     <Collapsible.Root
-      xstyle={toolLineStyles.root}
+      xstyle={toolCardStyles.stack}
       open={expanded}
       onOpenChange={(next) => {
         setExpanded(next);

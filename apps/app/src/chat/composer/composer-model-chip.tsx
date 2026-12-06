@@ -4,28 +4,13 @@ import { Button } from "@nyte-ai/ui/button";
 import { useCatalog } from "../../data/catalog.ts";
 import { useConfigureSession, useSessionChoice } from "../../data/sessions.ts";
 import { ModelPicker } from "./model-picker.tsx";
-import type { ModelPickerChange } from "./model-picker.tsx";
 import { modelRefFor, sessionModel } from "./model-picker-state.ts";
 
-export function SessionModelChip({
-  sessionId,
-  open,
-  onOpenChange,
-}: {
-  sessionId: SessionId;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-}): ReactElement | null {
-  const catalog = useCatalog(sessionId);
+export function SessionModelChip({ sessionId }: { sessionId: SessionId }): ReactElement {
+  const catalog = useCatalog();
   const choice = useSessionChoice(sessionId);
   const configure = useConfigureSession(sessionId);
   const model = sessionModel(catalog.data, choice);
-
-  const handleChange = (change: ModelPickerChange) =>
-    configure.mutate({
-      model: modelRefFor(change.option, change.modes),
-      thinking: change.thinkingLevel,
-    });
 
   return (
     <>
@@ -36,9 +21,12 @@ export function SessionModelChip({
         modes={model.modes}
         loading={catalog.isPending}
         disabled={catalog.isError}
-        open={open}
-        onOpenChange={onOpenChange}
-        onChange={handleChange}
+        onChange={(change) =>
+          configure.mutate({
+            model: modelRefFor(change.option, change.modes),
+            thinking: change.thinkingLevel,
+          })
+        }
       />
       {catalog.isError && (
         <Button size="sm" onClick={() => void catalog.refetch()} loading={catalog.isFetching}>

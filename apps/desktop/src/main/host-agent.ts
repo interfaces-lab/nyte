@@ -8,11 +8,15 @@ import {
   bundledHostAgentJob,
   developmentHostAgentJob,
   hostAgentPlist,
+  hostServerArguments,
 } from "../shared/host-agent-job.ts";
 import { PACKAGED_BUILDS } from "../shared/desktop-builds.ts";
 import type { PackagedBuild } from "../shared/desktop-builds.ts";
 
 const execute = promisify(execFile);
+
+export const LOGIN_ITEMS_SETTINGS =
+  "x-apple.systempreferences:com.apple.LoginItems-Settings.extension";
 
 export type AgentRegistration = Electron.LoginItemSettings["status"];
 
@@ -25,7 +29,7 @@ export interface HostAgent {
   stop(): Promise<void>;
 }
 
-export interface HostAgentOptions {
+interface HostAgentOptions {
   readonly build: PackagedBuild | null;
   readonly home: string;
   readonly nyteHome: string;
@@ -124,30 +128,16 @@ function detachedHost(options: HostAgentOptions): HostAgent {
       : join(process.resourcesPath, "nyte-server");
 
   const launch = (): void =>
-    spawn(
-      serverPath,
-      [
-        "server",
-        "--state",
-        join(options.nyteHome, "server"),
-        "--socket",
-        join(options.nyteHome, "server", "nyte.sock"),
-        "--runtime",
-        options.executable,
-        "--runtime-arg",
-        options.entry,
-      ],
-      {
-        detached: true,
-        stdio: "ignore",
-        env: {
-          ...process.env,
-          ELECTRON_RUN_AS_NODE: "1",
-          HOME: options.home,
-          NYTE_HOME: options.nyteHome,
-        },
+    spawn(serverPath, hostServerArguments(options), {
+      detached: true,
+      stdio: "ignore",
+      env: {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: "1",
+        HOME: options.home,
+        NYTE_HOME: options.nyteHome,
       },
-    ).unref();
+    }).unref();
 
   const registration = async (): Promise<AgentRegistration> =>
     process.platform === "win32" ? "not-found" : "enabled";

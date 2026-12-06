@@ -198,7 +198,6 @@ Takes Base UI trigger props except `render`. Style callbacks receive Button stat
 | `alignOffset`        | `number \| OffsetFunction`                                                 | `0`                            |                             |
 | `anchor`             | `AutocompleteContentProps["anchor"]`                                       |                                | Element or virtual element. |
 | `collisionAvoidance` | `CollisionAvoidance`                                                       | `{ fallbackAxisSide: "none" }` |                             |
-| `tint`               | `Tint`                                                                     |                                |                             |
 | `xstyle`             | `Restyle<"AutocompleteContent">`                                           |                                |                             |
 
 ### AutocompleteInput
@@ -224,10 +223,9 @@ Takes Base UI trigger props except `render`. Style callbacks receive Button stat
 
 ### AutocompleteGroupLabel
 
-| Prop      | Type                                | Default   |
-| --------- | ----------------------------------- | --------- |
-| `variant` | `"popup" \| "inline"`               | `"popup"` |
-| `xstyle`  | `Restyle<"AutocompleteGroupLabel">` |           |
+| Prop     | Type                                |
+| -------- | ----------------------------------- |
+| `xstyle` | `Restyle<"AutocompleteGroupLabel">` |
 
 ### AutocompleteSeparator
 
@@ -251,8 +249,7 @@ Takes up no space while empty.
 
 ### Variant
 
-`AutocompleteInput`, `AutocompleteList`, `AutocompleteItem`, and `AutocompleteGroupLabel` take
-`variant`.
+`AutocompleteInput`, `AutocompleteList`, and `AutocompleteItem` take `variant`.
 
 | Value      | Geometry                   |
 | ---------- | -------------------------- |

@@ -8,7 +8,7 @@ import { row } from "@nyte-ai/ui/styles/schema.stylex";
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { composerStyles } from "../src/chat/composer/composer.stylex.ts";
 import { applyFocusModality, applyTransparency } from "../src/theme/appearance.ts";
-import { trayStyles } from "../src/theme/tray.stylex.ts";
+import { Tray } from "../src/chat/trays/tray.tsx";
 import "../src/theme/tokens.stylex.ts";
 import "../src/theme/global.css";
 
@@ -122,14 +122,14 @@ export async function run(): Promise<string> {
           <div id="scope" {...props(surfaceTheme.custom)} />
           <div id="row" {...props(app.row)} />
           <div id="dock" {...props(composerStyles.dock)}>
-            <section id="tray" {...props(trayStyles.surface)}>
-              <div {...props(trayStyles.header)}>1 Queued Message</div>
-              <div {...props(trayStyles.list)}>
-                <div id="queued" {...props(composerStyles.queueRow)}>
-                  Queued text
-                </div>
-              </div>
-            </section>
+            <Tray open id="tray">
+              <Tray.Header>
+                <Tray.Title>1 Queued Message</Tray.Title>
+              </Tray.Header>
+              <Tray.List>
+                <Tray.Row id="queued">Queued text</Tray.Row>
+              </Tray.List>
+            </Tray>
             <div id="composer" {...props(composerStyles.frame)} />
           </div>
         </>,

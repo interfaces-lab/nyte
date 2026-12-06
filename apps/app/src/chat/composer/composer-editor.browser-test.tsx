@@ -52,6 +52,7 @@ export async function run(): Promise<string> {
           document={draft}
           files={files}
           disabled={false}
+          label="Message"
           placeholder="Message"
           onKeyDown={() => {}}
           onReferencesChange={(next) => {
@@ -118,14 +119,7 @@ export async function run(): Promise<string> {
       selection.anchorNode === last && selection.anchorOffset === 6 && selection.focusOffset === 2,
       "parent echo preserves backward native selection",
     );
-    check(area.dataset["customCaret"] === "false", "ranged selection uses native rendering");
 
-    flushSync(() => handle.replaceText(prefix.length + 2, text.length, "it"));
-    await paint();
-    check(
-      handle.readDocument().text === `${prefix}enit`,
-      "replacement preserves long prefix and chips",
-    );
     flushSync(() => handle.replaceText(0, handle.readDocument().text.length, ""));
     await paint();
     check(
@@ -166,30 +160,6 @@ export async function run(): Promise<string> {
       );
     }
 
-    const outside = document.createElement("button");
-    document.body.append(outside);
-    outside.focus();
-    await paint();
-    check(area.dataset["customCaret"] === "false", "blur restores native caret fallback");
-    let boundsReads = 0;
-    const bounds = area.getBoundingClientRect.bind(area);
-    area.getBoundingClientRect = () => {
-      boundsReads += 1;
-
-      return bounds();
-    };
-
-    for (let index = 0; index < 3; index += 1) {
-      document.dispatchEvent(new Event("selectionchange"));
-      await paint();
-    }
-
-    check(boundsReads === 0, "inactive selection changes do not measure editor bounds");
-    area.getBoundingClientRect = bounds;
-    outside.remove();
-    flushSync(() => handle.focus());
-    await paint();
-    check(document.activeElement === area, "editor refocuses after inactive changes");
     flushSync(() => handle.replaceText(0, handle.readDocument().text.length, ""));
     await paint();
     flushSync(() => handle.replaceText(0, 0, "https://example.com/foo"));

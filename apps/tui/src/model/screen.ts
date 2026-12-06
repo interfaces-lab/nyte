@@ -1,301 +1,241 @@
-import type { LinkState } from "@nyte-ai/sdk/client";
-import {
-  ANSWER_COMPOSER_PLACEHOLDER,
-  BUSY_COMPOSER_PLACEHOLDER,
-  COMPOSER_PLACEHOLDER,
-} from "../lib/constants.ts";
-import { backgroundLabel, headAttention } from "@nyte-ai/plugin/client/presentation";
-import { approvalPrompt } from "@nyte-ai/plugin/approvals/schema";
+import type { IdChat, StoreItem, StoreQuestion } from "@nyte-ai/sdk/server";
+import { basename, relativeTo } from "../lib/paths.ts";
 import { readProgramStatus } from "../lib/program-status.ts";
-import type { ProgramState, ProgramStatus } from "../lib/program-status.ts";
-import { taskStatus, unfinishedTask } from "../lib/tasks.ts";
-import type { Task } from "../lib/tasks.ts";
-import { promptMessages } from "../lib/view-helpers.ts";
-import { liveDialog } from "./choices.ts";
-import type { CompletionModel } from "./completion.ts";
-import type { Dialog } from "./dialogs/dialog.ts";
-import { liveMarkers } from "./draft.ts";
-import type { DraftModel, DraftPart, MarkerSpan } from "./draft.ts";
-import { footerFor, hintsFor } from "./footer.ts";
-import type { FooterModel, Hint } from "./footer.ts";
-import { blockedReason, interactionsFor } from "./interactions.ts";
-import type { Interactions } from "./interactions.ts";
-import { queuedCount } from "./queue.ts";
-import type { QueueRow } from "./queue.ts";
-import { approvalHeading, approvalPanel, currentApproval } from "./approval.ts";
-import { currentQuestion, questionPanel, questionTitle } from "./question.ts";
-import type { QuestionModel } from "./question.ts";
-import { followedSession, followedShells } from "./state.ts";
-import type { FailureReport, Notice, ShellJob, State } from "./state.ts";
-import { tableInputFor, waitingMessages } from "./table-input.ts";
-import type { Blocked, EditingModel, RunModel } from "./table-input.ts";
-import { deriveTranscript } from "./transcript.ts";
-import type { TranscriptModel } from "./transcript.ts";
+import type { ProgramStatus } from "../lib/program-status.ts";
+import { choices, headRun, liveRun, transcript } from "./chat.ts";
+import type { Row } from "./chat.ts";
+import { dialogFrame, dialogItems, modelInEffect } from "./dialogs.ts";
+import type { DialogFrame, Item } from "./dialogs.ts";
+import { mentionPaths } from "./reduce.ts";
+import { chatFolder } from "./state.ts";
+import type { Notice, State, Tone } from "./state.ts";
+
+export type DialogModel =
+  | (DialogFrame & {
+      readonly kind: "list";
+      readonly items: readonly Item[];
+      readonly selected: number;
+      readonly filter: string | null;
+    })
+  | (DialogFrame & { readonly kind: "wait" })
+  | (DialogFrame & { readonly kind: "prompt"; readonly value: string; readonly secret: boolean })
+  | (DialogFrame & { readonly kind: "text"; readonly text: string; readonly diff: boolean });
 
 export interface ScreenModel {
-  readonly opening: boolean;
-  readonly waiting: readonly string[];
-  readonly host: HostNotice | null;
-  readonly updated: number | null;
-  readonly run: RunModel;
-  readonly question: QuestionModel | null;
-  readonly draft: DraftModel;
-  readonly markers: readonly MarkerSpan[];
-  readonly preview: PreviewModel | null;
-  readonly editing: EditingModel | null;
-  readonly shell: ShellJob | null;
-  readonly completion: CompletionModel | null;
-  readonly dialog: Dialog | null;
-  readonly blocked: Blocked | null;
-  readonly queue: readonly QueueRow[];
-  readonly transcript: TranscriptModel;
-  readonly tasks: readonly Task[];
-  readonly scrollAcceleration: boolean;
-  readonly interactions: Interactions;
-  readonly hints: readonly Hint[];
+  readonly rows: readonly Row[];
+  readonly sending: readonly string[];
+  readonly inbox: readonly StoreItem[];
+  readonly held: boolean;
+  readonly question: { readonly question: StoreQuestion; readonly selected: number } | null;
+  readonly mention: { readonly paths: readonly string[]; readonly selected: number } | null;
+  readonly dialog: DialogModel | null;
   readonly placeholder: string;
-  readonly footer: FooterModel;
-  readonly tasksLine: TasksLine | null;
+  readonly editing: boolean;
+  readonly working: "queued" | "running" | "stopping" | null;
   readonly notice: Notice | null;
-  readonly failure: FailureReport | null;
-  readonly program: ProgramStatus;
+  readonly footer: { readonly left: string; readonly right: string; readonly rightTone: Tone };
+  readonly hints: string;
   readonly welcome: boolean;
-  readonly followUp: "steer" | "queue";
-  readonly selectionActive: boolean;
-  readonly fileRoot: string | null;
+  readonly toolsOpen: boolean;
+  readonly folder: string;
+  readonly title: string;
+  readonly program: ProgramStatus;
+  /** The chat a restarted terminal should reopen: null for a chat the server doesn't have yet. */
+  readonly resume: IdChat | null;
+  /** A letter is an action in the open dialog and not text for it. */
+  readonly letters: boolean;
+  /** Up and Down choose instead of moving the cursor. */
+  readonly choosing: boolean;
 }
 
-export interface PreviewModel {
-  readonly marker: string;
-  readonly part: DraftPart;
+export function deriveScreen(state: State): ScreenModel {
+  const view = state.chat.view;
+  const run = liveRun(view);
+  const question = state.editing === null ? (view?.questions[0] ?? null) : null;
+  const rows = transcript(view);
+  const paths = mentionPaths(state);
+
+  const working =
+    run === null
+      ? null
+      : run.status === "queued" || run.status === "stopping"
+        ? run.status
+        : "running";
+
+  return {
+    rows,
+    sending: state.sending.map((sent) => sent.text),
+    inbox: view?.inbox ?? [],
+    held: view?.info.held === true,
+    question: question === null ? null : { question, selected: state.option },
+    mention: state.mention === null ? null : { paths, selected: state.mention.selected },
+    dialog: dialogModel(state),
+    placeholder: placeholder(state, question, working !== null),
+    editing: state.editing !== null,
+    working,
+    notice: state.notice,
+    footer: footer(state),
+    hints: hints(state, working !== null, question),
+    welcome:
+      rows.length === 0 && state.sending.length === 0 && !(state.chat.created && view === null),
+    toolsOpen: state.toolsOpen,
+    folder: chatFolder(state),
+    title: view?.info.title ?? "",
+    program: programStatus(state),
+    resume: state.chat.created ? state.chat.id : null,
+    letters:
+      (state.dialog?.kind === "list" && state.dialog.filter === null) ||
+      (state.dialog?.kind === "login" && state.dialog.step?.type !== "paste"),
+    choosing:
+      state.dialog === null &&
+      (state.mention !== null || (choices(question) !== null && state.draft === "")),
+  };
 }
 
-export type HostNotice =
-  | { readonly kind: "reconnecting"; readonly at: number }
-  | { readonly kind: "updating" }
-  | { readonly kind: "restarting" }
-  | { readonly kind: "stopped" }
-  | { readonly kind: "other-host" }
-  | { readonly kind: "signed-out" }
-  | { readonly kind: "update-host" }
-  | { readonly kind: "update-nyte" }
-  | { readonly kind: "restart-host" };
+function dialogModel(state: State): DialogModel | null {
+  const { dialog } = state;
 
-interface TasksLine {
-  readonly text: string;
-  readonly attention: boolean;
+  if (dialog === null) return null;
+  const frame = dialogFrame(state, dialog);
+
+  if (dialog.kind === "prompt") {
+    return { ...frame, kind: "prompt", value: dialog.value, secret: false };
+  }
+
+  if (dialog.kind === "login") {
+    const step = dialog.step;
+
+    if (step?.type === "paste") {
+      return { ...frame, kind: "prompt", value: dialog.value, secret: step.secret === true };
+    }
+
+    return step?.type === "choose"
+      ? {
+          ...frame,
+          kind: "list",
+          items: (step.options ?? []).map((option) => ({ id: option.id, label: option.label })),
+          selected: dialog.selected,
+          filter: null,
+        }
+      : { ...frame, kind: "wait" };
+  }
+
+  if (dialog.kind === "text") {
+    return { ...frame, kind: "text", text: dialog.text, diff: dialog.diff };
+  }
+  const items = dialogItems(state, dialog);
+
+  return {
+    ...frame,
+    kind: "list",
+    items,
+    selected: Math.min(dialog.selected, Math.max(0, items.length - 1)),
+    filter: dialog.filter,
+  };
 }
 
-function placeholderFor(
-  screen: Pick<ScreenModel, "question" | "editing" | "shell" | "run" | "blocked" | "followUp">,
-): string {
-  const { question } = screen;
+function placeholder(state: State, question: StoreQuestion | null, working: boolean): string {
+  if (state.editing !== null) return "Rewrite the message; the chat continues from it";
 
   if (question !== null) {
-    if (question.panel) return "";
-
-    return question.owner.kind === "head"
-      ? ANSWER_COMPOSER_PLACEHOLDER
-      : `Answer subagent ${question.owner.short}, or press Enter to pick one`;
+    return choices(question) === null
+      ? "Type an answer"
+      : "Enter answers with the option picked; typing steers the run";
   }
 
-  if (screen.editing !== null) return "Edit the queued message";
-
-  if (screen.shell !== null) return "Esc stops the command";
-
-  if (screen.blocked !== null) return blockedReason(screen.blocked);
-
-  if (screen.run.kind !== "idle") {
-    return screen.followUp === "steer" ? BUSY_COMPOSER_PLACEHOLDER : "Queue a follow-up";
-  }
-
-  return COMPOSER_PLACEHOLDER;
+  return working ? "Steer the run" : "Ask anything";
 }
 
-function tasksLine(state: State): TasksLine | null {
-  const active = state.facts.tasks.filter(unfinishedTask);
+function footer(state: State): ScreenModel["footer"] {
+  const view = state.chat.view;
+  const folder = chatFolder(state);
+  const repository = state.git?.folder === folder ? state.git.repository : null;
+  const fresh = !state.chat.created;
+  const model = fresh ? modelInEffect(state) : (view?.info.model ?? null);
 
-  if (active.length === 0) return null;
-  const waiting = active.filter((task) => taskStatus(task) === "waiting").length;
+  const thinking = fresh ? (state.thinking ?? state.models?.default.thinking) : view?.info.thinking;
 
-  return {
-    text: backgroundLabel({ working: active.length, waiting }) ?? "",
-    attention: waiting > 0,
-  };
-}
+  const left = [
+    basename(folder),
+    repository?.branch ?? null,
+    state.chat.created ? null : "new chat",
+    model === null ? null : `${model.id}${thinking === undefined ? "" : ` ${thinking}`}`,
+  ]
+    .filter((part) => part !== null && part !== "")
+    .join(" · ");
 
-export function keyboardDialog(state: State): Dialog | null {
-  const top = state.local.dialogs.at(-1);
-
-  if (top !== undefined) return liveDialog(state, top);
-  const session = followedSession(state);
-  const head = session === null ? null : { id: session.id, view: session.view };
-
-  return (
-    approvalPanel(currentApproval(head, state.facts.tasks), state.local.approval) ??
-    questionPanel(
-      currentQuestion(head, state.facts.tasks, state.local.question),
-      state.local.question,
-    )
-  );
-}
-
-function livePreview(state: State, markers: readonly MarkerSpan[]): PreviewModel | null {
-  const marker = state.local.preview;
-  const part = marker === null ? undefined : state.local.draft.parts.get(marker);
-
-  if (marker === null || part === undefined || !markers.some((span) => span.marker === marker)) {
-    return null;
-  }
-
-  return { marker, part };
-}
-
-export function deriveScreen(state: State, held: Pick<ScreenModel, "hints"> | null): ScreenModel {
-  const session = followedSession(state);
-  const view = session?.view ?? null;
-  const blank = state.facts.chat?.kind === "blank" ? state.facts.chat : null;
-  const starting = state.local.submissions.some((sent) => sent.session === blank?.id);
-
-  const waiting = waitingMessages(state).map((sent) =>
-    sent.snapshot.text.replaceAll(/\s+/gu, " ").trim(),
-  );
-
-  const dialog = keyboardDialog(state);
-  const input = tableInputFor(state, dialog);
-  const queue = input.queue;
-
-  const interactions = interactionsFor(input);
-
-  const hints =
-    state.facts.terminal.dragging && held !== null
-      ? held.hints
-      : hintsFor(interactions, state.facts.terminal.width);
-
-  const { question } = input;
-  const execution = view?.execution;
-  const markers = liveMarkers(state.local.draft);
-
-  return {
-    opening: view === null && (blank === null || (starting && waiting.length === 0)),
-    waiting,
-    host: hostNotice(state.facts.link),
-    updated:
-      session?.view !== null && session?.freshness?.kind === "stale"
-        ? session.freshness.since
-        : null,
-    run: input.run,
-    question,
-    draft: input.draft,
-    markers,
-    preview: livePreview(state, markers),
-    editing: input.editing,
-    shell: input.shell,
-    completion: input.completion,
-    dialog,
-    blocked: input.blocked,
-    queue,
-    transcript: deriveTranscript(
-      view,
-      followedShells(state),
-      state.local.transcript,
-      session?.info ?? null,
-    ),
-    tasks: state.facts.tasks,
-    scrollAcceleration: state.facts.settings.scrollAcceleration,
-    interactions,
-    hints,
-    placeholder:
-      dialog?.kind === "list" && dialog.purpose.kind === "approval"
-        ? ""
-        : placeholderFor({ ...input, followUp: input.followUp }),
-    footer: footerFor(state, input.run.kind === "idle" ? 0 : queuedCount(queue)),
-    tasksLine: tasksLine(state),
-    notice: state.local.notice,
-    failure: state.local.failures.at(-1) ?? null,
-    program: {
-      ...(blockedStatus(state, question) ?? readProgramStatus(execution, state.local.watchedRun)),
-      title: session?.info.name ?? null,
-    },
-    welcome:
-      (blank !== null ||
-        (view !== null && view.turns.length === 0 && promptMessages(view).length === 0)) &&
-      followedShells(state).length === 0,
-    followUp: input.followUp,
-    selectionActive: state.facts.terminal.selection,
-    fileRoot: state.facts.terminal.hyperlinks ? state.facts.workspace.cwd : null,
-  };
-}
-
-function hostNotice(link: LinkState): HostNotice | null {
-  switch (link.kind) {
+  switch (state.link.kind) {
     case "connecting":
-    case "closed":
-      return null;
-    case "open":
-      if (link.match.kind !== "host-older" || link.match.replace === "when-idle") return null;
-
-      return { kind: link.match.replace === "manual" ? "restart-host" : "update-host" };
+      return { left, right: "connecting to the Nyte server…", rightTone: "dim" };
     case "away":
-      return AWAY[link.reason] ?? { kind: "reconnecting", at: link.retryAt };
-    case "refused":
-      return REFUSED[link.reason];
+      return { left, right: `no Nyte server: ${state.link.reason}`, rightTone: "error" };
+    case "open":
+      return { left, right: state.link.server.name, rightTone: "dim" };
     default: {
-      const _exhaustive: never = link;
+      const _exhaustive: never = state.link;
 
       return _exhaustive;
     }
   }
 }
 
-const AWAY = {
-  replacing: { kind: "updating" },
-  restarting: { kind: "restarting" },
-  stopping: { kind: "stopped" },
-  lost: null,
-} as const satisfies Record<
-  Extract<LinkState, { readonly kind: "away" }>["reason"],
-  HostNotice | null
->;
+function hints(state: State, working: boolean, question: StoreQuestion | null): string {
+  if (state.mention !== null) return "↑↓ choose · tab insert · esc close";
 
-const REFUSED = {
-  "other-host": { kind: "other-host" },
-  auth: { kind: "signed-out" },
-  "update-host": { kind: "update-host" },
-  "update-client": { kind: "update-nyte" },
-} as const satisfies Record<Extract<LinkState, { readonly kind: "refused" }>["reason"], HostNotice>;
+  if (state.editing !== null) return "enter send the edit · esc keep the message as it was";
 
-function blockedStatus(state: State, question: QuestionModel | null): ProgramState | null {
-  const auth = state.local.dialogs.findLast((dialog) => dialog.kind === "auth");
+  if (choices(question) !== null && state.draft === "") return "↑↓ choose · enter answer";
 
-  if (auth?.step.kind === "link") {
-    return { state: "blocked", kind: "auth", msg: `Sign in to ${auth.name}` };
+  if (question !== null && choices(question) === null) return "enter answer";
+
+  if (working) return "enter steer · ctrl+enter queue · esc stop · ctrl+k commands";
+
+  return "enter send · @ files · ctrl+k commands · ctrl+r chats";
+}
+
+/** What the terminal is told this program is doing, in the Program Status Protocol's states. */
+export function programStatus(state: State): ProgramStatus {
+  const view = state.chat.view;
+  const title = view === null || view.info.title === "" ? null : view.info.title;
+  const question = view?.questions[0];
+
+  if (
+    state.remote?.auth_url !== undefined &&
+    state.dialog?.kind === "list" &&
+    state.dialog.purpose.kind === "remote"
+  ) {
+    return { state: "blocked", kind: "auth", title, msg: "Sign this server in to Tailscale" };
   }
 
-  if (auth?.step.kind === "secret" || auth?.step.kind === "choose") {
-    return { state: "blocked", kind: "auth", msg: auth.step.prompt };
-  }
-  const session = followedSession(state);
-
-  const approval = currentApproval(
-    session === null ? null : { id: session.id, view: session.view },
-    state.facts.tasks,
-  );
-
-  if (approval !== null) {
-    return {
-      state: "blocked",
-      kind: "permission",
-      msg: `${approvalHeading(approval)} ${approvalPrompt(approval).detail}`,
-    };
+  if (state.dialog?.kind === "login") {
+    return { state: "blocked", kind: "auth", title, msg: `Sign in to ${state.dialog.provider}` };
   }
 
-  if (question !== null && !question.late) {
-    return { state: "blocked", kind: "question", msg: questionTitle(question) };
+  if (question !== undefined) {
+    return { state: "blocked", kind: "question", title, msg: question.text };
   }
-  const alert = session === null ? null : headAttention(session.info).alert;
 
-  return alert?.state === "waiting"
-    ? { state: "blocked", kind: "question", msg: alert.body }
-    : null;
+  const last = headRun(view);
+
+  return {
+    title,
+    ...readProgramStatus({
+      running: liveRun(view) !== null,
+      last:
+        last === null || !ENDED.has(last.status)
+          ? null
+          : {
+              end:
+                last.status === "completed" || last.status === "failed" ? last.status : "stopped",
+              failure: last.error ?? null,
+              seen: last.id !== state.unseen,
+            },
+    }),
+  };
+}
+
+const ENDED = new Set(["completed", "failed", "stopped"]);
+
+export function shownPath(folder: string, path: string): string {
+  return relativeTo(folder, path);
 }

@@ -25,15 +25,12 @@ export function useUpdateState() {
   });
 }
 
-const hostProcessQuery = {
-  queryKey: keys.hostProcess,
-  queryFn: async (): Promise<HostProcess> =>
-    (await nyte.host.hostProcess?.state()) ?? { kind: "offline" },
-  staleTime: Infinity,
-};
-
 export function useHostProcess() {
-  return useQuery(hostProcessQuery);
+  return useQuery({
+    queryKey: keys.hostProcess,
+    queryFn: async (): Promise<HostProcess> =>
+      (await nyte.host.hostProcess?.state()) ?? { kind: "offline" },
+  });
 }
 
 export function setUpdateStateForDemo(state: UpdateState): void {

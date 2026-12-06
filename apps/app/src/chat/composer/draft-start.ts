@@ -1,5 +1,4 @@
 import { SdkError } from "@nyte-ai/sdk";
-import type { Connection } from "@nyte-ai/sdk";
 import { asId } from "@nyte-ai/schema";
 import { errorMessage } from "../../contract/errors.ts";
 import type { PaneActions } from "../../panes/pane-context.tsx";
@@ -11,71 +10,51 @@ import { connected } from "../../data/connection.ts";
 import { chatStore, warmSession } from "../../data/chat-store.ts";
 import { draftModel, selectedModelOption } from "./model-picker-state.ts";
 import { startComposerChat } from "./composer-send.ts";
-import type { ComposerSendPlan } from "./composer-plan.ts";
-
-async function connectedWhileWaiting(
-  store: SessionViewStateStore,
-  draftId: string,
-  waiting: DraftStatus,
-): Promise<Connection | undefined> {
-  const withdrawn = Promise.withResolvers<undefined>();
-
-  const stop = store.subscribe(() => {
-    if (store.readDraft(draftId)?.status !== waiting) withdrawn.resolve(undefined);
-  });
-
-  try {
-    return await Promise.race([connected(), withdrawn.promise]);
-  } finally {
-    stop();
-  }
-}
+import type { MessagePlan } from "./composer-plan.ts";
 
 export async function startDraft(
   store: SessionViewStateStore,
   actions: Pick<PaneActions, "openDraftChat">,
   draftId: string,
   waiting: DraftStatus,
-  plan: Extract<ComposerSendPlan, { kind: "message" }>,
+  plan: MessagePlan,
 ): Promise<void> {
-  const connection = await connectedWhileWaiting(store, draftId, waiting);
+  const withdrawn = Promise.withResolvers<undefined>();
 
-  if (connection === undefined || !store.commitSend(draftId, waiting)) return;
+  const stop = store.subscribe(() => {
+    if (store.readDraft(draftId)?.status !== waiting) withdrawn.resolve(undefined);
+  });
+  const connection = await Promise.race([connected(), withdrawn.promise]).finally(stop);
+  const draft = connection === undefined ? undefined : store.commitSend(draftId, waiting);
+
+  if (connection === undefined || draft === undefined) return;
   const id = asId<"session">(draftId);
-  const draft = store.readDraft(draftId);
-  const composer = draft?.composer;
 
   try {
     const catalog = await readStartCatalog();
     const workspace = selectedWorkspaceId();
-    const named = draft?.project === undefined ? undefined : findProject(draft.project);
+    const named = draft.project === undefined ? undefined : findProject(draft.project);
     const project = named?.workspace === workspace ? named : undefined;
 
-    const model = draftModel(draft?.choice, project, catalog.defaults);
+    const model = draftModel(draft.choice, project, catalog.defaults);
 
     const listed = selectedModelOption(
       catalog.models.filter((option) => option.listed),
       model,
     );
 
-    if (catalog.models.length === 0) {
+    if (catalog.models.length === 0 || model === undefined || listed === undefined) {
       store.failSend(draftId, {
         kind: "refused",
-        message: "Connect a provider in Settings to choose a model.",
-        fix: undefined,
-      });
-
-      return;
-    }
-
-    if (model === undefined || listed === undefined) {
-      store.failSend(draftId, {
-        kind: "refused",
-        message:
-          model === undefined
-            ? "Choose a model to start this chat."
-            : `${model.id} isn’t available. Choose another model.`,
-        fix: "choose-model",
+        ...(catalog.models.length === 0
+          ? { message: "Connect a provider in Settings to choose a model.", fix: undefined }
+          : {
+              message:
+                model === undefined
+                  ? "Choose a model to start this chat."
+                  : `${model.id} isn’t available. Choose another model.`,
+              fix: "choose-model" as const,
+            }),
       });
 
       return;
@@ -86,9 +65,8 @@ export async function startDraft(
       {
         id,
         ...(workspace !== undefined && { workspace }),
-        ...(project !== undefined && { project: project.id }),
-        ...(project !== undefined && { name: project.name }),
-        configuration: { model, thinking: draft?.choice?.thinking, settings: draft?.modes },
+        ...(project !== undefined && { project: project.id, name: project.name }),
+        configuration: { model, thinking: draft.choice?.thinking, settings: draft.modes },
       },
       plan,
     );
@@ -109,7 +87,7 @@ export async function startDraft(
       );
 
     if (started) {
-      actions.openDraftChat(draftId, id, invalid ? composer : undefined);
+      actions.openDraftChat(draftId, id, invalid ? draft.composer : undefined);
 
       return;
     }

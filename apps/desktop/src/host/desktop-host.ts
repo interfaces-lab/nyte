@@ -280,9 +280,8 @@ export class DesktopHost {
       };
     },
     "host.restore": (_window, { session }) => this.chatFolder(session),
-    "host.openWorkspace": (_window, { path }) => this.openWorkspace(path, false),
+    "host.openWorkspace": (_window, { path }) => this.openWorkspace(path),
     "host.registerWorkspace": (_window, { path }) => this.registerWorkspace(path),
-    "host.trustWorkspace": (_window, { path }) => this.openWorkspace(path, true),
     "host.server.state": () => this.serverState(),
     "host.server.connect": (_window, input) => this.connectServer(input),
     "host.server.disconnect": async () => {
@@ -293,7 +292,7 @@ export class DesktopHost {
   } satisfies HostCalls;
 
   registerWorkspace(path: string): Promise<RegisterWorkspaceOutcome> {
-    return registerFolder(() => this.deps.connection, path, false, "local");
+    return registerFolder(() => this.deps.connection, path, "local");
   }
 
   async localWorkspaces(): Promise<readonly SelectedWorkspace[]> {
@@ -350,12 +349,12 @@ export class DesktopHost {
     );
   }
 
-  private async openWorkspace(path: string, trust: boolean): Promise<OpenWorkspaceOutcome> {
-    const registered = await registerFolder(() => this.deps.connection, path, trust, "local");
+  private async openWorkspace(path: string): Promise<OpenWorkspaceOutcome> {
+    const registered = await this.registerWorkspace(path);
 
     return registered.kind === "failed"
       ? registered
-      : { kind: "opened", workspace: registered.workspace, needsTrust: registered.needsTrust };
+      : { kind: "opened", workspace: registered.workspace, trust: registered.trust };
   }
 
   private async serverState(): Promise<ServerState> {

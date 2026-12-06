@@ -4,8 +4,7 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
-import { useState } from "react";
-import type { KeyboardEvent, PointerEvent, ReactElement } from "react";
+import type { PointerEvent, ReactElement } from "react";
 import {
   formatPercent,
   formatTokens,
@@ -14,7 +13,7 @@ import {
   formatUsdShort,
   groupDigits,
 } from "../lib/format.ts";
-import { Bone, focusRing, tipSurface } from "./usage-parts.tsx";
+import { Bone, focusRing, tipSurface, useChartCursor } from "./usage-parts.tsx";
 import { usageStyles } from "./usage-settings.stylex.ts";
 import { dayLabel, promptTokens } from "./usage-view.ts";
 import type { UsageDerived } from "./usage-view.ts";
@@ -109,8 +108,6 @@ export function SpendCard({
   readonly rangeLabel: string;
   readonly priorLabel: string;
 }): ReactElement {
-  const [cursor, setCursor] = useState<number | undefined>(undefined);
-
   const format =
     usage.measure === "cost" ? formatUsd : (value: number) => `${formatTokens(value)} tokens`;
 
@@ -129,27 +126,9 @@ export function SpendCard({
     .join(" ");
 
   const lastIndex = pace.points.length - 1;
+  const [cursor, setCursor, chartProps] = useChartCursor(lastIndex);
   const pointed = cursor === undefined ? undefined : pace.points[cursor];
   const thatDay = (index: number, value: number) => value - (pace.points[index - 1]?.value ?? 0);
-
-  const step = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const current = cursor ?? lastIndex;
-
-    const next =
-      event.key === "ArrowLeft"
-        ? Math.max(current - 1, 0)
-        : event.key === "ArrowRight"
-          ? Math.min(current + 1, lastIndex)
-          : event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? lastIndex
-              : undefined;
-
-    if (next === undefined) return;
-    event.preventDefault();
-    setCursor(next);
-  };
 
   const move = (event: PointerEvent<HTMLDivElement>): void => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -170,24 +149,15 @@ export function SpendCard({
           </span>
         )}
       </div>
-      <p {...props(styles.amount)}>
-        {usage.measure === "cost"
-          ? formatUsd(usage.amount)
-          : `${formatTokens(usage.amount)} tokens`}
-      </p>
+      <p {...props(styles.amount)}>{format(usage.amount)}</p>
       {pace.forecast !== undefined && (
         <p {...props(text.sm, styles.pace)}>
           On pace for {short(pace.forecast.value)} by {dayLabel(pace.forecast.day)}
         </p>
       )}
       <div
-        role="group"
-        aria-roledescription="chart"
+        {...chartProps}
         aria-label={`Running total over ${rangeLabel}. Use the arrow keys to read each day.`}
-        tabIndex={0}
-        onKeyDown={step}
-        onFocus={() => setCursor((current) => current ?? lastIndex)}
-        onBlur={() => setCursor(undefined)}
         onPointerMove={move}
         onPointerLeave={() => setCursor(undefined)}
         {...props(styles.plot, focusRing)}

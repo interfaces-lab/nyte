@@ -1,8 +1,6 @@
 import { followTrace, traced } from "@nyte-ai/sdk";
-import type { Chat, ClientConnection } from "@nyte-ai/sdk/client";
+import type { ClientConnection } from "@nyte-ai/sdk/client";
 import type {
-  CommandInfo,
-  ConfigurationPatch,
   Connection,
   Delivery,
   ReceiptId,
@@ -11,9 +9,7 @@ import type {
   Session,
   SessionId,
   UserContent,
-  WorkspaceId,
 } from "@nyte-ai/sdk";
-import type { ProjectId } from "@nyte-ai/schema";
 import type { ImageContent } from "@nyte-ai/schema/model";
 import type { UserMessage } from "@nyte-ai/plugin/client/presentation";
 import { admitDraft } from "../../canvas/client-plugins.tsx";
@@ -26,7 +22,6 @@ import {
 } from "../../data/plugins.ts";
 import { filesFor } from "../../data/files.ts";
 import { selectedWorkspaceId, trustWorkspace } from "../../data/workspaces.ts";
-import { connected } from "../../data/connection.ts";
 import { chatStore } from "../../data/chat-store.ts";
 import type { ComposerSubmission } from "../../panes/composer-document.ts";
 import { messageFiles } from "../transcript/message-content.tsx";
@@ -39,20 +34,19 @@ import type { EditSaved } from "./composer-session.ts";
 import { planEdit } from "./composer-plan.ts";
 import type {
   ComposerContent,
-  ComposerSendPlan,
   DraftCommands,
+  MessagePlan,
   SubmissionPlan,
 } from "./composer-plan.ts";
 
-type ChatSend = Awaited<ReturnType<Chat["send"]>>;
-
 export async function uploadComposerContent(content: ComposerContent): Promise<UserContent> {
   const [only, ...rest] = content.parts;
-  const attached = content.images.length > 0 || content.files.length > 0;
 
-  if (!attached && only === undefined) return "";
+  if (content.images.length === 0 && content.files.length === 0) {
+    if (only === undefined) return "";
 
-  if (!attached && only?.kind === "text" && rest.length === 0) return only.text;
+    if (only.kind === "text" && rest.length === 0) return only.text;
+  }
 
   if (content.images.length === 0) return [...content.parts, ...content.files];
   const files = await filesFor(selectedWorkspaceId());
@@ -74,54 +68,27 @@ export async function uploadComposerContent(content: ComposerContent): Promise<U
   return [...content.parts, ...content.files, ...uploaded];
 }
 
-async function journalComposerMessage(
-  chat: Chat,
-  session: SessionId,
-  plan: Extract<ComposerSendPlan, { kind: "message" }>,
-  id: ReceiptId,
-): Promise<ChatSend> {
-  followTrace(session, id);
-
-  return traced("composer.submit", id, { session }, async () => {
-    const draft = await admittedDraft(session, plan);
-
-    return chat.send(draft.content, { id, delivery: draft.delivery });
-  });
-}
-
-async function admittedDraft(
-  session: SessionId,
-  plan: Extract<ComposerSendPlan, { kind: "message" }>,
-) {
+async function admittedDraft(plan: MessagePlan, session: SessionId | null) {
   const content = await uploadComposerContent(plan.content);
 
   return admitDraft({ content, delivery: plan.delivery, session });
 }
 
-interface ComposerChat {
-  readonly id: SessionId;
-  readonly workspace?: WorkspaceId;
-  readonly project?: ProjectId;
-  readonly name?: string;
-  readonly configuration?: ConfigurationPatch;
-}
-
 export async function startComposerChat(
   connection: Connection,
-  chat: ComposerChat,
-  plan: Extract<ComposerSendPlan, { kind: "message" }>,
+  chat: Omit<Parameters<Connection["sessions"]["start"]>[0], "content"> & {
+    readonly id: SessionId;
+  },
+  plan: MessagePlan,
 ): Promise<void> {
   followTrace(chat.id, chat.id);
 
   await traced("composer.submit", chat.id, { session: chat.id }, async () => {
-    const content = await uploadComposerContent(plan.content);
-    const draft = await admitDraft({ content, delivery: plan.delivery, session: null });
+    const draft = await admittedDraft(plan, null);
 
     await connection.sessions.start({ ...chat, content: draft.content });
   });
 }
-
-const NO_COMMANDS: readonly CommandInfo[] = [];
 
 type Delivered = Extract<SendEnd, { readonly kind: "sent" | "refused" }>;
 
@@ -135,17 +102,17 @@ interface ComposerEdit {
 }
 
 export async function draftCommands(sessionId: SessionId, text: string): Promise<DraftCommands> {
-  if (!/^\/\S/.test(text.trim())) return { kind: "loaded", commands: NO_COMMANDS };
-  const store = chatStore(sessionId);
-  const shown = store.value;
+  if (!/^\/\S/.test(text.trim())) return { kind: "loaded", commands: [] };
 
-  return (shown === undefined ? store.until(() => true) : Promise.resolve(shown)).then(
-    (view): DraftCommands => ({
-      kind: "loaded",
-      commands: [...view.catalog.commands, ...CLIENT_COMMANDS],
-    }),
-    (cause: unknown): DraftCommands => ({ kind: "failed", reason: errorMessage(cause) }),
-  );
+  return chatStore(sessionId)
+    .until(() => true)
+    .then(
+      (view): DraftCommands => ({
+        kind: "loaded",
+        commands: [...view.catalog.commands, ...CLIENT_COMMANDS],
+      }),
+      (cause: unknown): DraftCommands => ({ kind: "failed", reason: errorMessage(cause) }),
+    );
 }
 
 export async function deliver(
@@ -163,16 +130,26 @@ export async function deliver(
   }
 
   try {
-    const sending = await journalComposerMessage(connection.chat(session), session, plan, receipt);
+    followTrace(session, receipt);
 
-    return { journaled: true, ended: sending.delivered.then(sendEnd, refusedSend) };
+    const sending = await traced("composer.submit", receipt, { session }, async () => {
+      const draft = await admittedDraft(plan, session);
+
+      return connection
+        .chat(session)
+        .send(draft.content, { id: receipt, delivery: draft.delivery });
+    });
+
+    const ended = sending.delivered.then(
+      (delivered): SendEnd =>
+        delivered.kind === "sent" ? { kind: "sent", note: undefined } : delivered,
+      refusedSend,
+    );
+
+    return { journaled: true, ended };
   } catch (cause: unknown) {
     return { journaled: false, ended: Promise.resolve(refusedSend(cause)) };
   }
-}
-
-function sendEnd(delivered: Awaited<ChatSend["delivered"]>): SendEnd {
-  return delivered.kind === "sent" ? { kind: "sent", note: undefined } : delivered;
 }
 
 function refusedSend(cause: unknown): SendEnd {
@@ -191,11 +168,7 @@ export async function deliverEdit(input: ComposerEdit): Promise<EditSaved> {
   if (plan.kind !== "message") return plan;
 
   try {
-    const draft = await admitDraft({
-      content: await uploadComposerContent(plan.content),
-      delivery: plan.delivery,
-      session: input.sessionId,
-    });
+    const draft = await admittedDraft(plan, input.sessionId);
 
     return await input.revise(draft.content, { delivery: draft.delivery });
   } catch (cause: unknown) {
@@ -223,23 +196,20 @@ export async function compactSession(session: Session, instructions: string): Pr
   }
 }
 
-async function openSideChatFrom(parent: SessionId, question: string): Promise<Delivered> {
-  const info = await (await connected()).session(parent).info();
-
-  if (info.side === true) return { kind: "refused", message: "Side chats can't start side chats." };
-
-  void askOnTheSide(parent, question);
-
-  return { kind: "sent", note: undefined };
-}
-
 async function runCommand(
   session: Session,
   { name, argument }: ParsedPluginCommand,
 ): Promise<Delivered> {
   if (name === COMPACT_COMMAND.name) return compactSession(session, argument);
 
-  if (name === SIDECHAT_COMMAND.name) return openSideChatFrom(session.id, argument);
+  if (name === SIDECHAT_COMMAND.name) {
+    if ((await session.info()).side === true) {
+      return { kind: "refused", message: "Side chats can't start side chats." };
+    }
+    void askOnTheSide(session.id, argument);
+
+    return { kind: "sent", note: undefined };
+  }
 
   if (name === TRUST_COMMAND.name) {
     await trustWorkspace((await session.info()).workspace);

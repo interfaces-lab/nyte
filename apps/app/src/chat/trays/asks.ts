@@ -1,5 +1,8 @@
 import type { ActOutcome, PartView, SessionId, SessionView } from "@nyte-ai/sdk";
+import { useWaitingDescendants } from "../../chats/index.ts";
 import type { WaitingChat } from "../../chats/index.ts";
+import { chatStore } from "../../data/chat-store.ts";
+import { useWatchSelect } from "../../data/watch-store.ts";
 
 export interface Ask<T> {
   readonly sessionId: SessionId;
@@ -26,6 +29,15 @@ export function openAsks<T>(
       })),
     ),
   ];
+}
+
+export function useOpenAsks<T>(
+  open: (view: Pick<SessionView, "parts"> | undefined) => readonly T[],
+  sessionId: SessionId,
+): readonly Ask<T>[] {
+  const parts = useWatchSelect(chatStore(sessionId), (state) => state.value?.parts);
+
+  return openAsks(open, { sessionId, parts }, useWaitingDescendants(sessionId));
 }
 
 const ASK_WORDS = {

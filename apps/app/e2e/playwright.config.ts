@@ -5,8 +5,6 @@ import { E2E_ORIGIN } from "./server/address.ts";
 
 const CI = process.env.CI !== undefined && process.env.CI !== "";
 
-const TIMED = /scenario-[du]\.spec\.ts$/u;
-
 export default defineConfig({
   testDir: resolve(import.meta.dirname, "web"),
   outputDir: resolve(import.meta.dirname, "test-results"),
@@ -15,17 +13,5 @@ export default defineConfig({
   maxFailures: CI ? 8 : 0,
   reporter: [["list"], ["html", { outputFolder: "playwright-report", open: "never" }]],
   use: { baseURL: E2E_ORIGIN, trace: "on-first-retry", screenshot: "only-on-failure" },
-  projects: [
-    { name: "web", testIgnore: TIMED },
-    { name: "timed", testMatch: TIMED, dependencies: ["web"], workers: 1 },
-  ],
-  webServer: {
-    command: "node e2e/server/start.ts",
-    cwd: resolve(import.meta.dirname, ".."),
-    url: `${E2E_ORIGIN}/`,
-    reuseExistingServer: !CI,
-    gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
-    stdout: "pipe",
-    stderr: "pipe",
-  },
+  projects: [{ name: "web" }],
 });

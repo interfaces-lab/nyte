@@ -49,16 +49,14 @@ function SessionDropPreview(): ReactElement | null {
 export function SessionScreen(): ReactElement {
   const [floatingMount, setFloatingMount] = useState<HTMLDivElement | null>(null);
   const folder = useWorkbenchFolder(useHostState().data.workspace);
-  const workbench = useWorkbenchView(folder?.path);
-  const viewKey = workbench.key;
-  const view = workbench.view;
+  const { key: viewKey, view, scope } = useWorkbenchView(folder?.path);
   const maximized = view.expanded && view.layout.kind === "maximized";
   const chatPanel = appShape().panel === "chat";
 
   const covered = useChatWindow((snapshot) => snapshot.covered);
   const store = usePaneLayoutStore();
   const noDesigns = useNoDesigns(folder);
-  const shown = activeWorkbenchTab(view, workbench.scope, clientCapabilities(nyte.host))?.kind;
+  const shown = activeWorkbenchTab(view, scope, clientCapabilities(nyte.host))?.kind;
 
   const paneFloatingMount =
     covered && shown !== "browser" && shown !== "side" && !(shown === "design" && noDesigns)

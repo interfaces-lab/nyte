@@ -6,26 +6,21 @@ import {
   errorNotice,
   handedOff,
   leftDraft,
-  movedDraft,
   foldEdit,
   lostEdit,
   omissionShown,
   openedEdit,
+  restorable,
   restoredDraft,
   shownDraft,
+  textView,
   typedDraft,
   updateShown,
 } from "../../panes/composer-draft.ts";
 import type { ComposerNotice, SessionDraft } from "../../panes/composer-draft.ts";
 import { NO_INTAKE, nextIntake } from "./composer-files.ts";
 import type { Intake, IntakeEvent } from "./composer-files.ts";
-import { recallStep } from "./composer-history.ts";
 import type { PromptHistory, RecallDirection } from "./composer-history.ts";
-
-export type PendingRowAction =
-  | { readonly kind: "cancelling" }
-  | { readonly kind: "sending" }
-  | { readonly kind: "failed"; readonly message: string };
 
 export type EditSaved =
   | { readonly kind: "empty" }
@@ -52,7 +47,6 @@ export interface ComposerSession {
   readonly recall: RecallWalk | null;
   readonly reading: number | null;
   readonly intake: Intake;
-  readonly rows: ReadonlyMap<string, PendingRowAction>;
   readonly token: number;
 }
 
@@ -62,15 +56,12 @@ export const EDIT_ENDED_NOTICES = {
   lapsed: "Couldn't keep the message on hold.",
 } satisfies Record<Awaited<HeldMessage["lost"]>["kind"], string>;
 
-export const FILES_WHILE_SAVING = "Finish editing the message, then attach the image again.";
-
 export const CLOSED_SESSION: ComposerSession = {
   open: false,
   hold: null,
   recall: null,
   reading: null,
   intake: NO_INTAKE,
-  rows: new Map(),
   token: 0,
 };
 
@@ -104,12 +95,6 @@ export type ComposerSessionEvent =
       readonly attachments: readonly ComposerImageAttachment[];
       readonly receipt: ReceiptId;
     }
-  | {
-      readonly kind: "row";
-      readonly id: string;
-      readonly action: PendingRowAction | null;
-      readonly pending: readonly string[];
-    }
   | { readonly kind: "intake"; readonly event: IntakeEvent }
   | { readonly kind: "attached"; readonly attachments: readonly ComposerImageAttachment[] }
   | { readonly kind: "detached"; readonly id: string }
@@ -117,7 +102,6 @@ export type ComposerSessionEvent =
   | { readonly kind: "restored" }
   | { readonly kind: "handed-off"; readonly receipt: ReceiptId }
   | { readonly kind: "moved" }
-  | { readonly kind: "submit" }
   | { readonly kind: "files" };
 
 export type ComposerSessionEffect =
@@ -173,22 +157,18 @@ function transition(
         ? step({ ...state, open: true }, draft)
         : askHold({ ...state, open: true }, draft, draft.edit.message.id);
     case "closed":
-      return saving(state)
-        ? step({ ...state, open: false, reading: null }, omissionShown(foldEdit(draft, "kept")))
-        : step(
-            { ...state, open: false, hold: null, reading: null },
-            omissionShown(foldEdit(draft, "folded")),
-            releasing(state.hold),
-          );
+      return step(
+        { ...state, open: false, reading: null },
+        omissionShown(foldEdit(draft, saving(state) ? "kept" : "folded")),
+      );
     case "draft-changed":
       return step(state, draft);
     case "edit":
       return beginEdit(state, draft, event.message, event.asking);
     case "edit-cancelled":
       return step(
-        { ...state, hold: null, intake: nextIntake(state.intake, { kind: "cleared" }) },
+        { ...state, intake: nextIntake(state.intake, { kind: "cleared" }) },
         { ...draft, edit: null },
-        releasing(state.hold),
       );
     case "hold-answered":
       return holdAnswered(state, draft, event.token, event.answer);
@@ -217,12 +197,7 @@ function transition(
           intake: nextIntake(state.intake, { kind: "cleared" }),
         },
         leftDraft(draft, event.document, event.attachments, event.receipt),
-        draft.notice?.restore === null ? null : draft.notice,
-      );
-    case "row":
-      return step(
-        { ...state, rows: nextRows(state.rows, event.id, event.action, event.pending) },
-        draft,
+        restorable(draft),
       );
     case "intake":
       return step({ ...state, intake: nextIntake(state.intake, event.event) }, draft);
@@ -251,10 +226,8 @@ function transition(
     case "moved":
       return step(
         { ...state, recall: null, intake: nextIntake(state.intake, { kind: "cleared" }) },
-        movedDraft(draft),
+        { ...draft, composer: textView("") },
       );
-    case "submit":
-      return step(state, draft, [], state.intake.reads === 0);
     case "files":
       return step(state, draft, [], !saving(state));
     default: {
@@ -266,9 +239,7 @@ function transition(
 }
 
 export function editBlock(draft: SessionDraft, asking: boolean): "asking" | "editing" | null {
-  if (asking) return "asking";
-
-  return draft.edit === null ? null : "editing";
+  return asking ? "asking" : draft.edit === null ? null : "editing";
 }
 
 export function saving(state: ComposerSession): boolean {
@@ -303,19 +274,14 @@ function releaseLeftHold(next: SessionStep): SessionStep {
   return {
     ...next,
     state: { ...next.state, hold: null },
-    effects: [...next.effects, ...releasing(hold)],
+    effects: [...next.effects, { kind: "release", token: hold.token }],
   };
-}
-
-function releasing(hold: EditHold | null): readonly ComposerSessionEffect[] {
-  return hold === null ? [] : [{ kind: "release", token: hold.token }];
 }
 
 function askHold(state: ComposerSession, draft: SessionDraft, message: MessageId): SessionStep {
   const token = state.token + 1;
 
   return step({ ...state, token, hold: { message, token, phase: "asking" } }, draft, [
-    ...releasing(state.hold),
     { kind: "hold", message, token },
   ]);
 }
@@ -345,16 +311,15 @@ function holdAnswered(
   token: number,
   answer: HoldAnswer,
 ): SessionStep {
-  const hold = state.hold;
-  const current = hold?.token === token ? hold : null;
+  const current = state.hold?.token === token ? state.hold : null;
 
-  if (answer.kind === "held") {
-    if (current === null) return step(state, draft, [{ kind: "release", token }]);
-
-    return step({ ...state, hold: { ...current, phase: "held" } }, draft);
+  if (current === null) {
+    return step(state, draft, answer.kind === "held" ? [{ kind: "release", token }] : []);
   }
 
-  return current === null ? step(state, draft) : leaveEdit(state, draft, answer.notice);
+  return answer.kind === "held"
+    ? step({ ...state, hold: { ...current, phase: "held" } }, draft)
+    : leaveEdit(state, draft, answer.notice);
 }
 
 function leaveEdit(
@@ -418,13 +383,11 @@ function saved(
     case "refused": {
       if (!state.open) return step({ ...state, hold: null }, foldEdit(draft, "folded"));
       const again = askHold({ ...state, hold: null }, draft, hold.message);
+      const effects = [...again.effects, ...focus];
 
       return outcome.kind === "empty"
-        ? { ...again, effects: [...again.effects, ...focus] }
-        : noticed(again.state, again.draft, errorNotice(outcome.message), [
-            ...again.effects,
-            ...focus,
-          ]);
+        ? { ...again, effects }
+        : noticed(again.state, again.draft, errorNotice(outcome.message), effects);
     }
 
     case "revised":
@@ -474,7 +437,16 @@ function walk(
 ): SessionStep {
   const walking = state.recall;
   const from = walking?.position;
-  const position = recallStep(history.prompts.length, from, direction);
+  const count = history.prompts.length;
+
+  const position =
+    direction === "newer"
+      ? from === undefined || from === 0
+        ? undefined
+        : from - 1
+      : count === 0
+        ? undefined
+        : Math.min(from === undefined ? 0 : from + 1, count - 1);
   const settled = { ...state, reading: null };
 
   if (position === from) return step(settled, draft, [], false);
@@ -483,12 +455,11 @@ function walk(
   const edits = new Map(walking?.edits);
 
   if (from !== undefined && shown.draft !== history.prompts[from]) edits.set(from, shown);
-  const prompt = position === undefined ? undefined : history.prompts[position];
 
   const view =
     position === undefined
       ? saved
-      : (edits.get(position) ?? (prompt === undefined ? saved : at(prompt)));
+      : (edits.get(position) ?? textView(history.prompts[position] ?? ""));
 
   return step(
     { ...settled, recall: position === undefined ? null : { position, saved, history, edits } },
@@ -499,21 +470,4 @@ function walk(
       selectionEnd: view.selectionEnd,
     })),
   );
-}
-
-function at(text: string): ComposerViewState {
-  return { draft: text, attachments: [], selectionStart: text.length, selectionEnd: text.length };
-}
-
-function nextRows(
-  rows: ReadonlyMap<string, PendingRowAction>,
-  id: string,
-  action: PendingRowAction | null,
-  pending: readonly string[],
-): ReadonlyMap<string, PendingRowAction> {
-  const next = new Map([...rows].filter(([shown]) => pending.includes(shown) && shown !== id));
-
-  if (action !== null) next.set(id, action);
-
-  return next;
 }

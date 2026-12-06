@@ -1,4 +1,3 @@
-import { normalizeContext } from "@nyte-ai/schema/model";
 import { Type } from "typebox";
 import { describe, expect, test } from "vitest";
 import type { Message, Tool, TranscriptContext } from "../src/types.ts";
@@ -10,6 +9,7 @@ import {
   getToolStateChanges,
   hasNonAdditiveToolChanges,
   hasToolRedefinitions,
+  normalizeContext,
 } from "../src/utils/transcript.ts";
 
 function tool(name: string, description = `${name} tool`): Tool {

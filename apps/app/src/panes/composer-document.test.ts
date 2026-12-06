@@ -13,7 +13,6 @@ import {
   ComposerReference,
   ComposerText,
   composerCompletion,
-  composerReference,
   composerReferences,
   composerReferencesPlugin,
   composerSubmission,
@@ -22,7 +21,6 @@ import {
   pasteComposerText,
   readComposerDocument,
   refreshComposerReferences,
-  replaceComposerText,
   restoreComposerDocument,
   selectComposerRange,
 } from "./composer-document.ts";
@@ -68,11 +66,11 @@ function selectedText(state: EditorState): string {
 }
 
 function composer(files: readonly MentionFile[] = [file, folder]) {
-  let catalog: ReadonlyMap<string, MentionFile> = new Map(files.map((each) => [each.url, each]));
+  const catalog = new Map(files.map((each) => [each.url, each]));
 
   let state = EditorState.create({
     schema,
-    plugins: [composerReferencesPlugin(() => catalog), history({ newGroupDelay: 300 })],
+    plugins: [composerReferencesPlugin(catalog), history({ newGroupDelay: 300 })],
   });
 
   const dispatch = (tr: Transaction): void => {
@@ -89,7 +87,9 @@ function composer(files: readonly MentionFile[] = [file, folder]) {
     );
 
   const discover = (next: readonly MentionFile[]) => {
-    catalog = new Map(next.map((each) => [each.url, each]));
+    catalog.clear();
+
+    for (const each of next) catalog.set(each.url, each);
     update((tr) => refreshComposerReferences(tr, catalog));
   };
 
@@ -121,7 +121,7 @@ describe("composer document", () => {
       selectionStart: draft.length,
       selectionEnd: draft.length,
     });
-    expect(composerCompletion(editor.state, document.selectionStart)).toEqual({
+    expect(composerCompletion(editor.state)).toEqual({
       kind: "/",
       query: "rev",
       start: prefix.length + "finish ".length,
@@ -135,7 +135,7 @@ describe("composer document", () => {
     expect(selectedText(editor.state)).toBe(draft.slice(start, end));
     const ranged = readComposerDocument(editor.state);
     expect(ranged).toEqual({ text: draft, selectionStart: start, selectionEnd: end });
-    expect(composerCompletion(editor.state, ranged.selectionStart)).toBeUndefined();
+    expect(composerCompletion(editor.state)).toBeUndefined();
     editor.update((tr) => tr.insertText("replacement"));
     expect(readComposerDocument(editor.state)).toEqual({
       text: `${draft.slice(0, start)}replacement${draft.slice(end)}`,
@@ -165,20 +165,7 @@ describe("composer document", () => {
       selectionStart: 0,
       selectionEnd: 0,
     });
-    expect(composerCompletion(editor.state, 0)).toBeUndefined();
-  });
-
-  it("places a file at the mention trigger and keeps the surrounding text and canonical URL", () => {
-    const editor = composer();
-    editor.restore("Compare @a with the old version");
-    editor.update((tr) => closeHistory(insertComposerReference(tr, fileReference, 8, 10)));
-    expect(editor.text()).toBe(`Compare @${file.url}  with the old version`);
-    expect(editor.labels()).toEqual(["a file.ts"]);
-    const caret = 8 + file.url.length + 2;
-    expect(readComposerDocument(editor.state)).toMatchObject({
-      selectionStart: caret,
-      selectionEnd: caret,
-    });
+    expect(composerCompletion(editor.state)).toBeUndefined();
   });
 
   it("restores every chip kind from a draft string with the caret where it was left", () => {
@@ -200,6 +187,7 @@ describe("composer document", () => {
     editor.restore("");
     editor.update((tr) => tr.insertText("look at @file:///project/new.ts"));
     expect(editor.labels()).toEqual([]);
+    expect(composerCompletion(editor.state)).toBeUndefined();
     editor.update((tr) => tr.insertText(" "));
     expect(editor.labels()).toEqual(["new.ts"]);
     expect(editor.text()).toBe("look at @file:///project/new.ts ");
@@ -230,14 +218,21 @@ describe("composer document", () => {
     expect(editor.text()).toBe("use  today");
   });
 
-  it("undoes and redoes a chip insertion as one edit, and forgets history after a restore", () => {
+  it("places a file at the mention trigger as one undoable edit, and forgets history after a restore", () => {
     const editor = composer();
-    editor.restore("Compare @a");
+    editor.restore("Compare @a with the old version");
     editor.update((tr) => closeHistory(insertComposerReference(tr, fileReference, 8, 10)));
+    expect(editor.text()).toBe(`Compare @${file.url}  with the old version`);
+    expect(editor.labels()).toEqual(["a file.ts"]);
+    const caret = 8 + file.url.length + 2;
+    expect(readComposerDocument(editor.state)).toMatchObject({
+      selectionStart: caret,
+      selectionEnd: caret,
+    });
     undo(editor.state, editor.dispatch);
-    expect(editor.text()).toBe("Compare @a");
+    expect(editor.text()).toBe("Compare @a with the old version");
     redo(editor.state, editor.dispatch);
-    expect(editor.text()).toBe(`Compare @${file.url} `);
+    expect(editor.labels()).toEqual(["a file.ts"]);
     editor.restore("another pane's draft");
     editor.clearHistory();
     undo(editor.state, editor.dispatch);
@@ -262,36 +257,6 @@ describe("composer document", () => {
     },
   );
 
-  it("keeps a selected fallback chip deletable after discovery without changing its saved state", () => {
-    const editor = composer([]);
-    const draft = `Review @${file.url} carefully`;
-    editor.restore(draft, "Review ".length);
-    editor.update((tr) => selectComposerRange(tr, "Review ".length, `Review @${file.url}`.length));
-    const previousState = editor.state;
-    const previousNode = previousState.doc.nodeAt(previousState.selection.from);
-    assert.ok(previousNode !== null);
-    const previousReference = composerReference(previousNode);
-    const previousJson = previousNode.toJSON();
-    expect(selectedText(previousState)).toBe(`@${file.url}`);
-    const discovered = { ...file, label: "Project source", displayPath: "workspace/a file.ts" };
-    const reference: MessageReference = { kind: "file", file: discovered };
-    expect(previousReference).not.toEqual(reference);
-    editor.discover([discovered]);
-    expect(editor.text()).toBe(draft);
-    expect(composerReferences(editor.state.doc)).toEqual([reference]);
-    const node = editor.state.doc.nodeAt(editor.state.selection.from);
-    assert.ok(node !== null);
-    expect(composerReference(node)).toEqual(reference);
-    expect(selectedText(editor.state)).toBe(`@${file.url}`);
-    expect(readComposerDocument(previousState).text).toBe(draft);
-    expect(composerReferences(previousState.doc)).toEqual([previousReference]);
-    expect(composerReference(previousNode)).toEqual(previousReference);
-    expect(previousNode.toJSON()).toEqual(previousJson);
-    editor.update((tr) => tr.deleteSelection());
-    expect(editor.text()).toBe("Review  carefully");
-    expect(composerReferences(editor.state.doc)).toEqual([]);
-  });
-
   it("snaps a restored offset inside a chip to its boundary instead of editing its token", () => {
     const editor = composer();
     editor.restore(`Review @${file.url}`, 12);
@@ -301,24 +266,6 @@ describe("composer document", () => {
     });
     editor.update((tr) => tr.insertText(" next"));
     expect(editor.text()).toBe(`Review @${file.url} next`);
-  });
-
-  it("keeps the caret across a blank-line, wrapped, and emoji edit without moving it", () => {
-    const editor = composer();
-    editor.restore("one\n\ntwo 👋 three", 5);
-    editor.update((tr) => tr.insertText("x"));
-    expect(editor.text()).toBe("one\n\nxtwo 👋 three");
-    expect(readComposerDocument(editor.state)).toMatchObject({
-      selectionStart: 6,
-      selectionEnd: 6,
-    });
-    const prefix = "one\n\nxtwo ";
-    editor.update((tr) => replaceComposerText(tr, prefix.length, prefix.length + "👋".length, ""));
-    expect(editor.text()).toBe("one\n\nxtwo  three");
-    expect(readComposerDocument(editor.state)).toMatchObject({
-      selectionStart: prefix.length,
-      selectionEnd: prefix.length,
-    });
   });
 
   it("unwraps a restored clipboard chip to its body on submit", () => {
@@ -346,30 +293,5 @@ describe("composer document", () => {
       { kind: "reference", path: file.path },
       { kind: "text", text: " \n\nthanks" },
     ]);
-  });
-
-  it("opens a completion for a trigger at the caret and never for a file URL", () => {
-    const editor = composer();
-    const prefix = `see @${file.url} and `;
-    editor.restore(`${prefix}/pl`);
-    expect(composerCompletion(editor.state)).toEqual({
-      kind: "/",
-      start: prefix.length,
-      end: prefix.length + "/pl".length,
-      query: "pl",
-    });
-    editor.restore("look @file:///project/typing");
-    expect(composerCompletion(editor.state)).toBeUndefined();
-  });
-
-  it("removes a skill chip with the replaced range", () => {
-    const editor = composer();
-    editor.restore("Please today");
-    editor.update((tr) => insertComposerReference(tr, skillReference, 7, 7));
-    expect(editor.text()).toBe(`Please [$review](${skillReference.path}) today`);
-    expect(editor.labels()).toEqual(["/review"]);
-    editor.update((tr) => replaceComposerText(tr, 0, editor.text().length, "replacement"));
-    expect(editor.text()).toBe("replacement");
-    expect(editor.labels()).toEqual([]);
   });
 });

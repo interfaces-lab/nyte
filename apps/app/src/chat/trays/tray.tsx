@@ -2,144 +2,82 @@ import { create, props } from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import type { ReactElement, ReactNode, Ref, RefObject } from "react";
-import { Icon } from "@nyte-ai/ui/icon";
-import type { IconName } from "@nyte-ai/ui/icon";
-import { Button } from "@nyte-ai/ui/button";
-import { glyph, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { groupMark, taskEnded, taskLabel } from "@nyte-ai/plugin/client/presentation";
-import type { Task } from "../../chats/index.ts";
-import { tray } from "../../theme/schema.stylex.ts";
-import { trayStyles } from "../../theme/tray.stylex.ts";
-import { TaskGlyph } from "./task-list.tsx";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import type { ComponentProps, ReactElement, ReactNode, Ref, RefObject } from "react";
+import { Row } from "@nyte-ai/ui/row";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { intent } from "@nyte-ai/ui/surface-theme";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { tray } from "../../theme/schema.stylex.ts";
 
-const TRAY_TRANSITION = { duration: 0.15, ease: [0.16, 1, 0.3, 1] } as const;
-
-export const trayParts = create({
-  root: { display: "contents" },
-  placed: { order: -1 },
-  presence: { display: "contents" },
-  pillCount: { fontVariantNumeric: "tabular-nums" },
-  pillMark: {
-    display: "grid",
-    placeItems: "center",
-    flexShrink: 0,
-    width: glyph.md,
-    height: glyph.md,
-    marginInlineStart: `calc(-1 * ${space.s0_5})`,
+const styles = create({
+  surface: {
+    boxSizing: "border-box",
+    position: "relative",
+    order: -1,
+    display: "flex",
+    flexDirection: "column",
+    width: "100%",
+    minWidth: 0,
+    overflow: "clip",
+    borderRadius: tray.radius,
+    backgroundColor: role.bgElevated,
+    boxShadow: shadow.shadowMdOutline,
+    color: role.contentSecondary,
+    fontSize: type.fontBase,
+    lineHeight: type.leadingBase,
   },
-  notice: {
+  available: (height: number) => ({ maxHeight: height }),
+  presence: { display: "contents" },
+  header: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s3,
+    minHeight: tray.headerHeight,
     paddingBlock: space.s2,
     paddingInline: tray.paddingInline,
-    color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
+    flexShrink: 0,
   },
-  error: { color: role.contentSecondary },
+  title: { flex: 1, minWidth: 0 },
+  scroll: {
+    flexShrink: 1,
+    minWidth: 0,
+    minHeight: 0,
+    maxHeight: 260,
+    overflowY: "auto",
+    overscrollBehavior: "contain",
+  },
+  list: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    gap: space.px,
+    minWidth: 0,
+    padding: tray.rowInset,
+  },
+  row: {
+    minHeight: tray.rowHeight,
+    "--_row-padding-inline": `calc(${tray.paddingInline} - ${tray.rowInset})`,
+  },
+  rowActions: { marginInlineEnd: `calc(${space.s0_5} + ${tray.rowInset} - ${tray.paddingInline})` },
+  card: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.s2,
+    minHeight: 0,
+    paddingBlock: space.s3,
+    paddingInline: tray.paddingInline,
+  },
+  actions: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.s2 },
+  end: { marginInlineStart: "auto" },
+  status: {
+    margin: 0,
+    color: role.contentSecondary,
+    textWrap: "pretty",
+    overflowWrap: "anywhere",
+  },
 });
-
-export function useTrayRoot(viewport: HTMLElement | null) {
-  const [root, setRoot] = useState<HTMLDivElement | null>(null);
-  const [availableHeight, setAvailableHeight] = useState(260);
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- measures the tray against the viewport before paint
-  useLayoutEffect(() => {
-    const row = root?.parentElement;
-
-    if (row === null || row === undefined || viewport === null) return undefined;
-
-    const measure = (): void => {
-      setAvailableHeight(
-        Math.max(0, row.getBoundingClientRect().bottom - viewport.getBoundingClientRect().top - 44),
-      );
-    };
-
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(row);
-    observer.observe(viewport);
-
-    return () => observer.disconnect();
-  }, [root, viewport]);
-
-  return { root, ref: setRoot, availableHeight };
-}
-
-export function pillCounts(tasks: readonly Task[]): string {
-  const going = tasks.filter((task) => !taskEnded(task.state)).length;
-  const failed = tasks.filter((task) => task.state === "failed").length;
-  const done = tasks.length - going - failed;
-
-  return [
-    `${String(going)} active`,
-    ...(done === 0 ? [] : [`${String(done)} ${taskLabel("done").toLowerCase()}`]),
-    ...(failed === 0 ? [] : [`${String(failed)} ${taskLabel("failed").toLowerCase()}`]),
-  ].join(", ");
-}
-
-export function TrayPill({
-  icon,
-  title,
-  description,
-  tasks,
-  expanded,
-  controls,
-  ref,
-  onClick,
-}: {
-  readonly icon: IconName;
-  readonly title: string;
-  readonly description: string;
-  readonly tasks: readonly Task[];
-  readonly expanded: boolean;
-  readonly controls?: string;
-  readonly ref?: Ref<HTMLButtonElement>;
-  readonly onClick: () => void;
-}): ReactElement {
-  const state = groupMark(tasks.map((task) => task.state));
-
-  return (
-    <Button
-      ref={ref}
-      variant="outline"
-      pill
-      size="sm"
-      title={title}
-      aria-description={description}
-      aria-controls={controls}
-      aria-expanded={expanded}
-      onClick={onClick}
-    >
-      <Icon name={icon} size="sm" label={title} />
-      <span {...props(trayParts.pillCount)}>{String(tasks.length)}</span>
-      {state !== "done" && (
-        <span {...props(trayParts.pillMark)}>
-          <TaskGlyph state={state} job={tasks.some((task) => task.kind === "job")} />
-        </span>
-      )}
-    </Button>
-  );
-}
-
-export function TrayIconAction({
-  icon,
-  label,
-  loading = false,
-  onClick,
-}: {
-  readonly icon: IconName;
-  readonly label: string;
-  readonly loading?: boolean;
-  readonly onClick: () => void;
-}): ReactElement {
-  return (
-    <Button iconOnly aria-label={label} loading={loading} onClick={onClick}>
-      <Icon name={icon} />
-    </Button>
-  );
-}
 
 function FocusSection({ within }: { readonly within: RefObject<HTMLDivElement | null> }): null {
   const focused = useRef(false);
@@ -173,38 +111,68 @@ function TrayContent({
   useLayoutEffect(() => reappear(), []);
 
   return (
-    <div ref={ref} inert={!isPresent} {...props(trayParts.presence)}>
+    <div ref={ref} inert={!isPresent} {...props(styles.presence)}>
       {focusKey !== undefined && <FocusSection key={focusKey} within={ref} />}
       {children}
     </div>
   );
 }
 
+/**
+ * The animated surface above the composer. With a `viewport`, the tray never grows past the
+ * viewport's top; its list or card shrinks and scrolls instead.
+ */
 export function Tray({
   open,
   id,
   label,
   focusKey,
+  viewport,
   onClose,
   xstyle,
   children,
 }: {
   readonly open: boolean;
   readonly id?: string;
-  readonly label: string;
+  readonly label?: string;
   readonly focusKey?: string;
+  readonly viewport?: HTMLElement | null;
   readonly onClose?: () => void;
   readonly xstyle?: StyleXStyles;
   readonly children: ReactNode;
 }): ReactElement {
   const reducedMotion = useReducedMotion();
   const [generation, setGeneration] = useState(0);
+  const [section, setSection] = useState<HTMLElement | null>(null);
+  const [available, setAvailable] = useState<number | null>(null);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- measures the tray against the viewport before paint
+  useLayoutEffect(() => {
+    if (section === null || viewport === null || viewport === undefined) return undefined;
+
+    const measure = (): void => {
+      setAvailable(
+        Math.max(
+          0,
+          section.getBoundingClientRect().bottom - viewport.getBoundingClientRect().top - 44,
+        ),
+      );
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(section);
+    observer.observe(viewport);
+
+    return () => observer.disconnect();
+  }, [section, viewport]);
 
   return (
     <AnimatePresence key={generation} initial={false} mode="popLayout" anchorY="bottom">
       {open && (
         <motion.section
           key="surface"
+          ref={setSection}
           data-slot="tray"
           id={id}
           tabIndex={-1}
@@ -216,8 +184,8 @@ export function Tray({
               ? { opacity: 1, pointerEvents: "none" }
               : { opacity: 0, y: 4, scale: 0.99, pointerEvents: "none" }
           }
-          transition={reducedMotion ? { duration: 0 } : TRAY_TRANSITION}
-          {...props(trayStyles.surface, trayParts.placed, xstyle)}
+          transition={reducedMotion ? { duration: 0 } : { duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+          {...props(styles.surface, available !== null && styles.available(available), xstyle)}
           onKeyDown={(event) => {
             if (onClose === undefined || event.key !== "Escape" || event.defaultPrevented) return;
             event.preventDefault();
@@ -233,3 +201,145 @@ export function Tray({
     </AnimatePresence>
   );
 }
+
+function TrayHeader({
+  role,
+  children,
+}: {
+  readonly role?: "alert" | "status";
+  readonly children: ReactNode;
+}): ReactElement {
+  return (
+    <div role={role} {...props(styles.header)}>
+      {children}
+    </div>
+  );
+}
+
+function TrayTitle({
+  title,
+  children,
+}: {
+  readonly title?: string;
+  readonly children: ReactNode;
+}): ReactElement {
+  return (
+    <span title={title} {...props(truncate, styles.title)}>
+      {children}
+    </span>
+  );
+}
+
+function TrayList({
+  ref,
+  children,
+  ...rest
+}: {
+  readonly ref?: Ref<HTMLDivElement>;
+  readonly role?: "list";
+  readonly "aria-label"?: string;
+  readonly children: ReactNode;
+}): ReactElement {
+  const reduced = useReducedMotion() === true;
+  const [height, setHeight] = useState<number | null>(null);
+
+  const measure = (node: HTMLDivElement): (() => void) => {
+    const observer = new ResizeObserver((entries) => {
+      const size = entries[0]?.borderBoxSize[0];
+
+      if (size !== undefined) setHeight(size.blockSize);
+    });
+
+    observer.observe(node);
+
+    return () => observer.disconnect();
+  };
+
+  return (
+    <motion.div
+      ref={ref}
+      data-nyte-scrollport
+      layoutScroll
+      initial={false}
+      animate={{ height: height ?? "auto" }}
+      transition={reduced ? { duration: 0 } : { type: "spring", duration: 0.3, bounce: 0 }}
+      {...props(styles.scroll)}
+    >
+      <div ref={measure} {...rest} {...props(styles.list)}>
+        {children}
+      </div>
+    </motion.div>
+  );
+}
+
+function TrayRow(
+  row: Omit<ComponentProps<"div">, "className" | "style"> & {
+    readonly selected?: boolean;
+    readonly revealActions?: boolean;
+  },
+): ReactElement {
+  return <Row {...row} interactive xstyle={styles.row} />;
+}
+
+function TrayRowActions({ children }: { readonly children: ReactNode }): ReactElement {
+  return <Row.Actions xstyle={styles.rowActions}>{children}</Row.Actions>;
+}
+
+function TrayCard({
+  xstyle,
+  ...rest
+}: Omit<ComponentProps<"div">, "className" | "style"> & {
+  readonly xstyle?: StyleXStyles;
+}): ReactElement {
+  return <div {...rest} {...props(styles.card, xstyle)} />;
+}
+
+function TrayActions({
+  start,
+  children,
+}: {
+  readonly start?: ReactNode;
+  readonly children: ReactNode;
+}): ReactElement {
+  return (
+    <div {...props(styles.actions)}>
+      {start}
+      {start === undefined ? (
+        children
+      ) : (
+        <div {...props(styles.actions, styles.end)}>{children}</div>
+      )}
+    </div>
+  );
+}
+
+function TrayStatus({
+  role,
+  ...rest
+}: Omit<ComponentProps<"p">, "className" | "style" | "role"> & {
+  readonly role?: "alert" | "status";
+}): ReactElement {
+  return (
+    <p
+      role={role}
+      {...rest}
+      {...props(text.sm, role === "alert" && intent.danger, styles.status)}
+    />
+  );
+}
+
+Tray.Header = TrayHeader;
+
+Tray.Title = TrayTitle;
+
+Tray.List = TrayList;
+
+Tray.Row = TrayRow;
+
+Tray.RowActions = TrayRowActions;
+
+Tray.Card = TrayCard;
+
+Tray.Actions = TrayActions;
+
+Tray.Status = TrayStatus;

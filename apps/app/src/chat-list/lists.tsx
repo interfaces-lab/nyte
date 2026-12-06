@@ -7,7 +7,7 @@ import { Icon } from "@nyte-ai/ui/icon";
 import { MenuItem, MenuSeparator } from "@nyte-ai/ui/menu";
 import { Row } from "@nyte-ai/ui/row";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
@@ -74,40 +74,21 @@ function groupsWithin(
 function EmptyList({ filtered }: { readonly filtered: boolean }): ReactElement {
   const view = useSetting(preferences.sidebarView);
 
-  if (!filtered) {
-    return <div {...props(text.base, styles.quiet, styles.sessionQuiet)}>No chats yet</div>;
-  }
-
   return (
     <>
       <div {...props(text.base, styles.quiet, styles.sessionQuiet)}>
-        No chats match these filters
+        {filtered ? "No chats match these filters" : "No chats yet"}
       </div>
-      <Row
-        variant="nav"
-        xstyle={styles.showMore}
-        onClick={() => preferences.sidebarView.set(clearSessionFilters(view))}
-      >
-        Clear Filters
-      </Row>
+      {filtered && (
+        <Row
+          variant="nav"
+          xstyle={styles.showMore}
+          onClick={() => preferences.sidebarView.set(clearSessionFilters(view))}
+        >
+          Clear Filters
+        </Row>
+      )}
     </>
-  );
-}
-
-function AddRow({
-  label,
-  onClick,
-}: {
-  readonly label: string;
-  readonly onClick: () => void;
-}): ReactElement {
-  return (
-    <Row variant="nav" xstyle={styles.navRow} onClick={onClick}>
-      <Row.Leading xstyle={styles.navLeading}>
-        <Icon name="plus" size="sm" />
-      </Row.Leading>
-      <Row.Label>{label}</Row.Label>
-    </Row>
   );
 }
 
@@ -398,7 +379,7 @@ export function PinnedSection(): ReactElement | null {
   return (
     <section aria-label="Pinned" {...props(styles.section)}>
       <div {...props(styles.sectionHeader, styles.sectionTitle)}>
-        <span {...props(styles.sectionLabel)}>Pinned</span>
+        <span {...props(truncate, styles.sectionLabel)}>Pinned</span>
       </div>
       <ListedRows rows={rows} />
     </section>
@@ -424,7 +405,7 @@ export function ProjectsSection(): ReactElement | null {
   return (
     <section aria-label="Projects" {...props(styles.section)}>
       <div {...props(styles.sectionHeader, styles.sectionTitle)}>
-        <span {...props(styles.sectionLabel)}>Projects</span>
+        <span {...props(truncate, styles.sectionLabel)}>Projects</span>
       </div>
       {projects.map((project) => (
         <Row
@@ -460,7 +441,12 @@ export function ProjectsSection(): ReactElement | null {
           </Row.Actions>
         </Row>
       ))}
-      <AddRow label="New Project" onClick={() => openProjectDialog(null)} />
+      <Row variant="nav" xstyle={styles.navRow} onClick={() => openProjectDialog(null)}>
+        <Row.Leading xstyle={styles.navLeading}>
+          <Icon name="plus" size="sm" />
+        </Row.Leading>
+        <Row.Label>New Project</Row.Label>
+      </Row>
     </section>
   );
 }
@@ -609,7 +595,7 @@ function Shelf({
         xstyle={[text.base, styles.shelf, focus.ringInset]}
       >
         <span {...props(styles.rowIcon, styles.shelfLeading)}>{leading}</span>
-        <span {...props(styles.shelfLabel)}>{label}</span>
+        <span {...props(truncate, styles.shelfLabel)}>{label}</span>
         <span {...props(text.xs, styles.shelfCount)}>{count}</span>
         <Collapsible.Chevron xstyle={styles.shelfChevron} />
       </Collapsible.Trigger>

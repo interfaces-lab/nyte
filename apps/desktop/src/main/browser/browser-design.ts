@@ -6,9 +6,10 @@ import type {
 } from "@nyte-ai/app/contract/bridge.ts";
 import { BROWSER_PAGE_DESIGN_CHANNEL } from "../../shared/browser-page.ts";
 import type { DesignMainMessage } from "../../shared/browser-page.ts";
-import { decodeDesignPageMessage } from "../../shared/ipc-inputs.ts";
+import { designPageMessage } from "../../shared/ipc-inputs.ts";
 import { capturePageRetrying } from "./browser-runtime.ts";
 import type { DesignPageMessage } from "../../shared/ipc-inputs.ts";
+import { liveGuest } from "./browser-surface.ts";
 import type { Surface, SurfaceRegistry } from "./browser-surface.ts";
 
 const CROP_WIDTH = 1200;
@@ -33,15 +34,8 @@ export function wireDesign(
   surface: Surface,
   contents: WebContents,
 ): void {
-  contents.ipc.on(BROWSER_PAGE_DESIGN_CHANNEL, (event, input: unknown) => {
-    if (event.senderFrame !== contents.mainFrame) return;
-    let message: DesignPageMessage;
-
-    try {
-      message = decodeDesignPageMessage(input);
-    } catch {
-      return;
-    }
+  contents.ipc.on(BROWSER_PAGE_DESIGN_CHANNEL, (event, message: unknown) => {
+    if (event.senderFrame !== contents.mainFrame || !designPageMessage.Check(message)) return;
 
     if (message.kind !== "pick") {
       changeDesign(registry, surface, message);
@@ -87,11 +81,7 @@ function changed(design: BrowserDesign, change: BrowserDesignChange): BrowserDes
 }
 
 function send(surface: Surface, message: DesignMainMessage): void {
-  const contents = surface.guest;
-
-  if (contents !== undefined && !contents.isDestroyed()) {
-    contents.send(BROWSER_PAGE_DESIGN_CHANNEL, message);
-  }
+  liveGuest(surface)?.send(BROWSER_PAGE_DESIGN_CHANNEL, message);
 }
 
 async function designPick(contents: WebContents, pick: PagePick): Promise<BrowserDesignPick> {

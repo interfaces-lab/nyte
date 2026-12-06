@@ -232,14 +232,12 @@ export function InputGroup({
 }
 
 export function Textarea({
-  variant = "raised",
   size = "md",
   xstyle,
   className,
   style,
   ...rest
 }: StyledProps<ComponentProps<"textarea">, Restyle<"Textarea">> & {
-  readonly variant?: keyof typeof groupVariants;
   readonly size?: keyof typeof sizes;
 }): ReactElement {
   return (
@@ -251,7 +249,7 @@ export function Textarea({
           rest["aria-invalid"] && rest["aria-invalid"] !== "false" && intent.danger,
           field.base,
           field.framed,
-          variants[variant],
+          variants.raised,
           sizes[size],
           textarea.base,
           xstyle,

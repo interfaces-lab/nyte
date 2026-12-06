@@ -22,9 +22,9 @@ const snapshotFileLimit = 8 << 20
 // no untracked cache, and no advice about the ignored paths it is named.
 var snapshotConfig = []string{"-c", "core.fsmonitor=false", "-c", "core.splitIndex=false", "-c", "core.untrackedCache=false", "-c", "advice.addIgnoredFile=false"}
 
-// Restored is what a restore did with each path that differs between its
+// restoredTree is what a restore did with each path that differs between its
 // two trees.
-type Restored struct {
+type restoredTree struct {
 	// Restored are the paths that now have what to has, whether the restore
 	// changed them or they had it already.
 	Restored []string
@@ -184,22 +184,22 @@ func (r *repository) seed() error {
 // by git from a temporary index, so filters, modes and links apply as a
 // checkout applies them, and the user's index, HEAD and refs are never
 // touched. Repositories inside the tree are left as they are.
-func (r *repository) restore(ctx context.Context, from, to string) (Restored, error) {
+func (r *repository) restore(ctx context.Context, from, to string) (restoredTree, error) {
 	out, err := ask(ctx, r.root, r.env, nil, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", from, to, "--")
 	if err != nil {
-		return Restored{}, unresolved(err)
+		return restoredTree{}, unresolved(err)
 	}
 
 	root, err := os.OpenRoot(r.root)
 	if err != nil {
-		return Restored{}, err
+		return restoredTree{}, err
 	}
 
 	defer root.Close()
 
 	temporary, err := os.MkdirTemp(filepath.Dir(r.index), "restore-")
 	if err != nil {
-		return Restored{}, err
+		return restoredTree{}, err
 	}
 
 	defer os.RemoveAll(temporary)
@@ -231,12 +231,12 @@ func (r *repository) restore(ctx context.Context, from, to string) (Restored, er
 		env := append(slices.Clone(r.env), "GIT_INDEX_FILE="+filepath.Join(temporary, "now"))
 
 		if _, err := ask(ctx, r.root, env, present, "update-index", "--add", "--info-only", "-z", "--stdin"); err != nil {
-			return Restored{}, err
+			return restoredTree{}, err
 		}
 
 		listed, err := ask(ctx, r.root, env, nil, "ls-files", "--stage", "-z")
 		if err != nil {
-			return Restored{}, err
+			return restoredTree{}, err
 		}
 
 		for record := range strings.SplitSeq(strings.TrimSuffix(string(listed), "\x00"), "\x00") {
@@ -247,7 +247,7 @@ func (r *repository) restore(ctx context.Context, from, to string) (Restored, er
 	}
 
 	var (
-		done   Restored
+		done   restoredTree
 		writes []byte
 	)
 

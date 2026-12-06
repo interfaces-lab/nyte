@@ -44,20 +44,24 @@ const compiled = new Map<string, { readonly text: string; readonly body: Compile
 
 let last: { readonly sent: string; readonly load: BoardLoad } | undefined;
 
-export async function buildBoard(designs: Designs): Promise<BoardLoad> {
-  const files = (
-    await Promise.all(
-      designs.paths
-        .filter((path) => path.endsWith(".jsx"))
-        .map(async (path): Promise<File | undefined> => {
-          const text = designs.texts.get(path);
+async function parseFiles(designs: Designs): Promise<File[]> {
+  const files = await Promise.all(
+    designs.paths
+      .filter((path) => path.endsWith(".jsx"))
+      .map(async (path): Promise<File | undefined> => {
+        const text = designs.texts.get(path);
 
-          return text === undefined
-            ? undefined
-            : { path, text, source: await parseDesign(path, text) };
-        }),
-    )
-  ).filter((file) => file !== undefined);
+        return text === undefined
+          ? undefined
+          : { path, text, source: await parseDesign(path, text) };
+      }),
+  );
+
+  return files.filter((file) => file !== undefined);
+}
+
+export async function buildBoard(designs: Designs): Promise<BoardLoad> {
+  const files = await parseFiles(designs);
 
   const styles = designs.paths.flatMap((path) => {
     const text = designs.texts.get(path);
@@ -119,18 +123,8 @@ export async function buildBoard(designs: Designs): Promise<BoardLoad> {
 }
 
 export async function readPageAddresses(designs: Designs): Promise<ReadonlyMap<string, string>> {
-  const files = await Promise.all(
-    designs.paths
-      .filter((path) => path.endsWith(".jsx"))
-      .map(async (path) => {
-        const text = designs.texts.get(path);
-
-        return text === undefined ? [] : [{ path, source: await parseDesign(path, text) }];
-      }),
-  );
-
   return new Map(
-    files.flat().flatMap((file) =>
+    (await parseFiles(designs)).flatMap((file) =>
       file.source.frames.flatMap((frame) =>
         frame.page === null
           ? []

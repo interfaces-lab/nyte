@@ -4,12 +4,8 @@ import type { HostProcess } from "../contract/bridge.ts";
 import { errorMessage } from "../contract/errors.ts";
 import { nyte } from "../contract/nyte.ts";
 
-const MINUTE_MS = 60_000;
-
-type HostAction = "restart" | "stop" | "start";
-
 function uptime(startedAt: number, now: number): string {
-  const minutes = Math.floor((now - startedAt) / MINUTE_MS);
+  const minutes = Math.floor((now - startedAt) / 60_000);
 
   if (minutes < 1) return "Running for less than a minute";
   const hours = Math.floor(minutes / 60);
@@ -42,7 +38,7 @@ export function hostDetail(state: HostProcess | undefined, now: number): string 
 
 export function useHostProcessAction() {
   return useMutation({
-    mutationFn: async (action: HostAction) =>
+    mutationFn: async (action: "restart" | "stop" | "start") =>
       action === "start"
         ? nyte.host.hostProcess?.start()
         : nyte.host.hostProcess?.confirm({ action }),

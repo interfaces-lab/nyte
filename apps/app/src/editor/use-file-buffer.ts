@@ -41,11 +41,11 @@ export function useFileBuffer(input: {
   readonly document: TextFile;
   readonly autoSave: boolean;
   readonly reload: ReturnType<typeof useDocument>["refetch"];
-  readonly workspace: WorkspaceId | undefined;
+  /** The browsed project, when it holds the file. */
   readonly project: { readonly id: WorkspaceId; readonly path: string } | undefined;
   readonly languageServers: boolean;
 }) {
-  const { viewKey, file, document, autoSave, reload, workspace, project, languageServers } = input;
+  const { viewKey, file, document, autoSave, reload, project, languageServers } = input;
 
   const [buffer] = useState(() => {
     const create = (): FileBuffer => createFileDocument(document);
@@ -74,7 +74,7 @@ export function useFileBuffer(input: {
   const saveFile = useSaveDocument();
 
   const formatInProject = async (): Promise<string | null> =>
-    workspace === undefined || project === undefined
+    project === undefined
       ? null
       : formatDocument({
           view: viewKey,

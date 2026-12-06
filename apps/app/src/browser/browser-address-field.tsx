@@ -2,7 +2,7 @@ import { layer, media, menu, row, space } from "@nyte-ai/ui/styles/schema.stylex
 import { floatingSurfaceStyles } from "@nyte-ai/ui/styles/floating-surface.stylex";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useId, useImperativeHandle, useRef, useState } from "react";
@@ -56,21 +56,8 @@ const styles = create({
     userSelect: "none",
   },
   icon: { display: "inline-flex", flexShrink: 0 },
-  label: {
-    flexShrink: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-  detail: {
-    flexShrink: 2,
-    minWidth: 0,
-    overflow: "hidden",
-    color: role.contentSecondary,
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  label: { flexShrink: 1, minWidth: 0 },
+  detail: { flexShrink: 2, minWidth: 0, color: role.contentSecondary },
 });
 
 const ICONS = { go: "globe", search: "search", history: "clock", bookmark: "pin" } as const;
@@ -349,9 +336,11 @@ export function AddressField({
                 <span {...props(styles.icon)}>
                   <Icon name={ICONS[row.kind]} size="sm" />
                 </span>
-                <span {...props(styles.label)}>{optionLabel(row)}</span>
+                <span {...props(truncate, styles.label)}>{optionLabel(row)}</span>
                 {(row.kind === "history" || row.kind === "bookmark") && row.label !== "" && (
-                  <span {...props(text.sm, styles.detail)}>{displayAddress(row.url)}</span>
+                  <span {...props(text.sm, truncate, styles.detail)}>
+                    {displayAddress(row.url)}
+                  </span>
                 )}
               </div>
             ))}

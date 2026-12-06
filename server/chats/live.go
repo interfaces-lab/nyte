@@ -1,0 +1,263 @@
+package chats
+
+import (
+	"context"
+	"slices"
+
+	"github.com/google/jsonschema-go/jsonschema"
+
+	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/store"
+)
+
+// LiveKind says what a piece of unsaved work is: the text or thinking of a
+// reply still being written, or the output of a tool still running.
+type LiveKind string
+
+const (
+	LiveText     LiveKind = "text"
+	LiveThinking LiveKind = "thinking"
+	LiveTool     LiveKind = "tool"
+)
+
+func (LiveKind) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{LiveText, LiveThinking, LiveTool}}
+}
+
+// Live is what a run has produced and hasn't saved. It is kept in memory
+// only.
+type Live struct {
+	Run   id.Run     `json:"run"`
+	Items []LiveItem `json:"items"`
+}
+
+// LiveItem is one piece of unsaved work. Text is what was added after Offset,
+// which is how much of the item the watcher was already sent; at offset 0 it
+// is the whole item so far.
+type LiveItem struct {
+	ID     string   `json:"id"`
+	Kind   LiveKind `json:"kind"`
+	Offset int      `json:"offset"`
+	Text   string   `json:"text"`
+}
+
+type progressParams struct {
+	api.Object
+
+	Run  id.Run   `json:"run"`
+	Item string   `json:"item"`
+	Kind LiveKind `json:"kind"`
+	Text string   `json:"text"`
+}
+
+// draft is a run's unsaved work. The reply being written belongs after one
+// entry, the chat's head when it began: once another entry lands the head
+// has moved, and the reply stops being shown in the same event that brings
+// the entry. A tool's output is shown until the call is released.
+type draft struct {
+	after id.Entry
+	gen   uint64
+	reply []*draftItem
+	tools []*draftItem
+}
+
+type draftItem struct {
+	id   string
+	kind LiveKind
+	text []byte
+}
+
+// shown is the text of a reply the owner has read and the engine hasn't
+// saved, and the entry it belongs after.
+type shown struct {
+	after id.Entry
+	text  []Part
+}
+
+// sent is how much of a draft one watcher has been sent.
+type sent struct {
+	after   id.Entry
+	gen     uint64
+	lengths map[string]int
+}
+
+func (c *Chats) progress(ctx context.Context, engine api.Engine, p progressParams) (api.None, error) {
+	if p.Item == "" || p.Text == "" {
+		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "runs.progress: item and text can't be empty"}
+	}
+
+	// Hot path: a claimed, active run is tracked in memory with its chat and
+	// current head, so streaming token chunks never touch SQLite.
+	c.mu.Lock()
+	work := c.working[p.Run]
+	if work != nil && !work.ending && work.connection == engine.Connection {
+		chat := work.chat
+		work.draft.append(work.head, p.Item, p.Kind, p.Text)
+		c.mu.Unlock()
+
+		c.store.Wake(chat)
+
+		return api.None{}, nil
+	}
+	c.mu.Unlock()
+
+	run, err := requireRun(ctx, c.store, p.Run)
+	if err != nil {
+		return api.None{}, err
+	}
+
+	if _, claimErr := c.requireClaim(run, engine); claimErr != nil {
+		return api.None{}, claimErr
+	}
+
+	return api.None{}, ended(run.ID, "ending")
+}
+
+// extendDraft adds tool output to a run's draft and wakes the chat's watchers.
+func (c *Chats) extendDraft(run store.Run, item string, kind LiveKind, text string) {
+	c.mu.Lock()
+
+	work := c.working[run.ID]
+	if work == nil {
+		c.mu.Unlock()
+
+		return
+	}
+
+	work.draft.append(work.head, item, kind, text)
+	c.mu.Unlock()
+
+	c.store.Wake(run.Chat)
+}
+
+func (d *draft) append(head id.Entry, item string, kind LiveKind, text string) {
+	items := &d.tools
+
+	if kind != LiveTool {
+		items = &d.reply
+
+		// An entry has landed since the reply began, so it starts over.
+		if d.after != head {
+			d.after, d.reply = head, nil
+			d.gen++
+		}
+	}
+
+	at := slices.IndexFunc(*items, func(existing *draftItem) bool { return existing.id == item })
+	if at < 0 {
+		*items = append(*items, &draftItem{id: item, kind: kind})
+		at = len(*items) - 1
+	}
+
+	(*items)[at].text = append((*items)[at].text, text...)
+}
+
+func (d *draft) forget(call string) {
+	before := len(d.tools)
+	d.tools = slices.DeleteFunc(d.tools, func(item *draftItem) bool { return item.id == call })
+
+	if len(d.tools) != before {
+		d.gen++
+	}
+}
+
+// read returns the text of the reply being written. Thinking is left out,
+// because a provider takes thinking back only with the signature that comes
+// when it is whole.
+func (d *draft) read() shown {
+	read := shown{after: d.after}
+
+	for _, item := range d.reply {
+		if item.kind == LiveText {
+			read.text = append(read.text, Part{Type: PartText, Text: string(item.text)})
+		}
+	}
+
+	return read
+}
+
+// snapshotLiveFor returns every active live item (with deltas from had) for a
+// snapshot or store-change event.
+func (c *Chats) snapshotLiveFor(run id.Run, head *id.Entry, had sent) (*Live, sent) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	work := c.working[run]
+	if work == nil {
+		return nil, sent{}
+	}
+
+	items := work.activeItems(head)
+	if len(items) == 0 {
+		return nil, sent{}
+	}
+
+	if had.after != work.draft.after {
+		had.lengths = nil
+	}
+
+	live := &Live{Run: run, Items: make([]LiveItem, len(items))}
+	now := sent{after: work.draft.after, gen: work.draft.gen, lengths: make(map[string]int, len(items))}
+
+	for i, item := range items {
+		offset := min(had.lengths[item.id], len(item.text))
+		live.Items[i] = LiveItem{ID: item.id, Kind: item.kind, Offset: offset, Text: string(item.text[offset:])}
+		now.lengths[item.id] = len(item.text)
+	}
+
+	return live, now
+}
+
+// deltaLiveFor returns only live items that grew since had for a live-only
+// watcher wake (zero SQLite reads). changed is false when nothing grew and the
+// active set is unchanged.
+func (c *Chats) deltaLiveFor(run id.Run, head *id.Entry, had sent) (live *Live, now sent, changed bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	work := c.working[run]
+	if work == nil {
+		return nil, sent{}, len(had.lengths) > 0
+	}
+
+	items := work.activeItems(head)
+	if len(items) == 0 {
+		return nil, sent{}, len(had.lengths) > 0
+	}
+
+	reset := had.after != work.draft.after || had.gen != work.draft.gen
+	if had.after != work.draft.after {
+		had.lengths = nil
+	}
+
+	now = sent{after: work.draft.after, gen: work.draft.gen, lengths: make(map[string]int, len(items))}
+
+	var delta []LiveItem
+
+	for _, item := range items {
+		offset := min(had.lengths[item.id], len(item.text))
+		now.lengths[item.id] = len(item.text)
+
+		if reset || offset < len(item.text) || (offset == 0 && len(item.text) == 0) {
+			delta = append(delta, LiveItem{ID: item.id, Kind: item.kind, Offset: offset, Text: string(item.text[offset:])})
+		}
+	}
+
+	if len(delta) == 0 && !reset {
+		return nil, now, false
+	}
+
+	return &Live{Run: run, Items: delta}, now, true
+}
+
+func (w *working) activeItems(head *id.Entry) []*draftItem {
+	if head != nil && w.draft.after == *head && len(w.draft.reply) > 0 {
+		items := make([]*draftItem, 0, len(w.draft.reply)+len(w.draft.tools))
+		items = append(items, w.draft.reply...)
+
+		return append(items, w.draft.tools...)
+	}
+
+	return w.draft.tools
+}

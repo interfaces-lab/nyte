@@ -6,12 +6,11 @@ import { documentsApi } from "../data/documents.ts";
 import { keys, queryClient } from "../data/query-client.ts";
 import { commitHostWorkspace } from "../data/workspaces.ts";
 import { currentLights, HERE, watchLights } from "../light/light.ts";
-import { launch } from "./launch.ts";
+import { currentView, launch } from "./launch.ts";
 import { spanTarget } from "../editor/editor-selection.ts";
 import { fileActions } from "../editor/file-store.ts";
 import type { FileTarget } from "../editor/file-store.ts";
 import { appShape } from "../workbench/app-shape.ts";
-import { workbenchViewKey } from "../workbench/paths.ts";
 
 /**
  * Opens or focuses an app on this window's workspace, carrying the person's light. False where the client has one app,
@@ -34,7 +33,9 @@ export function switchApp(to: AppSwitch): boolean {
 }
 
 /** Opens a window on the project a switch or a relaunch named, and lands it on the selection the switch carried. */
-export function openAppWindow(open: Extract<DesktopWindowOpen, { kind: "app" }>): void {
+export function openAppWindow(
+  open: Omit<Extract<DesktopWindowOpen, { kind: "app" }>, "kind">,
+): void {
   if (open.workspace !== undefined) commitHostWorkspace(open.workspace);
 
   if (open.subject !== undefined) void landAt(open.subject);
@@ -47,7 +48,7 @@ export function openAppWindow(open: Extract<DesktopWindowOpen, { kind: "app" }>)
  */
 export async function landAt(subject: ArrivalSubject): Promise<void> {
   const arrival = appShape().arrival;
-  const view = workbenchViewKey(queryClient.getQueryData<HostState>(keys.host)?.workspace?.path);
+  const view = currentView();
 
   if (arrival === "design") launch(view, "design");
 

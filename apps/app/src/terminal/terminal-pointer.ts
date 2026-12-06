@@ -1,7 +1,7 @@
 import type { CellSize, MouseButton, MouseInput, SelectionInput, Terminal } from "./vt/index.ts";
 import type { CellPoint, TerminalLink } from "./terminal-links.ts";
 
-export interface PointerHost {
+interface PointerHost {
   readonly terminal: Terminal;
   readonly canvas: HTMLCanvasElement;
   cell(): CellSize;

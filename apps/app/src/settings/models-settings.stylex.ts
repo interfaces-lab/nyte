@@ -70,7 +70,6 @@ export const modelsSettingsStyles = create({
     minWidth: 0,
     color: role.contentPrimary,
   },
-  modelNameText: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   modelHidden: { color: role.contentTertiary },
   modelMeta: { flexShrink: 0, color: role.contentTertiary },
   keyForm: { display: "flex", flexDirection: "column", gap: space.s1_5 },

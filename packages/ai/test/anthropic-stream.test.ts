@@ -1,4 +1,4 @@
-import { normalizeContext } from "@nyte-ai/schema/model";
+import { normalizeContext } from "../src/utils/transcript.ts";
 import assert from "node:assert/strict";
 import { expect, test } from "vitest";
 import { stream } from "../src/api/anthropic-messages.ts";

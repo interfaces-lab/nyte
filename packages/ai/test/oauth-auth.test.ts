@@ -3,7 +3,6 @@ import { storedAccounts } from "./credential-fixture.ts";
 import { InMemoryCredentialStore } from "../src/auth/credential-store.ts";
 import { openaiCodexOAuth } from "../src/auth/oauth/openai-codex.ts";
 import { createModels } from "../src/models.ts";
-import { anthropicProvider } from "../src/providers/anthropic.ts";
 
 function createAccessToken(accountId: string): string {
   const header = Buffer.from(JSON.stringify({ alg: "none" })).toString("base64");
@@ -25,8 +24,8 @@ describe("OAuthAuth adapters", () => {
   });
 });
 
-describe("OAuth through Models.getAuth (lazy load chain)", () => {
-  it("resolves stored anthropic oauth credentials via the lazy flow import", async () => {
+describe("OAuth through Models.getAuth", () => {
+  it("resolves a stored Anthropic OAuth credential through the flow the row names", async () => {
     const credentials = new InMemoryCredentialStore();
     await credentials.modify("anthropic", async () =>
       storedAccounts({
@@ -37,7 +36,6 @@ describe("OAuth through Models.getAuth (lazy load chain)", () => {
       }),
     );
     const models = createModels({ credentials });
-    models.setProvider(anthropicProvider());
 
     const result = await models.getAuth("anthropic");
     expect(result?.auth.apiKey).toBe("oauth-access-token");

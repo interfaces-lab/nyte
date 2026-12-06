@@ -1,4 +1,4 @@
-import type { Context, Tool } from "@nyte-ai/schema/model";
+import type { Context, Tool } from "../messages.ts";
 
 type ToolNameNormalizer = (name: string) => string;
 

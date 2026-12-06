@@ -3,24 +3,29 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "command": ["go", "build", "./cmd/nyte"],
+      "command": [
+        "sh",
+        "-c",
+        "go build -ldflags \"-X main.version=${NYTE_RELEASE_VERSION:-dev}\" ./cmd/nyte"
+      ],
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "!nyte", "!nyte.exe"],
-      "outputs": ["nyte", "nyte.exe"]
+      "env": ["NYTE_RELEASE_VERSION"],
+      "inputs": ["$TURBO_DEFAULT$", "!nyte"],
+      "outputs": ["nyte"]
     },
     "test": {
       "command": ["go", "test", "-race", "-timeout=3m", "./..."],
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "!nyte", "!nyte.exe"]
+      "inputs": ["$TURBO_DEFAULT$", "!nyte"]
     },
     "lint": {
       "command": ["sh", "-c", "sqlc diff && golangci-lint run"],
-      "inputs": ["$TURBO_DEFAULT$", "!nyte", "!nyte.exe"]
+      "inputs": ["$TURBO_DEFAULT$", "!nyte"]
     },
     "format": {
       "command": ["golangci-lint", "fmt", "--diff"],
       "cache": true,
-      "inputs": ["$TURBO_DEFAULT$", "!nyte", "!nyte.exe"]
+      "inputs": ["$TURBO_DEFAULT$", "!nyte"]
     }
   }
 }

@@ -4,6 +4,7 @@ import type { ReactElement, Ref } from "react";
 import { readBoardMessage, textDigest } from "@nyte-ai/plugin/design/board-protocol";
 import type { AppMessage, BoardMessage, Span } from "@nyte-ai/plugin/design/board-protocol";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { DEFAULT_CANVAS_SHELL } from "../canvas/canvas-frame.ts";
 import { canvasTheme } from "../canvas/canvas-theme.ts";
 import { nyte } from "../contract/nyte.ts";
 import { currentLights, HERE, watchLights } from "../light/light.ts";
@@ -32,8 +33,6 @@ export interface BoardHandle {
 }
 
 type Edited = Extract<BoardMessage, { kind: "text" } | { kind: "move" }>;
-
-const DEFAULT_SHELL = "/canvas/index.html";
 
 /**
  * The board: every design file drawn in a sandboxed frame of the canvas shell, which runs the designs' code so this
@@ -223,7 +222,7 @@ export function Board(input: {
         src={
           new URL(
             "board/board.html",
-            new URL(nyte.canvasShell ?? DEFAULT_SHELL, window.location.href),
+            new URL(nyte.canvasShell ?? DEFAULT_CANVAS_SHELL, window.location.href),
           ).href
         }
         title="Design board"

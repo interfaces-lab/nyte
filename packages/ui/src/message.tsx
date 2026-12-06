@@ -1,23 +1,15 @@
 import { cn } from "cn";
 import type { ComponentProps } from "react";
 
-export type MessageGroupProps = ComponentProps<"div">;
-
-export type MessageProps = ComponentProps<"div"> & { align?: "start" | "end" };
-
-export type MessageAvatarProps = ComponentProps<"div">;
-
-export type MessageContentProps = ComponentProps<"div">;
-
-export type MessageHeaderProps = ComponentProps<"div">;
-
-export type MessageFooterProps = ComponentProps<"div">;
-
-export function MessageGroup({ className, ...props }: MessageGroupProps) {
+export function MessageGroup({ className, ...props }: ComponentProps<"div">) {
   return <div data-slot="message-group" className={cn("cn-message-group", className)} {...props} />;
 }
 
-export function Message({ className, align = "start", ...props }: MessageProps) {
+export function Message({
+  className,
+  align = "start",
+  ...props
+}: ComponentProps<"div"> & { align?: "start" | "end" }) {
   return (
     <div
       data-slot="message"
@@ -28,25 +20,25 @@ export function Message({ className, align = "start", ...props }: MessageProps) 
   );
 }
 
-export function MessageAvatar({ className, ...props }: MessageAvatarProps) {
+export function MessageAvatar({ className, ...props }: ComponentProps<"div">) {
   return (
     <div data-slot="message-avatar" className={cn("cn-message-avatar", className)} {...props} />
   );
 }
 
-export function MessageContent({ className, ...props }: MessageContentProps) {
+export function MessageContent({ className, ...props }: ComponentProps<"div">) {
   return (
     <div data-slot="message-content" className={cn("cn-message-content", className)} {...props} />
   );
 }
 
-export function MessageHeader({ className, ...props }: MessageHeaderProps) {
+export function MessageHeader({ className, ...props }: ComponentProps<"div">) {
   return (
     <div data-slot="message-header" className={cn("cn-message-header", className)} {...props} />
   );
 }
 
-export function MessageFooter({ className, ...props }: MessageFooterProps) {
+export function MessageFooter({ className, ...props }: ComponentProps<"div">) {
   return (
     <div data-slot="message-footer" className={cn("cn-message-footer", className)} {...props} />
   );

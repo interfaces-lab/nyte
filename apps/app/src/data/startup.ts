@@ -1,5 +1,6 @@
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import type { ConnectionProblem } from "../contract/connection.ts";
+import { listenerSet } from "../lib/listeners.ts";
 
 export type StartupProblem = ConnectionProblem["kind"];
 
@@ -11,20 +12,15 @@ type StartupConnection =
 
 let connectionState: StartupConnection = { kind: "connecting" };
 
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 
 export function publishStartupConnection(state: StartupConnection): void {
   connectionState = state;
-
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 export const startupConnection = {
-  subscribe: (listener: () => void): (() => void) => {
-    listeners.add(listener);
-
-    return () => listeners.delete(listener);
-  },
+  subscribe: listeners.subscribe,
   read: (): StartupConnection => connectionState,
 };
 

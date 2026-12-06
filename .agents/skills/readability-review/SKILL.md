@@ -22,18 +22,7 @@ Each finding is a rule, not a verdict. Fix it, or say in the review why this lin
 Real exceptions: a name that mirrors a wire format or an external API (`TSIndexSignature`,
 `input_tokens`), a framework's required name, the TUI's `Msg`.
 
-The scan covers the rules below; `pnpm lint` covers the rest of the mechanical style (braces, `interface` over object type aliases, `private` over `#`, type-only imports). Don't repeat either by hand; spend your attention on step 2.
-
-| Rule | What it wants |
-| --- | --- |
-| `constant-case` | CONSTANT_CASE only for module-level `const` values nobody changes, never a function or a cache filled at runtime. A module-level literal is CONSTANT_CASE. |
-| `acronym-case` | Acronyms as words: `userId`, `loadHttpUrl`, `HtmlParser`. Brand spellings `OpenAI` and `iOS` pass. So does a name another API fixes: a shorthand property, an object literal's method, a `declare global` interface. |
-| `abbreviation` | No words with letters deleted: `message`, `context`, `error`, not `msg`, `ctx`, `err`. |
-| `short-name` | One-letter names only in scopes of ten lines or fewer. |
-| `underscore` | No leading or trailing `_`. `_` alone and `_exhaustive` pass. So does an unused parameter that holds a position or carries a type. |
-| `type-in-name` | No type in a value's name (`itemsArray`, `nameString`) and no `I` prefix on interfaces. |
-| `assignment-in-expression` | Assign in a statement. `??=` lazy init passes. |
-| `destructuring` | Destructure several values or none: one value reads through dot notation, and one value beside `...rest` passes. A destructured parameter is one level of shorthand names, with defaults on the left and `= {}` when optional. |
+`scan.mjs` checks the mechanical naming and style rules and prints each finding's reason; `pnpm lint` covers the rest of the mechanical style. Don't repeat either by hand; spend your attention on step 2.
 
 ## 2. Judge the names
 
@@ -47,7 +36,7 @@ learn both. Pick the one the domain uses and carry it through. Words like `data`
 **2. Does it read right at the call site?**
 A function is a verb phrase for what it does: `findModel`, `readChild`, `formatRef`. A value is a
 noun. A boolean reads as a condition without a prefix: `if (closed)`, `if (owns(id))`, never
-`if (isClosed)` (lint already bans `isFoo` helpers and `fooOf` lookups). A vague verb (`check`,
+`if (isClosed)`. A vague verb (`check`,
 `settle`, `process`, `handle`, `sync`) needs the effect it has: `notifyIfMoved`, `invalidateAndBump`.
 
 **3. Does it mean one thing in its scope?**
@@ -86,4 +75,4 @@ After names, read each changed line once, cold:
 
 When `--whole` reports zero for a rule, it belongs in lint. Add it to `scripts/oxlint/nyte-rules.ts` (a
 built-in rule, or a `nyte-code` rule for naming, since oxlint has no `naming-convention`), and
-delete it from the scan and this table.
+delete it from the scan.

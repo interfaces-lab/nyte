@@ -403,7 +403,7 @@ export function LineChart({
   yFormat,
   curve = "monotone",
   area = false,
-  legend = series.length > 1,
+  legend,
 }: {
   readonly series: readonly LineSeriesInput[];
   readonly height?: number;
@@ -527,7 +527,7 @@ export function LineChart({
           />
         </Plot>
       </ReadoutContext.Provider>
-      {legend ? <Legend entries={entries} /> : null}
+      {(legend ?? series.length > 1) ? <Legend entries={entries} /> : null}
     </div>
   );
 }
@@ -542,7 +542,7 @@ export function BarChart({
   layout = "vertical",
   mode = "stacked",
   valueFormat,
-  legend = keys.length > 1,
+  legend,
 }: {
   readonly data: readonly Readonly<Record<string, number | string>>[];
   readonly keys: readonly BarKey[];
@@ -663,7 +663,7 @@ export function BarChart({
           />
         </Plot>
       </ReadoutContext.Provider>
-      {legend ? <Legend entries={entries} /> : null}
+      {(legend ?? keys.length > 1) ? <Legend entries={entries} /> : null}
     </div>
   );
 }

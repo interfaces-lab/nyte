@@ -112,11 +112,7 @@ export function showChat(
   const view = snapshot.view;
   const freshness = snapshot.freshness;
 
-  if (view === null) {
-    return freshness.kind === "stale" && freshness.error !== null
-      ? { kind: "failed", error: freshness.error }
-      : { kind: "waiting" };
-  }
+  if (view === null) return unshown(freshness);
 
   return {
     kind: "shown",
@@ -129,6 +125,12 @@ export function showChat(
       activity: activity(view),
     },
   };
+}
+
+function unshown(freshness: Freshness): Shown<never> {
+  return freshness.kind === "stale" && freshness.error !== null
+    ? { kind: "failed", error: freshness.error }
+    : { kind: "waiting" };
 }
 
 export interface ShownPart {
@@ -157,11 +159,7 @@ export function showPart(
   const staleSince = freshness.kind === "stale" ? freshness.since : null;
   const found = store.snapshot === null ? previous?.part : store.snapshot.part;
 
-  if (found === undefined) {
-    return freshness.kind === "stale" && freshness.error !== null
-      ? { kind: "failed", error: freshness.error }
-      : { kind: "waiting" };
-  }
+  if (found === undefined) return unshown(freshness);
 
   if (previous?.part === found && previous.staleSince === staleSince) {
     return { kind: "shown", value: previous };

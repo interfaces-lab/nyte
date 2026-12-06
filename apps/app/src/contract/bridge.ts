@@ -1,5 +1,5 @@
 import type { ExcerptSource } from "@nyte-ai/schema";
-import type { Json, SessionId, WorkspaceId } from "@nyte-ai/sdk";
+import type { FolderTrust, Json, SessionId, WorkspaceId } from "@nyte-ai/sdk";
 import type { OpenWireSocket } from "@nyte-ai/sdk/client";
 import type { ConnectionProblem, HostEndpoint } from "./connection.ts";
 import type { AppAction } from "./client-actions.ts";
@@ -72,12 +72,12 @@ export type RegisterWorkspaceOutcome =
   | {
       readonly kind: "registered";
       readonly workspace: SelectedWorkspace;
-      readonly needsTrust: boolean;
+      readonly trust: FolderTrust;
     }
   | { readonly kind: "failed"; readonly message: string };
 
 export type OpenWorkspaceOutcome =
-  | { kind: "opened"; workspace: SelectedWorkspace; needsTrust: boolean }
+  | { kind: "opened"; workspace: SelectedWorkspace; trust: FolderTrust }
   | { kind: "cancelled" }
   | { kind: "failed"; message: string };
 
@@ -363,7 +363,6 @@ export interface HostBridge {
   registerWorkspace(input: { path: string }): Promise<RegisterWorkspaceOutcome>;
   readonly pickWorkspace?: () => Promise<OpenWorkspaceOutcome>;
   readonly pickFolder?: () => Promise<string | undefined>;
-  readonly trustWorkspace?: (input: { path: string }) => Promise<OpenWorkspaceOutcome>;
   readonly updates?: {
     state(): Promise<UpdateState>;
     check(): Promise<void>;

@@ -1,12 +1,28 @@
-import type { ApiKeyAuth, OAuthAuth } from "./types.ts";
+import { resolveConfigValue } from "./config-value.ts";
+import type { ApiKeyAuth, AuthContext, OAuthAuth } from "./types.ts";
 
 /**
- * Standard api-key auth: a stored credential key wins, otherwise the first
- * set env var resolves. Includes a `login` that prompts for the key.
- * Providers with non-standard resolution (provider env, ambient files, IAM)
- * write their own `ApiKeyAuth`.
+ * Standard api-key auth, in Pi's order: a stored key, then the `apiKey` a
+ * `models.json` gives (see `resolveConfigValue`), then the first variable in
+ * `envVars` that is set. `login` prompts for a key. The check reports a
+ * configured `!command` without running it.
  */
-export function envApiKeyAuth(name: string, envVars: readonly string[]): ApiKeyAuth {
+export function envApiKeyAuth(
+  name: string,
+  envVars: readonly string[],
+  configuredKey?: string,
+): ApiKeyAuth {
+  const fromEnv = async (ctx: AuthContext, signal: AbortSignal) => {
+    for (const envVar of envVars) {
+      const value = await ctx.env(envVar);
+      signal.throwIfAborted();
+
+      if (value) return { auth: { apiKey: value }, source: envVar };
+    }
+
+    return undefined;
+  };
+
   return {
     name,
     login: async (interaction) => {
@@ -15,6 +31,22 @@ export function envApiKeyAuth(name: string, envVars: readonly string[]): ApiKeyA
       interaction.signal.throwIfAborted();
 
       return { type: "api_key", key };
+    },
+    check: async ({ ctx, credential, signal }) => {
+      if (credential?.key) return { source: "stored credential", type: "api_key" };
+
+      if (configuredKey?.startsWith("!") === true) {
+        return { source: "models.json", type: "api_key" };
+      }
+      const configured =
+        configuredKey === undefined
+          ? undefined
+          : await resolveConfigValue(configuredKey, ctx, signal);
+
+      if (configured !== undefined) return { source: "models.json", type: "api_key" };
+      const resolved = await fromEnv(ctx, signal);
+
+      return resolved === undefined ? undefined : { source: resolved.source, type: "api_key" };
     },
     resolve: async ({ ctx, credential, signal }) => {
       signal.throwIfAborted();
@@ -27,14 +59,14 @@ export function envApiKeyAuth(name: string, envVars: readonly string[]): ApiKeyA
         };
       }
 
-      for (const envVar of envVars) {
-        const value = await ctx.env(envVar);
-        signal.throwIfAborted();
+      const configured =
+        configuredKey === undefined
+          ? undefined
+          : await resolveConfigValue(configuredKey, ctx, signal);
 
-        if (value) return { auth: { apiKey: value }, source: envVar };
-      }
+      if (configured !== undefined) return { auth: { apiKey: configured }, source: "models.json" };
 
-      return undefined;
+      return fromEnv(ctx, signal);
     },
   };
 }

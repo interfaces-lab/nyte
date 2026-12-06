@@ -100,6 +100,12 @@ const uiSource = [
 
 const testFiles = ["**/*.test.{ts,tsx}", "**/*.browser-test.tsx", "**/test/**", "**/e2e/**"];
 
+const fixedPageWait = {
+  object: "page",
+  property: "waitForTimeout",
+  message: "Wait for an observable state with a web-first matcher, never a fixed time.",
+};
+
 const canvasKitImport = {
   name: "nyte/canvas",
   message: "nyte/canvas only resolves in the canvas runtime. Import it only from *.view.tsx files.",
@@ -215,15 +221,14 @@ export default defineConfig({
         "**/*.config.{ts,mts,js,mjs}",
         "**/lint/*.js",
         "**/fixtures/**",
-        "**/design-sample/**",
         "scripts/oxlint/**",
-        "scripts/release-guard.mjs",
         "apps/app/src/lib/deferred-urls.ts",
         "packages/canvas/test/probes/**",
         "packages/examples/**",
         "apps/ios/src/app/**",
         "packages/plugin/src/**",
         "apps/tui/src/{codemode-wasm,docs-files,photon-wasm}.ts",
+        "packages/ai/worker/index.ts",
       ],
       rules: { "import/no-default-export": "off" },
     },
@@ -239,19 +244,26 @@ export default defineConfig({
       files: ["apps/app/e2e/**", "apps/desktop/e2e/**"],
       rules: {
         "react/rules-of-hooks": "off",
+        "eslint/no-restricted-properties": ["error", ...moduleMockProperties, fixedPageWait],
       },
     },
     {
       files: ["apps/desktop/e2e/**"],
-      excludeFiles: ["apps/desktop/e2e/window-capture.ts"],
       rules: {
         "eslint/no-restricted-properties": [
           "error",
+          ...moduleMockProperties,
+          fixedPageWait,
+          {
+            object: "page",
+            property: "emulateMedia",
+            message:
+              "Emulating media on the user's live window changes its theme until the connection closes. Use an isolated test context.",
+          },
           ...["screenshot", "screencast"].map((property) => ({
             object: "page",
             property,
-            message:
-              "A page capture leaves the window's vibrancy black. Use captureWindow or recordWindow.",
+            message: "A page capture leaves the window's vibrancy black. Capture the window.",
           })),
         ],
       },
@@ -259,6 +271,7 @@ export default defineConfig({
     {
       files: ["apps/tui/**", "packages/plugin/**"],
       rules: {
+        "eslint/no-console": "error",
         "eslint/no-shadow": "error",
         "eslint/no-underscore-dangle": ["error", { allow: ["_exhaustive"] }],
         "eslint/no-unmodified-loop-condition": "error",

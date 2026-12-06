@@ -1,4 +1,4 @@
-import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
+import { skipToken, useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import type { MutationState } from "@tanstack/react-query";
 import type { ClientCommandName } from "@nyte-ai/schema";
 import { toast } from "@nyte-ai/ui/toast";
@@ -11,12 +11,10 @@ import { useWatchSelect } from "./watch-store.ts";
 export function useWorkspaceCatalog(workspace: WorkspaceId | undefined) {
   return useQuery({
     queryKey: keys.workspaceCatalog(workspace),
-    queryFn: async () => {
-      if (workspace === undefined) throw new Error("Open a workspace to list its skills");
-
-      return (await connected()).workspace(workspace).catalog();
-    },
-    enabled: workspace !== undefined,
+    queryFn:
+      workspace === undefined
+        ? skipToken
+        : async () => (await connected()).workspace(workspace).catalog(),
     staleTime: 10_000,
     refetchOnMount: true,
     refetchOnWindowFocus: true,

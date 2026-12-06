@@ -5,17 +5,10 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import { WorkspaceRow } from "../../chat-list/lists.tsx";
-import { ChatCardGroup } from "../../components/chat-card.tsx";
-import { SessionRowView } from "../../chat-list/rows.tsx";
 import { chatListStyles } from "../../chat-list/chat-list.stylex.ts";
 import { UserMessageView } from "../../chat/transcript/turn-view.tsx";
 import { conversation, shell, sidebar } from "../../theme/schema.stylex.ts";
-import { PREVIEW_PATH, previewChat } from "./fixtures.ts";
-
-const ACTIVE = previewChat("active", "Settings density", 2 * 60_000);
-
-const OTHER = previewChat("other", "Release notes", 3 * 3_600_000);
+import { PreviewWorkspace } from "./fixtures.tsx";
 
 export function WindowPreview(): ReactElement {
   return (
@@ -33,35 +26,13 @@ export function WindowPreview(): ReactElement {
           </Row.Leading>
           <Row.Label>Search</Row.Label>
         </Row>
-        <WorkspaceRow
-          name="nyte"
-          path={PREVIEW_PATH}
-          available
-          active
-          expanded
-          onExpandedChange={() => undefined}
-          onNewChat={undefined}
-          onArchiveAll={undefined}
-          onRemove={() => undefined}
-        >
-          <ChatCardGroup placement="row">
-            <div {...props(chatListStyles.section)}>
-              {[ACTIVE, OTHER].map((session) => (
-                <SessionRowView
-                  key={session.id}
-                  session={session}
-                  selected={session.id === ACTIVE.id}
-                  draggable={false}
-                  unreachable={false}
-                  showUpdated
-                  mark="done"
-                  unread={false}
-                  ask={undefined}
-                />
-              ))}
-            </div>
-          </ChatCardGroup>
-        </WorkspaceRow>
+        <PreviewWorkspace
+          selected="active"
+          chats={[
+            { id: "active", name: "Settings density", age: 2 * 60_000, mark: "done" },
+            { id: "other", name: "Release notes", age: 3 * 3_600_000, mark: "done" },
+          ]}
+        />
       </div>
       <div {...props(styles.card)}>
         <UserMessageView content="Make the settings rows a little tighter." />

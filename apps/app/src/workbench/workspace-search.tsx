@@ -6,14 +6,14 @@ import type { ReactElement } from "react";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Button } from "@nyte-ai/ui/button";
-import { Toggle } from "@nyte-ai/ui/toggle";
 import { Row } from "@nyte-ai/ui/row";
 import { useWorkspaceSearch } from "../data/search.ts";
 import { intent } from "@nyte-ai/ui/surface-theme";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { workbench } from "../theme/schema.stylex.ts";
 import { useDebouncedValue } from "../lib/use-debounced-value.ts";
+import { SearchOptions } from "./find-widget.tsx";
 import { useWorkbenchWorkspace } from "./workbench-workspace.tsx";
 
 interface SearchMatch {
@@ -21,13 +21,11 @@ interface SearchMatch {
   readonly column: number;
   readonly length: number;
   readonly snippet: string;
-  readonly snippetColumn: number;
 }
 
 interface SearchFile {
   readonly path: string;
   readonly displayPath: string;
-  readonly source: "disk";
   readonly matches: readonly SearchMatch[];
 }
 
@@ -65,28 +63,18 @@ function searchResult(
     readonly truncated: boolean;
   },
 ): SearchResult {
-  const files = new Map<string, SearchMatch[]>();
-
-  for (const match of found.matches) {
-    const matches = files.get(match.path) ?? [];
-    matches.push({
-      line: match.line,
-      column: match.column,
-      length: match.length,
-      snippet: match.text,
-      snippetColumn: 1,
-    });
-    files.set(match.path, matches);
-  }
-
   return {
     matchCount: found.matches.length,
     truncated: found.truncated,
-    files: [...files].map(([path, matches]) => ({
+    files: [...Map.groupBy(found.matches, (match) => match.path)].map(([path, matches]) => ({
       path: `${root.replace(/\/$/u, "")}/${path}`,
       displayPath: path,
-      source: "disk",
-      matches,
+      matches: matches.map(({ line, column, length, text }) => ({
+        line,
+        column,
+        length,
+        snippet: text,
+      })),
     })),
   };
 }
@@ -175,7 +163,7 @@ const styles = create({
     lineHeight: type.leadingBase,
     fontWeight: type.weightRegular,
   },
-  path: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  path: { minWidth: 0 },
   count: {
     display: "inline-flex",
     alignItems: "center",
@@ -186,12 +174,6 @@ const styles = create({
     backgroundColor: role.bgMutedTranslucent,
     fontVariantNumeric: "tabular-nums",
     color: role.contentSecondary,
-  },
-  draft: {
-    flexShrink: 0,
-    color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
   },
   result: {
     display: "flex",
@@ -239,26 +221,22 @@ export function WorkspaceSearch({
 }: WorkspaceSearchProps): ReactElement {
   const filtersId = useId();
   const [query, setQuery] = useState("");
-  const [caseSensitive, setCaseSensitive] = useState(false);
-  const [wholeWord, setWholeWord] = useState(false);
-  const [regex, setRegex] = useState(false);
+  const [options, setOptions] = useState({ caseSensitive: false, wholeWord: false, regex: false });
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [include, setInclude] = useState("");
   const [exclude, setExclude] = useState("");
 
+  const patterns = (value: string): string[] =>
+    value
+      .split(";")
+      .map((pattern) => pattern.trim())
+      .filter(Boolean);
+
   const input = {
     query,
-    caseSensitive,
-    wholeWord,
-    regex,
-    include: include
-      .split(";")
-      .map((pattern) => pattern.trim())
-      .filter(Boolean),
-    exclude: exclude
-      .split(";")
-      .map((pattern) => pattern.trim())
-      .filter(Boolean),
+    ...options,
+    include: patterns(include),
+    exclude: patterns(exclude),
     drafts,
   };
 
@@ -303,38 +281,7 @@ export function WorkspaceSearch({
               value={query}
               onValueChange={setQuery}
             />
-            <div role="group" aria-label="Search options" {...props(styles.toggles)}>
-              <Toggle
-                iconOnly
-                aria-label="Match case"
-                title="Match case"
-                size="sm"
-                pressed={caseSensitive}
-                onPressedChange={setCaseSensitive}
-              >
-                Aa
-              </Toggle>
-              <Toggle
-                iconOnly
-                aria-label="Match whole word"
-                title="Match whole word"
-                size="sm"
-                pressed={wholeWord}
-                onPressedChange={setWholeWord}
-              >
-                ab
-              </Toggle>
-              <Toggle
-                iconOnly
-                aria-label="Use regular expression"
-                title="Use regular expression"
-                size="sm"
-                pressed={regex}
-                onPressedChange={setRegex}
-              >
-                .*
-              </Toggle>
-            </div>
+            <SearchOptions values={options} onChange={setOptions} xstyle={styles.toggles} />
           </InputGroup>
           <Button
             iconOnly
@@ -373,7 +320,7 @@ export function WorkspaceSearch({
   );
 }
 
-export function WorkspaceSearchResults({
+function WorkspaceSearchResults({
   state,
   onOpen,
 }: {
@@ -415,14 +362,14 @@ export function WorkspaceSearchResults({
         <section key={file.path} aria-label={file.displayPath}>
           <h3 {...props(styles.fileHeading)}>
             <Icon name="file" size="md" />
-            <span title={file.displayPath} {...props(styles.path)}>
+            <span title={file.displayPath} {...props(truncate, styles.path)}>
               {file.displayPath}
             </span>
             <span {...props(text.xs, styles.count)}>{file.matches.length}</span>
           </h3>
           <ul {...props(styles.group)}>
             {file.matches.map((match) => {
-              const start = match.column - match.snippetColumn;
+              const start = match.column - 1;
 
               return (
                 <li key={`${String(match.line)}:${String(match.column)}:${String(match.length)}`}>

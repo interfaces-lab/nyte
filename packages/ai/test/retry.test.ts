@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, onTestFinished, vi, test } from "vitest";
-import type { AssistantMessage } from "@nyte-ai/schema/model";
+import type { AssistantMessage } from "../src/messages.ts";
 import { failedTransiently, retryAssistantCall, retryDelayMs } from "../src/utils/retry.ts";
 import type { RetryPolicy } from "../src/utils/retry.ts";
 

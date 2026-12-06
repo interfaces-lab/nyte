@@ -11,7 +11,7 @@ import {
   FOLLOW_BROWSE,
   MAXIMIZED_WORKBENCH_LAYOUT,
   SPLIT_LAYOUT,
-  workbenchTabAvailable,
+  WORKBENCH_KINDS,
 } from "./model.ts";
 import type { WorkbenchSnapshot, WorkbenchTab, WorkbenchViewState } from "./model.ts";
 import { DEFAULT_WIDTH } from "./width.ts";
@@ -196,7 +196,7 @@ export function restoreSnapshot(
     views: new Map(
       persisted.views.map((stored): [string, WorkbenchViewState] => {
         const tabs = stored.tabs.flatMap((tab, index) =>
-          workbenchTabAvailable({ kind: "project" }, tab.kind, available) &&
+          WORKBENCH_KINDS[tab.kind].available({ kind: "project" }, available) &&
           stored.tabs.findIndex((candidate) => candidate.id === tab.id) === index
             ? [restoreTab(tab)]
             : [],

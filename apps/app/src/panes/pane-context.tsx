@@ -2,7 +2,7 @@ import type { SessionId } from "@nyte-ai/sdk";
 import { createContext, use, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
 import type { Layout, PaneId, SplitDirection } from "./layout.ts";
-import { useLayoutSelect } from "./layout-store.ts";
+import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 import type { LayoutStore } from "./layout-store.ts";
 import type { PaneContent } from "./pane-kinds.ts";
 import { canSplitPane, chatPanes } from "./pane-layout.ts";
@@ -74,7 +74,15 @@ export function usePaneLayout<T>(
   select: (layout: Layout<PaneContent>) => T,
   equal?: (left: T, right: T) => boolean,
 ): T {
-  return useLayoutSelect(usePaneLayoutStore(), select, equal);
+  const store = usePaneLayoutStore();
+
+  return useSyncExternalStoreWithSelector(
+    store.subscribe,
+    store.getSnapshot,
+    store.getSnapshot,
+    select,
+    equal,
+  );
 }
 
 export function usePaneFocused(pane: PaneId): boolean {

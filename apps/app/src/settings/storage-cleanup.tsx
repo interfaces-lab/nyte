@@ -2,7 +2,7 @@ import type { StorageCleanup, StorageGroup, StorageItem, StorageScan } from "@ny
 import { Button } from "@nyte-ai/ui/button";
 import { Loader } from "@nyte-ai/ui/loader";
 import { intent } from "@nyte-ai/ui/surface-theme";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { toast } from "@nyte-ai/ui/toast";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { props } from "@stylexjs/stylex";
@@ -164,25 +164,21 @@ function SummaryRow({
     );
   }
 
-  if (phase === "cleaned" && outcome !== null) {
+  const cleaned = phase === "cleaned" && outcome !== null;
+
+  if (cleaned || count === 0) {
     return (
       <SettingsRow
         title={
-          <>
-            Freed <FreedCount bytes={outcome.freed} />
-          </>
+          cleaned ? (
+            <>
+              Freed <FreedCount bytes={outcome.freed} />
+            </>
+          ) : (
+            "Nothing to clean"
+          )
         }
       >
-        <Button variant="outline" onClick={onRescan}>
-          Scan Again
-        </Button>
-      </SettingsRow>
-    );
-  }
-
-  if (count === 0) {
-    return (
-      <SettingsRow title="Nothing to clean">
         <Button variant="outline" onClick={onRescan}>
           Scan Again
         </Button>
@@ -257,6 +253,7 @@ function ItemList({
             <span
               {...props(
                 text.baseCompact,
+                truncate,
                 storageStyles.itemTitle,
                 cleaned.includes(item.id) && storageStyles.itemCleaned,
               )}
@@ -264,7 +261,7 @@ function ItemList({
               {item.title}
             </span>
             {(item.blocked ?? item.detail) !== "" && (
-              <span {...props(text.sm, storageStyles.itemDetail)}>
+              <span {...props(text.sm, truncate, storageStyles.itemDetail)}>
                 {item.blocked ?? item.detail}
               </span>
             )}

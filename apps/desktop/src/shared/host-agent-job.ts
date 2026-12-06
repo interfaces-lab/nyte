@@ -27,6 +27,28 @@ export function bundledHostAgentJob(input: {
   };
 }
 
+export function hostSocketPath(nyteHome: string): string {
+  return join(nyteHome, "server", "nyte.sock");
+}
+
+export function hostServerArguments(input: {
+  readonly nyteHome: string;
+  readonly executable: string;
+  readonly entry: string;
+}): string[] {
+  return [
+    "server",
+    "--state",
+    join(input.nyteHome, "server"),
+    "--socket",
+    hostSocketPath(input.nyteHome),
+    "--runtime",
+    input.executable,
+    "--runtime-arg",
+    input.entry,
+  ];
+}
+
 const DEVELOPMENT_HOST_VARIABLES = [
   "NYTE_DB",
   "NYTE_MODELS_URL",
@@ -53,17 +75,7 @@ export function developmentHostAgentJob(input: {
   return {
     label: input.label,
     program: { kind: "path", path: input.server },
-    arguments: [
-      "server",
-      "--state",
-      join(input.nyteHome, "server"),
-      "--socket",
-      join(input.nyteHome, "server", "nyte.sock"),
-      "--runtime",
-      input.executable,
-      "--runtime-arg",
-      input.entry,
-    ],
+    arguments: hostServerArguments(input),
     environment: {
       ELECTRON_RUN_AS_NODE: "1",
       HOME: input.home,

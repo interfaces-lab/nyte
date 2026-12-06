@@ -358,18 +358,12 @@ export function createFileDocument(document: TextFile, draft?: string) {
 
 export type FileBuffer = ReturnType<typeof createFileDocument>;
 
-function flatLength(text: string): number {
+export function flatLength(text: string): number {
   return text.includes("\r") ? text.replaceAll(/\r\n|\r/gu, "\n").length : text.length;
 }
 
 /** What an editor shows of its buffer besides the text: whether it differs from disk, and how saving is going. */
-export interface BufferState {
-  readonly dirty: boolean;
-  readonly savedContents: string;
-  readonly version: FileVersion;
-  readonly status: FileSaveState;
-  readonly formatFailure: string | null;
-}
+export type BufferState = Omit<FileDocumentSnapshot, "remote" | "revision">;
 
 export function bufferState(snapshot: FileDocumentSnapshot): BufferState {
   return {

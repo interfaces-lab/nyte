@@ -50,7 +50,7 @@ const MAIN = asId<"head">("main");
 
 const TAIL = 200;
 
-const NONE: Shared<ChatRead> = { subscribe: () => () => undefined, snapshot: () => undefined };
+const NONE: Shared<never> = { subscribe: () => () => undefined, snapshot: () => undefined };
 
 const links = new WeakMap<
   HostClient,
@@ -66,11 +66,6 @@ const lists = new WeakMap<HostClient, Map<string, Shared<ListSnapshot>>>();
 const clientLists = new WeakMap<HostClient, Map<string, Shared<HostClients>>>();
 
 const jobLists = new WeakMap<HostClient, Map<string, Shared<readonly JobView[]>>>();
-
-const NO_JOBS: Shared<readonly JobView[]> = {
-  subscribe: () => () => undefined,
-  snapshot: () => undefined,
-};
 
 export const nativeSocket: OpenWireSocket = (url, protocol) =>
   protocol === undefined ? new WebSocket(url) : new WebSocket(url, protocol);
@@ -217,7 +212,7 @@ export function useJobs(
 ): readonly JobView[] | undefined {
   const jobs =
     workspace === undefined
-      ? NO_JOBS
+      ? NONE
       : sharedStore(jobLists, client, workspace, (changed) => openJobs(client, workspace, changed));
 
   return useSyncExternalStore(jobs.subscribe, jobs.snapshot);
@@ -230,12 +225,11 @@ function openJobs(
 ): Opened<readonly JobView[]> {
   const frames = client.workspace(workspace).jobs.watch()[Symbol.asyncIterator]();
   let latest: readonly JobView[] | undefined;
-  let open = true;
 
   const follow = async (): Promise<void> => {
     let next = await frames.next();
 
-    while (next.done !== true && open) {
+    while (next.done !== true) {
       latest = next.value;
       changed();
       next = await frames.next();
@@ -247,7 +241,6 @@ function openJobs(
   return {
     read: () => latest,
     close() {
-      open = false;
       void frames.return?.();
     },
   };

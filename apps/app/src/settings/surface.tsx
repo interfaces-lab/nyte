@@ -1,22 +1,17 @@
 import { props } from "@stylexjs/stylex";
 import { useParams } from "@tanstack/react-router";
 import type { ReactElement, ReactNode } from "react";
-import { hostWatch } from "../data/watches.ts";
-import { useWatchSelect } from "../data/watch-store.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { SETTINGS_PAGES } from "./pages.ts";
 import type { PageInfo } from "./pages.ts";
-import { placePluginSettings } from "./plugin-pages.ts";
-import { PluginGroups } from "./plugin-settings.tsx";
+import { PluginGroups, usePlacedSettings } from "./plugin-settings.tsx";
 import { namesCustomSection, readCustomSection } from "../settings-sections/sections.ts";
 import type { OpenSection } from "../settings-sections/sections.ts";
 import { settingsStyles as styles } from "../settings-rows/settings.stylex.ts";
 
 export function SettingsSurface(): ReactElement {
   const section: OpenSection = useParams({ from: "/settings/$section" }).section;
-  const plugins = useWatchSelect(hostWatch("host"), (state) => state.value?.plugins) ?? [];
-  const settings = useWatchSelect(hostWatch("host"), (state) => state.value?.settings) ?? [];
-  const placed = placePluginSettings(plugins, settings);
+  const placed = usePlacedSettings();
 
   if (namesCustomSection(section)) {
     const title = readCustomSection(section);
@@ -28,12 +23,10 @@ export function SettingsSurface(): ReactElement {
     );
   }
 
-  const page: PageInfo = SETTINGS_PAGES[section];
-  const Page = page.Page;
-  const Actions = page.Actions;
+  const { title, Page, Actions }: PageInfo = SETTINGS_PAGES[section];
 
   return (
-    <Surface title={page.title} actions={Actions === undefined ? undefined : <Actions />}>
+    <Surface title={title} actions={Actions === undefined ? undefined : <Actions />}>
       <Page />
       <PluginGroups groups={placed.preset.get(section) ?? []} />
     </Surface>

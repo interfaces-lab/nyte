@@ -7,7 +7,7 @@ import { Icon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { button, control, glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 
@@ -87,7 +87,6 @@ const styles = create({
     color: role.contentSecondary,
   },
   title: { flexShrink: 1, minWidth: 0 },
-  titleText: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   meta: { flexShrink: 0, color: role.contentTertiary },
   trigger: {
     display: "flex",
@@ -116,7 +115,6 @@ const styles = create({
     minWidth: 0,
     minHeight: control.heightSm,
   },
-  checkName: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
 });
 
 function CheckGlyph({ state }: { readonly state: CheckState }): ReactElement {
@@ -141,7 +139,7 @@ function Check({
   const content = (
     <>
       <CheckGlyph state={check.state} />
-      <span {...props(styles.checkName)}>{check.name}</span>
+      <span {...props(truncate)}>{check.name}</span>
     </>
   );
 
@@ -197,7 +195,7 @@ export function ChangesPullRequest({
             onOpenLink(pullRequest.url);
           }}
         >
-          <span {...props(styles.titleText)}>
+          <span {...props(truncate)}>
             #{String(pullRequest.number)} {pullRequest.title}
           </span>
         </ButtonLink>

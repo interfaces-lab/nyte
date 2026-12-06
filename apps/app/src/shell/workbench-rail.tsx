@@ -38,8 +38,6 @@ import { workbench } from "../workbench/store.ts";
 import { useTerminalRuntime } from "../terminal/terminal-store.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 
-const CONTEXT_WARNING_PERCENT = 80;
-
 const UNCOMMITTED: WorkbenchChangesScope = { kind: "uncommitted" };
 
 function StatusRow({
@@ -147,7 +145,7 @@ function SessionStatusRows({
     <>
       <CostRow usage={usage} actions={actions} />
       {context !== undefined && percent !== undefined && (
-        <div {...props(percent >= CONTEXT_WARNING_PERCENT && intent.warning)}>
+        <div {...props(percent >= 80 && intent.warning)}>
           <StatusRow
             icon="ruler"
             label={`${String(percent)}% used`}
@@ -171,44 +169,35 @@ function BranchRow({
   const readout = branchReadout(head);
 
   if (readout === undefined) return null;
+  const detached = readout.kind === "detached";
 
-  switch (readout.kind) {
-    case "detached":
-      return (
-        <StatusRow
-          icon="git-branch"
-          label="Detached"
-          detail={readout.label}
-          quiet
-          actions={actions}
-        />
-      );
-    case "unborn":
-      return (
-        <StatusRow icon="git-branch" label={readout.label} detail="No commits" actions={actions} />
-      );
-    case "attached": {
-      const drift = [
-        readout.ahead > 0 ? `↑${String(readout.ahead)}` : undefined,
-        readout.behind > 0 ? `↓${String(readout.behind)}` : undefined,
-      ].filter((part) => part !== undefined);
+  const drift =
+    readout.kind === "attached"
+      ? [
+          readout.ahead > 0 ? `↑${String(readout.ahead)}` : "",
+          readout.behind > 0 ? `↓${String(readout.behind)}` : "",
+        ]
+          .filter((part) => part !== "")
+          .join(" ")
+      : "";
 
-      return (
-        <StatusRow
-          icon="git-branch"
-          label={readout.label}
-          detail={drift.length === 0 ? undefined : drift.join(" ")}
-          actions={actions}
-        />
-      );
-    }
-
-    default: {
-      const _exhaustive: never = readout;
-
-      return _exhaustive;
-    }
-  }
+  return (
+    <StatusRow
+      icon="git-branch"
+      label={detached ? "Detached" : readout.label}
+      detail={
+        detached
+          ? readout.label
+          : readout.kind === "unborn"
+            ? "No commits"
+            : drift === ""
+              ? undefined
+              : drift
+      }
+      quiet={detached}
+      actions={actions}
+    />
+  );
 }
 
 function ChangesRow({
@@ -234,23 +223,9 @@ function ChangesRow({
   const summary = changesSummary(changeTotals(rows, manifest.data));
 
   return (
-    <Row
-      interactive
-      xstyle={[
-        text.base,
-        workbenchStyles.railRow,
-        workbenchStyles.railRowInteractive,
-        summary.changed && workbenchStyles.railValue,
-      ]}
-    >
-      <Row.Primary onClick={onOpen}>
-        <Row.Leading>
-          <Icon name="diff" size="sm" />
-        </Row.Leading>
-        <Row.Label xstyle={workbenchStyles.railLabel}>{summary.label}</Row.Label>
-        <ChangeStats added={summary.added} removed={summary.removed} />
-      </Row.Primary>
-    </Row>
+    <RailRow icon="diff" label={summary.label} value={summary.changed} onClick={onOpen}>
+      <ChangeStats added={summary.added} removed={summary.removed} />
+    </RailRow>
   );
 }
 
@@ -258,23 +233,33 @@ export function RailRow({
   icon,
   label,
   title,
+  value = false,
   onClick,
+  children,
 }: {
   readonly icon: IconName;
   readonly label: string;
   readonly title?: string;
+  readonly value?: boolean;
   readonly onClick: () => void;
+  readonly children?: ReactNode;
 }): ReactElement {
   return (
     <Row
       interactive
-      xstyle={[text.base, workbenchStyles.railRow, workbenchStyles.railRowInteractive]}
+      xstyle={[
+        text.base,
+        workbenchStyles.railRow,
+        workbenchStyles.railRowInteractive,
+        value && workbenchStyles.railValue,
+      ]}
     >
       <Row.Primary title={title} onClick={onClick}>
         <Row.Leading>
           <Icon name={icon} size="sm" />
         </Row.Leading>
         <Row.Label xstyle={workbenchStyles.railLabel}>{label}</Row.Label>
+        {children}
       </Row.Primary>
     </Row>
   );

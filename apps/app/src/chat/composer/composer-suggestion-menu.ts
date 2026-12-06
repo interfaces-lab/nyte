@@ -49,20 +49,11 @@ export type ComposerSuggestion =
   | MentionSuggestion
   | FileSuggestion;
 
-export type ChipSuggestion = Exclude<
-  ComposerSuggestion,
-  PluginCommandSuggestion | ArgumentSuggestion
->;
+type SlashSuggestion = PluginCommandSuggestion | SkillSuggestion;
 
 export type SuggestionToken =
   | {
-      readonly kind: "mention";
-      readonly start: number;
-      readonly end: number;
-      readonly query: string;
-    }
-  | {
-      readonly kind: "slash";
+      readonly kind: "mention" | "slash";
       readonly start: number;
       readonly end: number;
       readonly query: string;
@@ -92,6 +83,7 @@ export function argumentToken(
   return { kind: "argument", ...argument, end: document.text.length };
 }
 
+/** The token as the document holds it now; the rendered menu can trail typing by a frame. */
 export function liveToken(
   document: ComposerDocumentState,
   menu: SuggestionToken,
@@ -123,22 +115,6 @@ export function liveToken(
   return { kind: menu.kind, start: menu.start, end: from + token.end, query: token.query };
 }
 
-export type ComposerSource<T> =
-  | { readonly status: "loading" }
-  | { readonly status: "error" }
-  | { readonly status: "ready"; readonly data: T };
-
-const NYTE_COMMAND_OWNERS = new Set(["", "rename", "web"]);
-
-type SlashSuggestion = PluginCommandSuggestion | SkillSuggestion;
-
-interface RankedSuggestion {
-  readonly suggestion: SlashSuggestion;
-  readonly order: number;
-  readonly tier: number;
-  readonly weight: number;
-}
-
 function slashTier(query: string, label: string, description: string): number | undefined {
   if (query === "" || label === query) return 0;
 
@@ -149,34 +125,6 @@ function slashTier(query: string, label: string, description: string): number | 
   if (fuzzyMatch(query, label)) return 3;
 
   return description.includes(query) ? 4 : undefined;
-}
-
-function rankSuggestions(
-  suggestions: readonly SlashSuggestion[],
-  query: string,
-  frecency: SuggestionFrecency,
-): readonly ComposerSuggestion[] {
-  return suggestions
-    .flatMap((suggestion, order): RankedSuggestion[] => {
-      const tier = slashTier(
-        query,
-        suggestion.label.toLocaleLowerCase(),
-        suggestion.description.toLocaleLowerCase(),
-      );
-
-      return tier === undefined
-        ? []
-        : [{ suggestion, order, tier, weight: frecency[suggestion.id] ?? -Infinity }];
-    })
-    .sort(
-      (left, right) =>
-        left.tier - right.tier || right.weight - left.weight || left.order - right.order,
-    )
-    .map((ranked) =>
-      query === "" && Number.isFinite(ranked.weight)
-        ? { ...ranked.suggestion, recent: true }
-        : ranked.suggestion,
-    );
 }
 
 export interface SuggestionSources {
@@ -194,103 +142,55 @@ export function suggestionsFor(
   sources: SuggestionSources,
 ): readonly ComposerSuggestion[] {
   if (kind === "mention") {
-    return sources.mentions.rank(rawQuery, sources.hasConversationContext, sources.recency);
+    return sources.mentions(rawQuery, sources.hasConversationContext, sources.recency);
   }
+  const query = rawQuery.trim().toLocaleLowerCase();
 
-  return rankSuggestions(
-    [
-      ...sources.commands.map((command): SlashSuggestion => ({
-        kind: "plugin-command",
-        id: `plugin-command:${command.name}`,
-        label: command.name,
-        description: command.description,
-        icon: "command",
-        command,
-      })),
-      ...sources.skills.map((skill): SlashSuggestion => ({
-        kind: "skill",
-        id: `skill:${skill.name}`,
-        label: skill.name,
-        description: skill.description,
-        icon: "skills",
-        skill,
-      })),
-    ],
-    rawQuery.trim().toLocaleLowerCase(),
-    sources.frecency,
-  );
+  const listed: readonly SlashSuggestion[] = [
+    ...sources.commands.map((command): SlashSuggestion => ({
+      kind: "plugin-command",
+      id: `plugin-command:${command.name}`,
+      label: command.name,
+      description: command.description,
+      icon: "command",
+      command,
+    })),
+    ...sources.skills.map((skill): SlashSuggestion => ({
+      kind: "skill",
+      id: `skill:${skill.name}`,
+      label: skill.name,
+      description: skill.description,
+      icon: "skills",
+      skill,
+    })),
+  ];
+
+  return listed
+    .flatMap((suggestion, order) => {
+      const tier = slashTier(
+        query,
+        suggestion.label.toLocaleLowerCase(),
+        suggestion.description.toLocaleLowerCase(),
+      );
+
+      return tier === undefined
+        ? []
+        : [{ suggestion, order, tier, weight: sources.frecency[suggestion.id] ?? -Infinity }];
+    })
+    .sort(
+      (left, right) =>
+        left.tier - right.tier || right.weight - left.weight || left.order - right.order,
+    )
+    .map(({ suggestion, weight }) =>
+      query === "" && Number.isFinite(weight) ? { ...suggestion, recent: true } : suggestion,
+    );
 }
 
-type SuggestionGroup = "context" | "recent" | "files" | "commands" | "skills";
+export function startsGroup(previous: ComposerSuggestion, next: ComposerSuggestion): boolean {
+  const group = (suggestion: ComposerSuggestion): string =>
+    "recent" in suggestion && suggestion.recent === true ? "recent" : suggestion.kind;
 
-export function suggestionGroup(suggestion: ComposerSuggestion): SuggestionGroup {
-  switch (suggestion.kind) {
-    case "mention":
-      return "context";
-    case "file":
-      return suggestion.recent === true ? "recent" : "files";
-    case "plugin-command":
-      return suggestion.recent === true ? "recent" : "commands";
-    case "argument":
-      return "commands";
-    case "skill":
-      return suggestion.recent === true ? "recent" : "skills";
-    default: {
-      const _exhaustive: never = suggestion;
-
-      return _exhaustive;
-    }
-  }
-}
-
-export function suggestionPreviewTitle(suggestion: ComposerSuggestion): string {
-  if (suggestion.kind !== "skill") return suggestion.label;
-
-  return suggestion.label
-    .split(/[-_]/u)
-    .filter((part) => part !== "")
-    .map((part) => `${part.slice(0, 1).toLocaleUpperCase()}${part.slice(1)}`)
-    .join(" ");
-}
-
-export function suggestionAttribution(suggestion: ComposerSuggestion): string | undefined {
-  switch (suggestion.kind) {
-    case "plugin-command":
-      return NYTE_COMMAND_OWNERS.has(suggestion.command.owner)
-        ? "Created by Nyte"
-        : `Created by ${suggestion.command.owner}`;
-    case "skill":
-      return suggestion.skill.location;
-    case "mention":
-    case "argument":
-    case "file":
-      return undefined;
-    default: {
-      const _exhaustive: never = suggestion;
-
-      return _exhaustive;
-    }
-  }
-}
-
-export function suggestionEmptyText(
-  kind: Exclude<SuggestionToken["kind"], "argument">,
-  source: ComposerSource<unknown>,
-  slashSubject: "commands and skills" | "skills",
-): string {
-  switch (source.status) {
-    case "loading":
-      return kind === "mention" ? "Loading files…" : `Loading ${slashSubject}…`;
-    case "error":
-      return kind === "mention" ? "Couldn’t load workspace files" : `Couldn’t load ${slashSubject}`;
-    case "ready":
-      return kind === "mention" ? "No Context Found" : "No matches";
-    default: {
-      const _exhaustive: never = source;
-
-      return _exhaustive;
-    }
-  }
+  return group(previous) !== group(next);
 }
 
 export function findQuery(
@@ -298,13 +198,9 @@ export function findQuery(
   query: string,
 ): { readonly start: number; readonly end: number } | undefined {
   const needle = query.trim().toLocaleLowerCase();
+  const start = needle === "" ? -1 : text.toLocaleLowerCase().indexOf(needle);
 
-  if (needle === "") return undefined;
-  const [before = "", ...after] = text.toLocaleLowerCase().split(needle);
-
-  if (after.length === 0) return undefined;
-
-  return { start: before.length, end: before.length + needle.length };
+  return start === -1 ? undefined : { start, end: start + needle.length };
 }
 
 export function descriptionExcerpt(description: string, query: string): string {
@@ -316,7 +212,9 @@ export function descriptionExcerpt(description: string, query: string): string {
   return `${start === 0 ? "" : "…"}${description.slice(start)}`;
 }
 
-export function suggestionReference(suggestion: ChipSuggestion): MessageReference {
+export function suggestionReference(
+  suggestion: SkillSuggestion | MentionSuggestion | FileSuggestion,
+): MessageReference {
   switch (suggestion.kind) {
     case "skill":
       return { kind: "skill", name: suggestion.skill.name, path: suggestion.skill.location };
@@ -332,63 +230,37 @@ export function suggestionReference(suggestion: ChipSuggestion): MessageReferenc
   }
 }
 
-interface TriggerMark {
-  readonly kind: SuggestionToken["kind"];
-  readonly start: number;
-}
-
 export interface MenuState {
   readonly token: SuggestionToken | undefined;
   readonly active: string | undefined;
-  readonly highlighted: boolean;
-  readonly dismissed: TriggerMark | undefined;
+  readonly dismissed: SuggestionToken | undefined;
 }
 
-export const CLOSED_MENU: MenuState = {
-  token: undefined,
-  active: undefined,
-  highlighted: false,
-  dismissed: undefined,
-};
+export const CLOSED_MENU: MenuState = { token: undefined, active: undefined, dismissed: undefined };
 
 export type MenuEvent =
   | { readonly kind: "token"; readonly token: SuggestionToken | undefined }
   | { readonly kind: "dismiss" }
-  | { readonly kind: "select"; readonly id: string }
-  | { readonly kind: "rows"; readonly ids: readonly string[] };
+  | { readonly kind: "select"; readonly id: string };
+
+const sameTrigger = (held: SuggestionToken | undefined, token: SuggestionToken): boolean =>
+  held?.kind === token.kind && held.start === token.start;
 
 export function nextMenu(menu: MenuState, event: MenuEvent): MenuState {
   switch (event.kind) {
     case "token": {
-      const token = event.token;
+      const { token } = event;
 
-      if (token === undefined) return unchanged(menu, CLOSED_MENU);
+      if (token === undefined) return CLOSED_MENU;
 
-      if (menu.dismissed?.kind === token.kind && menu.dismissed.start === token.start) {
-        return unchanged(menu, { ...CLOSED_MENU, dismissed: menu.dismissed });
-      }
+      if (sameTrigger(menu.dismissed, token)) return menu;
 
-      if (menu.token?.kind === token.kind && menu.token.start === token.start) {
-        return { ...menu, token };
-      }
-
-      return unchanged(menu, { ...CLOSED_MENU, token });
+      return sameTrigger(menu.token, token) ? { ...menu, token } : { ...CLOSED_MENU, token };
     }
-
     case "dismiss":
-      return unchanged(menu, {
-        ...CLOSED_MENU,
-        dismissed:
-          menu.token === undefined
-            ? menu.dismissed
-            : { kind: menu.token.kind, start: menu.token.start },
-      });
+      return { ...CLOSED_MENU, dismissed: menu.token ?? menu.dismissed };
     case "select":
-      return unchanged(menu, { ...menu, active: event.id, highlighted: true });
-    case "rows":
-      return menu.active === undefined || event.ids.includes(menu.active)
-        ? menu
-        : { ...menu, active: undefined };
+      return menu.active === event.id ? menu : { ...menu, active: event.id };
     default: {
       const _exhaustive: never = event;
 
@@ -408,8 +280,6 @@ export type MenuKey =
   | { readonly kind: "hold" }
   | { readonly kind: "close" }
   | { readonly kind: "pass" };
-
-const PAGE_ROWS = 8;
 
 export function menuKey(
   key: Pick<
@@ -431,13 +301,9 @@ export function menuKey(
   }
 
   if (key.key === "PageDown" || key.key === "PageUp") {
-    return {
-      kind: "move",
-      to: Math.max(
-        0,
-        Math.min(count - 1, position.index + (key.key === "PageDown" ? PAGE_ROWS : -PAGE_ROWS)),
-      ),
-    };
+    const to = position.index + (key.key === "PageDown" ? 8 : -8);
+
+    return { kind: "move", to: Math.max(0, Math.min(count - 1, to)) };
   }
   const enter = composerEnterAction(key);
 
@@ -453,6 +319,10 @@ export type MenuPick =
   | { readonly kind: "select"; readonly id: string }
   | { readonly kind: "hold" };
 
+/**
+ * When the shown rows trail the typed query, Enter accepts the active row only if the live
+ * rows still hold it, and otherwise selects the first live row without accepting.
+ */
 export function pickFor(
   fresh: boolean,
   shown: readonly ComposerSuggestion[],
@@ -467,14 +337,4 @@ export function pickFor(
   const first = rows[0];
 
   return fresh || first === undefined ? { kind: "hold" } : { kind: "select", id: first.id };
-}
-
-function unchanged(menu: MenuState, next: MenuState): MenuState {
-  return menu.token === next.token &&
-    menu.active === next.active &&
-    menu.highlighted === next.highlighted &&
-    menu.dismissed?.kind === next.dismissed?.kind &&
-    menu.dismissed?.start === next.dismissed?.start
-    ? menu
-    : next;
 }

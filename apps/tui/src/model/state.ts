@@ -1,298 +1,197 @@
 import type {
-  Delivery,
-  MessageId,
-  ModelCatalogView,
-  PartId,
-  RunId,
-  SessionId,
-  SessionInfo,
-  SettingInfo,
-  Thinking,
-  ModelRef,
-  ToolPartState,
-  WorkspaceCatalogView,
-  WorkspaceId,
-} from "@nyte-ai/sdk";
-import type { ModelMode } from "@nyte-ai/schema/model";
-import type { Freshness, HeadView, LinkState } from "@nyte-ai/sdk/client";
-import type { ResolvedSettings } from "../lib/settings-schema.ts";
-import type { Task } from "../lib/tasks.ts";
-import type { SlashIndex } from "../lib/slash.ts";
-import type { ThemeMode } from "../lib/theme.ts";
-import type { CompletionState, IndexedMention } from "./completion.ts";
-import type { Dialog } from "./dialogs/dialog.ts";
-import type { ListDialog } from "./dialogs/list.ts";
-import type { DraftParts, DraftSnapshot } from "./draft.ts";
-import { rowMessage } from "./queue.ts";
-import type { WindowStart } from "./window.ts";
+  ModelsStep,
+  ModelsView,
+  StoreModel,
+  StoreThinking,
+  ChatsSummary,
+  IdChat,
+  IdEntry,
+  IdRun,
+  TailscaleStatus,
+  WorkspaceChange,
+  WorkspaceChanged,
+  WorkspaceFile,
+} from "@nyte-ai/sdk/server";
+import type { LinkState } from "../server/link.ts";
+import type { ChatView } from "./chat.ts";
 
-export interface State {
-  readonly facts: Facts;
-  readonly local: Local;
-}
-
-export interface Facts {
-  readonly host: "opening" | "open";
-  readonly link: LinkState;
-  readonly chat: Chat | null;
-  readonly catalog: CatalogFacts;
-  readonly hostSettings: readonly SettingInfo[];
-  readonly slash: SlashIndex;
-  readonly folderCatalog: FolderCatalog | null;
-  readonly settings: ResolvedSettings;
-  readonly tasks: readonly Task[];
-  readonly shells: readonly ShellJob[];
-  readonly workspace: WorkspaceFacts;
-  readonly terminal: TerminalFacts;
-  readonly focused: boolean;
-}
-
-export type Chat = BlankChat | FollowedSession;
-
-export interface BlankChat {
-  readonly kind: "blank";
-  readonly id: SessionId;
-  readonly folder: ChatFolder;
-  readonly selection: Selection;
-  readonly unresolved?: true;
-}
-
-export type ChatFolder =
-  | { readonly kind: "launch-folder" }
-  | { readonly kind: "folder"; readonly id: WorkspaceId };
-
-export interface FollowedSession {
-  readonly kind: "session";
-  readonly id: SessionId;
-  readonly info: SessionInfo;
-  readonly view: HeadView | null;
-  readonly freshness: Freshness | null;
-  readonly selection: Selection;
-}
-
-export interface Selection {
-  readonly model: ModelRef;
-  readonly effort: Thinking;
-  readonly modes: readonly ModelMode[];
-}
-
-interface FolderCatalog {
-  readonly generation: number;
-  readonly workspace: WorkspaceId;
-  readonly catalog: WorkspaceCatalogView;
-}
-
-interface CatalogFacts {
-  readonly generation: number;
-  readonly catalog: ModelCatalogView | null;
-}
-
-export interface ShellJob {
-  readonly id: string;
-  readonly session: SessionId | null;
-  readonly command: string;
-  readonly include: boolean;
-  readonly startedAt: number;
-  readonly output: string;
-  readonly state:
-    | { readonly kind: "running" }
-    | { readonly kind: "exited"; readonly code: number }
-    | { readonly kind: "signalled"; readonly signal: string }
-    | { readonly kind: "cancelled" }
-    | { readonly kind: "failed"; readonly message: string };
-  readonly delivered: boolean;
-}
-
-export interface WorkspaceFacts {
-  readonly cwd: string;
-  readonly branch: string | null;
-  readonly dirty: boolean;
-  readonly mentions: readonly IndexedMention[] | null;
-}
-
-export interface TerminalFacts {
-  readonly width: number;
-  readonly height: number;
-  readonly theme: ThemeMode | null;
-  readonly selection: boolean;
-  readonly dragging: boolean;
-  readonly hyperlinks: boolean;
-}
-
-export interface Local {
-  readonly draft: Draft;
-  readonly completion: CompletionState;
-  readonly editing: Editing | null;
-  readonly dialogs: readonly Dialog[];
-  readonly question: QuestionLocal;
-  readonly approval: ApprovalLocal;
-  readonly notice: Notice | null;
-  readonly failures: readonly FailureReport[];
-  readonly pending: readonly PendingOp[];
-  readonly handbacks: Readonly<Record<SessionId, readonly Handback[]>>;
-  readonly drafts: Readonly<Record<SessionId, DraftSnapshot>>;
-  readonly edits: Readonly<Record<SessionId, Editing>>;
-  readonly history: HistoryCursor | null;
-  readonly escapeArmedAt: number | null;
-  readonly transcript: TranscriptLocal;
-  readonly submissions: readonly Submission[];
-  readonly settlingTrust: readonly WorkspaceId[];
-  readonly sequence: number;
-  readonly pasteGeneration: number;
-  readonly pasting: number;
-  readonly sendAfterPaste: { readonly delivery: Delivery; readonly warning: string | null } | null;
-  readonly watchedRun: RunId | null;
-  readonly move: MoveContext | null;
-  readonly preview: string | null;
-}
-
-interface MoveContext {
-  readonly purpose: "retract" | "tree";
-  readonly message: MessageId | null;
-}
-
-export interface Draft {
-  readonly text: string;
-  readonly cursor: number;
-  readonly row: "only" | "first" | "middle" | "last";
-  readonly parts: DraftParts;
-}
-
-interface Editing {
-  readonly message: MessageId;
-  readonly delivery: "steer" | "queue";
-  readonly saved: DraftSnapshot;
-}
-
-export interface QuestionRequest {
-  readonly session: SessionId;
-  readonly part: PartId;
-}
-
-export type QuestionFieldDraft =
-  | {
-      readonly kind: "single";
-      readonly selection:
-        | { readonly kind: "empty" }
-        | { readonly kind: "option"; readonly value: string }
-        | { readonly kind: "custom" };
-      readonly customText: string;
-    }
-  | {
-      readonly kind: "multiple";
-      readonly options: readonly string[];
-      readonly customText: string;
-      readonly customSelected: boolean;
-    };
-
-export interface QuestionDraft {
-  readonly active: number;
-  readonly fields: readonly QuestionFieldDraft[];
-  readonly phase: "editing" | "submitting" | "answered";
-}
-
-export interface QuestionTypedDraft {
-  readonly session: SessionId;
-  readonly draft: DraftSnapshot;
-}
-
-export interface QuestionLocal {
-  readonly detailScroll?: {
-    readonly part: PartId;
-    readonly index: number;
-    readonly request: NonNullable<ListDialog["detailScroll"]>;
-  };
-  readonly dismissed: QuestionRequest | null;
-  readonly highlighted: number;
-  readonly drafts: ReadonlyMap<SessionId, ReadonlyMap<PartId, QuestionDraft>>;
-}
-
-export interface ApprovalLocal {
-  readonly part: PartId | null;
-  readonly highlighted: number;
-  readonly sending: PartId | null;
-}
+export type Tone = "foreground" | "dim" | "ok" | "warning" | "error" | "accent" | "running";
 
 export interface Notice {
-  readonly tone: "info" | "ok" | "warning" | "error";
+  readonly tone: Tone;
   readonly text: string;
-  readonly at: number;
 }
 
-export interface FailureReport {
-  readonly origin: "render" | "effect" | "reducer" | "watch" | "plugin" | "process";
-  readonly message: string;
-  readonly logPath: string;
+/** The chat on screen. It is `created` once the server has it, which a new chat is only after its first message. */
+export interface OpenChat {
+  readonly id: IdChat;
+  readonly created: boolean;
+  readonly view: ChatView | null;
 }
 
-export type PendingOp =
-  | { readonly kind: "switch"; readonly session: SessionId | "new"; readonly announce: boolean }
-  | { readonly kind: "auth"; readonly provider: string; readonly link: string | null }
-  | { readonly kind: "reload" }
-  | { readonly kind: "editor" };
-
-export interface Handback {
-  readonly draft: DraftSnapshot;
-  readonly notice: string | null;
-  readonly unlessLanded: MessageId | null;
+export interface GitFacts {
+  readonly folder: string;
+  readonly repository: WorkspaceChange["repository"] | null;
+  readonly files: ReadonlyMap<string, WorkspaceFile>;
 }
 
-interface HistoryCursor {
-  readonly index: number;
-  readonly saved: DraftSnapshot;
+export interface SearchMatch {
+  readonly path: string;
+  readonly line: number;
+  readonly text: string;
 }
 
-export interface TranscriptLocal {
-  readonly following: boolean;
-  readonly window: WindowStart;
-  readonly toolOutput: "collapsed" | "expanded";
-  readonly disclosures: ReadonlySet<string>;
-  readonly wholeTools: ReadonlyMap<PartId, ToolPartState>;
+export type ListPurpose =
+  | { readonly kind: "commands" }
+  | { readonly kind: "chats" }
+  | { readonly kind: "tree" }
+  | { readonly kind: "messages" }
+  | { readonly kind: "inbox" }
+  | { readonly kind: "remote" }
+  | { readonly kind: "models" }
+  | { readonly kind: "thinking" }
+  | { readonly kind: "accounts" }
+  | { readonly kind: "provider"; readonly provider: string }
+  | { readonly kind: "git"; readonly folder: string }
+  | {
+      readonly kind: "refs";
+      readonly folder: string;
+      readonly branches: readonly string[] | null;
+      readonly current: string | null;
+    }
+  | {
+      readonly kind: "search";
+      readonly folder: string;
+      readonly query: string;
+      readonly matches: readonly SearchMatch[];
+      readonly searching: boolean;
+    }
+  | {
+      readonly kind: "changes";
+      readonly run: IdRun;
+      readonly folder: string;
+      readonly old: string;
+      readonly new: string;
+      readonly files: readonly WorkspaceChanged[] | null;
+      readonly undone: boolean;
+    };
+
+export type PromptPurpose =
+  | { readonly kind: "rename" }
+  | { readonly kind: "search"; readonly folder: string }
+  | { readonly kind: "commit"; readonly folder: string }
+  | { readonly kind: "branch"; readonly folder: string }
+  | { readonly kind: "hostname" }
+  | { readonly kind: "account-label"; readonly provider: string; readonly account: string };
+
+export type Dialog =
+  | {
+      readonly kind: "list";
+      readonly purpose: ListPurpose;
+      /** Null for a list whose letters are actions and not a filter. */
+      readonly filter: string | null;
+      readonly selected: number;
+    }
+  | {
+      readonly kind: "prompt";
+      readonly purpose: PromptPurpose;
+      readonly value: string;
+      readonly back: Dialog | null;
+    }
+  | {
+      /** A sign-in in progress. `step` is the latest thing the provider asked for. */
+      readonly kind: "login";
+      readonly id: string;
+      readonly provider: string;
+      readonly step: ModelsStep | null;
+      readonly value: string;
+      readonly selected: number;
+    }
+  | {
+      readonly kind: "text";
+      readonly title: string;
+      readonly text: string;
+      readonly diff: boolean;
+      readonly back: Dialog | null;
+    };
+
+export interface Mention {
+  /** Where the `@` is in the draft. */
+  readonly from: number;
+  readonly query: string;
+  readonly selected: number;
 }
 
-export interface Submission {
-  readonly id: string;
-  readonly session: SessionId;
-  readonly snapshot: DraftSnapshot;
-  readonly replace: MessageId | null;
+export interface State {
+  readonly cwd: string;
+  readonly link: LinkState;
+  readonly focused: boolean;
+  readonly chats: readonly ChatsSummary[];
+  /** Set until the chat list arrives, when `--resume` opens the newest chat. */
+  readonly resumeLatest: boolean;
+  readonly chat: OpenChat;
+  readonly draft: string;
+  readonly cursor: number;
+  /** The message the composer is rewriting, which Enter sends as an edit. */
+  readonly editing: IdEntry | null;
+  readonly sending: readonly { readonly seq: number; readonly text: string }[];
+  readonly nextSeq: number;
+  readonly dialog: Dialog | null;
+  readonly notice: Notice | null;
+  readonly mention: Mention | null;
+  readonly files: { readonly folder: string; readonly paths: readonly string[] } | null;
+  readonly git: GitFacts | null;
+  readonly remote: TailscaleStatus | null;
+  /** The providers, their models and accounts, and the owner's choices, as `models.watch` last sent them. */
+  readonly models: ModelsView | null;
+  /** The model and thinking level a new chat starts with. Null follows the server's default. */
+  readonly model: StoreModel | null;
+  readonly thinking: StoreThinking | null;
+  /** Where a sign-in's browser is: on the server's machine, or elsewhere, which makes a provider give a code to copy. */
+  readonly browser: "host" | "elsewhere";
+  readonly option: number;
+  readonly toolsOpen: boolean;
+  /** The run whose end the user hasn't looked at yet, for the `done` status. */
+  readonly unseen: IdRun | null;
 }
 
-export function chatFolder(chat: Chat): ChatFolder {
-  return chat.kind === "blank" ? chat.folder : { kind: "folder", id: chat.info.workspace };
+export function initialState(options: {
+  readonly cwd: string;
+  readonly chat: IdChat;
+  readonly created: boolean;
+  readonly resumeLatest: boolean;
+  readonly model: StoreModel | null;
+  readonly thinking: StoreThinking | null;
+  readonly browser: "host" | "elsewhere";
+}): State {
+  return {
+    cwd: options.cwd,
+    link: { kind: "connecting" },
+    focused: true,
+    chats: [],
+    resumeLatest: options.resumeLatest,
+    chat: { id: options.chat, created: options.created, view: null },
+    draft: "",
+    cursor: 0,
+    editing: null,
+    sending: [],
+    nextSeq: 1,
+    dialog: null,
+    notice: null,
+    mention: null,
+    files: null,
+    git: null,
+    remote: null,
+    models: null,
+    model: options.model,
+    thinking: options.thinking,
+    browser: options.browser,
+    option: 0,
+    toolsOpen: false,
+    unseen: null,
+  };
 }
 
-export function awaitingTrust(state: State, workspace: WorkspaceId): boolean {
-  return (
-    state.local.settlingTrust.includes(workspace) ||
-    state.local.dialogs.some(
-      (dialog) =>
-        dialog.kind === "list" &&
-        dialog.purpose.kind === "trust" &&
-        dialog.purpose.workspace === workspace,
-    )
-  );
-}
-
-export function followedSession(state: State): FollowedSession | null {
-  const { chat } = state.facts;
-
-  return chat?.kind === "session" ? chat : null;
-}
-
-export function rowStatus(
-  state: State,
-  session: SessionId,
-  message: MessageId,
-): "pending" | "landed" | "unsent" | "absent" {
-  const followed = followedSession(state);
-
-  if (followed === null || followed.id !== session) return "absent";
-
-  return rowMessage(followed, message)?.status.kind ?? "absent";
-}
-
-export function followedShells(state: State): readonly ShellJob[] {
-  const followed = state.facts.chat?.id ?? null;
-
-  return state.facts.shells.filter((job) => job.session === followed);
+export function chatFolder(state: State): string {
+  return state.chat.view?.info.folder ?? state.cwd;
 }

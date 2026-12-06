@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"errors"
 	"strings"
 	"testing"
 
@@ -43,16 +42,11 @@ func repeat(ctx context.Context, _ api.Engine, p sayParams, emit func(said) erro
 func registry(t *testing.T) *api.Registry {
 	t.Helper()
 
-	made, err := api.NewRegistry(
+	return api.NewRegistry(
 		api.Define("test.say", "Say it back.", say),
 		api.Stream("test.repeat", "Say it back several times, then wait.", repeat),
 		api.Define("test.who", "Answer anyone.", func(context.Context, api.Caller, api.None) (api.None, error) { return api.None{}, nil }),
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return made
 }
 
 func TestParamsAreChecked(t *testing.T) {
@@ -76,15 +70,13 @@ func TestParamsAreChecked(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := registry(t).Call(t.Context(), api.Owner{}, "test.say", jsontext.Value(c.params), nil)
-
-			refused, _ := errors.AsType[*api.Error](err)
+			_, refused := registry(t).Call(t.Context(), api.Owner{}, "test.say", jsontext.Value(c.params), nil)
 
 			switch {
-			case c.code == "" && err != nil:
-				t.Errorf("%s was refused: %v", c.params, err)
+			case c.code == "" && refused != nil:
+				t.Errorf("%s was refused: %v", c.params, refused)
 			case c.code != "" && (refused == nil || refused.Code != c.code || !strings.Contains(refused.Message, c.message)):
-				t.Errorf("%s answered %v, want %s mentioning %q", c.params, err, c.code, c.message)
+				t.Errorf("%s answered %v, want %s mentioning %q", c.params, refused, c.code, c.message)
 			}
 		})
 	}
@@ -99,24 +91,21 @@ func TestCallersAreChecked(t *testing.T) {
 		caller api.Caller
 		denied string
 	}{
-		{method: "test.say", params: `{"text":"hi"}`, caller: api.Owner{Transport: api.TransportUnix}},
+		{method: "test.say", params: `{"text":"hi"}`, caller: api.Owner{}},
 		{method: "test.say", params: `{"text":"hi"}`, caller: api.Engine{}, denied: "test.say is only for the server's owner: call it on nyte.sock, not engine.sock"},
-		{method: "test.repeat", params: `{"text":"hi"}`, caller: api.Owner{Transport: api.TransportUnix}, denied: "test.repeat is only for the agent engine: call it on engine.sock, not nyte.sock"},
-		{method: "test.who", caller: api.Owner{Transport: api.TransportUnix}},
+		{method: "test.repeat", params: `{"text":"hi"}`, caller: api.Owner{}, denied: "test.repeat is only for the agent engine: call it on engine.sock, not nyte.sock"},
+		{method: "test.who", caller: api.Owner{}},
 		{method: "test.who", caller: api.Engine{}},
-		{method: "test.who", caller: api.Member{}, denied: "test.who is only for the server's owner and the agent engine"},
 	}
 
 	for _, c := range cases {
-		_, err := registry(t).Call(t.Context(), c.caller, c.method, jsontext.Value(c.params), nil)
-
-		refused, _ := errors.AsType[*api.Error](err)
+		_, refused := registry(t).Call(t.Context(), c.caller, c.method, jsontext.Value(c.params), nil)
 
 		switch {
-		case c.denied == "" && err != nil:
-			t.Errorf("%s as %T was refused: %v", c.method, c.caller, err)
+		case c.denied == "" && refused != nil:
+			t.Errorf("%s as %T was refused: %v", c.method, c.caller, refused)
 		case c.denied != "" && (refused == nil || refused.Code != api.CodeDenied || refused.Message != c.denied):
-			t.Errorf("%s as %T answered %v, want denied: %s", c.method, c.caller, err, c.denied)
+			t.Errorf("%s as %T answered %v, want denied: %s", c.method, c.caller, refused, c.denied)
 		}
 	}
 }
@@ -130,16 +119,18 @@ func TestManifestKeepsParamsClosedAndResultsOpen(t *testing.T) {
 	}
 
 	var manifest struct {
-		Methods []struct {
-			Name   string `json:"name"`
-			Params struct {
-				AdditionalProperties *bool `json:"additionalProperties"`
-			} `json:"params"`
-			Events *struct{} `json:"events"`
-			Result struct {
-				AdditionalProperties *bool `json:"additionalProperties"`
-			} `json:"result"`
-		} `json:"methods"`
+		Methods map[string]struct {
+			Parts struct {
+				Params struct {
+					AdditionalProperties *bool `json:"additionalProperties"`
+				} `json:"params"`
+				Events *struct{} `json:"events"`
+				Result struct {
+					AdditionalProperties *bool `json:"additionalProperties"`
+				} `json:"result"`
+			} `json:"properties"`
+		} `json:"properties"`
+		Required []string `json:"required"`
 	}
 
 	if err := json.Unmarshal(encoded, &manifest); err != nil {
@@ -160,10 +151,10 @@ func TestManifestKeepsParamsClosedAndResultsOpen(t *testing.T) {
 	}
 
 	for i, c := range cases {
-		got := manifest.Methods[i]
+		got := manifest.Methods[c.name].Parts
 
-		if got.Name != c.name || (got.Events != nil) != c.streams {
-			t.Errorf("method %d is %s, events %t; want %s in name order, events %t", i, got.Name, got.Events != nil, c.name, c.streams)
+		if manifest.Required[i] != c.name || (got.Events != nil) != c.streams {
+			t.Errorf("method %d is %s, events %t; want %s in name order, events %t", i, manifest.Required[i], got.Events != nil, c.name, c.streams)
 		}
 
 		if closed := got.Params.AdditionalProperties; closed == nil || *closed {
@@ -173,5 +164,103 @@ func TestManifestKeepsParamsClosedAndResultsOpen(t *testing.T) {
 		if got.Result.AdditionalProperties != nil {
 			t.Errorf("%s says its result can't grow", c.name)
 		}
+	}
+}
+
+// Label and Note are exported, which is what gives each a definition of its
+// own in the manifest. Titled is only ever embedded, so its field is Note's.
+type Label struct {
+	Name string `json:"name"`
+}
+
+type Titled struct {
+	Title string `json:"title,omitzero"`
+}
+
+type Note struct {
+	Titled
+
+	Text   string  `json:"text"`
+	Labels []Label `json:"labels"`
+	Pinned *Label  `json:"pinned,omitzero"`
+}
+
+type noteParams struct {
+	api.Object
+
+	Note Note `json:"note"`
+}
+
+type noted struct {
+	api.Object
+
+	Note   Note   `json:"note"`
+	Others []Note `json:"others"`
+}
+
+func notes(t *testing.T) *api.Registry {
+	t.Helper()
+
+	return api.NewRegistry(
+		api.Define("test.note", "Keep a note.", func(_ context.Context, _ api.Owner, p noteParams) (noted, error) {
+			return noted{Note: p.Note, Others: []Note{}}, nil
+		}),
+		api.Define("test.who", "Answer anyone.", func(context.Context, api.Caller, api.None) (api.None, error) { return api.None{}, nil }),
+	)
+}
+
+func TestManifestDefinesANamedTypeOnce(t *testing.T) {
+	t.Parallel()
+
+	encoded, err := json.Marshal(notes(t).Manifest())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var manifest struct {
+		Methods map[string]struct {
+			Parts struct {
+				Params jsontext.Value `json:"params"`
+				Result jsontext.Value `json:"result"`
+			} `json:"properties"`
+		} `json:"properties"`
+		Defs map[string]jsontext.Value `json:"$defs"`
+	}
+
+	if err := json.Unmarshal(encoded, &manifest); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name string
+		got  jsontext.Value
+		want string
+	}{
+		{"the params of test.note", manifest.Methods["test.note"].Parts.Params, `{"type":"object","properties":{"note":{"$ref":"#/$defs/api_test.Note"}},"required":["note"],"additionalProperties":false}`},
+		{"the result of test.note", manifest.Methods["test.note"].Parts.Result, `{"type":"object","properties":{"note":{"$ref":"#/$defs/api_test.Note"},"others":{"type":"array","items":{"$ref":"#/$defs/api_test.Note"}}},"required":["note","others"]}`},
+		{"api_test.Note", manifest.Defs["api_test.Note"], `{"type":"object","properties":{"title":{"type":"string"},"text":{"type":"string"},"labels":{"type":"array","items":{"$ref":"#/$defs/api_test.Label"}},"pinned":{"$ref":"#/$defs/api_test.Label"}},"required":["text","labels"]}`},
+		{"api_test.Label", manifest.Defs["api_test.Label"], `{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}`},
+	}
+
+	for _, c := range cases {
+		if string(c.got) != c.want {
+			t.Errorf("%s is\n%s\nwant\n%s", c.name, c.got, c.want)
+		}
+	}
+
+	if len(manifest.Defs) != 2 {
+		t.Errorf("the manifest defines %d types, want Label and Note alone", len(manifest.Defs))
+	}
+}
+
+// A definition is listed open, because results share it. A request is still
+// checked against the closed shape.
+func TestAFieldNobodyDeclaredIsRefusedInsideANamedType(t *testing.T) {
+	t.Parallel()
+
+	_, refused := notes(t).Call(t.Context(), api.Owner{}, "test.note", jsontext.Value(`{"note":{"text":"hi","labels":[{"name":"a","color":"red"}]}}`), nil)
+
+	if refused == nil || refused.Code != api.CodeBadRequest || !strings.Contains(refused.Message, "color") {
+		t.Errorf("a label with a color answered %v, want %s mentioning color", refused, api.CodeBadRequest)
 	}
 }

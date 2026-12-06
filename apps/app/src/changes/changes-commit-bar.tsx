@@ -76,7 +76,7 @@ function commitActionPlan(action: CommitAction): CommitActionPlan {
   }
 }
 
-export function commitActions(pullRequests: boolean): readonly CommitAction[] {
+function commitActions(pullRequests: boolean): readonly CommitAction[] {
   return pullRequests
     ? COMMIT_ACTIONS
     : COMMIT_ACTIONS.filter((action) => !commitActionPlan(action).pullRequest);
@@ -172,7 +172,7 @@ export function commitActionDisabledReason(
   return undefined;
 }
 
-function commitActionDisabled(action: CommitAction, state: CommitBarState): boolean {
+export function commitActionDisabled(action: CommitAction, state: CommitBarState): boolean {
   return (
     (commitActionPlan(action).commit && (state.fileCount === 0 || state.message.trim() === "")) ||
     commitActionDisabledReason(action, state) !== undefined
@@ -184,7 +184,6 @@ export interface CommitBarResult {
   readonly text: string;
   readonly detail?: string;
   readonly url?: string;
-  readonly offerPublish?: boolean;
 }
 
 function refusedMessage(
@@ -310,8 +309,6 @@ const styles = create({
     color: role.contentSecondary,
     textWrap: "pretty",
   },
-  resultError: { color: role.contentSecondary },
-  resultDetail: { color: role.contentSecondary },
   blocked: { margin: 0 },
   resultActions: { display: "flex", alignItems: "center", gap: space.s2, flexWrap: "wrap" },
 });
@@ -323,7 +320,7 @@ export interface RunOptions {
   readonly skipCommit?: boolean;
 }
 
-export interface CommitRun {
+interface CommitRun {
   readonly workspace: WorkspaceId | undefined;
   readonly action: CommitAction;
   readonly options: RunOptions;
@@ -333,7 +330,6 @@ export interface CommitRun {
   readonly github: GitHubApi | undefined;
   readonly onBranchCreated: () => void;
   readonly onCommitted: () => void;
-  readonly onPushInterrupted: () => void;
 }
 
 export async function runCommitAction(run: CommitRun): Promise<CommitBarResult> {
@@ -387,11 +383,7 @@ export async function runCommitAction(run: CommitRun): Promise<CommitBarResult> 
             }
           : pushResultMessage(pushed);
 
-      if (outcome.tone === "error") {
-        if (pushed.kind !== "stale") run.onPushInterrupted();
-
-        return settle(outcome);
-      }
+      if (outcome.tone === "error") return settle(outcome);
 
       reported.push(outcome.text);
       void queryClient.invalidateQueries({ queryKey: keys.githubState(workspace) });
@@ -460,7 +452,6 @@ export function ChangesCommitBar({
   const branchField = useRef<HTMLInputElement>(null);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<CommitBarResult | undefined>(undefined);
-  const [interrupted, setInterrupted] = useState<CommitAction | undefined>(undefined);
 
   const state: CommitBarState = {
     scope,
@@ -483,7 +474,6 @@ export function ChangesCommitBar({
     if (running) return;
     setRunning(true);
     setResult(undefined);
-    setInterrupted(undefined);
 
     const outcome = await runCommitAction({
       workspace,
@@ -498,7 +488,6 @@ export function ChangesCommitBar({
         setBranchName("");
       },
       onCommitted: () => setMessage(""),
-      onPushInterrupted: () => setInterrupted(chosen),
     });
 
     setResult(outcome);
@@ -526,11 +515,6 @@ export function ChangesCommitBar({
 
     if (running || primaryDisabled || pending === undefined) return;
     void run(pending, { branchName: branchName.trim() });
-  };
-
-  const publishBranch = (): void => {
-    const pending = interrupted ?? "push";
-    void run(pending, { setUpstream: true, skipBranch: true, skipCommit: true });
   };
 
   const blocked = commitActionPlan(action).pullRequest
@@ -642,42 +626,30 @@ export function ChangesCommitBar({
       {pullRequest !== undefined && (
         <ChangesPullRequest pullRequest={pullRequest} onOpenLink={onOpenLink} />
       )}
-      {showResult && result !== undefined && (
+      {showResult && (
         <div
           role={result.tone === "error" ? "alert" : "status"}
-          {...props(
-            text.sm,
-            result.tone === "error" && intent.danger,
-            styles.result,
-            result.tone === "error" && styles.resultError,
-          )}
+          {...props(text.sm, result.tone === "error" && intent.danger, styles.result)}
         >
           <span>{result.text.trim()}</span>
           {result.detail !== undefined && result.detail !== "" && (
-            <span {...props(text.xs, styles.resultDetail)}>{result.detail}</span>
+            <span {...props(text.xs)}>{result.detail}</span>
           )}
-          {(result.url !== undefined || result.offerPublish === true) && (
+          {result.url !== undefined && (
             <span {...props(styles.resultActions)}>
-              {result.url !== undefined && (
-                <ButtonLink
-                  href={result.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  variant="text"
-                  onClick={(event) => {
-                    event.preventDefault();
+              <ButtonLink
+                href={result.url}
+                target="_blank"
+                rel="noreferrer"
+                variant="text"
+                onClick={(event) => {
+                  event.preventDefault();
 
-                    if (result.url !== undefined) onOpenLink(result.url);
-                  }}
-                >
-                  {result.url}
-                </ButtonLink>
-              )}
-              {result.offerPublish === true && (
-                <Button variant="outline" loading={running} onClick={publishBranch}>
-                  Publish Branch
-                </Button>
-              )}
+                  if (result.url !== undefined) onOpenLink(result.url);
+                }}
+              >
+                {result.url}
+              </ButtonLink>
             </span>
           )}
         </div>

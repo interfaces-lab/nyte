@@ -123,7 +123,7 @@ const placed = (file: string, options: readonly string[] = []) =>
 const sized = (file: string, options: readonly string[] = []) =>
   ({ file, options, allow: ["layout", "width"] }) as const;
 
-const popup = (file: string, options: readonly string[] = ["tint"]) =>
+const popup = (file: string, options: readonly string[] = []) =>
   ({ file, options, allow: ["width", "height", "contents", "motion"] }) as const;
 
 const heading = (file: string) =>
@@ -142,7 +142,6 @@ const dialogPopup = {
   file: dialog,
   options: ["tint"],
   allow: ["width", "height", "inset", "contents", "motion"],
-  also: ["borderStyle"],
 } as const;
 
 const menu = "packages/ui/src/menu.tsx";
@@ -219,7 +218,7 @@ export const restyleContracts = {
   },
   Textarea: {
     file: "packages/ui/src/input.tsx",
-    options: ["variant", "size"],
+    options: ["size"],
     allow: ["layout", "width", "text"],
   },
   InputGroup: {
@@ -248,7 +247,7 @@ export const restyleContracts = {
   "Command.Trigger": host(command),
   "Command.Close": host(command),
   "Command.Group": host(command),
-  "Command.Popup": { ...dialogPopup, file: command },
+  "Command.Popup": { ...dialogPopup, file: command, options: [] },
   "Command.Input": placed(command),
   "Command.List": placed(command),
   "Command.Separator": placed(command),
@@ -260,7 +259,7 @@ export const restyleContracts = {
   "Popover.Title": heading("packages/ui/src/popover.tsx"),
   "Popover.Description": heading("packages/ui/src/popover.tsx"),
   PreviewCardContent: popup("packages/ui/src/preview-card.tsx"),
-  TooltipContent: popup("packages/ui/src/tooltip.tsx", ["side", "tint"]),
+  TooltipContent: popup("packages/ui/src/tooltip.tsx", ["side"]),
   MenuContent: popup(menu),
   MenuSubContent: popup(menu),
   MenuInput: sized(menu),
@@ -289,7 +288,7 @@ export const restyleContracts = {
   AutocompleteInput: sized(autocomplete, ["variant"]),
   AutocompleteList: placed(autocomplete, ["variant"]),
   AutocompleteItem: placed(autocomplete, ["variant"]),
-  AutocompleteGroupLabel: placed(autocomplete, ["variant"]),
+  AutocompleteGroupLabel: placed(autocomplete),
   AutocompleteSeparator: placed(autocomplete),
   AutocompleteEmpty: placed(autocomplete),
   AutocompleteStatus: placed(autocomplete),

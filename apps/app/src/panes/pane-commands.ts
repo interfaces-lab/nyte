@@ -7,6 +7,7 @@ import { add, scale } from "./piecewise.ts";
 import type { PaneContent } from "./pane-kinds.ts";
 import {
   activeSelection,
+  BLANK,
   canSplitPane,
   chatContent,
   chatPanes,
@@ -16,8 +17,6 @@ import {
   showChat,
 } from "./pane-layout.ts";
 import type { ChatPane, DropPlacement, PaneSelection } from "./pane-layout.ts";
-import { placementInRect } from "./session-dnd-geometry.ts";
-import type { SessionDragPoint } from "./session-dnd-geometry.ts";
 import type { ChatDraft } from "./session-view-state.ts";
 
 export type PaneCommand =
@@ -42,17 +41,15 @@ export type PaneCommand =
 
 export type PaneFocus = "if-changed" | "always" | "never";
 
-export interface PanePlan {
-  readonly actions: readonly LayoutAction<PaneContent>[];
-  readonly focus: PaneFocus;
+export interface SessionDragPoint {
+  readonly x: number;
+  readonly y: number;
 }
 
 export interface SessionDropTarget {
   readonly paneId: PaneId;
   readonly placement: DropPlacement;
 }
-
-const BLANK: PaneSelection = { kind: "blank" };
 
 const EDGES = {
   left: { direction: "right", side: "before" },
@@ -63,14 +60,6 @@ const EDGES = {
   Exclude<DropPlacement, "center">,
   { readonly direction: SplitDirection; readonly side: "before" | "after" }
 >;
-
-export function planPane(
-  layout: Layout<PaneContent>,
-  command: PaneCommand,
-  blank: (pane: PaneId) => ChatDraft,
-): PanePlan {
-  return { actions: paneActions(layout, command, blank), focus: commandFocus(command) };
-}
 
 export function commandFocus(command: PaneCommand): PaneFocus {
   return command.kind === "hide" ? "never" : "if-changed";
@@ -123,6 +112,27 @@ export function dropTarget(
   return { paneId: hit.pane.pane, placement: splits ? placement : "center" };
 }
 
+function placementInRect(
+  rect: ClientRect,
+  point: SessionDragPoint,
+  allowCenter: boolean,
+): DropPlacement | undefined {
+  if (rect.width <= 0 || rect.height <= 0) return undefined;
+  const x = (point.x - rect.left) / rect.width;
+  const y = (point.y - rect.top) / rect.height;
+
+  const distances: readonly (readonly [Exclude<DropPlacement, "center">, number])[] = [
+    ["left", x],
+    ["right", 1 - x],
+    ["top", y],
+    ["bottom", 1 - y],
+  ];
+
+  const [placement, distance] = distances.reduce((best, next) => (next[1] < best[1] ? next : best));
+
+  return allowCenter && distance > 0.375 ? "center" : placement;
+}
+
 export function dropPreviewBox(box: Box, target: SessionDropTarget): Box {
   switch (target.placement) {
     case "center":
@@ -143,7 +153,7 @@ export function dropPreviewBox(box: Box, target: SessionDropTarget): Box {
   }
 }
 
-function paneActions(
+export function paneActions(
   layout: Layout<PaneContent>,
   command: PaneCommand,
   blank: (pane: PaneId) => ChatDraft,

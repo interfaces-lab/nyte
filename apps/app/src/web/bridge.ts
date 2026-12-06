@@ -9,7 +9,7 @@ import { connectHost } from "../data/connection.ts";
 import type { HostEndpoint } from "../contract/connection.ts";
 import { requestFolderPath } from "./add-folder.tsx";
 
-export interface WebBridge {
+interface WebBridge {
   readonly bridge: NyteBridge;
   connect(address: string): Promise<Pick<SdkConnection, "hostId">>;
 }
@@ -19,8 +19,6 @@ const NOT_CONNECTED = "The app is not connected to a server.";
 const SERVER = "Change servers from the connect screen.";
 
 const refuse = (message: string) => (): Promise<never> => Promise.reject(new Error(message));
-
-const WEB_VERSION = "web";
 
 function browserPlatform(): NodeJS.Platform {
   const name = `${navigator.platform} ${navigator.userAgent}`;
@@ -36,16 +34,6 @@ function keepUnsavedEdits(event: BeforeUnloadEvent): void {
   event.preventDefault();
 }
 
-function webPageUrl(url: string): string | undefined {
-  try {
-    const parsed = new URL(url);
-
-    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export function createWebBridge(): WebBridge {
   let endpoint: HostEndpoint | undefined;
   let connection: SdkConnection | undefined;
@@ -57,14 +45,14 @@ export function createWebBridge(): WebBridge {
   };
 
   const registerWorkspace = ({ path }: { path: string }): Promise<RegisterWorkspaceOutcome> =>
-    registerFolder(async () => connected(), path, false, "server");
+    registerFolder(async () => connected(), path, "server");
 
   const openWorkspace = async (input: { path: string }): Promise<OpenWorkspaceOutcome> => {
     const registered = await registerWorkspace(input);
 
     return registered.kind === "failed"
       ? registered
-      : { kind: "opened", workspace: registered.workspace, needsTrust: registered.needsTrust };
+      : { kind: "opened", workspace: registered.workspace, trust: registered.trust };
   };
 
   const bridge: NyteBridge = {
@@ -94,10 +82,12 @@ export function createWebBridge(): WebBridge {
         disconnect: refuse(SERVER),
       },
       openExternal: async ({ url }) => {
-        const page = webPageUrl(url);
+        const page = URL.parse(url);
 
-        if (page === undefined) throw new Error("Only web pages open from the web app.");
-        window.open(page, "_blank", "noopener");
+        if (page?.protocol !== "https:" && page?.protocol !== "http:") {
+          throw new Error("Only web pages open from the web app.");
+        }
+        window.open(page.href, "_blank", "noopener");
       },
       confirmExternal: async ({ url }) =>
         window.confirm(`Open external website?\n\n${url}`) ? "open" : "cancel",
@@ -113,7 +103,7 @@ export function createWebBridge(): WebBridge {
   return {
     bridge,
     connect: async (address) => {
-      const chosen: HostEndpoint = { url: address, version: WEB_VERSION };
+      const chosen: HostEndpoint = { url: address, version: "web" };
       const opened = await connectHost(chosen);
 
       await connection?.close();

@@ -43,6 +43,7 @@ import { mcpWatch } from "../data/watches.ts";
 import { useWorkspaces } from "../data/workspaces.ts";
 import type { RailWorkspace } from "../data/workspaces.ts";
 import { startProjectChat } from "./start-project-chat.ts";
+import { MorphText } from "../components/morph-text.tsx";
 
 type ProjectTab = "general" | "agents" | "instructions" | "skills" | "mcp" | "docs";
 
@@ -59,32 +60,28 @@ const DEFAULT_MODEL = "";
 
 type Draft = Omit<ProjectInput, "workspace"> & { readonly workspace: WorkspaceId | undefined };
 
-interface Opened {
-  readonly project: ProjectId | null;
-}
-
-let opened: Opened | undefined;
+let opened: { readonly project: ProjectId | null } | undefined;
 
 const listeners = new Set<() => void>();
 
-export function openProjectDialog(project: ProjectId | null): void {
-  opened = { project };
+function setOpened(next: typeof opened): void {
+  opened = next;
 
   for (const listener of listeners) listener();
 }
 
-function closeProjectDialog(): void {
-  opened = undefined;
+export function openProjectDialog(project: ProjectId | null): void {
+  setOpened({ project });
+}
 
-  for (const listener of listeners) listener();
+function closeProjectDialog(): void {
+  setOpened(undefined);
 }
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
 
-  return () => {
-    listeners.delete(listener);
-  };
+  return () => listeners.delete(listener);
 }
 
 export function ProjectDialogHost(): ReactElement | null {
@@ -345,7 +342,7 @@ function ProjectDialog({ project }: { readonly project: ProjectInfo | null }): R
                   }
                 }}
               >
-                {drafting.isSuccess ? "Draft Again" : "Draft Setup"}
+                <MorphText text={drafting.isSuccess ? "Draft Again" : "Draft Setup"} />
               </Button>
             )}
             <Button
@@ -626,7 +623,7 @@ function DocsTab({
   const group = (title: string, where: string, scoped: readonly SharedDoc[]): ReactNode =>
     scoped.length > 0 && (
       <div {...props(styles.switches)}>
-        <span {...props(text.sm, styles.groupTitle)}>
+        <span {...props(text.sm, styles.label)}>
           {title} <span {...props(styles.hint)}>{where}</span>
         </span>
         {scoped.map((doc) =>
@@ -639,11 +636,11 @@ function DocsTab({
     <div {...props(styles.switches)}>
       {rules.length > 0 && (
         <div {...props(styles.switches)}>
-          <span {...props(text.sm, styles.groupTitle)}>Rules</span>
+          <span {...props(text.sm, styles.label)}>Rules</span>
           {rules.map((rule) => entry(rule.id, rule.name, RULE_SCOPES[rule.scope](rule.location)))}
         </div>
       )}
-      <span {...props(text.sm, styles.groupTitle)}>Shared docs</span>
+      <span {...props(text.sm, styles.label)}>Shared docs</span>
       <span {...props(text.sm, styles.hint)}>
         Agents read these before they start and add what they learn.
       </span>
@@ -734,7 +731,6 @@ const styles = create({
   label: { color: role.contentPrimary, fontWeight: type.weightMedium },
   hint: { color: role.contentTertiary, overflowWrap: "anywhere" },
   issue: { color: role.contentAccent },
-  groupTitle: { color: role.contentPrimary, fontWeight: type.weightMedium },
   switches: { display: "flex", flexDirection: "column", gap: space.s3, minWidth: 0 },
   list: {
     display: "flex",

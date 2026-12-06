@@ -161,18 +161,8 @@ export const storageStyles = create({
     flex: 1,
     minWidth: 0,
   },
-  itemTitle: {
-    overflow: "hidden",
-    color: role.contentPrimary,
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-  itemDetail: {
-    overflow: "hidden",
-    color: role.contentTertiary,
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  itemTitle: { color: role.contentPrimary },
+  itemDetail: { color: role.contentTertiary },
   itemCleaned: {
     color: role.contentTertiary,
     textDecorationLine: "line-through",

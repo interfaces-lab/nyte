@@ -68,7 +68,8 @@ type fileParams struct {
 // Changed is one file that differs between two states. Patch is set only by
 // git.patches. Limit is set when the patch, or an untracked file, was too
 // large, and then there is no patch; an untracked file has no count then
-// either.
+// either. A conflicted file has no patch and no counts: it is drawn from its
+// content, which holds the conflict markers.
 type Changed struct {
 	Path      string `json:"path"`
 	From      string `json:"from,omitzero"`
@@ -157,7 +158,8 @@ type logResult struct {
 	More    bool     `json:"more"`
 }
 
-type blameParams struct {
+// pathParams names one path in a folder.
+type pathParams struct {
 	api.Object
 
 	Folder string `json:"folder"`
@@ -209,7 +211,7 @@ const commitFormat = "--format=%H%x00%P%x00%an%x00%ae%x00%ct%x00%s"
 var changeStates = map[byte]string{'A': "added", 'C': "added", 'D': "deleted", 'M': "modified", 'R': "renamed", 'T': "type_changed", 'U': "unmerged"}
 
 func (w *Workspace) changes(ctx context.Context, _ api.Owner, p compareParams) (changesResult, error) {
-	repo, c, err := w.compared(ctx, p.Folder, p.Old, p.New, p.IgnoreWhitespace)
+	repo, c, err := w.compared(ctx, p)
 	if err != nil {
 		return changesResult{}, err
 	}
@@ -220,7 +222,7 @@ func (w *Workspace) changes(ctx context.Context, _ api.Owner, p compareParams) (
 }
 
 func (w *Workspace) patches(ctx context.Context, _ api.Owner, p patchesParams) (patchesResult, error) {
-	repo, c, err := w.compared(ctx, p.Folder, p.Old, p.New, p.IgnoreWhitespace)
+	repo, c, err := w.compared(ctx, compareParams{Folder: p.Folder, Old: p.Old, New: p.New, IgnoreWhitespace: p.IgnoreWhitespace})
 	if err != nil {
 		return patchesResult{}, err
 	}
@@ -242,7 +244,7 @@ func (w *Workspace) patches(ctx context.Context, _ api.Owner, p patchesParams) (
 }
 
 func (w *Workspace) file(ctx context.Context, _ api.Owner, p fileParams) (fileResult, error) {
-	repo, c, err := w.compared(ctx, p.Folder, p.Old, p.New, false)
+	repo, c, err := w.compared(ctx, compareParams{Folder: p.Folder, Old: p.Old, New: p.New})
 	if err != nil {
 		return fileResult{}, err
 	}
@@ -278,17 +280,17 @@ func (w *Workspace) file(ctx context.Context, _ api.Owner, p fileParams) (fileRe
 // worktree is only ever new, and index is new against a revision or old
 // against worktree: git diff compares nothing else. A name that git would
 // read as an option is refused.
-func (w *Workspace) compared(ctx context.Context, folder, before, after string, ignoreWhitespace bool) (*repository, comparison, error) {
-	c := comparison{old: parseState(before), new: parseState(after), ignoreWhitespace: ignoreWhitespace}
+func (w *Workspace) compared(ctx context.Context, p compareParams) (*repository, comparison, error) {
+	c := comparison{old: parseState(p.Old), new: parseState(p.New), ignoreWhitespace: p.IgnoreWhitespace}
 
 	switch {
-	case before == "" || after == "" || strings.HasPrefix(before, "-") || strings.HasPrefix(after, "-"):
-		return nil, comparison{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q and %q should each be worktree, index or a revision", before, after)}
-	case c.new.place == revision && c.old.place != revision, c.new.place == index && c.old.place != revision, c.old.place == worktree:
-		return nil, comparison{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s can't be compared with %s: worktree is only ever new, and index is new against a revision or old against worktree", before, after)}
+	case p.Old == "" || p.New == "" || strings.HasPrefix(p.Old, "-") || strings.HasPrefix(p.New, "-"):
+		return nil, comparison{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q and %q should each be worktree, index or a revision", p.Old, p.New)}
+	case c.old.place == worktree || (c.new.place != worktree && c.old.place != revision):
+		return nil, comparison{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s can't be compared with %s: worktree is only ever new, and index is new against a revision or old against worktree", p.Old, p.New)}
 	}
 
-	repo, err := w.repository(ctx, folder)
+	repo, err := w.repository(ctx, p.Folder)
 
 	return repo, c, err
 }
@@ -349,8 +351,12 @@ func (r *repository) diffArgs(ctx context.Context, c comparison) ([]string, erro
 
 // changes lists what differs between two states, as git diff --raw and
 // --numstat say, with the untracked files when the new side is the work
-// tree. A list is kept until the next file event that matters.
+// tree. A list is kept until the next file event that matters. The events
+// for what was written before the call are taken in first, so a list kept
+// from before a write isn't given for after it.
 func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, error) {
+	r.stream.Flush()
+
 	r.mu.Lock()
 	generation := r.generation
 
@@ -370,7 +376,7 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 		return nil, err
 	}
 
-	out, err := ask(ctx, r.root, r.env, nil, append([]string{"diff", "--raw", "--numstat", "-z", "--no-abbrev", "-M", "-l1000", "--no-ext-diff", "--no-textconv", "-O/dev/null"}, args...)...)
+	out, err := ask(ctx, r.root, r.env, nil, append([]string{"-c", "diff.autoRefreshIndex=false", "diff", "--raw", "--numstat", "-z", "--no-abbrev", "-M", "-l1000", "--no-ext-diff", "--no-textconv", "-O/dev/null"}, args...)...)
 	if err != nil {
 		return nil, unresolved(err)
 	}
@@ -386,7 +392,10 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 	listed := parseChanges(string(out), c, held)
 
 	for _, file := range held.files {
-		if file.Worktree == "untracked" && !strings.HasSuffix(file.Path, "/") {
+		switch {
+		case file.Conflict != "":
+			listed = append(listed, Changed{Path: file.Path, Status: "conflicted", ID: changeID(c, "conflicted\x00"+file.Path, held, file.Path)})
+		case file.Worktree == "untracked" && !strings.HasSuffix(file.Path, "/"):
 			listed = append(listed, describeUntracked(r.root, file, changeID(c, "untracked\x00"+file.Path, held, file.Path)))
 		}
 	}
@@ -404,7 +413,7 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 }
 
 // parseChanges reads what git diff --raw --numstat -z printed: a record for
-// each file, then its counts in the same order.
+// each file, then the counts of each file with a change to count, by path.
 func parseChanges(out string, c comparison, held *status) []Changed {
 	if out == "" {
 		return nil
@@ -434,14 +443,35 @@ func parseChanges(out string, c comparison, held *status) []Changed {
 		listed = append(listed, file)
 	}
 
-	for n := 0; i < len(tokens) && n < len(listed); n++ {
+	counts := map[string][2]string{}
+
+	for i < len(tokens) {
 		added, rest, _ := strings.Cut(tokens[i], "\t")
 		removed, path, _ := strings.Cut(rest, "\t")
 
-		// A rename's counts name both of its paths after them.
-		if i++; path == "" {
+		// A rename's or a copy's counts name both of its paths after them.
+		if i++; path == "" && i+1 < len(tokens) {
+			path = tokens[i+1]
 			i += 2
 		}
+
+		counts[path] = [2]string{added, removed}
+	}
+
+	// git lists an unmerged path as unmerged, and again as modified when it
+	// has a side to compare. The caller lists it once, as conflicted, from
+	// the status. A file whose stat changed and not its content is listed
+	// as modified, because git doesn't refresh the user's index, and has no
+	// counts; it hasn't changed.
+	listed = slices.DeleteFunc(listed, func(file Changed) bool {
+		at, ok := slices.BinarySearchFunc(held.files, file.Path, func(held File, path string) int { return strings.Compare(held.Path, path) })
+		_, counted := counts[file.Path]
+
+		return file.Status == "unmerged" || ok && held.files[at].Conflict != "" || file.Status == "modified" && !counted
+	})
+
+	for n, file := range listed {
+		added, removed := counts[file.Path][0], counts[file.Path][1]
 
 		if added == "-" {
 			listed[n].Binary = true
@@ -453,7 +483,7 @@ func parseChanges(out string, c comparison, held *status) []Changed {
 		listed[n].Removed, _ = strconv.Atoi(removed)
 	}
 
-	return slices.DeleteFunc(listed, func(file Changed) bool { return file.Status == "unmerged" })
+	return listed
 }
 
 // changeID names what a change holds, so it changes whenever its patch
@@ -510,7 +540,7 @@ func (r *repository) patch(ctx context.Context, c comparison, wanted []Changed) 
 	)
 
 	for i, file := range wanted {
-		if file.Untracked {
+		if file.Untracked || file.Status == "conflicted" {
 			continue
 		}
 
@@ -744,7 +774,7 @@ func (w *Workspace) log(ctx context.Context, _ api.Owner, p logParams) (logResul
 	return logResult{Commits: listed[:min(len(listed), limit)], More: len(listed) > limit}, nil
 }
 
-func (w *Workspace) blame(ctx context.Context, _ api.Owner, p blameParams) (blameResult, error) {
+func (w *Workspace) blame(ctx context.Context, _ api.Owner, p pathParams) (blameResult, error) {
 	repo, err := w.repository(ctx, p.Folder)
 	if err != nil {
 		return blameResult{}, err

@@ -5,13 +5,15 @@ const MAX_FILE_SUGGESTIONS = 20;
 
 const FILE_ID = "file:";
 
-export interface MentionSuggestion {
-  readonly kind: "mention";
-  readonly id: "current-conversation";
-  readonly label: "Current conversation";
-  readonly description: "Use this conversation as context";
-  readonly icon: "more";
-}
+const CONVERSATION_SUGGESTION = {
+  kind: "mention",
+  id: "current-conversation",
+  label: "Current conversation",
+  description: "Use this conversation as context",
+  icon: "more",
+} as const;
+
+export type MentionSuggestion = typeof CONVERSATION_SUGGESTION;
 
 export interface FileSuggestion {
   readonly kind: "file";
@@ -28,13 +30,11 @@ export interface MentionRecency {
   readonly opened: readonly string[];
 }
 
-export interface MentionRanking {
-  readonly rank: (
-    rawQuery: string,
-    hasConversationContext: boolean,
-    recency: MentionRecency,
-  ) => readonly (FileSuggestion | MentionSuggestion)[];
-}
+export type MentionRanking = (
+  rawQuery: string,
+  hasConversationContext: boolean,
+  recency: MentionRecency,
+) => readonly (FileSuggestion | MentionSuggestion)[];
 
 interface Entry {
   readonly file: MentionFile;
@@ -49,14 +49,6 @@ interface Scored {
   readonly accepted: number;
   readonly opened: number;
 }
-
-const CONVERSATION_SUGGESTION: MentionSuggestion = {
-  kind: "mention",
-  id: "current-conversation",
-  label: "Current conversation",
-  description: "Use this conversation as context",
-  icon: "more",
-};
 
 export function fuzzyMatch(query: string, text: string): boolean {
   let matched = 0;
@@ -91,14 +83,20 @@ function compareScored(left: Scored, right: Scored): number {
   );
 }
 
-function keepBest(best: Scored[], next: Scored, limit: number): void {
+function keepBest(best: Scored[], next: Scored): void {
   const last = best.at(-1);
 
-  if (best.length === limit && last !== undefined && compareScored(next, last) >= 0) return;
+  if (
+    best.length === MAX_FILE_SUGGESTIONS &&
+    last !== undefined &&
+    compareScored(next, last) >= 0
+  ) {
+    return;
+  }
   const at = best.findIndex((held) => compareScored(next, held) < 0);
   best.splice(at === -1 ? best.length : at, 0, next);
 
-  if (best.length > limit) best.pop();
+  if (best.length > MAX_FILE_SUGGESTIONS) best.pop();
 }
 
 function fileSuggestion(scored: Scored, marksRecent: boolean): FileSuggestion {
@@ -152,53 +150,32 @@ export function createMentionSuggestionRanking(files: readonly MentionFile[]): M
       order,
     })));
 
-  const rankEntries = (
-    query: string,
-    candidates: readonly Entry[],
-    recency: MentionRecency,
-    limit: number,
-  ): readonly Scored[] => {
+  return (rawQuery, hasConversationContext, recency) => {
+    const query = rawQuery.trim().toLocaleLowerCase();
     const accepted = new Map(recency.accepted.map((id, position) => [id, position]));
     const opened = new Map(recency.opened.map((path, position) => [path, position]));
     const best: Scored[] = [];
 
-    for (const entry of candidates) {
+    for (const entry of indexed()) {
       const tier = fileTier(query, entry);
 
       if (tier !== undefined) {
-        keepBest(
-          best,
-          {
-            entry,
-            tier,
-            accepted: accepted.get(`${FILE_ID}${entry.file.path}`) ?? Infinity,
-            opened: opened.get(entry.file.path) ?? Infinity,
-          },
-          limit,
-        );
+        keepBest(best, {
+          entry,
+          tier,
+          accepted: accepted.get(`${FILE_ID}${entry.file.path}`) ?? Infinity,
+          opened: opened.get(entry.file.path) ?? Infinity,
+        });
       }
     }
 
-    return best;
-  };
+    const conversation =
+      hasConversationContext &&
+      (CONVERSATION_SUGGESTION.label.toLocaleLowerCase().includes(query) ||
+        CONVERSATION_SUGGESTION.description.toLocaleLowerCase().includes(query))
+        ? [CONVERSATION_SUGGESTION]
+        : [];
 
-  return {
-    rank: (rawQuery, hasConversationContext, recency) => {
-      const query = rawQuery.trim().toLocaleLowerCase();
-
-      const conversation =
-        hasConversationContext &&
-        (CONVERSATION_SUGGESTION.label.toLocaleLowerCase().includes(query) ||
-          CONVERSATION_SUGGESTION.description.toLocaleLowerCase().includes(query))
-          ? [CONVERSATION_SUGGESTION]
-          : [];
-
-      return [
-        ...conversation,
-        ...rankEntries(query, indexed(), recency, MAX_FILE_SUGGESTIONS).map((scored) =>
-          fileSuggestion(scored, query === ""),
-        ),
-      ];
-    },
+    return [...conversation, ...best.map((scored) => fileSuggestion(scored, query === ""))];
   };
 }

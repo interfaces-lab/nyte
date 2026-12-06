@@ -16,11 +16,7 @@ export function UserMessageText({ text }: { readonly text: string }): ReactEleme
 }
 
 export function messageImages(content: UserContent): readonly MessageFile[] {
-  if (typeof content === "string") return [];
-
-  return content.flatMap((part) =>
-    part.kind === "file" && part.mime.startsWith("image/") ? [part] : [],
-  );
+  return messageFiles(content).filter((file) => file.mime.startsWith("image/"));
 }
 
 export function messageFiles(content: UserContent): readonly MessageFile[] {

@@ -16,7 +16,7 @@ import { Toggle } from "@nyte-ai/ui/toggle";
 import { Row } from "@nyte-ai/ui/row";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 import { SidePanel } from "../workbench/side-panel.tsx";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { nyte } from "../contract/nyte.ts";
 import { openExternal } from "../lib/open-external.ts";
@@ -92,13 +92,7 @@ const styles = create({
   },
   bookmark: { display: "flex", alignItems: "center", gap: space.s2, flexShrink: 0, maxWidth: 220 },
   bookmarkButton: { flex: 1, minWidth: 0 },
-  bookmarkLabel: {
-    display: "block",
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  bookmarkLabel: { display: "block", minWidth: 0 },
   addressIcon: { display: "inline-flex", flexShrink: 0, color: role.contentSecondary },
   blockedIcon: { display: "inline-flex", flexShrink: 0, color: role.contentTertiary },
   slot: {
@@ -156,13 +150,7 @@ const styles = create({
     fontSize: type.fontSm,
     lineHeight: type.leadingSm,
   },
-  noticeText: {
-    flex: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  noticeText: { flex: 1, minWidth: 0 },
   agentBadge: {
     display: "inline-flex",
     alignItems: "center",
@@ -533,23 +521,18 @@ export function BrowserPanel({
         owner: workspacePath,
       })
       .then(async (action) => {
-        if (action === undefined) return;
-
-        if (action === "toggle-bookmarks") {
-          toggleBookmarkBar();
-
-          return;
+        if (action === "toggle-bookmarks") toggleBookmarkBar();
+        else if (action === "hard-reload") navigate(action);
+        else if (action !== undefined) {
+          await browserBridge().perform({ surface, action, owner: workspacePath });
         }
-
-        if (action === "hard-reload") {
-          navigate(action);
-
-          return;
-        }
-
-        await browserBridge().perform({ surface, action, owner: workspacePath });
       })
       .catch((cause: unknown) => setFailure(errorMessage(cause)));
+  };
+
+  const steer = (action: BrowserNavigationAction): void => {
+    page.focus();
+    navigate(action);
   };
 
   const loading = state?.loading === true;
@@ -596,30 +579,21 @@ export function BrowserPanel({
           icon="arrow-left"
           aria-label="Go back"
           disabled={state?.canGoBack !== true}
-          onClick={() => {
-            page.focus();
-            navigate("back");
-          }}
+          onClick={() => steer("back")}
         />
         <Button
           iconOnly
           icon="arrow-right"
           aria-label="Go forward"
           disabled={state?.canGoForward !== true}
-          onClick={() => {
-            page.focus();
-            navigate("forward");
-          }}
+          onClick={() => steer("forward")}
         />
         <Button
           iconOnly
           icon={loading ? "x" : "refresh"}
           aria-label={loading ? "Stop loading page" : "Reload page"}
           disabled={!hasPage}
-          onClick={() => {
-            page.focus();
-            navigate(loading ? "stop" : "reload");
-          }}
+          onClick={() => steer(loading ? "stop" : "reload")}
         />
         <AddressField
           ref={addressRef}
@@ -703,7 +677,7 @@ export function BrowserPanel({
       )}
       {failure !== undefined && (
         <div role="alert" {...props(styles.notice)}>
-          <span {...props(styles.noticeText)}>{failure}</span>
+          <span {...props(truncate, styles.noticeText)}>{failure}</span>
           <Button
             iconOnly
             icon="x"
@@ -736,7 +710,7 @@ export function BrowserPanel({
                   onUrlChange(item.url);
                 }}
               >
-                <span {...props(styles.bookmarkLabel)}>
+                <span {...props(truncate, styles.bookmarkLabel)}>
                   {item.title || displayAddress(item.url)}
                 </span>
               </ButtonLink>

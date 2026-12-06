@@ -16,7 +16,6 @@ const styles = create({
     gap: 0,
     width: "min(440px, calc(100vw - 48px))",
     padding: space.s8,
-    borderStyle: "none",
     textAlign: "center",
   },
   close: {

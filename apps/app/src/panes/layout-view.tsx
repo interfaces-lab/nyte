@@ -13,8 +13,6 @@ import { MIN_PANE_SIZE } from "./pane-layout.ts";
 import type { PaneTabInput } from "./pane-view.ts";
 import { evaluate } from "./piecewise.ts";
 
-const KEY_STEP = 0.02;
-
 /** The geometry the layout draws, for overlays placed over its panes. */
 export const PaneGeometry = createContext<Geometry>({ panes: new Map(), separators: [] });
 
@@ -71,7 +69,6 @@ export function LayoutView({
               pane: pane.id,
               tab: pane.tab.id,
               content: pane.tab.content,
-              visible: true,
               focused: layout.focus[0] === pane.id,
             },
           },
@@ -202,7 +199,7 @@ function LayoutSeparator({
       const drawnSeparator = drawn.separators.find((entry) => separatorKey(entry) === separatorId);
       const box = paneBox ?? drawnSeparator?.box;
 
-      if (box !== undefined) paintBox(child, box);
+      if (box !== undefined) Object.assign(child.style, boxStyle(box));
     }
 
     const now = separatorValue(next, separator, drawn, frame, metrics).now;
@@ -245,7 +242,7 @@ function LayoutSeparator({
     }
 
     if (key !== previous && key !== next) return undefined;
-    const step = key === previous ? -KEY_STEP : KEY_STEP;
+    const step = key === previous ? -0.02 : 0.02;
 
     return sizesAt(layout, separator, geometry, measured, metrics, (_, total) => step * total);
   };
@@ -497,10 +494,6 @@ function readFrame(root: HTMLElement): Frame {
   const gap = Number.parseFloat(getComputedStyle(root).getPropertyValue("--nyte-pane-sash-size"));
 
   return { width: rect.width, height: rect.height, gap: Number.isFinite(gap) ? gap : 0 };
-}
-
-function paintBox(element: HTMLElement, box: Box): void {
-  Object.assign(element.style, boxStyle(box));
 }
 
 function separatorKey(separator: Separator): string {

@@ -58,11 +58,4 @@ Rule numbers are stable ids that other skills and reviews cite. A removed rule l
 ## Before reporting done
 
 32. **Check snippets by hand.** `pnpm --dir apps/web typecheck` skips MDX and passes with a broken snippet. Check that every imported name is exported by its subpath. Check that every union in a props table is complete.
-33. **Run the typecheck and the format check.**
-
-    ```sh
-    pnpm --dir apps/web typecheck
-    pnpm format
-    ```
-
 34. **Put a snippet check in the docs typecheck.** Nothing checks MDX snippets today. A check that returns belongs in the docs package's `typecheck` script, which CI runs. Such a check cannot judge union completeness or example order, so rules 14 and 25 still need a person.

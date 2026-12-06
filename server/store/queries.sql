@@ -1,29 +1,80 @@
--- name: GetRecord :one
-SELECT value FROM records WHERE key = sqlc.arg(key);
+-- name: ServerID :one
+SELECT id FROM server;
 
--- name: InsertRecord :exec
-INSERT INTO records (key, value) VALUES (sqlc.arg(key), sqlc.arg(value));
-
--- name: ListRecords :many
-SELECT value FROM records WHERE key > sqlc.arg(low) AND key < sqlc.arg(high) ORDER BY key DESC LIMIT sqlc.arg(limit);
+-- name: InsertServer :exec
+INSERT INTO server (one, id, sequence) VALUES (1, sqlc.arg(id), 0);
 
 -- name: BumpSequence :one
-UPDATE sequence SET latest = latest + 1 RETURNING latest;
+UPDATE server SET sequence = sequence + 1 RETURNING sequence;
 
 -- name: LatestSequence :one
-SELECT latest FROM sequence;
+SELECT sequence FROM server;
 
--- name: PutContent :exec
-INSERT OR IGNORE INTO contents (hash, body) VALUES (sqlc.arg(hash), sqlc.arg(body));
+-- name: InsertChat :exec
+INSERT INTO chats (id, title, folder, provider, model, thinking, parent, parent_run, parent_call, background, created_at, updated_at)
+VALUES (
+	sqlc.arg(id), sqlc.arg(title), sqlc.arg(folder),
+	sqlc.arg(provider), sqlc.arg(model), sqlc.arg(thinking),
+	sqlc.narg(parent), sqlc.narg(parent_run), sqlc.arg(parent_call), sqlc.arg(background),
+	sqlc.arg(created_at), sqlc.arg(created_at)
+);
+
+-- name: ChildrenOfRun :many
+SELECT * FROM chats WHERE parent_run = sqlc.arg(run) ORDER BY id;
+
+-- name: SetReported :exec
+UPDATE chats SET reported = 1 WHERE id = sqlc.arg(id);
+
+-- name: GetChat :one
+SELECT * FROM chats WHERE id = sqlc.arg(id);
+
+-- name: ChangedChats :many
+SELECT * FROM chats WHERE sequence > sqlc.arg(after) ORDER BY id DESC;
+
+-- name: TouchChat :exec
+UPDATE chats SET sequence = sqlc.arg(sequence), updated_at = sqlc.arg(updated_at) WHERE id = sqlc.arg(id);
+
+-- name: SetChatModel :exec
+UPDATE chats SET provider = sqlc.arg(provider), model = sqlc.arg(model) WHERE id = sqlc.arg(id);
+
+-- name: SetChatThinking :exec
+UPDATE chats SET thinking = sqlc.arg(thinking) WHERE id = sqlc.arg(id);
+
+-- name: GetSetting :one
+SELECT value FROM settings WHERE name = sqlc.arg(name);
+
+-- name: PutSetting :exec
+INSERT INTO settings (name, value) VALUES (sqlc.arg(name), sqlc.arg(value))
+ON CONFLICT (name) DO UPDATE SET value = excluded.value;
+
+-- name: GetBlob :one
+SELECT value, version FROM blobs WHERE name = sqlc.arg(name);
+
+-- name: PutBlob :exec
+INSERT INTO blobs (name, value, version) VALUES (sqlc.arg(name), sqlc.arg(value), sqlc.arg(version))
+ON CONFLICT (name) DO UPDATE SET value = excluded.value, version = excluded.version;
+
+-- name: DeleteBlob :exec
+DELETE FROM blobs WHERE name = sqlc.arg(name);
+
+-- name: RenameChat :exec
+UPDATE chats SET title = sqlc.arg(title) WHERE id = sqlc.arg(id);
+
+-- name: MoveHead :exec
+UPDATE chats SET head = sqlc.arg(head) WHERE id = sqlc.arg(id);
+
+-- name: SetHeld :exec
+UPDATE chats SET held = sqlc.arg(held) WHERE id = sqlc.arg(id);
 
 -- name: InsertEntry :one
-INSERT INTO entries (id, chat, parent, at, content, number, sequence, run)
+INSERT INTO entries (id, chat, parent, at, body, snapshot, number, sequence, run)
 VALUES (
 	sqlc.arg(id),
 	sqlc.arg(chat),
 	sqlc.narg(parent),
 	sqlc.arg(at),
-	sqlc.arg(content),
+	sqlc.arg(body),
+	sqlc.arg(snapshot),
 	(SELECT coalesce(max(earlier.number), 0) + 1 FROM entries AS earlier WHERE earlier.chat = sqlc.arg(chat)),
 	sqlc.arg(sequence),
 	sqlc.arg(run)
@@ -31,10 +82,7 @@ VALUES (
 RETURNING number;
 
 -- name: LookupEntry :one
-SELECT entries.id, entries.parent, entries.at, entries.number, entries.run, contents.body
-FROM entries
-JOIN contents ON contents.hash = entries.content
-WHERE entries.chat = sqlc.arg(chat) AND entries.id = sqlc.arg(id);
+SELECT * FROM entries WHERE id = sqlc.arg(id);
 
 -- name: Path :many
 WITH RECURSIVE path (id, parent, depth) AS (
@@ -46,118 +94,74 @@ WITH RECURSIVE path (id, parent, depth) AS (
 	FROM entries
 	JOIN path ON entries.id = path.parent
 )
-SELECT entries.id, entries.parent, entries.at, entries.number, entries.run, contents.body
+SELECT entries.*
 FROM path
 JOIN entries ON entries.id = path.id
-JOIN contents ON contents.hash = entries.content
 ORDER BY path.depth DESC;
 
 -- name: EntriesAfter :many
-SELECT entries.id, entries.parent, entries.at, entries.number, entries.run, contents.body
-FROM entries
-JOIN contents ON contents.hash = entries.content
-WHERE entries.chat = sqlc.arg(chat) AND entries.sequence > sqlc.arg(after)
-ORDER BY entries.number;
+SELECT * FROM entries WHERE chat = sqlc.arg(chat) AND sequence > sqlc.arg(after) ORDER BY number;
 
 -- name: RunEntries :many
-SELECT entries.id, entries.parent, entries.at, entries.number, entries.run, contents.body
-FROM entries
-JOIN contents ON contents.hash = entries.content
-WHERE entries.run = sqlc.arg(run)
-ORDER BY entries.number;
-
--- name: Head :one
-SELECT tip FROM heads WHERE chat = sqlc.arg(chat);
-
--- name: MoveHead :exec
-INSERT INTO heads (chat, tip) VALUES (sqlc.arg(chat), sqlc.arg(tip))
-ON CONFLICT (chat) DO UPDATE SET tip = excluded.tip;
-
--- name: Held :one
-SELECT held FROM heads WHERE chat = sqlc.arg(chat);
-
--- name: SetHeld :exec
-UPDATE heads SET held = sqlc.arg(held) WHERE chat = sqlc.arg(chat);
+SELECT * FROM entries WHERE run = sqlc.arg(run) ORDER BY number;
 
 -- name: InsertRun :exec
-INSERT INTO runs (id, chat, input, tip, status, sequence)
-VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), sqlc.arg(input), 'queued', sqlc.arg(sequence));
+INSERT INTO runs (id, chat, input, status, created_at, sequence)
+VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), 'queued', sqlc.arg(created_at), sqlc.arg(sequence));
 
 -- name: GetRun :one
-SELECT id, chat, input, tip, status, error, sequence, ending FROM runs WHERE id = sqlc.arg(id);
+SELECT * FROM runs WHERE id = sqlc.arg(id);
 
 -- name: LiveRun :one
-SELECT id, chat, input, tip, status, error, sequence, ending FROM runs WHERE chat = sqlc.arg(chat) AND status IN ('queued', 'running');
+SELECT * FROM runs WHERE chat = sqlc.arg(chat) AND status IN ('queued', 'running', 'stopping');
+
+-- name: LatestRun :one
+SELECT * FROM runs WHERE chat = sqlc.arg(chat) ORDER BY id DESC LIMIT 1;
 
 -- name: OldestQueuedRun :one
-SELECT id, chat, input, tip, status, error, sequence, ending FROM runs WHERE status = 'queued' ORDER BY id LIMIT 1;
+SELECT * FROM runs WHERE status = 'queued' ORDER BY id LIMIT 1;
 
--- name: RunningRuns :many
-SELECT id, chat, input, tip, status, error, sequence, ending FROM runs WHERE status = 'running' ORDER BY id;
+-- name: UnfinishedRuns :many
+SELECT * FROM runs WHERE status IN ('running', 'stopping') ORDER BY id;
 
 -- name: ChangedRuns :many
-SELECT id, chat, input, tip, status, error, sequence, ending FROM runs
-WHERE chat = sqlc.arg(chat) AND sequence > sqlc.arg(after)
-ORDER BY id;
+SELECT * FROM runs WHERE chat = sqlc.arg(chat) AND sequence > sqlc.arg(after) ORDER BY id;
 
--- name: StartRun :execrows
-UPDATE runs SET status = 'running', sequence = sqlc.arg(sequence) WHERE id = sqlc.arg(id) AND status = 'queued';
+-- name: SetRunStatus :exec
+UPDATE runs SET status = sqlc.arg(status), error = sqlc.arg(reason), ended_at = sqlc.arg(ended_at), sequence = sqlc.arg(sequence)
+WHERE id = sqlc.arg(id);
 
--- name: AdvanceRun :execrows
-UPDATE runs SET tip = sqlc.arg(tip), sequence = sqlc.arg(sequence) WHERE id = sqlc.arg(id) AND status = 'running';
+-- name: SetRunBefore :exec
+UPDATE runs SET before = sqlc.arg(before), sequence = sqlc.arg(sequence) WHERE id = sqlc.arg(id);
 
--- name: MarkEnding :execrows
-UPDATE runs SET ending = sqlc.arg(ending), error = sqlc.arg(reason), sequence = sqlc.arg(sequence)
-WHERE id = sqlc.arg(id) AND status = 'running' AND ending = '';
+-- name: SetRunAfter :exec
+UPDATE runs SET after = sqlc.arg(after), sequence = sqlc.arg(sequence) WHERE id = sqlc.arg(id);
 
--- name: EndRun :execrows
-UPDATE runs SET status = sqlc.arg(status), error = sqlc.arg(reason), ending = '', sequence = sqlc.arg(sequence)
-WHERE id = sqlc.arg(id) AND status IN ('queued', 'running');
-
--- name: StartCall :exec
-INSERT INTO started_calls (run, call) VALUES (sqlc.arg(run), sqlc.arg(call));
-
--- name: FinishCall :exec
-DELETE FROM started_calls WHERE run = sqlc.arg(run) AND call = sqlc.arg(call);
-
--- name: ForgetCalls :exec
-DELETE FROM started_calls WHERE run = sqlc.arg(run);
-
--- name: StartedCalls :many
-SELECT call FROM started_calls WHERE run = sqlc.arg(run) ORDER BY call;
+-- name: SetRunChanges :exec
+UPDATE runs SET changes = sqlc.arg(changes), sequence = sqlc.arg(sequence) WHERE id = sqlc.arg(id);
 
 -- name: Enqueue :exec
-INSERT INTO inbox (id, chat, position, kind, delivery, text, target)
-VALUES (
-	sqlc.arg(id),
-	sqlc.arg(chat),
-	(SELECT coalesce(max(waiting.position), -1) + 1 FROM inbox AS waiting WHERE waiting.chat = sqlc.arg(chat)),
-	sqlc.arg(kind),
-	sqlc.arg(delivery),
-	sqlc.arg(text),
-	sqlc.narg(target)
-);
+INSERT INTO inbox (id, chat, delivery, text, source)
+VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(delivery), sqlc.arg(text), sqlc.narg(source));
 
--- name: EnqueueFirst :exec
-INSERT INTO inbox (id, chat, position, kind, delivery, text, target)
-VALUES (
-	sqlc.arg(id),
-	sqlc.arg(chat),
-	(SELECT coalesce(min(waiting.position), 1) - 1 FROM inbox AS waiting WHERE waiting.chat = sqlc.arg(chat)),
-	sqlc.arg(kind),
-	sqlc.arg(delivery),
-	sqlc.arg(text),
-	sqlc.narg(target)
-);
+-- name: InsertQuestion :exec
+INSERT INTO questions (id, chat, run, call, text, options)
+VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(run), sqlc.arg(call), sqlc.arg(text), sqlc.arg(options));
+
+-- name: Questions :many
+SELECT * FROM questions WHERE chat = sqlc.arg(chat) ORDER BY position;
+
+-- name: DeleteQuestion :execrows
+DELETE FROM questions WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id);
+
+-- name: DeleteRunQuestions :exec
+DELETE FROM questions WHERE run = sqlc.arg(run);
+
+-- name: Waiting :one
+SELECT * FROM inbox WHERE id = sqlc.arg(id);
 
 -- name: Inbox :many
-SELECT id, kind, delivery, text, target FROM inbox WHERE chat = sqlc.arg(chat) ORDER BY position;
+SELECT * FROM inbox WHERE chat = sqlc.arg(chat) ORDER BY position;
 
 -- name: Dequeue :execrows
 DELETE FROM inbox WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id);
-
--- name: Revise :execrows
-UPDATE inbox SET text = sqlc.arg(text), delivery = sqlc.arg(delivery) WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id) AND kind = 'message';
-
--- name: Reposition :exec
-UPDATE inbox SET position = sqlc.arg(position) WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id);

@@ -1,4 +1,4 @@
-import type { AssistantMessage } from "@nyte-ai/schema/model";
+import type { AssistantMessage } from "../messages.ts";
 import { sleep } from "./abort.ts";
 import { classifyAssistantFailure, retryCanHelp } from "./failure.ts";
 

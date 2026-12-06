@@ -1,4 +1,4 @@
-import type { Api, AssistantMessage, Model, Usage } from "../types.ts";
+import type { AssistantMessage, Model, Usage } from "../types.ts";
 import { appendAssistantMessageDiagnostic } from "../utils/diagnostics.ts";
 import { formatProviderError, normalizeProviderError } from "../utils/error-body.ts";
 import { unsentDiagnostic } from "../utils/failure.ts";
@@ -13,7 +13,7 @@ function emptyUsage(): Usage {
   return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: emptyCost() };
 }
 
-export function emptyAssistantOutput(model: Model<Api>): AssistantMessage {
+export function emptyAssistantOutput(model: Model): AssistantMessage {
   return {
     role: "assistant",
     content: [],
@@ -43,7 +43,7 @@ function formatStreamError(error: unknown): string {
 }
 
 export function runAssistantStream(
-  model: Model<Api>,
+  model: Model,
   signal: AbortSignal | undefined,
   label: string,
   body: (output: AssistantMessage, stream: AssistantMessageEventStream) => Promise<void>,

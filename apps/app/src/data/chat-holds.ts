@@ -1,6 +1,6 @@
 import type { SessionId } from "@nyte-ai/sdk";
 
-export interface ChatHolds {
+interface ChatHolds {
   readonly kept: readonly SessionId[];
   readonly warm: readonly { readonly session: SessionId; readonly until: number }[];
 }

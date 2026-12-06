@@ -14,7 +14,6 @@ export interface Setting<T> {
   readonly get: () => T | undefined;
   readonly set: (value: T) => void;
   readonly subscribe: (listener: () => void) => () => void;
-  readonly available: () => boolean;
 }
 
 export interface Preference<T> extends Setting<T> {
@@ -109,7 +108,6 @@ export function definePreference<S extends TSchema>(
 
       return () => listeners.delete(listener);
     },
-    available: () => true,
   };
 }
 

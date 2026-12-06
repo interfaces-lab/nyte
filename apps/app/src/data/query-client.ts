@@ -49,8 +49,10 @@ export const keys = {
     live: boolean,
   ) => ["git", "recorded", workspace, source, live ? "live" : "settled"] as const,
   mentionFiles: (workspace: WorkspaceId | undefined) => ["files", "mentions", workspace] as const,
-  workspaceSearch: (workspace: string, input: { readonly query: string } | undefined) =>
-    ["files", "search", workspace, input] as const,
+  workspaceSearch: (
+    workspace: WorkspaceId | undefined,
+    input: { readonly query: string } | undefined,
+  ) => ["files", "search", workspace, input] as const,
   document: (path: string | undefined) => ["documents", path] as const,
   browserHistory: (owner: string | null) => ["browser", "history", owner] as const,
   mermaid: (source: string) => ["mermaid", source] as const,

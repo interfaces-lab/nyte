@@ -91,7 +91,7 @@ export function sseResponse(payload = buildSSEPayload({ status: "completed" })):
 export const CODEX_MODEL = {
   id: "gpt-5.1-codex",
   name: "GPT-5.1 Codex",
-  api: "openai-codex-responses",
+  api: "openai-responses",
   provider: "openai-codex",
   baseUrl: "https://chatgpt.com/backend-api",
   reasoning: true,
@@ -99,7 +99,7 @@ export const CODEX_MODEL = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   contextWindow: 400_000,
   maxTokens: 128_000,
-} satisfies Model<"openai-codex-responses">;
+} satisfies Model<"openai-responses">;
 
 export const TEXT_CONTEXT = {
   systemPrompt: "You are a helpful assistant.",

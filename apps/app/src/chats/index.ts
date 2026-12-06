@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { createContext, use, useSyncExternalStore } from "react";
 import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 import { asId } from "@nyte-ai/schema";
 import type { TaskState } from "@nyte-ai/plugin/client/presentation";
@@ -29,7 +29,7 @@ import { describeChats } from "./directory.ts";
 import type { Chat, ChatDirectory } from "./directory.ts";
 import { childTask, describeTask, matchesKey } from "./tasks.ts";
 import type { ChildTask, Task, TaskKey } from "./tasks.ts";
-import { waitingWalk } from "./waiting-walk.ts";
+import { waitingWalk } from "./waiting.ts";
 import type { WaitingChat } from "./waiting.ts";
 
 export type { Chat, ChatDirectory, ChatMark } from "./directory.ts";
@@ -37,8 +37,6 @@ export type { Chat, ChatDirectory, ChatMark } from "./directory.ts";
 export type { ChildTask, JobTask, Task, TaskKey } from "./tasks.ts";
 
 export { childTitle, delegateKey, findTask, trayTasks } from "./tasks.ts";
-
-export { ChatFolderContext, useChatFolder } from "./chat-folder.ts";
 
 export { editPatch } from "./edit-patch.ts";
 
@@ -48,14 +46,20 @@ export { conversationTurns, turnChangedFiles } from "./turns.ts";
 
 export type { WaitingChat } from "./waiting.ts";
 
-export type ChatResult =
+export const ChatFolderContext = createContext<SelectedWorkspace | undefined>(undefined);
+
+export function useChatFolder(): SelectedWorkspace | undefined {
+  return use(ChatFolderContext);
+}
+
+type ChatResult =
   | { readonly kind: "loading" }
   | { readonly kind: "missing" }
   | { readonly kind: "ready"; readonly chat: Chat };
 
 export function useChat(id: SessionId): ChatResult {
   return useSyncExternalStore(
-    (notice) => subscribeChat(id, notice),
+    (notice) => joined(subscribeChats(notice), subscribeSessionRow(id, notice)),
     () => readChat(id),
     () => readChat(id),
   );
@@ -153,7 +157,9 @@ function useChildChats<S>(
 ): S {
   return useSyncExternalStoreWithSelector(
     (notice) =>
-      parent === undefined ? subscribeChats(notice) : subscribeChildChats(parent, notice),
+      parent === undefined
+        ? subscribeChats(notice)
+        : joined(subscribeChats(notice), subscribeChildRows(parent, notice)),
     chatDirectory,
     chatDirectory,
     select,
@@ -237,17 +243,7 @@ function readChat(id: SessionId): ChatResult {
   return result;
 }
 
-function subscribeChat(id: SessionId, notice: () => void): () => void {
-  const leave = [subscribeChats(notice), subscribeSessionRow(id, notice)];
-
-  return () => {
-    for (const unsubscribe of leave) unsubscribe();
-  };
-}
-
-function subscribeChildChats(parent: SessionId, notice: () => void): () => void {
-  const leave = [subscribeChats(notice), subscribeChildRows(parent, notice)];
-
+function joined(...leave: readonly (() => void)[]): () => void {
   return () => {
     for (const unsubscribe of leave) unsubscribe();
   };
@@ -278,19 +274,14 @@ const directory = derivedStore(
     rows: { read: sessionRows, subscribe: subscribeSessionRows },
     workspaces: {
       read: readWorkspaces,
-      subscribe(notice: () => void) {
-        const leave = [
+      subscribe: (notice: () => void) =>
+        joined(
           new QueryObserver(queryClient, workspacesQuery).subscribe(() => {
             notice();
             fetchUnknownWorkspaces();
           }),
           subscribeSessionRows(fetchUnknownWorkspaces),
-        ];
-
-        return () => {
-          for (const unsubscribe of leave) unsubscribe();
-        };
-      },
+        ),
     },
     projects: {
       read: () => hostWatch("host").getState().value?.projects,

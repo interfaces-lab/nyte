@@ -29,7 +29,7 @@ import { patchDigest } from "../diff/changes-viewed.ts";
 import { localArea, readStored, writeStored } from "../lib/storage.ts";
 import { workbenchViewKey } from "../workbench/paths.ts";
 import { useVisibleCanvasTab, workbench } from "../workbench/store.ts";
-import { canvasFrameEffects, canvasFrameHeight } from "./canvas-frame.ts";
+import { DEFAULT_CANVAS_SHELL, canvasFrameEffects, canvasFrameHeight } from "./canvas-frame.ts";
 import type { CanvasPost } from "./canvas-frame.ts";
 import { useAppearance } from "../preferences/appearance-store.ts";
 import { canvasTheme } from "./canvas-theme.ts";
@@ -119,8 +119,6 @@ const styles = create({
   },
 });
 
-const DEFAULT_SHELL = "/canvas/index.html";
-
 function hostInfo(): CanvasHostInfo {
   return {
     name: nyte.clientSurface === "desktop" ? "nyte-desktop" : "nyte-web",
@@ -206,7 +204,7 @@ export type DrawnCanvas = Pick<
   "runtime" | "code" | "title" | "height" | "heights" | "error"
 >;
 
-export interface ViewedPart {
+interface ViewedPart {
   readonly state: Json;
   act(action: string, input: Json): Promise<Json>;
 }
@@ -480,7 +478,7 @@ function CanvasShell({
   return (
     <iframe
       ref={frameRef}
-      src={nyte.canvasShell ?? DEFAULT_SHELL}
+      src={nyte.canvasShell ?? DEFAULT_CANVAS_SHELL}
       title={title}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"

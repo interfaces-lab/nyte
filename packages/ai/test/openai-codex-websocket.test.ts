@@ -1,4 +1,4 @@
-import { normalizeContext } from "@nyte-ai/schema/model";
+import { normalizeContext } from "../src/utils/transcript.ts";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stream, streamSimple } from "../src/api/openai-codex-responses.ts";
@@ -314,7 +314,7 @@ describe("openai-codex websocket streaming", () => {
       ),
     );
 
-    const model: Model<"openai-codex-responses"> = {
+    const model: Model<"openai-responses"> = {
       ...CODEX_MODEL,
       compat: { supportsOpenAIGrammarTools: true },
     };

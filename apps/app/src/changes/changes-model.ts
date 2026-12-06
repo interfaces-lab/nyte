@@ -2,12 +2,16 @@ import type {
   ChangeSet,
   ChangeSource,
   FileStatus,
+  GitOutcome,
+  GitRevision,
   GitStatus,
   LineStat,
   SessionId,
+  WorkspaceId,
 } from "@nyte-ai/sdk";
 import type { IconName } from "@nyte-ai/ui/icon";
 import type { createPatchLoader, PatchEntry } from "../diff/changes-patches.ts";
+import { gitFor } from "../data/vcs.ts";
 import { patchDigest } from "../diff/changes-viewed.ts";
 import type { ViewedState } from "../diff/changes-viewed.ts";
 import { EMPTY_PATCH, patchStackSection } from "../diff/stacked-diff.ts";
@@ -412,6 +416,52 @@ export function changesEmptyState(input: {
         ? "Loading changes…"
         : emptyScopeText(input.resolved.scope),
   };
+}
+
+type DiscardOutcome =
+  | { readonly kind: "done" }
+  | { readonly kind: "stale"; readonly revision: GitRevision }
+  | { readonly kind: "failed"; readonly reason: string };
+
+export async function discardFile(
+  workspace: WorkspaceId | undefined,
+  paths: readonly string[],
+  staged: boolean,
+  revision: GitRevision,
+): Promise<DiscardOutcome> {
+  try {
+    const git = await gitFor(workspace);
+    const unstaged = staged ? await git.unstage(paths, { expect: revision }) : undefined;
+
+    if (unstaged !== undefined && unstaged.kind !== "applied" && unstaged.kind !== "unchanged") {
+      return refused(unstaged);
+    }
+
+    const discarded = await git.discard(paths, {
+      expect: unstaged?.kind === "applied" ? unstaged.revision : revision,
+    });
+
+    return discarded.kind === "applied" || discarded.kind === "unchanged"
+      ? { kind: "done" }
+      : refused(discarded);
+  } catch (error) {
+    return {
+      kind: "failed",
+      reason: error instanceof Error ? error.message : "Couldn’t discard this file.",
+    };
+  }
+}
+
+function refused(
+  outcome: Exclude<GitOutcome, { readonly kind: "applied" | "unchanged" }>,
+): DiscardOutcome {
+  if (outcome.kind === "stale") return outcome;
+
+  if (outcome.kind === "busy") {
+    return { kind: "failed", reason: "A run is still writing to this workspace." };
+  }
+
+  return { kind: "failed", reason: outcome.reason };
 }
 
 export interface RevertTarget {

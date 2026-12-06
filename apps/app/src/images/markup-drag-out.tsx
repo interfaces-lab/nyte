@@ -7,7 +7,7 @@ import { useRef, useState } from "react";
 import type { DragEvent, ReactElement } from "react";
 import { MarkedPhoto } from "./markup-art.tsx";
 import type { Tone } from "./markup-art.tsx";
-import { exportMarkup, outputTransform } from "./markup-export.tsx";
+import { exportMarkup, outputSize, outputTransform } from "./markup-export.tsx";
 import type { Edit, Size } from "./markup-geometry.ts";
 import { imageViewer } from "../theme/schema.stylex.ts";
 import type { Mark } from "./markup.ts";
@@ -21,6 +21,7 @@ const styles = create({
     height: `calc(100% - ${space.s1} * 2)`,
     borderRadius: `calc(${radius.control} - ${space.s1})`,
   },
+  span: (factor: number) => ({ width: `calc(${control.heightLg} * ${String(factor)})` }),
   preview: {
     position: "fixed",
     insetBlockStart: 0,
@@ -29,14 +30,6 @@ const styles = create({
     borderRadius: radius.control,
     pointerEvents: "none",
   },
-});
-
-const spans = create({
-  1: { width: control.heightLg },
-  1.25: { width: `calc(${control.heightLg} * 1.25)` },
-  1.5: { width: `calc(${control.heightLg} * 1.5)` },
-  1.75: { width: `calc(${control.heightLg} * 1.75)` },
-  2: { width: `calc(${control.heightLg} * 2)` },
 });
 
 interface Prepared {
@@ -73,10 +66,7 @@ export function MarkupDragOut(input: {
     landed.current = event.target instanceof HTMLElement ? event.target : undefined;
   });
 
-  const output = {
-    width: Math.max(1, Math.round(input.edit.crop.w)),
-    height: Math.max(1, Math.round(input.edit.crop.h)),
-  };
+  const output = outputSize(input.edit);
 
   const aspect = output.width / output.height;
 
@@ -179,7 +169,7 @@ export function MarkupDragOut(input: {
         tabIndex={-1}
         aria-label="Drag Marked Image"
         title="Drag into the chat or another app"
-        xstyle={spans[span]}
+        xstyle={styles.span(span)}
         onPointerEnter={prepare}
         onDragStart={start}
         onDragEnd={end}

@@ -1,6 +1,7 @@
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { useId } from "react";
-import { props } from "@stylexjs/stylex";
+import { create, props } from "@stylexjs/stylex";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { Icon } from "@nyte-ai/ui/icon";
 import type { ReactElement } from "react";
 import {
@@ -23,7 +24,6 @@ import { TaskMark } from "../components/task-mark.tsx";
 import { Button } from "@nyte-ai/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { Toggle } from "@nyte-ai/ui/toggle";
-import { filterStyles as styles } from "./filter.stylex.ts";
 import {
   clearSessionFilters,
   hasSessionFilters,
@@ -44,6 +44,17 @@ import type {
   SessionViewSettings,
 } from "../preferences/session-view.ts";
 
+const styles = create({
+  controls: { display: "inline-flex", alignItems: "center", gap: space.s2, flexShrink: 0 },
+  popup: {
+    width: "min(220px, var(--available-width))",
+    minWidth: 0,
+    maxWidth: "var(--available-width)",
+  },
+  groupHeading: { display: "flex", alignItems: "center" },
+  groupLabel: { flex: 1 },
+});
+
 const SHOW_FIELD_ICONS = {
   updated: "clock",
 } as const satisfies Readonly<Record<SessionShowField, IconName>>;
@@ -61,24 +72,13 @@ const ENVIRONMENT_ICONS = {
   local: "computer",
 } as const satisfies Readonly<Record<SessionEnvironment, IconName>>;
 
-function statusIcon(status: SessionStatus): IconName | undefined {
-  switch (status) {
-    case "needs-attention":
-      return "bell";
-    case "unread":
-      return "inbox-empty";
-    case "draft":
-      return "draft";
-    case "working":
-    case "done":
-      return undefined;
-    default: {
-      const _exhaustive: never = status;
-
-      return _exhaustive;
-    }
-  }
-}
+const STATUS_ICONS = {
+  "needs-attention": "bell",
+  unread: "inbox-empty",
+  working: undefined,
+  draft: "draft",
+  done: undefined,
+} as const satisfies Readonly<Record<SessionStatus, IconName | undefined>>;
 
 interface WorkspaceControlsProps {
   readonly value: SessionViewSettings;
@@ -220,7 +220,7 @@ export function WorkspaceControls({
                 {STATUSES.map((status) => (
                   <MenuCheckboxItem
                     key={status}
-                    icon={statusIcon(status)}
+                    icon={STATUS_ICONS[status]}
                     checked={value.statuses.includes(status)}
                     leading={
                       status === "needs-attention" ? (

@@ -7,6 +7,7 @@ import type {
 } from "@nyte-ai/sdk";
 import { findLanguage } from "@nyte-ai/schema";
 import { workspaceFile } from "../workbench/paths.ts";
+import { WORD_CHARACTER, wordStart } from "./completion.ts";
 
 /** A place a navigation can land: an absolute path and the range of the name there. */
 export interface Landing {
@@ -30,13 +31,10 @@ export function identifierAt(
   line: string,
   at: TextPosition,
 ): { readonly name: string; readonly range: TextRange } | undefined {
-  const word = /[\p{L}\p{N}_$]/u;
-  let start = at.utf16Column;
+  const start = wordStart(line, at.utf16Column);
   let end = at.utf16Column;
 
-  while (start > 0 && word.test(line.charAt(start - 1))) start -= 1;
-
-  while (end < line.length && word.test(line.charAt(end))) end += 1;
+  while (end < line.length && WORD_CHARACTER.test(line.charAt(end))) end += 1;
 
   if (start === end || /\p{N}/u.test(line.charAt(start))) return undefined;
 
@@ -84,15 +82,6 @@ export async function findDeclaration(
   }
 
   return choose(found, input.query === "type" ? "Choose Type" : "Choose Declaration", NOWHERE);
-}
-
-/** Whether the language server for a file has an answer at a position, for the modifier-hover link. */
-export async function navigable(
-  api: LanguageApi,
-  path: string,
-  position: TextPosition,
-): Promise<boolean> {
-  return (await api.definition({ path, position })).length > 0;
 }
 
 function choose(landings: readonly Landing[], title: string, none: string): DeclarationOutcome {

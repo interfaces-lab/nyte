@@ -27,7 +27,7 @@ const ActorType = Type.Object({
   session: idSchema<"session">(),
 });
 
-export type Actor = Static<typeof ActorType>;
+type Actor = Static<typeof ActorType>;
 
 const AgentLightType = Type.Object({
   subject: SubjectType,

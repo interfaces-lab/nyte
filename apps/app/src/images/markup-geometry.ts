@@ -64,19 +64,13 @@ export function cameraMatrix(viewport: Size, camera: Camera): DOMMatrix {
     .translate(-camera.x, -camera.y);
 }
 
-export function fitCamera(edit: Edit, viewport: Size, padding: number): Camera {
+export function fitCamera(edit: Edit, viewport: Size): Camera {
   return {
     x: edit.crop.cx,
     y: edit.crop.cy,
     angle: edit.angle,
     squash: 1,
-    scale: Math.max(
-      0.001,
-      Math.min(
-        (viewport.width - padding * 2) / edit.crop.w,
-        (viewport.height - padding * 2) / edit.crop.h,
-      ),
-    ),
+    scale: Math.max(0.001, Math.min(viewport.width / edit.crop.w, viewport.height / edit.crop.h)),
   };
 }
 
@@ -213,11 +207,7 @@ export function arcLengths(points: readonly Point[]): number[] {
 }
 
 export function pathLength(points: readonly Point[]): number {
-  return points.reduce((sum, point, index) => {
-    const previous = points[index - 1];
-
-    return previous === undefined ? sum : sum + distance(previous, point);
-  }, 0);
+  return arcLengths(points).at(-1) ?? 0;
 }
 
 export function distance(a: Point, b: Point): number {

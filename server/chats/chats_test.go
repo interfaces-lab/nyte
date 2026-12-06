@@ -1,18 +1,25 @@
 package chats_test
 
 import (
-	"cmp"
+	"context"
 	"encoding/json/jsontext"
 	"fmt"
+	"maps"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
-	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/chats"
 )
+
+// unknown is what the server records for a tool call its run left open.
+const unknown = "No result was saved for this call before its run ended. The tool may or may not have run."
 
 type scene struct {
 	*server
@@ -21,22 +28,45 @@ type scene struct {
 	held *claim
 }
 
-func (s *scene) say(text, delivery string) { s.send(s.chat, text, delivery) }
+func play(t *testing.T) *scene {
+	t.Helper()
+
+	s := &scene{server: start(t)}
+	s.chat = s.create()
+
+	return s
+}
+
+func (s *scene) say(text, delivery string) string { return s.send(s.chat, text, delivery).ID }
 
 func (s *scene) claims() { s.held = s.claim() }
 
 func (s *scene) finishes() { s.finish(s.held, "") }
 
-func (s *scene) stop() { ask[struct{}](s.server, owner, "runs.stop", params{"chat": s.chat}) }
+func (s *scene) stop() { ask[written](s.server, owner, "runs.stop", params{"chat": s.chat}) }
 
-func (s *scene) deliver() { ask[struct{}](s.server, owner, "inbox.deliver", params{"chat": s.chat}) }
+func (s *scene) deliver() { ask[written](s.server, owner, "inbox.deliver", params{"chat": s.chat}) }
 
-// takes calls runs.take from the run's first entry and returns the text of
-// the user messages it answers with.
+// drops lets go of the claim, as an engine that went away does, and waits
+// for the claim to have ended.
+func (s *scene) drops() {
+	s.held.cancel()
+	_, _ = s.held.end(s.t)
+}
+
+func (s *scene) remove(text string) {
+	inbox := s.read(s.chat).Inbox
+	at := slices.IndexFunc(inbox, func(waiting item) bool { return waiting.Text == text })
+
+	ask[written](s.server, owner, "inbox.remove", params{"chat": s.chat, "item": inbox[at].ID})
+}
+
+// takes calls runs.take from the run's input and returns the text of the
+// user messages it answers with.
 func (s *scene) takes() []string {
 	taken := ask[struct {
 		Entries []entry `json:"entries"`
-	}](s.server, engine, "runs.take", params{"run": s.held.Run.ID, "after": s.held.Run.Tip})
+	}](s.server, engine, "runs.take", params{"run": s.held.Run.ID, "after": s.held.Run.Input})
 
 	var steered []string
 
@@ -49,30 +79,29 @@ func (s *scene) takes() []string {
 	return steered
 }
 
-func (s *scene) retarget(text, delivery string) {
-	inbox := *s.snapshot(s.chat).Inbox
-	at := slices.IndexFunc(inbox, func(item waiting) bool { return item.Text == text })
-
-	ask[struct{}](s.server, owner, "inbox.edit", params{"chat": s.chat, "item": inbox[at].ID, "text": text, "delivery": delivery})
-}
-
 func (s *scene) entry(text string) string {
-	return find(s.t, s.snapshot(s.chat).Entries, text).ID
+	return find(s.t, s.read(s.chat).Entries, text).ID
 }
 
-func (s *scene) edit(old, text string) {
-	ask[struct{}](s.server, owner, "chats.edit", params{"chat": s.chat, "request": request(), "entry": s.entry(old), "text": text})
+func (s *scene) edit(old, text string) string {
+	edited := newID("entry")
+	ask[written](s.server, owner, "chats.edit", params{"chat": s.chat, "id": edited, "entry": s.entry(old), "text": text})
+
+	return edited
 }
 
-func (s *scene) move(to string) {
-	ask[struct{}](s.server, owner, "chats.move", params{"chat": s.chat, "request": request(), "entry": s.entry(to)})
+func (s *scene) move(to string) *api.Error {
+	_, refused := raw(s.server, owner, "chats.move", params{"chat": s.chat, "entry": s.entry(to)})
+
+	return refused
 }
 
+// tell makes an engine call for the held run.
 func (s *scene) tell(method string, input params) *api.Error {
 	input["run"] = s.held.Run.ID
 
-	if method != "runs.finish" {
-		input["request"] = request()
+	if method == "runs.append" {
+		input["id"] = newID("entry")
 	}
 
 	_, refused := raw(s.server, engine, method, input)
@@ -99,6 +128,49 @@ func (s *scene) call(ids ...string) {
 func (s *scene) result(call, text string) {
 	if refused := s.tell("runs.result", params{"call": call, "text": text}); refused != nil {
 		s.t.Fatalf("runs.result was refused: %s", refused.Message)
+	}
+}
+
+// stopsWhileRunning makes the call and has the server run it, then asks for
+// a stop and returns once the run reads stopping. The stop answers on stopped
+// once the tool has been finished.
+func (s *scene) stopsWhileRunning(call string) (*chats.ToolCall, <-chan *api.Error) {
+	s.t.Helper()
+
+	s.call(call)
+
+	tool, refused := s.starts(s.held, call)
+	if refused != nil {
+		s.t.Fatalf("StartCall was refused: %s", refused.Message)
+	}
+
+	watching := s.watch(s.chat)
+	defer watching.cancel()
+
+	stopped := make(chan *api.Error, 1)
+
+	go func() {
+		_, refused := raw(s.server, owner, "runs.stop", params{"chat": s.chat})
+		stopped <- refused
+	}()
+
+	watching.until(s.t, func(seen change) bool { return len(seen.Runs) > 0 && seen.Runs[len(seen.Runs)-1].Status == "stopping" })
+
+	return tool, stopped
+}
+
+// ends finishes a tool the way the broker does once its run was asked to end.
+func (s *scene) ends(tool *chats.ToolCall, stopped <-chan *api.Error) {
+	s.t.Helper()
+
+	<-tool.Context.Done()
+
+	if _, err := tool.Finish("partial", chats.OutcomeStopped); err != nil {
+		s.t.Fatal(err)
+	}
+
+	if refused := <-stopped; refused != nil {
+		s.t.Fatalf("runs.stop was refused: %s", refused.Message)
 	}
 }
 
@@ -140,7 +212,7 @@ func TestToolCalls(t *testing.T) {
 			play: func(s *scene) *api.Error {
 				s.call("c1")
 
-				return s.tell("runs.result", params{"call": "c1", "text": "no such file", "error": true})
+				return s.tell("runs.result", params{"call": "c1", "text": "no such file", "outcome": "error"})
 			},
 			entries: []string{"assistant: call c1 read", "tool c1 read error: no such file"},
 			run:     "running",
@@ -183,14 +255,13 @@ func TestToolCalls(t *testing.T) {
 			run:     "running",
 		},
 		{
-			name: "a call takes one result",
+			name: "a second result for a call changes nothing",
 			play: func(s *scene) *api.Error {
 				s.call("c1")
 				s.result("c1", "contents")
 
 				return s.tell("runs.result", params{"call": "c1", "text": "again"})
 			},
-			refused: api.CodeConflict,
 			entries: []string{"assistant: call c1 read", "tool c1 read ok: contents"},
 			run:     "running",
 		},
@@ -226,8 +297,89 @@ func TestToolCalls(t *testing.T) {
 
 				return nil
 			},
-			entries: []string{"assistant: call c1 read + call c2 read", "tool c1 read ok: first", "tool c2 read unknown"},
+			entries: []string{"assistant: call c1 read + call c2 read", "tool c1 read ok: first", "tool c2 read unknown: " + unknown},
 			run:     "stopped",
+		},
+		{
+			name: "runs.finish with an error gives every open call an unknown outcome",
+			play: func(s *scene) *api.Error {
+				s.call("c1")
+				s.finish(s.held, "the model refused")
+
+				return nil
+			},
+			entries: []string{"assistant: call c1 read", "tool c1 read unknown: " + unknown},
+			run:     "failed",
+		},
+		{
+			name: "a dropped claim gives every open call an unknown outcome",
+			play: func(s *scene) *api.Error {
+				s.call("c1")
+				s.drops()
+
+				return nil
+			},
+			entries: []string{"assistant: call c1 read", "tool c1 read unknown: " + unknown},
+			run:     "failed",
+		},
+		{
+			name: "the engine can't record a result for a call the server is running",
+			play: func(s *scene) *api.Error {
+				s.call("c1")
+
+				tool, _ := s.starts(s.held, "c1")
+				defer tool.Release()
+
+				return s.tell("runs.result", params{"call": "c1", "text": "mine"})
+			},
+			refused: api.CodeConflict,
+			entries: []string{"assistant: call c1 read"},
+			run:     "running",
+		},
+		{
+			name: "the server can't start a call it is already running",
+			play: func(s *scene) *api.Error {
+				s.call("c1")
+
+				tool, _ := s.starts(s.held, "c1")
+				defer tool.Release()
+
+				_, again := s.starts(s.held, "c1")
+
+				return again
+			},
+			refused: api.CodeConflict,
+			entries: []string{"assistant: call c1 read"},
+			run:     "running",
+		},
+		{
+			name: "the server can't start a call that has its result",
+			play: func(s *scene) *api.Error {
+				s.call("c1")
+				s.result("c1", "contents")
+
+				_, refused := s.starts(s.held, "c1")
+
+				return refused
+			},
+			refused: api.CodeConflict,
+			entries: []string{"assistant: call c1 read", "tool c1 read ok: contents"},
+			run:     "running",
+		},
+		{
+			name: "a call the server ran takes its result from there",
+			play: func(s *scene) *api.Error {
+				s.call("c1")
+
+				tool, _ := s.starts(s.held, "c1")
+				if _, err := tool.Finish("ran", chats.OutcomeOK); err != nil {
+					s.t.Fatal(err)
+				}
+
+				return s.tell("runs.result", params{"call": "c1", "text": "mine"})
+			},
+			entries: []string{"assistant: call c1 read", "tool c1 read ok: ran"},
+			run:     "running",
 		},
 		{
 			name:    "a message needs a part",
@@ -263,41 +415,204 @@ func TestToolCalls(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			s := &scene{server: start(t)}
-			s.chat = s.create()
-
+			s := play(t)
 			s.say("go", "steer")
 			s.claims()
 
 			refused := c.play(s)
-			seen := s.snapshot(s.chat)
+			seen := s.read(s.chat)
 
 			if (refused == nil) != (c.refused == "") || (refused != nil && refused.Code != c.refused) {
 				t.Errorf("the last call answered %v, want %q", refused, c.refused)
 			}
 
-			var got []string
-
-			for _, e := range seen.Entries[1:] {
-				line := e.Message.Role + ": " + e.Message.text()
-
-				if e.Message.Role == "tool" && e.Message.Outcome == "unknown" {
-					line = "tool " + e.Message.Call + " " + e.Message.Name + " unknown"
-				} else if e.Message.Role == "tool" {
-					line = "tool " + e.Message.Call + " " + e.Message.Name + " " + e.Message.Outcome + ": " + e.Message.text()
-				}
-
-				got = append(got, line)
-			}
-
-			if !slices.Equal(got, c.entries) {
+			if got := transcript(t, seen)[1:]; !slices.Equal(got, c.entries) {
 				t.Errorf("the run wrote %q, want %q", got, c.entries)
 			}
 
-			last := seen.Entries[len(seen.Entries)-1]
+			if last := seen.Entries[len(seen.Entries)-1]; seen.Runs[0].Status != c.run || seen.Chat.Head != last.ID {
+				t.Errorf("the run is %s with the head at %s; want %s with the head at the last entry, %s", seen.Runs[0].Status, seen.Chat.Head, c.run, last.ID)
+			}
+		})
+	}
+}
 
-			if seen.Runs[0].Status != c.run || seen.Runs[0].Tip != last.ID || seen.Head != last.ID {
-				t.Errorf("the run is %s at %s with the head at %s; want %s with both at the last entry, %s", seen.Runs[0].Status, seen.Runs[0].Tip, seen.Head, c.run, last.ID)
+func TestResendingAnIDChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		caller  api.Caller
+		method  string
+		prepare func(*scene) params
+		between func(*scene)
+	}{
+		{
+			name:    "chats.create",
+			caller:  owner,
+			method:  "chats.create",
+			prepare: func(s *scene) params { s.chat = newID("chat"); return params{"id": s.chat, "title": "one"} },
+		},
+		{
+			name:    "chats.send to an idle chat",
+			caller:  owner,
+			method:  "chats.send",
+			prepare: func(s *scene) params { return params{"chat": s.chat, "id": newID("entry"), "text": "hello"} },
+		},
+		{
+			name:   "chats.send while the message waits in the inbox",
+			caller: owner,
+			method: "chats.send",
+			prepare: func(s *scene) params {
+				s.say("first", "steer")
+				s.claims()
+
+				return params{"chat": s.chat, "id": newID("entry"), "text": "later", "delivery": "queue"}
+			},
+		},
+		{
+			name:   "chats.send after the message landed",
+			caller: owner,
+			method: "chats.send",
+			prepare: func(s *scene) params {
+				s.say("first", "steer")
+				s.claims()
+
+				return params{"chat": s.chat, "id": newID("entry"), "text": "also"}
+			},
+			between: func(s *scene) { s.takes() },
+		},
+		{
+			name:   "chats.edit",
+			caller: owner,
+			method: "chats.edit",
+			prepare: func(s *scene) params {
+				first := s.say("first", "steer")
+				s.claims()
+				s.finishes()
+
+				return params{"chat": s.chat, "id": newID("entry"), "entry": first, "text": "reworded"}
+			},
+		},
+		{
+			name:   "runs.append",
+			caller: engine,
+			method: "runs.append",
+			prepare: func(s *scene) params {
+				s.say("go", "steer")
+				s.claims()
+
+				return params{"run": s.held.Run.ID, "id": newID("entry"), "parts": []params{called("c1", "read")}}
+			},
+		},
+		{
+			name:   "runs.append after the run ended",
+			caller: engine,
+			method: "runs.append",
+			prepare: func(s *scene) params {
+				s.say("go", "steer")
+				s.claims()
+
+				return params{"run": s.held.Run.ID, "id": newID("entry"), "parts": said("done")}
+			},
+			between: func(s *scene) { s.finishes() },
+		},
+		{
+			name:   "runs.result",
+			caller: engine,
+			method: "runs.result",
+			prepare: func(s *scene) params {
+				s.say("go", "steer")
+				s.claims()
+				s.call("c1")
+
+				return params{"run": s.held.Run.ID, "call": "c1", "text": "contents"}
+			},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := play(t)
+			input := c.prepare(s)
+
+			once, refused := raw(s.server, c.caller, c.method, input)
+			if refused != nil {
+				t.Fatalf("%s was refused: %s", c.method, refused.Message)
+			}
+
+			if c.between != nil {
+				c.between(s)
+			}
+
+			before := s.read(s.chat)
+
+			again, refused := raw(s.server, c.caller, c.method, input)
+			if refused != nil {
+				t.Fatalf("%s resent was refused: %s", c.method, refused.Message)
+			}
+
+			// A message's ID with other text is another message, and answering
+			// as if it had been taken would lose it.
+			if _, isMessage := input["text"]; isMessage && input["id"] != nil {
+				other := maps.Clone(input)
+				other["text"] = "different"
+
+				if _, reused := raw(s.server, c.caller, c.method, other); reused == nil || reused.Code != api.CodeConflict {
+					t.Errorf("%s with a used ID and other text answered %v, want conflict", c.method, reused)
+				}
+			}
+
+			if after := s.read(s.chat); !reflect.DeepEqual(after, before) {
+				t.Errorf("resending %s changed the chat from\n%+v\nto\n%+v", c.method, before, after)
+			}
+
+			// An owner's write answers with a cursor, which moves on with
+			// later writes; with none between, it is the same.
+			if (c.between == nil || c.caller == engine) && string(again) != string(once) {
+				t.Errorf("%s answered %s, then %s", c.method, once, again)
+			}
+		})
+	}
+}
+
+func TestAnIDUsedForAnotherCallIsAConflict(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		call func(s *scene, used string) *api.Error
+	}{
+		{
+			name: "chats.send naming another chat's message",
+			call: func(s *scene, used string) *api.Error {
+				_, refused := raw(s.server, owner, "chats.send", params{"chat": s.create(), "id": used, "text": "elsewhere"})
+
+				return refused
+			},
+		},
+		{
+			name: "runs.append naming the owner's message",
+			call: func(s *scene, used string) *api.Error {
+				_, refused := raw(s.server, engine, "runs.append", params{"run": s.held.Run.ID, "id": used, "parts": said("mine")})
+
+				return refused
+			},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := play(t)
+			used := s.say("first", "steer")
+			s.claims()
+
+			if refused := c.call(s, used); refused == nil || refused.Code != api.CodeConflict {
+				t.Errorf("an ID already used for another call answered %v, want conflict", refused)
 			}
 		})
 	}
@@ -306,9 +621,7 @@ func TestToolCalls(t *testing.T) {
 func TestTakeAnswersWithEverythingSinceTheEntryGiven(t *testing.T) {
 	t.Parallel()
 
-	s := &scene{server: start(t)}
-	s.chat = s.create()
-
+	s := play(t)
 	s.say("go", "steer")
 	s.claims()
 
@@ -317,6 +630,7 @@ func TestTakeAnswersWithEverythingSinceTheEntryGiven(t *testing.T) {
 	}
 
 	s.say("also", "steer")
+	s.say("later", "queue")
 
 	if got, want := s.takes(), []string{"also"}; !slices.Equal(got, want) {
 		t.Errorf("runs.take answered %q, want %q", got, want)
@@ -329,38 +643,27 @@ func TestTakeAnswersWithEverythingSinceTheEntryGiven(t *testing.T) {
 	}
 }
 
-func TestMovingNeverLeavesAToolCallOpen(t *testing.T) {
+func TestASteerWaitingForTheClaimIsInTheHistoryTheEngineReads(t *testing.T) {
 	t.Parallel()
 
-	s := &scene{server: start(t)}
-	s.chat = s.create()
-
-	s.say("go", "steer")
+	s := play(t)
+	first := s.say("first", "steer")
+	s.say("later", "queue")
+	s.say("also", "steer")
 	s.claims()
-	s.call("c1", "c2")
-	s.result("c1", "first")
-	s.result("c2", "second")
-	s.reply(s.held, "done")
-	s.finishes()
 
-	entries := s.snapshot(s.chat).Entries
+	var history []string
 
-	cases := []struct {
-		to      string
-		refused api.Code
-	}{
-		{to: "call c1 read + call c2 read", refused: api.CodeConflict},
-		{to: "first", refused: api.CodeConflict},
-		{to: "second"},
-		{to: "go"},
+	for _, e := range s.held.History {
+		history = append(history, e.line())
 	}
 
-	for _, c := range cases {
-		_, refused := raw(s.server, owner, "chats.move", params{"chat": s.chat, "request": request(), "entry": find(t, entries, c.to).ID})
+	if want := []string{"user: first", "user: also"}; !slices.Equal(history, want) || s.held.Run.Input != first {
+		t.Errorf("the claim brought %q for input %s, want %q for %s", history, s.held.Run.Input, want, first)
+	}
 
-		if (refused == nil) != (c.refused == "") || (refused != nil && refused.Code != c.refused) {
-			t.Errorf("moving to %q answered %v, want %q", c.to, refused, c.refused)
-		}
+	if got := texts(s.read(s.chat).Inbox); !slices.Equal(got, []string{"later"}) {
+		t.Errorf("after the claim the inbox holds %q, want the queued message", got)
 	}
 }
 
@@ -376,15 +679,34 @@ func TestInboxDelivery(t *testing.T) {
 		head    string
 	}{
 		{
-			name: "a queued message waits for the run, then starts the next one",
+			name:  "a message to an idle chat lands at once and starts a run",
+			play:  func(s *scene) { s.say("first", "steer") },
+			turns: []string{"queued: first"},
+			head:  "first",
+		},
+		{
+			name: "messages sent while a run is queued wait for it",
+			play: func(s *scene) {
+				s.say("first", "steer")
+				s.say("also", "steer")
+				s.say("later", "queue")
+			},
+			turns:   []string{"queued: first"},
+			waiting: []string{"also", "later"},
+			head:    "first",
+		},
+		{
+			name: "a queued message waits for the run, then starts the next one alone",
 			play: func(s *scene) {
 				s.say("first", "steer")
 				s.claims()
 				s.say("later", "queue")
+				s.say("after that", "queue")
 				s.finishes()
 			},
-			turns: []string{"completed: first", "queued: later"},
-			head:  "later",
+			turns:   []string{"completed: first", "queued: later"},
+			waiting: []string{"after that"},
+			head:    "later",
 		},
 		{
 			name: "a steer joins the run at the engine's next step",
@@ -399,48 +721,40 @@ func TestInboxDelivery(t *testing.T) {
 			head:  "also",
 		},
 		{
-			name: "a steer the engine never took runs before a queued message",
+			name: "steers the engine never took go together, before a queued message",
 			play: func(s *scene) {
 				s.say("first", "steer")
 				s.claims()
 				s.say("later", "queue")
 				s.say("now", "steer")
+				s.say("too", "steer")
 				s.finishes()
 			},
-			turns:   []string{"completed: first", "queued: now"},
+			turns:   []string{"completed: first", "queued: now, too"},
 			waiting: []string{"later"},
-			head:    "now",
+			head:    "too",
 		},
 		{
-			name: "an attached message goes along with the next delivery",
-			play: func(s *scene) {
-				s.say("context", "attach")
-				s.say("question", "steer")
-			},
-			turns: []string{"queued: context, question"},
-			head:  "question",
-		},
-		{
-			name: "an attached message alone starts nothing and isn't held",
-			play: func(s *scene) {
-				s.say("context", "attach")
-			},
-			turns:   []string{},
-			waiting: []string{"context"},
-		},
-		{
-			name: "an attached message doesn't hold back a move",
+			name: "a failed run starts the next waiting message",
 			play: func(s *scene) {
 				s.say("first", "steer")
 				s.claims()
-				s.reply(s.held, "reply")
-				s.finishes()
-				s.say("context", "attach")
-				s.move("first")
+				s.say("later", "queue")
+				s.finish(s.held, "the model refused")
 			},
-			turns:   []string{"completed: first"},
-			waiting: []string{"context"},
-			head:    "first",
+			turns: []string{"failed: first", "queued: later"},
+			head:  "later",
+		},
+		{
+			name: "a dropped claim fails the run and starts the next waiting message",
+			play: func(s *scene) {
+				s.say("first", "steer")
+				s.claims()
+				s.say("later", "queue")
+				s.drops()
+			},
+			turns: []string{"failed: first", "queued: later"},
+			head:  "later",
 		},
 		{
 			name: "runs.stop holds the waiting messages",
@@ -448,12 +762,79 @@ func TestInboxDelivery(t *testing.T) {
 				s.say("first", "steer")
 				s.claims()
 				s.say("later", "queue")
+				s.say("also", "steer")
+				s.stop()
+			},
+			turns:   []string{"stopped: first"},
+			waiting: []string{"later", "also"},
+			held:    true,
+			head:    "first",
+		},
+		{
+			name: "runs.stop with nothing waiting holds nothing",
+			play: func(s *scene) {
+				s.say("first", "steer")
+				s.claims()
+				s.stop()
+			},
+			turns: []string{"stopped: first"},
+			head:  "first",
+		},
+		{
+			name: "stopping a queued run holds the messages behind it",
+			play: func(s *scene) {
+				s.say("first", "steer")
+				s.say("later", "queue")
 				s.stop()
 			},
 			turns:   []string{"stopped: first"},
 			waiting: []string{"later"},
 			held:    true,
 			head:    "first",
+		},
+		{
+			name: "messages waiting when a stop is asked stay held after the run has stopped",
+			play: func(s *scene) {
+				s.say("first", "steer")
+				s.claims()
+				s.say("later", "queue")
+				s.ends(s.stopsWhileRunning("c1"))
+			},
+			turns:   []string{"stopped: first"},
+			waiting: []string{"later"},
+			held:    true,
+		},
+		{
+			name: "a message sent while the run is stopping lifts the hold, and the steers start once it has stopped",
+			play: func(s *scene) {
+				s.say("first", "steer")
+				s.claims()
+
+				tool, stopped := s.stopsWhileRunning("c1")
+
+				s.say("later", "queue")
+				s.say("now", "steer")
+				s.say("too", "steer")
+				s.ends(tool, stopped)
+			},
+			turns:   []string{"stopped: first", "queued: now, too"},
+			waiting: []string{"later"},
+			head:    "too",
+		},
+		{
+			name: "inbox.deliver while the run is stopping starts the waiting message once it has stopped",
+			play: func(s *scene) {
+				s.say("first", "steer")
+				s.claims()
+				s.say("later", "queue")
+
+				tool, stopped := s.stopsWhileRunning("c1")
+
+				s.deliver()
+				s.ends(tool, stopped)
+			},
+			turns: []string{"stopped: first", "queued: later"},
+			head:  "later",
 		},
 		{
 			name: "inbox.deliver starts the held message, and only once",
@@ -485,7 +866,7 @@ func TestInboxDelivery(t *testing.T) {
 			head:  "later",
 		},
 		{
-			name: "a queue message sent while held releases the oldest one first",
+			name: "a queued message sent while held releases the oldest one first",
 			play: func(s *scene) {
 				s.say("first", "steer")
 				s.claims()
@@ -512,14 +893,17 @@ func TestInboxDelivery(t *testing.T) {
 			head:  "later",
 		},
 		{
-			name: "a move sent while held applies at once, and the hold stays",
+			name: "a move while held keeps the hold",
 			play: func(s *scene) {
 				s.say("first", "steer")
 				s.claims()
 				s.reply(s.held, "reply")
 				s.say("later", "queue")
 				s.stop()
-				s.move("first")
+
+				if refused := s.move("first"); refused != nil {
+					s.t.Fatalf("chats.move was refused: %s", refused.Message)
+				}
 			},
 			turns:   []string{"stopped: first"},
 			waiting: []string{"later"},
@@ -527,78 +911,31 @@ func TestInboxDelivery(t *testing.T) {
 			head:    "first",
 		},
 		{
-			name: "an attached message changed to a steer on an idle chat is delivered",
-			play: func(s *scene) {
-				s.say("context", "attach")
-				s.retarget("context", "steer")
-			},
-			turns: []string{"queued: context"},
-			head:  "context",
-		},
-		{
-			name: "an attached message changed to a steer on a held chat stays held",
+			name: "removing the last held message ends the hold",
 			play: func(s *scene) {
 				s.say("first", "steer")
 				s.claims()
 				s.say("later", "queue")
-				s.say("context", "attach")
 				s.stop()
-				s.retarget("context", "steer")
+				s.remove("later")
+			},
+			turns: []string{"stopped: first"},
+			head:  "first",
+		},
+		{
+			name: "removing one of several held messages keeps the hold",
+			play: func(s *scene) {
+				s.say("first", "steer")
+				s.claims()
+				s.say("later", "queue")
+				s.say("after that", "queue")
+				s.stop()
+				s.remove("later")
 			},
 			turns:   []string{"stopped: first"},
-			waiting: []string{"later", "context"},
+			waiting: []string{"after that"},
 			held:    true,
 			head:    "first",
-		},
-		{
-			name: "runs.stop applies a waiting edit at once",
-			play: func(s *scene) {
-				s.say("first", "steer")
-				s.claims()
-				s.edit("first", "first, reworded")
-				s.stop()
-			},
-			turns: []string{"stopped: first", "queued: first, reworded"},
-			head:  "first, reworded",
-		},
-		{
-			name: "runs.stop applies a waiting move at once, and keeps holding what is behind it",
-			play: func(s *scene) {
-				s.say("first", "steer")
-				s.claims()
-				s.finishes()
-				s.say("second", "steer")
-				s.claims()
-				s.move("first")
-				s.say("later", "queue")
-				s.stop()
-			},
-			turns:   []string{"completed: first", "stopped: second"},
-			waiting: []string{"later"},
-			held:    true,
-			head:    "first",
-		},
-		{
-			name: "an edit waits behind the run, then starts its own",
-			play: func(s *scene) {
-				s.say("first", "steer")
-				s.claims()
-				s.edit("first", "first, reworded")
-				s.finishes()
-			},
-			turns: []string{"completed: first", "queued: first, reworded"},
-			head:  "first, reworded",
-		},
-		{
-			name: "a failed run starts the next waiting message",
-			play: func(s *scene) {
-				s.say("first", "steer")
-				s.claims()
-				s.say("later", "queue")
-				s.finish(s.held, "the model refused")
-			},
-			turns: []string{"failed: first", "queued: later"},
-			head:  "later",
 		},
 	}
 
@@ -606,30 +943,253 @@ func TestInboxDelivery(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			s := &scene{server: start(t)}
-			s.chat = s.create()
-
+			s := play(t)
 			c.play(s)
 
-			seen := s.snapshot(s.chat)
-			state := ask[summary](s.server, owner, "chats.get", params{"chat": s.chat})
+			seen := s.read(s.chat)
+			listed := ask[listChange](s.server, owner, "chats.list", params{}).Chats[0]
 
 			if got := turns(seen); !slices.Equal(got, c.turns) {
 				t.Errorf("runs are %q, want %q", got, c.turns)
 			}
 
-			if got := texts(*seen.Inbox); !slices.Equal(got, c.waiting) {
+			if got := texts(seen.Inbox); !slices.Equal(got, c.waiting) {
 				t.Errorf("the inbox holds %q, want %q", got, c.waiting)
 			}
 
-			if seen.Held != c.held || state.Held != c.held || state.Waiting != len(c.waiting) {
-				t.Errorf("held is %t on the watch and %t with %d waiting on chats.get, want %t with %d", seen.Held, state.Held, state.Waiting, c.held, len(c.waiting))
+			if seen.Chat.Held != c.held || listed.Chat.Held != c.held || listed.Waiting != len(c.waiting) {
+				t.Errorf("held is %t on chats.read and %t with %d waiting on chats.list, want %t with %d", seen.Chat.Held, listed.Chat.Held, listed.Waiting, c.held, len(c.waiting))
 			}
 
-			if c.head != "" && seen.Head != find(t, seen.Entries, c.head).ID {
+			if c.head != "" && seen.Chat.Head != find(t, seen.Entries, c.head).ID {
 				t.Errorf("the head isn't %q", c.head)
 			}
 		})
+	}
+}
+
+func TestAMessageKeepsItsIDWhenItLands(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	first := s.say("first", "steer")
+	s.claims()
+
+	waiting := s.say("also", "steer")
+
+	if inbox := s.read(s.chat).Inbox; len(inbox) != 1 || inbox[0].ID != waiting || inbox[0].Delivery != "steer" {
+		t.Errorf("the inbox holds %+v, want the steer with ID %s", inbox, waiting)
+	}
+
+	s.takes()
+
+	seen := s.read(s.chat)
+
+	if find(t, seen.Entries, "first").ID != first || find(t, seen.Entries, "also").ID != waiting {
+		t.Errorf("the messages landed as %+v, want them under the IDs they were sent with", seen.Entries)
+	}
+}
+
+func TestEditing(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a later message's edit is its sibling, under the same parent", func(t *testing.T) {
+		t.Parallel()
+
+		s := play(t)
+		s.say("first", "steer")
+		s.claims()
+		answer := s.reply(s.held, "answer")
+		s.finishes()
+		second := s.say("second", "steer")
+		s.claims()
+		s.reply(s.held, "answer again")
+		s.finishes()
+
+		edited := s.edit("second", "second, reworded")
+		seen := s.read(s.chat)
+		landed := find(t, seen.Entries, "second, reworded")
+
+		if landed.ID != edited || landed.Parent != answer.ID || find(t, seen.Entries, "second").ID != second {
+			t.Errorf("the edit landed as %+v, want %s under %s beside the old message", landed, edited, answer.ID)
+		}
+
+		if got, want := transcript(t, seen), []string{"user: first", "assistant: answer", "user: second, reworded"}; !slices.Equal(got, want) {
+			t.Errorf("the transcript is %q, want %q", got, want)
+		}
+
+		if got, want := turns(seen), []string{"completed: first", "completed: second", "queued: second, reworded"}; !slices.Equal(got, want) {
+			t.Errorf("runs are %q, want %q", got, want)
+		}
+	})
+
+	t.Run("the first message's edit is another root", func(t *testing.T) {
+		t.Parallel()
+
+		s := play(t)
+		s.say("first", "steer")
+		s.claims()
+		s.reply(s.held, "reply")
+		s.finishes()
+		s.edit("first", "reworded")
+
+		seen := s.read(s.chat)
+
+		if reworded := find(t, seen.Entries, "reworded"); reworded.Parent != "" || reworded.Number != 3 || seen.Chat.Head != reworded.ID {
+			t.Errorf("the edit landed as %+v, want entry 3 with no parent at the head", reworded)
+		}
+	})
+
+	t.Run("an edit stops the live run first, and the waiting messages follow the new run", func(t *testing.T) {
+		t.Parallel()
+
+		s := play(t)
+		s.say("first", "steer")
+		s.claims()
+		s.say("later", "queue")
+		s.edit("first", "reworded")
+
+		if answer, refused := s.held.end(t); refused != nil || answer.Run == nil || answer.Run.ID != s.held.Run.ID {
+			t.Errorf("the claim answered %+v, %v; want its run, asked to end", answer.Run, refused)
+		}
+
+		seen := s.read(s.chat)
+
+		if got, want := turns(seen), []string{"stopped: first", "queued: reworded"}; !slices.Equal(got, want) || seen.Chat.Held || !slices.Equal(texts(seen.Inbox), []string{"later"}) {
+			t.Errorf("after the edit the runs are %q, held %t with %q waiting; want %q, not held, with later waiting", got, seen.Chat.Held, texts(seen.Inbox), want)
+		}
+
+		s.claims()
+		s.finishes()
+
+		if got, want := turns(s.read(s.chat)), []string{"stopped: first", "completed: reworded", "queued: later"}; !slices.Equal(got, want) {
+			t.Errorf("after the edit's run the runs are %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a resent edit doesn't stop the run it started", func(t *testing.T) {
+		t.Parallel()
+
+		s := play(t)
+		first := s.say("first", "steer")
+		s.claims()
+		s.finishes()
+
+		edit := params{"chat": s.chat, "id": newID("entry"), "entry": first, "text": "reworded"}
+		ask[written](s.server, owner, "chats.edit", edit)
+		s.claims()
+		ask[written](s.server, owner, "chats.edit", edit)
+
+		if got, want := turns(s.read(s.chat)), []string{"completed: first", "running: reworded"}; !slices.Equal(got, want) {
+			t.Errorf("after the edit was resent the runs are %q, want %q", got, want)
+		}
+	})
+
+	t.Run("only your messages can be edited", func(t *testing.T) {
+		t.Parallel()
+
+		s := play(t)
+		s.say("first", "steer")
+		s.claims()
+		answer := s.reply(s.held, "answer")
+		s.finishes()
+
+		cases := []struct {
+			entry string
+			code  api.Code
+		}{
+			{answer.ID, api.CodeBadRequest},
+			{newID("entry"), api.CodeNotFound},
+		}
+
+		for _, c := range cases {
+			if refused := refusal(s.server, owner, "chats.edit", params{"chat": s.chat, "id": newID("entry"), "entry": c.entry, "text": "mine now"}); refused.Code != c.code {
+				t.Errorf("editing %s answered %s, want %s", c.entry, refused.Code, c.code)
+			}
+		}
+
+		if got := turns(s.read(s.chat)); !slices.Equal(got, []string{"completed: first"}) {
+			t.Errorf("after the refused edits the runs are %q", got)
+		}
+	})
+
+	t.Run("a refused edit leaves the live run alone", func(t *testing.T) {
+		t.Parallel()
+
+		s := play(t)
+		s.say("first", "steer")
+		s.claims()
+		answer := s.reply(s.held, "answer")
+
+		if refused := refusal(s.server, owner, "chats.edit", params{"chat": s.chat, "id": newID("entry"), "entry": answer.ID, "text": "mine now"}); refused.Code != api.CodeBadRequest {
+			t.Errorf("editing the assistant's message answered %s, want bad_request", refused.Code)
+		}
+
+		if got, want := turns(s.read(s.chat)), []string{"running: first"}; !slices.Equal(got, want) {
+			t.Errorf("after a refused edit the runs are %q, want %q", got, want)
+		}
+	})
+}
+
+func TestMovingNeverLeavesAToolCallOpen(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "steer")
+	s.claims()
+	s.call("c1", "c2")
+	s.result("c1", "first")
+	s.result("c2", "second")
+	s.reply(s.held, "done")
+	s.finishes()
+
+	cases := []struct {
+		to      string
+		refused api.Code
+	}{
+		{to: "call c1 read + call c2 read", refused: api.CodeConflict},
+		{to: "first", refused: api.CodeConflict},
+		{to: "second"},
+		{to: "go"},
+	}
+
+	for _, c := range cases {
+		if refused := s.move(c.to); (refused == nil) != (c.refused == "") || (refused != nil && refused.Code != c.refused) {
+			t.Errorf("moving to %q answered %v, want %q", c.to, refused, c.refused)
+		}
+	}
+}
+
+func TestMovingNeedsAnIdleChatAndContinuesFromTheEntry(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("first", "steer")
+	s.claims()
+	s.reply(s.held, "answer")
+
+	if refused := s.move("first"); refused == nil || refused.Code != api.CodeConflict {
+		t.Errorf("moving while the run is running answered %v, want conflict", refused)
+	}
+
+	s.finishes()
+
+	if refused := s.move("first"); refused != nil {
+		t.Fatalf("moving on an idle chat was refused: %s", refused.Message)
+	}
+
+	if got, want := transcript(t, s.read(s.chat)), []string{"user: first"}; !slices.Equal(got, want) {
+		t.Errorf("after the move the transcript is %q, want %q", got, want)
+	}
+
+	s.say("again", "steer")
+
+	if refused := s.move("answer"); refused == nil || refused.Code != api.CodeConflict {
+		t.Errorf("moving while a run is queued answered %v, want conflict", refused)
+	}
+
+	if got, want := transcript(t, s.read(s.chat)), []string{"user: first", "user: again"}; !slices.Equal(got, want) {
+		t.Errorf("the next message continued as %q, want %q", got, want)
 	}
 }
 
@@ -637,57 +1197,51 @@ func TestClaimHoldsTheRun(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name   string
-		end    func(*scene)
-		status string
-		reason string
-		answer api.Code
-		late   api.Code
+		name     string
+		end      func(*scene)
+		status   string
+		reason   string
+		canceled bool
 	}{
 		{name: "runs.finish completes it", end: func(s *scene) { s.finishes() }, status: "completed"},
 		{name: "runs.finish with an error fails it", end: func(s *scene) { s.finish(s.held, "the model refused") }, status: "failed", reason: "the model refused"},
 		{name: "runs.stop reaches the engine through the claim", end: func(s *scene) { s.stop() }, status: "stopped"},
-		{name: "canceling the claim fails the run as interrupted", end: func(s *scene) { s.held.cancel() }, status: "failed", reason: "interrupted: the engine let go of the run before finishing it", answer: api.CodeCanceled},
-		{name: "the server stopping leaves the run for the next start", end: func(s *scene) { s.held.abort(api.ErrStopping) }, status: "running", answer: api.CodeCanceled, late: api.CodeDenied},
+		{name: "canceling the claim fails the run as interrupted", end: func(s *scene) { s.held.cancel() }, status: "failed", reason: "interrupted: the engine let go of the run before finishing it", canceled: true},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			s := &scene{server: start(t)}
-			s.chat = s.create()
-
+			s := play(t)
 			waiting := open[claimed, ended](s.server, engine, "runs.claim", params{"wait": true})
-			sent := s.send(s.chat, "hello", "steer")
+			sent := s.say("hello", "steer")
 			s.held = &claim{stream: waiting, claimed: waiting.next(t)}
 
-			if s.held.Run.ID != sent.Run.ID || s.held.Run.Status != "running" || len(s.held.History) != 1 {
-				t.Fatalf("the waiting claim got %+v, want run %s running with one entry", s.held.claimed, sent.Run.ID)
+			if s.held.Run.Input != sent || s.held.Run.Status != "running" || s.held.Chat.ID != s.chat || len(s.held.History) != 1 {
+				t.Fatalf("the waiting claim got %+v, want the run for %s running in its chat with one entry", s.held.claimed, sent)
 			}
 
 			c.end(s)
 
 			answer, refused := s.held.end(t)
 
-			if c.answer == "" && (refused != nil || answer.Run == nil || answer.Run.Status != c.status) {
-				t.Errorf("the claim answered %+v, %v; want the run as %s", answer.Run, refused, c.status)
+			if !c.canceled && (refused != nil || answer.Run == nil || answer.Run.ID != s.held.Run.ID) {
+				t.Errorf("the claim answered %+v, %v; want its run", answer.Run, refused)
 			}
 
-			if c.answer != "" && (refused == nil || refused.Code != c.answer) {
-				t.Errorf("the claim answered %v, want %s", refused, c.answer)
+			if c.canceled && (refused == nil || refused.Code != api.CodeCanceled) {
+				t.Errorf("the claim answered %v, want canceled", refused)
 			}
 
-			saved := ask[struct {
-				Run run `json:"run"`
-			}](s.server, owner, "runs.get", params{"run": sent.Run.ID}).Run
+			saved := s.read(s.chat).Runs[0]
 
-			if saved.Status != c.status || saved.Error != c.reason {
-				t.Errorf("the run is %s (%q), want %s (%q)", saved.Status, saved.Error, c.status, c.reason)
+			if saved.Status != c.status || saved.Error != c.reason || saved.EndedAt == "" {
+				t.Errorf("the run is %s (%q) ended at %q, want %s (%q) with an end time", saved.Status, saved.Error, saved.EndedAt, c.status, c.reason)
 			}
 
-			if late := refusal(s.server, engine, "runs.append", params{"run": sent.Run.ID, "request": request(), "parts": said("late")}); late.Code != cmp.Or(c.late, api.CodeEnded) {
-				t.Errorf("a late runs.append answered %s, want %s", late.Code, cmp.Or(c.late, api.CodeEnded))
+			if late := s.tell("runs.append", params{"parts": said("late")}); late == nil || late.Code != api.CodeEnded {
+				t.Errorf("a late runs.append answered %v, want ended", late)
 			}
 		})
 	}
@@ -696,23 +1250,21 @@ func TestClaimHoldsTheRun(t *testing.T) {
 func TestOnlyTheClaimingConnectionWritesTheRun(t *testing.T) {
 	t.Parallel()
 
-	s := &scene{server: start(t)}
-	s.chat = s.create()
-
+	s := play(t)
 	s.say("go", "steer")
 	s.claims()
 	s.call("c1")
 
-	another := api.Engine{Connection: 7}
 	held := s.held.Run.ID
 
 	cases := []struct {
 		method string
 		input  params
 	}{
-		{"runs.append", params{"run": held, "request": request(), "parts": said("mine now")}},
-		{"runs.result", params{"run": held, "request": request(), "call": "c1", "text": "contents"}},
-		{"runs.take", params{"run": held, "after": s.held.Run.Tip}},
+		{"runs.append", params{"run": held, "id": newID("entry"), "parts": said("mine now")}},
+		{"runs.result", params{"run": held, "call": "c1", "text": "contents"}},
+		{"runs.take", params{"run": held, "after": s.held.Run.Input}},
+		{"runs.progress", params{"run": held, "item": "0", "kind": "text", "text": "mine now"}},
 		{"runs.finish", params{"run": held}},
 	}
 
@@ -725,73 +1277,8 @@ func TestOnlyTheClaimingConnectionWritesTheRun(t *testing.T) {
 	s.result("c1", "contents")
 	s.finishes()
 
-	if got, want := turns(s.snapshot(s.chat)), []string{"completed: go"}; !slices.Equal(got, want) {
+	if got, want := turns(s.read(s.chat)), []string{"completed: go"}; !slices.Equal(got, want) {
 		t.Errorf("after the refusals the runs are %q, want %q", got, want)
-	}
-}
-
-func TestStopOnlyStopsTheRunItNames(t *testing.T) {
-	t.Parallel()
-
-	s := &scene{server: start(t)}
-	s.chat = s.create()
-
-	first := s.send(s.chat, "first", "steer").Run.ID
-	s.claims()
-	s.say("later", "queue")
-	s.finishes()
-
-	type stopped struct {
-		Run *run `json:"run"`
-	}
-
-	late := ask[stopped](s.server, owner, "runs.stop", params{"chat": s.chat, "run": first})
-
-	if late.Run == nil || late.Run.ID != first || late.Run.Status != "completed" {
-		t.Errorf("stopping a run that had completed answered %+v, want that run as completed", late.Run)
-	}
-
-	if got, want := turns(s.snapshot(s.chat)), []string{"completed: first", "queued: later"}; !slices.Equal(got, want) {
-		t.Errorf("after the late stop the runs are %q, want %q", got, want)
-	}
-
-	elsewhere := s.send(s.create(), "elsewhere", "steer").Run.ID
-
-	if refused := refusal(s.server, owner, "runs.stop", params{"chat": s.chat, "run": elsewhere}); refused.Code != api.CodeNotFound {
-		t.Errorf("stopping another chat's run answered %s, want not_found", refused.Code)
-	}
-
-	live := s.snapshot(s.chat).Runs[1].ID
-
-	if now := ask[stopped](s.server, owner, "runs.stop", params{"chat": s.chat, "run": live}); now.Run == nil || now.Run.ID != live || now.Run.Status != "stopped" {
-		t.Errorf("stopping the live run answered %+v, want it stopped", now.Run)
-	}
-}
-
-func TestAChatThatDoesNotExistIsRefused(t *testing.T) {
-	t.Parallel()
-
-	s := start(t)
-	missing := "chat_" + uuid.NewV7().String()
-
-	cases := []struct {
-		method string
-		input  params
-	}{
-		{"chats.get", params{"chat": missing}},
-		{"chats.send", params{"chat": missing, "request": request(), "text": "hello"}},
-		{"chats.history", params{"chat": missing}},
-		{"chats.tree", params{"chat": missing}},
-		{"inbox.list", params{"chat": missing}},
-		{"inbox.reorder", params{"chat": missing, "items": []string{}}},
-		{"inbox.deliver", params{"chat": missing}},
-		{"runs.stop", params{"chat": missing}},
-	}
-
-	for _, c := range cases {
-		if refused := refusal(s, owner, c.method, c.input); refused.Code != api.CodeNotFound {
-			t.Errorf("%s for a chat that doesn't exist answered %s, want not_found", c.method, refused.Code)
-		}
 	}
 }
 
@@ -805,59 +1292,343 @@ func TestClaimWithoutWaitAnswersAtOnce(t *testing.T) {
 	}
 }
 
+func TestStopOnlyStopsTheRunItNames(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("first", "steer")
+	s.claims()
+	s.say("later", "queue")
+	s.finishes()
+
+	first := s.read(s.chat).Runs[0].ID
+
+	for range 2 {
+		ask[written](s.server, owner, "runs.stop", params{"chat": s.chat, "run": first})
+	}
+
+	if got, want := turns(s.read(s.chat)), []string{"completed: first", "queued: later"}; !slices.Equal(got, want) {
+		t.Errorf("after late stops the runs are %q, want %q", got, want)
+	}
+
+	elsewhere := &scene{server: s.server, chat: s.create()}
+	elsewhere.say("elsewhere", "steer")
+
+	if refused := refusal(s.server, owner, "runs.stop", params{"chat": s.chat, "run": elsewhere.read(elsewhere.chat).Runs[0].ID}); refused.Code != api.CodeNotFound {
+		t.Errorf("stopping another chat's run answered %s, want not_found", refused.Code)
+	}
+
+	ask[written](s.server, owner, "runs.stop", params{"chat": s.chat, "run": s.read(s.chat).Runs[1].ID})
+
+	if got, want := turns(s.read(s.chat)), []string{"completed: first", "stopped: later"}; !slices.Equal(got, want) {
+		t.Errorf("after stopping the live run the runs are %q, want %q", got, want)
+	}
+
+	if got := turns(elsewhere.read(elsewhere.chat)); !slices.Equal(got, []string{"queued: elsewhere"}) {
+		t.Errorf("the other chat's runs are %q, want it still queued", got)
+	}
+}
+
+func TestAQueuedRunStopsInOneStep(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("first", "steer")
+
+	watching := s.watch(s.chat)
+	watching.next(t)
+	s.stop()
+
+	for status := ""; status != "stopped"; {
+		seen := watching.next(t)
+
+		if len(seen.Runs) == 0 {
+			continue
+		}
+
+		if status = seen.Runs[0].Status; status != "stopped" {
+			t.Errorf("a queued run being stopped read %s", status)
+		}
+	}
+
+	if answer := ask[ended](s.server, engine, "runs.claim", params{}); answer.Run != nil {
+		t.Errorf("runs.claim after the stop took %+v", answer.Run)
+	}
+}
+
+func TestARunningRunReadsStoppingUntilItsToolsHaveEnded(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "steer")
+	s.claims()
+
+	tool, stopped := s.stopsWhileRunning("c1")
+	seen := s.read(s.chat)
+
+	if seen.Runs[0].Status != "stopping" || !seen.Chat.Held {
+		t.Errorf("while its tool runs the run is %s with held %t, want stopping and held from the moment the stop was asked", seen.Runs[0].Status, seen.Chat.Held)
+	}
+
+	select {
+	case refused := <-stopped:
+		t.Fatalf("runs.stop answered (%v) while the run was still stopping", refused)
+	default:
+	}
+
+	if answer, refused := s.held.end(t); refused != nil || answer.Run == nil {
+		t.Errorf("the claim answered %+v, %v; want its run once the stop was asked", answer.Run, refused)
+	}
+
+	cases := []struct {
+		method string
+		input  params
+	}{
+		{"runs.append", params{"parts": said("late")}},
+		{"runs.result", params{"call": "c1", "text": "mine"}},
+		{"runs.progress", params{"item": "0", "kind": "text", "text": "late"}},
+		{"runs.take", params{"after": s.held.Run.Input}},
+	}
+
+	for _, c := range cases {
+		if refused := s.tell(c.method, c.input); refused == nil || refused.Code != api.CodeEnded {
+			t.Errorf("%s while stopping answered %v, want ended", c.method, refused)
+		}
+	}
+
+	if finished := ask[struct {
+		Run run `json:"run"`
+	}](s.server, engine, "runs.finish", params{"run": s.held.Run.ID}).Run; finished.Status != "stopping" {
+		t.Errorf("runs.finish while stopping answered the run as %s, want it as it is", finished.Status)
+	}
+
+	s.ends(tool, stopped)
+
+	seen = s.read(s.chat)
+
+	if seen.Runs[0].Status != "stopped" || seen.Chat.Held {
+		t.Errorf("once its tool ended the run is %s with held %t, want stopped and nothing held", seen.Runs[0].Status, seen.Chat.Held)
+	}
+
+	if got, want := transcript(t, seen), []string{"user: go", "assistant: call c1 read", "tool c1 read stopped: partial"}; !slices.Equal(got, want) {
+		t.Errorf("the transcript is %q, want %q", got, want)
+	}
+}
+
+func TestAStopWinsOverAFailureAskedFirst(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "steer")
+	s.claims()
+	s.call("c1")
+
+	tool, refused := s.starts(s.held, "c1")
+	if refused != nil {
+		t.Fatal(refused)
+	}
+
+	failed := make(chan *api.Error, 1)
+
+	go func() {
+		_, refused := raw(s.server, engine, "runs.finish", params{"run": s.held.Run.ID, "error": "the model refused"})
+		failed <- refused
+	}()
+
+	// The claim answers once the run has been asked to end.
+	_, _ = s.held.end(t)
+
+	watching := s.watch(s.chat)
+	stopped := make(chan *api.Error, 1)
+
+	go func() {
+		_, refused := raw(s.server, owner, "runs.stop", params{"chat": s.chat})
+		stopped <- refused
+	}()
+
+	watching.until(t, func(seen change) bool { return len(seen.Runs) > 0 && seen.Runs[0].Status == "stopping" })
+	s.ends(tool, stopped)
+
+	if refused := <-failed; refused != nil {
+		t.Errorf("runs.finish was refused: %s", refused.Message)
+	}
+
+	if saved := s.read(s.chat).Runs[0]; saved.Status != "stopped" || saved.Error != "" {
+		t.Errorf("the run is %s (%q), want stopped", saved.Status, saved.Error)
+	}
+}
+
+func TestAChatThatDoesNotExistIsRefused(t *testing.T) {
+	t.Parallel()
+
+	s := start(t)
+	missing := newID("chat")
+
+	cases := []struct {
+		method string
+		input  params
+	}{
+		{"chats.update", params{"chat": missing, "title": "renamed"}},
+		{"chats.read", params{"chat": missing}},
+		{"chats.watch", params{"chat": missing}},
+		{"chats.send", params{"chat": missing, "id": newID("entry"), "text": "hello"}},
+		{"chats.edit", params{"chat": missing, "id": newID("entry"), "entry": newID("entry"), "text": "hello"}},
+		{"chats.move", params{"chat": missing, "entry": newID("entry")}},
+		{"inbox.remove", params{"chat": missing, "item": newID("entry")}},
+		{"inbox.deliver", params{"chat": missing}},
+		{"runs.stop", params{"chat": missing}},
+	}
+
+	for _, c := range cases {
+		if refused := refusal(s, owner, c.method, c.input); refused.Code != api.CodeNotFound {
+			t.Errorf("%s for a chat that doesn't exist answered %s, want not_found", c.method, refused.Code)
+		}
+	}
+}
+
+func TestAChatKeepsWhatItWasCreatedWith(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("word ", 20)
+
+	cases := []struct {
+		name   string
+		create params
+		send   string
+		title  string
+	}{
+		{name: "a title given stays", create: params{"title": "Plans"}, send: "hello", title: "Plans"},
+		{name: "without one, the first line of the first message is the title", send: "  hello there\nmore", title: "hello there"},
+		{name: "a long first line is cut", send: long, title: strings.TrimSpace(long[:60]) + "…"},
+		{name: "the folder is kept", create: params{"folder": "/work/site"}, send: "hello", title: "hello"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := start(t)
+			made := newID("chat")
+
+			input := params{"id": made}
+			maps.Copy(input, c.create)
+
+			ask[written](s, owner, "chats.create", input)
+			s.send(made, c.send, "steer")
+			s.send(made, "a second message", "queue")
+
+			got := s.read(made).Chat
+
+			if got.ID != made || got.Title != c.title || got.Folder != stringOr(c.create["folder"]) {
+				t.Errorf("the chat reads %+v, want title %q and the folder it was made with", got, c.title)
+			}
+		})
+	}
+
+	t.Run("chats.update renames it", func(t *testing.T) {
+		t.Parallel()
+
+		s := start(t)
+		made := s.create()
+		s.send(made, "hello", "steer")
+		ask[written](s, owner, "chats.update", params{"chat": made, "title": "Renamed"})
+
+		if got := s.read(made).Chat.Title; got != "Renamed" {
+			t.Errorf("after chats.update the title is %q", got)
+		}
+	})
+
+	t.Run("a folder that isn't absolute is refused", func(t *testing.T) {
+		t.Parallel()
+
+		s := start(t)
+
+		if refused := refusal(s, owner, "chats.create", params{"id": newID("chat"), "folder": "work/site"}); refused.Code != api.CodeBadRequest {
+			t.Errorf("a relative folder answered %s, want bad_request", refused.Code)
+		}
+	})
+}
+
+func stringOr(value any) string {
+	text, _ := value.(string)
+
+	return text
+}
+
+func TestAnEngineOfAnotherVersionIsRefused(t *testing.T) {
+	t.Parallel()
+
+	s := start(t)
+
+	if _, refusal := raw(s, another, "engine.hello", params{"version": "older"}); refusal == nil || refusal.Code != api.CodeDenied {
+		t.Errorf("engine.hello from another version answered %v, want it denied", refusal)
+	}
+
+	ask[struct{}](s, another, "engine.hello", params{"version": "test"})
+}
+
 func TestWatchResumesFromACursor(t *testing.T) {
 	t.Parallel()
 
-	s := &scene{server: start(t)}
-	s.chat = s.create()
-
-	live := open[frame, struct{}](s.server, owner, "chats.watch", params{"chat": s.chat})
-	empty := live.next(t)
+	s := play(t)
+	watching := s.watch(s.chat)
+	empty := watching.next(t)
 
 	first := s.send(s.chat, "first", "steer")
-	landed := live.next(t)
+	landed := watching.next(t)
 
 	s.claims()
-	live.next(t)
-	s.say("held back", "queue")
 
-	if queued := live.next(t); queued.Inbox == nil || len(*queued.Inbox) != 1 || len(queued.Entries) != 0 {
-		t.Errorf("the frame after a message was queued is %+v, want only the inbox with it", queued)
-	}
-
-	ask[struct{}](s.server, owner, "inbox.remove", params{"chat": s.chat, "item": (*s.snapshot(s.chat).Inbox)[0].ID})
-	live.next(t)
-
+	claimedRun := watching.next(t)
+	queued := s.send(s.chat, "held back", "queue")
+	waiting := watching.next(t)
 	appended := s.reply(s.held, "reply")
-	replied := live.next(t)
+	replied := watching.next(t)
+
+	s.remove("held back")
+
+	removed := watching.next(t)
+
 	s.finishes()
-	finished := live.next(t)
 
-	if !empty.Snapshot || len(empty.Entries) != 0 || empty.Inbox == nil || empty.Head != "" {
-		t.Errorf("a new chat's first frame is %+v, want an empty snapshot with its inbox", empty)
+	finished := watching.next(t)
+
+	if !empty.Snapshot || len(empty.Entries) != 0 || len(empty.Runs) != 0 || empty.Inbox == nil || empty.Chat.ID != s.chat || empty.Chat.Head != "" {
+		t.Errorf("a new chat's first event is %+v, want an empty snapshot of the chat with its inbox", empty)
 	}
 
-	if landed.Cursor != first.Cursor || landed.Snapshot || len(landed.Entries) != 1 || landed.Entries[0].ID != first.Item || landed.Head != first.Item {
-		t.Errorf("the frame after chats.send is %+v, want the sent entry and the head at cursor %s", landed, first.Cursor)
+	if landed.Cursor != first.Cursor || landed.Snapshot || len(landed.Entries) != 1 || landed.Entries[0].ID != first.ID || landed.Chat.Head != first.ID || landed.Chat.Title != "first" {
+		t.Errorf("the event after chats.send is %+v, want the sent entry at the head and the chat titled from it, at cursor %s", landed, first.Cursor)
 	}
 
-	if len(landed.Runs) != 1 || landed.Runs[0].ID != first.Run.ID || landed.Entries[0].Run != first.Run.ID || landed.Inbox != nil {
-		t.Errorf("the frame after chats.send is %+v, want the run it started on the entry and no inbox", landed)
+	if len(landed.Runs) != 1 || landed.Runs[0].Status != "queued" || landed.Entries[0].Run != landed.Runs[0].ID {
+		t.Errorf("the event after chats.send is %+v, want the queued run it started on the entry", landed)
 	}
 
-	if len(replied.Entries) != 1 || replied.Entries[0].Number != 2 || replied.Entries[0].Run != first.Run.ID || replied.Head != replied.Entries[0].ID {
-		t.Errorf("the frame after runs.append is %+v, want entry 2 on the same run", replied)
+	if len(claimedRun.Runs) != 1 || claimedRun.Runs[0].Status != "running" || len(claimedRun.Entries) != 0 {
+		t.Errorf("the event after the claim is %+v, want only the running run", claimedRun)
 	}
 
-	if appended.Parent != first.Item || !reflect.DeepEqual(appended, replied.Entries[0]) {
-		t.Errorf("runs.append answered %+v, want the entry the watch saw, under the sent message: %+v", appended, replied.Entries[0])
+	if waiting.Cursor != queued.Cursor || len(waiting.Entries) != 0 || len(waiting.Runs) != 0 || !slices.Equal(texts(waiting.Inbox), []string{"held back"}) {
+		t.Errorf("the event after a message was queued is %+v, want only the inbox with it, at cursor %s", waiting, queued.Cursor)
 	}
 
-	if len(finished.Runs) != 1 || finished.Runs[0].Status != "completed" || len(finished.Entries) != 0 || finished.Head != "" {
-		t.Errorf("the frame after runs.finish is %+v, want only the completed run", finished)
+	if len(replied.Entries) != 1 || replied.Entries[0].Number != 2 || replied.Chat.Head != replied.Entries[0].ID || !reflect.DeepEqual(appended, replied.Entries[0]) {
+		t.Errorf("the event after runs.append is %+v, want entry 2 at the head as runs.append answered it: %+v", replied, appended)
 	}
 
-	ahead := strconv.Itoa(1 << 40)
+	// The chat and the inbox come whole in every event.
+	if !slices.Equal(texts(replied.Inbox), []string{"held back"}) || replied.Chat.Title != "first" {
+		t.Errorf("the event after runs.append has the inbox %q and the chat %+v, want both whole", texts(replied.Inbox), replied.Chat)
+	}
+
+	if len(removed.Inbox) != 0 || len(removed.Entries) != 0 || removed.Chat.Head != appended.ID {
+		t.Errorf("the event after inbox.remove is %+v, want an empty inbox and the chat as it was", removed)
+	}
+
+	if len(finished.Runs) != 1 || finished.Runs[0].Status != "completed" || len(finished.Entries) != 0 {
+		t.Errorf("the event after runs.finish is %+v, want only the completed run", finished)
+	}
 
 	cases := []struct {
 		name     string
@@ -870,7 +1641,7 @@ func TestWatchResumesFromACursor(t *testing.T) {
 		{name: "the first cursor reads everything after it", after: empty.Cursor, entries: []int{1, 2}, runs: 1},
 		{name: "a cursor mid-run reads the entries and run changes after it", after: landed.Cursor, entries: []int{2}, runs: 1},
 		{name: "the latest cursor reads nothing new", after: finished.Cursor, entries: []int{}, runs: 0},
-		{name: "a cursor from another history reads the whole chat again", after: ahead, snapshot: true, entries: []int{1, 2}, runs: 1},
+		{name: "a cursor from another history reads the whole chat again", after: strconv.Itoa(1 << 40), snapshot: true, entries: []int{1, 2}, runs: 1},
 	}
 
 	for _, c := range cases {
@@ -883,22 +1654,26 @@ func TestWatchResumesFromACursor(t *testing.T) {
 				input["after"] = c.after
 			}
 
-			resumed := open[frame, struct{}](s.server, owner, "chats.watch", input)
+			resumed := open[change, struct{}](s.server, owner, "chats.watch", input)
 			got := resumed.next(t)
 			resumed.cancel()
 
-			numbers := make([]int, len(got.Entries))
+			numbers := []int{}
 
-			for i, e := range got.Entries {
-				numbers[i] = e.Number
+			for _, e := range got.Entries {
+				numbers = append(numbers, e.Number)
 			}
 
 			if got.Snapshot != c.snapshot || !slices.Equal(numbers, c.entries) || len(got.Runs) != c.runs {
-				t.Errorf("the first frame is %+v, want snapshot %t, entries %v and %d runs", got, c.snapshot, c.entries, c.runs)
+				t.Errorf("the first event is %+v, want snapshot %t, entries %v and %d runs", got, c.snapshot, c.entries, c.runs)
 			}
 
-			if got.Cursor != finished.Cursor || got.Head != replied.Head || got.Inbox == nil {
-				t.Errorf("the first frame is %+v, want cursor %s, the head and the inbox", got, finished.Cursor)
+			if got.Cursor != finished.Cursor || got.Chat != finished.Chat || got.Inbox == nil {
+				t.Errorf("the first event is %+v, want cursor %s, the chat whole and the inbox", got, finished.Cursor)
+			}
+
+			if read := ask[change](s.server, owner, "chats.read", input); !reflect.DeepEqual(read, got) {
+				t.Errorf("chats.read answered %+v, want the first event of the watch: %+v", read, got)
 			}
 
 			if _, refused := resumed.end(t); refused == nil || refused.Code != api.CodeCanceled {
@@ -908,173 +1683,952 @@ func TestWatchResumesFromACursor(t *testing.T) {
 	}
 }
 
-func TestSameRequestGivesTheSameResult(t *testing.T) {
-	t.Parallel()
-
-	s := &scene{server: start(t)}
-	s.chat = s.create()
-
-	s.say("first", "steer")
-	s.claims()
-
-	first, other := s.entry("first"), s.create()
-
-	cases := []struct {
-		method  string
-		caller  api.Caller
-		input   params
-		changed params
-	}{
-		{"chats.create", owner, params{"title": "one"}, params{"title": "two"}},
-		{"chats.send", owner, params{"chat": s.chat, "text": "again"}, params{"chat": s.chat, "text": "different"}},
-		{"chats.edit", owner, params{"chat": s.chat, "entry": first, "text": "reworded"}, params{"chat": s.chat, "entry": first, "text": "different"}},
-		{"chats.move", owner, params{"chat": s.chat, "entry": first}, params{"chat": other, "entry": first}},
-		{"runs.append", engine, params{"run": s.held.Run.ID, "parts": []params{called("c1", "read")}}, params{"run": s.held.Run.ID, "parts": said("different")}},
-		{"runs.result", engine, params{"run": s.held.Run.ID, "call": "c1", "text": "contents"}, params{"run": s.held.Run.ID, "call": "c1", "text": "different"}},
-	}
-
-	for _, c := range cases {
-		used := request()
-		c.input["request"], c.changed["request"] = used, used
-
-		once, refused := raw(s.server, c.caller, c.method, c.input)
-		if refused != nil {
-			t.Fatalf("%s was refused: %s", c.method, refused.Message)
-		}
-
-		again, _ := raw(s.server, c.caller, c.method, c.input)
-
-		if string(once) != string(again) {
-			t.Errorf("%s answered %s, then %s for the same request", c.method, once, again)
-		}
-
-		if reused := refusal(s.server, c.caller, c.method, c.changed); reused.Code != api.CodeConflict {
-			t.Errorf("%s with a used request ID and other params answered %s, want conflict", c.method, reused.Code)
-		}
-	}
-
-	sent := `{"run":"` + s.held.Run.ID + `","request":"` + request() + `","parts":[{"type":"tool_call","id":"c2","name":"read","input":%s}]}`
-	once, err := s.api.Call(t.Context(), engine, "runs.append", jsontext.Value(fmt.Sprintf(sent, `{"path":"a.txt","limit":10}`)), nil)
-	again, againErr := s.api.Call(t.Context(), engine, "runs.append", jsontext.Value(fmt.Sprintf(sent, `{"limit":10,"path":"a.txt"}`)), nil)
-
-	if err != nil || againErr != nil || string(once) != string(again) {
-		t.Errorf("runs.append answered %s (%v), then %s (%v) for the same request with its input's keys in another order", once, err, again, againErr)
-	}
-
-	if waiting := ask[struct {
-		Items []waiting `json:"items"`
-	}](s.server, owner, "inbox.list", params{"chat": s.chat}).Items; len(waiting) != 3 {
-		t.Errorf("the inbox holds %d items after every call ran twice, want 3", len(waiting))
-	}
-}
-
-func TestEditingTheFirstMessageStartsAnotherRoot(t *testing.T) {
-	t.Parallel()
-
-	s := &scene{server: start(t)}
-	s.chat = s.create()
-
-	s.say("first", "steer")
-	s.claims()
-	s.reply(s.held, "reply")
-	s.finishes()
-	s.edit("first", "reworded")
-
-	tree := s.snapshot(s.chat)
-	reply, reworded := find(t, tree.Entries, "reply"), find(t, tree.Entries, "reworded")
-
-	if reworded.Parent != "" || reworded.Number != 3 || tree.Head != reworded.ID {
-		t.Errorf("the edit landed as %+v, want entry 3 with no parent at the head", reworded)
-	}
-
-	compared := ask[struct {
-		Ancestor *entry  `json:"ancestor"`
-		A        []entry `json:"a"`
-		B        []entry `json:"b"`
-	}](s.server, owner, "chats.compare", params{"chat": s.chat, "a": reply.ID, "b": reworded.ID})
-
-	if compared.Ancestor != nil || len(compared.A) != 2 || len(compared.B) != 1 {
-		t.Errorf("chats.compare across roots answered %+v, want no ancestor and each whole branch", compared)
-	}
-}
-
-func TestListPages(t *testing.T) {
+func TestTheChatListFollowsEveryChat(t *testing.T) {
 	t.Parallel()
 
 	s := start(t)
-	made := make([]string, 5)
+	watching := open[listChange, struct{}](s, owner, "chats.watch_list", params{})
 
-	for i := range made {
-		made[len(made)-1-i] = s.create()
+	if empty := watching.next(t); !empty.Snapshot || len(empty.Chats) != 0 {
+		t.Errorf("the list's first event on a new server is %+v, want an empty snapshot", empty)
 	}
 
-	type page struct {
-		Chats []struct {
-			Chat struct {
-				ID string `json:"id"`
-			} `json:"chat"`
-		} `json:"chats"`
-		Next string `json:"next"`
+	first, second := newID("chat"), newID("chat")
+
+	type step struct {
+		name  string
+		write func() string
+		want  []string
 	}
 
-	var listed []string
+	describe := func(listed []summary) []string {
+		described := make([]string, len(listed))
 
-	input := params{"limit": 2}
+		for i, chat := range listed {
+			status := "idle"
 
-	for sizes := []int{2, 2, 1}; len(sizes) > 0; sizes = sizes[1:] {
-		got := ask[page](s, owner, "chats.list", input)
+			if chat.Run != nil {
+				status = chat.Run.Status
+			}
 
-		if len(got.Chats) != sizes[0] || (got.Next == "") != (len(sizes) == 1) {
-			t.Fatalf("a page has %d chats and next %q with %d pages left", len(got.Chats), got.Next, len(sizes)-1)
+			described[i] = chat.Chat.ID + " " + chat.Chat.Title + ": " + status + ", " + strconv.Itoa(chat.Waiting) + " waiting"
 		}
 
-		for _, chat := range got.Chats {
-			listed = append(listed, chat.Chat.ID)
+		return described
+	}
+
+	var claimed *claim
+
+	steps := []step{
+		{
+			name:  "a chat is created",
+			write: func() string { return ask[written](s, owner, "chats.create", params{"id": first}).Cursor },
+			want:  []string{first + " : idle, 0 waiting"},
+		},
+		{
+			name: "it is renamed",
+			write: func() string {
+				return ask[written](s, owner, "chats.update", params{"chat": first, "title": "Plans"}).Cursor
+			},
+			want: []string{first + " Plans: idle, 0 waiting"},
+		},
+		{
+			name:  "another is created",
+			write: func() string { return ask[written](s, owner, "chats.create", params{"id": second}).Cursor },
+			want:  []string{second + " : idle, 0 waiting"},
+		},
+		{
+			name:  "it gets a message",
+			write: func() string { return s.send(first, "go", "steer").Cursor },
+			want:  []string{first + " Plans: queued, 0 waiting"},
+		},
+		{
+			name:  "its run is claimed",
+			write: func() string { claimed = s.claim(); return "" },
+			want:  []string{first + " Plans: running, 0 waiting"},
+		},
+		{
+			name:  "a message waits in its inbox",
+			write: func() string { return s.send(first, "later", "queue").Cursor },
+			want:  []string{first + " Plans: running, 1 waiting"},
+		},
+		{
+			name:  "its run ends and the next starts",
+			write: func() string { s.finish(claimed, ""); return "" },
+			want:  []string{first + " Plans: queued, 0 waiting"},
+		},
+	}
+
+	cursors := make([]string, len(steps))
+
+	for i, step := range steps {
+		cursor := step.write()
+		got := watching.next(t)
+		cursors[i] = got.Cursor
+
+		if got.Snapshot || !slices.Equal(describe(got.Chats), step.want) {
+			t.Errorf("after %s the list's event is %q (snapshot %t), want %q", step.name, describe(got.Chats), got.Snapshot, step.want)
 		}
 
-		input["before"] = got.Next
+		if cursor != "" && got.Cursor != cursor {
+			t.Errorf("after %s the list's event is at %s, want the cursor the write answered, %s", step.name, got.Cursor, cursor)
+		}
 	}
 
-	if !slices.Equal(listed, made) {
-		t.Errorf("the pages list %v, want every chat newest first: %v", listed, made)
+	everything := []string{second + " : idle, 0 waiting", first + " Plans: queued, 0 waiting"}
+
+	cases := []struct {
+		name     string
+		after    string
+		snapshot bool
+		want     []string
+	}{
+		{name: "no cursor reads every chat, newest first", snapshot: true, want: everything},
+		{name: "a cursor reads the chats changed since", after: cursors[2], want: []string{first + " Plans: queued, 0 waiting"}},
+		{name: "the latest cursor reads nothing", after: cursors[len(cursors)-1], want: []string{}},
+		{name: "a cursor from another history reads every chat again", after: strconv.Itoa(1 << 40), snapshot: true, want: everything},
 	}
 
-	for _, limit := range []int{-1, 501} {
-		if refused := refusal(s, owner, "chats.list", params{"limit": limit}); refused.Code != api.CodeBadRequest {
-			t.Errorf("chats.list with limit %d answered %s, want bad_request", limit, refused.Code)
+	for _, c := range cases {
+		input := params{}
+
+		if c.after != "" {
+			input["after"] = c.after
+		}
+
+		resumed := open[listChange, struct{}](s, owner, "chats.watch_list", input)
+		got := resumed.next(t)
+		resumed.cancel()
+
+		if got.Snapshot != c.snapshot || !slices.Equal(describe(got.Chats), c.want) || got.Cursor != cursors[len(cursors)-1] {
+			t.Errorf("%s: the first event is %q (snapshot %t) at %s, want %q (snapshot %t) at %s", c.name, describe(got.Chats), got.Snapshot, got.Cursor, c.want, c.snapshot, cursors[len(cursors)-1])
+		}
+	}
+
+	if listed := ask[listChange](s, owner, "chats.list", params{}); !listed.Snapshot || !slices.Equal(describe(listed.Chats), everything) {
+		t.Errorf("chats.list answered %q, want %q", describe(listed.Chats), everything)
+	}
+}
+
+func TestRestartEndsTheRunsTheServerLeft(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		leave   func(*scene)
+		turns   []string
+		reason  string
+		waiting []string
+		held    bool
+	}{
+		{
+			name: "a running run fails as interrupted and the next message starts",
+			leave: func(s *scene) {
+				// A stopping server ends its claims first, saying why, and
+				// closes its store last.
+				s.held.abort(api.ErrStopping)
+
+				if _, refused := s.held.end(s.t); refused == nil || refused.Code != api.CodeCanceled {
+					s.t.Fatalf("the claim of a stopping server answered %v, want canceled", refused)
+				}
+
+				s.close()
+			},
+			turns:  []string{"failed: first", "queued: later"},
+			reason: "interrupted: the server stopped while the run was running",
+		},
+		{
+			name: "a stopping run is stopped and its inbox stays held",
+			leave: func(s *scene) {
+				tool, stopped := s.stopsWhileRunning("c1")
+				s.close()
+				tool.Release()
+
+				// The stop can't save its end once the store has closed.
+				if refused := <-stopped; refused == nil {
+					s.t.Error("runs.stop answered as if it had saved the stop after the store closed")
+				}
+			},
+			turns:   []string{"stopped: first"},
+			waiting: []string{"later"},
+			held:    true,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			database := filepath.Join(t.TempDir(), "nyte.db")
+			before := &scene{server: serve(t, database, nil)}
+			before.chat = before.create()
+			before.say("first", "steer")
+			before.claims()
+			before.say("later", "queue")
+
+			c.leave(before)
+
+			seen := serve(t, database, nil).read(before.chat)
+
+			if got := turns(seen); !slices.Equal(got, c.turns) || seen.Runs[0].Error != c.reason {
+				t.Errorf("after a restart the runs are %q with %q, want %q with %q", got, seen.Runs[0].Error, c.turns, c.reason)
+			}
+
+			if got := texts(seen.Inbox); !slices.Equal(got, c.waiting) || seen.Chat.Held != c.held {
+				t.Errorf("after a restart the inbox holds %q, held %t; want %q, held %t", got, seen.Chat.Held, c.waiting, c.held)
+			}
+
+			for _, e := range seen.Entries {
+				if e.Message.Role == "tool" && e.Message.Outcome != "unknown" {
+					t.Errorf("the call left open has the result %q, want unknown", e.line())
+				}
+			}
+		})
+	}
+}
+
+// listing names a folder's state by the files it holds and how many
+// snapshots came before it. It keeps no file content.
+type listing struct {
+	taken atomic.Int64
+}
+
+func (l *listing) Snapshot(_ context.Context, folder string) string {
+	files, err := os.ReadDir(folder)
+	if err != nil {
+		return ""
+	}
+
+	names := make([]string, len(files))
+
+	for i, file := range files {
+		names[i] = file.Name()
+	}
+
+	return fmt.Sprintf("%d: %s", l.taken.Add(1), strings.Join(names, " "))
+}
+
+func (*listing) Keep(context.Context, string, string, []byte) string { return "" }
+
+func (*listing) Tree(context.Context, string, map[string]string) string { return "" }
+
+func TestAChatRemembersItsFolderAtEachPointToReturnTo(t *testing.T) {
+	t.Parallel()
+
+	// ran finishes a tool the server ran, as the broker does.
+	ran := func(s *scene, tool *chats.ToolCall) {
+		if _, err := tool.Finish("ran", chats.OutcomeOK); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+
+	// Each snapshot is its own, taken in order: before, after the engine's
+	// tool, after the server's tool, after.
+	taken := []string{"1: start", "2: engine.txt start", "3: engine.txt server.txt start", "4: engine.txt server.txt start"}
+	none := []string{"", "", "", ""}
+
+	cases := []struct {
+		name     string
+		snapshot bool
+		end      func(s *scene, tool *chats.ToolCall, restart func() *server) *server
+		status   string
+		want     []string
+	}{
+		{
+			name:     "a run that completes",
+			snapshot: true,
+			end: func(s *scene, tool *chats.ToolCall, _ func() *server) *server {
+				ran(s, tool)
+				s.finish(s.held, "")
+
+				return s.server
+			},
+			status: "completed",
+			want:   taken,
+		},
+		{
+			name:     "a run that fails",
+			snapshot: true,
+			end: func(s *scene, tool *chats.ToolCall, _ func() *server) *server {
+				ran(s, tool)
+				s.finish(s.held, "the model gave up")
+
+				return s.server
+			},
+			status: "failed",
+			want:   taken,
+		},
+		{
+			name:     "a run stopped while the server runs its tool is snapshotted once the tool has exited",
+			snapshot: true,
+			end: func(s *scene, tool *chats.ToolCall, _ func() *server) *server {
+				stopped := make(chan *api.Error, 1)
+
+				go func() {
+					_, refused := raw(s.server, owner, "runs.stop", params{"chat": s.chat})
+					stopped <- refused
+				}()
+
+				s.ends(tool, stopped)
+
+				return s.server
+			},
+			status: "stopped",
+			want:   taken,
+		},
+		{
+			name:     "a run a restart fails is snapshotted by the next server",
+			snapshot: true,
+			end: func(s *scene, tool *chats.ToolCall, restart func() *server) *server {
+				ran(s, tool)
+				s.held.abort(api.ErrStopping)
+				_, _ = s.held.end(s.t)
+				s.close()
+
+				return restart()
+			},
+			status: "failed",
+			want:   taken,
+		},
+		{
+			name: "a server that takes no snapshots has none",
+			end: func(s *scene, tool *chats.ToolCall, _ func() *server) *server {
+				ran(s, tool)
+				s.finish(s.held, "")
+
+				return s.server
+			},
+			status: "completed",
+			want:   none,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			folder := t.TempDir()
+			touch := func(name string) {
+				if err := os.WriteFile(filepath.Join(folder, name), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			var folders chats.Folders
+
+			if c.snapshot {
+				folders = &listing{}
+			}
+
+			database := filepath.Join(t.TempDir(), "nyte.db")
+			restart := func() *server { return serve(t, database, folders) }
+
+			s := &scene{server: restart(), chat: newID("chat")}
+			ask[written](s.server, owner, "chats.create", params{"id": s.chat, "folder": folder})
+
+			touch("start")
+			s.say("go", "steer")
+			s.claims()
+
+			if claimed, saved := s.held.Run.Before, s.read(s.chat).Runs[0].Before; claimed != c.want[0] || saved != c.want[0] {
+				t.Errorf("when the engine had the run, it read before %q and the chat %q; want %q", claimed, saved, c.want[0])
+			}
+
+			s.call("engine", "server")
+			touch("engine.txt")
+			s.result("engine", "ran")
+
+			// A resend answers with the first result and takes no snapshot of
+			// its own, so the next one is still the third.
+			s.result("engine", "ran")
+
+			tool, refused := s.starts(s.held, "server")
+			if refused != nil {
+				t.Fatalf("StartCall was refused: %s", refused.Message)
+			}
+
+			touch("server.txt")
+
+			seen := c.end(s, tool, restart).read(s.chat)
+
+			results := map[string]string{}
+
+			for _, e := range seen.Entries {
+				if e.Message.Role == "tool" {
+					results[e.Message.Call] = e.Snapshot
+				}
+			}
+
+			finished := seen.Runs[0]
+
+			if got := []string{finished.Before, results["engine"], results["server"], finished.After}; finished.Status != c.status || !slices.Equal(got, c.want) {
+				t.Errorf("the run is %s with before, tool results and after %q; want %s with %q", finished.Status, got, c.status, c.want)
+			}
+		})
+	}
+}
+
+func TestAReplyShowsWhileItIsWrittenAndGivesWayToItsEntry(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "steer")
+	s.claims()
+
+	watching := s.watch(s.chat)
+
+	if first := watching.next(t); first.Live != nil {
+		t.Fatalf("a run that has written nothing shows %+v as live", first.Live)
+	}
+
+	if refused := refusal(s.server, another, "runs.progress", params{"run": s.held.Run.ID, "item": "0", "kind": "text", "text": "not mine"}); refused.Code != api.CodeDenied {
+		t.Errorf("runs.progress from a connection that doesn't hold the run answered %s, want denied", refused.Code)
+	}
+
+	s.progress(s.held, "0", "text", "Hel")
+
+	started := watching.next(t)
+
+	if started.Live == nil || started.Live.Run != s.held.Run.ID || len(started.Live.Items) != 1 || started.Live.Items[0].Offset != 0 || started.Live.Items[0].Text != "Hel" || len(started.Entries) != 0 {
+		t.Fatalf("the event after the first text is %+v, want it whole as live and no entry", started)
+	}
+
+	s.progress(s.held, "0", "text", "lo")
+
+	if grown := watching.next(t); grown.Live == nil || grown.Live.Items[0].Offset != 3 || grown.Live.Items[0].Text != "lo" || grown.Cursor != started.Cursor {
+		t.Errorf("the event after more text is %+v, want only the text after offset 3 and the same cursor", grown)
+	}
+
+	// A watcher that joins late is sent the whole draft.
+	if late := s.read(s.chat); late.Live == nil || late.Live.Items[0].Offset != 0 || late.Live.Items[0].Text != "Hello" {
+		t.Errorf("a new watcher's first event has %+v as live, want the whole draft", late.Live)
+	}
+
+	s.reply(s.held, "Hello")
+
+	if landed := watching.next(t); landed.Live != nil || len(landed.Entries) != 1 {
+		t.Errorf("the event that brings the entry is %+v, want the entry and nothing live", landed)
+	}
+}
+
+func TestAToolsOutputShowsUntilItsResultLands(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name   string
+		show   func(*scene, *chats.ToolCall)
+		result func(*scene, *chats.ToolCall)
+		server bool
+	}{
+		{
+			name:   "a tool the engine runs",
+			show:   func(s *scene, _ *chats.ToolCall) { s.progress(s.held, "c1", "tool", "partial") },
+			result: func(s *scene, _ *chats.ToolCall) { s.result("c1", "partial output") },
+		},
+		{
+			name: "a tool the server runs",
+			show: func(_ *scene, tool *chats.ToolCall) { tool.Progress("partial") },
+			result: func(s *scene, tool *chats.ToolCall) {
+				if _, err := tool.Finish("partial output", chats.OutcomeOK); err != nil {
+					s.t.Fatal(err)
+				}
+			},
+			server: true,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := play(t)
+			s.say("go", "steer")
+			s.claims()
+			s.call("c1")
+
+			var tool *chats.ToolCall
+
+			if c.server {
+				tool, _ = s.starts(s.held, "c1")
+				defer tool.Release()
+			}
+
+			watching := s.watch(s.chat)
+			showing := func(seen change, item string) bool {
+				return seen.Live != nil && slices.ContainsFunc(seen.Live.Items, func(shown liveItem) bool { return shown.ID == item })
+			}
+
+			c.show(s, tool)
+
+			shown := watching.until(t, func(seen change) bool { return showing(seen, "c1") })
+
+			if got := shown.Live.Items[0]; got.Kind != "tool" || got.Text != "partial" {
+				t.Errorf("the tool shows as %+v, want its output as a tool item", got)
+			}
+
+			c.result(s, tool)
+
+			if after := s.read(s.chat); showing(after, "c1") {
+				t.Errorf("once its result landed the tool still shows as %+v", after.Live)
+			}
+
+			s.progress(s.held, "r", "text", "Done")
+
+			if after := watching.until(t, func(seen change) bool { return showing(seen, "r") }); showing(after, "c1") {
+				t.Errorf("once its result landed a watcher still sees the tool as %+v", after.Live)
+			}
+		})
+	}
+}
+
+func TestEndingARunKeepsTheTextThatWasShown(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name  string
+		first func(*scene)
+		then  func(*scene)
+		end   func(*scene)
+		saved []string
+	}{
+		{
+			name:  "runs.stop keeps the text and not the thinking",
+			end:   func(s *scene) { s.stop() },
+			saved: []string{"user: go", "assistant: Half a sentence"},
+		},
+		{
+			name:  "runs.finish with an error keeps it",
+			end:   func(s *scene) { s.finish(s.held, "the model refused") },
+			saved: []string{"user: go", "assistant: Half a sentence"},
+		},
+		{
+			name:  "a dropped claim keeps it",
+			end:   func(s *scene) { s.drops() },
+			saved: []string{"user: go", "assistant: Half a sentence"},
+		},
+		{
+			name:  "a run that completed saved what it chose",
+			end:   func(s *scene) { s.finishes() },
+			saved: []string{"user: go"},
+		},
+		{
+			name:  "text the engine already saved isn't saved again",
+			then:  func(s *scene) { s.reply(s.held, "Half a sentence") },
+			end:   func(s *scene) { s.stop() },
+			saved: []string{"user: go", "assistant: Half a sentence"},
+		},
+		{
+			name:  "text after a call left open isn't saved",
+			first: func(s *scene) { s.call("c1") },
+			end:   func(s *scene) { s.stop() },
+			saved: []string{"user: go", "assistant: call c1 read", "tool c1 read unknown: " + unknown},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := play(t)
+			s.say("go", "steer")
+			s.claims()
+
+			if c.first != nil {
+				c.first(s)
+			}
+
+			s.progress(s.held, "0", "text", "Half a ")
+			s.progress(s.held, "0", "text", "sentence")
+			s.progress(s.held, "1", "thinking", "unsigned thoughts")
+
+			if c.then != nil {
+				c.then(s)
+			}
+
+			c.end(s)
+
+			after := s.read(s.chat)
+
+			if got := transcript(t, after); !slices.Equal(got, c.saved) || after.Live != nil {
+				t.Errorf("the chat ends with %q and shows %+v as live, want %q and nothing live", got, after.Live, c.saved)
+			}
+		})
+	}
+}
+
+// asks puts a question for the held run and returns its ID and the open
+// runs.ask, once the question shows in the chat's watch.
+func (s *scene) asks(input params) (string, *stream[struct{}, answer]) {
+	s.t.Helper()
+
+	asked := newID("question")
+	input["run"], input["id"] = s.held.Run.ID, asked
+
+	watching := s.watch(s.chat)
+	defer watching.cancel()
+
+	pending := open[struct{}, answer](s.server, engine, "runs.ask", input)
+
+	watching.until(s.t, func(seen change) bool { return len(seen.Questions) > 0 })
+
+	return asked, pending
+}
+
+func (s *scene) answers(asked string, given params) *api.Error {
+	input := params{"chat": s.chat, "question": asked}
+	maps.Copy(input, given)
+
+	_, refused := raw(s.server, owner, "questions.answer", input)
+
+	return refused
+}
+
+func (s *scene) asking() int {
+	return ask[listChange](s.server, owner, "chats.list", params{}).Chats[0].Asking
+}
+
+func TestAQuestionWaitsForTheOwnersAnswer(t *testing.T) {
+	t.Parallel()
+
+	yesOrNo := []params{{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}}
+
+	cases := []struct {
+		name    string
+		options []params
+		call    string
+		answer  params
+		want    answer
+	}{
+		{name: "an option", options: yesOrNo, answer: params{"option": "no"}, want: answer{Option: "no"}},
+		{name: "text, when it offers no options", answer: params{"text": "blue"}, want: answer{Text: "blue"}},
+		{name: "about a tool call", options: yesOrNo, call: "c1", answer: params{"option": "yes"}, want: answer{Option: "yes"}},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := play(t)
+			s.say("go", "steer")
+			s.claims()
+
+			input := params{"text": "Ship it?"}
+
+			if c.options != nil {
+				input["options"] = c.options
+			}
+
+			if c.call != "" {
+				s.call(c.call)
+				input["call"] = c.call
+			}
+
+			asked, pending := s.asks(input)
+			shown := s.read(s.chat).Questions
+
+			if len(shown) != 1 || shown[0].ID != asked || shown[0].Run != s.held.Run.ID || shown[0].Text != "Ship it?" || shown[0].Call != c.call || len(shown[0].Options) != len(c.options) {
+				t.Errorf("the chat shows %+v, want the question %s of run %s about %q", shown, asked, s.held.Run.ID, c.call)
+			}
+
+			if counted := s.asking(); counted != 1 {
+				t.Errorf("chats.list counts %d questions, want 1", counted)
+			}
+
+			if refused := s.answers(asked, c.answer); refused != nil {
+				t.Fatalf("questions.answer was refused: %s", refused.Message)
+			}
+
+			if got, refused := pending.end(t); refused != nil || got != c.want {
+				t.Errorf("runs.ask answered %+v, %v; want %+v", got, refused, c.want)
+			}
+
+			if again := s.answers(asked, c.answer); again == nil || again.Code != api.CodeConflict {
+				t.Errorf("a second answer answered %v, want conflict", again)
+			}
+
+			if shown, counted := s.read(s.chat).Questions, s.asking(); len(shown) != 0 || counted != 0 {
+				t.Errorf("after the answer the chat shows %+v and the list counts %d, want no question", shown, counted)
+			}
+		})
+	}
+}
+
+func TestAnAnswerThatDoesNotFitLeavesTheQuestionOpen(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		options []params
+		wrong   params
+		right   params
+	}{
+		{name: "an option it doesn't offer", options: []params{{"id": "yes", "label": "Yes"}}, wrong: params{"option": "maybe"}, right: params{"option": "yes"}},
+		{name: "text for a question with options", options: []params{{"id": "yes", "label": "Yes"}}, wrong: params{"text": "yes"}, right: params{"option": "yes"}},
+		{name: "no answer at all", options: []params{{"id": "yes", "label": "Yes"}}, wrong: params{}, right: params{"option": "yes"}},
+		{name: "an option for a question that takes text", wrong: params{"option": "yes"}, right: params{"text": "yes"}},
+		{name: "empty text", wrong: params{}, right: params{"text": "yes"}},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := play(t)
+			s.say("go", "steer")
+			s.claims()
+
+			input := params{"text": "Ship it?"}
+
+			if c.options != nil {
+				input["options"] = c.options
+			}
+
+			asked, pending := s.asks(input)
+
+			if refused := s.answers(asked, c.wrong); refused == nil || refused.Code != api.CodeBadRequest {
+				t.Errorf("answering with %v answered %v, want bad_request", c.wrong, refused)
+			}
+
+			if shown := s.read(s.chat).Questions; len(shown) != 1 {
+				t.Errorf("after the refused answer the chat shows %+v, want the question still open", shown)
+			}
+
+			if refused := s.answers(asked, c.right); refused != nil {
+				t.Errorf("the right answer was refused after a wrong one: %s", refused.Message)
+			}
+
+			if _, refused := pending.end(t); refused != nil {
+				t.Errorf("runs.ask answered %v", refused)
+			}
+		})
+	}
+}
+
+func TestEndingARunEndsWhatItAsked(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		end  func(*scene)
+	}{
+		{name: "runs.stop", end: func(s *scene) { s.stop() }},
+		{name: "runs.finish with an error", end: func(s *scene) { s.finish(s.held, "the model refused") }},
+		{name: "a dropped claim", end: func(s *scene) { s.drops() }},
+		{name: "an edit", end: func(s *scene) { s.edit("go", "reworded") }},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := play(t)
+			s.say("go", "steer")
+			s.claims()
+
+			asked, pending := s.asks(params{"text": "Ship it?"})
+			c.end(s)
+
+			if _, refused := pending.end(t); refused == nil || refused.Code != api.CodeEnded {
+				t.Errorf("runs.ask answered %v, want ended", refused)
+			}
+
+			if shown := s.read(s.chat).Questions; len(shown) != 0 {
+				t.Errorf("after the run ended the chat shows %+v", shown)
+			}
+
+			if refused := s.answers(asked, params{"text": "late"}); refused == nil || refused.Code != api.CodeConflict {
+				t.Errorf("answering after the run ended answered %v, want conflict", refused)
+			}
+		})
+	}
+}
+
+func TestACanceledAskWithdrawsItsQuestion(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "steer")
+	s.claims()
+
+	asked, pending := s.asks(params{"text": "Ship it?"})
+	pending.cancel()
+
+	withdrawn, refused := pending.end(t)
+
+	if shown, counted := s.read(s.chat).Questions, s.asking(); len(shown) != 0 || counted != 0 {
+		t.Errorf("after the ask was canceled the chat shows %+v and the list counts %d", shown, counted)
+	}
+
+	if late := s.answers(asked, params{"text": "late"}); late == nil || late.Code != api.CodeConflict {
+		t.Errorf("answering a withdrawn question answered %v, want conflict", late)
+	}
+
+	if got := turns(s.read(s.chat)); !slices.Equal(got, []string{"running: go"}) {
+		t.Errorf("withdrawing the question changed the runs to %q", got)
+	}
+
+	// The control protocol says a canceled request answers with canceled.
+	if refused == nil || refused.Code != api.CodeCanceled {
+		t.Errorf("a canceled runs.ask answered %+v, %v, want the error canceled", withdrawn, refused)
+	}
+}
+
+func TestOnlyTheClaimingConnectionAsks(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "steer")
+	s.claims()
+
+	cases := []struct {
+		caller api.Caller
+		code   api.Code
+		before func()
+	}{
+		{caller: another, code: api.CodeDenied},
+		{caller: engine, code: api.CodeEnded, before: s.finishes},
+	}
+
+	for _, c := range cases {
+		if c.before != nil {
+			c.before()
+		}
+
+		if refused := refusal(s.server, c.caller, "runs.ask", params{"run": s.held.Run.ID, "id": newID("question"), "text": "Mine?"}); refused.Code != c.code {
+			t.Errorf("runs.ask answered %s, want %s", refused.Code, c.code)
+		}
+
+		if shown := s.read(s.chat).Questions; len(shown) != 0 {
+			t.Errorf("a refused ask left %+v", shown)
 		}
 	}
 }
 
-func TestRestartInterruptsRunningRuns(t *testing.T) {
+func TestAStopEndsTheRunWhenItsCallerHangsUpWhileItsChildrenStop(t *testing.T) {
 	t.Parallel()
 
-	database := filepath.Join(t.TempDir(), "nyte.db")
-	before := &scene{server: serve(t, database)}
-	before.chat = before.create()
+	s := play(t)
+	s.say("go", "steer")
+	s.claims()
+	s.call("c1", "c2")
 
-	before.say("first", "steer")
-	before.claims()
-	before.say("later", "queue")
+	var children []string
 
-	// A stopping server ends its claims first, saying why, and closes its
-	// store last.
-	before.held.abort(api.ErrStopping)
+	for _, call := range []string{"c1", "c2"} {
+		tool, refused := s.starts(s.held, call)
+		if refused != nil {
+			t.Fatal(refused)
+		}
 
-	if _, refused := before.held.end(t); refused == nil || refused.Code != api.CodeCanceled {
-		t.Fatalf("the claim of a stopping server answered %v, want canceled", refused)
+		delegated, err := s.chats.Delegate(t.Context(), tool, chats.Delegation{Task: "task " + call, Background: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := tool.Finish("started", chats.OutcomeOK); err != nil {
+			t.Fatal(err)
+		}
+
+		children = append(children, delegated.Chat.String())
 	}
 
-	before.close()
+	// The first child is running a tool, so stopping it lasts until the tool
+	// has ended.
+	first := &scene{server: s.server, chat: children[0]}
+	first.claims()
 
-	after := serve(t, database)
-	seen := after.snapshot(before.chat)
-
-	if got, want := turns(seen), []string{"failed: first", "queued: later"}; !slices.Equal(got, want) {
-		t.Errorf("after a restart the runs are %q, want %q", got, want)
+	if first.held.Chat.ID != children[0] {
+		t.Fatalf("the claim took %s, want the first child %s", first.held.Chat.ID, children[0])
 	}
 
-	if reason := seen.Runs[0].Error; reason != "interrupted: the server stopped while the run was running" {
-		t.Errorf("the interrupted run says %q", reason)
+	first.call("x")
+
+	tool, refused := first.starts(first.held, "x")
+	if refused != nil {
+		t.Fatal(refused)
+	}
+
+	watching := first.watch(first.chat)
+	hangingUp, hangUp := context.WithCancel(context.Background())
+	stopped := make(chan *api.Error, 1)
+
+	go func() {
+		_, refused := s.api.Call(hangingUp, owner, "runs.stop", []byte(`{"chat":"`+s.chat+`"}`), func(jsontext.Value) error { return nil })
+		stopped <- refused
+	}()
+
+	watching.until(t, func(seen change) bool { return len(seen.Runs) > 0 && seen.Runs[0].Status == "stopping" })
+	hangUp()
+	<-tool.Context.Done()
+
+	if _, err := tool.Finish("partial", chats.OutcomeStopped); err != nil {
+		t.Fatal(err)
+	}
+
+	if refused := <-stopped; refused != nil && refused.Code != api.CodeCanceled {
+		t.Errorf("the stop whose caller hung up answered %v", refused)
+	}
+
+	parent, second := s.read(s.chat).Runs[0], s.read(children[1]).Runs[0]
+
+	if parent.Status != "stopped" || second.Status != "stopped" {
+		t.Errorf("after the caller hung up mid-stop the parent is %s and the second child %s, want both stopped", parent.Status, second.Status)
+	}
+}
+
+func TestACompactionIsAnEntryTheNextRunIsHandedInOrder(t *testing.T) {
+	t.Parallel()
+
+	s := start(t)
+	chat := s.create()
+
+	s.send(chat, "first", "steer")
+
+	held := s.claim()
+	s.reply(held, "an answer")
+
+	compact := func(input params) (entry, *api.Error) {
+		input["run"] = held.Run.ID
+
+		if _, refused := raw(s, engine, "runs.compact", input); refused != nil {
+			return entry{}, refused
+		}
+
+		return ask[struct {
+			Entry entry `json:"entry"`
+		}](s, engine, "runs.compact", input).Entry, nil
+	}
+
+	summary := newID("entry")
+
+	saved, refused := compact(params{"id": summary, "text": "what came before"})
+	if refused != nil || saved.line() != "compaction: what came before" {
+		t.Fatalf("runs.compact answered %q, %v, want the summary as a compaction entry", saved.line(), refused)
+	}
+
+	if again, _ := compact(params{"id": summary, "text": "what came before"}); again.ID != saved.ID {
+		t.Errorf("compacting again under the same ID answered entry %s, want the first, %s", again.ID, saved.ID)
+	}
+
+	ask[struct{}](s, engine, "runs.append", params{"run": held.Run.ID, "id": newID("entry"), "parts": []params{called("c1", "edit")}})
+
+	if _, open := compact(params{"id": newID("entry"), "text": "too soon"}); open == nil || open.Code != api.CodeConflict {
+		t.Errorf("compacting with a tool call open answered %v, want a conflict", open)
+	}
+
+	ask[struct{}](s, engine, "runs.result", params{"run": held.Run.ID, "call": "c1", "text": "edited"})
+	s.finish(held, "")
+	s.send(chat, "second", "steer")
+
+	var lines []string
+
+	for _, handed := range s.claim().History {
+		lines = append(lines, handed.line())
+	}
+
+	want := []string{"user: first", "assistant: an answer", "compaction: what came before", "assistant: call c1 edit", "tool c1 edit ok: edited", "user: second"}
+
+	if !slices.Equal(lines, want) {
+		t.Errorf("the next run was handed\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
 	}
 }

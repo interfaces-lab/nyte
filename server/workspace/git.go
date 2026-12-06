@@ -17,9 +17,11 @@ import (
 
 // patchFlags make git diff print what plain git prints, whatever the user
 // configured: paths quoted, no colour, no external or text conversion tools,
-// one algorithm, three lines of context, and no order file.
+// one algorithm, three lines of context, and no order file. It never
+// refreshes the user's index, which git diff against the work tree otherwise
+// rewrites whatever GIT_OPTIONAL_LOCKS says.
 var patchFlags = []string{
-	"-c", "core.quotePath=true", "-c", "diff.suppressBlankEmpty=false", "diff",
+	"-c", "core.quotePath=true", "-c", "diff.suppressBlankEmpty=false", "-c", "diff.autoRefreshIndex=false", "diff",
 	"--no-color", "--no-ext-diff", "--no-textconv", "--diff-algorithm=myers", "--indent-heuristic",
 	"-U3", "--inter-hunk-context=0", "--default-prefix", "--full-index", "-M", "-l1000",
 	"-O/dev/null", "--no-relative", "--submodule=short",

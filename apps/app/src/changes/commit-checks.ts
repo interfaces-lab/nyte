@@ -11,7 +11,7 @@ const stored = persisted(
 );
 
 /** The files a person checked for the next commit. Nyte keeps them per project and branch; git's index never sees them. */
-export interface CommitChecks {
+interface CommitChecks {
   readonly checked: ReadonlySet<string>;
   readonly toggle: (path: string, checked: boolean) => void;
   readonly setAll: (checked: boolean) => void;

@@ -6,7 +6,7 @@ import { documentsApi } from "../data/documents.ts";
 import { loadDeferred, useDeferred } from "../lib/deferred.tsx";
 import type { DeferredRuntimes } from "../lib/deferred-entries.ts";
 import { formatBytes } from "../lib/format.ts";
-import { FileMessage, RevealButton, viewerStyles } from "./file-viewers.tsx";
+import { FileMessage, RevealButton, viewerRoot, viewerStyles } from "./file-viewers.tsx";
 import type { SizedFile } from "./file-viewers.tsx";
 import { pdfQuery } from "./pdf-query.ts";
 
@@ -73,11 +73,7 @@ function PdfDocument(input: {
   }
 
   return (
-    <div
-      aria-hidden={!input.active}
-      inert={!input.active}
-      {...props(viewerStyles.root, !input.active && viewerStyles.hidden)}
-    >
+    <div {...viewerRoot(input.active)}>
       <runtime.PdfViewer
         file={pdf.isPlaceholderData ? undefined : pdf.data}
         label={path.split("/").at(-1) ?? path}

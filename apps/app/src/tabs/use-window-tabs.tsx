@@ -13,7 +13,6 @@ import { focusedChat } from "../panes/pane-layout.ts";
 import { preferences } from "../preferences/index.ts";
 import { sessionRows, subscribeSessionRow, subscribeSessionRows } from "../data/session-rows.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-
 import { goneChats, watchedChats } from "./gone-chats.ts";
 import { activeTab, tabLayout, tabPlace } from "./model.ts";
 import type { Tab, WindowState } from "./model.ts";
@@ -60,10 +59,7 @@ export function useWindowTabsSync(): void {
   useMountEffect(() => {
     let follow: FolderFollow = { followed: "", wanted: null };
 
-    let switching = restoreChatFolder().then(
-      () => undefined,
-      () => undefined,
-    );
+    let switching = restoreChatFolder().catch(() => undefined);
 
     const sync = (): void => {
       const state = windowTabs.getSnapshot();
@@ -87,8 +83,6 @@ export function useWindowTabsSync(): void {
             if (!opened && preferences.draftFolder.get() === folder) {
               preferences.draftFolder.set(null);
             }
-
-            return undefined;
           },
           () => undefined,
         );
@@ -215,11 +209,9 @@ function forgetGoneChats(): () => void {
   };
 }
 
-const NO_ITEMS: readonly WindowTabItem[] = [];
-
 export function useWindowTabItems(state: WindowState): readonly WindowTabItem[] {
   const projects = useProjects();
-  const [previous, keep] = useState(NO_ITEMS);
+  const [previous, keep] = useState<readonly WindowTabItem[]>([]);
   const items = useChats((chats) => windowTabItems(state, chats, projects, previous));
 
   if (items !== previous) keep(items);

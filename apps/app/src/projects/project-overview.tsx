@@ -45,23 +45,17 @@ import { startProjectChat } from "./start-project-chat.ts";
 export function ProjectOverview({ id }: { readonly id: ProjectId }): ReactElement {
   const result = useProject(id);
 
-  if (result.kind === "loading") {
-    return (
-      <div {...props(page.content, styles.placeholder)}>
+  if (result.kind === "ready") return <ProjectPage project={result.project} />;
+
+  return (
+    <div {...props(page.content, styles.placeholder)}>
+      {result.kind === "loading" ? (
         <Loader />
-      </div>
-    );
-  }
-
-  if (result.kind === "missing") {
-    return (
-      <div {...props(page.content, styles.placeholder)}>
+      ) : (
         <p {...props(text.base, styles.quiet)}>Project not found.</p>
-      </div>
-    );
-  }
-
-  return <ProjectPage project={result.project} />;
+      )}
+    </div>
+  );
 }
 
 function ProjectPage({ project }: { readonly project: ProjectInfo }): ReactElement {
@@ -255,21 +249,9 @@ function Detail({
   readonly state: TaskState;
   readonly group: Group | "coordinator";
 }): ReactNode {
-  switch (group) {
-    case "needs":
-      return state === "waiting" ? <Question id={id} /> : <Reply id={id} />;
-    case "coordinator":
-    case "finished":
-      return <Reply id={id} />;
-    case "working":
-    case "done":
-      return null;
-    default: {
-      const _exhaustive: never = group;
+  if (group === "working" || group === "done") return null;
 
-      return _exhaustive;
-    }
-  }
+  return group === "needs" && state === "waiting" ? <Question id={id} /> : <Reply id={id} />;
 }
 
 function Question({ id }: { readonly id: SessionId }): ReactNode {
@@ -420,20 +402,15 @@ function readReply(view: ChatView) {
 function Setup({ project }: { readonly project: ProjectInfo }): ReactNode {
   const docs = useWorkspaceCatalog(project.workspace).data?.docs ?? [];
 
-  if (project.instructions.trim() === "" && project.skills.length === 0 && docs.length === 0) {
-    return (
-      <Section title="Setup">
+  return (
+    <Section title="Setup">
+      {project.instructions.trim() === "" && project.skills.length === 0 && docs.length === 0 && (
         <Entry title="No instructions or skills yet">
           <Button size="sm" variant="outline" onClick={() => openProjectDialog(project.id)}>
             Edit Setup
           </Button>
         </Entry>
-      </Section>
-    );
-  }
-
-  return (
-    <Section title="Setup">
+      )}
       {project.instructions.trim() !== "" && (
         <Entry
           title="Instructions"

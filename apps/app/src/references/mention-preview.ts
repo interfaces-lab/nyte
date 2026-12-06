@@ -1,7 +1,5 @@
 import type { MentionFile } from "../data/files.ts";
 
-const MAX_FOLDER_ROWS = 4;
-
 interface MentionPreviewRow {
   readonly kind: "folder" | "file";
   readonly label: string;
@@ -9,7 +7,7 @@ interface MentionPreviewRow {
 
 export function mentionPreviewRows(file: MentionFile): readonly MentionPreviewRow[] {
   const segments = file.displayPath.split("/").filter((segment) => segment !== "");
-  const collapsed = Math.max(0, segments.length - 1 - MAX_FOLDER_ROWS);
+  const collapsed = Math.max(0, segments.length - 1 - 4);
 
   const shown =
     collapsed === 0

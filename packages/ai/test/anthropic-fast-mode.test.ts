@@ -1,4 +1,4 @@
-import { normalizeContext } from "@nyte-ai/schema/model";
+import { normalizeContext } from "../src/utils/transcript.ts";
 import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 import { streamSimple as streamAnthropic } from "../src/api/anthropic-messages.ts";
@@ -23,6 +23,7 @@ function createModel(
     baseUrl: "https://api.anthropic.test",
     reasoning: true,
     modes: fast ? ["fast"] : undefined,
+    serviceTiers: fast ? { fast: 2 } : undefined,
     input: ["text"],
     cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
     contextWindow: 1_000_000,

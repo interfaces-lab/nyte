@@ -2,12 +2,6 @@ import { readNotice } from "./terminal-notifications.ts";
 import type { OscNotice } from "./terminal-notifications.ts";
 import { createProgramRecords } from "./terminal-program-status.ts";
 
-const FINGERPRINT = 1024;
-
-const REPLAY_LIMIT = 2 * 1024 * 1024;
-
-const LONGEST = 4096;
-
 const ESC = "\u001B";
 
 type Sequence = { readonly kind: "osc"; readonly body: string } | { readonly kind: "reset" };
@@ -21,7 +15,7 @@ export function createTerminalReader(
   source: { readonly kind: "shell"; readonly history: string } | { readonly kind: "job" },
 ) {
   const program = createProgramRecords();
-  const fingerprint = source.kind === "shell" ? source.history.slice(-FINGERPRINT) : "";
+  const fingerprint = source.kind === "shell" ? source.history.slice(-1024) : "";
   let carry = "";
   let replay = fingerprint === "" ? undefined : { tail: "", read: 0 };
 
@@ -58,7 +52,7 @@ export function createTerminalReader(
 
       if (found === -1) {
         replay =
-          replay.read + chunk.length > REPLAY_LIMIT
+          replay.read + chunk.length > 2 * 1024 * 1024
             ? undefined
             : {
                 tail: seen.slice(Math.max(0, seen.length - fingerprint.length + 1)),
@@ -115,7 +109,7 @@ function scanSequences(carry: string, chunk: string) {
 }
 
 function findEnd(text: string, from: number): End {
-  const limit = Math.min(text.length, from + LONGEST);
+  const limit = Math.min(text.length, from + 4096);
 
   for (let at = from; at < limit; at += 1) {
     const char = text[at];

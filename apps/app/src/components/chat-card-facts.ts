@@ -15,7 +15,7 @@ export interface ChatCardFacts {
   readonly branch: string | undefined;
 }
 
-export interface ChatCardSources {
+interface ChatCardSources {
   readonly chat: Pick<Chat, "title" | "location">;
   readonly git: GitStatus | undefined;
   readonly repository: Pick<GitHubRepository, "owner" | "name"> | undefined;

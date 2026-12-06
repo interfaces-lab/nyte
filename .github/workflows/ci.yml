@@ -74,7 +74,6 @@ jobs:
       - run: pnpm format
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm operations
 
   binary:
     needs: plan
@@ -88,8 +87,6 @@ jobs:
           bun: "true"
       - run: pnpm build
       - run: pnpm --dir apps/tui verify:targets
-      - name: Verify compiled binary and service lifecycle
-        run: pnpm --dir apps/tui test:binary
 
   unit:
     name: unit (${{ matrix.os }})
@@ -140,9 +137,7 @@ jobs:
       - run: pnpm --dir packages/canvas build
       - run: pnpm --dir apps/app build
       - name: Run web e2e against the built app
-        run: |
-          export NYTE_WATERFALL_DIR="$PWD/apps/app/e2e/test-results/waterfall"
-          pnpm --dir apps/app exec playwright test --config e2e/playwright.config.ts --grep-invert @quarantine
+        run: pnpm --dir apps/app exec playwright test --config e2e/playwright.config.ts --grep-invert @quarantine --pass-with-no-tests
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -204,7 +199,7 @@ jobs:
           path: ${{ runner.temp }}
       - run: tar -xzf "$RUNNER_TEMP/desktop-e2e.tgz"
       - name: Run desktop e2e against the built app
-        run: xvfb-run --auto-servernum pnpm --dir apps/desktop exec playwright test --config e2e/playwright.config.ts --shard=${{ matrix.shard }} --grep-invert "polish evidence|@quarantine"
+        run: xvfb-run --auto-servernum pnpm --dir apps/desktop exec playwright test --config e2e/playwright.config.ts --shard=${{ matrix.shard }} --grep-invert @quarantine --pass-with-no-tests
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

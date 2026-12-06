@@ -90,12 +90,7 @@ export const chatListStyles = create({
     transitionProperty: "transform, opacity",
     transitionTimingFunction: motion.easeOut,
   },
-  sectionLabel: {
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  sectionLabel: { minWidth: 0 },
   workspaceCollection: {
     display: { default: "flex", "[hidden]": "none" },
     flexDirection: "column",
@@ -274,7 +269,7 @@ export const chatListStyles = create({
     },
   },
   shelfLeading: { display: "grid", placeItems: "center" },
-  shelfLabel: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  shelfLabel: { minWidth: 0 },
   shelfCount: {
     color: role.contentTertiary,
     fontVariantNumeric: "tabular-nums",

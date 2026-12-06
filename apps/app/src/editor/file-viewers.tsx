@@ -5,7 +5,7 @@ import type { ReactElement, ReactNode } from "react";
 import type { Document } from "@nyte-ai/sdk";
 import { Button } from "@nyte-ai/ui/button";
 import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { revealLabel } from "../components/context-menu.ts";
 import { nyte } from "../contract/nyte.ts";
@@ -58,14 +58,31 @@ export const viewerStyles = create({
     fontSize: type.fontXs,
     lineHeight: type.leadingSm,
   },
-  statusText: {
-    flex: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  statusText: { flex: 1, minWidth: 0 },
 });
+
+export function viewerRoot(active: boolean) {
+  return {
+    "aria-hidden": !active,
+    inert: !active,
+    ...props(viewerStyles.root, !active && viewerStyles.hidden),
+  };
+}
+
+function MediaFrame(input: {
+  readonly active: boolean;
+  readonly details: string;
+  readonly children: ReactNode;
+}): ReactElement {
+  return (
+    <div {...viewerRoot(input.active)}>
+      <div {...props(viewerStyles.image)}>{input.children}</div>
+      <div {...props(viewerStyles.status)}>
+        <span {...props(truncate, viewerStyles.statusText)}>{input.details}</span>
+      </div>
+    </div>
+  );
+}
 
 export function FileMessage(input: {
   readonly active: boolean;
@@ -74,11 +91,7 @@ export function FileMessage(input: {
   readonly children?: ReactNode;
 }): ReactElement {
   return (
-    <div
-      aria-hidden={!input.active}
-      inert={!input.active}
-      {...props(viewerStyles.root, !input.active && viewerStyles.hidden)}
-    >
+    <div {...viewerRoot(input.active)}>
       <div
         role={input.alert === true ? "alert" : "status"}
         {...props(text.sm, viewerStyles.message)}
@@ -130,25 +143,14 @@ export function FileImage(input: {
   }
 
   return (
-    <div
-      aria-hidden={!input.active}
-      inert={!input.active}
-      {...props(viewerStyles.root, !input.active && viewerStyles.hidden)}
-    >
-      <div {...props(viewerStyles.image)}>
-        <img
-          src={url.data}
-          alt={path.split("/").at(-1)}
-          onError={() => setBroken(true)}
-          {...props(viewerStyles.picture)}
-        />
-      </div>
-      <div {...props(viewerStyles.status)}>
-        <span {...props(viewerStyles.statusText)}>
-          {input.document.mime} · {formatBytes(input.document.size)}
-        </span>
-      </div>
-    </div>
+    <MediaFrame active={input.active} details={mediaDetails(input.document)}>
+      <img
+        src={url.data}
+        alt={path.split("/").at(-1)}
+        onError={() => setBroken(true)}
+        {...props(viewerStyles.picture)}
+      />
+    </MediaFrame>
   );
 }
 
@@ -160,7 +162,7 @@ export function FileVideo(input: {
   const [attempt, setAttempt] = useState(0);
   const [failure, setFailure] = useState<"unsupported" | "stopped">();
   const progress = useRef({ renewed: false, at: 0 });
-  const details = `${input.document.mime} · ${formatBytes(input.document.size)}`;
+  const details = mediaDetails(input.document);
 
   const url = useQuery({
     queryKey: ["files", "media", path, input.document.version, attempt],
@@ -194,47 +196,42 @@ export function FileVideo(input: {
   }
 
   return (
-    <div
-      aria-hidden={!input.active}
-      inert={!input.active}
-      {...props(viewerStyles.root, !input.active && viewerStyles.hidden)}
-    >
-      <div {...props(viewerStyles.image)}>
-        <video
-          ref={(video) => {
-            if (!input.active) video?.pause();
-          }}
-          src={url.data}
-          controls
-          preload="metadata"
-          aria-label={path.split("/").at(-1)}
-          onLoadedMetadata={(event) => {
-            event.currentTarget.currentTime = progress.current.at;
-            progress.current = { renewed: false, at: progress.current.at };
-          }}
-          onError={(event) => {
-            const video = event.currentTarget;
-            const at = video.currentTime > 0 ? video.currentTime : progress.current.at;
+    <MediaFrame active={input.active} details={details}>
+      <video
+        ref={(video) => {
+          if (!input.active) video?.pause();
+        }}
+        src={url.data}
+        controls
+        preload="metadata"
+        aria-label={path.split("/").at(-1)}
+        onLoadedMetadata={(event) => {
+          event.currentTarget.currentTime = progress.current.at;
+          progress.current = { renewed: false, at: progress.current.at };
+        }}
+        onError={(event) => {
+          const video = event.currentTarget;
+          const at = video.currentTime > 0 ? video.currentTime : progress.current.at;
 
-            if (!progress.current.renewed) {
-              renew(at);
+          if (!progress.current.renewed) {
+            renew(at);
 
-              return;
-            }
+            return;
+          }
 
-            progress.current = { renewed: true, at };
-            setFailure(
-              video.error?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
-                ? "unsupported"
-                : "stopped",
-            );
-          }}
-          {...props(viewerStyles.picture)}
-        />
-      </div>
-      <div {...props(viewerStyles.status)}>
-        <span {...props(viewerStyles.statusText)}>{details}</span>
-      </div>
-    </div>
+          progress.current = { renewed: true, at };
+          setFailure(
+            video.error?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
+              ? "unsupported"
+              : "stopped",
+          );
+        }}
+        {...props(viewerStyles.picture)}
+      />
+    </MediaFrame>
   );
+}
+
+function mediaDetails(document: SizedFile): string {
+  return `${document.mime} · ${formatBytes(document.size)}`;
 }

@@ -1,5 +1,6 @@
 import { MEDIA_PATH } from "@nyte-ai/schema";
 import { SdkError } from "@nyte-ai/sdk";
+import type { Capability } from "@nyte-ai/sdk";
 import { connect } from "@nyte-ai/sdk/client";
 import type {
   ClientConnection,
@@ -130,6 +131,12 @@ export function connection(): ClientConnection {
   if (installed === undefined) throw new Error("No Nyte connection is installed");
 
   return installed;
+}
+
+export function available<T>(capability: Capability<T>): T {
+  if (capability.kind !== "available") throw new Error(capability.reason);
+
+  return capability.api;
 }
 
 export function hostChanged(cause: unknown): boolean {

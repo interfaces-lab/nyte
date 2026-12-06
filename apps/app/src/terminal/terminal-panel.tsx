@@ -4,7 +4,7 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useMutation } from "@tanstack/react-query";
 import { useState, useSyncExternalStore } from "react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type { WorkspaceId } from "@nyte-ai/sdk";
 import { jobTaskState, taskLabel } from "@nyte-ai/plugin/client/presentation";
 import { ADD_TO_CHAT_LABEL } from "../references/add-to-chat.ts";
@@ -22,7 +22,7 @@ import {
   subscribeTerminalSelection,
   terminalHasSelection,
 } from "./terminal-runtime";
-import { getTerminal, terminalActions, useTerminal } from "./terminal-store";
+import { getTerminal, terminalActions, useTerminalRuntime } from "./terminal-store";
 import type { TerminalTab } from "./terminal-store";
 import { terminalStyles } from "./terminal.stylex";
 
@@ -58,6 +58,25 @@ function AddSelectionToChat({ id }: { readonly id: string }): ReactElement | nul
   );
 }
 
+function Notice({
+  alert = false,
+  danger = alert,
+  children,
+}: {
+  readonly alert?: boolean;
+  readonly danger?: boolean;
+  readonly children: ReactNode;
+}): ReactElement {
+  return (
+    <div
+      role={alert ? "alert" : "status"}
+      {...props(text.sm, danger && intent.danger, terminalStyles.state)}
+    >
+      {children}
+    </div>
+  );
+}
+
 function TerminalCanvas({
   id,
   visible,
@@ -88,37 +107,26 @@ function TerminalStatus({
   if (tab.kind === "job") {
     if (tab.rendering.kind === "failed") {
       return (
-        <div
-          role="alert"
-          {...props(text.sm, intent.danger, terminalStyles.state, terminalStyles.failure)}
-        >
+        <Notice alert>
           <span>{tab.rendering.message}</span>
           <Button variant="outline" onClick={() => terminalActions.retryRender(tab.id)}>
             Try Again
           </Button>
-        </div>
+        </Notice>
       );
     }
 
     const state = jobTaskState(tab.state);
 
     return (
-      <div
-        role="status"
-        {...props(
-          text.sm,
-          state === "failed" && intent.danger,
-          terminalStyles.state,
-          state === "failed" && terminalStyles.failure,
-        )}
-      >
+      <Notice danger={state === "failed"}>
         <span>{taskLabel(state)}</span>
         {tab.state.kind === "running" && (
           <Button variant="outline" loading={stopping} onClick={stop}>
             Stop Command
           </Button>
         )}
-      </div>
+      </Notice>
     );
   }
 
@@ -129,19 +137,16 @@ function TerminalStatus({
       return null;
     case "failed":
       return (
-        <div
-          role="alert"
-          {...props(text.sm, intent.danger, terminalStyles.state, terminalStyles.failure)}
-        >
+        <Notice alert>
           <span>{tab.state.message}</span>
           <Button variant="outline" onClick={restart}>
             Try Again
           </Button>
-        </div>
+        </Notice>
       );
     case "exited":
       return (
-        <div role="status" {...props(text.sm, terminalStyles.state)}>
+        <Notice>
           <span>
             {tab.state.exitCode === 0 || tab.state.exitCode === null
               ? "Shell exited"
@@ -150,7 +155,7 @@ function TerminalStatus({
           <Button variant="outline" onClick={restart}>
             Restart Terminal
           </Button>
-        </div>
+        </Notice>
       );
     default: {
       const _exhaustive: never = tab.state;
@@ -169,7 +174,7 @@ export function TerminalPanel({
   readonly workspacePath: string | null;
   readonly visible: boolean;
 }): ReactElement {
-  const tab = useTerminal(tabId);
+  const tab = useTerminalRuntime().get(tabId);
 
   useMountEffect(() => {
     if (getTerminal(tabId) === undefined) {
@@ -212,15 +217,12 @@ export function TerminalPanel({
               restart={() => restart(tab)}
             />
             {tab.kind === "job" && tab.stream.kind === "failed" && (
-              <div
-                role="alert"
-                {...props(text.sm, intent.danger, terminalStyles.state, terminalStyles.failure)}
-              >
+              <Notice alert>
                 <span>{tab.stream.message}</span>
                 <Button variant="outline" onClick={() => terminalActions.retryStream(tab.id)}>
                   Reconnect
                 </Button>
-              </div>
+              </Notice>
             )}
             {(tab.kind === "job"
               ? tab.rendering.kind !== "failed"
@@ -230,26 +232,10 @@ export function TerminalPanel({
         </div>
       )}
       {cancellation.isSuccess && cancellation.data.kind === "missing" && (
-        <div role="status" {...props(text.sm, terminalStyles.state)}>
-          The host no longer has this job.
-        </div>
+        <Notice>The host no longer has this job.</Notice>
       )}
-      {cancellation.isError && (
-        <div
-          role="alert"
-          {...props(text.sm, intent.danger, terminalStyles.state, terminalStyles.failure)}
-        >
-          {errorMessage(cancellation.error)}
-        </div>
-      )}
-      {error !== undefined && (
-        <div
-          role="alert"
-          {...props(text.sm, intent.danger, terminalStyles.state, terminalStyles.failure)}
-        >
-          {error}
-        </div>
-      )}
+      {cancellation.isError && <Notice alert>{errorMessage(cancellation.error)}</Notice>}
+      {error !== undefined && <Notice alert>{error}</Notice>}
     </section>
   );
 }

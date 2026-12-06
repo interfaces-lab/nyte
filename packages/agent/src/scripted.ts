@@ -1,0 +1,223 @@
+import { randomUUIDv7 } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { ProviderRow } from "@nyte-ai/ai";
+import type { Engine } from "./manager.ts";
+import { asked, joinText } from "./turn.ts";
+import type { Turn } from "./turn.ts";
+import type { ChatsEntry, ChatsLiveKind, ChatsMessage, ChatsPart } from "@nyte-ai/sdk/server";
+
+/**
+ * The scripted engine as a provider with one model, `scripted/scripted`: a chat on it is answered
+ * by the scripted engine. Add it to the worker's models so the server's picture offers it.
+ */
+export const SCRIPTED_PROVIDER: ProviderRow = {
+  id: "scripted",
+  name: "Scripted",
+  signIn: [],
+  models: [{ id: "scripted", name: "Scripted" }],
+};
+
+export interface ScriptedOptions {
+  /**
+   * The pause after each streamed word, so watchers can see text arrive. Without it, text streams
+   * as fast as the server takes it.
+   */
+  readonly wordDelayMs?: number;
+}
+
+interface Script {
+  readonly turn: Turn;
+  readonly signal: AbortSignal;
+  readonly wordDelayMs: number;
+  linesLeft: string[];
+  thinkingForNextMessage: ChatsPart[];
+}
+
+/**
+ * A deterministic engine that needs no model. It acts out the lines of the latest user message and
+ * echoes any line it doesn't know. Lines steered in meanwhile go ahead of the lines left, and a
+ * report from a delegated chat is said, not acted out. Tests and offline demos use it.
+ *
+ *     say TEXT             write TEXT, word by word
+ *     think TEXT           think TEXT, which goes out with the next message
+ *     run COMMAND          run COMMAND with the server's shell tool
+ *     edit PATH | OLD | NEW
+ *                          replace OLD with NEW in the file at PATH with the server's edit tool,
+ *                          or make the file when OLD is empty; \n in OLD and NEW is a line break
+ *     sleep SECONDS        wait
+ *     fail TEXT            fail the run with TEXT
+ *     ask TEXT | A | B     ask the owner TEXT with the options A and B, or for free text when no
+ *                          option is given, and say the answer
+ *     delegate A; B        hand the lines A and B to another agent and say its report
+ *     background A; B      the same, without waiting for the report
+ *     isolate A; B         as delegate, with the other agent in a copy of the folder
+ */
+export function scriptedEngine(options: ScriptedOptions = {}): Engine {
+  return {
+    name: "scripted",
+    answers: (model) => model.provider === SCRIPTED_PROVIDER.id,
+
+    async run(turn, signal) {
+      const script: Script = {
+        turn,
+        signal,
+        wordDelayMs: options.wordDelayMs ?? 0,
+        linesLeft: userLines(asked(turn)),
+        thinkingForNextMessage: [],
+      };
+
+      for (;;) {
+        const line = script.linesLeft.shift();
+
+        if (line === undefined) break;
+        await act(script, line);
+
+        const steered = userLines(await turn.take());
+
+        script.linesLeft.unshift(...steered);
+      }
+
+      if (script.thinkingForNextMessage.length > 0) {
+        await turn.append(script.thinkingForNextMessage);
+      }
+    },
+  };
+}
+
+async function act(script: Script, line: string): Promise<void> {
+  const space = line.indexOf(" ");
+  const verb = space < 0 ? line : line.slice(0, space);
+  const rest = space < 0 ? "" : line.slice(space + 1).trim();
+
+  switch (verb) {
+    case "say":
+      return say(script, rest);
+    case "think":
+      await stream(script, "thinking", rest);
+      script.thinkingForNextMessage.push({ type: "thinking", text: rest });
+
+      return;
+    case "run":
+      return call(script, "shell", { command: rest }, rest);
+    case "edit":
+      return edit(script, rest);
+    case "ask":
+      return ask(script, rest);
+    case "delegate":
+    case "background":
+    case "isolate": {
+      const input = {
+        task: rest.replaceAll("; ", "\n"),
+        background: verb === "background" ? true : undefined,
+        isolated: verb === "isolate" ? true : undefined,
+      };
+
+      return call(script, "delegate", input, verb);
+    }
+    case "sleep":
+      return pause(script, rest);
+    case "fail":
+      throw new Error(rest);
+    default:
+      return say(script, `You said: ${line}`);
+  }
+}
+
+async function say(script: Script, text: string): Promise<void> {
+  await stream(script, "text", text);
+  await script.turn.append(message(script, { type: "text", text }));
+}
+
+async function call(
+  script: Script,
+  tool: string,
+  input: Record<string, unknown>,
+  what: string,
+): Promise<void> {
+  const id = `call_${randomUUIDv7()}`;
+
+  await script.turn.append(message(script, { type: "tool_call", id, name: tool, input }));
+  await say(script, summary(what, await script.turn.callTool(id)));
+}
+
+async function edit(script: Script, line: string): Promise<void> {
+  const fields = line.split("|");
+  const [path, old, text] = fields.map((field) => field.trim().replaceAll(String.raw`\n`, "\n"));
+
+  if (fields.length !== 3 || path === undefined || old === undefined || text === undefined) {
+    return say(script, `Can't edit ${JSON.stringify(line)}: write edit PATH | OLD | NEW.`);
+  }
+
+  const input = { path, old: old === "" ? undefined : old, new: text };
+
+  return call(script, "edit", input, `edit ${path}`);
+}
+
+async function ask(script: Script, line: string): Promise<void> {
+  const [question = "", ...labels] = line.split("|").map((field) => field.trim());
+  const options = labels.map((label) => ({ id: label, label }));
+  const answer = await script.turn.ask(question, options.length > 0 ? options : undefined);
+
+  await say(script, `You answered: ${answer.option || answer.text || ""}`);
+}
+
+async function pause(script: Script, seconds: string): Promise<void> {
+  const wait = seconds === "" ? Number.NaN : Number(seconds);
+
+  if (!Number.isFinite(wait) || wait < 0) {
+    return say(script, `Can't sleep for ${JSON.stringify(seconds)}: give a number of seconds.`);
+  }
+
+  await sleep(wait * 1000, undefined, { signal: script.signal });
+}
+
+async function stream(script: Script, kind: ChatsLiveKind, text: string): Promise<void> {
+  const item = `${kind}_${randomUUIDv7()}`;
+
+  for (const [index, word] of text.split(/\s+/).filter(Boolean).entries()) {
+    script.turn.progress(item, kind, index > 0 ? ` ${word}` : word);
+
+    if (script.wordDelayMs > 0) {
+      await sleep(script.wordDelayMs, undefined, { signal: script.signal });
+    }
+  }
+
+  script.signal.throwIfAborted();
+}
+
+function message(script: Script, part: ChatsPart): ChatsPart[] {
+  const parts = [...script.thinkingForNextMessage, part];
+  script.thinkingForNextMessage = [];
+
+  return parts;
+}
+
+function summary(command: string, result: ChatsMessage): string {
+  const lines = joinText(result).trim().split("\n");
+
+  if (result.outcome !== "ok") return `${quoted(command)} failed: ${lines.at(-1)}`;
+
+  return lines[0] === ""
+    ? `Ran ${quoted(command)}: no output.`
+    : `Ran ${quoted(command)}: ${lines[0]}`;
+}
+
+function quoted(text: string): string {
+  return /[`\n\r]/.test(text) ? JSON.stringify(text) : `\`${text}\``;
+}
+
+function userLines(entries: readonly ChatsEntry[]): string[] {
+  return entries.flatMap((entry) => {
+    if (entry.message.role !== "user") return [];
+    const text = joinText(entry.message);
+
+    if (entry.message.from !== undefined) {
+      return [`say Report received: ${text.trim().replaceAll("\n", " ")}`];
+    }
+
+    return text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+  });
+}

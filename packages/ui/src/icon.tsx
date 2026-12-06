@@ -164,43 +164,31 @@ export function IconSwap(iconProps: IconProps): ReactElement {
 
 export type PanelSide = "left" | "right" | "bottom";
 
-const PANE_DEPTH = { visible: 4.5, hidden: 1.5 } as const;
-
-const PANE_INNER_EDGE: Readonly<Record<PanelSide, number>> = {
-  left: 5.5,
-  right: 18.5,
-  bottom: 16.5,
-};
-
 function paneRect(side: PanelSide, depth: number) {
-  const edge = PANE_INNER_EDGE[side];
-
   switch (side) {
     case "left":
-      return { x: edge, y: 7.5, width: depth, height: 9 };
+      return { x: 5.5, y: 7.5, width: depth, height: 9 };
     case "right":
-      return { x: edge - depth, y: 7.5, width: depth, height: 9 };
+      return { x: 18.5 - depth, y: 7.5, width: depth, height: 9 };
     case "bottom":
-      return { x: 5.5, y: edge - depth, width: 13, height: depth };
+      return { x: 5.5, y: 16.5 - depth, width: 13, height: depth };
   }
 }
 
 const PANEL_FRAME_PATH =
   "M2.75 6.75C2.75 5.64543 3.64543 4.75 4.75 4.75H19.25C20.3546 4.75 21.25 5.64543 21.25 6.75V17.25C21.25 18.3546 20.3546 19.25 19.25 19.25H4.75C3.64543 19.25 2.75 18.3546 2.75 17.25V6.75Z";
 
-export interface PanelToggleIconProps {
-  readonly side: PanelSide;
-  readonly visible: boolean;
-  readonly size?: GlyphSize;
-}
-
 export function PanelToggleIcon({
   side,
   visible,
   size = "md",
-}: PanelToggleIconProps): ReactElement {
+}: {
+  readonly side: PanelSide;
+  readonly visible: boolean;
+  readonly size?: GlyphSize;
+}): ReactElement {
   const reducedMotion = useReducedMotion();
-  const pane = paneRect(side, PANE_DEPTH[visible ? "visible" : "hidden"]);
+  const pane = paneRect(side, visible ? 4.5 : 1.5);
 
   return (
     <IconFrame size={size}>

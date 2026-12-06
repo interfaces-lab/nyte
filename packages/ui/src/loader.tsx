@@ -5,8 +5,6 @@ import { glyph } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 
-const TURN_MS = 800;
-
 const turn = keyframes({ from: { rotate: "0deg" }, to: { rotate: "360deg" } });
 
 const styles = create({
@@ -17,20 +15,22 @@ const styles = create({
     height: glyph.md,
     color: "inherit",
     animationName: { default: turn, "@media (prefers-reduced-motion: reduce)": "none" },
-    animationDuration: `${TURN_MS}ms`,
+    animationDuration: "800ms",
     animationTimingFunction: "linear",
     animationIterationCount: "infinite",
   },
   track: { opacity: 0.25 },
 });
 
-export interface LoaderProps {
+export function Loader({
+  className,
+  style,
+  xstyle,
+}: {
   readonly className?: string;
   readonly style?: CSSProperties;
   readonly xstyle?: Restyle<"Loader">;
-}
-
-export function Loader({ className, style, xstyle }: LoaderProps = {}): ReactElement {
+}): ReactElement {
   return (
     <svg
       aria-hidden="true"

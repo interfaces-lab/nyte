@@ -18,7 +18,8 @@ import { subscribeHomeFolder } from "../data/workspaces.ts";
 import { windowTabs } from "../tabs/window-tabs.ts";
 import { appShape } from "../workbench/app-shape.ts";
 import { workbenchShowsChat } from "../workbench/model.ts";
-import { workbenchScope, workbenchViewKey } from "../workbench/paths.ts";
+import { workbenchScope } from "../workbench/paths.ts";
+import { currentView } from "../commands/launch.ts";
 import { shownTab } from "../workbench/selectors.ts";
 import { workbench } from "../workbench/store.ts";
 import { derivedStore } from "../data/derived-store.ts";
@@ -101,8 +102,7 @@ const sources = {
   tabs: { read: windowTabs.getSnapshot, subscribe: windowTabs.subscribe },
   covered: {
     read() {
-      const host = readHost()?.workspace?.path;
-      const view = workbench.getView(workbenchViewKey(host));
+      const view = workbench.getView(currentView());
 
       return view.expanded && view.layout.kind === "maximized" && !workbenchShowsChat(view.layout);
     },
@@ -110,7 +110,7 @@ const sources = {
   },
   sideTab: {
     read() {
-      const key = workbenchViewKey(readHost()?.workspace?.path);
+      const key = currentView();
 
       const tab = shownTab(
         workbench.getView(key),
@@ -171,9 +171,11 @@ const sources = {
 const store = derivedStore(
   sources,
   (read, previous: WindowSnapshot) => {
-    const trays = read.own.read().trays.views;
-    const cleared = read.own.read().trays.cleared;
-    const sides = read.own.read().sides;
+    const {
+      trays: { views: trays, cleared },
+      sides,
+      settings,
+    } = read.own.read();
     const covered = read.covered.read();
     const tabs = read.tabs.read();
     const parent = viewedChat(tabs);
@@ -186,7 +188,7 @@ const store = derivedStore(
         read.sideTab.read() && parent !== null
           ? { parent, newest: read.newestSide.read() }
           : undefined,
-      settings: read.own.read().settings,
+      settings,
       covered,
       focused: read.focused.read(),
       chats: read.chats.read(),
@@ -217,12 +219,8 @@ function act(action: TrayAction): void {
   setOwn({ ...own, trays: reduceTrays(own.trays, action) });
 }
 
-function sideChat(parent: SessionId): SideChatShown | undefined {
-  return own.sides.get(parent);
-}
-
 function moveSideChat(parent: SessionId, event: SideChatEvent): void {
-  const before = sideChat(parent);
+  const before = own.sides.get(parent);
   const next = nextSideChat(before, event);
 
   if (next !== undefined && next !== before) {
@@ -310,10 +308,8 @@ function markRead(ids: readonly SessionId[]): void {
 
 export const chatWindow = {
   getSnapshot: store.getSnapshot,
-  subscribe,
   act,
   markRead,
-  sideChat,
   moveSideChat,
 };
 

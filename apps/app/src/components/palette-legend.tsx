@@ -1,9 +1,63 @@
-import { props } from "@stylexjs/stylex";
+import { create, props } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
 import { Icon } from "@nyte-ai/ui/icon";
-import { paletteLegendStyles as styles } from "./palette-legend.stylex.ts";
+import { command, glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
+
+const styles = create({
+  footer: {
+    display: "flex",
+    alignItems: "center",
+    minHeight: command.barHeight,
+    flexShrink: 0,
+    paddingInline: space.s5,
+  },
+  legend: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s4,
+  },
+  item: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.s1_5,
+    color: role.contentSecondary,
+    whiteSpace: "nowrap",
+  },
+  keys: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.s0_5,
+  },
+  keycap: {
+    boxSizing: "border-box",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    minWidth: glyph.lg,
+    height: glyph.lg,
+    paddingInline: space.s1,
+    borderRadius: radius.control,
+    backgroundColor: role.bgMutedTranslucent,
+    boxShadow: `inset 0 0 0 1px ${role.strokeQuaternary}`,
+    color: role.contentSecondary,
+    fontFamily: type.fontMono,
+    fontWeight: type.weightRegular,
+  },
+  keycapIcon: {
+    width: glyph.lg,
+    paddingInline: 0,
+  },
+  mark: {
+    display: "inline-flex",
+    width: glyph.lg,
+    height: glyph.lg,
+    marginInlineStart: "auto",
+    color: role.contentSecondary,
+  },
+});
 
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5] as const;
 

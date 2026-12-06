@@ -10,7 +10,7 @@ like. They don't change your shell settings.
 
 ## Run them
 
-Put `nyte` on your `PATH` and sign in with `nyte login`. Then run the scripts from the folder you
+Put `nyte` on your `PATH`, start the server with `nyte server start`, and sign in from the chat. Then run the scripts from the folder you
 want Nyte to inspect. Replace `/path/to/docs` with the directory that holds this guide. The
 [guide](../README.md) lists where each install puts it.
 

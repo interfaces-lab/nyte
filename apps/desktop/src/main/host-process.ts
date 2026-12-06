@@ -8,13 +8,10 @@ import { runningWork } from "../shared/update-activity.ts";
 import type { HostAgent } from "./host-agent.ts";
 import { readHostProcess } from "./host-status.ts";
 
-const RESTART_LIMIT_MS = 30_000;
-
 type ConfirmedAction = keyof typeof CONFIRMATIONS;
 
 export interface HostProcessFollower {
   state(): HostProcess;
-  restart(): Promise<void>;
   confirm(action: ConfirmedAction, window: BrowserWindow | undefined): Promise<void>;
   start(): Promise<void>;
 }
@@ -58,7 +55,6 @@ export function followHostProcess(options: {
 
   return {
     state,
-    restart,
     async confirm(action, window) {
       if (!(await confirmed(action, await options.activity(), window))) return;
 
@@ -90,7 +86,7 @@ function replaced(link: Live<LinkState>, before: number | null): Promise<void> {
           message: "It didn't come back. Start it in Settings › Server.",
         }),
       );
-    }, RESTART_LIMIT_MS);
+    }, 30_000);
 
     const stop = link.subscribe(check);
     check();

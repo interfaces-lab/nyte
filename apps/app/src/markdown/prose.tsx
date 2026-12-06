@@ -666,7 +666,7 @@ function escapeHtmlAttr(char: string): string {
 }
 
 function tableIsland(html: string): string {
-  const escaped = html.replace(HTML_ESCAPE, escapeHtmlAttr);
+  const escaped = html.replaceAll(HTML_ESCAPE, escapeHtmlAttr);
 
   return `<div data-nyte-island="table" data-prose-table class="${tableHostClass}" data-table="${escaped}"></div>`;
 }

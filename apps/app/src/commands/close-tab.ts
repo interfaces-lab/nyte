@@ -10,7 +10,7 @@ type CloseOutcome =
   | { readonly kind: "confirm"; readonly reason: "dirty" | "running" };
 
 /** A workbench tab close that waits on the person, because the tab's terminal is still running a process. */
-export type TerminalClose =
+type TerminalClose =
   | { readonly kind: "closed" }
   | {
       readonly kind: "confirming";
@@ -108,13 +108,8 @@ async function closeOtherTab(
     return { kind: "confirm", reason: "running" };
   }
 
-  if (terminal !== undefined) {
-    await endTerminal(view, id);
-
-    return { kind: "closed" };
-  }
-
-  workbench.dispatch(view, { kind: "close", id });
+  if (terminal === undefined) workbench.dispatch(view, { kind: "close", id });
+  else await endTerminal(view, id);
 
   return { kind: "closed" };
 }

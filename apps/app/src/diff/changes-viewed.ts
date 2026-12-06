@@ -1,7 +1,6 @@
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { localArea, readStored, writeStored } from "../lib/storage.ts";
-import type { StorageArea } from "../lib/storage.ts";
 
 const STORAGE_KEY = "nyte.desktop.changes-viewed.v1";
 
@@ -14,12 +13,13 @@ const viewedMarkSchema = Type.Object(
   { additionalProperties: false },
 );
 
-const repositoryViewedSchema = Type.Object(
-  { touchedAt: Type.Number(), files: Type.Record(Type.String(), viewedMarkSchema) },
-  { additionalProperties: false },
+const changesViewedSchema = Type.Record(
+  Type.String(),
+  Type.Object(
+    { touchedAt: Type.Number(), files: Type.Record(Type.String(), viewedMarkSchema) },
+    { additionalProperties: false },
+  ),
 );
-
-const changesViewedSchema = Type.Record(Type.String(), repositoryViewedSchema);
 
 type ViewedMark = Static<typeof viewedMarkSchema>;
 
@@ -27,21 +27,10 @@ type ChangesViewed = Static<typeof changesViewedSchema>;
 
 export type ViewedState = "unviewed" | "viewed" | "changed" | "unknown";
 
-type ViewedSummary = "none" | "some" | "all";
-
 interface ViewedFile {
   readonly path: string;
   readonly digest: string;
 }
-
-interface ChangesViewedOptions {
-  readonly storage?: StorageArea;
-  readonly now?: () => number;
-  readonly maxFilesPerRepository?: number;
-  readonly repositoryRetentionMs?: number;
-}
-
-const EMPTY_CHANGES_VIEWED: ChangesViewed = {};
 
 export function patchDigest(patch: string): string {
   let low = 0x81_1c_9d_c5;
@@ -58,30 +47,12 @@ export function patchDigest(patch: string): string {
   return `${part(low)}${part(high)}:${patch.length.toString(16)}`;
 }
 
-function markState(mark: ViewedMark | undefined, digest: string): ViewedState {
-  if (mark === undefined) return "unviewed";
-
-  return mark.digest === digest ? "viewed" : "changed";
-}
-
 class ChangesViewedStore {
-  private readonly storage: StorageArea | undefined;
-  private readonly now: () => number;
-  private readonly maxFiles: number;
-  private readonly retentionMs: number;
+  private readonly storage = localArea();
   private readonly listeners = new Set<() => void>();
-  private viewed: ChangesViewed = EMPTY_CHANGES_VIEWED;
-
-  constructor(options: ChangesViewedOptions = {}) {
-    this.storage = options.storage;
-    this.now = options.now ?? Date.now;
-    this.maxFiles = options.maxFilesPerRepository ?? MAX_FILES_PER_REPOSITORY;
-    this.retentionMs = options.repositoryRetentionMs ?? REPOSITORY_RETENTION_MS;
-
-    this.viewed = this.prune(
-      readStored(this.storage, STORAGE_KEY, changesViewedSchema, EMPTY_CHANGES_VIEWED),
-    );
-  }
+  private viewed: ChangesViewed = prune(
+    readStored(this.storage, STORAGE_KEY, changesViewedSchema, {}),
+  );
 
   getSnapshot = (): ChangesViewed => this.viewed;
 
@@ -91,24 +62,16 @@ class ChangesViewedStore {
     return () => this.listeners.delete(listener);
   };
 
-  fileState(root: string, file: ViewedFile): ViewedState {
-    return markState(this.viewed[root]?.files[file.path], file.digest);
-  }
-
-  markViewed(root: string, file: ViewedFile): void {
-    this.markAllViewed(root, [file]);
-  }
-
   markAllViewed(root: string, files: readonly ViewedFile[]): void {
-    if (files.length === 0) return;
-    const pending = files.filter((file) => this.fileState(root, file) !== "viewed");
+    const marked = this.viewed[root]?.files;
+    const pending = files.filter((file) => marked?.[file.path]?.digest !== file.digest);
 
     if (pending.length === 0) return;
-    const at = this.now();
-    const marked = { ...this.viewed[root]?.files };
+    const at = Date.now();
+    const next = { ...marked };
 
-    for (const file of pending) marked[file.path] = { digest: file.digest, at };
-    this.commit(root, marked);
+    for (const file of pending) next[file.path] = { digest: file.digest, at };
+    this.commit(root, next);
   }
 
   clearViewed(root: string, path: string): void {
@@ -128,60 +91,33 @@ class ChangesViewedStore {
     this.commit(root, files);
   }
 
-  summary(root: string, files: readonly ViewedFile[]): ViewedSummary {
-    if (files.length === 0) return "none";
-    const viewed = files.filter((file) => this.fileState(root, file) === "viewed").length;
-
-    if (viewed === 0) return "none";
-
-    return viewed === files.length ? "all" : "some";
-  }
-
   private commit(root: string, files: Record<string, ViewedMark>): void {
-    const bounded = this.evictOldest(files);
-
-    const next = this.prune({
-      ...this.viewed,
-      [root]: { touchedAt: this.now(), files: bounded },
-    });
-
-    const viewed = Object.keys(bounded).length === 0 ? this.withoutRepository(next, root) : next;
-
-    this.viewed = viewed;
-
-    for (const listener of this.listeners) listener();
-    writeStored(this.storage, STORAGE_KEY, viewed);
-  }
-
-  private withoutRepository(viewed: ChangesViewed, root: string): ChangesViewed {
-    const next = { ...viewed };
-    delete next[root];
-
-    return next;
-  }
-
-  private evictOldest(files: Record<string, ViewedMark>): Record<string, ViewedMark> {
     const entries = Object.entries(files);
 
-    if (entries.length <= this.maxFiles) return files;
+    const bounded =
+      entries.length <= MAX_FILES_PER_REPOSITORY
+        ? files
+        : Object.fromEntries(
+            entries
+              .toSorted(([, left], [, right]) => right.at - left.at)
+              .slice(0, MAX_FILES_PER_REPOSITORY),
+          );
 
-    const kept = entries
-      .toSorted(([, left], [, right]) => right.at - left.at)
-      .slice(0, this.maxFiles);
+    this.viewed = prune({ ...this.viewed, [root]: { touchedAt: Date.now(), files: bounded } });
 
-    return Object.fromEntries(kept);
-  }
-
-  private prune(viewed: ChangesViewed): ChangesViewed {
-    const oldest = this.now() - this.retentionMs;
-
-    const kept = Object.entries(viewed).filter(
-      ([, repository]) =>
-        repository.touchedAt >= oldest && Object.keys(repository.files).length > 0,
-    );
-
-    return kept.length === Object.keys(viewed).length ? viewed : Object.fromEntries(kept);
+    for (const listener of this.listeners) listener();
+    writeStored(this.storage, STORAGE_KEY, this.viewed);
   }
 }
 
-export const changesViewed = new ChangesViewedStore({ storage: localArea() });
+function prune(viewed: ChangesViewed): ChangesViewed {
+  const oldest = Date.now() - REPOSITORY_RETENTION_MS;
+
+  const kept = Object.entries(viewed).filter(
+    ([, repository]) => repository.touchedAt >= oldest && Object.keys(repository.files).length > 0,
+  );
+
+  return kept.length === Object.keys(viewed).length ? viewed : Object.fromEntries(kept);
+}
+
+export const changesViewed = new ChangesViewedStore();

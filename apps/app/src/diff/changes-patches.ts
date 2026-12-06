@@ -38,8 +38,6 @@ type EnsuredPatches =
 
 const READ_BATCH = 8;
 
-const PINNED_BATCH = PATCH_READ_MAX;
-
 const EMPTY_ENTRIES: ReadonlyMap<string, PatchEntry> = new Map();
 
 const EMPTY_SNAPSHOT: PatchSnapshot = {
@@ -214,7 +212,7 @@ export function createPatchLoader() {
     );
 
     if (visible.length > 0) return visible;
-    const pins = wanted(pinned, PINNED_BATCH);
+    const pins = wanted(pinned, PATCH_READ_MAX);
 
     if (pins.length > 0) return pins;
 

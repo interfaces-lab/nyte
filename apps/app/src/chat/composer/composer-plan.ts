@@ -16,10 +16,12 @@ export type DraftCommands =
   | { readonly kind: "loaded"; readonly commands: readonly CommandInfo[] }
   | { readonly kind: "failed"; readonly reason: string };
 
-export type ComposerSendPlan =
+type ComposerSendPlan =
   | { readonly kind: "empty" }
   | { readonly kind: "command"; readonly command: ParsedPluginCommand; readonly delivery: Delivery }
   | { readonly kind: "message"; readonly content: ComposerContent; readonly delivery: Delivery };
+
+export type MessagePlan = Extract<ComposerSendPlan, { readonly kind: "message" }>;
 
 export type SubmissionPlan = ComposerSendPlan | { readonly kind: "kept"; readonly message: string };
 
@@ -42,12 +44,9 @@ export function composerContentEmpty(content: ComposerContent): boolean {
   return content.parts.length === 0 && content.images.length === 0 && content.files.length === 0;
 }
 
-export function composerSendPlan(input: {
-  readonly submission: ComposerSubmission;
-  readonly attachments: readonly { readonly content: ImageContent }[];
-  readonly commands: readonly CommandInfo[];
-  readonly delivery: Delivery;
-}): ComposerSendPlan {
+export function composerSendPlan(
+  input: Omit<PlanInput, "commands"> & { readonly commands: readonly CommandInfo[] },
+): ComposerSendPlan {
   const text = input.submission.text.trim();
   const { references, parts } = input.submission;
 
@@ -71,12 +70,7 @@ export function planSubmission(input: PlanInput): SubmissionPlan {
   if (input.commands.kind === "failed") return commandsFailed(input.commands);
   const commands = input.commands.commands;
 
-  const plan = composerSendPlan({
-    submission: input.submission,
-    attachments: input.attachments,
-    commands,
-    delivery: input.delivery,
-  });
+  const plan = composerSendPlan({ ...input, commands });
 
   if (plan.kind !== "message") return plan;
   const blocked = parsePluginCommand(input.submission.text, commands);

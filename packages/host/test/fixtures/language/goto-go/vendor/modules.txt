@@ -1,3 +1,0 @@
-# example.com/money v1.0.0
-## explicit
-example.com/money

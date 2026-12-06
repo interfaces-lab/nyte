@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 import { Button } from "@nyte-ai/ui/button";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { focus, srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import type { ToolCallDensity } from "../../preferences/index.ts";
 import { activityStyles } from "./activity.stylex.ts";
 import { stepGroupStyles } from "./step-group.stylex.ts";
@@ -21,8 +22,6 @@ import { stepGroupFacts } from "./step-group-presentation.ts";
 import type { StepGroupFacts } from "./step-group-presentation.ts";
 import type { StepEntry } from "./step-entries.ts";
 import { ChangeStats } from "../../components/change-stats.tsx";
-
-const STEP_LIMIT = 200;
 
 const FOCUSABLE = "a[href], button, [tabindex]";
 
@@ -125,7 +124,7 @@ export function StepGroupFactsView({
   const [open, setOpen] = useStepGroupOpen(facts.openKey);
 
   const [showEarlier, setShowEarlier] = useState(false);
-  const earlier = showEarlier ? 0 : Math.max(0, entries.length - STEP_LIMIT);
+  const earlier = showEarlier ? 0 : Math.max(0, entries.length - 200);
 
   const preview = open !== true && running && density === "compact";
 
@@ -197,7 +196,9 @@ export function StepGroupFactsView({
   const summaryLine = (
     <>
       <span {...props(stepGroupStyles.verb, running && activityStyles.shimmer)}>{line.verb}</span>
-      {line.detail !== undefined && <span {...props(stepGroupStyles.summary)}>{line.detail}</span>}
+      {line.detail !== undefined && (
+        <span {...props(truncate, stepGroupStyles.summary)}>{line.detail}</span>
+      )}
       <ChangeStats added={added} removed={removed} />
     </>
   );

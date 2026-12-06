@@ -1,8 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { listFiles, listSkills, matchSkill } from "./skills.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 
@@ -16,8 +15,8 @@ const scope = readScope(named, args.values.diff);
 
 const changed = scope.files;
 
-const agents = listFiles()
-  .filter((file) => file.endsWith("/AGENTS.md"))
+const agents = git("ls-files", "--cached", "--others", "--exclude-standard")
+  .filter((file) => file.endsWith("/AGENTS.md") && existsSync(file))
   .toSorted()
   .flatMap((file) => {
     const folder = dirname(file);
@@ -26,31 +25,13 @@ const agents = listFiles()
     return covered.length === 0 ? [] : [`${file}, ${countLines(file)}: ${describe(covered)}`];
   });
 
-const skills = listSkills().flatMap((skill) => {
-  const hits = changed.flatMap((path) => {
-    const glob = matchSkill(skill, path, read);
-
-    return glob === undefined ? [] : [{ path, glob }];
-  });
-
-  const first = hits[0];
-
-  if (first === undefined) return [];
-
-  const contains = skill.contains === undefined ? "" : ` and containing ${skill.contains.source}`;
-
-  return [
-    `skill ${skill.name}, ${skill.file}, ${countLines(skill.file)}: ${describe(hits.map((hit) => hit.path))}, matching ${first.glob}${contains}`,
-  ];
-});
-
 const count = `${String(changed.length)} ${changed.length === 1 ? "file" : "files"} ${scope.label}`;
 
 if (changed.length === 0) process.stdout.write("No changed files.\n");
-else if (agents.length + skills.length === 0) {
+else if (agents.length === 0) {
   process.stdout.write(`Only the root AGENTS.md applies to ${count}.\n`);
 } else {
-  process.stdout.write(`Read before committing ${count}:\n${[...agents, ...skills].join("\n")}\n`);
+  process.stdout.write(`Read before committing ${count}:\n${agents.join("\n")}\n`);
 }
 
 function readScope(paths, ref) {

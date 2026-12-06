@@ -1,6 +1,8 @@
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { Slider } from "@nyte-ai/ui/slider";
-import { props } from "@stylexjs/stylex";
+import { glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
+import { create, props } from "@stylexjs/stylex";
 import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
@@ -15,14 +17,8 @@ import {
   uiFontFamily,
 } from "../theme/fonts.ts";
 import type { CodeFont, UiFont } from "../theme/fonts.ts";
-import { appearanceStyles as styles } from "./appearance.stylex.ts";
-import { FontFamilySelect } from "./font-family-select.tsx";
-import {
-  CODE_FONT_CATALOG_TITLE,
-  fontSelectGroups,
-  UI_FONT_CATALOG_TITLE,
-} from "./font-select-groups.ts";
-import type { FontOption } from "./font-select-groups.ts";
+import { FontFamilySelect, fontSelectGroups } from "./font-family-select.tsx";
+import type { FontOption } from "./font-family-select.tsx";
 import {
   NumberRow,
   SelectRow,
@@ -33,18 +29,6 @@ import {
   SwitchRow,
 } from "../settings-rows/rows.tsx";
 import { settingsStyles } from "../settings-rows/settings.stylex.ts";
-
-const THEMES = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-] as const;
-
-const DENSITIES = [
-  { value: "compact", label: "Compact" },
-  { value: "balanced", label: "Balanced" },
-  { value: "detailed", label: "Detailed" },
-] as const;
 
 const UI_FONT_OPTIONS = [
   { value: "inter", label: "Inter", fontFamily: uiFontFamily("inter") },
@@ -198,7 +182,7 @@ function FontFamilyRows(): ReactElement {
     localFontFamily(uiFont),
     localFontSelection,
     uiFontFamily,
-    UI_FONT_CATALOG_TITLE,
+    "All Fonts",
   );
 
   const codeFontGroups = fontSelectGroups(
@@ -207,7 +191,7 @@ function FontFamilyRows(): ReactElement {
     localFontFamily(codeFont),
     localFontSelection,
     codeFontFamily,
-    CODE_FONT_CATALOG_TITLE,
+    "Monospace",
   );
 
   return (
@@ -267,7 +251,11 @@ export function AppearanceSettings(): ReactElement {
           setting={preferences.theme}
           title="Color scheme"
           description="Follow the system, or always use light or dark"
-          options={THEMES}
+          options={[
+            { value: "system", label: "System" },
+            { value: "light", label: "Light" },
+            { value: "dark", label: "Dark" },
+          ]}
         />
         <SwitchRow
           setting={preferences.pointerCursors}
@@ -285,7 +273,11 @@ export function AppearanceSettings(): ReactElement {
           setting={preferences.toolCalls}
           title="Tool call density"
           description="Compact previews the step that's running. Detailed keeps finished steps open"
-          options={DENSITIES}
+          options={[
+            { value: "compact", label: "Compact" },
+            { value: "balanced", label: "Balanced" },
+            { value: "detailed", label: "Detailed" },
+          ]}
         />
         <ChatWidthRow />
         <SwitchRow
@@ -329,3 +321,26 @@ export function AppearanceSettings(): ReactElement {
     </>
   );
 }
+
+const styles = create({
+  tintControl: { display: "inline-flex", alignItems: "center", gap: space.s2 },
+  tintSlider: { width: 120, minWidth: 0, flex: "0 1 auto" },
+  tintSlot: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    minWidth: glyph.lg,
+    flexShrink: 0,
+  },
+  tintSwatch: {
+    display: "block",
+    width: glyph.lg,
+    height: glyph.lg,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: role.strokeTertiary,
+    borderRadius: radius.pill,
+    backgroundColor: role.fillSecondary,
+  },
+  tintSwatchActive: { backgroundColor: role.bgInteractiveStrong },
+});

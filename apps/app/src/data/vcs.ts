@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import type {
   ChangeSet,
   ChangeSource,
@@ -11,16 +11,13 @@ import type {
 } from "@nyte-ai/sdk";
 import { keys, queryClient } from "./query-client.ts";
 import { gitStatusWatch } from "./watches.ts";
-import { connected } from "./connection.ts";
+import { available, connected } from "./connection.ts";
 import { useWatch } from "./watch-store.ts";
 
 export async function gitFor(workspace: WorkspaceId | undefined): Promise<GitApi> {
   if (workspace === undefined) throw new Error("Open a workspace to read its repository");
-  const capability = await (await connected()).workspace(workspace).git();
 
-  if (capability.kind !== "available") throw new Error(capability.reason);
-
-  return capability.api;
+  return available(await (await connected()).workspace(workspace).git());
 }
 
 export function useGitRefs(workspace: WorkspaceId, enabled: boolean) {
@@ -41,12 +38,11 @@ export function useVcsChanges(
 ) {
   return useQuery<ChangeSet>({
     queryKey: keys.gitChanges(workspace, scope, ignoreWhitespace, revision),
-    queryFn: async () => {
-      if (scope === undefined) throw new Error("Choose what to compare");
-
-      return (await gitFor(workspace)).changes(scope, { ignoreWhitespace });
-    },
-    enabled: enabled && scope !== undefined && workspace !== undefined,
+    queryFn:
+      scope === undefined
+        ? skipToken
+        : async () => (await gitFor(workspace)).changes(scope, { ignoreWhitespace }),
+    enabled: enabled && workspace !== undefined,
     placeholderData: (previous) => previous,
   });
 }
@@ -78,18 +74,17 @@ export function useRecordedChanges(input: {
   readonly workspace: WorkspaceId | undefined;
   readonly source: ChangeSource | undefined;
   readonly live: boolean;
-  readonly enabled?: boolean;
+  readonly enabled: boolean;
 }) {
-  const { workspace, source, live, enabled = true } = input;
+  const { workspace, source, live, enabled } = input;
 
   return useQuery<ChangeSet>({
     queryKey: keys.recordedChanges(workspace, source, live),
-    queryFn: async () => {
-      if (workspace === undefined || source === undefined) throw new Error("Nothing to compare");
-
-      return (await connected()).workspace(workspace).changes(source);
-    },
-    enabled: enabled && workspace !== undefined && source !== undefined,
+    queryFn:
+      workspace === undefined || source === undefined
+        ? skipToken
+        : async () => (await connected()).workspace(workspace).changes(source),
+    enabled,
     staleTime: live ? 0 : "static",
   });
 }
@@ -126,10 +121,8 @@ export async function readRecordedPatches(
   paths: readonly string[],
   ignoreWhitespace: boolean,
 ): Promise<readonly PatchEntry[]> {
-  const current = await connected();
-
   return firstPatches(
-    current.workspace(workspace).patches(source, paths, { ignoreWhitespace }),
+    (await connected()).workspace(workspace).patches(source, paths, { ignoreWhitespace }),
     paths,
   );
 }

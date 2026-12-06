@@ -349,7 +349,7 @@ function ConnectedDevices({ active }: { readonly active: boolean }): ReactElemen
           .toArray()
           .toSorted(
             (a, b) =>
-              Number(b.first?.principal === data.self) - Number(a.first?.principal === data.self),
+              Number(b.first.principal === data.self) - Number(a.first.principal === data.self),
           );
 
   return (

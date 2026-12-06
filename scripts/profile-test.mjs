@@ -13,7 +13,7 @@ by wall-clock seconds: Vitest packages through its JSON reporter, the TUI's Bun
 tests through Bun's JUnit reporter. Prints METRIC slowest_test_file_seconds, then
 the TEST_PROFILE_TOP slowest files (default 15) and tests (default 10).
 
-Example: TEST_PROFILE_TOP=20 pnpm profile:test host test/serve`;
+Example: TEST_PROFILE_TOP=20 pnpm profile:test ai test/models-runtime.test.ts`;
 
 const args = process.argv.slice(2);
 
@@ -23,11 +23,12 @@ if (args.length === 0 || args.includes("--help") || args.includes("-h")) {
 }
 
 const [name = "", ...filters] = args;
-const directory = join(root, "packages", name);
-const manifest = join(directory, "package.json");
+const directory = ["packages", "apps"]
+  .map((folder) => join(root, folder, name))
+  .find((candidate) => existsSync(join(candidate, "package.json")));
 
-if (!existsSync(manifest)) throw new Error(`No package at packages/${name}.`);
-const test = JSON.parse(readFileSync(manifest, "utf8")).scripts?.test ?? "";
+if (directory === undefined) throw new Error(`No package at packages/${name} or apps/${name}.`);
+const test = JSON.parse(readFileSync(join(directory, "package.json"), "utf8")).scripts?.test ?? "";
 const top = Number(process.env.TEST_PROFILE_TOP ?? 15);
 const scratch = mkdtempSync(join(tmpdir(), "nyte-profile-test-"));
 const home = join(scratch, "home");
@@ -39,7 +40,9 @@ const command = test.startsWith("bun test")
     ? ["pnpm", ["exec", "vitest", "--run", "--reporter=json", `--outputFile=${report}`, ...filters]]
     : null;
 
-if (command === null) throw new Error(`packages/${name} runs neither Vitest nor bun test.`);
+if (command === null) {
+  throw new Error(`${relative(root, directory)} runs neither Vitest nor bun test.`);
+}
 spawnSync("mkdir", ["-p", home]);
 const started = performance.now();
 

@@ -3,76 +3,65 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
+	"fmt"
+
+	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
 
+// Delivery says when a waiting message is delivered: a steer joins the
+// running run at its next step, and a queued message waits for that run to
+// end.
+type Delivery string
+
+const (
+	DeliverySteer Delivery = "steer"
+	DeliveryQueue Delivery = "queue"
+)
+
+func (Delivery) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{DeliverySteer, DeliveryQueue}}
+}
+
+// Item is a message waiting in a chat's inbox. It keeps its ID when it lands
+// as an entry. From is the chat that sent it when it is a report from a chat
+// an agent started, and absent when the owner sent it.
 type Item struct {
-	ID       id.Entry
-	Kind     string
-	Delivery string
-	Text     string
-	Target   *id.Entry
+	ID       id.Entry `json:"id"`
+	Delivery Delivery `json:"delivery"`
+	Text     string   `json:"text"`
+	From     *id.Chat `json:"from,omitzero"`
+}
+
+// Question is something a run is waiting on the owner to answer. Call names
+// the tool call it is about, when it is about one. With Options the answer is
+// one of them; without, it is free text.
+type Question struct {
+	ID      id.Question `json:"id"`
+	Run     id.Run      `json:"run"`
+	Call    string      `json:"call,omitzero"`
+	Text    string      `json:"text"`
+	Options []Option    `json:"options,omitzero"`
+}
+
+type Option struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
 }
 
 func Enqueue(ctx context.Context, tx *Tx, chat id.Chat, item Item) error {
-	if _, err := tx.stamp(ctx, chat); err != nil {
+	if err := tx.touch(ctx, chat); err != nil {
 		return err
 	}
 
-	return tx.write.Enqueue(ctx, db.EnqueueParams{
-		ID:       item.ID,
-		Chat:     chat,
-		Kind:     item.Kind,
-		Delivery: item.Delivery,
-		Text:     item.Text,
-		Target:   item.Target,
-	})
+	return tx.write.Enqueue(ctx, db.EnqueueParams{ID: item.ID, Chat: chat, Delivery: string(item.Delivery), Text: item.Text, Source: item.From})
 }
 
-// EnqueueFirst puts the item ahead of everything already waiting.
-func EnqueueFirst(ctx context.Context, tx *Tx, chat id.Chat, item Item) error {
-	if _, err := tx.stamp(ctx, chat); err != nil {
-		return err
-	}
-
-	return tx.write.EnqueueFirst(ctx, db.EnqueueFirstParams{
-		ID:       item.ID,
-		Chat:     chat,
-		Kind:     item.Kind,
-		Delivery: item.Delivery,
-		Text:     item.Text,
-		Target:   item.Target,
-	})
-}
-
-// Held reports whether the chat's inbox was put on hold. A chat without
-// entries has nothing to hold.
-func Held(ctx context.Context, from Reader, chat id.Chat) (bool, error) {
-	held, err := from.queries().Held(ctx, chat)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-
-	return held != 0, err
-}
-
-func SetHeld(ctx context.Context, tx *Tx, chat id.Chat, held bool) error {
-	if _, err := tx.stamp(ctx, chat); err != nil {
-		return err
-	}
-
-	flag := int64(0)
-
-	if held {
-		flag = 1
-	}
-
-	return tx.write.SetHeld(ctx, db.SetHeldParams{Chat: chat, Held: flag})
-}
-
+// Inbox reads the chat's waiting messages in the order they arrived.
 func Inbox(ctx context.Context, from Reader, chat id.Chat) ([]Item, error) {
 	rows, err := from.queries().Inbox(ctx, chat)
 	if err != nil {
@@ -82,42 +71,85 @@ func Inbox(ctx context.Context, from Reader, chat id.Chat) ([]Item, error) {
 	waiting := make([]Item, len(rows))
 
 	for i, row := range rows {
-		waiting[i] = Item(row)
+		waiting[i] = Item{ID: row.ID, Delivery: Delivery(row.Delivery), Text: row.Text, From: row.Source}
 	}
 
 	return waiting, nil
 }
 
+// Waiting reads a waiting message by its ID, and the chat whose inbox it is
+// in.
+func Waiting(ctx context.Context, from Reader, message id.Entry) (Item, id.Chat, bool, error) {
+	row, err := from.queries().Waiting(ctx, message)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Item{}, id.Chat{}, false, nil
+	}
+
+	if err != nil {
+		return Item{}, id.Chat{}, false, err
+	}
+
+	return Item{ID: row.ID, Delivery: Delivery(row.Delivery), Text: row.Text, From: row.Source}, row.Chat, true, nil
+}
+
+// Dequeue takes a message out of the inbox and reports whether it was there.
 func Dequeue(ctx context.Context, tx *Tx, chat id.Chat, message id.Entry) (bool, error) {
-	if _, err := tx.stamp(ctx, chat); err != nil {
-		return false, err
-	}
-
 	removed, err := tx.write.Dequeue(ctx, db.DequeueParams{Chat: chat, ID: message})
-
-	return removed == 1, err
-}
-
-func Revise(ctx context.Context, tx *Tx, chat id.Chat, item Item) (bool, error) {
-	if _, err := tx.stamp(ctx, chat); err != nil {
+	if err != nil || removed != 1 {
 		return false, err
 	}
 
-	revised, err := tx.write.Revise(ctx, db.ReviseParams{Chat: chat, ID: item.ID, Delivery: item.Delivery, Text: item.Text})
-
-	return revised == 1, err
+	return true, tx.touch(ctx, chat)
 }
 
-func Reorder(ctx context.Context, tx *Tx, chat id.Chat, order []id.Entry) error {
-	if _, err := tx.stamp(ctx, chat); err != nil {
+func Ask(ctx context.Context, tx *Tx, chat id.Chat, question Question) error {
+	if err := tx.touch(ctx, chat); err != nil {
 		return err
 	}
 
-	for position, message := range order {
-		if err := tx.write.Reposition(ctx, db.RepositionParams{Chat: chat, ID: message, Position: int64(position)}); err != nil {
-			return err
+	options, err := json.Marshal(question.Options)
+	if err != nil {
+		return err
+	}
+
+	return tx.write.InsertQuestion(ctx, db.InsertQuestionParams{ID: question.ID, Chat: chat, Run: question.Run, Call: question.Call, Text: question.Text, Options: string(options)})
+}
+
+// Questions reads the chat's open questions in the order they were asked.
+func Questions(ctx context.Context, from Reader, chat id.Chat) ([]Question, error) {
+	rows, err := from.queries().Questions(ctx, chat)
+	if err != nil {
+		return nil, err
+	}
+
+	open := make([]Question, len(rows))
+
+	for i, row := range rows {
+		open[i] = Question{ID: row.ID, Run: row.Run, Call: row.Call, Text: row.Text}
+
+		if err := json.Unmarshal([]byte(row.Options), &open[i].Options); err != nil {
+			return nil, fmt.Errorf("question %s: %w", row.ID, err)
 		}
 	}
 
-	return nil
+	return open, nil
+}
+
+// CloseQuestion takes an open question away and reports whether it was open.
+func CloseQuestion(ctx context.Context, tx *Tx, chat id.Chat, question id.Question) (bool, error) {
+	closed, err := tx.write.DeleteQuestion(ctx, db.DeleteQuestionParams{Chat: chat, ID: question})
+	if err != nil || closed != 1 {
+		return false, err
+	}
+
+	return true, tx.touch(ctx, chat)
+}
+
+// CloseRunQuestions takes away every question a run still had open.
+func CloseRunQuestions(ctx context.Context, tx *Tx, run Run) error {
+	if err := tx.touch(ctx, run.Chat); err != nil {
+		return err
+	}
+
+	return tx.write.DeleteRunQuestions(ctx, run.ID)
 }

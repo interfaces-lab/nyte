@@ -12,8 +12,6 @@ paths:
   - "apps/desktop/src/main/browser/**"
   - "apps/desktop/src/shared/browser-*.ts"
   - "apps/desktop/src/preload/browser-page.ts"
-  - "apps/desktop/e2e/browser.spec.ts"
-  - "apps/desktop/e2e/design.spec.ts"
   - "apps/app/src/browser/**"
   - "apps/app/src/studio/board-pages.ts"
   - "apps/app/src/studio/board-design.tsx"
@@ -101,7 +99,7 @@ Most bugs start here: a page won't move, sits misaligned, hides a menu, eats a d
 ## Testing
 
 29. **Test guests, focus or CDP in Electron.** They need `*.electron.test.ts` run through `runBrowserHarness`, not jsdom. The harness's page mounts guests the way the renderer does. It is a stand-in for `BrowserGuestHost`, not the real one.
-30. **Prove a placement, layering or pointer change in the desktop e2e.** `apps/desktop/e2e/browser.spec.ts` › "the integrated browser journey" drives guests in the Browser tab of the real app. `apps/desktop/e2e/design.spec.ts` › "a live page frame loads once selected, follows the board's camera, takes input once entered, and works with Design Mode" drives a board page.
+30. **Prove a placement, layering or pointer change in a desktop e2e chapter.** It drives guests in the real app's Browser tab or on a board page.
 52. **The app's renderer tests cannot host a guest.** The `testRenderer` window has no `webviewTag`, so no renderer test proves a mounted page. Only a desktop run proves `BrowserGuestHost`.
-54. **Send keys meant for main through the guest's own contents.** Main reads Esc in an entered board page, and the browser shortcuts, in the guest's `before-input-event`. Playwright's keyboard goes through the app window, which never fires it. Use `pressInGuest`, which sends the key with the guest's `sendInputEvent`. That is test input only. Agent input still goes through CDP (rule 18).
-55. **Reach guests through the e2e helpers.** Find a guest in main by `getType() === "webview"`. The shared helpers in `apps/desktop/e2e/ui.ts` do it for you. `guestPages` lists each guest's URL, title and loading state. `inGuest` runs a script in a guest's main world. `pressInGuest` presses a key in it. `guestBox` returns where the renderer draws it, or null while parked. `captureComposited` saves the window's pixels, guests included.
+54. **Send keys meant for main through the guest's own contents.** Main reads Esc in an entered board page, and the browser shortcuts, in the guest's `before-input-event`. Playwright's keyboard goes through the app window, which never fires it. Send the key with the guest's `sendInputEvent`. That is test input only. Agent input still goes through CDP (rule 18).
+55. **Find a guest in main by `getType() === "webview"`.**

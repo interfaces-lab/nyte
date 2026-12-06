@@ -27,7 +27,7 @@ import { readStored, removeStored, writeStored } from "../lib/storage.ts";
 import type { StorageArea } from "../lib/storage.ts";
 import { journaledReceipts } from "../data/send-journal.ts";
 import { NO_SENDING, persistedDraft, restorable, unsentNotice } from "../panes/composer-draft.ts";
-import type { ComposerNotice, Restore, Sending, SessionDraft } from "../panes/composer-draft.ts";
+import type { ComposerNotice, Sending, SessionDraft } from "../panes/composer-draft.ts";
 
 const FLUSH_DEBOUNCE_MS = 200;
 
@@ -60,19 +60,12 @@ interface PaneDraftState {
   readonly parked: Map<string, ChatDraft>;
 }
 
-export type LocatedDraft =
-  | {
-      readonly kind: "active";
-      readonly tabId: string;
-      readonly paneId: PaneId;
-      readonly draft: ChatDraft;
-    }
-  | {
-      readonly kind: "parked";
-      readonly tabId: string;
-      readonly paneId: PaneId;
-      readonly draft: ChatDraft;
-    };
+interface LocatedDraft {
+  readonly kind: "active" | "parked";
+  readonly tabId: string;
+  readonly paneId: PaneId;
+  readonly draft: ChatDraft;
+}
 
 interface Persistence {
   readonly storage: StorageArea;
@@ -135,27 +128,11 @@ const sendingSchema = Type.Array(
   ),
 );
 
-type StoredDraft = Static<typeof storedDraftSchema>;
-
 type StoredIndex = Static<typeof indexSchema>;
 
 type PersistedAttachments = Static<typeof attachmentsSchema>;
 
 type StoredSession = Static<typeof sessionDraftSchema>;
-
-type StoredValue =
-  | PersistedComposer
-  | StoredDraft
-  | StoredSession
-  | readonly ComposerImageAttachment[]
-  | StoredSteps
-  | readonly StoredSending[]
-  | number;
-
-interface StoredSending extends Restore {
-  readonly receipt: string;
-  readonly omitted: number;
-}
 
 function composerView(
   composer: PersistedComposer,
@@ -177,7 +154,7 @@ function storedImages(
   return attachments.filter((image) => image.content.data.length <= STORED_IMAGE_LIMIT);
 }
 
-function storedSending(sending: readonly Sending[]): readonly StoredSending[] | undefined {
+function storedSending(sending: readonly Sending[]) {
   if (sending.length === 0) return undefined;
 
   return sending.map((sent) => {
@@ -218,7 +195,7 @@ export class WindowDrafts {
   private readonly listeners = new Set<() => void>();
   private readonly keyed = new Map<string, Set<() => void>>();
   private readonly persistence: Persistence | undefined;
-  private readonly pending = new Map<string, StoredValue | undefined>();
+  private readonly pending = new Map<string, unknown>();
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private publishTimer: ReturnType<typeof setTimeout> | undefined;
   private savedIndex = "";
@@ -355,7 +332,7 @@ export class WindowDrafts {
 
     if (previous.sending === next.sending) return;
     this.pending.set(`${key}:sending`, storedSending(next.sending));
-    this.store();
+    this.persist();
   }
 
   saveSteps(sessionId: SessionId, stepGroups: ReadonlyMap<string, boolean>): void {
@@ -371,12 +348,7 @@ export class WindowDrafts {
     this.schedule();
   }
 
-  save(
-    owner: string,
-    previous: ComposerViewState,
-    next: ComposerViewState,
-    record: StoredValue | undefined,
-  ): void {
+  save(owner: string, previous: ComposerViewState, next: ComposerViewState, record: unknown): void {
     const persistence = this.persistence;
 
     if (persistence !== undefined) {
@@ -400,21 +372,17 @@ export class WindowDrafts {
 
   private schedule(): void {
     clearTimeout(this.flushTimer);
-    this.flushTimer = setTimeout(this.store, FLUSH_DEBOUNCE_MS);
+    this.flushTimer = setTimeout(this.persist, FLUSH_DEBOUNCE_MS);
 
     if (globalThis.window === undefined) return;
-    window.addEventListener("pagehide", this.store);
-    document.addEventListener("visibilitychange", this.store);
-  }
-
-  persist(): void {
-    this.store();
+    window.addEventListener("pagehide", this.persist);
+    document.addEventListener("visibilitychange", this.persist);
   }
 
   readonly emit = (): void => {
     clearTimeout(this.publishTimer);
     this.publishTimer = undefined;
-    this.store();
+    this.persist();
     this.listed = undefined;
 
     for (const listener of this.listeners) listener();
@@ -587,13 +555,13 @@ export class WindowDrafts {
     this.savedIndex = serialized;
   }
 
-  private readonly store = (): void => {
+  readonly persist = (): void => {
     clearTimeout(this.flushTimer);
     this.flushTimer = undefined;
 
     if (globalThis.window !== undefined) {
-      window.removeEventListener("pagehide", this.store);
-      document.removeEventListener("visibilitychange", this.store);
+      window.removeEventListener("pagehide", this.persist);
+      document.removeEventListener("visibilitychange", this.persist);
     }
 
     this.flush();

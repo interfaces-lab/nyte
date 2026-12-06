@@ -30,7 +30,6 @@ interface TerminalView {
   detach(): void;
   focus(): void;
   clear(): void;
-  redraw(): void;
 }
 
 const views = new Map<string, TerminalView>();
@@ -41,18 +40,12 @@ const selectionListeners = new Map<string, Set<() => void>>();
 
 const encoder = new TextEncoder();
 
-const KEPT_MARKS = 200;
-
-const MIRROR_MS = 250;
-
-const RESIZE_SETTLE_MS = 100;
-
 function notifySelection(id: string): void {
   for (const listener of selectionListeners.get(id) ?? []) listener();
 }
 
 function running(tab: TerminalTab | undefined): boolean {
-  return tab !== undefined && tab.kind === "shell" && tab.state.kind === "running";
+  return tab?.kind === "shell" && tab.state.kind === "running";
 }
 
 function createView(id: string): Promise<TerminalView | undefined> {
@@ -159,7 +152,7 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
       inputY = -1;
       inputHeight = -1;
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(syncSize, RESIZE_SETTLE_MS);
+      resizeTimer = setTimeout(syncSize, 100);
     },
   });
 
@@ -182,7 +175,7 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
 
   const mirror = (): void => {
     if (shell || mirrorTimer !== undefined || !element.isConnected) return;
-    mirrorTimer = setTimeout(mirrorNow, MIRROR_MS);
+    mirrorTimer = setTimeout(mirrorNow, 250);
   };
 
   const disposeMarks = (): void => {
@@ -195,7 +188,7 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
     if (mark === null) return;
     marks.push(mark);
 
-    if (marks.length > KEPT_MARKS) marks.shift()?.dispose();
+    if (marks.length > 200) marks.shift()?.dispose();
   };
 
   const focusInput = (): void => textarea.focus({ preventScroll: true });
@@ -218,9 +211,7 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
       const tab = getTerminal(id);
 
       return (
-        tab !== undefined &&
-        tab.kind === "shell" &&
-        (tab.state.kind === "running" || tab.state.kind === "starting")
+        tab?.kind === "shell" && (tab.state.kind === "running" || tab.state.kind === "starting")
       );
     },
     send,
@@ -277,7 +268,6 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
       surface.hide();
     },
     focus: focusInput,
-    redraw: () => surface.draw(true),
     clear() {
       terminal.write(encoder.encode("\u001B[H\u001B[2J\u001B[3J"));
       terminal.clearSelection();
@@ -534,9 +524,9 @@ export function addTerminalToChat(id: string): boolean {
   const reference = terminalExcerpt(id);
 
   if (reference === undefined || !addToChat({ reference })) return false;
-  const view = views.get(id);
-  view?.surface.terminal.clearSelection();
-  view?.redraw();
+  const surface = views.get(id)?.surface;
+  surface?.terminal.clearSelection();
+  surface?.draw(true);
   notifySelection(id);
 
   return true;

@@ -1,8 +1,6 @@
 import { elementVariable } from "../lib/element-variable.ts";
 import { workbench } from "../theme/schema.stylex.ts";
 
-const WORKBENCH_WIDTH_MIN = workbench.widthMin;
-
 export const WORKBENCH_CENTER_WIDTH_MIN = workbench.centerWidthMin;
 
 export const EDITOR_WIDTH_MIN = workbench.editorWidthMin;
@@ -36,9 +34,9 @@ export function workbenchWidthBounds(
   const width = Math.max(0, Math.floor(availableWidth));
 
   return Object.freeze({
-    narrow: width < WORKBENCH_WIDTH_MIN + centerMin,
-    min: WORKBENCH_WIDTH_MIN,
-    max: Math.max(WORKBENCH_WIDTH_MIN, width - centerMin),
+    narrow: width < workbench.widthMin + centerMin,
+    min: workbench.widthMin,
+    max: Math.max(workbench.widthMin, width - centerMin),
   });
 }
 

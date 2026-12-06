@@ -2,7 +2,7 @@ import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import type { AppMessage, PageState, SheetError } from "@nyte-ai/plugin/design/board-protocol";
 import { mergeStyleProps } from "@nyte-ai/ui/style";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { intent, surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { boardStyles } from "./board.stylex.ts";
 import type { FrameBox } from "./sheets.ts";
@@ -111,7 +111,7 @@ export function FrameChrome(input: {
     >
       {input.page !== null && (
         <div {...props(boardStyles.page)} data-page-cover>
-          <span {...props(text.sm, boardStyles.address)}>
+          <span {...props(text.sm, truncate, boardStyles.address)}>
             {frame.page?.replace(/^https?:\/\//u, "")}
           </span>
         </div>

@@ -12,6 +12,7 @@ function processAlive(pid: number): boolean {
     return typeof error === "object" && error !== null && "code" in error && error.code === "EPERM";
   }
 }
+import { LOGIN_ITEMS_SETTINGS } from "./host-agent.ts";
 import type { HostAgent } from "./host-agent.ts";
 import type { Live, LinkState } from "@nyte-ai/sdk/client";
 import { readHostStatus } from "./host-status.ts";
@@ -45,7 +46,7 @@ const ISSUE_LABELS = {
   "update-app": "Update Nyte to use this host",
 } as const satisfies Readonly<Record<HostIssue, string>>;
 
-export interface HostTrayOptions {
+interface HostTrayOptions {
   readonly agent: HostAgent;
   readonly link: Live<LinkState>;
   checkForUpdates(): void;
@@ -154,10 +155,7 @@ function items(
       issue === "approval"
         ? {
             label: ISSUE_LABELS.approval,
-            click: () =>
-              void shell.openExternal(
-                "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
-              ),
+            click: () => void shell.openExternal(LOGIN_ITEMS_SETTINGS),
           }
         : { label: ISSUE_LABELS[issue], enabled: false },
     ),

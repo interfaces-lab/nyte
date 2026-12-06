@@ -6,10 +6,10 @@ import {
 import type { SavedSecrets } from "@nyte-ai/plugin/secret/schema";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
+import type { IconName } from "@nyte-ai/ui/icon";
 import { Input, Textarea } from "@nyte-ai/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@nyte-ai/ui/select";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { toast } from "@nyte-ai/ui/toast";
@@ -17,7 +17,7 @@ import { Toggle } from "@nyte-ai/ui/toggle";
 import { create, props } from "@stylexjs/stylex";
 import { useMutation } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import type { ClipboardEvent, FormEvent, ReactElement } from "react";
+import type { ClipboardEvent, FormEvent, ReactElement, ReactNode } from "react";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { errorMessage } from "../contract/errors.ts";
@@ -28,7 +28,7 @@ import { connected } from "../data/connection.ts";
 import { settings } from "../theme/schema.stylex.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { parseEnv } from "./dotenv.ts";
-import { SettingsSection } from "../settings-rows/rows.tsx";
+import { OptionSelect, ROW_MARK, SettingsSection } from "../settings-rows/rows.tsx";
 
 const ID = "variables.entries";
 
@@ -43,13 +43,9 @@ const entriesSetting = pluginSetting(ID, EntriesType);
 
 const savedSecretsSetting = pluginSetting(SAVED_SECRETS, SavedSecretsType);
 
-const HOUR_MS = 60 * 60_000;
-
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 const SECRET_NAME = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|PAT)$/i;
-
-const ROW_MARK = { "data-settings-row": "" } as const;
 
 interface Variable {
   readonly key: string;
@@ -126,20 +122,38 @@ export function VariablesSettings(): ReactElement {
           editing?.kind === "variable" && editing.key === variable.key ? (
             editor(variable)
           ) : (
-            <VariableRow
+            <ListRow
               key={variable.key}
-              variable={variable}
-              folder={folderName(variable.folder)}
-              busy={editing !== null || save.isPending}
-              onEdit={() => setEditing({ kind: "variable", key: variable.key })}
-              onRemove={() =>
-                save.mutate(
-                  Object.fromEntries(
-                    Object.entries(entries ?? {}).filter((entry) => entry[0] !== variable.key),
-                  ),
-                )
+              icon={variable.secret ? "lock" : undefined}
+              name={variable.name}
+              value={
+                <span {...props(truncate, styles.value, !variable.secret && styles.code)}>
+                  {variable.secret ? "Secret" : variable.value}
+                </span>
               }
-            />
+              folder={folderName(variable.folder)}
+            >
+              <Button
+                iconOnly
+                icon="pencil"
+                aria-label={`Edit ${variable.name}`}
+                disabled={editing !== null || save.isPending}
+                onClick={() => setEditing({ kind: "variable", key: variable.key })}
+              />
+              <Button
+                iconOnly
+                icon="trash"
+                aria-label={`Remove ${variable.name}`}
+                disabled={editing !== null || save.isPending}
+                onClick={() =>
+                  save.mutate(
+                    Object.fromEntries(
+                      Object.entries(entries ?? {}).filter((entry) => entry[0] !== variable.key),
+                    ),
+                  )
+                }
+              />
+            </ListRow>
           ),
         )}
         {editing?.kind === "new" ? (
@@ -197,63 +211,69 @@ function SavedSecretsSection({
       title="Saved for agents"
       description="Keys you pasted when an agent asked. Each is a private file only its commands read"
     >
-      {entries.map((entry) => (
-        <SavedSecretRow
-          key={entry[0]}
-          secret={entry[1]}
-          folder={folderName(entry[1].folder)}
-          busy={remove.isPending}
-          onRemove={() => remove.mutate({ directory: entry[0], folder: entry[1].folder })}
-        />
+      {entries.map(([directory, secret]) => (
+        <ListRow
+          key={directory}
+          icon="key"
+          name={secret.name}
+          value={
+            <span {...props(truncate, styles.value, styles.lifetime)}>
+              {describeExpiry(secret.expiresAt)}
+              {secret.expiresAt === null && (
+                <span {...props(styles.lock)}>
+                  <Icon name="warning" size="xs" />
+                </span>
+              )}
+            </span>
+          }
+          folder={folderName(secret.folder)}
+        >
+          <Button
+            iconOnly
+            icon="trash"
+            aria-label={`Remove ${secret.name}`}
+            disabled={remove.isPending}
+            onClick={() => remove.mutate({ directory, folder: secret.folder })}
+          />
+        </ListRow>
       ))}
     </SettingsSection>
   );
 }
 
-function SavedSecretRow({
-  secret,
+function ListRow({
+  icon,
+  name,
+  value,
   folder,
-  busy,
-  onRemove,
+  children,
 }: {
-  readonly secret: SavedSecrets[string];
+  readonly icon: IconName | undefined;
+  readonly name: string;
+  readonly value: ReactNode;
   readonly folder: string;
-  readonly busy: boolean;
-  readonly onRemove: () => void;
+  readonly children: ReactNode;
 }): ReactElement {
   return (
     <div {...ROW_MARK} {...props(settingsPatterns.rowRule, styles.variable)}>
       <span {...props(styles.name)}>
-        <span {...props(styles.lock)}>
-          <Icon name="key" size="xs" />
-        </span>
-        <span {...props(styles.truncate)}>{secret.name}</span>
-      </span>
-      <span {...props(styles.value, styles.lifetime)}>
-        {describeExpiry(secret.expiresAt)}
-        {secret.expiresAt === null && (
+        {icon !== undefined && (
           <span {...props(styles.lock)}>
-            <Icon name="warning" size="xs" />
+            <Icon name={icon} size="xs" />
           </span>
         )}
+        <span {...props(truncate, styles.shrink)}>{name}</span>
       </span>
+      {value}
       <span {...props(styles.folder)}>{folder}</span>
-      <span {...props(styles.actions)}>
-        <Button
-          iconOnly
-          icon="trash"
-          aria-label={`Remove ${secret.name}`}
-          disabled={busy}
-          onClick={onRemove}
-        />
-      </span>
+      <span {...props(styles.actions)}>{children}</span>
     </div>
   );
 }
 
 function describeExpiry(expiresAt: number | null): string {
   if (expiresAt === null) return "Never deletes";
-  const hours = Math.floor((expiresAt - Date.now()) / HOUR_MS);
+  const hours = Math.floor((expiresAt - Date.now()) / 3_600_000);
 
   if (hours < 1) return "Deletes within an hour";
 
@@ -276,53 +296,6 @@ function readVariables(entries: Entries): readonly Variable[] {
       };
     })
     .toSorted((a, b) => a.name.localeCompare(b.name));
-}
-
-function VariableRow({
-  variable,
-  folder,
-  busy,
-  onEdit,
-  onRemove,
-}: {
-  readonly variable: Variable;
-  readonly folder: string;
-  readonly busy: boolean;
-  readonly onEdit: () => void;
-  readonly onRemove: () => void;
-}): ReactElement {
-  return (
-    <div {...ROW_MARK} {...props(settingsPatterns.rowRule, styles.variable)}>
-      <span {...props(styles.name)}>
-        {variable.secret && (
-          <span {...props(styles.lock)}>
-            <Icon name="lock" size="xs" />
-          </span>
-        )}
-        <span {...props(styles.truncate)}>{variable.name}</span>
-      </span>
-      <span {...props(styles.value, !variable.secret && styles.code)}>
-        {variable.secret ? "Secret" : variable.value}
-      </span>
-      <span {...props(styles.folder)}>{folder}</span>
-      <span {...props(styles.actions)}>
-        <Button
-          iconOnly
-          icon="pencil"
-          aria-label={`Edit ${variable.name}`}
-          disabled={busy}
-          onClick={onEdit}
-        />
-        <Button
-          iconOnly
-          icon="trash"
-          aria-label={`Remove ${variable.name}`}
-          disabled={busy}
-          onClick={onRemove}
-        />
-      </span>
-    </div>
-  );
 }
 
 function VariableEditor({
@@ -355,11 +328,6 @@ function VariableEditor({
       secret: variable?.secret ?? null,
     },
   ]);
-
-  const options = [
-    { value: "", label: "Every folder" },
-    ...folders.map((known) => ({ value: known.id, label: known.name })),
-  ];
 
   const rows = pairs.map((pair, index) => ({
     pair,
@@ -432,24 +400,16 @@ function VariableEditor({
     >
       <div {...props(styles.band)}>
         <span {...props(text.base, styles.bandTitle)}>Folder</span>
-        <Select
-          items={options}
+        <OptionSelect
+          label="Folder"
+          options={[
+            { value: "", label: "Every folder" },
+            ...folders.map((known) => ({ value: known.id, label: known.name })),
+          ]}
           value={folder ?? ""}
-          onValueChange={(next) => {
-            if (next !== null) setFolder(next === "" ? null : next);
-          }}
-        >
-          <SelectTrigger aria-label="Folder" width="wide">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {options.map((option) => (
-              <SelectItem key={option.value} value={option.value} label={option.label}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          width="wide"
+          onValueChange={(next) => setFolder(next === "" ? null : next)}
+        />
       </div>
 
       <div {...props(styles.band, styles.pairs)}>
@@ -546,6 +506,16 @@ function PairRow({
   const nameIssueId = `${id}-name-issue`;
   const valueIssueId = `${id}-value-issue`;
 
+  const valueField = {
+    "aria-label": "Value",
+    value: pair.value,
+    spellCheck: false,
+    autoComplete: "off",
+    "aria-invalid": valueIssue !== undefined,
+    "aria-describedby": valueIssue === undefined ? undefined : valueIssueId,
+    xstyle: styles.code,
+  };
+
   return (
     <>
       <Input
@@ -564,27 +534,15 @@ function PairRow({
       {pair.value.includes("\n") ? (
         <span {...props(styles.multiline, secretPair(pair) && styles.masked)}>
           <Textarea
-            aria-label="Value"
-            value={pair.value}
-            spellCheck={false}
-            autoComplete="off"
-            aria-invalid={valueIssue !== undefined}
-            aria-describedby={valueIssue === undefined ? undefined : valueIssueId}
-            xstyle={styles.code}
+            {...valueField}
             onChange={(event) => onChange({ ...pair, value: event.target.value })}
           />
         </span>
       ) : (
         <Input
-          aria-label="Value"
+          {...valueField}
           type={secretPair(pair) ? "password" : "text"}
-          value={pair.value}
           placeholder={keepsSecret ? "Leave empty to keep it" : undefined}
-          spellCheck={false}
-          autoComplete="off"
-          aria-invalid={valueIssue !== undefined}
-          aria-describedby={valueIssue === undefined ? undefined : valueIssueId}
-          xstyle={styles.code}
           onValueChange={(value) => onChange({ ...pair, value })}
         />
       )}
@@ -705,12 +663,9 @@ const styles = create({
   value: {
     gridArea: "value",
     minWidth: 0,
-    overflow: "hidden",
     color: role.contentSecondary,
     fontSize: type.fontBase,
     lineHeight: type.leadingBase,
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   folder: {
     gridArea: "folder",
@@ -722,7 +677,7 @@ const styles = create({
   actions: { gridArea: "actions", display: "flex", gap: space.s1 },
   lifetime: { display: "flex", alignItems: "center", gap: space.s1_5 },
   lock: { display: "inline-flex", flexShrink: 0, color: role.contentSecondary },
-  truncate: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  shrink: { minWidth: 0 },
   code: { fontFamily: type.fontMono, fontSize: type.fontCode },
   multiline: { display: "flex", flexDirection: "column", minWidth: 0 },
   masked: { WebkitTextSecurity: "disc" },

@@ -1,42 +1,67 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
+import type { IdChat } from "@nyte-ai/sdk/server";
 import process from "node:process";
-import { asId } from "@nyte-ai/schema";
-import type { SessionId } from "@nyte-ai/sdk";
-import { CliRenderer, NativeSession } from "@opentui/core";
-import type { CliRendererConfig } from "@opentui/core";
-import { CliError } from "../cli/errors.ts";
-import { formatError } from "../cli/format.ts";
-import { resolvePresentation } from "../cli/mode.ts";
-import type { BootOptions } from "../effects/boot.ts";
-import { installProcessHooks, openCrashLog } from "../effects/crash.ts";
-import { createHandle, filesPort, settingsPort, shellPort } from "../effects/local-ports.ts";
+import { CliRenderer, CliRenderEvents, NativeSession, SyntaxStyle } from "@opentui/core";
+import { RendererContext, _render, createComponent } from "@opentui/solid";
+import { createEffect, createMemo, createRoot, createSignal } from "solid-js";
+import { createHandle, uuidIds } from "../effects/ports.ts";
+import type { Ports } from "../effects/ports.ts";
+import { createRunner } from "../effects/runner.ts";
 import { terminalPort } from "../effects/terminal-port.ts";
-import { sessionRecovery } from "../flags.ts";
-import type { RunFlags } from "../flags.ts";
+import type { Flags } from "../flags.ts";
 import { exitStatus, exitWithin, onEnding, watchTerminal } from "../lifecycle.ts";
 import type { Ending } from "../lifecycle.ts";
-import { trustFolder } from "../run.ts";
-import { connectHost } from "../local-host.ts";
-import type { HostSource } from "../local-host.ts";
-import type { FailureReport } from "../model/state.ts";
+import { createProgramReports } from "../lib/program-reports.ts";
+import { takeResumeToken } from "../lib/program-resume.ts";
+import { themeFor } from "../lib/theme.ts";
+import type { CliTheme } from "../lib/theme.ts";
+import { initialState } from "../model/state.ts";
+import { serverNotRunning } from "../print.ts";
+import { dialer } from "../server/endpoint.ts";
+import type { Endpoint } from "../server/endpoint.ts";
+import { openLink } from "../server/link.ts";
 import { TUI_RENDERER_CONFIG } from "../services/rendering.ts";
 import { registerSyntaxParsers } from "../services/syntax-parsers.ts";
-import { createKeymap } from "./keyboard.ts";
-import { mountApp } from "./mount.tsx";
-import { holdTypeahead } from "./typeahead.ts";
+import { Screen } from "../ui/screen.tsx";
+import { AppProvider } from "./context.tsx";
+import { createKeymap, installKeys } from "./keys.ts";
+import { createStore } from "./store.ts";
 
-export async function runTui(flags: RunFlags, source: HostSource): Promise<number> {
-  const connecting = connectHost(source, "tui");
-  let connectFailure: unknown = null;
+function syntaxStyle(theme: CliTheme, renderer: CliRenderer): SyntaxStyle {
+  return SyntaxStyle.fromStyles(
+    {
+      default: { fg: theme.foreground },
+      keyword: { fg: theme.code },
+      string: { fg: theme.string },
+      number: { fg: theme.number },
+      comment: { fg: theme.dim, italic: true },
+      function: { fg: theme.user },
+      type: { fg: theme.type },
+      operator: { fg: theme.operator },
+      punctuation: { fg: theme.dim },
+      "markup.heading": { fg: theme.foreground, bold: true },
+      "markup.strong": { fg: theme.foreground, bold: true },
+      "markup.italic": { italic: true },
+      "markup.raw": { fg: theme.code },
+      "markup.link": { fg: theme.link, underline: true },
+      "markup.list": { fg: theme.dim },
+      "markup.quote": { fg: theme.dim, italic: true },
+    },
+    renderer.nativeScene,
+  );
+}
 
-  connecting.catch((cause: unknown) => {
-    connectFailure = cause;
+/** Runs the full-screen chat until the user quits or the terminal goes away, and answers with the exit code. */
+export async function runTui(flags: Flags, endpoint: Endpoint): Promise<number> {
+  // WARNING: take the token before anything is spawned. A child that inherits it can register a command the terminal later runs as the user.
+  const resumeToken = takeResumeToken(process.env);
+  const dial = dialer(endpoint);
+  const probe = dial();
+
+  await probe.call("server.version", {}).catch((cause: unknown) => {
+    throw serverNotRunning(endpoint, cause instanceof Error ? cause.message : String(cause));
   });
-  const cwd = process.cwd();
-  const home = process.env["NYTE_HOME"] ?? join(homedir(), ".nyte");
-  const log = openCrashLog(home);
-  const failures: string[] = [];
+  probe.close();
+
   const signalled = Promise.withResolvers<Ending>();
 
   const stopEnding = onEnding((ending) => {
@@ -44,28 +69,8 @@ export async function runTui(flags: RunFlags, source: HostSource): Promise<numbe
     signalled.resolve(ending);
   });
 
-  const cleanup = async (resource: string, dispose: () => Promise<void>): Promise<void> => {
-    try {
-      await dispose();
-    } catch (cause) {
-      failures.push(`${resource} cleanup failed: ${failureText(cause)}`);
-    }
-  };
-
   registerSyntaxParsers();
   const native = new NativeSession(process.stdout);
-
-  const display = flags.minimal
-    ? ({
-        screenMode: "split-footer",
-        footerHeight: 2,
-        externalOutputMode: "capture-stdout",
-        consoleMode: "disabled",
-        useMouse: false,
-        enableMouseMovement: false,
-        clearOnShutdown: false,
-      } satisfies CliRendererConfig)
-    : { enableMouseMovement: true, clearOnShutdown: true };
 
   const renderer = new CliRenderer(
     process.stdin,
@@ -77,12 +82,11 @@ export async function runTui(flags: RunFlags, source: HostSource): Promise<numbe
       nativeSession: native,
       exitOnCtrlC: false,
       autoFocus: false,
-      ...display,
+      enableMouseMovement: true,
+      clearOnShutdown: true,
       openConsoleOnError: false,
     },
   );
-
-  const typeahead = holdTypeahead(renderer);
 
   await renderer.setupTerminal().catch(async (cause: unknown) => {
     renderer.destroy();
@@ -92,125 +96,152 @@ export async function runTui(flags: RunFlags, source: HostSource): Promise<numbe
   });
 
   const encoder = new TextEncoder();
-  const terminal = terminalPort(renderer, { write: (text) => native.write(encoder.encode(text)) });
-  const hungUp = new AbortController();
 
-  const unwatchTerminal = watchTerminal(renderer.stdin, [process.stdout, process.stderr], () =>
-    hungUp.abort(),
-  );
+  const reports = createProgramReports({
+    write: (text) => native.write(encoder.encode(text)),
+    token: resumeToken,
+    pid: process.pid,
+    windows: process.platform === "win32",
+    now: () => Date.now(),
+  });
 
-  const { trust, resume } = flags;
+  const cwd = process.cwd();
 
-  const host = connecting.then(async (local) => {
-    if (trust !== undefined) await trustFolder(local.connection, resume, cwd, trust);
+  const terminal = terminalPort(renderer, {
+    reports,
+    relaunch: {
+      cwd,
+      home:
+        endpoint.kind === "local" && (flags.home ?? process.env["NYTE_HOME"]) !== undefined
+          ? endpoint.home
+          : null,
+      hostUrl: endpoint.kind === "remote" ? endpoint.url : null,
+    },
+  });
+
+  const continued = (): void => reports.regained();
+
+  if (process.platform !== "win32") process.on("SIGCONT", continued);
+
+  const hungUp = Promise.withResolvers<number>();
+  const hangUp = (): void => hungUp.resolve(exitStatus("SIGHUP"));
+  const unwatchTerminal = watchTerminal(renderer.stdin, [process.stdout, process.stderr], hangUp);
+  renderer.once(CliRenderEvents.DESTROY, hangUp);
+
+  const link = openLink(dial);
+
+  const ports: Ports = {
+    link,
+    terminal,
+    composer: createHandle(),
+    scroll: createHandle(),
+    ids: uuidIds(),
+  };
+
+  const target: IdChat = flags.target.kind === "chat" ? flags.target.id : ports.ids.chat();
+
+  const app = createRoot((dispose) => {
+    const runner = createRunner(ports, (msg) => store.dispatch(msg));
+
+    const store = createStore(
+      initialState({
+        cwd,
+        chat: target,
+        created: flags.target.kind === "chat",
+        resumeLatest: flags.target.kind === "latest",
+        model: flags.model ?? null,
+        thinking: flags.thinking ?? null,
+        browser:
+          endpoint.kind === "local" && (process.env["SSH_CONNECTION"] ?? "") === ""
+            ? "host"
+            : "elsewhere",
+      }),
+      (effect) => runner.run(effect),
+    );
+
+    const [mode, setMode] = createSignal(renderer.themeMode);
+    const theme = createMemo(() => themeFor("auto", mode()));
+    const syntax = createMemo(() => syntaxStyle(theme(), renderer));
+    const onTheme = (): void => void setMode(renderer.themeMode);
+
+    renderer.on(CliRenderEvents.THEME_MODE, onTheme);
+
+    createEffect(() => {
+      const { title } = store.screen();
+
+      terminal.setTitle(title === "" ? "Nyte" : `Nyte - ${title}`);
+    });
+    createEffect(() => terminal.programStatus(store.screen().program));
+    createEffect(() => terminal.programResume(store.screen().resume));
+
+    const onFocus = (): void => store.dispatch({ kind: "focus", focused: true });
+    const onBlur = (): void => store.dispatch({ kind: "focus", focused: false });
+
+    renderer.on(CliRenderEvents.FOCUS, onFocus);
+    renderer.on(CliRenderEvents.BLUR, onBlur);
+
+    const uninstallKeys = installKeys(renderer, createKeymap(renderer), store);
+
+    const unmount = _render(
+      () =>
+        createComponent(RendererContext.Provider, {
+          value: renderer,
+          get children() {
+            return createComponent(AppProvider, {
+              value: {
+                screen: store.screen,
+                dispatch: (msg) => store.dispatch(msg),
+                theme,
+                syntax,
+                attach: {
+                  composer: (run) => ports.composer.attach(run),
+                  scroll: (run) => ports.scroll.attach(run),
+                },
+              },
+              get children() {
+                return createComponent(Screen, {});
+              },
+            });
+          },
+        }),
+      renderer.root,
+    );
+
+    runner.start(flags.target.kind === "chat" ? target : null);
+
+    if (flags.target.kind !== "chat") store.dispatch({ kind: "blank", chat: target });
 
     return {
-      connection: local.connection,
-      folder: cwd,
-      contextFiles: flags.contextFiles,
+      runner,
+      close() {
+        uninstallKeys();
+        renderer.off(CliRenderEvents.THEME_MODE, onTheme);
+        renderer.off(CliRenderEvents.FOCUS, onFocus);
+        renderer.off(CliRenderEvents.BLUR, onBlur);
+        runner.dispose();
+        unmount();
+        dispose();
+      },
     };
   });
 
-  const app = await mountApp({
-    renderer,
-    keymap: createKeymap(renderer),
-    cwd,
-    typeahead,
-    hungUp: hungUp.signal,
-    host,
-    ports: {
-      terminal,
-      composer: createHandle(),
-      scroll: createHandle(),
-      settings: settingsPort(),
-      shell: shellPort(),
-      files: filesPort(),
-      log,
-    },
-    boot: { start: "launch", home, cwd, target: bootTarget(flags), ...flagSelection(flags) },
-  });
-
-  const unhook = installProcessHooks((origin, error) => app.report(origin, error));
-
   const status = await Promise.race([
-    app.closing,
+    app.runner.exited,
+    hungUp.promise,
     signalled.promise.then((signal) => exitStatus(signal)),
   ]);
 
   stopEnding();
   exitWithin(status);
-  const exit = app.exit();
-  await cleanup("TUI", () => app.close());
-  const startupError = app.startupError();
-
-  if (startupError !== null) {
-    failures.unshift(
-      connectFailure instanceof CliError
-        ? formatError(connectFailure, resolvePresentation(process.env, process.stdout))
-        : `error: ${startupError}`,
-    );
-  }
-
-  await cleanup("Host", async () => {
-    const local = await connecting.catch(() => null);
-    await local?.close();
-  });
-
+  process.off("SIGCONT", continued);
+  const endedByUser = status === 0 || status === exitStatus("SIGINT");
+  reports.end(endedByUser ? "user" : "other");
+  app.close();
+  link.close();
   unwatchTerminal();
-  await cleanup("Clipboard", () => terminal.dispose());
-  await cleanup("Terminal", async () => {
-    try {
-      if (!renderer.isDestroyed && renderer.screenMode === "split-footer") {
-        await renderer.idle();
-        renderer.externalOutputMode = "passthrough";
-        renderer.screenMode = "main-screen";
-      }
-    } finally {
-      renderer.destroy();
-      await renderer.closed;
-    }
-  });
-  unhook();
-  process.stdout.write(exitText({ ...exit, failures }));
+  await terminal.dispose().catch(() => undefined);
+  renderer.destroy();
+  await renderer.closed.catch(() => undefined);
 
-  return status === 0 && failures.length > 0 ? 1 : status;
-}
-
-export function exitText(input: {
-  readonly session: SessionId | null;
-  readonly unsent: string | null;
-  readonly failures: readonly string[];
-  readonly crashes: readonly FailureReport[];
-}): string {
-  const lines = [
-    ...input.crashes.map((crash) => `error: ${crash.message} (details in ${crash.logPath})`),
-    ...input.failures,
-    ...(input.unsent === null ? [] : [`Not sent: ${input.unsent}`]),
-    ...(input.session === null
-      ? []
-      : ["To resume previous session", sessionRecovery(input.session).command]),
-  ];
-
-  return lines.length === 0 ? "" : `\n${lines.map((line) => `${line}\n`).join("")}`;
-}
-
-function bootTarget(flags: RunFlags): BootOptions["target"] {
-  return flags.resume.kind === "session"
-    ? { kind: "session", id: asId(flags.resume.id) }
-    : flags.resume;
-}
-
-function flagSelection(flags: RunFlags): Pick<BootOptions, "model" | "effort"> {
-  const requested = flags.model ?? process.env["NYTE_MODEL"] ?? null;
-
-  const model =
-    requested === null || flags.provider === undefined
-      ? requested
-      : `${flags.provider}/${requested}`;
-
-  return { model, effort: flags.effort ?? null };
-}
-
-function failureText(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
+  return status;
 }

@@ -1,15 +1,12 @@
 import type { MentionFile } from "../data/files.ts";
 
-interface ComposerFileDropTransfer {
-  readonly types: ArrayLike<string>;
-  readonly items: DataTransferItemList;
-  dropEffect: string;
-  getData(format: string): string;
-}
-
 export interface ComposerFile {
   readonly file: File;
   readonly kind: MentionFile["kind"];
+}
+
+interface TransferEvent {
+  readonly dataTransfer: DataTransfer | null;
 }
 
 export function transferredFiles(transfer: Pick<DataTransfer, "items">): readonly ComposerFile[] {
@@ -22,16 +19,8 @@ export function transferredFiles(transfer: Pick<DataTransfer, "items">): readonl
   });
 }
 
-interface ComposerFileDropEvent {
-  readonly dataTransfer: ComposerFileDropTransfer | null;
-  preventDefault(): void;
-  stopPropagation(): void;
-}
-
-export function carriesFiles(event: ComposerFileDropEvent): boolean {
-  const transfer = event.dataTransfer;
-
-  return transfer !== null && Array.from(transfer.types).includes("Files");
+export function carriesFiles(event: TransferEvent): boolean {
+  return event.dataTransfer?.types.includes("Files") === true;
 }
 
 let workbenchDrag: readonly MentionFile[] = [];
@@ -40,13 +29,13 @@ export function setWorkbenchDrag(files: readonly MentionFile[]): void {
   workbenchDrag = files;
 }
 
-export function carriesWorkbenchFiles(event: ComposerFileDropEvent): boolean {
-  const types = new Set(Array.from(event.dataTransfer?.types ?? []));
+export function carriesWorkbenchFiles(event: TransferEvent): boolean {
+  const types = event.dataTransfer?.types ?? [];
 
-  return workbenchDrag.length > 0 && types.has("text/plain") && !types.has("Files");
+  return workbenchDrag.length > 0 && types.includes("text/plain") && !types.includes("Files");
 }
 
-export function droppedWorkbenchFiles(event: ComposerFileDropEvent): readonly MentionFile[] {
+export function droppedWorkbenchFiles(event: TransferEvent): readonly MentionFile[] {
   const path = event.dataTransfer?.getData("text/plain");
 
   return carriesWorkbenchFiles(event) && workbenchDrag.some((file) => file.displayPath === path)
@@ -54,40 +43,32 @@ export function droppedWorkbenchFiles(event: ComposerFileDropEvent): readonly Me
     : [];
 }
 
-function dropHandlers(args: {
-  readonly onFiles: (files: readonly ComposerFile[]) => void;
-  readonly disabled?: boolean;
-}) {
-  const accept = (event: ComposerFileDropEvent): boolean =>
-    args.disabled !== true && carriesFiles(event);
-
-  return {
-    onDragEnter: (event: ComposerFileDropEvent) => {
-      event.preventDefault();
-    },
-    onDragOver: (event: ComposerFileDropEvent) => {
-      event.preventDefault();
-
-      if (event.dataTransfer !== null) {
-        event.dataTransfer.dropEffect = accept(event) ? "copy" : "none";
-      }
-    },
-    onDrop: (event: ComposerFileDropEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-
-      if (!accept(event)) return;
-      args.onFiles(event.dataTransfer === null ? [] : transferredFiles(event.dataTransfer));
-    },
-  };
-}
-
 export function bindComposerFileDrop(args: {
   readonly element: HTMLElement;
   readonly onFiles: (files: readonly ComposerFile[]) => void;
   readonly disabled?: boolean;
 }): () => void {
-  const { onDragEnter, onDragOver, onDrop } = dropHandlers(args);
+  const accepted = (event: DragEvent): DataTransfer | null =>
+    args.disabled !== true && carriesFiles(event) ? event.dataTransfer : null;
+
+  const onDragEnter = (event: DragEvent) => event.preventDefault();
+
+  const onDragOver = (event: DragEvent) => {
+    event.preventDefault();
+
+    if (event.dataTransfer !== null) {
+      event.dataTransfer.dropEffect = accepted(event) === null ? "none" : "copy";
+    }
+  };
+
+  const onDrop = (event: DragEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const transfer = accepted(event);
+
+    if (transfer !== null) args.onFiles(transferredFiles(transfer));
+  };
+
   args.element.addEventListener("dragenter", onDragEnter);
   args.element.addEventListener("dragover", onDragOver);
   args.element.addEventListener("drop", onDrop);

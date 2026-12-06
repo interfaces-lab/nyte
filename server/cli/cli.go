@@ -3,13 +3,16 @@
 package cli
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -133,6 +136,50 @@ func newRoot(e *env) *cobra.Command {
 	return root
 }
 
+func openChat(e *env, args []string) error {
+	app, looked := findChatApp()
+	if app == "" {
+		return &failure{
+			reason:   "chat_app_missing",
+			exit:     exitFailed,
+			headline: "Can't open the chat: the terminal app, nyte-tui, isn't installed",
+			rows:     []row{{"Looked in", looked}, {"And on", "PATH"}},
+			next:     []step{{label: "Use the server's API instead", argv: []string{"nyte", "api", "list"}}},
+		}
+	}
+
+	if e.home != "" {
+		args = append([]string{"--home", e.home}, args...)
+	}
+
+	return syscall.Exec(app, append([]string{"nyte-tui"}, args...), os.Environ())
+}
+
+func findChatApp() (string, string) {
+	executable, err := os.Executable()
+	if err == nil {
+		executable, err = filepath.EvalSymlinks(executable)
+	}
+
+	beside := ""
+
+	if err == nil {
+		beside = filepath.Dir(executable)
+
+		candidate := filepath.Join(beside, "nyte-tui")
+
+		if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+			return candidate, beside
+		}
+	}
+
+	if onPath, pathErr := exec.LookPath("nyte-tui"); pathErr == nil {
+		return onPath, beside
+	}
+
+	return "", beside
+}
+
 func group(use, short string, children ...*cobra.Command) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   use,
@@ -175,25 +222,27 @@ func usage(headline string, help ...string) *failure {
 	return &failure{reason: "usage", exit: exitUsage, headline: headline, next: []step{{label: "See the options", argv: help}}}
 }
 
-func serverNotRunning(dir string) *failure {
-	return &failure{
-		reason:   "server_not_running",
-		exit:     exitUsage,
-		headline: "Can't reach the Nyte server: it isn't running",
-		rows:     []row{{"Home", filepath.Dir(dir)}},
-		next:     []step{{label: "Start it", argv: []string{"nyte", "server", "start"}}},
-	}
-}
-
 func (e *env) report(failed *failure) {
 	if e.json {
-		next := make([]map[string]any, len(failed.next))
-
-		for i, s := range failed.next {
-			next[i] = map[string]any{"command": strings.Join(s.argv, " "), "argv": s.argv, "when": s.label}
+		type next struct {
+			Command string   `json:"command"`
+			Argv    []string `json:"argv"`
+			When    string   `json:"when"`
 		}
 
-		document, err := json.Marshal(map[string]any{"status": "error", "reason": failed.reason, "message": failed.headline, "next": next, "data": map[string]any{}})
+		steps := make([]next, len(failed.next))
+
+		for i, s := range failed.next {
+			steps[i] = next{Command: strings.Join(s.argv, " "), Argv: s.argv, When: s.label}
+		}
+
+		document, err := json.Marshal(struct {
+			Status  string   `json:"status"`
+			Reason  string   `json:"reason"`
+			Message string   `json:"message"`
+			Next    []next   `json:"next"`
+			Data    struct{} `json:"data"`
+		}{"error", failed.reason, failed.headline, steps, struct{}{}})
 		if err == nil {
 			_, _ = fmt.Fprintln(e.stderr, string(document))
 		}
@@ -248,6 +297,22 @@ func (e *env) note(text string) {
 	_, _ = fmt.Fprintln(e.stderr, "  "+text)
 }
 
+func (e *env) printJSON(value any) error {
+	options := []json.Options{}
+
+	if isTerminal(e.stdout) {
+		options = append(options, jsontext.WithIndent("  "))
+	}
+
+	if err := json.MarshalWrite(e.stdout, value, options...); err != nil {
+		return err
+	}
+
+	_, err := fmt.Fprintln(e.stdout)
+
+	return err
+}
+
 func (e *env) gutter(glyph, plain, color string) string {
 	if !e.rich() {
 		if plain == "" {
@@ -269,7 +334,7 @@ func (e *env) paint(text, code string) string {
 }
 
 func (e *env) rich() bool {
-	return term.IsTerminal(int(e.stderr.Fd())) && os.Getenv("TERM") != "dumb"
+	return isTerminal(e.stderr) && os.Getenv("TERM") != "dumb"
 }
 
 func (e *env) colored() bool {
@@ -313,3 +378,23 @@ Examples:
 See every command:
     nyte --help{{end}}
 `
+
+func printable(text string) string {
+	var out strings.Builder
+
+	for _, r := range text {
+		if r < 0x20 || r == 0x7f {
+			_, _ = fmt.Fprintf(&out, `\x%02x`, r)
+
+			continue
+		}
+
+		out.WriteRune(r)
+	}
+
+	return out.String()
+}
+
+func isTerminal(file *os.File) bool {
+	return term.IsTerminal(int(file.Fd()))
+}

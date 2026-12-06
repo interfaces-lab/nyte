@@ -23,7 +23,7 @@ import { useRecordedChanges, useVcsLog } from "../data/vcs.ts";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { menu, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { ChangeStats } from "../components/change-stats.tsx";
 import { ChangesCommitBar, readsWorkingTree } from "./changes-commit-bar.tsx";
@@ -31,7 +31,6 @@ import { useWorkbenchWorkspace } from "../workbench/workbench-workspace.tsx";
 import { changeRows, changeTotals } from "./changes-model.ts";
 import {
   commitScopeOptions,
-  turnHasChanges,
   visibleTurnOptions,
   workingTreeScopeOptions,
 } from "./change-scopes.ts";
@@ -43,7 +42,7 @@ import type {
   ChangesScopeOption,
   TurnChangeOption,
 } from "./change-scopes.ts";
-import type { ChangesLayout, ChangesViewOptions } from "./changes-view-options.ts";
+import type { ChangesViewOptions } from "./changes-view-options.ts";
 import { changesScopeValue } from "../workbench/model.ts";
 import type { WorkbenchChangesScope } from "../workbench/model.ts";
 import { nyte } from "../contract/nyte.ts";
@@ -102,12 +101,7 @@ const styles = create({
     minWidth: 0,
     maxWidth: "calc(100% - 120px)",
   },
-  scopeLabel: {
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  shrink: { minWidth: 0 },
   scopeCount: {
     color: role.contentSecondary,
     whiteSpace: "nowrap",
@@ -115,12 +109,9 @@ const styles = create({
   },
   scopeDetail: {
     maxWidth: 160,
-    overflow: "hidden",
     color: role.contentSecondary,
     fontSize: type.fontSm,
     lineHeight: type.leadingSm,
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   scopeChevron: { display: "inline-flex", flexShrink: 0, color: role.contentQuaternary },
   scopeMenu: {
@@ -133,12 +124,6 @@ const styles = create({
     minWidth: 0,
     paddingInline: space.s1_5,
     color: role.contentSecondary,
-  },
-  branchLabel: {
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   branchTag: {
     flexShrink: 0,
@@ -197,13 +182,13 @@ function ScopeRadioItem({ option }: { readonly option: ChangesScopeOption }): Re
       meta={
         <>
           {option.detail !== undefined && (
-            <span {...props(styles.scopeDetail)}>{option.detail}</span>
+            <span {...props(truncate, styles.scopeDetail)}>{option.detail}</span>
           )}
-          {option.read.kind === "files" && (
-            <ScopeMeta stats={undefined} fileCount={option.read.fileCount} />
-          )}
-          {option.read.kind === "ready" && (
-            <ScopeMeta stats={option.read.stats} fileCount={option.read.fileCount} />
+          {option.read.kind !== "pending" && (
+            <ScopeMeta
+              stats={option.read.kind === "ready" ? option.read.stats : undefined}
+              fileCount={option.read.fileCount}
+            />
           )}
         </>
       }
@@ -222,7 +207,7 @@ function TurnScopeItem({
   readonly workspace: WorkspaceId | undefined;
   readonly liveRun: RunId | undefined;
 }): ReactElement {
-  const changed = turnHasChanges(option);
+  const changed = option.files.length > 0;
 
   const recorded = useRecordedChanges({
     workspace,
@@ -286,13 +271,7 @@ function CommitScopeItems({
             page={page + 1}
           />
         ) : (
-          <MenuItem
-            icon="clock"
-            closeOnClick={false}
-            onClick={() => {
-              setShowNextPage(true);
-            }}
-          >
+          <MenuItem icon="clock" closeOnClick={false} onClick={() => setShowNextPage(true)}>
             Load Older Commits
           </MenuItem>
         ))}
@@ -346,7 +325,7 @@ function BranchReadoutChip({
         name={folder !== undefined ? "folder" : branch.kind === "detached" ? "git" : "git-branch"}
         size="xs"
       />
-      <span {...props(styles.branchLabel)}>
+      <span {...props(truncate, styles.shrink)}>
         {folder === undefined ? branch.label : `${folder} · ${branch.label}`}
       </span>
       {branch.kind === "detached" && <span {...props(text.xs, styles.branchTag)}>detached</span>}
@@ -420,7 +399,7 @@ export function ChangesToolbar({
   const scopeKey = changesScopeValue(scope);
   const selectedTurnId = scope.kind === "turn" ? scope.turnId : undefined;
   const visibleTurns = visibleTurnOptions(turnOptions, showAllTurns, selectedTurnId);
-  const hasEmptyTurns = turnOptions.some((option) => !turnHasChanges(option));
+  const hasEmptyTurns = turnOptions.some((option) => option.files.length === 0);
 
   const commitReads: ReadonlyMap<string, ChangeScopeRead> =
     scope.kind === "commit" && scopeStats !== undefined
@@ -458,7 +437,7 @@ export function ChangesToolbar({
                 data-change-stats-control=""
                 xstyle={styles.scopeTriggerLayout}
               >
-                <span {...props(styles.scopeLabel)}>{scopeLabel}</span>
+                <span {...props(truncate, styles.shrink)}>{scopeLabel}</span>
                 <ScopeMeta key={scopeKey} stats={scopeStats} fileCount={scopeFileCount} />
                 <span {...props(styles.scopeChevron)}>
                   <Icon name="chevron-down" size="2xs" />
@@ -549,10 +528,9 @@ export function ChangesToolbar({
               <MenuSubContent>
                 <MenuRadioGroup
                   value={viewOptions.layout}
-                  onValueChange={(value) => {
-                    const layout: ChangesLayout = value === "split" ? "split" : "unified";
-                    onViewOptionsChange({ layout });
-                  }}
+                  onValueChange={(value) =>
+                    onViewOptionsChange({ layout: value === "split" ? "split" : "unified" })
+                  }
                 >
                   <MenuRadioItem value="unified" icon="list">
                     Unified
@@ -566,17 +544,13 @@ export function ChangesToolbar({
             <MenuCheckboxItem
               checked={viewOptions.ignoreWhitespace}
               meta={changesShortcutLabel("ignore-whitespace", mac)}
-              onCheckedChange={(checked) => {
-                onViewOptionsChange({ ignoreWhitespace: checked });
-              }}
+              onCheckedChange={(checked) => onViewOptionsChange({ ignoreWhitespace: checked })}
             >
               Ignore Whitespace
             </MenuCheckboxItem>
             <MenuCheckboxItem
               checked={viewOptions.wordWrap}
-              onCheckedChange={(checked) => {
-                onViewOptionsChange({ wordWrap: checked });
-              }}
+              onCheckedChange={(checked) => onViewOptionsChange({ wordWrap: checked })}
             >
               Word Wrap
             </MenuCheckboxItem>

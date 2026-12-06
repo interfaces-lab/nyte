@@ -40,8 +40,7 @@ export function createEffects(
         const bytes = memory.copy(data, length);
 
         if (capturing) captured.push(bytes);
-
-        if (!capturing) queue.push(() => effects.reply(bytes));
+        else queue.push(() => effects.reply(bytes));
       },
       titleChanged: (terminal) => {
         check(native.ghostty_terminal_get(terminal, TerminalData.TITLE, title), "title query");
@@ -72,16 +71,11 @@ export function createEffects(
       },
       renderHold: (_terminal, _userdata, held) => hold(held !== 0),
       randomSecure: (_userdata, buffer, length) => {
-        Array.from(
-          { length: Math.ceil(length / randomChunk) },
-          (_, index) => index * randomChunk,
-        ).forEach((start) => {
-          const bytes = globalThis.crypto.getRandomValues(
-            new Uint8Array(Math.min(randomChunk, length - start)),
-          );
+        for (let start = 0; start < length; start += randomChunk) {
+          const bytes = new Uint8Array(Math.min(randomChunk, length - start));
 
-          memory.bytes().set(bytes, buffer + start);
-        });
+          memory.bytes().set(globalThis.crypto.getRandomValues(bytes), buffer + start);
+        }
 
         return 1;
       },

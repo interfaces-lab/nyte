@@ -59,12 +59,7 @@
     "./theme/vscode-theme.ts": "./src/theme/vscode-theme.ts",
     "./workbench/workbench.stylex.ts": "./src/workbench/workbench.stylex.ts",
     "./vite": "./vite.ts",
-    "./dist/*": "./dist/*",
-    "./e2e/errors": "./e2e/utils/errors.ts",
-    "./e2e/window-buttons": "./e2e/utils/window-buttons.ts",
-    "./e2e/scenario-d": "./e2e/web/scenario-d.ts",
-    "./e2e/scenario-u-fixture": "./e2e/web/scenario-u-fixture.ts",
-    "./e2e/scenario-u-trace": "./e2e/web/scenario-u-trace.ts"
+    "./dist/*": "./dist/*"
   },
   "scripts": {
     "bench": "node bench/run.ts",
@@ -82,8 +77,6 @@
     "@dnd-kit/core": "^6.3.1",
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
-    "@nyte-ai/plugin": "workspace:*",
-    "@nyte-ai/schema": "workspace:*",
     "@nyte-ai/sdk": "workspace:*",
     "@nyte-ai/ui": "workspace:*",
     "@stylexjs/stylex": "^0.19.2",
@@ -105,16 +98,14 @@
     "streamdown": "^2.7.1",
     "sucrase": "^3.35.1",
     "toqr": "0.1.1",
-    "torph": "^0.1.4",
+    "torph": "^0.2.0",
     "typebox": "^1.4.7",
     "use-sync-external-store": "^1.7.0",
     "web-tree-sitter": "0.25.10"
   },
   "devDependencies": {
     "@nyte-ai/ai": "workspace:*",
-    "@nyte-ai/bench": "workspace:*",
     "@nyte-ai/canvas": "workspace:*",
-    "@nyte-ai/host": "workspace:*",
     "@playwright/test": "^1.65.1",
     "@types/mdast": "^4.0.4",
     "@types/node": "^26.6.6",

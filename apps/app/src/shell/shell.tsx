@@ -12,7 +12,7 @@ import { arriveInWindow, openFileInEditor, runAction } from "../commands/window-
 import { appActions } from "../data/app-actions.ts";
 import { shellActions, useOverlays, useStagePage } from "../tabs/shell-state.ts";
 import { Sidebar, SidebarColumn } from "../sidebar/sidebar.tsx";
-import { useSidebar } from "../sidebar/use-sidebar.ts";
+import { useSidebarOpen } from "../sidebar/window-sidebar.ts";
 import { sidebarPush, useSidebarSwipe } from "../sidebar/swipe.ts";
 import { AccountFooter } from "../chat-list/account-footer.tsx";
 import { ChatList } from "../chat-list/chat-list.tsx";
@@ -174,13 +174,21 @@ function ShellChrome({ appIcon }: { appIcon: string }): ReactElement {
   const root = useRef<HTMLDivElement | null>(null);
   const chatSidebar = appShape().navigator === "chats";
   const pushing = useSidebarSwipe(root);
-  const sidebarCollapsed = useSidebar().state === "collapsed";
+  const sidebarCollapsed = !useSidebarOpen();
   const mac = nyte.platform === "darwin";
   const strip = windowTabs.strip;
   useWindowTabsSync();
 
   const settingsShown = (): boolean =>
     shellRouter.state.matches.some((match) => match.routeId === settingsRoute.id);
+
+  const resolveAction = (event: KeyboardEvent, settingsOpen = settingsShown()) =>
+    resolveClientAction(
+      event,
+      mac,
+      settingsOpen ? "settings" : (page?.kind ?? "workspace"),
+      clientCapabilities(nyte.host),
+    );
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent): void => {
     const settingsOpen = settingsShown();
@@ -201,32 +209,15 @@ function ShellChrome({ appIcon }: { appIcon: string }): ReactElement {
       return;
     }
 
-    const action = resolveClientAction(
-      event,
-      mac,
-      settingsOpen ? "settings" : (page?.kind ?? "workspace"),
-      clientCapabilities(nyte.host),
-    );
+    const action = resolveAction(event, settingsOpen);
 
     if (action?.action !== undefined && runAction(shellRouter, action.action, action.input ?? {})) {
       event.preventDefault();
     }
   });
 
-  useMountEffect(() => {
-    const listener = (event: KeyboardEvent): void => onKeyDown(event);
-    window.addEventListener("keydown", listener);
-
-    return () => window.removeEventListener("keydown", listener);
-  });
-
   const onEarlyKey = useEffectEvent((event: KeyboardEvent): void => {
-    const action = resolveClientAction(
-      event,
-      mac,
-      settingsShown() ? "settings" : (page?.kind ?? "workspace"),
-      clientCapabilities(nyte.host),
-    );
+    const action = resolveAction(event);
 
     if (
       action?.early !== true ||
@@ -240,10 +231,15 @@ function ShellChrome({ appIcon }: { appIcon: string }): ReactElement {
   });
 
   useMountEffect(() => {
-    const listener = (event: KeyboardEvent): void => onEarlyKey(event);
-    window.addEventListener("keydown", listener, true);
+    const early = (event: KeyboardEvent): void => onEarlyKey(event);
+    const late = (event: KeyboardEvent): void => onKeyDown(event);
+    window.addEventListener("keydown", early, true);
+    window.addEventListener("keydown", late);
 
-    return () => window.removeEventListener("keydown", listener, true);
+    return () => {
+      window.removeEventListener("keydown", early, true);
+      window.removeEventListener("keydown", late);
+    };
   });
 
   useMountEffect(() => {

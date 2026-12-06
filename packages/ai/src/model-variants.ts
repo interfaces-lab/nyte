@@ -1,6 +1,5 @@
-import { MODEL_MODES } from "@nyte-ai/schema/model";
-import type { ModelMode } from "@nyte-ai/schema/model";
-import { getFastModeCostMultiplier } from "./model-pricing.ts";
+import { MODEL_MODES } from "./model.ts";
+import type { ModelMode } from "./model.ts";
 import type { Api, Model } from "./types.ts";
 
 const MODE_NAMES: Readonly<Record<ModelMode, string>> = { fast: "Fast", daybreak: "Daybreak" };
@@ -10,29 +9,25 @@ export function variantModelId(base: string, modes: readonly ModelMode[]): strin
   return [base, ...modes].join("-");
 }
 
-/** The switches a base model offers, in `MODEL_MODES` order; fast only where its price is known. */
-export function supportedModes(model: Model<Api>): readonly ModelMode[] {
+/** The switches a base model offers, in `MODEL_MODES` order. */
+export function supportedModes(model: Model): readonly ModelMode[] {
   if (model.variant !== undefined) return [];
 
-  return MODEL_MODES.filter(
-    (mode) =>
-      model.modes?.includes(mode) === true &&
-      (mode !== "fast" || getFastModeCostMultiplier(model) !== undefined),
-  );
+  return MODEL_MODES.filter((mode) => model.modes?.includes(mode) === true);
 }
 
 /**
  * The catalog with a sibling after each model for every combination of its switches.
  * A real model that already has a variant's id keeps its place instead.
  */
-export function withModeVariants(models: readonly Model<Api>[]): readonly Model<Api>[] {
+export function withModeVariants(models: readonly Model[]): readonly Model[] {
   const ids = new Set(models.map((model) => model.id));
 
   return models.flatMap((model) => [
     model,
     ...modeCombinations(supportedModes(model))
       .filter((modes) => !ids.has(variantModelId(model.id, modes)))
-      .map((modes): Model<Api> => ({
+      .map((modes): Model => ({
         ...model,
         id: variantModelId(model.id, modes),
         name: [model.name, ...modes.map((mode) => MODE_NAMES[mode])].join(" "),
@@ -48,15 +43,15 @@ function modeCombinations(modes: readonly ModelMode[]): readonly (readonly Model
 }
 
 /** The model a variant stands for; a base model is its own. */
-export function baseModel<M extends Model<Api>>(model: M): M {
+export function baseModel<M extends Model>(model: M): M {
   return model.variant === undefined
     ? model
     : { ...model, id: model.variant.base, variant: undefined };
 }
 
 /** What the provider calls this model: the identity its answers, checkpoints and history carry. */
-export function providerIdentity(model: Pick<Model<Api>, "provider" | "api" | "id" | "variant">): {
-  readonly provider: Model<Api>["provider"];
+export function providerIdentity(model: Pick<Model, "provider" | "api" | "id" | "variant">): {
+  readonly provider: Model["provider"];
   readonly api: Api;
   readonly model: string;
 } {
@@ -64,7 +59,7 @@ export function providerIdentity(model: Pick<Model<Api>, "provider" | "api" | "i
 }
 
 export function providerRequest<
-  M extends Model<Api>,
+  M extends Model,
   O extends { fast?: boolean; daybreak?: boolean } | undefined,
 >(model: M, options: O): { readonly model: M; readonly options: O } {
   if (model.variant === undefined) return { model, options };

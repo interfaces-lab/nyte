@@ -58,14 +58,12 @@ void app.whenReady().then(async () => {
       );
     }
 
-    const result = await ipcResult(() => {
+    return ipcResult(() => {
       const decoded = decodeCallRequest(request);
       assert.equal(decoded.path, "host.pickWorkspace");
 
       return { kind: "cancelled" } satisfies CallOutput<"host.pickWorkspace">;
     });
-
-    return result.ok ? { ...result, path: request.path } : result;
   });
 
   try {

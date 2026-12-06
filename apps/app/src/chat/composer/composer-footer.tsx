@@ -12,8 +12,10 @@ const styles = create({
   footer: {
     display: "flex",
     alignItems: "center",
-    gap: space.s2,
+    gap: space.s1,
     minWidth: 0,
+    boxSizing: "content-box",
+    height: control.heightXs,
     paddingBlock: space.s0_5,
     paddingInline: space.s1,
     borderBlockWidth: space.px,
@@ -22,13 +24,6 @@ const styles = create({
     color: role.contentSecondary,
     fontSize: type.fontSm,
     lineHeight: type.leadingBase,
-  },
-  segments: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.s1,
-    minWidth: 0,
-    height: control.heightXs,
   },
 });
 
@@ -44,16 +39,14 @@ export function ComposerFooter({
 
   return (
     <div data-composer-footer {...props(styles.footer)}>
-      <div {...props(styles.segments)}>
-        {location?.kind === "folder" && (
-          <BranchSegment
-            workspace={location.workspace}
-            switchable={location.worktree === null}
-            size="xs"
-          />
-        )}
-        {nyte.clientSurface === "desktop" && <EnvironmentMenu active={active} size="xs" />}
-      </div>
+      {location?.kind === "folder" && (
+        <BranchSegment
+          workspace={location.workspace}
+          switchable={location.worktree === null}
+          size="xs"
+        />
+      )}
+      {nyte.clientSurface === "desktop" && <EnvironmentMenu active={active} size="xs" />}
     </div>
   );
 }

@@ -19,7 +19,6 @@ export function StatusMarker({
       {...props(
         variant === "retrying" ? markerStyles.retrying : markerStyles.default,
         variant === "destructive" && intent.danger,
-        variant === "destructive" && markerStyles.destructive,
       )}
     >
       {variant === "retrying" ? (

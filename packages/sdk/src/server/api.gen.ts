@@ -1,0 +1,1185 @@
+// Generated from server/schema.json. Run `pnpm --dir packages/sdk generate`.
+
+export type ApiCursor = string;
+export type ApiJSONObject = { [k: string]: unknown };
+export interface BrokerTool {
+  name: string;
+  description: string;
+  input: ApiJSONObject;
+}
+export interface ChatsAnswer {
+  option?: string;
+  text?: string;
+}
+export interface ChatsChange {
+  cursor: StoreSequence;
+  snapshot?: boolean;
+  chat?: StoreChat;
+  entries?: ChatsEntry[];
+  runs?: StoreRun[];
+  inbox?: StoreItem[];
+  questions?: StoreQuestion[];
+  live?: ChatsLive;
+}
+export interface ChatsEdit {
+  path: string;
+  status: ChatsEditStatus;
+  added: number;
+  removed: number;
+  old?: string;
+  new?: string;
+}
+export type ChatsEditStatus = "added" | "modified" | "deleted";
+export interface ChatsEntry {
+  id: IdEntry;
+  number: number;
+  parent?: IdEntry;
+  run: IdRun;
+  created_at: string;
+  message: ChatsMessage;
+  after?: string;
+}
+export interface ChatsListChange {
+  cursor: StoreSequence;
+  snapshot?: boolean;
+  chats: ChatsSummary[];
+}
+export interface ChatsLive {
+  run: IdRun;
+  items: ChatsLiveItem[];
+}
+export interface ChatsLiveItem {
+  id: string;
+  kind: ChatsLiveKind;
+  offset: number;
+  text: string;
+}
+export type ChatsLiveKind = "text" | "thinking" | "tool";
+export interface ChatsMessage {
+  role: ChatsRole;
+  parts: ChatsPart[];
+  call?: string;
+  name?: string;
+  outcome?: ChatsOutcome;
+  edits?: ChatsEdit[];
+  from?: IdChat;
+}
+export type ChatsOutcome = "ok" | "error" | "unknown" | "stopped";
+export interface ChatsPart {
+  type: ChatsPartType;
+  text?: string;
+  id?: string;
+  name?: string;
+  input?: ApiJSONObject;
+  signature?: string;
+}
+export type ChatsPartType = "text" | "thinking" | "tool_call";
+export type ChatsRole = "user" | "assistant" | "tool" | "compaction";
+export interface ChatsSummary {
+  chat: StoreChat;
+  run?: StoreRun;
+  waiting: number;
+  asking: number;
+}
+export interface ChatsWrite {
+  path: string;
+  old_text?: string;
+  new_text?: string;
+}
+export type IdChat = string;
+export type IdEntry = string;
+export type IdPush = string;
+export type IdQuestion = string;
+export type IdRun = string;
+export type IdTerminal = string;
+export type LanguageState = "starting" | "ready" | "failed" | "missing";
+export interface LanguageStatus {
+  name: string;
+  root: string;
+  state: LanguageState;
+  message?: string;
+}
+export interface ModelsAccount {
+  id: string;
+  label: string;
+  method: string;
+  active?: boolean;
+}
+export type ModelsAction = "models.refresh" | "accounts.select" | "accounts.rename" | "accounts.remove" | "accounts.login" | "accounts.answer" | "accounts.cancel";
+export interface ModelsLimits {
+  plan?: string;
+  windows: ModelsWindow[];
+  observed_at: number;
+}
+export interface ModelsModel {
+  id: string;
+  name: string;
+  context_window: number;
+  max_tokens: number;
+  images?: boolean;
+  thinking?: StoreThinking[];
+  status?: string;
+}
+export interface ModelsProvider {
+  id: string;
+  name: string;
+  agent?: boolean;
+  configured: boolean;
+  sign_in: ModelsSignIn[];
+  accounts: ModelsAccount[];
+  limits?: ModelsLimits;
+  models: ModelsModel[];
+}
+export interface ModelsRequest {
+  id: string;
+  action: ModelsAction;
+  provider?: string;
+  account?: string;
+  label?: string;
+  method?: string;
+  browser?: string;
+  login?: string;
+  value?: string;
+}
+export interface ModelsSignIn {
+  method: string;
+  name: string;
+  subscription?: boolean;
+}
+export interface ModelsStep {
+  type: ModelsStepType;
+  message?: string;
+  url?: string;
+  code?: string;
+  placeholder?: string;
+  secret?: boolean;
+  options?: StoreOption[];
+}
+export type ModelsStepType = "open" | "paste" | "choose" | "waiting" | "done" | "failed";
+export interface ModelsView {
+  connected: boolean;
+  providers: ModelsProvider[];
+  default: StoreDefault;
+  listings: StoreListing[];
+}
+export interface ModelsWindow {
+  id: string;
+  label: string;
+  used_percent: number;
+  resets_at?: number;
+  window_minutes?: number;
+}
+export interface StoreChangedFile {
+  path: string;
+  added: number;
+  removed: number;
+}
+export interface StoreChanges {
+  files: StoreChangedFile[];
+  before?: string;
+  after?: string;
+}
+export interface StoreChat {
+  id: IdChat;
+  title: string;
+  folder?: string;
+  model?: StoreModel;
+  thinking?: StoreThinking;
+  head?: IdEntry;
+  held: boolean;
+  parent?: StoreParent;
+  created_at: string;
+  updated_at: string;
+}
+export interface StoreDefault {
+  model?: StoreModel;
+  thinking?: StoreThinking;
+}
+export type StoreDelivery = "steer" | "queue";
+export interface StoreItem {
+  id: IdEntry;
+  delivery: StoreDelivery;
+  text: string;
+  from?: IdChat;
+}
+export interface StoreListing {
+  model: StoreModel;
+  hidden?: boolean;
+  starred?: boolean;
+}
+export interface StoreModel {
+  provider: string;
+  id: string;
+}
+export interface StoreOption {
+  id: string;
+  label: string;
+}
+export interface StoreParent {
+  chat: IdChat;
+  run: IdRun;
+  call: string;
+  background?: boolean;
+}
+export interface StoreQuestion {
+  id: IdQuestion;
+  run: IdRun;
+  call?: string;
+  text: string;
+  options?: StoreOption[];
+}
+export interface StoreRun {
+  id: IdRun;
+  chat: IdChat;
+  input: IdEntry;
+  status: StoreRunStatus;
+  error?: string;
+  created_at: string;
+  ended_at?: string;
+  before?: string;
+  after?: string;
+  changes?: StoreChanges;
+}
+export type StoreRunStatus = "queued" | "running" | "stopping" | "completed" | "failed" | "stopped";
+export type StoreSequence = string;
+export type StoreThinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export type TailscaleHTTPS = "pending" | "available" | "unavailable";
+export type TailscaleState = "disabled" | "starting" | "needs_login" | "running" | "stopped";
+export interface TailscaleStatus {
+  enabled: boolean;
+  state: TailscaleState;
+  hostname: string;
+  dns_name?: string;
+  address?: string;
+  login_name?: string;
+  auth_url?: string;
+  https: TailscaleHTTPS;
+  error?: string;
+}
+export interface TerminalsExit {
+  code: number;
+}
+export interface TerminalsListed {
+  cursor: ApiCursor;
+  snapshot?: boolean;
+  terminals: TerminalsTerminal[];
+  removed: IdTerminal[];
+}
+export interface TerminalsOutput {
+  offset: number;
+  data: string;
+  reset?: boolean;
+}
+export interface TerminalsTerminal {
+  id: IdTerminal;
+  folder: string;
+  command?: string;
+  columns: number;
+  rows: number;
+  pid: number;
+  busy: boolean;
+  started_at: number;
+  exit?: TerminalsExit;
+}
+export interface WorkspaceBranch {
+  name: string;
+  commit: string;
+  upstream?: string;
+}
+export interface WorkspaceChange {
+  cursor: ApiCursor;
+  snapshot?: boolean;
+  repository?: WorkspaceRepository;
+  files: WorkspaceFile[];
+  removed: string[];
+}
+export interface WorkspaceChanged {
+  path: string;
+  from?: string;
+  status: string;
+  untracked?: boolean;
+  id: string;
+  binary?: boolean;
+  added: number;
+  removed: number;
+  patch?: string;
+  limit?: number;
+}
+export interface WorkspaceCommit {
+  id: string;
+  parents: string[];
+  author: string;
+  email: string;
+  time: number;
+  subject: string;
+}
+export interface WorkspaceContent {
+  absent?: boolean;
+  text?: string;
+  base64?: string;
+  binary?: boolean;
+  size: number;
+  version?: string;
+  limit?: number;
+}
+export interface WorkspaceEdit {
+  range?: WorkspaceSpan;
+  text: string;
+}
+export interface WorkspaceFile {
+  path: string;
+  status: string;
+  index?: string;
+  worktree?: string;
+  conflict?: string;
+  from?: string;
+}
+export interface WorkspaceFound {
+  path: string;
+  matches: WorkspaceMatch[];
+}
+export interface WorkspaceListed {
+  cursor: ApiCursor;
+  snapshot?: boolean;
+  root: string;
+  files: string[];
+  ignored: string[];
+  removed: string[];
+  truncated?: boolean;
+}
+export interface WorkspaceMatch {
+  line: number;
+  column: number;
+  length: number;
+  text: string;
+}
+export type WorkspaceOutcome = "pushed" | "up_to_date" | "rejected" | "failed" | "unknown";
+export interface WorkspacePosition {
+  line: number;
+  character: number;
+}
+export interface WorkspacePush {
+  id: IdPush;
+  root: string;
+  branch: string;
+  remote: string;
+  ref: string;
+  old?: string;
+  new: string;
+  outcome?: WorkspaceOutcome;
+  detail?: string;
+}
+export interface WorkspaceRange {
+  start: number;
+  count: number;
+  commit?: string;
+}
+export interface WorkspaceRepository {
+  root: string;
+  head?: string;
+  branch?: string;
+  upstream?: WorkspaceUpstream;
+  operation?: string;
+}
+export interface WorkspaceRevision {
+  version: number;
+  snapshot?: boolean;
+  text?: string;
+  changes?: WorkspaceEdit[];
+  origin?: string;
+  disk: string;
+  dirty?: boolean;
+  conflict?: boolean;
+}
+export interface WorkspaceSide {
+  text?: string;
+  binary?: boolean;
+  truncated?: boolean;
+}
+export interface WorkspaceSpan {
+  start: WorkspacePosition;
+  end: WorkspacePosition;
+}
+export interface WorkspaceUpstream {
+  name: string;
+  ahead: number;
+  behind: number;
+}
+
+export interface Methods {
+  "accounts.answer": {
+    params: {
+      id: string;
+      value: string;
+    };
+    result: {};
+  };
+  "accounts.cancel": {
+    params: {
+      id: string;
+    };
+    result: {};
+  };
+  "accounts.login": {
+    params: {
+      id: string;
+      provider: string;
+      method: string;
+      label?: string;
+      browser?: string;
+    };
+    events: ModelsStep;
+    result: {};
+  };
+  "accounts.remove": {
+    params: {
+      provider: string;
+      account: string;
+    };
+    result: {};
+  };
+  "accounts.rename": {
+    params: {
+      provider: string;
+      account: string;
+      label: string;
+    };
+    result: {};
+  };
+  "accounts.select": {
+    params: {
+      provider: string;
+      account: string;
+    };
+    result: {};
+  };
+  "blobs.read": {
+    params: {
+      name: string;
+    };
+    result: {
+      value?: string;
+      version?: string;
+    };
+  };
+  "blobs.write": {
+    params: {
+      name: string;
+      value?: string;
+      expect?: string;
+    };
+    result: {
+      version?: string;
+    };
+  };
+  "chats.create": {
+    params: {
+      id: IdChat;
+      title?: string;
+      folder?: string;
+      model?: StoreModel;
+      thinking?: StoreThinking;
+    };
+    result: {
+      cursor: StoreSequence;
+    };
+  };
+  "chats.edit": {
+    params: {
+      chat: IdChat;
+      id: IdEntry;
+      entry: IdEntry;
+      text: string;
+    };
+    result: {
+      cursor: StoreSequence;
+    };
+  };
+  "chats.list": {
+    params: {};
+    result: ChatsListChange;
+  };
+  "chats.move": {
+    params: {
+      chat: IdChat;
+      entry: IdEntry;
+    };
+    result: {
+      cursor: StoreSequence;
+    };
+  };
+  "chats.read": {
+    params: {
+      chat: IdChat;
+      after?: StoreSequence;
+    };
+    result: ChatsChange;
+  };
+  "chats.send": {
+    params: {
+      chat: IdChat;
+      id: IdEntry;
+      text: string;
+      delivery?: StoreDelivery;
+    };
+    result: {
+      cursor: StoreSequence;
+    };
+  };
+  "chats.update": {
+    params: {
+      chat: IdChat;
+      title?: string;
+      model?: StoreModel;
+      thinking?: StoreThinking;
+    };
+    result: {
+      cursor: StoreSequence;
+    };
+  };
+  "chats.watch": {
+    params: {
+      chat: IdChat;
+      after?: StoreSequence;
+    };
+    events: ChatsChange;
+    result: {};
+  };
+  "chats.watch_list": {
+    params: {
+      after?: StoreSequence;
+    };
+    events: ChatsListChange;
+    result: {};
+  };
+  "documents.change": {
+    params: {
+      folder: string;
+      path: string;
+      version: number;
+      changes: WorkspaceEdit[];
+      origin?: string;
+    };
+    result: {
+      version: number;
+    };
+  };
+  "documents.open": {
+    params: {
+      folder: string;
+      path: string;
+    };
+    events: WorkspaceRevision;
+    result: {};
+  };
+  "documents.read": {
+    params: {
+      folder: string;
+      path: string;
+    };
+    result: WorkspaceRevision;
+  };
+  "documents.reload": {
+    params: {
+      folder: string;
+      path: string;
+      merge?: boolean;
+    };
+    result: {
+      version: number;
+    };
+  };
+  "documents.save": {
+    params: {
+      folder: string;
+      path: string;
+      overwrite?: boolean;
+    };
+    result: {
+      cursor: ApiCursor;
+      version: string;
+    };
+  };
+  "engine.hello": {
+    params: {
+      version: string;
+    };
+    result: {};
+  };
+  "engine.publish": {
+    params: {
+      providers: ModelsProvider[];
+    };
+    result: {};
+  };
+  "engine.reply": {
+    params: {
+      id: string;
+      error?: string;
+    };
+    result: {};
+  };
+  "engine.serve": {
+    params: {};
+    events: ModelsRequest;
+    result: {};
+  };
+  "engine.step": {
+    params: {
+      id: string;
+      step: ModelsStep;
+    };
+    result: {};
+  };
+  "files.follow": {
+    params: {
+      folder: string;
+      path: string;
+      base64?: boolean;
+      version?: string;
+    };
+    events: WorkspaceContent;
+    result: {};
+  };
+  "files.list": {
+    params: {
+      folder: string;
+    };
+    result: WorkspaceListed;
+  };
+  "files.mkdir": {
+    params: {
+      folder: string;
+      path: string;
+    };
+    result: {
+      cursor: ApiCursor;
+    };
+  };
+  "files.move": {
+    params: {
+      folder: string;
+      from: string;
+      to: string;
+    };
+    result: {
+      cursor: ApiCursor;
+    };
+  };
+  "files.read": {
+    params: {
+      folder: string;
+      path: string;
+      base64?: boolean;
+    };
+    result: WorkspaceContent;
+  };
+  "files.remove": {
+    params: {
+      folder: string;
+      paths: string[];
+    };
+    result: {
+      cursor: ApiCursor;
+      before?: string;
+    };
+  };
+  "files.search": {
+    params: {
+      folder: string;
+      query: string;
+      regex?: boolean;
+      case_sensitive?: boolean;
+      whole_word?: boolean;
+      include?: string[];
+      exclude?: string[];
+      limit?: number;
+    };
+    events: WorkspaceFound;
+    result: {
+      truncated?: boolean;
+    };
+  };
+  "files.watch": {
+    params: {
+      folder: string;
+      after?: ApiCursor;
+    };
+    events: WorkspaceListed;
+    result: {};
+  };
+  "files.write": {
+    params: {
+      folder: string;
+      path: string;
+      text?: string;
+      base64?: string;
+      expect?: string;
+    };
+    result: {
+      cursor: ApiCursor;
+      version: string;
+    };
+  };
+  "git.blame": {
+    params: {
+      folder: string;
+      path: string;
+    };
+    result: {
+      ranges: WorkspaceRange[];
+      commits: WorkspaceCommit[];
+    };
+  };
+  "git.branch": {
+    params: {
+      folder: string;
+      name: string;
+    };
+    result: {
+      cursor: ApiCursor;
+    };
+  };
+  "git.changes": {
+    params: {
+      folder: string;
+      old: string;
+      new: string;
+      ignore_whitespace?: boolean;
+    };
+    result: {
+      files: WorkspaceChanged[];
+    };
+  };
+  "git.checkout": {
+    params: {
+      folder: string;
+      branch: string;
+    };
+    result: {
+      cursor: ApiCursor;
+    };
+  };
+  "git.commit": {
+    params: {
+      folder: string;
+      message: string;
+    };
+    result: {
+      cursor: ApiCursor;
+    };
+  };
+  "git.discard": {
+    params: {
+      folder: string;
+      paths: string[];
+    };
+    result: {
+      cursor: ApiCursor;
+      before: string;
+    };
+  };
+  "git.file": {
+    params: {
+      folder: string;
+      old: string;
+      new: string;
+      path: string;
+    };
+    result: {
+      old?: WorkspaceSide;
+      new?: WorkspaceSide;
+    };
+  };
+  "git.log": {
+    params: {
+      folder: string;
+      rev?: string;
+      skip?: number;
+      limit?: number;
+    };
+    result: {
+      commits: WorkspaceCommit[];
+      more: boolean;
+    };
+  };
+  "git.patches": {
+    params: {
+      folder: string;
+      old: string;
+      new: string;
+      paths: string[];
+      ignore_whitespace?: boolean;
+    };
+    result: {
+      patches: WorkspaceChanged[];
+    };
+  };
+  "git.push": {
+    params: {
+      folder: string;
+      id: IdPush;
+    };
+    result: WorkspacePush;
+  };
+  "git.refs": {
+    params: {
+      folder: string;
+    };
+    result: {
+      head?: string;
+      branch?: string;
+      branches: WorkspaceBranch[];
+      remotes: string[];
+    };
+  };
+  "git.restore": {
+    params: {
+      folder: string;
+      to: string;
+      from?: string;
+    };
+    result: {
+      cursor: ApiCursor;
+      before: string;
+      restored: string[];
+      kept: string[];
+    };
+  };
+  "git.stage": {
+    params: {
+      folder: string;
+      paths: string[];
+    };
+    result: {
+      cursor: ApiCursor;
+    };
+  };
+  "git.status": {
+    params: {
+      folder: string;
+    };
+    result: WorkspaceChange;
+  };
+  "git.unstage": {
+    params: {
+      folder: string;
+      paths: string[];
+    };
+    result: {
+      cursor: ApiCursor;
+    };
+  };
+  "git.watch": {
+    params: {
+      folder: string;
+      after?: ApiCursor;
+    };
+    events: WorkspaceChange;
+    result: {};
+  };
+  "inbox.deliver": {
+    params: {
+      chat: IdChat;
+    };
+    result: {
+      cursor: StoreSequence;
+    };
+  };
+  "inbox.remove": {
+    params: {
+      chat: IdChat;
+      item: IdEntry;
+    };
+    result: {
+      cursor: StoreSequence;
+    };
+  };
+  "language.diagnostics": {
+    params: {
+      folder: string;
+      path: string;
+    };
+    events: {
+      diagnostics: ApiJSONObject[];
+    };
+    result: {};
+  };
+  "language.request": {
+    params: {
+      folder: string;
+      path: string;
+      method: string;
+      params: ApiJSONObject;
+    };
+    result: {
+      result: unknown;
+    };
+  };
+  "language.status": {
+    params: {
+      folder: string;
+      path: string;
+    };
+    result: {
+      servers: LanguageStatus[];
+    };
+  };
+  "models.list": {
+    params: {};
+    result: ModelsView;
+  };
+  "models.refresh": {
+    params: {};
+    result: {};
+  };
+  "models.set_default": {
+    params: {
+      model?: StoreModel;
+      thinking?: StoreThinking;
+    };
+    result: {
+      model?: StoreModel;
+      thinking?: StoreThinking;
+    };
+  };
+  "models.set_listing": {
+    params: {
+      model: StoreModel;
+      hidden?: boolean;
+      starred?: boolean;
+    };
+    result: {};
+  };
+  "models.watch": {
+    params: {};
+    events: ModelsView;
+    result: {};
+  };
+  "questions.answer": {
+    params: {
+      chat: IdChat;
+      question: IdQuestion;
+      option?: string;
+      text?: string;
+    };
+    result: {
+      cursor: StoreSequence;
+    };
+  };
+  "runs.append": {
+    params: {
+      run: IdRun;
+      id: IdEntry;
+      parts: ChatsPart[];
+    };
+    result: {
+      entry: ChatsEntry;
+    };
+  };
+  "runs.ask": {
+    params: {
+      run: IdRun;
+      id: IdQuestion;
+      call?: string;
+      text: string;
+      options?: StoreOption[];
+    };
+    result: ChatsAnswer;
+  };
+  "runs.claim": {
+    params: {
+      wait?: boolean;
+    };
+    events: {
+      run: StoreRun;
+      chat: StoreChat;
+      history: ChatsEntry[];
+      model?: StoreModel;
+      thinking?: StoreThinking;
+    };
+    result: {
+      run?: StoreRun;
+    };
+  };
+  "runs.compact": {
+    params: {
+      run: IdRun;
+      id: IdEntry;
+      text: string;
+    };
+    result: {
+      entry: ChatsEntry;
+    };
+  };
+  "runs.finish": {
+    params: {
+      run: IdRun;
+      error?: string;
+    };
+    result: {
+      run: StoreRun;
+    };
+  };
+  "runs.progress": {
+    params: {
+      run: IdRun;
+      item: string;
+      kind: ChatsLiveKind;
+      text: string;
+    };
+    result: {};
+  };
+  "runs.result": {
+    params: {
+      run: IdRun;
+      call: string;
+      text: string;
+      outcome?: ChatsOutcome;
+      edits?: ChatsWrite[];
+    };
+    result: {
+      entry: ChatsEntry;
+    };
+  };
+  "runs.stop": {
+    params: {
+      chat: IdChat;
+      run?: IdRun;
+    };
+    result: {
+      cursor: StoreSequence;
+    };
+  };
+  "runs.take": {
+    params: {
+      run: IdRun;
+      after: IdEntry;
+    };
+    result: {
+      entries: ChatsEntry[];
+    };
+  };
+  "server.stop": {
+    params: {};
+    result: {};
+  };
+  "server.tailscale.disable": {
+    params: {};
+    result: TailscaleStatus;
+  };
+  "server.tailscale.enable": {
+    params: {
+      hostname?: string;
+    };
+    result: TailscaleStatus;
+  };
+  "server.tailscale.logout": {
+    params: {};
+    result: TailscaleStatus;
+  };
+  "server.tailscale.status": {
+    params: {};
+    result: TailscaleStatus;
+  };
+  "server.tailscale.watch": {
+    params: {};
+    events: TailscaleStatus;
+    result: {};
+  };
+  "server.version": {
+    params: {};
+    result: {
+      version: string;
+      build: string;
+      id: string;
+      name: string;
+    };
+  };
+  "terminals.attach": {
+    params: {
+      id: IdTerminal;
+      after?: number;
+    };
+    events: TerminalsOutput;
+    result: {};
+  };
+  "terminals.list": {
+    params: {};
+    result: TerminalsListed;
+  };
+  "terminals.read": {
+    params: {
+      id: IdTerminal;
+      after?: number;
+    };
+    result: TerminalsOutput;
+  };
+  "terminals.remove": {
+    params: {
+      id: IdTerminal;
+    };
+    result: {
+      cursor: ApiCursor;
+    };
+  };
+  "terminals.resize": {
+    params: {
+      id: IdTerminal;
+      columns: number;
+      rows: number;
+    };
+    result: {
+      cursor: ApiCursor;
+    };
+  };
+  "terminals.start": {
+    params: {
+      id: IdTerminal;
+      folder: string;
+      command?: string;
+      columns: number;
+      rows: number;
+    };
+    result: {
+      cursor: ApiCursor;
+    };
+  };
+  "terminals.stop": {
+    params: {
+      id: IdTerminal;
+    };
+    result: {
+      cursor: ApiCursor;
+    };
+  };
+  "terminals.watch": {
+    params: {
+      after?: ApiCursor;
+    };
+    events: TerminalsListed;
+    result: {};
+  };
+  "terminals.write": {
+    params: {
+      id: IdTerminal;
+      data: string;
+    };
+    result: {};
+  };
+  "tools.call": {
+    params: {
+      run: IdRun;
+      call: string;
+    };
+    result: {
+      entry: ChatsEntry;
+    };
+  };
+  "tools.list": {
+    params: {};
+    result: {
+      tools: BrokerTool[];
+    };
+  };
+}

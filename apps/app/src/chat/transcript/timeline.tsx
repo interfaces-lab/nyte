@@ -13,6 +13,9 @@ import type { WatchStore } from "../../data/watch-store.ts";
 import { Button } from "@nyte-ai/ui/button";
 import { Loader } from "@nyte-ai/ui/loader";
 import { MarkerContent, MarkerIcon } from "@nyte-ai/ui/marker";
+import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { props } from "@stylexjs/stylex";
 import { TranscriptSkeleton } from "./transcript-skeleton.tsx";
 import { LiveTurn } from "./live-turn.tsx";
 import { TranscriptContent, useTranscriptControls, useTranscriptScope } from "./transcript.tsx";
@@ -23,9 +26,8 @@ import type { BranchModelChoice, BranchModelPicker } from "./turn-view.tsx";
 import { estimateRowSize, withDivider } from "./transcript-rows.ts";
 import type { TranscriptProjector } from "./transcript-rows.ts";
 import { changesRowView, shownRow } from "./transcript-row-views.ts";
-import { firstUnread, observeVisit, openVisit } from "./transcript-unread.ts";
-import type { UnreadVisit } from "./transcript-unread.ts";
-import { UnreadDivider } from "./transcript-unread-view.tsx";
+import { firstUnread, observeVisit } from "./transcript-unread.ts";
+import { dividerStyles } from "./transcript.stylex.ts";
 import { countWork, useCommitCount } from "../../lib/work-counts.ts";
 import { useChatWindow } from "../../window/index.ts";
 
@@ -163,19 +165,16 @@ export function Timeline({
   const projected = useWatchSelect(store, projector.rows);
   const replies = useWatchSelect(store, projector.replies);
   const seenThrough = useWatchSelect(store, (state) => state.value?.seenThrough);
-  const [visit, setVisit] = useState<UnreadVisit>();
+  const [visit, setVisit] = useState<number | null>();
   const shown = useChatWindow((snapshot) => snapshot.shown.has(sessionId));
   const looking = useChatWindow((snapshot) => snapshot.looking.has(sessionId));
 
-  const opened = !shown
-    ? undefined
-    : (visit ?? (seenThrough === undefined ? undefined : openVisit(seenThrough)));
+  const opened = !shown ? undefined : visit === undefined ? seenThrough : visit;
 
   const observed = opened === undefined ? undefined : observeVisit(opened, looking, replies);
 
   if (observed !== visit) setVisit(observed);
-  const divider = observed === undefined ? undefined : firstUnread(observed, replies);
-  const rows = withDivider(projected, divider);
+  const rows = withDivider(projected, firstUnread(observed, replies));
 
   const estimateSize = (index: number): number => {
     const row = rows[index];
@@ -192,12 +191,23 @@ export function Timeline({
   const renderRow = (index: number): ReactNode => {
     const row = rows[index];
 
-    if (row !== undefined && "kind" in row) return <UnreadDivider />;
-    const key = row?.key;
+    if (row === undefined) return null;
 
-    return key === undefined ? null : (
+    if ("kind" in row) {
+      return (
+        <div data-unread-divider {...props(text.sm, dividerStyles.root)}>
+          <span aria-hidden {...props(dividerStyles.rule)} />
+          <span {...props(dividerStyles.label)}>
+            New<span {...props(srOnly)}> messages below</span>
+          </span>
+          <span aria-hidden {...props(dividerStyles.rule)} />
+        </div>
+      );
+    }
+
+    return (
       <TranscriptRowView
-        rowKey={key}
+        rowKey={row.key}
         store={store}
         projector={projector}
         navigating={navigating}

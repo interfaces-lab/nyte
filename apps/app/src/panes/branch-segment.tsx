@@ -16,6 +16,7 @@ import { Icon } from "@nyte-ai/ui/icon";
 import { Input } from "@nyte-ai/ui/input";
 import { Popover } from "@nyte-ai/ui/popover";
 import { menu, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { toast } from "@nyte-ai/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { useCopyConfirmation } from "../components/copy-confirmation.ts";
@@ -123,9 +124,9 @@ function BranchMenu({
         return;
       }
 
-      refused(`Couldn’t switch to ${name}`, outcome);
+      failed(`Couldn’t switch to ${name}`, refusalReason(outcome));
     },
-    onError: (cause, name) => failed(`Couldn’t switch to ${name}`, cause),
+    onError: (cause, name) => failed(`Couldn’t switch to ${name}`, errorMessage(cause)),
   });
 
   const branch = useMutation({
@@ -137,9 +138,9 @@ function BranchMenu({
         return;
       }
 
-      refused(`Couldn’t create ${name}`, outcome);
+      failed(`Couldn’t create ${name}`, refusalReason(outcome));
     },
-    onError: (cause, name) => failed(`Couldn’t create ${name}`, cause),
+    onError: (cause, name) => failed(`Couldn’t create ${name}`, errorMessage(cause)),
   });
 
   const query = search.trim().toLowerCase();
@@ -233,7 +234,7 @@ function BranchMenu({
                       </AutocompleteItem>
                     ) : (
                       <AutocompleteItem variant="inline" key="create" value={row}>
-                        <span {...props(contextStyles.text, styles.createLabel)}>
+                        <span {...props(truncate, contextStyles.text, styles.createLabel)}>
                           <Icon name="plus" size="sm" />
                           Create Branch…
                         </span>
@@ -273,12 +274,8 @@ function BranchMenu({
   );
 }
 
-function refused(title: string, outcome: Exclude<GitOutcome, { readonly kind: "applied" }>): void {
-  toast.add({ type: "error", title, description: refusalReason(outcome) });
-}
-
-function failed(title: string, cause: unknown): void {
-  toast.add({ type: "error", title, description: errorMessage(cause) });
+function failed(title: string, description: string): void {
+  toast.add({ type: "error", title, description });
 }
 
 function refusalReason(outcome: Exclude<GitOutcome, { readonly kind: "applied" }>): string {

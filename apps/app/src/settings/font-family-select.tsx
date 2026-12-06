@@ -12,36 +12,75 @@ import {
   AutocompleteStatus,
   AutocompleteTrigger,
 } from "@nyte-ai/ui/autocomplete";
-import type { AutocompleteContentProps } from "@nyte-ai/ui/autocomplete";
 import { useState } from "react";
 import type { ReactElement } from "react";
-import { selectedFontOption } from "./font-select-groups.ts";
-import type { FontOption, FontSelectGroup } from "./font-select-groups.ts";
 import { settingsStyles } from "../settings-rows/settings.stylex.ts";
 
-const FONT_SELECT_COLLISION: NonNullable<AutocompleteContentProps["collisionAvoidance"]> = {
-  side: "flip",
-  align: "shift",
-  fallbackAxisSide: "none",
-};
+export interface FontOption<T extends string> {
+  readonly value: T;
+  readonly label: string;
+  readonly fontFamily?: string;
+}
+
+interface FontSelectGroup<T extends string> {
+  readonly id: "pinned" | "all";
+  readonly title?: string;
+  readonly items: readonly FontOption<T>[];
+}
+
+export function fontSelectGroups<T extends string>(
+  builtIn: readonly FontOption<T>[],
+  families: readonly string[],
+  selectedFamily: string | undefined,
+  selectionForFamily: (family: string) => T,
+  stack: (selection: T) => string,
+  catalogTitle: string,
+): readonly FontSelectGroup<T>[] {
+  const pinned: FontOption<T>[] = [...builtIn];
+  const labels = new Set(pinned.map((option) => option.label.toLocaleLowerCase()));
+
+  const option = (family: string): FontOption<T> => {
+    labels.add(family.toLocaleLowerCase());
+    const value = selectionForFamily(family);
+
+    return { value, label: family, fontFamily: stack(value) };
+  };
+
+  if (
+    selectedFamily !== undefined &&
+    !labels.has(selectedFamily.toLocaleLowerCase()) &&
+    !families.some((family) => family.toLocaleLowerCase() === selectedFamily.toLocaleLowerCase())
+  ) {
+    pinned.push(option(selectedFamily));
+  }
+
+  const installed = families.flatMap((family) =>
+    labels.has(family.toLocaleLowerCase()) ? [] : [option(family)],
+  );
+
+  if (installed.length === 0) return [{ id: "pinned", items: pinned }];
+
+  return [
+    { id: "pinned", items: pinned },
+    { id: "all", title: catalogTitle, items: installed },
+  ];
+}
 
 export function FontFamilySelect<T extends string>({
   label,
   value,
   groups,
-  disabled = false,
-  loading = false,
+  loading,
   onValueChange,
 }: {
   readonly label: string;
   readonly value: T;
   readonly groups: readonly FontSelectGroup<T>[];
-  readonly disabled?: boolean;
-  readonly loading?: boolean;
+  readonly loading: boolean;
   readonly onValueChange: (value: T) => void;
 }): ReactElement {
   const [search, setSearch] = useState("");
-  const selected = selectedFontOption(groups, value);
+  const selected = groups.flatMap((group) => group.items).find((option) => option.value === value);
 
   return (
     <Autocomplete
@@ -49,7 +88,6 @@ export function FontFamilySelect<T extends string>({
       limit={30}
       value={selected ?? null}
       inputValue={search}
-      disabled={disabled}
       autoHighlight
       onValueChange={(option) => {
         if (option !== null) onValueChange(option.value);
@@ -59,7 +97,10 @@ export function FontFamilySelect<T extends string>({
       <AutocompleteTrigger aria-label={label} xstyle={settingsStyles.valueField}>
         <span style={{ fontFamily: selected?.fontFamily }}>{selected?.label ?? value}</span>
       </AutocompleteTrigger>
-      <AutocompleteContent align="end" collisionAvoidance={FONT_SELECT_COLLISION}>
+      <AutocompleteContent
+        align="end"
+        collisionAvoidance={{ side: "flip", align: "shift", fallbackAxisSide: "none" }}
+      >
         <AutocompleteInput aria-label="Search fonts" placeholder="Search fonts" />
         <AutocompleteStatus>{loading ? "Loading fonts..." : null}</AutocompleteStatus>
         <AutocompleteList data-nyte-scrollport>

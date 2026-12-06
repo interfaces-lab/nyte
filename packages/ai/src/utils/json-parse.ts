@@ -1,4 +1,4 @@
-import type { ToolCall } from "@nyte-ai/schema/model";
+import type { ToolCall } from "../messages.ts";
 import { parse as partialParse } from "partial-json";
 import { Type } from "typebox";
 import type { Static } from "typebox";

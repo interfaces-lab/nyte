@@ -91,13 +91,13 @@ function DesignBoard(input: {
               indicator="glyph"
               aria-label={listOpen ? "Hide designs" : "Show designs"}
               pressed={listOpen}
-              onPressedChange={(pressed) => setListOpen(pressed)}
+              onPressedChange={setListOpen}
               xstyle={studioStyles.leading}
             >
               <PanelToggleIcon side="left" visible={listOpen} />
             </Toggle>
           </span>
-          <AddDesignToChat store={store} />
+          {selected && <AddDesignToChat store={store} />}
           {nyte.host.browser !== undefined && (
             <DesignModeToggle page={page} onEnter={(entered) => board.current?.enter(entered)} />
           )}

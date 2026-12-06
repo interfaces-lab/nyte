@@ -10,22 +10,26 @@
       "default": "./src/index.ts"
     },
     "./client": "./src/index.client.ts",
+    "./server": "./src/server/client.ts",
+    "./server/node": "./src/server/node.ts",
+    "./server/testing": "./src/server/testing.ts",
     "./event-checks": "./src/event-checks.ts"
   },
   "scripts": {
     "clean": "rm -rf node_modules .turbo",
+    "generate": "go run -C ../../server ./cmd/nyte server schema > ../../server/schema.json && pnpm -w exec oxfmt server/schema.json && pnpm run --silent types > src/server/api.gen.ts",
+    "types": "node scripts/gen-types.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest --run"
   },
   "dependencies": {
-    "@nyte-ai/core": "workspace:*",
-    "@nyte-ai/host": "workspace:*",
-    "@nyte-ai/schema": "workspace:*",
-    "typebox": "^1.4.7"
+    "typebox": "^1.4.7",
+    "ws": "^8.23.0"
   },
   "devDependencies": {
-    "@nyte-ai/bench": "workspace:*",
     "@types/node": "^26.6.6",
+    "@types/ws": "^8.18.2",
+    "json-schema-to-typescript": "^16.0.0",
     "vitest": "^5.1.0"
   },
   "engines": {

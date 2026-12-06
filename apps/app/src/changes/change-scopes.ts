@@ -4,7 +4,6 @@ import { worktreeFiles } from "../editor/worktree-files.ts";
 import { turnChangedFiles } from "../chats/index.ts";
 import type { TurnMessages } from "../chats/index.ts";
 import type { WorktreeFile } from "../editor/worktree-files.ts";
-import { changesScopeValue } from "../workbench/model.ts";
 import type { WorkbenchChangesScope } from "../workbench/model.ts";
 
 interface CommitInfo {
@@ -80,10 +79,6 @@ export function sameTurnOptions(
   );
 }
 
-export function turnHasChanges(option: TurnChangeOption): boolean {
-  return option.files.length > 0;
-}
-
 export function visibleTurnOptions(
   options: readonly TurnChangeOption[],
   showAll: boolean,
@@ -92,7 +87,7 @@ export function visibleTurnOptions(
   if (showAll) return options;
 
   return options.filter(
-    (option) => turnHasChanges(option) || option.scope.turnId === selectedTurnId,
+    (option) => option.files.length > 0 || option.scope.turnId === selectedTurnId,
   );
 }
 
@@ -154,12 +149,11 @@ export function scopeFiles(
 
 function workingTreeOption(
   scope: WorkbenchChangesScope,
-  label: string,
   files: readonly WorktreeFile[] | undefined,
 ): ChangesScopeOption {
   return {
     scope,
-    label,
+    label: changesScopeLabel(scope, []),
     detail: undefined,
     read: files === undefined ? { kind: "pending" } : { kind: "files", fileCount: files.length },
   };
@@ -169,15 +163,15 @@ export function workingTreeScopeOptions(
   snapshot: GitStatus | undefined,
 ): readonly ChangesScopeOption[] {
   return [
-    workingTreeOption({ kind: "uncommitted" }, "Uncommitted", scopeFiles(snapshot, "uncommitted")),
-    workingTreeOption({ kind: "staged" }, "Staged", scopeFiles(snapshot, "staged")),
-    workingTreeOption({ kind: "unstaged" }, "Unstaged", scopeFiles(snapshot, "unstaged")),
+    workingTreeOption({ kind: "uncommitted" }, scopeFiles(snapshot, "uncommitted")),
+    workingTreeOption({ kind: "staged" }, scopeFiles(snapshot, "staged")),
+    workingTreeOption({ kind: "unstaged" }, scopeFiles(snapshot, "unstaged")),
   ];
 }
 
 export function commitScopeOptions(
   commits: readonly CommitInfo[],
-  readByOid: ReadonlyMap<string, ChangeScopeRead> = new Map(),
+  readByOid: ReadonlyMap<string, ChangeScopeRead>,
 ): readonly ChangesScopeOption[] {
   return commits.map((commit) => ({
     scope: { kind: "commit", oid: commit.id },
@@ -187,12 +181,10 @@ export function commitScopeOptions(
   }));
 }
 
-const SESSION_LABEL = "This Chat";
-
 export function sessionScopeOption(changes: SessionView["changes"]): ChangesScopeOption {
   return {
     scope: { kind: "thread" },
-    label: SESSION_LABEL,
+    label: changesScopeLabel({ kind: "thread" }, []),
     detail: undefined,
     read: {
       kind: "ready",
@@ -205,25 +197,10 @@ export function sessionScopeOption(changes: SessionView["changes"]): ChangesScop
   };
 }
 
-export function turnScopeOption(option: TurnChangeOption): ChangesScopeOption {
-  return {
-    scope: option.scope,
-    label: option.label,
-    detail: undefined,
-    read: { kind: "files", fileCount: option.files.length },
-  };
-}
-
 export function changesScopeLabel(
   scope: WorkbenchChangesScope,
-  options: readonly ChangesScopeOption[],
+  turnOptions: readonly TurnChangeOption[],
 ): string {
-  const listed = options.find(
-    (option) => changesScopeValue(option.scope) === changesScopeValue(scope),
-  );
-
-  if (listed !== undefined) return listed.label;
-
   switch (scope.kind) {
     case "uncommitted":
       return "Uncommitted";
@@ -232,9 +209,9 @@ export function changesScopeLabel(
     case "unstaged":
       return "Unstaged";
     case "thread":
-      return SESSION_LABEL;
+      return "This Chat";
     case "turn":
-      return "Turn";
+      return turnOptions.find((option) => option.scope.turnId === scope.turnId)?.label ?? "Turn";
     case "commit":
       return scope.oid.slice(0, 7);
     default: {

@@ -1,17 +1,15 @@
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
-import { Field } from "@base-ui/react/field";
 import { create, props } from "@stylexjs/stylex";
-import { useId } from "react";
 import type { ComponentProps, ReactElement } from "react";
 
 import { focus } from "./styles/a11y.stylex.ts";
-import { media, radius, row, space, switchControl, target } from "./styles/schema.stylex.ts";
-import { selectionWithin } from "./selection.ts";
+import { media, radius, switchControl, target } from "./styles/schema.stylex.ts";
+import { ControlField } from "./control-field.tsx";
+import type { ControlFieldProps } from "./control-field.tsx";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { intent } from "./surface-theme.ts";
-import { text } from "./styles/text.stylex.ts";
 import { appearance, motion, role, shadow } from "./styles/vars.stylex.ts";
 
 const THUMB_TRAVEL = `calc(${switchControl.widthMd} - ${switchControl.knobMd} - ${switchControl.paddingMd} * 2)`;
@@ -25,18 +23,6 @@ const styles = create({
     width: `max(${target.min}, ${switchControl.widthMd})`,
     height: `max(${target.min}, ${switchControl.heightMd})`,
   },
-  field: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.s2,
-    width: "100%",
-    minHeight: row.heightMd,
-    color: role.contentPrimary,
-    cursor: appearance.cursorInteractive,
-  },
-  copy: { display: "flex", flexDirection: "column", gap: space.s0_5, minWidth: 0 },
-  description: { color: role.contentSecondary },
   track: {
     "::before": {
       content: '""',
@@ -133,10 +119,7 @@ export type SwitchFieldProps = Omit<
   ComponentProps<typeof SwitchControl>,
   "aria-label" | "aria-labelledby" | "nativeButton" | "className" | "style" | "xstyle"
 > &
-  Pick<StyledProps<Field.Root.Props, Restyle<"SwitchField">>, "className" | "style" | "xstyle"> & {
-    readonly label: string;
-    readonly description?: string;
-  };
+  ControlFieldProps<Restyle<"SwitchField">>;
 
 export function SwitchField({
   label,
@@ -147,43 +130,9 @@ export function SwitchField({
   style,
   ...rest
 }: SwitchFieldProps): ReactElement {
-  const generatedId = useId();
-  const controlId = id ?? generatedId;
-  const labelId = `${controlId}-label`;
-
   return (
-    <Field.Root
-      {...mergeStyleProps(props(text.base, styles.field, xstyle), className, style)}
-      render={
-        <label
-          htmlFor={controlId}
-          onClickCapture={(event) => {
-            const { target, currentTarget } = event;
-
-            if (
-              target instanceof Element &&
-              (target === currentTarget.control || target.closest('[role="switch"]'))
-            ) {
-              return;
-            }
-
-            if (event.shiftKey || selectionWithin(currentTarget)) {
-              event.preventDefault();
-              event.stopPropagation();
-            }
-          }}
-        />
-      }
-    >
-      <span {...props(styles.copy)}>
-        <span id={labelId}>{label}</span>
-        {description !== undefined && (
-          <Field.Description render={<span />} {...props(text.sm, styles.description)}>
-            {description}
-          </Field.Description>
-        )}
-      </span>
-      <SwitchControl {...rest} id={controlId} aria-labelledby={labelId} />
-    </Field.Root>
+    <ControlField kind="switch" field={{ label, description, id, xstyle, className, style }}>
+      {(control) => <SwitchControl {...rest} {...control} />}
+    </ControlField>
   );
 }

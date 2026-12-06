@@ -45,7 +45,7 @@ export interface StickySpans {
 
 export function stickySpans(rows: readonly RowLayout[]): StickySpans {
   const length = rows.length;
-  const above = new Array<number>(length);
+  const above = Array.from({ length }, () => -1);
   const ends = new Map<number, number>();
   const handovers = new Map<number, number>();
   let sticky = -1;
@@ -524,19 +524,6 @@ interface Projection {
   readonly rowKeys: ReadonlyMap<string, string>;
   readonly messages: ConversationMessages;
   readonly replies: readonly Reply[];
-}
-
-function rowMessages(row: TranscriptRow): readonly Message[] {
-  switch (row.kind) {
-    case "part":
-      return [row.message];
-    case "step":
-    case "agents":
-    case "response":
-      return row.messages;
-    default:
-      return [];
-  }
 }
 
 function sameMessages(first: readonly Message[], second: readonly Message[]): boolean {

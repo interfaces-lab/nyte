@@ -69,15 +69,15 @@ function rememberHighlight(value: HighlightedCode): void {
   highlightCache.set(key, value);
   highlightCacheBytes += bytes;
 
-  while (highlightCacheBytes > HIGHLIGHT_CACHE_MAX_BYTES) {
-    const oldest = highlightCache.keys().next().value;
-
-    if (oldest === undefined) break;
-    const removed = highlightCache.get(oldest);
+  for (const [oldest, removed] of highlightCache) {
+    if (highlightCacheBytes <= HIGHLIGHT_CACHE_MAX_BYTES) break;
     highlightCache.delete(oldest);
-
-    if (removed !== undefined) highlightCacheBytes -= highlightBytes(removed);
+    highlightCacheBytes -= highlightBytes(removed);
   }
+}
+
+function codeLanguage(lang: string): string {
+  return lang.trim().toLowerCase().split(/\s+/u)[0] ?? "";
 }
 
 function highlightLines(
@@ -113,14 +113,16 @@ function highlightLines(
 function HighlightedCode({
   code,
   language,
-  runtime,
+  ready,
   streaming,
 }: {
   code: string;
   language: string;
-  runtime: DeferredRuntimes["highlight"] | undefined;
+  ready: boolean;
   streaming: boolean;
 }): ReactElement {
+  const highlight = useDeferred("highlight");
+  const runtime = ready && highlight !== "failed" ? highlight : undefined;
   const stream = useRef<CodeStream | undefined>(undefined);
 
   useMountEffect(() => () => {
@@ -151,21 +153,13 @@ function HighlightedCode({
 
 /** Highlighted code with no frame or copy button, for a code line set inside another surface. */
 export function CodeText({ code, lang }: { code: string; lang: string }): ReactElement {
-  const language = lang.trim().toLowerCase().split(/\s+/u)[0] ?? "";
-  const highlight = useDeferred("highlight");
+  const language = codeLanguage(lang);
 
   useMountEffect(() => {
     if (language !== "") void loadDeferred("highlight").catch(() => undefined);
   });
 
-  return (
-    <HighlightedCode
-      code={code}
-      language={language}
-      runtime={highlight === "failed" ? undefined : highlight}
-      streaming={false}
-    />
-  );
+  return <HighlightedCode code={code} language={language} ready streaming={false} />;
 }
 
 export function CodeBlock({
@@ -177,11 +171,9 @@ export function CodeBlock({
   lang: string;
   streaming?: boolean;
 }): ReactElement {
-  const language = lang.trim().toLowerCase().split(/\s+/u)[0] ?? "";
+  const language = codeLanguage(lang);
   const figure = useRef<HTMLElement>(null);
   const [nearViewport, setNearViewport] = useState(false);
-  const highlight = useDeferred("highlight");
-  const runtime = highlight === "failed" ? undefined : highlight;
   const confirmation = useCopyConfirmation();
   const copied = confirmation.copied;
 
@@ -232,7 +224,7 @@ export function CodeBlock({
           <HighlightedCode
             code={code}
             language={language}
-            runtime={nearViewport ? runtime : undefined}
+            ready={nearViewport}
             streaming={streaming}
           />
         </pre>

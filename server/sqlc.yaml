@@ -8,6 +8,44 @@ sql:
         package: db
         out: store/internal/db
         overrides:
+          - column: chats.id
+            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+          - column: chats.head
+            go_type:
+              import: github.com/interfaces-lab/nyte/server/id
+              type: Entry
+              pointer: true
+            nullable: true
+          - column: chats.held
+            go_type: bool
+          - column: chats.background
+            go_type: bool
+          - column: chats.reported
+            go_type: bool
+          - column: chats.parent
+            go_type:
+              import: github.com/interfaces-lab/nyte/server/id
+              type: Chat
+              pointer: true
+            nullable: true
+          - column: chats.parent_run
+            go_type:
+              import: github.com/interfaces-lab/nyte/server/id
+              type: Run
+              pointer: true
+            nullable: true
+          - column: inbox.source
+            go_type:
+              import: github.com/interfaces-lab/nyte/server/id
+              type: Chat
+              pointer: true
+            nullable: true
+          - column: questions.id
+            go_type: github.com/interfaces-lab/nyte/server/id.Question
+          - column: questions.chat
+            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+          - column: questions.run
+            go_type: github.com/interfaces-lab/nyte/server/id.Run
           - column: entries.id
             go_type: github.com/interfaces-lab/nyte/server/id.Entry
           - column: entries.chat
@@ -19,32 +57,14 @@ sql:
               pointer: true
             nullable: true
           - column: entries.run
-            go_type:
-              import: github.com/interfaces-lab/nyte/server/id
-              type: Run
-              pointer: true
-            nullable: true
-          - column: heads.chat
-            go_type: github.com/interfaces-lab/nyte/server/id.Chat
-          - column: heads.tip
-            go_type: github.com/interfaces-lab/nyte/server/id.Entry
+            go_type: github.com/interfaces-lab/nyte/server/id.Run
           - column: runs.id
             go_type: github.com/interfaces-lab/nyte/server/id.Run
           - column: runs.chat
             go_type: github.com/interfaces-lab/nyte/server/id.Chat
           - column: runs.input
             go_type: github.com/interfaces-lab/nyte/server/id.Entry
-          - column: runs.tip
-            go_type: github.com/interfaces-lab/nyte/server/id.Entry
-          - column: started_calls.run
-            go_type: github.com/interfaces-lab/nyte/server/id.Run
           - column: inbox.id
             go_type: github.com/interfaces-lab/nyte/server/id.Entry
           - column: inbox.chat
             go_type: github.com/interfaces-lab/nyte/server/id.Chat
-          - column: inbox.target
-            go_type:
-              import: github.com/interfaces-lab/nyte/server/id
-              type: Entry
-              pointer: true
-            nullable: true

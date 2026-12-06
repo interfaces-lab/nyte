@@ -1,11 +1,7 @@
-import { create, keyframes } from "@stylexjs/stylex";
+import { create } from "@stylexjs/stylex";
 import { control, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { conversation } from "../theme/schema.stylex.ts";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
-
-const FADE_MS = 150;
-
-const chunkFadeIn = keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
 
 export const proseStyles = create({
   root: {
@@ -192,26 +188,6 @@ export const proseStyles = create({
     verticalAlign: "top",
   },
   headerCell: { backgroundColor: role.bgMutedTranslucent, fontWeight: type.weightSemibold },
-  fallbackPre: {
-    width: "100%",
-    marginBlockStart: { default: space.s2, ":first-child": 0 },
-    marginBlockEnd: { default: space.s2, ":last-child": 0 },
-    marginInline: 0,
-    paddingBlock: space.s1_5,
-    paddingInline: space.s2_5,
-    overflowX: "auto",
-    overflowY: "hidden",
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: role.strokeQuaternary,
-    borderRadius: radius.card,
-    backgroundColor: role.bgBase,
-    color: role.contentPrimary,
-    fontFamily: type.fontMono,
-    fontSize: type.fontCode,
-    lineHeight: type.leadingBase,
-    whiteSpace: "pre",
-  },
   imageLabel: { color: role.contentSecondary },
   imageSpacing: { display: "inline-flex", maxWidth: "100%", marginBlock: space.s2 },
   image: {
@@ -223,12 +199,6 @@ export const proseStyles = create({
     outlineStyle: "solid",
     outlineColor: role.strokeTertiary,
     outlineOffset: -1,
-  },
-  chunk: {
-    animationName: { default: chunkFadeIn, "@media (prefers-reduced-motion: reduce)": "none" },
-    animationDuration: `var(--sd-duration, ${FADE_MS}ms)`,
-    animationTimingFunction: "linear",
-    animationFillMode: "both",
   },
 });
 

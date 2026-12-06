@@ -1,4 +1,4 @@
-import { create, keyframes, when } from "@stylexjs/stylex";
+import { create, when } from "@stylexjs/stylex";
 import {
   button,
   clipboardPreview,
@@ -6,38 +6,32 @@ import {
   glyph,
   layer,
   media,
-  menu,
   radius,
-  row,
   space,
   target,
 } from "@nyte-ai/ui/styles/schema.stylex";
-import { conversation, pane, tray } from "../../theme/schema.stylex.ts";
+import { conversation, tray } from "../../theme/schema.stylex.ts";
 import { appearance, motion, role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
 
 const CHIP_LABEL_FADE =
   "linear-gradient(to right, black calc(100% - 28px), transparent calc(100% - 8px))";
 
-const caretBlink = keyframes({
-  "0%, 49%": { opacity: 1 },
-  "50%, 100%": { opacity: 0 },
-});
-
-const CODE_RING = `inset 0 0 0 1px ${role.strokeQuaternary}`;
-
-const COMPOSER_RING_DROP = `0 0 0 2px ${role.strokeAccent}`;
-
 const COMPOSER_COMPACT_HEIGHT = 40;
-
-const PILLS_ROW_OFFSET = 8;
 
 const USER_PROMPT_PADDING_BLOCK = 8;
 
 const USER_PROMPT_PADDING_INLINE = 10;
 
-const USER_IMAGES_GAP = 8;
+const FAST_TRANSITION = {
+  transitionDuration: {
+    default: motion.durationFast,
+    "@media (prefers-reduced-motion: reduce)": "0s",
+  },
+  transitionTimingFunction: motion.easeOut,
+} as const;
 
 export const composerStyles = create({
+  shrink: { minWidth: 0 },
   portalSlot: { display: "contents" },
   regionFloating: { paddingInline: 0, paddingBottom: 0 },
   frameFloating: { boxShadow: shadow.shadowLg },
@@ -53,12 +47,6 @@ export const composerStyles = create({
     boxShadow: `inset 0 0 0 1px ${role.strokeTertiary}, ${shadow.shadowSm}`,
     color: role.contentSecondary,
     pointerEvents: "auto",
-  },
-  floatingStatusText: {
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   dock: {
     position: "absolute",
@@ -84,7 +72,7 @@ export const composerStyles = create({
   preComposerOverlay: {
     position: "absolute",
     insetInline: 0,
-    bottom: `calc(100% + ${PILLS_ROW_OFFSET}px)`,
+    bottom: "calc(100% + 8px)",
     zIndex: 1,
     anchorName: conversation.composerTrays,
     display: "flex",
@@ -120,94 +108,17 @@ export const composerStyles = create({
     },
     pointerEvents: "auto",
   },
-  queueList: { maxHeight: 200 },
-  queueRow: {
-    "--_queue-actions-display": {
-      default: "none",
-      ":hover": { [media.hover]: "flex" },
-      ":focus-within": "flex",
-      "[data-editing='true']": "flex",
-      "[data-error='true']": "flex",
-      "@media (hover: none), (pointer: coarse)": "flex",
-    },
-    display: "flex",
-    alignItems: "flex-start",
-    gap: space.s2,
-    minWidth: 0,
-    minHeight: tray.rowHeight,
-    paddingBlock: 0,
-    paddingInlineStart: tray.rowInset,
-    paddingInlineEnd: space.s1,
-    borderRadius: radius.control,
-    backgroundColor: {
-      default: "transparent",
-      ":hover": { [media.hover]: role.fillTertiary },
-      ":focus-within": role.fillTertiary,
-      "[data-editing='true']": role.fillSecondary,
-    },
-    boxShadow: {
-      default: "none",
-      "[data-editing='true']": `inset 0 0 0 1px ${role.strokeTertiary}`,
-    },
-    color: role.contentSecondary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
-    transitionProperty: "background-color",
-    transitionDuration: {
-      default: motion.durationFast,
-      "@media (prefers-reduced-motion: reduce)": "0s",
-    },
-    transitionTimingFunction: motion.easeOut,
-  },
-  queueMessage: { flex: 1, minWidth: 0 },
+  queuePrimary: { color: role.contentSecondary, cursor: "default" },
+  queueBody: { marginBlock: space.s1 },
   queuePreview: {
     display: "-webkit-box",
-    paddingBlock: space.s1,
     overflow: "hidden",
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
     WebkitBoxOrient: "vertical",
     WebkitLineClamp: 2,
   },
-  queueActions: {
-    display: "var(--_queue-actions-display)",
-    alignItems: "center",
-    flexShrink: 0,
-    gap: space.s2,
-    marginInlineStart: "auto",
-  },
-  queued: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.s2,
-    minHeight: control.heightMd,
-    paddingInline: space.s2_5,
-    borderRadius: radius.control,
-    backgroundColor: role.bgElevated,
-    boxShadow: CODE_RING,
-    color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
-  },
-  queuedText: {
-    flex: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-  queuedState: {
-    display: "block",
-    paddingBlockEnd: space.s1,
-    color: role.contentSecondary,
-    overflowWrap: "anywhere",
-  },
-  queuedError: { color: role.contentSecondary },
-  queueHint: {
-    color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
-  },
+  queuedText: { flex: 1 },
   frame: {
     position: "relative",
     display: "flex",
@@ -220,13 +131,8 @@ export const composerStyles = create({
       ":focus-within": role.strokeTertiary,
     },
     backgroundColor: role.bgElevated,
-    boxShadow: "none",
     transitionProperty: "border-color",
-    transitionDuration: {
-      default: motion.durationFast,
-      "@media (prefers-reduced-motion: reduce)": "0s",
-    },
-    transitionTimingFunction: motion.easeOut,
+    ...FAST_TRANSITION,
   },
   frameNewChat: {
     gap: space.s1_5,
@@ -244,7 +150,7 @@ export const composerStyles = create({
   frameMessageEdit: { borderRadius: radius.card },
   frameDragging: {
     borderColor: role.strokeTertiary,
-    boxShadow: COMPOSER_RING_DROP,
+    boxShadow: `0 0 0 2px ${role.strokeAccent}`,
   },
   dropGuard: {
     position: "absolute",
@@ -252,7 +158,6 @@ export const composerStyles = create({
     inset: 0,
     borderRadius: "inherit",
   },
-  fileInput: { display: "none" },
   editingIndicator: {
     display: "flex",
     alignItems: "center",
@@ -261,24 +166,18 @@ export const composerStyles = create({
     paddingBlockStart: space.s1_5,
     color: role.contentSecondary,
   },
-  editingIndicatorCompact: { marginInline: space.s0_5 },
+  insetCompact: { marginInline: space.s0_5 },
   attachments: {
     display: "flex",
     gap: space.s2,
-    width: "100%",
-    margin: 0,
-    padding: 0,
-    listStyle: "none",
+    marginInline: space.s3,
     paddingBlockStart: space.s1_5,
     overflowX: "auto",
     paddingInlineEnd: space.s1,
     scrollPaddingInline: 8,
   },
-  attachmentsInset: { width: "auto", marginInline: space.s3 },
   attachmentsNewChat: { paddingBlockStart: space.s4 },
-  attachmentsInsetCompact: { marginInline: space.s0_5 },
   attachmentsMessageEdit: {
-    gap: USER_IMAGES_GAP,
     marginInline: USER_PROMPT_PADDING_INLINE,
     paddingBlockStart: USER_PROMPT_PADDING_BLOCK,
   },
@@ -304,7 +203,6 @@ export const composerStyles = create({
     backgroundColor: role.fillTertiary,
     color: role.contentPrimary,
   },
-  attachmentFileName: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   attachmentRemove: {
     position: "absolute",
     insetBlockStart: 0,
@@ -314,30 +212,15 @@ export const composerStyles = create({
     opacity: "var(--_attachment-remove-opacity)",
     transform: "translate(25%, -25%)",
     transitionProperty: "opacity",
-    transitionDuration: {
-      default: motion.durationFast,
-      "@media (prefers-reduced-motion: reduce)": "0s",
-    },
-    transitionTimingFunction: motion.easeOut,
+    ...FAST_TRANSITION,
   },
-  attachmentError: {
-    color: role.contentSecondary,
-  },
-  attachmentStatus: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.s1_5,
-    color: role.contentSecondary,
-  },
-  attachmentErrorInset: { marginInline: space.s3 },
-  attachmentErrorNewChat: { marginBlockStart: space.s2_5 },
-  attachmentErrorInsetCompact: { marginInline: space.s0_5 },
+  attachmentStatus: { display: "flex", alignItems: "center", gap: space.s1_5 },
+  attachmentNote: { marginInline: space.s3, color: role.contentSecondary },
+  attachmentNoteNewChat: { marginBlockStart: space.s2_5 },
   input: {
     "--_selection-band": role.fillPrimary,
     "--_selection-edge": role.strokeSecondary,
     "--_selection-ink": role.contentPrimary,
-    display: "block",
-    boxSizing: "border-box",
     width: "100%",
     minWidth: 80,
     flex: 1,
@@ -347,26 +230,26 @@ export const composerStyles = create({
     overscrollBehavior: "contain",
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
-    caretColor: { default: role.contentPrimary, "[data-custom-caret='true']": "transparent" },
+    caretColor: role.contentPrimary,
     "[data-empty='true']::before": {
       content: "attr(data-placeholder)",
       position: "absolute",
       color: role.contentTertiary,
       pointerEvents: "none",
     },
-    margin: 0,
-    padding: 0,
-    resize: "none",
-    borderStyle: "none",
     outline: "none",
-    backgroundColor: "transparent",
     color: role.contentPrimary,
     fontSize: type.fontLg,
     lineHeight: type.leadingLg,
-    "::placeholder": { color: role.contentTertiary },
   },
   editorHost: { position: "relative", flex: 1, minWidth: 64 },
   editorParagraph: { margin: 0 },
+  reference: {
+    display: "inline-block",
+    maxWidth: "100%",
+    verticalAlign: "baseline",
+    whiteSpace: "nowrap",
+  },
   composerUrlPill: {
     color: role.contentSecondary,
     backgroundColor: role.bgMutedTranslucent,
@@ -381,21 +264,6 @@ export const composerStyles = create({
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
     userSelect: "text",
-  },
-  editorCaret: {
-    position: "absolute",
-    insetBlockStart: 0,
-    insetInlineStart: 0,
-    width: 1.5,
-    borderRadius: 1,
-    backgroundColor: role.contentPrimary,
-    color: "transparent",
-    userSelect: "none",
-    pointerEvents: "none",
-    animationName: { default: caretBlink, "@media (prefers-reduced-motion: reduce)": "none" },
-    animationDuration: "1.1s",
-    animationTimingFunction: "step-end",
-    animationIterationCount: "infinite",
   },
   inputNewChat: {
     minHeight: 64,
@@ -441,7 +309,6 @@ export const composerStyles = create({
     paddingInline: space.s3,
   },
   editorMessageEdit: {
-    minHeight: type.leadingLg,
     paddingBlock: USER_PROMPT_PADDING_BLOCK,
     paddingInline: USER_PROMPT_PADDING_INLINE,
   },
@@ -566,7 +433,6 @@ export const composerStyles = create({
     backgroundColor: role.fillTertiary,
   },
   addButtonCompact: { gridArea: "add" },
-  pillButton: { borderRadius: radius.pill },
   addMenu: { width: 260, maxWidth: "calc(100vw - 24px)" },
   modeSlot: {
     display: "inline-flex",
@@ -587,13 +453,10 @@ export const composerStyles = create({
   },
   modelSlotCompact: {
     gridArea: "model",
-    minWidth: 0,
     maxWidth: 220,
     overflow: "clip",
     "--_model-detail-display": { default: "inline", "@container (max-width: 480px)": "none" },
   },
-  spacer: { flex: 1 },
-  spacerCompact: { display: "none" },
   suggestionMenu: {
     display: "flex",
     flexDirection: "column",
@@ -615,69 +478,16 @@ export const composerStyles = create({
     scrollbarWidth: "none",
     "::-webkit-scrollbar": { display: "none" },
   },
-  suggestionItem: {
-    position: "relative",
-    display: "grid",
-    gridTemplateColumns: "auto minmax(0, 1fr) auto",
-    boxSizing: "border-box",
-    alignItems: "center",
-    columnGap: menu.itemGap,
-    minHeight: row.heightLg,
-    paddingBlock: space.s1_5,
-    paddingInline: space.s2,
-    borderStyle: "none",
-    borderRadius: row.radius,
-    outline: "none",
-    backgroundColor: "transparent",
-    color: role.contentPrimary,
-    cursor: appearance.cursorInteractive,
-    userSelect: "none",
-  },
-  suggestionItemHighlighted: {
-    backgroundColor: role.fillTertiary,
-    color: role.contentPrimary,
-  },
-  suggestionIcon: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: glyph.md,
-    color: role.contentSecondary,
-  },
-  suggestionText: {
-    display: "flex",
-    alignItems: "center",
-    minWidth: 0,
-    gap: space.s2,
-    overflow: "clip",
-  },
-  suggestionLabel: {
-    minWidth: 0,
-    flexShrink: 1,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-  suggestionDescription: {
-    minWidth: 0,
-    flex: 1,
-    overflow: "hidden",
-    color: role.contentSecondary,
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  suggestionItem: { cursor: appearance.cursorInteractive, userSelect: "none" },
+  suggestionIcon: { color: role.contentSecondary },
+  suggestionLabel: { flex: "0 1 auto" },
+  suggestionDescription: { flex: 1 },
   suggestionMatch: { color: role.contentAccent, fontWeight: "inherit" },
-  suggestionGroupStart: {
-    marginBlockStart: pane.dividerGap,
-    "::before": {
-      content: '""',
-      position: "absolute",
-      insetInline: 0,
-      top: -3,
-      height: 1,
-      backgroundColor: role.strokeQuaternary,
-      pointerEvents: "none",
-    },
+  suggestionSeparator: {
+    flexShrink: 0,
+    height: 1,
+    marginBlock: space.s0_5,
+    backgroundColor: role.strokeQuaternary,
   },
   suggestionEmpty: {
     minHeight: COMPOSER_COMPACT_HEIGHT,
@@ -687,8 +497,6 @@ export const composerStyles = create({
     color: role.contentSecondary,
   },
   suggestionPreview: {
-    display: "flex",
-    flexDirection: "column",
     width: 280,
     maxWidth: "none",
     maxHeight: "min(300px, var(--available-height))",
@@ -731,15 +539,8 @@ export const composerStyles = create({
     flexDirection: "column",
     minWidth: 0,
   },
-  suggestionPreviewPathRow: {
-    display: "flex",
-    alignItems: "center",
-    alignSelf: "stretch",
-    gap: space.s1_5,
-    minWidth: 0,
-    minHeight: row.heightMd,
-    color: role.contentSecondary,
-  },
+  suggestionPreviewPathRow: { paddingInline: 0 },
+  suggestionPreviewPathFolder: { color: role.contentSecondary },
   suggestionPreviewGuide: {
     display: "flex",
     alignSelf: "stretch",
@@ -750,21 +551,6 @@ export const composerStyles = create({
     width: 1,
     marginInlineStart: `calc(${glyph.md} / 2)`,
   },
-  suggestionPreviewPathIcon: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-    width: glyph.md,
-    height: glyph.md,
-  },
-  suggestionPreviewPathLeaf: { color: role.contentPrimary },
-  suggestionPreviewPathLabel: {
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-  sendActions: { display: "flex", alignItems: "center", gap: space.s2 },
+  sendActions: { display: "flex", alignItems: "center", gap: space.s2, marginInlineStart: "auto" },
   sendCompact: { gridArea: "send" },
 });

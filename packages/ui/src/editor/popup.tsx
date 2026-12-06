@@ -8,9 +8,6 @@ import { hairline } from "../styles/hairline.stylex.ts";
 import { text } from "../styles/text.stylex.ts";
 import { role, type } from "../styles/vars.stylex.ts";
 
-/** `message` fits one sentence, `docs` a signature and its prose, `code` a list with its detail beside it. */
-export type EditorPopupWidth = "message" | "docs" | "code";
-
 export interface EditorPopupAnchor {
   readonly getBoundingClientRect: () => DOMRect;
 }
@@ -18,7 +15,6 @@ export interface EditorPopupAnchor {
 const widths = create({
   message: { maxWidth: "min(360px, var(--available-width))" },
   docs: { maxWidth: "min(480px, var(--available-width))" },
-  code: { maxWidth: "min(640px, var(--available-width))" },
 });
 
 const styles = create({
@@ -47,14 +43,6 @@ const styles = create({
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
   },
-  statusRow: {
-    display: "flex",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: space.s0_5,
-    paddingBlock: space.s1,
-    paddingInline: space.s1_5,
-  },
   message: {
     display: "flex",
     alignItems: "center",
@@ -64,7 +52,6 @@ const styles = create({
   },
   messageText: { display: "flex", flexDirection: "column", flex: 1, minWidth: 0 },
   detail: { color: role.contentSecondary, overflowWrap: "anywhere" },
-  action: { flexShrink: 0 },
 });
 
 /**
@@ -77,7 +64,6 @@ export function EditorPopup({
   width = "docs",
   side = "bottom",
   role: popupRole,
-  initialFocus = false,
   onClose,
   onPointerEnter,
   onPointerLeave,
@@ -85,10 +71,9 @@ export function EditorPopup({
 }: {
   readonly anchor: EditorPopupAnchor;
   readonly label: string;
-  readonly width?: EditorPopupWidth;
+  readonly width?: keyof typeof widths;
   readonly side?: "top" | "bottom";
   readonly role?: "status" | "alert";
-  readonly initialFocus?: boolean;
   readonly onClose: () => void;
   readonly onPointerEnter?: () => void;
   readonly onPointerLeave?: () => void;
@@ -99,7 +84,7 @@ export function EditorPopup({
       <Popover.Portal>
         <Popover.Positioner anchor={anchor} side={side} align="start" sideOffset={4}>
           <Popover.Popup
-            initialFocus={initialFocus}
+            initialFocus={false}
             aria-label={label}
             role={popupRole}
             xstyle={[styles.popup, widths[width]]}
@@ -126,11 +111,6 @@ export function EditorPopupSignature({ children }: { readonly children: ReactNod
   );
 }
 
-/** A row of actions for the sections above it, such as Quick Fix. */
-export function EditorPopupStatusRow({ children }: { readonly children: ReactNode }): ReactElement {
-  return <div {...props(text.sm, styles.statusRow, hairline.blockStartBetween)}>{children}</div>;
-}
-
 /**
  * One line from the caret: a lookup that is still running, found nothing, or failed.
  * It sits above the caret so the line being typed stays visible.
@@ -140,14 +120,12 @@ export function CaretMessage({
   message,
   detail,
   busy = false,
-  action,
   onClose,
 }: {
   readonly anchor: EditorPopupAnchor;
   readonly message: string;
   readonly detail?: string;
   readonly busy?: boolean;
-  readonly action?: ReactNode;
   readonly onClose: () => void;
 }): ReactElement {
   return (
@@ -165,7 +143,6 @@ export function CaretMessage({
           <span>{message}</span>
           {detail !== undefined && <span {...props(styles.detail)}>{detail}</span>}
         </span>
-        {action !== undefined && <span {...props(styles.action)}>{action}</span>}
       </div>
     </EditorPopup>
   );

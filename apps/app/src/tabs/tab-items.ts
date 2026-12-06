@@ -3,6 +3,7 @@ import { taskLabel } from "@nyte-ai/plugin/client/presentation";
 import type { ProjectInfo, SessionId } from "@nyte-ai/sdk";
 import { chatTitle, NEW_CHAT_TITLE } from "../chats/index.ts";
 import type { ChatDirectory, ChatMark } from "../chats/index.ts";
+import type { SplitDirection } from "../panes/layout.ts";
 import { tabPlace, tabPlaces } from "./model.ts";
 import type { Place, Tab, WindowState } from "./model.ts";
 
@@ -13,8 +14,6 @@ const PLACE_ICONS = {
   project: "layers",
 } satisfies Record<Place["kind"], IconName>;
 
-export type WindowTabSplit = "right" | "down";
-
 export interface WindowTabItem {
   readonly id: string;
   readonly title: string;
@@ -24,7 +23,7 @@ export interface WindowTabItem {
   readonly chat: SessionId | undefined;
   readonly glyph: IconName | undefined;
   readonly preview: boolean;
-  readonly split: WindowTabSplit | undefined;
+  readonly split: SplitDirection | undefined;
 }
 
 export function windowTabItems(

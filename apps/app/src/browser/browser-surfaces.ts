@@ -33,23 +33,40 @@ let views: ReadonlyMap<string, BrowserSurfaceView> = new Map();
 
 const listeners = new Set<() => void>();
 
-const keyListeners = new Map<string, (key: BrowserKey) => void>();
-
-const pickListeners = new Map<string, (pick: BrowserDesignPick) => void>();
-
 export type BrowserBoardEvent = Extract<
   HostEvent,
   { kind: "browser_board_leave" | "browser_board_wheel" }
 >;
 
-const boardListeners = new Map<string, (event: BrowserBoardEvent) => void>();
+function surfaceListeners<T>() {
+  const bySurface = new Map<string, (value: T) => void>();
 
-function set(surface: string, view: BrowserSurfaceView): void {
-  const next = new Map(views);
-  next.set(surface, Object.freeze(view));
+  return {
+    on: (surface: string, listener: (value: T) => void): (() => void) => {
+      bySurface.set(surface, listener);
+
+      return () => {
+        if (bySurface.get(surface) === listener) bySurface.delete(surface);
+      };
+    },
+    emit: (surface: string, value: T): void => bySurface.get(surface)?.(value),
+  };
+}
+
+const keyListeners = surfaceListeners<BrowserKey>();
+
+const pickListeners = surfaceListeners<BrowserDesignPick>();
+
+const boardListeners = surfaceListeners<BrowserBoardEvent>();
+
+function publish(next: ReadonlyMap<string, BrowserSurfaceView>): void {
   views = next;
 
   for (const listener of listeners) listener();
+}
+
+function set(surface: string, view: BrowserSurfaceView): void {
+  publish(new Map(views).set(surface, Object.freeze(view)));
 }
 
 function browserTab(
@@ -134,47 +151,23 @@ export function setBrowserFinding(surface: string, finding: boolean): void {
   if (current.finding !== finding) set(surface, { ...current, finding });
 }
 
-export function onBrowserKey(surface: string, listener: (key: BrowserKey) => void): () => void {
-  keyListeners.set(surface, listener);
-
-  return () => {
-    if (keyListeners.get(surface) === listener) keyListeners.delete(surface);
-  };
-}
+export const onBrowserKey = keyListeners.on;
 
 export function applyBrowserKey(event: Extract<HostEvent, { kind: "browser_key" }>): void {
-  keyListeners.get(event.surface)?.(event.key);
+  keyListeners.emit(event.surface, event.key);
 }
 
-export function onBrowserPick(
-  surface: string,
-  listener: (pick: BrowserDesignPick) => void,
-): () => void {
-  pickListeners.set(surface, listener);
-
-  return () => {
-    if (pickListeners.get(surface) === listener) pickListeners.delete(surface);
-  };
-}
+export const onBrowserPick = pickListeners.on;
 
 export function applyBrowserPick(event: Extract<HostEvent, { kind: "browser_design_pick" }>): void {
-  pickListeners.get(event.surface)?.(event.pick);
+  pickListeners.emit(event.surface, event.pick);
 }
 
 /** Hears the Esc and zoom gestures a page entered on the Design board hands back. */
-export function onBrowserBoard(
-  surface: string,
-  listener: (event: BrowserBoardEvent) => void,
-): () => void {
-  boardListeners.set(surface, listener);
-
-  return () => {
-    if (boardListeners.get(surface) === listener) boardListeners.delete(surface);
-  };
-}
+export const onBrowserBoard = boardListeners.on;
 
 export function applyBrowserBoard(event: BrowserBoardEvent): void {
-  boardListeners.get(event.surface)?.(event);
+  boardListeners.emit(event.surface, event);
 }
 
 /** Calls the listener with a claimed surface's state each time main publishes a new one. */
@@ -216,9 +209,7 @@ export function forgetBrowserSurface(surface: string): void {
   if (!views.has(surface)) return;
   const next = new Map(views);
   next.delete(surface);
-  views = next;
-
-  for (const listener of listeners) listener();
+  publish(next);
 }
 
 function subscribe(listener: () => void): () => void {

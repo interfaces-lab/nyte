@@ -61,17 +61,9 @@ import {
   TRANSCRIPT_PADDING_START,
 } from "./transcript-scroll.ts";
 
-const OVERSCAN = 2;
-
-const HISTORY_LEAD_SCREENS = 3;
-
 type TranscriptVirtualizer = Virtualizer<HTMLDivElement, HTMLDivElement>;
 
 const VIEWPORT_GUESS = 800;
-
-const END_GAP_SHARE = 0.17;
-
-const MEASURED_TRANSCRIPTS = 16;
 
 const measured = new Map<SessionId, { readonly width: number; readonly items: VirtualItem[] }>();
 
@@ -131,12 +123,12 @@ interface TranscriptState extends TranscriptOptions {
 const ignore = (): void => {};
 
 const NO_CONTROLS: TranscriptControls = {
-  end: () => undefined,
-  hold: () => undefined,
+  end: ignore,
+  hold: ignore,
   keep: () => ignore,
-  page: () => undefined,
-  reveal: () => undefined,
-  history: () => undefined,
+  page: ignore,
+  reveal: ignore,
+  history: ignore,
 };
 
 const TranscriptContext = createContext<TranscriptState | null>(null);
@@ -348,7 +340,7 @@ export function TranscriptContent({
     if (scroll === null) return;
     pageHistory({
       kind: "present",
-      nearTop: scroll.scrollTop < scroll.clientHeight * HISTORY_LEAD_SCREENS,
+      nearTop: scroll.scrollTop < scroll.clientHeight * 3,
       opening: mode.kind === "following" && mode.opening,
       now: performance.now(),
       ...shownTop.current,
@@ -442,12 +434,12 @@ export function TranscriptContent({
     initialOffset,
     initialMeasurementsCache: initialMeasurements?.items ?? [],
     rangeExtractor,
-    overscan: OVERSCAN,
+    overscan: 2,
     paddingStart: TRANSCRIPT_PADDING_START,
     paddingEnd:
       Math.min(
         TRANSCRIPT_PADDING_END,
-        2 * Math.floor((Math.max(0, viewportHeight - dockHeight) * END_GAP_SHARE) / 2),
+        2 * Math.floor((Math.max(0, viewportHeight - dockHeight) * 0.17) / 2),
       ) + dockHeight,
     anchorTo: "end",
     scrollEndThreshold: -1,
@@ -628,7 +620,7 @@ export function TranscriptContent({
       }
 
       for (const key of measured.keys()) {
-        if (measured.size <= MEASURED_TRANSCRIPTS) break;
+        if (measured.size <= 16) break;
         measured.delete(key);
       }
     },

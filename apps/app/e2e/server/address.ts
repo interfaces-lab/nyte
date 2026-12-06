@@ -12,11 +12,3 @@ function e2ePort(value: string | undefined): number {
 export const E2E_PORT = e2ePort(process.env.NYTE_E2E_PORT);
 
 export const E2E_ORIGIN = `http://127.0.0.1:${String(E2E_PORT)}`;
-
-export const E2E_TOKEN = process.env.NYTE_E2E_TOKEN ?? "nyte-e2e-token-0123456789abcdef0";
-
-export function pairingLink(token: string): string {
-  return `${E2E_ORIGIN}/pair#host=${encodeURIComponent(E2E_ORIGIN)}&token=${encodeURIComponent(token)}`;
-}
-
-export const README_LINE = "The workspace reached the browser.";

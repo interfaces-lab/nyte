@@ -233,7 +233,7 @@ function createAtlas() {
         let table = asciiTables.get(styleKey);
 
         if (table === undefined) {
-          table = new Array<Slot | undefined>(128);
+          table = Array.from<Slot | undefined>({ length: 128 });
           asciiTables.set(styleKey, table);
         }
 

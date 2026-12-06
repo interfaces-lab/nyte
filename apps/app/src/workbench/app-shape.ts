@@ -38,8 +38,6 @@ const LAUNCH_ORDER = Object.freeze([
   "side",
 ] satisfies LaunchKind[]);
 
-const CODE_CHAT_WIDTH = 440;
-
 function arrange(actions: readonly WorkbenchViewAction[]): WorkbenchViewState {
   return Object.freeze(actions.reduce(reduceView, DEFAULT_VIEW));
 }
@@ -63,7 +61,7 @@ const APP_SHAPES = {
     launchers: ["editor", "browser", "terminal", "side"],
     initial: arrange([
       { kind: "open", tab: { id: "editor", kind: "editor" }, activate: true },
-      { kind: "set-width", pixels: CODE_CHAT_WIDTH },
+      { kind: "set-width", pixels: 440 },
     ]),
     arrival: "file",
     sidebar: { visible: preferences.explorerVisible, width: preferences.explorerWidth },

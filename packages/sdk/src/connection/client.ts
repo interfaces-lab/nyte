@@ -17,25 +17,28 @@ import { loginHandle } from "./login.ts";
 import { workspaceHandle } from "./workspace.ts";
 import type { OwnedTransport } from "../wire/transport.ts";
 
-type ClientContext = {
+interface ClientContext {
   readonly hostId: HostId;
   readonly hostFrames?: AsyncIterator<Json>;
   readonly link?: LinkCell;
   readonly journal?: JournalStorage;
-};
+}
 
-type Bound = {
+interface Bound {
   readonly rows: Rows;
   readonly journal: JournalLoop;
   readonly seen: Map<string, CommitId>;
-};
+}
 
 const MAIN = asId<"head">("main");
 
 /** A connection without its `principal`, which a client of a known host only learns from the host. */
 export type HostConnection = Omit<Connection, "principal">;
 
-export type Client = { readonly connection: HostConnection; readonly journal: JournalLoop };
+export interface Client {
+  readonly connection: HostConnection;
+  readonly journal: JournalLoop;
+}
 
 export function createClient(transport: OwnedTransport, context: ClientContext): Client {
   const link = context.link ?? linkCell();

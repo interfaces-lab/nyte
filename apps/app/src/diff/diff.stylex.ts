@@ -3,15 +3,13 @@ import { glyph, media, row, radius, space } from "@nyte-ai/ui/styles/schema.styl
 import { diffView } from "../theme/schema.stylex.ts";
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
-const CODE_RING = `inset 0 0 0 1px ${role.strokeQuaternary}`;
-
 export const diffStyles = create({
   surface: {
     boxSizing: "border-box",
     minWidth: 0,
     overflow: "clip",
     borderRadius: radius.control,
-    backgroundColor: role.bgMutedTranslucent,
+    backgroundColor: role.bgBase,
   },
   inline: {
     marginTop: space.s1,
@@ -19,25 +17,8 @@ export const diffStyles = create({
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: role.strokeQuaternary,
-    backgroundColor: role.bgBase,
   },
-  card: { borderRadius: 0, backgroundColor: role.bgBase },
-  workbench: {
-    display: "flex",
-    flexDirection: "column",
-    minHeight: "100%",
-    margin: 0,
-    borderRadius: radius.control,
-    boxShadow: CODE_RING,
-  },
-  stack: {
-    display: "flex",
-    flexDirection: "column",
-    margin: 0,
-    borderRadius: 0,
-    boxShadow: "none",
-    backgroundColor: role.bgBase,
-  },
+  card: { borderRadius: 0 },
   stackHeader: {
     "--_stack-icon-display": {
       default: "flex",
@@ -97,33 +78,7 @@ export const diffStyles = create({
     whiteSpace: "nowrap",
   },
   stackStats: { flexShrink: 0, fontSize: type.fontBase, lineHeight: type.leadingBase },
-  header: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.s2,
-    minHeight: row.heightMd,
-    paddingInline: space.s3,
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: role.strokeQuaternary,
-    flexShrink: 0,
-  },
-  path: {
-    flex: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    color: role.contentSecondary,
-    fontFamily: type.fontMono,
-    fontSize: type.fontCode,
-    lineHeight: type.leadingCode,
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-  stats: { flexShrink: 0, fontSize: type.fontCode, lineHeight: type.leadingCode },
-  body: { minWidth: 0, overflow: "auto" },
-  bodyInline: { maxHeight: diffView.previewMaxHeight },
-  bodyWorkbench: { flex: 1, minHeight: 0, maxHeight: "none" },
-  bodyStack: { overflow: "visible", maxHeight: "none" },
+  body: { minWidth: 0, overflow: "auto", maxHeight: diffView.previewMaxHeight },
   patch: {
     display: "block",
     width: "100%",

@@ -21,31 +21,7 @@ const keepAwake = pluginSetting("desktop.keepAwake", DESKTOP_SETTING_SCHEMAS.kee
 
 const pauseOnSleep = pluginSetting("desktop.pauseOnSleep", DESKTOP_SETTING_SCHEMAS.pauseOnSleep);
 
-const workspaceTrust = pluginSetting(
-  "workspaceTrust",
-  Type.Union([Type.Literal("ask"), Type.Literal("always"), Type.Literal("never")]),
-);
-
-const STARTUP = [
-  { value: "new-chat", label: "New chat" },
-  { value: "last-session", label: "Last chat" },
-] as const;
-
-const RUNNING_MESSAGE = [
-  { value: "steer", label: "Steer" },
-  { value: "queue", label: "Queue" },
-] as const;
-
-const LINK_TARGET = [
-  { value: "built-in", label: "Built-in browser" },
-  { value: "external", label: "External browser" },
-] as const;
-
-const WORKSPACE_TRUST = [
-  { value: "ask", label: "Ask first" },
-  { value: "always", label: "Always load" },
-  { value: "never", label: "Never load" },
-] as const;
+const workspaceTrust = pluginSetting("workspaceTrust", Type.Enum(["ask", "always", "never"]));
 
 function TrustedSitesRow(): ReactElement {
   const hosts = useSetting(preferences.trustedLinkHosts);
@@ -79,7 +55,10 @@ export function GeneralSettings(): ReactElement {
           setting={preferences.startupDestination}
           title="Window restoration"
           description="Open a new chat, or return to the chat you had open"
-          options={STARTUP}
+          options={[
+            { value: "new-chat", label: "New chat" },
+            { value: "last-session", label: "Last chat" },
+          ]}
         />
       </SettingsSection>
       <SettingsSection title="Chat">
@@ -87,7 +66,10 @@ export function GeneralSettings(): ReactElement {
           setting={preferences.runningMessage}
           title="Messages while running"
           description={`What Enter does while the agent works. ${modifier}Enter does the other`}
-          options={RUNNING_MESSAGE}
+          options={[
+            { value: "steer", label: "Steer" },
+            { value: "queue", label: "Queue" },
+          ]}
         />
       </SettingsSection>
       <SettingsSection title="Links">
@@ -95,7 +77,10 @@ export function GeneralSettings(): ReactElement {
           setting={preferences.linkTarget}
           title="Open links in"
           description="Built-in opens the page in a tab beside the chat"
-          options={LINK_TARGET}
+          options={[
+            { value: "built-in", label: "Built-in browser" },
+            { value: "external", label: "External browser" },
+          ]}
           needs={["browser"]}
         />
         <SwitchRow
@@ -110,7 +95,11 @@ export function GeneralSettings(): ReactElement {
           setting={workspaceTrust}
           title="A folder's own plugins and skills"
           description="Found under .nyte, .agents, or .claude. Loading them runs their code. Never load still lets Nyte work in the folder"
-          options={WORKSPACE_TRUST}
+          options={[
+            { value: "ask", label: "Ask first" },
+            { value: "always", label: "Always load" },
+            { value: "never", label: "Never load" },
+          ]}
         />
       </SettingsSection>
       <SettingsSection title="System">

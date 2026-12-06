@@ -12,7 +12,7 @@ import { mergeStyleProps } from "./style.ts";
 import type { StateStyledProps, StaticStyleProps, StyledProps, XStyle } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { intent } from "./surface-theme.ts";
-import { text } from "./styles/text.stylex.ts";
+import { text, truncate } from "./styles/text.stylex.ts";
 import { appearance, motion, role, shadow, type } from "./styles/vars.stylex.ts";
 import { ControlGlyphs, Icon, IconSwap } from "./icon.tsx";
 import type { GlyphSize, IconName } from "./icon.tsx";
@@ -503,11 +503,8 @@ const picker = create({
     display: "block",
     flex: 1,
     minWidth: 0,
-    overflow: "hidden",
     fontFamily: "inherit",
-    textOverflow: "ellipsis",
     textAlign: "start",
-    whiteSpace: "nowrap",
   },
 });
 
@@ -539,7 +536,7 @@ export function PickerTrigger({
       })}
     >
       <ControlGlyphs>
-        <span {...props(picker.value)}>{children}</span>
+        <span {...props(truncate, picker.value)}>{children}</span>
         <Icon name="chevron-down" size="xs" />
       </ControlGlyphs>
     </ButtonPrimitive>

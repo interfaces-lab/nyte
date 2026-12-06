@@ -1,5 +1,6 @@
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
+import { truncate as truncateText } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
 const heading = create({
@@ -52,7 +53,6 @@ const text = create({
     lineHeight: type.leadingCode,
     fontVariantLigatures: "none",
   },
-  truncate: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   alignStart: { textAlign: "start" },
   alignCenter: { textAlign: "center" },
   alignEnd: { textAlign: "end" },
@@ -89,7 +89,7 @@ export function Text({
         tone !== "primary" && text[tone],
         weight !== "normal" && text[weight],
         mono && text.mono,
-        truncate && text.truncate,
+        truncate && truncateText,
         align !== undefined && textAligns[align],
       )}
     >

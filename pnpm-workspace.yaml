@@ -1,7 +1,7 @@
 packages:
   - apps/*
   - packages/*
-  - packages/examples/*
+  - "!packages/lab"
 catalog:
   tsrs: latest
   typescript: ^7.1.1-rc
@@ -45,8 +45,6 @@ permissions:
     skills: false
   "@central-icons-react/round-outlined-radius-2-stroke-1.5":
     skills: false
-  "@tanstack/react-start":
-    skills: true
 skills:
   dirs:
     - .agents/skills

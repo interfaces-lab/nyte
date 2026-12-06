@@ -42,13 +42,9 @@ function typedForms(url: URL): readonly string[] {
 }
 
 function matchTier(row: BrowserSuggestion, query: string): number | undefined {
-  let url: URL;
+  const url = URL.parse(row.url);
 
-  try {
-    url = new URL(row.url);
-  } catch {
-    return undefined;
-  }
+  if (url === null) return undefined;
 
   const bare = query
     .replace(/^https?:\/\//, "")

@@ -1,4 +1,4 @@
-import { normalizeContext } from "@nyte-ai/schema/model";
+import { normalizeContext } from "../src/utils/transcript.ts";
 import { arch, platform, release } from "node:os";
 import { zstdDecompressSync } from "node:zlib";
 import { Type } from "typebox";
@@ -309,7 +309,7 @@ describe("openai-codex streaming", () => {
         name: "GPT-5.5",
         thinkingLevelMap: { xhigh: "xhigh" },
       },
-      send: (model: Model<"openai-codex-responses">) =>
+      send: (model: Model<"openai-responses">) =>
         streamSimple(model, normalizeContext(TEXT_CONTEXT), {
           apiKey: mockToken(),
           reasoning: "xhigh",
@@ -324,7 +324,7 @@ describe("openai-codex streaming", () => {
         id: "model-with-minimal-reasoning",
         thinkingLevelMap: { minimal: "low" },
       },
-      send: (model: Model<"openai-codex-responses">) =>
+      send: (model: Model<"openai-responses">) =>
         stream(model, normalizeContext(TEXT_CONTEXT), {
           apiKey: mockToken(),
           reasoningEffort: "minimal",
@@ -334,8 +334,8 @@ describe("openai-codex streaming", () => {
     },
   ] satisfies {
     name: string;
-    model: Model<"openai-codex-responses">;
-    send: (model: Model<"openai-codex-responses">) => { result: () => Promise<unknown> };
+    model: Model<"openai-responses">;
+    send: (model: Model<"openai-responses">) => { result: () => Promise<unknown> };
     effort: string;
   }[])("$name", async (input) => {
     let requestedPayload: unknown;
@@ -454,7 +454,8 @@ describe("openai-codex streaming", () => {
         id: modelId,
         name: modelId,
         cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
-      } satisfies Model<"openai-codex-responses">;
+        serviceTiers: { flex: 0.5, priority: modelId === "gpt-5.5" ? 2.5 : 2 },
+      } satisfies Model<"openai-responses">;
 
       const result = await stream(model, normalizeContext(TEXT_CONTEXT), {
         apiKey: mockToken(),

@@ -1,18 +1,9 @@
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { useRef } from "react";
-import type { ReactElement, RefObject } from "react";
 import { EDITOR_SLOT } from "../workbench/model.ts";
 import type { EditorGroupId, WorkbenchTabId, WorkbenchViewKey } from "../workbench/model.ts";
 import { fileActions } from "./file-store.ts";
 import type { FileGroup, FileTab } from "./file-store.ts";
-
-/** Closes files and groups, and asks before a close drops unsaved changes. */
-export interface FileClosing {
-  readonly panelRef: RefObject<HTMLElement | null>;
-  readonly closeFile: (id: WorkbenchTabId) => void;
-  readonly closeGroup: (group: EditorGroupId) => void;
-  readonly confirmation: ReactElement;
-}
 
 /** Closes a file or a group and returns focus to the tab that asked, or the nearest one left. Its confirmation asks before a close drops unsaved changes. */
 export function useFileClosing({
@@ -23,7 +14,7 @@ export function useFileClosing({
   readonly viewKey: WorkbenchViewKey;
   readonly groups: readonly FileGroup[];
   readonly pendingFile: FileTab | undefined;
-}): FileClosing {
+}) {
   const panelRef = useRef<HTMLElement>(null);
   const closeOrigin = useRef<WorkbenchTabId | undefined>(undefined);
 
@@ -37,21 +28,21 @@ export function useFileClosing({
     document.getElementById(`${viewKey}-tab-${EDITOR_SLOT}`) ??
     document.getElementById("workbench-toggle");
 
-  const closeFile = (id: WorkbenchTabId): void => {
-    closeOrigin.current = id;
+  const closeFrom = (origin: WorkbenchTabId | undefined, close: () => boolean): void => {
+    closeOrigin.current = origin;
 
-    if (!fileActions.close(viewKey, id)) return;
+    if (!close()) return;
     closeOrigin.current = undefined;
     requestAnimationFrame(() => restoreFileFocus()?.focus());
   };
 
-  const closeGroup = (group: EditorGroupId): void => {
-    closeOrigin.current = groups.find((entry) => entry.id === group)?.active?.id;
+  const closeFile = (id: WorkbenchTabId): void =>
+    closeFrom(id, () => fileActions.close(viewKey, id));
 
-    if (!fileActions.closeGroup(viewKey, group)) return;
-    closeOrigin.current = undefined;
-    requestAnimationFrame(() => restoreFileFocus()?.focus());
-  };
+  const closeGroup = (group: EditorGroupId): void =>
+    closeFrom(groups.find((entry) => entry.id === group)?.active?.id, () =>
+      fileActions.closeGroup(viewKey, group),
+    );
 
   const confirmation = (
     <ConfirmDialog

@@ -534,7 +534,7 @@ function readChangedLines() {
 }
 
 function readWholeFiles() {
-  const roots = pathspecs.length === 0 ? ["packages", "services", "scripts"] : pathspecs;
+  const roots = pathspecs.length === 0 ? ["apps", "packages", "scripts"] : pathspecs;
 
   return new Map(
     git(["ls-files", "--cached", "--others", "--exclude-standard", "--", ...roots])

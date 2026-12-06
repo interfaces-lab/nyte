@@ -12,19 +12,17 @@ const upgradeToHttps = pluginSetting(
 
 export function BrowserSettings(): ReactElement {
   return (
-    <>
-      <SettingsSection title="Built-in browser">
-        <SwitchRow
-          setting={blockAds}
-          title="Block ads and trackers"
-          description="Filter requests with EasyList and EasyPrivacy"
-        />
-        <SwitchRow
-          setting={upgradeToHttps}
-          title="Upgrade to HTTPS"
-          description="Try https:// first for public sites. Local addresses stay on http"
-        />
-      </SettingsSection>
-    </>
+    <SettingsSection title="Built-in browser">
+      <SwitchRow
+        setting={blockAds}
+        title="Block ads and trackers"
+        description="Filter requests with EasyList and EasyPrivacy"
+      />
+      <SwitchRow
+        setting={upgradeToHttps}
+        title="Upgrade to HTTPS"
+        description="Try https:// first for public sites. Local addresses stay on http"
+      />
+    </SettingsSection>
   );
 }

@@ -5,7 +5,7 @@ import { Popover } from "@nyte-ai/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@nyte-ai/ui/select";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { Toggle } from "@nyte-ai/ui/toggle";
@@ -88,10 +88,7 @@ const styles = create({
     flex: 1,
     minWidth: 0,
     paddingInline: space.s1,
-    overflow: "hidden",
     color: role.contentSecondary,
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   footer: {
     display: "flex",
@@ -176,7 +173,7 @@ function ImageViewerPopup(input: {
     tone: imageTone(input.source),
   }));
 
-  const size: Size = photo.size;
+  const { size } = photo;
 
   const [doc, setDoc] = useState<Doc>(() => ({
     edit: wholeImage(size),
@@ -241,7 +238,7 @@ function ImageViewerPopup(input: {
 
   const view = shown ?? doc.edit;
   const bounds = orientedSize(size, doc.edit.turns);
-  const camera = override ?? fitCamera(view, viewport, 0);
+  const camera = override ?? fitCamera(view, viewport);
   const ratio = aspectRatio(doc.aspect, size, doc.edit);
 
   const cropped =
@@ -298,25 +295,19 @@ function ImageViewerPopup(input: {
     );
   };
 
-  const undo = (): void => {
-    const previous = history.past.at(-1);
-
-    if (previous === undefined) return;
+  const travel = (to: Doc | undefined, past: readonly Doc[], future: readonly Doc[]): void => {
+    if (to === undefined) return;
     interrupt();
-    setHistory({ past: history.past.slice(0, -1), future: [doc, ...history.future] });
-    setDoc(previous);
-    showChange(view, previous.edit);
+    setHistory({ past, future });
+    setDoc(to);
+    showChange(view, to.edit);
   };
 
-  const redo = (): void => {
-    const next = history.future[0];
+  const undo = (): void =>
+    travel(history.past.at(-1), history.past.slice(0, -1), [doc, ...history.future]);
 
-    if (next === undefined) return;
-    interrupt();
-    setHistory({ past: [...history.past, doc], future: history.future.slice(1) });
-    setDoc(next);
-    showChange(view, next.edit);
-  };
+  const redo = (): void =>
+    travel(history.future[0], [...history.past, doc], history.future.slice(1));
 
   const chooseAspect = (next: Aspect): void => {
     const wanted = aspectRatio(next, size, doc.edit);
@@ -346,21 +337,25 @@ function ImageViewerPopup(input: {
     );
   };
 
-  const rotate = (): void => {
-    const next = turnLeft(doc.edit, size);
-    const target = fitCamera(next, viewport, 0);
+  const reorient = (next: Edit, from: (target: Camera) => Camera): void => {
+    const target = fitCamera(next, viewport);
 
     apply({ ...doc, edit: next }, false);
-    settleCamera({ ...target, scale: camera.scale, angle: target.angle + 90 }, target);
+    settleCamera(from(target), target);
   };
 
-  const flip = (): void => {
-    const next = mirror(doc.edit, size);
-    const target = fitCamera(next, viewport, 0);
+  const rotate = (): void =>
+    reorient(turnLeft(doc.edit, size), (target) => ({
+      ...target,
+      scale: camera.scale,
+      angle: target.angle + 90,
+    }));
 
-    apply({ ...doc, edit: next }, false);
-    settleCamera({ ...target, squash: -1 }, target);
-  };
+  const flip = (): void =>
+    reorient(mirror(doc.edit, size), (target) => ({ ...target, squash: -1 }));
+
+  const swatch = (each: Ink) =>
+    styles.swatch(marker === "highlight" ? highlighterColor(each) : inkColor(each));
 
   const chooseTool = (next: Tool): void => {
     input.onDraft(undefined);
@@ -494,7 +489,7 @@ function ImageViewerPopup(input: {
 
             if (!sameCrop(settled.crop, edit.crop)) showChange(edit, settled);
 
-            if (override !== undefined) settleCamera(override, fitCamera(settled, viewport, 0));
+            if (override !== undefined) settleCamera(override, fitCamera(settled, viewport));
           }}
         />
       </div>
@@ -540,13 +535,7 @@ function ImageViewerPopup(input: {
                       aria-label={`Ink and Size, ${capitalize(ink)}`}
                       title="Ink and Size (1–6)"
                     >
-                      <span
-                        {...props(
-                          styles.swatch(
-                            marker === "highlight" ? highlighterColor(ink) : inkColor(ink),
-                          ),
-                        )}
-                      />
+                      <span {...props(swatch(ink))} />
                     </Button>
                   }
                 />
@@ -569,15 +558,7 @@ function ImageViewerPopup(input: {
                                 pressed={chosen}
                                 onPressedChange={() => chooseInk(each)}
                               >
-                                <span
-                                  {...props(
-                                    styles.swatch(
-                                      marker === "highlight"
-                                        ? highlighterColor(each)
-                                        : inkColor(each),
-                                    ),
-                                  )}
-                                >
+                                <span {...props(swatch(each))}>
                                   {chosen && <Icon name="checkmark" size="xs" />}
                                 </span>
                               </Toggle>
@@ -735,7 +716,7 @@ function ImageViewerPopup(input: {
             </Button>
           </>
         ) : (
-          <span {...props(text.sm, styles.name)}>{input.name}</span>
+          <span {...props(text.sm, truncate, styles.name)}>{input.name}</span>
         )}
         <Toggle
           size="lg"

@@ -253,6 +253,8 @@ export const typeScale = {
   sheetTitle: { fontSize: 22, lineHeight: 28, fontWeight: 600, letterSpacing: -0.22 },
   title: { fontSize: 17, lineHeight: 22, fontWeight: 600 },
   body: { fontSize: 17, lineHeight: 23, fontWeight: 400 },
+  /** Body type with the open leading long transcript paragraphs need. */
+  reading: { fontSize: 17, lineHeight: 26, fontWeight: 400 },
   rowTitle: { fontSize: 17, lineHeight: 22, fontWeight: 500 },
   rowLabel: { fontSize: 17, lineHeight: 22, fontWeight: 400 },
   content: { fontSize: 15, lineHeight: 21, fontWeight: 400 },

@@ -1,940 +1,511 @@
-import { asId } from "@nyte-ai/schema";
-import type { SessionView } from "@nyte-ai/sdk";
-import { describe, expect, test } from "bun:test";
-import type { Task } from "../../src/lib/tasks.ts";
-import { indexedMention } from "../../src/model/completion.ts";
+import { expect, test } from "bun:test";
+import type { ModelsView } from "@nyte-ai/sdk/server";
 import type { Effect } from "../../src/model/effect.ts";
-import { reduce } from "../../src/model/reduce.ts";
 import { deriveScreen } from "../../src/model/screen.ts";
-import { buildView } from "../fixture/view.ts";
-import { NOW, play, ready, S1, typed } from "./support.ts";
+import type { State } from "../../src/model/state.ts";
+import {
+  change,
+  CHAT,
+  chatEvent,
+  entry,
+  entryId,
+  fresh,
+  play,
+  RUN,
+  run,
+  says,
+  user,
+} from "./fixture.ts";
 
-const queued = buildView((v) =>
-  v
-    .turn("t1", (t) => t.user("go"))
-    .live()
-    .pending("joined", { schedule: { kind: "joined", run: "run-t1" } }, { id: "m1" })
-    .pending(
-      "first",
-      { schedule: { kind: "next-turn", reason: "run-ended" } },
-      { id: "m2", delivery: "queue" },
-    )
-    .pending(
-      "second",
-      { schedule: { kind: "next-turn", reason: "run-ended" } },
-      { id: "m3", delivery: "queue" },
-    )
-    .pending(
-      "third",
-      { schedule: { kind: "next-turn", reason: "run-ended" } },
-      { id: "m5", delivery: "queue" },
-    )
-    .unsent("sending", { id: "m4" }),
-);
+const calls = (effects: readonly Effect[]) =>
+  effects.flatMap((effect) => (effect.kind === "call" ? [[effect.method, effect.params]] : []));
 
-const idle = buildView((v) =>
-  v
-    .turn("t1", (t) => t.user("first prompt").text("ok").ended("completed"))
-    .turn("t2", (t) => t.report({ child: "s9" }, "report").text("noted").ended("completed"))
-    .turn("t3", (t) => t.action("Fix lint", "long hidden prompt").text("done").ended("completed"))
-    .turn("t4", (t) =>
-      t.user('see <shell command="ls" exit="0">\nout\n</shell>').text("ok").ended("completed"),
+const typing = (text: string) => ({ kind: "draft", text, cursor: text.length }) as const;
+
+function idle(): State {
+  return play(
+    fresh({ created: true }),
+    chatEvent(
+      change(1, {
+        snapshot: true,
+        head: 2,
+        runs: [run("completed")],
+        entries: [entry(1, user("hi")), entry(2, says("hello"))],
+      }),
     ),
-);
-
-function kinds(effects: readonly Effect[]): readonly string[] {
-  return effects.map((effect) =>
-    effect.kind === "composer" ? `composer:${effect.op.kind}` : effect.kind,
-  );
+  ).state;
 }
 
-describe("queue operations", () => {
-  test("withdraw goes out only for a pending row, through the receipt of that message", () => {
-    const state = ready(queued);
+function running(): State {
+  return play(
+    fresh({ created: true }),
+    chatEvent(
+      change(1, {
+        snapshot: true,
+        head: 1,
+        runs: [run("running")],
+        entries: [entry(1, user("go"))],
+      }),
+    ),
+  ).state;
+}
 
-    expect(play(state, { kind: "withdraw", message: asId("m2") }).effects).toEqual([
-      { kind: "withdraw", session: S1, message: asId("m2") },
-    ]);
-    expect(play(state, { kind: "withdraw", message: asId("m4") }).effects).toEqual([]);
-    expect(play(state, { kind: "withdraw", message: asId("gone") }).state.local.notice?.text).toBe(
-      "Already sent",
-    );
+test("the first message of a new chat creates it in the folder, with the model picked, then sends", () => {
+  const { state, effects } = play(
+    fresh({ model: { provider: "scripted", id: "scripted" }, thinking: "high" }),
+    typing("  fix the build  "),
+    { kind: "submit", delivery: "steer" },
+  );
+
+  expect(effects.find((effect) => effect.kind === "send")).toEqual({
+    kind: "send",
+    seq: 1,
+    chat: CHAT,
+    create: { folder: "/work", model: { provider: "scripted", id: "scripted" }, thinking: "high" },
+    text: "fix the build",
+    delivery: "steer",
+  });
+  expect(state.draft).toBe("");
+  expect(deriveScreen(state).sending).toEqual(["fix the build"]);
+});
+
+test("a chat the server has is sent to without creating it, and Ctrl+Enter queues", () => {
+  const { effects } = play(running(), typing("and then lint"), {
+    kind: "submit",
+    delivery: "queue",
   });
 
-  test("promote revises a waiting row to steer in place, never a steer joining the run", () => {
-    const state = ready(queued);
+  expect(effects.find((effect) => effect.kind === "send")).toMatchObject({
+    create: null,
+    delivery: "queue",
+  });
+});
 
-    expect(play(state, { kind: "promote", message: asId("m3") }).effects).toEqual([
-      {
-        kind: "revise",
-        session: S1,
-        message: asId("m3"),
-        content: "second",
-        delivery: "steer",
-        position: null,
-      },
-    ]);
-    expect(play(state, { kind: "promote", message: asId("m1") }).effects).toEqual([]);
+test("an empty message sends nothing", () => {
+  expect(play(idle(), typing("   "), { kind: "submit", delivery: "steer" }).effects).toEqual([]);
+});
+
+test("a send the server refused puts the text back and says why", () => {
+  const sent = play(idle(), typing("hello"), { kind: "submit", delivery: "steer" }).state;
+  const { state, effects } = play(sent, {
+    kind: "settled",
+    seq: 1,
+    chat: CHAT,
+    text: "hello",
+    failure: "The server is away.",
   });
 
-  test("reorder positions against the one inbox order", () => {
-    const state = ready(queued);
-    const revise = (to: Parameters<typeof reduce>[1]) => play(state, to).effects;
+  expect(state.draft).toBe("hello");
+  expect(state.notice).toEqual({ tone: "error", text: "The server is away." });
+  expect(state.sending).toEqual([]);
+  expect(effects).toContainEqual({
+    kind: "composer",
+    op: { kind: "set", text: "hello", cursor: 5 },
+  });
+});
 
-    expect(revise({ kind: "reorder", message: asId("m3"), to: { kind: "earlier" } })).toMatchObject(
-      [
-        {
-          kind: "revise",
-          message: "m3",
-          delivery: "queue",
-          position: { kind: "before", message: "m2" },
-        },
+test("Esc stops the run that is going, by its ID, and does nothing on an idle chat", () => {
+  expect(calls(play(running(), { kind: "interrupt" }).effects)).toEqual([
+    ["runs.stop", { chat: CHAT, run: RUN }],
+  ]);
+  expect(play(idle(), { kind: "interrupt" }).effects).toEqual([]);
+});
+
+test("Ctrl+C clears a message first and quits only when there is none", () => {
+  const typed = play(idle(), typing("draft"));
+
+  expect(play(typed.state, { kind: "cancel" }).state.draft).toBe("");
+  expect(play(typed.state, { kind: "cancel" }).effects).not.toContainEqual({
+    kind: "exit",
+    code: 0,
+  });
+  expect(play(idle(), { kind: "cancel" }).effects).toEqual([{ kind: "exit", code: 0 }]);
+});
+
+test("Enter answers a question with the option picked, and typing steers instead", () => {
+  const asked = play(
+    running(),
+    chatEvent(
+      change(2, {
+        head: 1,
+        questions: [
+          {
+            id: "question_1",
+            run: RUN,
+            text: "Which?",
+            options: [
+              { id: "a", label: "A" },
+              { id: "b", label: "B" },
+            ],
+          },
+        ],
+      }),
+    ),
+  ).state;
+
+  expect(deriveScreen(asked).choosing).toBe(true);
+  expect(
+    calls(play(asked, { kind: "move", by: 1 }, { kind: "submit", delivery: "steer" }).effects),
+  ).toEqual([["questions.answer", { chat: CHAT, question: "question_1", option: "b" }]]);
+
+  const steered = play(asked, typing("neither"), { kind: "submit", delivery: "steer" }).effects;
+
+  expect(calls(steered)).toEqual([]);
+  expect(steered.find((effect) => effect.kind === "send")).toMatchObject({ text: "neither" });
+});
+
+test("a question without options is answered with what was typed", () => {
+  const asked = play(
+    running(),
+    chatEvent(
+      change(2, {
+        head: 1,
+        questions: [{ id: "question_1", run: RUN, text: "Name?", options: [] }],
+      }),
+    ),
+  ).state;
+
+  expect(calls(play(asked, typing("Ada"), { kind: "submit", delivery: "steer" }).effects)).toEqual([
+    ["questions.answer", { chat: CHAT, question: "question_1", text: "Ada" }],
+  ]);
+});
+
+test("editing a message sends it as an edit of that entry, and Esc gives the edit up", () => {
+  const editing = play(idle(), { kind: "open", dialog: "messages" }, { kind: "accept" });
+
+  expect(editing.state.editing).toBe(entryId(1));
+  expect(editing.state.draft).toBe("hi");
+
+  const sent = play(editing.state, typing("hi again"), { kind: "submit", delivery: "steer" });
+
+  expect(sent.effects.find((effect) => effect.kind === "edit")).toMatchObject({
+    chat: CHAT,
+    entry: entryId(1),
+    text: "hi again",
+  });
+  expect(play(editing.state, { kind: "interrupt" }).state).toMatchObject({
+    editing: null,
+    draft: "",
+  });
+});
+
+test("choosing an entry in the branch list continues the chat from it", () => {
+  const { effects } = play(
+    idle(),
+    { kind: "open", dialog: "tree" },
+    { kind: "typed", text: "you" },
+    { kind: "accept" },
+  );
+
+  expect(calls(effects)).toEqual([["chats.move", { chat: CHAT, entry: entryId(1) }]]);
+});
+
+test("typing @ lists the folder's files once and Tab puts the path in the message", () => {
+  const asked = play(idle(), typing("look at @rea"));
+
+  expect(asked.effects).toEqual([{ kind: "list-files", folder: "/work" }]);
+
+  const listed = play(
+    asked.state,
+    { kind: "files", folder: "/work", paths: ["src/main.ts", "README.md"] },
+    typing("look at @rea"),
+  );
+
+  expect(listed.effects).toEqual([]);
+  expect(deriveScreen(listed.state).mention?.paths).toEqual(["README.md"]);
+  expect(play(listed.state, { kind: "accept" }).state.draft).toBe("look at @README.md ");
+});
+
+test("a run's changes are loaded between its two snapshots, undone and put back", () => {
+  const changed = play(
+    fresh({ created: true }),
+    chatEvent(
+      change(1, {
+        snapshot: true,
+        head: 2,
+        entries: [entry(1, user("edit")), entry(2, says("done"))],
+        runs: [
+          run("completed", {
+            changes: {
+              files: [{ path: "/work/a.txt", added: 1, removed: 0 }],
+              before: "tree-before",
+              after: "tree-after",
+            },
+          }),
+        ],
+      }),
+    ),
+  ).state;
+
+  const opened = play(changed, { kind: "open", dialog: "changes" });
+
+  expect(opened.effects).toEqual([
+    { kind: "load-changes", run: RUN, folder: "/work", old: "tree-before", new: "tree-after" },
+  ]);
+
+  const loaded = play(opened.state, {
+    kind: "changes-loaded",
+    run: RUN,
+    files: [{ path: "a.txt", status: "modified", id: "1", added: 1, removed: 0 }],
+  });
+
+  expect(play(loaded.state, { kind: "accept" }).effects).toEqual([
+    { kind: "load-patch", folder: "/work", old: "tree-before", new: "tree-after", path: "a.txt" },
+  ]);
+
+  const undo = play(loaded.state, { kind: "key", key: "u" });
+
+  expect(undo.effects).toEqual([
+    {
+      kind: "restore",
+      run: RUN,
+      folder: "/work",
+      to: "tree-before",
+      from: "tree-after",
+      undo: false,
+    },
+  ]);
+
+  const undone = play(undo.state, {
+    kind: "restored",
+    run: RUN,
+    undo: false,
+    result: { cursor: "9", before: "snap", restored: ["a.txt"], kept: ["b.txt"] },
+  });
+
+  expect(undone.state.notice).toEqual({
+    tone: "warning",
+    text: "Undid 1 file; left 1 alone because it has changed since.",
+  });
+  expect(play(undone.state, { kind: "key", key: "u" }).effects).toEqual([]);
+  expect(play(undone.state, { kind: "key", key: "r" }).effects).toEqual([
+    {
+      kind: "restore",
+      run: RUN,
+      folder: "/work",
+      to: "tree-after",
+      from: "tree-before",
+      undo: true,
+    },
+  ]);
+});
+
+test("a run with a change card that hasn't ended can't be reviewed yet", () => {
+  const going = play(
+    fresh({ created: true }),
+    chatEvent(
+      change(1, {
+        snapshot: true,
+        head: 1,
+        entries: [entry(1, user("edit"))],
+        runs: [run("running", { changes: { files: [] } })],
+      }),
+    ),
+  ).state;
+
+  const { state, effects } = play(going, { kind: "open", dialog: "changes" });
+
+  expect(state.dialog).toBeNull();
+  expect(effects).toEqual([]);
+});
+
+test("git keys stage what isn't staged, unstage what is, and commit through a prompt", () => {
+  const withGit = play(idle(), {
+    kind: "git-event",
+    folder: "/work",
+    event: {
+      cursor: "1",
+      snapshot: true,
+      repository: { root: "/work", branch: "main" },
+      files: [
+        { path: "a.txt", status: "modified", worktree: "modified" },
+        { path: "b.txt", status: "added", index: "added" },
       ],
-    );
-    expect(revise({ kind: "reorder", message: asId("m2"), to: { kind: "later" } })).toMatchObject([
-      { kind: "revise", message: "m2", position: { kind: "before", message: "m5" } },
-    ]);
-    expect(revise({ kind: "reorder", message: asId("m3"), to: { kind: "later" } })).toMatchObject([
-      { kind: "revise", message: "m3", position: { kind: "last" } },
-    ]);
-    expect(revise({ kind: "reorder", message: asId("m2"), to: { kind: "earlier" } })).toEqual([]);
-    expect(
-      revise({ kind: "reorder", message: asId("m3"), to: { kind: "before", message: asId("m2") } }),
-    ).toMatchObject([{ kind: "revise", position: { kind: "before", message: "m2" } }]);
-    expect(
-      revise({ kind: "reorder", message: asId("m2"), to: { kind: "before", message: null } }),
-    ).toMatchObject([{ kind: "revise", message: "m2", position: { kind: "last" } }]);
-    expect(
-      revise({ kind: "reorder", message: asId("m5"), to: { kind: "before", message: null } }),
-    ).toEqual([]);
-    expect(revise({ kind: "reorder", message: asId("m1"), to: { kind: "later" } })).toEqual([]);
-  });
+      removed: [],
+    },
+  }).state;
 
-  test("editing a queued message loads it, saving revises it with replace, the old draft comes back", () => {
-    const state = play(ready(queued), typed("my own draft")).state;
-    const editing = play(state, { kind: "edit-queued", message: asId("m2") });
+  const opened = play(withGit, { kind: "open", dialog: "git" }).state;
 
-    expect(editing.effects).toEqual([
-      { kind: "composer", op: { kind: "set", draft: { text: "first", parts: new Map() } } },
-    ]);
-    expect(editing.state.local.editing).toMatchObject({ message: "m2", delivery: "queue" });
-
-    const saved = play(editing.state, typed("first, edited"), {
-      kind: "save-edit",
-      delivery: "queue",
-    });
-
-    expect(saved.effects).toEqual([
-      { kind: "composer", op: { kind: "set", draft: { text: "my own draft", parts: new Map() } } },
-      {
-        kind: "send",
-        submission: {
-          id: "submission-1",
-          session: S1,
-          snapshot: { text: "first, edited", parts: new Map() },
-          replace: asId("m2"),
-        },
-        delivery: "queue",
-      },
-    ]);
-    expect(saved.state.local.editing).toBeNull();
-    expect(
-      play(saved.state, { kind: "sent", submission: "submission-1", message: asId("m2") }).state
-        .local.notice?.text,
-    ).toBe("Queued message saved.");
-  });
-
-  test("saving an unchanged edit sends nothing; cancel restores the draft", () => {
-    const editing = play(ready(queued), { kind: "edit-queued", message: asId("m2") }).state;
-
-    expect(
-      kinds(play(editing, typed("first"), { kind: "save-edit", delivery: "queue" }).effects),
-    ).toEqual(["composer:set"]);
-    expect(play(editing, { kind: "cancel-edit" }).effects).toEqual([
-      { kind: "composer", op: { kind: "set", draft: { text: "", parts: new Map() } } },
-    ]);
-  });
-
-  test("an action row cannot be edited", () => {
-    const view = buildView((v) =>
-      v
-        .pending(
-          "prompt",
-          { schedule: { kind: "next-turn", reason: "run-ended" } },
-          { id: "m1", source: { kind: "action", label: "Fix lint" } },
-        )
-        .live("run-1"),
-    );
-
-    expect(
-      play(ready(view), { kind: "edit-queued", message: asId("m1") }).state.local.notice?.text,
-    ).toBe('"Fix lint" is an action; it can\'t be edited.');
-  });
-
-  test("withdraw and revise outcomes are reported honestly", () => {
-    const state = ready(queued);
-    const notice = (msg: Parameters<typeof reduce>[1]) => play(state, msg).state.local.notice?.text;
-
-    expect(notice({ kind: "withdrawn", message: asId("m2"), result: "withdrawn" })).toBe(
-      "Removed from the queue",
-    );
-    expect(notice({ kind: "withdrawn", message: asId("m2"), result: "landed-first" })).toBe(
-      "Already sent",
-    );
-    expect(notice({ kind: "withdrawn", message: asId("m2"), result: "gone" })).toBe(
-      "No longer queued",
-    );
-    expect(notice({ kind: "revised", message: asId("m2"), result: "landed-first" })).toBe(
-      "Already sent",
-    );
-  });
+  expect(calls(play(opened, { kind: "key", key: " " }).effects)).toEqual([
+    ["git.stage", { folder: "/work", paths: ["a.txt"] }],
+  ]);
+  expect(calls(play(opened, { kind: "move", by: 1 }, { kind: "key", key: " " }).effects)).toEqual([
+    ["git.unstage", { folder: "/work", paths: ["b.txt"] }],
+  ]);
+  expect(
+    calls(
+      play(opened, { kind: "key", key: "c" }, { kind: "typed", text: "Fix it" }, { kind: "accept" })
+        .effects,
+    ),
+  ).toEqual([["git.commit", { folder: "/work", message: "Fix it" }]]);
+  expect(play(opened, { kind: "key", key: "p" }).effects).toEqual([
+    { kind: "push", folder: "/work" },
+  ]);
+  expect(deriveScreen(opened).footer.left).toBe("work · main");
 });
 
-describe("send", () => {
-  test("a prompt snapshots the draft, clears the composer at once, sends and returns to the latest output", () => {
-    const scrolledUp = ready(idle);
-    const reading = {
-      ...scrolledUp,
-      local: {
-        ...scrolledUp.local,
-        transcript: { ...scrolledUp.local.transcript, following: false },
-      },
-    };
-    const step = play(reading, typed("fix the bug"), { kind: "send", delivery: "queue" });
-
-    expect(step.effects).toEqual([
-      { kind: "composer", op: { kind: "clear" } },
-      {
-        kind: "send",
-        submission: {
-          id: "submission-1",
-          session: S1,
-          snapshot: { text: "fix the bug", parts: new Map() },
-          replace: null,
-        },
-        delivery: "queue",
-      },
-      { kind: "scroll", op: { kind: "latest" } },
-    ]);
-    expect(step.state.local.transcript.following).toBe(true);
-    expect(step.state.local.draft.text).toBe("");
-    expect(step.state.local.submissions).toHaveLength(1);
-  });
-
-  test("a built-in /command clears the draft and runs, it is never sent", () => {
-    const step = play(ready(idle), typed("/compact focus on tests"), {
-      kind: "send",
-      delivery: "queue",
-    });
-
-    expect(step.effects).toEqual([
-      { kind: "composer", op: { kind: "clear" } },
-      { kind: "compact", session: S1, instructions: "focus on tests" },
-    ]);
-  });
-
-  test("a skill named inside a /command draft makes the whole draft a prompt", () => {
-    const withSkill: SessionView = {
-      ...idle,
-      catalog: {
-        ...idle.catalog,
-        skills: [{ name: "review", owner: "project", description: "", location: "/r" }],
-      },
-    };
-    const step = play(ready(withSkill), typed("/compact then /review"), {
-      kind: "send",
-      delivery: "queue",
-    });
-
-    expect(kinds(step.effects)).toEqual(["composer:clear", "send", "scroll"]);
-  });
-
-  test("a setting command applies its argument", () => {
-    const step = play(ready(idle), typed("/effort high"), { kind: "send", delivery: "queue" });
-
-    expect(step.effects).toContainEqual({
-      kind: "configure",
-      session: S1,
-      selection: { effort: "high" },
-    });
-    expect(step.state.facts.chat?.selection.effort).toBe("high");
-    expect(step.state.local.notice?.text).toBe("Thinking level: high");
-
-    const again = play(step.state, typed("/effort high"), { kind: "send", delivery: "queue" });
-
-    expect(again.state.local.notice?.text).toBe("Already using high");
-  });
-
-  test("choosing a theme says which", () => {
-    const step = play(ready(idle), { kind: "write-settings", patch: { theme: "light" } });
-
-    expect(step.state.local.notice?.text).toBe("Theme: light");
-  });
-
-  test("an unknown /name goes out as a message", () => {
-    expect(
-      kinds(play(ready(idle), typed("/nope"), { kind: "send", delivery: "queue" }).effects),
-    ).toEqual(["composer:clear", "send", "scroll"]);
-  });
-
-  test("attachments sent instead of an answer carry a warning", () => {
-    const step = play(ready(idle), typed("x"), {
-      kind: "send",
-      delivery: "steer",
-      warning: "sent as a message",
-    });
-
-    expect(step.state.local.notice).toMatchObject({ tone: "warning", text: "sent as a message" });
-  });
-
-  test("a typed answer clears the composer and keeps a snapshot to hand back", () => {
-    const asking = buildView((v) =>
-      v
-        .turn("t1", (t) => t.user("hi"))
-        .question(
-          [{ question: "Pick", header: "Question", options: [{ label: "A", description: "" }] }],
-          { id: "q1" },
-        )
-        .waiting("q1"),
-    );
-
-    const step = play(ready(asking), typed("Green"), {
-      kind: "answer",
-      session: S1,
-      part: asId("q1"),
-      value: "Green",
-      typed: true,
-    });
-
-    expect(step.effects).toEqual([
-      { kind: "composer", op: { kind: "clear" } },
-      {
-        kind: "answer",
-        session: S1,
-        part: asId("q1"),
-        answers: [["Green"]],
-        typed: { session: S1, draft: { text: "Green", parts: new Map() } },
-      },
-    ]);
-
-    const refused = play(step.state, {
-      kind: "answered",
-      request: { session: S1, part: asId("q1") },
-      result: { kind: "gone" },
-      typed: { session: S1, draft: { text: "Green", parts: new Map() } },
-    });
-
-    expect(refused.state.local.notice?.text).toBe("That question is no longer waiting");
-    expect(kinds(refused.effects)).toEqual(["composer:set"]);
-  });
-});
-
-describe("run control", () => {
-  test("Esc twice within 500 ms opens the tree and loads it", () => {
-    const state = ready(idle);
-    const first = reduce(state, { kind: "escape-tree", at: 0 }, NOW);
-
-    expect(first.effects).toEqual([]);
-
-    const second = reduce(first.state, { kind: "escape-tree", at: 0 }, NOW + 300);
-
-    expect(second.effects).toEqual([
-      { kind: "load", dialog: "dialog-1", request: { kind: "tree", session: S1 } },
-    ]);
-    expect(reduce(first.state, { kind: "escape-tree", at: 0 }, NOW + 900).effects).toEqual([]);
-  });
-
-  test("stop goes to the live run", () => {
-    expect(play(ready(queued), { kind: "stop-run" }).effects).toEqual([
-      { kind: "stop-run", session: S1, run: asId("run-t1") },
-    ]);
-    expect(play(ready(idle), { kind: "stop-run" }).state.local.notice?.text).toBe(
-      "No active run to stop.",
-    );
-  });
-});
-
-describe("history", () => {
-  test("Up recalls the user's own messages with their markers, never reports or actions", () => {
-    const state = ready(idle);
-    const first = play(state, { kind: "history", direction: "previous" });
-
-    expect(first.state.local.draft.text).toBe("see [Shell ls]");
-    expect(first.state.local.draft.parts.get("[Shell ls]")).toMatchObject({
-      kind: "shell",
-      command: "ls",
-    });
-
-    const second = play(first.state, { kind: "history", direction: "previous" });
-
-    expect(second.state.local.draft.text).toBe("first prompt");
-    expect(play(second.state, { kind: "history", direction: "previous" }).effects).toEqual([]);
-  });
-
-  test("Down past the newest entry restores the draft the user had", () => {
-    const state = play(ready(idle), typed("")).state;
-    const recalled = play(state, { kind: "history", direction: "previous" }).state;
-    const atEnd = play(recalled, { kind: "history", direction: "next" });
-
-    expect(atEnd.effects).toEqual([{ kind: "composer", op: { kind: "cursor", to: "end" } }]);
-
-    const back = play(atEnd.state, { kind: "history", direction: "next" });
-
-    expect(back.state.local.draft.text).toBe("");
-    expect(back.state.local.history).toBeNull();
-  });
-
-  test("Up away from the start moves the cursor first", () => {
-    const state = play(ready(idle), typed("abc")).state;
-
-    expect(play(state, { kind: "history", direction: "previous" }).effects).toEqual([
-      { kind: "composer", op: { kind: "cursor", to: "start" } },
-    ]);
-  });
-
-  test("typing ends history browsing", () => {
-    const recalled = play(ready(idle), { kind: "history", direction: "previous" }).state;
-
-    expect(play(recalled, typed("see [Shell ls]")).state.local.history).not.toBeNull();
-    expect(play(recalled, typed("see [Shell ls]!")).state.local.history).toBeNull();
-  });
-});
-
-describe("completion", () => {
-  test("Enter on a leading action clears the draft and runs it", () => {
-    const state = play(ready(idle), typed("/sett")).state;
-    const screen = deriveScreen(state, null);
-
-    expect(screen.completion?.items[0]?.id).toBe("settings");
-
-    const step = play(state, { kind: "completion", action: { kind: "accept", alternate: null } });
-
-    expect(kinds(step.effects)).toEqual(["composer:clear"]);
-    expect(step.state.local.dialogs.at(-1)).toMatchObject({
-      kind: "list",
-      purpose: { kind: "settings" },
-    });
-  });
-
-  test("Tab completes `/name ` without running it", () => {
-    const step = play(ready(idle), typed("/sett"), {
-      kind: "completion",
-      action: { kind: "fill" },
-    });
-
-    expect(step.effects).toEqual([
-      { kind: "composer", op: { kind: "replace-range", from: 0, to: 5, text: "/settings " } },
-    ]);
-    expect(step.state.local.draft.text).toBe("/settings ");
-  });
-
-  test("an @ mention becomes a file marker with its part", () => {
-    const state = play(
-      ready(idle),
-      {
-        kind: "workspace",
-        workspace: {
-          cwd: "/w",
-          branch: null,
-          dirty: false,
-          mentions: [indexedMention("/w", "src/app.ts"), indexedMention("/w", "src/")],
-        },
-      },
-      typed("look @app"),
-    ).state;
-
-    const step = play(state, { kind: "completion", action: { kind: "accept", alternate: null } });
-
-    expect(step.state.local.draft.text).toBe("look [File app.ts] ");
-    expect(step.state.local.draft.parts.get("[File app.ts]")).toEqual({
-      kind: "file",
-      path: "/w/src/app.ts",
-      directory: false,
-    });
-  });
-
-  test("an @ path is resolved on disk, offered first, and a stale answer is dropped", () => {
-    const outside = { path: "/notes/", display: "../notes/", label: "notes/" };
-    const asked = play(ready(idle), typed("see @../no"));
-
-    expect(asked.effects).toContainEqual({ kind: "resolve-mention", query: "../no", cwd: "/w" });
-    expect(play(ready(idle), typed("see @no")).effects).not.toContainEqual(
-      expect.objectContaining({ kind: "resolve-mention" }),
-    );
-
-    const narrowed = play(asked.state, typed("see @../not"));
-
-    const stale = play(narrowed.state, {
-      kind: "mention-resolved",
-      query: "../no",
-      cwd: "/w",
-      file: outside,
-    });
-
-    expect(deriveScreen(stale.state, null).completion?.items).toEqual([]);
-
-    const resolved = play(narrowed.state, {
-      kind: "mention-resolved",
-      query: "../not",
-      cwd: "/w",
-      file: outside,
-    });
-
-    expect(deriveScreen(resolved.state, null).completion?.items).toEqual([
-      { id: "/notes/", label: "notes/", detail: "../notes/", kind: "directory" },
-    ]);
-
-    const step = play(resolved.state, {
-      kind: "completion",
-      action: { kind: "accept", alternate: null },
-    });
-
-    expect(step.state.local.draft.text).toBe("see [Folder notes] ");
-    expect(step.state.local.draft.parts.get("[Folder notes]")).toEqual({
-      kind: "file",
-      path: "/notes/",
-      directory: true,
-    });
-  });
-
-  test("Esc dismisses the menu until the token goes away", () => {
-    const closed = play(ready(idle), typed("/sett"), {
-      kind: "completion",
-      action: { kind: "close" },
-    }).state;
-
-    expect(deriveScreen(closed, null).completion).toBeNull();
-    expect(deriveScreen(play(closed, typed("/setti")).state, null).completion).toBeNull();
-    expect(
-      deriveScreen(play(closed, typed(""), typed("/sett")).state, null).completion,
-    ).not.toBeNull();
-  });
-
-  test("a draft starting with ! never completes", () => {
-    expect(deriveScreen(play(ready(idle), typed("!ls /tm")).state, null).completion).toBeNull();
-  });
-});
-
-describe("plugin commands", () => {
-  const view = buildView((v) => v.turn("t1", (t) => t.user("hi").text("ok").ended("completed")));
-
-  const withProbe: SessionView = {
-    ...view,
-    catalog: {
-      ...view.catalog,
-      commands: [
-        {
-          name: "qa-probe",
-          owner: "plugin",
-          side: "core",
-          title: "Probe",
-          description: "Probe",
-          takesText: false,
-          completes: false,
-        },
+const MODELS: ModelsView = {
+  connected: true,
+  default: {},
+  listings: [{ model: { provider: "acme", id: "small" }, hidden: true }],
+  providers: [
+    {
+      id: "acme",
+      name: "Acme",
+      configured: false,
+      sign_in: [{ method: "api_key", name: "API key" }],
+      accounts: [],
+      models: [
+        { id: "big", name: "Big", context_window: 1, max_tokens: 1, thinking: ["off", "high"] },
+        { id: "small", name: "Small", context_window: 1, max_tokens: 1 },
       ],
     },
+  ],
+};
+
+test("the model picker leaves hidden models out, and a pick applies to the chat not yet created", () => {
+  const opened = play(
+    fresh(),
+    { kind: "models", view: MODELS },
+    { kind: "open", dialog: "models" },
+  ).state;
+  const screen = deriveScreen(opened);
+
+  expect(
+    screen.dialog?.kind === "list" ? screen.dialog.items.map((item) => item.id) : null,
+  ).toEqual(["acme/big"]);
+  expect(calls(play(opened, { kind: "key", key: "^d" }).effects)).toEqual([
+    ["models.set_default", { model: { provider: "acme", id: "big" } }],
+  ]);
+  expect(calls(play(opened, { kind: "key", key: "^s" }).effects)).toEqual([
+    ["models.set_listing", { model: { provider: "acme", id: "big" }, starred: true }],
+  ]);
+
+  const picked = play(opened, { kind: "accept" }).state;
+
+  expect(picked.model).toEqual({ provider: "acme", id: "big" });
+  expect(deriveScreen(picked).footer.left).toContain("big");
+});
+
+test("a sign-in follows the provider's steps: paste is answered, done closes, Esc cancels", () => {
+  const menu = play(
+    fresh(),
+    { kind: "models", view: MODELS },
+    { kind: "open", dialog: "accounts" },
+    { kind: "accept" },
+  );
+  const started = play(menu.state, { kind: "accept" });
+
+  expect(started.effects).toEqual([
+    { kind: "login", provider: "acme", method: "api_key", browser: "host" },
+  ]);
+
+  const pasting = play(
+    started.state,
+    { kind: "login-started", id: "login_1", provider: "acme" },
+    {
+      kind: "login-step",
+      id: "login_1",
+      step: { type: "paste", message: "Enter the key", secret: true },
+    },
+  ).state;
+
+  expect(deriveScreen(pasting).dialog).toMatchObject({
+    kind: "prompt",
+    secret: true,
+    status: "Enter the key",
+  });
+  expect(deriveScreen(pasting).program).toMatchObject({ state: "blocked", kind: "auth" });
+  expect(calls(play(pasting, { kind: "typed", text: "sk-1" }, { kind: "accept" }).effects)).toEqual(
+    [["accounts.answer", { id: "login_1", value: "sk-1" }]],
+  );
+  expect(calls(play(pasting, { kind: "close" }).effects)).toEqual([
+    ["accounts.cancel", { id: "login_1" }],
+  ]);
+
+  const done = play(pasting, { kind: "login-step", id: "login_1", step: { type: "done" } }).state;
+
+  expect(done.dialog).toBeNull();
+  expect(done.notice).toEqual({ tone: "ok", text: "Signed in to acme." });
+});
+
+test("a sign-in page opens by itself only when the browser is on the server's machine", () => {
+  const open = {
+    kind: "login-step",
+    id: "login_1",
+    step: { type: "open", url: "https://example.test/auth", code: "AB-12" },
+  } as const;
+  const at = (browser: "host" | "elsewhere") =>
+    play(fresh({ browser }), { kind: "login-started", id: "login_1", provider: "acme" }, open);
+
+  expect(at("host").effects).toEqual([{ kind: "open-url", url: "https://example.test/auth" }]);
+  expect(at("elsewhere").effects).toEqual([]);
+  expect(deriveScreen(at("elsewhere").state).dialog?.status).toContain("Code: AB-12");
+  expect(play(at("elsewhere").state, { kind: "key", key: "c" }).effects).toEqual([
+    { kind: "copy", text: "https://example.test/auth" },
+  ]);
+});
+
+function row(id: string, updated: string, parent?: true) {
+  return {
+    chat: {
+      id: `chat_${id}` as const,
+      title: id,
+      held: false,
+      created_at: updated,
+      updated_at: updated,
+      ...(parent ? { parent: { chat: CHAT, run: RUN, call: "c" } } : {}),
+    },
+    waiting: 0,
+    asking: 0,
   };
+}
 
-  test("a typed core command runs with the delivery Enter used", () => {
-    const step = play(ready(withProbe), typed("/qa-probe x"), { kind: "send", delivery: "queue" });
-
-    expect(step.effects).toContainEqual({
-      kind: "run-command",
-      session: S1,
-      name: "qa-probe",
-      argument: "x",
-      delivery: "queue",
-    });
-    expect(step.state.local.draft.text).toBe("");
+test("--resume opens the newest chat that isn't a delegated one, once the list arrives", () => {
+  const { state, effects } = play(fresh({ resumeLatest: true }), {
+    kind: "chats-event",
+    event: {
+      cursor: "1",
+      snapshot: true,
+      chats: [
+        row("older", "2026-01-01"),
+        row("child", "2026-03-01", true),
+        row("newer", "2026-02-01"),
+      ],
+    },
   });
 
-  test("a command the plugin did not know is sent as the command line", () => {
-    const step = play(ready(withProbe), {
-      kind: "command-unknown",
-      session: S1,
-      name: "qa-probe",
-      argument: "x",
-      delivery: "steer",
-    });
-
-    expect(step.effects).toContainEqual(
-      expect.objectContaining({
-        kind: "send",
-        delivery: "steer",
-        submission: expect.objectContaining({
-          session: S1,
-          snapshot: expect.objectContaining({ text: "/qa-probe x" }),
-        }),
-      }),
-    );
-  });
+  expect(state.chat).toEqual({ id: "chat_newer", created: true, view: null });
+  expect(effects).toEqual([{ kind: "follow", chat: "chat_newer" }]);
 });
 
-describe("paste", () => {
-  test("a paste resolves through the runner and lands only for the current generation", () => {
-    const state = ready(idle);
+test("a run that ends while the terminal is unfocused notifies and reads as done until a key is pressed", () => {
+  const away = play(running(), { kind: "focus", focused: false }).state;
+  const ended = play(
+    away,
+    chatEvent(change(2, { head: 2, entries: [entry(2, says("done"))], runs: [run("completed")] })),
+  );
 
-    const asked = play(state, {
-      kind: "paste",
-      source: { kind: "terminal", text: "hello", bytes: null },
-    });
-
-    expect(asked.effects).toEqual([
-      { kind: "resolve-paste", generation: 0, text: "hello", bytes: null, cwd: "/w" },
-    ]);
-    expect(
-      play(asked.state, {
-        kind: "paste-resolved",
-        generation: 0,
-        insert: { kind: "text", text: "hello" },
-      }).effects,
-    ).toEqual([{ kind: "composer", op: { kind: "insert", text: "hello", at: "cursor" } }]);
-    expect(
-      play(asked.state, {
-        kind: "paste-resolved",
-        generation: 7,
-        insert: { kind: "text", text: "x" },
-      }).effects,
-    ).toEqual([]);
+  expect(ended.effects).toEqual([{ kind: "notify", title: "Fix the build", body: "Finished" }]);
+  expect(deriveScreen(ended.state).program).toEqual({
+    state: "done",
+    title: "Fix the build",
+    msg: "Finished",
   });
-
-  test("a long single-line paste becomes a part, so typing after it stays cheap", () => {
-    const text = "x".repeat(5000);
-
-    const pasted = play(ready(idle), {
-      kind: "paste-resolved",
-      generation: 0,
-      insert: { kind: "text", text },
-    });
-
-    expect(pasted.state.local.draft.text).toBe("[Paste #1 5000 chars] ");
-    expect([...pasted.state.local.draft.parts.values()]).toEqual([{ kind: "paste", text }]);
-  });
-
-  test("a pasted marker is followed by a space; the same image pasted twice goes in once", () => {
-    const image = {
-      kind: "image",
-      bytes: new Uint8Array([1]),
-      blob: null,
-      mime: "image/png",
-    } as const;
-
-    const once = play(ready(idle), {
-      kind: "paste-resolved",
-      generation: 0,
-      insert: { kind: "part", part: image },
-    });
-
-    expect(once.effects).toEqual([
-      { kind: "composer", op: { kind: "insert", text: "[Image 1] ", at: "cursor" } },
-    ]);
-    expect(
-      play(once.state, typed("[Image 1] "), {
-        kind: "paste-resolved",
-        generation: 0,
-        insert: { kind: "part", part: image },
-      }).effects,
-    ).toEqual([]);
-  });
-
-  test("Enter while a paste resolves waits for it, then sends the draft with the paste", () => {
-    const pasting = play(ready(idle), typed("see "), {
-      kind: "paste",
-      source: { kind: "terminal", text: "/tmp/a.ts", bytes: null },
-    });
-
-    const held = play(pasting.state, { kind: "send", delivery: "queue" });
-
-    expect(held.effects).toEqual([]);
-    expect(held.state.local.draft.text).toBe("see ");
-
-    const landed = play(held.state, {
-      kind: "paste-resolved",
-      generation: 0,
-      insert: { kind: "part", part: { kind: "file", path: "/tmp/a.ts", directory: false } },
-    });
-
-    expect(landed.effects).toContainEqual(
-      expect.objectContaining({
-        kind: "send",
-        delivery: "queue",
-        submission: expect.objectContaining({
-          snapshot: expect.objectContaining({ text: "see [File a.ts] " }),
-        }),
-      }),
-    );
-  });
-
-  test("a refused paste cancels the held send and keeps the draft", () => {
-    const held = play(
-      ready(idle),
-      typed("keep me"),
-      { kind: "paste", source: { kind: "clipboard" } },
-      { kind: "send", delivery: "queue" },
-      {
-        kind: "paste-resolved",
-        generation: 0,
-        insert: { kind: "refused", reason: "Clipboard has no supported text or image." },
-      },
-    );
-
-    expect(held.effects.some((effect) => effect.kind === "send")).toBe(false);
-    expect(held.state.local.draft.text).toBe("keep me");
-    expect(held.state.local.sendAfterPaste).toBeNull();
-  });
-
-  test("a tall paste collapses to a marker, pasting it again expands it", () => {
-    const tall = Array.from({ length: 9 }, (_, index) => `line ${String(index)}`).join("\n");
-
-    const collapsed = play(ready(idle), {
-      kind: "paste-resolved",
-      generation: 0,
-      insert: { kind: "text", text: tall },
-    });
-
-    expect(collapsed.effects).toEqual([
-      { kind: "composer", op: { kind: "insert", text: "[Paste #1 9 lines] ", at: "cursor" } },
-    ]);
-
-    const expanded = play(collapsed.state, {
-      kind: "paste-resolved",
-      generation: 0,
-      insert: { kind: "text", text: tall },
-    });
-
-    expect(expanded.effects).toEqual([
-      { kind: "composer", op: { kind: "replace-range", from: 0, to: 18, text: tall } },
-    ]);
-  });
-
-  test("a paste takes the notice back, like a key", () => {
-    const told = play(ready(idle), { kind: "inform", tone: "info", text: "QA plugin answered" });
-
-    expect(told.state.local.notice?.text).toBe("QA plugin answered");
-    expect(
-      play(told.state, { kind: "paste", source: { kind: "terminal", text: "x", bytes: null } })
-        .state.local.notice,
-    ).toBeNull();
-  });
-
-  test("a refused paste says why", () => {
-    expect(
-      play(ready(idle), {
-        kind: "paste-resolved",
-        generation: 0,
-        insert: { kind: "refused", reason: "Unsupported image data" },
-      }).state.local.notice?.text,
-    ).toBe("Unsupported image data");
-  });
+  expect(deriveScreen(play(ended.state, { kind: "seen" }).state).program.state).toBe("idle");
 });
 
-describe("failures release what they held", () => {
-  test("a failed follow ends the switch, so the composer is not blocked forever", () => {
-    const switching = play(ready(idle), {
-      kind: "switch-session",
-      session: "new",
-      announce: false,
-    }).state;
+test("the status the terminal is told follows the run, and resume names the chat only once the server has it", () => {
+  expect(deriveScreen(fresh()).program).toEqual({ state: "idle", title: null, msg: "Ready" });
+  expect(deriveScreen(fresh()).resume).toBeNull();
+  expect(deriveScreen(running()).program).toMatchObject({ state: "working" });
+  expect(deriveScreen(running()).resume).toBe(CHAT);
 
-    expect(deriveScreen(switching, null).blocked).toEqual({ kind: "switching" });
+  const failed = play(
+    running(),
+    chatEvent(change(2, { head: 1, runs: [run("failed", { error: "No model." })] })),
+  ).state;
 
-    const failed = play(switching, { kind: "effect-failed", effect: "follow", message: "no host" });
-
-    expect(failed.state.local.pending).toEqual([]);
-    expect(failed.state.local.notice).toMatchObject({ tone: "error", text: "error: no host" });
-  });
-});
-
-describe("session and view intents", () => {
-  test("`!cmd` clears the draft, starts the shell in the workspace and returns to the latest output", () => {
-    expect(
-      play(ready(idle), typed("!ls"), { kind: "run-shell", command: "ls", include: true }).effects,
-    ).toEqual([
-      { kind: "composer", op: { kind: "clear" } },
-      {
-        kind: "shell-start",
-        id: "shell-1",
-        session: S1,
-        command: "ls",
-        include: true,
-        cwd: "/w",
-      },
-      { kind: "scroll", op: { kind: "latest" } },
-    ]);
-  });
-
-  test("Shift+Tab steps the thinking level within the model's levels, Ctrl+P cycles models with a notice", () => {
-    const thinking = play(ready(idle), { kind: "cycle-thinking" });
-
-    expect(thinking.effects).toEqual([
-      { kind: "configure", session: S1, selection: { effort: "high" } },
-    ]);
-    expect(thinking.state.facts.chat?.selection.effort).toBe("high");
-
-    const model = play(ready(idle), { kind: "cycle-model", direction: 1 });
-
-    expect(model.effects).toEqual([
-      {
-        kind: "configure",
-        session: S1,
-        selection: { model: { provider: "test", id: "other" }, effort: "off", modes: [] },
-      },
-    ]);
-    expect(model.state.local.notice?.text).toBe("Model: test/other · off");
-  });
-
-  test("switching to the current chat says so", () => {
-    expect(
-      play(ready(idle), { kind: "switch-session", session: S1, announce: true }).state.local.notice
-        ?.text,
-    ).toBe("Already in s1");
-  });
-
-  test("compact waits for the run", () => {
-    expect(play(ready(queued), { kind: "compact", instructions: null }).effects).toEqual([]);
-    expect(play(ready(idle), { kind: "compact", instructions: null }).effects).toEqual([
-      { kind: "compact", session: S1, instructions: null },
-    ]);
-  });
-
-  test("the editor blocks the composer until it closes with the new text", () => {
-    const opened = play(ready(idle), typed("draft"), { kind: "open-editor" });
-
-    expect(opened.effects).toEqual([{ kind: "open-editor", text: "draft", command: null }]);
-
-    const closed = play(opened.state, { kind: "editor-closed", text: "edited" });
-
-    expect(closed.effects).toEqual([
-      { kind: "composer", op: { kind: "set", draft: { text: "edited", parts: new Map() } } },
-    ]);
-    expect(deriveScreen(closed.state, null).blocked).toBeNull();
-  });
-
-  test("Ctrl+Space expands a paste marker in place and toggles a file's preview", () => {
-    const tall = Array.from({ length: 9 }, () => "x").join("\n");
-
-    const pasted = play(ready(idle), {
-      kind: "paste-resolved",
-      generation: 0,
-      insert: { kind: "text", text: tall },
-    }).state;
-
-    expect(play(pasted, { kind: "open-attachment" }).effects).toEqual([
-      { kind: "composer", op: { kind: "replace-range", from: 0, to: 18, text: tall } },
-    ]);
-
-    const file = play(ready(idle), {
-      kind: "paste-resolved",
-      generation: 0,
-      insert: { kind: "part", part: { kind: "file", path: "/w/a.ts", directory: false } },
-    }).state;
-
-    expect(play(file, { kind: "open-attachment" }).state.local.preview).toBe("[File a.ts]");
-  });
-
-  test("a file's preview reads its body once, shows it, closes on a click and with its marker", () => {
-    const file = play(ready(idle), {
-      kind: "paste-resolved",
-      generation: 0,
-      insert: { kind: "part", part: { kind: "file", path: "/w/a.ts", directory: false } },
-    }).state;
-
-    const opened = play(file, { kind: "open-attachment" });
-
-    expect(opened.effects).toEqual([
-      { kind: "read-preview", marker: "[File a.ts]", path: "/w/a.ts" },
-    ]);
-    expect(deriveScreen(opened.state, null).markers).toEqual([
-      { marker: "[File a.ts]", from: 0, to: 11 },
-    ]);
-
-    const loaded = play(opened.state, {
-      kind: "preview-loaded",
-      marker: "[File a.ts]",
-      path: "/w/a.ts",
-      body: "export {};",
-    }).state;
-
-    expect(deriveScreen(loaded, null).preview).toEqual({
-      marker: "[File a.ts]",
-      part: { kind: "file", path: "/w/a.ts", directory: false, body: "export {};" },
-    });
-
-    const reopened = play(play(loaded, { kind: "close-preview" }).state, {
-      kind: "open-attachment",
-    });
-
-    expect(reopened.effects).toEqual([]);
-    expect(deriveScreen(reopened.state, null).preview?.marker).toBe("[File a.ts]");
-    expect(deriveScreen(play(reopened.state, typed("")).state, null).preview).toBeNull();
-  });
-
-  test("a paste over the transcript focuses the composer", () => {
-    expect(play(ready(idle), { kind: "focus-composer" }).effects).toEqual([
-      { kind: "composer", op: { kind: "focus" } },
-    ]);
-  });
-
-  test("Ctrl+End follows the latest again; revealing earlier keeps the viewport, then pages older messages in", () => {
-    const many = buildView((v) => {
-      let built = v;
-
-      for (let index = 0; index < 30; index += 1) {
-        built = built.turn(`t${String(index)}`, (t) => t.user("q").text("a").ended("completed"));
-      }
-
-      return built;
-    });
-
-    const away = play(ready(many), { kind: "scrolled", atBottom: false });
-
-    expect(away.state.local.transcript).toMatchObject({
-      following: false,
-      window: { kind: "from", index: 10 },
-    });
-
-    const revealed = play(away.state, { kind: "reveal-earlier" });
-
-    expect(revealed.effects).toEqual([{ kind: "scroll", op: { kind: "keep-viewport" } }]);
-    expect(deriveScreen(revealed.state, null).transcript.window.start).toBe(0);
-    expect(play(revealed.state, { kind: "reveal-earlier" }).effects).toEqual([
-      { kind: "load-earlier", session: S1 },
-    ]);
-    expect(
-      play(revealed.state, { kind: "scroll", to: "latest" }).state.local.transcript.window,
-    ).toEqual({ kind: "tail" });
-  });
-
-  test("Ctrl+O toggles tool output for every card and says so", () => {
-    const toggled = play(ready(idle), { kind: "toggle-tool-output" });
-
-    expect(toggled.state.local.transcript.toolOutput).toBe("expanded");
-    expect(toggled.state.local.notice?.text).toBe("Output expanded");
-  });
-
-  test("a finished job cannot be stopped", () => {
-    const task: Task = {
-      kind: "job",
-      id: "j1",
-      job: {
-        id: asId("j1"),
-        title: "build",
-        command: "make",
-        session: S1,
-        pty: null,
-        state: { kind: "exited", reason: "exited", code: 0 },
-        tail: "",
-        startedAt: 1,
-        endedAt: 2,
-        foreground: false,
-      },
-    };
-
-    const state = play(ready(idle), { kind: "tasks", session: S1, tasks: [task] }).state;
-
-    expect(play(state, { kind: "stop-task", task: "j1" }).state.local.notice?.text).toBe(
-      "This task has already finished. /tasks opens its output.",
-    );
-  });
+  expect(deriveScreen(failed).program).toMatchObject({ state: "error", msg: "No model." });
 });

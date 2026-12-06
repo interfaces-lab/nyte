@@ -177,14 +177,6 @@ export const WORKBENCH_KINDS: WorkbenchKinds = {
   },
 };
 
-export function workbenchTabAvailable(
-  scope: WorkbenchScope,
-  kind: WorkbenchTabKind,
-  capabilities: ClientCapabilities,
-): boolean {
-  return WORKBENCH_KINDS[kind].available(scope, capabilities);
-}
-
 function tabIdentity<Kind extends WorkbenchTabKind>(tab: KindInput<Kind>): string | undefined {
   return WORKBENCH_KINDS[tab.kind].identity(tab);
 }

@@ -37,10 +37,6 @@ const cursorStyles = {
 
 const writeChunk = 65_536;
 
-const holdLimit = 1000;
-
-const sizeMax = 0xff_ff_ff_ff;
-
 export async function createTerminal(engine: Engine, options: TerminalOptions): Promise<Terminal> {
   return wrap(
     await openSession(engine, options, (native, memory) =>
@@ -212,7 +208,7 @@ async function openSession(
   const setScrollback = (lines: number) => {
     memory.view().setUint32(value, lines, true);
     set(TerminalOption.SCROLLBACK_MAX_LINES, value, "scrollback lines");
-    memory.view().setUint32(value, sizeMax, true);
+    memory.view().setUint32(value, 0xff_ff_ff_ff, true);
     set(TerminalOption.SCROLLBACK_MAX_BYTES, value, "scrollback bytes");
   };
 
@@ -280,7 +276,7 @@ async function openSession(
   };
 
   const releaseExpiredHold = () => {
-    if (heldSince === null || performance.now() - heldSince < holdLimit) return;
+    if (heldSince === null || performance.now() - heldSince < 1000) return;
     setMode(TerminalOption.MODE, Mode.SYNC_OUTPUT, false, "synchronized output");
     heldSince = null;
   };

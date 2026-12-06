@@ -124,16 +124,5 @@ export const titlebarStyles = create({
     gap: space.s1,
     minWidth: 0,
   },
-  sessionBack: {
-    display: "inline-flex",
-    flexShrink: 0,
-    WebkitAppRegion: "no-drag",
-  },
-  sessionTitle: {
-    maxWidth: "min(420px, 50vw)",
-    overflow: "hidden",
-    color: role.contentSecondary,
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+  sessionTitle: { maxWidth: "min(420px, 50vw)", color: role.contentSecondary },
 });

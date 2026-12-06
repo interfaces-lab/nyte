@@ -17,7 +17,12 @@ interface WaitingChild {
 
 const NONE: readonly WaitingChat[] = [];
 
-export function waitingBelow(root: SessionId): DerivedStore<readonly WaitingChat[]> {
+const walks = new Map<SessionId, DerivedStore<readonly WaitingChat[]>>();
+
+export function waitingWalk(root: SessionId): DerivedStore<readonly WaitingChat[]> {
+  const existing = walks.get(root);
+
+  if (existing !== undefined) return existing;
   const listeners = new Set<() => void>();
   const watched = new Map<SessionId, () => void>();
   let value = NONE;
@@ -72,9 +77,13 @@ export function waitingBelow(root: SessionId): DerivedStore<readonly WaitingChat
 
         for (const unsubscribe of watched.values()) unsubscribe();
         watched.clear();
+
+        if (walks.get(root) === store) walks.delete(root);
       };
     },
   };
+
+  walks.set(root, store);
 
   return store;
 }

@@ -21,16 +21,13 @@ interface ChangeFilterEntry {
 }
 
 interface ChangeFilter {
-  readonly query?: string;
-  readonly statuses?: readonly ChangeStatus[];
-  readonly viewed?: ChangeViewedFilter;
+  readonly query: string;
+  readonly statuses: readonly ChangeStatus[];
+  readonly viewed: ChangeViewedFilter;
 }
 
 function matchesChangePathQuery(path: string, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-
-  if (needle === "") return true;
-  const characters = Array.from(needle);
+  const characters = Array.from(query.trim().toLowerCase());
   let matched = 0;
 
   for (const character of path.toLowerCase()) {
@@ -42,21 +39,18 @@ function matchesChangePathQuery(path: string, query: string): boolean {
 
 export function filterChangePaths(
   entries: readonly ChangeFilterEntry[],
-  filter: ChangeFilter,
+  { query, statuses, viewed }: ChangeFilter,
 ): readonly string[] {
-  const statuses = filter.statuses;
-  const viewed = filter.viewed;
-
   return entries
     .values()
     .filter((entry) => {
-      if (!matchesChangePathQuery(entry.path, filter.query ?? "")) return false;
+      if (!matchesChangePathQuery(entry.path, query)) return false;
 
-      if (statuses !== undefined && statuses.length > 0) {
-        if (entry.status === undefined || !statuses.includes(entry.status)) return false;
+      if (statuses.length > 0 && (entry.status === undefined || !statuses.includes(entry.status))) {
+        return false;
       }
 
-      if (viewed !== undefined && viewed.mode !== "all") {
+      if (viewed.mode !== "all") {
         const isViewed = viewed.isViewed(entry.path);
 
         if (viewed.mode === "viewed" ? !isViewed : isViewed) return false;

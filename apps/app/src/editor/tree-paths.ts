@@ -28,6 +28,17 @@ export function syncTreePaths(
   return next;
 }
 
+export function fileRow(event: Event): HTMLElement | undefined {
+  const row = event
+    .composedPath()
+    .find(
+      (target): target is HTMLElement =>
+        target instanceof HTMLElement && target.dataset.type === "item",
+    );
+
+  return row?.dataset.itemType === "file" ? row : undefined;
+}
+
 function withFolders(path: string): readonly string[] {
   const folders = [path];
 

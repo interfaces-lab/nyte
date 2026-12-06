@@ -2,7 +2,7 @@ import type { SessionId, WorkspaceId } from "@nyte-ai/sdk";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 import type { ReactElement } from "react";
@@ -66,7 +66,7 @@ export function ChatsSection(): ReactElement {
             aria-controls={collectionId}
             xstyle={[styles.sectionToggle, focus.ringInset]}
           >
-            <span {...props(styles.sectionLabel)}>{label}</span>
+            <span {...props(truncate, styles.sectionLabel)}>{label}</span>
             <Collapsible.Chevron xstyle={styles.sectionChevron} />
           </Collapsible.Trigger>
           <WorkspaceControls

@@ -1,22 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { ClientOptions } from "@anthropic-ai/sdk";
-import {
-  ANTHROPIC_FEDERATION_RULE_ID_ENV,
-  ANTHROPIC_IDENTITY_TOKEN_FILE_ENV,
-  ANTHROPIC_ORGANIZATION_ID_ENV,
-  ANTHROPIC_SERVICE_ACCOUNT_ID_ENV,
-  ANTHROPIC_WORKSPACE_ID_ENV,
-} from "../env-api-keys.ts";
 import type {
   AnthropicMessagesCompat,
   Model,
-  ProviderEnv,
   ProviderHeaders,
   TranscriptContext,
 } from "../types.ts";
 import { hasHeader, mergeProviderHeaders } from "../utils/headers.ts";
 import { getNyteUserAgent } from "../utils/nyte-user-agent.ts";
-import { getProviderEnvValue } from "../utils/provider-env.ts";
 import { getCurrentTools } from "../utils/transcript.ts";
 import { claudeCodeVersion, usesClaudeSubscription } from "./claude-code.ts";
 
@@ -111,21 +101,14 @@ function mergeClientHeaders(...headerSources: (ProviderHeaders | undefined)[]): 
   return mergeAnthropicHeaders({ "User-Agent": getNyteUserAgent() }, ...headerSources);
 }
 
-function hasRequestAuth(apiKey: string | undefined, headers: ProviderHeaders | undefined): boolean {
-  return (
-    !!apiKey ||
-    hasHeader(headers, "authorization") ||
-    hasHeader(headers, "x-api-key") ||
-    hasHeader(headers, "cf-aig-authorization")
-  );
-}
-
 export function assertRequestAuth(
   provider: string,
   apiKey: string | undefined,
   headers: ProviderHeaders | undefined,
 ): void {
-  if (!hasRequestAuth(apiKey, headers)) throw new Error(`No API key for provider: ${provider}`);
+  if (!apiKey && !hasHeader(headers, "authorization") && !hasHeader(headers, "x-api-key")) {
+    throw new Error(`No API key for provider: ${provider}`);
+  }
 }
 
 class PiAnthropic extends Anthropic {
@@ -134,37 +117,10 @@ class PiAnthropic extends Anthropic {
   }
 }
 
-type AnthropicFederationConfig = NonNullable<ClientOptions["config"]>;
-
-export function getAnthropicFederation(
-  model: Model<"anthropic-messages">,
-  apiKey: string | undefined,
-  headers: ProviderHeaders | undefined,
-  env: ProviderEnv | undefined,
-): AnthropicFederationConfig | undefined {
-  if (model.provider !== "anthropic" || hasRequestAuth(apiKey, headers)) return undefined;
-
-  const federationRuleId = getProviderEnvValue(ANTHROPIC_FEDERATION_RULE_ID_ENV, env);
-  const organizationId = getProviderEnvValue(ANTHROPIC_ORGANIZATION_ID_ENV, env);
-  const identityTokenFile = getProviderEnvValue(ANTHROPIC_IDENTITY_TOKEN_FILE_ENV, env);
-
-  if (!federationRuleId || !organizationId || !identityTokenFile) return undefined;
-
-  return {
-    organization_id: organizationId,
-    workspace_id: getProviderEnvValue(ANTHROPIC_WORKSPACE_ID_ENV, env),
-    authentication: {
-      type: "oidc_federation",
-      federation_rule_id: federationRuleId,
-      service_account_id: getProviderEnvValue(ANTHROPIC_SERVICE_ACCOUNT_ID_ENV, env),
-      identity_token: { source: "file", path: identityTokenFile },
-    },
-  };
+/** The Anthropic SDK adds `/v1` itself; models.dev's addresses already end in it. */
+export function anthropicBaseUrl(address: string): string {
+  return address.replace(/\/+$/u, "").replace(/\/v1$/u, "");
 }
-
-let federationClient:
-  | { key: string; fetch: typeof globalThis.fetch | undefined; client: Anthropic }
-  | undefined;
 
 export function createClient(
   model: Model<"anthropic-messages">,
@@ -176,10 +132,9 @@ export function createClient(
   useMidConversationToolChangesBeta: boolean,
   optionsHeaders?: ProviderHeaders,
   fetch?: typeof globalThis.fetch,
-  dynamicHeaders?: ProviderHeaders,
   sessionId?: string,
-  federation?: AnthropicFederationConfig,
 ) {
+  const baseURL = anthropicBaseUrl(model.baseUrl);
   const needsInterleavedBeta = interleavedThinking && model.compat?.forceAdaptiveThinking !== true;
   const betaFeatures: string[] = [];
 
@@ -206,27 +161,11 @@ export function createClient(
 
   if (betaFeatures.length > 0) browserHeaders["anthropic-beta"] = betaFeatures.join(",");
 
-  if (model.provider === "github-copilot") {
-    const client = new PiAnthropic({
-      apiKey: null,
-      authToken: apiKey ?? null,
-      baseURL: model.baseUrl,
-      dangerouslyAllowBrowser: true,
-      fetch,
-      defaultHeaders: appendAnthropicBeta(
-        mergeClientHeaders(browserHeaders, model.headers, dynamicHeaders, optionsHeaders),
-        useFastModeBeta ? FAST_MODE_BETA : undefined,
-      ),
-    });
-
-    return { client, isOAuthToken: false };
-  }
-
   if (apiKey && usesClaudeSubscription(apiKey)) {
     const client = new PiAnthropic({
       apiKey: null,
       authToken: apiKey,
-      baseURL: model.baseUrl,
+      baseURL,
       dangerouslyAllowBrowser: true,
       fetch,
       defaultHeaders: appendAnthropicBeta(
@@ -264,29 +203,10 @@ export function createClient(
 
   if (useFastModeBeta) appendAnthropicBeta(defaultHeaders, FAST_MODE_BETA);
 
-  if (federation) {
-    const key = JSON.stringify([model.baseUrl, federation]);
-
-    if (federationClient?.key !== key || federationClient.fetch !== fetch) {
-      const client = new PiAnthropic({
-        apiKey: null,
-        authToken: null,
-        config: federation,
-        baseURL: model.baseUrl,
-        dangerouslyAllowBrowser: true,
-        fetch,
-      });
-
-      federationClient = { key, fetch, client };
-    }
-
-    return { client: federationClient.client.withOptions({ defaultHeaders }), isOAuthToken: false };
-  }
-
   const client = new PiAnthropic({
     apiKey: null,
     authToken: null,
-    baseURL: model.baseUrl,
+    baseURL,
     dangerouslyAllowBrowser: true,
     fetch,
     defaultHeaders: mergeAnthropicHeaders({ "x-api-key": apiKey ?? null }, defaultHeaders),

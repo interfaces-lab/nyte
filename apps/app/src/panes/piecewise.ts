@@ -11,7 +11,7 @@ export interface Piecewise {
   readonly slope: number;
 }
 
-const EPSILON = 1e-9;
+export const EPSILON = 1e-9;
 
 export const CONTAINER: Piecewise = { xs: [0], ys: [0], slope: 1 };
 

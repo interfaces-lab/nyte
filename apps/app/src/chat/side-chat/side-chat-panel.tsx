@@ -9,11 +9,10 @@ import { Spinner } from "@nyte-ai/ui/spinner";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import {
   focusChat,
-  focusSideChat,
   receiveSideChatFocus,
   SIDE_CHAT_PANEL,
   sideChatHasFocus,
@@ -39,7 +38,7 @@ import { composerStyles } from "../composer/composer.stylex.ts";
 import { SessionConversation } from "../session-conversation.tsx";
 import {
   archiveSideChat,
-  openSideChat,
+  askOnTheSide,
   showSideChat,
   sideChatExcerpt,
   startSideChat,
@@ -57,14 +56,7 @@ const NO_FILES: ComposerMentionFiles = { status: "ready", data: [] };
 const styles = create({
   panel: { display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 },
   toolbar: { paddingInlineStart: space.s3 },
-  title: {
-    flex: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    color: role.contentPrimary,
-  },
+  title: { flex: 1, minWidth: 0, color: role.contentPrimary },
   body: { position: "relative", display: "flex", flex: 1, minWidth: 0, minHeight: 0 },
   message: { margin: 0, padding: space.s4, color: role.contentSecondary },
   first: {
@@ -105,7 +97,14 @@ export function SideChatPanel({
   const attachInput: AttachInput = (handle) => {
     input.current = handle;
 
-    if (handle !== null) requestAnimationFrame(() => keepFocus(handle));
+    if (handle === null) return;
+    requestAnimationFrame(() => {
+      const focused = document.activeElement;
+
+      if (focused === null || focused === document.body || sideChatHasFocus()) {
+        handle.focus({ preventScroll: true });
+      }
+    });
   };
 
   return (
@@ -124,14 +123,6 @@ export function SideChatPanel({
       )}
     </section>
   );
-}
-
-function keepFocus(handle: ComposerEditorHandle): void {
-  const focused = document.activeElement;
-
-  if (focused !== null && focused !== document.body && !sideChatHasFocus()) return;
-
-  handle.focus({ preventScroll: true });
 }
 
 function ReceiveFocus({ input }: { readonly input: RefObject<ComposerEditorHandle | null> }): null {
@@ -170,7 +161,7 @@ function SideChats({ parent, paneId, visible, inputRef }: ParentPanelProps): Rea
   return (
     <>
       <div {...props(workbenchStyles.toolbar, hairline.blockEnd, styles.toolbar)}>
-        <span {...props(text.base, styles.title)}>{title}</span>
+        <span {...props(text.base, truncate, styles.title)}>{title}</span>
         <Menu>
           <MenuTrigger
             render={<Button iconOnly icon="chevron-up-down" aria-label="Side Chats" />}
@@ -186,25 +177,21 @@ function SideChats({ parent, paneId, visible, inputRef }: ParentPanelProps): Rea
               </MenuItem>
             ))}
             {sides.length > 0 && <MenuSeparator />}
-            <MenuItem
-              icon="plus"
-              onClick={() => {
-                void openSideChat(parent, "");
-                focusSideChat();
-              }}
-            >
+            <MenuItem icon="plus" onClick={() => void askOnTheSide(parent, "")}>
               New Side Chat
             </MenuItem>
           </MenuContent>
         </Menu>
-        {chat !== undefined && <AddToChat chat={chat} title={title} />}
         {chat !== undefined && (
-          <Button
-            iconOnly
-            icon="archive"
-            aria-label="Archive Side Chat"
-            onClick={() => void archiveSideChat(parent, chat.id)}
-          />
+          <>
+            <AddToChat chat={chat} title={title} />
+            <Button
+              iconOnly
+              icon="archive"
+              aria-label="Archive Side Chat"
+              onClick={() => void archiveSideChat(parent, chat.id)}
+            />
+          </>
         )}
       </div>
       <div {...props(styles.body)}>

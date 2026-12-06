@@ -1,344 +1,271 @@
-import { openQuestions } from "@nyte-ai/plugin/question/schema";
-import type { OpenQuestion } from "@nyte-ai/plugin/question/schema";
-import type { Failure, RunEnd, SendReceipt, Session, SessionId } from "@nyte-ai/sdk";
-import type { ClientConnection } from "@nyte-ai/sdk/client";
-import { showsText, showsTool } from "@nyte-ai/plugin/client/presentation";
+import type { IdChat, IdEntry, StoreQuestion, StoreRun, Server } from "@nyte-ai/sdk/server";
+import process from "node:process";
+import { createInterface } from "node:readline/promises";
+import { ServerError } from "@nyte-ai/sdk/server";
 import { CliError } from "./cli/errors.ts";
 import type { NextStep } from "./cli/errors.ts";
-import { formatCommand, formatNextJson, printable } from "./cli/format.ts";
-import type { Output } from "./cli/output.ts";
-import { sessionRecovery } from "./flags.ts";
-import { chatViews } from "./live-host.ts";
+import type { Mode } from "./cli/mode.ts";
+import { nextJson, paint, printable } from "./cli/report.ts";
+import type { Flags } from "./flags.ts";
+import { encode } from "./lib/program-status.ts";
+import type { ProgramState } from "./lib/program-status.ts";
+import { applyChatEvent, choices, entryText, headPath } from "./model/chat.ts";
+import type { ChatView } from "./model/chat.ts";
+import { dialer } from "./server/endpoint.ts";
+import type { Endpoint } from "./server/endpoint.ts";
 
 interface PrintOptions {
-  readonly session: Session;
-  readonly connection: ClientConnection;
-  readonly receipt: SendReceipt;
-  readonly json: boolean;
-  readonly quiet: boolean;
-  readonly output: Output;
+  readonly flags: Flags;
+  readonly endpoint: Endpoint;
+  readonly mode: Mode;
+  readonly cwd: string;
   readonly signal: AbortSignal;
 }
 
-type PrintRecord =
-  | { readonly type: "text"; readonly text: string }
-  | { readonly type: "tool"; readonly name: string }
-  | {
-      readonly type: "result";
-      readonly outcome: "completed";
-      readonly session: SessionId;
-      readonly next: ReturnType<typeof formatNextJson>;
-    };
-
-type StopOutcome = Awaited<ReturnType<SendReceipt["stop"]>>;
-
-const STOP_CONFIRM_MS = 500;
-
-type RunEnding =
-  | { readonly kind: "completed" }
-  | { readonly kind: "failed"; readonly failure: Failure }
-  | { readonly kind: "stopped" }
-  | { readonly kind: "canceled"; readonly stop: StopOutcome }
-  | { readonly kind: "asked"; readonly questions: OpenQuestion["questions"] }
-  | { readonly kind: "lost"; readonly cause: string };
-
-const FAILURE_CAUSES: Readonly<Record<Failure["class"], string>> = {
-  rate_limit: "The provider limited the request rate.",
-  auth: "The provider didn't accept the credential.",
-  quota: "The provider account is out of quota.",
-  context_window: "The chat no longer fits the model's context window.",
-  overloaded: "The provider is overloaded.",
-  network: "The provider couldn't be reached.",
-  aborted: "The provider ended the request.",
-  provider: "The provider returned an error.",
-  runner: "Nyte's runner failed.",
-};
-
-export async function printRun(options: PrintOptions): Promise<void> {
-  const ending = await follow(options);
-  const id = options.session.id;
-  const output = options.output;
-  const open: NextStep = { label: "Open the chat", argv: sessionRecovery(id).argv };
-
-  if (ending.kind !== "completed") throw runError(ending, id, open);
-
-  if (options.json) {
-    record(output, {
-      type: "result",
-      outcome: "completed",
-      session: id,
-      next: formatNextJson([
-        {
-          label: "Send a follow-up in place of <PROMPT>",
-          argv: ["nyte", "-p", `--session=${id}`, "<PROMPT>"],
-        },
-        { label: "Open the chat in a terminal", argv: open.argv },
-      ]),
-    });
-
-    return;
-  }
-
-  if (output.mode.tty.stdout) output.say("");
-  output.rows([
-    { gutter: "done", label: "Completed", value: "" },
-    { label: "Session", value: id },
-  ]);
-  output.say("");
-  output.say(`  ${open.label}:`);
-  output.say(formatCommand(open.argv, output.mode.stderr));
+export function serverNotRunning(endpoint: Endpoint, cause: string): CliError {
+  return endpoint.kind === "local"
+    ? new CliError("server_not_running", "The Nyte server isn't running.", {
+        details: [{ label: "Home", value: endpoint.home }],
+        next: [{ label: "Start it", argv: ["nyte", "server", "start", "--home", endpoint.home] }],
+      })
+    : new CliError("network_error", `Couldn't reach the Nyte server at ${endpoint.url}: ${cause}`);
 }
 
-async function follow(options: PrintOptions): Promise<RunEnding> {
-  const receipt = options.receipt;
-  const output = options.output;
+function refused(cause: unknown, chat: string): CliError {
+  if (cause instanceof CliError) return cause;
 
-  if (options.signal.aborted) return { kind: "canceled", stop: await stopRun(receipt) };
+  if (cause instanceof ServerError && cause.code === "not_found") {
+    return new CliError("not_found", `Couldn't find the chat ${chat}.`, {
+      next: [{ label: "List your chats", argv: ["nyte", "api", "call", "chats.list"] }],
+    });
+  }
 
-  const written = new Map<string, string>();
-  const tools = new Set<string>();
-  let lineOpen = false;
+  return new CliError("failed", cause instanceof Error ? cause.message : String(cause));
+}
 
-  const writeText = (chunk: string): void => {
-    if (chunk === "") return;
+async function readPrompt(flags: Flags, mode: Mode): Promise<string> {
+  const words = flags.prompt.join(" ");
+  let piped = "";
 
-    if (options.json) {
-      record(output, { type: "text", text: chunk });
+  if (flags.prompt.length === 0 && !mode.tty.stdin) {
+    for await (const chunk of process.stdin) piped += String(chunk);
+  }
+  const prompt = words === "" ? piped.replace(/\n$/u, "") : words;
 
-      return;
+  if (prompt.trim() === "") {
+    throw new CliError("missing_input", "Can't send an empty prompt.", {
+      next: [{ label: "Pass the prompt", argv: ["nyte", "--print", "<PROMPT>"] }],
+    });
+  }
+
+  return prompt;
+}
+
+async function targetChat(server: Server, options: PrintOptions): Promise<IdChat> {
+  const { flags } = options;
+
+  if (flags.target.kind === "chat") return flags.target.id;
+
+  if (flags.target.kind === "latest") {
+    const { chats } = await server.call("chats.list", {});
+    const latest = chats.find((row) => row.chat.parent === undefined);
+
+    if (latest === undefined) {
+      throw new CliError("not_found", "Can't continue the latest chat. There are no chats yet.", {
+        next: [{ label: "Start one", argv: ["nyte", "--print", "<PROMPT>"] }],
+      });
     }
 
-    output.result(output.mode.tty.stdout ? shownOnTerminal(chunk) : chunk);
-    lineOpen = !chunk.endsWith("\n");
-  };
+    return latest.chat.id;
+  }
+  const chat: IdChat = `chat_${crypto.randomUUID()}`;
 
-  const canceled = new Promise<"canceled">((resolve) => {
-    options.signal.addEventListener("abort", () => resolve("canceled"), { once: true });
+  await server.call("chats.create", {
+    id: chat,
+    folder: options.cwd,
+    ...(flags.model === undefined ? {} : { model: flags.model }),
+    ...(flags.thinking === undefined ? {} : { thinking: flags.thinking }),
   });
 
-  const views = chatViews(options.connection.chat(options.session.id))[Symbol.asyncIterator]();
+  return chat;
+}
 
-  // oxlint-disable-next-line nyte-code/no-one-off-boolean-helpers -- read through a call: inline, the early return keeps `signal.aborted` narrowed to false across the awaits
-  const aborted = (): boolean => options.signal.aborted;
+async function ask(
+  question: StoreQuestion,
+): Promise<{ readonly option: string } | { readonly text: string }> {
+  const options = choices(question);
+  const prompt = createInterface({ input: process.stdin, output: process.stderr });
 
   try {
+    process.stderr.write(`? ${printable(question.text)}\n`);
+
+    for (const [index, option] of (options ?? []).entries()) {
+      process.stderr.write(`  ${String(index + 1)}. ${printable(option.label)}\n`);
+    }
+
     for (;;) {
-      const next = await Promise.race([views.next(), canceled]);
+      const typed = (await prompt.question(options === null ? "  Answer: " : "  Number: ")).trim();
+      const picked = options?.[Number(typed) - 1];
 
-      if (next === "canceled") return { kind: "canceled", stop: await stopRun(receipt) };
+      if (options === null && typed !== "") return { text: typed };
 
-      if (next.done === true) {
-        return { kind: "lost", cause: "The chat's updates ended before the run did." };
-      }
-      const view = next.value;
-      const turn = view.turns.find((candidate) => candidate.prompt === receipt.message);
+      if (picked !== undefined) return { option: picked.id };
+    }
+  } finally {
+    prompt.close();
+  }
+}
 
-      if (turn === undefined) continue;
+function out(document: object | string): void {
+  process.stdout.write(typeof document === "string" ? document : `${JSON.stringify(document)}\n`);
+}
 
-      for (const message of view.messages) {
-        if (message.turn !== turn.id || message.kind !== "part") continue;
+function report(status: ProgramState): void {
+  if (process.stderr.isTTY) process.stderr.write(encode({ ...status, title: null }));
+}
 
-        if (showsText(message)) {
-          const before = written.get(message.id) ?? "";
+/** Sends one prompt and prints what the run it joins writes, until that run ends. Answers with the exit code. */
+export async function printRun(options: PrintOptions): Promise<number> {
+  const { flags, mode } = options;
+  const prompt = await readPrompt(flags, mode);
+  const server = dialer(options.endpoint)();
 
-          if (
-            message.status.kind === "failed" &&
-            message.status.failure.class !== "aborted" &&
-            before !== ""
-          ) {
-            return {
-              kind: "lost",
-              cause: "The provider retried after part of the answer was printed.",
-            };
-          }
+  try {
+    await server.call("server.version", {}).catch((cause: unknown) => {
+      throw serverNotRunning(
+        options.endpoint,
+        cause instanceof Error ? cause.message : String(cause),
+      );
+    });
 
-          if (!message.state.markdown.startsWith(before)) {
-            return { kind: "lost", cause: "The answer changed after part of it was printed." };
-          }
-          writeText(message.state.markdown.slice(before.length));
-          written.set(message.id, message.state.markdown);
-        } else if (showsTool(message) && !tools.has(message.id)) {
-          tools.add(message.id);
+    const chat = await targetChat(server, options);
+    const sent: IdEntry = `entry_${crypto.randomUUID()}`;
+    const open: NextStep = { label: "Open the chat", argv: ["nyte", "--chat", chat] };
 
-          if (options.quiet) continue;
+    await server
+      .call("chats.send", {
+        chat,
+        id: sent,
+        text: prompt,
+        delivery: flags.queue ? "queue" : "steer",
+      })
+      .catch((cause: unknown) => {
+        throw refused(cause, chat);
+      });
+    report({ state: "working", msg: "Working" });
 
-          if (options.json) record(output, { type: "tool", name: message.state.name });
-          else output.say(`  Running ${printable(message.state.name)}…`);
+    let view: ChatView | null = null;
+    const printed = new Set<string>();
+    let ended: StoreRun | null = null;
+    let followed: StoreRun["id"] | null = null;
+
+    const stop = (): void => {
+      void server
+        .call("runs.stop", followed === null ? { chat } : { chat, run: followed })
+        .catch(() => undefined);
+    };
+
+    options.signal.addEventListener("abort", stop, { once: true });
+
+    for await (const event of server.watch("chats.watch", { chat })) {
+      view = applyChatEvent(view, event);
+      const path = headPath(view);
+      const mine = path.find((entry) => entry.id === sent);
+
+      if (mine === undefined) continue;
+      followed = mine.run;
+
+      for (const entry of path) {
+        if (entry.run !== mine.run || entry.number <= mine.number || printed.has(entry.id)) {
+          continue;
+        }
+        printed.add(entry.id);
+        const text = entryText(entry);
+
+        if (entry.message.role === "assistant" && text !== "") {
+          out(flags.json ? { type: "text", text } : `${printable(text)}\n`);
+        }
+
+        if (entry.message.role === "tool") {
+          const name = entry.message.name ?? "tool";
+          const outcome = entry.message.outcome ?? "ok";
+
+          if (flags.json) out({ type: "tool", name, outcome });
+          else process.stderr.write(`  ${name} ${outcome}\n`);
         }
       }
+      const question = view.questions.find((candidate) => candidate.run === mine.run);
 
-      const on = turn.state.kind === "waiting" ? turn.state.on : null;
+      if (question !== undefined) {
+        if (!mode.interactive) {
+          report({ state: "blocked", kind: "question", msg: question.text });
 
-      const asked =
-        on?.kind === "part"
-          ? openQuestions(view).find((request) => request.part === on.part)
-          : undefined;
+          if (flags.json) {
+            out({ type: "result", outcome: "asked", chat, run: mine.run, next: nextJson([open]) });
+          }
 
-      if (asked !== undefined) {
-        await receipt.stop();
-        await receipt.settled();
+          throw new CliError("input_required", `The run asked: ${printable(question.text)}`, {
+            next: [{ label: "Answer in the chat", argv: open.argv }],
+          });
+        }
 
-        return { kind: "asked", questions: asked.questions };
+        await server.call("questions.answer", {
+          chat,
+          question: question.id,
+          ...(await ask(question)),
+        });
       }
+      const run = view.runs.get(mine.run);
 
-      if (turn.state.kind === "ended") return runEnding(turn.state.end);
+      if (run !== undefined && ["completed", "failed", "stopped"].includes(run.status)) {
+        ended = run;
+        break;
+      }
     }
-  } catch (cause) {
-    if (aborted()) return { kind: "canceled", stop: await stopRun(receipt) };
 
-    return { kind: "lost", cause: cause instanceof Error ? cause.message : String(cause) };
-  } finally {
-    await views.return?.();
+    options.signal.removeEventListener("abort", stop);
 
-    if (lineOpen) output.result("\n");
-  }
-}
-
-function runEnding(end: RunEnd): RunEnding {
-  switch (end.kind) {
-    case "completed":
-      return { kind: "completed" };
-    case "stopped":
-      return { kind: "stopped" };
-    case "failed":
-      return { kind: "failed", failure: end.failure };
-    default: {
-      const _exhaustive: never = end;
-
-      return _exhaustive;
+    if (ended === null) {
+      throw new CliError(
+        "network_error",
+        "The Nyte server closed the connection before the run ended.",
+        { next: [open] },
+      );
     }
-  }
-}
 
-function runError(
-  ending: Exclude<RunEnding, { readonly kind: "completed" }>,
-  session: SessionId,
-  open: NextStep,
-): CliError {
-  const row = { label: "Session", value: session };
+    if (flags.json) {
+      out({ type: "result", outcome: ended.status, chat, run: ended.id, next: nextJson([open]) });
+    }
 
-  switch (ending.kind) {
-    case "failed": {
-      const message = printable(ending.failure.message);
+    if (ended.status === "failed") {
+      report({ state: "error", msg: ended.error ?? "The run failed" });
 
-      return new CliError(
+      throw new CliError(
         "run_failed",
-        `Couldn't finish the run. ${FAILURE_CAUSES[ending.failure.class]}`,
-        {
-          details: [
-            row,
-            { label: ending.failure.class === "runner" ? "Runner" : "Provider", value: message },
-          ],
-          data: { session, failure: ending.failure.class, remoteMessage: message },
-          next:
-            ending.failure.class === "auth"
-              ? [{ label: "Sign in again", argv: ["nyte", "login"] }, open]
-              : [open],
-        },
+        `The run failed: ${printable(ended.error ?? "no reason given")}`,
+        { next: [open] },
       );
     }
 
-    case "stopped":
-      return new CliError("run_stopped", "Couldn't finish the run. Another client stopped it.", {
-        details: [row],
-        data: { session },
-        next: [open],
-      });
-    case "canceled": {
-      const stop = stopReport(ending.stop);
+    if (ended.status === "stopped") {
+      report({ state: "idle", msg: "Stopped" });
 
-      return new CliError("canceled", stop.message, {
-        details: [row, { label: "Run", value: stop.remote }],
-        data: { session, remote: stop.remote },
-        next: [open],
-      });
-    }
-
-    case "asked":
-      return new CliError("input_required", "Can't finish the run. The agent asked a question.", {
-        details: [
-          row,
-          ...ending.questions.flatMap((question) => [
-            { label: "Question", value: printable(question.question) },
-            ...(question.options.length === 0
-              ? []
-              : [
-                  {
-                    label: "Choices",
-                    value: question.options.map((option) => printable(option.label)).join(", "),
-                  },
-                ]),
-          ]),
-        ],
-        data: {
-          session,
-          questions: ending.questions.map((question) => ({
-            question: printable(question.question),
-            choices: question.options.map((option) => printable(option.label)),
-          })),
-        },
-        next: [
-          { label: "Answer it", argv: ["nyte", "-p", `--session=${session}`, "<ANSWER>"] },
-          open,
-        ],
-      });
-    case "lost":
-      return new CliError(
-        "unknown_outcome",
-        "Couldn't follow the run to its end. It may still be running.",
-        {
-          details: [row, { label: "Cause", value: ending.cause }],
-          data: { session, cause: ending.cause },
-          next: [open],
-        },
+      throw new CliError(
+        options.signal.aborted ? "canceled" : "run_stopped",
+        "The run was stopped.",
+        { next: [open] },
       );
-    default: {
-      const _exhaustive: never = ending;
-
-      return _exhaustive;
     }
+    report({ state: "done", msg: "Finished" });
+
+    if (!flags.json && mode.stderr.rich) {
+      process.stderr.write(
+        `\n  Continue this chat:\n    ${paint(mode.stderr, "cyan", `nyte --chat ${chat}`)}\n`,
+      );
+    }
+
+    return 0;
+  } finally {
+    server.close();
   }
-}
-
-async function stopRun(receipt: SendReceipt): Promise<StopOutcome> {
-  const stop = await receipt.stop();
-
-  if (stop.kind !== "requested") return stop;
-
-  return receipt.settled({ signal: AbortSignal.timeout(STOP_CONFIRM_MS) }).then(
-    (outcome) => ({ kind: "settled", outcome }),
-    () => stop,
-  );
-}
-
-function stopReport(stop: StopOutcome) {
-  if (stop.kind === "requested") {
-    return { remote: "stopping", message: "Stopped waiting. The host is stopping the run." };
-  }
-
-  if (stop.kind === "missing") {
-    return { remote: "unknown", message: "Stopped waiting. Couldn't confirm the run stopped." };
-  }
-
-  switch (stop.outcome.kind) {
-    case "stopped":
-      return { remote: "stopped", message: "Stopped waiting, and stopped the run." };
-    case "completed":
-      return { remote: "completed", message: "Stopped waiting. The run had already completed." };
-    case "failed":
-      return { remote: "failed", message: "Stopped waiting. The run had already failed." };
-    default:
-      return { remote: stop.outcome.kind, message: "Stopped waiting. The prompt didn't run." };
-  }
-}
-
-function shownOnTerminal(text: string): string {
-  return text
-    .split("\n")
-    .map((line) => line.split("\t").map(printable).join("\t"))
-    .join("\n");
-}
-
-function record(output: Output, value: PrintRecord): void {
-  output.result(`${JSON.stringify(value)}\n`);
 }

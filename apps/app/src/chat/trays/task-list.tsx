@@ -1,9 +1,9 @@
 import { create, props } from "@stylexjs/stylex";
 import { useMutation } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useState } from "react";
-import type { ReactElement, ReactNode } from "react";
-import { taskEnded } from "@nyte-ai/plugin/client/presentation";
+import { useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
+import { groupMark, taskEnded, taskLabel } from "@nyte-ai/plugin/client/presentation";
 import type { TaskState } from "@nyte-ai/plugin/client/presentation";
 import type { SessionId } from "@nyte-ai/sdk";
 import { Button } from "@nyte-ai/ui/button";
@@ -19,38 +19,22 @@ import type { Task } from "../../chats/index.ts";
 import { TaskMark } from "../../components/task-mark.tsx";
 import { tray } from "../../theme/schema.stylex.ts";
 import { chatWindow, useChatWindow } from "../../window/index.ts";
+import { Tray } from "./tray.tsx";
 
 const BULK_MIN = 2;
 
-const SETTLE = { type: "spring", duration: 0.3, bounce: 0 } as const;
-
-const FADE = { duration: 0.15 } as const;
-
-const SWAP = { type: "spring", duration: 0.25, bounce: 0 } as const;
-
 const styles = create({
-  scroll: (maxHeight: number) => ({
-    flexShrink: 1,
-    minWidth: 0,
-    minHeight: 0,
-    maxHeight: Math.min(260, maxHeight),
-    overflowY: "auto",
-    overscrollBehavior: "contain",
-  }),
-  list: {
-    position: "relative",
-    display: "flex",
-    flexDirection: "column",
-    gap: space.px,
-    minWidth: 0,
-    paddingBlock: tray.rowInset,
-    paddingInline: tray.rowInset,
+  root: { display: "contents" },
+  detail: { height: "70dvh", minHeight: 220 },
+  pillCount: { fontVariantNumeric: "tabular-nums" },
+  pillMark: {
+    display: "grid",
+    placeItems: "center",
+    flexShrink: 0,
+    width: glyph.md,
+    height: glyph.md,
+    marginInlineStart: `calc(-1 * ${space.s0_5})`,
   },
-  row: {
-    minHeight: tray.rowHeight,
-    "--_row-padding-inline": `calc(${tray.paddingInline} - ${tray.rowInset})`,
-  },
-  rowActions: { marginInlineEnd: `calc(${space.s0_5} + ${tray.rowInset} - ${tray.paddingInline})` },
   secondary: { color: role.contentSecondary },
   section: {
     display: "flex",
@@ -100,6 +84,8 @@ export function useStopTasks<Id extends string, Outcome>(stopOne: (id: Id) => Pr
   };
 }
 
+type StopTasks<Id extends string> = ReturnType<typeof useStopTasks<Id, unknown>>;
+
 export function TaskGlyph({
   state,
   unread = false,
@@ -132,51 +118,64 @@ export function TaskGlyph({
   );
 }
 
-export function TaskList<T extends Task>({
+function pillCounts(tasks: readonly Task[]): string {
+  const going = tasks.filter((task) => !taskEnded(task.state)).length;
+  const failed = tasks.filter((task) => task.state === "failed").length;
+  const done = tasks.length - going - failed;
+
+  return [
+    `${String(going)} active`,
+    ...(done === 0 ? [] : [`${String(done)} ${taskLabel("done").toLowerCase()}`]),
+    ...(failed === 0 ? [] : [`${String(failed)} ${taskLabel("failed").toLowerCase()}`]),
+  ].join(", ");
+}
+
+function ReleaseOnEmpty({
+  root,
+  onRelease,
+}: {
+  readonly root: RefObject<HTMLDivElement | null>;
+  readonly onRelease: () => void;
+}): null {
+  const release = useEffectEvent(onRelease);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- unmounts before the emptied tray's pill is removed or its content turns inert
+  useLayoutEffect(
+    () => () => {
+      if (root.current?.contains(document.activeElement) === true) release();
+    },
+    [root],
+  );
+
+  return null;
+}
+
+function TaskList<T extends Task>({
   parent,
   tasks,
   noun,
   label,
-  maxHeight,
-  stopping,
-  onStop,
+  stop,
   onOpen,
 }: {
   readonly parent: SessionId;
   readonly tasks: readonly T[];
   readonly noun: string;
   readonly label: (task: T) => string;
-  readonly maxHeight: number;
-  readonly stopping: ReadonlySet<string>;
-  readonly onStop: (ids: readonly T["id"][]) => void;
+  readonly stop: StopTasks<T["id"]>;
   readonly onOpen: (task: T) => void;
 }): ReactElement {
   const reduced = useReducedMotion() === true;
   const unread = useChatWindow((snapshot) => snapshot.unread);
   const [armed, setArmed] = useState(false);
-  const [height, setHeight] = useState<number | null>(null);
   const running = tasks.filter((task) => !taskEnded(task.state));
   const finished = tasks.filter((task) => taskEnded(task.state));
-  const stoppable = running.filter((task) => task.live && !stopping.has(task.id));
+  const stoppable = running.filter((task) => task.live && !stop.stopping.has(task.id));
   const grouped = running.length >= BULK_MIN || finished.length >= BULK_MIN;
-  const move = reduced ? { duration: 0 } : SETTLE;
+  const move = reduced ? { duration: 0 } : ({ type: "spring", duration: 0.3, bounce: 0 } as const);
 
   const clear = (ids: readonly T["id"][]): void =>
     chatWindow.act({ kind: "clear", parent, tasks: ids });
-
-  const measure = (node: HTMLDivElement | null): (() => void) | undefined => {
-    if (node === null) return undefined;
-
-    const observer = new ResizeObserver((entries) => {
-      const size = entries[0]?.borderBoxSize[0];
-
-      if (size !== undefined) setHeight(size.blockSize);
-    });
-
-    observer.observe(node);
-
-    return () => observer.disconnect();
-  };
 
   const placed = (key: string, child: ReactNode): ReactElement => (
     <motion.div
@@ -185,7 +184,7 @@ export function TaskList<T extends Task>({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ layout: move, opacity: FADE }}
+      transition={{ layout: move, opacity: { duration: 0.15 } }}
     >
       {child}
     </motion.div>
@@ -194,7 +193,7 @@ export function TaskList<T extends Task>({
   const row = (task: T): ReactElement =>
     placed(
       task.id,
-      <Row xstyle={styles.row} interactive>
+      <Tray.Row>
         <Row.Primary
           aria-label={`Open ${label(task)}`}
           title={label(task)}
@@ -215,7 +214,7 @@ export function TaskList<T extends Task>({
           <Row.Label xstyle={taskEnded(task.state) && styles.secondary}>{label(task)}</Row.Label>
         </Row.Primary>
         {(task.live || taskEnded(task.state)) && (
-          <Row.Actions xstyle={styles.rowActions}>
+          <Tray.RowActions>
             {task.live ? (
               <Button
                 size="sm"
@@ -223,9 +222,9 @@ export function TaskList<T extends Task>({
                 iconOnly
                 icon="square"
                 aria-label={`Stop ${label(task)}`}
-                tone={armed && !stopping.has(task.id) ? "danger" : undefined}
-                loading={stopping.has(task.id)}
-                onClick={() => onStop([task.id])}
+                tone={armed && !stop.stopping.has(task.id) ? "danger" : undefined}
+                loading={stop.stopping.has(task.id)}
+                onClick={() => stop.run([task.id])}
               />
             ) : (
               <Button
@@ -237,9 +236,9 @@ export function TaskList<T extends Task>({
                 onClick={() => clear([task.id])}
               />
             )}
-          </Row.Actions>
+          </Tray.RowActions>
         )}
-      </Row>,
+      </Tray.Row>,
     );
 
   const heading = (key: string, name: string, count: number, later: boolean, action: ReactNode) =>
@@ -274,7 +273,7 @@ export function TaskList<T extends Task>({
                 onClick={() => {
                   setArmed(!armed);
 
-                  if (armed) onStop(stoppable.map((task) => task.id));
+                  if (armed) stop.run(stoppable.map((task) => task.id));
                 }}
                 onBlur={() => setArmed(false)}
                 onKeyDown={(event) => {
@@ -298,7 +297,7 @@ export function TaskList<T extends Task>({
                       y: reduced ? 0 : -4,
                       filter: reduced ? "blur(0px)" : "blur(2px)",
                     }}
-                    transition={SWAP}
+                    transition={{ type: "spring", duration: 0.25, bounce: 0 }}
                     {...props(styles.swap, styles.count)}
                   >
                     {armed ? `Stop ${String(stoppable.length)}?` : "Stop All"}
@@ -331,22 +330,170 @@ export function TaskList<T extends Task>({
   ];
 
   return (
-    <motion.div
-      data-nyte-scrollport
-      layoutScroll
-      initial={false}
-      animate={{ height: height ?? "auto" }}
-      transition={move}
-      {...props(styles.scroll(maxHeight))}
-    >
+    <>
       <div role="status" {...props(srOnly)}>
-        {stopping.size > 0 && `Stopping ${String(stopping.size)} ${noun}…`}
+        {stop.stopping.size > 0 && `Stopping ${String(stop.stopping.size)} ${noun}…`}
       </div>
-      <div ref={measure} {...props(styles.list)}>
+      <Tray.List>
         <AnimatePresence initial={false} mode="popLayout">
           {items}
         </AnimatePresence>
-      </div>
-    </motion.div>
+      </Tray.List>
+    </>
+  );
+}
+
+/**
+ * A pill that counts a chat's background tasks and opens them in a tray. Closing the tray, or
+ * emptying it, hands focus held inside it to `onRelease`.
+ */
+export function TaskTray<T extends Task>({
+  parent,
+  icon,
+  title,
+  noun,
+  tasks,
+  label,
+  stop,
+  open,
+  detail,
+  notice,
+  viewport,
+  onOpen,
+  onClose,
+  onPick,
+  onRelease,
+}: {
+  readonly parent: SessionId;
+  readonly icon: IconName;
+  readonly title: string;
+  readonly noun: { readonly one: string; readonly many: string };
+  readonly tasks: readonly T[];
+  readonly label: (task: T) => string;
+  readonly stop: StopTasks<T["id"]>;
+  readonly open: boolean;
+  /** One task shown in place of the list, under a header that leads back to it. */
+  readonly detail?: {
+    readonly id: T["id"];
+    readonly title: string;
+    readonly actions: ReactNode;
+    readonly content: ReactNode;
+  };
+  readonly notice?: string;
+  readonly viewport: HTMLElement | null;
+  readonly onOpen: () => void;
+  readonly onClose: () => void;
+  readonly onPick: (task: T) => void;
+  readonly onRelease: () => void;
+}): ReactElement {
+  const root = useRef<HTMLDivElement | null>(null);
+  const trayId = useId();
+  const state = groupMark(tasks.map((task) => task.state));
+
+  const attachRoot = (element: HTMLDivElement): (() => void) => {
+    root.current = element;
+
+    return () => {
+      root.current = null;
+
+      if (element.contains(document.activeElement)) onRelease();
+    };
+  };
+
+  const close = (): void => {
+    stop.reset();
+    const focused = root.current?.contains(document.activeElement) === true;
+    onClose();
+
+    if (focused) onRelease();
+  };
+
+  return (
+    <div ref={attachRoot} {...props(styles.root)}>
+      {(tasks.length > 0 || detail !== undefined) && (
+        <>
+          <ReleaseOnEmpty root={root} onRelease={onRelease} />
+          <Button
+            variant="outline"
+            pill
+            size="sm"
+            title={title}
+            aria-description={`${title}, ${pillCounts(tasks)}`}
+            aria-controls={trayId}
+            aria-expanded={open}
+            onClick={() => {
+              if (open) {
+                close();
+
+                return;
+              }
+
+              stop.reset();
+              onOpen();
+            }}
+          >
+            <Icon name={icon} size="sm" label={title} />
+            <span {...props(styles.pillCount)}>{String(tasks.length)}</span>
+            {state !== "done" && (
+              <span {...props(styles.pillMark)}>
+                <TaskGlyph state={state} job={tasks.some((task) => task.kind === "job")} />
+              </span>
+            )}
+          </Button>
+        </>
+      )}
+      <Tray
+        open={open}
+        id={trayId}
+        label={detail?.title ?? title}
+        focusKey={detail === undefined ? "list" : "detail"}
+        viewport={viewport}
+        onClose={close}
+        xstyle={detail !== undefined && styles.detail}
+      >
+        {detail === undefined ? (
+          <TaskList
+            parent={parent}
+            tasks={tasks}
+            noun={noun.many}
+            label={label}
+            stop={stop}
+            onOpen={onPick}
+          />
+        ) : (
+          <>
+            <Tray.Header>
+              <Button
+                iconOnly
+                icon="arrow-left"
+                aria-label={`Back to ${noun.many}`}
+                onClick={onOpen}
+              />
+              <Tray.Title title={detail.title}>{detail.title}</Tray.Title>
+              {tasks.some((task) => task.id === detail.id && task.live) && (
+                <Button
+                  iconOnly
+                  icon="square"
+                  aria-label={`Stop ${detail.title}`}
+                  loading={stop.stopping.has(detail.id)}
+                  onClick={() => stop.run([detail.id])}
+                />
+              )}
+              {detail.actions}
+              <Button iconOnly icon="close" aria-label={`Close ${noun.many}`} onClick={close} />
+            </Tray.Header>
+            {detail.content}
+          </>
+        )}
+        {(notice !== undefined || stop.failed) && (
+          <Tray.Card>
+            {notice !== undefined && <Tray.Status role="status">{notice}</Tray.Status>}
+            {stop.failed && (
+              <Tray.Status role="alert">Couldn’t stop the {noun.one}. Try again.</Tray.Status>
+            )}
+          </Tray.Card>
+        )}
+      </Tray>
+    </div>
   );
 }

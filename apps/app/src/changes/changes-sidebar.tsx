@@ -28,7 +28,7 @@ import type { ViewedState } from "../diff/changes-viewed.ts";
 import type { LineStat } from "@nyte-ai/sdk";
 import { PIERRE_TREE_CSS } from "@nyte-ai/ui/worker-pool";
 import { syncTreePaths } from "../editor/tree-paths.ts";
-import { treeItemHeight, useTreeStatusTheme } from "../editor/tree-theme.ts";
+import { treeItemHeight, treeStatus, useTreeStatusTheme } from "../editor/tree-theme.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 import { SidePanel } from "../workbench/side-panel.tsx";
 
@@ -133,12 +133,6 @@ export function ReviewCheckbox({
   );
 }
 
-function sidebarCountLabel(total: number, shown: number, filtered: boolean): string {
-  if (!filtered || shown === total) return filesChangedLabel(total);
-
-  return `${String(shown)} of ${filesChangedLabel(total)}`;
-}
-
 export function ChangesSidebar({
   files,
   activePath,
@@ -237,7 +231,7 @@ export function ChangesSidebar({
               ? "deleted"
               : "modified");
 
-        return { path: file.path, status: status === "conflicted" ? "modified" : status };
+        return { path: file.path, status: treeStatus(status) };
       }),
     );
   }, [model, files]);
@@ -311,7 +305,9 @@ export function ChangesSidebar({
       </div>
       <div {...props(text.sm, styles.overviewTitle)}>
         <span {...props(styles.overviewLabel)}>
-          {sidebarCountLabel(files.length, shownPaths.length, filtering)}
+          {filtering && shownPaths.length !== files.length
+            ? `${String(shownPaths.length)} of ${filesChangedLabel(files.length)}`
+            : filesChangedLabel(files.length)}
         </span>
         <ReviewCheckbox
           state={summary === "all" ? "viewed" : summary === "some" ? "mixed" : "unviewed"}

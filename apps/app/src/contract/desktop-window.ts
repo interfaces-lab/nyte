@@ -3,13 +3,10 @@ import { idSchema } from "@nyte-ai/schema";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
+import { DESKTOP_APPS } from "./desktop-app.ts";
 import type { DesktopApp } from "./desktop-app.ts";
 
-export const DesktopAppType = Type.Union([
-  Type.Literal("nyte"),
-  Type.Literal("code"),
-  Type.Literal("studio"),
-] as const);
+export const DesktopAppType = Type.Enum(DESKTOP_APPS);
 
 /** Where a switch goes: an app, or `last`, the other app the person was last in on the same project. */
 export type AppSwitch = DesktopApp | "last";
@@ -67,7 +64,7 @@ const DesktopWindowOpenType = Type.Union([
 
 export type DesktopWindowOpen = Static<typeof DesktopWindowOpenType>;
 
-export interface WindowOpening {
+interface WindowOpening {
   readonly window: DesktopWindow;
   readonly workspace: DesktopWindowOpen["workspace"];
 }

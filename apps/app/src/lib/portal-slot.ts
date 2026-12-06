@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
+import { listenerSet } from "./listeners.ts";
 
-export interface PortalSlot {
+interface PortalSlot {
   /** A ref callback for the element the slot's contents go into. */
   readonly attach: (element: HTMLElement | null) => void;
   readonly use: () => HTMLElement | null;
@@ -9,21 +10,14 @@ export interface PortalSlot {
 /** An element one part of the window owns, so a view elsewhere in the tree can portal into it. */
 export function portalSlot(): PortalSlot {
   let slot: HTMLElement | null = null;
-  const listeners = new Set<() => void>();
-
-  const subscribe = (listener: () => void): (() => void) => {
-    listeners.add(listener);
-
-    return () => listeners.delete(listener);
-  };
+  const listeners = listenerSet();
 
   return Object.freeze({
     attach(element: HTMLElement | null) {
       if (slot === element) return;
       slot = element;
-
-      for (const listener of listeners) listener();
+      listeners.notify();
     },
-    use: () => useSyncExternalStore(subscribe, () => slot),
+    use: () => useSyncExternalStore(listeners.subscribe, () => slot),
   });
 }

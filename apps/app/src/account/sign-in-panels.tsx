@@ -13,10 +13,6 @@ import { openExternal } from "../lib/open-external.ts";
 import { signInStyles as styles } from "./sign-in.stylex.ts";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 
-function linkHost(url: string): string | undefined {
-  return URL.canParse(url) ? new URL(url).hostname : undefined;
-}
-
 function linkText(url: string): string {
   if (!URL.canParse(url)) return url;
   const { host, pathname } = new URL(url);
@@ -140,8 +136,8 @@ export function BrowserSignInPanel({
   login: string;
   browser: BrowserSignIn;
 }): ReactElement {
-  const host = linkHost(browser.url);
-  const acceptsCode = browser.acceptsCode;
+  const host = URL.canParse(browser.url) ? new URL(browser.url).hostname : undefined;
+  const { acceptsCode } = browser;
 
   return (
     <div {...props(styles.deviceCodePanel)}>

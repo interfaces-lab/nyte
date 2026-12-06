@@ -30,7 +30,6 @@ import { getNyteUserAgent } from "../utils/nyte-user-agent.ts";
 import { retryProviderRequest } from "../utils/provider-retry.ts";
 import { runAssistantStream } from "./assistant-stream.ts";
 import { createGrammarToolInputProperties } from "./constrained-sampling.ts";
-import { buildCopilotDynamicHeaders } from "./github-copilot-headers.ts";
 import { clampOpenAIPromptCacheKey } from "./openai-prompt-cache.ts";
 import { convertResponsesMessages, convertResponsesTools } from "./openai-responses-convert.ts";
 import type { ResponsesInput, ResponsesTool } from "./openai-responses-convert.ts";
@@ -43,7 +42,7 @@ import { readOpenAICompactResponse } from "./openai-compact.ts";
 import type { OpenAICompactResult } from "./openai-compact.ts";
 import { buildBaseOptions, simpleReasoningEffort } from "./simple-options.ts";
 
-const OPENAI_TOOL_CALL_PROVIDERS = new Set(["openai", "openai-codex", "opencode"]);
+const OPENAI_TOOL_CALL_PROVIDERS = new Set(["openai", "openai-codex"]);
 
 const OPENAI_RESPONSES_MIN_OUTPUT_TOKENS = 16;
 
@@ -282,14 +281,6 @@ function createClient(input: {
   cacheRetention: CacheRetention;
   compat: Required<OpenAIResponsesCompat>;
 }) {
-  const copilotHeaders =
-    input.model.provider === "github-copilot"
-      ? buildCopilotDynamicHeaders({
-          messages: input.context.messages,
-          sessionId: input.options?.sessionId,
-        })
-      : undefined;
-
   const cacheSessionId = input.cacheRetention === "none" ? undefined : input.options?.sessionId;
   const affinityHeaders: ProviderHeaders = {};
 
@@ -313,7 +304,6 @@ function createClient(input: {
     defaultHeaders: mergeProviderHeaders(
       { "User-Agent": getNyteUserAgent() },
       input.model.headers,
-      copilotHeaders,
       affinityHeaders,
       input.options?.headers,
     ),
@@ -401,12 +391,8 @@ function buildParams(
 
       params.reasoning = { effort, summary: options?.reasoningSummary || "auto" };
       params.include = ["reasoning.encrypted_content"];
-    } else if (model.provider !== "github-copilot" && model.thinkingLevelMap?.off !== null) {
+    } else if (model.thinkingLevelMap?.off !== null) {
       params.reasoning = { effort: model.thinkingLevelMap?.off ?? "none" };
-    }
-
-    if (model.provider === "xai" || model.provider === "github-copilot") {
-      params.include = ["reasoning.encrypted_content"];
     }
   }
 

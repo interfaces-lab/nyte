@@ -5,7 +5,7 @@ import type { IconName } from "@nyte-ai/ui/icon";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@nyte-ai/ui/menu";
 import { avatar, glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -66,10 +66,7 @@ const styles = create({
     alignItems: "center",
     gap: space.s2,
     minWidth: 0,
-    overflow: "hidden",
     color: role.contentSecondary,
-    whiteSpace: "nowrap",
-    textOverflow: "ellipsis",
   },
   avatar: {
     display: "block",
@@ -105,7 +102,7 @@ function Row({
           <span {...props(settingsPatterns.rowDescription, styles.description)}>{description}</span>
         )}
       </span>
-      {value !== undefined && <span {...props(text.base, styles.value)}>{value}</span>}
+      {value !== undefined && <span {...props(text.base, truncate, styles.value)}>{value}</span>}
       {control}
       {expansion !== undefined && <div {...props(styles.expansion)}>{expansion}</div>}
     </div>
@@ -120,7 +117,13 @@ function Group({ label, children }: { readonly label: string; readonly children:
   );
 }
 
-function OpenOnGitHub({ url }: { readonly url: string }): ReactElement {
+function ExternalLink({
+  url,
+  children = "Open on GitHub",
+}: {
+  readonly url: string;
+  readonly children?: string;
+}): ReactElement {
   return (
     <ButtonLink
       href={url}
@@ -132,7 +135,7 @@ function OpenOnGitHub({ url }: { readonly url: string }): ReactElement {
         openExternal(url);
       }}
     >
-      Open on GitHub
+      {children}
     </ButtonLink>
   );
 }
@@ -146,7 +149,6 @@ function GitHubAccountRow({
 }): ReactElement {
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
-  const web = nyte.clientSurface === "web";
   const state = query.data ?? undefined;
 
   if (connecting) {
@@ -191,24 +193,11 @@ function GitHubAccountRow({
         <Row
           title="GitHub"
           description={
-            web
+            nyte.clientSurface === "web"
               ? "The GitHub CLI isn't installed on the machine running the server."
               : "The GitHub CLI isn't installed."
           }
-          control={
-            <ButtonLink
-              href="https://cli.github.com"
-              target="_blank"
-              rel="noreferrer"
-              variant="outline"
-              onClick={(event) => {
-                event.preventDefault();
-                openExternal("https://cli.github.com");
-              }}
-            >
-              Install GitHub CLI
-            </ButtonLink>
-          }
+          control={<ExternalLink url="https://cli.github.com">Install GitHub CLI</ExternalLink>}
         />
       );
     case "signed_out":
@@ -306,42 +295,21 @@ function RepositoryRow({ repository }: { readonly repository: GitHubRepository }
       glyph={<Icon name="git" size="sm" />}
       title={`${repository.owner}/${repository.name}`}
       description={`Remote ${repository.remoteName}`}
-      control={<OpenOnGitHub url={repository.url} />}
+      control={<ExternalLink url={repository.url} />}
     />
   );
 }
 
-function pullRequestIcon(pullRequest: GitHubPullRequest): IconName {
-  switch (pullRequest.state) {
-    case "OPEN":
-      return pullRequest.draft ? "draft" : "pull-request";
-    case "MERGED":
-      return "merged";
-    case "CLOSED":
-      return "pull-request-closed";
-    default: {
-      const _exhaustive: never = pullRequest.state;
-
-      return _exhaustive;
-    }
-  }
+interface PullRequestLook {
+  readonly icon: IconName;
+  readonly label: string;
 }
 
-function pullRequestState(pullRequest: GitHubPullRequest): string {
-  switch (pullRequest.state) {
-    case "OPEN":
-      return pullRequest.draft ? "Draft" : "Open";
-    case "MERGED":
-      return "Merged";
-    case "CLOSED":
-      return "Closed";
-    default: {
-      const _exhaustive: never = pullRequest.state;
-
-      return _exhaustive;
-    }
-  }
-}
+const PULL_REQUEST_LOOK: Readonly<Record<GitHubPullRequest["state"], PullRequestLook>> = {
+  OPEN: { icon: "pull-request", label: "Open" },
+  MERGED: { icon: "merged", label: "Merged" },
+  CLOSED: { icon: "pull-request-closed", label: "Closed" },
+};
 
 function PullRequestRow({
   context,
@@ -350,55 +318,44 @@ function PullRequestRow({
   readonly context: GitHubPullRequestContext;
   readonly refresh: () => void;
 }): ReactElement {
-  switch (context.kind) {
-    case "none":
-      return (
-        <Row
-          glyph={<Icon name="pull-request" size="sm" />}
-          title="Pull request"
-          description="None for the current branch"
-        />
-      );
-    case "unavailable":
-      return (
-        <Row
-          glyph={<Icon name="pull-request" size="sm" />}
-          title="Pull request"
-          description="Sign in to GitHub to see it"
-        />
-      );
-    case "ready": {
-      const { pullRequest } = context;
+  if (context.kind === "ready") {
+    const { pullRequest } = context;
 
-      return (
-        <Row
-          glyph={<Icon name={pullRequestIcon(pullRequest)} size="sm" />}
-          title={`#${pullRequest.number} ${pullRequest.title}`}
-          description={`${pullRequestState(pullRequest)} · ${pullRequest.headRefName} → ${pullRequest.baseRefName}`}
-          control={<OpenOnGitHub url={pullRequest.url} />}
-        />
-      );
-    }
+    const look: PullRequestLook =
+      pullRequest.state === "OPEN" && pullRequest.draft
+        ? { icon: "draft", label: "Draft" }
+        : PULL_REQUEST_LOOK[pullRequest.state];
 
-    case "error":
-      return (
-        <Row
-          glyph={<Icon name="pull-request" size="sm" />}
-          title="Pull request"
-          description={context.message}
-          control={
-            <Button variant="outline" onClick={refresh}>
-              Refresh
-            </Button>
-          }
-        />
-      );
-    default: {
-      const _exhaustive: never = context;
-
-      return _exhaustive;
-    }
+    return (
+      <Row
+        glyph={<Icon name={look.icon} size="sm" />}
+        title={`#${pullRequest.number} ${pullRequest.title}`}
+        description={`${look.label} · ${pullRequest.headRefName} → ${pullRequest.baseRefName}`}
+        control={<ExternalLink url={pullRequest.url} />}
+      />
+    );
   }
+
+  return (
+    <Row
+      glyph={<Icon name="pull-request" size="sm" />}
+      title="Pull request"
+      description={
+        context.kind === "none"
+          ? "None for the current branch"
+          : context.kind === "unavailable"
+            ? "Sign in to GitHub to see it"
+            : context.message
+      }
+      control={
+        context.kind === "error" ? (
+          <Button variant="outline" onClick={refresh}>
+            Refresh
+          </Button>
+        ) : undefined
+      }
+    />
+  );
 }
 
 function GitHubGroup(): ReactElement | null {
@@ -450,12 +407,10 @@ export function ProfileSettings({
 }: {
   readonly onOpenServer: () => void;
 }): ReactElement {
-  const desktop = nyte.clientSurface === "desktop";
-
   return (
     <div {...props(styles.page)}>
       <GitHubGroup />
-      {desktop && <MacGroup onOpenServer={onOpenServer} />}
+      {nyte.clientSurface === "desktop" && <MacGroup onOpenServer={onOpenServer} />}
     </div>
   );
 }

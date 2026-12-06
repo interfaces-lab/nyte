@@ -1,4 +1,10 @@
-import type { DummyRuleMap } from "oxlint";
+import type { DummyRule, DummyRuleMap } from "oxlint";
+
+type ErrorOnly<Rule> = Rule extends [infer Severity, ...infer Options]
+  ? [Extract<Severity, "error">, ...Options]
+  : Extract<Rule, "error">;
+
+type ErrorRules = Record<string, ErrorOnly<DummyRule>>;
 
 const correctness = {
   "eslint/constructor-super": "error",
@@ -219,6 +225,7 @@ const conventions = {
   "eslint/no-new-wrappers": "error",
   "eslint/no-object-constructor": "error",
   "eslint/no-proto": "error",
+  "eslint/no-return-assign": "error",
   "eslint/no-prototype-builtins": "error",
   "eslint/no-regex-spaces": "error",
   "eslint/no-self-compare": "error",
@@ -366,6 +373,7 @@ const readability = {
   "import/no-default-export": "error",
   "import/no-duplicates": "error",
   "import/no-mutable-exports": "error",
+  "import/no-namespace": "error",
   "typescript/array-type": [
     "error",
     {
@@ -461,4 +469,4 @@ export const nyteRules = {
   ...react,
   ...tests,
   ...nyte,
-} satisfies DummyRuleMap;
+} satisfies DummyRuleMap & ErrorRules;

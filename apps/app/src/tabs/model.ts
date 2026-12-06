@@ -1,12 +1,13 @@
 import type { ProjectId, SessionId } from "@nyte-ai/sdk";
 import { createLayout, reduceLayout } from "../panes/layout.ts";
 import type { Layout, LayoutAction, PaneId } from "../panes/layout.ts";
-import { commandFocus, focusRequest, planPane, waitsForChat } from "../panes/pane-commands.ts";
+import { commandFocus, focusRequest, paneActions, waitsForChat } from "../panes/pane-commands.ts";
 import type { PaneCommand, PaneFocus } from "../panes/pane-commands.ts";
 import { paneRules } from "../panes/pane-kinds.ts";
 import type { PaneContent } from "../panes/pane-kinds.ts";
 import {
   activeSelection,
+  BLANK,
   chatContent,
   chatPanes,
   findSessionTab,
@@ -99,8 +100,6 @@ export type WindowAction =
   | { readonly kind: "close-chats"; readonly sessionIds: ReadonlySet<SessionId> };
 
 export type BlankDrafts = (tabId: string, pane: PaneId) => ChatDraft;
-
-const BLANK: PaneSelection = { kind: "blank" };
 
 const PAGE_LAYOUT = createLayout(chatContent(BLANK), { newId: () => "page" });
 
@@ -274,12 +273,7 @@ function openInChatTab(
     );
   }
 
-  const rules = { ...paneRules, newId: createId };
-
-  const layout = showChat(tabLayout(tab), place).reduce(
-    (current, action) => reduceLayout(current, action, rules),
-    tabLayout(tab),
-  );
+  const layout = arranged(tabLayout(tab), showChat(tabLayout(tab), place), createId);
 
   return activate(withTab(state, { ...tab, view: { kind: "panes", layout } }), tab.id);
 }
@@ -467,14 +461,19 @@ function arrangeTab(
   const tab = state.tabs.find((candidate) => candidate.id === tabId);
 
   if (tab === undefined) return state;
-  const rules = { ...paneRules, newId: createId };
-
-  const layout = actions(tabLayout(tab)).reduce(
-    (current, action) => reduceLayout(current, action, rules),
-    tabLayout(tab),
-  );
+  const layout = arranged(tabLayout(tab), actions(tabLayout(tab)), createId);
 
   return layout === tabLayout(tab) ? state : changeLayout(state, tabId, layout, createId, blank);
+}
+
+function arranged(
+  layout: Layout<PaneContent>,
+  actions: readonly LayoutAction<PaneContent>[],
+  createId: () => string,
+): Layout<PaneContent> {
+  const rules = { ...paneRules, newId: createId };
+
+  return actions.reduce((current, action) => reduceLayout(current, action, rules), layout);
 }
 
 type PaneAction = Extract<WindowAction, { readonly kind: "pane" }>;
@@ -539,9 +538,10 @@ function closeChats(
 
     if (gone.length === 0) return [];
 
-    const layout = gone.reduce(
-      (current, chat) => reduceLayout(current, { kind: "close", tab: chat.tab }, paneRules),
+    const layout = arranged(
       tab.view.layout,
+      gone.map((chat) => ({ kind: "close", tab: chat.tab })),
+      createId,
     );
 
     return [{ ...tab, view: { kind: "panes", layout } }];
@@ -664,9 +664,10 @@ function reopenTab(state: WindowState, createId: () => string): WindowState {
     return open(rest, focused, "permanent", createId);
   }
 
-  const left = taken.reduce(
-    (current, pane) => reduceLayout(current, { kind: "close", tab: pane.tab }, paneRules),
+  const left = arranged(
     layout,
+    taken.map((pane) => ({ kind: "close", tab: pane.tab })),
+    createId,
   );
 
   return restoreTab(rest, { ...last.tab, view: { kind: "panes", layout: left } }, last.index);
@@ -718,7 +719,7 @@ function step(
       return arrangeTab(
         state,
         action.tabId,
-        (layout) => planPane(layout, action.command, (pane) => blank(action.tabId, pane)).actions,
+        (layout) => paneActions(layout, action.command, (pane) => blank(action.tabId, pane)),
         createId,
         blank,
       );

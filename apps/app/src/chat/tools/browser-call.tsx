@@ -3,12 +3,11 @@ import type { ReactElement, ReactNode } from "react";
 import type { BrowserStep } from "@nyte-ai/plugin/browser/schema";
 import type { ToolMessage } from "@nyte-ai/plugin/client/presentation";
 import type { IconName } from "@nyte-ai/ui/icon";
-import { Icon } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { BlobImage } from "../transcript/message-content.tsx";
-import { ToolCard, ToolSpinner, ToolVerb, toolCardStyles } from "./tool-card.tsx";
+import { ToolCard, ToolMark, ToolVerb, toolCardStyles } from "./tool-card.tsx";
 import { ToolOutcome } from "./tool-line.tsx";
 import { toolFacts } from "./tool-facts.ts";
 import type { ToolFacts } from "./tool-facts.ts";
@@ -47,26 +46,21 @@ export function BrowserCallsView({
   calls,
 }: {
   readonly calls: readonly BrowserCall[];
-}): ReactElement {
-  const [only] = calls;
+}): ReactElement | null {
+  const last = calls.at(-1);
 
-  if (calls.length === 1 && only !== undefined) {
+  if (last === undefined) return null;
+
+  if (calls.length === 1) {
     return (
       <div {...props(toolCardStyles.stack)}>
-        <BrowserStepRow call={only} shot />
+        <BrowserStepRow call={last} shot />
       </div>
     );
   }
 
-  const last = calls.at(-1);
-
-  const facts =
-    last === undefined
-      ? undefined
-      : toolFacts(last.message, last.message.state, undefined, "browser");
-
-  const status = facts?.status;
-  const running = facts?.running === true;
+  const facts = toolFacts(last.message);
+  const running = facts.running;
 
   const page = calls.flatMap((call) =>
     call.step.tool === "browser_open" ? [call.step.args.url.replace(/^https?:\/\//u, "")] : [],
@@ -75,23 +69,18 @@ export function BrowserCallsView({
   return (
     <ToolCard
       label="Browser"
-      lead={
-        <span aria-hidden="true" {...props(toolCardStyles.glyph)}>
-          <Icon name="browser" size="sm" />
-        </span>
-      }
-      running={running}
+      mark={<ToolMark icon="browser" running={running} />}
       title={
         <>
           <ToolVerb running={running}>
-            {running && last !== undefined ? browserCopy(last.step).running : "Browser"}
+            {running ? browserCopy(last.step).running : "Browser"}
           </ToolVerb>
           {page !== undefined && <span {...props(toolCardStyles.muted)}>{page}</span>}
-          {status !== undefined && <ToolOutcome status={status} />}
+          <ToolOutcome status={facts.status} />
         </>
       }
       aside={`${String(calls.length)} steps`}
-      preview={running || last === undefined ? undefined : <BrowserPreview calls={calls} />}
+      preview={running ? undefined : <BrowserPreview calls={calls} facts={facts} />}
     >
       <div {...props(styles.steps)}>
         {calls.map((call) => (
@@ -102,15 +91,14 @@ export function BrowserCallsView({
   );
 }
 
-function BrowserPreview({ calls }: { readonly calls: readonly BrowserCall[] }): ReactNode {
-  const last = calls.at(-1);
-
-  const facts =
-    last === undefined
-      ? undefined
-      : toolFacts(last.message, last.message.state, undefined, "browser");
-
-  const failed = facts?.status.tone === "failure";
+function BrowserPreview({
+  calls,
+  facts,
+}: {
+  readonly calls: readonly BrowserCall[];
+  readonly facts: ToolFacts;
+}): ReactNode {
+  const failed = facts.status.tone === "failure";
   const file = calls.map((call) => screenshot(call.message)).findLast((shot) => shot !== undefined);
 
   if (!failed && file === undefined) return null;
@@ -135,27 +123,20 @@ function BrowserStepRow({
 }): ReactElement {
   const message = call.message;
   const copy = browserCopy(call.step);
-  const facts = toolFacts(message, message.state, undefined, "browser");
-  const status = facts.status;
+  const facts = toolFacts(message);
   const running = facts.running;
   const detail = stepDetail(message, facts, shot);
 
   return (
     <div {...props(toolCardStyles.stack)}>
       <div {...props(toolCardStyles.line)}>
-        {running ? (
-          <ToolSpinner />
-        ) : (
-          <span aria-hidden="true" {...props(toolCardStyles.glyph)}>
-            <Icon name={copy.icon} size="sm" />
-          </span>
-        )}
+        <ToolMark icon={copy.icon} running={running} />
         <ToolVerb running={running}>{running ? copy.running : copy.done}</ToolVerb>
         {copy.subject !== undefined && (
           <span {...props(toolCardStyles.subject)}>{copy.subject}</span>
         )}
         {copy.muted !== undefined && <span {...props(toolCardStyles.muted)}>{copy.muted}</span>}
-        <ToolOutcome status={status} />
+        <ToolOutcome status={facts.status} />
       </div>
       {detail !== null && <div {...props(styles.detail, toolCardStyles.hang)}>{detail}</div>}
     </div>

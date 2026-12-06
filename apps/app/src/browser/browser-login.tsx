@@ -51,8 +51,9 @@ export function LoginDialog({ surface, host, realm }: LoginDialogProps): ReactEl
         <Dialog.Title>Sign in</Dialog.Title>
         <Dialog.Description>
           <span {...props(styles.host)}>{host}</span>
-          {realm !== "" && ` asks for a username and password for “${realm}”.`}
-          {realm === "" && " asks for a username and password."}
+          {realm === ""
+            ? " asks for a username and password."
+            : ` asks for a username and password for “${realm}”.`}
         </Dialog.Description>
         <form {...props(styles.form)} onSubmit={submit}>
           <label {...props(styles.field)}>

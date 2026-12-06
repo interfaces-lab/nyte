@@ -2,9 +2,8 @@ import { asId } from "@nyte-ai/schema";
 import { SdkError } from "@nyte-ai/sdk";
 import type { Document, Json } from "@nyte-ai/sdk";
 import type { RegisteredRouter } from "@tanstack/react-router";
-import type { Static, TSchema } from "typebox";
+import type { Static } from "typebox";
 import { Value } from "typebox/value";
-import type { HostState } from "../contract/bridge.ts";
 import type { ArrivalSubject, DesktopWindowOpen } from "../contract/desktop-window.ts";
 import { focusWithin, keyOwner } from "../lib/focus-owner.ts";
 import { shellActions } from "../tabs/shell-state.ts";
@@ -25,7 +24,7 @@ import {
 } from "../settings-sections/sections.ts";
 import { closeSettings } from "../settings-sections/return.ts";
 import { windowTabs } from "../tabs/window-tabs.ts";
-import { launch, toggleDock } from "./launch.ts";
+import { currentView, launch, toggleDock } from "./launch.ts";
 import { windowSidebar } from "../sidebar/window-sidebar.ts";
 import { closeTab } from "./close-tab.ts";
 import { workbenchHasFocus } from "../workbench/focus-region.ts";
@@ -57,12 +56,8 @@ function uncoverPanes(router: RegisteredRouter): void {
   shellActions.showWorkspace();
 }
 
-function currentWorkspacePath(): string | undefined {
-  return queryClient.getQueryData<HostState>(keys.host)?.workspace?.path;
-}
-
 function toggleTerminal(): void {
-  const viewKey = workbenchViewKey(currentWorkspacePath());
+  const viewKey = currentView();
 
   if (appShape().panel === "chat") {
     toggleDock(viewKey);
@@ -90,7 +85,7 @@ function toggleMarkdownSource(): boolean {
   ) {
     return false;
   }
-  const viewKey = workbenchViewKey(currentWorkspacePath());
+  const viewKey = currentView();
   const view = workbench.getView(viewKey);
 
   const shown = shownWorkbenchTab(view, workbenchScope(viewKey), clientCapabilities(nyte.host));
@@ -113,7 +108,7 @@ function toggleMarkdownSource(): boolean {
 function stepEditorHistory(step: "back" | "forward"): boolean {
   if (keyOwner() !== undefined && !focusWithin("[data-editor-panel]")) return false;
 
-  const viewKey = workbenchViewKey(currentWorkspacePath());
+  const viewKey = currentView();
   const view = workbench.getView(viewKey);
 
   const shown = shownWorkbenchTab(view, workbenchScope(viewKey), clientCapabilities(nyte.host));
@@ -125,7 +120,7 @@ function stepEditorHistory(step: "back" | "forward"): boolean {
 }
 
 function closeFocusedWorkbenchTab(): boolean {
-  const viewKey = workbenchViewKey(currentWorkspacePath());
+  const viewKey = currentView();
   const view = workbench.getView(viewKey);
   const docked = shownDockTab(view, workbenchScope(viewKey), clientCapabilities(nyte.host));
 
@@ -175,7 +170,7 @@ export function openWindowInEditor(open: Extract<DesktopWindowOpen, { kind: "fil
 
 export function openFileInEditor(router: RegisteredRouter, path: string): void {
   uncoverPanes(router);
-  fileActions.open(workbenchViewKey(currentWorkspacePath()), { path });
+  fileActions.open(currentView(), { path });
 }
 
 /** Shows the window a switch focused and lands it on the selection the switch carried; without one it stays as it was. */
@@ -236,7 +231,7 @@ export function runAction(router: RegisteredRouter, action: AppAction, input: Js
 
       return true;
     case "settings.open": {
-      const page = read(action, APP_ACTIONS[action].input, input).page;
+      const page = read(action, input).page;
 
       return appShape().settings === "nyte" ? openSettingsInNyte(page) : openSettings(router, page);
     }
@@ -259,7 +254,7 @@ export function runAction(router: RegisteredRouter, action: AppAction, input: Js
       return true;
     case "workbench.toggle":
       uncoverPanes(router);
-      workbench.dispatch(workbenchViewKey(currentWorkspacePath()), {
+      workbench.dispatch(currentView(), {
         kind: appShape().panel === "chat" ? "toggle-maximized" : "toggle",
       });
 
@@ -271,13 +266,13 @@ export function runAction(router: RegisteredRouter, action: AppAction, input: Js
       return true;
     case "terminal.new":
       uncoverPanes(router);
-      launch(workbenchViewKey(currentWorkspacePath()), "terminal");
+      launch(currentView(), "terminal");
 
       return true;
     case "browser.new":
       if (!clientCapabilities(nyte.host).browser) return false;
       uncoverPanes(router);
-      launch(workbenchViewKey(currentWorkspacePath()), "browser");
+      launch(currentView(), "browser");
 
       return true;
     case "sidechat.toggle":
@@ -289,10 +284,7 @@ export function runAction(router: RegisteredRouter, action: AppAction, input: Js
     case "pane.split":
       uncoverPanes(router);
 
-      return splitPanes(
-        windowTabs.panes(),
-        read(action, APP_ACTIONS[action].input, input).direction,
-      );
+      return splitPanes(windowTabs.panes(), read(action, input).direction);
     case "markdown.source.toggle":
       return toggleMarkdownSource();
     case "pane.focus.next":
@@ -302,30 +294,24 @@ export function runAction(router: RegisteredRouter, action: AppAction, input: Js
 
       return true;
     case "app.open":
-      return switchApp(read(action, APP_ACTIONS[action].input, input).app);
+      return switchApp(read(action, input).app);
     case "chat.open":
       if (settingsOpen(router)) closeSettings(router);
-      windowTabs.openChat(
-        asId<"session">(read(action, APP_ACTIONS[action].input, input).session),
-        "permanent",
-      );
+      windowTabs.openChat(asId<"session">(read(action, input).session), "permanent");
 
       return true;
     case "file.open":
-      openFileInEditor(router, read(action, APP_ACTIONS[action].input, input).path);
+      openFileInEditor(router, read(action, input).path);
 
       return true;
     case "url.open": {
-      const url = URL.parse(read(action, APP_ACTIONS[action].input, input).url);
+      const url = URL.parse(read(action, input).url);
 
       if (url === null || (url.protocol !== "http:" && url.protocol !== "https:")) {
         throw new SdkError("invalid", "url.open takes an http or https address.");
       }
       uncoverPanes(router);
-      openConversationLink(
-        url.href,
-        workbenchReferenceOpener(workbenchViewKey(currentWorkspacePath())),
-      );
+      openConversationLink(url.href, workbenchReferenceOpener(currentView()));
 
       return true;
     }
@@ -341,7 +327,12 @@ export function runAction(router: RegisteredRouter, action: AppAction, input: Js
   }
 }
 
-function read<T extends TSchema>(action: AppAction, schema: T, input: Json): Static<T> {
+function read<A extends AppAction>(
+  action: A,
+  input: Json,
+): Static<(typeof APP_ACTIONS)[A]["input"]> {
+  const schema: (typeof APP_ACTIONS)[A]["input"] = APP_ACTIONS[action].input;
+
   if (!Value.Check(schema, input)) {
     throw new SdkError("invalid", `That is not the input ${action} takes.`);
   }

@@ -8,9 +8,7 @@ export type {
   AnthropicThinkingDisplay,
 } from "./api/anthropic-messages.ts";
 
-export * from "./api/deferred.ts";
-
-export type { GoogleOptions } from "./api/google-generative-ai.ts";
+export * from "./api/compact.ts";
 
 export * from "./api/lazy.ts";
 
@@ -20,11 +18,13 @@ export type { OpenAICodexCompactResult } from "./api/openai-codex-compact.ts";
 
 export type { OpenAICodexResponsesOptions } from "./api/openai-codex-protocol.ts";
 
-export type { OpenAICompletionsOptions } from "./api/openai-completions-params.ts";
-
 export type { OpenAIResponsesOptions } from "./api/openai-responses.ts";
 
 export type { OpenAICompactResult } from "./api/openai-compact.ts";
+
+export type { ApiOptionsMap, ApiStreamOptions } from "./api-options.ts";
+
+export { anthropicMessagesApi, usesChatGPTTransport, openaiResponsesApi } from "./apis.ts";
 
 export * from "./auth/context.ts";
 
@@ -36,8 +36,6 @@ export * from "./auth/types.ts";
 
 export { defaultAuthPath, FileCredentialStore } from "./auth/store.ts";
 
-export { defaultModelsStorePath, FileModelsStore } from "./file-models-store.ts";
-
 export {
   ModelsError,
   resolveProviderAuth,
@@ -45,13 +43,7 @@ export {
   type ModelsErrorCode,
 } from "./auth/resolve.ts";
 
-export { anthropicOAuth } from "./auth/oauth/anthropic.ts";
-
-export { githubCopilotOAuth, type GitHubCopilotOAuthOptions } from "./auth/oauth/github-copilot.ts";
-
-export { getAccountId, openaiCodexOAuth } from "./auth/oauth/openai-codex.ts";
-
-export { loadAnthropicOAuth, loadOpenAICodexOAuth } from "./auth/oauth/load.ts";
+export { getAccountId } from "./auth/oauth/openai-codex.ts";
 
 export { oauthErrorHtml, oauthSuccessHtml } from "./auth/oauth/oauth-page.ts";
 
@@ -64,7 +56,26 @@ export {
   type OAuthDeviceCodePollResult,
 } from "./auth/oauth/device-code.ts";
 
-export * from "./env-api-keys.ts";
+export {
+  anthropicSignIn,
+  BUILTIN_APIS,
+  BUILTIN_PROVIDERS,
+  BUILTIN_SIGN_INS,
+  chatgptSignIn,
+} from "./builtin.ts";
+
+export {
+  configureModels,
+  configureRows,
+  readModelsConfig,
+  type ModelsConfig,
+} from "./catalog/config.ts";
+
+export { readCatalog, type CatalogFile } from "./catalog/schemas.ts";
+
+export { fetchAnthropicAccountLimits } from "./limits/anthropic.ts";
+
+export { fetchOpenAICodexAccountLimits } from "./limits/chatgpt.ts";
 
 export * from "./models.ts";
 
@@ -80,13 +91,15 @@ export {
 
 export * from "./models-store.ts";
 
+export { MODEL_MODES, MODEL_THINKING_LEVELS } from "./model.ts";
+
+export type * from "./plugin.ts";
+
 export * from "./prompt-cache.ts";
 
 export * from "./session-resources.ts";
 
 export * from "./types.ts";
-
-export type { ApiOptionsMap, ApiStreamOptions } from "./api-options.ts";
 
 export * from "./utils/diagnostics.ts";
 
@@ -109,29 +122,3 @@ export * from "./utils/transcript.ts";
 export * from "./utils/typebox-helpers.ts";
 
 export { uuidv7 } from "./utils/uuid.ts";
-
-export { anthropicProvider } from "./providers/anthropic.ts";
-
-export {
-  createNyteModels,
-  defaultModelPerProvider,
-  nyteProviders,
-} from "./providers/nyte-catalog.ts";
-
-export { githubCopilotProvider } from "./providers/github-copilot.ts";
-
-export { opencodeGoProvider } from "./providers/opencode-go.ts";
-
-export { opencodeProvider } from "./providers/opencode.ts";
-
-export { openaiProvider } from "./providers/openai.ts";
-
-export { openaiCodexProvider } from "./providers/openai-codex.ts";
-
-export { fetchOpenAICodexAccountLimits } from "./providers/openai-codex-limits.ts";
-
-export { fetchAnthropicAccountLimits } from "./providers/anthropic-limits.ts";
-
-export { openrouterProvider } from "./providers/openrouter.ts";
-
-export { vercelAiGatewayProvider } from "./providers/vercel-ai-gateway.ts";

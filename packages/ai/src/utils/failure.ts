@@ -1,10 +1,24 @@
-import type { Failure, FailureClass } from "@nyte-ai/schema";
-import type {
-  Api,
-  AssistantMessage,
-  AssistantMessageDiagnostic,
-  Model,
-} from "@nyte-ai/schema/model";
+import type { AssistantMessage, AssistantMessageDiagnostic } from "../messages.ts";
+import type { Model } from "../model.ts";
+
+export type FailureClass =
+  | "rate_limit"
+  | "auth"
+  | "quota"
+  | "context_window"
+  | "overloaded"
+  | "network"
+  | "aborted"
+  | "provider"
+  | "runner";
+
+/** Why a request failed, in the classes a client draws. */
+export interface Failure {
+  class: FailureClass;
+  message: string;
+  retryAfterMs?: number;
+  resetsAt?: number;
+}
 
 const CONTEXT_WINDOW_PATTERNS = [
   /prompt (?:is )?too long/i,
@@ -33,8 +47,6 @@ const CONTEXT_WINDOW_PATTERNS = [
   /too many tokens/i,
   /token limit exceeded/i,
 ];
-
-const CEREBRAS_BODYLESS_CONTEXT_WINDOW_PATTERN = /^4(?:00|13)\s*(?:status code)?\s*\(no body\)/i;
 
 const NOT_CONTEXT_WINDOW_PATTERN =
   /^(Throttling error|Service unavailable):|rate limit|too many requests/i;
@@ -165,12 +177,8 @@ function structuredClass(message: AssistantMessage): FailureClass | undefined {
   return undefined;
 }
 
-function classifyText(text: string, provider: string): FailureClass {
-  if (
-    !NOT_CONTEXT_WINDOW_PATTERN.test(text) &&
-    (CONTEXT_WINDOW_PATTERNS.some((p) => p.test(text)) ||
-      (provider === "cerebras" && CEREBRAS_BODYLESS_CONTEXT_WINDOW_PATTERN.test(text)))
-  ) {
+function classifyText(text: string): FailureClass {
+  if (!NOT_CONTEXT_WINDOW_PATTERN.test(text) && CONTEXT_WINDOW_PATTERNS.some((p) => p.test(text))) {
     return "context_window";
   }
 
@@ -227,7 +235,7 @@ function silentOverflow(message: AssistantMessage, contextWindow: number | undef
  */
 export function classifyAssistantFailure(
   message: AssistantMessage,
-  model?: Pick<Model<Api>, "contextWindow">,
+  model?: Pick<Model, "contextWindow">,
 ): Failure {
   if (message.stopReason === "aborted") {
     return { class: "aborted", message: message.errorMessage ?? "Aborted" };
@@ -244,7 +252,7 @@ export function classifyAssistantFailure(
   const failure: Failure = {
     class: reportsQuotaExhaustion(text)
       ? "quota"
-      : (structuredClass(message) ?? classifyText(text, message.provider)),
+      : (structuredClass(message) ?? classifyText(text)),
     message: text,
   };
   const delay = retryAfterMs(message);

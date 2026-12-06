@@ -15,19 +15,7 @@ export const USAGE_RANGE_LABELS: Readonly<Record<UsageRange, string>> = {
   all: "All time",
 };
 
-const RANGE_LENGTHS: Readonly<Record<Exclude<UsageRange, "all">, number>> = {
-  "7d": 7,
-  "30d": 30,
-  "90d": 90,
-};
-
-const WEEKLY_ABOVE_DAYS = 120;
-
-const LOW_CACHE_HIT = 0.5;
-
 const PACE_SAMPLE_DAYS = 7;
-
-const MIN_PACE_DAYS = 3;
 
 export type UsageGrain = "day" | "week";
 
@@ -214,7 +202,7 @@ export function usageWindow(range: UsageRange, now: number): UsageWindow {
   const untilDay = localDay(now);
 
   return {
-    sinceDay: range === "all" ? null : shiftDay(untilDay, -(RANGE_LENGTHS[range] - 1)),
+    sinceDay: range === "all" ? null : shiftDay(untilDay, 1 - Number.parseInt(range, 10)),
     untilDay,
   };
 }
@@ -238,7 +226,7 @@ function daysBetween(from: string, to: string): number {
 export function defaultGrain(window: UsageWindow, earliestDay: string | undefined): UsageGrain {
   const from = window.sinceDay ?? earliestDay ?? window.untilDay;
 
-  return daysBetween(from, window.untilDay) > WEEKLY_ABOVE_DAYS ? "week" : "day";
+  return daysBetween(from, window.untilDay) > 120 ? "week" : "day";
 }
 
 function folderLabel(path: string | null): string {
@@ -261,14 +249,12 @@ export function deriveUsage({
   grain,
   measure: wanted,
   prices,
-  charted,
 }: {
   readonly report: UsageSnapshot;
   readonly window: UsageWindow;
   readonly grain: UsageGrain;
   readonly measure: UsageMeasure;
   readonly prices: ReadonlyMap<string, ListPrice>;
-  readonly charted: number;
 }): UsageDerived {
   const to = window.untilDay;
   const from = window.sinceDay ?? report.earliestDay ?? to;
@@ -350,13 +336,13 @@ export function deriveUsage({
           cached: model.totals.cacheRead,
           uncached: prompt - model.totals.cacheRead,
           saved: model.totals.cacheSavings,
-          low: ratio !== undefined && ratio < LOW_CACHE_HIT && model.totals.cost > 0,
+          low: ratio !== undefined && ratio < 0.5 && model.totals.cost > 0,
         },
       };
     })
     .toSorted((left, right) => right.amount - left.amount);
 
-  const top = models.slice(0, charted);
+  const top = models.slice(0, 5);
 
   const folded =
     models.length > top.length ||
@@ -465,7 +451,7 @@ function derivePace(days: readonly string[], daily: readonly number[]): UsagePac
   const firstUsed = daily.findIndex((value) => value > 0);
   const sample = daily.slice(Math.max(firstUsed, daily.length - 1 - PACE_SAMPLE_DAYS), -1);
 
-  if (today === undefined || firstUsed === -1 || sample.length < MIN_PACE_DAYS) {
+  if (today === undefined || firstUsed === -1 || sample.length < 3) {
     return { points, forecast: undefined, days };
   }
 
@@ -613,28 +599,23 @@ export function describeEmptyRange(
   };
 }
 
-const USAGE_TOOLS = ["nyte", "claudeCode", "codex"] as const;
+const USAGE_TOOLS = [
+  { key: "nyte", label: "Nyte", icon: "nyte" },
+  {
+    key: "claudeCode",
+    label: "Claude Code",
+    icon: "provider-claude-code",
+    home: "CLAUDE_CONFIG_DIR or ~/.claude",
+  },
+  { key: "codex", label: "Codex", icon: "provider-openai-codex", home: "CODEX_HOME or ~/.codex" },
+] as const satisfies readonly {
+  readonly key: string;
+  readonly label: string;
+  readonly icon: IconName;
+  readonly home?: string;
+}[];
 
 type UsageTool = (typeof USAGE_TOOLS)[number];
-
-type LocalTool = Exclude<UsageTool, "nyte">;
-
-const USAGE_TOOL_LABELS: Readonly<Record<UsageTool, string>> = {
-  nyte: "Nyte",
-  claudeCode: "Claude Code",
-  codex: "Codex",
-};
-
-const USAGE_TOOL_ICONS: Readonly<Record<UsageTool, IconName>> = {
-  nyte: "nyte",
-  claudeCode: "provider-claude-code",
-  codex: "provider-openai-codex",
-};
-
-const USAGE_TOOL_HOMES: Readonly<Record<LocalTool, string>> = {
-  claudeCode: "CLAUDE_CONFIG_DIR or ~/.claude",
-  codex: "CODEX_HOME or ~/.codex",
-};
 
 type LocalHistory = UsageSnapshot["claudeCode"];
 
@@ -651,7 +632,7 @@ type ToolSpend =
   | { readonly absent: string; readonly meta: string };
 
 function toolSpend(report: UsageSnapshot, tool: UsageTool): ToolSpend {
-  if (tool === "nyte") {
+  if (tool.key === "nyte") {
     if (report.nyteError !== null) return { absent: "Couldn't read", meta: report.nyteError };
 
     const totals = report.entries.reduce(
@@ -666,10 +647,10 @@ function toolSpend(report: UsageSnapshot, tool: UsageTool): ToolSpend {
     };
   }
 
-  const history = report[tool];
+  const history = report[tool.key];
 
   if (history.kind === "missing") {
-    return { absent: "Not found", meta: `No local history in ${USAGE_TOOL_HOMES[tool]}` };
+    return { absent: "Not found", meta: `No local history in ${tool.home}` };
   }
 
   if (history.kind === "failed") return { absent: "Couldn't read", meta: history.message };
@@ -692,7 +673,7 @@ export function deriveTools(report: UsageSnapshot): readonly ShareRow[] {
   const whole = counted.reduce((sum, spend) => sum + pick(spend), 0);
 
   return spends.map(({ tool, spend }): ShareRow => {
-    const base = { key: tool, label: USAGE_TOOL_LABELS[tool], icon: USAGE_TOOL_ICONS[tool] };
+    const base = { key: tool.key, label: tool.label, icon: tool.icon };
 
     if ("absent" in spend) {
       return { ...base, meta: spend.meta, share: 0, value: spend.absent, absent: true };

@@ -1,10 +1,3 @@
-import {
-  Attachment,
-  AttachmentContent,
-  AttachmentDescription,
-  AttachmentMedia,
-  AttachmentTitle,
-} from "@nyte-ai/ui/attachment";
 import { Avatar, AvatarFallback, AvatarImage } from "@nyte-ai/ui/avatar";
 import { Bubble, BubbleContent, BubbleGroup, BubbleReactions } from "@nyte-ai/ui/bubble";
 import { Button } from "@nyte-ai/ui/button";
@@ -116,20 +109,6 @@ function AlertDialogSpecimen() {
 
 function AutocompleteSpecimen() {
   return <AutocompleteDemo />;
-}
-
-function AttachmentSpecimen() {
-  return (
-    <div className="design-xray">
-      <Attachment data-xray="Attachment" state="done">
-        <AttachmentMedia data-xray="AttachmentMedia">PDF</AttachmentMedia>
-        <AttachmentContent data-xray="AttachmentContent">
-          <AttachmentTitle data-xray="AttachmentTitle">report.pdf</AttachmentTitle>
-          <AttachmentDescription data-xray="AttachmentDescription">2.4 MB</AttachmentDescription>
-        </AttachmentContent>
-      </Attachment>
-    </div>
-  );
 }
 
 function AvatarSpecimen() {
@@ -566,7 +545,6 @@ function TooltipSpecimen() {
 export const componentSpecimens = {
   "alert-dialog": AlertDialogSpecimen,
   autocomplete: AutocompleteSpecimen,
-  attachment: AttachmentSpecimen,
   avatar: AvatarSpecimen,
   bubble: BubbleSpecimen,
   button: ButtonSpecimen,

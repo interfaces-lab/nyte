@@ -22,8 +22,11 @@ export function worktreeFiles(
   const byPath = new Map<string, WorktreeFile>();
 
   const rows: readonly WorktreeFile[] = [
-    ...status.staged.map((file) => ({ path: file.path, kind: file.status, from: file.from })),
-    ...status.unstaged.map((file) => ({ path: file.path, kind: file.status, from: file.from })),
+    ...[...status.staged, ...status.unstaged].map((file) => ({
+      path: file.path,
+      kind: file.status,
+      from: file.from,
+    })),
     ...status.untracked.map((path) => ({ path, kind: "untracked" as const })),
     ...status.conflicts.map((path) => ({ path, kind: "conflicted" as const })),
   ];

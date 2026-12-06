@@ -17,14 +17,13 @@ function mark(name: string): void {
 }
 
 export function startRendererStartup(options: RendererStartupOptions): void {
-  const { connect } = options;
   let loading = false;
   holdStartupReads();
   labelClient(preferences.deviceLabel.get());
   preferences.deviceLabel.subscribe(() => labelClient(preferences.deviceLabel.get()));
 
   const open = (): void => {
-    connect().then(
+    options.connect().then(
       () => publishStartupConnection({ kind: "connected" }),
       (cause: unknown) =>
         publishStartupConnection({

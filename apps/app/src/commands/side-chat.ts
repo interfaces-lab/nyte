@@ -1,24 +1,14 @@
-import type { HostState } from "../contract/bridge.ts";
-import { keys, queryDataReader } from "../data/query-client.ts";
 import { focusWithin } from "../lib/focus-owner.ts";
 import { windowTabs } from "../tabs/window-tabs.ts";
 import { revealChatPanel } from "../workbench/commands.ts";
-import type { WorkbenchViewKey } from "../workbench/model.ts";
-import { workbenchViewKey } from "../workbench/paths.ts";
-import { launch } from "./launch.ts";
+import { currentView, launch } from "./launch.ts";
 
 /** Marks the Side Chat panel's root, so focus inside it can be told from focus in the chat. */
 export const SIDE_CHAT_PANEL = { "data-side-chat": "" } as const;
 
-const readHost = queryDataReader<HostState>(keys.host);
-
 let panel: (() => void) | undefined;
 
 let waiting = false;
-
-function currentView(): WorkbenchViewKey {
-  return workbenchViewKey(readHost()?.workspace?.path);
-}
 
 export function sideChatHasFocus(): boolean {
   return focusWithin("[data-side-chat]");

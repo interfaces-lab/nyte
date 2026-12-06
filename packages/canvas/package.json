@@ -55,7 +55,6 @@
     "@nivo/treemap": "0.99.0",
     "@nivo/voronoi": "0.99.0",
     "@nivo/waffle": "0.99.0",
-    "@nyte-ai/plugin": "workspace:*",
     "@nyte-ai/ui": "workspace:*",
     "@stylexjs/stylex": "^0.19.2",
     "d3-array": "3.2.4",

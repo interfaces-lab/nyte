@@ -12,6 +12,7 @@ import type { Document, WorkspaceId } from "@nyte-ai/sdk";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { diffStyles } from "../diff/diff.stylex.ts";
 import { applyDiffScopes } from "../diff/diff-view.tsx";
 import { revealLabel, showContextMenu } from "../components/context-menu.ts";
@@ -58,7 +59,14 @@ import { useWorkbenchWorkspace } from "../workbench/workbench-workspace.tsx";
 import type { FileBuffer } from "./file-document.ts";
 import { indentUnit, TAB_COLUMNS, visualColumn } from "./indentation.ts";
 import { EditorStatusSlot } from "./status-slot.ts";
-import { FileImage, FileMessage, FileVideo, RevealButton, viewerStyles } from "./file-viewers.tsx";
+import {
+  FileImage,
+  FileMessage,
+  FileVideo,
+  RevealButton,
+  viewerRoot,
+  viewerStyles,
+} from "./file-viewers.tsx";
 import { fileActions } from "./file-store.ts";
 import { MarkdownDocument } from "./markdown-document.tsx";
 import { FilePdf } from "./file-pdf.tsx";
@@ -306,8 +314,7 @@ export function TextFileEditor({
     document,
     autoSave,
     reload,
-    workspace,
-    project,
+    project: workspace === undefined ? undefined : project,
     languageServers,
   });
 
@@ -363,19 +370,6 @@ export function TextFileEditor({
     },
     add: addSelection,
   });
-
-  const revert = (change: LineChange): void => {
-    const editor = session.attached.current?.editor;
-    const text = editor?.getEditState()?.document;
-
-    if (editor === undefined || text === undefined) return;
-    editor.applyEdits([
-      revertEdit(change, {
-        lineCount: text.lineCount,
-        lineLength: (line) => text.getLineLength(line),
-      }),
-    ]);
-  };
 
   const contextMenu = nyte.host.contextMenu;
   const revealPath = nyte.host.revealPath;
@@ -437,12 +431,12 @@ export function TextFileEditor({
           caret={caret}
         />
       )}
-      <span role="status" {...props(viewerStyles.statusText, styles.saveText)}>
+      <span role="status" {...props(truncate, viewerStyles.statusText, styles.saveText)}>
         {saveText}
       </span>
       <span
         role="alert"
-        {...props(intent.danger, styles.error, viewerStyles.statusText, styles.saveText)}
+        {...props(intent.danger, styles.error, truncate, viewerStyles.statusText, styles.saveText)}
       >
         {errorText}
       </span>
@@ -466,8 +460,7 @@ export function TextFileEditor({
   return (
     <div
       ref={root}
-      aria-hidden={!active}
-      inert={!active}
+      {...viewerRoot(active)}
       onContextMenu={openContextMenu}
       onAuxClick={documentView ? undefined : declarations.onAuxClick}
       onKeyDownCapture={documentView ? undefined : completion.keyDown}
@@ -503,7 +496,6 @@ export function TextFileEditor({
           event.preventDefault();
         }
       }}
-      {...props(viewerStyles.root, !active && viewerStyles.hidden)}
     >
       {documentView ? (
         <MarkdownDocument
@@ -565,27 +557,38 @@ export function TextFileEditor({
                 completion.scrolled();
                 session.scrolled(top);
               }}
-              renderAnnotation={() =>
-                changeTracking.peek !== undefined && (
-                  <ChangePeek
-                    {...changeTracking.peek}
-                    onStep={changeTracking.step}
-                    onRevert={() => {
-                      const change = changeTracking.peek?.change;
+              renderAnnotation={() => {
+                const peek = changeTracking.peek;
 
-                      if (change !== undefined) revert(change);
-                      changeTracking.close();
-                    }}
-                    onClose={changeTracking.close}
-                  />
-                )
-              }
+                return (
+                  peek !== undefined && (
+                    <ChangePeek
+                      {...peek}
+                      onStep={changeTracking.step}
+                      onRevert={() => {
+                        const editor = session.attached.current?.editor;
+                        const text = editor?.getEditState()?.document;
+
+                        if (editor !== undefined && text !== undefined) {
+                          editor.applyEdits([
+                            revertEdit(peek.change, {
+                              lineCount: text.lineCount,
+                              lineLength: (line) => text.getLineLength(line),
+                            }),
+                          ]);
+                        }
+                        changeTracking.close();
+                      }}
+                      onClose={changeTracking.close}
+                    />
+                  )
+                );
+              }}
             />
           )}
           <DeclarationPopups
             popup={declarations.popup}
             api={declarations.api}
-            root={project?.path}
             theme={theme}
             mac={mac}
             onPick={declarations.land}
@@ -610,7 +613,7 @@ export function TextFileEditor({
             onClose={() => {
               search?.close();
               setSearch(undefined);
-              viewer.current?.getEditor(file.path)?.focus();
+              currentEditor()?.focus();
             }}
           />
         </>

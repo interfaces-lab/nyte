@@ -7,7 +7,7 @@ import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { create, props } from "@stylexjs/stylex";
 import { useRef, useState, useSyncExternalStore } from "react";
-import type { KeyboardEvent, PointerEvent, ReactElement } from "react";
+import type { KeyboardEvent, PointerEvent, ReactElement, RefObject } from "react";
 import type { ClientCapabilities } from "../contract/client-actions.ts";
 import {
   closeTab,
@@ -31,8 +31,6 @@ import { workbench } from "../workbench/store.ts";
 const MIN_HEIGHT = 120;
 
 const EDITOR_ROOM = 96;
-
-const KEY_STEP = 16;
 
 interface Resize {
   readonly pointerId: number;
@@ -59,8 +57,6 @@ export function WorkbenchDock({
   const tabs = dockTabs(view, scope, capabilities);
   const shown = shownDockTab(view, scope, capabilities);
   const terminals = useTerminalRuntime();
-  const pending = useSyncExternalStore(pendingTerminalClose.subscribe, pendingTerminalClose.read);
-  const terminalClose = pending.kind !== "closed" && pending.view === viewKey ? pending : undefined;
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const resize = useRef<Resize | undefined>(undefined);
   const [preview, setPreview] = useState<number>();
@@ -109,7 +105,7 @@ export function WorkbenchDock({
   };
 
   const resizeWithKeyboard = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const step = event.key === "ArrowUp" ? KEY_STEP : event.key === "ArrowDown" ? -KEY_STEP : 0;
+    const step = event.key === "ArrowUp" ? 16 : event.key === "ArrowDown" ? -16 : 0;
 
     if (step === 0) return;
     event.preventDefault();
@@ -213,19 +209,40 @@ export function WorkbenchDock({
         </span>
       </div>
       <div {...props(styles.body)}>{tabs.map((tab) => renderTab(tab, tab.id === shown?.id))}</div>
-      <ConfirmDialog
-        open={terminalClose !== undefined}
-        pending={terminalClose?.kind === "closing"}
-        error={terminalClose?.kind === "confirming" ? terminalClose.error : undefined}
-        finalFocus={closeRef}
-        title="Close Terminal"
-        description="This ends this shell session and any processes running in it."
-        confirmLabel="Close Terminal"
-        pendingLabel="Closing…"
-        onOpenChange={dismissTerminalClose}
-        onConfirm={() => void confirmTerminalClose()}
-      />
+      <TerminalCloseDialog viewKey={viewKey} finalFocus={closeRef} />
     </section>
+  );
+}
+
+export function TerminalCloseDialog({
+  viewKey,
+  finalFocus,
+  onClosed,
+}: {
+  readonly viewKey: WorkbenchViewKey;
+  readonly finalFocus: RefObject<HTMLButtonElement | null>;
+  readonly onClosed?: () => void;
+}): ReactElement {
+  const pending = useSyncExternalStore(pendingTerminalClose.subscribe, pendingTerminalClose.read);
+  const terminalClose = pending.kind !== "closed" && pending.view === viewKey ? pending : undefined;
+
+  return (
+    <ConfirmDialog
+      open={terminalClose !== undefined}
+      pending={terminalClose?.kind === "closing"}
+      error={terminalClose?.kind === "confirming" ? terminalClose.error : undefined}
+      finalFocus={finalFocus}
+      title="Close Terminal"
+      description="This ends this shell session and any processes running in it."
+      confirmLabel="Close Terminal"
+      pendingLabel="Closing…"
+      onOpenChange={dismissTerminalClose}
+      onConfirm={() => {
+        void confirmTerminalClose().then((closed) => {
+          if (closed) onClosed?.();
+        });
+      }}
+    />
   );
 }
 

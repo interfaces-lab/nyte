@@ -7,8 +7,6 @@ import { windowTabs } from "../tabs/window-tabs.ts";
 import { revealChatPanel } from "../workbench/commands.ts";
 import { useWorkbenchFolder, workbenchViewKey } from "../workbench/paths.ts";
 
-const RECENT_LIMIT = 20;
-
 /**
  * A Code window's way back to its chats, in place of Nyte's chat list: the ⌘K palette, listing this project's
  * latest chats first. A chat it opens replaces the one in the chat panel.
@@ -22,7 +20,7 @@ export function ChatHistory(): ReactElement {
   const recent = roots
     ?.filter((session) => !session.archived && session.workspace === workspace?.id)
     .toSorted((left, right) => right.lastActivityAt - left.lastActivityAt)
-    .slice(0, RECENT_LIMIT);
+    .slice(0, 20);
 
   return (
     <SearchPalette

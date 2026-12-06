@@ -10,6 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { ChangeStats } from "../../components/change-stats.tsx";
 import { CHANGES_VISIBLE_FILES, filesChangedLabel } from "../../diff/change-tree.ts";
 import { useReferenceOpener } from "../../references/reference-opener.tsx";
+import { basename } from "../tools/tool-facts.ts";
 import { turnStyles } from "./turn.stylex.ts";
 import type { ChangesRowView } from "./transcript-row-views.ts";
 
@@ -57,7 +58,7 @@ function ChangesCard({
                     <Row.Leading xstyle={turnStyles.changesFileIcon}>
                       <FileTypeIcon path={file.path} />
                     </Row.Leading>
-                    <Row.Label>{file.path.split("/").at(-1) ?? file.path}</Row.Label>
+                    <Row.Label>{basename(file.path)}</Row.Label>
                     <ChangeStats added={file.added} removed={file.removed} />
                   </Row.Primary>
                 }

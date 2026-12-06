@@ -16,12 +16,6 @@ export const terminalShell = pluginSetting(
   DESKTOP_SETTING_SCHEMAS.terminalShell,
 );
 
-const CURSOR_STYLES = [
-  { value: "block", label: "Block" },
-  { value: "bar", label: "Bar" },
-  { value: "underline", label: "Underline" },
-] as const;
-
 export function TerminalSettings(): ReactElement {
   return (
     <SettingsSection
@@ -46,7 +40,11 @@ export function TerminalSettings(): ReactElement {
       <SelectRow
         setting={preferences.terminalCursorStyle}
         title="Cursor style"
-        options={CURSOR_STYLES}
+        options={[
+          { value: "block", label: "Block" },
+          { value: "bar", label: "Bar" },
+          { value: "underline", label: "Underline" },
+        ]}
       />
       <SwitchRow
         setting={preferences.terminalCursorBlink}

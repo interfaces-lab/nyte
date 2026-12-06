@@ -99,13 +99,13 @@ interface Profile {
   readonly endTip: number;
 }
 
-export interface Sweep {
+interface Sweep {
   readonly body: string;
   readonly start: string;
   readonly end: string;
 }
 
-export interface ArrowArt {
+interface ArrowArt {
   readonly shaft: string;
   readonly head: string | undefined;
 }
@@ -122,15 +122,7 @@ export function strokeBody(
 ): Body {
   const profile: Profile = PROFILES[instrument];
 
-  const kept = samples.filter((sample, index) => {
-    const previous = samples[index - 1];
-
-    return (
-      previous === undefined ||
-      index === samples.length - 1 ||
-      distance(previous, sample) > width * 0.18
-    );
-  });
+  const kept = thin(samples, width * 0.18);
 
   const points = soften(soften(kept));
   const pressured = kept.some((sample) => sample.pressure !== kept[0]?.pressure);
@@ -168,19 +160,7 @@ export function chiselSweep(
   axis: number,
   seed: number,
 ): Sweep {
-  const kept = soften(
-    soften(
-      points.filter((point, index) => {
-        const previous = points[index - 1];
-
-        return (
-          previous === undefined ||
-          index === points.length - 1 ||
-          distance(previous, point) > width * 0.12
-        );
-      }),
-    ),
-  );
+  const kept = soften(soften(thin(points, width * 0.12)));
 
   const spine =
     kept.length === 1 && kept[0] !== undefined
@@ -224,6 +204,14 @@ export function chiselSweep(
   };
 
   return { body: quads.join(" "), start: end(nib[0]), end: end(nib.at(-1)) };
+}
+
+function thin<T extends Point>(points: readonly T[], gap: number): T[] {
+  return points.filter((point, index) => {
+    const previous = points[index - 1];
+
+    return previous === undefined || index === points.length - 1 || distance(previous, point) > gap;
+  });
 }
 
 function signedArea(points: readonly Point[]): number {
@@ -270,18 +258,7 @@ export function fitCircle(
   const minimum = width * 3;
 
   if (pathLength(points) < distance(first, last) * 1.3) {
-    const local = toFrame(last, first, axis);
-
-    return {
-      frame: {
-        center: fromFrame({ x: local.x / 2, y: local.y / 2 }, first, axis),
-        rx: Math.max(minimum, Math.abs(local.x) / 2),
-        ry: Math.max(minimum, Math.abs(local.y) / 2),
-        rotation: axis,
-      },
-      start: -2.4,
-      turn: 1,
-    };
+    return { frame: boxFrame(first, last, axis, minimum), start: -2.4, turn: 1 };
   }
 
   const mean = {
@@ -307,14 +284,6 @@ export function fitCircle(
   const box = rotation === principal ? fitted : extent(points, mean, rotation);
   const start = toFrame(first, box.center, rotation);
 
-  const area = points.reduce((sum, point, index) => {
-    const next = points[(index + 1) % points.length] ?? point;
-    const a = toFrame(point, box.center, rotation);
-    const b = toFrame(next, box.center, rotation);
-
-    return sum + a.x * b.y - b.x * a.y;
-  }, 0);
-
   return {
     frame: {
       center: box.center,
@@ -323,7 +292,7 @@ export function fitCircle(
       rotation,
     },
     start: Math.atan2(start.y / Math.max(box.ry, 1), start.x / Math.max(box.rx, 1)),
-    turn: area >= 0 ? 1 : -1,
+    turn: signedArea(points) >= 0 ? 1 : -1,
   };
 }
 

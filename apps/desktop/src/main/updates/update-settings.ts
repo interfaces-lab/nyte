@@ -1,8 +1,8 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { readFile } from "node:fs/promises";
 import { Type } from "typebox";
 import { Compile } from "typebox/compile";
 import type { UpdateChannel } from "@nyte-ai/app/contract/bridge.ts";
+import { writeAtomically } from "../write-atomically.ts";
 
 const updateSettings = Compile(
   Type.Object({ channel: Type.Enum(["stable", "nightly"]) }, { additionalProperties: false }),
@@ -23,10 +23,7 @@ export class UpdateSettingsStore {
     }
   }
 
-  async write(channel: UpdateChannel): Promise<void> {
-    await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
-    const temporary = `${this.path}.tmp`;
-    await writeFile(temporary, `${JSON.stringify({ channel })}\n`, { mode: 0o600 });
-    await rename(temporary, this.path);
+  write(channel: UpdateChannel): Promise<void> {
+    return writeAtomically(this.path, `${JSON.stringify({ channel })}\n`);
   }
 }

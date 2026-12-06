@@ -4,13 +4,11 @@ import { patchDigest } from "./changes-viewed.ts";
 
 export type DiffContents = Awaited<ReturnType<GitApi["contents"]>>;
 
-type DiffContentsReader = (input: {
-  readonly scope: GitScope;
-  readonly path: string;
-}) => Promise<DiffContents>;
-
 interface DiffExpansionSource {
-  readonly readContents: DiffContentsReader;
+  readonly readContents: (input: {
+    readonly scope: GitScope;
+    readonly path: string;
+  }) => Promise<DiffContents>;
   readonly root: string;
   readonly scope: GitScope;
 }

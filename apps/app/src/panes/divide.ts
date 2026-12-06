@@ -1,7 +1,15 @@
-import { add, CONTAINER, compose, constant, fromPoints, max, min, scale } from "./piecewise.ts";
+import {
+  add,
+  CONTAINER,
+  compose,
+  constant,
+  EPSILON,
+  fromPoints,
+  max,
+  min,
+  scale,
+} from "./piecewise.ts";
 import type { Piecewise } from "./piecewise.ts";
-
-const EPSILON = 1e-9;
 
 /** How a split's child takes space along the split. Adapted from `@pierre/layouts`. */
 export interface ChildSpec {

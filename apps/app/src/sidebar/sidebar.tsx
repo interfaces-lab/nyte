@@ -14,9 +14,9 @@ import {
   applySidebarWidth,
   attachSidebarWidth,
   clampSidebarWidth,
+  useSidebarOpen,
   windowSidebar,
 } from "./window-sidebar.ts";
-import { useSidebar } from "./use-sidebar.ts";
 
 const FLOAT_OMEGA = (2 * Math.PI) / 0.18;
 
@@ -25,12 +25,6 @@ const FLOAT_SPRING = {
   stiffness: FLOAT_OMEGA ** 2,
   damping: 2 * FLOAT_OMEGA,
 } as const;
-
-const REVEAL_EDGE = 8;
-
-const HOLD_SLACK = 24;
-
-const HIDE_DELAY = 0.12;
 
 const FLOAT_CLEARANCE = 12;
 
@@ -143,7 +137,7 @@ export function SidebarColumn({ children }: { readonly children: ReactNode }): R
 }
 
 export function Sidebar({ children }: { readonly children: ReactNode }): ReactElement {
-  const docked = useSidebar().state === "expanded";
+  const docked = useSidebarOpen();
   const sidebarWidth = useSetting(appShape().sidebar.width);
   const rail = useRef<HTMLDivElement | null>(null);
   const reducedMotion = useReducedMotion();
@@ -167,9 +161,9 @@ export function Sidebar({ children }: { readonly children: ReactNode }): ReactEl
       const holding = element.dataset.state === "floating" && event.type === "pointermove";
 
       const near =
-        event.clientX < REVEAL_EDGE ||
+        event.clientX < 8 ||
         (holding &&
-          (event.clientX < element.offsetLeft + element.offsetWidth + HOLD_SLACK ||
+          (event.clientX < element.offsetLeft + element.offsetWidth + 24 ||
             (event.target instanceof Element &&
               event.target.closest("[data-base-ui-portal]") !== null)));
 
@@ -297,7 +291,7 @@ export function Sidebar({ children }: { readonly children: ReactNode }): ReactEl
             ? { duration: 0 }
             : {
                 ...(reducedMotion === true ? { duration: 0 } : FLOAT_SPRING),
-                delay: float === "out" ? HIDE_DELAY : 0,
+                delay: float === "out" ? 0.12 : 0,
               }
         }
         onAnimationComplete={() => {

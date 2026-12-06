@@ -16,10 +16,6 @@ import type { AccountLimits, LimitMeter } from "./usage-view.ts";
 
 const figure = { fontVariantNumeric: "tabular-nums" } as const;
 
-const LIMIT_WARM_PERCENT = 70;
-
-const LIMIT_HOT_PERCENT = 90;
-
 const styles = create({
   account: { flex: "1 1 12rem", gap: space.s2 },
   head: {
@@ -174,10 +170,7 @@ function LimitMeterRow({
   readonly meter: LimitMeter;
   readonly account: string;
 }): ReactElement {
-  const tier =
-    meter.used >= LIMIT_HOT_PERCENT ? "hot" : meter.used >= LIMIT_WARM_PERCENT ? "warm" : "calm";
-
-  const tone = tier === "hot" ? intent.danger : tier === "warm" ? intent.warning : undefined;
+  const tone = meter.used >= 90 ? intent.danger : meter.used >= 70 ? intent.warning : undefined;
 
   return (
     <div
@@ -186,7 +179,7 @@ function LimitMeterRow({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={meter.used}
-      aria-valuetext={`${String(meter.used)}% used${tier === "calm" ? "" : ", near the limit"}. ${meter.resetsAt}`}
+      aria-valuetext={`${String(meter.used)}% used${tone === undefined ? "" : ", near the limit"}. ${meter.resetsAt}`}
       {...props(styles.meter)}
     >
       <span {...props(text.sm, styles.line)}>

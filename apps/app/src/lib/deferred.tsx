@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import type { DeferredRuntimes } from "./deferred-entries.ts";
 import deferredUrls from "./deferred-urls.ts";
+import { listenerSet } from "./listeners.ts";
 
 type DeferredName = keyof DeferredRuntimes;
 
@@ -10,7 +11,7 @@ const published: { [Name in DeferredName]?: DeferredRuntimes[Name] } = {};
 
 const failed = new Set<DeferredName>();
 
-const listeners = new Set<() => void>();
+const { subscribe, notify } = listenerSet();
 
 const loading = new Map<DeferredName, Promise<void>>();
 
@@ -68,16 +69,6 @@ export function Deferred<Name extends DeferredName>({
   });
 
   return runtime === undefined || runtime === "failed" ? fallback : children(runtime);
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-
-  return () => listeners.delete(listener);
-}
-
-function notify(): void {
-  for (const listener of listeners) listener();
 }
 
 function requirePublished<Name extends DeferredName>(name: Name): DeferredRuntimes[Name] {

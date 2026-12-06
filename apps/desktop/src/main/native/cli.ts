@@ -278,7 +278,7 @@ async function addToPath(home: string, shell: string | undefined): Promise<PathC
   return { kind: "manual", line };
 }
 
-/** Asks an interactive login shell which `nyte` it runs, because an app opened from the Dock doesn't inherit the PATH its rc files build. Undefined when the shell finds none or doesn't answer. */
+// WARNING: an app opened from the Dock doesn't inherit the PATH a login shell's rc files build.
 async function findShellCommand(shell: string): Promise<string | undefined> {
   const ran = await execute(shell, ["-ilc", "command -v nyte"], { timeout: 10_000 }).catch(
     () => undefined,

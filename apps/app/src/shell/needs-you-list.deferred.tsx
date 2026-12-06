@@ -7,7 +7,7 @@ import { Kbd } from "@nyte-ai/ui/kbd";
 import { Popover } from "@nyte-ai/ui/popover";
 import { Row } from "@nyte-ai/ui/row";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { ToastGlyph, toast, toastHolds } from "@nyte-ai/ui/toast";
 import type { HeldToast, ToastItem } from "@nyte-ai/ui/toast";
@@ -152,7 +152,7 @@ function NeedsYouEntry({
         xstyle={[styles.target, action === undefined && styles.inert]}
       />
       <ToastGlyph type={item.type} />
-      <span id={titleId} {...props(text.base, styles.title, fresh && styles.unreadTitle)}>
+      <span id={titleId} {...props(text.base, truncate, styles.title, fresh && styles.unreadTitle)}>
         {item.title}
       </span>
       <span aria-hidden {...props(text.xs, styles.trail)}>
@@ -202,37 +202,25 @@ function moveInList(event: KeyboardEvent<HTMLDivElement>, focusPopup: () => void
     return;
   }
 
-  switch (event.key) {
-    case "ArrowDown":
-      move(at + 1);
+  const steps: Partial<Record<string, number>> = {
+    ArrowDown: at + 1,
+    ArrowUp: at - 1,
+    Home: 0,
+    End: rows.length - 1,
+  };
+  const index = steps[event.key];
+  const id = rows[at]?.dataset.entryId;
 
-      return;
-    case "ArrowUp":
-      move(at - 1);
+  if (index !== undefined) move(index);
 
-      return;
-    case "Home":
-      move(0);
+  if ((event.key !== "Backspace" && event.key !== "Delete") || id === undefined) return;
+  event.preventDefault();
+  const neighbour = rows[at + 1] ?? rows[at - 1];
 
-      return;
-    case "End":
-      move(rows.length - 1);
+  toast.close(id);
 
-      return;
-    case "Backspace":
-    case "Delete": {
-      const id = rows[at]?.dataset.entryId;
-
-      if (id === undefined) return;
-      event.preventDefault();
-      const neighbour = rows[at + 1] ?? rows[at - 1];
-
-      toast.close(id);
-
-      if (neighbour === undefined) focusPopup();
-      else neighbour.focus();
-    }
-  }
+  if (neighbour === undefined) focusPopup();
+  else neighbour.focus();
 }
 
 export const needsYouRuntime = { NeedsYouList };

@@ -2,7 +2,7 @@ import { mentionFileAt } from "../data/files.ts";
 import type { MentionFile } from "../data/files.ts";
 import type { MessageReference } from "./message-references.ts";
 
-export type ChatExcerpt =
+type ChatExcerpt =
   | { readonly reference: MessageReference; readonly image?: File; readonly signal?: AbortSignal }
   | { readonly image: File; readonly signal?: AbortSignal };
 

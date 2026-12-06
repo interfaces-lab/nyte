@@ -11,7 +11,7 @@ import { keys } from "../data/query-client.ts";
 import { loadDeferred } from "../lib/deferred.tsx";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { CodeBlock } from "./code-block.tsx";
-import type { DiagramResult } from "./mermaid-render.ts";
+import { MorphText } from "../components/morph-text.tsx";
 
 const styles = create({
   figure: {
@@ -52,8 +52,6 @@ const styles = create({
   },
 });
 
-type DiagramState = DiagramResult | { readonly kind: "pending" };
-
 export function MermaidDiagram({ source }: { readonly source: string }): ReactElement {
   const render = useQuery({
     queryKey: keys.mermaid(source),
@@ -61,9 +59,9 @@ export function MermaidDiagram({ source }: { readonly source: string }): ReactEl
   });
 
   const [sourceVisible, setSourceVisible] = useState(false);
-  const rendered: DiagramState = render.data ?? { kind: "pending" };
+  const rendered = render.data;
 
-  if (render.isError || rendered.kind === "source") {
+  if (render.isError || rendered?.kind === "source") {
     return <CodeBlock code={source} lang="mermaid" />;
   }
 
@@ -75,14 +73,14 @@ export function MermaidDiagram({ source }: { readonly source: string }): ReactEl
           aria-expanded={sourceVisible}
           onClick={() => setSourceVisible((visible) => !visible)}
         >
-          {sourceVisible ? "Show diagram" : "Show source"}
+          <MorphText text={sourceVisible ? "Show diagram" : "Show source"} />
         </Button>
       </figcaption>
       {sourceVisible ? (
         <CodeBlock code={source} lang="mermaid" />
       ) : (
         <div data-nyte-scrollport {...props(styles.viewport)}>
-          {rendered.kind === "pending" ? (
+          {rendered === undefined ? (
             <div role="status" {...props(text.sm, styles.pending)}>
               Rendering diagram…
             </div>

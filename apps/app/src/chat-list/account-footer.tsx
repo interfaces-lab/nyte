@@ -28,10 +28,6 @@ import { useSettingsOpen } from "../tabs/use-settings-open.ts";
 import { useGitHubAccountState, useGitHubAuth } from "../account/github-account.ts";
 import { chatListStyles as styles } from "./chat-list.stylex.ts";
 
-const FEEDBACK_URL = "https://github.com/interfaces-lab/nyte/issues/new/choose";
-
-const INSTALL_GITHUB_CLI_URL = "https://cli.github.com";
-
 function GitHubGroup({
   state,
   github: { auth, busy },
@@ -58,7 +54,7 @@ function GitHubGroup({
               onOpenProfile();
             })
           : state.kind === "cli_missing"
-            ? item("Install GitHub CLI", () => openExternal(INSTALL_GITHUB_CLI_URL))
+            ? item("Install GitHub CLI", () => openExternal("https://cli.github.com"))
             : state.kind === "signing_in"
               ? item("Finish GitHub Sign-In…", onOpenProfile)
               : item("GitHub…", onOpenProfile)}
@@ -168,7 +164,11 @@ export function AccountFooterMenu({
             <MenuSeparator inset />
           </>
         )}
-        <MenuItem icon="bubble-heart" variant="quiet" onClick={() => openExternal(FEEDBACK_URL)}>
+        <MenuItem
+          icon="bubble-heart"
+          variant="quiet"
+          onClick={() => openExternal("https://github.com/interfaces-lab/nyte/issues/new/choose")}
+        >
           Give Feedback
         </MenuItem>
       </MenuContent>

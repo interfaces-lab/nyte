@@ -55,24 +55,12 @@ export function transcriptSlot(message: Message): TranscriptSlot {
 
 export function displayTranscriptParts(messages: readonly Message[]): TranscriptDisplayPart[] {
   const display: TranscriptDisplayPart[] = [];
-  let step: StepMessage[] = [];
-  let response: TextMessage[] = [];
-  let agents: ToolMessage[] = [];
 
-  const flushAgents = (): void => {
-    if (agents.length > 0) display.push({ kind: "agents", messages: agents });
-    agents = [];
-  };
-
-  const flushStep = (): void => {
-    if (step.length > 0) display.push({ kind: "step", messages: step });
-    step = [];
-  };
-
-  const flushResponse = (): void => {
-    if (response.length > 0) display.push({ kind: "response", messages: response });
-    response = [];
-  };
+  let open:
+    | { readonly kind: "step"; readonly messages: StepMessage[] }
+    | { readonly kind: "agents"; readonly messages: ToolMessage[] }
+    | { readonly kind: "response"; readonly messages: TextMessage[] }
+    | undefined;
 
   for (const message of messages) {
     const slot = transcriptSlot(message);
@@ -81,28 +69,32 @@ export function displayTranscriptParts(messages: readonly Message[]): Transcript
       case "await":
         break;
       case "blank":
-        flushAgents();
+        if (open?.kind === "agents") open = undefined;
         break;
       case "agents":
-        flushStep();
-        flushResponse();
-        agents.push(slot.message);
+        if (open?.kind === "agents") open.messages.push(slot.message);
+        else {
+          open = { kind: "agents", messages: [slot.message] };
+          display.push(open);
+        }
         break;
       case "response":
-        flushAgents();
-        flushStep();
-        response.push(slot.message);
+        if (open?.kind === "response") open.messages.push(slot.message);
+        else {
+          open = { kind: "response", messages: [slot.message] };
+          display.push(open);
+        }
         break;
       case "step":
-        flushAgents();
-        flushResponse();
-        step.push(slot.message);
+        if (open?.kind === "step") open.messages.push(slot.message);
+        else {
+          open = { kind: "step", messages: [slot.message] };
+          display.push(open);
+        }
         break;
       case "part":
-        flushAgents();
-        flushStep();
-        flushResponse();
-        display.push({ kind: "part", message: slot.message });
+        open = undefined;
+        display.push(slot);
         break;
       default: {
         const _exhaustive: never = slot;
@@ -111,10 +103,6 @@ export function displayTranscriptParts(messages: readonly Message[]): Transcript
       }
     }
   }
-
-  flushAgents();
-  flushStep();
-  flushResponse();
 
   return display;
 }

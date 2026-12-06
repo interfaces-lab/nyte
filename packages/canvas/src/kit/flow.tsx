@@ -5,7 +5,7 @@ import { Icon } from "@nyte-ai/ui/icon";
 import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { intent, surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { Tabs as UiTabs } from "@nyte-ai/ui/tabs";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
@@ -201,7 +201,7 @@ const link = create({
     outlineWidth: 1,
     outlineColor: role.strokeAccent,
   },
-  path: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  path: { minWidth: 0 },
   symbol: { color: role.contentTertiary, fontWeight: type.weightRegular },
 });
 
@@ -219,7 +219,7 @@ export function FileLink({
   return (
     <a href={target} title={target} {...props(intent.primary, text.sm, link.root)}>
       <FileTypeIcon path={path} />
-      <span {...props(link.path)}>{target}</span>
+      <span {...props(truncate, link.path)}>{target}</span>
       {symbol === undefined ? null : <span {...props(text.code, link.symbol)}>{symbol}</span>}
     </a>
   );

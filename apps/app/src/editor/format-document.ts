@@ -1,9 +1,7 @@
 import type { WorkspaceId } from "@nyte-ai/sdk";
 import { filesFor } from "../data/files.ts";
-import { languageFor } from "../data/language.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import type { FileBuffer } from "./file-document.ts";
-import { fileActions } from "./file-store.ts";
 import { indentUnit, TAB_COLUMNS } from "./indentation.ts";
 import { languageDocuments } from "./language-documents.ts";
 import { applyWorkspaceEdit } from "./workspace-edit.ts";
@@ -27,15 +25,11 @@ export async function formatDocument(input: {
   if (result.kind !== "unavailable") return null;
 
   if (!input.languageServers) return result.reason;
-  const language = await languageFor(input.workspace.id).catch(() => undefined);
+  const language = await languageDocuments
+    .connect(input.view, input.workspace, input.path)
+    .catch(() => undefined);
 
   if (language === undefined) return result.reason;
-  await languageDocuments.prepare(
-    input.workspace.path,
-    language,
-    input.path,
-    fileActions.documents(input.view),
-  );
   const unit = indentUnit(input.path, input.buffer.text()) ?? "  ";
   const tab = unit === "\t";
 

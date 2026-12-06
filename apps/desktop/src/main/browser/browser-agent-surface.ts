@@ -2,9 +2,16 @@ import type { WebContents } from "electron";
 import type { HostEvent } from "@nyte-ai/app/contract/bridge.ts";
 import type { SessionId } from "@nyte-ai/sdk";
 import { sessionSurfaceId } from "@nyte-ai/plugin/core/browser-client";
-import type { BrowserAgent, BrowserHolder, BrowserOwner } from "../../shared/browser-agent.ts";
+import { ownerPath } from "../../shared/browser-agent.ts";
+import type {
+  BrowserActionResult,
+  BrowserAgent,
+  BrowserHolder,
+  BrowserOwner,
+} from "../../shared/browser-agent.ts";
 import { webUrl } from "./browser-policy.ts";
 import {
+  CLOSED,
   performCapture,
   performClick,
   performEvaluate,
@@ -13,8 +20,9 @@ import {
   performType,
   performWait,
   takeSnapshot,
+  waitForLoad,
 } from "./browser-runtime.ts";
-import { pageAddress } from "./browser-surface.ts";
+import { liveGuest, pageAddress } from "./browser-surface.ts";
 import type { Surface } from "./browser-surface.ts";
 
 export interface AgentSurfaces {
@@ -28,33 +36,6 @@ export interface AgentSurfaces {
   reclaimIdle(): void;
   touch(surface: Surface): void;
   windowShown(surface: Surface): boolean;
-}
-
-const CLOSED = { kind: "failed", failure: { kind: "closed" } } as const;
-
-const EVALUATE_CLOSED = { kind: "threw", message: "Page is closed" } as const;
-
-const SETTLE_LIMIT_MS = 10_000;
-
-function waitForSettle(contents: WebContents, signal?: AbortSignal): Promise<void> {
-  if (contents.isDestroyed() || !contents.isLoading()) return Promise.resolve();
-
-  return new Promise<void>((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      contents.removeListener("did-stop-loading", done);
-      contents.removeListener("did-fail-load", done);
-      contents.removeListener("destroyed", done);
-      signal?.removeEventListener("abort", done);
-      resolve();
-    };
-
-    const timer = setTimeout(done, SETTLE_LIMIT_MS);
-    contents.on("did-stop-loading", done);
-    contents.on("did-fail-load", done);
-    contents.on("destroyed", done);
-    signal?.addEventListener("abort", done, { once: true });
-  });
 }
 
 export class SurfaceAgent implements BrowserAgent {
@@ -80,15 +61,13 @@ export class SurfaceAgent implements BrowserAgent {
     }
     this.surfaces.emit({
       kind: "browser_agent_opened",
-      owner: input.owner.kind === "project" ? input.owner.path : null,
+      owner: ownerPath(input.owner),
       surface: surface.id,
       url: target,
     });
 
     return this.operate(surface, CLOSED, input.signal, async (contents) => {
-      if (contents.isDestroyed()) return CLOSED;
-
-      await waitForSettle(contents, input.signal);
+      await waitForLoad(contents, 10_000, input.signal, true);
 
       if (contents.isDestroyed()) return CLOSED;
 
@@ -99,23 +78,14 @@ export class SurfaceAgent implements BrowserAgent {
   async snapshot(
     input: Parameters<BrowserAgent["snapshot"]>[0],
   ): ReturnType<BrowserAgent["snapshot"]> {
-    const surface = this.session(input.session);
-
-    if (surface === undefined) return CLOSED;
-
-    return this.operate(surface, CLOSED, undefined, async (contents) => {
-      if (contents.isDestroyed()) return CLOSED;
-
-      return { kind: "ok", state: await takeSnapshot(contents, surface.runtime, input.ref) };
-    });
+    return this.act(input.session, undefined, async (contents, surface) => ({
+      kind: "ok",
+      state: await takeSnapshot(contents, surface.runtime, input.ref),
+    }));
   }
 
   async click(input: Parameters<BrowserAgent["click"]>[0]): ReturnType<BrowserAgent["click"]> {
-    const surface = this.session(input.session);
-
-    if (surface === undefined) return CLOSED;
-
-    return this.operate(surface, CLOSED, input.signal, (contents) =>
+    return this.act(input.session, input.signal, (contents, surface) =>
       performClick(
         contents,
         surface.runtime,
@@ -129,12 +99,9 @@ export class SurfaceAgent implements BrowserAgent {
   }
 
   async type(input: Parameters<BrowserAgent["type"]>[0]): ReturnType<BrowserAgent["type"]> {
-    const surface = this.session(input.session);
+    this.session(input.session)?.pressed.splice(0);
 
-    if (surface === undefined) return CLOSED;
-    surface.pressed.splice(0);
-
-    return this.operate(surface, CLOSED, input.signal, (contents) =>
+    return this.act(input.session, input.signal, (contents, surface) =>
       performType(
         contents,
         surface.runtime,
@@ -149,12 +116,9 @@ export class SurfaceAgent implements BrowserAgent {
   }
 
   async press(input: Parameters<BrowserAgent["press"]>[0]): ReturnType<BrowserAgent["press"]> {
-    const surface = this.session(input.session);
+    this.session(input.session)?.pressed.splice(0);
 
-    if (surface === undefined) return CLOSED;
-    surface.pressed.splice(0);
-
-    return this.operate(surface, CLOSED, input.signal, (contents) =>
+    return this.act(input.session, input.signal, (contents, surface) =>
       performPress(
         contents,
         surface.runtime,
@@ -167,11 +131,7 @@ export class SurfaceAgent implements BrowserAgent {
   }
 
   async scroll(input: Parameters<BrowserAgent["scroll"]>[0]): ReturnType<BrowserAgent["scroll"]> {
-    const surface = this.session(input.session);
-
-    if (surface === undefined) return CLOSED;
-
-    return this.operate(surface, CLOSED, input.signal, (contents) =>
+    return this.act(input.session, input.signal, (contents, surface) =>
       performScroll(
         contents,
         surface.runtime,
@@ -183,11 +143,7 @@ export class SurfaceAgent implements BrowserAgent {
   }
 
   async wait(input: Parameters<BrowserAgent["wait"]>[0]): ReturnType<BrowserAgent["wait"]> {
-    const surface = this.session(input.session);
-
-    if (surface === undefined) return CLOSED;
-
-    return this.operate(surface, CLOSED, input.signal, (contents) =>
+    return this.act(input.session, input.signal, (contents, surface) =>
       performWait(contents, surface.runtime, input, input.signal),
     );
   }
@@ -215,8 +171,11 @@ export class SurfaceAgent implements BrowserAgent {
       return { kind: "threw", message: "No page is open for this session" };
     }
 
-    return this.operate(surface, EVALUATE_CLOSED, undefined, (contents) =>
-      performEvaluate(contents, surface.runtime, input.expression, input.ref),
+    return this.operate(
+      surface,
+      { kind: "threw", message: "Page is closed" },
+      undefined,
+      (contents) => performEvaluate(contents, surface.runtime, input.expression, input.ref),
     );
   }
 
@@ -245,6 +204,18 @@ export class SurfaceAgent implements BrowserAgent {
     return this.surfaces.surface(sessionSurfaceId(sessionId));
   }
 
+  private act(
+    session: SessionId,
+    signal: AbortSignal | undefined,
+    run: (contents: WebContents, surface: Surface) => Promise<BrowserActionResult>,
+  ): Promise<BrowserActionResult> {
+    const surface = this.session(session);
+
+    return surface === undefined
+      ? Promise.resolve(CLOSED)
+      : this.operate(surface, CLOSED, signal, (contents) => run(contents, surface));
+  }
+
   private async operate<T>(
     surface: Surface,
     closed: T,
@@ -266,11 +237,7 @@ export class SurfaceAgent implements BrowserAgent {
     } finally {
       surface.operations -= 1;
       this.surfaces.touch(surface);
-      const contents = surface.guest;
-
-      if (surface.operations === 0 && contents !== undefined && !contents.isDestroyed()) {
-        contents.setBackgroundThrottling(true);
-      }
+      if (surface.operations === 0) liveGuest(surface)?.setBackgroundThrottling(true);
 
       this.surfaces.place(surface);
       this.surfaces.reclaimIdle();

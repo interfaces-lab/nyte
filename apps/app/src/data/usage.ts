@@ -4,10 +4,17 @@ import { keys } from "./query-client.ts";
 import { connected } from "./connection.ts";
 import { useCatalogGeneration } from "./catalog.ts";
 
-export interface UsageRead {
+interface UsageRead {
   readonly window: UsageWindow;
   readonly report: UsageSnapshot;
 }
+
+const USAGE_READ = {
+  placeholderData: keepPreviousData,
+  refetchOnMount: true,
+  staleTime: 60_000,
+  gcTime: Infinity,
+} as const;
 
 export function usageReportOptions(window: UsageWindow) {
   return {
@@ -16,10 +23,7 @@ export function usageReportOptions(window: UsageWindow) {
       window,
       report: await (await connected()).call("usage.history", window),
     }),
-    placeholderData: keepPreviousData,
-    refetchOnMount: true,
-    staleTime: USAGE_STALE_AFTER_MS,
-    gcTime: Infinity,
+    ...USAGE_READ,
   } as const;
 }
 
@@ -43,23 +47,13 @@ export function useUsageReport(window: UsageWindow): UsageQueryView {
   };
 }
 
-function accountLimitsOptions(generation: string) {
-  return {
-    queryKey: keys.accountLimits(generation),
-    queryFn: async () => {
-      const accounts = await (await connected()).models.usage();
-
-      return { accounts, readAt: Date.now() };
-    },
-    placeholderData: keepPreviousData,
-    refetchOnMount: true,
-    staleTime: USAGE_STALE_AFTER_MS,
-    gcTime: Infinity,
-  } as const;
-}
-
 export function useAccountLimits() {
-  return useQuery(accountLimitsOptions(useCatalogGeneration()));
+  return useQuery({
+    queryKey: keys.accountLimits(useCatalogGeneration()),
+    queryFn: async () => ({
+      accounts: await (await connected()).models.usage(),
+      readAt: Date.now(),
+    }),
+    ...USAGE_READ,
+  });
 }
-
-const USAGE_STALE_AFTER_MS = 60_000;

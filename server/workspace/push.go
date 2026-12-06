@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/google/jsonschema-go/jsonschema"
+
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
 )
@@ -28,6 +30,10 @@ const (
 	OutcomeFailed   Outcome = "failed"
 	OutcomeUnknown  Outcome = "unknown"
 )
+
+func (Outcome) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{OutcomePushed, OutcomeUpToDate, OutcomeRejected, OutcomeFailed, OutcomeUnknown}}
+}
 
 type pushParams struct {
 	api.Object

@@ -9,7 +9,6 @@ class WallClock extends SystemClock {
 
 export const TUI_RENDERER_CONFIG = {
   maxFps: 60,
-  debounceDelay: 16,
   exitSignals: ["SIGQUIT", "SIGABRT", "SIGBUS"],
   clock: new WallClock(),
 } satisfies CliRendererConfig;

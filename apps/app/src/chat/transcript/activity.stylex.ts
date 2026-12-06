@@ -35,9 +35,6 @@ export const markerStyles = create({
     overflowWrap: "anywhere",
     userSelect: "text",
   },
-  destructive: {
-    color: role.contentSecondary,
-  },
   retrying: {
     display: "flex",
     alignItems: "center",

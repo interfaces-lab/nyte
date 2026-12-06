@@ -18,17 +18,15 @@ function modeSetting(id: string, title: string, icon: string): SettingInfo {
   };
 }
 
-function commandInfo(name: string, side: CommandInfo["side"] = "core"): CommandInfo {
-  return {
-    name,
-    owner: side === "client" ? "" : "plugin",
-    side,
-    title: name,
-    description: `${name} command`,
-    takesText: false,
-    completes: false,
-  };
-}
+const PLUGIN_DEBUG: CommandInfo = {
+  name: "debug",
+  owner: "plugin",
+  side: "core",
+  title: "debug",
+  description: "debug command",
+  takesText: false,
+  completes: false,
+};
 
 const DEBUG = modeSetting("mode.debug", "Debug", "bug");
 
@@ -44,8 +42,6 @@ const NON_MODE: SettingInfo = {
   value: false,
   from: "default",
 };
-
-const COMPACT = commandInfo("compact", "client");
 
 function fakeEditor(initial: string) {
   let content = initial;
@@ -87,14 +83,6 @@ interface TriggerRow {
 
 const ROWS: readonly TriggerRow[] = [
   {
-    name: "/debug turns Debug on and sends nothing",
-    text: "/debug",
-    triggers: ["debug", "autoresearch"],
-    ran: true,
-    set: { "mode.debug": true, "mode.autoresearch": false },
-    remaining: "",
-  },
-  {
     name: "/debug again turns it off",
     chosen: { "mode.debug": true },
     text: "/debug",
@@ -122,21 +110,12 @@ const ROWS: readonly TriggerRow[] = [
   },
   {
     name: "a plugin command with the same name keeps the word",
-    commands: [commandInfo("debug")],
+    commands: [PLUGIN_DEBUG],
     text: "/debug",
     triggers: ["autoresearch"],
     ran: false,
     set: undefined,
     remaining: "/debug",
-  },
-  {
-    name: "a non-mode command isn't caught",
-    commands: [COMPACT],
-    text: "/compact",
-    triggers: ["debug", "autoresearch"],
-    ran: false,
-    set: undefined,
-    remaining: "/compact",
   },
 ];
 

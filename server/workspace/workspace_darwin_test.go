@@ -24,7 +24,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/app"
 	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
-	"github.com/interfaces-lab/nyte/server/engine"
 	"github.com/interfaces-lab/nyte/server/gittest"
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
@@ -81,10 +80,17 @@ func newPlace(t *testing.T) place {
 	return place{database: filepath.Join(t.TempDir(), "nyte.db"), workspace: realTempDir(t)}
 }
 
-// rig is a server on real sockets with the scripted agent working its runs,
-// and a client on the owner's socket.
+// rig is a server on real sockets and a client on the owner's socket. No
+// engine works its runs: a test that needs one answered plays the engine.
 type rig struct {
 	owner *client.Client
+
+	// socket is the owner's socket, for what is served over plain HTTP.
+	socket string
+
+	// engine is the socket an engine connects to.
+	engine string
+
 	close func()
 }
 
@@ -107,27 +113,14 @@ func start(t *testing.T, at place) *rig {
 
 	go func() {
 		served <- connections.Serve(serving, server.API, log,
-			connections.Socket{Path: ownerSocket, Caller: func(uint64) api.Caller { return api.Owner{} }},
+			connections.Socket{Path: ownerSocket, Caller: func(uint64) api.Caller { return api.Owner{} }, Routes: server.Routes},
 			connections.Socket{Path: engineSocket, Caller: func(n uint64) api.Caller { return api.Engine{Connection: n} }})
 	}()
 
-	working, stopWorking := context.WithCancel(context.Background())
-	worked := make(chan error, 1)
-
-	go func() {
-		worked <- engine.Run(working, engine.Options{Socket: engineSocket, Agents: []engine.Agent{engine.Scripted{}}, Version: "test", Log: log})
-	}()
-
-	r := &rig{}
+	r := &rig{socket: ownerSocket, engine: engineSocket}
 	r.close = sync.OnceFunc(func() {
 		if r.owner != nil {
 			_ = r.owner.Close()
-		}
-
-		stopWorking()
-
-		if err := <-worked; err != nil {
-			t.Errorf("the engine stopped with %v", err)
 		}
 
 		stopServing()
@@ -208,46 +201,6 @@ func refused(t *testing.T, r *rig, method string, input params) *api.Error {
 	}
 
 	return refusal
-}
-
-// watch opens git.watch. Its events come on the channel, which closes when
-// the call ends.
-func watch(t *testing.T, r *rig, input params) <-chan workspace.Change {
-	t.Helper()
-
-	ctx, cancel := context.WithCancel(t.Context())
-	events := make(chan workspace.Change)
-	ended := make(chan struct{})
-
-	go func() {
-		defer close(ended)
-		defer close(events)
-
-		err := r.owner.Stream(ctx, "git.watch", input, func(event jsontext.Value) error {
-			var got workspace.Change
-
-			if err := json.Unmarshal(event, &got); err != nil {
-				return err
-			}
-
-			select {
-			case events <- got:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}, nil)
-		if ctx.Err() == nil {
-			t.Errorf("git.watch ended: %v", err)
-		}
-	}()
-
-	t.Cleanup(func() {
-		cancel()
-		<-ended
-	})
-
-	return events
 }
 
 // await reads events until one is as wanted.
@@ -598,6 +551,12 @@ func TestTheStatusFollowsRandomChanges(t *testing.T) {
 		got := call[workspace.Change](t, server, "git.status", params{"folder": r.Dir}).Files
 		want := gitStatus(r)
 
+		// The one word is folded from the states, and the states are what
+		// git is compared on.
+		for i := range got {
+			got[i].Status = ""
+		}
+
 		if !slices.Equal(got, want) {
 			t.Fatalf("seed %d, batch %d, after\n%s\ngit.status says\n%+v\ngit says\n%+v", seed, batch, strings.Join(done, "\n"), got, want)
 		}
@@ -648,7 +607,7 @@ func TestTheWatchFollowsTheRepository(t *testing.T) {
 	r.Commit("first")
 
 	server := start(t, newPlace(t))
-	events := watch(t, server, params{"folder": r.Dir})
+	events := follow[workspace.Change](t, server, "git.watch", params{"folder": r.Dir})
 
 	first := await(t, events, "the first event", func(workspace.Change) bool { return true })
 
@@ -701,11 +660,11 @@ func TestTheWatchFollowsTheRepository(t *testing.T) {
 	})
 
 	latest := call[workspace.Change](t, server, "git.status", params{"folder": r.Dir}).Cursor
-	resumed := watch(t, server, params{"folder": r.Dir, "after": latest})
+	resumed := follow[workspace.Change](t, server, "git.watch", params{"folder": r.Dir, "after": latest})
 
 	// The watch with an old cursor is opened after the one with the latest,
 	// so once it has answered the other is surely open before the change.
-	stale := watch(t, server, params{"folder": r.Dir, "after": first.Cursor})
+	stale := follow[workspace.Change](t, server, "git.watch", params{"folder": r.Dir, "after": first.Cursor})
 
 	if again := await(t, stale, "the first event of a watch with an old cursor", func(workspace.Change) bool { return true }); !again.Snapshot || again.Cursor != latest {
 		t.Errorf("a watch after an old cursor began with %+v, want a snapshot at %d", again, latest)
@@ -807,8 +766,49 @@ type chatRun struct {
 	After  string `json:"after"`
 }
 
-// TestARunCanBeUndone has the scripted agent change two files, then undoes
-// its run around an edit the owner made to one of them since.
+// answerWithShell plays the engine for the next queued run: it claims the run,
+// has the server run one shell command for it, and completes it.
+func answerWithShell(t *testing.T, r *rig, command string) {
+	t.Helper()
+
+	engine, err := client.Dial(t.Context(), r.engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = engine.Close() }()
+
+	err = engine.Stream(t.Context(), "runs.claim", params{"wait": true}, func(event jsontext.Value) error {
+		var claimed struct {
+			Run struct {
+				ID string `json:"id"`
+			} `json:"run"`
+		}
+
+		if decodeErr := json.Unmarshal(event, &claimed); decodeErr != nil {
+			return decodeErr
+		}
+
+		run, shell := claimed.Run.ID, "call_"+uuid.NewV7().String()
+		parts := []params{{"type": "tool_call", "id": shell, "name": "shell", "input": params{"command": command}}}
+
+		if appendErr := engine.Call(t.Context(), "runs.append", params{"run": run, "id": "entry_" + uuid.NewV7().String(), "parts": parts}, nil); appendErr != nil {
+			return appendErr
+		}
+
+		if callErr := engine.Call(t.Context(), "tools.call", params{"run": run, "call": shell}, nil); callErr != nil {
+			return callErr
+		}
+
+		return engine.Call(t.Context(), "runs.finish", params{"run": run}, nil)
+	}, nil)
+	if err != nil {
+		t.Fatalf("answering the run with %q: %v", command, err)
+	}
+}
+
+// TestARunCanBeUndone has a run change two files, then undoes the run around
+// an edit the owner made to one of them since.
 func TestARunCanBeUndone(t *testing.T) {
 	t.Parallel()
 
@@ -847,7 +847,8 @@ func TestARunCanBeUndone(t *testing.T) {
 		}, nil)
 	}()
 
-	call[struct{}](t, server, "chats.send", params{"chat": chat, "id": "entry_" + uuid.NewV7().String(), "text": "run printf 'agent\\n' > k1.txt; printf 'agent\\n' > k2.txt"})
+	call[struct{}](t, server, "chats.send", params{"chat": chat, "id": "entry_" + uuid.NewV7().String(), "text": "change k1.txt and k2.txt"})
+	answerWithShell(t, server, "printf 'agent\\n' > k1.txt; printf 'agent\\n' > k2.txt")
 
 	var run chatRun
 

@@ -76,7 +76,7 @@ export function liveDoing(view: HeadView): string | undefined {
 
   switch (execution.kind) {
     case "live":
-      return execution.stopping ? "Stopping…" : (last.state.activity ?? runningStep(last.steps));
+      return execution.stopping ? "Stopping…" : (last.state.activity ?? currentStep(last.steps));
     case "retrying":
       return execution.reason;
     case "waiting":
@@ -103,7 +103,7 @@ function liveWords(
       return words(
         "working",
         "Working",
-        separated(execution.stopping ? "Stopping…" : (activity ?? runningStep(steps))),
+        separated(execution.stopping ? "Stopping…" : (activity ?? currentStep(steps))),
       );
     case "retrying":
       return words("retrying", "Retrying", separated(execution.reason));
@@ -213,10 +213,13 @@ function toolWords(steps: readonly Step[]): WorkWords {
   return words("done", first.verb, [count(first.count, first.noun), ...others].join(", "));
 }
 
-function runningStep(steps: readonly Step[]): string | undefined {
-  const step = steps.findLast((candidate) =>
-    candidate.kind === "thinking" ? candidate.streaming : toolStatus(candidate).tone === "running",
-  );
+function currentStep(steps: readonly Step[]): string | undefined {
+  const step =
+    steps.findLast((candidate) =>
+      candidate.kind === "thinking"
+        ? candidate.streaming
+        : toolStatus(candidate).tone === "running",
+    ) ?? steps.at(-1);
 
   if (step === undefined) return undefined;
 

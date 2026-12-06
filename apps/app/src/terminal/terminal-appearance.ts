@@ -9,7 +9,7 @@ export interface TerminalFont {
   readonly size: number;
 }
 
-export interface TerminalAppearance {
+interface TerminalAppearance {
   readonly scheme: ColorScheme;
   readonly palette: Palette;
   readonly selection: Rgb;
@@ -59,6 +59,7 @@ export function terminalAppearance(): TerminalAppearance {
     probe.style.fontFamily = type.fontMono;
     probe.style.fontSize = type.fontCode;
     const font = getComputedStyle(probe);
+    const hues = ["red", "green", "yellow", "blue", "pink", "teal"] as const;
 
     return {
       scheme,
@@ -68,20 +69,10 @@ export function terminalAppearance(): TerminalAppearance {
         cursor: ink,
         ansi: [
           black,
-          color(role.contentTertiary, "red"),
-          color(role.contentTertiary, "green"),
-          color(role.contentTertiary, "yellow"),
-          color(role.contentTertiary, "blue"),
-          color(role.contentTertiary, "pink"),
-          color(role.contentTertiary, "teal"),
+          ...hues.map((hue) => color(role.contentTertiary, hue)),
           white,
           color(role.contentSecondary, "gray"),
-          color(role.contentAccent, "red"),
-          color(role.contentAccent, "green"),
-          color(role.contentAccent, "yellow"),
-          color(role.contentAccent, "blue"),
-          color(role.contentAccent, "pink"),
-          color(role.contentAccent, "teal"),
+          ...hues.map((hue) => color(role.contentAccent, hue)),
           white,
         ],
       },
