@@ -11,15 +11,40 @@ export interface ChatsAnswer {
   option?: string;
   text?: string;
 }
+export interface ChatsBranch {
+  index: number;
+  count: number;
+}
+export interface ChatsCard {
+  files: StoreChangedFile[];
+  more?: number;
+  added: number;
+  removed: number;
+  before?: string;
+  after?: string;
+}
 export interface ChatsChange {
   cursor: StoreSequence;
   snapshot?: boolean;
-  chat?: StoreChat;
-  entries?: ChatsEntry[];
-  runs?: StoreRun[];
+  chat?: ChatsChatHeader;
+  head?: IdEntry;
+  turns?: ChatsTurn[];
+  runs?: ChatsRunView[];
+  earlier?: IdEntry;
   inbox?: StoreItem[];
+  waiting?: number;
   questions?: StoreQuestion[];
+  asking?: number;
   live?: ChatsLive;
+}
+export interface ChatsChatHeader {
+  id: IdChat;
+  title: string;
+  folder?: string;
+  model?: StoreModel;
+  thinking?: StoreThinking;
+  held: boolean;
+  parent?: StoreParent;
 }
 export interface ChatsEdit {
   path: string;
@@ -30,6 +55,12 @@ export interface ChatsEdit {
   new?: string;
 }
 export type ChatsEditStatus = "added" | "modified" | "deleted";
+export interface ChatsEditView {
+  path: string;
+  status: ChatsEditStatus;
+  added: number;
+  removed: number;
+}
 export interface ChatsEntry {
   id: IdEntry;
   number: number;
@@ -42,10 +73,16 @@ export interface ChatsEntry {
 export interface ChatsListChange {
   cursor: StoreSequence;
   snapshot?: boolean;
-  chats: ChatsSummary[];
+  chats: ChatsRow[];
+  more?: boolean;
+}
+export interface ChatsListPage {
+  chats: ChatsRow[];
+  more?: boolean;
 }
 export interface ChatsLive {
   run: IdRun;
+  whole?: boolean;
   items: ChatsLiveItem[];
 }
 export interface ChatsLiveItem {
@@ -55,6 +92,10 @@ export interface ChatsLiveItem {
   text: string;
 }
 export type ChatsLiveKind = "text" | "thinking" | "tool";
+export interface ChatsMark {
+  sequence: StoreSequence;
+  chat: IdChat;
+}
 export interface ChatsMessage {
   role: ChatsRole;
   parts: ChatsPart[];
@@ -63,6 +104,13 @@ export interface ChatsMessage {
   outcome?: ChatsOutcome;
   edits?: ChatsEdit[];
   from?: IdChat;
+}
+export interface ChatsNode {
+  id: IdEntry;
+  parent?: IdEntry;
+  role: ChatsRole;
+  label: string;
+  on_path?: boolean;
 }
 export type ChatsOutcome = "ok" | "error" | "unknown" | "stopped";
 export interface ChatsPart {
@@ -74,12 +122,81 @@ export interface ChatsPart {
   signature?: string;
 }
 export type ChatsPartType = "text" | "thinking" | "tool_call";
+export interface ChatsReply {
+  id: IdEntry;
+  text: string;
+  clipped?: number;
+}
 export type ChatsRole = "user" | "assistant" | "tool" | "compaction";
-export interface ChatsSummary {
-  chat: StoreChat;
-  run?: StoreRun;
-  waiting: number;
-  asking: number;
+export interface ChatsRow {
+  id: IdChat;
+  title: string;
+  folder?: string;
+  parent?: IdChat;
+  updated_at: string;
+  sequence: StoreSequence;
+  status?: StoreRunStatus;
+  waiting?: number;
+  asking?: number;
+}
+export interface ChatsRunView {
+  id: IdRun;
+  status: StoreRunStatus;
+  error?: string;
+  created_at: string;
+  ended_at?: string;
+  before?: string;
+  after?: string;
+  changes?: ChatsCard;
+  partial?: boolean;
+}
+export interface ChatsStep {
+  key: string;
+  entry: IdEntry;
+  kind: ChatsStepKind;
+  text?: string;
+  clipped?: number;
+  name?: string;
+  label?: string;
+  result?: IdEntry;
+  outcome?: ChatsOutcome;
+  edits?: ChatsEditView[];
+}
+export type ChatsStepKind = "text" | "thinking" | "tool" | "compaction";
+export interface ChatsTree {
+  head?: IdEntry;
+  nodes: ChatsNode[];
+}
+export interface ChatsTurn {
+  id: IdEntry;
+  run: IdRun;
+  from?: IdChat;
+  text?: string;
+  clipped?: number;
+  branch?: ChatsBranch;
+  work: ChatsWork;
+  answer?: ChatsReply;
+}
+export interface ChatsTurns {
+  head?: IdEntry;
+  turns: ChatsTurn[];
+  runs: ChatsRunView[];
+  earlier?: IdEntry;
+}
+export interface ChatsWork {
+  steps?: number;
+  calls?: number;
+  failed?: number;
+  last?: string;
+  compacted?: boolean;
+}
+export interface ChatsWorkChange {
+  cursor: StoreSequence;
+  snapshot?: boolean;
+  head?: IdEntry;
+  steps?: ChatsStep[];
+  earlier?: IdEntry;
+  live?: ChatsLive;
 }
 export interface ChatsWrite {
   path: string;
@@ -106,6 +223,11 @@ export interface ModelsAccount {
   active?: boolean;
 }
 export type ModelsAction = "models.refresh" | "accounts.select" | "accounts.rename" | "accounts.remove" | "accounts.login" | "accounts.answer" | "accounts.cancel";
+export interface ModelsGlance {
+  connected: boolean;
+  default: StoreDefault;
+  providers: ModelsSigned[];
+}
 export interface ModelsLimits {
   plan?: string;
   windows: ModelsWindow[];
@@ -145,6 +267,14 @@ export interface ModelsSignIn {
   method: string;
   name: string;
   subscription?: boolean;
+}
+export interface ModelsSigned {
+  id: string;
+  name: string;
+  agent?: boolean;
+  configured: boolean;
+  accounts: ModelsAccount[];
+  limits?: ModelsLimits;
 }
 export interface ModelsStep {
   type: ModelsStepType;
@@ -495,9 +625,21 @@ export interface Methods {
       cursor: StoreSequence;
     };
   };
+  "chats.entry": {
+    params: {
+      chat: IdChat;
+      entry: IdEntry;
+    };
+    result: {
+      entry: ChatsEntry;
+    };
+  };
   "chats.list": {
-    params: {};
-    result: ChatsListChange;
+    params: {
+      before?: ChatsMark;
+      parent?: IdChat;
+    };
+    result: ChatsListPage;
   };
   "chats.move": {
     params: {
@@ -511,7 +653,6 @@ export interface Methods {
   "chats.read": {
     params: {
       chat: IdChat;
-      after?: StoreSequence;
     };
     result: ChatsChange;
   };
@@ -525,6 +666,19 @@ export interface Methods {
     result: {
       cursor: StoreSequence;
     };
+  };
+  "chats.tree": {
+    params: {
+      chat: IdChat;
+    };
+    result: ChatsTree;
+  };
+  "chats.turns": {
+    params: {
+      chat: IdChat;
+      before: IdEntry;
+    };
+    result: ChatsTurns;
   };
   "chats.update": {
     params: {
@@ -540,17 +694,31 @@ export interface Methods {
   "chats.watch": {
     params: {
       chat: IdChat;
-      after?: StoreSequence;
     };
     events: ChatsChange;
     result: {};
   };
   "chats.watch_list": {
-    params: {
-      after?: StoreSequence;
-    };
+    params: {};
     events: ChatsListChange;
     result: {};
+  };
+  "chats.watch_work": {
+    params: {
+      chat: IdChat;
+      turn: IdEntry;
+      before?: IdEntry;
+    };
+    events: ChatsWorkChange;
+    result: {};
+  };
+  "chats.work": {
+    params: {
+      chat: IdChat;
+      turn: IdEntry;
+      before?: IdEntry;
+    };
+    result: ChatsWorkChange;
   };
   "documents.change": {
     params: {
@@ -953,7 +1121,7 @@ export interface Methods {
   };
   "models.watch": {
     params: {};
-    events: ModelsView;
+    events: ModelsGlance;
     result: {};
   };
   "questions.answer": {

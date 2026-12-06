@@ -89,39 +89,85 @@ type updateParams struct {
 	Thinking store.Thinking `json:"thinking,omitzero"`
 }
 
-type watchListParams struct {
+// listRows is how many chats a page of the list holds, and busyRows how many
+// of the chats agents started that are working or asking a snapshot adds.
+const (
+	listRows  = 50
+	busyRows  = 50
+	titleSize = 200
+)
+
+type listParams struct {
 	api.Object
 
-	After *store.Sequence `json:"after,omitzero"`
+	Before *Mark    `json:"before,omitzero"`
+	Parent *id.Chat `json:"parent,omitzero"`
 }
 
-// Summary is a chat as a list shows it: the chat, its newest run whatever
-// its status, how many messages wait in its inbox, and how many questions
-// its run is waiting on the owner to answer.
-type Summary struct {
-	Chat    store.Chat `json:"chat"`
-	Run     *store.Run `json:"run,omitzero"`
-	Waiting int        `json:"waiting"`
-	Asking  int        `json:"asking"`
+// Mark is a place in a list: a row's sequence and chat. A page holds the
+// rows after it.
+type Mark struct {
+	Sequence store.Sequence `json:"sequence"`
+	Chat     id.Chat        `json:"chat"`
+}
+
+// Row is a chat as a list shows it. Status is its newest run's, left out
+// once that run has completed. Sequence orders the list, newest change first,
+// and with ID makes the mark of the next page.
+type Row struct {
+	ID        id.Chat         `json:"id"`
+	Title     string          `json:"title"`
+	Folder    string          `json:"folder,omitzero"`
+	Parent    *id.Chat        `json:"parent,omitzero"`
+	UpdatedAt time.Time       `json:"updated_at"`
+	Sequence  store.Sequence  `json:"sequence"`
+	Status    store.RunStatus `json:"status,omitzero"`
+	Waiting   int             `json:"waiting,omitzero"`
+	Asking    int             `json:"asking,omitzero"`
+}
+
+func rowsOf(rows []store.Row) []Row {
+	shown := make([]Row, len(rows))
+
+	for i, row := range rows {
+		shown[i] = Row{ID: row.ID, Folder: row.Folder, Parent: row.Parent, UpdatedAt: row.UpdatedAt, Sequence: row.Sequence, Waiting: row.Waiting, Asking: row.Asking}
+		shown[i].Title, _ = clip(row.Title, titleSize)
+
+		if row.Status != store.RunCompleted {
+			shown[i].Status = row.Status
+		}
+	}
+
+	return shown
 }
 
 // ListChange brings a watcher of the chat list up to date through its
-// cursor.
+// cursor. A snapshot is the newest page of chats no agent started, and every
+// chat an agent started that is working or asking; More says older pages
+// are there. A later event carries every chat that changed since.
 type ListChange struct {
 	api.Object
 
 	Cursor   store.Sequence `json:"cursor"`
 	Snapshot bool           `json:"snapshot,omitzero"`
-	Chats    []Summary      `json:"chats"`
+	Chats    []Row          `json:"chats"`
+	More     bool           `json:"more,omitzero"`
 }
 
 // listFollower is what one watcher of the chat list has been sent.
 type listFollower struct {
 	since store.Sequence
 
-	// whole says the next event must carry every chat: the caller gave no
-	// cursor, or one this store never issued.
+	// whole says the next event must be a snapshot.
 	whole bool
+}
+
+// ListPage is one page of a list.
+type ListPage struct {
+	api.Object
+
+	Chats []Row `json:"chats"`
+	More  bool  `json:"more,omitzero"`
 }
 
 // New builds the chats on a store. Nil folders take no snapshots and keep
@@ -167,10 +213,15 @@ func (c *Chats) Methods() []api.Method {
 	return []api.Method{
 		api.Define("chats.create", "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message."+ids, c.create),
 		api.Define("chats.update", "Change a chat: give it another title, another model or another thinking level, whichever are given. A model or thinking level takes effect with the chat's next run; the run that is going keeps what it was claimed with.", c.update),
-		api.Define("chats.list", "Read every chat, newest first, each with its newest run, how many messages wait in its inbox and how many questions its run is asking. It is the first event of chats.watch_list as a plain result.", c.list),
-		api.Stream("chats.watch_list", "Follow the list of chats. The call stays open and sends an event whenever any chat has changed: was created or renamed, got a message, or its run or inbox changed. An event carries each changed chat as it is now, newest first; replace the ones you hold. Without after, or when after is from another history, the first event carries every chat and says snapshot. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop.", c.watchList),
-		api.Define("chats.read", "Read a chat once: the first event chats.watch would send for the same params, as a plain result.", c.read),
-		api.Stream("chats.watch", "Follow one chat. The call stays open and sends an event whenever the chat has changed. An event brings the chat up to date through its cursor: the chat as it is now, with its head and whether its inbox is held; the entries that landed since; the runs that started or changed, as they are now; the whole inbox; and every question its run is waiting on. Entries form a tree through parent, and the transcript is the path from a root to the chat's head. A run carries before and after, snapshots of the chat's folder from when it was claimed and when it ended, and a tool result's entry carries after, the folder's state once that tool had run; they hold everyone's changes to the folder, not only this chat's, and are absent when the folder is in no git repository. A tool result carries edits, the edit records of what that call wrote: each file's path, status, the lines added and removed, and old and new, the text before and after as git blobs when the folder is in a repository. A run carries changes, its change card, once one of its results has an edit record: files lists each file its own records name, once, in the order it first changed them, with every record's lines summed, so a line added and removed again counts +1 −1. When the run has ended, changes also has before and after, two trees that hold just those files as they were before the run's first edit of each and after its last, in the folder's repository: pass them to git.changes and git.patches as old and new to review what the run left changed, where that line shows nothing, and to git.restore as to and from to undo it. A shell command's writes have no record, so they are on no card. Several changes can arrive as one event, so a state a run only passed through may never be seen. To apply an event, add its entries, replace the runs it names, and replace the chat, the inbox and the questions. live is the run's unsaved work, from runs.progress and from tools the server is running: each item carries the text added after offset, so append it to what you hold of that item, or replace the item when offset is 0, and drop every item an event doesn't list. A tool item is named by its call's ID and is gone once the call's result has landed; if an event brings both, the result is what counts. Without after, or when after is from another history, the first event is the whole chat and says snapshot: replace what you hold. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop.", c.watch),
+		api.Define("chats.list", "Read a page of the list of chats, newest change first: 50 chats no agent started, or with parent, 50 of the chats that chat's agents started. Pass the last row's sequence and id as before for the next page; more says there is one. Keep chats.watch_list open while paging: a chat that changes moves to the top, and the watch sends it.", c.list),
+		api.Stream("chats.watch_list", "Follow the list of chats. The first event is a snapshot: the newest 50 chats no agent started, newest change first, more when older ones are there, and every chat an agent started whose run is going or that is asking, up to 50. Replace what you hold with it. The call then stays open and sends an event whenever any chat has changed, carrying each changed chat as it is now, newest first: replace the ones you hold, add the others. A row says what names the chat and where it is, its newest run's status unless that run completed, and how many messages wait in its inbox and questions on you. Cancel the request to stop.", c.watchList),
+		api.Define("chats.read", "Read a chat once: the first event chats.watch would send, as a plain result.", c.read),
+		api.Stream("chats.watch", "Follow one chat. The first event is a snapshot of its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. Read a turn's work with chats.work or chats.watch_work, a clipped text whole with chats.entry, and older turns with chats.turns, passing earlier, which names the oldest turn sent when there are older ones. A snapshot holds up to 20 turns or 96 KB of them. runs are the runs the turns belong to: status, error, times, and the change card's first 20 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed and to git.restore to undo it. before and after on a run name the folder when it was claimed and when it ended, for git.restore to undo everything it left changed. A run marked partial goes on past the chat's path, which was moved back into it, so it shows no ending. head is the entry the path ends at. inbox holds the first 20 waiting messages, each text at most 2 KB, and waiting how many there are; questions the first 5 the run is waiting on, whole, and asking how many. Every later event that a write caused carries chat, head, inbox, waiting, questions and asking, so replace those; turns, replacing the ones you hold with the same id and adding the others in order, where a turn sent before comes without its message's text, from and clipped, so keep those; and the runs that changed. When the chat was edited or moved so its path no longer continues the one you hold, the event is a snapshot again. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; chats.watch_work carries their text. Each item carries the text added after offset: append it to what you hold of that item, or take it as the item when offset is 0 or you hold none of it; an item you haven't seen comes with at most its last 16 KB. When live is whole, drop every item it doesn't list; otherwise it lists only items that grew. An event without live means none is left. Cancel the request to stop.", c.watch),
+		api.Define("chats.turns", "Read the page of turns before one on the chat's path, as chats.watch has turns: before is a turn's id, such as earlier from chats.watch or from a page before. It holds up to 20 turns or 96 KB of them, oldest first, and earlier when older ones are left, and the runs they belong to. A turn no longer on the chat's path, because it was edited or moved since, is refused as a conflict. head is the chat's.", c.turns),
+		api.Define("chats.entry", "Read one entry of a chat whole: a message or tool result with all its text, as the chat's tree keeps it, but without signatures. Use it for a text chats.watch or chats.work clipped.", c.entry),
+		api.Define("chats.work", "Read a turn's work once: the first event chats.watch_work would send, as a plain result. Pass a page's earlier as before to read the steps before it.", c.work),
+		api.Stream("chats.watch_work", "Follow the work of one turn on the chat's path. The first event is a snapshot of its latest steps, up to 96 KB, oldest first, with earlier naming the first step's message when older ones are left: replace what you hold with it. A step is one piece of the work, named by key: text or thinking the assistant wrote, at most 2 KB, a compaction's summary, at most 2 KB, or a tool call, with its name and label, a line saying what it does, and once its result has landed result, the result's entry, outcome, at most 2 KB of its output and the files it wrote with their lines. clipped is a text's whole length when it was cut; read it whole with chats.entry. The answer chats.watch shows is not a step. The call then stays open and sends the steps that landed in the turn: replace the ones you hold with the same key and add the others. live is as chats.watch has it, but with the text of thinking and of tools' output, and only while the turn is the chat's latest. When the chat was edited or moved the turn is read again from the start, or the call is refused as a conflict once the turn is off the chat's path. Cancel the request to stop.", c.watchWork),
+		api.Define("chats.tree", "Read the outline of a chat's tree, to show its branches and move between them: each of the owner's messages and the assistant's messages with text, oldest first, as its first line, at most 120 bytes, under the nearest earlier one, so the tree branches where the chat was edited or moved. on_path marks the chat's path. Pass a node's id to chats.move to continue from it.", c.tree),
 		api.Define("chats.send", "Send a message. On an idle chat it lands at once and starts a run. While a run is live it waits in the inbox: a steer (the default) joins the run at its next step, and a queued message waits for the run to end. A message keeps its ID when it lands as an entry. Sending to a chat whose inbox is held lifts the hold."+ids, c.send),
 		api.Define("chats.edit", "Replace one of your messages: the new message becomes a sibling of the old one, the chat continues from it and a run starts. A run that is live is stopped first, as runs.stop would. The old branch stays. Editing a chat's first message starts another root, an entry with no parent. Messages waiting in the inbox stay, and are delivered after the new run."+ids, c.edit),
 		api.Define("chats.move", "Continue the chat from any of its entries, which makes that branch the transcript. It needs an idle chat: stop the run first. An entry that would leave a tool call without its result is refused; move to one after the results.", c.move),
@@ -253,19 +304,36 @@ func (c *Chats) update(ctx context.Context, _ api.Owner, p updateParams) (writte
 	})
 }
 
-func (c *Chats) list(ctx context.Context, _ api.Owner, _ api.None) (ListChange, error) {
-	return c.nextList(ctx, &listFollower{whole: true})
+func (c *Chats) list(ctx context.Context, _ api.Owner, p listParams) (ListPage, error) {
+	after := store.Top
+	if p.Before != nil {
+		after = store.Mark{Sequence: p.Before.Sequence, Chat: p.Before.Chat}
+	}
+
+	var listed []store.Row
+
+	err := c.store.Read(ctx, func(from *store.Snapshot) error {
+		var err error
+
+		if p.Parent != nil {
+			listed, err = store.ChildRows(ctx, from, *p.Parent, after, listRows+1)
+		} else {
+			listed, err = store.RootRows(ctx, from, after, listRows+1)
+		}
+
+		return err
+	})
+
+	page := ListPage{Chats: rowsOf(listed[:min(len(listed), listRows)]), More: len(listed) > listRows}
+
+	return page, err
 }
 
-func (c *Chats) watchList(ctx context.Context, _ api.Owner, p watchListParams, emit func(ListChange) error) (api.None, error) {
+func (c *Chats) watchList(ctx context.Context, _ api.Owner, _ api.None, emit func(ListChange) error) (api.None, error) {
 	changed, forget := c.store.WatchList()
 	defer forget()
 
-	following := &listFollower{whole: p.After == nil}
-
-	if p.After != nil {
-		following.since = *p.After
-	}
+	following := &listFollower{whole: true}
 
 	for {
 		change, err := c.nextList(ctx, following)
@@ -296,45 +364,28 @@ func (c *Chats) nextList(ctx context.Context, following *listFollower) (ListChan
 			return err
 		}
 
-		// A cursor ahead of the store came from another history, such as a
-		// restored backup, so nothing the client holds can be trusted.
-		if following.since > cursor {
-			following.since, following.whole = 0, true
+		change = ListChange{Cursor: cursor, Snapshot: following.whole}
+
+		if !following.whole {
+			rows, err := store.ChangedRows(ctx, from, following.since)
+			change.Chats = rowsOf(rows)
+			*following = listFollower{since: cursor}
+
+			return err
 		}
 
-		chats, err := store.ChangedChats(ctx, from, following.since)
+		roots, err := store.RootRows(ctx, from, store.Top, listRows+1)
 		if err != nil {
 			return err
 		}
 
-		change = ListChange{Cursor: cursor, Snapshot: following.whole, Chats: make([]Summary, len(chats))}
-
-		for i, chat := range chats {
-			summary := Summary{Chat: chat}
-
-			run, ran, runErr := store.LatestRun(ctx, from, chat.ID)
-			if runErr != nil {
-				return runErr
-			}
-
-			if ran {
-				summary.Run = &run
-			}
-
-			waiting, inboxErr := store.Inbox(ctx, from, chat.ID)
-			if inboxErr != nil {
-				return inboxErr
-			}
-
-			asking, askErr := store.Questions(ctx, from, chat.ID)
-			if askErr != nil {
-				return askErr
-			}
-
-			summary.Waiting, summary.Asking = len(waiting), len(asking)
-			change.Chats[i] = summary
+		busy, err := store.BusyChildRows(ctx, from)
+		if err != nil {
+			return err
 		}
 
+		change.More = len(roots) > listRows
+		change.Chats = rowsOf(append(roots[:min(len(roots), listRows)], busy[:min(len(busy), busyRows)]...))
 		*following = listFollower{since: cursor}
 
 		return nil

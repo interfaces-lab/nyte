@@ -43,6 +43,7 @@ type Entry struct {
 	Body     string
 	Snapshot string
 	Sequence int64
+	Role     string
 }
 
 type Inbox struct {

@@ -27,14 +27,21 @@ func (LiveKind) JSONSchema() *jsonschema.Schema {
 
 // Live is what a run has produced and hasn't saved. It is kept in memory
 // only.
+//
+// Whole says Items is every item there is: drop any other. Otherwise Items
+// holds only the items that grew, and the rest are as they were.
 type Live struct {
 	Run   id.Run     `json:"run"`
+	Whole bool       `json:"whole,omitzero"`
 	Items []LiveItem `json:"items"`
 }
 
 // LiveItem is one piece of unsaved work. Text is what was added after Offset,
 // which is how much of the item the watcher was already sent; at offset 0 it
-// is the whole item so far.
+// is the whole item so far. An item the watcher hasn't seen comes with at
+// most its last 16 KB, from the offset they start at; Text is empty for
+// thinking and a tool's output in chats.watch, which shows only that they
+// are there.
 type LiveItem struct {
 	ID     string   `json:"id"`
 	Kind   LiveKind `json:"kind"`
@@ -75,8 +82,11 @@ type shown struct {
 	text  []Part
 }
 
-// sent is how much of a draft one watcher has been sent.
+// sent is how much of a draft one watcher has been sent. A brief watcher is
+// sent the text of the reply being written, and only the kind of thinking
+// and tools' output.
 type sent struct {
+	brief   bool
 	after   id.Entry
 	gen     uint64
 	lengths map[string]int
@@ -185,24 +195,23 @@ func (c *Chats) snapshotLiveFor(run id.Run, head *id.Entry, had sent) (*Live, se
 
 	work := c.working[run]
 	if work == nil {
-		return nil, sent{}
+		return nil, sent{brief: had.brief}
 	}
 
 	items := work.activeItems(head)
 	if len(items) == 0 {
-		return nil, sent{}
+		return nil, sent{brief: had.brief}
 	}
 
 	if had.after != work.draft.after {
 		had.lengths = nil
 	}
 
-	live := &Live{Run: run, Items: make([]LiveItem, len(items))}
-	now := sent{after: work.draft.after, gen: work.draft.gen, lengths: make(map[string]int, len(items))}
+	live := &Live{Run: run, Whole: true, Items: make([]LiveItem, len(items))}
+	now := sent{brief: had.brief, after: work.draft.after, gen: work.draft.gen, lengths: make(map[string]int, len(items))}
 
 	for i, item := range items {
-		offset := min(had.lengths[item.id], len(item.text))
-		live.Items[i] = LiveItem{ID: item.id, Kind: item.kind, Offset: offset, Text: string(item.text[offset:])}
+		live.Items[i] = had.item(item)
 		now.lengths[item.id] = len(item.text)
 	}
 
@@ -211,19 +220,20 @@ func (c *Chats) snapshotLiveFor(run id.Run, head *id.Entry, had sent) (*Live, se
 
 // deltaLiveFor returns only live items that grew since had for a live-only
 // watcher wake (zero SQLite reads). changed is false when nothing grew and the
-// active set is unchanged.
+// active set is unchanged. When the set changed some other way, every item is
+// sent and the live is whole.
 func (c *Chats) deltaLiveFor(run id.Run, head *id.Entry, had sent) (live *Live, now sent, changed bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	work := c.working[run]
 	if work == nil {
-		return nil, sent{}, len(had.lengths) > 0
+		return nil, sent{brief: had.brief}, len(had.lengths) > 0
 	}
 
 	items := work.activeItems(head)
 	if len(items) == 0 {
-		return nil, sent{}, len(had.lengths) > 0
+		return nil, sent{brief: had.brief}, len(had.lengths) > 0
 	}
 
 	reset := had.after != work.draft.after || had.gen != work.draft.gen
@@ -231,16 +241,18 @@ func (c *Chats) deltaLiveFor(run id.Run, head *id.Entry, had sent) (live *Live, 
 		had.lengths = nil
 	}
 
-	now = sent{after: work.draft.after, gen: work.draft.gen, lengths: make(map[string]int, len(items))}
+	now = sent{brief: had.brief, after: work.draft.after, gen: work.draft.gen, lengths: make(map[string]int, len(items))}
 
 	var delta []LiveItem
 
 	for _, item := range items {
-		offset := min(had.lengths[item.id], len(item.text))
+		known, seen := had.lengths[item.id]
 		now.lengths[item.id] = len(item.text)
 
-		if reset || offset < len(item.text) || (offset == 0 && len(item.text) == 0) {
-			delta = append(delta, LiveItem{ID: item.id, Kind: item.kind, Offset: offset, Text: string(item.text[offset:])})
+		grew := known < len(item.text) && !(had.brief && item.kind != LiveText)
+
+		if reset || !seen || grew {
+			delta = append(delta, had.item(item))
 		}
 	}
 
@@ -248,7 +260,23 @@ func (c *Chats) deltaLiveFor(run id.Run, head *id.Entry, had sent) (live *Live, 
 		return nil, now, false
 	}
 
-	return &Live{Run: run, Items: delta}, now, true
+	return &Live{Run: run, Whole: reset, Items: delta}, now, true
+}
+
+// item is what a watcher that was sent had is sent of item now: what it
+// hasn't seen, at most liveLimit of it. A brief watcher gets thinking and a
+// tool's output as their kind alone.
+func (had sent) item(item *draftItem) LiveItem {
+	if had.brief && item.kind != LiveText {
+		return LiveItem{ID: item.id, Kind: item.kind}
+	}
+
+	offset := min(had.lengths[item.id], len(item.text))
+	if offset == 0 {
+		offset = tail(item.text, liveLimit)
+	}
+
+	return LiveItem{ID: item.id, Kind: item.kind, Offset: offset, Text: string(item.text[offset:])}
 }
 
 func (w *working) activeItems(head *id.Entry) []*draftItem {

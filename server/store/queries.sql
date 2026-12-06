@@ -165,3 +165,70 @@ SELECT * FROM inbox WHERE chat = sqlc.arg(chat) ORDER BY position;
 
 -- name: Dequeue :execrows
 DELETE FROM inbox WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id);
+
+-- name: Outline :many
+WITH RECURSIVE path (id, parent, depth) AS (
+	SELECT entries.id, entries.parent, 0
+	FROM entries
+	WHERE entries.chat = sqlc.arg(chat) AND entries.id = sqlc.arg(tip)
+	UNION ALL
+	SELECT entries.id, entries.parent, path.depth + 1
+	FROM entries
+	JOIN path ON entries.id = path.parent
+)
+SELECT entries.id, entries.parent, entries.run, entries.number, entries.role
+FROM path
+JOIN entries ON entries.id = path.id
+ORDER BY path.depth DESC;
+
+-- name: EntriesByID :many
+SELECT * FROM entries WHERE chat = sqlc.arg(chat) AND id IN (sqlc.slice(ids)) ORDER BY number;
+
+-- name: ChatOutline :many
+SELECT id, parent, run, number, role FROM entries WHERE chat = sqlc.arg(chat) ORDER BY number;
+
+-- name: RootRows :many
+SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
+	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
+	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting,
+	(SELECT count(*) FROM questions WHERE questions.chat = chats.id) AS asking
+FROM chats
+WHERE chats.parent IS NULL AND (chats.sequence < sqlc.arg(before) OR (chats.sequence = sqlc.arg(before) AND chats.id < CAST(sqlc.arg(before_id) AS TEXT)))
+ORDER BY chats.sequence DESC, chats.id DESC
+LIMIT sqlc.arg(count);
+
+-- name: ChildRows :many
+SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
+	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
+	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting,
+	(SELECT count(*) FROM questions WHERE questions.chat = chats.id) AS asking
+FROM chats
+WHERE chats.parent = sqlc.arg(parent) AND (chats.sequence < sqlc.arg(before) OR (chats.sequence = sqlc.arg(before) AND chats.id < CAST(sqlc.arg(before_id) AS TEXT)))
+ORDER BY chats.sequence DESC, chats.id DESC
+LIMIT sqlc.arg(count);
+
+-- name: BusyChildRows :many
+SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
+	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
+	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting,
+	(SELECT count(*) FROM questions WHERE questions.chat = chats.id) AS asking
+FROM chats
+WHERE chats.parent IS NOT NULL
+	AND (EXISTS (SELECT 1 FROM runs WHERE runs.chat = chats.id AND runs.status IN ('queued', 'running', 'stopping'))
+		OR EXISTS (SELECT 1 FROM questions WHERE questions.chat = chats.id))
+ORDER BY chats.sequence DESC, chats.id DESC;
+
+-- name: ChangedRows :many
+SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
+	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
+	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting,
+	(SELECT count(*) FROM questions WHERE questions.chat = chats.id) AS asking
+FROM chats
+WHERE chats.sequence > sqlc.arg(after)
+ORDER BY chats.sequence DESC, chats.id DESC;
+
+-- name: UserOutline :many
+SELECT id, parent, run, number, role FROM entries WHERE chat = sqlc.arg(chat) AND role = 'user' ORDER BY number;
+
+-- name: RunTips :many
+SELECT run, CAST(max(number) AS INTEGER) AS number FROM entries WHERE run IN (sqlc.slice(runs)) GROUP BY run;

@@ -75,6 +75,92 @@ func Path[T any](ctx context.Context, from Reader, chat id.Chat, tip id.Entry) (
 	return nodesFrom[T](from.queries().Path(ctx, db.PathParams{Chat: chat, Tip: tip}))
 }
 
+// Outlined is an entry without its body: where it sits in the tree, the run
+// it belongs to and its message's role.
+type Outlined struct {
+	ID     id.Entry
+	Parent *id.Entry
+	Run    id.Run
+	Number int
+	Role   string
+}
+
+// Outline reads the entries from a root down to tip without their bodies.
+func Outline(ctx context.Context, from Reader, chat id.Chat, tip id.Entry) ([]Outlined, error) {
+	rows, err := from.queries().Outline(ctx, db.OutlineParams{Chat: chat, Tip: tip})
+	if err != nil {
+		return nil, err
+	}
+
+	outlined := make([]Outlined, len(rows))
+
+	for i, row := range rows {
+		outlined[i] = Outlined{ID: row.ID, Parent: row.Parent, Run: row.Run, Number: int(row.Number), Role: row.Role}
+	}
+
+	return outlined, nil
+}
+
+// ChatOutline reads every entry of the chat without its body, in the order
+// they landed.
+func ChatOutline(ctx context.Context, from Reader, chat id.Chat) ([]Outlined, error) {
+	rows, err := from.queries().ChatOutline(ctx, chat)
+	if err != nil {
+		return nil, err
+	}
+
+	outlined := make([]Outlined, len(rows))
+
+	for i, row := range rows {
+		outlined[i] = Outlined{ID: row.ID, Parent: row.Parent, Run: row.Run, Number: int(row.Number), Role: row.Role}
+	}
+
+	return outlined, nil
+}
+
+// UserOutline reads the chat's user messages without their bodies, in the
+// order they landed.
+func UserOutline(ctx context.Context, from Reader, chat id.Chat) ([]Outlined, error) {
+	rows, err := from.queries().UserOutline(ctx, chat)
+	if err != nil {
+		return nil, err
+	}
+
+	outlined := make([]Outlined, len(rows))
+
+	for i, row := range rows {
+		outlined[i] = Outlined{ID: row.ID, Parent: row.Parent, Run: row.Run, Number: int(row.Number), Role: row.Role}
+	}
+
+	return outlined, nil
+}
+
+// RunTips reads the number of each run's latest entry.
+func RunTips(ctx context.Context, from Reader, runs []id.Run) (map[id.Run]int, error) {
+	rows, err := from.queries().RunTips(ctx, runs)
+	if err != nil {
+		return nil, err
+	}
+
+	tips := make(map[id.Run]int, len(rows))
+
+	for _, row := range rows {
+		tips[row.Run] = int(row.Number)
+	}
+
+	return tips, nil
+}
+
+// EntriesByID reads the chat's entries with the given IDs, in the order they
+// landed.
+func EntriesByID[T any](ctx context.Context, from Reader, chat id.Chat, ids []id.Entry) ([]Node[T], error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+
+	return nodesFrom[T](from.queries().EntriesByID(ctx, db.EntriesByIDParams{Chat: chat, Ids: ids}))
+}
+
 // EntriesAfter reads the chat's entries written after the given position, in
 // the order they landed. Position 0 is before every entry.
 func EntriesAfter[T any](ctx context.Context, from Reader, chat id.Chat, after Sequence) ([]Node[T], error) {

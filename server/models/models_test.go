@@ -502,16 +502,23 @@ func TestTheOwnersChoicesShowOnModelsWatch(t *testing.T) {
 		t.Errorf("after models.set_default models.watch sent %+v, want the default %+v", chosen, wide)
 	}
 
+	// A listing is the picker's, so models.list shows it and models.watch,
+	// which a client keeps open outside a picker, sends nothing for it: the
+	// event after one is the next default.
 	r.call(t, "models.set_listing", params{"model": wide, "starred": true})
 
-	if starred := <-views; !slices.Equal(starred.Listings, []listing{{Model: wide, Starred: true}}) {
-		t.Errorf("after starring a model models.watch sent %+v", starred.Listings)
+	var listed view
+
+	if err := r.owner.Call(t.Context(), "models.list", params{}, &listed); err != nil || !slices.Equal(listed.Listings, []listing{{Model: wide, Starred: true}}) {
+		t.Errorf("after starring a model models.list answered %+v, %v", listed.Listings, err)
 	}
 
-	r.call(t, "models.set_listing", params{"model": wide, "starred": false})
+	narrow := model{Provider: "acme", ID: "narrow-1"}
 
-	if plain := <-views; len(plain.Listings) != 0 {
-		t.Errorf("after unstarring the model models.watch still lists %+v", plain.Listings)
+	r.call(t, "models.set_default", params{"model": narrow})
+
+	if next := <-views; next.Default.Model == nil || *next.Default.Model != narrow {
+		t.Errorf("after starring and then models.set_default, models.watch sent %+v, want the default %+v and nothing for the listing", next, narrow)
 	}
 
 	err := r.owner.Call(t.Context(), "models.refresh", params{}, nil)

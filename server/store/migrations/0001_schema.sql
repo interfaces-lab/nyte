@@ -57,8 +57,14 @@ CREATE INDEX chats_sequence ON chats (sequence);
 
 CREATE INDEX chats_parent_run ON chats (parent_run);
 
+-- A list shows chats newest change first, the top-level ones or one chat's
+-- children.
+CREATE INDEX chats_parent_sequence ON chats (parent, sequence);
+
 -- snapshot names the state of the chat's folder right after the tool whose
--- result the entry is, and is empty on every other entry.
+-- result the entry is, and is empty on every other entry. role is the
+-- message's, kept beside the body so a transcript can be outlined without
+-- reading the bodies.
 CREATE TABLE entries (
 	id TEXT PRIMARY KEY,
 	chat TEXT NOT NULL REFERENCES chats (id),
@@ -68,7 +74,8 @@ CREATE TABLE entries (
 	at TEXT NOT NULL,
 	body TEXT NOT NULL,
 	snapshot TEXT NOT NULL DEFAULT '',
-	sequence INTEGER NOT NULL
+	sequence INTEGER NOT NULL,
+	role TEXT NOT NULL GENERATED ALWAYS AS (coalesce(body ->> '$.role', '')) STORED
 ) STRICT;
 
 CREATE UNIQUE INDEX entries_chat_number ON entries (chat, number);

@@ -1,0 +1,490 @@
+package chats
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/store"
+)
+
+// What a view of a chat sends of any one text before it clips it, and how
+// much of the view it fills before it stops. A clipped text says how long
+// it is whole, and chats.entry reads it whole.
+const (
+	messageLimit = 8 << 10
+	answerLimit  = 16 << 10
+	inboxLimit   = 2 << 10
+	stepLimit    = 2 << 10
+	errorLimit   = 1 << 10
+	labelLimit   = 160
+	liveLimit    = 16 << 10
+
+	// pageBytes is how much of a page of turns or steps the turns or steps
+	// may fill. A page always has at least one.
+	pageBytes = 96 << 10
+	pageTurns = 20
+
+	cardFiles     = 20
+	inboxItems    = 20
+	openQuestions = 5
+)
+
+// Turn is one of the owner's messages and the work that answered it: every
+// entry after it on the chat's path up to the next user message. A run that
+// takes a steer spans two turns.
+//
+// Text, From and Clipped are sent the first time a watch sends the turn and
+// left out when it sends the turn again, since a message never changes.
+// Answer is the turn's last entry when that is the assistant's message with
+// no tool calls. While its run hasn't completed it may not be its last word.
+type Turn struct {
+	ID      id.Entry `json:"id"`
+	Run     id.Run   `json:"run"`
+	From    *id.Chat `json:"from,omitzero"`
+	Text    string   `json:"text,omitzero"`
+	Clipped int      `json:"clipped,omitzero"`
+	Branch  *Branch  `json:"branch,omitzero"`
+	Work    Work     `json:"work"`
+	Answer  *Reply   `json:"answer,omitzero"`
+}
+
+// Branch places a message among the owner's messages that share its parent,
+// the branches edits made there: Index counts from 1, oldest first.
+type Branch struct {
+	Index int `json:"index"`
+	Count int `json:"count"`
+}
+
+// Work counts what a turn did between its message and its answer: the
+// assistant's messages, the tool results and how many of them didn't end ok.
+// Last is the latest tool call, as a line, while the turn is the chat's
+// latest. Compacted says the chat was compacted in the turn.
+type Work struct {
+	Steps     int    `json:"steps,omitzero"`
+	Calls     int    `json:"calls,omitzero"`
+	Failed    int    `json:"failed,omitzero"`
+	Last      string `json:"last,omitzero"`
+	Compacted bool   `json:"compacted,omitzero"`
+}
+
+// Reply is the text of one of the assistant's messages.
+type Reply struct {
+	ID      id.Entry `json:"id"`
+	Text    string   `json:"text"`
+	Clipped int      `json:"clipped,omitzero"`
+}
+
+// RunView is a run as a chat's view shows it. Before and After name the
+// chat's folder when the run was claimed and when it ended, to undo all it
+// left changed with git.restore, a shell command's writes too. Partial says
+// the chat's path leaves the run before its end, because the chat was moved
+// back into it: then neither its ending nor its change card is shown.
+type RunView struct {
+	ID        id.Run          `json:"id"`
+	Status    store.RunStatus `json:"status"`
+	Error     string          `json:"error,omitzero"`
+	CreatedAt time.Time       `json:"created_at"`
+	EndedAt   *time.Time      `json:"ended_at,omitzero"`
+	Before    string          `json:"before,omitzero"`
+	After     string          `json:"after,omitzero"`
+	Changes   *Card           `json:"changes,omitzero"`
+	Partial   bool            `json:"partial,omitzero"`
+}
+
+// Card is a run's change card as a view shows it: its first files, how many
+// more there are, and the lines of every file summed. Before and After are
+// as on the run's own card; git.changes lists every file between them.
+type Card struct {
+	Files   []store.ChangedFile `json:"files"`
+	More    int                 `json:"more,omitzero"`
+	Added   int                 `json:"added"`
+	Removed int                 `json:"removed"`
+	Before  string              `json:"before,omitzero"`
+	After   string              `json:"after,omitzero"`
+}
+
+// clip cuts text to at most limit bytes on a character boundary. whole is
+// its length when it was cut, and 0 when it wasn't.
+func clip(text string, limit int) (cut string, whole int) {
+	if len(text) <= limit {
+		return text, 0
+	}
+
+	end := limit
+	for end > 0 && !utf8.RuneStart(text[end]) {
+		end--
+	}
+
+	return text[:end], len(text)
+}
+
+// tail is the last limit bytes of text on a character boundary, and where
+// they start.
+func tail(text []byte, limit int) int {
+	if len(text) <= limit {
+		return 0
+	}
+
+	start := len(text) - limit
+	for start < len(text) && !utf8.RuneStart(text[start]) {
+		start++
+	}
+
+	return start
+}
+
+// label says in a line what a tool call does.
+func label(name string, input []byte) string {
+	var fields map[string]jsontext.Value
+
+	_ = json.Unmarshal(input, &fields)
+
+	text := func(key string) string {
+		var value string
+
+		if raw, ok := fields[key]; ok {
+			_ = json.Unmarshal(raw, &value)
+		}
+
+		return value
+	}
+
+	line := name
+
+	switch {
+	case text("command") != "":
+		line = "$ " + text("command")
+	case text("task") != "" || text("prompt") != "":
+		line = name + ": " + text("task") + text("prompt")
+	case text("path") != "":
+		line = name + " " + text("path")
+	case text("pattern") != "":
+		line = name + " " + text("pattern")
+	case len(fields) > 0:
+		line = name + " " + string(input)
+	}
+
+	line, _ = strings.CutSuffix(strings.SplitN(line, "\n", 2)[0], "\r")
+	line, _ = clip(line, labelLimit)
+
+	return line
+}
+
+// lastCall is the latest tool call of an assistant message, if it has one.
+func lastCall(message Message) (Part, bool) {
+	for _, part := range slices.Backward(message.Parts) {
+		if part.Type == PartToolCall {
+			return part, true
+		}
+	}
+
+	return Part{}, false
+}
+
+func spoken(message Message) string {
+	var said []string
+
+	for _, part := range message.Parts {
+		if part.Type == PartText && part.Text != "" {
+			said = append(said, part.Text)
+		}
+	}
+
+	return strings.Join(said, "\n\n")
+}
+
+// result is a tool result without its text, which a turn doesn't need.
+type result struct {
+	Outcome Outcome `json:"outcome,omitzero"`
+}
+
+// fold is a turn being put together from its entries in path order. Bodies
+// a turn needs: its message, its last entry, and every assistant message
+// when it is the chat's latest turn. Tool results need only their outcome.
+type fold struct {
+	turn Turn
+	last store.Outlined
+}
+
+func (f *fold) add(entry store.Outlined, message *Message, outcome *Outcome) {
+	f.last = entry
+	f.turn.Run = entry.Run
+
+	switch Role(entry.Role) {
+	case RoleUser:
+		f.turn.ID = entry.ID
+
+		if message != nil {
+			f.turn.From = message.From
+			f.turn.Text, f.turn.Clipped = clip(spoken(*message), messageLimit)
+		}
+	case RoleAssistant:
+		f.turn.Work.Steps++
+		f.turn.Answer = nil
+
+		if message == nil {
+			return
+		}
+
+		if call, ok := lastCall(*message); ok {
+			f.turn.Work.Last = label(call.Name, call.Input)
+
+			return
+		}
+
+		text, whole := clip(spoken(*message), answerLimit)
+		f.turn.Answer = &Reply{ID: entry.ID, Text: text, Clipped: whole}
+	case RoleTool:
+		f.turn.Work.Calls++
+		f.turn.Answer = nil
+
+		if outcome != nil && *outcome != "" && *outcome != OutcomeOK {
+			f.turn.Work.Failed++
+		}
+	case RoleCompaction:
+		f.turn.Work.Compacted = true
+		f.turn.Answer = nil
+	}
+}
+
+// segments splits a path into its turns: each starts at a user message. What
+// comes before the first one, in a chat whose first entry isn't the owner's,
+// is a turn of its own with no message.
+func segments(path []store.Outlined) [][]store.Outlined {
+	var turns [][]store.Outlined
+
+	for i, entry := range path {
+		if i == 0 || Role(entry.Role) == RoleUser {
+			turns = append(turns, nil)
+		}
+
+		turns[len(turns)-1] = append(turns[len(turns)-1], entry)
+	}
+
+	return turns
+}
+
+// bodies reads what folding the given turns needs. open is the chat's
+// latest turn, whose assistant messages are all read for its last call.
+func bodies(ctx context.Context, from store.Reader, chat id.Chat, turns [][]store.Outlined, open []store.Outlined) (map[id.Entry]Message, map[id.Entry]Outcome, error) {
+	var messages, results []id.Entry
+
+	for _, turn := range turns {
+		for i, entry := range turn {
+			switch {
+			case Role(entry.Role) == RoleTool:
+				results = append(results, entry.ID)
+			case i == 0 || i == len(turn)-1:
+				messages = append(messages, entry.ID)
+			case len(open) > 0 && open[0].ID == turn[0].ID && Role(entry.Role) == RoleAssistant:
+				messages = append(messages, entry.ID)
+			}
+		}
+	}
+
+	read, err := store.EntriesByID[Message](ctx, from, chat, messages)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	outcomes, err := store.EntriesByID[result](ctx, from, chat, results)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	byID := make(map[id.Entry]Message, len(read))
+	for _, node := range read {
+		byID[node.ID] = node.Body
+	}
+
+	outcome := make(map[id.Entry]Outcome, len(outcomes))
+	for _, node := range outcomes {
+		outcome[node.ID] = node.Body.Outcome
+	}
+
+	return byID, outcome, nil
+}
+
+func folded(turn []store.Outlined, messages map[id.Entry]Message, outcomes map[id.Entry]Outcome, latest bool) fold {
+	var f fold
+
+	for _, entry := range turn {
+		var message *Message
+		if read, ok := messages[entry.ID]; ok {
+			message = &read
+		}
+
+		var outcome *Outcome
+		if read, ok := outcomes[entry.ID]; ok {
+			outcome = &read
+		}
+
+		f.add(entry, message, outcome)
+	}
+
+	if !latest {
+		f.turn.Work.Last = ""
+	}
+
+	return f
+}
+
+// page folds the turns of path that end before end, newest last, until they
+// fill a page. earlier names the oldest turn sent when older ones are left.
+func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Outlined, end int) (turns []Turn, latest *fold, earlier *id.Entry, err error) {
+	all := segments(path[:end])
+	if len(all) == 0 {
+		return []Turn{}, nil, nil, nil
+	}
+
+	var open []store.Outlined
+	if end == len(path) {
+		open = all[len(all)-1]
+	}
+
+	siblings, err := branches(ctx, from, chat)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	used := 0
+	at := len(all)
+
+	// Turns are read a few at a time, newest first, until the page is full.
+	for at > 0 && len(turns) < pageTurns {
+		batch := all[max(0, at-5):at]
+
+		messages, outcomes, err := bodies(ctx, from, chat, batch, open)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+
+		full := false
+
+		for i := len(batch) - 1; i >= 0; i-- {
+			isOpen := len(open) > 0 && batch[i][0].ID == open[0].ID
+			f := folded(batch[i], messages, outcomes, isOpen)
+			f.turn.Branch = siblings[f.turn.ID]
+
+			encoded, err := json.Marshal(f.turn)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+
+			if len(turns) > 0 && (used+len(encoded) > pageBytes || len(turns) == pageTurns) {
+				full = true
+
+				break
+			}
+
+			used += len(encoded)
+			turns = append(turns, f.turn)
+			at--
+
+			if isOpen {
+				latest = &f
+			}
+		}
+
+		if full {
+			break
+		}
+	}
+
+	slices.Reverse(turns)
+
+	if at > 0 {
+		earlier = &turns[0].ID
+	}
+
+	return turns, latest, earlier, nil
+}
+
+// branches places every message of the owner's that has siblings.
+func branches(ctx context.Context, from store.Reader, chat id.Chat) (map[id.Entry]*Branch, error) {
+	users, err := store.UserOutline(ctx, from, chat)
+	if err != nil {
+		return nil, err
+	}
+
+	byParent := map[id.Entry][]id.Entry{}
+
+	for _, user := range users {
+		var parent id.Entry
+		if user.Parent != nil {
+			parent = *user.Parent
+		}
+
+		byParent[parent] = append(byParent[parent], user.ID)
+	}
+
+	placed := map[id.Entry]*Branch{}
+
+	for _, siblings := range byParent {
+		if len(siblings) < 2 {
+			continue
+		}
+
+		for i, sibling := range siblings {
+			placed[sibling] = &Branch{Index: i + 1, Count: len(siblings)}
+		}
+	}
+
+	return placed, nil
+}
+
+// views makes the views of runs whose entries end on path at the given
+// numbers: a run with entries past that is partial.
+func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id.Run]int) ([]RunView, error) {
+	if len(runs) == 0 {
+		return []RunView{}, nil
+	}
+
+	ids := make([]id.Run, len(runs))
+	for i, run := range runs {
+		ids[i] = run.ID
+	}
+
+	tips, err := store.RunTips(ctx, from, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	shown := make([]RunView, len(runs))
+
+	for i, run := range runs {
+		view := RunView{ID: run.ID, Status: run.Status, CreatedAt: run.CreatedAt}
+
+		if end, ok := ends[run.ID]; ok && end < tips[run.ID] {
+			view.Partial = true
+			shown[i] = view
+
+			continue
+		}
+
+		view.Error, _ = clip(run.Error, errorLimit)
+		view.EndedAt, view.Before, view.After = run.EndedAt, run.Before, run.After
+
+		if run.Changes != nil {
+			card := Card{Before: run.Changes.Before, After: run.Changes.After, Files: run.Changes.Files[:min(len(run.Changes.Files), cardFiles)]}
+			card.More = len(run.Changes.Files) - len(card.Files)
+
+			for _, file := range run.Changes.Files {
+				card.Added += file.Added
+				card.Removed += file.Removed
+			}
+
+			view.Changes = &card
+		}
+
+		shown[i] = view
+	}
+
+	return shown, nil
+}

@@ -1,6 +1,7 @@
 package chats_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"fmt"
@@ -957,8 +958,8 @@ func TestInboxDelivery(t *testing.T) {
 				t.Errorf("the inbox holds %q, want %q", got, c.waiting)
 			}
 
-			if seen.Chat.Held != c.held || listed.Chat.Held != c.held || listed.Waiting != len(c.waiting) {
-				t.Errorf("held is %t on chats.read and %t with %d waiting on chats.list, want %t with %d", seen.Chat.Held, listed.Chat.Held, listed.Waiting, c.held, len(c.waiting))
+			if seen.Chat.Held != c.held || listed.Waiting != len(c.waiting) {
+				t.Errorf("held is %t with %d waiting on chats.list, want %t with %d", seen.Chat.Held, listed.Waiting, c.held, len(c.waiting))
 			}
 
 			if c.head != "" && seen.Chat.Head != find(t, seen.Entries, c.head).ID {
@@ -1567,7 +1568,7 @@ func TestAnEngineOfAnotherVersionIsRefused(t *testing.T) {
 	ask[struct{}](s, another, "engine.hello", params{"version": "test"})
 }
 
-func TestWatchResumesFromACursor(t *testing.T) {
+func TestAWatchFollowsTheChatTurnByTurn(t *testing.T) {
 	t.Parallel()
 
 	s := play(t)
@@ -1593,28 +1594,30 @@ func TestWatchResumesFromACursor(t *testing.T) {
 
 	finished := watching.next(t)
 
-	if !empty.Snapshot || len(empty.Entries) != 0 || len(empty.Runs) != 0 || empty.Inbox == nil || empty.Chat.ID != s.chat || empty.Chat.Head != "" {
+	if !empty.Snapshot || len(empty.Turns) != 0 || len(empty.Runs) != 0 || empty.Inbox == nil || empty.Chat.ID != s.chat || empty.Head != "" {
 		t.Errorf("a new chat's first event is %+v, want an empty snapshot of the chat with its inbox", empty)
 	}
 
-	if landed.Cursor != first.Cursor || landed.Snapshot || len(landed.Entries) != 1 || landed.Entries[0].ID != first.ID || landed.Chat.Head != first.ID || landed.Chat.Title != "first" {
-		t.Errorf("the event after chats.send is %+v, want the sent entry at the head and the chat titled from it, at cursor %s", landed, first.Cursor)
+	if landed.Cursor != first.Cursor || landed.Snapshot || len(landed.Turns) != 1 || landed.Turns[0].ID != first.ID || landed.Turns[0].Text != "first" || landed.Head != first.ID || landed.Chat.Title != "first" {
+		t.Errorf("the event after chats.send is %+v, want a turn for the message at the head and the chat titled from it, at cursor %s", landed, first.Cursor)
 	}
 
-	if len(landed.Runs) != 1 || landed.Runs[0].Status != "queued" || landed.Entries[0].Run != landed.Runs[0].ID {
-		t.Errorf("the event after chats.send is %+v, want the queued run it started on the entry", landed)
+	if len(landed.Runs) != 1 || landed.Runs[0].Status != "queued" || landed.Turns[0].Run != landed.Runs[0].ID {
+		t.Errorf("the event after chats.send is %+v, want the queued run it started on the turn", landed)
 	}
 
-	if len(claimedRun.Runs) != 1 || claimedRun.Runs[0].Status != "running" || len(claimedRun.Entries) != 0 {
+	if len(claimedRun.Runs) != 1 || claimedRun.Runs[0].Status != "running" || len(claimedRun.Turns) != 0 {
 		t.Errorf("the event after the claim is %+v, want only the running run", claimedRun)
 	}
 
-	if waiting.Cursor != queued.Cursor || len(waiting.Entries) != 0 || len(waiting.Runs) != 0 || !slices.Equal(texts(waiting.Inbox), []string{"held back"}) {
+	if waiting.Cursor != queued.Cursor || len(waiting.Turns) != 0 || len(waiting.Runs) != 0 || !slices.Equal(texts(waiting.Inbox), []string{"held back"}) || waiting.Waiting != 1 {
 		t.Errorf("the event after a message was queued is %+v, want only the inbox with it, at cursor %s", waiting, queued.Cursor)
 	}
 
-	if len(replied.Entries) != 1 || replied.Entries[0].Number != 2 || replied.Chat.Head != replied.Entries[0].ID || !reflect.DeepEqual(appended, replied.Entries[0]) {
-		t.Errorf("the event after runs.append is %+v, want entry 2 at the head as runs.append answered it: %+v", replied, appended)
+	// The turn comes again with its answer, and without the message the
+	// watcher already has.
+	if len(replied.Turns) != 1 || replied.Turns[0].ID != first.ID || replied.Turns[0].Text != "" || replied.Turns[0].Answer == nil || replied.Turns[0].Answer.ID != appended.ID || replied.Turns[0].Answer.Text != "reply" || replied.Turns[0].Work.Steps != 1 || replied.Head != appended.ID {
+		t.Errorf("the event after runs.append is %+v, want the turn with the reply as its answer and no text", replied)
 	}
 
 	// The chat and the inbox come whole in every event.
@@ -1622,64 +1625,29 @@ func TestWatchResumesFromACursor(t *testing.T) {
 		t.Errorf("the event after runs.append has the inbox %q and the chat %+v, want both whole", texts(replied.Inbox), replied.Chat)
 	}
 
-	if len(removed.Inbox) != 0 || len(removed.Entries) != 0 || removed.Chat.Head != appended.ID {
+	if len(removed.Inbox) != 0 || len(removed.Turns) != 0 || removed.Head != appended.ID {
 		t.Errorf("the event after inbox.remove is %+v, want an empty inbox and the chat as it was", removed)
 	}
 
-	if len(finished.Runs) != 1 || finished.Runs[0].Status != "completed" || len(finished.Entries) != 0 {
+	if len(finished.Runs) != 1 || finished.Runs[0].Status != "completed" || len(finished.Turns) != 0 {
 		t.Errorf("the event after runs.finish is %+v, want only the completed run", finished)
 	}
 
-	cases := []struct {
-		name     string
-		after    string
-		snapshot bool
-		entries  []int
-		runs     int
-	}{
-		{name: "no cursor reads the whole chat", snapshot: true, entries: []int{1, 2}, runs: 1},
-		{name: "the first cursor reads everything after it", after: empty.Cursor, entries: []int{1, 2}, runs: 1},
-		{name: "a cursor mid-run reads the entries and run changes after it", after: landed.Cursor, entries: []int{2}, runs: 1},
-		{name: "the latest cursor reads nothing new", after: finished.Cursor, entries: []int{}, runs: 0},
-		{name: "a cursor from another history reads the whole chat again", after: strconv.Itoa(1 << 40), snapshot: true, entries: []int{1, 2}, runs: 1},
+	// A watch always starts from a snapshot, which chats.read answers too.
+	again := open[change, struct{}](s.server, owner, "chats.watch", params{"chat": s.chat})
+	got := again.next(t)
+	again.cancel()
+
+	if !got.Snapshot || got.Cursor != finished.Cursor || len(got.Turns) != 1 || got.Turns[0].Text != "first" || got.Turns[0].Answer == nil || got.Turns[0].Answer.Text != "reply" || len(got.Runs) != 1 || got.Runs[0].Status != "completed" {
+		t.Errorf("a watch opened again first sent %+v, want a snapshot of the one turn whole, its answer and its completed run", got)
 	}
 
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
+	if read := ask[change](s.server, owner, "chats.read", params{"chat": s.chat}); !reflect.DeepEqual(read, got) {
+		t.Errorf("chats.read answered %+v, want the first event of the watch: %+v", read, got)
+	}
 
-			input := params{"chat": s.chat}
-
-			if c.after != "" {
-				input["after"] = c.after
-			}
-
-			resumed := open[change, struct{}](s.server, owner, "chats.watch", input)
-			got := resumed.next(t)
-			resumed.cancel()
-
-			numbers := []int{}
-
-			for _, e := range got.Entries {
-				numbers = append(numbers, e.Number)
-			}
-
-			if got.Snapshot != c.snapshot || !slices.Equal(numbers, c.entries) || len(got.Runs) != c.runs {
-				t.Errorf("the first event is %+v, want snapshot %t, entries %v and %d runs", got, c.snapshot, c.entries, c.runs)
-			}
-
-			if got.Cursor != finished.Cursor || got.Chat != finished.Chat || got.Inbox == nil {
-				t.Errorf("the first event is %+v, want cursor %s, the chat whole and the inbox", got, finished.Cursor)
-			}
-
-			if read := ask[change](s.server, owner, "chats.read", input); !reflect.DeepEqual(read, got) {
-				t.Errorf("chats.read answered %+v, want the first event of the watch: %+v", read, got)
-			}
-
-			if _, refused := resumed.end(t); refused == nil || refused.Code != api.CodeCanceled {
-				t.Errorf("the canceled watch answered %v, want canceled", refused)
-			}
-		})
+	if _, refused := again.end(t); refused == nil || refused.Code != api.CodeCanceled {
+		t.Errorf("the canceled watch answered %v, want canceled", refused)
 	}
 }
 
@@ -1701,17 +1669,12 @@ func TestTheChatListFollowsEveryChat(t *testing.T) {
 		want  []string
 	}
 
-	describe := func(listed []summary) []string {
+	describe := func(listed []row) []string {
 		described := make([]string, len(listed))
 
 		for i, chat := range listed {
-			status := "idle"
-
-			if chat.Run != nil {
-				status = chat.Run.Status
-			}
-
-			described[i] = chat.Chat.ID + " " + chat.Chat.Title + ": " + status + ", " + strconv.Itoa(chat.Waiting) + " waiting"
+			status := cmp.Or(chat.Status, "idle")
+			described[i] = chat.ID + " " + chat.Title + ": " + status + ", " + strconv.Itoa(chat.Waiting) + " waiting"
 		}
 
 		return described
@@ -1775,38 +1738,79 @@ func TestTheChatListFollowsEveryChat(t *testing.T) {
 		}
 	}
 
-	everything := []string{second + " : idle, 0 waiting", first + " Plans: queued, 0 waiting"}
+	everything := []string{first + " Plans: queued, 0 waiting", second + " : idle, 0 waiting"}
 
-	cases := []struct {
-		name     string
-		after    string
-		snapshot bool
-		want     []string
-	}{
-		{name: "no cursor reads every chat, newest first", snapshot: true, want: everything},
-		{name: "a cursor reads the chats changed since", after: cursors[2], want: []string{first + " Plans: queued, 0 waiting"}},
-		{name: "the latest cursor reads nothing", after: cursors[len(cursors)-1], want: []string{}},
-		{name: "a cursor from another history reads every chat again", after: strconv.Itoa(1 << 40), snapshot: true, want: everything},
+	// Every watch starts from a snapshot, newest change first, and
+	// chats.list answers the same page.
+	again := open[listChange, struct{}](s, owner, "chats.watch_list", params{})
+	got := again.next(t)
+	again.cancel()
+
+	if !got.Snapshot || !slices.Equal(describe(got.Chats), everything) || got.Cursor != cursors[len(cursors)-1] || got.More {
+		t.Errorf("a list watch opened again first sent %q (snapshot %t, more %t) at %s, want %q as a snapshot at %s", describe(got.Chats), got.Snapshot, got.More, got.Cursor, everything, cursors[len(cursors)-1])
 	}
 
-	for _, c := range cases {
-		input := params{}
-
-		if c.after != "" {
-			input["after"] = c.after
-		}
-
-		resumed := open[listChange, struct{}](s, owner, "chats.watch_list", input)
-		got := resumed.next(t)
-		resumed.cancel()
-
-		if got.Snapshot != c.snapshot || !slices.Equal(describe(got.Chats), c.want) || got.Cursor != cursors[len(cursors)-1] {
-			t.Errorf("%s: the first event is %q (snapshot %t) at %s, want %q (snapshot %t) at %s", c.name, describe(got.Chats), got.Snapshot, got.Cursor, c.want, c.snapshot, cursors[len(cursors)-1])
-		}
-	}
-
-	if listed := ask[listChange](s, owner, "chats.list", params{}); !listed.Snapshot || !slices.Equal(describe(listed.Chats), everything) {
+	if listed := ask[listChange](s, owner, "chats.list", params{}); !slices.Equal(describe(listed.Chats), everything) || listed.More {
 		t.Errorf("chats.list answered %q, want %q", describe(listed.Chats), everything)
+	}
+}
+
+func TestTheChatListComesAPageAtATime(t *testing.T) {
+	t.Parallel()
+
+	s := start(t)
+
+	made := map[string]bool{}
+
+	for range 120 {
+		chat := newID("chat")
+		made[chat] = true
+		ask[written](s, owner, "chats.create", params{"id": chat})
+	}
+
+	seen := map[string]bool{}
+
+	var before params
+
+	for pages := 0; ; pages++ {
+		input := params{}
+		if before != nil {
+			input["before"] = before
+		}
+
+		page := ask[listChange](s, owner, "chats.list", input)
+
+		if len(page.Chats) > 50 {
+			t.Fatalf("a page holds %d chats, want at most 50", len(page.Chats))
+		}
+
+		for _, chat := range page.Chats {
+			if seen[chat.ID] {
+				t.Fatalf("chat %s came on two pages", chat.ID)
+			}
+
+			seen[chat.ID] = true
+		}
+
+		if !page.More {
+			break
+		}
+
+		last := page.Chats[len(page.Chats)-1]
+		before = params{"sequence": last.Sequence, "chat": last.ID}
+
+		if pages > 5 {
+			t.Fatal("the list never ended")
+		}
+	}
+
+	if len(seen) != len(made) {
+		t.Errorf("the pages held %d chats, want all %d", len(seen), len(made))
+	}
+
+	listed := open[listChange, struct{}](s, owner, "chats.watch_list", params{}).next(t)
+	if len(listed.Chats) != 50 || !listed.More {
+		t.Errorf("the list's snapshot holds %d chats (more %t), want the newest 50 and more", len(listed.Chats), listed.More)
 	}
 }
 
@@ -2106,8 +2110,8 @@ func TestAReplyShowsWhileItIsWrittenAndGivesWayToItsEntry(t *testing.T) {
 
 	s.reply(s.held, "Hello")
 
-	if landed := watching.next(t); landed.Live != nil || len(landed.Entries) != 1 {
-		t.Errorf("the event that brings the entry is %+v, want the entry and nothing live", landed)
+	if landed := watching.next(t); landed.Live != nil || len(landed.Turns) != 1 || landed.Turns[0].Answer == nil || landed.Turns[0].Answer.Text != "Hello" {
+		t.Errorf("the event that brings the entry is %+v, want the turn answered with it and nothing live", landed)
 	}
 }
 
@@ -2153,28 +2157,46 @@ func TestAToolsOutputShowsUntilItsResultLands(t *testing.T) {
 				defer tool.Release()
 			}
 
+			turn := ask[change](s.server, owner, "chats.read", params{"chat": s.chat}).Turns[0].ID
 			watching := s.watch(s.chat)
-			showing := func(seen change, item string) bool {
-				return seen.Live != nil && slices.ContainsFunc(seen.Live.Items, func(shown liveItem) bool { return shown.ID == item })
+			working := open[workChange, struct{}](s.server, owner, "chats.watch_work", params{"chat": s.chat, "turn": turn})
+			showing := func(seen *live, item string) bool {
+				return seen != nil && slices.ContainsFunc(seen.Items, func(shown liveItem) bool { return shown.ID == item })
 			}
 
 			c.show(s, tool)
 
-			shown := watching.until(t, func(seen change) bool { return showing(seen, "c1") })
+			// The chat's watch says a tool is running; the turn's work shows
+			// what it has written.
+			shown := watching.until(t, func(seen change) bool { return showing(seen.Live, "c1") })
 
-			if got := shown.Live.Items[0]; got.Kind != "tool" || got.Text != "partial" {
-				t.Errorf("the tool shows as %+v, want its output as a tool item", got)
+			if got := shown.Live.Items[0]; got.Kind != "tool" || got.Text != "" {
+				t.Errorf("the chat's watch shows the tool as %+v, want a tool item without its output", got)
+			}
+
+			worked := working.until(t, func(seen workChange) bool { return showing(seen.Live, "c1") })
+
+			if got := worked.Live.Items[0]; got.Kind != "tool" || got.Text != "partial" {
+				t.Errorf("the turn's work shows the tool as %+v, want its output as a tool item", got)
 			}
 
 			c.result(s, tool)
 
-			if after := s.read(s.chat); showing(after, "c1") {
+			if after := s.read(s.chat); showing(after.Live, "c1") {
 				t.Errorf("once its result landed the tool still shows as %+v", after.Live)
+			}
+
+			landed := working.until(t, func(seen workChange) bool {
+				return slices.ContainsFunc(seen.Steps, func(done step) bool { return done.Key == "c1" && done.Outcome == "ok" })
+			})
+
+			if at := slices.IndexFunc(landed.Steps, func(done step) bool { return done.Key == "c1" }); landed.Steps[at].Text != "partial output" || showing(landed.Live, "c1") {
+				t.Errorf("the turn's work brings the result as %+v with %+v live, want its output and the tool gone from live", landed.Steps[at], landed.Live)
 			}
 
 			s.progress(s.held, "r", "text", "Done")
 
-			if after := watching.until(t, func(seen change) bool { return showing(seen, "r") }); showing(after, "c1") {
+			if after := watching.until(t, func(seen change) bool { return showing(seen.Live, "r") }); showing(after.Live, "c1") {
 				t.Errorf("once its result landed a watcher still sees the tool as %+v", after.Live)
 			}
 		})

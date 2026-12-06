@@ -71,12 +71,13 @@ type link struct {
 
 // chatRead is what chats.read and each chats.watch event say of a chat.
 type chatRead struct {
-	Chat    chatInfo `json:"chat"`
-	Entries []struct {
-		ID      string  `json:"id"`
-		Run     string  `json:"run"`
-		Message message `json:"message"`
-	} `json:"entries"`
+	Chat  chatInfo `json:"chat"`
+	Turns []struct {
+		ID   string `json:"id"`
+		Run  string `json:"run"`
+		From string `json:"from"`
+		Text string `json:"text"`
+	} `json:"turns"`
 	Runs  []run `json:"runs"`
 	Inbox []struct {
 		Text string `json:"text"`
@@ -391,7 +392,11 @@ func TestAToolsOutputShowsWhileItRuns(t *testing.T) {
 	}
 
 	made := calling(t, "", "shell", params{"command": "echo partial; read line < '" + hold + "'; echo done"})
-	frames, _ := follow[watched](made, owner, "chats.watch", params{"chat": made.chat})
+
+	// A running tool's output is the turn's work, which a client follows
+	// while it shows that work.
+	turn := made.read().Turns[0].ID
+	frames, _ := follow[watched](made, owner, "chats.watch_work", params{"chat": made.chat, "turn": turn})
 	called := made.call()
 
 	showing := func(frame watched) string {
@@ -434,7 +439,7 @@ func TestAToolsOutputShowsWhileItRuns(t *testing.T) {
 		t.Errorf("tools.call answered %+v, want the whole output", got)
 	}
 
-	after, _ := ask[watched](made, owner, "chats.read", params{"chat": made.chat})
+	after, _ := ask[watched](made, owner, "chats.work", params{"chat": made.chat, "turn": turn})
 
 	if shown := showing(after); shown != "" {
 		t.Errorf("once its result landed the tool still shows %q", shown)
@@ -602,13 +607,13 @@ func delegating(t *testing.T, create, input params) (*turn, <-chan result, *turn
 	return parent, called, first
 }
 
-// reports counts what a chat holds from another: its entries and its inbox
+// reports counts what a chat holds from another: its turns and its inbox
 // items that say they come from it.
 func reports(seen chatRead, from string) int {
 	count := 0
 
-	for _, e := range seen.Entries {
-		if e.Message.From == from {
+	for _, turn := range seen.Turns {
+		if turn.From == from {
 			count++
 		}
 	}
@@ -649,7 +654,7 @@ func TestADelegatedChatComesFromTheCallThatStartedIt(t *testing.T) {
 				t.Errorf("the delegated chat is %+v from %+v, want it from %+v in %s with the model %+v", child.at, child.at.Parent, want, folder, c.model)
 			}
 
-			if task := child.read().Entries[0].Message; task.Role != "user" || task.text() != "look around" || task.From != "" {
+			if task := child.read().Turns[0]; task.Text != "look around" || task.From != "" {
 				t.Errorf("the delegated chat starts with %+v, want the task as the owner's message", task)
 			}
 
@@ -815,9 +820,9 @@ func TestABackgroundReportReachesItsParent(t *testing.T) {
 				t.Helper()
 
 				seen := parent.read()
-				last := seen.Entries[len(seen.Entries)-1]
+				last := seen.Turns[len(seen.Turns)-1]
 
-				if len(seen.Runs) != 2 || seen.Runs[1].Status != "queued" || last.Run != seen.Runs[1].ID || last.Message.From != from || last.Message.text() != said {
+				if len(seen.Runs) != 2 || seen.Runs[1].Status != "queued" || last.Run != seen.Runs[1].ID || last.From != from || last.Text != said {
 					t.Errorf("the parent has runs %+v ending with %+v, want a queued run started by the report from %s", seen.Runs, last, from)
 				}
 			},

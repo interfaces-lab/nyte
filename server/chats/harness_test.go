@@ -59,6 +59,7 @@ type run struct {
 	EndedAt string `json:"ended_at"`
 	Before  string `json:"before"`
 	After   string `json:"after"`
+	Partial bool   `json:"partial"`
 }
 
 type chat struct {
@@ -103,11 +104,17 @@ type answer struct {
 	Text   string `json:"text"`
 }
 
-// change is an event of chats.watch, and what chats.read answers.
+// change is an event of chats.watch, and what chats.read answers. Entries
+// are only in a chat's whole tree, which read holds.
 type change struct {
 	Cursor    string     `json:"cursor"`
 	Snapshot  bool       `json:"snapshot"`
 	Chat      chat       `json:"chat"`
+	Head      string     `json:"head"`
+	Turns     []turn     `json:"turns"`
+	Earlier   string     `json:"earlier"`
+	Waiting   int        `json:"waiting"`
+	Asking    int        `json:"asking"`
 	Entries   []entry    `json:"entries"`
 	Runs      []run      `json:"runs"`
 	Inbox     []item     `json:"inbox"`
@@ -115,8 +122,57 @@ type change struct {
 	Live      *live      `json:"live"`
 }
 
+// workChange is an event of chats.watch_work, and what chats.work answers.
+type workChange struct {
+	Cursor   string `json:"cursor"`
+	Snapshot bool   `json:"snapshot"`
+	Head     string `json:"head"`
+	Steps    []step `json:"steps"`
+	Earlier  string `json:"earlier"`
+	Live     *live  `json:"live"`
+}
+
+// step is a step of a turn's work.
+type step struct {
+	Key     string `json:"key"`
+	Entry   string `json:"entry"`
+	Kind    string `json:"kind"`
+	Text    string `json:"text"`
+	Clipped int    `json:"clipped"`
+	Name    string `json:"name"`
+	Label   string `json:"label"`
+	Result  string `json:"result"`
+	Outcome string `json:"outcome"`
+}
+
+// turn is a turn as chats.watch sends it.
+type turn struct {
+	ID      string `json:"id"`
+	Run     string `json:"run"`
+	From    string `json:"from"`
+	Text    string `json:"text"`
+	Clipped int    `json:"clipped"`
+	Branch  *struct {
+		Index int `json:"index"`
+		Count int `json:"count"`
+	} `json:"branch"`
+	Work struct {
+		Steps     int    `json:"steps"`
+		Calls     int    `json:"calls"`
+		Failed    int    `json:"failed"`
+		Last      string `json:"last"`
+		Compacted bool   `json:"compacted"`
+	} `json:"work"`
+	Answer *struct {
+		ID      string `json:"id"`
+		Text    string `json:"text"`
+		Clipped int    `json:"clipped"`
+	} `json:"answer"`
+}
+
 type live struct {
 	Run   string     `json:"run"`
+	Whole bool       `json:"whole"`
 	Items []liveItem `json:"items"`
 }
 
@@ -129,16 +185,22 @@ type liveItem struct {
 
 // listChange is an event of chats.watch_list, and what chats.list answers.
 type listChange struct {
-	Cursor   string    `json:"cursor"`
-	Snapshot bool      `json:"snapshot"`
-	Chats    []summary `json:"chats"`
+	Cursor   string `json:"cursor"`
+	Snapshot bool   `json:"snapshot"`
+	Chats    []row  `json:"chats"`
+	More     bool   `json:"more"`
 }
 
-type summary struct {
-	Chat    chat `json:"chat"`
-	Run     *run `json:"run"`
-	Waiting int  `json:"waiting"`
-	Asking  int  `json:"asking"`
+// row is a chat as a list shows it.
+type row struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Folder   string `json:"folder"`
+	Parent   string `json:"parent"`
+	Sequence string `json:"sequence"`
+	Status   string `json:"status"`
+	Waiting  int    `json:"waiting"`
+	Asking   int    `json:"asking"`
 }
 
 type claimed struct {
@@ -356,10 +418,29 @@ func (s *server) send(chat, text, delivery string) sent {
 	return sent{ID: message, Cursor: answer.Cursor}
 }
 
+// read is the chat's whole tree, to check what it holds. What a client is
+// sent is what chats.read answers.
 func (s *server) read(chat string) change {
 	s.t.Helper()
 
-	return ask[change](s, owner, "chats.read", params{"chat": chat})
+	var named id.Chat
+
+	if err := named.UnmarshalText([]byte(chat)); err != nil {
+		s.t.Fatal(err)
+	}
+
+	whole, err := s.chats.History(context.Background(), named)
+	if err != nil {
+		s.t.Fatalf("chat %s: %v", chat, err)
+	}
+
+	var read change
+
+	if err := json.Unmarshal(whole, &read); err != nil {
+		s.t.Fatal(err)
+	}
+
+	return read
 }
 
 func (s *server) watch(chat string) *stream[change, struct{}] {

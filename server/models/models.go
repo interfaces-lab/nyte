@@ -5,7 +5,9 @@
 package models
 
 import (
+	"bytes"
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"slices"
 	"sync"
@@ -133,8 +135,8 @@ type setListingParams struct {
 
 func (m *Models) Methods() []api.Method {
 	return []api.Method{
-		api.Define("models.list", "Read the providers, their models and accounts, and the owner's choices once: the first event models.watch would send, as a plain result.", m.list),
-		api.Stream("models.watch", "Follow the providers, their models and accounts, and the owner's choices. The call stays open and sends everything again whenever any of it has changed; replace what you hold. A provider says whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models. connected says an engine is there: without one the providers are the last an engine published, or none, and every models.refresh and accounts call is refused. default and listings are the owner's choices. Cancel the request to stop.", m.watch),
+		api.Define("models.list", "Read every provider once: whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, and listings, the models starred or hidden. Read it when a picker or sign-in opens; models.watch says when what it shows outside one has changed.", m.list),
+		api.Stream("models.watch", "Follow what a client needs before it opens a picker: connected, which says an engine is there (without one, every models.refresh and accounts call is refused), the owner's default model and thinking level, and the providers that can answer now or have accounts, each with whether it is configured, its accounts without their secrets and its subscription limits when it reported them, but not its models. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Read every provider with its models, how to sign in, and the owner's listings with models.list, when a picker or a sign-in opens. Cancel the request to stop.", m.watch),
 		api.Define("models.set_default", "Choose what a chat that names no model of its own is answered with: the model, by its provider and its ID there, the thinking level, or both. What is left out stays as it was. It applies from the next run claimed; a chat with a model or thinking level of its own keeps it. A model the engine doesn't offer is refused. Answers with the default as it is now. Until a model is chosen here, a chat without one has none, and its run fails saying so.", m.setDefault),
 		api.Define("models.set_listing", "Hide a model from the picker, star it, or undo either: give hidden, starred or both as true or false. What is left out stays as it was.", m.setListing),
 		api.Define("models.refresh", "Have the engine download the model catalog again. Answers once it has, and models.watch then carries what changed.", m.refresh),
@@ -159,15 +161,62 @@ func (m *Models) list(ctx context.Context, _ api.Owner, _ api.None) (View, error
 	return view, err
 }
 
-func (m *Models) watch(ctx context.Context, _ api.Owner, _ api.None, emit func(View) error) (api.None, error) {
+// Glance is what a client needs before it opens a picker: whether an engine
+// is there, the owner's default, and the providers that can answer or have
+// accounts, without their models. models.list has the rest.
+type Glance struct {
+	api.Object
+
+	Connected bool          `json:"connected"`
+	Default   store.Default `json:"default"`
+	Providers []Signed      `json:"providers"`
+}
+
+// Signed is a provider as a glance shows it.
+type Signed struct {
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	Agent      bool      `json:"agent,omitzero"`
+	Configured bool      `json:"configured"`
+	Accounts   []Account `json:"accounts"`
+	Limits     *Limits   `json:"limits,omitzero"`
+}
+
+func glance(view View) Glance {
+	seen := Glance{Connected: view.Connected, Default: view.Default, Providers: []Signed{}}
+
+	for _, provider := range view.Providers {
+		if provider.Configured || len(provider.Accounts) > 0 {
+			seen.Providers = append(seen.Providers, Signed{ID: provider.ID, Name: provider.Name, Agent: provider.Agent, Configured: provider.Configured, Accounts: provider.Accounts, Limits: provider.Limits})
+		}
+	}
+
+	return seen
+}
+
+func (m *Models) watch(ctx context.Context, _ api.Owner, _ api.None, emit func(Glance) error) (api.None, error) {
+	var last []byte
+
 	for {
 		view, changed, err := m.view(ctx)
 		if err != nil {
 			return api.None{}, err
 		}
 
-		if err := emit(view); err != nil {
+		seen := glance(view)
+
+		encoded, err := json.Marshal(seen)
+		if err != nil {
 			return api.None{}, err
+		}
+
+		// The catalog or a listing changing changes nothing a glance shows.
+		if !bytes.Equal(encoded, last) {
+			if err := emit(seen); err != nil {
+				return api.None{}, err
+			}
+
+			last = encoded
 		}
 
 		select {

@@ -43,8 +43,8 @@ type answerParams struct {
 // saved, so every client shows it and the chat list counts it; the wait is
 // this call staying open, as a claim is.
 func (c *Chats) ask(ctx context.Context, engine api.Engine, p askParams) (Answer, error) {
-	if p.Text == "" {
-		return Answer{}, &api.Error{Code: api.CodeBadRequest, Message: "runs.ask: text is empty"}
+	if problem := questionProblem(p); problem != "" {
+		return Answer{}, &api.Error{Code: api.CodeBadRequest, Message: "runs.ask: " + problem}
 	}
 
 	var work *working
@@ -156,4 +156,31 @@ func (c *Chats) answer(ctx context.Context, _ api.Owner, p answerParams) (writte
 	c.mu.Unlock()
 
 	return result, nil
+}
+
+// A question goes to every client whole, so a client never acts on part of
+// one: these bound what one may hold.
+const (
+	questionText   = 16 << 10
+	questionChoice = 32
+	choiceLabel    = 200
+)
+
+func questionProblem(p askParams) string {
+	switch {
+	case p.Text == "":
+		return "text is empty"
+	case len(p.Text) > questionText:
+		return fmt.Sprintf("text is %d bytes; a question holds at most %d", len(p.Text), questionText)
+	case len(p.Options) > questionChoice:
+		return fmt.Sprintf("there are %d options; a question offers at most %d", len(p.Options), questionChoice)
+	}
+
+	for _, option := range p.Options {
+		if len(option.Label) > choiceLabel {
+			return fmt.Sprintf("option %s's label is %d bytes; a label holds at most %d", option.ID, len(option.Label), choiceLabel)
+		}
+	}
+
+	return ""
 }
