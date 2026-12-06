@@ -104,4 +104,6 @@ type Terminal struct {
 	StartedAt int64
 	Status    string
 	Code      sql.NullInt64
+	Resume    sql.NullString
+	ResumeDir sql.NullString
 }

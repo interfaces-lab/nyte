@@ -1,14 +1,18 @@
 package terminals
 
 import (
-	"bytes"
 	"context"
+	"encoding/base64"
+	"errors"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"go.mitchellh.com/libghostty"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
@@ -52,6 +56,16 @@ type terminal struct {
 	done  bool
 	wrote chan struct{}
 
+	// screen is the terminal as an emulator draws it after every byte of the
+	// log but held, nil for one an earlier server ran. held is the start of a
+	// character the log ends in, which the screen gets with the rest of it,
+	// so a snapshot never ends partway through one.
+	screen *libghostty.Terminal
+	held   []byte
+
+	// resumeDir is the folder the agent named by Resume runs in.
+	resumeDir string
+
 	// viewers are the attached calls, and viewed closes when one of them
 	// moves on or leaves.
 	viewers map[*viewer]bool
@@ -69,23 +83,31 @@ type outputParams struct {
 
 	ID    id.Terminal `json:"id"`
 	After *int64      `json:"after,omitzero"`
+	Epoch *int64      `json:"epoch,omitzero"`
 }
 
 // Output is a piece of a terminal's output. Offset is the offset after its
 // last byte. Reset says it doesn't follow what the viewer was sent before,
-// which the viewer drops.
+// which the viewer drops; Snapshot is then the screen at Offset.
 type Output struct {
 	api.Object
 
-	Offset int64  `json:"offset"`
-	Data   string `json:"data"`
-	Reset  bool   `json:"reset,omitzero"`
+	Offset   int64  `json:"offset"`
+	Epoch    int64  `json:"epoch,omitzero"`
+	Data     string `json:"data"`
+	Reset    bool   `json:"reset,omitzero"`
+	Snapshot string `json:"snapshot,omitzero"`
 }
+
+// errMidSequence is why the screen can't be sent yet: the output stops inside
+// an escape sequence longer than a snapshot carries.
+var errMidSequence = &api.Error{Code: api.CodeConflict, Message: "the terminal is in the middle of an escape sequence too long to send with its screen; read again once it ends"}
 
 // run reads the PTY into the log until it ends, then closes it once the
 // process has exited.
 func (t *Terminals) run(term *terminal) {
 	go t.wait(term)
+	go t.follow(term)
 
 	buf := make([]byte, 32<<10)
 
@@ -113,7 +135,25 @@ func (t *Terminals) run(term *terminal) {
 	defer t.mu.Unlock()
 
 	term.done = true
+	term.screen.VTWrite(term.held)
+	term.held = nil
 	term.wake()
+}
+
+// follow reads the terminal's foreground every followEvery while its process
+// runs, so a program that changes without printing is still seen.
+func (t *Terminals) follow(term *terminal) {
+	ticker := time.NewTicker(followEvery)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			t.readBusy(term)
+		case <-term.exited:
+			return
+		}
+	}
 }
 
 // wait records how the process exited, and gives what it printed drainFor
@@ -125,13 +165,17 @@ func (t *Terminals) wait(term *terminal) {
 
 	code := term.cmd.ProcessState.ExitCode()
 
+	// The exit is recorded before anyone can see it, so nothing that acts on
+	// an exited terminal runs ahead of the record.
+	if err := t.store.Write(context.Background(), func(tx *store.Tx) error { return store.ExitTerminal(context.Background(), tx, term.ID, code) }); err != nil {
+		t.log.Error("couldn't record a terminal's exit; after a restart it reads as lost", "terminal", term.ID, "code", code, "error", err)
+	}
+
 	t.mu.Lock()
 	term.Exit = &Exit{Code: &code}
-	term.Busy = false
+	term.Busy, term.Resume, term.resumeDir = false, nil, ""
 	term.changed = t.advance()
 	t.mu.Unlock()
-
-	_ = t.store.Write(context.Background(), func(tx *store.Tx) error { return store.ExitTerminal(context.Background(), tx, term.ID, code) })
 
 	close(term.exited)
 }
@@ -172,6 +216,15 @@ func (t *Terminals) pace(term *terminal) {
 func (term *terminal) record(output []byte) {
 	term.log = append(term.log, output...)
 	term.end += int64(len(output))
+
+	whole := output
+	if len(term.held) > 0 {
+		whole = slices.Concat(term.held, output)
+	}
+
+	cut := len(whole) - partial(whole)
+	term.screen.VTWrite(whole[:cut])
+	term.held = append([]byte(nil), whole[cut:]...)
 
 	// The log grows to twice what it keeps before it drops the oldest, so
 	// what it keeps is moved once per logLimit printed, not on every read.
@@ -234,9 +287,9 @@ func (t *Terminals) attach(ctx context.Context, _ api.Owner, p outputParams, emi
 		return api.None{}, err
 	}
 
-	watching := &viewer{at: -1}
-	if p.After != nil {
-		watching.at = *p.After
+	watching, err := viewing(term, p)
+	if err != nil {
+		return api.None{}, err
 	}
 
 	t.mu.Lock()
@@ -254,12 +307,16 @@ func (t *Terminals) attach(ctx context.Context, _ api.Owner, p outputParams, emi
 
 	for {
 		t.mu.Lock()
-		output := term.next(watching)
+		output, err := term.next(watching)
 		ended := term.done && watching.at == term.end
 		wrote := term.wrote
 		t.mu.Unlock()
 
-		if output.Data != "" || output.Reset {
+		if err != nil && !errors.Is(err, errMidSequence) {
+			return api.None{}, err
+		}
+
+		if err == nil && (output.Data != "" || output.Reset) {
 			if err := emit(output); err != nil {
 				return api.None{}, err
 			}
@@ -285,34 +342,78 @@ func (t *Terminals) read(_ context.Context, _ api.Owner, p outputParams) (Output
 		return Output{}, err
 	}
 
-	watching := &viewer{at: -1}
-	if p.After != nil {
-		watching.at = *p.After
+	watching, err := viewing(term, p)
+	if err != nil {
+		return Output{}, err
 	}
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	return term.next(watching), nil
+	return term.next(watching)
+}
+
+// viewing is where a viewer starts: after the offset it gives, when that is
+// an offset of the process the terminal runs now.
+func viewing(term *terminal, p outputParams) (*viewer, error) {
+	switch {
+	case p.After == nil:
+		return &viewer{at: -1}, nil
+	case p.Epoch == nil:
+		return nil, &api.Error{Code: api.CodeBadRequest, Message: "after needs the epoch of the output it was read from"}
+	case *p.Epoch != term.Epoch:
+		return &viewer{at: -1}, nil
+	}
+
+	return &viewer{at: *p.After}, nil
+}
+
+// partial is how many bytes at the end of output start a character the rest
+// of which is still to come.
+func partial(output []byte) int {
+	for i := len(output) - 1; i >= 0 && i > len(output)-utf8.UTFMax; i-- {
+		if utf8.RuneStart(output[i]) {
+			if !utf8.FullRune(output[i:]) {
+				return len(output) - i
+			}
+
+			return 0
+		}
+	}
+
+	return 0
 }
 
 // next takes a viewer's next event from the log and moves the viewer on:
-// what follows its offset, or everything kept, with reset, when the log
-// doesn't hold that offset. The caller holds mu.
-func (term *terminal) next(watching *viewer) Output {
+// what follows its offset, or, with reset, the screen as it is now when the
+// log doesn't hold that offset. The caller holds mu.
+func (term *terminal) next(watching *viewer) (Output, error) {
 	kept := term.log[max(0, len(term.log)-logLimit):]
 	first, from := term.end-int64(len(kept)), watching.at
 
-	var output Output
+	output := Output{Epoch: term.Epoch}
 
 	if watching.at < first || watching.at > term.end {
-		output.Reset, watching.at = true, first
+		if term.screen != nil {
+			snapshot, err := term.screen.Snapshot()
 
-		// Once output has been dropped, the log may start inside an escape
-		// sequence, and a line is the first place known to be outside one.
-		if line := bytes.IndexByte(kept, '\n'); first > 0 && line >= 0 {
-			watching.at = first + int64(line) + 1
+			switch {
+			case err == nil:
+				output.Snapshot = base64.StdEncoding.EncodeToString(snapshot)
+			case !term.done:
+				return Output{}, errMidSequence
+			}
 		}
+
+		at := term.end - int64(len(term.held))
+		output.Reset, output.Offset, watching.at = true, at, at
+
+		if watching.at != from {
+			close(term.viewed)
+			term.viewed = make(chan struct{})
+		}
+
+		return output, nil
 	}
 
 	chunk := kept[watching.at-first:]
@@ -321,15 +422,7 @@ func (term *terminal) next(watching *viewer) Output {
 	// A character whose first bytes end the chunk waits for the rest of it,
 	// unless no more is coming.
 	if !term.done || watching.at+int64(len(chunk)) < term.end {
-		for i := len(chunk) - 1; i >= 0 && i > len(chunk)-utf8.UTFMax; i-- {
-			if utf8.RuneStart(chunk[i]) {
-				if !utf8.FullRune(chunk[i:]) {
-					chunk = chunk[:i]
-				}
-
-				break
-			}
-		}
+		chunk = chunk[:len(chunk)-partial(chunk)]
 	}
 
 	watching.at += int64(len(chunk))
@@ -341,5 +434,5 @@ func (term *terminal) next(watching *viewer) Output {
 		term.viewed = make(chan struct{})
 	}
 
-	return output
+	return output, nil
 }

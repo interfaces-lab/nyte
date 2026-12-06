@@ -3,13 +3,12 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
 
-// Terminal is a terminal's record. Code is the exit code of one whose
-// process the server saw end.
 type Terminal struct {
 	ID        id.Terminal
 	Chat      *id.Chat
@@ -20,9 +19,16 @@ type Terminal struct {
 	PID       int
 	StartedAt int64
 	Code      *int
+	Resume    *Resume
 }
 
-// InsertTerminal records a terminal whose process has started.
+// Resume is the command line that continues an agent's session, and the
+// folder it runs in.
+type Resume struct {
+	Argv []string
+	Dir  string
+}
+
 func InsertTerminal(ctx context.Context, tx *Tx, term Terminal) error {
 	return tx.write.InsertTerminal(ctx, db.InsertTerminalParams{
 		ID: term.ID, Chat: term.Chat, Folder: term.Folder, Command: term.Command,
@@ -30,25 +36,38 @@ func InsertTerminal(ctx context.Context, tx *Tx, term Terminal) error {
 	})
 }
 
-// ExitTerminal records how a running terminal's process ended. A terminal
-// that isn't running is left as it is.
 func ExitTerminal(ctx context.Context, tx *Tx, term id.Terminal, code int) error {
 	return tx.write.ExitTerminal(ctx, db.ExitTerminalParams{ID: term, Code: sql.NullInt64{Int64: int64(code), Valid: true}})
+}
+
+func SetTerminalResume(ctx context.Context, tx *Tx, term id.Terminal, resume *Resume) error {
+	set := db.SetTerminalResumeParams{ID: term}
+
+	if resume != nil {
+		argv, err := json.Marshal(resume.Argv)
+		if err != nil {
+			return err
+		}
+
+		set.Resume = sql.NullString{String: string(argv), Valid: true}
+		set.ResumeDir = sql.NullString{String: resume.Dir, Valid: true}
+	}
+
+	return tx.write.SetTerminalResume(ctx, set)
+}
+
+func RelaunchTerminal(ctx context.Context, tx *Tx, term id.Terminal, pid int, startedAt int64) error {
+	return tx.write.RelaunchTerminal(ctx, db.RelaunchTerminalParams{ID: term, Pid: int64(pid), StartedAt: startedAt})
 }
 
 func ResizeTerminal(ctx context.Context, tx *Tx, term id.Terminal, columns, rows uint16) error {
 	return tx.write.ResizeTerminal(ctx, db.ResizeTerminalParams{ID: term, Columns: int64(columns), Rows: int64(rows)})
 }
 
-// DeleteTerminal removes a terminal that has ended. A running one stays.
 func DeleteTerminal(ctx context.Context, tx *Tx, term id.Terminal) error {
 	return tx.write.DeleteTerminal(ctx, term)
 }
 
-// RecoverTerminals marks every terminal still running as lost, because the
-// server that ran it went down and nothing saw its process end, and returns
-// every record. Each has ended: Code is set for one that exited and absent
-// for one that was lost.
 func RecoverTerminals(ctx context.Context, tx *Tx) ([]Terminal, error) {
 	if err := tx.write.LoseTerminals(ctx); err != nil {
 		return nil, err
@@ -69,6 +88,16 @@ func RecoverTerminals(ctx context.Context, tx *Tx) ([]Terminal, error) {
 
 		if row.Code.Valid {
 			terms[i].Code = new(int(row.Code.Int64))
+		}
+
+		if row.Resume.Valid {
+			var argv []string
+
+			if err := json.Unmarshal([]byte(row.Resume.String), &argv); err != nil {
+				return nil, err
+			}
+
+			terms[i].Resume = &Resume{Argv: argv, Dir: row.ResumeDir.String}
 		}
 	}
 

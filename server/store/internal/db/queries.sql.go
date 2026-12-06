@@ -413,7 +413,7 @@ func (q *Queries) DeleteRunQuestions(ctx context.Context, run id.Run) error {
 }
 
 const deleteTerminal = `-- name: DeleteTerminal :exec
-DELETE FROM terminals WHERE id = ?1 AND status != 'running'
+DELETE FROM terminals WHERE id = ?1
 `
 
 func (q *Queries) DeleteTerminal(ctx context.Context, argID id.Terminal) error {
@@ -562,7 +562,7 @@ func (q *Queries) EntriesByID(ctx context.Context, arg EntriesByIDParams) ([]Ent
 }
 
 const exitTerminal = `-- name: ExitTerminal :exec
-UPDATE terminals SET status = 'exited', code = ?1 WHERE id = ?2 AND status = 'running'
+UPDATE terminals SET status = 'exited', code = ?1, resume = NULL, resume_dir = NULL WHERE id = ?2 AND status = 'running'
 `
 
 type ExitTerminalParams struct {
@@ -1213,6 +1213,21 @@ func (q *Queries) Questions(ctx context.Context, chat id.Chat) ([]Question, erro
 	return items, nil
 }
 
+const relaunchTerminal = `-- name: RelaunchTerminal :exec
+UPDATE terminals SET status = 'running', code = NULL, command = '', pid = ?1, started_at = ?2 WHERE id = ?3 AND status = 'lost'
+`
+
+type RelaunchTerminalParams struct {
+	Pid       int64
+	StartedAt int64
+	ID        id.Terminal
+}
+
+func (q *Queries) RelaunchTerminal(ctx context.Context, arg RelaunchTerminalParams) error {
+	_, err := q.db.ExecContext(ctx, relaunchTerminal, arg.Pid, arg.StartedAt, arg.ID)
+	return err
+}
+
 const renameChat = `-- name: RenameChat :exec
 UPDATE chats SET title = ?1 WHERE id = ?2
 `
@@ -1516,8 +1531,23 @@ func (q *Queries) SetRunStatus(ctx context.Context, arg SetRunStatusParams) erro
 	return err
 }
 
+const setTerminalResume = `-- name: SetTerminalResume :exec
+UPDATE terminals SET resume = ?1, resume_dir = ?2 WHERE id = ?3 AND status = 'running'
+`
+
+type SetTerminalResumeParams struct {
+	Resume    sql.NullString
+	ResumeDir sql.NullString
+	ID        id.Terminal
+}
+
+func (q *Queries) SetTerminalResume(ctx context.Context, arg SetTerminalResumeParams) error {
+	_, err := q.db.ExecContext(ctx, setTerminalResume, arg.Resume, arg.ResumeDir, arg.ID)
+	return err
+}
+
 const terminals = `-- name: Terminals :many
-SELECT id, chat, folder, command, columns, "rows", pid, started_at, status, code FROM terminals ORDER BY id
+SELECT id, chat, folder, command, columns, "rows", pid, started_at, status, code, resume, resume_dir FROM terminals ORDER BY id
 `
 
 func (q *Queries) Terminals(ctx context.Context) ([]Terminal, error) {
@@ -1540,6 +1570,8 @@ func (q *Queries) Terminals(ctx context.Context) ([]Terminal, error) {
 			&i.StartedAt,
 			&i.Status,
 			&i.Code,
+			&i.Resume,
+			&i.ResumeDir,
 		); err != nil {
 			return nil, err
 		}

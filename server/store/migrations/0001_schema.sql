@@ -138,11 +138,6 @@ CREATE INDEX questions_chat ON questions (chat, position);
 
 CREATE INDEX inbox_chat ON inbox (chat, position);
 
--- A terminal the server started, kept until it is removed. chat is the chat
--- it was started in, absent for one started outside any. columns and rows are
--- its latest size. status is exited once the server saw its process end,
--- with the exit code in code, -1 when a signal ended it; lost says the
--- server went down while the process ran, so nothing saw it end.
 CREATE TABLE terminals (
 	id TEXT PRIMARY KEY,
 	chat TEXT REFERENCES chats (id),
@@ -154,5 +149,8 @@ CREATE TABLE terminals (
 	started_at INTEGER NOT NULL,
 	status TEXT NOT NULL CHECK (status IN ('running', 'exited', 'lost')),
 	code INTEGER,
-	CHECK ((status = 'exited') = (code IS NOT NULL))
+	resume TEXT,
+	resume_dir TEXT,
+	CHECK ((status = 'exited') = (code IS NOT NULL)),
+	CHECK ((resume IS NULL) = (resume_dir IS NULL))
 ) STRICT;

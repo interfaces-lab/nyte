@@ -457,14 +457,18 @@ export interface TerminalsListed {
 }
 export interface TerminalsOutput {
   offset: number;
+  epoch?: number;
   data: string;
   reset?: boolean;
+  snapshot?: string;
 }
 export interface TerminalsTerminal {
   id: IdTerminal;
   folder: string;
   command?: string;
   chat?: IdChat;
+  resume?: string[];
+  epoch?: number;
   columns: number;
   rows: number;
   pid: number;
@@ -1381,6 +1385,7 @@ export interface Methods {
     params: {
       id: IdTerminal;
       after?: number;
+      epoch?: number;
     };
     events: TerminalsOutput;
     result: {};
@@ -1395,6 +1400,7 @@ export interface Methods {
     params: {
       id: IdTerminal;
       after?: number;
+      epoch?: number;
     };
     result: TerminalsOutput;
   };

@@ -240,13 +240,19 @@ INSERT INTO terminals (id, chat, folder, command, columns, rows, pid, started_at
 VALUES (sqlc.arg(id), sqlc.narg(chat), sqlc.arg(folder), sqlc.arg(command), sqlc.arg(columns), sqlc.arg(rows), sqlc.arg(pid), sqlc.arg(started_at), 'running');
 
 -- name: ExitTerminal :exec
-UPDATE terminals SET status = 'exited', code = sqlc.arg(code) WHERE id = sqlc.arg(id) AND status = 'running';
+UPDATE terminals SET status = 'exited', code = sqlc.arg(code), resume = NULL, resume_dir = NULL WHERE id = sqlc.arg(id) AND status = 'running';
 
 -- name: ResizeTerminal :exec
 UPDATE terminals SET columns = sqlc.arg(columns), rows = sqlc.arg(rows) WHERE id = sqlc.arg(id);
 
+-- name: SetTerminalResume :exec
+UPDATE terminals SET resume = sqlc.narg(resume), resume_dir = sqlc.narg(resume_dir) WHERE id = sqlc.arg(id) AND status = 'running';
+
+-- name: RelaunchTerminal :exec
+UPDATE terminals SET status = 'running', code = NULL, command = '', pid = sqlc.arg(pid), started_at = sqlc.arg(started_at) WHERE id = sqlc.arg(id) AND status = 'lost';
+
 -- name: DeleteTerminal :exec
-DELETE FROM terminals WHERE id = sqlc.arg(id) AND status != 'running';
+DELETE FROM terminals WHERE id = sqlc.arg(id);
 
 -- name: LoseTerminals :exec
 UPDATE terminals SET status = 'lost' WHERE status = 'running';

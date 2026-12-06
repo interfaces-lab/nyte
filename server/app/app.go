@@ -92,7 +92,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 
 	serveFile := http.HandlerFunc(files.ServeFile)
 	uploads := attachments.New(opts.Attachments, conversations)
-	shells, servers := terminals.New(records), language.New(files)
+	shells, servers := terminals.New(records, opts.Log), language.New(files)
 
 	if err = shells.Recover(ctx); err != nil {
 		return nil, errors.Join(err, records.Close())
@@ -116,7 +116,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 // Manifest describes the API this build serves. A method is described from
 // its definition and never called, so no store is opened.
 func Manifest() api.Manifest {
-	return registry(Options{}, "", chats.New(nil, nil, "", nil, nil), models.New(nil), workspace.New(workspace.Options{}), terminals.New(nil), language.New(nil), tailscale.New(tailscale.Options{}), resources.New(nil, ""), ports.New(nil)).Manifest()
+	return registry(Options{}, "", chats.New(nil, nil, "", nil, nil), models.New(nil), workspace.New(workspace.Options{}), terminals.New(nil, nil), language.New(nil), tailscale.New(tailscale.Options{}), resources.New(nil, ""), ports.New(nil)).Manifest()
 }
 
 func (a *App) Close() error {

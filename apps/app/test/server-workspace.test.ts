@@ -24,9 +24,14 @@ it("reads a terminal's output and its exit through the typed calls", async () =>
     rows: 24,
   });
 
+  const { terminals } = await running.server.call("terminals.list", {});
+  const epoch = terminals.find((terminal) => terminal.id === id)?.epoch;
+
+  if (epoch === undefined) throw new Error(`terminal ${id} isn't listed`);
+
   let printed = "";
 
-  for await (const output of running.server.watch("terminals.attach", { id })) {
+  for await (const output of running.server.watch("terminals.attach", { id, after: 0, epoch })) {
     printed += output.data;
   }
 

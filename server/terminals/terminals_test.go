@@ -4,6 +4,7 @@ package terminals_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -13,13 +14,16 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 	"uuid"
 
 	"github.com/coder/websocket"
+	"go.mitchellh.com/libghostty"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/client"
@@ -41,13 +45,59 @@ type written struct {
 // TestMain makes the login shell plain sh with a home of its own, so a
 // terminal started without a command doesn't run the user's profile.
 func TestMain(m *testing.M) {
+	if slices.Contains([]string{"claude", "codex", "opencode"}, filepath.Base(os.Args[0])) {
+		folder, _ := os.Getwd()
+		fmt.Printf("agent in %s: %s\n", folder, strings.Join(os.Args, " "))
+
+		switch {
+		case slices.Contains(os.Args, "--chatty"):
+			for {
+				fmt.Println("working")
+				time.Sleep(20 * time.Millisecond)
+			}
+		case slices.Contains(os.Args, "--become-sleep"):
+			time.Sleep(1500 * time.Millisecond)
+			_ = syscall.Exec("/bin/sleep", []string{"sleep", "60"}, os.Environ())
+		}
+
+		time.Sleep(time.Hour)
+		os.Exit(0)
+	}
+
+	agents, err := os.MkdirTemp("", "nyte-terminals-agents-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
+	self, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
+	for _, agent := range []string{"claude", "codex", "opencode"} {
+		if err = os.Symlink(self, filepath.Join(agents, agent)); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
+
 	home, err := os.MkdirTemp("", "nyte-terminals-home-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 
-	for name, value := range map[string]string{"HOME": home, "SHELL": "/bin/sh", "ENV": ""} {
+	// A shell started in a folder holding .eat-input reads a line as it
+	// starts, as a profile that asks something would.
+	startup := filepath.Join(home, "startup.sh")
+	if err = os.WriteFile(startup, []byte("[ -f .eat-input ] && read -t 1 line\ntrue\n"), 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
+	for name, value := range map[string]string{"HOME": home, "SHELL": "/bin/sh", "ENV": startup, "PATH": agents + ":" + os.Getenv("PATH")} {
 		if err := os.Setenv(name, value); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -57,6 +107,7 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 
 	_ = os.RemoveAll(home)
+	_ = os.RemoveAll(agents)
 
 	os.Exit(code)
 }
@@ -75,7 +126,6 @@ func start(t *testing.T) *rig {
 	return serve(t, records(t))
 }
 
-// records opens a store of its own for the test, with chat in it.
 func records(t *testing.T) *store.Store {
 	t.Helper()
 
@@ -105,7 +155,7 @@ func serve(t *testing.T, recorded *store.Store) *rig {
 		t.Fatal(err)
 	}
 
-	terms := terminals.New(recorded)
+	terms := terminals.New(recorded, nil)
 
 	if err := terms.Recover(t.Context()); err != nil {
 		t.Fatal(err)
@@ -271,6 +321,7 @@ type output struct {
 	events <-chan terminals.Output
 	text   string
 	at     int64
+	epoch  int64
 }
 
 func attach(t *testing.T, ctx context.Context, r *rig, input params) *output {
@@ -294,12 +345,11 @@ func (o *output) until(t *testing.T, want string) {
 				t.Fatalf("the output ended before %q; it is %q", want, o.text)
 			}
 
-			// A viewer with no offset gets everything, from the first byte.
-			if began := event.Offset - int64(len(event.Data)); event.Reset != (o.at < 0) || began != max(o.at, 0) {
+			if began := event.Offset - int64(len(event.Data)); event.Reset != (o.at < 0) || (!event.Reset && began != o.at) {
 				t.Fatalf("an event of %q begins at %d, reset %v, after an event that ended at %d", event.Data, began, event.Reset, o.at)
 			}
 
-			o.text, o.at = o.text+event.Data, event.Offset
+			o.text, o.at, o.epoch = o.text+event.Data, event.Offset, event.Epoch
 		case <-deadline:
 			t.Fatalf("no output within %v with %q; it is %q", within, want, o.text)
 		}
@@ -328,12 +378,13 @@ func TestATerminalsLife(t *testing.T) {
 		t.Errorf("after two starts with one ID the list is %+v, want one terminal", listed.Terminals)
 	}
 
-	list.seen(t, "the terminal started", term, started.Cursor, func(listed terminals.Terminal, ok bool) bool {
-		return ok && listed.Command == "cat; stty size; cat" && listed.Columns == 80 && listed.PID > 0 && listed.Exit == nil
+	began := list.seen(t, "the terminal started", term, started.Cursor, func(listed terminals.Terminal, ok bool) bool {
+		return ok && listed.Command == "cat; stty size; cat" && listed.Columns == 80 && listed.PID > 0 && listed.Exit == nil && listed.Epoch != 0
 	})
 
 	viewing, leave := context.WithCancel(t.Context())
-	first := attach(t, viewing, r, params{"id": term})
+	first := attach(t, viewing, r, params{"id": term, "after": 0, "epoch": began.Epoch})
+	first.at = 0
 
 	call[api.None](t, r, "terminals.write", params{"id": term, "data": "hello\n"})
 	first.until(t, "hello\r\nhello\r\n")
@@ -350,7 +401,7 @@ func TestATerminalsLife(t *testing.T) {
 
 	call[api.None](t, r, "terminals.write", params{"id": term, "data": "again\n"})
 
-	back := attach(t, t.Context(), r, params{"id": term, "after": first.at})
+	back := attach(t, t.Context(), r, params{"id": term, "after": first.at, "epoch": first.epoch})
 	back.at = first.at
 	back.until(t, "again\r\nagain\r\n")
 
@@ -387,61 +438,66 @@ func TestATerminalsLife(t *testing.T) {
 	}
 }
 
-// TestAResetStartsAtALine prints more than the log keeps and then attaches
-// without an offset.
-func TestAResetStartsAtALine(t *testing.T) {
+func TestAResetSendsTheScreenAsItIs(t *testing.T) {
 	t.Parallel()
 
 	const (
-		kept = 2 << 20
-
 		// head counts 3,000,000 bytes of eleven-byte lines, and the PTY
 		// prints each newline as a carriage return and a newline.
-		line    = len("0123456789\r\n")
-		printed = 3_000_000/11*line + 3
+		line  = len("0123456789\r\n")
+		flood = 3_000_000/11*line + 3
 	)
 
 	r := start(t)
 	list := watch(t, r)
 	term := newID()
 
-	call[written](t, r, "terminals.start", params{"id": term, "folder": t.TempDir(), "command": "yes 0123456789 | head -c 3000000", "columns": 80, "rows": 24})
+	draw := `yes 0123456789 | head -c 3000000; printf '\033[?1049h\033[2J\033[HTOP\033[10;5HMIDDLE'`
+	call[written](t, r, "terminals.start", params{"id": term, "folder": t.TempDir(), "command": draw, "columns": 80, "rows": 24})
 	list.seen(t, "the exit", term, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Exit != nil })
 
-	var (
-		events int
-		from   int64
-		at     int64
-		sent   strings.Builder
-	)
+	var events []terminals.Output
 
 	for event := range follow[terminals.Output](t, t.Context(), r, "terminals.attach", params{"id": term}) {
-		began := event.Offset - int64(len(event.Data))
-
-		switch {
-		case events == 0 && !event.Reset:
-			t.Fatalf("the first event without an offset doesn't say reset")
-		case events == 0:
-			from = began
-		case event.Reset || began != at:
-			t.Fatalf("event %d begins at %d, reset %v, after one that ended at %d", events, began, event.Reset, at)
-		}
-
-		if len(event.Data) > 64<<10 {
-			t.Errorf("event %d carries %d bytes, over 64 KiB", events, len(event.Data))
-		}
-
-		sent.WriteString(event.Data)
-
-		events, at = events+1, event.Offset
+		events = append(events, event)
 	}
 
-	if dropped := int64(printed - kept); from <= dropped || from-dropped > int64(line) || from%int64(line) != 0 {
-		t.Errorf("the reset starts at %d; want the first line after %d, the first byte kept", from, dropped)
+	printed := int64(flood + len("\x1b[?1049h\x1b[2J\x1b[HTOP\x1b[10;5HMIDDLE"))
+	if len(events) != 1 || !events[0].Reset || events[0].Data != "" || events[0].Offset != printed {
+		t.Fatalf("a viewer with no offset got %d events, the first %+v; want one reset at %d with no data", len(events), events[0], printed)
 	}
 
-	if at != int64(printed) || int64(sent.Len()) != at-from {
-		t.Errorf("the events end at %d with %d bytes from %d; want them to end at %d, the bytes printed", at, sent.Len(), from, printed)
+	snapshot, err := base64.StdEncoding.DecodeString(events[0].Snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	decoder, err := libghostty.NewSnapshotDecoderBytes(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer decoder.Close()
+
+	screen, err := decoder.Decode()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer screen.Close()
+
+	formatter, err := libghostty.NewFormatter(screen, libghostty.WithFormatterFormat(libghostty.FormatterFormatPlain), libghostty.WithFormatterTrim(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	shown, err := formatter.FormatString()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := "TOP\n\n\n\n\n\n\n\n\n    MIDDLE"; shown != want {
+		t.Errorf("the snapshot shows %q, want %q", shown, want)
 	}
 }
 
@@ -609,6 +665,386 @@ func TestAServerStartedAgainListsWhatTheLastOneRan(t *testing.T) {
 
 	if again := call[terminals.Listed](t, serve(t, recorded), "terminals.list", params{}); len(again.Terminals) != 1 || again.Terminals[0].ID.String() != running {
 		t.Errorf("after removing %s, a third server lists %+v, want only %s", exited, again.Terminals, running)
+	}
+}
+
+func TestAnAgentNamingItsSessionCanBeResumed(t *testing.T) {
+	t.Parallel()
+
+	session := uuid.NewV7().String()
+
+	cases := []struct {
+		typed string
+		want  []string
+	}{
+		{"claude --session-id " + session, []string{"claude", "--resume", session}},
+		{"claude -r " + session, []string{"claude", "--resume", session}},
+		{"claude --resume=" + session, []string{"claude", "--resume", session}},
+		{"claude -r 'fix the build'", nil},
+		{"claude", nil},
+		{"codex resume thread-1", []string{"codex", "resume", "thread-1"}},
+		{"codex resume --last", nil},
+		{"opencode -s ses_1", []string{"opencode", "--session", "ses_1"}},
+		{"opencode", nil},
+		{"claude -- --session-id=" + session, nil},
+		{"claude -- -r " + session, nil},
+		{"claude -p --resume " + session + " hello", nil},
+		{"codex resume --model example " + session, []string{"codex", "resume", session}},
+		{"codex resume -i a.png b.png thread-2", nil},
+		{"codex exec resume " + session, nil},
+		{"opencode run --session ses_1 hello", nil},
+	}
+
+	r := start(t)
+	list := watch(t, r)
+
+	for _, c := range cases {
+		term := newID()
+		call[written](t, r, "terminals.start", params{"id": term, "folder": t.TempDir(), "columns": 80, "rows": 24})
+		call[api.None](t, r, "terminals.write", params{"id": term, "data": c.typed + "\r"})
+
+		got := list.seen(t, "the agent running", term, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool {
+			return listed.Busy && (c.want == nil || slices.Equal(listed.Resume, c.want))
+		})
+
+		if !slices.Equal(got.Resume, c.want) {
+			t.Errorf("after %q the terminal resumes with %q, want %q", c.typed, got.Resume, c.want)
+		}
+	}
+}
+
+func TestALostAgentResumesInANewShell(t *testing.T) {
+	t.Parallel()
+
+	session := uuid.NewV7().String()
+	folder, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err = os.WriteFile(filepath.Join(folder, ".eat-input"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	recorded := records(t)
+	first := serve(t, recorded)
+	agent, plain := newID(), newID()
+
+	call[written](t, first, "terminals.start", params{"id": agent, "folder": t.TempDir(), "chat": chat.String(), "columns": 80, "rows": 24})
+	call[api.None](t, first, "terminals.write", params{"id": agent, "data": "cd '" + folder + "' && claude --session-id " + session + "\r"})
+	call[written](t, first, "terminals.start", params{"id": plain, "folder": t.TempDir(), "columns": 80, "rows": 24})
+	call[api.None](t, first, "terminals.write", params{"id": plain, "data": "claude\r"})
+
+	list := watch(t, first)
+	before := list.seen(t, "the agent's session", agent, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Resume != nil })
+	held := call[terminals.Output](t, first, "terminals.read", params{"id": agent, "after": 0, "epoch": before.Epoch})
+	list.seen(t, "the plain agent running", plain, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Busy })
+
+	second := serve(t, recorded)
+	listed := map[string]terminals.Terminal{}
+
+	for _, term := range call[terminals.Listed](t, second, "terminals.list", params{}).Terminals {
+		listed[term.ID.String()] = term
+	}
+
+	if got := listed[agent]; got.Exit != nil || got.Command != "" || got.Chat == nil || *got.Chat != chat || !slices.Equal(got.Resume, []string{"claude", "--resume", session}) {
+		t.Errorf("the agent's terminal after the restart is %+v; want it running a shell again in its chat, resuming %s", got, session)
+	}
+
+	if refusal := refused(t, second, "terminals.read", params{"id": agent, "after": 0}); refusal.Code != api.CodeBadRequest {
+		t.Errorf("an offset without its epoch was answered %s %q, want bad_request", refusal.Code, refusal.Message)
+	}
+
+	if got := listed[plain]; got.Exit == nil || got.Exit.Code != nil {
+		t.Errorf("the terminal whose agent named no session is %+v after the restart; want it lost", got.Exit)
+	}
+
+	resumed := attach(t, t.Context(), second, params{"id": agent, "after": 0, "epoch": listed[agent].Epoch})
+	resumed.at = 0
+	resumed.until(t, "agent in "+folder+": claude --resume "+session)
+
+	// Offset 1 is a place in the output of both processes, so only the epoch
+	// tells them apart.
+	if stale := call[terminals.Output](t, second, "terminals.read", params{"id": agent, "after": 1, "epoch": held.Epoch}); held.Offset < 2 || !stale.Reset || stale.Snapshot == "" || stale.Epoch == held.Epoch {
+		t.Errorf("an offset from the agent's earlier process read %+v after the relaunch, want a reset with the new process's screen", stale)
+	}
+}
+
+// recovered lists, by ID, what a server started again on the same records
+// finds.
+func recovered(t *testing.T, recorded *store.Store) map[string]terminals.Terminal {
+	t.Helper()
+
+	found := map[string]terminals.Terminal{}
+
+	for _, term := range call[terminals.Listed](t, serve(t, recorded), "terminals.list", params{}).Terminals {
+		found[term.ID.String()] = term
+	}
+
+	return found
+}
+
+func TestATerminalReadsExitedOnlyOnceItsExitIsRecorded(t *testing.T) {
+	t.Parallel()
+
+	recorded := records(t)
+	r := serve(t, recorded)
+	term := newID()
+
+	call[written](t, r, "terminals.start", params{"id": term, "folder": t.TempDir(), "command": "read line; exit 0", "columns": 80, "rows": 24})
+
+	held, release := make(chan struct{}), make(chan struct{})
+	writing := make(chan error, 1)
+
+	go func() {
+		writing <- recorded.Write(t.Context(), func(*store.Tx) error {
+			close(held)
+			<-release
+
+			return nil
+		})
+	}()
+
+	<-held
+	call[api.None](t, r, "terminals.write", params{"id": term, "data": "\r"})
+	time.Sleep(300 * time.Millisecond)
+
+	removing, stop := context.WithTimeout(t.Context(), 2*time.Second)
+	err := r.owner.Call(removing, "terminals.remove", params{"id": term}, nil)
+	stop()
+
+	if refusal, ok := errors.AsType[*api.Error](err); !ok || refusal.Code != api.CodeConflict {
+		t.Errorf("while its exit can't be recorded, removing the terminal answered %v, want a conflict at once: it isn't exited until its exit is recorded", err)
+	}
+
+	close(release)
+
+	if err := <-writing; err != nil {
+		t.Fatal(err)
+	}
+
+	watch(t, r).seen(t, "the exit", term, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Exit != nil })
+	call[written](t, r, "terminals.remove", params{"id": term})
+
+	if again := recovered(t, recorded); len(again) != 0 {
+		t.Errorf("after the terminal was removed, a server started again lists %+v", again)
+	}
+}
+
+func TestAStoppedAgentLeavesNothingToResume(t *testing.T) {
+	t.Parallel()
+
+	recorded := records(t)
+	r := serve(t, recorded)
+	term := newID()
+
+	call[written](t, r, "terminals.start", params{"id": term, "folder": t.TempDir(), "columns": 80, "rows": 24})
+	call[api.None](t, r, "terminals.write", params{"id": term, "data": "claude --session-id " + uuid.NewV7().String() + "\r"})
+	watch(t, r).seen(t, "the agent's session", term, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Resume != nil })
+	call[written](t, r, "terminals.stop", params{"id": term})
+
+	if got := recovered(t, recorded)[term]; got.Exit == nil || got.Exit.Code == nil || got.Resume != nil {
+		t.Errorf("a stopped terminal is listed after a restart with exit %+v and resume %q, want an exit code and nothing to resume", got.Exit, got.Resume)
+	}
+}
+
+func TestASizeOfNothingChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	recorded := records(t)
+	r := serve(t, recorded)
+	term := newID()
+
+	call[written](t, r, "terminals.start", params{"id": term, "folder": t.TempDir(), "columns": 80, "rows": 24})
+
+	for _, size := range []params{{"columns": 0, "rows": 24}, {"columns": 80, "rows": 0}} {
+		size["id"] = term
+
+		if refusal := refused(t, r, "terminals.resize", size); refusal.Code != api.CodeBadRequest {
+			t.Errorf("resizing to %v answered %s %q, want bad_request", size, refusal.Code, refusal.Message)
+		}
+	}
+
+	if refusal := refused(t, r, "terminals.start", params{"id": newID(), "folder": t.TempDir(), "columns": 0, "rows": 24}); refusal.Code != api.CodeBadRequest {
+		t.Errorf("starting at 0 columns answered %s %q, want bad_request", refusal.Code, refusal.Message)
+	}
+
+	if listed := call[terminals.Listed](t, r, "terminals.list", params{}).Terminals; len(listed) != 1 || listed[0].Columns != 80 || listed[0].Rows != 24 {
+		t.Errorf("after refused sizes the list holds %+v, want one terminal of 80 by 24", listed)
+	}
+
+	call[written](t, r, "terminals.stop", params{"id": term})
+
+	if got := recovered(t, recorded)[term]; got.Columns != 80 || got.Rows != 24 {
+		t.Errorf("after refused sizes the record is %d by %d, want 80 by 24", got.Columns, got.Rows)
+	}
+}
+
+func TestAnAgentIsFollowedWhetherItPrintsOrNot(t *testing.T) {
+	t.Parallel()
+
+	recorded := records(t)
+	r := serve(t, recorded)
+	chatty, quiet := newID(), newID()
+	session := uuid.NewV7().String()
+
+	call[written](t, r, "terminals.start", params{"id": chatty, "folder": t.TempDir(), "columns": 80, "rows": 24})
+	call[written](t, r, "terminals.start", params{"id": quiet, "folder": t.TempDir(), "columns": 80, "rows": 24})
+
+	following, followingQuiet := watch(t, r), watch(t, r)
+
+	call[api.None](t, r, "terminals.write", params{"id": chatty, "data": "claude --session-id " + session + " --chatty\r"})
+	call[api.None](t, r, "terminals.write", params{"id": quiet, "data": "claude --session-id " + session + " --become-sleep\r"})
+
+	followingQuiet.seen(t, "the agent's session", quiet, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Resume != nil })
+	followingQuiet.seen(t, "the session gone once the agent became sleep", quiet, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Resume == nil })
+	following.seen(t, "the printing agent's session", chatty, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool {
+		return slices.Equal(listed.Resume, []string{"claude", "--resume", session})
+	})
+
+	if got := recovered(t, recorded)[quiet]; got.Exit == nil || got.Exit.Code != nil || got.Resume != nil {
+		t.Errorf("the terminal whose agent left before the restart is %+v resuming %q, want it lost with nothing to resume", got.Exit, got.Resume)
+	}
+}
+
+// screenOf decodes a snapshot, applies data after it, and reads the screen
+// as text.
+func screenOf(t *testing.T, snapshot, data string) string {
+	t.Helper()
+
+	raw, err := base64.StdEncoding.DecodeString(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	decoder, err := libghostty.NewSnapshotDecoderBytes(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer decoder.Close()
+
+	screen, err := decoder.Decode()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer screen.Close()
+
+	screen.VTWrite([]byte(data))
+
+	formatter, err := libghostty.NewFormatter(screen, libghostty.WithFormatterFormat(libghostty.FormatterFormatPlain), libghostty.WithFormatterTrim(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	shown, err := formatter.FormatString()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return shown
+}
+
+// printedUpTo reads a terminal's output from its first byte until it has
+// printed at least end bytes, and returns the epoch.
+func printedUpTo(t *testing.T, r *rig, term string, end int64) int64 {
+	t.Helper()
+
+	var epoch int64
+
+	deadline := time.Now().Add(within)
+
+	for at := int64(0); at < end; {
+		if time.Now().After(deadline) {
+			t.Fatalf("the terminal printed %d bytes within %v, want %d", at, within, end)
+		}
+
+		if epoch == 0 {
+			epoch = call[terminals.Output](t, r, "terminals.read", params{"id": term}).Epoch
+
+			continue
+		}
+
+		read := call[terminals.Output](t, r, "terminals.read", params{"id": term, "after": at, "epoch": epoch})
+		if read.Offset == at {
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		at = read.Offset
+	}
+
+	return epoch
+}
+
+func TestAResetNeverSplitsACharacter(t *testing.T) {
+	t.Parallel()
+
+	r := start(t)
+	term := newID()
+
+	call[written](t, r, "terminals.start", params{"id": term, "folder": t.TempDir(), "command": `stty -echo; printf 'A\342'; read line; printf '\202\254'; read line`, "columns": 80, "rows": 24})
+	epoch := printedUpTo(t, r, term, 1)
+
+	reset := call[terminals.Output](t, r, "terminals.read", params{"id": term})
+	if !reset.Reset || reset.Offset != 1 {
+		t.Fatalf("with half a character printed, a reset is at %d, reset %v; want it at 1, before the character", reset.Offset, reset.Reset)
+	}
+
+	call[api.None](t, r, "terminals.write", params{"id": term, "data": "\r"})
+
+	var rest terminals.Output
+
+	for deadline := time.Now().Add(within); !strings.Contains(rest.Data, "€"); {
+		if time.Now().After(deadline) {
+			t.Fatalf("the rest of the character never came after the reset; the last read was %+v", rest)
+		}
+
+		rest = call[terminals.Output](t, r, "terminals.read", params{"id": term, "after": reset.Offset, "epoch": epoch})
+	}
+
+	fresh := call[terminals.Output](t, r, "terminals.read", params{"id": term})
+
+	if got, want := screenOf(t, reset.Snapshot, rest.Data), screenOf(t, fresh.Snapshot, ""); got != want || !strings.HasPrefix(got, "A€") {
+		t.Errorf("the reset's snapshot with what followed shows %q, and a fresh snapshot %q; want both to start A€", got, want)
+	}
+}
+
+func TestALongUnfinishedSequenceStillGivesAScreen(t *testing.T) {
+	t.Parallel()
+
+	r := start(t)
+	clipboard, flood := newID(), newID()
+
+	call[written](t, r, "terminals.start", params{"id": clipboard, "folder": t.TempDir(), "command": `printf 'top\033]52;c;'; head -c 90000 /dev/zero | tr '\0' A; read line; printf '\007'; read line`, "columns": 80, "rows": 24})
+	printedUpTo(t, r, clipboard, 90000)
+
+	if read := call[terminals.Output](t, r, "terminals.read", params{"id": clipboard}); !read.Reset || read.Snapshot == "" || !strings.HasPrefix(screenOf(t, read.Snapshot, ""), "top") {
+		t.Errorf("in a 90 KB clipboard sequence, a read without an offset gave reset %v and a snapshot of %d bytes; want the screen", read.Reset, len(read.Snapshot))
+	}
+
+	call[written](t, r, "terminals.start", params{"id": flood, "folder": t.TempDir(), "command": `printf 'top\033]52;c;'; head -c 2200000 /dev/zero | tr '\0' A; read line; printf '\007'; read line`, "columns": 80, "rows": 24})
+	printedUpTo(t, r, flood, 2200000)
+
+	if refusal := refused(t, r, "terminals.read", params{"id": flood}); refusal.Code != api.CodeConflict {
+		t.Errorf("in a sequence longer than a snapshot carries, a read without an offset answered %s %q, want a conflict to read again", refusal.Code, refusal.Message)
+	}
+
+	call[api.None](t, r, "terminals.write", params{"id": flood, "data": "\r"})
+
+	for deadline := time.Now().Add(within); ; {
+		var read terminals.Output
+
+		err := r.owner.Call(t.Context(), "terminals.read", params{"id": flood}, &read)
+		if err == nil && read.Reset && read.Snapshot != "" {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("once the sequence ended, a read without an offset still answered %+v, %v", read.Reset, err)
+		}
+
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
