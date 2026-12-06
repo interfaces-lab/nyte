@@ -6,7 +6,7 @@ import type { SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { space, sizes, typeScale } from "../ui/theme.ts";
 
-/** The glass capsule: its padding around the + slot, the field and the trailing slot. */
+/** The glass capsule: its padding around the field and the controls line under it. */
 export const CAPSULE = {
   padding: 2,
   gap: space.tight,
@@ -18,6 +18,8 @@ export const ADD = { circle: 36, glyph: 18, turn: 45 } as const;
 
 export const FIELD = {
   textBlock: (sizes.target - typeScale.body.lineHeight) / 2,
+  /** The field's text starts where the + circle's edge does, on the line below it. */
+  inline: space.slot - CAPSULE.padding,
   trailingDisc: 32,
   arrow: 16,
   stopMark: 12,

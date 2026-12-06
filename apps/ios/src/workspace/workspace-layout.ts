@@ -1,4 +1,4 @@
-const INBOX_ROUTE = "index";
+const INBOX_ROUTE = "(inbox)";
 
 const CHAT_ROUTE = "chat/[id]";
 

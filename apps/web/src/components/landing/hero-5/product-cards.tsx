@@ -37,7 +37,7 @@ const CARDS: readonly Card[] = [
     title: "Your app",
     glyph: "server",
     body: "Put your own client on the core, over JSON and SSE.",
-    action: { label: "build on it", href: "/docs/build/composition" },
+    action: { label: "build on it", href: "/docs/cli" },
   },
   { title: "Mobile", glyph: "mobile", body: "A companion for a Mac host." },
 ];

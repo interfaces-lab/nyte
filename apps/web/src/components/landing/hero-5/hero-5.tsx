@@ -28,7 +28,7 @@ export function Hero5() {
           <p className="mt-6 max-w-[27rem] animate-plate-rise text-intro/8 text-pretty text-white/72 animation-delay-90 motion-reduce:animate-none">
             Nyte is a{" "}
             <FactWord
-              href="/docs/sdk"
+              href="/docs/cli"
               above="TypeScript SDK"
               below="For building AI apps"
               tint="[--tint:#ffd6e8]"
@@ -37,7 +37,7 @@ export function Hero5() {
             </FactWord>{" "}
             for building AI-driven{" "}
             <FactWord
-              href="/docs/build/composition"
+              href="/docs/cli"
               above="Web and terminal UIs"
               below="Build with your framework"
               tint="[--tint:#e3dcff]"
@@ -46,7 +46,7 @@ export function Hero5() {
             </FactWord>{" "}
             with{" "}
             <FactWord
-              href="/docs/host/deploy"
+              href="/docs/remote-access"
               above="Multi-deployment"
               below="From laptops to edge, to cloud"
               tint="[--tint:#c8f3ff]"
@@ -55,7 +55,7 @@ export function Hero5() {
             </FactWord>{" "}
             and{" "}
             <FactWord
-              href="/docs/sdk/guides/models-and-sign-in"
+              href="/docs/cli"
               above="Claude Opus"
               below="Qwen3"
               tint="[--tint:#ffd6e8]"

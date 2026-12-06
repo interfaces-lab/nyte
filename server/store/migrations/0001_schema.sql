@@ -103,14 +103,16 @@ CREATE INDEX runs_chat_sequence ON runs (chat, sequence);
 
 -- A message waiting to be delivered. It keeps its id when it lands as an
 -- entry. source is the chat that sent it when it is a report from one an
--- agent started, and absent when the owner sent it.
+-- agent started, and absent when the owner sent it. files is JSON: the files
+-- sent with it, which land as its file parts, or null when it has none.
 CREATE TABLE inbox (
 	position INTEGER PRIMARY KEY,
 	id TEXT NOT NULL UNIQUE,
 	chat TEXT NOT NULL REFERENCES chats (id),
 	delivery TEXT NOT NULL CHECK (delivery IN ('steer', 'queue')),
 	text TEXT NOT NULL,
-	source TEXT REFERENCES chats (id)
+	source TEXT REFERENCES chats (id),
+	files TEXT NOT NULL
 ) STRICT;
 
 -- A question a run is waiting on the owner to answer. The row is there
@@ -128,3 +130,22 @@ CREATE TABLE questions (
 CREATE INDEX questions_chat ON questions (chat, position);
 
 CREATE INDEX inbox_chat ON inbox (chat, position);
+
+-- A terminal the server started, kept until it is removed. chat is the chat
+-- it was started in, absent for one started outside any. columns and rows are
+-- its latest size. status is exited once the server saw its process end,
+-- with the exit code in code, -1 when a signal ended it; lost says the
+-- server went down while the process ran, so nothing saw it end.
+CREATE TABLE terminals (
+	id TEXT PRIMARY KEY,
+	chat TEXT REFERENCES chats (id),
+	folder TEXT NOT NULL,
+	command TEXT NOT NULL,
+	columns INTEGER NOT NULL,
+	rows INTEGER NOT NULL,
+	pid INTEGER NOT NULL,
+	started_at INTEGER NOT NULL,
+	status TEXT NOT NULL CHECK (status IN ('running', 'exited', 'lost')),
+	code INTEGER,
+	CHECK ((status = 'exited') = (code IS NOT NULL))
+) STRICT;

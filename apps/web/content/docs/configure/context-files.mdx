@@ -37,48 +37,35 @@ worktree has its own copy of it.
 
 ## When changes apply [#updates]
 
-Nyte reads the files again before each model request. Save an edit, and the agent's next request
-carries it, even mid-task.
+The server reads the files when a run starts, that is, when you send a message. An edit applies
+from the next message; a run already going keeps what it started with.
 
-Context files load in every folder, [trusted](/docs/configure/trust) or not.
-
-## Start a chat without them [#turn-off]
-
-A chat can skip context files entirely: the one in `~/.nyte`, the ones above the folder, and the
-folder's own. The choice is made when the chat starts and kept for good.
-
-From the terminal, `--no-context-files` starts new chats without them:
-
-```sh
-nyte --no-context-files
-```
-
-From the SDK, pass `contextFiles: false` to `sessions.start`:
-
-```ts
-const { session } = await host.sessions.start({
-  content: "Explain this folder without house rules",
-  contextFiles: false,
-});
-```
+Context files load in every folder, [trusted](#trust) or not.
 
 ## Replace or extend the system prompt [#system-prompt]
 
 Two more files change the system prompt itself. Nyte reads each from `~/.nyte` and from the
 folder's `.nyte`, and the folder's copy wins. The folder's copies load only once you
-[trust the folder](/docs/configure/trust).
+[trust the folder](#trust).
 
 | File               | What it does                                  |
 | ------------------ | --------------------------------------------- |
 | `SYSTEM.md`        | Replaces Nyte's system prompt                 |
 | `APPEND_SYSTEM.md` | Adds its text to the end of the system prompt |
 
-`SYSTEM.md` replaces all of it: Nyte's built-in instructions, the context files, the lists of
-[skills](/docs/configure/skills) and [MCP servers](/docs/configure/mcp-servers#exposure), and a
-`layer` prompt the chat started with. The agent keeps its tools, but loses the text that tells it
-about skills and MCP servers. Reach for `APPEND_SYSTEM.md` first.
+`SYSTEM.md` replaces all of it: Nyte's built-in instructions, the context files and the list of
+[skills](/docs/configure/skills). The agent keeps its tools, but loses the text that tells it about
+skills. Reach for `APPEND_SYSTEM.md` first.
 
-`contextFiles: false` doesn't turn these two off.
+## Trust a folder [#trust]
 
-A chat or agent started with a `prompt` of kind `"replace"` overrides both files. See the `prompt`
-input in [Send messages](/docs/sdk/guides/send-messages).
+A folder's own skills and its `.nyte/SYSTEM.md` and `.nyte/APPEND_SYSTEM.md` load only once you
+trust it. A folder nobody has decided on is untrusted. Context files load either way, and trust
+doesn't limit what the agent may run or edit.
+
+```sh
+nyte api call workspace.trust '{"folder":"/Users/you/code/app","trusted":true}'
+```
+
+A decision covers the folders below it that have none of their own. Your home folder can't be
+trusted: its files are yours already. Runs started after the call see the decision.

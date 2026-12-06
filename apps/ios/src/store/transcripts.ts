@@ -1,6 +1,13 @@
-import type { HeadName, QueuedMessage, SessionId } from "@nyte-ai/sdk";
+import type {
+  Delivery,
+  HeadName,
+  QueuedMessage,
+  ReceiptId,
+  SessionId,
+  UserContent,
+} from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
-import { SessionViewSchema } from "@nyte-ai/schema";
+import { asId, SessionViewSchema } from "@nyte-ai/schema";
 import { decodeSaved, encodeSaved, parsed, savedRecord } from "./saved.ts";
 import type { KeyValue, Saved } from "./saved.ts";
 
@@ -129,6 +136,67 @@ export function queueInTranscript(
     value: { ...saved.value, queue: [...saved.value.queue, message] },
   });
 }
+
+/** A message this iPhone sent that the host doesn't hold yet, as a saved chat shows it: unsent. */
+export function unsentMessage({
+  id,
+  content,
+  at,
+  delivery,
+}: {
+  id: ReceiptId | string;
+  content: UserContent;
+  at: number;
+  delivery: Delivery | undefined;
+}): QueuedMessage {
+  return {
+    id: asId<"message">(id),
+    turn: asId<"turn">(`pending:${id}`),
+    at,
+    kind: "user",
+    content,
+    source: { kind: "user" },
+    delivery: delivery ?? "steer",
+    status: { kind: "unsent", attempts: 0, retrying: null },
+    siblings: { index: 0, count: 1, ids: [] },
+  };
+}
+
+/**
+ * The saved copy of a chat the host hasn't started yet: no history, idle, and its first message
+ * unsent. The chat screen draws it at once, the way it draws any saved chat, until the host's own
+ * view replaces it.
+ */
+export function startingTranscript(first: QueuedMessage): HeadView {
+  return {
+    revision: null,
+    activation: { kind: "active" },
+    messages: [],
+    queue: [first],
+    leadingPrompt: null,
+    parts: [],
+    turns: [],
+    usage: NO_USAGE,
+    execution: { kind: "idle", lastRun: null },
+    reportsHeld: false,
+    background: [],
+    configuration: { selected: null, effective: null },
+    context: { tokens: 0, window: 0, lastRequest: null },
+    changes: [],
+    catalog: { commands: [], settings: [], skills: [], agents: [], tools: [] },
+    seenThrough: null,
+  };
+}
+
+const NO_USAGE: HeadView["usage"] = {
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  reasoning: null,
+  total: 0,
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+};
 
 /** Drops every saved head of a chat the host deleted. */
 export function dropTranscripts(storage: KeyValue, session: SessionId): void {

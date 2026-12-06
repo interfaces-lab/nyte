@@ -114,7 +114,10 @@ func (e *env) run(opts *runOptions) error {
 		return err
 	}
 
-	server, err := app.New(ctx, app.Options{Version: e.version, Build: build, Database: p.database, Workspace: p.workspace, Tailscale: p.tailscale, Log: log, Stop: stop})
+	// Without a home, the owner's own skills and context files are left out.
+	home, _ := os.UserHomeDir()
+
+	server, err := app.New(ctx, app.Options{Version: e.version, Build: build, Database: p.database, Workspace: p.workspace, Tailscale: p.tailscale, Attachments: filepath.Join(p.server, "attachments"), Home: home, Log: log, Stop: stop})
 	if err != nil {
 		return err
 	}

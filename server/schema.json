@@ -147,6 +147,37 @@
       "additionalProperties": false,
       "callers": ["engine"]
     },
+    "catalog.read": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" } },
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/resources.Catalog" }
+      },
+      "description": "Read what a folder brings to a chat once: the first event catalog.watch would send for the same params, as a plain result. folder is the chat's absolute path; without one, only the home's are found.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "catalog.watch": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" } },
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/resources.Catalog" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow what a folder brings to a chat: its context files, its skills, and the commands to offer after /. The call stays open and sends the whole catalog again whenever it has changed; replace what you hold. A file's change shows within a second. A context file is the first of AGENTS.override.md, AGENTS.md, AGENTS.MD, CLAUDE.md and CLAUDE.MD found in the .nyte folder of the owner's home (scope user), in each folder above the chat's from the root down (ancestor), and in the chat's folder (project); a file found twice, through a link or as a worktree's main checkout, counts once. Every run in the folder is given them, in that order. A skill is a folder holding a SKILL.md, in .nyte/skills, .agents/skills or .gemini/skills of the chat's folder (project) or the home (user); its name and description come from the file's front matter, the name falling back to the folder's. A project skill hides a home skill of the same name. Every skill is also a command that commands.run runs. trusted says whether the owner trusts the folder: until workspace.trust does, the folder's own skills and its .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md are left out, and the home's prompt files count instead; its context files count either way. Cancel the request to stop. folder is the chat's absolute path; without one, only the home's are found.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
     "chats.create": {
       "type": "object",
       "properties": {
@@ -182,9 +213,10 @@
             "chat": { "$ref": "#/$defs/id.Chat" },
             "id": { "$ref": "#/$defs/id.Entry" },
             "entry": { "$ref": "#/$defs/id.Entry" },
-            "text": { "type": "string" }
+            "text": { "type": "string" },
+            "files": { "type": "array", "items": { "$ref": "#/$defs/chats.Attachment" } }
           },
-          "required": ["chat", "id", "entry", "text"],
+          "required": ["chat", "id", "entry"],
           "additionalProperties": false
         },
         "result": {
@@ -193,7 +225,7 @@
           "required": ["cursor"]
         }
       },
-      "description": "Replace one of your messages: the new message becomes a sibling of the old one, the chat continues from it and a run starts. A run that is live is stopped first, as runs.stop would. The old branch stays. Editing a chat's first message starts another root, an entry with no parent. Messages waiting in the inbox stay, and are delivered after the new run. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "description": "Replace one of your messages: the new message becomes a sibling of the old one, the chat continues from it and a run starts. A run that is live is stopped first, as runs.stop would. The old branch stays. Editing a chat's first message starts another root, an entry with no parent. Messages waiting in the inbox stay, and are delivered after the new run. files are as chats.send takes them. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -260,9 +292,10 @@
             "chat": { "$ref": "#/$defs/id.Chat" },
             "id": { "$ref": "#/$defs/id.Entry" },
             "text": { "type": "string" },
+            "files": { "type": "array", "items": { "$ref": "#/$defs/chats.Attachment" } },
             "delivery": { "$ref": "#/$defs/store.Delivery" }
           },
-          "required": ["chat", "id", "text"],
+          "required": ["chat", "id"],
           "additionalProperties": false
         },
         "result": {
@@ -271,7 +304,7 @@
           "required": ["cursor"]
         }
       },
-      "description": "Send a message. On an idle chat it lands at once and starts a run. While a run is live it waits in the inbox: a steer (the default) joins the run at its next step, and a queued message waits for the run to end. A message keeps its ID when it lands as an entry. Sending to a chat whose inbox is held lifts the hold. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "description": "Send a message. On an idle chat it lands at once and starts a run. While a run is live it waits in the inbox: a steer (the default) joins the run at its next step, and a queued message waits for the run to end. A message keeps its ID when it lands as an entry. Sending to a chat whose inbox is held lifts the hold. files are files on the server's host to send with the text, or without it: each path absolute, or relative to the chat's folder. A client on another host uploads a file with PUT /api/attachments first and sends the path it answers. Each must be a regular file the server can read when the message is sent, or the message is refused, naming the path. The message lands as its text part followed by a file part for each file, which carries its absolute path, its name, its media type and its size; a message waiting in the inbox carries its files the same way. GET /api/attachments serves the bytes of a file part. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -334,6 +367,30 @@
       },
       "description": "Follow the list of chats. The call stays open and sends an event whenever any chat has changed: was created or renamed, got a message, or its run or inbox changed. An event carries each changed chat as it is now, newest first; replace the ones you hold. Without after, or when after is from another history, the first event carries every chat and says snapshot. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop.",
       "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "commands.run": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "name": { "type": "string" },
+            "text": { "type": "string" }
+          },
+          "required": ["name"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "text": { "type": "string" } },
+          "required": ["text"]
+        }
+      },
+      "description": "Run a command of the folder's catalog with the text typed after it, and answer with the message it makes; send that with chats.send. A skill's message asks the model to read the skill's file and follow it, with the text after. A name the catalog doesn't have is not found. folder is the chat's absolute path; without one, only the home's are found.",
+      "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
     },
@@ -1286,6 +1343,51 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
+    "ports.forward": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "port": { "type": "integer", "description": "the port to connect to, from 1 to 65535" },
+            "host": {
+              "type": "string",
+              "description": "the host the server connects to; localhost, the server's own machine, when left out"
+            }
+          },
+          "required": ["port"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/ports.Forward" }
+      },
+      "description": "Open a stream to a TCP port on the server's machine, or on host when the owner names one, for one connection. The answer is a ticket to redeem once on /api/data before it expires: open a WebSocket there with the subprotocol nyte.data.bytes.v1 and send a binary message of the byte 0x01 and the ticket's 16 bytes, decoded from URL-safe base64. The server connects to the port and answers 0x81, or refuses with 0x82 and a reason (1 ticket, 5 malformed, 7 subprotocol). Each later message is a frame: 0x04 and up to 64 KiB of data; 0x03 and a little-endian 64-bit count of the data bytes read so far; or 0x05 alone for no more data, a TCP half-close. Send at most 2 MiB of data the other side hasn't counted as read, and count what you read every 512 KiB or so. Once both sides have sent 0x05 and read everything, close with 1000. Any other close resets the connection; 4012 says why, as when the server couldn't connect to the port.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "ports.list": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": { "$ref": "#/$defs/ports.Listening" }
+      },
+      "description": "List the TCP ports the owner's processes on the server's machine listen on: the first event ports.watch would send, as a plain result. Each port has the address it is bound to, the pid of a process that holds it and that process's command line; a socket two processes hold is listed for each. complete is false when some of the owner's processes couldn't be read: a port missing from such a list may still be open, so keep what you held for it.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "ports.watch": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "events": { "$ref": "#/$defs/ports.Listening" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow the TCP ports the owner's processes on the server's machine listen on. The first event is the list as it is, and each later one replaces it whole, sent when it changes. The server looks every quarter second at first, and less often while nothing changes, up to every 4 seconds. Each port has the address it is bound to, the pid of a process that holds it and that process's command line; a socket two processes hold is listed for each. complete is false when some of the owner's processes couldn't be read: a port missing from such a list may still be open, so keep what you held for it. Cancel the request to stop.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
     "questions.answer": {
       "type": "object",
       "properties": {
@@ -1357,6 +1459,26 @@
       "additionalProperties": false,
       "callers": ["engine"]
     },
+    "runs.attachment": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "run": { "$ref": "#/$defs/id.Run" }, "path": { "type": "string" } },
+          "required": ["run", "path"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "base64": { "type": "string" }, "mime": { "type": "string" } },
+          "required": ["base64", "mime"]
+        }
+      },
+      "description": "Read a file sent to the run's chat, to give it to a model: its bytes as base64 and its media type as they are now. path is a file part's path, of any entry of the chat or of a message waiting in its inbox; any other path is refused. Only the connection holding the run's claim can read. A file larger than 20 MB is refused.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
     "runs.claim": {
       "type": "object",
       "properties": {
@@ -1372,13 +1494,14 @@
             "chat": { "$ref": "#/$defs/store.Chat" },
             "history": { "type": "array", "items": { "$ref": "#/$defs/chats.Entry" } },
             "model": { "$ref": "#/$defs/store.Model" },
-            "thinking": { "$ref": "#/$defs/store.Thinking" }
+            "thinking": { "$ref": "#/$defs/store.Thinking" },
+            "instructions": { "$ref": "#/$defs/resources.Instructions" }
           },
           "required": ["run", "chat", "history"]
         },
         "result": { "type": "object", "properties": { "run": { "$ref": "#/$defs/store.Run" } } }
       },
-      "description": "Take the oldest queued run and hold it. Messages steered while it waited land first, so the history is complete. The call sends one event with the run, its chat and its history, and with the model and thinking level to answer with: the chat's own, or the server's default for what the chat leaves out, and absent when neither names one. It then stays open and answers with the run once it has been asked to end, so a Stop reaches the engine at once. Only the connection holding the claim can write to the run. If the call is canceled or its connection closes first, the run fails as interrupted and the chat's next waiting message starts. With wait, the call waits for a run to be queued; without it, it answers with no run when none is waiting.",
+      "description": "Take the oldest queued run and hold it. Messages steered while it waited land first, so the history is complete. The call sends one event with the run, its chat and its history, and with the model and thinking level to answer with: the chat's own, or the server's default for what the chat leaves out, and absent when neither names one. instructions are what the chat's folder and the owner's home add to the system prompt, as catalog.watch says where they are found: sections, each placed by its order among the engine's own and wrapped in a tag of its order and ID such as <0010-project-context>; system, the text of .nyte/SYSTEM.md, which replaces every section; and append, the text of .nyte/APPEND_SYSTEM.md, which goes after them. It then stays open and answers with the run once it has been asked to end, so a Stop reaches the engine at once. Only the connection holding the claim can write to the run. If the call is canceled or its connection closes first, the run fails as interrupted and the chat's next waiting message starts. With wait, the call waits for a run to be queued; without it, it answers with no run when none is waiting.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -1633,10 +1756,14 @@
     "terminals.list": {
       "type": "object",
       "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "params": {
+          "type": "object",
+          "properties": { "chat": { "$ref": "#/$defs/id.Chat" } },
+          "additionalProperties": false
+        },
         "result": { "$ref": "#/$defs/terminals.Listed" }
       },
-      "description": "List the terminals once: the first event terminals.watch would send without after, as a plain result.",
+      "description": "List the terminals once: the first event terminals.watch would send without after, as a plain result. With chat, only that chat's terminals.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -1696,7 +1823,7 @@
           "required": ["cursor"]
         }
       },
-      "description": "Set a terminal's size in columns and rows. The program on it is told, as when a window is resized. The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change.",
+      "description": "Set a terminal's size in columns and rows. The program on it is told, as when a window is resized. A terminal that has exited is a conflict. The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -1710,6 +1837,7 @@
             "id": { "$ref": "#/$defs/id.Terminal" },
             "folder": { "type": "string" },
             "command": { "type": "string" },
+            "chat": { "$ref": "#/$defs/id.Chat" },
             "columns": { "type": "integer", "minimum": 0, "maximum": 65535 },
             "rows": { "type": "integer", "minimum": 0, "maximum": 65535 }
           },
@@ -1722,7 +1850,7 @@
           "required": ["cursor"]
         }
       },
-      "description": "Start a terminal of columns by rows in folder, an absolute path. Without command it runs the user's login shell; a command is run by /bin/sh -c and the terminal exits when it does. The environment is the server's, with TERM set to xterm-256color, COLORTERM to truecolor and TERM_PROGRAM to Nyte. The caller makes the ID, and a start with an ID that is already used changes nothing, so it is safe to send again. The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change.",
+      "description": "Start a terminal of columns by rows in folder, an absolute path. Without command it runs the user's login shell; a command is run by /bin/sh -c and the terminal exits when it does. With chat, the terminal belongs to that chat, and terminals.watch with chat lists it; a chat that doesn't exist is not found. The environment is the server's, with TERM set to xterm-256color, COLORTERM to truecolor and TERM_PROGRAM to Nyte. The caller makes the ID, and a start with an ID that is already used changes nothing, so it is safe to send again. The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -1752,13 +1880,16 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "after": { "$ref": "#/$defs/api.Cursor" } },
+          "properties": {
+            "after": { "$ref": "#/$defs/api.Cursor" },
+            "chat": { "$ref": "#/$defs/id.Chat" }
+          },
           "additionalProperties": false
         },
         "events": { "$ref": "#/$defs/terminals.Listed" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the list of terminals. The call stays open and sends an event whenever a terminal starts, is resized, becomes busy or idle, exits, or is removed. terminals are the terminals that are new or changed since your last event, each whole, and removed the IDs of the ones removed: replace the first by id and drop the second. A terminal has its folder, its command unless it runs the login shell, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. exit is there once the process has ended, with its code, which is -1 when a signal ended it; an exited terminal stays listed, with its output, until it is removed. Without after, or when after isn't the latest cursor, the first event is everything and says snapshot: replace what you hold. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop.",
+      "description": "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is resized, becomes busy or idle, exits, or is removed. terminals are the terminals that are new or changed since your last event, each whole, and removed the IDs of the ones removed: replace the first by id and drop the second. A terminal has its folder, its command unless it runs the login shell, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server went down while the process ran, so nothing saw it end. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Without after, or when after isn't the latest cursor, the first event is everything and says snapshot: replace what you hold. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -1774,7 +1905,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Type into a terminal. data reaches the program as keys typed in the terminal would: a carriage return is Enter, and a control character such as U+0003 is Ctrl+C.",
+      "description": "Type into a terminal. data reaches the program as keys typed in the terminal would: a carriage return is Enter, and a control character such as U+0003 is Ctrl+C. A terminal that has exited is a conflict.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -1815,6 +1946,22 @@
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
+    },
+    "workspace.trust": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" }, "trusted": { "type": "boolean" } },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Say whether the owner trusts a folder's own skills and its .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md. A folder nobody has decided on is untrusted. A decision covers the folders below it that have none of their own, up to the home, which is never trusted: its files are the owner's already. A run claimed after the call reads the folder as decided, and catalog.watch sends the catalog again.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1833,6 +1980,11 @@
     "chats.Answer": {
       "type": "object",
       "properties": { "option": { "type": "string" }, "text": { "type": "string" } }
+    },
+    "chats.Attachment": {
+      "type": "object",
+      "properties": { "path": { "type": "string" } },
+      "required": ["path"]
     },
     "chats.Change": {
       "type": "object",
@@ -1924,11 +2076,14 @@
         "id": { "type": "string" },
         "name": { "type": "string" },
         "input": { "$ref": "#/$defs/api.JSONObject" },
-        "signature": { "type": "string" }
+        "signature": { "type": "string" },
+        "path": { "type": "string" },
+        "mime": { "type": "string" },
+        "size": { "type": "integer" }
       },
       "required": ["type"]
     },
-    "chats.PartType": { "type": "string", "enum": ["text", "thinking", "tool_call"] },
+    "chats.PartType": { "type": "string", "enum": ["text", "thinking", "tool_call", "file"] },
     "chats.Role": { "type": "string", "enum": ["user", "assistant", "tool", "compaction"] },
     "chats.Summary": {
       "type": "object",
@@ -2110,6 +2265,95 @@
       },
       "required": ["id", "label", "used_percent"]
     },
+    "ports.Forward": {
+      "type": "object",
+      "properties": {
+        "ticket": { "type": "string", "description": "redeem it once on /api/data" },
+        "expires": { "type": "string", "description": "when the ticket can no longer be redeemed" }
+      },
+      "required": ["ticket", "expires"]
+    },
+    "ports.Listening": {
+      "type": "object",
+      "properties": {
+        "ports": { "type": "array", "items": { "$ref": "#/$defs/ports.Port" } },
+        "complete": {
+          "type": "boolean",
+          "description": "every one of the owner's processes was read; only then does a port missing from the list mean nothing listens on it"
+        }
+      },
+      "required": ["ports", "complete"]
+    },
+    "ports.Port": {
+      "type": "object",
+      "properties": {
+        "port": { "type": "integer", "description": "the TCP port" },
+        "address": {
+          "type": "string",
+          "description": "the address the socket is bound to: 127.0.0.1 or ::1 for this machine alone, 0.0.0.0 or :: for every address"
+        },
+        "pid": { "type": "integer", "description": "the process holding the socket" },
+        "command": {
+          "type": "string",
+          "description": "the process's command line, left out when it can't be read"
+        }
+      },
+      "required": ["port", "address", "pid"]
+    },
+    "resources.Catalog": {
+      "type": "object",
+      "properties": {
+        "trusted": { "type": "boolean" },
+        "context_files": { "type": "array", "items": { "$ref": "#/$defs/resources.ContextFile" } },
+        "skills": { "type": "array", "items": { "$ref": "#/$defs/resources.Skill" } },
+        "commands": { "type": "array", "items": { "$ref": "#/$defs/resources.Command" } }
+      },
+      "required": ["trusted", "context_files", "skills", "commands"]
+    },
+    "resources.Command": {
+      "type": "object",
+      "properties": { "name": { "type": "string" }, "description": { "type": "string" } },
+      "required": ["name", "description"]
+    },
+    "resources.ContextFile": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "scope": { "$ref": "#/$defs/resources.Scope" },
+        "path": { "type": "string" }
+      },
+      "required": ["id", "name", "scope", "path"]
+    },
+    "resources.Instructions": {
+      "type": "object",
+      "properties": {
+        "sections": { "type": "array", "items": { "$ref": "#/$defs/resources.Section" } },
+        "system": { "type": "string" },
+        "append": { "type": "string" }
+      },
+      "required": ["sections"]
+    },
+    "resources.Scope": { "type": "string", "enum": ["user", "ancestor", "project"] },
+    "resources.Section": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "order": { "type": "integer" },
+        "text": { "type": "string" }
+      },
+      "required": ["id", "order", "text"]
+    },
+    "resources.Skill": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "scope": { "$ref": "#/$defs/resources.Scope" },
+        "path": { "type": "string" }
+      },
+      "required": ["name", "description", "scope", "path"]
+    },
     "store.ChangedFile": {
       "type": "object",
       "properties": {
@@ -2152,13 +2396,24 @@
       }
     },
     "store.Delivery": { "type": "string", "enum": ["steer", "queue"] },
+    "store.File": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string" },
+        "name": { "type": "string" },
+        "mime": { "type": "string" },
+        "size": { "type": "integer" }
+      },
+      "required": ["path", "name", "mime", "size"]
+    },
     "store.Item": {
       "type": "object",
       "properties": {
         "id": { "$ref": "#/$defs/id.Entry" },
         "delivery": { "$ref": "#/$defs/store.Delivery" },
         "text": { "type": "string" },
-        "from": { "$ref": "#/$defs/id.Chat" }
+        "from": { "$ref": "#/$defs/id.Chat" },
+        "files": { "type": "array", "items": { "$ref": "#/$defs/store.File" } }
       },
       "required": ["id", "delivery", "text"]
     },
@@ -2247,11 +2502,7 @@
       },
       "required": ["enabled", "state", "hostname", "https"]
     },
-    "terminals.Exit": {
-      "type": "object",
-      "properties": { "code": { "type": "integer" } },
-      "required": ["code"]
-    },
+    "terminals.Exit": { "type": "object", "properties": { "code": { "type": "integer" } } },
     "terminals.Listed": {
       "type": "object",
       "properties": {
@@ -2277,6 +2528,7 @@
         "id": { "$ref": "#/$defs/id.Terminal" },
         "folder": { "type": "string" },
         "command": { "type": "string" },
+        "chat": { "$ref": "#/$defs/id.Chat" },
         "columns": { "type": "integer", "minimum": 0, "maximum": 65535 },
         "rows": { "type": "integer", "minimum": 0, "maximum": 65535 },
         "pid": { "type": "integer" },
@@ -2489,6 +2741,8 @@
     "accounts.select",
     "blobs.read",
     "blobs.write",
+    "catalog.read",
+    "catalog.watch",
     "chats.create",
     "chats.edit",
     "chats.list",
@@ -2498,6 +2752,7 @@
     "chats.update",
     "chats.watch",
     "chats.watch_list",
+    "commands.run",
     "documents.change",
     "documents.open",
     "documents.read",
@@ -2543,9 +2798,13 @@
     "models.set_default",
     "models.set_listing",
     "models.watch",
+    "ports.forward",
+    "ports.list",
+    "ports.watch",
     "questions.answer",
     "runs.append",
     "runs.ask",
+    "runs.attachment",
     "runs.claim",
     "runs.compact",
     "runs.finish",
@@ -2570,7 +2829,8 @@
     "terminals.watch",
     "terminals.write",
     "tools.call",
-    "tools.list"
+    "tools.list",
+    "workspace.trust"
   ],
   "additionalProperties": false,
   "callers": [

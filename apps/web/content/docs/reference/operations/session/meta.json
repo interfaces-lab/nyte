@@ -1,4 +1,0 @@
-{
-  "title": "session",
-  "pages": ["info", "update", "fork", "remove", "stop", "command", "complete-command"]
-}

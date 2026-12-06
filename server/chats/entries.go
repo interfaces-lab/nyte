@@ -36,10 +36,13 @@ const (
 	PartText     PartType = "text"
 	PartThinking PartType = "thinking"
 	PartToolCall PartType = "tool_call"
+
+	// PartFile is a file sent with one of the owner's messages.
+	PartFile PartType = "file"
 )
 
 func (PartType) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{PartText, PartThinking, PartToolCall}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{PartText, PartThinking, PartToolCall, PartFile}}
 }
 
 type Outcome string
@@ -59,7 +62,9 @@ func (Outcome) JSONSchema() *jsonschema.Schema {
 }
 
 // Part is one piece of a message. Which fields it uses depends on Type: text
-// and thinking use Text, and a tool_call uses ID, Name and Input.
+// and thinking use Text, a tool_call uses ID, Name and Input, and a file uses
+// Path, Name, Mime and Size: its absolute path on the server's host, its leaf
+// name, its media type and its size in bytes when it was sent.
 type Part struct {
 	Type      PartType       `json:"type"`
 	Text      string         `json:"text,omitzero"`
@@ -67,6 +72,9 @@ type Part struct {
 	Name      string         `json:"name,omitzero"`
 	Input     api.JSONObject `json:"input,omitzero"`
 	Signature string         `json:"signature,omitzero"`
+	Path      string         `json:"path,omitzero"`
+	Mime      string         `json:"mime,omitzero"`
+	Size      int64          `json:"size,omitzero"`
 }
 
 // Message is an entry's content. A tool message is the result of one tool
@@ -106,17 +114,19 @@ type sendParams struct {
 
 	Chat     id.Chat        `json:"chat"`
 	ID       id.Entry       `json:"id"`
-	Text     string         `json:"text"`
+	Text     string         `json:"text,omitzero"`
+	Files    []Attachment   `json:"files,omitzero"`
 	Delivery store.Delivery `json:"delivery,omitzero"`
 }
 
 type editParams struct {
 	api.Object
 
-	Chat  id.Chat  `json:"chat"`
-	ID    id.Entry `json:"id"`
-	Entry id.Entry `json:"entry"`
-	Text  string   `json:"text"`
+	Chat  id.Chat      `json:"chat"`
+	ID    id.Entry     `json:"id"`
+	Entry id.Entry     `json:"entry"`
+	Text  string       `json:"text,omitzero"`
+	Files []Attachment `json:"files,omitzero"`
 }
 
 type moveParams struct {
@@ -132,9 +142,36 @@ type entryResult struct {
 	Entry Entry `json:"entry"`
 }
 
+// send checks the files a message names before the write, which mustn't wait
+// on files, and after looking for the message: a resend answers as the first
+// did though a file has gone since.
 func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (written, error) {
-	if p.Text == "" {
-		return written{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.send: text is empty"}
+	if p.Text == "" && len(p.Files) == 0 {
+		return written{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.send: the message is empty; give text, files or both"}
+	}
+
+	chat, err := requireChat(ctx, c.store, p.Chat)
+	if err != nil {
+		return written{}, err
+	}
+
+	paths, err := resolve(chat.Folder, p.Files)
+	if err != nil {
+		return written{}, err
+	}
+
+	again, err := resent(ctx, c.store, p.Chat, p.ID, p.Text, paths)
+	if err != nil {
+		return written{}, err
+	}
+
+	if again {
+		return written{Cursor: c.store.Seq()}, nil
+	}
+
+	files, err := describe(paths)
+	if err != nil {
+		return written{}, err
 	}
 
 	return c.write(ctx, func(tx *store.Tx) error {
@@ -143,30 +180,45 @@ func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (written, e
 			return err
 		}
 
-		again, err := resent(ctx, tx, p.Chat, p.ID, p.Text)
+		again, err := resent(ctx, tx, p.Chat, p.ID, p.Text, paths)
 		if err != nil || again {
 			return err
 		}
 
 		if chat.Title == "" {
-			if err := store.RenameChat(ctx, tx, p.Chat, titleFrom(p.Text)); err != nil {
+			title := p.Text
+			if title == "" {
+				title = files[0].Name
+			}
+
+			if err := store.RenameChat(ctx, tx, p.Chat, titleFrom(title)); err != nil {
 				return err
 			}
 		}
 
-		return enqueue(ctx, tx, chat, store.Item{ID: p.ID, Delivery: cmp.Or(p.Delivery, store.DeliverySteer), Text: p.Text})
+		return enqueue(ctx, tx, chat, store.Item{ID: p.ID, Delivery: cmp.Or(p.Delivery, store.DeliverySteer), Text: p.Text, Files: files})
 	})
 }
 
 func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (written, error) {
-	if p.Text == "" {
-		return written{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.edit: text is empty"}
+	if p.Text == "" && len(p.Files) == 0 {
+		return written{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.edit: the message is empty; give text, files or both"}
+	}
+
+	chat, err := requireChat(ctx, c.store, p.Chat)
+	if err != nil {
+		return written{}, err
+	}
+
+	paths, err := resolve(chat.Folder, p.Files)
+	if err != nil {
+		return written{}, err
 	}
 
 	// An edit that will be refused, or that already applied, must not stop a
 	// run. So it is checked before the run is stopped, and stopping takes as
 	// long as the run's tools take to end, so it can't happen inside a write.
-	again, err := resent(ctx, c.store, p.Chat, p.ID, p.Text)
+	again, err := resent(ctx, c.store, p.Chat, p.ID, p.Text, paths)
 	if err != nil {
 		return written{}, err
 	}
@@ -177,6 +229,11 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (written, e
 
 	if _, targetErr := editable(ctx, c.store, p); targetErr != nil {
 		return written{}, targetErr
+	}
+
+	files, err := describe(paths)
+	if err != nil {
+		return written{}, err
 	}
 
 	live, running, err := store.LiveRun(ctx, c.store, p.Chat)
@@ -200,7 +257,7 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (written, e
 			return err
 		}
 
-		return startRun(ctx, tx, p.Chat, target.Parent, []store.Item{{ID: p.ID, Text: p.Text}})
+		return startRun(ctx, tx, p.Chat, target.Parent, []store.Item{{ID: p.ID, Text: p.Text, Files: files}})
 	})
 }
 
@@ -249,15 +306,18 @@ func (c *Chats) move(ctx context.Context, _ api.Owner, p moveParams) (written, e
 // resent reports whether the chat already has this message under this ID,
 // landed or waiting: the call is then a resend of one that took effect. An
 // ID that names anything else is refused, because answering as if the message
-// had been taken would lose it.
-func resent(ctx context.Context, from store.Reader, chat id.Chat, message id.Entry, text string) (bool, error) {
+// had been taken would lose it. paths are the files the message names, as
+// absolute paths.
+func resent(ctx context.Context, from store.Reader, chat id.Chat, message id.Entry, text string, paths []string) (bool, error) {
+	asked := asSent{text: text, files: strings.Join(paths, "\x00")}
+
 	landed, found, err := store.Lookup[Message](ctx, from, message)
 	if err != nil {
 		return false, err
 	}
 
 	if found {
-		if landed.Chat != chat || landed.Body.Role != RoleUser || len(landed.Body.Parts) != 1 || landed.Body.Parts[0].Text != text {
+		if landed.Chat != chat || landed.Body.Role != RoleUser || sentAs(landed.Body) != asked {
 			return true, idConflict(message)
 		}
 
@@ -269,11 +329,37 @@ func resent(ctx context.Context, from store.Reader, chat id.Chat, message id.Ent
 		return false, err
 	}
 
-	if in != chat || waiting.Text != text {
+	if in != chat || sentAs(userMessage(waiting.Text, waiting.Files)) != asked {
 		return true, idConflict(message)
 	}
 
 	return true, nil
+}
+
+// asSent is what a resend of a message has to match: its text, and the paths
+// of its files in order.
+type asSent struct {
+	text  string
+	files string
+}
+
+func sentAs(message Message) asSent {
+	var sent asSent
+
+	var paths []string
+
+	for _, part := range message.Parts {
+		switch part.Type {
+		case PartText:
+			sent.text += part.Text
+		case PartFile:
+			paths = append(paths, part.Path)
+		}
+	}
+
+	sent.files = strings.Join(paths, "\x00")
+
+	return sent
 }
 
 // idConflict refuses an ID that was already used for something else.
@@ -375,6 +461,8 @@ func partProblem(part Part) string {
 		if part.ID == "" || part.Name == "" || part.Input == nil || part.Text != "" {
 			return "a tool_call part takes id, name and input, and no text"
 		}
+	case PartFile:
+		return "a file part comes only with one of the owner's messages, from the files sent with it"
 	}
 
 	return ""

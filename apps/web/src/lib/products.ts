@@ -24,7 +24,7 @@ export const products: readonly [Product, ...Product[]] = [
   {
     title: "Server",
     description: "JSON and SSE over HTTP.",
-    href: "/docs/build/composition",
+    href: "/docs/cli",
   },
   {
     title: "Mobile",

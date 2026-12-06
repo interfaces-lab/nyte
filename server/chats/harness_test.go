@@ -187,7 +187,7 @@ func serve(t *testing.T, database string, folders chats.Folders) *server {
 		t.Fatal(err)
 	}
 
-	conversations := chats.New(records, folders, "test", nil)
+	conversations := chats.New(records, folders, "test", nil, nil)
 
 	if err = conversations.Recover(t.Context()); err != nil {
 		t.Fatal(err)

@@ -12,13 +12,14 @@ import type { StagedFile } from "../media/staged-files.ts";
 import { commentParts, photoParts } from "../media/staged-photos.ts";
 import type { StagedPhoto } from "../media/staged-photos.ts";
 import { haptic } from "../ui/haptics.ts";
+import { toast } from "../ui/toast.tsx";
 import { parseCommandLine } from "./completions.ts";
 import type { CommandLine } from "./completions.ts";
 import type { ComposerAction } from "./composer-state.ts";
 import type { ComposerTarget, NewTarget, SessionTarget } from "./composer-target.ts";
 import type { FilesUpdate, PhotosUpdate } from "./drafts.ts";
 import { queueStart } from "./start-journal.ts";
-import { useOpenStartedChat } from "./waiting-starts.tsx";
+import { openStartingChat } from "./waiting-starts.tsx";
 
 interface Submitted {
   readonly text: string;
@@ -31,7 +32,8 @@ interface Submitted {
  * Sends the draft: runs a slash command, sends into the chat, or starts a chat from New Agent.
  * Each hands the message to the send journal, which keeps it while the host is away. The draft
  * clears once the journal holds it, keeping anything typed after it meanwhile, and comes back if
- * the host refuses it. This app's copy of a
+ * the host refuses it. A start opens its chat as soon as the journal holds it, without waiting
+ * for the host; a refused start puts its draft back in New Agent. This app's copy of a
  * sent file is deleted once the host has answered, since a refused message needs it again.
  */
 export function useSubmit({
@@ -58,7 +60,6 @@ export function useSubmit({
   updateFiles: (next: FilesUpdate) => void;
 }): () => void {
   const { client, store, newerHost } = useHost();
-  const openStarted = useOpenStartedChat();
   const inFlight = useRef(false);
 
   const clear = (submitted: Submitted) => {
@@ -156,9 +157,8 @@ export function useSubmit({
 
     dispatch({ kind: "settle" });
     clear(submitted);
+    openStartingChat(queued.session, start.opens);
     void queued.ended.then((outcome) => {
-      if (outcome.kind === "started") openStarted(outcome.session);
-
       if (outcome.kind !== "refused") {
         discard(submitted);
 
@@ -166,7 +166,7 @@ export function useSubmit({
       }
 
       giveBack(submitted);
-      dispatch({ kind: "fail", text: outcome.message });
+      toast.error("Couldn't start the agent", outcome.message);
     });
   };
 

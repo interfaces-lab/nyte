@@ -1,15 +1,18 @@
-import { Keyboard } from "react-native";
+import { Dimensions, Keyboard } from "react-native";
 import { router } from "expo-router";
 import type { Href } from "expo-router";
 import type { SavedHost } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { openHost } from "../computers/host-actions.ts";
+import { workspaceLayout } from "../workspace/workspace-layout.ts";
 import type { Projects } from "../composer/projects.ts";
 import type { WorkspaceId } from "./inbox-data.ts";
+import { INBOX_TAB_PATHS } from "./inbox-show.ts";
+import type { InboxShow } from "./inbox-show.ts";
 
 /** Everything the Inbox's toolbar, list, empty states and palette can do. */
 export interface InboxActions {
-  /** Opens New Agent, in `workspace` when given. */
+  /** Opens New Agent, in `workspace` when given: the Home tab, or beside the Inbox on a wide window. */
   readonly startAgent: (workspace?: WorkspaceId) => void;
   readonly openSettings: () => void;
   /** Opens the Connection sheet, which the status line explains. */
@@ -20,9 +23,10 @@ export interface InboxActions {
   readonly addHost: () => void;
   readonly editHost: () => void;
   readonly switchHost: (host: SavedHost) => void;
-  readonly setActiveOnly: (activeOnly: boolean) => void;
+  /** Switches to the tab that lists all chats, the active ones or the archived ones. */
+  readonly show: (show: InboxShow) => void;
   readonly chooseProject: (project: WorkspaceId | undefined) => void;
-  /** Clears both filters. */
+  /** Goes back to every chat in every project. */
   readonly showAll: () => void;
 }
 
@@ -42,13 +46,15 @@ export function useInboxActions({
     router.push(href);
   };
 
-  const setActiveOnly = (activeOnly: boolean) =>
-    router.setParams({ active: activeOnly ? "1" : undefined });
+  const show = (next: InboxShow) => router.navigate(INBOX_TAB_PATHS[next]);
 
   return {
     startAgent: (workspace) => {
       if (workspace !== undefined && folders.kind === "ready") folders.choose(workspace);
-      push("/new");
+      const wide = workspaceLayout(Dimensions.get("window").width).kind === "regular";
+
+      if (wide) push("/new");
+      else router.navigate("/");
     },
     openSettings: () => push("/settings"),
     openConnection: () => push("/connection"),
@@ -58,10 +64,10 @@ export function useInboxActions({
     addHost: () => push("/connect"),
     editHost: () => push(`/hosts/${host.id}`),
     switchHost: openHost,
-    setActiveOnly,
+    show,
     chooseProject,
     showAll: () => {
-      setActiveOnly(false);
+      show("all");
       chooseProject(undefined);
     },
   };

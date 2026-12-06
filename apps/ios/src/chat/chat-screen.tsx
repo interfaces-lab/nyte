@@ -1,8 +1,9 @@
-import { router, useIsFocused } from "expo-router";
+import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { css, html } from "react-strict-dom";
 import type { SessionId } from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
+import { dismissRefusedStart } from "../composer/start-journal.ts";
 import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
@@ -18,6 +19,7 @@ import { MessageScrollerContext, useMessageScroller } from "./message-scroller.t
 import { Transcript } from "./transcript-list.tsx";
 import { TranscriptSkeleton } from "./transcript-skeleton.tsx";
 import { DEVICE } from "../ui/device.ts";
+import { useMountEffect } from "../ui/use-mount-effect.ts";
 
 /** One chat: its header, its transcript and the dock with the composer. */
 export function ChatScreen({ session }: { session: SessionId }) {
@@ -26,6 +28,7 @@ export function ChatScreen({ session }: { session: SessionId }) {
   const canGoBack = focused && !detailRoot && router.canGoBack();
 
   useKeyCommand("back", canGoBack ? () => router.back() : undefined);
+  useArrivedInPlace();
 
   return (
     <ChatProvider session={session}>
@@ -35,21 +38,50 @@ export function ChatScreen({ session }: { session: SessionId }) {
   );
 }
 
+function useArrivedInPlace() {
+  const from = useLocalSearchParams<{ from?: string }>().from;
+
+  useMountEffect(() => {
+    if (from !== undefined) router.setParams({ from: undefined });
+  });
+}
+
 type ChatBodyState =
   | { kind: "content"; view: HeadView }
+  | { kind: "refused"; message: string }
   | { kind: "loading" }
   | { kind: "unsaved"; reason: string }
   | { kind: "failed"; message: string };
 
 function ChatBody() {
   const active = useActiveChat();
-  const newerHost = useHost().newerHost;
+  const { newerHost, store } = useHost();
   const headerHeight = useHeaderHeight();
   const body = chatBodyState(active, newerHost);
 
   switch (body.kind) {
     case "content":
       return <ChatContent view={body.view} />;
+    case "refused":
+      return (
+        <html.div style={[styles.screen, styles.centered]}>
+          <Unavailable
+            title="Couldn't start this agent"
+            description={`${body.message} Your message is back on Home.`}
+            systemImage="exclamationmark.bubble"
+            actions={[
+              {
+                label: "Edit Message",
+                prominent: true,
+                onPress: () => {
+                  dismissRefusedStart(store.records, active.session);
+                  router.dismissTo("/");
+                },
+              },
+            ]}
+          />
+        </html.div>
+      );
     case "loading":
       return (
         <html.div style={[styles.screen, styles.below(headerHeight)]}>
@@ -88,6 +120,8 @@ function ChatBody() {
 
 function chatBodyState(active: ActiveChat, newerHost: boolean): ChatBodyState {
   const chat = active.chat;
+
+  if (active.start?.kind === "refused") return { kind: "refused", message: active.start.message };
 
   if (chat.view !== undefined) return { kind: "content", view: chat.view };
 

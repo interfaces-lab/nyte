@@ -31,7 +31,7 @@ import {
   useTheme,
 } from "../ui/theme.ts";
 import type { InboxActions } from "./inbox-actions.ts";
-import type { Inbox, InboxItem } from "./inbox-data.ts";
+import type { Inbox, InboxFilter, InboxItem } from "./inbox-data.ts";
 import { InboxEmpty } from "./inbox-empty.tsx";
 import { SessionRow } from "./session-row.tsx";
 
@@ -42,10 +42,18 @@ const HINT_FADE_FROM = PALETTE_PULL / 4;
 const HEADER_TOP = 14;
 
 /**
- * The Inbox's chats by project, virtualised, under the host's status line. Pulling past the top
- * and letting go opens the command palette.
+ * The Inbox's chats by project, virtualised, under the host's status line and, while one project
+ * is chosen, a line that names it. Pulling past the top and letting go opens the command palette.
  */
-export function InboxList({ inbox, actions }: { inbox: Inbox; actions: InboxActions }) {
+export function InboxList({
+  inbox,
+  filter,
+  actions,
+}: {
+  inbox: Inbox;
+  filter: InboxFilter;
+  actions: InboxActions;
+}) {
   const restingInset = useHeaderHeight();
   const pull = useSharedValue(0);
   const content = inbox.content;
@@ -64,6 +72,11 @@ export function InboxList({ inbox, actions }: { inbox: Inbox; actions: InboxActi
         <>
           <PaletteHint pull={pull} />
           <StatusLine copy={inbox.copy} updated={inbox.updated} onPress={actions.openConnection} />
+          <FilterLine
+            inbox={inbox}
+            filter={filter}
+            onClear={() => actions.chooseProject(undefined)}
+          />
         </>
       }
       ListEmptyComponent={
@@ -110,6 +123,42 @@ function ProjectHeader({ name, count }: { name: string; count: number }) {
       <html.div style={styles.header}>
         <html.h2 style={[textStyles.meta, styles.headerName]}>{name}</html.h2>
         <html.span style={textStyles.meta}>{String(count)}</html.span>
+      </html.div>
+    </Inset>
+  );
+}
+
+function FilterLine({
+  inbox,
+  filter,
+  onClear,
+}: {
+  inbox: Inbox;
+  filter: InboxFilter;
+  onClear: () => void;
+}) {
+  if (filter.project === undefined) return null;
+  const project = inbox.projects.find((candidate) => candidate.workspace === filter.project)?.name;
+
+  return (
+    <Inset start="sheet" end="sheet">
+      <html.div style={styles.filter}>
+        <Glyph name="folder" size="chip" tone="secondaryLabel" />
+        <html.span style={[textStyles.meta, styles.filterText]}>
+          {project ?? "One project"}
+        </html.span>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Show all projects"
+          hitSlop={space.control}
+          onPress={onClear}
+        >
+          {({ pressed }) => (
+            <html.span style={[textStyles.meta, textTones.link, pressed && styles.pressed]}>
+              All Projects
+            </html.span>
+          )}
+        </Pressable>
       </html.div>
     </Inset>
   );
@@ -233,6 +282,14 @@ const styles = css.create({
     paddingBottom: space.tight,
   },
   headerName: { margin: 0, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
+  filter: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.glyphLabel,
+    paddingTop: space.control,
+  },
+  filterText: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
   more: {
     display: "flex",
     flexDirection: "row",

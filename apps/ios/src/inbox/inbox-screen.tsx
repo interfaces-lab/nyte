@@ -8,22 +8,30 @@ import { useInbox } from "./inbox-data.ts";
 import type { WorkspaceId } from "./inbox-data.ts";
 import { InboxList } from "./inbox-list.tsx";
 import { useInboxSearch } from "./inbox-search.ts";
+import type { InboxShow } from "./inbox-show.ts";
 import { InboxToolbar } from "./inbox-toolbar.tsx";
 import { paletteCommands } from "./palette-commands.ts";
 import { useSessionActions } from "./session-actions.ts";
 import { SessionRowContext } from "./session-row.tsx";
 
 /**
- * The Inbox: every chat on the active host by project, live while the host answers and saved while
- * it doesn't. `activeOnly` comes from the route, so a link such as Siri's can open it filtered.
+ * One Inbox tab: the active host's chats by project, live while the host answers and saved while
+ * it doesn't. `show` is the tab's: all chats, the active ones or the archived ones. The Search tab
+ * is `searchable`, and lists what its field finds.
  */
-export function InboxScreen({ activeOnly }: { activeOnly: boolean }) {
+export function InboxScreen({
+  show,
+  searchable = false,
+}: {
+  show: InboxShow;
+  searchable?: boolean;
+}) {
   const { host, hosts } = useHost();
   const shown = useShown();
   const search = useInboxSearch();
   const [project, setProject] = useState<WorkspaceId>();
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const filter = { search: search.query, project, activeOnly };
+  const filter = { search: searchable ? search.query : "", project, show };
   const inbox = useInbox(filter);
   const sessionActions = useSessionActions(inbox.status);
 
@@ -39,16 +47,21 @@ export function InboxScreen({ activeOnly }: { activeOnly: boolean }) {
 
   return (
     <>
-      <InboxToolbar inbox={inbox} filter={filter} search={search} actions={actions} />
+      <InboxToolbar
+        inbox={inbox}
+        filter={filter}
+        search={searchable ? search : undefined}
+        actions={actions}
+      />
       <SessionRowContext
         value={{ now: inbox.now, staleSince: inbox.staleSince, actions: sessionActions }}
       >
-        <InboxList inbox={inbox} actions={actions} />
+        <InboxList inbox={inbox} filter={filter} actions={actions} />
       </SessionRowContext>
       <CommandPalette
         open={paletteOpen}
         sessions={inbox.sessions}
-        commands={paletteCommands({ inbox, actions, host, hosts, activeOnly })}
+        commands={paletteCommands({ inbox, actions, host, hosts, show })}
         onClose={() => setPaletteOpen(false)}
       />
     </>

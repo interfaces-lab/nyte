@@ -100,7 +100,6 @@ linters:
           list-mode: lax
           files: ["!$test", "**/terminals/*.go"]
           deny:
-            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "terminals keep nothing in the store"}
             - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "a terminal's process lives on its PTY, not under a watcher"}
             - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "terminals are below chats and the broker"}
             - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "terminals are below chats and the broker"}
@@ -119,6 +118,17 @@ linters:
             - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "language is below connections"}
             - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
             - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+        resources:
+          list-mode: lax
+          files: ["!$test", "**/resources/*.go"]
+          deny:
+            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "chats reads resources, never the reverse"}
+            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "resources are below chats and the broker"}
+            - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "resources read a folder's files on their own, outside the workspace"}
+            - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "resources start no processes"}
+            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "resources are below connections"}
+            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
+            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
         tailscale:
           list-mode: lax
           files: ["!$test", "**/tailscale/*.go"]
@@ -128,6 +138,31 @@ linters:
             - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "tailscale lets a caller in; it knows no module"}
             - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "tailscale lets a caller in; it knows no module"}
             - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "cli hands tailscale what to serve"}
+            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
+            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+        data:
+          list-mode: lax
+          files: ["!$test", "**/data/*.go"]
+          deny:
+            - {pkg: github.com/interfaces-lab/nyte/server/api, desc: "data carries bytes; the methods that issue its tickets live in their modules"}
+            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "data knows no module"}
+            - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "data knows no module"}
+            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "data knows no module"}
+            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "data knows no module"}
+            - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "data knows no module"}
+            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "data is served beside connections, as one of its routes"}
+            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
+            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+        ports:
+          list-mode: lax
+          files: ["!$test", "**/ports/*.go"]
+          deny:
+            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "ports keep nothing in the store"}
+            - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "ports start no processes; they read the ones that run"}
+            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "ports are the machine's, not a chat's"}
+            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "ports are the machine's, not a chat's"}
+            - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "ports sit beside the workspace"}
+            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "ports are below connections"}
             - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
             - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
         client:
@@ -183,6 +218,11 @@ linters:
       - path: workspace/
         linters: [gosec]
         text: G703
+      # resources read the context files, skills and prompt files of the
+      # folders the owner's chats name, and of the owner's home.
+      - path: resources/
+        linters: [gosec]
+        text: G304
       - path: connections/connections\.go
         linters: [bodyclose]
       # The supervisor exists to start the commands it is given.

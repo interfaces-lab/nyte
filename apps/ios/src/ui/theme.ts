@@ -160,6 +160,10 @@ export const sizes = {
   hairline: 0.5,
   chipPadding: 14,
   chipMaxWidth: 240,
+  /** A chip on the composer's controls line, inside its 44pt target. */
+  chipHeight: 32,
+  /** The widest the project chip runs on the composer's line, leaving room for the model. */
+  projectChipMaxWidth: 128,
   /** The least width of a one-line form field's label, so the fields line up. */
   formLabel: 96,
   /** The widest a stack of full-width buttons runs, so it doesn't stretch across an iPad. */
@@ -195,6 +199,12 @@ export const tileTints = {
 };
 
 export type TileTint = keyof typeof tileTints;
+
+/** A list row's swipe actions, filled with the system colours Mail uses for the same jobs. */
+export const swipeTints = {
+  pin: PlatformColor("systemOrange"),
+  archive: PlatformColor("systemIndigo"),
+} as const;
 
 /** Photo markup's inks, iOS's dark system colours, since markup always draws on a dark canvas. */
 export const markupInks = {
@@ -268,6 +278,7 @@ export const typeScale = {
 
 /** Paper's type roles for React Strict DOM text, each in its default colour. */
 export const textStyles = css.create({
+  sheetTitle: { ...typeScale.sheetTitle, lineHeight: "28px", color: tokens.label },
   title: { ...typeScale.title, lineHeight: "22px", color: tokens.label },
   body: { ...typeScale.body, lineHeight: "23px", color: tokens.label },
   rowTitle: { ...typeScale.rowTitle, lineHeight: "22px", color: tokens.label },

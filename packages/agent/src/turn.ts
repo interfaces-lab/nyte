@@ -12,6 +12,8 @@ import type {
   IdEntry,
   IdRun,
   Params,
+  ResourcesInstructions,
+  Result,
   Server,
   StoreChat,
   StoreModel,
@@ -48,6 +50,11 @@ export interface Turn {
    */
   readonly model?: StoreModel;
   readonly thinking?: StoreThinking;
+  /**
+   * What the chat's folder and the owner's home add to the system prompt: sections to place by
+   * order among the engine's own, or `system` to replace them, and `append` to follow them.
+   */
+  readonly instructions?: ResourcesInstructions;
   /** Lists the tools the server runs, to offer them to a model. `callTool` runs one. */
   tools(): Promise<BrokerTool[]>;
   /**
@@ -78,6 +85,11 @@ export interface Turn {
    * latest one the turn had seen. Nothing lands while a tool call is open.
    */
   take(): Promise<ChatsEntry[]>;
+  /**
+   * Reads a file sent to the chat, by the path its file part names: its bytes as base64 and its
+   * media type as they are now. Refused for any other path, and for a file larger than 20 MB.
+   */
+  attachment(path: string): Promise<Result<"runs.attachment">>;
 }
 
 type Progress = Params<"runs.progress">;
@@ -138,6 +150,7 @@ export function openTurn(
       history: claimed.history,
       model: claimed.model,
       thinking: claimed.thinking,
+      instructions: claimed.instructions,
 
       tools() {
         let listed = cachedTools.get(server);
@@ -204,6 +217,10 @@ export function openTurn(
         last = entries.at(-1) ?? last;
 
         return entries;
+      },
+
+      async attachment(path) {
+        return server.call("runs.attachment", { run, path }, { signal });
       },
     },
   };

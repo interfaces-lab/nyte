@@ -39,9 +39,12 @@ Connect a host from the welcome screen. For a connected iPhone, see
 
 - The app saves several hosts and talks to one at a time. The host switcher at the
   top left changes it. Everything else targets the active host.
-- The Inbox groups the active host's chats by project. Each project's + starts a new
-  agent there. The bottom toolbar holds Settings, search, a project filter, and an
-  eye that shows only agents that are working or waiting on you.
+- The app opens on a native, icons-only tab bar: Home, Agents, Active (badged with how
+  many wait on you), Archived, and the system Search tab. Home is New Agent: a greeting
+  over the composer, which sits just above the tab bar. Each list tab groups its chats
+  by project. Its bar holds the host switcher, whose menu also opens Settings, a project
+  filter, and New Agent. Swipe a chat right to pin it and left to archive it, or to bring an archived
+  one back; a long swipe acts on release. Long-press a chat for the same and Rename.
 - In a conversation, replies stream in order. Tool and reasoning activity sits in
   compact rows that open native detail sheets. Stop has its own control and never
   replaces Send or the microphone.
@@ -50,9 +53,16 @@ Connect a host from the welcome screen. For a connected iPhone, see
 - While a response runs, the composer offers Steer current response or Queue after
   response. These use the host's `steer` and `queue` deliveries. A queued message
   shows as Queued until the host starts it.
-- The app stores text drafts in MMKV, keyed by host and session.
-- In the composer, Return inserts a newline. The model and thinking controls stay
-  visible above the input. The mic dictates on device. Type `@` to pick a file from
+- The app stores text drafts in MMKV, keyed by host and session. New Agent's draft
+  stays when you leave it.
+- Sending from New Agent opens the chat at once, without a transition, with the message
+  waiting as unsent until the host starts it. A start the host refuses puts the draft
+  back on Home and says why in the chat.
+- In the composer, Return inserts a newline. The line under the field holds the +, the
+  model chip and Send or the mic; New Agent adds the project there. The model chip
+  opens the model sheet. Its Model page lists the host's models; the chosen one sits in
+  a pill with its effort, and tapping it slides to the Effort page, a segmented track
+  you drag or tap. Choices apply at once. The mic dictates on device. Type `@` to pick a file from
   the folder, or `/` to pick a command or skill. A file becomes `@<path> ` and a
   command becomes `/name `. A skill puts `Use the <name> skill.` at the head of the
   draft, matching the desktop composer. In a session, a draft holding only a command
@@ -332,9 +342,10 @@ a sender with an Apple push key. That sender belongs on the host.
 ## Source layout
 
 Start in `src/app/_layout.tsx` for startup, providers, the connection gate, and the
-root stack. `index` is the Inbox for the active host. `new`, `chat/[id]`,
+root stack. `(inbox)` is the Inbox for the active host. `new`, `chat/[id]`,
 `changes/[id]`, `review/[id]`, and `canvas/[id]` are pushed screens. `settings` is a
-sheet. `annotate` is a full-screen modal. There is no tab bar. Route files only parse params and render the owning
+sheet. `annotate` is a full-screen modal. `(inbox)` holds the Inbox's native tabs, each with its
+own stack for its bar; chats and New Agent open on the root stack, over the tabs. Route files only parse params and render the owning
 feature's screen.
 
 On an iPad, `src/workspace/` gives the root stack its `layout`, `screenLayout`, and

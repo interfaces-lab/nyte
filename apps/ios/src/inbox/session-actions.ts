@@ -14,11 +14,12 @@ interface SessionPatch {
   readonly archived?: boolean;
 }
 
-/** What a long press on an Inbox row can do to its chat. Each needs the host, and says why not while it can't be reached. */
+/** What a swipe or a long press on an Inbox row can do to its chat. Each needs the host, and says why not while it can't be reached. */
 export interface SessionActions {
   readonly togglePin: (session: SessionInfo) => void;
   readonly rename: (session: SessionInfo) => void;
-  readonly archive: (session: SessionInfo) => void;
+  /** Archives the chat, or brings an archived one back to the Inbox. */
+  readonly toggleArchived: (session: SessionInfo) => void;
 }
 
 export function useSessionActions(status: HostStatus): SessionActions {
@@ -65,6 +66,9 @@ export function useSessionActions(status: HostStatus): SessionActions {
         session.name ?? "",
       );
     },
-    archive: (session) => update(session, "Couldn't archive", { archived: true }),
+    toggleArchived: (session) =>
+      update(session, session.archived ? "Couldn't unarchive" : "Couldn't archive", {
+        archived: !session.archived,
+      }),
   };
 }

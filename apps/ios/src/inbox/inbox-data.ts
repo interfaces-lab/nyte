@@ -12,6 +12,7 @@ import { useSaveWhenQuiet } from "../store/quiet.ts";
 import { INBOX_ROWS, inboxRecord } from "../store/records.ts";
 import { useShown } from "../workspace/pane.ts";
 import { tickWhileForeground } from "./inbox-clock.ts";
+import type { InboxShow } from "./inbox-show.ts";
 import { unsettled, updatedLabel } from "./sessions.ts";
 
 const PAGE_SIZE = INBOX_WINDOW.limit;
@@ -25,7 +26,7 @@ export type WorkspaceId = SessionInfo["workspace"];
 export interface InboxFilter {
   readonly search: string;
   readonly project: WorkspaceId | undefined;
-  readonly activeOnly: boolean;
+  readonly show: InboxShow;
 }
 
 export interface Project {
@@ -57,13 +58,13 @@ export type InboxContent =
   | { readonly kind: "unreachable" }
   | { readonly kind: "empty" }
   | { readonly kind: "noMatches" }
-  | { readonly kind: "nothingActive" }
+  | { readonly kind: "nothingShown"; readonly show: Exclude<InboxShow, "all"> }
   | { readonly kind: "emptyProject"; readonly name: string }
   | { readonly kind: "rows"; readonly items: readonly InboxItem[]; readonly paging: Paging };
 
 export interface Inbox {
   readonly content: InboxContent;
-  /** Every project with a chat, for the filter menu. */
+  /** Every project with a chat, archived ones included, for the filter menu. */
   readonly projects: readonly Project[];
   /** The loaded chats, archived ones left out. */
   readonly sessions: readonly SessionInfo[];
@@ -96,8 +97,9 @@ export function useInbox(filter: InboxFilter): Inbox {
   const now = useInboxClock();
   const names = projectNames(workspaces, list.savedNames);
   const nameProject = (workspace: WorkspaceId) => names.get(workspace) ?? OTHER_PROJECT;
-  const sessions = (list.rows ?? []).filter((session) => !session.archived);
-  const visible = sessions.filter((session) => passesFilter(session, filter));
+  const all = list.rows ?? [];
+  const sessions = all.filter((session) => !session.archived);
+  const visible = all.filter((session) => passesFilter(session, filter));
   const live = status.kind === "live" || status.kind === "syncing";
   const view = JSON.stringify(filter);
   const [pressed, setPressed] = useState<ShowMorePress>();
@@ -105,7 +107,9 @@ export function useInbox(filter: InboxFilter): Inbox {
   const pageAddedNoVisibleRow =
     pressed !== undefined && pressed.view === view && visible.length <= pressed.shown;
 
-  if (pageAddedNoVisibleRow && list.paging === "more") list.showMore();
+  const seekingArchived = filter.show === "archived" && visible.length === 0;
+
+  if ((pageAddedNoVisibleRow || seekingArchived) && list.paging === "more") list.showMore();
 
   const unreachable =
     copy.shown &&
@@ -120,7 +124,7 @@ export function useInbox(filter: InboxFilter): Inbox {
       paging: list.paging,
       nameProject,
     }),
-    projects: groupByProject(sessions).map((group) => ({
+    projects: groupByProject(all).map((group) => ({
       workspace: group.workspace,
       name: nameProject(group.workspace),
     })),
@@ -240,7 +244,9 @@ function inboxContent({
 
   if (filter.search.trim() !== "") return { kind: "noMatches" };
 
-  if (filter.activeOnly) return { kind: "nothingActive" };
+  if (filter.show === "archived" && paging !== "complete") return { kind: "loading" };
+
+  if (filter.show !== "all") return { kind: "nothingShown", show: filter.show };
 
   if (filter.project !== undefined) {
     return { kind: "emptyProject", name: nameProject(filter.project) };
@@ -284,7 +290,19 @@ function groupByProject(sessions: readonly SessionInfo[]) {
 function passesFilter(session: SessionInfo, filter: InboxFilter): boolean {
   if (filter.project !== undefined && session.workspace !== filter.project) return false;
 
-  return !filter.activeOnly || unsettled(session);
+  switch (filter.show) {
+    case "all":
+      return !session.archived;
+    case "active":
+      return !session.archived && unsettled(session);
+    case "archived":
+      return session.archived;
+    default: {
+      const exhaustive: never = filter.show;
+
+      return exhaustive;
+    }
+  }
 }
 
 function projectNames(

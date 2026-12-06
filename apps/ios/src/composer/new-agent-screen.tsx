@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { View } from "react-native";
 import { router, useIsFocused } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -14,35 +15,50 @@ import { useIsDetailRoot } from "../workspace/pane.ts";
 import { Composer } from "./composer.tsx";
 import { useProjects } from "./projects.ts";
 import type { Projects } from "./projects.ts";
-import { StartOptionsBar, useStartOptions } from "./start-options.tsx";
+import { NewAgentOptions, useStartOptions } from "./start-options.tsx";
 
-/** New Agent: the composer, with the project, model and thinking above it. */
-export function NewAgentScreen() {
+/**
+ * New Agent: the composer, with the project, model and thinking on its controls line. As a `page`
+ * it is pushed and its chat takes its place; as the Home `tab` its composer sits above the tab bar,
+ * `idle` fills the screen above it, and its chat opens over it.
+ */
+export function NewAgentScreen({
+  place,
+  idle,
+}: {
+  place: "page" | "tab";
+  /** What the screen shows above the composer while there is a project to start in. */
+  idle?: ReactNode;
+}) {
   const headerHeight = useHeaderHeight();
-  const homeIndicator = useSafeAreaInsets().bottom;
+  const bottomInset = useSafeAreaInsets().bottom;
   const projects = useProjects();
   const start = useStartOptions();
   const focused = useIsFocused();
   const detailRoot = useIsDetailRoot();
 
-  useKeyCommand("back", focused && !detailRoot ? () => router.back() : undefined);
+  useKeyCommand(
+    "back",
+    place === "page" && focused && !detailRoot ? () => router.back() : undefined,
+  );
 
   return (
     <html.div style={styles.screen}>
       <View style={[sheet.body, { paddingTop: headerHeight }]}>
-        <ProjectsState projects={projects} />
+        <ProjectsState projects={projects} idle={idle} />
       </View>
-      <KeyboardStickyView style={sheet.dock} offset={{ opened: homeIndicator }}>
+      <KeyboardStickyView style={sheet.dock} offset={{ opened: bottomInset }}>
         <DockColumn>
-          <StartOptionsBar projects={projects} start={start} />
           <Composer
             target={{
               kind: "new",
+              opens: place === "page" ? "replace" : "push",
               projects,
               model: start.model?.ref,
               thinking: start.thinking,
             }}
             placeholder="What should it do?"
+            options={<NewAgentOptions projects={projects} start={start} />}
           />
         </DockColumn>
       </KeyboardStickyView>
@@ -50,7 +66,7 @@ export function NewAgentScreen() {
   );
 }
 
-function ProjectsState({ projects }: { projects: Projects }) {
+function ProjectsState({ projects, idle }: { projects: Projects; idle: ReactNode }) {
   const theme = useTheme();
   const host = useHost().host.name;
 
@@ -82,7 +98,7 @@ function ProjectsState({ projects }: { projects: Projects }) {
         );
       }
 
-      return null;
+      return idle ?? null;
     default: {
       const exhaustive: never = projects;
 

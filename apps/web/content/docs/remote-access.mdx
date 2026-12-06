@@ -1,49 +1,55 @@
 ---
 title: Remote access
-description: Use Nyte on your computer from your phone or a browser.
+description: Use the Nyte server on your computer from another device on your tailnet.
 ---
 
-Your computer does the work. A phone or browser sends messages and shows the answers. Sessions, folders and model credentials stay on the computer, so closing the app on your phone doesn't stop work the computer already accepted. The computer has to stay awake, with Nyte running.
+Your computer does the work. Another device sends messages and shows the answers. Chats, folders
+and model credentials stay on the computer, so closing the client on the other device doesn't stop
+work the computer already accepted. The computer has to stay awake, with the server running.
 
-Remote access runs over [Tailscale](https://tailscale.com). The host runs a Tailscale node of its own, so the computer doesn't need the Tailscale app. The device you connect from has to be on the same tailnet.
+Remote access runs over [Tailscale](https://tailscale.com). The server runs a Tailscale device of
+its own, so the computer doesn't need the Tailscale app. The device you connect from has to be on
+the same tailnet, and the tailnet needs MagicDNS and HTTPS certificates turned on.
 
-## Serve over Tailscale [#tailscale]
+## Turn it on [#tailscale]
 
-1. Open **Settings > Remote Access**. Under **Tailscale**, turn on **Serve over Tailscale**.
-2. Click **Sign In** and sign in to Tailscale. If your tailnet approves new devices, an admin approves it in the Tailscale admin console.
+In `nyte`, press Ctrl+K and choose **Remote access over Tailscale**, then **Turn remote access on**.
+The first time, it offers the Tailscale sign-in page; sign in there. If your tailnet approves new
+devices, an admin approves it in the Tailscale admin console.
 
-Once the node runs, the host serves at `https://<hostname>.<your tailnet>.ts.net`. The hostname is `nyte` unless you change **Hostname**. **Sign Out** takes the computer off the tailnet.
+Or call the server directly:
+
+```sh
+nyte api call server.tailscale.enable '{"hostname":"nyte"}'
+nyte api call server.tailscale.status
+```
+
+Once the device runs, the server answers at `https://<hostname>.<your tailnet>.ts.net`. The
+hostname is `nyte` unless you choose another. Remote access stays on across restarts of the
+server until you turn it off.
+
+| To                                                 | Call                       |
+| -------------------------------------------------- | -------------------------- |
+| Take the server off the tailnet, staying signed in | `server.tailscale.disable` |
+| Take it off and sign its device out                | `server.tailscale.logout`  |
 
 ## Who can connect [#access]
 
-The host admits a caller by its Tailscale identity. There is no password or token.
-
-| Setting                          | Who can connect                                    |
-| -------------------------------- | -------------------------------------------------- |
-| **Restrict to your account** on  | Devices signed in to Tailscale as the node's owner |
-| **Restrict to your account** off | Any member of the tailnet                          |
-
-A caller the host can't identify is refused. A tagged device is never the owner.
+The server admits a caller by its Tailscale identity. There is no password or token. Only devices
+signed in to Tailscale as the server's owner can connect. Other members of the tailnet, tagged
+devices, and callers the server can't identify are refused, and so is a request addressed to any
+name but the server's own.
 
 ## Connect a device [#connect]
 
-On a device on your tailnet, point a Nyte client at the host's address.
+On another computer on your tailnet, open a chat against the server's address:
 
-To list another computer's chats in the desktop app's sidebar, open **Settings > Remote Host** and click **Connect to Host** under **Remote host**. Enter its address. **Change Host** points it at another address. **Disconnect** removes it. Its chats keep running on that host.
+```sh
+nyte --host-url https://nyte.example.ts.net
+```
 
-## Without the desktop app [#server]
+`nyte forward` reaches a port on the server's machine, such as a dev server an agent started. See
+[Forward a port](/docs/cli#forward).
 
-`nyte server --tailscale` starts the host with its Tailscale node on. Without the flag, the host turns the node back on if it was on when it last stopped.
-
-| Flag                               | What it does                                                    |
-| ---------------------------------- | --------------------------------------------------------------- |
-| `--tailscale`                      | Serve over Tailscale                                            |
-| `--tailscale-hostname <name>`      | The node's name on the tailnet. Default `nyte`                  |
-| `--tailscale-allow-members`        | Admit any tailnet member, not only the owner                    |
-| `--tailscale-auth-key-file <path>` | Sign the node in with the Tailscale auth key in that file       |
-| `--tailscale-tag <tag>`            | Advertise an ACL tag such as `tag:server`. Repeat for more tags |
-| `--tailscale-control-url <url>`    | Use another control server, such as Headscale                   |
-
-A tagged node has no owner, so it admits callers only with `--tailscale-allow-members`.
-
-The node keeps its state in the `tailscale` folder of the server's state directory, `~/.nyte/server` by default. The host ignores `TS_AUTHKEY` and the other `TS_*` credential variables.
+The server keeps its Tailscale device in the `tailscale` folder of its home, `~/.nyte/server` by
+default.

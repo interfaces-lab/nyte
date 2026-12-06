@@ -62,13 +62,11 @@ export function InboxEmpty({
           />
         </Centered>
       );
-    case "nothingActive":
+    case "nothingShown":
       return (
         <Centered>
           <Unavailable
-            title="Nothing active"
-            description="No agents here are working, waiting on you or stopped with an error."
-            systemImage="eye.fill"
+            {...NOTHING_SHOWN[content.show]}
             actions={[{ label: "Show All Agents", onPress: actions.showAll }]}
           />
         </Centered>
@@ -92,6 +90,19 @@ export function InboxEmpty({
     }
   }
 }
+
+const NOTHING_SHOWN = {
+  active: {
+    title: "Nothing active",
+    description: "No agents here are working, waiting on you or stopped with an error.",
+    systemImage: "bolt.fill",
+  },
+  archived: {
+    title: "No archived agents",
+    description: "Swipe left on an agent to archive it.",
+    systemImage: "archivebox",
+  },
+} as const;
 
 function recoveryActions(
   status: HostStatus,

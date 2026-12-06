@@ -18,7 +18,8 @@ import type { ActiveHostState, HostRuntime } from "../computers/host-runtime.ts"
 import type { SavedHost } from "../computers/connection.ts";
 import { network } from "../computers/network.ts";
 import { useAppliedAppearance } from "../settings/preferences.ts";
-import { themes, tokens, useTheme, typeScale } from "../ui/theme.ts";
+import { stackScreenOptions } from "../ui/stack-options.ts";
+import { themes, tokens, useTheme } from "../ui/theme.ts";
 import type { Theme } from "../ui/theme.ts";
 import { Toaster } from "../ui/toast.tsx";
 import { WaitingAlert } from "../inbox/waiting-alert.tsx";
@@ -30,7 +31,7 @@ import {
   workspaceStackLayout,
 } from "../workspace/workspace.tsx";
 
-export const unstable_settings = { anchor: "index" };
+export const unstable_settings = { anchor: "(inbox)" };
 
 focusManager.setEventListener((handleFocus) => {
   const subscription = AppState.addEventListener("change", (state) =>
@@ -118,28 +119,18 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
           layout={workspaceStackLayout}
           screenLayout={workspaceScreenLayout}
           UNSTABLE_router={workspaceRouter}
-          screenOptions={{
-            title: "",
-            headerTransparent: true,
-            scrollEdgeEffects: { top: "soft", bottom: "soft" },
-            headerShadowVisible: false,
-            headerLargeTitle: false,
-            headerLargeTitleShadowVisible: false,
-            headerBackButtonDisplayMode: "minimal",
-            headerTintColor: theme.label,
-            headerTitleStyle: {
-              color: theme.label,
-              fontSize: typeScale.title.fontSize,
-              fontWeight: "600",
-            },
-            headerStyle: { backgroundColor: "transparent" },
-            contentStyle: { backgroundColor: theme.paper },
-          }}
+          screenOptions={stackScreenOptions(theme)}
         >
-          <Stack.Screen name="index" />
+          <Stack.Screen name="(inbox)" options={{ headerShown: false }} />
           <Stack.Screen name="new" options={{ title: "New Agent" }} />
           <Stack.Screen name="settings" options={formSheet(theme, [1])} />
-          <Stack.Screen name="model" options={formSheet(theme, [0.5, 1])} />
+          <Stack.Screen
+            name="model"
+            options={{
+              ...formSheet(theme, [0.5, 1]),
+              contentStyle: { backgroundColor: theme.elevated },
+            }}
+          />
           <Stack.Screen name="connection" options={formSheet(theme, [0.5, 1])} />
           <Stack.Screen name="connect" options={formSheet(theme, [1])} />
           <Stack.Screen name="hosts/[id]" options={formSheet(theme, [0.5, 1])} />
@@ -147,7 +138,16 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
           <Stack.Protected guard={false} redirectTo="/">
             <Stack.Screen name="welcome" />
           </Stack.Protected>
-          <Stack.Screen name="chat/[id]" options={{ headerBackVisible: true }} />
+          <Stack.Screen
+            name="chat/[id]"
+            options={({ route }) => ({
+              headerBackVisible: true,
+              animation:
+                route.params !== undefined && "from" in route.params && route.params.from === "new"
+                  ? "none"
+                  : "default",
+            })}
+          />
           <Stack.Screen
             name="chat/[id]/run"
             options={{
@@ -187,7 +187,7 @@ function PairingStack() {
       <Stack.Screen name="connect" options={formSheet(theme, [1])} />
       <Stack.Screen name="scan" options={SCANNER} />
       <Stack.Protected guard={false} redirectTo="/welcome">
-        <Stack.Screen name="index" />
+        <Stack.Screen name="(inbox)" />
         <Stack.Screen name="new" />
         <Stack.Screen name="settings" />
         <Stack.Screen name="model" />

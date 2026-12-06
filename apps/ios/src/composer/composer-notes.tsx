@@ -29,7 +29,8 @@ export function ComposerNotes() {
   const composer = useComposerContext();
   const target = composer.target;
   const waiting = useWaitingStarts();
-  const starts = target.kind === "new" ? waiting : [];
+  const starts =
+    target.kind === "new" ? waiting.filter((start) => start.refused === undefined) : [];
   const status = composer.status;
 
   if (!composer.choosesHead && !composer.steering && starts.length === 0 && status === undefined) {

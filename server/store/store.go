@@ -37,7 +37,7 @@ var migrations embed.FS
 // the schema is rewritten in place, in its one migration, and this number
 // changes with it, so a store from an earlier rewrite is refused by name and
 // not read as if it had today's tables.
-const applicationID = 0x4e59543c
+const applicationID = 0x4e59543e
 
 type Store struct {
 	lock          *os.File

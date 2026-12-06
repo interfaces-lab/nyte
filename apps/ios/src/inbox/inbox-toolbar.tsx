@@ -1,13 +1,14 @@
 import { Stack } from "expo-router/stack";
-import { space, useTheme } from "../ui/theme.ts";
+import { useTheme } from "../ui/theme.ts";
 import { HostMenu } from "./host-menu.tsx";
 import type { InboxActions } from "./inbox-actions.ts";
 import type { Inbox, InboxFilter } from "./inbox-data.ts";
 import type { InboxSearch } from "./inbox-search.ts";
 
 /**
- * The Inbox's bars, all native items: the host chip and New Agent on top; Settings, search, the
- * project filter and the active filter below. While searching, only the search field stays.
+ * An Inbox tab's bar, all native items: the host chip on the left; the project filter and New Agent
+ * on the right. The tab bar below picks which chats the tab lists. The Search tab's bar holds the
+ * search field, which the tab bar's search item opens.
  */
 export function InboxToolbar({
   inbox,
@@ -17,12 +18,11 @@ export function InboxToolbar({
 }: {
   inbox: Inbox;
   filter: InboxFilter;
-  search: InboxSearch;
+  /** The search field, only on the Search tab. */
+  search: InboxSearch | undefined;
   actions: InboxActions;
 }) {
   const theme = useTheme();
-  const projectName = inbox.projects.find((project) => project.workspace === filter.project)?.name;
-  const projectChosen = filter.project !== undefined;
 
   return (
     <>
@@ -32,64 +32,66 @@ export function InboxToolbar({
         </Stack.Toolbar.View>
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
+        {projectMenu({ inbox, filter, actions, accent: theme.selectedAccent })}
         <Stack.Toolbar.Button
           icon="square.and.pencil"
           accessibilityLabel="New agent"
-          onPress={() => actions.startAgent()}
+          onPress={() => actions.startAgent(filter.project)}
         />
       </Stack.Toolbar>
-      <Stack.SearchBar
-        placeholder={projectName === undefined ? "Search agents" : `Search ${projectName}`}
-        onFocus={search.begin}
-        onCancelButtonPress={search.cancel}
-        onChangeText={(event) => search.type(event.nativeEvent.text)}
-      />
-      <Stack.Toolbar placement="bottom">
-        <Stack.Toolbar.Button
-          icon="gearshape.fill"
-          accessibilityLabel="Settings"
-          hidden={search.searching}
-          onPress={actions.openSettings}
+      {search === undefined ? null : (
+        <Stack.SearchBar
+          placeholder="Search agents"
+          onFocus={search.begin}
+          onCancelButtonPress={search.cancel}
+          onChangeText={(event) => search.type(event.nativeEvent.text)}
         />
-        <Stack.Toolbar.Spacer />
-        <Stack.Toolbar.SearchBarSlot />
-        <Stack.Toolbar.Spacer width={space.control} />
-        <Stack.Toolbar.Menu
-          icon="line.3.horizontal.decrease"
-          accessibilityLabel="Filter by project"
-          variant={projectChosen ? "prominent" : "plain"}
-          tintColor={projectChosen ? theme.selectedAccent : undefined}
-          hidden={search.searching}
-        >
-          <Stack.Toolbar.MenuAction
-            isOn={!projectChosen}
-            onPress={() => actions.chooseProject(undefined)}
-          >
-            All Projects
-          </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.Menu inline>
-            {inbox.projects.map((project) => (
-              <Stack.Toolbar.MenuAction
-                key={project.workspace}
-                icon="folder.fill"
-                isOn={filter.project === project.workspace}
-                onPress={() => actions.chooseProject(project.workspace)}
-              >
-                {project.name}
-              </Stack.Toolbar.MenuAction>
-            ))}
-          </Stack.Toolbar.Menu>
-        </Stack.Toolbar.Menu>
-        <Stack.Toolbar.Button
-          icon="eye.fill"
-          accessibilityLabel="Show only active agents"
-          selected={filter.activeOnly}
-          variant={filter.activeOnly ? "prominent" : "plain"}
-          tintColor={filter.activeOnly ? theme.selectedAccent : undefined}
-          hidden={search.searching}
-          onPress={() => actions.setActiveOnly(!filter.activeOnly)}
-        />
-      </Stack.Toolbar>
+      )}
     </>
+  );
+}
+
+// WARNING: a function, not a component: a header toolbar keeps only children typed exactly as a `Stack.Toolbar` item.
+function projectMenu({
+  inbox,
+  filter,
+  actions,
+  accent,
+}: {
+  inbox: Inbox;
+  filter: InboxFilter;
+  actions: InboxActions;
+  accent: string;
+}) {
+  const chosen = filter.project !== undefined;
+
+  return (
+    <Stack.Toolbar.Menu
+      icon="line.3.horizontal.decrease"
+      accessibilityLabel={chosen ? "Filter by project, on" : "Filter by project"}
+      variant={chosen ? "prominent" : "plain"}
+      tintColor={chosen ? accent : undefined}
+      hidden={inbox.projects.length < 2 && !chosen}
+    >
+      <Stack.Toolbar.MenuAction
+        icon="square.grid.2x2"
+        isOn={!chosen}
+        onPress={() => actions.chooseProject(undefined)}
+      >
+        All Projects
+      </Stack.Toolbar.MenuAction>
+      <Stack.Toolbar.Menu inline title="Projects">
+        {inbox.projects.map((project) => (
+          <Stack.Toolbar.MenuAction
+            key={project.workspace}
+            icon="folder"
+            isOn={filter.project === project.workspace}
+            onPress={() => actions.chooseProject(project.workspace)}
+          >
+            {project.name}
+          </Stack.Toolbar.MenuAction>
+        ))}
+      </Stack.Toolbar.Menu>
+    </Stack.Toolbar.Menu>
   );
 }
