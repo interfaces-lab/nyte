@@ -50,7 +50,7 @@ export async function startServer(): Promise<TestServer> {
   const binary = process.env.NYTE_BIN ?? join(dir, "nyte");
 
   if (process.env.NYTE_BIN === undefined) {
-    execFileSync("go", ["build", "-o", binary, "./cmd/nyte"], {
+    execFileSync("sh", ["scripts/vt.sh", "go", "build", "-o", binary, "./cmd/nyte"], {
       cwd: resolve(import.meta.dirname, "../../../../server"),
       stdio: "inherit",
     });

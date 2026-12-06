@@ -17,7 +17,7 @@
   },
   "scripts": {
     "clean": "rm -rf node_modules .turbo",
-    "generate": "go run -C ../../server ./cmd/nyte server schema > ../../server/schema.json && pnpm -w exec oxfmt server/schema.json && pnpm run --silent types > src/server/api.gen.ts",
+    "generate": "sh ../../server/scripts/vt.sh go run -C ../../server ./cmd/nyte server schema > ../../server/schema.json && pnpm -w exec oxfmt server/schema.json && pnpm run --silent types > src/server/api.gen.ts",
     "types": "node scripts/gen-types.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest --run"

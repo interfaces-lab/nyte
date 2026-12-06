@@ -193,6 +193,15 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
+      # The server links libghostty-vt, which server/scripts/vt.sh builds with
+      # Zig from the source pinned in ghostty-vt.json, once per platform.
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/nyte/libghostty-vt
+          key: libghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ghostty-vt.json', 'server/scripts/vt.sh') }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ needs.version.outputs.bun }}
@@ -239,6 +248,15 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
+      # The server links libghostty-vt, which server/scripts/vt.sh builds with
+      # Zig from the source pinned in ghostty-vt.json, once per platform.
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/nyte/libghostty-vt
+          key: libghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ghostty-vt.json', 'server/scripts/vt.sh') }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ needs.version.outputs.bun }}
@@ -313,6 +331,15 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
+      # The server links libghostty-vt, which server/scripts/vt.sh builds with
+      # Zig from the source pinned in ghostty-vt.json, once per platform.
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/nyte/libghostty-vt
+          key: libghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ghostty-vt.json', 'server/scripts/vt.sh') }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ needs.version.outputs.bun }}

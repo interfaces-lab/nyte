@@ -6,7 +6,7 @@
       "command": [
         "sh",
         "-c",
-        "go build -ldflags \"-X main.version=${NYTE_RELEASE_VERSION:-dev}\" ./cmd/nyte"
+        "sh scripts/vt.sh go build -ldflags \"-X main.version=${NYTE_RELEASE_VERSION:-dev}\" ./cmd/nyte"
       ],
       "dependsOn": ["^build"],
       "env": ["NYTE_RELEASE_VERSION"],
@@ -14,12 +14,12 @@
       "outputs": ["nyte"]
     },
     "test": {
-      "command": ["go", "test", "-race", "-timeout=3m", "./..."],
+      "command": ["sh", "scripts/vt.sh", "go", "test", "-race", "-timeout=3m", "./..."],
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", "!nyte"]
     },
     "lint": {
-      "command": ["sh", "-c", "sqlc diff && golangci-lint run"],
+      "command": ["sh", "-c", "sqlc diff && sh scripts/vt.sh golangci-lint run"],
       "inputs": ["$TURBO_DEFAULT$", "!nyte"]
     },
     "format": {
