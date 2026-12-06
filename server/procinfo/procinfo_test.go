@@ -1,6 +1,7 @@
 package procinfo_test
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -18,8 +19,11 @@ func TestAProcessArgumentsAndFolderAreRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// sleep is a platform program on macOS, so its environment shows only
+	// on Linux. The test binary's shows on both.
 	cmd := exec.CommandContext(t.Context(), "sleep", "30")
 	cmd.Dir = folder
+	before := time.Now().Add(-time.Second)
 
 	if err = cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -45,6 +49,14 @@ func TestAProcessArgumentsAndFolderAreRead(t *testing.T) {
 	dir, err := procinfo.Dir(cmd.Process.Pid)
 	if err != nil || dir != folder {
 		t.Errorf("Dir is %q, %v; want %q", dir, err, folder)
+	}
+
+	if started, err := procinfo.Started(cmd.Process.Pid); err != nil || started.Before(before) || started.After(time.Now()) {
+		t.Errorf("Started is %v, %v; want after %v", started, err, before)
+	}
+
+	if env, err := procinfo.Environ(os.Getpid()); err != nil || !slices.Contains(env, "PATH="+os.Getenv("PATH")) {
+		t.Errorf("Environ of this process is %q, %v; want its PATH in it", env, err)
 	}
 
 	if _, err := procinfo.Argv(1 << 30); err == nil {

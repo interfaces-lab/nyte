@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -31,6 +32,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/procinfo"
 	"github.com/interfaces-lab/nyte/server/store"
+	"github.com/interfaces-lab/nyte/server/tree"
 )
 
 const (
@@ -194,6 +196,22 @@ func (t *Terminals) Recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+
+	// What a lost terminal left running has nothing to run for: no PTY, and
+	// no server that knows it. Each launch's tag is under the terminal's.
+	var ending sync.WaitGroup
+
+	for _, record := range recorded {
+		if record.Code == nil {
+			ending.Go(func() {
+				if err := (tree.Tree{Tag: record.ID.String()}).End(killAfter); err != nil {
+					t.log.Error("couldn't end what a lost terminal left running", "terminal", record.ID, "error", err)
+				}
+			})
+		}
+	}
+
+	ending.Wait()
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -403,7 +421,12 @@ func launch(ctx context.Context, listed Terminal, dir, program string, args []st
 	// The terminal outlives the call that starts it.
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), program, args...) //nolint:gosec // Running the owner's shell and commands is what a terminal is for.
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=Nyte")
+	// A launch's tag is under its terminal's, which a server that finds the
+	// terminal lost ends every launch of.
+	now := time.Now()
+	listed.StartedAt, listed.Epoch = now.Unix(), now.UnixNano()
+	started := tree.Tree{Tag: listed.ID.String() + "/" + strconv.FormatInt(listed.Epoch, 10)}
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=Nyte", started.Env())
 
 	screen, err := libghostty.NewTerminal(libghostty.WithSize(listed.Columns, listed.Rows), libghostty.WithMaxScrollbackBytes(logLimit), libghostty.WithContinuationMaxBytes(continuationLimit))
 	if err != nil {
@@ -417,13 +440,16 @@ func launch(ctx context.Context, listed Terminal, dir, program string, args []st
 		return nil, err
 	}
 
-	now := time.Now()
-	listed.PID, listed.StartedAt, listed.Epoch, listed.Exit = cmd.Process.Pid, now.Unix(), now.UnixNano(), nil
+	listed.PID, listed.Exit = cmd.Process.Pid, nil
+	// The shell leads a session of its own, which what it starts stays in
+	// unless it starts another.
+	started.Session = cmd.Process.Pid
 
 	return &terminal{
 		Terminal: listed,
 		cmd:      cmd,
 		master:   master,
+		launch:   started,
 		screen:   screen,
 		exited:   make(chan struct{}),
 		wrote:    make(chan struct{}),

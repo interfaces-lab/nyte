@@ -17,6 +17,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/store"
+	"github.com/interfaces-lab/nyte/server/tree"
 )
 
 const (
@@ -37,6 +38,9 @@ type terminal struct {
 
 	cmd    *exec.Cmd
 	master *os.File
+
+	// launch is what this launch started, which ends with its shell.
+	launch tree.Tree
 
 	// exited closes once the process has exited and Exit is set.
 	exited chan struct{}
@@ -161,6 +165,11 @@ func (t *Terminals) follow(term *terminal) {
 func (t *Terminals) wait(term *terminal) {
 	// Wait's error is the exit status, which ProcessState has.
 	_ = term.cmd.Wait()
+
+	if err := term.launch.End(killAfter); err != nil {
+		t.log.Error("couldn't end what a terminal's shell left running", "terminal", term.ID, "error", err)
+	}
+
 	_ = term.master.SetReadDeadline(time.Now().Add(drainFor))
 
 	code := term.cmd.ProcessState.ExitCode()

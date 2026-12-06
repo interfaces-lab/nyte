@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -44,7 +45,31 @@ type written struct {
 
 // TestMain makes the login shell plain sh with a home of its own, so a
 // terminal started without a command doesn't run the user's profile.
+// daemon and hold name the modes this test binary runs in to leave a
+// process behind in a session of its own, holding a pipe open while it lives.
+const (
+	daemon = "NYTE_TEST_DAEMON"
+	hold   = "NYTE_TEST_HOLD"
+)
+
 func TestMain(m *testing.M) {
+	if pipe := os.Getenv(daemon); pipe != "" {
+		left := exec.CommandContext(context.Background(), os.Args[0])
+		left.Env = append(os.Environ(), daemon+"=", hold+"="+pipe)
+		left.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		_ = left.Start()
+
+		os.Exit(0)
+	}
+
+	if pipe := os.Getenv(hold); pipe != "" {
+		held, _ := os.OpenFile(pipe, os.O_WRONLY, 0)
+		time.Sleep(10 * time.Minute)
+		_ = held.Close()
+
+		os.Exit(0)
+	}
+
 	if slices.Contains([]string{"claude", "codex", "opencode"}, filepath.Base(os.Args[0])) {
 		folder, _ := os.Getwd()
 		fmt.Printf("agent in %s: %s\n", folder, strings.Join(os.Args, " "))
@@ -129,13 +154,14 @@ func start(t *testing.T) *rig {
 func records(t *testing.T) *store.Store {
 	t.Helper()
 
-	opened, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	return recordsAt(t, filepath.Join(t.TempDir(), "nyte.db"))
+}
 
-	t.Cleanup(func() { _ = opened.Close() })
+// recordsAt opens a store at path holding the chat the tests use.
+func recordsAt(t *testing.T, path string) *store.Store {
+	t.Helper()
 
+	opened := open(t, path)
 	now := time.Now()
 
 	if err := opened.Write(t.Context(), func(tx *store.Tx) error {
@@ -265,51 +291,60 @@ func follow[E any](t *testing.T, ctx context.Context, r *rig, method string, inp
 	return events
 }
 
-// list holds what a watcher of the list holds after the events so far.
+// list holds what a watcher of the list holds after the events so far, and
+// the cursor of the event that last changed each terminal.
 type list struct {
 	events <-chan terminals.Listed
 	held   map[string]terminals.Terminal
+	at     map[string]terminals.Cursor
+	read   bool
 }
 
 func watch(t *testing.T, r *rig) *list {
 	t.Helper()
 
-	return &list{events: follow[terminals.Listed](t, t.Context(), r, "terminals.watch", params{}), held: map[string]terminals.Terminal{}}
+	return &list{events: follow[terminals.Listed](t, t.Context(), r, "terminals.watch", params{}), held: map[string]terminals.Terminal{}, at: map[string]terminals.Cursor{}}
 }
 
-// seen reads events until the terminal is as wanted, and checks that the
-// event that showed it had a cursor no later than the one the change
-// answered. wanted is given false when the terminal isn't listed.
+// seen reads events until the terminal is as wanted, unless it already is,
+// and checks that the event that showed it had a cursor no later than the
+// one the change answered. wanted is given false when the terminal isn't
+// listed.
 func (l *list) seen(t *testing.T, what, term string, cursor terminals.Cursor, wanted func(terminals.Terminal, bool) bool) terminals.Terminal {
 	t.Helper()
 
 	deadline := time.After(within)
 
 	for {
+		if listed, ok := l.held[term]; l.read && wanted(listed, ok) {
+			if l.at[term] > cursor {
+				t.Errorf("the event with %s has the cursor %d, after %d, which the change answered", what, l.at[term], cursor)
+			}
+
+			return listed
+		}
+
 		select {
 		case event := <-l.events:
 			if event.Snapshot {
 				clear(l.held)
 			}
 
+			l.read = true
+
+			if event.Snapshot {
+				clear(l.at)
+			}
+
 			for _, listed := range event.Terminals {
 				l.held[listed.ID.String()] = listed
+				l.at[listed.ID.String()] = event.Cursor
 			}
 
 			for _, gone := range event.Removed {
 				delete(l.held, gone.String())
+				l.at[gone.String()] = event.Cursor
 			}
-
-			listed, ok := l.held[term]
-			if !wanted(listed, ok) {
-				continue
-			}
-
-			if event.Cursor > cursor {
-				t.Errorf("the event with %s has the cursor %d, after %d, which the change answered", what, event.Cursor, cursor)
-			}
-
-			return listed
 		case <-deadline:
 			t.Fatalf("no event within %v with %s: the watcher holds %+v", within, what, l.held[term])
 		}
@@ -634,15 +669,16 @@ func TestAChatListsItsOwnTerminals(t *testing.T) {
 func TestAServerStartedAgainListsWhatTheLastOneRan(t *testing.T) {
 	t.Parallel()
 
-	recorded := records(t)
-	first := serve(t, recorded)
+	path := filepath.Join(t.TempDir(), "nyte.db")
+	first := serve(t, recordsAt(t, path))
 	exited, running := newID(), newID()
 
 	call[written](t, first, "terminals.start", params{"id": exited, "folder": t.TempDir(), "command": "exit 3", "chat": chat.String(), "columns": 80, "rows": 24})
 	watch(t, first).seen(t, "the exit", exited, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Exit != nil })
 	call[written](t, first, "terminals.start", params{"id": running, "folder": t.TempDir(), "command": "cat", "chat": chat.String(), "columns": 80, "rows": 24})
 
-	second := serve(t, recorded)
+	restarted := crash(t, path)
+	second := serve(t, restarted)
 	listed := map[string]terminals.Terminal{}
 
 	for _, term := range call[terminals.Listed](t, second, "terminals.list", params{"chat": chat.String()}).Terminals {
@@ -663,7 +699,7 @@ func TestAServerStartedAgainListsWhatTheLastOneRan(t *testing.T) {
 
 	call[written](t, second, "terminals.remove", params{"id": exited})
 
-	if again := call[terminals.Listed](t, serve(t, recorded), "terminals.list", params{}); len(again.Terminals) != 1 || again.Terminals[0].ID.String() != running {
+	if again := call[terminals.Listed](t, serve(t, restarted), "terminals.list", params{}); len(again.Terminals) != 1 || again.Terminals[0].ID.String() != running {
 		t.Errorf("after removing %s, a third server lists %+v, want only %s", exited, again.Terminals, running)
 	}
 }
@@ -726,8 +762,8 @@ func TestALostAgentResumesInANewShell(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	recorded := records(t)
-	first := serve(t, recorded)
+	path := filepath.Join(t.TempDir(), "nyte.db")
+	first := serve(t, recordsAt(t, path))
 	agent, plain := newID(), newID()
 
 	call[written](t, first, "terminals.start", params{"id": agent, "folder": t.TempDir(), "chat": chat.String(), "columns": 80, "rows": 24})
@@ -740,7 +776,7 @@ func TestALostAgentResumesInANewShell(t *testing.T) {
 	held := call[terminals.Output](t, first, "terminals.read", params{"id": agent, "after": 0, "epoch": before.Epoch})
 	list.seen(t, "the plain agent running", plain, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Busy })
 
-	second := serve(t, recorded)
+	second := serve(t, crash(t, path))
 	listed := map[string]terminals.Terminal{}
 
 	for _, term := range call[terminals.Listed](t, second, "terminals.list", params{}).Terminals {
@@ -768,6 +804,41 @@ func TestALostAgentResumesInANewShell(t *testing.T) {
 	if stale := call[terminals.Output](t, second, "terminals.read", params{"id": agent, "after": 1, "epoch": held.Epoch}); held.Offset < 2 || !stale.Reset || stale.Snapshot == "" || stale.Epoch == held.Epoch {
 		t.Errorf("an offset from the agent's earlier process read %+v after the relaunch, want a reset with the new process's screen", stale)
 	}
+}
+
+func open(t *testing.T, path string) *store.Store {
+	t.Helper()
+
+	opened, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = opened.Close() })
+
+	return opened
+}
+
+// crash is what a server started after a crash finds: the records at path as
+// they are on disk. The server that went down keeps running in the test and
+// would go on writing to them, so the next server gets a copy.
+func crash(t *testing.T, path string) *store.Store {
+	t.Helper()
+
+	copied := filepath.Join(t.TempDir(), "nyte.db")
+
+	for _, suffix := range []string{"", "-wal"} {
+		raw, err := os.ReadFile(path + suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(copied+suffix, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return open(t, copied)
 }
 
 // recovered lists, by ID, what a server started again on the same records
@@ -1046,6 +1117,107 @@ func TestALongUnfinishedSequenceStillGivesAScreen(t *testing.T) {
 
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// holding makes a pipe and returns its read end once a process has opened
+// the write end.
+func holding(t *testing.T, pipe string) *os.File {
+	t.Helper()
+
+	opened := make(chan *os.File, 1)
+
+	go func() {
+		held, _ := os.Open(pipe)
+		opened <- held
+	}()
+
+	select {
+	case held := <-opened:
+		t.Cleanup(func() { _ = held.Close() })
+
+		return held
+	case <-time.After(within):
+		t.Fatalf("nothing opened %s within %v", pipe, within)
+
+		return nil
+	}
+}
+
+// released waits for every process holding a pipe's write end to be gone.
+func released(t *testing.T, held *os.File, what string) {
+	t.Helper()
+
+	ended := make(chan struct{})
+
+	go func() {
+		_, _ = io.ReadAll(held)
+		close(ended)
+	}()
+
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Errorf("%s is still running", what)
+	}
+}
+
+func pipes(t *testing.T, names ...string) []string {
+	t.Helper()
+
+	folder, err := os.MkdirTemp("/tmp", "nt-pipe-") //nolint:usetesting // a pipe path must stay short.
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.RemoveAll(folder) })
+
+	made := make([]string, len(names))
+
+	for i, name := range names {
+		made[i] = filepath.Join(folder, name)
+
+		if err := syscall.Mkfifo(made[i], 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return made
+}
+
+func TestEverythingATerminalStartedEndsWhenItStops(t *testing.T) {
+	t.Parallel()
+
+	r := start(t)
+	term := newID()
+	made := pipes(t, "job", "daemon")
+
+	call[written](t, r, "terminals.start", params{"id": term, "folder": t.TempDir(), "columns": 80, "rows": 24})
+	call[api.None](t, r, "terminals.write", params{"id": term, "data": "nohup sleep 600 > '" + made[0] + "' 2>&1 &\r" + daemon + "='" + made[1] + "' '" + os.Args[0] + "'\r"})
+
+	job, left := holding(t, made[0]), holding(t, made[1])
+
+	call[written](t, r, "terminals.stop", params{"id": term})
+
+	released(t, job, "a nohup job in its own process group")
+	released(t, left, "a process in a session of its own")
+}
+
+func TestALostTerminalLeavesNothingRunning(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "nyte.db")
+	first := serve(t, recordsAt(t, path))
+	term := newID()
+	made := pipes(t, "daemon")
+
+	call[written](t, first, "terminals.start", params{"id": term, "folder": t.TempDir(), "columns": 80, "rows": 24})
+	call[api.None](t, first, "terminals.write", params{"id": term, "data": daemon + "='" + made[0] + "' '" + os.Args[0] + "'\r"})
+
+	left := holding(t, made[0])
+
+	serve(t, crash(t, path))
+
+	released(t, left, "a process the lost terminal left in a session of its own")
 }
 
 // dialRaw attaches to a terminal on a connection of its own, whose frames

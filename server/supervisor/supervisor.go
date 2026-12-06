@@ -8,7 +8,9 @@
 // command, and the kernel closes it when the server dies, however it dies, so
 // a command can't outlive the server that started it.
 //
-// A process that moves itself to another group or session is out of reach.
+// A process the command started is ended with it wherever it moved: one in
+// another process group is still in the watcher's session, and one that
+// starts a session of its own is still tagged, as package tree says.
 package supervisor
 
 import (
@@ -23,6 +25,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"uuid"
+
+	"github.com/interfaces-lab/nyte/server/tree"
 )
 
 const (
@@ -166,8 +171,13 @@ func init() {
 // watch runs the command and ends its process group when the server lets go
 // of the pipe, when the watcher is signalled, or when the command exits.
 func watch(dir, path string, args []string) int {
+	// The watcher leads a session of its own, which everything the command
+	// starts stays in unless it starts another.
+	started := tree.Tree{Session: os.Getpid(), Tag: uuid.NewV7().String()}
+
 	command := exec.CommandContext(context.Background(), path, args...)
 	command.Dir = dir
+	command.Env = append(os.Environ(), started.Env())
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -217,6 +227,10 @@ func watch(dir, path string, args []string) int {
 	_ = syscall.Kill(group, syscall.SIGKILL)
 
 	<-exited
+
+	if err := started.End(killAfter); err != nil {
+		fmt.Fprintln(os.Stderr, "Some of what the command started couldn't be ended:", err)
+	}
 
 	if status, ok := command.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
 		return 128 + int(status.Signal())
