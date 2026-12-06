@@ -5,7 +5,7 @@ import type { TestServer } from "@nyte-ai/sdk/server/testing";
 import { runManager, scriptedEngine } from "../src/index.ts";
 import { VERSION } from "../src/version.ts";
 import type { Engine } from "../src/index.ts";
-import type { IdChat, IdEntry, StoreRun } from "@nyte-ai/sdk/server";
+import type { ChatsRunView, IdChat, IdEntry } from "@nyte-ai/sdk/server";
 
 const scripted = scriptedEngine();
 
@@ -58,7 +58,7 @@ async function sendToNewChat(text: string): Promise<IdChat> {
   return chat;
 }
 
-async function readRun(chat: IdChat): Promise<StoreRun | undefined> {
+async function readRun(chat: IdChat): Promise<ChatsRunView | undefined> {
   return (await rig.server.call("chats.read", { chat })).runs?.[0];
 }
 

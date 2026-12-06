@@ -2,11 +2,13 @@ import { randomUUIDv7 } from "node:crypto";
 import type {
   ChatsChange,
   ChatsMessage,
+  ChatsRunView,
+  ChatsTurn,
   IdChat,
   IdEntry,
+  IdRun,
   Params,
   Server,
-  StoreRun,
 } from "@nyte-ai/sdk/server";
 import { joinText } from "../src/index.ts";
 
@@ -47,27 +49,73 @@ export async function sendTo(server: Server, chat: IdChat, text: string): Promis
   await server.call("chats.send", { chat, id, text });
 }
 
-export function ended(event: ChatsChange): StoreRun | undefined {
-  const latest = event.runs?.[0];
+export function ended(event: ChatsChange): ChatsRunView | undefined {
+  const latest = event.runs?.at(-1);
 
   return latest === undefined || latest.status === "queued" || latest.status === "running"
     ? undefined
     : latest;
 }
 
+/** Waits for the chat's latest run to end, then reads the messages of the turns that run answered. */
 export async function settle(
+  server: Server,
+  chat: IdChat,
   events: Events,
-): Promise<{ readonly landed: string[]; readonly run: StoreRun }> {
-  const landed: string[] = [];
-
+): Promise<{ readonly landed: string[]; readonly run: ChatsRunView }> {
   for (;;) {
-    const event = await events.next();
+    const run = ended(await events.next());
 
-    landed.push(...(event.entries ?? []).map((landing) => describe(landing.message)));
-    const run = ended(event);
-
-    if (run !== undefined) return { landed, run };
+    if (run !== undefined) return { landed: await transcript(server, chat, run.id), run };
   }
+}
+
+/**
+ * Every message on the chat's path, or of the turns one run answered, as `describe` puts it:
+ * each turn's own, then the messages its work holds, each read whole. A test reads what the
+ * engine wrote this way; a client reads a turn's work only when it shows it.
+ */
+export async function transcript(server: Server, chat: IdChat, run?: IdRun): Promise<string[]> {
+  const read = await server.call("chats.read", { chat });
+  const turns: ChatsTurn[] = [...(read.turns ?? [])];
+
+  for (let earlier = read.earlier; earlier !== undefined;) {
+    const page = await server.call("chats.turns", { chat, before: earlier });
+
+    turns.unshift(...page.turns);
+    earlier = page.earlier;
+  }
+
+  const lines: string[] = [];
+
+  for (const turn of turns.filter((held) => run === undefined || held.run === run)) {
+    const entries: IdEntry[] = [turn.id];
+
+    for (let before: string | undefined; ;) {
+      const work = await server.call(
+        "chats.work",
+        before === undefined ? { chat, turn: turn.id } : { chat, turn: turn.id, before },
+      );
+      const page: IdEntry[] = [];
+
+      for (const step of work.steps ?? []) {
+        page.push(step.entry);
+
+        if (step.result !== undefined) page.push(step.result);
+      }
+
+      entries.splice(1, 0, ...page);
+
+      if (work.earlier === undefined) break;
+      before = work.earlier;
+    }
+
+    for (const entry of new Set(entries)) {
+      lines.push(describe((await server.call("chats.entry", { chat, entry })).entry.message));
+    }
+  }
+
+  return lines;
 }
 
 export function describe(message: ChatsMessage): string {

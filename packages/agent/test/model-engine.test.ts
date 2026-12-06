@@ -107,7 +107,7 @@ test("the model's tool call runs on the server, and a later run replays the chat
 
   await sendTo(rig.server, chat, "run echo hi");
 
-  const first = await settle(events);
+  const first = await settle(rig.server, chat, events);
 
   expect(first.run).toMatchObject({ status: "completed" });
 
@@ -120,7 +120,7 @@ test("the model's tool call runs on the server, and a later run replays the chat
 
   await sendTo(rig.server, chat, "thanks");
 
-  const second = await settle(events);
+  const second = await settle(rig.server, chat, events);
 
   expect(second.landed).toEqual(["user: thanks", "assistant: Echo: thanks"]);
 
@@ -159,7 +159,7 @@ test("a response that fails ends the run failed with the provider's reason", asy
 
   await sendTo(rig.server, chat, "break");
 
-  const { run } = await settle(events);
+  const { run } = await settle(rig.server, chat, events);
 
   expect(run).toMatchObject({ status: "failed", error: "The model refused the request." });
 });
@@ -173,7 +173,7 @@ test("a response's tool calls run side by side on the server", async () => {
 
   await sendTo(rig.server, chat, `both cat '${gate}' & echo open > '${gate}'`);
 
-  const { landed, run } = await settle(events);
+  const { landed, run } = await settle(rig.server, chat, events);
 
   expect(run).toMatchObject({ status: "completed" });
   expect(landed).toContain("tool ok: open\n");
@@ -185,7 +185,7 @@ test("a call in a response cut off at its output limit is refused, not run", asy
 
   await sendTo(rig.server, chat, "long edit");
 
-  const { landed, run } = await settle(events);
+  const { landed, run } = await settle(rig.server, chat, events);
 
   expect(run).toMatchObject({ status: "completed" });
   expect(landed.find((line) => line.startsWith("tool "))).toMatch(
@@ -197,7 +197,9 @@ test("a run is answered with the chat's own model and thinking level", async () 
   const thinking = await followNewChat(rig.server, stopping.signal, { thinking: "high" });
 
   await sendTo(rig.server, thinking.chat, "hello");
-  expect((await settle(thinking.events)).run).toMatchObject({ status: "completed" });
+  expect((await settle(rig.server, thinking.chat, thinking.events)).run).toMatchObject({
+    status: "completed",
+  });
   expect(fake.reasoning.at(-1)).toBe("high");
 
   const unknown = await followNewChat(rig.server, stopping.signal, {
@@ -206,7 +208,7 @@ test("a run is answered with the chat's own model and thinking level", async () 
 
   await sendTo(rig.server, unknown.chat, "hello");
 
-  expect((await settle(unknown.events)).run).toMatchObject({
+  expect((await settle(rig.server, unknown.chat, unknown.events)).run).toMatchObject({
     status: "failed",
     error: "The model fake/gone-1 isn't in the catalog. Choose another, then send again.",
   });
@@ -216,10 +218,10 @@ test("a chat that has outgrown its model is summarized, and later runs start fro
   const { chat, events } = await followNewChat(rig.server, stopping.signal);
 
   await sendTo(rig.server, chat, "hello");
-  await settle(events);
+  await settle(rig.server, chat, events);
   await sendTo(rig.server, chat, "too much");
 
-  const { landed, run } = await settle(events);
+  const { landed, run } = await settle(rig.server, chat, events);
 
   expect(run).toMatchObject({ status: "completed" });
 
@@ -228,7 +230,7 @@ test("a chat that has outgrown its model is summarized, and later runs start fro
   expect(landed[2]).toMatch(/^assistant: Echo: The conversation before this point was summarized/u);
 
   await sendTo(rig.server, chat, "and now");
-  await settle(events);
+  await settle(rig.server, chat, events);
 
   expect((fake.transcripts.at(-1) ?? []).map((message) => message.role)).toEqual([
     "system",

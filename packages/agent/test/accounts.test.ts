@@ -202,7 +202,7 @@ test("the scripted engine is a provider a chat can name", async () => {
 
   await sendTo(rig.server, chat, "say hi");
 
-  expect(await settle(events)).toMatchObject({
+  expect(await settle(rig.server, chat, events)).toMatchObject({
     run: { status: "completed" },
     landed: ["user: say hi", "assistant: hi"],
   });

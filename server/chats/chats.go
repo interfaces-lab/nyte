@@ -12,8 +12,10 @@ package chats
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -95,7 +97,48 @@ const (
 	listRows  = 50
 	busyRows  = 50
 	titleSize = 200
+
+	// listBytes is what a page of the list may take written out. A page
+	// always has at least one row.
+	listBytes = 48 << 10
 )
+
+// fit keeps the first rows that fit in budget, and says whether any were
+// left. A page holds at least its first row, so pass it the rest.
+func fit(rows []Row, budget *int) ([]Row, bool) {
+	for i, row := range rows {
+		encoded, err := json.Marshal(row)
+		if err != nil {
+			return rows[:i], true
+		}
+
+		if len(encoded) > *budget {
+			return rows[:i], true
+		}
+
+		*budget -= len(encoded)
+	}
+
+	return rows, false
+}
+
+// pageOf fits rows in listBytes, with the first whatever it takes.
+func pageOf(rows []Row) (shown []Row, cut bool, left int) {
+	left = listBytes
+	if len(rows) == 0 {
+		return []Row{}, false, left
+	}
+
+	first, err := json.Marshal(rows[0])
+	if err != nil {
+		return nil, true, 0
+	}
+
+	left -= len(first)
+	rest, cut := fit(rows[1:], &left)
+
+	return append(rows[:1:1], rest...), cut, left
+}
 
 type listParams struct {
 	api.Object
@@ -213,8 +256,8 @@ func (c *Chats) Methods() []api.Method {
 	return []api.Method{
 		api.Define("chats.create", "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message."+ids, c.create),
 		api.Define("chats.update", "Change a chat: give it another title, another model or another thinking level, whichever are given. A model or thinking level takes effect with the chat's next run; the run that is going keeps what it was claimed with.", c.update),
-		api.Define("chats.list", "Read a page of the list of chats, newest change first: 50 chats no agent started, or with parent, 50 of the chats that chat's agents started. Pass the last row's sequence and id as before for the next page; more says there is one. Keep chats.watch_list open while paging: a chat that changes moves to the top, and the watch sends it.", c.list),
-		api.Stream("chats.watch_list", "Follow the list of chats. The first event is a snapshot: the newest 50 chats no agent started, newest change first, more when older ones are there, and every chat an agent started whose run is going or that is asking, up to 50. Replace what you hold with it. The call then stays open and sends an event whenever any chat has changed, carrying each changed chat as it is now, newest first: replace the ones you hold, add the others. A row says what names the chat and where it is, its newest run's status unless that run completed, and how many messages wait in its inbox and questions on you. Cancel the request to stop.", c.watchList),
+		api.Define("chats.list", "Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started. Pass the last row's sequence and id as before for the next page; more says there is one. Keep chats.watch_list open while paging: a chat that changes moves to the top, and the watch sends it.", c.list),
+		api.Stream("chats.watch_list", "Follow the list of chats. The first event is a snapshot: the newest 50 chats no agent started, newest change first, more when older ones are there, and the chats an agent started whose run is going or that are asking, up to 50, all within 48 KB. Replace what you hold with it. The call then stays open and sends an event whenever any chat has changed, carrying each changed chat as it is now, newest first: replace the ones you hold, add the others. A row says what names the chat and where it is, its newest run's status unless that run completed, and how many messages wait in its inbox and questions on you. Cancel the request to stop.", c.watchList),
 		api.Define("chats.read", "Read a chat once: the first event chats.watch would send, as a plain result.", c.read),
 		api.Stream("chats.watch", "Follow one chat. The first event is a snapshot of its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. Read a turn's work with chats.work or chats.watch_work, a clipped text whole with chats.entry, and older turns with chats.turns, passing earlier, which names the oldest turn sent when there are older ones. A snapshot holds up to 20 turns or 64 KB of them. runs are the runs the turns belong to: status, error, times, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed and to git.restore to undo it. before and after on a run name the folder when it was claimed and when it ended, for git.restore to undo everything it left changed. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. inbox holds the first 10 waiting messages, each text at most 1 KB, and waiting how many there are; questions the first 3 the run is waiting on, whole, and asking how many. Every later event that a write caused carries chat, head, inbox, waiting, questions and asking, so replace those; turns, replacing the ones you hold with the same id and adding the others in order, where a turn sent before comes without its message's text, from and clipped, so keep those; and the runs that changed. When the chat was edited or moved so its path no longer continues the one you hold, the event is a snapshot again. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; chats.watch_work carries their text. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. Each item carries the text added after offset: append it to what you hold of that item, or take it as the item when offset is 0 or you hold none of it; items you haven't seen come with at most 16 KB in all, the end of each. When live is whole, drop every item it doesn't list; otherwise it lists only items that grew. An event without live means none is left. Cancel the request to stop.", c.watch),
 		api.Define("chats.turns", "Read the page of turns before one on the chat's path, as chats.watch has turns: before is a turn's id, such as earlier from chats.watch or from a page before. It holds up to 20 turns or 64 KB of them, oldest first, and earlier when older ones are left, and the runs they belong to. A turn no longer on the chat's path, because it was edited or moved since, is refused as a conflict. head is the chat's.", c.turns),
@@ -324,9 +367,9 @@ func (c *Chats) list(ctx context.Context, _ api.Owner, p listParams) (ListPage, 
 		return err
 	})
 
-	page := ListPage{Chats: rowsOf(listed[:min(len(listed), listRows)]), More: len(listed) > listRows}
+	rows, cut, _ := pageOf(rowsOf(listed[:min(len(listed), listRows)]))
 
-	return page, err
+	return ListPage{Chats: rows, More: cut || len(listed) > listRows}, err
 }
 
 func (c *Chats) watchList(ctx context.Context, _ api.Owner, _ api.None, emit func(ListChange) error) (api.None, error) {
@@ -384,8 +427,11 @@ func (c *Chats) nextList(ctx context.Context, following *listFollower) (ListChan
 			return err
 		}
 
-		change.More = len(roots) > listRows
-		change.Chats = rowsOf(append(roots[:min(len(roots), listRows)], busy[:min(len(busy), busyRows)]...))
+		shown, cut, left := pageOf(rowsOf(roots[:min(len(roots), listRows)]))
+		working, _ := fit(rowsOf(busy[:min(len(busy), busyRows)]), &left)
+
+		change.More = cut || len(roots) > listRows
+		change.Chats = slices.Concat(shown, working)
 		*following = listFollower{since: cursor}
 
 		return nil

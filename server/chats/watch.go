@@ -291,7 +291,9 @@ func (c *Chats) changes(ctx context.Context, from store.Reader, chat store.Chat,
 		at = node.Parent
 	}
 
-	if !samePlace(at, following.head) {
+	// An entry that landed off the path, such as an edit the chat was then
+	// moved away from, changes which messages have branches.
+	if !samePlace(at, following.head) || len(chain) != len(landed) {
 		return c.whole(ctx, from, chat, following)
 	}
 

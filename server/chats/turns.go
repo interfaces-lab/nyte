@@ -37,7 +37,8 @@ const (
 	envelope = 2 << 10
 
 	cardFiles     = 10
-	cardBytes     = 16 << 10
+	cardBytes     = 2 << 10
+	stepEdits     = 20
 	inboxItems    = 10
 	openQuestions = 3
 )
@@ -105,8 +106,8 @@ type RunView struct {
 	Partial   bool            `json:"partial,omitzero"`
 }
 
-// Card is a run's change card as a view shows it: its first files, how many
-// more there are, and the lines of every file summed. Before and After are
+// Card is a run's change card as a view shows it: its first files, up to 10
+// and 2 KB of paths, how many more there are, and the lines of every file summed. Before and After are
 // as on the run's own card; git.changes lists every file between them.
 type Card struct {
 	Files   []store.ChangedFile `json:"files"`
@@ -515,9 +516,6 @@ func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id
 
 	shown := make([]RunView, len(runs))
 
-	// The cards of one view share what their paths may take.
-	paths := cardBytes
-
 	for i, run := range runs {
 		view := RunView{ID: run.ID, CreatedAt: run.CreatedAt}
 
@@ -535,6 +533,10 @@ func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id
 
 		if run.Changes != nil {
 			card := Card{Before: run.Changes.Before, After: run.Changes.After, Files: []store.ChangedFile{}}
+
+			// A card's paths take at most cardBytes, the same in every view
+			// that shows the run.
+			paths := cardBytes
 
 			for _, file := range run.Changes.Files[:min(len(run.Changes.Files), cardFiles)] {
 				if paths -= len(file.Path); paths < 0 {

@@ -35,7 +35,8 @@ func (StepKind) JSONSchema() *jsonschema.Schema {
 // Clipped is its whole length when it was cut, and chats.entry reads entry,
 // or a tool's result, whole. A tool step has Name and Label, a line saying
 // what the call does, and once its result has landed Result, Outcome and
-// the files it wrote.
+// the files it wrote: up to 20, and 2 KB of their paths, with More saying
+// how many more there are.
 type Step struct {
 	Key     string     `json:"key"`
 	Entry   id.Entry   `json:"entry"`
@@ -47,6 +48,7 @@ type Step struct {
 	Result  *id.Entry  `json:"result,omitzero"`
 	Outcome Outcome    `json:"outcome,omitzero"`
 	Edits   []EditView `json:"edits,omitzero"`
+	More    int        `json:"more_edits,omitzero"`
 }
 
 // EditView is an edit record as a step shows it.
@@ -253,9 +255,16 @@ func step(entry id.Entry, message Message, calls map[string]Step) []Step {
 		result := entry
 		called.Result, called.Outcome = &result, cmp.Or(message.Outcome, OutcomeOK)
 		called.Text, called.Clipped = clip(spoken(message), stepLimit)
-		called.Edits = nil
+		called.Edits, called.More = nil, 0
+		paths := cardBytes
 
-		for _, edit := range message.Edits {
+		for i, edit := range message.Edits {
+			if paths -= len(edit.Path); i == stepEdits || paths < 0 {
+				called.More = len(message.Edits) - i
+
+				break
+			}
+
 			called.Edits = append(called.Edits, EditView{Path: edit.Path, Status: edit.Status, Added: edit.Added, Removed: edit.Removed})
 		}
 
@@ -549,7 +558,7 @@ func (c *Chats) workChanges(ctx context.Context, from store.Reader, chat store.C
 		at = node.Parent
 	}
 
-	if !samePlace(at, following.head) {
+	if !samePlace(at, following.head) || len(chain) != len(landed) {
 		following.before = ""
 
 		return c.workWhole(ctx, from, chat, following)
@@ -570,10 +579,48 @@ func (c *Chats) workChanges(ctx context.Context, from store.Reader, chat store.C
 			break
 		}
 
+		if node.Body.Role == RoleTool {
+			if err := c.recall(ctx, from, chat, following, node.Body.Call); err != nil {
+				return WorkChange{}, err
+			}
+		}
+
 		change.Steps = append(change.Steps, step(node.ID, node.Body, following.calls)...)
 	}
 
 	change.Steps = merge(change.Steps)
 
 	return change, nil
+}
+
+// recall finds the step of a call the watcher wasn't sent, as on a page it
+// didn't read, so its result fills in the call's own step.
+func (c *Chats) recall(ctx context.Context, from store.Reader, chat store.Chat, following *workFollower, call string) error {
+	if _, ok := following.calls[call]; ok {
+		return nil
+	}
+
+	_, path, at, err := onPath(ctx, from, chat.ID, following.turn, "chats.watch_work")
+	if err != nil {
+		return err
+	}
+
+	for _, entry := range slices.Backward(segment(path, at)) {
+		if Role(entry.Role) != RoleAssistant {
+			continue
+		}
+
+		read, err := store.EntriesByID[Message](ctx, from, chat.ID, []id.Entry{entry.ID})
+		if err != nil || len(read) == 0 {
+			return err
+		}
+
+		if slices.ContainsFunc(read[0].Body.Parts, func(part Part) bool { return part.Type == PartToolCall && part.ID == call }) {
+			step(entry.ID, read[0].Body, following.calls)
+
+			return nil
+		}
+	}
+
+	return nil
 }

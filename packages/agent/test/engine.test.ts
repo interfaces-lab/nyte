@@ -6,11 +6,11 @@ import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
 import type { TestServer } from "@nyte-ai/sdk/server/testing";
-import { runManager, scriptedEngine, joinText } from "../src/index.ts";
+import { runManager, scriptedEngine } from "../src/index.ts";
 import { VERSION } from "../src/version.ts";
 import type { Engine } from "../src/index.ts";
-import type { ChatsChange, IdChat, IdQuestion, IdRun, Params, StoreRun } from "@nyte-ai/sdk/server";
-import { describe, ended, followNewChat, sendTo, settle } from "./chats.ts";
+import type { ChatsRunView, IdChat, IdQuestion, IdRun, Params } from "@nyte-ai/sdk/server";
+import { ended, followNewChat, sendTo, settle, transcript } from "./chats.ts";
 import type { Events } from "./chats.ts";
 
 const scripted = scriptedEngine({ wordDelayMs: 5 });
@@ -64,22 +64,21 @@ function send(chat: IdChat, text: string): Promise<void> {
   return sendTo(rig.server, chat, text);
 }
 
-async function readChild(parent: IdChat): Promise<ChatsChange> {
-  const { chats } = await rig.server.call("chats.list", {});
-  const child = chats.find((listed) => listed.chat.parent?.chat === parent);
+async function childOf(parent: IdChat): Promise<IdChat> {
+  const { chats } = await rig.server.call("chats.list", { parent });
+  const child = chats[0];
 
   if (child === undefined) throw new Error(`${parent} delegated to no chat.`);
 
-  return rig.server.call("chats.read", { chat: child.chat.id });
+  return child.id;
 }
 
 test("a message's lines end as a completed run with their entries", async () => {
   const said = "streaming words arrive one at a time ".repeat(8).trim();
   const { chat, events } = await newChat();
-  const landed: string[] = [];
   let live = false;
   let liveBeforeItsEntry = false;
-  let run: StoreRun | undefined;
+  let run: ChatsRunView | undefined;
 
   await send(chat, `say ${said}\nthink quietly\nrun echo hi`);
 
@@ -88,18 +87,16 @@ test("a message's lines end as a completed run with their entries", async () => 
 
     live ||= event.live?.items.some((item) => item.kind === "text" && item.text !== "") === true;
 
-    for (const landing of event.entries ?? []) {
-      if (landing.message.role === "assistant" && joinText(landing.message) === said) {
-        liveBeforeItsEntry = live;
-      }
-      landed.push(describe(landing.message));
-    }
+    // The first of the assistant's messages is the said line.
+    if (event.turns?.some((turn) => turn.work.steps === 1) === true) liveBeforeItsEntry ||= live;
 
     run = ended(event);
   }
 
   expect(run).toMatchObject({ status: "completed" });
   expect(liveBeforeItsEntry).toBe(true);
+
+  const landed = await transcript(rig.server, chat);
 
   expect(landed).toEqual([
     `user: say ${said}\nthink quietly\nrun echo hi`,
@@ -117,14 +114,12 @@ test("a message steered during a step is acted on before the lines left", async 
 
   const command = `cat '${hold}'`;
   const { chat, events } = await newChat();
-  const landed: string[] = [];
 
   await send(chat, `run ${command}\nsay last`);
 
-  while (!landed.some((line) => line.startsWith("assistant: shell"))) {
-    const event = await events.next();
-
-    landed.push(...(event.entries ?? []).map((landing) => describe(landing.message)));
+  // The call is on its way once the turn names it as its latest.
+  while ((await events.next()).turns?.some((turn) => turn.work.last?.startsWith("$ ")) !== true) {
+    continue;
   }
 
   await send(chat, "say steered");
@@ -133,11 +128,11 @@ test("a message steered during a step is acted on before the lines left", async 
 
   await writer.close();
 
-  const rest = await settle(events);
+  const rest = await settle(rig.server, chat, events);
 
   expect(rest.run.status).toBe("completed");
 
-  expect([...landed, ...rest.landed]).toEqual([
+  expect(rest.landed).toEqual([
     `user: run ${command}\nsay last`,
     `assistant: shell ${JSON.stringify({ command })}`,
     "tool ok: ",
@@ -154,7 +149,7 @@ test("a chat's tools run in its folder", async () => {
 
   await send(chat, "run pwd");
 
-  const { landed, run } = await settle(events);
+  const { landed, run } = await settle(rig.server, chat, events);
 
   expect(run.status).toBe("completed");
   expect(landed).toContain(`tool ok: ${folder}\n`);
@@ -165,7 +160,7 @@ test("a chat on a provider no engine answers fails", async () => {
 
   await send(chat, "say hi");
 
-  const { run } = await settle(events);
+  const { run } = await settle(rig.server, chat, events);
 
   expect(run).toMatchObject({
     status: "failed",
@@ -183,7 +178,7 @@ test("an ask line waits for the owner's answer and says it", async () => {
 
   await rig.server.call("questions.answer", { chat, question, option: "yes" });
 
-  const { landed, run } = await settle(events);
+  const { landed, run } = await settle(rig.server, chat, events);
 
   expect(run.status).toBe("completed");
   expect(landed).toContain("assistant: You answered: yes");
@@ -194,7 +189,7 @@ test("a delegate line hands its lines to another chat and says its report", asyn
 
   await send(chat, "delegate say inner work; say inner done");
 
-  const { landed, run } = await settle(events);
+  const { landed, run } = await settle(rig.server, chat, events);
 
   expect(run.status).toBe("completed");
 
@@ -205,9 +200,9 @@ test("a delegate line hands its lines to another chat and says its report", asyn
     "assistant: Ran `delegate`: inner done",
   ]);
 
-  const child = await readChild(chat);
+  const child = await childOf(chat);
 
-  expect(child.entries?.map((landing) => describe(landing.message))).toEqual([
+  expect(await transcript(rig.server, child)).toEqual([
     "user: say inner work\nsay inner done",
     "assistant: inner work",
     "assistant: inner done",
@@ -216,23 +211,22 @@ test("a delegate line hands its lines to another chat and says its report", asyn
 
 test("a background line goes on at once and reads the report when it comes", async () => {
   const { chat, events } = await newChat();
-  const landed: string[] = [];
-  const statuses = new Map<string, string>();
+  const statuses = new Map<string, string | undefined>();
+  let reported = false;
 
   await send(chat, "background say from behind\nsay in front");
 
-  while (
-    !landed.includes("assistant: Report received: from behind") ||
-    [...statuses.values()].some((status) => status !== "completed")
-  ) {
+  // The report lands as a turn from the child, and is answered by a run that completes.
+  while (!reported || [...statuses.values()].some((status) => status !== "completed")) {
     const event = await events.next();
 
-    landed.push(...(event.entries ?? []).map((landing) => describe(landing.message)));
+    reported ||= event.turns?.some((turn) => turn.from !== undefined) === true;
     for (const changed of event.runs ?? []) statuses.set(changed.id, changed.status);
   }
 
-  const child = await readChild(chat);
-  const report = landed.indexOf(`user from ${child.chat?.id}: from behind`);
+  const landed = await transcript(rig.server, chat);
+  const child = await childOf(chat);
+  const report = landed.indexOf(`user from ${child}: from behind`);
 
   expect(landed).toContain("assistant: in front");
   expect(report).toBeGreaterThanOrEqual(0);

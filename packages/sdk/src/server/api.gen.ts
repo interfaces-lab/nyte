@@ -161,6 +161,7 @@ export interface ChatsStep {
   result?: IdEntry;
   outcome?: ChatsOutcome;
   edits?: ChatsEditView[];
+  more_edits?: number;
 }
 export type ChatsStepKind = "text" | "thinking" | "tool" | "compaction";
 export interface ChatsTree {

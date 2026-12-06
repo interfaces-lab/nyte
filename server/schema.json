@@ -234,7 +234,7 @@
         },
         "result": { "$ref": "#/$defs/chats.ListPage" }
       },
-      "description": "Read a page of the list of chats, newest change first: 50 chats no agent started, or with parent, 50 of the chats that chat's agents started. Pass the last row's sequence and id as before for the next page; more says there is one. Keep chats.watch_list open while paging: a chat that changes moves to the top, and the watch sends it.",
+      "description": "Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started. Pass the last row's sequence and id as before for the next page; more says there is one. Keep chats.watch_list open while paging: a chat that changes moves to the top, and the watch sends it.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -387,7 +387,7 @@
         "events": { "$ref": "#/$defs/chats.ListChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the list of chats. The first event is a snapshot: the newest 50 chats no agent started, newest change first, more when older ones are there, and every chat an agent started whose run is going or that is asking, up to 50. Replace what you hold with it. The call then stays open and sends an event whenever any chat has changed, carrying each changed chat as it is now, newest first: replace the ones you hold, add the others. A row says what names the chat and where it is, its newest run's status unless that run completed, and how many messages wait in its inbox and questions on you. Cancel the request to stop.",
+      "description": "Follow the list of chats. The first event is a snapshot: the newest 50 chats no agent started, newest change first, more when older ones are there, and the chats an agent started whose run is going or that are asking, up to 50, all within 48 KB. Replace what you hold with it. The call then stays open and sends an event whenever any chat has changed, carrying each changed chat as it is now, newest first: replace the ones you hold, add the others. A row says what names the chat and where it is, its newest run's status unless that run completed, and how many messages wait in its inbox and questions on you. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -2150,7 +2150,8 @@
         "label": { "type": "string" },
         "result": { "$ref": "#/$defs/id.Entry" },
         "outcome": { "$ref": "#/$defs/chats.Outcome" },
-        "edits": { "type": "array", "items": { "$ref": "#/$defs/chats.EditView" } }
+        "edits": { "type": "array", "items": { "$ref": "#/$defs/chats.EditView" } },
+        "more_edits": { "type": "integer" }
       },
       "required": ["key", "entry", "kind"]
     },
