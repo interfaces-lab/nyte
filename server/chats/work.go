@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -28,7 +29,8 @@ func (StepKind) JSONSchema() *jsonschema.Schema {
 }
 
 // Step is one piece of a turn's work. Key names it: the entry and the part's
-// place in it, or a tool call's ID. Entry is the message it is part of. Text
+// place in it, or "call:" and a tool call's ID. Entry is the message it is
+// part of; the turn's answer is its last step. Text
 // is the text, thinking or summary, or a tool's output, at most 2 KB of it;
 // Clipped is its whole length when it was cut, and chats.entry reads entry,
 // or a tool's result, whole. A tool step has Name and Label, a line saying
@@ -82,9 +84,9 @@ type entryParams struct {
 type workParams struct {
 	api.Object
 
-	Chat   id.Chat   `json:"chat"`
-	Turn   id.Entry  `json:"turn"`
-	Before *id.Entry `json:"before,omitzero"`
+	Chat   id.Chat  `json:"chat"`
+	Turn   id.Entry `json:"turn"`
+	Before string   `json:"before,omitzero"`
 }
 
 // WorkChange brings a watcher of one turn's work up to date. A snapshot is
@@ -99,7 +101,7 @@ type WorkChange struct {
 	Snapshot bool           `json:"snapshot,omitzero"`
 	Head     *id.Entry      `json:"head,omitzero"`
 	Steps    []Step         `json:"steps,omitzero"`
-	Earlier  *id.Entry      `json:"earlier,omitzero"`
+	Earlier  string         `json:"earlier,omitzero"`
 	Live     *Live          `json:"live,omitzero"`
 }
 
@@ -211,24 +213,9 @@ func groups(turn []store.Outlined) [][]store.Outlined {
 	return grouped
 }
 
-// stepsOf makes the steps of whole groups. answer is the turn's answer,
-// whose text the turn carries, so it isn't a step.
-func stepsOf(grouped [][]store.Outlined, bodies map[id.Entry]Message, answer *id.Entry, calls map[string]Step) []Step {
-	var steps []Step
-
-	for _, group := range grouped {
-		for _, entry := range group {
-			message := bodies[entry.ID]
-			steps = append(steps, step(entry.ID, message, answer, calls)...)
-		}
-	}
-
-	return steps
-}
-
 // step makes the steps one entry brings. A tool result fills in the step of
 // its call, which calls holds by the call's ID.
-func step(entry id.Entry, message Message, answer *id.Entry, calls map[string]Step) []Step {
+func step(entry id.Entry, message Message, calls map[string]Step) []Step {
 	switch message.Role {
 	case RoleAssistant:
 		var steps []Step
@@ -237,22 +224,20 @@ func step(entry id.Entry, message Message, answer *id.Entry, calls map[string]St
 			key := fmt.Sprintf("%s:%d", entry, i)
 
 			switch part.Type {
-			case PartText:
-				if answer != nil && *answer == entry || part.Text == "" {
-					continue
-				}
-
-				text, whole := clip(part.Text, stepLimit)
-				steps = append(steps, Step{Key: key, Entry: entry, Kind: StepText, Text: text, Clipped: whole})
-			case PartThinking:
+			case PartText, PartThinking:
 				if part.Text == "" {
 					continue
 				}
 
+				kind := StepText
+				if part.Type == PartThinking {
+					kind = StepThinking
+				}
+
 				text, whole := clip(part.Text, stepLimit)
-				steps = append(steps, Step{Key: key, Entry: entry, Kind: StepThinking, Text: text, Clipped: whole})
+				steps = append(steps, Step{Key: key, Entry: entry, Kind: kind, Text: text, Clipped: whole})
 			case PartToolCall:
-				called := Step{Key: part.ID, Entry: entry, Kind: StepTool, Name: part.Name, Label: label(part.Name, part.Input)}
+				called := Step{Key: "call:" + part.ID, Entry: entry, Kind: StepTool, Name: part.Name, Label: label(part.Name, part.Input)}
 				calls[part.ID] = called
 				steps = append(steps, called)
 			}
@@ -262,7 +247,7 @@ func step(entry id.Entry, message Message, answer *id.Entry, calls map[string]St
 	case RoleTool:
 		called, ok := calls[message.Call]
 		if !ok {
-			called = Step{Key: message.Call, Entry: entry, Kind: StepTool, Name: message.Name, Label: message.Name}
+			called = Step{Key: "call:" + message.Call, Entry: entry, Kind: StepTool, Name: message.Name, Label: message.Name}
 		}
 
 		result := entry
@@ -307,30 +292,23 @@ func merge(steps []Step) []Step {
 	return merged
 }
 
-// workPage reads the steps of a turn's work that come before the group
-// starting at before, or its latest ones, until they fill a page.
-func workPage(ctx context.Context, from store.Reader, chat id.Chat, turn []store.Outlined, before *id.Entry) (steps []Step, earlier *id.Entry, err error) {
+// workPage reads the steps of a turn's work before the one keyed before, or
+// its latest ones, until they fill a page. earlier is the key of the first
+// step sent when older ones are left.
+func workPage(ctx context.Context, from store.Reader, chat id.Chat, turn []store.Outlined, before string) (steps []Step, earlier string, err error) {
 	grouped := groups(turn)
 
-	end := len(grouped)
-	if before != nil {
-		end = slices.IndexFunc(grouped, func(group []store.Outlined) bool { return group[0].ID == *before })
-		if end < 0 {
-			return nil, nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("chats.work: %s doesn't start a step of the turn; pass a page's earlier", *before)}
-		}
-	}
-
-	var answer *id.Entry
-
-	last := turn[len(turn)-1]
-
-	start := end
+	found := before == ""
 	used := 0
+	start := len(grouped)
 
-	var pages [][]Step
+	var taken []Step
 
+	// Steps are made a few messages at a time, newest first; a message and
+	// its calls' results always come in one batch.
 	for start > 0 {
 		batch := grouped[max(0, start-8):start]
+		start -= len(batch)
 
 		var wanted []id.Entry
 
@@ -342,7 +320,7 @@ func workPage(ctx context.Context, from store.Reader, chat id.Chat, turn []store
 
 		read, err := store.EntriesByID[Message](ctx, from, chat, wanted)
 		if err != nil {
-			return nil, nil, err
+			return nil, "", err
 		}
 
 		bodies := make(map[id.Entry]Message, len(read))
@@ -350,53 +328,52 @@ func workPage(ctx context.Context, from store.Reader, chat id.Chat, turn []store
 			bodies[node.ID] = node.Body
 		}
 
-		if message, ok := bodies[last.ID]; ok && message.Role == RoleAssistant {
-			if _, calls := lastCall(message); !calls {
-				answer = &last.ID
+		var made []Step
+
+		calls := map[string]Step{}
+
+		for _, group := range batch {
+			for _, entry := range group {
+				made = append(made, step(entry.ID, bodies[entry.ID], calls)...)
 			}
 		}
 
-		full := false
+		made = merge(made)
 
-		for i := len(batch) - 1; i >= 0; i-- {
-			made := merge(stepsOf(batch[i:i+1], bodies, answer, map[string]Step{}))
+		for i := len(made) - 1; i >= 0; i-- {
+			if !found {
+				found = made[i].Key == before
 
-			encoded, err := json.Marshal(made)
-			if err != nil {
-				return nil, nil, err
+				continue
 			}
 
-			if len(pages) > 0 && used+len(encoded) > pageBytes {
-				full = true
+			encoded, err := json.Marshal(made[i])
+			if err != nil {
+				return nil, "", err
+			}
 
-				break
+			if len(taken) > 0 && used+len(encoded) > pageBytes-envelope {
+				slices.Reverse(taken)
+
+				return taken, taken[0].Key, nil
 			}
 
 			used += len(encoded)
-			pages = append(pages, made)
-			start--
-		}
-
-		if full {
-			break
+			taken = append(taken, made[i])
 		}
 	}
 
-	slices.Reverse(pages)
-
-	for _, made := range pages {
-		steps = append(steps, made...)
+	if !found {
+		return nil, "", &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("chats.work: the turn has no step %q; pass a page's earlier as before", before)}
 	}
 
-	if start > 0 {
-		earlier = &grouped[start][0].ID
+	slices.Reverse(taken)
+
+	if taken == nil {
+		taken = []Step{}
 	}
 
-	if steps == nil {
-		steps = []Step{}
-	}
-
-	return steps, earlier, nil
+	return taken, "", nil
 }
 
 func (c *Chats) work(ctx context.Context, _ api.Owner, p workParams) (WorkChange, error) {
@@ -435,7 +412,7 @@ func (c *Chats) watchWork(ctx context.Context, _ api.Owner, p workParams, emit f
 type workFollower struct {
 	chat   id.Chat
 	turn   id.Entry
-	before *id.Entry
+	before string
 
 	since    store.Sequence
 	sentOnce bool
@@ -535,8 +512,8 @@ func (c *Chats) workWhole(ctx context.Context, from store.Reader, chat store.Cha
 	following.calls = map[string]Step{}
 
 	for _, s := range steps {
-		if s.Kind == StepTool {
-			following.calls[s.Key] = s
+		if call, ok := strings.CutPrefix(s.Key, "call:"); ok {
+			following.calls[call] = s
 		}
 	}
 
@@ -573,7 +550,7 @@ func (c *Chats) workChanges(ctx context.Context, from store.Reader, chat store.C
 	}
 
 	if !samePlace(at, following.head) {
-		following.before = nil
+		following.before = ""
 
 		return c.workWhole(ctx, from, chat, following)
 	}
@@ -586,8 +563,6 @@ func (c *Chats) workChanges(ctx context.Context, from store.Reader, chat store.C
 		return change, nil
 	}
 
-	// A message that may be the turn's answer is a step here too: more
-	// work can still land after it.
 	for _, node := range chain {
 		if node.Body.Role == RoleUser {
 			following.closed = true
@@ -595,7 +570,7 @@ func (c *Chats) workChanges(ctx context.Context, from store.Reader, chat store.C
 			break
 		}
 
-		change.Steps = append(change.Steps, step(node.ID, node.Body, nil, following.calls)...)
+		change.Steps = append(change.Steps, step(node.ID, node.Body, following.calls)...)
 	}
 
 	change.Steps = merge(change.Steps)

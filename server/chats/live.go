@@ -38,8 +38,8 @@ type Live struct {
 
 // LiveItem is one piece of unsaved work. Text is what was added after Offset,
 // which is how much of the item the watcher was already sent; at offset 0 it
-// is the whole item so far. An item the watcher hasn't seen comes with at
-// most its last 16 KB, from the offset they start at; Text is empty for
+// is the whole item so far. Items the watcher hasn't seen come with at most
+// 16 KB in all, the end of each, from the offset they start at; Text is empty for
 // thinking and a tool's output in chats.watch, which shows only that they
 // are there.
 type LiveItem struct {
@@ -209,10 +209,11 @@ func (c *Chats) snapshotLiveFor(run id.Run, head *id.Entry, had sent) (*Live, se
 
 	live := &Live{Run: run, Whole: true, Items: make([]LiveItem, len(items))}
 	now := sent{brief: had.brief, after: work.draft.after, gen: work.draft.gen, lengths: make(map[string]int, len(items))}
+	budget := liveLimit
 
 	for i, item := range items {
-		live.Items[i] = had.item(item)
-		now.lengths[item.id] = len(item.text)
+		live.Items[i] = had.item(item, &budget)
+		now.lengths[item.key()] = len(item.text)
 	}
 
 	return live, now
@@ -245,14 +246,16 @@ func (c *Chats) deltaLiveFor(run id.Run, head *id.Entry, had sent) (live *Live, 
 
 	var delta []LiveItem
 
+	budget := liveLimit
+
 	for _, item := range items {
-		known, seen := had.lengths[item.id]
-		now.lengths[item.id] = len(item.text)
+		known, seen := had.lengths[item.key()]
+		now.lengths[item.key()] = len(item.text)
 
 		grew := known < len(item.text) && !(had.brief && item.kind != LiveText)
 
 		if reset || !seen || grew {
-			delta = append(delta, had.item(item))
+			delta = append(delta, had.item(item, &budget))
 		}
 	}
 
@@ -264,19 +267,31 @@ func (c *Chats) deltaLiveFor(run id.Run, head *id.Entry, had sent) (live *Live, 
 }
 
 // item is what a watcher that was sent had is sent of item now: what it
-// hasn't seen, at most liveLimit of it. A brief watcher gets thinking and a
-// tool's output as their kind alone.
-func (had sent) item(item *draftItem) LiveItem {
+// hasn't seen. Of items it hasn't seen at all, one event sends at most
+// liveLimit in all, the end of each, taken from budget. A brief watcher gets
+// thinking and a tool's output as their kind alone.
+func (had sent) item(item *draftItem, budget *int) LiveItem {
 	if had.brief && item.kind != LiveText {
 		return LiveItem{ID: item.id, Kind: item.kind}
 	}
 
-	offset := min(had.lengths[item.id], len(item.text))
+	offset := min(had.lengths[item.key()], len(item.text))
 	if offset == 0 {
-		offset = tail(item.text, liveLimit)
+		offset = tail(item.text, *budget)
+		*budget -= len(item.text) - offset
 	}
 
 	return LiveItem{ID: item.id, Kind: item.kind, Offset: offset, Text: string(item.text[offset:])}
+}
+
+// key names an item apart from the others: a tool's by its call, the
+// reply's by the engine's ID, which may be the same text.
+func (d *draftItem) key() string {
+	if d.kind == LiveTool {
+		return "tool\x00" + d.id
+	}
+
+	return "reply\x00" + d.id
 }
 
 func (w *working) activeItems(head *id.Entry) []*draftItem {

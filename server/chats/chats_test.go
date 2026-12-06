@@ -2187,10 +2187,10 @@ func TestAToolsOutputShowsUntilItsResultLands(t *testing.T) {
 			}
 
 			landed := working.until(t, func(seen workChange) bool {
-				return slices.ContainsFunc(seen.Steps, func(done step) bool { return done.Key == "c1" && done.Outcome == "ok" })
+				return slices.ContainsFunc(seen.Steps, func(done step) bool { return done.Key == "call:c1" && done.Outcome == "ok" })
 			})
 
-			if at := slices.IndexFunc(landed.Steps, func(done step) bool { return done.Key == "c1" }); landed.Steps[at].Text != "partial output" || showing(landed.Live, "c1") {
+			if at := slices.IndexFunc(landed.Steps, func(done step) bool { return done.Key == "call:c1" }); landed.Steps[at].Text != "partial output" || showing(landed.Live, "c1") {
 				t.Errorf("the turn's work brings the result as %+v with %+v live, want its output and the tool gone from live", landed.Steps[at], landed.Live)
 			}
 

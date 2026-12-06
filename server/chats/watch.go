@@ -301,7 +301,9 @@ func (c *Chats) changes(ctx context.Context, from store.Reader, chat store.Chat,
 	var placed map[id.Entry]*Branch
 
 	// The turn the watcher holds last goes on until a message starts the
-	// next. Each turn that changed is sent once, in order.
+	// next. Each turn that changed is sent once, in order. A turn a message
+	// closed is sent again when it showed its latest call, which only the
+	// latest turn shows.
 	extending := false
 
 	for _, node := range chain {
@@ -309,8 +311,9 @@ func (c *Chats) changes(ctx context.Context, from store.Reader, chat store.Chat,
 		message := node.Body
 
 		if Role(message.Role) == RoleUser || following.open == nil {
-			if following.open != nil && extending {
-				change.Turns = append(change.Turns, following.open.turn)
+			if closed := following.open; closed != nil && (extending || closed.turn.Work.Last != "") {
+				closed.turn.Work.Last = ""
+				change.Turns = append(change.Turns, closed.turn)
 			}
 
 			following.open = &fold{}
@@ -320,12 +323,17 @@ func (c *Chats) changes(ctx context.Context, from store.Reader, chat store.Chat,
 					return Change{}, err
 				}
 			}
+
+			following.open.add(entry, &message, &message.Outcome)
+			following.open.turn.Branch = placed[following.open.turn.ID]
+			extending = true
+
+			continue
 		}
 
 		extending = true
 
 		following.open.add(entry, &message, &message.Outcome)
-		following.open.turn.Branch = placed[following.open.turn.ID]
 	}
 
 	if extending {

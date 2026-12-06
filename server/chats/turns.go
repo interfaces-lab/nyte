@@ -19,20 +19,26 @@ import (
 const (
 	messageLimit = 8 << 10
 	answerLimit  = 16 << 10
-	inboxLimit   = 2 << 10
+	inboxLimit   = 1 << 10
 	stepLimit    = 2 << 10
 	errorLimit   = 1 << 10
 	labelLimit   = 160
 	liveLimit    = 16 << 10
 
-	// pageBytes is how much of a page of turns or steps the turns or steps
-	// may fill. A page always has at least one.
+	// pageBytes is how much a page of steps may fill, and turnBytes how much
+	// of a chat's view its turns may, so that with every other part at its
+	// limit a chat opens in under 200 KB. A page always has at least one.
 	pageBytes = 96 << 10
+	turnBytes = 64 << 10
 	pageTurns = 20
 
-	cardFiles     = 20
-	inboxItems    = 20
-	openQuestions = 5
+	// envelope is what a page leaves for what comes around its turns or
+	// steps, so the whole of it fits pageBytes.
+	envelope = 2 << 10
+
+	cardFiles     = 10
+	inboxItems    = 10
+	openQuestions = 3
 )
 
 // Turn is one of the owner's messages and the work that answered it: every
@@ -84,10 +90,11 @@ type Reply struct {
 // chat's folder when the run was claimed and when it ended, to undo all it
 // left changed with git.restore, a shell command's writes too. Partial says
 // the chat's path leaves the run before its end, because the chat was moved
-// back into it: then neither its ending nor its change card is shown.
+// back into it: then it has no status, and neither its ending nor its
+// change card is shown.
 type RunView struct {
 	ID        id.Run          `json:"id"`
-	Status    store.RunStatus `json:"status"`
+	Status    store.RunStatus `json:"status,omitzero"`
 	Error     string          `json:"error,omitzero"`
 	CreatedAt time.Time       `json:"created_at"`
 	EndedAt   *time.Time      `json:"ended_at,omitzero"`
@@ -377,7 +384,7 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 				return nil, nil, nil, err
 			}
 
-			if len(turns) > 0 && (used+len(encoded) > pageBytes || len(turns) == pageTurns) {
+			if len(turns) > 0 && (used+len(encoded) > turnBytes || len(turns) == pageTurns) {
 				full = true
 
 				break
@@ -459,7 +466,7 @@ func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id
 	shown := make([]RunView, len(runs))
 
 	for i, run := range runs {
-		view := RunView{ID: run.ID, Status: run.Status, CreatedAt: run.CreatedAt}
+		view := RunView{ID: run.ID, CreatedAt: run.CreatedAt}
 
 		if end, ok := ends[run.ID]; ok && end < tips[run.ID] {
 			view.Partial = true
@@ -467,6 +474,8 @@ func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id
 
 			continue
 		}
+
+		view.Status = run.Status
 
 		view.Error, _ = clip(run.Error, errorLimit)
 		view.EndedAt, view.Before, view.After = run.EndedAt, run.Before, run.After
