@@ -31,10 +31,11 @@ type Change struct {
 	Runs     []RunView   `json:"runs,omitzero"`
 	Earlier  *id.Entry   `json:"earlier,omitzero"`
 
-	Inbox     []store.Item     `json:"inbox,omitzero"`
-	Waiting   int              `json:"waiting,omitzero"`
-	Questions []store.Question `json:"questions,omitzero"`
-	Asking    int              `json:"asking,omitzero"`
+	Inbox      []store.Item     `json:"inbox,omitzero"`
+	Waiting    int              `json:"waiting,omitzero"`
+	WaitingIDs []id.Entry       `json:"waiting_ids,omitzero"`
+	Questions  []store.Question `json:"questions,omitzero"`
+	Asking     int              `json:"asking,omitzero"`
 
 	// Live is the run's unsaved work: a reply being written and tools still
 	// running. It is absent when there is none, which also means any shown
@@ -387,6 +388,10 @@ func controls(ctx context.Context, from store.Reader, chat id.Chat, change *Chan
 
 	change.Waiting, change.Asking = len(inbox), len(questions)
 	change.Inbox = inbox[:min(len(inbox), inboxItems)]
+
+	for _, item := range inbox {
+		change.WaitingIDs = append(change.WaitingIDs, item.ID)
+	}
 	change.Questions = questions[:min(len(questions), openQuestions)]
 
 	for i := range change.Inbox {

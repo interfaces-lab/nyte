@@ -166,6 +166,13 @@ SELECT * FROM inbox WHERE chat = sqlc.arg(chat) ORDER BY position;
 -- name: Dequeue :execrows
 DELETE FROM inbox WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id);
 
+-- name: Withdraw :exec
+INSERT INTO withdrawn (id, chat, text, files)
+SELECT inbox.id, inbox.chat, inbox.text, inbox.files FROM inbox WHERE inbox.chat = sqlc.arg(chat) AND inbox.id = sqlc.arg(id);
+
+-- name: Withdrawn :one
+SELECT * FROM withdrawn WHERE id = sqlc.arg(id);
+
 -- name: Outline :many
 WITH RECURSIVE path (id, parent, depth) AS (
 	SELECT entries.id, entries.parent, 0

@@ -107,3 +107,10 @@ type Terminal struct {
 	Resume    sql.NullString
 	ResumeDir sql.NullString
 }
+
+type Withdrawn struct {
+	ID    id.Entry
+	Chat  id.Chat
+	Text  string
+	Files string
+}

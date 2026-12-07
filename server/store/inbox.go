@@ -123,6 +123,36 @@ func itemFrom(row db.Inbox) (Item, error) {
 	return item, nil
 }
 
+// Withdraw takes a message out of the inbox at the owner's word and reports
+// whether it was there. Its ID stays taken, as Withdrawn reads.
+func Withdraw(ctx context.Context, tx *Tx, chat id.Chat, message id.Entry) (bool, error) {
+	if err := tx.write.Withdraw(ctx, db.WithdrawParams{Chat: chat, ID: message}); err != nil {
+		return false, err
+	}
+
+	return Dequeue(ctx, tx, chat, message)
+}
+
+// Withdrawn reads a message taken out of the inbox before it was delivered,
+// and the chat it was sent to.
+func Withdrawn(ctx context.Context, from Reader, message id.Entry) (Item, id.Chat, bool, error) {
+	row, err := from.queries().Withdrawn(ctx, message)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Item{}, id.Chat{}, false, nil
+	}
+
+	if err != nil {
+		return Item{}, id.Chat{}, false, err
+	}
+
+	item := Item{ID: row.ID, Text: row.Text}
+	if err := json.Unmarshal([]byte(row.Files), &item.Files); err != nil {
+		return item, row.Chat, false, fmt.Errorf("withdrawn message %s: %w", row.ID, err)
+	}
+
+	return item, row.Chat, true, nil
+}
+
 // Dequeue takes a message out of the inbox and reports whether it was there.
 func Dequeue(ctx context.Context, tx *Tx, chat id.Chat, message id.Entry) (bool, error) {
 	removed, err := tx.write.Dequeue(ctx, db.DequeueParams{Chat: chat, ID: message})

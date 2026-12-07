@@ -68,6 +68,10 @@ sql:
             go_type: github.com/interfaces-lab/nyte/server/id.Entry
           - column: inbox.chat
             go_type: github.com/interfaces-lab/nyte/server/id.Chat
+          - column: withdrawn.id
+            go_type: github.com/interfaces-lab/nyte/server/id.Entry
+          - column: withdrawn.chat
+            go_type: github.com/interfaces-lab/nyte/server/id.Chat
           - column: terminals.id
             go_type: github.com/interfaces-lab/nyte/server/id.Terminal
           - column: terminals.chat

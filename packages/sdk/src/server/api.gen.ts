@@ -35,6 +35,7 @@ export interface ChatsChange {
   earlier?: IdEntry;
   inbox?: StoreItem[];
   waiting?: number;
+  waiting_ids?: IdEntry[];
   questions?: StoreQuestion[];
   asking?: number;
   live?: ChatsLive;

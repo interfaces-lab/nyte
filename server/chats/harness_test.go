@@ -107,24 +107,23 @@ type answer struct {
 // change is an event of turns.watch, and what chats.read answers. Entries
 // are only in a chat's whole tree, which read holds.
 type change struct {
-	Cursor    string     `json:"cursor"`
-	Snapshot  bool       `json:"snapshot"`
-	Chat      chat       `json:"chat"`
-	Head      string     `json:"head"`
-	Turns     []turn     `json:"turns"`
-	Earlier   string     `json:"earlier"`
-	Waiting   int        `json:"waiting"`
-	Asking    int        `json:"asking"`
-	Entries   []entry    `json:"entries"`
-	Runs      []run      `json:"runs"`
-	Inbox     []item     `json:"inbox"`
-	Questions []question `json:"questions"`
-	Live      *live      `json:"live"`
+	Snapshot   bool       `json:"snapshot"`
+	Chat       chat       `json:"chat"`
+	Head       string     `json:"head"`
+	Turns      []turn     `json:"turns"`
+	Earlier    string     `json:"earlier"`
+	Waiting    int        `json:"waiting"`
+	WaitingIDs []string   `json:"waiting_ids"`
+	Asking     int        `json:"asking"`
+	Entries    []entry    `json:"entries"`
+	Runs       []run      `json:"runs"`
+	Inbox      []item     `json:"inbox"`
+	Questions  []question `json:"questions"`
+	Live       *live      `json:"live"`
 }
 
 // workChange is an event of work.watch, and what work.list answers.
 type workChange struct {
-	Cursor   string `json:"cursor"`
 	Snapshot bool   `json:"snapshot"`
 	Head     string `json:"head"`
 	Steps    []step `json:"steps"`
@@ -186,10 +185,9 @@ type liveItem struct {
 
 // listChange is an event of chats.watch, and what chats.list answers.
 type listChange struct {
-	Cursor   string `json:"cursor"`
-	Snapshot bool   `json:"snapshot"`
-	Chats    []row  `json:"chats"`
-	More     bool   `json:"more"`
+	Snapshot bool  `json:"snapshot"`
+	Chats    []row `json:"chats"`
+	More     bool  `json:"more"`
 }
 
 // row is a chat as a list shows it.
@@ -214,9 +212,7 @@ type ended struct {
 	Run *run `json:"run"`
 }
 
-type written struct {
-	Cursor string `json:"cursor"`
-}
+type written struct{}
 
 type server struct {
 	t     *testing.T
@@ -404,19 +400,18 @@ func (s *server) create() string {
 	return made
 }
 
-// sent is a message chats.send took: its ID and the cursor after it.
+// sent is a message chats.send took: its ID.
 type sent struct {
-	ID     string
-	Cursor string
+	ID string
 }
 
 func (s *server) send(chat, text, delivery string) sent {
 	s.t.Helper()
 
 	message := newID("entry")
-	answer := ask[written](s, owner, "chats.send", params{"chat": chat, "id": message, "text": text, "delivery": delivery})
+	ask[written](s, owner, "chats.send", params{"chat": chat, "id": message, "text": text, "delivery": delivery})
 
-	return sent{ID: message, Cursor: answer.Cursor}
+	return sent{ID: message}
 }
 
 // read is the chat's whole tree, to check what it holds. What a client is

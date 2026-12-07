@@ -167,9 +167,9 @@ func (t *Node) Methods() []api.Method {
 	return []api.Method{
 		api.Define("server.tailscale.status", "Read the server's Tailscale device status once.", t.read),
 		api.Stream("server.tailscale.watch", "Follow the server's Tailscale device status, emitting whenever it changes.", t.watch),
-		api.Define("server.tailscale.enable", "Put the server on the owner's tailnet across restarts (hostname defaults to nyte). HTTPS requires MagicDNS and HTTPS certificates.", t.enable),
-		api.Define("server.tailscale.disable", "Take the server off the tailnet while keeping its signed-in device identity.", t.disable),
-		api.Define("server.tailscale.logout", "Take the server off the tailnet and sign its device out.", t.logout),
+		api.Define("server.tailscale.enable", "Put the server on the owner's tailnet across restarts (hostname defaults to nyte). HTTPS requires MagicDNS and HTTPS certificates.", t.enable, api.Local),
+		api.Define("server.tailscale.disable", "Take the server off the tailnet while keeping its signed-in device identity.", t.disable, api.Local),
+		api.Define("server.tailscale.logout", "Take the server off the tailnet and sign its device out.", t.logout, api.Local),
 	}
 }
 

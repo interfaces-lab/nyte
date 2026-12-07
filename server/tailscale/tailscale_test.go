@@ -370,18 +370,16 @@ func TestAnotherUsersDeviceIsRefused(t *testing.T) {
 	}
 }
 
-// TestADeviceOnTheTailnetCanTakeTheServerOffIt has the owner's other device
-// take the server off the tailnet, or rename it there, through the tailnet
-// itself. The call is answered on the connection it came on, that
-// connection then closes, the node leaves, and the server still shuts down.
-func TestADeviceOnTheTailnetCanTakeTheServerOffIt(t *testing.T) {
-	for _, call := range []struct {
-		method, params string
-		want           tailscale.State
-	}{
-		{"server.tailscale.disable", `{}`, tailscale.StateDisabled},
-		{"server.tailscale.logout", `{}`, tailscale.StateDisabled},
-		{"server.tailscale.enable", `{"hostname":"nyte-renamed"}`, tailscale.StateStarting},
+// TestADeviceOnTheTailnetCantTakeTheServerOffIt has one of the owner's
+// devices try to take the server off the tailnet, sign it out, or rename it,
+// through the tailnet itself. Each is refused as denied: only the server's
+// own machine changes how it is reached. The device's connection still
+// works, and the server still shuts down.
+func TestADeviceOnTheTailnetCantTakeTheServerOffIt(t *testing.T) {
+	for _, call := range []struct{ method, params string }{
+		{"server.tailscale.disable", `{}`},
+		{"server.tailscale.logout", `{}`},
+		{"server.tailscale.enable", `{"hostname":"nyte-renamed"}`},
 	} {
 		t.Run(call.method, func(t *testing.T) {
 			controlURL := control(t, true)
@@ -395,31 +393,39 @@ func TestADeviceOnTheTailnetCanTakeTheServerOffIt(t *testing.T) {
 
 			defer func() { _ = conn.CloseNow() }()
 
-			err = conn.Write(t.Context(), websocket.MessageText, []byte(`{"type":"request","id":"1","method":"`+call.method+`","params":`+call.params+`}`))
-			if err != nil {
-				t.Fatal(err)
-			}
-
 			ctx, cancel := context.WithTimeout(t.Context(), within)
 			defer cancel()
 
-			_, answer, err := conn.Read(ctx)
-			if err != nil {
-				t.Fatalf("the device that called %s through the tailnet wasn't answered: %v", call.method, err)
+			ask := func(id, method, params string) (jsontext.Value, *api.Error) {
+				t.Helper()
+
+				if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"request","id":"`+id+`","method":"`+method+`","params":`+params+`}`)); err != nil {
+					t.Fatal(err)
+				}
+
+				_, answer, err := conn.Read(ctx)
+				if err != nil {
+					t.Fatalf("the device that called %s through the tailnet wasn't answered: %v", method, err)
+				}
+
+				var frame struct {
+					Result jsontext.Value `json:"result"`
+					Error  *api.Error     `json:"error"`
+				}
+
+				if err := json.Unmarshal(answer, &frame); err != nil {
+					t.Fatal(err)
+				}
+
+				return frame.Result, frame.Error
 			}
 
-			var frame struct {
-				Result tailscale.Status `json:"result"`
-				Error  *api.Error       `json:"error"`
+			if _, refused := ask("1", call.method, call.params); refused == nil || refused.Code != api.CodeDenied {
+				t.Errorf("%s through the tailnet answered %v, want denied", call.method, refused)
 			}
 
-			err = json.Unmarshal(answer, &frame)
-			if err != nil || frame.Error != nil || frame.Result.State != call.want {
-				t.Errorf("%s through the tailnet answered %s (%v), want the device %s", call.method, answer, err, call.want)
-			}
-
-			if _, _, err = conn.Read(ctx); websocket.CloseStatus(err) != websocket.StatusGoingAway {
-				t.Errorf("after its answer, the connection %s came on ended with %v, want the server going away", call.method, err)
+			if _, refused := ask("2", "server.tailscale.status", `{}`); refused != nil {
+				t.Errorf("after the refusal, the device's connection answered server.tailscale.status with %v", refused)
 			}
 
 			closed := make(chan struct{})
@@ -433,7 +439,7 @@ func TestADeviceOnTheTailnetCanTakeTheServerOffIt(t *testing.T) {
 			select {
 			case <-closed:
 			case <-time.After(within):
-				t.Fatalf("the tailnet node hadn't stopped %v after %s was answered", within, call.method)
+				t.Fatalf("the tailnet node hadn't stopped %v after %s was refused", within, call.method)
 			}
 		})
 	}

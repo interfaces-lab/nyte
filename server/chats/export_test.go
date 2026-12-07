@@ -15,7 +15,6 @@ import (
 // is sent is turns.watch's.
 func (c *Chats) History(ctx context.Context, chat id.Chat) (jsontext.Value, error) {
 	var whole struct {
-		Cursor    store.Sequence   `json:"cursor"`
 		Chat      store.Chat       `json:"chat"`
 		Entries   []Entry          `json:"entries"`
 		Runs      []store.Run      `json:"runs"`
@@ -28,10 +27,6 @@ func (c *Chats) History(ctx context.Context, chat id.Chat) (jsontext.Value, erro
 		var err error
 
 		if whole.Chat, err = requireChat(ctx, from, chat); err != nil {
-			return err
-		}
-
-		if whole.Cursor, err = from.Position(ctx); err != nil {
 			return err
 		}
 

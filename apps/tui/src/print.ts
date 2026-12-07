@@ -189,6 +189,24 @@ export async function printRun(options: PrintOptions): Promise<number> {
     const sent: IdEntry = `entry_${crypto.randomUUID()}`;
     const open: NextStep = { label: "Open the chat", argv: ["nyte", "--chat", chat] };
 
+    let view: ChatView | null = null;
+    let mine: ChatsTurn | null = null;
+    let ended: ChatsRunView | null = null;
+    let followed: IdRun | null = null;
+    let progress = "";
+
+    let stopAsked = options.signal.aborted;
+    const stopFollowed = (): void => {
+      if (followed === null) return;
+      void server.call("runs.stop", { chat, run: followed }).catch(() => undefined);
+    };
+    const stop = (): void => {
+      stopAsked = true;
+      stopFollowed();
+    };
+
+    options.signal.addEventListener("abort", stop, { once: true });
+
     await server
       .call("chats.send", {
         chat,
@@ -200,24 +218,6 @@ export async function printRun(options: PrintOptions): Promise<number> {
         throw refused(cause, chat);
       });
     report({ state: "working", msg: "Working" });
-
-    let view: ChatView | null = null;
-    let mine: ChatsTurn | null = null;
-    let ended: ChatsRunView | null = null;
-    let followed: IdRun | null = null;
-    let progress = "";
-
-    let stopAsked = false;
-    const stopFollowed = (): void => {
-      if (followed === null) return;
-      void server.call("runs.stop", { chat, run: followed }).catch(() => undefined);
-    };
-    const stop = (): void => {
-      stopAsked = true;
-      stopFollowed();
-    };
-
-    options.signal.addEventListener("abort", stop, { once: true });
 
     for await (const event of server.watch("turns.watch", { chat })) {
       view = applyChatEvent(view, event);

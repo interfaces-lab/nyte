@@ -349,14 +349,6 @@ func TestAForwardBelongsToTheConnectionThatAskedForIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if late, err := data.Dial(t.Context(), connections.Client(r.socket), "ws://nyte"+data.Path, unused.Ticket); !errors.Is(err, data.RejectTicket) {
-		if late != nil {
-			late.Reset("the test ended")
-		}
-
-		t.Errorf("redeeming a ticket after the connection that asked for it closed answered %v, want %v", err, data.RejectTicket)
-	}
-
 	ended := make(chan error, 1)
 
 	go func() {
@@ -370,6 +362,16 @@ func TestAForwardBelongsToTheConnectionThatAskedForIt(t *testing.T) {
 			t.Errorf("the stream of a connection that closed read %v, want a reset", err)
 		}
 	case <-time.After(10 * time.Second):
-		t.Error("the stream was still open 10s after the connection that asked for it closed")
+		t.Fatal("the stream was still open 10s after the connection that asked for it closed")
+	}
+
+	// The reset says the server has seen the connection go, so the ticket it
+	// left unused is gone too.
+	if late, err := data.Dial(t.Context(), connections.Client(r.socket), "ws://nyte"+data.Path, unused.Ticket); !errors.Is(err, data.RejectTicket) {
+		if late != nil {
+			late.Reset("the test ended")
+		}
+
+		t.Errorf("redeeming a ticket after the connection that asked for it closed answered %v, want %v", err, data.RejectTicket)
 	}
 }

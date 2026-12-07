@@ -150,6 +150,8 @@ func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (api.None, 
 		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.send: the message is empty; give text, files or both"}
 	}
 
+	defer c.sendingAlone(p.ID)()
+
 	chat, err := requireChat(ctx, c.store, p.Chat)
 	if err != nil {
 		return api.None{}, err
@@ -204,6 +206,8 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, 
 	if p.Text == "" && len(p.Files) == 0 {
 		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.edit: the message is empty; give text, files or both"}
 	}
+
+	defer c.sendingAlone(p.ID)()
 
 	chat, err := requireChat(ctx, c.store, p.Chat)
 	if err != nil {
@@ -261,6 +265,31 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, 
 	})
 }
 
+// sendingAlone waits until no other send or edit is writing message, then
+// holds it until the call it returns.
+func (c *Chats) sendingAlone(message id.Entry) func() {
+	for {
+		c.mu.Lock()
+
+		other, busy := c.sending[message]
+		if !busy {
+			done := make(chan struct{})
+			c.sending[message] = done
+			c.mu.Unlock()
+
+			return func() {
+				c.mu.Lock()
+				delete(c.sending, message)
+				c.mu.Unlock()
+				close(done)
+			}
+		}
+
+		c.mu.Unlock()
+		<-other
+	}
+}
+
 // editable returns the message an edit replaces, which has to be one of the
 // owner's.
 func editable(ctx context.Context, from store.Reader, p editParams) (store.Node[Message], error) {
@@ -304,7 +333,8 @@ func (c *Chats) move(ctx context.Context, _ api.Owner, p moveParams) (api.None, 
 }
 
 // resent reports whether the chat already has this message under this ID,
-// landed or waiting: the call is then a resend of one that took effect. An
+// landed, waiting, or taken out of the inbox before it was delivered: the
+// call is then a resend of one that took effect. An
 // ID that names anything else is refused, because answering as if the message
 // had been taken would lose it. paths are the files the message names, as
 // absolute paths.
@@ -325,8 +355,15 @@ func resent(ctx context.Context, from store.Reader, chat id.Chat, message id.Ent
 	}
 
 	waiting, in, found, err := store.Waiting(ctx, from, message)
-	if err != nil || !found {
+	if err != nil {
 		return false, err
+	}
+
+	if !found {
+		waiting, in, found, err = store.Withdrawn(ctx, from, message)
+		if err != nil || !found {
+			return false, err
+		}
 	}
 
 	if in != chat || sentAs(userMessage(waiting.Text, waiting.Files)) != asked {

@@ -228,6 +228,11 @@ type MethodSchema struct {
 	// Ordered says a call waits for the ordered calls sent before it on the
 	// same connection to be answered, so two writes land in the order sent.
 	Ordered bool `json:"ordered,omitzero"`
+
+	// Local says only the server's own machine may call it: an owner on one
+	// of their other devices is refused, as for stopping the server or
+	// changing how it is reached.
+	Local bool `json:"local,omitzero"`
 }
 
 // An Option says more about a method than its handler does.
@@ -239,6 +244,9 @@ var (
 
 	// Ordered is MethodSchema.Ordered.
 	Ordered Option = func(m *MethodSchema) { m.Ordered = true }
+
+	// Local is MethodSchema.Local.
+	Local Option = func(m *MethodSchema) { m.Local = true }
 )
 
 type Method struct {
@@ -341,6 +349,10 @@ func define[C Caller, P, E, R object](name, description string, events *shape, h
 		typed, ok := caller.(C)
 		if !ok {
 			return nil, &Error{Code: CodeDenied, Message: fmt.Sprintf("%s is only for %s: call it on %s, not %s", name, allowed[0].Description, allowed[0].Socket, caller.schema().Socket)}
+		}
+
+		if owner, remote := caller.(Owner); schema.Local && remote && owner.Device != nil {
+			return nil, &Error{Code: CodeDenied, Message: fmt.Sprintf("%s works only on the server's own machine: call it on %s there, not from %s", name, allowed[0].Socket, owner.Device.Name)}
 		}
 
 		var input P
@@ -534,6 +546,10 @@ func (m Manifest) MarshalJSON() ([]byte, error) {
 
 		if method.Ordered {
 			described.Extra["ordered"] = true
+		}
+
+		if method.Local {
+			described.Extra["local"] = true
 		}
 
 		if method.Events != nil {

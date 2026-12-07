@@ -190,3 +190,49 @@ func TestServerVersionNamesTheServerByItsStore(t *testing.T) {
 		t.Errorf("the server's ID is %s, then %s on the same store and %s on another; want it kept with its store", before.ID, again.ID, other.ID)
 	}
 }
+
+func TestOnlyTheServersOwnMachineStopsItOrChangesHowItIsReached(t *testing.T) {
+	t.Parallel()
+
+	var local []string
+
+	for _, described := range app.Manifest().Methods {
+		if described.Local {
+			local = append(local, described.Name)
+		}
+	}
+
+	want := []string{"server.stop", "server.tailscale.disable", "server.tailscale.enable", "server.tailscale.logout"}
+	if !slices.Equal(local, want) {
+		t.Errorf("the methods only the server's machine may call are %v, want %v", local, want)
+	}
+}
+
+// TestTheChatsWritesSayWhetherTheyCanBeResent pins which chat writes a
+// client may send again after a dropped connection. move and update set
+// state, so a late copy would set it again over newer work: they wait their
+// turn but aren't repeatable.
+func TestTheChatsWritesSayWhetherTheyCanBeResent(t *testing.T) {
+	t.Parallel()
+
+	want := map[string][2]bool{
+		"chats.create":     {true, true},
+		"chats.send":       {true, true},
+		"chats.edit":       {true, true},
+		"chats.update":     {false, true},
+		"chats.move":       {false, true},
+		"runs.stop":        {true, false},
+		"questions.answer": {false, false},
+	}
+
+	for _, described := range app.Manifest().Methods {
+		said, ok := want[described.Name]
+		if !ok {
+			continue
+		}
+
+		if got := [2]bool{described.Repeatable, described.Ordered}; got != said {
+			t.Errorf("%s says repeatable and ordered %v, want %v", described.Name, got, said)
+		}
+	}
+}

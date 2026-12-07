@@ -263,8 +263,7 @@
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
-      "ordered": true,
-      "repeatable": true
+      "ordered": true
     },
     "chats.read": {
       "type": "object",
@@ -327,8 +326,7 @@
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
-      "ordered": true,
-      "repeatable": true
+      "ordered": true
     },
     "chats.watch": {
       "type": "object",
@@ -1653,7 +1651,8 @@
       "description": "Stop the server. The calls in progress are canceled and answered, every connection closes, and the store is closed last; the server has stopped once its sockets and its store are free.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "local": true
     },
     "server.tailscale.disable": {
       "type": "object",
@@ -1664,7 +1663,8 @@
       "description": "Take the server off the tailnet while keeping its signed-in device identity.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "local": true
     },
     "server.tailscale.enable": {
       "type": "object",
@@ -1679,7 +1679,8 @@
       "description": "Put the server on the owner's tailnet across restarts (hostname defaults to nyte). HTTPS requires MagicDNS and HTTPS certificates.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "local": true
     },
     "server.tailscale.logout": {
       "type": "object",
@@ -1690,7 +1691,8 @@
       "description": "Take the server off the tailnet and sign its device out.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "local": true
     },
     "server.tailscale.status": {
       "type": "object",
@@ -1986,7 +1988,7 @@
         "events": { "$ref": "#/$defs/chats.Change" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow one chat. The first event is a snapshot of its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. Read a turn's work with work.list or work.watch, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. A snapshot holds up to 20 turns or 64 KB of them. runs are the runs the turns belong to: status, error, times, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed and to git.restore to undo it. before and after on a run name the folder when it was claimed and when it ended, for git.restore to undo everything it left changed. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. inbox holds the first 10 waiting messages, each text at most 1 KB, and waiting how many there are; questions the first 3 the run is waiting on, whole, and asking how many. Every later event that a write caused carries chat, head, inbox, waiting, questions and asking, so replace those; turns, replacing the ones you hold with the same id and adding the others in order, where a turn sent before comes without its message's text, from and clipped, so keep those; and the runs that changed. When the chat was edited or moved so its path no longer continues the one you hold, the event is a snapshot again. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; work.watch carries their text. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. Each item carries the text added after offset: append it to what you hold of that item. A fresh item is one you haven't been sent as it is now begun, such as a reply that started over: replace what you hold of it with its text, which is its end from offset when the item was longer than its share of the 16 KB items you haven't seen take in all. When live is whole, drop every item it doesn't list; otherwise it lists only items that grew. An event without live means none is left. Cancel the request to stop.",
+      "description": "Follow one chat. The first event is a snapshot of its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. Read a turn's work with work.list or work.watch, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. A snapshot holds up to 20 turns or 64 KB of them. runs are the runs the turns belong to: status, error, times, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed and to git.restore to undo it. before and after on a run name the folder when it was claimed and when it ended, for git.restore to undo everything it left changed. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. inbox holds the first 10 waiting messages, each text at most 1 KB, waiting how many there are, and waiting_ids the ID of every one in the order they arrived, so a client finds a message it sent though it is past the first 10; questions the first 3 the run is waiting on, whole, and asking how many. Every later event that a write caused carries chat, head, inbox, waiting, waiting_ids, questions and asking, so replace those; turns, replacing the ones you hold with the same id and adding the others in order, where a turn sent before comes without its message's text, from and clipped, so keep those; and the runs that changed. When the chat was edited or moved so its path no longer continues the one you hold, the event is a snapshot again. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; work.watch carries their text. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. Each item carries the text added after offset: append it to what you hold of that item. A fresh item is one you haven't been sent as it is now begun, such as a reply that started over: replace what you hold of it with its text, which is its end from offset when the item was longer than its share of the 16 KB items you haven't seen take in all. When live is whole, drop every item it doesn't list; otherwise it lists only items that grew. An event without live means none is left. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2102,6 +2104,7 @@
         "earlier": { "$ref": "#/$defs/id.Entry" },
         "inbox": { "type": "array", "items": { "$ref": "#/$defs/store.Item" } },
         "waiting": { "type": "integer" },
+        "waiting_ids": { "type": "array", "items": { "$ref": "#/$defs/id.Entry" } },
         "questions": { "type": "array", "items": { "$ref": "#/$defs/store.Question" } },
         "asking": { "type": "integer" },
         "live": { "$ref": "#/$defs/chats.Live" }

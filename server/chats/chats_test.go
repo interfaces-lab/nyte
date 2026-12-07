@@ -18,6 +18,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/chats"
+	"github.com/interfaces-lab/nyte/server/store"
 )
 
 // unknown is what the server records for a tool call its run left open.
@@ -1620,8 +1621,8 @@ func TestAWatchFollowsTheChatTurnByTurn(t *testing.T) {
 		t.Errorf("a new chat's first event is %+v, want an empty snapshot of the chat with its inbox", empty)
 	}
 
-	if landed.Cursor != first.Cursor || landed.Snapshot || len(landed.Turns) != 1 || landed.Turns[0].ID != first.ID || landed.Turns[0].Text != "first" || landed.Head != first.ID || landed.Chat.Title != "first" {
-		t.Errorf("the event after chats.send is %+v, want a turn for the message at the head and the chat titled from it, at cursor %s", landed, first.Cursor)
+	if landed.Snapshot || len(landed.Turns) != 1 || landed.Turns[0].ID != first.ID || landed.Turns[0].Text != "first" || landed.Head != first.ID || landed.Chat.Title != "first" {
+		t.Errorf("the event after chats.send is %+v, want a turn for the message at the head and the chat titled from it", landed)
 	}
 
 	if len(landed.Runs) != 1 || landed.Runs[0].Status != "queued" || landed.Turns[0].Run != landed.Runs[0].ID {
@@ -1632,8 +1633,8 @@ func TestAWatchFollowsTheChatTurnByTurn(t *testing.T) {
 		t.Errorf("the event after the claim is %+v, want only the running run", claimedRun)
 	}
 
-	if waiting.Cursor != queued.Cursor || len(waiting.Turns) != 0 || len(waiting.Runs) != 0 || !slices.Equal(texts(waiting.Inbox), []string{"held back"}) || waiting.Waiting != 1 {
-		t.Errorf("the event after a message was queued is %+v, want only the inbox with it, at cursor %s", waiting, queued.Cursor)
+	if len(waiting.Turns) != 0 || len(waiting.Runs) != 0 || !slices.Equal(texts(waiting.Inbox), []string{"held back"}) || waiting.Waiting != 1 || !slices.Equal(waiting.WaitingIDs, []string{queued.ID}) {
+		t.Errorf("the event after a message was queued is %+v, want only the inbox with it, named by its ID", waiting)
 	}
 
 	// The turn comes again with its answer, and without the message the
@@ -1660,7 +1661,7 @@ func TestAWatchFollowsTheChatTurnByTurn(t *testing.T) {
 	got := again.next(t)
 	again.cancel()
 
-	if !got.Snapshot || got.Cursor != finished.Cursor || len(got.Turns) != 1 || got.Turns[0].Text != "first" || got.Turns[0].Answer == nil || got.Turns[0].Answer.Text != "reply" || len(got.Runs) != 1 || got.Runs[0].Status != "completed" {
+	if !got.Snapshot || len(got.Turns) != 1 || got.Turns[0].Text != "first" || got.Turns[0].Answer == nil || got.Turns[0].Answer.Text != "reply" || len(got.Runs) != 1 || got.Runs[0].Status != "completed" {
 		t.Errorf("a watch opened again first sent %+v, want a snapshot of the one turn whole, its answer and its completed run", got)
 	}
 
@@ -1687,7 +1688,7 @@ func TestTheChatListFollowsEveryChat(t *testing.T) {
 
 	type step struct {
 		name  string
-		write func() string
+		write func()
 		want  []string
 	}
 
@@ -1707,56 +1708,47 @@ func TestTheChatListFollowsEveryChat(t *testing.T) {
 	steps := []step{
 		{
 			name:  "a chat is created",
-			write: func() string { return ask[written](s, owner, "chats.create", params{"id": first}).Cursor },
+			write: func() { ask[written](s, owner, "chats.create", params{"id": first}) },
 			want:  []string{first + " : idle, 0 waiting"},
 		},
 		{
-			name: "it is renamed",
-			write: func() string {
-				return ask[written](s, owner, "chats.update", params{"chat": first, "title": "Plans"}).Cursor
-			},
-			want: []string{first + " Plans: idle, 0 waiting"},
+			name:  "it is renamed",
+			write: func() { ask[written](s, owner, "chats.update", params{"chat": first, "title": "Plans"}) },
+			want:  []string{first + " Plans: idle, 0 waiting"},
 		},
 		{
 			name:  "another is created",
-			write: func() string { return ask[written](s, owner, "chats.create", params{"id": second}).Cursor },
+			write: func() { ask[written](s, owner, "chats.create", params{"id": second}) },
 			want:  []string{second + " : idle, 0 waiting"},
 		},
 		{
 			name:  "it gets a message",
-			write: func() string { return s.send(first, "go", "steer").Cursor },
+			write: func() { s.send(first, "go", "steer") },
 			want:  []string{first + " Plans: queued, 0 waiting"},
 		},
 		{
 			name:  "its run is claimed",
-			write: func() string { claimed = s.claim(); return "" },
+			write: func() { claimed = s.claim() },
 			want:  []string{first + " Plans: running, 0 waiting"},
 		},
 		{
 			name:  "a message waits in its inbox",
-			write: func() string { return s.send(first, "later", "queue").Cursor },
+			write: func() { s.send(first, "later", "queue") },
 			want:  []string{first + " Plans: running, 1 waiting"},
 		},
 		{
 			name:  "its run ends and the next starts",
-			write: func() string { s.finish(claimed, ""); return "" },
+			write: func() { s.finish(claimed, "") },
 			want:  []string{first + " Plans: queued, 0 waiting"},
 		},
 	}
 
-	cursors := make([]string, len(steps))
-
-	for i, step := range steps {
-		cursor := step.write()
+	for _, step := range steps {
+		step.write()
 		got := watching.next(t)
-		cursors[i] = got.Cursor
 
 		if got.Snapshot || !slices.Equal(describe(got.Chats), step.want) {
 			t.Errorf("after %s the list's event is %q (snapshot %t), want %q", step.name, describe(got.Chats), got.Snapshot, step.want)
-		}
-
-		if cursor != "" && got.Cursor != cursor {
-			t.Errorf("after %s the list's event is at %s, want the cursor the write answered, %s", step.name, got.Cursor, cursor)
 		}
 	}
 
@@ -1768,8 +1760,8 @@ func TestTheChatListFollowsEveryChat(t *testing.T) {
 	got := again.next(t)
 	again.cancel()
 
-	if !got.Snapshot || !slices.Equal(describe(got.Chats), everything) || got.Cursor != cursors[len(cursors)-1] || got.More {
-		t.Errorf("a list watch opened again first sent %q (snapshot %t, more %t) at %s, want %q as a snapshot at %s", describe(got.Chats), got.Snapshot, got.More, got.Cursor, everything, cursors[len(cursors)-1])
+	if !got.Snapshot || !slices.Equal(describe(got.Chats), everything) || got.More {
+		t.Errorf("a list watch opened again first sent %q (snapshot %t, more %t), want %q as a snapshot", describe(got.Chats), got.Snapshot, got.More, everything)
 	}
 
 	if listed := ask[listChange](s, owner, "chats.list", params{}); !slices.Equal(describe(listed.Chats), everything) || listed.More {
@@ -2122,8 +2114,8 @@ func TestAReplyShowsWhileItIsWrittenAndGivesWayToItsEntry(t *testing.T) {
 
 	s.progress(s.held, "0", "text", "lo")
 
-	if grown := watching.next(t); grown.Live == nil || grown.Live.Items[0].Offset != 3 || grown.Live.Items[0].Text != "lo" || grown.Cursor != started.Cursor {
-		t.Errorf("the event after more text is %+v, want only the text after offset 3 and the same cursor", grown)
+	if grown := watching.next(t); grown.Live == nil || grown.Live.Items[0].Offset != 3 || grown.Live.Items[0].Text != "lo" {
+		t.Errorf("the event after more text is %+v, want only the text after offset 3", grown)
 	}
 
 	// A watcher that joins late is sent the whole draft.
@@ -3017,5 +3009,137 @@ func TestAReplyBegunAgainComesFresh(t *testing.T) {
 
 	if grown := watching.next(t); grown.Live == nil || grown.Live.Items[0].Fresh || grown.Live.Items[0].Text != "C" {
 		t.Errorf("the draft's growth comes as %+v, want only what was added, not fresh", grown.Live)
+	}
+}
+
+// TestTheSameEditSentTwiceAtOnceLandsOnce sends one edit twice at the same
+// time, as a client resending on a new connection while the first copy is
+// still being written. Both are answered, the edit lands once, and its run
+// is left queued: the second copy doesn't stop the run the first started.
+func TestTheSameEditSentTwiceAtOnceLandsOnce(t *testing.T) {
+	t.Parallel()
+
+	for range 10 {
+		s := play(t)
+		first := s.say("first", "")
+		edited := params{"chat": s.chat, "id": newID("entry"), "entry": first, "text": "edited"}
+
+		refusals := make(chan *api.Error, 2)
+
+		for range 2 {
+			go func() {
+				_, refused := raw(s.server, owner, "chats.edit", edited)
+				refusals <- refused
+			}()
+		}
+
+		for range 2 {
+			if refused := <-refusals; refused != nil {
+				t.Fatalf("a copy of an edit was refused: %s: %s", refused.Code, refused.Message)
+			}
+		}
+
+		read := s.read(s.chat)
+		last := read.Runs[len(read.Runs)-1]
+
+		if last.Status != "queued" || read.Chat.Head != edited["id"] {
+			t.Fatalf("after the same edit twice, the chat's head is %s and its last run %s, want the edit at the head and its run queued", read.Chat.Head, last.Status)
+		}
+	}
+}
+
+// TestAMessageTakenOutOfTheInboxStaysOut sends a message that waits, takes
+// it out, and sends the same message again, as a client resending a call its
+// connection dropped. Nothing changes. The same ID with another text is
+// refused.
+func TestAMessageTakenOutOfTheInboxStaysOut(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("busy", "")
+	s.claims()
+
+	later := s.send(s.chat, "later", "queue")
+	s.remove("later")
+	s.stop()
+
+	before := s.read(s.chat)
+
+	if _, refused := raw(s.server, owner, "chats.send", params{"chat": s.chat, "id": later.ID, "text": "later", "delivery": "queue"}); refused != nil {
+		t.Fatalf("sending a message taken out of the inbox again was refused: %s: %s", refused.Code, refused.Message)
+	}
+
+	after := s.read(s.chat)
+
+	if len(after.Runs) != len(before.Runs) || len(after.Inbox) != 0 || after.Chat.Head != before.Chat.Head {
+		t.Errorf("sending a message taken out of the inbox again left runs %+v, inbox %+v and head %s, want them as they were: runs %+v, no inbox, head %s", after.Runs, after.Inbox, after.Chat.Head, before.Runs, before.Chat.Head)
+	}
+
+	if _, refused := raw(s.server, owner, "chats.send", params{"chat": s.chat, "id": later.ID, "text": "something else"}); refused == nil || refused.Code != api.CodeConflict {
+		t.Errorf("another message under a taken-out message's ID answered %v, want a conflict", refused)
+	}
+}
+
+// TestEveryWaitingMessageIsNamed queues more messages than the chat shows
+// whole. The view names each by ID, so a client finds the one it sent.
+func TestEveryWaitingMessageIsNamed(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("busy", "")
+	s.claims()
+
+	var sent []string
+
+	for i := range 11 {
+		sent = append(sent, s.send(s.chat, "waiting "+strconv.Itoa(i), "queue").ID)
+	}
+
+	watching := s.watch(s.chat)
+	got := watching.next(t)
+	watching.cancel()
+
+	if len(got.Inbox) != 10 || got.Waiting != 11 || !slices.Equal(got.WaitingIDs, sent) {
+		t.Errorf("with 11 messages waiting the view holds %d whole, says %d wait and names %v, want 10 whole, 11 waiting and every ID %v", len(got.Inbox), got.Waiting, got.WaitingIDs, sent)
+	}
+}
+
+// withdrawable is a catalog that offers every model until its offer is
+// withdrawn.
+type withdrawable struct {
+	withdrawn atomic.Bool
+}
+
+func (w *withdrawable) Check(model store.Model) error {
+	if w.withdrawn.Load() {
+		return &api.Error{Code: api.CodeBadRequest, Message: "the engine no longer offers " + model.ID}
+	}
+
+	return nil
+}
+
+// TestACreateSentAgainAnswersAsTheFirstDid creates a chat with a model, has
+// the engine withdraw it, and sends the same create again, as a client whose
+// connection dropped before the answer. The chat is there, so it is answered
+// as the first was.
+func TestACreateSentAgainAnswersAsTheFirstDid(t *testing.T) {
+	t.Parallel()
+
+	records, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = records.Close() })
+
+	catalog := &withdrawable{}
+	s := &server{t: t, api: api.NewRegistry(chats.New(records, nil, "test", catalog, nil).Methods()...), close: func() {}}
+	created := params{"id": newID("chat"), "model": params{"provider": "p", "id": "m"}}
+
+	ask[written](s, owner, "chats.create", created)
+	catalog.withdrawn.Store(true)
+
+	if _, refused := raw(s, owner, "chats.create", created); refused != nil {
+		t.Errorf("the same create sent again after its model was withdrawn answered %s: %s, want it answered as the first was", refused.Code, refused.Message)
 	}
 }

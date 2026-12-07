@@ -137,7 +137,7 @@ func registry(opts Options, serverID string, conversations *chats.Chats, choices
 				opts.Stop()
 
 				return api.None{}, nil
-			}),
+			}, api.Local),
 		},
 		conversations.Methods(),
 		choices.Methods(),

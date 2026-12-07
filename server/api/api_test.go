@@ -309,3 +309,40 @@ func TestAMethodSaysWhetherItRepeatsAndWaitsItsTurn(t *testing.T) {
 		return api.None{}, nil
 	}, api.Ordered)
 }
+
+func TestALocalMethodRefusesTheOwnerOnAnotherDevice(t *testing.T) {
+	t.Parallel()
+
+	answer := func(context.Context, api.Owner, api.None) (api.None, error) { return api.None{}, nil }
+	registry := api.NewRegistry(api.Define("test.stop", "Stop.", answer, api.Local), api.Define("test.read", "Read.", answer))
+	phone := api.Owner{Device: &api.Device{Name: "phone", Login: "owner@example.com"}}
+
+	if _, refused := registry.Call(t.Context(), phone, "test.stop", jsontext.Value(`{}`), nil); refused == nil || refused.Code != api.CodeDenied || !strings.Contains(refused.Message, "phone") {
+		t.Errorf("a local method called from the owner's phone answered %v, want denied, naming the phone", refused)
+	}
+
+	if _, refused := registry.Call(t.Context(), api.Owner{}, "test.stop", jsontext.Value(`{}`), nil); refused != nil {
+		t.Errorf("a local method called on the server's own machine was refused: %v", refused)
+	}
+
+	if _, refused := registry.Call(t.Context(), phone, "test.read", jsontext.Value(`{}`), nil); refused != nil {
+		t.Errorf("a method that isn't local was refused to the owner's phone: %v", refused)
+	}
+
+	raw, err := json.Marshal(registry.Manifest())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var manifest struct {
+		Properties map[string]map[string]any `json:"properties"`
+	}
+
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+
+	if manifest.Properties["test.stop"]["local"] != true || manifest.Properties["test.read"]["local"] != nil {
+		t.Errorf("the manifest says local %v for test.stop and %v for test.read, want true and nothing", manifest.Properties["test.stop"]["local"], manifest.Properties["test.read"]["local"])
+	}
+}

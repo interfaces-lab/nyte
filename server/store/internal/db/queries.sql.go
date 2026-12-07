@@ -1699,3 +1699,34 @@ func (q *Queries) Waiting(ctx context.Context, argID id.Entry) (Inbox, error) {
 	)
 	return i, err
 }
+
+const withdraw = `-- name: Withdraw :exec
+INSERT INTO withdrawn (id, chat, text, files)
+SELECT inbox.id, inbox.chat, inbox.text, inbox.files FROM inbox WHERE inbox.chat = ?1 AND inbox.id = ?2
+`
+
+type WithdrawParams struct {
+	Chat id.Chat
+	ID   id.Entry
+}
+
+func (q *Queries) Withdraw(ctx context.Context, arg WithdrawParams) error {
+	_, err := q.db.ExecContext(ctx, withdraw, arg.Chat, arg.ID)
+	return err
+}
+
+const withdrawn = `-- name: Withdrawn :one
+SELECT id, chat, text, files FROM withdrawn WHERE id = ?1
+`
+
+func (q *Queries) Withdrawn(ctx context.Context, argID id.Entry) (Withdrawn, error) {
+	row := q.db.QueryRowContext(ctx, withdrawn, argID)
+	var i Withdrawn
+	err := row.Scan(
+		&i.ID,
+		&i.Chat,
+		&i.Text,
+		&i.Files,
+	)
+	return i, err
+}

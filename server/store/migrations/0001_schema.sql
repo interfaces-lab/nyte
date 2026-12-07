@@ -138,6 +138,16 @@ CREATE INDEX questions_chat ON questions (chat, position);
 
 CREATE INDEX inbox_chat ON inbox (chat, position);
 
+-- A message the owner took out of the inbox before it was delivered. Its id
+-- stays taken, so the same message sent again changes nothing. files is as
+-- inbox has it.
+CREATE TABLE withdrawn (
+	id TEXT PRIMARY KEY,
+	chat TEXT NOT NULL REFERENCES chats (id),
+	text TEXT NOT NULL,
+	files TEXT NOT NULL
+) STRICT;
+
 CREATE TABLE terminals (
 	id TEXT PRIMARY KEY,
 	chat TEXT REFERENCES chats (id),

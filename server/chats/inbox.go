@@ -22,7 +22,7 @@ func (c *Chats) removeFromInbox(ctx context.Context, _ api.Owner, p removeParams
 			return err
 		}
 
-		removed, err := store.Dequeue(ctx, tx, p.Chat, p.Item)
+		removed, err := store.Withdraw(ctx, tx, p.Chat, p.Item)
 		if err != nil {
 			return err
 		}
