@@ -2711,35 +2711,34 @@ func (h *holder) apply(event change) {
 	}
 }
 
-// matches reads the watch until it has caught up with a fresh chats.read,
-// and checks the watcher then holds what the read shows.
-func (h *holder) matches(t *testing.T, s *scene, watching *stream[change, struct{}], after string) {
+// matches applies the watch's events until the watcher holds what a fresh
+// chats.read shows.
+func (h *holder) matches(t *testing.T, s *scene, watching *stream[change, struct{}]) {
 	t.Helper()
 
 	fresh := ask[change](s.server, owner, "chats.read", params{"chat": s.chat})
-	target, _ := strconv.Atoi(fresh.Cursor)
-
-	for {
-		event := watching.next(t)
-		h.apply(event)
-
-		if at, _ := strconv.Atoi(event.Cursor); at >= target && event.Chat.ID != "" {
-			break
-		}
-	}
-
-	held, _ := json.Marshal(h.turns)
 	read, _ := json.Marshal(fresh.Turns)
 
+	for !h.holds(fresh, read) {
+		h.apply(watching.next(t))
+	}
+}
+
+// holds says whether the watcher holds the turns, as read, and the runs of
+// a fresh chats.read.
+func (h *holder) holds(fresh change, read []byte) bool {
+	held, _ := json.Marshal(h.turns)
 	if string(held) != string(read) {
-		t.Errorf("after %s the watcher holds\n%s\nwhere chats.read shows\n%s", after, held, read)
+		return false
 	}
 
 	for _, r := range fresh.Runs {
 		if h.runs[r.ID] != r {
-			t.Errorf("after %s the watcher holds the run %+v, where chats.read shows %+v", after, h.runs[r.ID], r)
+			return false
 		}
 	}
+
+	return true
 }
 
 func TestAWatcherHoldsWhatAFreshReadShows(t *testing.T) {
@@ -2751,11 +2750,11 @@ func TestAWatcherHoldsWhatAFreshReadShows(t *testing.T) {
 	watching := s.watch(s.chat)
 	held := &holder{}
 
-	held.matches(t, s, watching, "a message")
+	held.matches(t, s, watching)
 
 	s.claims()
 	s.call("c1")
-	held.matches(t, s, watching, "a call")
+	held.matches(t, s, watching)
 
 	if refused := s.tell("runs.result", params{"call": "c1", "text": "boom", "outcome": "error"}); refused != nil {
 		t.Fatal(refused.Message)
@@ -2763,7 +2762,7 @@ func TestAWatcherHoldsWhatAFreshReadShows(t *testing.T) {
 
 	s.reply(s.held, "done A")
 	s.finishes()
-	held.matches(t, s, watching, "a failed call and an answer")
+	held.matches(t, s, watching)
 
 	s.say("B", "steer")
 	s.claims()
@@ -2771,25 +2770,25 @@ func TestAWatcherHoldsWhatAFreshReadShows(t *testing.T) {
 	s.say("S", "steer")
 	s.result("c2", "contents")
 	s.takes()
-	held.matches(t, s, watching, "a steer landing mid-run")
+	held.matches(t, s, watching)
 
 	s.reply(s.held, "after S")
 	s.finishes()
-	held.matches(t, s, watching, "the steered run's answer")
+	held.matches(t, s, watching)
 
 	s.edit("B", "B again")
-	held.matches(t, s, watching, "an edit")
+	held.matches(t, s, watching)
 
 	s.claims()
 	s.reply(s.held, "done B again")
 	s.finishes()
-	held.matches(t, s, watching, "the edited branch's answer")
+	held.matches(t, s, watching)
 
 	if refused := s.move("done A"); refused != nil {
 		t.Fatalf("chats.move was refused: %s", refused.Message)
 	}
 
-	held.matches(t, s, watching, "a move")
+	held.matches(t, s, watching)
 
 	s.say("C", "steer")
 	s.claims()
@@ -2800,7 +2799,7 @@ func TestAWatcherHoldsWhatAFreshReadShows(t *testing.T) {
 
 	s.call("c3")
 	s.stop()
-	held.matches(t, s, watching, "a compaction and a stop")
+	held.matches(t, s, watching)
 }
 
 func TestATurnFoldsItsWork(t *testing.T) {

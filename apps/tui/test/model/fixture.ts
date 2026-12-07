@@ -50,13 +50,11 @@ export function run(
 
 /** A `turns.watch` event a write caused, with the chat, head and controls it always carries. */
 export function change(
-  cursor: number,
   part: Omit<Partial<ChatsChange>, "head"> & { readonly head: number },
 ): ChatsChange {
   const { head, ...rest } = part;
 
   return {
-    cursor: String(cursor),
     chat: { id: CHAT, title: "Fix the build", folder: "/work", held: false },
     head: entryId(head),
     inbox: [],
@@ -66,8 +64,8 @@ export function change(
 }
 
 /** A `turns.watch` event progress caused: live work and nothing else. */
-export function progress(cursor: number, live?: ChatsChange["live"]): ChatsChange {
-  return { cursor: String(cursor), ...(live === undefined ? {} : { live }) };
+export function progress(live?: ChatsChange["live"]): ChatsChange {
+  return live === undefined ? {} : { live };
 }
 
 export function step(key: string, entry: number, extra: Partial<ChatsStep> = {}): ChatsStep {

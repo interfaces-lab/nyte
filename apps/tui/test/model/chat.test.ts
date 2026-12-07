@@ -14,12 +14,12 @@ import { answered, change, entryId, progress, RUN, run, step, turn } from "./fix
 const OTHER_RUN = "run_00000000-0000-7000-8000-000000000002";
 
 function liveText(offset: number, text: string, fresh = false) {
-  return progress(2, { run: RUN, items: [{ id: "a", kind: "text", offset, text, fresh }] });
+  return progress({ run: RUN, items: [{ id: "a", kind: "text", offset, text, fresh }] });
 }
 
 function snapshotRows(turns: readonly ChatsTurn[], shown: ChatsRunView) {
   return transcript(
-    applyChatEvent(null, change(1, { snapshot: true, head: 1, turns: [...turns], runs: [shown] })),
+    applyChatEvent(null, change({ snapshot: true, head: 1, turns: [...turns], runs: [shown] })),
     false,
   );
 }
@@ -27,7 +27,7 @@ function snapshotRows(turns: readonly ChatsTurn[], shown: ChatsRunView) {
 function opened(turns: readonly ChatsTurn[]): ChatView {
   return applyChatEvent(
     null,
-    change(1, { snapshot: true, head: 1, turns: [...turns], runs: [run("running")] }),
+    change({ snapshot: true, head: 1, turns: [...turns], runs: [run("running")] }),
   );
 }
 
@@ -36,7 +36,7 @@ test("a turn sent again keeps the text, origin and length held, and takes everyt
 
   const second = applyChatEvent(
     first,
-    change(2, {
+    change({
       head: 3,
       turns: [
         {
@@ -73,7 +73,7 @@ test("a turn sent again keeps the text, origin and length held, and takes everyt
 test("a new turn is added after the ones held", () => {
   const view = applyChatEvent(
     opened([turn(1, "one")]),
-    change(2, { head: 2, turns: [turn(2, "two")] }),
+    change({ head: 2, turns: [turn(2, "two")] }),
   );
 
   expect(view.turns.map((held) => held.text)).toEqual(["one", "two"]);
@@ -88,7 +88,7 @@ test("a snapshot replaces what was held, drops the work read, and starts a new g
 
   const next = applyChatEvent(
     withWork,
-    change(5, { snapshot: true, head: 3, turns: [turn(3, "new")], earlier: entryId(3) }),
+    change({ snapshot: true, head: 3, turns: [turn(3, "new")], earlier: entryId(3) }),
   );
 
   expect(next.turns.map((held) => held.id)).toEqual([entryId(3)]);
@@ -101,7 +101,7 @@ test("a snapshot replaces what was held, drops the work read, and starts a new g
 test("an event progress caused keeps the chat, head, inbox and questions, and live left out means none", () => {
   const held = applyChatEvent(
     null,
-    change(1, {
+    change({
       snapshot: true,
       head: 1,
       turns: [turn(1, "go")],
@@ -109,7 +109,7 @@ test("an event progress caused keeps the chat, head, inbox and questions, and li
       live: { run: RUN, whole: true, items: [{ id: "r", kind: "text", offset: 0, text: "Hi" }] },
     }),
   );
-  const next = applyChatEvent(held, progress(1));
+  const next = applyChatEvent(held, progress());
 
   expect(next.questions).toEqual(held.questions);
   expect(next.head).toBe(held.head);
@@ -144,7 +144,7 @@ test("live that isn't whole lists only what grew; whole live drops the rest", ()
 
   view = applyChatEvent(
     view,
-    progress(2, {
+    progress({
       run: RUN,
       whole: true,
       items: [
@@ -155,7 +155,7 @@ test("live that isn't whole lists only what grew; whole live drops the rest", ()
   );
   view = applyChatEvent(
     view,
-    progress(3, { run: RUN, items: [{ id: "x", kind: "text", offset: 5, text: "!" }] }),
+    progress({ run: RUN, items: [{ id: "x", kind: "text", offset: 5, text: "!" }] }),
   );
 
   expect(view.live?.items).toEqual([
@@ -165,7 +165,7 @@ test("live that isn't whole lists only what grew; whole live drops the rest", ()
 
   view = applyChatEvent(
     view,
-    progress(4, { run: RUN, whole: true, items: [{ id: "x", kind: "tool", offset: 0, text: "" }] }),
+    progress({ run: RUN, whole: true, items: [{ id: "x", kind: "tool", offset: 0, text: "" }] }),
   );
 
   expect(view.live?.items).toEqual([{ id: "x", kind: "tool", text: "" }]);
@@ -174,7 +174,7 @@ test("live that isn't whole lists only what grew; whole live drops the rest", ()
 test("a turn folds to the message, one line of work, the answer, and the run's card", () => {
   const view = applyChatEvent(
     null,
-    change(1, {
+    change({
       snapshot: true,
       head: 9,
       turns: [
@@ -261,7 +261,7 @@ test("the going turn's work line shows the latest call, and live work shows as o
 
   view = applyChatEvent(
     view,
-    progress(2, {
+    progress({
       run: RUN,
       whole: true,
       items: [{ id: "t", kind: "thinking", offset: 0, text: "" }],
@@ -275,7 +275,7 @@ test("the going turn's work line shows the latest call, and live work shows as o
 
   view = applyChatEvent(
     view,
-    progress(3, { run: RUN, items: [{ id: "call_1", kind: "tool", offset: 0, text: "" }] }),
+    progress({ run: RUN, items: [{ id: "call_1", kind: "tool", offset: 0, text: "" }] }),
   );
 
   expect(transcript(view, false).at(-1)).toEqual({
@@ -290,7 +290,6 @@ test("open work shows the steps but not the answer twice, with a running tool's 
     answered(1, "fix it", { entry: 4, text: "done" }, { work: { steps: 2, calls: 2 } }),
   ]);
   const work = applyWorkEvent(undefined, {
-    cursor: "1",
     snapshot: true,
     earlier: "older",
     steps: [
@@ -333,12 +332,10 @@ test("open work shows the steps but not the answer twice, with a running tool's 
 
 test("work events replace steps by key and add the others; a snapshot replaces them all", () => {
   const first = applyWorkEvent(undefined, {
-    cursor: "1",
     snapshot: true,
     steps: [step("call:a", 2, { kind: "tool", name: "shell" })],
   });
   const landed = applyWorkEvent(first, {
-    cursor: "2",
     steps: [
       step("call:a", 2, { kind: "tool", name: "shell", result: entryId(3), outcome: "ok" }),
       step(`${entryId(4)}:0`, 4, { text: "done" }),
@@ -349,13 +346,13 @@ test("work events replace steps by key and add the others; a snapshot replaces t
     ["call:a", "ok"],
     [`${entryId(4)}:0`, undefined],
   ]);
-  expect(applyWorkEvent(landed, { cursor: "3", snapshot: true, steps: [] }).steps).toEqual([]);
+  expect(applyWorkEvent(landed, { snapshot: true, steps: [] }).steps).toEqual([]);
 });
 
 test("a page of older turns goes before the ones held and leaves the runs the watch keeps", () => {
   const view = applyChatEvent(
     null,
-    change(1, {
+    change({
       snapshot: true,
       head: 5,
       turns: [turn(5, "new")],

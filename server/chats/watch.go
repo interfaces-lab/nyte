@@ -24,13 +24,12 @@ type watchParams struct {
 type Change struct {
 	api.Object
 
-	Cursor   store.Sequence `json:"cursor"`
-	Snapshot bool           `json:"snapshot,omitzero"`
-	Chat     *ChatHeader    `json:"chat,omitzero"`
-	Head     *id.Entry      `json:"head,omitzero"`
-	Turns    []Turn         `json:"turns,omitzero"`
-	Runs     []RunView      `json:"runs,omitzero"`
-	Earlier  *id.Entry      `json:"earlier,omitzero"`
+	Snapshot bool        `json:"snapshot,omitzero"`
+	Chat     *ChatHeader `json:"chat,omitzero"`
+	Head     *id.Entry   `json:"head,omitzero"`
+	Turns    []Turn      `json:"turns,omitzero"`
+	Runs     []RunView   `json:"runs,omitzero"`
+	Earlier  *id.Entry   `json:"earlier,omitzero"`
 
 	Inbox     []store.Item     `json:"inbox,omitzero"`
 	Waiting   int              `json:"waiting,omitzero"`
@@ -132,7 +131,7 @@ func (c *Chats) next(ctx context.Context, following *follower) (Change, bool, er
 			return Change{}, false, nil
 		}
 
-		return Change{Cursor: following.since, Live: live}, true, nil
+		return Change{Live: live}, true, nil
 	}
 
 	var change Change
@@ -158,7 +157,7 @@ func (c *Chats) next(ctx context.Context, following *follower) (Change, bool, er
 			return err
 		}
 
-		change.Cursor, change.Chat, change.Head = cursor, header(chat), chat.Head
+		change.Chat, change.Head = header(chat), chat.Head
 
 		if waitErr := controls(ctx, from, chat.ID, &change); waitErr != nil {
 			return waitErr

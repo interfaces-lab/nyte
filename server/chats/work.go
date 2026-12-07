@@ -99,12 +99,11 @@ type workParams struct {
 type WorkChange struct {
 	api.Object
 
-	Cursor   store.Sequence `json:"cursor"`
-	Snapshot bool           `json:"snapshot,omitzero"`
-	Head     *id.Entry      `json:"head,omitzero"`
-	Steps    []Step         `json:"steps,omitzero"`
-	Earlier  string         `json:"earlier,omitzero"`
-	Live     *Live          `json:"live,omitzero"`
+	Snapshot bool      `json:"snapshot,omitzero"`
+	Head     *id.Entry `json:"head,omitzero"`
+	Steps    []Step    `json:"steps,omitzero"`
+	Earlier  string    `json:"earlier,omitzero"`
+	Live     *Live     `json:"live,omitzero"`
 }
 
 // turns reads the page of turns before one on the chat's path.
@@ -455,7 +454,7 @@ func (c *Chats) nextWork(ctx context.Context, following *workFollower) (WorkChan
 			return WorkChange{}, false, nil
 		}
 
-		return WorkChange{Cursor: following.since, Live: live}, true, nil
+		return WorkChange{Live: live}, true, nil
 	}
 
 	var change WorkChange
@@ -481,7 +480,7 @@ func (c *Chats) nextWork(ctx context.Context, following *workFollower) (WorkChan
 			return err
 		}
 
-		change.Cursor, change.Head = cursor, chat.Head
+		change.Head = chat.Head
 
 		run, live, err := store.LiveRun(ctx, from, chat.ID)
 		if err != nil {

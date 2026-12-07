@@ -338,7 +338,7 @@ func (c *Chats) dropped(ctx context.Context, run id.Run, cause error) error {
 		return cause
 	}
 
-	_, err := c.end(ctx, run, store.RunFailed, "interrupted: the engine let go of the run before finishing it")
+	err := c.end(ctx, run, store.RunFailed, "interrupted: the engine let go of the run before finishing it")
 
 	return errors.Join(cause, err)
 }
@@ -578,7 +578,7 @@ func (c *Chats) finishRun(ctx context.Context, engine api.Engine, p finishParams
 		}
 	}
 
-	if _, endErr := c.end(ctx, run.ID, outcome, p.Error); endErr != nil {
+	if endErr := c.end(ctx, run.ID, outcome, p.Error); endErr != nil {
 		return runResult{}, endErr
 	}
 
@@ -641,10 +641,9 @@ func (c *Chats) takeRun(ctx context.Context, engine api.Engine, p takeParams) (t
 	return result, err
 }
 
-func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (written, error) {
+func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (api.None, error) {
 	var live *store.Run
 
-	// The cursor is read here for the case where nothing is stopped.
 	result, err := c.write(ctx, func(tx *store.Tx) error {
 		if _, err := requireChat(ctx, tx, p.Chat); err != nil {
 			return err
@@ -680,12 +679,10 @@ func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (written
 		return result, err
 	}
 
-	cursor, err := c.stop(ctx, *live)
-
-	return written{Cursor: cursor}, err
+	return api.None{}, c.stop(ctx, *live)
 }
 
-// stop ends a live run as stopped and returns the position after. A run no
+// stop ends a live run as stopped. A run no
 // engine has claimed is stopped in one write. A running one is first made
 // stopping, which everyone sees at once and a restart would remember, and
 // then takes the same end every run takes.
@@ -693,7 +690,7 @@ func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (written
 // The inbox is held from the moment the stop is asked, not from when the run
 // has stopped. A message sent in between lifts the hold like any other, so
 // the chat goes on with it once the run is out of the way.
-func (c *Chats) stop(ctx context.Context, run store.Run) (store.Sequence, error) {
+func (c *Chats) stop(ctx context.Context, run store.Run) error {
 	// A stop runs to the end once begun, whatever happens to the request that
 	// asked: one that hung up halfway would leave some of what the run
 	// delegated still running.
@@ -716,7 +713,7 @@ func (c *Chats) stop(ctx context.Context, run store.Run) (store.Sequence, error)
 		return store.SetRunStatus(ctx, tx, now, store.RunStopping, "")
 	})
 	if err != nil {
-		return 0, err
+		return err
 	}
 
 	// A stop reaches what the run delegated, too, and before the run itself
@@ -724,21 +721,21 @@ func (c *Chats) stop(ctx context.Context, run store.Run) (store.Sequence, error)
 	// that is already held, so it can't start the parent again.
 	delegated, err := store.ChildrenOfRun(ctx, c.store, run.ID)
 	if err != nil {
-		return 0, err
+		return err
 	}
 
 	for _, child := range delegated {
 		live, found, err := store.LiveRun(ctx, c.store, child.ID)
 		if err != nil {
-			return 0, err
+			return err
 		}
 
 		if !found {
 			continue
 		}
 
-		if _, err := c.stop(ctx, live); err != nil {
-			return 0, err
+		if err := c.stop(ctx, live); err != nil {
+			return err
 		}
 	}
 
@@ -751,7 +748,7 @@ func (c *Chats) stop(ctx context.Context, run store.Run) (store.Sequence, error)
 // one write records the outcome, with the folder as the run left it and the
 // trees of its own net change, and moves the chat on. Once begun it runs to
 // the end, whatever happens to the request that asked.
-func (c *Chats) end(ctx context.Context, run id.Run, outcome store.RunStatus, reason string) (store.Sequence, error) {
+func (c *Chats) end(ctx context.Context, run id.Run, outcome store.RunStatus, reason string) error {
 	ctx = context.WithoutCancel(ctx)
 
 	c.mu.Lock()
@@ -784,8 +781,6 @@ func (c *Chats) end(ctx context.Context, run id.Run, outcome store.RunStatus, re
 		c.mu.Unlock()
 	}
 
-	var cursor store.Sequence
-
 	err := c.store.Write(ctx, func(tx *store.Tx) error {
 		saved, err := requireRun(ctx, tx, run)
 		if err != nil {
@@ -793,24 +788,20 @@ func (c *Chats) end(ctx context.Context, run id.Run, outcome store.RunStatus, re
 		}
 
 		if saved.Status.Live() {
-			if endErr := conclude(ctx, tx, saved, conclusion{outcome: outcome, reason: reason, read: read, after: after, net: net}); endErr != nil {
-				return endErr
-			}
+			return conclude(ctx, tx, saved, conclusion{outcome: outcome, reason: reason, read: read, after: after, net: net})
 		}
 
-		cursor, err = tx.Position(ctx)
-
-		return err
+		return nil
 	})
 	if err != nil {
-		return 0, err
+		return err
 	}
 
 	c.mu.Lock()
 	delete(c.working, run)
 	c.mu.Unlock()
 
-	return cursor, nil
+	return nil
 }
 
 // conclude records how a run ended, the state of its folder after, and its

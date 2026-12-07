@@ -193,11 +193,7 @@
           "required": ["id"],
           "additionalProperties": false
         },
-        "result": {
-          "type": "object",
-          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
-          "required": ["cursor"]
-        }
+        "result": { "type": "object", "properties": {} }
       },
       "description": "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
       "required": ["params", "result"],
@@ -221,11 +217,7 @@
           "required": ["chat", "id", "entry"],
           "additionalProperties": false
         },
-        "result": {
-          "type": "object",
-          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
-          "required": ["cursor"]
-        }
+        "result": { "type": "object", "properties": {} }
       },
       "description": "Replace one of your messages: the new message becomes a sibling of the old one, the chat continues from it and a run starts. A run that is live is stopped first, as runs.stop would. The old branch stays. Editing a chat's first message starts another root, an entry with no parent. Messages waiting in the inbox stay, and are delivered after the new run. files are as chats.send takes them. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
       "required": ["params", "result"],
@@ -265,11 +257,7 @@
           "required": ["chat", "entry"],
           "additionalProperties": false
         },
-        "result": {
-          "type": "object",
-          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
-          "required": ["cursor"]
-        }
+        "result": { "type": "object", "properties": {} }
       },
       "description": "Continue the chat from any of its entries, which makes that branch the transcript. It needs an idle chat: stop the run first. An entry that would leave a tool call without its result is refused; move to one after the results.",
       "required": ["params", "result"],
@@ -310,11 +298,7 @@
           "required": ["chat", "id"],
           "additionalProperties": false
         },
-        "result": {
-          "type": "object",
-          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
-          "required": ["cursor"]
-        }
+        "result": { "type": "object", "properties": {} }
       },
       "description": "Send a message. On an idle chat it lands at once and starts a run. While a run is live it waits in the inbox: a steer (the default) joins the run at its next step, and a queued message waits for the run to end. A message keeps its ID when it lands as an entry. Sending to a chat whose inbox is held lifts the hold. files are files on the server's host to send with the text, or without it: each path absolute, or relative to the chat's folder. A client on another host uploads a file with PUT /api/attachments first and sends the path it answers. Each must be a regular file the server can read when the message is sent, or the message is refused, naming the path. The message lands as its text part followed by a file part for each file, which carries its absolute path, its name, its media type and its size; a message waiting in the inbox carries its files the same way. GET /api/attachments serves the bytes of a file part. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
       "required": ["params", "result"],
@@ -337,11 +321,7 @@
           "required": ["chat"],
           "additionalProperties": false
         },
-        "result": {
-          "type": "object",
-          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
-          "required": ["cursor"]
-        }
+        "result": { "type": "object", "properties": {} }
       },
       "description": "Change a chat: give it another title, another model or another thinking level, whichever are given. A model or thinking level takes effect with the chat's next run; the run that is going keeps what it was claimed with.",
       "required": ["params", "result"],
@@ -1199,11 +1179,7 @@
           "required": ["chat"],
           "additionalProperties": false
         },
-        "result": {
-          "type": "object",
-          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
-          "required": ["cursor"]
-        }
+        "result": { "type": "object", "properties": {} }
       },
       "description": "Deliver a held inbox: start the next run from it, as the end of a run would. Nothing starts when a run is live or nothing waits, so calling it again is safe.",
       "required": ["params", "result"],
@@ -1222,11 +1198,7 @@
           "required": ["chat", "item"],
           "additionalProperties": false
         },
-        "result": {
-          "type": "object",
-          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
-          "required": ["cursor"]
-        }
+        "result": { "type": "object", "properties": {} }
       },
       "description": "Take a waiting message out of the inbox.",
       "required": ["params", "result"],
@@ -1436,11 +1408,7 @@
           "required": ["chat", "question"],
           "additionalProperties": false
         },
-        "result": {
-          "type": "object",
-          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
-          "required": ["cursor"]
-        }
+        "result": { "type": "object", "properties": {} }
       },
       "description": "Answer a question a run is waiting on: with one of its options, or with text when it gave none. The first answer counts: answering a question that was answered, or whose run has ended, is refused as a conflict. The question is then gone from the chat, and what came of it shows in what the run writes next.",
       "required": ["params", "result"],
@@ -1643,11 +1611,7 @@
           "required": ["chat", "run"],
           "additionalProperties": false
         },
-        "result": {
-          "type": "object",
-          "properties": { "cursor": { "$ref": "#/$defs/store.Sequence" } },
-          "required": ["cursor"]
-        }
+        "result": { "type": "object", "properties": {} }
       },
       "description": "Stop a run of the chat, queued or going, and answer once it has stopped. run names it: a run that has already ended isn't stopped again, and the run after it isn't stopped, so a Stop that arrives late or is sent twice changes nothing. The run takes no more writes from its engine at once and reads stopping while the server ends the processes of the tools it is running; it reads stopped only when they have exited. Text the run was showing through runs.progress and hadn't saved is saved as its last message, so what was read stays. A tool call left open gets a result with the outcome unknown, and a tool the server was running gets the outcome stopped. Messages still waiting are then held, and the chat says so, until inbox.deliver, until another message is sent, or until an edit starts a run.",
       "required": ["params", "result"],
@@ -2130,7 +2094,6 @@
     "chats.Change": {
       "type": "object",
       "properties": {
-        "cursor": { "$ref": "#/$defs/store.Sequence" },
         "snapshot": { "type": "boolean" },
         "chat": { "$ref": "#/$defs/chats.ChatHeader" },
         "head": { "$ref": "#/$defs/id.Entry" },
@@ -2142,8 +2105,7 @@
         "questions": { "type": "array", "items": { "$ref": "#/$defs/store.Question" } },
         "asking": { "type": "integer" },
         "live": { "$ref": "#/$defs/chats.Live" }
-      },
-      "required": ["cursor"]
+      }
     },
     "chats.ChatHeader": {
       "type": "object",
@@ -2197,12 +2159,11 @@
     "chats.ListChange": {
       "type": "object",
       "properties": {
-        "cursor": { "$ref": "#/$defs/store.Sequence" },
         "snapshot": { "type": "boolean" },
         "chats": { "type": "array", "items": { "$ref": "#/$defs/chats.Row" } },
         "more": { "type": "boolean" }
       },
-      "required": ["cursor", "chats"]
+      "required": ["chats"]
     },
     "chats.ListPage": {
       "type": "object",
@@ -2385,14 +2346,12 @@
     "chats.WorkChange": {
       "type": "object",
       "properties": {
-        "cursor": { "$ref": "#/$defs/store.Sequence" },
         "snapshot": { "type": "boolean" },
         "head": { "$ref": "#/$defs/id.Entry" },
         "steps": { "type": "array", "items": { "$ref": "#/$defs/chats.Step" } },
         "earlier": { "type": "string" },
         "live": { "$ref": "#/$defs/chats.Live" }
-      },
-      "required": ["cursor"]
+      }
     },
     "chats.Write": {
       "type": "object",

@@ -92,7 +92,7 @@ func (c *Chats) Await(ctx context.Context, delegated store.Run) (string, Outcome
 		select {
 		case <-changed:
 		case <-ctx.Done():
-			if _, err := c.stop(settle, run); err != nil {
+			if err := c.stop(settle, run); err != nil {
 				return "", OutcomeUnknown, err
 			}
 		}

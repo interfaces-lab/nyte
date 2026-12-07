@@ -27,7 +27,6 @@ export interface ChatsCard {
   after?: string;
 }
 export interface ChatsChange {
-  cursor: StoreSequence;
   snapshot?: boolean;
   chat?: ChatsChatHeader;
   head?: IdEntry;
@@ -74,7 +73,6 @@ export interface ChatsEntry {
   after?: string;
 }
 export interface ChatsListChange {
-  cursor: StoreSequence;
   snapshot?: boolean;
   chats: ChatsRow[];
   more?: boolean;
@@ -199,7 +197,6 @@ export interface ChatsWork {
   compacted?: boolean;
 }
 export interface ChatsWorkChange {
-  cursor: StoreSequence;
   snapshot?: boolean;
   head?: IdEntry;
   steps?: ChatsStep[];
@@ -688,9 +685,7 @@ export interface Methods {
       model?: StoreModel;
       thinking?: StoreThinking;
     };
-    result: {
-      cursor: StoreSequence;
-    };
+    result: {};
   };
   "chats.edit": {
     params: {
@@ -700,9 +695,7 @@ export interface Methods {
       text?: string;
       files?: ChatsAttachment[];
     };
-    result: {
-      cursor: StoreSequence;
-    };
+    result: {};
   };
   "chats.list": {
     params: {
@@ -716,9 +709,7 @@ export interface Methods {
       chat: IdChat;
       entry: IdEntry;
     };
-    result: {
-      cursor: StoreSequence;
-    };
+    result: {};
   };
   "chats.read": {
     params: {
@@ -734,9 +725,7 @@ export interface Methods {
       files?: ChatsAttachment[];
       delivery?: StoreDelivery;
     };
-    result: {
-      cursor: StoreSequence;
-    };
+    result: {};
   };
   "chats.update": {
     params: {
@@ -745,9 +734,7 @@ export interface Methods {
       model?: StoreModel;
       thinking?: StoreThinking;
     };
-    result: {
-      cursor: StoreSequence;
-    };
+    result: {};
   };
   "chats.watch": {
     params: {};
@@ -1109,18 +1096,14 @@ export interface Methods {
     params: {
       chat: IdChat;
     };
-    result: {
-      cursor: StoreSequence;
-    };
+    result: {};
   };
   "inbox.remove": {
     params: {
       chat: IdChat;
       item: IdEntry;
     };
-    result: {
-      cursor: StoreSequence;
-    };
+    result: {};
   };
   "language.diagnostics": {
     params: {
@@ -1206,9 +1189,7 @@ export interface Methods {
       option?: string;
       text?: string;
     };
-    result: {
-      cursor: StoreSequence;
-    };
+    result: {};
   };
   "runs.append": {
     params: {
@@ -1301,9 +1282,7 @@ export interface Methods {
       chat: IdChat;
       run: IdRun;
     };
-    result: {
-      cursor: StoreSequence;
-    };
+    result: {};
   };
   "runs.take": {
     params: {

@@ -108,7 +108,7 @@ func (c *Chats) ask(ctx context.Context, engine api.Engine, p askParams) (Answer
 	return Answer{}, errors.Join(ctx.Err(), withdrawErr)
 }
 
-func (c *Chats) answer(ctx context.Context, _ api.Owner, p answerParams) (written, error) {
+func (c *Chats) answer(ctx context.Context, _ api.Owner, p answerParams) (api.None, error) {
 	var asked store.Question
 
 	result, err := c.write(ctx, func(tx *store.Tx) error {
@@ -141,7 +141,7 @@ func (c *Chats) answer(ctx context.Context, _ api.Owner, p answerParams) (writte
 		return err
 	})
 	if err != nil {
-		return written{}, err
+		return api.None{}, err
 	}
 
 	// The question is closed in the store, so this answer is the one that

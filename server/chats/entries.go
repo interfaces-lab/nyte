@@ -145,33 +145,33 @@ type entryResult struct {
 // send checks the files a message names before the write, which mustn't wait
 // on files, and after looking for the message: a resend answers as the first
 // did though a file has gone since.
-func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (written, error) {
+func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (api.None, error) {
 	if p.Text == "" && len(p.Files) == 0 {
-		return written{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.send: the message is empty; give text, files or both"}
+		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.send: the message is empty; give text, files or both"}
 	}
 
 	chat, err := requireChat(ctx, c.store, p.Chat)
 	if err != nil {
-		return written{}, err
+		return api.None{}, err
 	}
 
 	paths, err := resolve(chat.Folder, p.Files)
 	if err != nil {
-		return written{}, err
+		return api.None{}, err
 	}
 
 	again, err := resent(ctx, c.store, p.Chat, p.ID, p.Text, paths)
 	if err != nil {
-		return written{}, err
+		return api.None{}, err
 	}
 
 	if again {
-		return written{Cursor: c.store.Seq()}, nil
+		return api.None{}, nil
 	}
 
 	files, err := describe(paths)
 	if err != nil {
-		return written{}, err
+		return api.None{}, err
 	}
 
 	return c.write(ctx, func(tx *store.Tx) error {
@@ -200,19 +200,19 @@ func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (written, e
 	})
 }
 
-func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (written, error) {
+func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, error) {
 	if p.Text == "" && len(p.Files) == 0 {
-		return written{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.edit: the message is empty; give text, files or both"}
+		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.edit: the message is empty; give text, files or both"}
 	}
 
 	chat, err := requireChat(ctx, c.store, p.Chat)
 	if err != nil {
-		return written{}, err
+		return api.None{}, err
 	}
 
 	paths, err := resolve(chat.Folder, p.Files)
 	if err != nil {
-		return written{}, err
+		return api.None{}, err
 	}
 
 	// An edit that will be refused, or that already applied, must not stop a
@@ -220,30 +220,30 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (written, e
 	// long as the run's tools take to end, so it can't happen inside a write.
 	again, err := resent(ctx, c.store, p.Chat, p.ID, p.Text, paths)
 	if err != nil {
-		return written{}, err
+		return api.None{}, err
 	}
 
 	if again {
-		return written{Cursor: c.store.Seq()}, nil
+		return api.None{}, nil
 	}
 
 	if _, targetErr := editable(ctx, c.store, p); targetErr != nil {
-		return written{}, targetErr
+		return api.None{}, targetErr
 	}
 
 	files, err := describe(paths)
 	if err != nil {
-		return written{}, err
+		return api.None{}, err
 	}
 
 	live, running, err := store.LiveRun(ctx, c.store, p.Chat)
 	if err != nil {
-		return written{}, err
+		return api.None{}, err
 	}
 
 	if running {
-		if _, err := c.stop(ctx, live); err != nil {
-			return written{}, err
+		if err := c.stop(ctx, live); err != nil {
+			return api.None{}, err
 		}
 	}
 
@@ -276,7 +276,7 @@ func editable(ctx context.Context, from store.Reader, p editParams) (store.Node[
 	return target, nil
 }
 
-func (c *Chats) move(ctx context.Context, _ api.Owner, p moveParams) (written, error) {
+func (c *Chats) move(ctx context.Context, _ api.Owner, p moveParams) (api.None, error) {
 	return c.write(ctx, func(tx *store.Tx) error {
 		target, err := requireEntry(ctx, tx, p.Chat, p.Entry)
 		if err != nil {

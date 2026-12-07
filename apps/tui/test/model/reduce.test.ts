@@ -28,7 +28,7 @@ function idle(): State {
   return play(
     fresh({ created: true }),
     chatEvent(
-      change(1, {
+      change({
         snapshot: true,
         head: 2,
         runs: [run("completed")],
@@ -42,7 +42,7 @@ function running(): State {
   return play(
     fresh({ created: true }),
     chatEvent(
-      change(1, {
+      change({
         snapshot: true,
         head: 1,
         runs: [run("running")],
@@ -128,7 +128,7 @@ test("Enter answers a question with the option picked, and typing steers instead
   const asked = play(
     running(),
     chatEvent(
-      change(2, {
+      change({
         head: 1,
         questions: [
           {
@@ -160,7 +160,7 @@ test("a question without options is answered with what was typed", () => {
   const asked = play(
     running(),
     chatEvent(
-      change(2, {
+      change({
         head: 1,
         questions: [{ id: "question_1", run: RUN, text: "Name?", options: [] }],
       }),
@@ -195,7 +195,7 @@ test("a message the watch sent only the start of is read whole before it goes in
   const cut = play(
     fresh({ created: true }),
     chatEvent(
-      change(1, {
+      change({
         snapshot: true,
         head: 1,
         runs: [run("completed")],
@@ -279,7 +279,7 @@ test("a run's changes are loaded between its two snapshots, undone and put back"
   const changed = play(
     fresh({ created: true }),
     chatEvent(
-      change(1, {
+      change({
         snapshot: true,
         head: 2,
         turns: [answered(1, "edit", { entry: 2, text: "done" })],
@@ -355,7 +355,7 @@ test("a run with a change card that hasn't ended can't be reviewed yet", () => {
   const going = play(
     fresh({ created: true }),
     chatEvent(
-      change(1, {
+      change({
         snapshot: true,
         head: 1,
         turns: [turn(1, "edit")],
@@ -536,7 +536,6 @@ test("--resume opens the newest chat that isn't a delegated one, once the list a
   const { state, effects } = play(fresh({ resumeLatest: true }), {
     kind: "chats-event",
     event: {
-      cursor: "1",
       snapshot: true,
       chats: [
         chatRow("older", "9"),
@@ -554,7 +553,6 @@ test("the chat list merges changed rows by ID, newest sequence first, and pages 
   const listed = play(fresh(), {
     kind: "chats-event",
     event: {
-      cursor: "1",
       snapshot: true,
       more: true,
       chats: [chatRow("b", "10"), chatRow("a", "9", { status: "running", waiting: 2 })],
@@ -562,7 +560,7 @@ test("the chat list merges changed rows by ID, newest sequence first, and pages 
   }).state;
   const changed = play(listed, {
     kind: "chats-event",
-    event: { cursor: "2", chats: [chatRow("a", "11", { asking: 1 })] },
+    event: { chats: [chatRow("a", "11", { asking: 1 })] },
   }).state;
 
   expect(changed.chats.map((row) => row.id)).toEqual(["chat_a", "chat_b"]);
@@ -593,7 +591,7 @@ test("the chat list merges changed rows by ID, newest sequence first, and pages 
   expect(
     play(paged, {
       kind: "chats-event",
-      event: { cursor: "3", snapshot: true, chats: [chatRow("z", "100")] },
+      event: { snapshot: true, chats: [chatRow("z", "100")] },
     }).state.chats.map((row) => row.id),
   ).toEqual(["chat_z"]);
 });
@@ -602,7 +600,7 @@ test("opening the work reads every turn's and follows the latest; closing stops 
   const two = play(
     fresh({ created: true }),
     chatEvent(
-      change(1, {
+      change({
         snapshot: true,
         head: 3,
         runs: [run("running")],
@@ -624,7 +622,6 @@ test("opening the work reads every turn's and follows the latest; closing stops 
     generation,
     turn: entryId(3),
     event: {
-      cursor: "1",
       snapshot: true,
       steps: [step("call:c", 4, { kind: "tool", name: "shell" })],
     },
@@ -644,7 +641,7 @@ test("opening the work reads every turn's and follows the latest; closing stops 
 test("with the work open, a new latest turn moves the watch and reads the last of the one before", () => {
   const opened = play(running(), { kind: "toggle-tools" }).state;
   const generation = opened.chat.view?.generation ?? 0;
-  const steered = play(opened, chatEvent(change(2, { head: 2, turns: [turn(2, "and lint")] })));
+  const steered = play(opened, chatEvent(change({ head: 2, turns: [turn(2, "and lint")] })));
 
   expect(steered.effects).toEqual([
     { kind: "load-work", chat: CHAT, turn: entryId(1), generation },
@@ -653,7 +650,7 @@ test("with the work open, a new latest turn moves the watch and reads the last o
 
   const again = play(
     steered.state,
-    chatEvent(change(3, { snapshot: true, head: 2, turns: [turn(2, "and lint")] })),
+    chatEvent(change({ snapshot: true, head: 2, turns: [turn(2, "and lint")] })),
   );
 
   expect(again.effects).toEqual([
@@ -665,7 +662,7 @@ test("ctrl+home reads the turns before the oldest held, and a page for an older 
   const paged = play(
     fresh({ created: true }),
     chatEvent(
-      change(1, {
+      change({
         snapshot: true,
         head: 5,
         runs: [run("completed")],
@@ -701,7 +698,7 @@ test("a run that ends while the terminal is unfocused notifies and reads as done
   const ended = play(
     away,
     chatEvent(
-      change(2, {
+      change({
         head: 2,
         turns: [answered(1, "go", { entry: 2, text: "done" })],
         runs: [run("completed")],
@@ -726,7 +723,7 @@ test("the status the terminal is told follows the run, and resume names the chat
 
   const failed = play(
     running(),
-    chatEvent(change(2, { head: 1, runs: [run("failed", { error: "No model." })] })),
+    chatEvent(change({ head: 1, runs: [run("failed", { error: "No model." })] })),
   ).state;
 
   expect(deriveScreen(failed).program).toMatchObject({ state: "error", msg: "No model." });

@@ -6,8 +6,9 @@
 // of an engine's work on the chat; a chat has at most one run that is queued,
 // running or stopping.
 //
-// Clients read a chat by watching it: every write answers with a cursor, and
-// a watcher that has reached that cursor has seen the write.
+// Clients read a chat by watching it. A watch starts with the whole view and
+// then sends what changes; a client that reconnects watches again. A client
+// knows its own write has landed when the view holds the ID it chose.
 package chats
 
 import (
@@ -58,13 +59,6 @@ type Chats struct {
 
 	// working has every claimed run that hasn't ended.
 	working map[id.Run]*working
-}
-
-// written is what a write answers: the position after it.
-type written struct {
-	api.Object
-
-	Cursor store.Sequence `json:"cursor"`
 }
 
 type createParams struct {
@@ -187,17 +181,15 @@ func rowsOf(rows []store.Row) []Row {
 	return shown
 }
 
-// ListChange brings a watcher of the chat list up to date through its
-// cursor. A snapshot is the newest page of chats no agent started, and every
+// ListChange brings a watcher of the chat list up to date. A snapshot is the newest page of chats no agent started, and every
 // chat an agent started that is working or asking; More says older pages
 // are there. A later event carries every chat that changed since.
 type ListChange struct {
 	api.Object
 
-	Cursor   store.Sequence `json:"cursor"`
-	Snapshot bool           `json:"snapshot,omitzero"`
-	Chats    []Row          `json:"chats"`
-	More     bool           `json:"more,omitzero"`
+	Snapshot bool  `json:"snapshot,omitzero"`
+	Chats    []Row `json:"chats"`
+	More     bool  `json:"more,omitzero"`
 }
 
 // listFollower is what one watcher of the chat list has been sent.
@@ -299,13 +291,13 @@ func (c *Chats) Methods() []api.Method {
 	}
 }
 
-func (c *Chats) create(ctx context.Context, _ api.Owner, p createParams) (written, error) {
+func (c *Chats) create(ctx context.Context, _ api.Owner, p createParams) (api.None, error) {
 	if p.Folder != "" && !filepath.IsAbs(p.Folder) {
-		return written{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("chats.create: folder is %q; give an absolute path", p.Folder)}
+		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("chats.create: folder is %q; give an absolute path", p.Folder)}
 	}
 
 	if jsonSize(p.Folder) > folderLimit {
-		return written{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("chats.create: folder takes %d bytes written out; a folder takes at most %d", jsonSize(p.Folder), folderLimit)}
+		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("chats.create: folder takes %d bytes written out; a folder takes at most %d", jsonSize(p.Folder), folderLimit)}
 	}
 
 	return c.write(ctx, func(tx *store.Tx) error {
@@ -332,7 +324,7 @@ func (c *Chats) create(ctx context.Context, _ api.Owner, p createParams) (writte
 	})
 }
 
-func (c *Chats) update(ctx context.Context, _ api.Owner, p updateParams) (written, error) {
+func (c *Chats) update(ctx context.Context, _ api.Owner, p updateParams) (api.None, error) {
 	return c.write(ctx, func(tx *store.Tx) error {
 		if _, err := requireChat(ctx, tx, p.Chat); err != nil {
 			return err
@@ -426,7 +418,7 @@ func (c *Chats) nextList(ctx context.Context, following *listFollower) (ListChan
 			return err
 		}
 
-		change = ListChange{Cursor: cursor, Snapshot: following.whole}
+		change = ListChange{Snapshot: following.whole}
 
 		if !following.whole {
 			rows, changedErr := store.ChangedRows(ctx, from, following.since)
@@ -482,23 +474,9 @@ func (c *Chats) hello(_ context.Context, _ api.Engine, p helloParams) (api.None,
 	return api.None{}, nil
 }
 
-// write runs one write and answers with the position after it.
-func (c *Chats) write(ctx context.Context, change func(*store.Tx) error) (written, error) {
-	var result written
-
-	err := c.store.Write(ctx, func(tx *store.Tx) error {
-		if err := change(tx); err != nil {
-			return err
-		}
-
-		var err error
-
-		result.Cursor, err = tx.Position(ctx)
-
-		return err
-	})
-
-	return result, err
+// write runs one write. A client sees it in the chats it watches.
+func (c *Chats) write(ctx context.Context, change func(*store.Tx) error) (api.None, error) {
+	return api.None{}, c.store.Write(ctx, change)
 }
 
 func requireChat(ctx context.Context, from store.Reader, chat id.Chat) (store.Chat, error) {

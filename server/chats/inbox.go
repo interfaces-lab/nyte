@@ -16,7 +16,7 @@ type removeParams struct {
 	Item id.Entry `json:"item"`
 }
 
-func (c *Chats) removeFromInbox(ctx context.Context, _ api.Owner, p removeParams) (written, error) {
+func (c *Chats) removeFromInbox(ctx context.Context, _ api.Owner, p removeParams) (api.None, error) {
 	return c.write(ctx, func(tx *store.Tx) error {
 		if _, err := requireChat(ctx, tx, p.Chat); err != nil {
 			return err
@@ -41,7 +41,7 @@ func (c *Chats) removeFromInbox(ctx context.Context, _ api.Owner, p removeParams
 	})
 }
 
-func (c *Chats) deliverInbox(ctx context.Context, _ api.Owner, p chatParams) (written, error) {
+func (c *Chats) deliverInbox(ctx context.Context, _ api.Owner, p chatParams) (api.None, error) {
 	return c.write(ctx, func(tx *store.Tx) error {
 		if _, err := requireChat(ctx, tx, p.Chat); err != nil {
 			return err

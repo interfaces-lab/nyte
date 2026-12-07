@@ -76,7 +76,7 @@ test("a followed stream picks up after the last cursor it saw when the connectio
 
   const following = (async () => {
     const events = link.follow(
-      "chats.watch",
+      "terminals.watch",
       (after) => (after === undefined ? {} : { after }),
       stop.signal,
     );
@@ -90,8 +90,8 @@ test("a followed stream picks up after the last cursor it saw when the connectio
     }
   })();
 
-  servers[0]?.push({ cursor: "7", chats: [] });
-  servers[1]?.push({ cursor: "8", chats: [] });
+  servers[0]?.push({ cursor: "7", terminals: [] });
+  servers[1]?.push({ cursor: "8", terminals: [] });
   await following;
   link.close();
 
