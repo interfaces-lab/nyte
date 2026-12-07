@@ -84,6 +84,7 @@ export type Effect =
   | { readonly kind: "list-files"; readonly folder: string }
   | { readonly kind: "watch-git"; readonly folder: string }
   | { readonly kind: "watch-remote"; readonly open: boolean }
+  | { readonly kind: "pair"; readonly open: boolean }
   | {
       readonly kind: "load-changes";
       readonly run: IdRun;

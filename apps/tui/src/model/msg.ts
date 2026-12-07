@@ -13,6 +13,7 @@ import type {
   ModelsStep,
   ModelsView,
   Result,
+  TailscalePairing,
   TailscaleStatus,
   WorkspaceChange,
   WorkspaceChanged,
@@ -69,6 +70,9 @@ export type Fact =
   | { readonly kind: "files"; readonly folder: string; readonly paths: readonly string[] }
   | { readonly kind: "git-event"; readonly folder: string; readonly event: WorkspaceChange }
   | { readonly kind: "remote"; readonly status: TailscaleStatus }
+  | { readonly kind: "pair-opened"; readonly qr: readonly string[] }
+  | { readonly kind: "pairing"; readonly pairing: TailscalePairing }
+  | { readonly kind: "pair-failed"; readonly text: string }
   | { readonly kind: "models"; readonly glance: ModelsGlance }
   | { readonly kind: "models-listed"; readonly catalog: ModelsView }
   | { readonly kind: "login-started"; readonly id: string; readonly provider: string }

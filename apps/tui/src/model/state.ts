@@ -9,6 +9,7 @@ import type {
   IdChat,
   IdEntry,
   IdRun,
+  TailscaleRequest,
   TailscaleStatus,
   WorkspaceChange,
   WorkspaceChanged,
@@ -108,6 +109,13 @@ export type Dialog =
       readonly step: ModelsStep | null;
       readonly value: string;
       readonly selected: number;
+    }
+  | {
+      /** A pairing code on show. `qr` is null until the server has made it; `ended` once it can't be used. */
+      readonly kind: "pair";
+      readonly qr: readonly string[] | null;
+      readonly requests: readonly TailscaleRequest[];
+      readonly ended: boolean;
     }
   | {
       readonly kind: "text";

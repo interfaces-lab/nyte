@@ -1,4 +1,4 @@
-import type { IdChat, IdEntry } from "@nyte-ai/sdk/server";
+import type { IdChat, IdEntry, Result } from "@nyte-ai/sdk/server";
 import { ServerError } from "@nyte-ai/sdk/server";
 import type { Effect } from "../model/effect.ts";
 import type { Msg } from "../model/msg.ts";
@@ -229,6 +229,33 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       const events = connection.watch("git.watch", { folder }, { signal });
 
       for await (const event of events) dispatch({ kind: "git-event", folder, event });
+    },
+
+    async pair({ open }) {
+      const signal = onlyStream("pair");
+
+      if (!open) return;
+      let opened: Result<"server.pairing.open">;
+
+      try {
+        opened = await connection.call("server.pairing.open", {});
+      } catch (cause) {
+        dispatch({ kind: "pair-failed", text: reason(cause) });
+
+        return;
+      }
+
+      if (signal.aborted) {
+        await connection.call("server.pairing.close", {});
+
+        return;
+      }
+
+      dispatch({ kind: "pair-opened", qr: opened.qr });
+
+      for await (const pairing of connection.watch("server.pairing.watch", {}, { signal })) {
+        dispatch({ kind: "pairing", pairing });
+      }
     },
 
     async "watch-remote"(effect) {

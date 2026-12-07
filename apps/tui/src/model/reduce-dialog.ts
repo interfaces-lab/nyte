@@ -165,6 +165,15 @@ export function close(state: State): Step {
     return stay({ ...state, dialog: null }, call("accounts.cancel", { id: dialog.id }), FOCUS);
   }
 
+  if (dialog.kind === "pair") {
+    return stay(
+      { ...state, dialog: null },
+      { kind: "pair", open: false },
+      ...(dialog.ended ? [] : [call("server.pairing.close", {})]),
+      FOCUS,
+    );
+  }
+
   const back =
     dialog.kind !== "list"
       ? dialog.back
@@ -188,6 +197,8 @@ export function accept(state: State): Step {
   if (dialog.kind === "text") return close(state);
 
   if (dialog.kind === "login") return acceptLogin(state, dialog);
+
+  if (dialog.kind === "pair") return answerPairing(state, dialog, true);
 
   if (dialog.kind === "prompt") return acceptPrompt(state, dialog);
   const item = dialogItems(state, dialog)[dialog.selected];
@@ -433,6 +444,31 @@ function providerAction(state: State, provider: string, id: string): Step {
   }
 }
 
+/** Pairs the device that asked, or turns it away, once the person has compared the codes. */
+export function answerPairing(
+  state: State,
+  dialog: Extract<Dialog, { readonly kind: "pair" }>,
+  pair: boolean,
+): Step {
+  const asking = dialog.requests[0];
+
+  if (asking === undefined || dialog.ended) return stay(state);
+
+  if (!pair) {
+    return stay(
+      { ...state, dialog: { ...dialog, requests: dialog.requests.slice(1) } },
+      call("server.pairing.reject", { device: asking.device }, `Turned ${asking.name} away.`),
+    );
+  }
+
+  return stay(
+    { ...state, dialog: null },
+    { kind: "pair", open: false },
+    call("server.pairing.confirm", { device: asking.device }, `Paired ${asking.name}.`),
+    FOCUS,
+  );
+}
+
 function remoteAction(state: State, id: string): Step {
   const remote = state.remote;
 
@@ -457,6 +493,12 @@ function remoteAction(state: State, id: string): Step {
       return stay(state, call("server.tailscale.logout", {}));
     case "hostname":
       return prompt(state, { kind: "hostname" }, remote?.hostname ?? "");
+    case "pair":
+      return stay(
+        { ...state, dialog: { kind: "pair", qr: null, requests: [], ended: false } },
+        { kind: "watch-remote", open: false },
+        { kind: "pair", open: true },
+      );
     default:
       return stay(state);
   }

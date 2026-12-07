@@ -1,4 +1,5 @@
 import type { IdChat, StoreItem, StoreQuestion } from "@nyte-ai/sdk/server";
+import { drawQR } from "../lib/qr.ts";
 import { basename, relativeTo } from "../lib/paths.ts";
 import { readProgramStatus } from "../lib/program-status.ts";
 import type { ProgramStatus } from "../lib/program-status.ts";
@@ -18,6 +19,7 @@ export type DialogModel =
       readonly filter: string | null;
     })
   | (DialogFrame & { readonly kind: "wait" })
+  | (DialogFrame & { readonly kind: "pair"; readonly qr: readonly string[] })
   | (DialogFrame & { readonly kind: "prompt"; readonly value: string; readonly secret: boolean })
   | (DialogFrame & { readonly kind: "text"; readonly text: string; readonly diff: boolean });
 
@@ -88,7 +90,8 @@ export function deriveScreen(state: State): ScreenModel {
     resume: state.chat.created ? state.chat.id : null,
     letters:
       (state.dialog?.kind === "list" && state.dialog.filter === null) ||
-      (state.dialog?.kind === "login" && state.dialog.step?.type !== "paste"),
+      (state.dialog?.kind === "login" && state.dialog.step?.type !== "paste") ||
+      state.dialog?.kind === "pair",
     choosing:
       state.dialog === null &&
       (state.mention !== null || (choices(question) !== null && state.draft === "")),
@@ -125,6 +128,12 @@ function dialogModel(state: State): DialogModel | null {
 
   if (dialog.kind === "text") {
     return { ...frame, kind: "text", text: dialog.text, diff: dialog.diff };
+  }
+
+  if (dialog.kind === "pair") {
+    return dialog.qr === null || dialog.ended
+      ? { ...frame, kind: "wait" }
+      : { ...frame, kind: "pair", qr: drawQR(dialog.qr) };
   }
   const items = dialogItems(state, dialog);
 

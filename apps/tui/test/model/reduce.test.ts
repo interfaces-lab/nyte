@@ -808,3 +808,84 @@ test("the footer names the server, and says so when it runs another version of t
     rightTone: "warning",
   });
 });
+
+const tailnet = {
+  kind: "remote",
+  status: {
+    enabled: true,
+    state: "running",
+    hostname: "studio",
+    address: "https://studio.ts.net",
+    https: "available",
+  },
+} as const;
+
+const asking = (device: string, name: string, code: string): Msg => ({
+  kind: "pairing",
+  pairing: {
+    window: { until: "2026-12-07T20:00:00Z", requests: [{ device, name, code }] },
+    devices: [],
+  },
+});
+
+test("pairing shows a code, asks about each device that asks, turns one away and pairs the next", () => {
+  const remote = play(idle(), { kind: "open", dialog: "remote" }, tailnet);
+  const listed = deriveScreen(remote.state).dialog;
+
+  expect(listed?.kind === "list" ? listed.items[0]?.id : null).toBe("pair");
+
+  const making = play(remote.state, { kind: "accept" });
+
+  expect(making.effects).toContainEqual({ kind: "pair", open: true });
+  expect(deriveScreen(making.state).dialog).toMatchObject({
+    kind: "wait",
+    status: "Making a pairing code…",
+  });
+
+  const shown = play(making.state, { kind: "pair-opened", qr: ["10", "01"] });
+  const drawn = deriveScreen(shown.state);
+
+  expect(drawn.dialog).toMatchObject({
+    kind: "pair",
+    qr: ["██████████", "██████████", "████▄▀████", "██████████", "██████████"],
+  });
+  expect(drawn.letters).toBe(true);
+
+  const laptop = play(shown.state, asking("nodekey:1", "laptop", "418207"));
+
+  expect(deriveScreen(laptop.state).dialog?.status).toBe(
+    "laptop asks to pair, showing 418 207. Pair it only if your device shows the same.",
+  );
+
+  const turnedAway = play(laptop.state, { kind: "key", key: "n" });
+
+  expect(calls(turnedAway.effects)).toEqual([["server.pairing.reject", { device: "nodekey:1" }]]);
+
+  const paired = play(turnedAway.state, asking("nodekey:2", "iPhone", "000123"), {
+    kind: "accept",
+  });
+
+  expect(paired.state.dialog).toBeNull();
+  expect(calls(paired.effects)).toEqual([["server.pairing.confirm", { device: "nodekey:2" }]]);
+  expect(paired.effects).toContainEqual({ kind: "pair", open: false });
+});
+
+test("esc withdraws a code still in use, and only closes one that expired", () => {
+  const shown = play(
+    idle(),
+    { kind: "open", dialog: "remote" },
+    tailnet,
+    { kind: "accept" },
+    { kind: "pair-opened", qr: ["1"] },
+  ).state;
+
+  expect(calls(play(shown, { kind: "close" }).effects)).toEqual([["server.pairing.close", {}]]);
+
+  const expired = play(shown, { kind: "pairing", pairing: { devices: [] } }).state;
+
+  expect(deriveScreen(expired).dialog).toMatchObject({
+    kind: "wait",
+    status: "The code expired, or another device was paired.",
+  });
+  expect(calls(play(expired, { kind: "close" }).effects)).toEqual([]);
+});

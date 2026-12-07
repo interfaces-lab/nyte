@@ -13,7 +13,7 @@ import type { ChatView } from "./chat.ts";
 import { dialogItems, readsCatalog } from "./dialogs.ts";
 import type { Effect } from "./effect.ts";
 import type { Fact, Intent, Msg } from "./msg.ts";
-import { accept, close, listKey, move, open, typed } from "./reduce-dialog.ts";
+import { accept, answerPairing, close, listKey, move, open, typed } from "./reduce-dialog.ts";
 import { chatFolder } from "./state.ts";
 import type { Dialog, Mention, State } from "./state.ts";
 import {
@@ -51,6 +51,9 @@ export function reduce(state: State, msg: Msg): Step {
     case "files":
     case "git-event":
     case "remote":
+    case "pair-opened":
+    case "pairing":
+    case "pair-failed":
     case "models":
     case "models-listed":
     case "login-started":
@@ -104,6 +107,25 @@ function fact(state: State, msg: Fact): Step {
       return stay({ ...state, files: { folder: msg.folder, paths: msg.paths } });
     case "git-event":
       return stay({ ...state, git: gitAfter(state, msg) });
+    case "pair-opened":
+      return state.dialog?.kind === "pair"
+        ? stay({ ...state, dialog: { ...state.dialog, qr: msg.qr } })
+        : stay(state);
+    case "pairing":
+      return state.dialog?.kind === "pair" && state.dialog.qr !== null
+        ? stay({
+            ...state,
+            dialog: {
+              ...state.dialog,
+              requests: msg.pairing.window?.requests ?? [],
+              ended: msg.pairing.window === undefined,
+            },
+          })
+        : stay(state);
+    case "pair-failed":
+      return state.dialog?.kind === "pair"
+        ? stay({ ...state, dialog: null, notice: { tone: "error", text: msg.text } }, FOCUS)
+        : stay(state);
     case "remote":
       return stay({ ...state, remote: msg.status });
     case "models":
@@ -537,6 +559,10 @@ function intent(state: State, msg: Intent): Step {
               { kind: "copy", text: url },
             )
           : stay(state);
+      }
+
+      if (state.dialog?.kind === "pair") {
+        return msg.key === "n" ? answerPairing(state, state.dialog, false) : stay(state);
       }
 
       return state.dialog?.kind === "list" ? listKey(state, state.dialog, msg.key) : stay(state);

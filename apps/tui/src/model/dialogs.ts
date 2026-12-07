@@ -170,7 +170,12 @@ function remoteItems(state: State): readonly Item[] {
           { id: "open", label: "Open the Tailscale sign-in page", tone: "warning" as const },
           { id: "copy-link", label: "Copy the sign-in link" },
         ]),
-    ...(remote.address === undefined ? [] : [{ id: "copy", label: `Copy ${remote.address}` }]),
+    ...(remote.address === undefined
+      ? []
+      : [
+          { id: "pair", label: "Pair a device", detail: "show a code to scan" },
+          { id: "copy", label: `Copy ${remote.address}` },
+        ]),
     ...(remote.enabled
       ? [
           { id: "disable", label: "Turn remote access off" },
@@ -461,6 +466,8 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
   if (dialog.kind === "prompt") return PROMPTS[dialog.purpose.kind];
 
   if (dialog.kind === "login") return loginFrame(dialog);
+
+  if (dialog.kind === "pair") return pairFrame(dialog);
   const { purpose } = dialog;
 
   switch (purpose.kind) {
@@ -559,6 +566,33 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
       return _exhaustive;
     }
   }
+}
+
+function pairFrame(dialog: Extract<Dialog, { readonly kind: "pair" }>): DialogFrame {
+  const title = "Pair a device";
+  const asking = dialog.requests[0];
+
+  if (dialog.ended) {
+    return { title, status: "The code expired, or another device was paired.", hint: "esc close" };
+  }
+
+  if (dialog.qr === null) return { title, status: "Making a pairing code…", hint: "esc cancel" };
+
+  if (asking === undefined) {
+    return {
+      title,
+      status: "Scan it with Nyte on the device. It works for five minutes, for one device.",
+      hint: "esc withdraw the code",
+    };
+  }
+
+  const who = asking.login === undefined ? asking.name : `${asking.name} (${asking.login})`;
+
+  return {
+    title,
+    status: `${who} asks to pair, showing ${asking.code.slice(0, 3)} ${asking.code.slice(3)}. Pair it only if your device shows the same.`,
+    hint: "enter pair · n turn away · esc withdraw the code",
+  };
 }
 
 function loginFrame(dialog: Extract<Dialog, { readonly kind: "login" }>): DialogFrame {

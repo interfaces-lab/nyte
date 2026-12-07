@@ -154,6 +154,19 @@ export function DialogPanel(props: { readonly model: DialogModel }): JSX.Element
             </>
           )}
         </Match>
+        <Match when={props.model.kind === "pair" && props.model}>
+          {(model: () => Of<"pair">) => (
+            <box flexDirection="column" flexShrink={0} alignItems="flex-start">
+              <For each={model().qr}>
+                {(line) => (
+                  <text fg={theme().qrLight} bg={theme().qrDark} wrapMode="none" selectable={false}>
+                    {line}
+                  </text>
+                )}
+              </For>
+            </box>
+          )}
+        </Match>
         <Match when={props.model.kind === "text" && props.model}>
           {(model: () => Of<"text">) => (
             <scrollbox id="dialog-text" focused scrollY scrollX={false} height={tall()}>

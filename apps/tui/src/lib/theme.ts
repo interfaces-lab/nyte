@@ -9,6 +9,8 @@ export const THEME_CHOICES = ["auto", "dark", "light"] as const satisfies readon
 export interface CliTheme {
   readonly mode: ThemeMode;
   readonly transparent: "transparent";
+  readonly qrLight: string;
+  readonly qrDark: string;
   readonly backdrop: string;
   readonly terminal: string;
   readonly background: string;
@@ -55,6 +57,8 @@ export interface CliTheme {
 export const DARK_THEME: CliTheme = Object.freeze({
   mode: "dark",
   transparent: "transparent",
+  qrLight: "#ffffff",
+  qrDark: "#000000",
   backdrop: "#0a0a0a",
   terminal: "#171717",
   background: "#0a0a0a",
@@ -101,6 +105,8 @@ export const DARK_THEME: CliTheme = Object.freeze({
 const LIGHT_THEME: CliTheme = Object.freeze({
   mode: "light",
   transparent: "transparent",
+  qrLight: "#ffffff",
+  qrDark: "#000000",
   backdrop: "#ffffff",
   terminal: "#f5f5f5",
   background: "#ffffff",
