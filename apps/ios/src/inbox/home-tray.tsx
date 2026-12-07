@@ -153,7 +153,6 @@ export function HomeTray({
       lastPressed.set(0);
       stretch.set(1);
       observing.set(false);
-      material.set(false);
       scheduleOnRN(stopFrames);
     }
   }, false);
@@ -173,7 +172,6 @@ export function HomeTray({
 
   const wakeFrames = () => {
     "worklet";
-    material.set(true);
     if (reduced || observing.get()) return;
     lastX.set(x.get());
     lastPressed.set(pressed.get());
@@ -276,6 +274,7 @@ export function HomeTray({
     onBegin: (event) => {
       "worklet";
       touching.set(true);
+      material.set(true);
       wakeFrames();
       pressed.set(reduced ? 0 : withSpring(1, PRESS));
       const under = slotAt(event.x);
@@ -300,8 +299,8 @@ export function HomeTray({
     onFinalize: (event) => {
       "worklet";
       touching.set(false);
+      material.set(false);
       pressed.set(reduced ? 0 : withSpring(0, PRESS));
-      if (reduced) material.set(false);
       if (!event.canceled) return;
       shown.set(accepted.get());
       settleOn(accepted.get());
@@ -315,6 +314,7 @@ export function HomeTray({
     onDeactivate: (event) => {
       "worklet";
       if (event.canceled) return;
+      material.set(false);
       const under = slotAt(event.x);
       shown.set(under);
       commit(under);
@@ -343,7 +343,6 @@ export function HomeTray({
       shown.set(next);
       wakeFrames();
       commit(next);
-      if (reduced) material.set(false);
     });
   };
 

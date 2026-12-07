@@ -607,12 +607,13 @@ and overshoot.
 The sidebar and bottom navbar read Home, Chats, and Projects from the same
 [`INBOX_TABS`](src/inbox/inbox-navigation.ts) definition. Labels, routes, outline
 symbols, and chosen symbols stay in one place. The selected bottom item rests on a
-flat matte `opaqueCard` pill, #F3F3F5 in light appearance and #202020 in dark. Press,
-drag, release, and settling activate regular glass. It returns to matte after the
-position, stretch, and release scale reach their visible rest thresholds. Material
-state stays on the UI thread. The native effect and matte fill transition over
-120ms, with the native glass view and its ancestors at full opacity. These material
-states and fill values are Nyte's choices from the supplied reference. Reduce
+flat matte `opaqueCard` pill, #F3F3F5 in light appearance and #202020 in dark. A held
+press or drag activates regular glass. Release or cancellation immediately starts
+the 120ms native effect and matte-fill transition. Position, stretch, and release
+scale settle independently; material does not wait for those springs. Material
+state stays on the UI thread, with the native glass view and its ancestors at full
+opacity. The material states and fill values are Nyte's choices from the supplied
+reference. Reduce
 Transparency keeps the matte fill throughout. Under Reduce Motion, release returns
 it to matte with the instant settle.
 
@@ -632,15 +633,6 @@ beneath them. Canonical `/new` stays on the root stack for Settings and wide win
 the compact sidebar uses each tab's explicit `newHref` to keep New Agent in its tab.
 Settings, model selection, and the other native modal flows sit outside the
 sidebar gesture scope.
-
-The installed Reanimated 4.7.1 spring model puts material-transition eligibility at
-367–400ms after a 100ms same-tab press, 383–400ms for a one-slot tap, and
-417–450ms for a two-slot tap. A modeled swipe ending 43pt from its destination
-reaches eligibility at 442–467ms. The configured 120ms material transition follows
-that point. These ranges bracket 60Hz and 120Hz sampling and spring/observer order;
-they measure animation logic, not device frame rate, native scheduling, or dropped
-frames. The model and router checks are recorded in
-`references/nyte-navigation-audit/2026-12-07` in the reference workspace.
 
 Home shows Nyte's mark, greeting, live counts, and the chats that need attention.
 Chats and the sidebar use the host's session data, with pinned chats and project

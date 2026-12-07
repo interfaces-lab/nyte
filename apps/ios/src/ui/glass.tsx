@@ -127,8 +127,9 @@ export function GlassTitle({ children }: { children: ReactNode }) {
 
 /**
  * The glass lens on the bottom tray's chosen icon. It slides, grows under a finger and stretches
- * with speed through the animated `style`. Its mounted surface is matte at rest and glass during
- * interaction and settling. Under Reduce Transparency it remains a solid fill.
+ * with speed through the animated `style`. Its mounted surface is glass during a press or drag.
+ * Release starts the matte transition immediately, independently of the motion springs.
+ * Under Reduce Transparency it remains a solid fill.
  */
 export function GlassLens({
   active,
