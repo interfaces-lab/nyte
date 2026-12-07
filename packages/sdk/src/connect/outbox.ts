@@ -35,7 +35,7 @@ export type Unsent =
       readonly id: IdEntry;
       readonly chat: IdChat;
       readonly text: string;
-      readonly state: "sending";
+      readonly state: "sending" | "sent";
     }
   | {
       readonly id: IdEntry;
@@ -58,12 +58,6 @@ export interface Outbox extends Live<readonly Unsent[]> {
 
 type Call = <M extends Method>(method: M, params: Params<M>) => Promise<Result<M>>;
 
-const landing = new WeakMap<Outbox, (ids: ReadonlySet<string>) => void>();
-
-export function markLanded(outbox: Outbox, ids: ReadonlySet<string>): void {
-  landing.get(outbox)?.(ids);
-}
-
 export function memoryOutbox(): OutboxStore {
   const kept = new Map<IdEntry, Saved>();
 
@@ -77,19 +71,18 @@ export function memoryOutbox(): OutboxStore {
 interface Held {
   readonly saved: Saved;
   readonly unsent: Unsent;
-  readonly answered: boolean;
 }
 
 function newEntry(): IdEntry {
   return `entry_${crypto.randomUUID()}`;
 }
 
+function waiting(saved: Saved): Held {
+  return { saved, unsent: { id: saved.id, chat: saved.chat, text: saved.text, state: "sending" } };
+}
+
 export function createOutbox(call: Call, store: OutboxStore = memoryOutbox()): Outbox {
-  let held: readonly Held[] = store.load().map((saved) => ({
-    saved,
-    unsent: { id: saved.id, chat: saved.chat, text: saved.text, state: "sending" },
-    answered: false,
-  }));
+  let held: readonly Held[] = store.load().map(waiting);
   const list = cell<readonly Unsent[]>(held.map((one) => one.unsent));
   let sending = false;
 
@@ -98,8 +91,10 @@ export function createOutbox(call: Call, store: OutboxStore = memoryOutbox()): O
     list.set(next.map((one) => one.unsent));
   };
 
-  const settle = (id: IdEntry, change: (one: Held) => Held): void =>
-    publish(held.map((one) => (one.saved.id === id ? change(one) : one)));
+  const settle = (id: IdEntry, unsent: (before: Unsent) => Unsent): void =>
+    publish(
+      held.map((one) => (one.saved.id === id ? { ...one, unsent: unsent(one.unsent) } : one)),
+    );
 
   const deliver = async (saved: Saved): Promise<void> => {
     if (saved.kind === "edit") {
@@ -129,7 +124,7 @@ export function createOutbox(call: Call, store: OutboxStore = memoryOutbox()): O
 
     try {
       for (;;) {
-        const next = held.find((one) => one.unsent.state === "sending" && !one.answered);
+        const next = held.find((one) => one.unsent.state === "sending");
 
         if (next === undefined) return;
         const { saved } = next;
@@ -137,16 +132,13 @@ export function createOutbox(call: Call, store: OutboxStore = memoryOutbox()): O
         try {
           await deliver(saved);
           store.remove(saved.id);
-          settle(saved.id, (one) => ({ ...one, answered: true }));
+          settle(saved.id, (before) => ({ ...before, state: "sent" }));
         } catch (cause) {
           if (cause instanceof ServerError && cause.code === "unavailable") return;
           const error =
             cause instanceof ServerError ? cause : new ServerError("internal", String(cause));
 
-          settle(saved.id, (one) => ({
-            ...one,
-            unsent: { ...one.unsent, state: "refused", error },
-          }));
+          settle(saved.id, (before) => ({ ...before, state: "refused", error }));
         }
       }
     } finally {
@@ -156,44 +148,22 @@ export function createOutbox(call: Call, store: OutboxStore = memoryOutbox()): O
 
   const add = (saved: Saved): IdEntry => {
     store.save(saved);
-    publish([
-      ...held,
-      {
-        saved,
-        unsent: { id: saved.id, chat: saved.chat, text: saved.text, state: "sending" },
-        answered: false,
-      },
-    ]);
+    publish([...held, waiting(saved)]);
     void pump();
 
     return saved.id;
   };
 
-  const outbox: Outbox = {
+  void pump();
+
+  return {
     get: list.get,
     subscribe: list.subscribe,
-    send(input) {
-      return add({ kind: "send", id: newEntry(), ...input });
-    },
-    edit(input) {
-      return add({ kind: "edit", id: newEntry(), ...input });
-    },
+    send: (input) => add({ kind: "send", id: newEntry(), ...input }),
+    edit: (input) => add({ kind: "edit", id: newEntry(), ...input }),
     discard(id) {
       store.remove(id);
       publish(held.filter((one) => one.saved.id !== id));
     },
   };
-
-  landing.set(outbox, (ids) => {
-    const left = held.filter((one) => !ids.has(one.saved.id));
-
-    if (left.length === held.length) return;
-
-    for (const one of held) if (ids.has(one.saved.id)) store.remove(one.saved.id);
-    publish(left);
-  });
-
-  void pump();
-
-  return outbox;
 }

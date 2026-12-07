@@ -2,10 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { open, watchChat, watchChats } from "../src/connect/index.ts";
-import type { ChatState, Connection, Live } from "../src/connect/index.ts";
+import { open } from "../src/connect/index.ts";
+import type { Connection, Live } from "../src/connect/index.ts";
 import { ServerError } from "../src/server/client.ts";
-import type { IdChat, ServerSocket } from "../src/server/client.ts";
+import type { ChatsChange, IdChat, ServerSocket } from "../src/server/client.ts";
 import { fileOutbox, localSocket } from "../src/server/node.ts";
 import { SERVER_START_MS, startServer } from "../src/server/testing.ts";
 import type { TestServer } from "../src/server/testing.ts";
@@ -45,32 +45,65 @@ function newChat(): IdChat {
   return `chat_${crypto.randomUUID()}`;
 }
 
-function shows(state: ChatState, id: string): boolean {
-  return (
-    state.view?.turns.some((turn) => turn.id === id) === true ||
-    state.view?.waitingIds.includes(id) === true
-  );
-}
-
 function opened(connection: Connection): Promise<unknown> {
   return until(connection.state, (state) => state.kind === "open");
 }
 
-test("a message starting a chat leaves the outbox once the chat shows it", async () => {
+function shows(event: ChatsChange, id: string): boolean {
+  return (
+    event.turns?.some((turn) => turn.id === id) === true || event.waiting_ids?.includes(id) === true
+  );
+}
+
+interface Recorder {
+  readonly events: ChatsChange[];
+  next(wanted: (event: ChatsChange) => boolean): Promise<ChatsChange>;
+  stop(): void;
+}
+
+function record(connection: Connection, chat: IdChat): Recorder {
+  const events: ChatsChange[] = [];
+  const waiters = new Set<{
+    wanted: (event: ChatsChange) => boolean;
+    found: (event: ChatsChange) => void;
+  }>();
+  const stop = new AbortController();
+
+  void (async () => {
+    for await (const event of connection.watch("turns.watch", { chat }, { signal: stop.signal })) {
+      events.push(event);
+
+      for (const waiter of waiters) {
+        if (!waiter.wanted(event)) continue;
+        waiters.delete(waiter);
+        waiter.found(event);
+      }
+    }
+  })().catch(() => undefined);
+
+  return {
+    events,
+    next: (wanted) => new Promise((found) => waiters.add({ wanted, found })),
+    stop: () => stop.abort(),
+  };
+}
+
+test("a message starting a chat is sent, then stays listed as sent until discarded", async () => {
   const connection = open(localSocket(rig.socket));
   const chat = newChat();
-  const watched = watchChat(connection, chat);
-  const leave = watched.subscribe(() => undefined);
   const id = connection.outbox.send({ chat, text: "hello", create: { title: "greeting" } });
 
-  expect(connection.outbox.get().map((one) => one.id)).toEqual([id]);
+  expect(connection.outbox.get()).toMatchObject([{ id, state: "sending" }]);
+  await until(connection.outbox, (list) => list[0]?.state === "sent");
 
-  const settled = await until(watched, (state) => shows(state, id) && state.unsent.length === 0);
+  const chatView = record(connection, chat);
+  const shown = await chatView.next((event) => shows(event, id));
 
-  expect(settled.view?.info.title).toBe("greeting");
-  expect(settled.view?.turns.find((turn) => turn.id === id)?.text).toBe("hello");
+  expect(shown.chat?.title).toBe("greeting");
+  expect(shown.turns?.find((turn) => turn.id === id)?.text).toBe("hello");
+  connection.outbox.discard(id);
   expect(connection.outbox.get()).toEqual([]);
-  leave();
+  chatView.stop();
   connection.close();
 });
 
@@ -87,54 +120,31 @@ test("a refused message stays in the outbox until discarded", async () => {
 });
 
 test(
-  "across a server restart the views open whole again and a message written meanwhile arrives",
+  "across a server restart a watch starts again from a snapshot and a message written meanwhile is sent",
   async () => {
     const connection = open(localSocket(rig.socket));
     const chat = newChat();
 
     await connection.call("chats.create", { id: chat, title: "survives" });
-    const list = watchChats(connection);
-    const watched = watchChat(connection, chat);
-    const leaveList = list.subscribe(() => undefined);
-    const leaveChat = watched.subscribe(() => undefined);
-    const before = await until(watched, (state) => state.view !== null);
+    const chatView = record(connection, chat);
 
-    await until(list, (held) => held.value.rows.some((row) => row.id === chat));
-
+    await chatView.next((event) => event.snapshot === true);
     const restarting = rig.restart();
 
     await until(connection.state, (state) => state.kind === "away");
     const id = connection.outbox.send({ chat, text: "written while the server was down" });
+    const again = chatView.next((event) => event.snapshot === true);
 
     await restarting;
     connection.wake();
-
-    const after = await until(watched, (state) => shows(state, id) && state.unsent.length === 0);
-
-    expect(after.view?.generation).toBeGreaterThan(before.view?.generation ?? 0);
-    expect(list.get().value.rows.some((row) => row.id === chat)).toBe(true);
-    leaveList();
-    leaveChat();
+    await again;
+    await chatView.next((event) => shows(event, id));
+    expect(connection.outbox.get()).toMatchObject([{ id, state: "sent" }]);
+    chatView.stop();
     connection.close();
   },
   SERVER_START_MS,
 );
-
-test("a chat watched again counts its new view as newer than the one it held", async () => {
-  const connection = open(localSocket(rig.socket));
-  const chat = newChat();
-
-  await connection.call("chats.create", { id: chat, title: "again" });
-  const watched = watchChat(connection, chat);
-  const first = await until(watched, (state) => state.view !== null);
-  const reopened = await until(
-    watched,
-    (state) => (state.view?.generation ?? 0) > (first.view?.generation ?? 0),
-  );
-
-  expect(reopened.view?.info.title).toBe("again");
-  connection.close();
-});
 
 test("a message kept in a file outbox is sent by the next connection that opens it", async () => {
   const path = join(scratch, "outbox.json");
@@ -152,12 +162,13 @@ test("a message kept in a file outbox is sent by the next connection that opens 
 
   const online = open(localSocket(rig.socket), { outbox: fileOutbox(path) });
 
-  expect(online.outbox.get().map((one) => one.id)).toEqual([id]);
-  const watched = watchChat(online, chat);
-
-  await until(watched, (state) => shows(state, id));
-  await until(online.outbox, (list) => list.length === 0);
+  expect(online.outbox.get()).toMatchObject([{ id, state: "sending" }]);
+  await until(online.outbox, (list) => list[0]?.state === "sent");
   expect(fileOutbox(path).load()).toEqual([]);
+  const chatView = record(online, chat);
+
+  await chatView.next((event) => shows(event, id));
+  chatView.stop();
   online.close();
 });
 
@@ -172,14 +183,15 @@ test("a connection to another server than the one paired with is refused", async
   connection.close();
 });
 
-test("a stream refused by the server reports its error and stays stopped", async () => {
+test("a stream the server refuses ends with its error instead of opening again", async () => {
   const connection = open(localSocket(rig.socket));
 
   await opened(connection);
-  const watched = watchChat(connection, newChat());
-  const failed = await until(watched, (state) => state.error !== null);
+  const events = connection.watch("turns.watch", { chat: newChat() })[Symbol.asyncIterator]();
 
-  expect(failed.error?.code).toBe("not_found");
+  await expect(events.next()).rejects.toSatisfy(
+    (cause) => cause instanceof ServerError && cause.code === "not_found",
+  );
   connection.close();
 });
 
