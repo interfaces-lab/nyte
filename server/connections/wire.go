@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"encoding/json/jsontext"
 	"errors"
+	"fmt"
 	"sync"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -23,10 +24,22 @@ const (
 	TagRequestRef    byte = 8 // [8][id:uvarint][slot:uvarint][params?]
 )
 
+const (
+	// maxMethodName is the longest method name a request may carry. The
+	// longest name the server has is a fifth of it.
+	maxMethodName = 128
+
+	// maxSlots is how many method slots a connection may define. The server
+	// has fewer methods than that.
+	maxSlots = 256
+)
+
 var (
 	errShortFrame   = errors.New("binary frame is truncated")
 	errUnknownTag   = errors.New("unknown binary frame tag")
 	errUnknownSlot  = errors.New("unknown method slot in binary request")
+	errLongMethod   = fmt.Errorf("a method name is at most %d bytes", maxMethodName)
+	errManySlots    = fmt.Errorf("a connection defines at most %d method slots", maxSlots)
 	binaryEmptyJSON = jsontext.Value("{}")
 
 	wirePool = sync.Pool{New: func() any {
@@ -178,6 +191,10 @@ func decodeBinaryClientFrame(raw []byte, slots map[uint64]string) (tag byte, id 
 			return 0, id, "", nil, err
 		}
 
+		if _, defined := slots[slot]; !defined && len(slots) >= maxSlots {
+			return 0, id, "", nil, errManySlots
+		}
+
 		slots[slot] = method
 
 		return TagRequest, id, method, jsontext.Value(rest), nil
@@ -209,6 +226,10 @@ func readMethod(raw []byte) (string, []byte, error) {
 	raw = raw[n:]
 	if mlen > uint64(len(raw)) {
 		return "", nil, errShortFrame
+	}
+
+	if mlen > maxMethodName {
+		return "", nil, errLongMethod
 	}
 
 	return string(raw[:mlen]), raw[mlen:], nil

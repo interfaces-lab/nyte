@@ -125,14 +125,14 @@ func look() (Listening, error) {
 	return found, err
 }
 
-func (p *Ports) forward(_ context.Context, _ api.Owner, params forwardParams) (Forward, error) {
+func (p *Ports) forward(ctx context.Context, _ api.Owner, params forwardParams) (Forward, error) {
 	if params.Port < 1 || params.Port > 65535 {
 		return Forward{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("ports.forward: port is %d; a TCP port is from 1 to 65535", params.Port)}
 	}
 
 	target := net.JoinHostPort(cmp.Or(params.Host, "localhost"), strconv.Itoa(params.Port))
 
-	ticket, expires := p.data.Issue(func(ctx context.Context, stream *data.Stream) {
+	ticket, expires := p.data.Issue(api.Connection(ctx), func(ctx context.Context, stream *data.Stream) {
 		conn, err := (&net.Dialer{Timeout: dialLimit}).DialContext(ctx, "tcp", target)
 		if err != nil {
 			stream.Reset(err.Error())

@@ -28,6 +28,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/connections"
 	"github.com/interfaces-lab/nyte/server/store"
 	"github.com/interfaces-lab/nyte/server/supervisor"
+	"github.com/interfaces-lab/nyte/server/tailscale"
 )
 
 type serverInfo struct {
@@ -104,7 +105,7 @@ func (e *env) run(opts *runOptions) error {
 		return mkdirErr
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := stopOnSignal()
 	defer stop()
 
 	log := slog.New(slog.NewTextHandler(e.stderr, nil))
@@ -124,7 +125,7 @@ func (e *env) run(opts *runOptions) error {
 
 	// The tailnet serves what the owner's socket serves, to the devices it
 	// finds are the owner's.
-	remote := connections.NewHandler(ctx, server.API, log, func(uint64) api.Caller { return api.Owner{} }, server.Routes)
+	remote := connections.NewHandler(ctx, server.API, log, tailscale.Admit, server.Routes)
 
 	if err = server.Tailscale.Serve(ctx, remote); err != nil {
 		return errors.Join(err, server.Close())
@@ -139,8 +140,8 @@ func (e *env) run(opts *runOptions) error {
 	}
 
 	err = connections.Serve(ctx, server.API, log,
-		connections.Socket{Path: p.owner, Caller: func(uint64) api.Caller { return api.Owner{} }, Routes: server.Routes},
-		connections.Socket{Path: p.engine, Caller: func(connection uint64) api.Caller { return api.Engine{Connection: connection} }},
+		connections.Socket{Path: p.owner, Admit: connections.Owner, Routes: server.Routes},
+		connections.Socket{Path: p.engine, Admit: connections.Engine},
 	)
 
 	stop()
@@ -150,6 +151,30 @@ func (e *env) run(opts *runOptions) error {
 	log.Info("nyte server stopped")
 
 	return errors.Join(err, server.Close())
+}
+
+// stopOnSignal is a context that ends with the first SIGINT or SIGTERM, or
+// when stop is called. The server then drains its calls, and a second
+// signal meanwhile ends the process at once, as the signal would without a
+// handler.
+func stopOnSignal() (ctx context.Context, stop context.CancelFunc) {
+	ctx, stop = context.WithCancel(context.Background())
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+
+	// The handler is let go before ctx ends, so a second signal is never
+	// caught by it once anything has seen the stop.
+	go func() {
+		select {
+		case <-signals:
+		case <-ctx.Done():
+		}
+
+		signal.Stop(signals)
+		stop()
+	}()
+
+	return ctx, stop
 }
 
 // The worker is the TypeScript engine, packages/agent, which Node runs. It

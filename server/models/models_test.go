@@ -70,8 +70,8 @@ func start(t *testing.T) rig {
 
 	go func() {
 		served <- connections.Serve(serving, server.API, log,
-			connections.Socket{Path: ownerSocket, Caller: func(uint64) api.Caller { return api.Owner{} }},
-			connections.Socket{Path: engineSocket, Caller: func(n uint64) api.Caller { return api.Engine{Connection: n} }})
+			connections.Socket{Path: ownerSocket, Admit: connections.Owner},
+			connections.Socket{Path: engineSocket, Admit: connections.Engine})
 	}()
 
 	t.Cleanup(func() {

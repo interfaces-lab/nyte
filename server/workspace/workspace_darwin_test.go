@@ -113,8 +113,8 @@ func start(t *testing.T, at place) *rig {
 
 	go func() {
 		served <- connections.Serve(serving, server.API, log,
-			connections.Socket{Path: ownerSocket, Caller: func(uint64) api.Caller { return api.Owner{} }, Routes: server.Routes},
-			connections.Socket{Path: engineSocket, Caller: func(n uint64) api.Caller { return api.Engine{Connection: n} }})
+			connections.Socket{Path: ownerSocket, Admit: connections.Owner, Routes: server.Routes},
+			connections.Socket{Path: engineSocket, Admit: connections.Engine})
 	}()
 
 	r := &rig{socket: ownerSocket, engine: engineSocket}

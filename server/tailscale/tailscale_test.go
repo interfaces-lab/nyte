@@ -10,29 +10,34 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"encoding/pem"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/client"
+	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/tailscale"
+	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
 	"tailscale.com/tstest/integration"
 	"tailscale.com/tstest/integration/testcontrol"
 	"tailscale.com/types/logger"
-
-	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/client"
-	"github.com/interfaces-lab/nyte/server/connections"
-	"github.com/interfaces-lab/nyte/server/tailscale"
 )
 
 // within is how long a test waits for a state it expects to see. Two nodes
@@ -121,7 +126,7 @@ func certificate(t *testing.T, dir string) *x509.CertPool {
 // the owner's app reaches them, and the same API handed to the tailnet.
 // It enables the tailnet and answers the status once the node has an
 // address, with what a device needs to trust it.
-func serve(t *testing.T, controlURL string) (*client.Client, tailscale.Status, *x509.CertPool) {
+func serve(t *testing.T, controlURL string) (*client.Client, *tailscale.Node, tailscale.Status, *x509.CertPool) {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -134,11 +139,10 @@ func serve(t *testing.T, controlURL string) (*client.Client, tailscale.Status, *
 
 	log := slog.New(slog.DiscardHandler)
 	remote := tailscale.New(tailscale.Options{Dir: dir, ControlURL: controlURL, Log: log})
-	registry := api.NewRegistry(remote.Methods()...)
-	owner := func(uint64) api.Caller { return api.Owner{} }
+	registry := api.NewRegistry(append(remote.Methods(), api.Define("test.who", "Say which device called.", who))...)
 
 	serving, stop := context.WithCancel(context.Background())
-	handler := connections.NewHandler(serving, registry, log, owner, nil)
+	handler := connections.NewHandler(serving, registry, log, tailscale.Admit, nil)
 
 	err = remote.Serve(serving, handler)
 	if err != nil {
@@ -149,7 +153,7 @@ func serve(t *testing.T, controlURL string) (*client.Client, tailscale.Status, *
 	served := make(chan error, 1)
 
 	go func() {
-		served <- connections.Serve(serving, registry, log, connections.Socket{Path: socket, Caller: owner})
+		served <- connections.Serve(serving, registry, log, connections.Socket{Path: socket, Admit: connections.Owner})
 	}()
 
 	var local *client.Client
@@ -184,7 +188,22 @@ func serve(t *testing.T, controlURL string) (*client.Client, tailscale.Status, *
 		t.Fatal(err)
 	}
 
-	return local, until(t, local, "an address", func(status tailscale.Status) bool { return status.Address != "" }), trusted
+	return local, remote, until(t, local, "an address", func(status tailscale.Status) bool { return status.Address != "" }), trusted
+}
+
+type caller struct {
+	api.Object
+
+	Name  string `json:"name"`
+	Login string `json:"login"`
+}
+
+func who(_ context.Context, owner api.Owner, _ api.None) (caller, error) {
+	if owner.Device == nil {
+		return caller{}, nil
+	}
+
+	return caller{Name: owner.Device.Name, Login: owner.Device.Login}, nil
 }
 
 // until follows server.tailscale.watch up to the status wanted.
@@ -241,7 +260,7 @@ func device(t *testing.T, controlURL string, trusted *x509.CertPool) *http.Clien
 // signed in as the same user, over the WebSocket every client uses.
 func TestTheOwnersDevicesReachTheServerThroughTheTailnet(t *testing.T) {
 	controlURL := control(t, true)
-	local, status, trusted := serve(t, controlURL)
+	local, _, status, trusted := serve(t, controlURL)
 
 	if status.Address != "https://"+name || status.LoginName == "" || status.HTTPS != "available" || status.Error != "" {
 		t.Fatalf("the status with an address is %+v, want https://%s, an owner, https available and no error", status, name)
@@ -287,6 +306,26 @@ func TestTheOwnersDevicesReachTheServerThroughTheTailnet(t *testing.T) {
 		t.Errorf("server.tailscale.status through the tailnet answered %s (%v), want the status the owner's socket gave", answer, err)
 	}
 
+	// The call came from the phone, as the owner, and says so.
+	err = conn.Write(t.Context(), websocket.MessageText, []byte(`{"type":"request","id":"2","method":"test.who","params":{}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, answer, err = conn.Read(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var called struct {
+		Result caller `json:"result"`
+	}
+
+	err = json.Unmarshal(answer, &called)
+	if err != nil || called.Result.Name != "phone" || called.Result.Login != status.LoginName {
+		t.Errorf("test.who through the tailnet answered %s (%v), want the phone signed in as %s", answer, err, status.LoginName)
+	}
+
 	// Off the tailnet, the connection through it ends. The device is
 	// reading, as a client always is, so it hears the server's goodbye.
 	ended := make(chan error, 1)
@@ -310,7 +349,7 @@ func TestTheOwnersDevicesReachTheServerThroughTheTailnet(t *testing.T) {
 // in as someone else, ask for the API.
 func TestAnotherUsersDeviceIsRefused(t *testing.T) {
 	controlURL := control(t, false)
-	_, status, trusted := serve(t, controlURL)
+	_, _, status, trusted := serve(t, controlURL)
 
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, status.Address+"/api/help", http.NoBody)
 	if err != nil {
@@ -328,5 +367,211 @@ func TestAnotherUsersDeviceIsRefused(t *testing.T) {
 
 	if answer.StatusCode != http.StatusForbidden || !strings.Contains(string(said), `"denied"`) {
 		t.Errorf("another user's device was answered %d %s, want 403 denied", answer.StatusCode, said)
+	}
+}
+
+// TestADeviceOnTheTailnetCanTakeTheServerOffIt has the owner's other device
+// take the server off the tailnet, or rename it there, through the tailnet
+// itself. The call is answered on the connection it came on, that
+// connection then closes, the node leaves, and the server still shuts down.
+func TestADeviceOnTheTailnetCanTakeTheServerOffIt(t *testing.T) {
+	for _, call := range []struct {
+		method, params string
+		want           tailscale.State
+	}{
+		{"server.tailscale.disable", `{}`, tailscale.StateDisabled},
+		{"server.tailscale.logout", `{}`, tailscale.StateDisabled},
+		{"server.tailscale.enable", `{"hostname":"nyte-renamed"}`, tailscale.StateStarting},
+	} {
+		t.Run(call.method, func(t *testing.T) {
+			controlURL := control(t, true)
+			_, remote, status, trusted := serve(t, controlURL)
+			phone := device(t, controlURL, trusted)
+
+			conn, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(status.Address, "http")+"/api/control", &websocket.DialOptions{HTTPClient: phone}) //nolint:bodyclose // The connection owns the response of an upgrade.
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			defer func() { _ = conn.CloseNow() }()
+
+			err = conn.Write(t.Context(), websocket.MessageText, []byte(`{"type":"request","id":"1","method":"`+call.method+`","params":`+call.params+`}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), within)
+			defer cancel()
+
+			_, answer, err := conn.Read(ctx)
+			if err != nil {
+				t.Fatalf("the device that called %s through the tailnet wasn't answered: %v", call.method, err)
+			}
+
+			var frame struct {
+				Result tailscale.Status `json:"result"`
+				Error  *api.Error       `json:"error"`
+			}
+
+			err = json.Unmarshal(answer, &frame)
+			if err != nil || frame.Error != nil || frame.Result.State != call.want {
+				t.Errorf("%s through the tailnet answered %s (%v), want the device %s", call.method, answer, err, call.want)
+			}
+
+			if _, _, err = conn.Read(ctx); websocket.CloseStatus(err) != websocket.StatusGoingAway {
+				t.Errorf("after its answer, the connection %s came on ended with %v, want the server going away", call.method, err)
+			}
+
+			closed := make(chan struct{})
+
+			go func() {
+				_ = remote.Close()
+
+				close(closed)
+			}()
+
+			select {
+			case <-closed:
+			case <-time.After(within):
+				t.Fatalf("the tailnet node hadn't stopped %v after %s was answered", within, call.method)
+			}
+		})
+	}
+}
+
+// gated serves the tailnet's gate on a TCP socket of its own, for a tailnet
+// whose owner is user 1 and whose server is nyte.test, with whois saying who
+// is calling. What it lets through is answered with the device Admit makes
+// of the caller. It answers the address to call.
+func gated(t *testing.T, whois func(context.Context, string) (*apitype.WhoIsResponse, error)) string {
+	t.Helper()
+
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gate, identify := tailscale.Gate(whois, 1, "nyte.test", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		caller, err := tailscale.Admit(r, 1)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+
+			return
+		}
+
+		if owner, ok := caller.(api.Owner); ok && owner.Device != nil {
+			_, _ = fmt.Fprintf(w, "%s %s", owner.Device.Name, owner.Device.Login)
+		}
+	}))
+
+	server := &http.Server{Handler: gate, ConnContext: identify, ReadHeaderTimeout: time.Second}
+
+	go func() { _ = server.Serve(listener) }()
+
+	t.Cleanup(func() { _ = server.Close() })
+
+	return listener.Addr().String()
+}
+
+// phone is what the tailnet says of the owner's phone.
+var phone = &apitype.WhoIsResponse{
+	Node:        &tailcfg.Node{User: 1, Name: "phone.tail-scale.ts.net.", ComputedName: "phone"},
+	UserProfile: &tailcfg.UserProfile{LoginName: "ada@example.com"},
+}
+
+func ask(t *testing.T, client *http.Client, address string) (int, string, error) {
+	t.Helper()
+
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address+"/", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	request.Host = "nyte.test"
+
+	answer, err := client.Do(request)
+	if err != nil {
+		return 0, "", err
+	}
+
+	defer func() { _ = answer.Body.Close() }()
+
+	body, err := io.ReadAll(answer.Body)
+
+	return answer.StatusCode, string(body), err
+}
+
+// TestASlowLookupHoldsUpNoOtherDevice has the tailnet take its time to say
+// who one device is. Another device is let in meanwhile, as its owner's
+// phone, and the tailnet is asked about it once for all its requests.
+func TestASlowLookupHoldsUpNoOtherDevice(t *testing.T) {
+	looking, release := make(chan struct{}), make(chan struct{})
+
+	var (
+		first   sync.Once
+		lookups atomic.Int32
+	)
+
+	address := gated(t, func(_ context.Context, _ string) (*apitype.WhoIsResponse, error) {
+		slow := false
+		first.Do(func() { slow = true })
+
+		if slow {
+			close(looking)
+			<-release
+
+			return phone, nil
+		}
+
+		lookups.Add(1)
+
+		return phone, nil
+	})
+
+	// Before the server closes, which waits for its accept loop.
+	t.Cleanup(func() { close(release) })
+
+	go func() {
+		client := &http.Client{Transport: &http.Transport{}}
+		_, _, _ = ask(t, client, address)
+	}()
+
+	<-looking
+
+	client := &http.Client{Transport: &http.Transport{}, Timeout: 5 * time.Second}
+
+	for range 2 {
+		status, body, err := ask(t, client, address)
+		if err != nil || status != http.StatusOK || body != "phone ada@example.com" {
+			t.Fatalf("while another device's lookup was slow, the phone was answered %d %q (%v), want it let in as itself", status, body, err)
+		}
+	}
+
+	if n := lookups.Load(); n != 1 {
+		t.Errorf("the tailnet was asked who the phone is %d times for two requests on one connection, want once", n)
+	}
+}
+
+// TestALookupThatNeverAnswersRefusesTheDevice has the tailnet never say who
+// a device is. The device is refused once the lookup has had its time.
+func TestALookupThatNeverAnswersRefusesTheDevice(t *testing.T) {
+	giveUp := make(chan struct{})
+
+	address := gated(t, func(ctx context.Context, _ string) (*apitype.WhoIsResponse, error) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-giveUp:
+			return nil, errors.New("the test ended")
+		}
+	})
+
+	// Before the server closes, which waits for its accept loop.
+	t.Cleanup(func() { close(giveUp) })
+
+	client := &http.Client{Transport: &http.Transport{}, Timeout: 10 * time.Second}
+
+	if status, body, err := ask(t, client, address); err != nil || status != http.StatusForbidden {
+		t.Errorf("a device the tailnet never named was answered %d %q (%v), want 403", status, body, err)
 	}
 }

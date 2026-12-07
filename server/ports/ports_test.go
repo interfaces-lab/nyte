@@ -60,7 +60,7 @@ func start(t *testing.T) rig {
 	served := make(chan error, 1)
 
 	go func() {
-		served <- connections.Serve(serving, server.API, log, connections.Socket{Path: socket, Caller: func(uint64) api.Caller { return api.Owner{} }, Routes: server.Routes})
+		served <- connections.Serve(serving, server.API, log, connections.Socket{Path: socket, Admit: connections.Owner, Routes: server.Routes})
 	}()
 
 	t.Cleanup(func() {
@@ -286,4 +286,90 @@ func TestAForwardCarriesBytesBothWays(t *testing.T) {
 			t.Errorf("ports.forward to port 70000 answered %v, want bad_request", refused)
 		}
 	})
+}
+
+// TestAForwardBelongsToTheConnectionThatAskedForIt has a client ask for two
+// forwards, open one, and hang up. The ticket it never used can't be
+// redeemed by anyone after, and the stream it opened ends with it.
+func TestAForwardBelongsToTheConnectionThatAskedForIt(t *testing.T) {
+	t.Parallel()
+
+	r := start(t)
+
+	target, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = target.Close() })
+
+	go func() {
+		for {
+			conn, acceptErr := target.Accept()
+			if acceptErr != nil {
+				return
+			}
+
+			go func() {
+				_, _ = io.Copy(conn, conn)
+				_ = conn.Close()
+			}()
+		}
+	}()
+
+	asker, err := client.Dial(t.Context(), r.socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var unused, used ports.Forward
+
+	for _, forward := range []*ports.Forward{&unused, &used} {
+		if callErr := asker.Call(t.Context(), "ports.forward", params{"port": portOf(t, target.Addr())}, forward); callErr != nil {
+			t.Fatal(callErr)
+		}
+	}
+
+	stream, err := data.Dial(t.Context(), connections.Client(r.socket), "ws://nyte"+data.Path, used.Ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { stream.Reset("the test ended") })
+
+	if _, err := stream.Write([]byte("hi\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	if line, err := bufio.NewReader(stream).ReadString('\n'); err != nil || line != "hi\n" {
+		t.Fatalf("the forward echoed %q, %v", line, err)
+	}
+
+	if err := asker.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if late, err := data.Dial(t.Context(), connections.Client(r.socket), "ws://nyte"+data.Path, unused.Ticket); !errors.Is(err, data.RejectTicket) {
+		if late != nil {
+			late.Reset("the test ended")
+		}
+
+		t.Errorf("redeeming a ticket after the connection that asked for it closed answered %v, want %v", err, data.RejectTicket)
+	}
+
+	ended := make(chan error, 1)
+
+	go func() {
+		_, err := stream.Read(make([]byte, 1))
+		ended <- err
+	}()
+
+	select {
+	case err := <-ended:
+		if _, ok := errors.AsType[*data.ResetError](err); !ok {
+			t.Errorf("the stream of a connection that closed read %v, want a reset", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the stream was still open 10s after the connection that asked for it closed")
+	}
 }

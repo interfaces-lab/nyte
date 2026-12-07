@@ -1,6 +1,7 @@
 package data
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -17,11 +18,12 @@ type tickets struct {
 }
 
 type issued struct {
+	owner   context.Context
 	handle  Handler
 	expires time.Time
 }
 
-func (t *tickets) issue(handle Handler) (Ticket, time.Time) {
+func (t *tickets) issue(owner context.Context, handle Handler) (Ticket, time.Time) {
 	now := time.Now()
 	ticket, expires := newTicket(), now.Add(t.ttl)
 
@@ -38,22 +40,23 @@ func (t *tickets) issue(handle Handler) (Ticket, time.Time) {
 		t.issued = t.issued[1:]
 	}
 
-	t.open[ticket] = issued{handle: handle, expires: expires}
+	t.open[ticket] = issued{owner: owner, handle: handle, expires: expires}
 	t.issued = append(t.issued, ticket)
 
 	return ticket, expires
 }
 
-// redeem hands out a ticket's stream once, and only before it expires.
-func (t *tickets) redeem(ticket Ticket) (Handler, bool) {
+// redeem hands out a ticket's stream and its owner once, and only before it
+// expires and while its owner lasts.
+func (t *tickets) redeem(ticket Ticket) (Handler, context.Context, bool) {
 	t.mu.Lock()
 	found, ok := t.open[ticket]
 	delete(t.open, ticket)
 	t.mu.Unlock()
 
-	if !ok || time.Now().After(found.expires) {
-		return nil, false
+	if !ok || time.Now().After(found.expires) || found.owner.Err() != nil {
+		return nil, nil, false
 	}
 
-	return found.handle, true
+	return found.handle, found.owner, true
 }

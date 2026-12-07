@@ -45,7 +45,7 @@ func start(t *testing.T) *client.Client {
 	served := make(chan error, 1)
 
 	go func() {
-		served <- connections.Serve(serving, server.API, slog.New(slog.DiscardHandler), connections.Socket{Path: socket, Caller: func(uint64) api.Caller { return api.Owner{} }})
+		served <- connections.Serve(serving, server.API, slog.New(slog.DiscardHandler), connections.Socket{Path: socket, Admit: connections.Owner})
 	}()
 
 	var owner *client.Client

@@ -64,7 +64,7 @@ func serve(t *testing.T) (string, <-chan string) {
 
 	go func() {
 		served <- connections.Serve(ctx, registry, slog.New(slog.NewTextHandler(io.Discard, nil)),
-			connections.Socket{Path: socket, Caller: func(uint64) api.Caller { return api.Owner{} }})
+			connections.Socket{Path: socket, Admit: connections.Owner})
 	}()
 
 	t.Cleanup(func() {

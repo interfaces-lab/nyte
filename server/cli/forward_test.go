@@ -23,6 +23,12 @@ import (
 var nyte string
 
 func TestMain(m *testing.M) {
+	if os.Getenv(stopping) != "" {
+		stopForever()
+
+		return
+	}
+
 	dir, err := os.MkdirTemp("", "nyte-cli-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

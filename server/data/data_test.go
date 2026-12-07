@@ -9,11 +9,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
-
 	"github.com/interfaces-lab/nyte/server/connections"
 	"github.com/interfaces-lab/nyte/server/data"
 )
@@ -68,7 +68,7 @@ func TestATicketOpensOneStreamOnceAndOnlyBeforeItExpires(t *testing.T) {
 		server, client := serve(t, data.TicketTTL)
 		opened := make(chan struct{}, 2)
 
-		ticket, expires := server.Issue(func(context.Context, *data.Stream) { opened <- struct{}{} })
+		ticket, expires := server.Issue(context.Background(), func(context.Context, *data.Stream) { opened <- struct{}{} })
 		if until := time.Until(expires); until <= 0 || until > data.TicketTTL {
 			t.Errorf("the ticket expires in %v, want within %v", until, data.TicketTTL)
 		}
@@ -96,7 +96,7 @@ func TestATicketOpensOneStreamOnceAndOnlyBeforeItExpires(t *testing.T) {
 
 		// A nanosecond has passed by the time the handshake is read.
 		server, client := serve(t, time.Nanosecond)
-		ticket, _ := server.Issue(func(context.Context, *data.Stream) { t.Error("an expired ticket opened its stream") })
+		ticket, _ := server.Issue(context.Background(), func(context.Context, *data.Stream) { t.Error("an expired ticket opened its stream") })
 
 		if _, err := data.Dial(t.Context(), client, address, ticket.String()); !errors.Is(err, data.RejectTicket) {
 			t.Errorf("redeeming an expired ticket answered %v, want %v", err, data.RejectTicket)
@@ -114,7 +114,7 @@ func TestEachSideEndsItsWritingAndReadsOn(t *testing.T) {
 	up, down := bytes.Repeat([]byte("up."), data.Window), bytes.Repeat([]byte("down"), data.Window)
 	got := make(chan []byte, 1)
 
-	ticket, _ := server.Issue(func(_ context.Context, stream *data.Stream) {
+	ticket, _ := server.Issue(context.Background(), func(_ context.Context, stream *data.Stream) {
 		read, err := io.ReadAll(stream)
 		if err != nil {
 			t.Errorf("the server read %v", err)
@@ -165,7 +165,7 @@ func TestASideThatSendsPastTheWindowIsReset(t *testing.T) {
 	reset := make(chan error, 1)
 
 	// The server doesn't read, so nothing it was sent is acknowledged.
-	ticket, _ := server.Issue(func(ctx context.Context, stream *data.Stream) {
+	ticket, _ := server.Issue(context.Background(), func(ctx context.Context, stream *data.Stream) {
 		<-ctx.Done()
 
 		_, err := stream.Write([]byte("x"))
@@ -205,5 +205,147 @@ func TestASideThatSendsPastTheWindowIsReset(t *testing.T) {
 
 	if err, ok := errors.AsType[*data.ResetError](<-reset); !ok {
 		t.Errorf("the server's side of the stream ended with %v, want a reset", err)
+	}
+}
+
+// within is how long a test waits for something it expects to happen.
+const within = 10 * time.Second
+
+// phone is a client's end of a connection that can go silent, as a phone
+// does when it sleeps or walks out of Wi-Fi: from then on nothing the server
+// sends reaches it, and nothing it writes arrives.
+type phone struct {
+	net.Conn
+
+	asleep atomic.Bool
+}
+
+func (p *phone) sleep() {
+	p.asleep.Store(true)
+}
+
+func (p *phone) Read(b []byte) (int, error) {
+	for {
+		n, err := p.Conn.Read(b)
+		if err != nil || !p.asleep.Load() {
+			return n, err
+		}
+	}
+}
+
+func (p *phone) Write(b []byte) (int, error) {
+	if p.asleep.Load() {
+		return len(b), nil
+	}
+
+	return p.Conn.Write(b)
+}
+
+// TestASilentPeerResetsItsStream opens a stream from a client that then
+// goes silent. The server pings it, hears nothing back, and resets the
+// stream, so the handler serving it ends.
+func TestASilentPeerResetsItsStream(t *testing.T) {
+	t.Parallel()
+
+	server, client := serve(t, data.TicketTTL)
+	ended := make(chan error, 1)
+
+	ticket, _ := server.Issue(context.Background(), func(ctx context.Context, stream *data.Stream) {
+		<-ctx.Done()
+
+		_, err := stream.Write([]byte("x"))
+		ended <- err
+	})
+
+	var end *phone
+
+	through := client.Transport.(*http.Transport).Clone()
+	dial := through.DialContext
+	through.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		conn, err := dial(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+
+		end = &phone{Conn: conn}
+
+		return end, nil
+	}
+
+	stream, err := data.Dial(t.Context(), &http.Client{Transport: through}, address, ticket.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { stream.Reset("the test ended") })
+
+	end.sleep()
+
+	select {
+	case err := <-ended:
+		if _, ok := errors.AsType[*data.ResetError](err); !ok {
+			t.Errorf("writing to the stream of a silent peer answered %v, want a reset", err)
+		}
+	case <-time.After(within):
+		t.Fatalf("the stream of a peer that went silent was still open %v later", within)
+	}
+}
+
+// TestAStreamEndsWithItsListener serves a stream through a listener of its
+// own, as the tailnet does, and stops listening while the stream is open.
+// The stream ends, so whoever waits for the listener's handlers isn't held
+// up by it.
+func TestAStreamEndsWithItsListener(t *testing.T) {
+	t.Parallel()
+
+	sockets, err := os.MkdirTemp("/tmp", "nd-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
+
+	path := filepath.Join(sockets, "s")
+
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	server := data.New(context.Background(), data.TicketTTL)
+	t.Cleanup(server.Close)
+
+	listening, stopListening := context.WithCancel(context.Background())
+	httpServer := &http.Server{Handler: server, ReadHeaderTimeout: time.Second, BaseContext: func(net.Listener) context.Context { return listening }}
+
+	go func() { _ = httpServer.Serve(listener) }()
+
+	t.Cleanup(func() { _ = httpServer.Close() })
+
+	ended := make(chan error, 1)
+
+	ticket, _ := server.Issue(context.Background(), func(ctx context.Context, stream *data.Stream) {
+		<-ctx.Done()
+
+		_, writeErr := stream.Write([]byte("x"))
+		ended <- writeErr
+	})
+
+	stream, err := data.Dial(t.Context(), connections.Client(path), address, ticket.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { stream.Reset("the test ended") })
+
+	stopListening()
+
+	select {
+	case err := <-ended:
+		if _, ok := errors.AsType[*data.ResetError](err); !ok {
+			t.Errorf("writing to a stream whose listener stopped answered %v, want a reset", err)
+		}
+	case <-time.After(within):
+		t.Fatalf("a stream was still open %v after its listener stopped", within)
 	}
 }

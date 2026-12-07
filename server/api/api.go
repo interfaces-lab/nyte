@@ -43,7 +43,18 @@ type CallerSchema struct {
 	Description string `json:"description"`
 }
 
-type Owner struct{}
+// Owner is the server's owner. Device is the device on the owner's tailnet
+// they called from, or nil when they called on the owner's socket.
+type Owner struct {
+	Device *Device
+}
+
+// Device is one of the owner's devices on their tailnet: its name there and
+// the Tailscale login it is signed in as.
+type Device struct {
+	Name  string
+	Login string
+}
 
 // Engine is the agent engine. Connection tells its connections apart: the one
 // that holds a run's claim is the only one that may write to the run.
@@ -127,6 +138,39 @@ func CodeFromWire(b uint8) Code {
 // ErrStopping is why a call's context was canceled when the server is
 // stopping, as opposed to its caller canceling it or hanging up.
 var ErrStopping = errors.New("the server is stopping")
+
+// ListenerClosed is why a call's context was canceled when the server
+// stopped listening where the call's connection came in, as it does when it
+// leaves the tailnet, while the server itself goes on. It says so in words
+// the caller reads.
+type ListenerClosed string
+
+func (e ListenerClosed) Error() string {
+	return string(e)
+}
+
+// ErrListenerClosed is the ListenerClosed of a listener that gives no
+// reason of its own.
+const ErrListenerClosed ListenerClosed = "the server stopped listening where this connection came in"
+
+type connectionKey struct{}
+
+// WithConnection is a call's context that knows connection, a context that
+// ends with the connection the call came on.
+func WithConnection(ctx, connection context.Context) context.Context {
+	return context.WithValue(ctx, connectionKey{}, connection)
+}
+
+// Connection is a context that ends when the connection a call came on
+// does, for what the call leaves behind it for that connection, such as a
+// ticket. A call that came on no connection has only its own context.
+func Connection(ctx context.Context) context.Context {
+	if connection, ok := ctx.Value(connectionKey{}).(context.Context); ok {
+		return connection
+	}
+
+	return ctx
+}
 
 // ErrorSchema describes one error code in the manifest.
 type ErrorSchema struct {
@@ -565,8 +609,9 @@ func (r *Registry) Call(ctx context.Context, caller Caller, name string, params 
 		return nil, refused
 	}
 
-	if errors.Is(context.Cause(ctx), ErrStopping) {
-		return nil, &Error{Code: CodeCanceled, Message: name + " ended early because the server is stopping"}
+	cause := context.Cause(ctx)
+	if _, closed := errors.AsType[ListenerClosed](cause); closed || errors.Is(cause, ErrStopping) {
+		return nil, &Error{Code: CodeCanceled, Message: name + " ended early because " + cause.Error()}
 	}
 
 	if errors.Is(err, context.Canceled) {

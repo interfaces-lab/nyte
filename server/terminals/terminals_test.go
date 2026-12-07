@@ -193,7 +193,7 @@ func serve(t *testing.T, recorded *store.Store) *rig {
 
 	go func() {
 		served <- connections.Serve(serving, api.NewRegistry(terms.Methods()...), slog.New(slog.NewTextHandler(io.Discard, nil)),
-			connections.Socket{Path: socket, Caller: func(uint64) api.Caller { return api.Owner{} }})
+			connections.Socket{Path: socket, Admit: connections.Owner})
 	}()
 
 	t.Cleanup(func() {
