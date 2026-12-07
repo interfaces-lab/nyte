@@ -17,7 +17,7 @@ import type {
   WorkspaceChange,
   WorkspaceChanged,
 } from "@nyte-ai/sdk/server";
-import type { LinkState } from "../server/link.ts";
+import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
 import type { SearchMatch, Tone } from "./state.ts";
 
 /** What a whole entry was read for, once `turns.watch` sent only the start of its text. */
@@ -39,7 +39,7 @@ export type DialogName =
 
 /** What the server and the terminal reported. */
 export type Fact =
-  | { readonly kind: "link"; readonly state: LinkState }
+  | { readonly kind: "connection"; readonly state: ConnectionState }
   | { readonly kind: "focus"; readonly focused: boolean }
   | { readonly kind: "chats-event"; readonly event: ChatsListChange }
   | { readonly kind: "chats-listed"; readonly page: ChatsListPage }
@@ -74,13 +74,7 @@ export type Fact =
   | { readonly kind: "login-started"; readonly id: string; readonly provider: string }
   | { readonly kind: "login-step"; readonly id: string; readonly step: ModelsStep }
   | { readonly kind: "blank"; readonly chat: IdChat }
-  | {
-      readonly kind: "settled";
-      readonly seq: number;
-      readonly chat: IdChat;
-      readonly text: string;
-      readonly failure: string | null;
-    }
+  | { readonly kind: "outbox"; readonly unsent: readonly Unsent[] }
   | { readonly kind: "notice"; readonly tone: Tone; readonly text: string }
   | {
       readonly kind: "changes-loaded";

@@ -16,6 +16,7 @@ import {
   beginEdit,
   call,
   CLEAR,
+  discardSent,
   emptied,
   FOCUS,
   HELP,
@@ -387,10 +388,10 @@ function chosenChat(state: State, closed: State, id: string): Step {
     {
       ...emptied(closed),
       editing: null,
-      sending: [],
       unseen: null,
       chat: { id, created: true, view: null },
     },
+    ...discardSent(state),
     CLEAR,
     { kind: "follow", chat: id },
     ...(state.toolsOpen

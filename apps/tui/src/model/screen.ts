@@ -56,6 +56,7 @@ export function deriveScreen(state: State): ScreenModel {
   const question = state.editing === null ? (view?.questions[0] ?? null) : null;
   const rows = transcript(view, state.toolsOpen);
   const paths = mentionPaths(state);
+  const sending = state.unsent.filter((one) => one.chat === state.chat.id).map((one) => one.text);
 
   const working =
     run === null
@@ -66,7 +67,7 @@ export function deriveScreen(state: State): ScreenModel {
 
   return {
     rows,
-    sending: state.sending.map((sent) => sent.text),
+    sending,
     inbox: view?.inbox ?? [],
     moreWaiting: Math.max(0, (view?.waiting ?? 0) - (view?.inbox.length ?? 0)),
     held: view?.info.held === true,
@@ -79,8 +80,7 @@ export function deriveScreen(state: State): ScreenModel {
     notice: state.notice,
     footer: footer(state),
     hints: hints(state, working !== null, question),
-    welcome:
-      rows.length === 0 && state.sending.length === 0 && !(state.chat.created && view === null),
+    welcome: rows.length === 0 && sending.length === 0 && !(state.chat.created && view === null),
     toolsOpen: state.toolsOpen,
     folder: chatFolder(state),
     title: view?.info.title ?? "",
@@ -167,15 +167,19 @@ function footer(state: State): ScreenModel["footer"] {
     .filter((part) => part !== null && part !== "")
     .join(" · ");
 
-  switch (state.link.kind) {
+  switch (state.connection.kind) {
     case "connecting":
       return { left, right: "connecting to the Nyte server…", rightTone: "dim" };
     case "away":
-      return { left, right: `no Nyte server: ${state.link.reason}`, rightTone: "error" };
+      return { left, right: `no Nyte server: ${state.connection.reason}`, rightTone: "error" };
+    case "refused":
+      return { left, right: state.connection.message, rightTone: "error" };
+    case "closed":
+      return { left, right: "disconnected", rightTone: "dim" };
     case "open":
-      return { left, right: state.link.server.name, rightTone: "dim" };
+      return { left, right: state.connection.server.name, rightTone: "dim" };
     default: {
-      const _exhaustive: never = state.link;
+      const _exhaustive: never = state.connection;
 
       return _exhaustive;
     }

@@ -11,7 +11,7 @@ import type {
 } from "@nyte-ai/sdk/server";
 import process from "node:process";
 import { createInterface } from "node:readline/promises";
-import { ServerError } from "@nyte-ai/sdk/server";
+import { connect, ServerError } from "@nyte-ai/sdk/server";
 import { CliError } from "./cli/errors.ts";
 import type { NextStep } from "./cli/errors.ts";
 import type { Mode } from "./cli/mode.ts";
@@ -175,7 +175,7 @@ function report(status: ProgramState): void {
 export async function printRun(options: PrintOptions): Promise<number> {
   const { flags, mode } = options;
   const prompt = await readPrompt(flags, mode);
-  const server = dialer(options.endpoint)();
+  const server = connect(dialer(options.endpoint)());
 
   try {
     await server.call("server.version", {}).catch((cause: unknown) => {

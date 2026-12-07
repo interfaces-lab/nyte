@@ -1,3 +1,4 @@
+import type { Unsent } from "@nyte-ai/sdk/connect";
 import type { ChatsRow, ChatsTree, ModelsStep, WorkspaceFile } from "@nyte-ai/sdk/server";
 import {
   applyChatEvent,
@@ -19,6 +20,7 @@ import {
   beginEdit,
   call,
   CLEAR,
+  discardSent,
   editWith,
   emptied,
   FOCUS,
@@ -36,7 +38,7 @@ export { mentionPaths } from "./steps.ts";
 
 export function reduce(state: State, msg: Msg): Step {
   switch (msg.kind) {
-    case "link":
+    case "connection":
     case "focus":
     case "chats-event":
     case "chats-listed":
@@ -54,7 +56,7 @@ export function reduce(state: State, msg: Msg): Step {
     case "login-started":
     case "login-step":
     case "blank":
-    case "settled":
+    case "outbox":
     case "notice":
     case "changes-loaded":
     case "text-loaded":
@@ -71,8 +73,8 @@ export function reduce(state: State, msg: Msg): Step {
 
 function fact(state: State, msg: Fact): Step {
   switch (msg.kind) {
-    case "link":
-      return stay({ ...state, link: msg.state });
+    case "connection":
+      return stay({ ...state, connection: msg.state });
     case "focus":
       return stay({ ...state, focused: msg.focused, unseen: msg.focused ? null : state.unseen });
     case "chats-event":
@@ -85,7 +87,7 @@ function fact(state: State, msg: Fact): Step {
     case "chats-listed":
       return chatsArrived(state, msg.page.chats, state.chats, msg.page.more === true);
     case "chat-event":
-      return msg.chat === state.chat.id ? chatArrived(state, msg) : stay(state);
+      return msg.chat === state.chat.id ? landed(chatArrived(state, msg)) : stay(state);
     case "turns-loaded":
       return turnsArrived(state, msg);
     case "work-event":
@@ -131,9 +133,9 @@ function fact(state: State, msg: Fact): Step {
           chat: { id: msg.chat, created: false, view: null },
           editing: null,
           dialog: null,
-          sending: [],
           unseen: null,
         },
+        ...discardSent(state),
         CLEAR,
         FOCUS,
         { kind: "watch-git", folder: state.cwd },
@@ -148,29 +150,8 @@ function fact(state: State, msg: Fact): Step {
             ]
           : []),
       );
-    case "settled": {
-      const sending = state.sending.filter((sent) => sent.seq !== msg.seq);
-
-      if (msg.failure === null) return stay({ ...state, sending });
-      const restore = state.draft === "" && msg.chat === state.chat.id;
-
-      return stay(
-        {
-          ...state,
-          sending,
-          notice: { tone: "error", text: msg.failure },
-          draft: restore ? msg.text : state.draft,
-        },
-        ...(restore
-          ? [
-              {
-                kind: "composer",
-                op: { kind: "set", text: msg.text, cursor: msg.text.length },
-              } as const,
-            ]
-          : []),
-      );
-    }
+    case "outbox":
+      return outboxChanged(state, msg.unsent);
 
     case "notice":
       return stay({ ...state, notice: { tone: msg.tone, text: msg.text } });
@@ -314,6 +295,52 @@ function gitAfter(state: State, msg: Extract<Fact, { readonly kind: "git-event" 
   for (const file of msg.event.files) files.set(file.path, file);
 
   return { folder: msg.folder, repository: msg.event.repository ?? null, files };
+}
+
+function outboxChanged(state: State, unsent: readonly Unsent[]): Step {
+  const refused = unsent.filter((one) => one.state === "refused");
+  const kept = unsent.filter((one) => one.state !== "refused");
+  const back = refused.find((one) => one.chat === state.chat.id);
+  const restore = back !== undefined && state.draft === "" ? back.text : null;
+  const last = refused.at(-1);
+
+  return landed(
+    stay(
+      {
+        ...state,
+        unsent: kept,
+        ...(last === undefined ? {} : { notice: { tone: "error", text: last.error.message } }),
+        ...(restore === null ? {} : { draft: restore, cursor: restore.length }),
+      },
+      ...(refused.length === 0
+        ? []
+        : [{ kind: "discard", ids: refused.map((one) => one.id) } as const]),
+      ...(restore === null
+        ? []
+        : [
+            {
+              kind: "composer",
+              op: { kind: "set", text: restore, cursor: restore.length },
+            } as const,
+          ]),
+    ),
+  );
+}
+
+function landed({ state, effects }: Step): Step {
+  const view = state.chat.view;
+  const shown = new Set<string>([
+    ...(view?.turns.map((turn) => turn.id) ?? []),
+    ...(view?.waitingIds ?? []),
+  ]);
+  const arrived = state.unsent.filter((one) => one.state === "sent" && shown.has(one.id));
+
+  if (arrived.length === 0) return { state, effects };
+
+  return {
+    state: { ...state, unsent: state.unsent.filter((one) => !arrived.includes(one)) },
+    effects: [...effects, { kind: "discard", ids: arrived.map((one) => one.id) }],
+  };
 }
 
 function bySequenceNewestFirst(a: ChatsRow, b: ChatsRow): number {
@@ -583,21 +610,14 @@ function submit(state: State, delivery: "steer" | "queue"): Step {
   }
 
   if (text === "") return stay(state);
-  const seq = state.nextSeq;
 
-  const next: State = {
-    ...emptied(state),
-    editing: null,
-    nextSeq: seq + 1,
-    sending: [...state.sending, { seq, text }],
-    notice: null,
-  };
+  const next: State = { ...emptied(state), editing: null, notice: null };
 
   if (state.editing !== null) {
     return stay(
       next,
       CLEAR,
-      { kind: "edit", seq, chat: state.chat.id, entry: state.editing, text },
+      { kind: "edit", chat: state.chat.id, entry: state.editing, text },
       {
         kind: "scroll",
         to: "latest",
@@ -610,7 +630,6 @@ function submit(state: State, delivery: "steer" | "queue"): Step {
     CLEAR,
     {
       kind: "send",
-      seq,
       chat: state.chat.id,
       create: state.chat.created
         ? null

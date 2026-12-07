@@ -47,7 +47,6 @@ export type Effect =
   | { readonly kind: "new-chat" }
   | {
       readonly kind: "send";
-      readonly seq: number;
       readonly chat: IdChat;
       /** Set for a chat the server doesn't have yet, which is created first. */
       readonly create: {
@@ -60,7 +59,6 @@ export type Effect =
     }
   | {
       readonly kind: "edit";
-      readonly seq: number;
       readonly chat: IdChat;
       readonly entry: IdEntry;
       readonly text: string;
@@ -75,6 +73,7 @@ export type Effect =
       /** Run once the call has answered, for what the call changed that no watch reports. */
       readonly next: Effect | null;
     }
+  | { readonly kind: "discard"; readonly ids: readonly IdEntry[] }
   | { readonly kind: "push"; readonly folder: string }
   | {
       readonly kind: "login";

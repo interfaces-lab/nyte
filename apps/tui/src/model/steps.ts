@@ -147,3 +147,9 @@ export function readEarlier(state: State): Step {
     generation: view.generation,
   });
 }
+
+export function discardSent(state: State): readonly Effect[] {
+  const sent = state.unsent.filter((one) => one.state === "sent").map((one) => one.id);
+
+  return sent.length === 0 ? [] : [{ kind: "discard", ids: sent }];
+}

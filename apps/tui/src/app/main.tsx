@@ -1,3 +1,5 @@
+import { open } from "@nyte-ai/sdk/connect";
+import { connect } from "@nyte-ai/sdk/server";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import process from "node:process";
 import { CliRenderer, CliRenderEvents, NativeSession, SyntaxStyle } from "@opentui/core";
@@ -18,7 +20,6 @@ import { initialState } from "../model/state.ts";
 import { serverNotRunning } from "../print.ts";
 import { dialer } from "../server/endpoint.ts";
 import type { Endpoint } from "../server/endpoint.ts";
-import { openLink } from "../server/link.ts";
 import { TUI_RENDERER_CONFIG } from "../services/rendering.ts";
 import { registerSyntaxParsers } from "../services/syntax-parsers.ts";
 import { Screen } from "../ui/screen.tsx";
@@ -55,7 +56,7 @@ export async function runTui(flags: Flags, endpoint: Endpoint): Promise<number> 
   // WARNING: take the token before anything is spawned. A child that inherits it can register a command the terminal later runs as the user.
   const resumeToken = takeResumeToken(process.env);
   const dial = dialer(endpoint);
-  const probe = dial();
+  const probe = connect(dial());
 
   await probe.call("server.version", {}).catch((cause: unknown) => {
     throw serverNotRunning(endpoint, cause instanceof Error ? cause.message : String(cause));
@@ -128,10 +129,10 @@ export async function runTui(flags: Flags, endpoint: Endpoint): Promise<number> 
   const unwatchTerminal = watchTerminal(renderer.stdin, [process.stdout, process.stderr], hangUp);
   renderer.once(CliRenderEvents.DESTROY, hangUp);
 
-  const link = openLink(dial);
+  const connection = open(dial);
 
   const ports: Ports = {
-    link,
+    connection,
     terminal,
     composer: createHandle(),
     scroll: createHandle(),
@@ -237,7 +238,7 @@ export async function runTui(flags: Flags, endpoint: Endpoint): Promise<number> 
   const endedByUser = status === 0 || status === exitStatus("SIGINT");
   reports.end(endedByUser ? "user" : "other");
   app.close();
-  link.close();
+  connection.close();
   unwatchTerminal();
   await terminal.dispose().catch(() => undefined);
   renderer.destroy();

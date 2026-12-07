@@ -44,16 +44,13 @@ const told = (entry: Import): string => `${entry.file} → ${entry.spec}`;
 test("the model is pure: it imports lib, itself, fuzzysort and the SDK's types, and nothing else", () => {
   const offending = imports("model").filter((entry) => {
     if (entry.target !== null) {
-      const typesOfTheLink = entry.target === "server/link.ts" && !entry.value;
-
-      return !(
-        entry.target.startsWith("lib/") ||
-        entry.target.startsWith("model/") ||
-        typesOfTheLink
-      );
+      return !(entry.target.startsWith("lib/") || entry.target.startsWith("model/"));
     }
 
-    return entry.spec !== "fuzzysort" && !(entry.spec === "@nyte-ai/sdk/server" && !entry.value);
+    return (
+      entry.spec !== "fuzzysort" &&
+      !(["@nyte-ai/sdk/server", "@nyte-ai/sdk/connect"].includes(entry.spec) && !entry.value)
+    );
   });
 
   expect(offending.map(told)).toEqual([]);

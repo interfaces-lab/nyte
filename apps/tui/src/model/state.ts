@@ -14,7 +14,7 @@ import type {
   WorkspaceChanged,
   WorkspaceFile,
 } from "@nyte-ai/sdk/server";
-import type { LinkState } from "../server/link.ts";
+import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
 import type { ChatView } from "./chat.ts";
 
 export type Tone = "foreground" | "dim" | "ok" | "warning" | "error" | "accent" | "running";
@@ -126,7 +126,7 @@ export interface Mention {
 
 export interface State {
   readonly cwd: string;
-  readonly link: LinkState;
+  readonly connection: ConnectionState;
   readonly focused: boolean;
   /** The chat list, newest change first. */
   readonly chats: readonly ChatsRow[];
@@ -139,8 +139,7 @@ export interface State {
   readonly cursor: number;
   /** The message the composer is rewriting, which Enter sends as an edit. */
   readonly editing: IdEntry | null;
-  readonly sending: readonly { readonly seq: number; readonly text: string }[];
-  readonly nextSeq: number;
+  readonly unsent: readonly Unsent[];
   readonly dialog: Dialog | null;
   readonly notice: Notice | null;
   readonly mention: Mention | null;
@@ -174,7 +173,7 @@ export function initialState(options: {
 }): State {
   return {
     cwd: options.cwd,
-    link: { kind: "connecting" },
+    connection: { kind: "connecting" },
     focused: true,
     chats: [],
     chatsMore: false,
@@ -183,8 +182,7 @@ export function initialState(options: {
     draft: "",
     cursor: 0,
     editing: null,
-    sending: [],
-    nextSeq: 1,
+    unsent: [],
     dialog: null,
     notice: null,
     mention: null,

@@ -51,6 +51,7 @@ export interface ChatView {
   readonly earlier: IdEntry | null;
   readonly inbox: readonly StoreItem[];
   readonly waiting: number;
+  readonly waitingIds: readonly IdEntry[];
   readonly questions: readonly StoreQuestion[];
   readonly asking: number;
   readonly live: Live | null;
@@ -113,7 +114,10 @@ export type Row =
       readonly text: string;
     };
 
-type Standing = Pick<ChatView, "head" | "inbox" | "waiting" | "questions" | "asking">;
+type Standing = Pick<
+  ChatView,
+  "head" | "inbox" | "waiting" | "waitingIds" | "questions" | "asking"
+>;
 
 /**
  * Applies one `turns.watch` event: a snapshot replaces everything; an event a write caused replaces
@@ -133,6 +137,7 @@ export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatV
           head: event.head ?? null,
           inbox: event.inbox ?? [],
           waiting: event.waiting ?? 0,
+          waitingIds: event.waiting_ids ?? [],
           questions: event.questions ?? [],
           asking: event.asking ?? 0,
         };

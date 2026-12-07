@@ -1,11 +1,11 @@
-import type { IdChat } from "@nyte-ai/sdk/server";
+import type { IdChat, IdEntry } from "@nyte-ai/sdk/server";
 import { ServerError } from "@nyte-ai/sdk/server";
 import type { Effect } from "../model/effect.ts";
 import type { Msg } from "../model/msg.ts";
 import type { Ports } from "./ports.ts";
 
 export interface Runner {
-  /** Starts what runs for as long as the app does: the link's state, the chat list and the first chat. */
+  /** Starts what runs for as long as the app does: the connection's state, the outbox, the chat list and the first chat. */
   start(chat: IdChat | null): void;
   run(effect: Effect): void;
   readonly exited: Promise<number>;
@@ -27,7 +27,8 @@ async function unlessChatMovedOn(read: () => Promise<void>): Promise<void> {
 }
 
 export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner {
-  const { link } = ports;
+  const { connection } = ports;
+  const { outbox } = connection;
   const life = new AbortController();
   const exit = Promise.withResolvers<number>();
   const scopes = new Map<string, AbortController>();
@@ -45,11 +46,33 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     if (!life.signal.aborted) dispatch({ kind: "notice", tone: "error", text: reason(cause) });
   };
 
+  const followOnceSent = async (id: IdEntry, chat: IdChat): Promise<void> => {
+    const sent = await new Promise<boolean>((settled) => {
+      const check = (): boolean => {
+        const state = outbox.get().find((one) => one.id === id)?.state;
+
+        if (state === "sending") return false;
+        settled(state === "sent");
+
+        return true;
+      };
+
+      if (check()) return;
+      const leave = outbox.subscribe(() => {
+        if (check()) leave();
+      });
+
+      life.signal.addEventListener("abort", leave, { once: true });
+    });
+
+    if (sent) await follow(chat);
+  };
+
   const follow = async (chat: IdChat): Promise<void> => {
     const signal = onlyStream("chat");
 
     try {
-      const events = link.follow("turns.watch", () => ({ chat }), signal);
+      const events = connection.watch("turns.watch", { chat }, { signal });
 
       for await (const event of events) dispatch({ kind: "chat-event", chat, event });
     } catch (cause) {
@@ -69,21 +92,21 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     "new-chat": () => dispatch({ kind: "blank", chat: ports.ids.chat() }),
 
     async "load-chats"(effect) {
-      const page = await link.call("chats.list", { before: effect.before });
+      const page = await connection.call("chats.list", { before: effect.before });
 
       dispatch({ kind: "chats-listed", page });
     },
 
     "load-turns": ({ chat, before, generation }) =>
       unlessChatMovedOn(async () => {
-        const page = await link.call("turns.list", { chat, before });
+        const page = await connection.call("turns.list", { chat, before });
 
         dispatch({ kind: "turns-loaded", chat, generation, before, page });
       }),
 
     "load-work": ({ chat, turn, generation }) =>
       unlessChatMovedOn(async () => {
-        const event = await link.call("work.list", { chat, turn });
+        const event = await connection.call("work.list", { chat, turn });
 
         dispatch({ kind: "work-event", chat, generation, turn, event });
       }),
@@ -94,7 +117,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       if (turn === null) return;
 
       await unlessChatMovedOn(async () => {
-        const events = link.follow("work.watch", () => ({ chat, turn }), signal);
+        const events = connection.watch("work.watch", { chat, turn }, { signal });
 
         for await (const event of events) {
           dispatch({ kind: "work-event", chat, generation, turn, event });
@@ -103,88 +126,50 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     },
 
     async "read-entry"({ chat, entry, purpose }) {
-      const read = await link.call("entries.read", { chat, entry });
+      const read = await connection.call("entries.read", { chat, entry });
 
       dispatch({ kind: "entry-read", chat, entry: read.entry, purpose });
     },
 
     async "read-tree"({ chat }) {
-      const tree = await link.call("entries.list", { chat });
+      const tree = await connection.call("entries.list", { chat });
 
       dispatch({ kind: "tree-read", chat, tree });
     },
 
     async "list-models"() {
-      const catalog = await link.call("models.list", {});
+      const catalog = await connection.call("models.list", {});
 
       dispatch({ kind: "models-listed", catalog });
     },
 
-    async send(effect) {
-      const settle = (failure: string | null): void =>
-        dispatch({
-          kind: "settled",
-          seq: effect.seq,
-          chat: effect.chat,
-          text: effect.text,
-          failure,
-        });
+    send({ chat, create, text, delivery }) {
+      const id = outbox.send({
+        chat,
+        text,
+        delivery,
+        ...(create === null
+          ? {}
+          : {
+              create: {
+                folder: create.folder,
+                ...(create.model === null ? {} : { model: create.model }),
+                ...(create.thinking === null ? {} : { thinking: create.thinking }),
+              },
+            }),
+      });
 
-      try {
-        if (effect.create !== null) {
-          await link.call(
-            "chats.create",
-            {
-              id: effect.chat,
-              folder: effect.create.folder,
-              ...(effect.create.model === null ? {} : { model: effect.create.model }),
-              ...(effect.create.thinking === null ? {} : { thinking: effect.create.thinking }),
-            },
-            { resend: true },
-          );
-          void follow(effect.chat);
-        }
-
-        await link.call(
-          "chats.send",
-          {
-            chat: effect.chat,
-            id: ports.ids.entry(),
-            text: effect.text,
-            delivery: effect.delivery,
-          },
-          { resend: true },
-        );
-        settle(null);
-      } catch (cause) {
-        settle(reason(cause));
-      }
+      if (create !== null) void followOnceSent(id, chat);
     },
 
-    async edit(effect) {
-      const settle = (failure: string | null): void =>
-        dispatch({
-          kind: "settled",
-          seq: effect.seq,
-          chat: effect.chat,
-          text: effect.text,
-          failure,
-        });
+    edit: ({ chat, entry, text }) => void outbox.edit({ chat, entry, text }),
 
-      await link
-        .call(
-          "chats.edit",
-          { chat: effect.chat, id: ports.ids.entry(), entry: effect.entry, text: effect.text },
-          { resend: true },
-        )
-        .then(
-          () => settle(null),
-          (cause: unknown) => settle(reason(cause)),
-        );
+    discard({ ids }) {
+      for (const id of ids) outbox.discard(id);
     },
 
     async call(effect) {
-      await link.call(effect.method, effect.params);
+      await connection.call(effect.method, effect.params);
 
       if (effect.done !== null) dispatch({ kind: "notice", tone: "ok", text: effect.done });
 
@@ -192,11 +177,10 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     },
 
     async push(effect) {
-      const pushed = await link.call(
-        "git.push",
-        { folder: effect.folder, id: ports.ids.push() },
-        { resend: true },
-      );
+      const pushed = await connection.call("git.push", {
+        folder: effect.folder,
+        id: ports.ids.push(),
+      });
 
       const outcome = pushed.outcome ?? "unknown";
       const where = `${pushed.branch} to ${pushed.remote}`;
@@ -219,17 +203,17 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
 
       dispatch({ kind: "login-started", id, provider: effect.provider });
 
-      const steps = link.follow(
+      const steps = connection.watch(
         "accounts.login",
-        () => ({ id, provider: effect.provider, method: effect.method, browser: effect.browser }),
-        signal,
+        { id, provider: effect.provider, method: effect.method, browser: effect.browser },
+        { signal },
       );
 
       for await (const step of steps) dispatch({ kind: "login-step", id, step });
     },
 
     async "list-files"(effect) {
-      const listed = await link.call("files.list", { folder: effect.folder });
+      const listed = await connection.call("files.list", { folder: effect.folder });
 
       dispatch({
         kind: "files",
@@ -242,11 +226,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       const signal = onlyStream("git");
       const { folder } = effect;
 
-      const events = link.follow(
-        "git.watch",
-        (after) => (after === undefined ? { folder } : { folder, after }),
-        signal,
-      );
+      const events = connection.watch("git.watch", { folder }, { signal });
 
       for await (const event of events) dispatch({ kind: "git-event", folder, event });
     },
@@ -256,13 +236,13 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
 
       if (!effect.open) return;
 
-      const events = link.follow("server.tailscale.watch", () => ({}), signal);
+      const events = connection.watch("server.tailscale.watch", {}, { signal });
 
       for await (const status of events) dispatch({ kind: "remote", status });
     },
 
     async "load-changes"(effect) {
-      const { files } = await link.call("git.changes", {
+      const { files } = await connection.call("git.changes", {
         folder: effect.folder,
         old: effect.old,
         new: effect.new,
@@ -274,7 +254,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     async "load-patch"(effect) {
       const { folder, old, path } = effect;
 
-      const { patches } = await link.call("git.patches", {
+      const { patches } = await connection.call("git.patches", {
         folder,
         old,
         new: effect.new,
@@ -288,7 +268,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
 
         return;
       }
-      const sides = await link.call("git.file", {
+      const sides = await connection.call("git.file", {
         folder,
         old,
         new: effect.new,
@@ -310,7 +290,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     },
 
     async "load-refs"(effect) {
-      const refs = await link.call("git.refs", { folder: effect.folder });
+      const refs = await connection.call("git.refs", { folder: effect.folder });
 
       dispatch({ kind: "refs-loaded", folder: effect.folder, refs });
     },
@@ -319,7 +299,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       const signal = onlyStream("search");
       const { folder, query } = effect;
 
-      const hits = link.follow("files.search", () => ({ folder, query, limit: 200 }), signal);
+      const hits = connection.watch("files.search", { folder, query, limit: 200 }, { signal });
 
       try {
         for await (const hit of hits) {
@@ -339,7 +319,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     },
 
     async restore(effect) {
-      const result = await link.call("git.restore", {
+      const result = await connection.call("git.restore", {
         folder: effect.folder,
         to: effect.to,
         ...(effect.from === null ? {} : { from: effect.from }),
@@ -374,24 +354,37 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
   };
 
   const watchChats = async (): Promise<void> => {
-    const events = link.follow("chats.watch", () => ({}), life.signal);
+    const events = connection.watch("chats.watch", {}, { signal: life.signal });
 
     for await (const event of events) dispatch({ kind: "chats-event", event });
   };
 
   const watchModels = async (): Promise<void> => {
-    for await (const glance of link.follow("models.watch", () => ({}), life.signal)) {
+    for await (const glance of connection.watch("models.watch", {}, { signal: life.signal })) {
       dispatch({ kind: "models", glance });
     }
   };
 
   return {
     start(chat) {
-      dispatch({ kind: "link", state: link.state() });
+      const report = (): void => {
+        dispatch({ kind: "connection", state: connection.state.get() });
+      };
+      const unsent = (): void => dispatch({ kind: "outbox", unsent: outbox.get() });
 
-      const stop = link.onState((state) => dispatch({ kind: "link", state }));
+      report();
+      unsent();
+      const stopReporting = connection.state.subscribe(report);
+      const stopUnsent = outbox.subscribe(unsent);
 
-      life.signal.addEventListener("abort", stop, { once: true });
+      life.signal.addEventListener(
+        "abort",
+        () => {
+          stopReporting();
+          stopUnsent();
+        },
+        { once: true },
+      );
       watchChats().catch(failed);
       watchModels().catch(failed);
 

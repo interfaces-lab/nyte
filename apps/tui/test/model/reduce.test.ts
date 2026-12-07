@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import type { Unsent } from "@nyte-ai/sdk/connect";
+import { ServerError } from "@nyte-ai/sdk/server";
 import type { ModelsGlance, ModelsView } from "@nyte-ai/sdk/server";
 import type { Effect } from "../../src/model/effect.ts";
 import type { Msg } from "../../src/model/msg.ts";
@@ -61,14 +63,49 @@ test("the first message of a new chat creates it in the folder, with the model p
 
   expect(effects.find((effect) => effect.kind === "send")).toEqual({
     kind: "send",
-    seq: 1,
     chat: CHAT,
     create: { folder: "/work", model: { provider: "scripted", id: "scripted" }, thinking: "high" },
     text: "fix the build",
     delivery: "steer",
   });
   expect(state.draft).toBe("");
-  expect(deriveScreen(state).sending).toEqual(["fix the build"]);
+});
+
+const unsent = (number: number, text: string, state: "sending" | "sent"): Unsent => ({
+  id: entryId(number),
+  chat: CHAT,
+  text,
+  state,
+});
+
+test("a message shows as sending until the chat shows it, and is then discarded from the outbox", () => {
+  const waiting = play(idle(), { kind: "outbox", unsent: [unsent(3, "and lint", "sending")] });
+
+  expect(deriveScreen(waiting.state).sending).toEqual(["and lint"]);
+
+  const sent = play(waiting.state, { kind: "outbox", unsent: [unsent(3, "and lint", "sent")] });
+
+  expect(deriveScreen(sent.state).sending).toEqual(["and lint"]);
+  expect(sent.effects).toEqual([]);
+
+  const shown = play(
+    sent.state,
+    chatEvent(change({ head: 3, runs: [run("queued")], turns: [turn(3, "and lint")] })),
+  );
+
+  expect(deriveScreen(shown.state).sending).toEqual([]);
+  expect(shown.effects).toContainEqual({ kind: "discard", ids: [entryId(3)] });
+});
+
+test("a message sent before the chat was left is discarded, since that chat no longer shows", () => {
+  const sent = play(idle(), { kind: "outbox", unsent: [unsent(3, "and lint", "sent")] }).state;
+
+  expect(
+    play(sent, { kind: "blank", chat: "chat_00000000-0000-0000-0000-000000000009" }).effects,
+  ).toContainEqual({
+    kind: "discard",
+    ids: [entryId(3)],
+  });
 });
 
 test("a chat the server has is sent to without creating it, and Ctrl+Enter queues", () => {
@@ -89,17 +126,19 @@ test("an empty message sends nothing", () => {
 
 test("a send the server refused puts the text back and says why", () => {
   const sent = play(idle(), typing("hello"), { kind: "submit", delivery: "steer" }).state;
-  const { state, effects } = play(sent, {
-    kind: "settled",
-    seq: 1,
+  const refused: Unsent = {
+    id: entryId(3),
     chat: CHAT,
     text: "hello",
-    failure: "The server is away.",
-  });
+    state: "refused",
+    error: new ServerError("conflict", "The chat is held."),
+  };
+  const { state, effects } = play(sent, { kind: "outbox", unsent: [refused] });
 
   expect(state.draft).toBe("hello");
-  expect(state.notice).toEqual({ tone: "error", text: "The server is away." });
-  expect(state.sending).toEqual([]);
+  expect(state.notice).toEqual({ tone: "error", text: "The chat is held." });
+  expect(deriveScreen(state).sending).toEqual([]);
+  expect(effects).toContainEqual({ kind: "discard", ids: [entryId(3)] });
   expect(effects).toContainEqual({
     kind: "composer",
     op: { kind: "set", text: "hello", cursor: 5 },

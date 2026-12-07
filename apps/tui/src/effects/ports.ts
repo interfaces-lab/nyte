@@ -1,11 +1,11 @@
-import type { IdChat, IdEntry, IdPush } from "@nyte-ai/sdk/server";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { IdChat, IdPush } from "@nyte-ai/sdk/server";
 import type { ProgramStatus } from "../lib/program-status.ts";
 import type { ComposerOp } from "../model/effect.ts";
-import type { Link } from "../server/link.ts";
 
 /** Everything an effect may touch. Handlers reach the server and the terminal through these and nothing else. */
 export interface Ports {
-  readonly link: Link;
+  readonly connection: Connection;
   readonly terminal: TerminalPort;
   readonly composer: Handle<(op: ComposerOp) => void>;
   readonly scroll: Handle<(to: "page-up" | "page-down" | "latest") => void>;
@@ -15,7 +15,6 @@ export interface Ports {
 /** The caller makes the ID of what it creates, which is what makes sending it again safe. */
 export interface Ids {
   chat(): IdChat;
-  entry(): IdEntry;
   push(): IdPush;
   login(): string;
 }
@@ -56,7 +55,6 @@ export function createHandle<T>(): Handle<T> {
 export function uuidIds(): Ids {
   return {
     chat: () => `chat_${crypto.randomUUID()}`,
-    entry: () => `entry_${crypto.randomUUID()}`,
     push: () => `push_${crypto.randomUUID()}`,
     login: () => `login_${crypto.randomUUID()}`,
   };
