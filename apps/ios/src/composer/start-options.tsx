@@ -13,7 +13,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { useDefaultModel } from "../settings/agent-defaults.ts";
 import { useTheme, space, sizes, iconSizes } from "../ui/theme.ts";
-import { ModelChip } from "./model-chip.tsx";
+import { ChipRule, ModelChip } from "./model-chip.tsx";
 import { projectName } from "./projects.ts";
 import type { Projects } from "./projects.ts";
 import { supportedThinkingLevel, thinkingLevelsFor } from "./thinking.ts";
@@ -44,6 +44,7 @@ export function NewAgentOptions({ projects, start }: { projects: Projects; start
   return (
     <>
       <ProjectChip projects={projects} />
+      <ChipRule />
       <ModelChip
         model={start.model?.name}
         thinking={levels.length > 1 ? start.thinking : undefined}
@@ -67,7 +68,7 @@ function ProjectChip({ projects }: { projects: Projects }) {
     <Host matchContents style={projectHost}>
       <Menu
         label={
-          <HStack spacing={space.glyphLabel}>
+          <HStack spacing={PROJECT_GAP}>
             <Image
               systemName="folder"
               size={iconSizes.chip}
@@ -76,18 +77,22 @@ function ProjectChip({ projects }: { projects: Projects }) {
             <Text
               modifiers={[
                 font({ textStyle: "subheadline", weight: "medium" }),
-                foregroundStyle(chosen === undefined ? theme.secondaryLabel : theme.label),
+                foregroundStyle(theme.secondaryLabel),
                 lineLimit(1),
                 truncationMode("middle"),
               ]}
             >
               {label}
             </Text>
+            <Image
+              systemName="chevron.down"
+              size={iconSizes.chevron}
+              modifiers={[foregroundStyle(theme.tertiaryLabel)]}
+            />
           </HStack>
         }
         modifiers={[
           buttonStyle("plain"),
-          padding({ horizontal: space.control }),
           frame({ minHeight: sizes.target, maxWidth: sizes.projectChipMaxWidth }),
           disabled(choices.length === 0),
         ]}
@@ -125,3 +130,5 @@ function projectLabel(projects: Projects): string {
 }
 
 const projectHost = { flexShrink: 1, minWidth: 0 } as const;
+
+const PROJECT_GAP = 5;

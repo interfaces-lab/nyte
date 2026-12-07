@@ -3,11 +3,17 @@ import { useQuery } from "@tanstack/react-query";
 import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { modelsRecord } from "../store/records.ts";
+import type { ProviderListing } from "./model-sections.ts";
 
 type ModelCatalogState =
   | { kind: "loading" }
   | { kind: "failed"; message: string }
-  | { kind: "ready"; models: readonly ModelInfo[]; defaultModel: ModelInfo | undefined };
+  | {
+      kind: "ready";
+      models: readonly ModelInfo[];
+      providers: readonly ProviderListing[];
+      defaultModel: ModelInfo | undefined;
+    };
 
 /** The host's models: the saved catalog at once, then the host's own once it answers, which is saved in turn. */
 export function useModelCatalog() {
@@ -21,6 +27,12 @@ export function useModelCatalog() {
 
       const value = {
         models: catalog.providers.flatMap((provider) => provider.models),
+        providers: catalog.providers.map((provider): ProviderListing => ({
+          id: provider.id,
+          name: provider.name,
+          signedIn: provider.credential !== "missing" && provider.credential !== "failed",
+          listings: provider.listings,
+        })),
         defaultRef: catalog.default ?? undefined,
       };
 
@@ -39,6 +51,7 @@ export function useModelCatalog() {
       ? {
           kind: "ready",
           models: data.models,
+          providers: data.providers,
           defaultModel: data.models.find(
             (model) =>
               model.ref.provider === data.defaultRef?.provider &&

@@ -86,12 +86,20 @@ export function useDictation({
     setLevels([]);
     setElapsed(0);
     setRecording(true);
-    ExpoSpeechRecognitionModule.start({
-      interimResults: true,
-      continuous: true,
-      addsPunctuation: true,
-      volumeChangeEventOptions: { enabled: true, intervalMillis: 120 },
-    });
+
+    try {
+      ExpoSpeechRecognitionModule.start({
+        interimResults: true,
+        continuous: true,
+        addsPunctuation: true,
+        volumeChangeEventOptions: { enabled: true, intervalMillis: 120 },
+      });
+    } catch (cause) {
+      listening.current = false;
+      setRecording(false);
+
+      throw cause;
+    }
 
     return { kind: "started" };
   };
@@ -100,7 +108,13 @@ export function useDictation({
     if (listening.current) ExpoSpeechRecognitionModule.stop();
   };
 
-  return { recording, elapsed, levels, start, stop };
+  const abort = () => {
+    if (!listening.current) return;
+    ExpoSpeechRecognitionModule.abort();
+    finish(undefined);
+  };
+
+  return { recording, elapsed, levels, start, stop, abort };
 }
 
 function dictationFailure(code: ExpoSpeechRecognitionErrorCode): string | undefined {

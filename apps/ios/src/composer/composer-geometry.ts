@@ -14,13 +14,13 @@ export const CAPSULE = {
 } as const;
 
 /** The + inside the capsule: a plain circle in a 44pt slot, and its glyph. */
-export const ADD = { circle: 36, glyph: 18, turn: 45 } as const;
+export const ADD = { circle: 34, glyph: 17, turn: 45 } as const;
 
 export const FIELD = {
   textBlock: (sizes.target - typeScale.body.lineHeight) / 2,
   /** The field's text starts where the + circle's edge does, on the line below it. */
   inline: space.slot - CAPSULE.padding,
-  trailingDisc: 32,
+  trailingDisc: 34,
   arrow: 16,
   stopMark: 12,
 } as const;
@@ -108,7 +108,11 @@ export function useCapsuleGeometry() {
   const notes = useSharedValue(0);
 
   const dock = useDerivedValue(
-    () => -keyboard.height.get() + insets.bottom * (1 - keyboard.progress.get()) + space.control,
+    () =>
+      Math.max(
+        insets.bottom,
+        -keyboard.height.get() + insets.bottom * (1 - keyboard.progress.get()),
+      ) + space.control,
   );
 
   const card: CardGeometry = {

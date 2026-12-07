@@ -119,6 +119,26 @@ export function GlassTitle({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * The glass lens on the bottom tray's chosen icon. It slides, grows under a finger and stretches
+ * with speed through the animated `style`, which sets its frame and transform; it has no content
+ * of its own, since the icons draw over it. Under Reduce Transparency it is a solid fill.
+ */
+export function GlassLens({ style }: { style: StyleProp<AnimatedStyle<StyleProp<ViewStyle>>> }) {
+  const theme = useTheme();
+  const forcedScheme = useForcedScheme();
+  const opaque = useReduceTransparency();
+
+  return (
+    <AnimatedGlassView
+      glassEffectStyle={opaque ? "none" : "regular"}
+      colorScheme={forcedScheme ?? "auto"}
+      pointerEvents="none"
+      style={[surface.lens, opaque && { backgroundColor: theme.buttonFill }, style]}
+    />
+  );
+}
+
 function StaticGlass({
   variant,
   fill,
@@ -166,4 +186,5 @@ const surface = StyleSheet.create({
     borderCurve: "continuous",
   },
   morph: { position: "absolute", overflow: "hidden", borderCurve: "continuous" },
+  lens: { position: "absolute", borderRadius: radii.capsule, borderCurve: "continuous" },
 });

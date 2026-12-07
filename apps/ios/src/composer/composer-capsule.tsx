@@ -1,11 +1,11 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { StyleSheet, TextInput, View, useColorScheme, useWindowDimensions } from "react-native";
 import type { TextInputInstance, ViewInstance } from "react-native";
 import Animated, { useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { html, css } from "react-strict-dom";
 import { GlassSurface } from "../ui/glass.tsx";
-import { useTheme, iconSizes, typeScale, textStyles, textTones } from "../ui/theme.ts";
+import { useTheme, iconSizes, space, typeScale, textStyles, textTones } from "../ui/theme.ts";
 import { sentImage } from "../media/staged-photos.ts";
 import { AddButton } from "./add-button.tsx";
 import { AttachmentSurface, FlyingPhoto } from "./attachment-surface.tsx";
@@ -169,10 +169,13 @@ function Field({ placeholder }: { placeholder: string }) {
   const typed = useRef(field.value);
   const [remeasure, setRemeasure] = useState(false);
 
+  const clearPlacedCaret = useEffectEvent(() => field.onPlacedCaret());
+
   // oxlint-disable-next-line nyte-code/no-direct-effect -- places the TextInput caret and fixes its height before paint
   useLayoutEffect(() => {
     if (placed !== undefined && field.value === placed.draft) {
       input.current?.setSelection(placed.caret, placed.caret);
+      clearPlacedCaret();
     }
 
     // WARNING: React Native sizes a value set from JS by the field's last typed text, so nudge minHeight to lay it out again.
@@ -251,7 +254,7 @@ const frame = StyleSheet.create({
     minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
-    gap: CAPSULE.gap,
+    gap: space.slot,
     overflow: "hidden",
   },
   field: { paddingTop: FIELD.inline, paddingHorizontal: FIELD.inline },

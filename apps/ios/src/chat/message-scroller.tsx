@@ -20,6 +20,8 @@ export function useMessageScroller() {
   const listRef = useRef<LegendListRef>(null);
   const dockRef = useRef<ViewInstance>(null);
   const jumping = useRef(false);
+  const dragging = useRef(false);
+  const awayRef = useRef(false);
   const reduceMotion = useReducedMotion();
   const [away, setAway] = useState(false);
 
@@ -27,6 +29,12 @@ export function useMessageScroller() {
     listRef,
     dockRef,
   );
+
+  const updateAway = (next: boolean) => {
+    if (awayRef.current === next) return;
+    awayRef.current = next;
+    setAway(next);
+  };
 
   return {
     listRef,
@@ -39,18 +47,30 @@ export function useMessageScroller() {
 
       if (list === null) return;
       jumping.current = true;
-      setAway(false);
-      void list.scrollToEnd({ animated: !reduceMotion }).finally(() => {
-        jumping.current = false;
-      });
+      updateAway(false);
+      void list
+        .scrollToEnd({ animated: !reduceMotion })
+        .catch(() => undefined)
+        .finally(() => {
+          jumping.current = false;
+        });
+    },
+    onScrollBeginDrag: () => {
+      dragging.current = true;
+      jumping.current = false;
+    },
+    onScrollEndDrag: () => {
+      dragging.current = false;
     },
     onScroll: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
       if (jumping.current) return;
       const { contentSize, contentInset, contentOffset, layoutMeasurement } = nativeEvent;
       const fromEnd =
         contentSize.height + contentInset.bottom - contentOffset.y - layoutMeasurement.height;
+      const nextAway = fromEnd > sizes.target;
 
-      setAway(fromEnd > sizes.target);
+      if (!awayRef.current && nextAway && !dragging.current) return;
+      updateAway(nextAway);
     },
   };
 }
@@ -83,7 +103,8 @@ export function MessageScroller<T extends ScrollerItem>(
   >,
 ) {
   const homeIndicator = useSafeAreaInsets().bottom;
-  const { listRef, contentInsetEndAdjustment, away, onScroll } = useScrollerContext();
+  const { listRef, contentInsetEndAdjustment, away, onScroll, onScrollBeginDrag, onScrollEndDrag } =
+    useScrollerContext();
 
   return (
     <KeyboardAwareLegendList
@@ -101,6 +122,8 @@ export function MessageScroller<T extends ScrollerItem>(
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
       contentInsetEndAdjustment={contentInsetEndAdjustment}
+      onScrollBeginDrag={onScrollBeginDrag}
+      onScrollEndDrag={onScrollEndDrag}
       onScroll={onScroll}
     />
   );

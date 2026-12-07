@@ -98,6 +98,7 @@ func NyteTailscaleLogout() *C.char {
 //
 //export NyteTailscaleWake
 func NyteTailscaleWake() *C.char {
+	tunnel.markSuspect()
 	ctx, cancel := context.WithTimeout(context.Background(), callWithin)
 	defer cancel()
 

@@ -16,14 +16,17 @@ const WORKING_ANIMATION = {
 
 /**
  * A run state's mark, sized with Dynamic Type. Only working moves, and not under Reduce Motion.
- * It is decoration: the row beside it says the state in words.
+ * It is decoration: the row beside it says the state in words. A `quiet` mark drops its colour,
+ * for a list where only the states that want attention should stand out.
  */
 export function StatusGlyph({
   status,
   size = "row",
+  quiet = false,
 }: {
   status: RunState;
   size?: "chip" | "status" | "activity" | "row";
+  quiet?: boolean;
 }) {
   const theme = useTheme();
   const still = useReducedMotion();
@@ -34,7 +37,7 @@ export function StatusGlyph({
     <SymbolView
       name={runStateSymbols[status]}
       size={Math.round(iconSizes[size] * Math.max(scale, 1))}
-      tintColor={theme[runStateTones[status]]}
+      tintColor={quiet ? theme.secondaryLabel : theme[runStateTones[status]]}
       weight="semibold"
       animationSpec={animated ? WORKING_ANIMATION : undefined}
       style={status === "stale" ? { opacity: STALE_OPACITY } : undefined}

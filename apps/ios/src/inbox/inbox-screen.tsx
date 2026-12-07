@@ -1,6 +1,9 @@
 import { useState } from "react";
+import { Stack } from "expo-router/stack";
+import { ComposerTab } from "../composer/new-agent-screen.tsx";
 import { useHost } from "../computers/host-context.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
+import { useTheme } from "../ui/theme.ts";
 import { useShown } from "../workspace/pane.ts";
 import { CommandPalette } from "./command-palette.tsx";
 import { useInboxActions } from "./inbox-actions.ts";
@@ -15,18 +18,22 @@ import { useSessionActions } from "./session-actions.ts";
 import { SessionRowContext } from "./session-row.tsx";
 
 /**
- * One Inbox tab: the active host's chats by project, live while the host answers and saved while
- * it doesn't. `show` is the tab's: all chats, the active ones or the archived ones. The Search tab
- * is `searchable`, and lists what its field finds.
+ * One Inbox tab: the active host's chats in a card per workspace, on the grouped sheet, live while
+ * the host answers and saved while it doesn't. `show` is the tab's: all chats, the active ones or
+ * the archived ones. The Search tab is `searchable`, and lists what its search field finds. With
+ * `composer`, as Chats has, New Agent's composer docks above the tab bar.
  */
 export function InboxScreen({
   show,
   searchable = false,
+  composer = false,
 }: {
   show: InboxShow;
   searchable?: boolean;
+  composer?: boolean;
 }) {
   const { host, hosts } = useHost();
+  const theme = useTheme();
   const shown = useShown();
   const search = useInboxSearch();
   const [project, setProject] = useState<WorkspaceId>();
@@ -45,14 +52,10 @@ export function InboxScreen({
 
   useKeyCommand("palette", shown ? actions.openPalette : undefined);
 
-  return (
+  const page = (
     <>
-      <InboxToolbar
-        inbox={inbox}
-        filter={filter}
-        search={searchable ? search : undefined}
-        actions={actions}
-      />
+      <Stack.Screen options={{ contentStyle: { backgroundColor: theme.groupedSheet } }} />
+      <InboxToolbar inbox={inbox} actions={actions} search={searchable ? search : undefined} />
       <SessionRowContext
         value={{ now: inbox.now, staleSince: inbox.staleSince, actions: sessionActions }}
       >
@@ -66,4 +69,6 @@ export function InboxScreen({
       />
     </>
   );
+
+  return composer ? <ComposerTab>{page}</ComposerTab> : page;
 }

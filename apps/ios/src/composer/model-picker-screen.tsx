@@ -1,12 +1,22 @@
-import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { I18nManager, Pressable, StyleSheet, View } from "react-native";
+import type { LayoutRectangle } from "react-native";
 import { router } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
+import { Stack } from "expo-router/stack";
 import Animated, {
   Easing,
+  Extrapolation,
+  interpolate,
+  useAnimatedRef,
+  useAnimatedScrollHandler,
   useAnimatedStyle,
   useReducedMotion,
+  useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import type { SharedValue } from "react-native-reanimated";
 import { css, html } from "react-strict-dom";
 import type {
   ConfigurationPatch,
@@ -22,6 +32,7 @@ import { hostUnavailableReason } from "../computers/host-status.ts";
 import { useChat } from "../computers/live.ts";
 import { useDefaultModel } from "../settings/agent-defaults.ts";
 import { Glyph } from "../ui/glyph.tsx";
+import { Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { SearchField } from "../ui/search-field.tsx";
 import {
@@ -37,6 +48,8 @@ import {
 } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { EffortDots, EffortSlider } from "./effort-slider.tsx";
+import { modelWheel, sameModel } from "./model-sections.ts";
+import type { ProviderListing } from "./model-sections.ts";
 import { useModelCatalog } from "./remote-models.ts";
 import { supportedThinkingLevel, THINKING_LABELS, thinkingLevelsFor } from "./thinking.ts";
 import type { ThinkingLevel } from "./thinking.ts";
@@ -58,38 +71,48 @@ type Choosing =
 
 type Page = "models" | "effort";
 
-const SEARCH_FROM = 8;
-
 const PAGE_SLIDE = { duration: 320, easing: Easing.out(Easing.cubic) } as const;
 
-const HEADER_BUTTON = 36;
+const WHEEL_FADE = {
+  distance: [0, 0.4, 0.9],
+  opacity: [1, 1, 0.2],
+  scale: [1, 1, 0.82],
+} as const;
 
 /**
- * The model sheet, in two pages that slide within it. Models lists the host's models; the chosen
- * one sits in a pill with its thinking level, and tapping that pill slides to Effort, where a
- * segmented track sets how hard the model thinks. Every choice applies at once, so the sheet
- * stays up until it is closed or swiped away.
+ * The model sheet, in two pages that slide within it. Models lists the host's models in one run,
+ * the chosen one held in the middle on a highlight and the rest shrinking and fading toward the
+ * list's edges like a wheel's. Scrolling doesn't choose; a tap does, since every choice applies at
+ * once. The chosen row carries its effort in a chip, and tapping it slides to Effort, where a
+ * track sets how hard the model thinks. The sheet stays up until it is closed or swiped away, and
+ * the rows keep their places while it is up.
  */
 export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
   const reduced = useReducedMotion();
+  const headerHeight = useHeaderHeight();
   const { catalog, refresh } = useModelCatalog();
   const current = useCurrentChoice(target);
   const choose = useChooseModel(target);
   const [page, setPage] = useState<Page>("models");
   const [width, setWidth] = useState(0);
+  const [pinnedOnPick, setPinnedOnPick] = useState<ModelRef>();
   const models = catalog.kind === "ready" ? catalog.models : [];
+  const providers = catalog.kind === "ready" ? catalog.providers : [];
+  const effort = page === "effort";
 
   const selected =
     choose.picked ??
     current.model ??
     (catalog.kind === "ready" ? catalog.defaultModel?.ref : undefined);
 
+  const pinned = pinnedOnPick ?? selected;
+
   const model = models.find((candidate) => sameModel(candidate.ref, selected));
   const levels = thinkingLevelsFor(model);
   const thinking = supportedThinkingLevel(model, choose.thinking ?? current.thinking);
 
   const pages = useAnimatedStyle(() => {
-    const x = page === "effort" ? -width : 0;
+    const x = effort ? -width : 0;
 
     return { transform: [{ translateX: reduced ? x : withTiming(x, PAGE_SLIDE) }] };
   });
@@ -99,43 +122,53 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
 
   return (
     <View
-      style={sheet.window}
+      style={[sheet.window, { paddingTop: headerHeight }]}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-      onAccessibilityEscape={page === "effort" ? () => setPage("models") : () => router.back()}
+      onAccessibilityEscape={effort ? () => setPage("models") : () => router.back()}
     >
+      <Stack.Screen options={{ title: effort ? "Effort" : "Model" }} />
+      <Stack.Toolbar placement="left">
+        <Stack.Toolbar.Button
+          icon={effort ? "arrow.left" : "xmark"}
+          accessibilityLabel={effort ? "Back to models" : "Close"}
+          onPress={effort ? () => setPage("models") : () => router.back()}
+        />
+      </Stack.Toolbar>
       <Animated.View style={[sheet.pages, { width: width * 2 }, pages]}>
         <View
           style={[sheet.page, { width }]}
-          accessibilityElementsHidden={page !== "models"}
-          importantForAccessibility={page === "models" ? "auto" : "no-hide-descendants"}
+          accessibilityElementsHidden={effort}
+          importantForAccessibility={effort ? "no-hide-descendants" : "auto"}
         >
-          <SheetHeader title="Model" leading="close" onLeading={() => router.back()} />
           {notice === undefined ? null : <Notice text={notice} />}
           <ModelsPage
             catalog={catalog}
             models={models}
+            providers={providers}
+            pinned={pinned}
             selected={selected}
             thinking={levels.length > 1 ? thinking : undefined}
             levels={levels}
             saving={choose.state.kind === "saving" ? choose.state.model : undefined}
             inactive={choose.state.kind === "saving" || choose.refusal !== undefined}
             onRetry={() => void refresh()}
-            onPick={(next) => choose.pickModel(next, selected)}
+            onPick={(next) => {
+              setPinnedOnPick(pinned);
+              choose.pickModel(next, selected);
+            }}
             onOpenEffort={() => setPage("effort")}
           />
         </View>
         <View
           style={[sheet.page, { width }]}
-          accessibilityElementsHidden={page !== "effort"}
-          importantForAccessibility={page === "effort" ? "auto" : "no-hide-descendants"}
+          accessibilityElementsHidden={!effort}
+          importantForAccessibility={effort ? "auto" : "no-hide-descendants"}
         >
-          <SheetHeader title="Effort" leading="back" onLeading={() => setPage("models")} />
           {model === undefined || levels.length < 2 ? null : (
             <EffortPage
               key={JSON.stringify(model.ref)}
               levels={levels}
               level={thinking}
-              recommended={model.defaultThinking}
               disabled={choose.refusal !== undefined}
               onChange={(level) => choose.pickThinking(model, level)}
             />
@@ -146,46 +179,21 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
   );
 }
 
-function SheetHeader({
-  title,
-  leading,
-  onLeading,
-}: {
-  title: string;
-  leading: "close" | "back";
-  onLeading: () => void;
-}) {
-  return (
-    <html.div style={styles.header}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={leading === "close" ? "Close" : "Back to models"}
-        onPress={onLeading}
-        style={sheet.headerSlot}
-      >
-        {({ pressed }) => (
-          <html.div style={[styles.circle, pressed && styles.pressed]}>
-            <Glyph name={leading === "close" ? "xmark" : "arrow.left"} size="status" tone="label" />
-          </html.div>
-        )}
-      </Pressable>
-      <html.h2 style={[textStyles.title, styles.headerTitle]}>{title}</html.h2>
-      <html.div style={styles.headerEnd} />
-    </html.div>
-  );
-}
-
 function Notice({ text }: { text: string }) {
   return (
-    <html.p role="alert" style={[textStyles.meta, textTones.errorInk, styles.notice]}>
-      {text}
-    </html.p>
+    <Inset>
+      <html.p role="alert" style={[textStyles.meta, textTones.errorInk, styles.notice]}>
+        {text}
+      </html.p>
+    </Inset>
   );
 }
 
 function ModelsPage({
   catalog,
   models,
+  providers,
+  pinned,
   selected,
   thinking,
   levels,
@@ -197,6 +205,8 @@ function ModelsPage({
 }: {
   catalog: ReturnType<typeof useModelCatalog>["catalog"];
   models: readonly ModelInfo[];
+  providers: readonly ProviderListing[];
+  pinned: ModelRef | undefined;
   selected: ModelRef | undefined;
   thinking: ThinkingLevel | undefined;
   levels: readonly ThinkingLevel[];
@@ -208,13 +218,7 @@ function ModelsPage({
 }) {
   const theme = useTheme();
   const [search, setSearch] = useState("");
-  const needle = search.trim().toLocaleLowerCase();
-
-  const matches = models.filter((model) =>
-    `${model.name} ${model.ref.provider} ${model.ref.id}`.toLocaleLowerCase().includes(needle),
-  );
-
-  const chosen = models.find((model) => sameModel(model.ref, selected));
+  const wheel = modelWheel(models, providers, [pinned, selected], search);
 
   if (catalog.kind === "loading") {
     return (
@@ -247,50 +251,178 @@ function ModelsPage({
   }
 
   return (
-    <ScrollView
-      style={sheet.fill}
-      contentContainerStyle={sheet.list}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-    >
-      {models.length < SEARCH_FROM ? null : (
+    <View style={sheet.fill}>
+      <Inset>
         <html.div style={styles.search}>
           <SearchField
             value={search}
             onChangeText={setSearch}
-            placeholder="Search models or providers"
+            placeholder="Search models"
             autoFocus={false}
           />
         </html.div>
+      </Inset>
+      {wheel.length === 0 ? (
+        <Inset>
+          <html.p style={[textStyles.meta, styles.caption]}>
+            {search.trim() === ""
+              ? "Every model is hidden. Show some in Settings › Providers on your Mac."
+              : "No models match that."}
+          </html.p>
+        </Inset>
+      ) : (
+        <ModelWheel
+          models={wheel}
+          chosen={selected}
+          holdsChosen={search.trim() === ""}
+          renderRow={(model) =>
+            sameModel(model.ref, selected) ? (
+              <ChosenModelRow
+                model={model}
+                thinking={thinking}
+                levels={levels}
+                onOpenEffort={onOpenEffort}
+              />
+            ) : (
+              <ModelRow
+                model={model}
+                saving={sameModel(model.ref, saving)}
+                inactive={inactive}
+                onPress={() => onPick(model)}
+              />
+            )
+          }
+        />
       )}
-      {matches.map((model) =>
-        sameModel(model.ref, selected) ? (
-          <ChosenModelRow
-            key={JSON.stringify(model.ref)}
-            model={model}
-            thinking={thinking}
-            levels={levels}
-            onOpenEffort={onOpenEffort}
-          />
-        ) : (
-          <ModelRow
-            key={JSON.stringify(model.ref)}
-            model={model}
-            saving={sameModel(model.ref, saving)}
-            inactive={inactive}
-            onPress={() => onPick(model)}
-          />
-        ),
-      )}
-      {matches.length === 0 ? (
-        <html.p style={[textStyles.meta, styles.caption]}>No models match that.</html.p>
-      ) : null}
-      {chosen === undefined || needle !== "" ? null : (
-        <html.p style={[textStyles.meta, styles.caption]}>
-          {`${chosen.ref.provider} \u00B7 ${chosen.ref.id}`}
-        </html.p>
-      )}
-    </ScrollView>
+    </View>
+  );
+}
+
+function ModelWheel({
+  models,
+  chosen,
+  holdsChosen,
+  renderRow,
+}: {
+  models: readonly ModelInfo[];
+  chosen: ModelRef | undefined;
+  holdsChosen: boolean;
+  renderRow: (model: ModelInfo) => ReactNode;
+}) {
+  const reduced = useReducedMotion();
+  const scroller = useAnimatedRef<Animated.ScrollView>();
+  const scroll = useSharedValue(0);
+  const viewport = useSharedValue(0);
+  const [height, setHeight] = useState(0);
+  const rows = useRef(new Map<string, LayoutRectangle>());
+  const centred = useRef(false);
+  const chosenKey = chosen === undefined ? undefined : JSON.stringify(chosen);
+  const rest = Math.max(0, (height - sizes.wheelChoice) / 2);
+
+  const onScroll = useAnimatedScrollHandler((event) => {
+    scroll.set(event.contentOffset.y);
+  });
+
+  const centre = () => {
+    const row = chosenKey === undefined ? undefined : rows.current.get(chosenKey);
+
+    if (row === undefined || height === 0 || !holdsChosen) return;
+
+    scroller.current?.scrollTo({
+      y: Math.max(0, row.y + row.height / 2 - height / 2),
+      animated: centred.current && !reduced,
+    });
+
+    centred.current = true;
+  };
+
+  return (
+    <Animated.ScrollView
+      ref={scroller}
+      style={sheet.fill}
+      onScroll={onScroll}
+      scrollEventThrottle={16}
+      contentInsetAdjustmentBehavior="never"
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      onLayout={(event) => {
+        const next = event.nativeEvent.layout.height;
+
+        viewport.set(next);
+        setHeight(next);
+      }}
+    >
+      <Inset>
+        <html.div style={styles.wheel}>
+          <View style={{ height: rest }} />
+          {models.map((model) => {
+            const key = JSON.stringify(model.ref);
+
+            return (
+              <WheelItem
+                key={key === chosenKey ? `${key} chosen` : key}
+                scroll={scroll}
+                viewport={viewport}
+                onLayout={(layout) => {
+                  rows.current.set(key, layout);
+
+                  if (key === chosenKey) centre();
+                }}
+              >
+                {renderRow(model)}
+              </WheelItem>
+            );
+          })}
+          <View style={{ height: rest }} />
+        </html.div>
+      </Inset>
+    </Animated.ScrollView>
+  );
+}
+
+function WheelItem({
+  scroll,
+  viewport,
+  onLayout,
+  children,
+}: {
+  scroll: SharedValue<number>;
+  viewport: SharedValue<number>;
+  onLayout: (layout: LayoutRectangle) => void;
+  children: ReactNode;
+}) {
+  const top = useSharedValue(0);
+  const tall = useSharedValue(0);
+
+  const fade = useAnimatedStyle(() => {
+    const half = viewport.get() / 2;
+
+    if (half === 0 || tall.get() === 0) return {};
+
+    const distance = Math.abs(top.get() + tall.get() / 2 - scroll.get() - half) / half;
+    return {
+      opacity: interpolate(distance, WHEEL_FADE.distance, WHEEL_FADE.opacity, Extrapolation.CLAMP),
+      transform: [
+        {
+          scale: interpolate(distance, WHEEL_FADE.distance, WHEEL_FADE.scale, Extrapolation.CLAMP),
+        },
+      ],
+    };
+  });
+
+  return (
+    <Animated.View
+      style={[sheet.item, fade]}
+      onLayout={(event) => {
+        const layout = event.nativeEvent.layout;
+
+        top.set(layout.y);
+        tall.set(layout.height);
+        onLayout(layout);
+      }}
+    >
+      {children}
+    </Animated.View>
   );
 }
 
@@ -308,13 +440,13 @@ function ChosenModelRow({
   const level = thinking === undefined ? undefined : THINKING_LABELS[thinking];
   const body = (
     <>
-      <html.span style={[textStyles.body, styles.name]}>{model.name}</html.span>
+      <html.span style={[textStyles.title, styles.name]}>{model.name}</html.span>
       {thinking === undefined ? null : (
-        <>
+        <html.div style={styles.chip}>
           <EffortDots count={levels.length} index={levels.indexOf(thinking)} />
-          <html.span style={[textStyles.content, textTones.secondaryLabel]}>{level}</html.span>
-          <Glyph name="chevron.right" size="chevron" tone="secondaryLabel" />
-        </>
+          <html.span style={textStyles.chipLabel}>{level}</html.span>
+          <Glyph name="chevron.right" size="chevron" tone="tertiaryLabel" />
+        </html.div>
       )}
     </>
   );
@@ -365,7 +497,7 @@ function ModelRow({
     >
       {({ pressed }) => (
         <html.div style={[styles.row, pressed && styles.pressed]}>
-          <html.span style={[textStyles.body, textTones.secondaryLabel, styles.name]}>
+          <html.span style={[textStyles.rowLabel, textTones.secondaryLabel, styles.name]}>
             {model.name}
           </html.span>
           {saving ? <Loader size={iconSizes.status} color={theme.secondaryLabel} /> : null}
@@ -378,13 +510,11 @@ function ModelRow({
 function EffortPage({
   levels,
   level,
-  recommended,
   disabled,
   onChange,
 }: {
   levels: readonly ThinkingLevel[];
   level: ThinkingLevel;
-  recommended: ThinkingLevel;
   disabled: boolean;
   onChange: (level: ThinkingLevel) => void;
 }) {
@@ -393,28 +523,25 @@ function EffortPage({
 
   return (
     <html.div style={[styles.effort, disabled && styles.disabled]}>
-      <html.div style={styles.effortHead}>
-        <html.span style={[textStyles.meta, shown !== recommended && styles.hidden]}>
-          Recommended
-        </html.span>
-        <html.span style={textStyles.sheetTitle}>{THINKING_LABELS[shown]}</html.span>
-      </html.div>
-      <EffortSlider
-        count={levels.length}
-        index={levels.indexOf(shown)}
-        label={THINKING_LABELS[shown]}
-        onPreview={(index) => setPreview(levels[index])}
-        onChange={(index) => {
-          setPreview(undefined);
-          const next = levels[index];
+      <Inset>
+        <html.div style={styles.effortStage}>
+          <html.span style={[textStyles.effortValue, styles.effortValue]}>
+            {THINKING_LABELS[shown]}
+          </html.span>
+          <EffortSlider
+            count={levels.length}
+            index={levels.indexOf(shown)}
+            label={THINKING_LABELS[shown]}
+            onPreview={(index) => setPreview(levels[index])}
+            onChange={(index) => {
+              setPreview(undefined);
+              const next = levels[index];
 
-          if (next !== undefined && !disabled && next !== level) onChange(next);
-        }}
-      />
-      <html.p style={[textStyles.meta, styles.explain]}>
-        Higher effort thinks longer before it answers: more thorough work, but slower replies that
-        use more of your limits.
-      </html.p>
+              if (next !== undefined && !disabled && next !== level) onChange(next);
+            }}
+          />
+        </html.div>
+      </Inset>
     </html.div>
   );
 }
@@ -424,36 +551,11 @@ const sheet = StyleSheet.create({
   pages: { flex: 1, flexDirection: "row" },
   page: { flex: 1 },
   fill: { flex: 1 },
-  list: { paddingHorizontal: space.gutter, paddingBottom: space.section, gap: space.tight },
-  headerSlot: {
-    width: sizes.target,
-    height: sizes.target,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  item: { transformOrigin: I18nManager.isRTL ? "right center" : "left center" },
 });
 
 const styles = css.create({
-  header: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    paddingInline: space.slot,
-    paddingTop: space.slot,
-    paddingBottom: space.control,
-  },
-  circle: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: HEADER_BUTTON,
-    height: HEADER_BUTTON,
-    borderRadius: radii.capsule,
-    backgroundColor: tokens.buttonFill,
-  },
-  headerTitle: { flexGrow: 1, margin: 0, textAlign: "center" },
-  headerEnd: { width: sizes.target },
-  notice: { margin: 0, paddingInline: space.sheet, paddingBottom: space.control },
+  notice: { margin: 0, paddingBottom: space.control, textAlign: "start" },
   loading: {
     display: "flex",
     flexDirection: "row",
@@ -463,29 +565,47 @@ const styles = css.create({
     paddingTop: space.section,
   },
   search: { display: "flex", paddingBottom: space.control },
+  wheel: { display: "flex", flexDirection: "column", gap: space.glyphLabel },
   row: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: space.slot,
-    minHeight: sizes.target + space.tight,
-    paddingInline: space.gutter,
+    gap: space.control,
+    minHeight: sizes.wheelRow,
+    paddingInline: space.sheet,
     borderRadius: radii.capsule,
     borderCurve: "continuous",
   },
-  chosen: { backgroundColor: tokens.buttonFill },
+  chosen: {
+    minHeight: sizes.wheelChoice,
+    paddingInlineEnd: space.control,
+    backgroundColor: tokens.buttonFill,
+  },
   name: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
-  caption: { margin: 0, paddingInline: space.gutter, paddingTop: space.slot, textAlign: "start" },
+  chip: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    flexShrink: 0,
+    gap: space.control,
+    minHeight: sizes.effortChip,
+    paddingInlineStart: space.slot,
+    paddingInlineEnd: space.control,
+    borderRadius: radii.capsule,
+    borderCurve: "continuous",
+    backgroundColor: tokens.chipOnFill,
+    boxShadow: tokens.cardShadow,
+  },
+  caption: { margin: 0, paddingTop: space.section, textAlign: "center" },
   effort: {
     display: "flex",
     flexDirection: "column",
-    gap: space.sheet,
-    paddingInline: space.gutter,
-    paddingTop: space.turn,
+    flexGrow: 1,
+    justifyContent: "center",
+    paddingBottom: space.section,
   },
-  effortHead: { display: "flex", flexDirection: "column", alignItems: "center", gap: space.tight },
-  explain: { margin: 0, paddingInline: space.tight, paddingTop: space.section, textAlign: "start" },
-  hidden: { opacity: 0 },
+  effortStage: { display: "flex", flexDirection: "column", gap: space.turn },
+  effortValue: { textAlign: "center" },
   disabled: { opacity: opacities.disabled },
   pressed: { opacity: opacities.pressed },
 });
@@ -591,8 +711,4 @@ function configureFailure(outcome: ConfigureOutcome): string | undefined {
     default:
       return "Your Mac couldn't apply that model choice.";
   }
-}
-
-function sameModel(model: ModelRef, other: ModelRef | undefined): boolean {
-  return model.provider === other?.provider && model.id === other.id;
 }

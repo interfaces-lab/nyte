@@ -9,6 +9,7 @@ export interface TailnetSocketEvents {
 
 /** The native socket's surface the SDK's wire needs. `TailnetSocket` of the nyte-tailscale module has it. */
 export interface TailnetSocketLike {
+  ready?(): void;
   sendText(text: string): void;
   sendBytes(bytes: Uint8Array): void;
   close(code: number, reason: string): void;
@@ -27,13 +28,10 @@ interface WireEvents {
 
 type WireListener<Type extends keyof WireEvents> = (event: WireEvents[Type]) => void;
 
-const NORMAL_CLOSURE = 1000;
-
-const ABNORMAL_CLOSURE = 1006;
-
 /**
  * A native tailnet socket as the SDK's wire reads one: a browser `WebSocket`'s events, with binary
- * messages as `ArrayBuffer`. A connection that fails says `error` and then `close`, as a browser's does.
+ * messages as `ArrayBuffer`. A connection that fails says `error` and then `close`, as a browser's
+ * does. `TailnetSocket.ready()` flushes buffered native events on a microtask after callers bind listeners.
  */
 export function wireSocket(native: TailnetSocketLike): WireSocket {
   const listeners: { readonly [Type in keyof WireEvents]: Set<WireListener<Type>> } = {
@@ -42,29 +40,44 @@ export function wireSocket(native: TailnetSocketLike): WireSocket {
     close: new Set(),
     error: new Set(),
   };
+  let closed = false;
 
   function emit<Type extends keyof WireEvents>(type: Type, event: WireEvents[Type]): void {
     for (const listener of listeners[type]) listener(event);
   }
 
-  native.addListener("open", () => emit("open", undefined));
-  native.addListener("message", (event) =>
+  native.addListener("open", () => {
+    if (!closed) emit("open", undefined);
+  });
+  native.addListener("message", (event) => {
+    if (closed) return;
+
     emit("message", {
       data: typeof event.data === "string" ? event.data : arrayBuffer(event.data),
-    }),
-  );
+    });
+  });
   native.addListener("close", (event) => {
-    if (event.code === ABNORMAL_CLOSURE) emit("error", undefined);
+    if (closed) return;
+    closed = true;
+
+    if (event.code === 1006) emit("error", undefined);
     emit("close", { code: event.code, reason: event.reason });
   });
+
+  if (native.ready !== undefined) {
+    queueMicrotask(() => native.ready?.());
+  }
 
   return {
     binaryType: "arraybuffer",
     send(data) {
+      if (closed) return;
+
       if (typeof data === "string") native.sendText(data);
       else native.sendBytes(data);
     },
-    close(code = NORMAL_CLOSURE, reason = "") {
+    close(code = 1000, reason = "") {
+      if (closed) return;
       native.close(code, reason);
     },
     addEventListener<Type extends keyof WireEvents>(type: Type, listener: WireListener<Type>) {

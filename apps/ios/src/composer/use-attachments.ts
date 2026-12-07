@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { router } from "expo-router";
 import { randomUUID } from "expo-crypto";
 import { useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
@@ -115,6 +115,12 @@ export function useAttachments({
   const closings = useRef(0);
   const afterClose = useRef<() => void>(undefined);
   const dropped = useRef(new Set<string>());
+  const counts = useRef({ photos: photos.length, files: files.length });
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps latest attachment counts readable inside async preparation callbacks
+  useEffect(() => {
+    counts.current = { photos: photos.length, files: files.length };
+  }, [photos.length, files.length]);
   const flight = useAttachmentFlight(card);
   const tray = useHoldTray();
   const selection: Selection = { photos, pending, files, exporting };
@@ -140,22 +146,30 @@ export function useAttachments({
     photo: { source: string | undefined; uri: string },
     prepared: () => Promise<PreparedImage>,
     from?: AttachmentFrame,
+    slotIndex?: number,
   ) => {
     if (!idle || remaining <= 0) return;
     const key = randomUUID();
+    const targetSlot = slotIndex ?? photos.length + pending.length;
     setPending((current) => [...current, { key, source: photo.source, uri: photo.uri }]);
 
-    if (from !== undefined) flight.run(key, photo.uri, from, photos.length + pending.length);
+    if (from !== undefined) flight.run(key, photo.uri, from, targetSlot);
 
     void prepared().then(
       (original) => {
         setPending((current) => current.filter((item) => item.key !== key));
-        updatePhotos((current) =>
-          [...current, { id: key, source: photo.source, original }].slice(0, MAX_ATTACHMENTS),
-        );
+
+        if (dropped.current.delete(key)) return;
+        updatePhotos((current) => {
+          const cap = Math.max(0, MAX_ATTACHMENTS - counts.current.files);
+
+          return [...current, { id: key, source: photo.source, original }].slice(0, cap);
+        });
       },
       (cause: unknown) => {
         setPending((current) => current.filter((item) => item.key !== key));
+
+        if (dropped.current.delete(key)) return;
         fail(cause, "Couldn't attach the photo.");
       },
     );
@@ -187,8 +201,10 @@ export function useAttachments({
             return;
           }
 
-          updateFiles((current) =>
-            [
+          updateFiles((current) => {
+            const cap = Math.max(0, MAX_ATTACHMENTS - counts.current.photos);
+
+            return [
               ...current,
               {
                 id,
@@ -200,8 +216,8 @@ export function useAttachments({
                 poster: exported.poster,
                 seconds: exported.seconds,
               },
-            ].slice(0, MAX_ATTACHMENTS),
-          );
+            ].slice(0, cap);
+          });
         },
         (cause: unknown) => {
           leaveExport(id);
@@ -230,12 +246,17 @@ export function useAttachments({
     const taken = picked.slice(0, remaining);
     for (const file of picked.slice(remaining)) discardAttachment(file.uri);
     const kept: StagedFile[] = [];
+    let nextSlot = photos.length + pending.length;
 
     for (const file of taken) {
       if (file.mime.startsWith("image/")) {
-        addPhoto({ source: undefined, uri: file.uri }, () =>
-          prepareImage(file.uri).finally(() => discardAttachment(file.uri)),
+        addPhoto(
+          { source: undefined, uri: file.uri },
+          () => prepareImage(file.uri).finally(() => discardAttachment(file.uri)),
+          undefined,
+          nextSlot,
         );
+        nextSlot += 1;
         continue;
       }
 
@@ -321,6 +342,13 @@ export function useAttachments({
   };
 
   const removePhoto = (id: string) => {
+    if (pending.some((item) => item.key === id)) {
+      dropped.current.add(id);
+      setPending((current) => current.filter((item) => item.key !== id));
+
+      return;
+    }
+
     setLeaving((current) => new Set(current).add(id));
   };
 

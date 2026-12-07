@@ -1,9 +1,10 @@
 import { TextInput } from "react-native";
+import { SymbolView } from "expo-symbols";
 import { css, html } from "react-strict-dom";
 import type { QuestionAnswers } from "@nyte-ai/plugin/question/schema";
-import { Glyph } from "../ui/glyph.tsx";
 import {
   cards,
+  iconSizes,
   opacities,
   sizes,
   space,
@@ -80,12 +81,18 @@ export function QuestionChoices({
             style={[styles.choice, chosen && styles.chosen, blocked && styles.disabled]}
           >
             <html.div style={styles.choiceText}>
-              <html.span style={textStyles.content}>{option.label}</html.span>
+              <html.span style={textStyles.listTitle}>{option.label}</html.span>
               {option.description === "" ? null : (
                 <html.span style={textStyles.meta}>{option.description}</html.span>
               )}
             </html.div>
-            {chosen ? <Glyph name="checkmark.circle.fill" size="status" tone="label" /> : null}
+            {chosen ? (
+              <SymbolView
+                name="checkmark.circle.fill"
+                size={iconSizes.row}
+                tintColor={theme.selectedAccent}
+              />
+            ) : null}
           </html.button>
         );
       })}
@@ -110,8 +117,10 @@ export function QuestionChoices({
           color: theme.label,
           backgroundColor: theme.groupedCard,
           minHeight: sizes.target,
-          paddingVertical: cards.insetBlock,
-          paddingHorizontal: cards.optionInline,
+          paddingVertical: cards.insetBlock - sizes.hairline,
+          paddingHorizontal: cards.optionInline - sizes.hairline,
+          borderWidth: sizes.hairline,
+          borderColor: theme.divider,
           borderRadius: cards.optionRadius,
           borderCurve: "continuous",
         }}
@@ -128,17 +137,22 @@ const styles = css.create({
     alignItems: "center",
     gap: space.slot,
     minHeight: sizes.target,
-    paddingBlock: cards.insetBlock - cards.selectedRing,
-    paddingInline: cards.optionInline - cards.selectedRing,
-    borderWidth: cards.selectedRing,
+    paddingBlock: cards.insetBlock - sizes.hairline,
+    paddingInline: cards.optionInline - sizes.hairline,
+    borderWidth: sizes.hairline,
     borderStyle: "solid",
-    borderColor: "transparent",
+    borderColor: tokens.divider,
     borderRadius: cards.optionRadius,
     borderCurve: "continuous",
     backgroundColor: tokens.groupedCard,
     opacity: { default: 1, ":active": opacities.pressed },
   },
-  chosen: { borderColor: tokens.strongAction },
+  chosen: {
+    paddingBlock: cards.insetBlock - cards.selectedRing,
+    paddingInline: cards.optionInline - cards.selectedRing,
+    borderWidth: cards.selectedRing,
+    borderColor: tokens.selectedAccent,
+  },
   choiceText: {
     display: "flex",
     flexDirection: "column",

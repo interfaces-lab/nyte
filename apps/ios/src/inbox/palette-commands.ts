@@ -1,4 +1,5 @@
 import type { SFSymbol } from "expo-symbols";
+import type { LitTint } from "../ui/theme.ts";
 import type { SavedHost } from "../computers/connection.ts";
 import type { InboxActions } from "./inbox-actions.ts";
 import type { Inbox } from "./inbox-data.ts";
@@ -8,12 +9,14 @@ export interface PaletteCommand {
   readonly key: string;
   readonly label: string;
   readonly icon: SFSymbol;
+  /** The colour of the lit tile the icon sits on. */
+  readonly tint: LitTint;
   /** What kind of thing the command acts on, such as "Host". */
   readonly kind?: string;
   readonly run: () => void;
 }
 
-/** The command palette's commands, in the order it lists them. */
+/** The command panel's commands in the order it lists them: the everyday ones first, then the rest. */
 export function paletteCommands({
   inbox,
   actions,
@@ -38,7 +41,8 @@ export function paletteCommands({
     .map((project): PaletteCommand => ({
       key: `new/${project.workspace}`,
       label: `New Agent in ${project.name}`,
-      icon: "square.and.pencil",
+      icon: "sparkles",
+      tint: "purple",
       run: () => actions.startAgent(project.workspace),
     }));
 
@@ -47,7 +51,8 @@ export function paletteCommands({
     .map((saved): PaletteCommand => ({
       key: `host/${saved.id}`,
       label: `Switch to ${saved.name}`,
-      icon: "desktopcomputer",
+      icon: "laptopcomputer",
+      tint: "blue",
       kind: "Host",
       run: () => actions.switchHost(saved),
     }));
@@ -59,38 +64,72 @@ export function paletteCommands({
           key: "retry",
           label: `Reconnect to ${host.name}`,
           icon: "arrow.clockwise",
+          tint: "orange",
           run: actions.retry,
         },
       ];
 
   return [
-    { key: "new", label: "New Agent", icon: "square.and.pencil", run: () => actions.startAgent() },
-    ...newAgentIn,
+    {
+      key: "new",
+      label: "New Agent",
+      icon: "sparkles",
+      tint: "purple",
+      run: () => actions.startAgent(),
+    },
     ...switchHost,
-    show === "active"
-      ? { key: "all", label: "Show All Agents", icon: "tray.full", run: () => actions.show("all") }
-      : {
-          key: "active",
-          label: "Show Only Active Agents",
-          icon: "bolt.fill",
-          run: () => actions.show("active"),
-        },
-    show === "archived"
-      ? { key: "all", label: "Show All Agents", icon: "tray.full", run: () => actions.show("all") }
-      : {
-          key: "archived",
-          label: "Show Archived Agents",
-          icon: "archivebox",
-          run: () => actions.show("archived"),
-        },
+    ...retry,
     {
       key: "scan",
       label: "Scan Pairing Code",
       icon: "qrcode.viewfinder",
+      tint: "teal",
       run: actions.scanPairingCode,
     },
-    { key: "add", label: "Add Host by Address", icon: "plus", run: actions.addHost },
-    ...retry,
-    { key: "settings", label: "Open Settings", icon: "gearshape.fill", run: actions.openSettings },
+    {
+      key: "settings",
+      label: "Open Settings",
+      icon: "gearshape.fill",
+      tint: "gray",
+      run: actions.openSettings,
+    },
+    ...newAgentIn,
+    {
+      key: "add",
+      label: "Add Host by Address",
+      icon: "plus",
+      tint: "green",
+      run: actions.addHost,
+    },
+    show === "active"
+      ? {
+          key: "all",
+          label: "Show All Agents",
+          icon: "tray.full",
+          tint: "indigo",
+          run: () => actions.show("all"),
+        }
+      : {
+          key: "active",
+          label: "Show Only Active Agents",
+          icon: "bolt.fill",
+          tint: "orange",
+          run: () => actions.show("active"),
+        },
+    show === "archived"
+      ? {
+          key: "all",
+          label: "Show All Agents",
+          icon: "tray.full",
+          tint: "indigo",
+          run: () => actions.show("all"),
+        }
+      : {
+          key: "archived",
+          label: "Show Archived Agents",
+          icon: "archivebox.fill",
+          tint: "indigo",
+          run: () => actions.show("archived"),
+        },
   ];
 }

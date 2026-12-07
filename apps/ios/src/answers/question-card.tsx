@@ -5,7 +5,7 @@ import type { ActOutcome } from "@nyte-ai/sdk";
 import { Button } from "../ui/button.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { Inset } from "../ui/layout.tsx";
-import { cards, radii, space, textStyles, textTones, tokens } from "../ui/theme.ts";
+import { cards, radii, sizes, space, textStyles, textTones, tokens } from "../ui/theme.ts";
 import { answeredState } from "./answer-outcome.ts";
 import { QuestionChoices } from "./question-choices.tsx";
 import type { Draft } from "./question-choices.tsx";
@@ -74,12 +74,12 @@ export function QuestionCard({
       <html.div aria-labelledby={titleId} style={styles.card}>
         <html.div style={styles.heading}>
           <html.div style={styles.asker}>
-            <html.span style={[textStyles.meta, styles.grow]}>
+            <html.span style={[textStyles.meta, styles.header]}>
               {origin === undefined ? item.header : `${origin} asks`}
             </html.span>
             {steps > 1 ? (
               <html.span
-                style={textStyles.meta}
+                style={[textStyles.meta, textTones.tertiaryLabel]}
               >{`${String(step + 1)} of ${String(steps)}`}</html.span>
             ) : null}
           </html.div>
@@ -169,20 +169,24 @@ const styles = css.create({
   card: {
     display: "flex",
     flexDirection: "column",
-    gap: space.slot,
-    padding: space.gutter,
-    borderRadius: radii.bubble,
+    gap: space.control,
+    padding: cards.questionInset,
+    borderWidth: sizes.hairline,
+    borderStyle: "solid",
+    borderColor: tokens.divider,
+    borderRadius: radii.group,
     borderCurve: "continuous",
-    backgroundColor: tokens.opaqueCard,
+    backgroundColor: tokens.buttonFill,
   },
   heading: { display: "flex", flexDirection: "column", gap: cards.headerGap },
   asker: { display: "flex", flexDirection: "row", alignItems: "center", gap: space.control },
-  grow: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
+  header: { flexGrow: 1, flexShrink: 1, minWidth: 0, fontWeight: 500 },
   flush: { margin: 0 },
   actions: {
     display: "flex",
     flexDirection: "row",
     justifyContent: "flex-end",
     gap: space.control,
+    paddingTop: cards.headerGap,
   },
 });

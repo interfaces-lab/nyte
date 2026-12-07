@@ -28,15 +28,15 @@ export const runStateTones = {
 
 /**
  * One mark per state, the same in every list: indeterminate progress while AI works, an arrow
- * going round while it retries, a raised hand when it waits on the person, a check when it's done
- * and an exclamation when it failed. Stale work keeps the progress mark, still and dimmed.
+ * going round while it retries, a bubble with a question when it waits on the person, a check when
+ * it's done and a cross when it failed. Stale work keeps the progress mark, still and dimmed.
  */
 export const runStateSymbols = {
   working: "progress.indicator",
   retrying: "arrow.clockwise",
-  needsYou: "hand.raised.fill",
-  failed: "exclamationmark.circle.fill",
-  finished: "checkmark.circle.fill",
+  needsYou: "questionmark.bubble.fill",
+  failed: "xmark.circle.fill",
+  finished: "checkmark.circle",
   neutral: "bubble.left.fill",
   stale: "progress.indicator",
 } as const satisfies Record<RunState, SFSymbol>;

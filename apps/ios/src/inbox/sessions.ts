@@ -6,7 +6,7 @@ import { runState } from "../ui/run-state.ts";
 import type { RunState } from "../ui/run-state.ts";
 
 export const statusLabels: Record<TaskState, string> = {
-  waiting: "Needs input",
+  waiting: "Needs you",
   retrying: "Retrying",
   working: "Working",
   background: "Working in the background",

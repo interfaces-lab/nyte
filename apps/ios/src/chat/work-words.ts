@@ -109,7 +109,7 @@ function liveWords(
       return words("retrying", "Retrying", separated(execution.reason));
     case "waiting":
       if (execution.on.kind === "part" || asking) {
-        return words("needsYou", asking ? "Needs an answer" : "Needs approval");
+        return words("needsYou", asking ? "Waiting for your answer" : "Needs approval");
       }
 
       return words(

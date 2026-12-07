@@ -16,6 +16,7 @@ import { tailnetRowLabel } from "../computers/connect-copy.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { useTailnet } from "../computers/tailnet.ts";
 import { useProjects } from "../composer/projects.ts";
+import { supportedThinkingLevel, THINKING_LABELS } from "../composer/thinking.ts";
 import { closeSheet } from "../ui/form-sheet.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { useDefaultModel } from "./agent-defaults.ts";
@@ -52,15 +53,13 @@ export function SettingsScreen() {
             <Section>
               <NavigationLink value="hosts">
                 <LabeledContent
-                  label={<TileLabel title={host.name} symbol="desktopcomputer" tile="blue" />}
+                  label={<TileLabel title={host.name} symbol="laptopcomputer" tile="blue" />}
                 >
                   <ActiveHostStatus />
                 </LabeledContent>
               </NavigationLink>
               <NavigationLink value="tailscale">
-                <LabeledContent
-                  label={<TileLabel title="Tailscale" symbol="network" tile="gray" />}
-                >
+                <LabeledContent label={<TileLabel title="Tailscale" symbol="globe" tile="gray" />}>
                   <Text>{tailnetRowLabel(route.route ?? "builtIn", route.status)}</Text>
                 </LabeledContent>
               </NavigationLink>
@@ -70,13 +69,11 @@ export function SettingsScreen() {
                 <LabeledContent
                   label={<TileLabel title="New Agents" symbol="sparkles" tile="purple" />}
                 >
-                  <Text>{defaultModel.label}</Text>
+                  <Text>{newAgentsLabel(defaultModel)}</Text>
                 </LabeledContent>
               </NavigationLink>
               <NavigationLink value="projects">
-                <LabeledContent
-                  label={<TileLabel title="Projects" symbol="folder.fill" tile="teal" />}
-                >
+                <LabeledContent label={<TileLabel title="Projects" symbol="folder" tile="green" />}>
                   <Text>{projects.kind === "ready" ? String(projects.available.length) : ""}</Text>
                 </LabeledContent>
               </NavigationLink>
@@ -84,13 +81,15 @@ export function SettingsScreen() {
             <Section footer={<Text>{`Nyte ${version}`}</Text>}>
               <ChoicePicker
                 label={
-                  <TileLabel title="Appearance" symbol="circle.lefthalf.filled" tile="indigo" />
+                  <TileLabel title="Appearance" symbol="circle.lefthalf.filled" tile="black" />
                 }
                 setting={appearance}
+                opens="page"
               />
               <ChoicePicker
                 label={<TileLabel title="Message Font" symbol="textformat" tile="orange" />}
                 setting={transcriptFont}
+                opens="page"
               />
             </Section>
           </Form>
@@ -116,4 +115,10 @@ export function SettingsScreen() {
       </NavigationStack>
     </Host>
   );
+}
+
+function newAgentsLabel({ defaults, model, label }: ReturnType<typeof useDefaultModel>): string {
+  if (model === undefined) return label;
+
+  return `${label} · ${THINKING_LABELS[supportedThinkingLevel(model, defaults.thinking)]}`;
 }

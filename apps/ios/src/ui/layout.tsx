@@ -38,6 +38,12 @@ export function WholeWindow({ children }: { children: ReactNode }) {
   return <ColumnMargin value={0}>{children}</ColumnMargin>;
 }
 
+/**
+ * How tall the composer docked at the bottom of a tab is, its home-indicator room included, so the
+ * page under it can scroll its last row clear of it.
+ */
+export const DockHeight = createContext(0);
+
 /** Centres a dock, such as the composer's, on the reading column of a wide pane. */
 export function DockColumn({ children }: { children: ReactNode }) {
   return <html.div style={styles.dock(useReadingColumn().width)}>{children}</html.div>;

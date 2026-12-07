@@ -48,9 +48,14 @@ interface Opened<T> {
 
 const MAIN = asId<"head">("main");
 
-const TAIL = 200;
-
 const NONE: Shared<never> = { subscribe: () => () => undefined, snapshot: () => undefined };
+
+interface WarmHandle {
+  readonly stop: () => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+const warmChats = new WeakMap<HostClient, Map<string, WarmHandle>>();
 
 const links = new WeakMap<
   HostClient,
@@ -110,43 +115,101 @@ export function chatFor(client: HostClient, session: SessionId, head: HeadName):
   const known = byKey.get(key);
 
   if (known !== undefined) return known;
-  const chat = client.chat(session, { head, tail: TAIL });
+  const chat = client.chat(session, { head, tail: 30 });
   byKey.set(key, chat);
 
   return chat;
 }
 
+/**
+ * Starts (or refreshes) a warm subscription for a chat head so tapping it renders immediately from
+ * memory with zero skeleton and only incremental delta packets on reconnect.
+ */
+export function warmChat(client: HostClient, session: SessionId, head: HeadName = MAIN): void {
+  const key = JSON.stringify([session, head]);
+  const pool = warmChats.get(client) ?? new Map<string, WarmHandle>();
+  warmChats.set(client, pool);
+
+  const existing = pool.get(key);
+
+  if (existing !== undefined) {
+    clearTimeout(existing.timer);
+    pool.delete(key);
+    existing.timer = setTimeout(() => releaseWarm(pool, key), 120_000);
+    pool.set(key, existing);
+
+    return;
+  }
+
+  while (pool.size >= 12) {
+    const oldest = pool.keys().next().value;
+
+    if (oldest === undefined) break;
+    releaseWarm(pool, oldest);
+  }
+
+  const store = sharedChat(client, session, head);
+  const stop = store.subscribe(() => undefined);
+  const timer = setTimeout(() => releaseWarm(pool, key), 120_000);
+  pool.set(key, { stop, timer });
+}
+
+let evictingWarm = false;
+
+function releaseWarm(pool: Map<string, WarmHandle>, key: string): void {
+  const handle = pool.get(key);
+
+  if (handle === undefined) return;
+  clearTimeout(handle.timer);
+  pool.delete(key);
+  evictingWarm = true;
+
+  try {
+    handle.stop();
+  } finally {
+    evictingWarm = false;
+  }
+}
+
 function sharedChat(client: HostClient, session: SessionId, name: HeadName): Shared<ChatRead> {
-  return sharedStore(chats, client, JSON.stringify([session, name]), (changed) => {
-    const chat = chatFor(client, session, name);
+  return sharedStore(
+    chats,
+    client,
+    JSON.stringify([session, name]),
+    (changed) => {
+      const chat = chatFor(client, session, name);
 
-    return {
-      read(previous) {
-        const snapshot = chat.snapshot();
-        const view = snapshot.view;
-        const freshness = snapshot.freshness;
-        const stopping = snapshot.stopping;
+      return {
+        read(previous) {
+          const snapshot = chat.snapshot();
+          const view = snapshot.view;
+          const freshness = snapshot.freshness;
+          const stopping = snapshot.stopping;
 
-        if (view !== null) {
-          return previous !== undefined &&
-            "view" in previous &&
-            previous.view === view &&
-            previous.freshness === freshness &&
-            previous.stopping === stopping
+          if (view !== null) {
+            return previous !== undefined &&
+              "view" in previous &&
+              previous.view === view &&
+              previous.freshness === freshness &&
+              previous.stopping === stopping
+              ? previous
+              : { view, freshness, stopping };
+          }
+          const error = freshness.kind === "stale" ? freshness.error : null;
+
+          if (error === null) return undefined;
+
+          return previous !== undefined && "error" in previous && previous.error === error
             ? previous
-            : { view, freshness, stopping };
-        }
-        const error = freshness.kind === "stale" ? freshness.error : null;
-
-        if (error === null) return undefined;
-
-        return previous !== undefined && "error" in previous && previous.error === error
-          ? previous
-          : { error };
-      },
-      close: chat.subscribe(changed),
-    };
-  });
+            : { error };
+        },
+        close: chat.subscribe(changed),
+      };
+    },
+    () => {
+      if (!evictingWarm) warmChat(client, session, name);
+    },
+  );
 }
 
 export function useSessions(client: HostClient, window: SessionsWindow): ListSnapshot | undefined {
@@ -251,6 +314,7 @@ function sharedStore<T>(
   client: HostClient,
   key: string,
   open: (changed: () => void) => Opened<T>,
+  onActive?: () => void,
 ): Shared<T> {
   const byKey = stores.get(client) ?? new Map<string, Shared<T>>();
   stores.set(client, byKey);
@@ -281,6 +345,12 @@ function sharedStore<T>(
 
       return () => {
         if (!listeners.delete(listener) || listeners.size > 0) return;
+
+        if (onActive !== undefined) {
+          onActive();
+
+          if (listeners.size > 0) return;
+        }
         opened?.close();
         opened = null;
         value = undefined;

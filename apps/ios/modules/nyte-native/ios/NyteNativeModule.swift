@@ -21,6 +21,8 @@ private let keyCommands = [
 
 public final class NyteNativeModule: Module {
   private var observer: NSObjectProtocol?
+  private var windowObserver: NSObjectProtocol?
+  private var desiredEvents: [String] = []
   private var installed: [UIKeyCommand] = []
   private weak var owner: UIViewController?
 
@@ -33,19 +35,36 @@ public final class NyteNativeModule: Module {
       self.observer = NotificationCenter.default.addObserver(
         forName: keyCommandPressed, object: nil, queue: .main
       ) { [weak self] notification in
-        guard let input = notification.object as? String,
-          let command = keyCommands.first(where: { $0.input == input })
+        guard let sent = notification.object as? UIKeyCommand,
+          let input = sent.input,
+          let command = keyCommands.first(where: { $0.input == input && $0.modifiers == sent.modifierFlags })
         else { return }
         self?.sendEvent("onKeyCommand", ["command": command.event])
+      }
+      self.windowObserver = NotificationCenter.default.addObserver(
+        forName: UIWindow.didBecomeKeyNotification, object: nil, queue: .main
+      ) { [weak self] _ in
+        guard let self, self.owner == nil, !self.desiredEvents.isEmpty else { return }
+        self.install(self.desiredEvents)
       }
     }
 
     OnDestroy {
-      if let observer = self.observer {
+      let observer = self.observer
+      let windowObserver = self.windowObserver
+      self.observer = nil
+      self.windowObserver = nil
+      if let observer {
         NotificationCenter.default.removeObserver(observer)
       }
-      DispatchQueue.main.async { [installed = self.installed, owner = self.owner] in
-        installed.forEach { owner?.removeKeyCommand($0) }
+      if let windowObserver {
+        NotificationCenter.default.removeObserver(windowObserver)
+      }
+      DispatchQueue.main.async { [weak self] in
+        guard let self else { return }
+        self.installed.forEach { self.owner?.removeKeyCommand($0) }
+        self.installed.removeAll()
+        self.owner = nil
       }
     }
 
@@ -87,10 +106,15 @@ public final class NyteNativeModule: Module {
   }
 
   private func install(_ events: [String]) {
+    desiredEvents = events
     installed.forEach { owner?.removeKeyCommand($0) }
     owner = UIApplication.shared.connectedScenes
       .compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }
       .first
+    guard let owner else {
+      installed.removeAll()
+      return
+    }
     installed = keyCommands.filter { events.contains($0.event) }.map { command in
       let keyCommand = UIKeyCommand(
         title: command.title,
@@ -102,26 +126,36 @@ public final class NyteNativeModule: Module {
       keyCommand.wantsPriorityOverSystemBehavior = true
       return keyCommand
     }
-    installed.forEach { owner?.addKeyCommand($0) }
+    installed.forEach { owner.addKeyCommand($0) }
   }
 }
 
+@MainActor
+private enum Haptics {
+  static let light = UIImpactFeedbackGenerator(style: .light)
+  static let medium = UIImpactFeedbackGenerator(style: .medium)
+  static let rigid = UIImpactFeedbackGenerator(style: .rigid)
+  static let selection = UISelectionFeedbackGenerator()
+  static let notification = UINotificationFeedbackGenerator()
+}
+
+@MainActor
 private func playHaptic(_ kind: String) {
   switch kind {
   case "light":
-    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    Haptics.light.impactOccurred()
   case "medium":
-    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    Haptics.medium.impactOccurred()
   case "rigid":
-    UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+    Haptics.rigid.impactOccurred()
   case "selection":
-    UISelectionFeedbackGenerator().selectionChanged()
+    Haptics.selection.selectionChanged()
   case "success":
-    UINotificationFeedbackGenerator().notificationOccurred(.success)
+    Haptics.notification.notificationOccurred(.success)
   case "warning":
-    UINotificationFeedbackGenerator().notificationOccurred(.warning)
+    Haptics.notification.notificationOccurred(.warning)
   case "error":
-    UINotificationFeedbackGenerator().notificationOccurred(.error)
+    Haptics.notification.notificationOccurred(.error)
   default:
     return
   }
@@ -129,6 +163,6 @@ private func playHaptic(_ kind: String) {
 
 extension UIViewController {
   @objc func nytePerformKeyCommand(_ sender: UIKeyCommand) {
-    NotificationCenter.default.post(name: keyCommandPressed, object: sender.input)
+    NotificationCenter.default.post(name: keyCommandPressed, object: sender)
   }
 }

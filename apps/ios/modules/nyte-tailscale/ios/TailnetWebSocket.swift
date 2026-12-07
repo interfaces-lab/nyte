@@ -5,8 +5,8 @@ import Foundation
 /// It opens as soon as it is made. Everything it learns arrives through `handler`, in order, on
 /// the socket's own queue, and the last event is always `closed`. TLS, certificate checks and
 /// framing are URLSession's, end to end with the host: the proxy only carries the bytes.
-final class TailnetWebSocket: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
-  enum Event {
+final class TailnetWebSocket: @unchecked Sendable {
+  enum Event: Sendable {
     case opened
     case text(String)
     case bytes(Data)
@@ -25,7 +25,6 @@ final class TailnetWebSocket: NSObject, URLSessionWebSocketDelegate, @unchecked 
   private let handler: @Sendable (Event) -> Void
 
   // Touched only on `queue`.
-  private var session: URLSession?
   private var task: URLSessionWebSocketTask?
   private var closing: (code: Int, reason: String)?
   private var ended = false
@@ -33,15 +32,23 @@ final class TailnetWebSocket: NSObject, URLSessionWebSocketDelegate, @unchecked 
   init(url: URL, subprotocol: String?, handler: @escaping @Sendable (Event) -> Void) {
     self.queue = DispatchQueue(label: "dev.nyte.tailscale.socket")
     self.handler = handler
-    super.init()
 
     queue.async { self.open(url, subprotocol) }
   }
 
   func send(_ message: URLSessionWebSocketTask.Message) {
     queue.async {
-      // A send that fails is a socket that is closing, which `closed` reports.
-      self.task?.send(message) { _ in }
+      guard !self.ended, let task = self.task else {
+        return
+      }
+      task.send(message) { [weak self] error in
+        guard let self, error != nil else {
+          return
+        }
+        self.queue.async {
+          self.end(code: self.closing?.code ?? Self.abnormalClosure, reason: self.closing?.reason ?? "")
+        }
+      }
     }
   }
 
@@ -70,14 +77,14 @@ final class TailnetWebSocket: NSObject, URLSessionWebSocketDelegate, @unchecked 
       end(code: Self.abnormalClosure, reason: "")
       return
     }
-    let callbacks = OperationQueue()
-    callbacks.underlyingQueue = queue
-    callbacks.maxConcurrentOperationCount = 1
 
-    let session = URLSession(configuration: .tailnet(endpoint), delegate: self, delegateQueue: callbacks)
-    let task = session.webSocketTask(with: url, protocols: subprotocol.map { [$0] } ?? [])
+    let task = TailnetSessionPool.shared.makeTask(
+      endpoint: endpoint,
+      url: url,
+      subprotocol: subprotocol,
+      owner: self
+    )
     task.maximumMessageSize = Self.largestMessage
-    self.session = session
     self.task = task
     task.resume()
     receive(from: task)
@@ -85,58 +92,63 @@ final class TailnetWebSocket: NSObject, URLSessionWebSocketDelegate, @unchecked 
 
   private func receive(from task: URLSessionWebSocketTask) {
     task.receive { [weak self] result in
-      // A failed receive is a socket that ended, which the delegate reports with its close code.
-      guard let self, !self.ended, case .success(let message) = result else {
+      guard let self else {
         return
       }
-
-      switch message {
-      case .string(let text):
-        self.handler(.text(text))
-      case .data(let bytes):
-        self.handler(.bytes(bytes))
-      @unknown default:
-        break
+      self.queue.async {
+        guard !self.ended else {
+          return
+        }
+        switch result {
+        case .success(let message):
+          switch message {
+          case .string(let text):
+            self.handler(.text(text))
+          case .data(let bytes):
+            self.handler(.bytes(bytes))
+          @unknown default:
+            break
+          }
+          self.receive(from: task)
+        case .failure:
+          self.end(code: self.closing?.code ?? Self.abnormalClosure, reason: self.closing?.reason ?? "")
+        }
       }
-      self.receive(from: task)
     }
   }
 
-  /// Reports the end once, and lets the session go. Runs on `queue`.
+  /// Reports the end once, and releases the task registration. Runs on `queue`.
   private func end(code: Int, reason: String) {
     guard !ended else {
       return
     }
     ended = true
-    session?.invalidateAndCancel()
-    session = nil
+    if let task {
+      TailnetSessionPool.shared.unregister(task)
+      task.cancel()
+    }
     task = nil
     handler(.closed(code: code, reason: reason))
   }
 
-  // MARK: - URLSessionWebSocketDelegate, on `queue`
-
-  func urlSession(
-    _ session: URLSession,
-    webSocketTask: URLSessionWebSocketTask,
-    didOpenWithProtocol protocol: String?
-  ) {
-    guard !ended else {
-      return
+  func handleOpen() {
+    queue.async {
+      guard !self.ended else {
+        return
+      }
+      self.handler(.opened)
     }
-    handler(.opened)
   }
 
-  func urlSession(
-    _ session: URLSession,
-    webSocketTask: URLSessionWebSocketTask,
-    didCloseWith closeCode: URLSessionWebSocketTask.CloseCode,
-    reason: Data?
-  ) {
-    end(code: closeCode.rawValue, reason: reason.flatMap { String(data: $0, encoding: .utf8) } ?? "")
+  func handleClose(code: Int, reason: String) {
+    queue.async {
+      self.end(code: code, reason: reason)
+    }
   }
 
-  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-    end(code: closing?.code ?? Self.abnormalClosure, reason: closing?.reason ?? "")
+  func handleComplete() {
+    queue.async {
+      self.end(code: self.closing?.code ?? Self.abnormalClosure, reason: self.closing?.reason ?? "")
+    }
   }
 }

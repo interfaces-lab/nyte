@@ -3,33 +3,41 @@ import { PlatformColor, useColorScheme } from "react-native";
 import { css } from "react-strict-dom";
 
 const light = {
-  paper: "#FCFCFC",
-  groupedSheet: "#F2F2F7",
+  paper: "#FAFAFA",
+  groupedSheet: "#F4F4F5",
   groupedCard: "#FFFFFF",
   elevated: "#FFFFFF",
-  opaqueCard: "#F2F2F2",
-  translucentCard: "#1010000B",
-  label: "#000000",
-  secondaryLabel: "#6B6B70",
-  tertiaryLabel: "#3C3C434D",
+  opaqueCard: "#F3F3F5",
+  translucentCard: "#09090B0D",
+  label: "#111113",
+  secondaryLabel: "#63636B",
+  tertiaryLabel: "#6E6E77",
   inkOnSolid: "#FFFFFF",
-  link: "#0C64C1",
+  link: "#0A66D6",
   errorInk: "#CE2C31",
-  successInk: "#007041",
-  warningInk: "#9A5B00",
-  needsYou: "#C4410B",
-  divider: "#14141414",
-  humanBubble: "#0B0B0B",
-  strongAction: "#0B0B0B",
+  successInk: "#0A7B4B",
+  warningInk: "#9E5B00",
+  needsYou: "#BE450B",
+  divider: "#09090B14",
+  quietRule: "#E2E2E6",
+  humanBubble: "#09090B",
+  strongAction: "#09090B",
   inkOnStrong: "#FFFFFF",
-  selectedAccent: "#006CEB",
-  mergeAction: "#AF52DE",
-  buttonFill: "#F2F2F2",
+  selectedAccent: "#0A66D6",
+  needsYouRow: "#BE450B09",
+  mergeAction: "#8E3CD1",
+  buttonFill: "#F3F3F5",
+  chipOnFill: "#FFFFFF",
+  trackMark: "#9A9AA2",
+  trackMarkOnFill: "#FFFFFF6B",
   mediaControl: "#3A3A3C",
   addedLine: "#0070411A",
   removedLine: "#CE2C311A",
   hunkHeader: "#0C64C114",
   elevatedShadow: "0 0 0 0.5px #14141414, 0 8px 28px #0000001F",
+  cardShadow: "0 0 0 0.5px #09090B0F, 0 2px 10px -2px #09090B0A",
+  grabber: "#D4D4D8",
+  focusShadow: "inset 0 0 0 1px #0A66D657, 0 0 0 3px #0A66D614",
 };
 
 /** The palette's roles. Each names one colour per appearance; no two roles share both. */
@@ -52,17 +60,25 @@ const dark: Theme = {
   warningInk: "#F2A93B",
   needsYou: "#FF8A4C",
   divider: "#FCFCFC14",
+  quietRule: "#3A3A3C",
   humanBubble: "#242424",
   strongAction: "#FFFFFF",
   inkOnStrong: "#0B0B0B",
   selectedAccent: "#006CEB",
+  needsYouRow: "#FF8A4C0F",
   mergeAction: "#BF5AF2",
   buttonFill: "#2C2C2E",
+  chipOnFill: "#3A3A3C",
+  trackMark: "#636366",
+  trackMarkOnFill: "#0B0B0B6B",
   mediaControl: "#5A5A5E",
   addedLine: "#58B97B26",
   removedLine: "#FF959226",
   hunkHeader: "#459FFE1F",
   elevatedShadow: "0 0 0 0.5px #FCFCFC14, 0 8px 28px #00000066",
+  cardShadow: "0 0 0 0.5px #FCFCFC14",
+  grabber: "#5A5A5E",
+  focusShadow: "inset 0 0 0 1px #459FFE66, 0 0 0 3px #459FFE24",
 };
 
 export type ColorScheme = "light" | "dark";
@@ -108,17 +124,25 @@ export const tokens = css.defineVars({
   warningInk: adaptive("warningInk"),
   needsYou: adaptive("needsYou"),
   divider: adaptive("divider"),
+  quietRule: adaptive("quietRule"),
   humanBubble: adaptive("humanBubble"),
   strongAction: adaptive("strongAction"),
   inkOnStrong: adaptive("inkOnStrong"),
   selectedAccent: adaptive("selectedAccent"),
+  needsYouRow: adaptive("needsYouRow"),
   mergeAction: adaptive("mergeAction"),
   buttonFill: adaptive("buttonFill"),
+  chipOnFill: adaptive("chipOnFill"),
+  trackMark: adaptive("trackMark"),
+  trackMarkOnFill: adaptive("trackMarkOnFill"),
   mediaControl: adaptive("mediaControl"),
   addedLine: adaptive("addedLine"),
   removedLine: adaptive("removedLine"),
   hunkHeader: adaptive("hunkHeader"),
   elevatedShadow: adaptive("elevatedShadow"),
+  cardShadow: adaptive("cardShadow"),
+  grabber: adaptive("grabber"),
+  focusShadow: adaptive("focusShadow"),
 });
 
 const VARIABLE_NAME = /^var\(--(.+)\)$/u;
@@ -166,6 +190,12 @@ export const sizes = {
   projectChipMaxWidth: 128,
   /** The least width of a one-line form field's label, so the fields line up. */
   formLabel: 96,
+  /** A row of the model sheet's list. */
+  wheelRow: 46,
+  /** The model sheet's chosen row, tall enough for the effort chip inside it. */
+  wheelChoice: 54,
+  /** The effort chip inside the chosen model's row. */
+  effortChip: 36,
   /** The widest a stack of full-width buttons runs, so it doesn't stretch across an iPad. */
   actionColumn: 400,
 } as const;
@@ -178,6 +208,9 @@ export const iconSizes = {
   row: 20,
   button: 20,
   chevron: 12,
+  /** The folder before a workspace's name over its card of chats. */
+  section: 13,
+  sidebarSection: 18,
 } as const;
 
 export type IconSize = keyof typeof iconSizes;
@@ -186,7 +219,48 @@ export type IconSize = keyof typeof iconSizes;
  * The icon tile that leads a top-level Settings row, sized like the ones iOS Settings draws. Each
  * symbol fits a `glyph` square, so a wide folder and a narrow sparkle sit with the same margin.
  */
-export const settingsTile = { size: 29, radius: 7, glyph: 18 } as const;
+export const settingsTile = { size: 29, radius: 8, glyph: 19 } as const;
+
+/**
+ * A lit tile, the way Icon Composer renders one: a fill that is lighter at the top and deeper at the
+ * bottom, a bright rim along the top edge fading to a darker one along the bottom, a soft drop under
+ * the tile and a softer one under its glyph. Each tint is its fill's top, middle and bottom.
+ */
+export const litTints = {
+  blue: ["#5AAEFF", "#1677EA", "#0A58C2"],
+  purple: ["#C38CF5", "#9B4BDD", "#7A2DBE"],
+  teal: ["#3FD0C4", "#0FA89A", "#0A867B"],
+  indigo: ["#8C8CF5", "#5856D6", "#4644B8"],
+  orange: ["#F7A46F", "#E46A24", "#C24A0E"],
+  gray: ["#B4B4BC", "#7C7C86", "#5E5E67"],
+  green: ["#4FCB8C", "#12A262", "#0A7E4D"],
+  black: ["#55555C", "#232326", "#0B0B0C"],
+  claude: ["#EBA083", "#D97757", "#C25E3D"],
+  openai: ["#4A4A50", "#1C1C1F", "#0A0A0B"],
+  gemini: ["#6FA8FF", "#4B7BF5", "#7B5CE6"],
+  nyte: ["#3B4266", "#232A44", "#0C1020"],
+} as const satisfies Record<string, readonly [string, string, string]>;
+
+export type LitTint = keyof typeof litTints;
+
+/** A lit tile's geometry and light: its size, corner, rim and the two drops. */
+export const litTile = {
+  size: 28,
+  radius: 8,
+  glyph: 16,
+  rimLight: "#FFFFFF",
+  rimShade: "#000000",
+  rimLightOpacity: 0.45,
+  rimShadeOpacity: 0.16,
+  drop: "#09090B",
+  dropOpacity: 0.18,
+  glyphDrop: "#000000",
+  glyphDropOpacity: 0.28,
+  ink: "#FFFFFF",
+} as const;
+
+/** The dot on a chat's tile that says it wants something: its size, ring and how far it overhangs. */
+export const statusDot = { size: 11, ring: 2, overhang: 3 } as const;
 
 /** System colours, so a tile adapts to dark mode and Increase Contrast the way iOS Settings' tiles do. */
 export const tileTints = {
@@ -196,6 +270,9 @@ export const tileTints = {
   indigo: PlatformColor("systemIndigo"),
   orange: PlatformColor("systemOrange"),
   gray: PlatformColor("systemGray"),
+  green: PlatformColor("systemGreen"),
+  /** Black in both appearances, as iOS Settings' black tiles stay. */
+  black: PlatformColor("darkText"),
 };
 
 export type TileTint = keyof typeof tileTints;
@@ -217,8 +294,9 @@ export const markupInks = {
 
 export type MarkupInk = keyof typeof markupInks;
 
-/** Corner radii: code blocks and tiles, cards, bubbles, grouped sections, capsules. */
+/** Corner radii: status tiles, code blocks and tiles, cards, bubbles, grouped sections, capsules. */
 export const radii = {
+  tile: 9,
   code: 12,
   card: 20,
   bubble: 22,
@@ -233,6 +311,40 @@ export const cards = {
   insetBlock: 10,
   optionInline: 14,
   headerGap: 2,
+  /** The padding of a question card around its heading, options and actions. */
+  questionInset: 10,
+} as const;
+
+/**
+ * Geometry of the command panel that drops from the top: its corners, the inset its search row and
+ * rows keep from its edge and between a row's parts, a row's rounded highlight and glyph slot, and
+ * its grabber.
+ */
+export const commandPanel = {
+  radius: 28,
+  inset: 10,
+  rowRadius: 14,
+  slot: 28,
+  grabberWidth: 36,
+  grabberHeight: 4,
+} as const;
+
+/** Home sidebar geometry, measured within the shared screen inset. */
+export const sidebarMetrics = {
+  toolsTop: 2,
+  toolsBelow: space.slot,
+  sectionGap: space.slot,
+  header: sizes.target,
+  pinnedHeader: 36,
+  headerStart: space.glyphLabel,
+  sectionGlyph: iconSizes.sidebarSection,
+  row: 48,
+  activityRow: 60,
+  rowStart: 30,
+  rowEnd: space.glyphLabel,
+  detailGap: 2,
+  timestampWidth: 32,
+  activityStampTop: 3,
 } as const;
 
 /** How much a control fades while it can't be used, or while a finger is on it. */
@@ -261,7 +373,17 @@ export const MONOSPACE_FONT = "Menlo";
 /** Paper's type roles as numbers, for native props such as `TextInput` and Markdown styles. */
 export const typeScale = {
   sheetTitle: { fontSize: 22, lineHeight: 28, fontWeight: 600, letterSpacing: -0.22 },
+  /** Home's greeting. */
+  greeting: { fontSize: 34, lineHeight: 40, fontWeight: 600, letterSpacing: -1 },
+  /** The live counts under Home's greeting. */
+  greetingDetail: { fontSize: 15, lineHeight: 20, fontWeight: 500 },
+  /** The effort a model thinks at, over its track. */
+  effortValue: { fontSize: 28, lineHeight: 34, fontWeight: 500, letterSpacing: -0.7 },
+  /** A short word in a small chip, such as the effort beside the chosen model. */
+  chipLabel: { fontSize: 14, lineHeight: 18, fontWeight: 500 },
   title: { fontSize: 17, lineHeight: 22, fontWeight: 600 },
+  /** The host's name in the header's host pill. */
+  hostName: { fontSize: 16, lineHeight: 20, fontWeight: 600 },
   body: { fontSize: 17, lineHeight: 23, fontWeight: 400 },
   /** Body type with the open leading long transcript paragraphs need. */
   reading: { fontSize: 17, lineHeight: 26, fontWeight: 400 },
@@ -272,6 +394,24 @@ export const typeScale = {
   cardButton: { fontSize: 15, lineHeight: 20, fontWeight: 500 },
   cardButtonStrong: { fontSize: 15, lineHeight: 20, fontWeight: 600 },
   meta: { fontSize: 13, lineHeight: 18, fontWeight: 400 },
+  /** A chat's title in a card of chats. */
+  listTitle: { fontSize: 15, lineHeight: 20, fontWeight: 500 },
+  /** A chat's status line under its title. */
+  listDetail: { fontSize: 13, lineHeight: 17, fontWeight: 400 },
+  /** A section's name over a card, and a short count. */
+  sectionLabel: { fontSize: 13, lineHeight: 16, fontWeight: 500 },
+  /** A time at a row's end. */
+  stamp: { fontSize: 12, lineHeight: 16, fontWeight: 400 },
+  /** A run state's word at the end of a command panel row. */
+  stateWord: { fontSize: 12, lineHeight: 16, fontWeight: 500 },
+  /** A section's name in Home's sidebar, such as a workspace. */
+  sidebarSection: { fontSize: 14, lineHeight: 20, fontWeight: 500, letterSpacing: -0.14 },
+  /** A chat's title in Home's sidebar. */
+  sidebarRow: { fontSize: 16, lineHeight: 22, fontWeight: 400, letterSpacing: -0.32 },
+  sidebarStatus: { fontSize: 13, lineHeight: 18, fontWeight: 500 },
+  sidebarStamp: { fontSize: 12, lineHeight: 18, fontWeight: 400 },
+  /** "Show N more" under a section of Home's sidebar. */
+  sidebarMore: { fontSize: 14, lineHeight: 20, fontWeight: 500 },
   mono: { fontSize: 15, lineHeight: 21, fontWeight: 400, fontFamily: MONOSPACE_FONT },
   code: { fontSize: 13, lineHeight: 18, fontWeight: 400, fontFamily: MONOSPACE_FONT },
 } as const;
@@ -279,7 +419,17 @@ export const typeScale = {
 /** Paper's type roles for React Strict DOM text, each in its default colour. */
 export const textStyles = css.create({
   sheetTitle: { ...typeScale.sheetTitle, lineHeight: "28px", color: tokens.label },
+  greeting: { ...typeScale.greeting, lineHeight: "40px", color: tokens.label },
+  greetingDetail: {
+    ...typeScale.greetingDetail,
+    lineHeight: "20px",
+    color: tokens.secondaryLabel,
+    fontVariant: "tabular-nums",
+  },
+  effortValue: { ...typeScale.effortValue, lineHeight: "34px", color: tokens.label },
+  chipLabel: { ...typeScale.chipLabel, lineHeight: "18px", color: tokens.secondaryLabel },
   title: { ...typeScale.title, lineHeight: "22px", color: tokens.label },
+  hostName: { ...typeScale.hostName, lineHeight: "20px", color: tokens.label },
   body: { ...typeScale.body, lineHeight: "23px", color: tokens.label },
   rowTitle: { ...typeScale.rowTitle, lineHeight: "22px", color: tokens.label },
   rowLabel: { ...typeScale.rowLabel, lineHeight: "22px", color: tokens.label },
@@ -293,6 +443,31 @@ export const textStyles = css.create({
     color: tokens.secondaryLabel,
     fontVariant: "tabular-nums",
   },
+  listTitle: { ...typeScale.listTitle, lineHeight: "20px", color: tokens.label },
+  listDetail: { ...typeScale.listDetail, lineHeight: "17px", color: tokens.tertiaryLabel },
+  sectionLabel: {
+    ...typeScale.sectionLabel,
+    lineHeight: "16px",
+    color: tokens.secondaryLabel,
+    fontVariant: "tabular-nums",
+  },
+  stamp: {
+    ...typeScale.stamp,
+    lineHeight: "16px",
+    color: tokens.tertiaryLabel,
+    fontVariant: "tabular-nums",
+  },
+  stateWord: { ...typeScale.stateWord, lineHeight: "16px", color: tokens.secondaryLabel },
+  sidebarSection: { ...typeScale.sidebarSection, lineHeight: "20px", color: tokens.secondaryLabel },
+  sidebarRow: { ...typeScale.sidebarRow, lineHeight: "22px", color: tokens.label },
+  sidebarStatus: { ...typeScale.sidebarStatus, lineHeight: "18px", color: tokens.secondaryLabel },
+  sidebarStamp: {
+    ...typeScale.sidebarStamp,
+    lineHeight: "18px",
+    color: tokens.tertiaryLabel,
+    fontVariant: "tabular-nums",
+  },
+  sidebarMore: { ...typeScale.sidebarMore, lineHeight: "20px", color: tokens.secondaryLabel },
   mono: { ...typeScale.mono, lineHeight: "21px", color: tokens.label },
   code: { ...typeScale.code, lineHeight: "18px", color: tokens.label },
 });

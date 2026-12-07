@@ -1,6 +1,6 @@
 import type { MarkdownStyle } from "react-native-enriched-markdown";
 import { platformScopes } from "@nyte-ai/ui/platform-colors";
-import { space, radii, MONOSPACE_FONT, typeScale } from "../ui/theme.ts";
+import { space, radii, sizes, MONOSPACE_FONT, typeScale } from "../ui/theme.ts";
 import type { ColorScheme, Theme } from "../ui/theme.ts";
 import { FILE_LINK, busyFileLink } from "./link-targets.ts";
 
@@ -100,8 +100,9 @@ export function markdownStyle(
       ...typeScale.code,
       fontWeight: String(typeScale.code.fontWeight),
       color: theme.label,
-      backgroundColor: theme.opaqueCard,
-      borderWidth: 0,
+      backgroundColor: theme.buttonFill,
+      borderWidth: sizes.hairline,
+      borderColor: theme.divider,
       borderRadius: radii.code,
       padding: space.slot,
       ...block,

@@ -15,7 +15,6 @@ import {
   transcriptKey,
   unsentMessage,
 } from "../store/transcripts.ts";
-import { useMountEffect } from "../ui/use-mount-effect.ts";
 
 export const MAIN_HEAD = asId<"head">("main");
 
@@ -52,24 +51,31 @@ export function useChatView(
   const live = read !== undefined && "view" in read ? read : undefined;
   const text = useMMKVString(transcriptKey(session, name), store.data)[0];
   const saved = live === undefined ? decodeTranscript(text) : undefined;
-  const lastSaved = useRef<HeadView>(undefined);
+  const lastSaved = useRef<{ readonly key: string; readonly view: HeadView }>(undefined);
+  const currentKey = transcriptKey(session, name);
 
   const save = () => {
-    if (live === undefined || live.view === lastSaved.current) return;
-    lastSaved.current = live.view;
+    if (live === undefined) return;
+    if (lastSaved.current?.key === currentKey && lastSaved.current.view === live.view) return;
+    lastSaved.current = { key: currentKey, view: live.view };
     saveTranscript(store.records, session, name, { savedAt: currentAt(live), value: live.view });
   };
 
   const saveLatest = useEffectEvent(save);
   const settled = live?.freshness.kind === "fresh" && live.view.execution.kind === "idle";
+  const hasLive = live !== undefined;
 
-  useMountEffect(() => touchTranscript(store.records, session, name, Date.now()));
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- marks the opened chat as most recent across iPad session switches
+  useEffect(() => {
+    touchTranscript(store.records, session, name, Date.now());
+  }, [store.records, session, name]);
+
   useSaveWhenQuiet(save);
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- saves the chat when its run ends
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- saves on first live load and whenever a run settles so revisits never need a skeleton
   useEffect(() => {
-    if (settled) saveLatest();
-  }, [settled]);
+    if (settled || hasLive) saveLatest();
+  }, [settled, hasLive, currentKey]);
 
   return {
     view: live?.view ?? saved?.value,

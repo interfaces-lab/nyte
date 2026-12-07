@@ -18,8 +18,11 @@ enum ItemIntake {
 
     for (index, candidate) in taken.enumerated() {
       group.enter()
+      var finished = false
       keep(candidate.provider, as: candidate.type) { file in
         queue.async {
+          guard !finished else { return }
+          finished = true
           kept[index] = file
           group.leave()
         }

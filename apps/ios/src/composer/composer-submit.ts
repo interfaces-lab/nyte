@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { CommandInfo, Delivery, SessionId } from "@nyte-ai/sdk";
 import { clearedDraft, returnedDraft } from "../answers/send-answer.ts";
@@ -61,8 +61,16 @@ export function useSubmit({
 }): () => void {
   const { client, store, newerHost } = useHost();
   const inFlight = useRef(false);
+  const activeKey = target.kind === "session" ? `session:${target.sessionId}` : "new";
+  const currentKey = useRef(activeKey);
 
-  const clear = (submitted: Submitted) => {
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- tracks the active chat target across async send settlements
+  useEffect(() => {
+    currentKey.current = activeKey;
+  }, [activeKey]);
+
+  const clear = (submitted: Submitted, submittedKey: string) => {
+    if (currentKey.current !== submittedKey) return;
     setDraft((current) => clearedDraft(current, submitted.text));
     const sent = new Set(submitted.photos.map((photo) => photo.id));
     updatePhotos((current) => current.filter((photo) => !sent.has(photo.id)));
@@ -74,11 +82,13 @@ export function useSubmit({
     for (const file of submitted.files) discardAttachment(file.uri);
   };
 
-  const giveBack = (submitted: Submitted) => {
+  const giveBack = (submitted: Submitted, submittedKey: string) => {
     haptic("error");
+
+    if (currentKey.current !== submittedKey) return;
     setDraft((current) => returnedDraft(current, submitted.text));
-    updatePhotos((current) => [...submitted.photos, ...current].slice(0, MAX_ATTACHMENTS));
-    updateFiles((current) => [...submitted.files, ...current].slice(0, MAX_ATTACHMENTS));
+    updatePhotos((current) => [...current, ...submitted.photos].slice(0, MAX_ATTACHMENTS));
+    updateFiles((current) => [...current, ...submitted.files].slice(0, MAX_ATTACHMENTS));
   };
 
   const runCommand = async (session: SessionId, line: CommandLine) => {
@@ -112,38 +122,40 @@ export function useSubmit({
     }
   };
 
-  const sendInChat = async (session: SessionTarget, submitted: Submitted) => {
+  const sendInChat = async (session: SessionTarget, submitted: Submitted, submittedKey: string) => {
     const attached = submitted.photos.length + submitted.files.length;
-    const line = attached === 0 ? parseCommandLine(draft, commands) : undefined;
+    const line = attached === 0 ? parseCommandLine(submitted.text, commands) : undefined;
     const ran = line === undefined ? "unknown" : await runCommand(session.sessionId, line);
 
     if (ran === "failed") return;
 
     if (ran === "ran") {
-      clear(submitted);
+      clear(submitted, submittedKey);
 
       return;
     }
 
     const outcome = await session.onSend(submitted.content, session.running ? delivery : undefined);
 
-    dispatch({ kind: "settle" });
+    if (currentKey.current === submittedKey) dispatch({ kind: "settle" });
 
     if (outcome.kind === "failed") haptic("error");
 
     if (outcome.kind !== "taken") return;
-    clear(submitted);
+    clear(submitted, submittedKey);
     void outcome.answer.then((answer) => {
-      if (answer.kind === "refused") giveBack(submitted);
+      if (answer.kind === "refused") giveBack(submitted, submittedKey);
       else discard(submitted);
     });
   };
 
-  const startChat = async (start: NewTarget, submitted: Submitted) => {
+  const startChat = async (start: NewTarget, submitted: Submitted, submittedKey: string) => {
     const project = start.projects.kind === "ready" ? start.projects.chosen : undefined;
 
     if (project === undefined) {
-      dispatch({ kind: "fail", text: "Choose a project first." });
+      if (currentKey.current === submittedKey) {
+        dispatch({ kind: "fail", text: "Choose a project first." });
+      }
 
       return;
     }
@@ -155,8 +167,8 @@ export function useSubmit({
       thinking: start.thinking,
     });
 
-    dispatch({ kind: "settle" });
-    clear(submitted);
+    if (currentKey.current === submittedKey) dispatch({ kind: "settle" });
+    clear(submitted, submittedKey);
     openStartingChat(queued.session, start.opens);
     void queued.ended.then((outcome) => {
       if (outcome.kind !== "refused") {
@@ -165,15 +177,18 @@ export function useSubmit({
         return;
       }
 
-      giveBack(submitted);
+      giveBack(submitted, submittedKey);
       toast.error("Couldn't start the agent", outcome.message);
     });
   };
 
   return () => {
     if (inFlight.current) return;
-    inFlight.current = true;
     const text = draft.trim();
+
+    if (text === "" && photos.length === 0 && files.length === 0) return;
+    inFlight.current = true;
+    const submittedKey = activeKey;
 
     const submitted: Submitted = {
       text: draft,
@@ -191,12 +206,17 @@ export function useSubmit({
     haptic(target.kind === "session" && target.running ? "medium" : "light");
 
     const sent =
-      target.kind === "session" ? sendInChat(target, submitted) : startChat(target, submitted);
+      target.kind === "session"
+        ? sendInChat(target, submitted, submittedKey)
+        : startChat(target, submitted, submittedKey);
 
     void sent
       .catch((cause: unknown) => {
         haptic("error");
-        dispatch({ kind: "fail", text: describeHostError(cause, newerHost) });
+
+        if (currentKey.current === submittedKey) {
+          dispatch({ kind: "fail", text: describeHostError(cause, newerHost) });
+        }
       })
       .finally(() => {
         inFlight.current = false;

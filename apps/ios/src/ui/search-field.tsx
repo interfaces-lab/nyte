@@ -7,7 +7,7 @@ const SEARCH_GLYPH = 17;
 
 const PLACEHOLDER = "Search chats and commands";
 
-/** A search field in content: the command palette's, and the model sheet's. List search elsewhere is the native search bar. */
+/** A search field in content: the command palette's, the model sheet's, and the Search tab's in the dock. */
 export function SearchField({
   value,
   onChangeText,

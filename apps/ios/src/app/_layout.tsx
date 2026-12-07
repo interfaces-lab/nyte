@@ -128,6 +128,7 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
             name="model"
             options={{
               ...formSheet(theme, [0.5, 1]),
+              headerShown: true,
               contentStyle: { backgroundColor: theme.elevated },
             }}
           />
@@ -138,26 +139,6 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
           <Stack.Protected guard={false} redirectTo="/">
             <Stack.Screen name="welcome" />
           </Stack.Protected>
-          <Stack.Screen
-            name="chat/[id]"
-            options={({ route }) => ({
-              headerBackVisible: true,
-              animation:
-                route.params !== undefined && "from" in route.params && route.params.from === "new"
-                  ? "none"
-                  : "default",
-            })}
-          />
-          <Stack.Screen
-            name="chat/[id]/run"
-            options={{
-              presentation: "formSheet",
-              sheetAllowedDetents: [0.5, 1],
-              sheetGrabberVisible: true,
-              headerShown: true,
-              contentStyle: { backgroundColor: theme.elevated },
-            }}
-          />
           <Stack.Screen name="canvas/[id]" options={{ presentation: "fullScreenModal" }} />
           <Stack.Screen name="changes/[id]" options={{ title: "Changed Files" }} />
           <Stack.Screen
@@ -193,8 +174,6 @@ function PairingStack() {
         <Stack.Screen name="model" />
         <Stack.Screen name="connection" />
         <Stack.Screen name="hosts/[id]" />
-        <Stack.Screen name="chat/[id]" />
-        <Stack.Screen name="chat/[id]/run" />
         <Stack.Screen name="canvas/[id]" />
         <Stack.Screen name="changes/[id]" />
         <Stack.Screen name="annotate" />

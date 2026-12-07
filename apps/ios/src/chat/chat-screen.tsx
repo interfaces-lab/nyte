@@ -1,14 +1,14 @@
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
-import { useHeaderHeight } from "expo-router/react-navigation";
 import { css, html } from "react-strict-dom";
 import type { SessionId } from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
 import { dismissRefusedStart } from "../composer/start-journal.ts";
 import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
+import { EMPTY_TRANSCRIPT } from "../store/transcripts.ts";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { ReadingColumn } from "../ui/layout.tsx";
-import { space, tokens } from "../ui/theme.ts";
+import { tokens } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { useIsDetailRoot } from "../workspace/pane.ts";
 import { ChatProvider, useActiveChat } from "./active-chat.tsx";
@@ -17,7 +17,6 @@ import { ChatDock } from "./chat-dock.tsx";
 import { ChatHeader } from "./chat-header.tsx";
 import { MessageScrollerContext, useMessageScroller } from "./message-scroller.tsx";
 import { Transcript } from "./transcript-list.tsx";
-import { TranscriptSkeleton } from "./transcript-skeleton.tsx";
 import { DEVICE } from "../ui/device.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 
@@ -49,14 +48,12 @@ function useArrivedInPlace() {
 type ChatBodyState =
   | { kind: "content"; view: HeadView }
   | { kind: "refused"; message: string }
-  | { kind: "loading" }
   | { kind: "unsaved"; reason: string }
   | { kind: "failed"; message: string };
 
 function ChatBody() {
   const active = useActiveChat();
   const { newerHost, store } = useHost();
-  const headerHeight = useHeaderHeight();
   const body = chatBodyState(active, newerHost);
 
   switch (body.kind) {
@@ -80,14 +77,6 @@ function ChatBody() {
               },
             ]}
           />
-        </html.div>
-      );
-    case "loading":
-      return (
-        <html.div style={[styles.screen, styles.below(headerHeight)]}>
-          <ReadingColumn>
-            <TranscriptSkeleton />
-          </ReadingColumn>
         </html.div>
       );
     case "unsaved":
@@ -131,7 +120,7 @@ function chatBodyState(active: ActiveChat, newerHost: boolean): ChatBodyState {
     return { kind: "failed", message: describeHostError(chat.loadError, newerHost) };
   }
 
-  return { kind: "loading" };
+  return { kind: "content", view: EMPTY_TRANSCRIPT };
 }
 
 function ChatContent({ view }: { view: HeadView }) {
@@ -158,5 +147,4 @@ const styles = css.create({
     backgroundColor: tokens.paper,
   },
   centered: { justifyContent: "center" },
-  below: (top: number) => ({ paddingTop: top + space.slot }),
 });

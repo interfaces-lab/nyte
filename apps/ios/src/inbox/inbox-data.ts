@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { AppState } from "react-native";
 import type { SessionInfo, WorkspaceInfo } from "@nyte-ai/sdk";
 import { INBOX_WINDOW } from "../activity/attention.ts";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
-import { useSessions } from "../computers/live.ts";
+import { useSessions, warmChat } from "../computers/live.ts";
 import type { ListSnapshot } from "../computers/live.ts";
 import { projectName, useProjects } from "../composer/projects.ts";
 import type { Projects } from "../composer/projects.ts";
@@ -12,14 +12,15 @@ import { useSaveWhenQuiet } from "../store/quiet.ts";
 import { INBOX_ROWS, inboxRecord } from "../store/records.ts";
 import { useShown } from "../workspace/pane.ts";
 import { tickWhileForeground } from "./inbox-clock.ts";
+import { daySectionTitles, groupByDay } from "./inbox-sections.ts";
 import type { InboxShow } from "./inbox-show.ts";
-import { unsettled, updatedLabel } from "./sessions.ts";
+import { sessionState, unsettled, updatedLabel } from "./sessions.ts";
 
 const PAGE_SIZE = INBOX_WINDOW.limit;
 
 const ROOTS = INBOX_WINDOW.parents;
 
-const OTHER_PROJECT = "Other";
+const OTHER_PROJECT = "No project";
 
 export type WorkspaceId = SessionInfo["workspace"];
 
@@ -34,18 +35,19 @@ export interface Project {
   readonly name: string;
 }
 
-/** One line of the Inbox list: a project's header, or one of its chats. */
+/** One line of the Inbox list: a section's header, or one of its chats. */
 export type InboxItem =
   | {
-      readonly kind: "project";
+      readonly kind: "section";
       readonly key: string;
-      readonly name: string;
-      readonly count: number;
+      readonly title: string;
     }
   | {
       readonly kind: "session";
       readonly key: string;
       readonly session: SessionInfo;
+      /** The chat's project, while the list shows more than one. */
+      readonly project: string | undefined;
       readonly last: boolean;
     };
 
@@ -122,6 +124,7 @@ export function useInbox(filter: InboxFilter): Inbox {
       filter,
       unreachable,
       paging: list.paging,
+      now,
       nameProject,
     }),
     projects: groupByProject(all).map((group) => ({
@@ -177,6 +180,24 @@ function useSessionList(
   const shown = requestedRows === undefined ? smallerPage : requested;
   const hostRows = requestedRows ?? withName(smallerPage?.sessions, needle);
   const rows = hostRows ?? withName(saved?.value.sessions, needle);
+  const topIds =
+    needle === "" && requestedRows !== undefined
+      ? requestedRows
+          .filter((session) => !session.archived)
+          .slice(0, 3)
+          .map((session) => session.id)
+      : [];
+  const topKey = topIds.join(",");
+
+  const warmTop = useEffectEvent(() => {
+    for (const id of topIds) warmChat(client, id);
+  });
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- warms the top recent chats over the live socket so opening them renders immediately
+  useEffect(() => {
+    if (topKey === "") return;
+    warmTop();
+  }, [client, topKey]);
 
   useSaveWhenQuiet(() => {
     if (needle !== "" || requested === undefined || requestedRows === undefined) return;
@@ -227,6 +248,7 @@ function inboxContent({
   filter,
   unreachable,
   paging,
+  now,
   nameProject,
 }: {
   rows: readonly SessionInfo[] | undefined;
@@ -234,12 +256,17 @@ function inboxContent({
   filter: InboxFilter;
   unreachable: boolean;
   paging: Paging;
+  now: number;
   nameProject: (workspace: WorkspaceId) => string;
 }): InboxContent {
   if (rows === undefined) return unreachable ? { kind: "unreachable" } : { kind: "loading" };
 
   if (visible.length > 0) {
-    return { kind: "rows", items: inboxItems(visible, nameProject), paging };
+    return {
+      kind: "rows",
+      items: inboxItems({ sessions: visible, filter, now, nameProject }),
+      paging,
+    };
   }
 
   if (filter.search.trim() !== "") return { kind: "noMatches" };
@@ -255,24 +282,61 @@ function inboxContent({
   return { kind: "empty" };
 }
 
-function inboxItems(
-  sessions: readonly SessionInfo[],
-  nameProject: (workspace: WorkspaceId) => string,
-): readonly InboxItem[] {
-  return groupByProject(sessions).flatMap((group): InboxItem[] => [
-    {
-      kind: "project",
-      key: `project/${group.workspace}`,
-      name: nameProject(group.workspace),
-      count: group.sessions.length,
-    },
+function inboxItems({
+  sessions,
+  filter,
+  now,
+  nameProject,
+}: {
+  sessions: readonly SessionInfo[];
+  filter: InboxFilter;
+  now: number;
+  nameProject: (workspace: WorkspaceId) => string;
+}): readonly InboxItem[] {
+  const groups = filter.show === "active" ? byAttention(sessions) : byDay(sessions, now);
+  const oneProject = filter.project !== undefined;
+
+  return groups.flatMap((group): InboxItem[] => [
+    { kind: "section", key: `section/${group.key}`, title: group.title },
     ...group.sessions.map((session, index): InboxItem => ({
       kind: "session",
       key: session.id,
       session,
+      project: oneProject ? undefined : nameProject(session.workspace),
       last: index === group.sessions.length - 1,
     })),
   ]);
+}
+
+interface SessionGroup {
+  readonly key: string;
+  readonly title: string;
+  readonly sessions: readonly SessionInfo[];
+}
+
+function byDay(sessions: readonly SessionInfo[], now: number): readonly SessionGroup[] {
+  return groupByDay(sessions, now).map((group) => ({
+    key: group.section,
+    title: daySectionTitles[group.section],
+    sessions: group.items,
+  }));
+}
+
+function byAttention(sessions: readonly SessionInfo[]): readonly SessionGroup[] {
+  const newest = [...sessions].sort((left, right) => right.lastActivityAt - left.lastActivityAt);
+  const waiting = newest.filter(wantsPerson);
+  const running = newest.filter((session) => !wantsPerson(session));
+
+  return [
+    { key: "needsYou", title: "Needs you", sessions: waiting },
+    { key: "running", title: "Running", sessions: running },
+  ].filter((group) => group.sessions.length > 0);
+}
+
+function wantsPerson(session: SessionInfo): boolean {
+  const state = sessionState(session);
+
+  return state === "needsYou" || state === "failed";
 }
 
 function groupByProject(sessions: readonly SessionInfo[]) {

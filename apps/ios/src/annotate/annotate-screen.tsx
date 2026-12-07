@@ -178,7 +178,7 @@ function MarkupEditor({
           />
         )}
       </View>
-      <KeyboardStickyView>
+      <KeyboardStickyView offset={{ opened: insets.bottom }}>
         <View style={[frame.controls, { paddingBottom: insets.bottom + space.gutter }]}>
           <InkSwatches ink={ink} disabled={saving} onChoose={setInk} />
           <PointChips

@@ -25,7 +25,11 @@ export function SummaryLine({ text }: { text: string }) {
             <html.span style={[textStyles.content, textTones.secondaryLabel]}>
               Conversation summary
             </html.span>
-            <Glyph name={expanded ? "chevron.up" : "chevron.down"} size="chevron" />
+            <Glyph
+              name={expanded ? "chevron.up" : "chevron.down"}
+              size="chevron"
+              tone="tertiaryLabel"
+            />
           </html.div>
         )}
       </Pressable>

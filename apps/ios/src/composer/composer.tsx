@@ -15,24 +15,27 @@ import { SuggestionMenu } from "./suggestion-menu.tsx";
  * across the screen's gutters, whose + opens the attachment surface. `options` sit on the capsule's
  * controls line beside the +, such as the project, model and thinking a chat runs with. The suggestions float over
  * the transcript, outside the composer's measured height, so opening them never moves it, and
- * step aside while the attachment surface is open.
+ * step aside while the attachment surface is open. The space it keeps clear at the bottom lets
+ * touches through, to the tab row the Home dock draws there.
  */
 export function Composer({
   target,
   placeholder,
   options,
+  shortcutsEnabled = true,
 }: {
   target: ComposerTarget;
   placeholder: string;
   options?: ReactNode;
+  shortcutsEnabled?: boolean;
 }) {
   const geometry = useCapsuleGeometry();
-  const composer = useComposer(target, geometry.card);
+  const composer = useComposer(target, geometry.card, shortcutsEnabled);
   const completion = composer.attachments.surface.shown ? undefined : composer.completion;
 
   return (
     <ComposerContext value={composer}>
-      <View style={geometry.homeIndicatorPadding}>
+      <View pointerEvents="box-none" style={geometry.homeIndicatorPadding}>
         {completion === undefined ? null : (
           <View style={frame.anchor}>
             <View style={frame.above}>

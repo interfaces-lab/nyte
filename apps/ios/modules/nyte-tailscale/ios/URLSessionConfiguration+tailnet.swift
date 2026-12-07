@@ -16,6 +16,8 @@ extension URLSessionConfiguration {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.proxyConfigurations = [proxy]
     configuration.waitsForConnectivity = false
+    configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+    configuration.timeoutIntervalForRequest = 30
 
     return configuration
   }

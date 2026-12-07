@@ -58,14 +58,14 @@ export function HostMenu({
   return (
     <html.div style={styles.chip}>
       <html.div style={styles.glyph} aria-hidden>
-        <Glyph name={machine} size="chip" tone={badgeOnGlyph ? "tertiaryLabel" : "label"} />
+        <Glyph name={machine} size="status" tone={badgeOnGlyph ? "tertiaryLabel" : "label"} />
         {badgeOnGlyph ? (
           <html.div style={styles.corner}>
             <HostStatusBadge copy={copy} />
           </html.div>
         ) : null}
       </html.div>
-      <html.span aria-hidden style={[textStyles.title, styles.name]}>
+      <html.span aria-hidden style={[textStyles.hostName, styles.name]}>
         {host.name}
       </html.span>
       {badgeAfterName ? (
@@ -179,7 +179,8 @@ const styles = css.create({
     gap: space.control,
     height: sizes.target,
     maxWidth: sizes.chipMaxWidth,
-    paddingInline: sizes.chipPadding,
+    paddingInlineStart: sizes.chipPadding,
+    paddingInlineEnd: space.slot,
   },
   glyph: { position: "relative", flexShrink: 0 },
   corner: { position: "absolute", top: BADGE_CORNER, right: BADGE_CORNER },

@@ -11,9 +11,12 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { haptic } from "../ui/haptics.ts";
-import { radii, sizes, space, useTheme } from "../ui/theme.ts";
+import { radii, space, useTheme } from "../ui/theme.ts";
+import type { Theme } from "../ui/theme.ts";
 
-const TRACK = { height: 48, dot: 4, thumb: { width: 3, height: 20, inset: 14 } } as const;
+const TRACK = { height: 56, dot: 4, thumb: { width: 3, height: 22, inset: 14 } } as const;
+
+const CHIP = { dot: 3, bar: { width: 2.5, height: 13 } } as const;
 
 const SETTLE = { duration: 220, easing: Easing.out(Easing.cubic) } as const;
 
@@ -21,7 +24,7 @@ const NOT_DRAGGING = -1;
 
 /**
  * A capsule track cut into one segment per level, filled up to the chosen one, with a thumb at the
- * fill's end. A finger drags the fill, which snaps to the segment it ends in on release; a tap picks
+ * fill's end and a dot on every other level. A finger drags the fill, which snaps to the segment it ends in on release; a tap picks
  * the segment under it. `onPreview` names the level under the finger as it moves; `onChange` runs
  * once, on release. VoiceOver adjusts it a level at a time.
  */
@@ -120,12 +123,14 @@ export function EffortSlider({
         <View style={track.dots} pointerEvents="none">
           {Array.from({ length: count }, (_, stop) => (
             <View key={stop} style={track.slot}>
-              <View
-                style={[
-                  track.dot,
-                  { backgroundColor: stop <= index ? theme.inkOnStrong : theme.secondaryLabel },
-                ]}
-              />
+              {stop === index ? null : (
+                <View
+                  style={[
+                    track.dot,
+                    { backgroundColor: stop < index ? theme.trackMarkOnFill : theme.trackMark },
+                  ]}
+                />
+              )}
             </View>
           ))}
         </View>
@@ -134,7 +139,7 @@ export function EffortSlider({
   );
 }
 
-/** The level a row shows beside its model: a dot per level, a bar at the chosen one. */
+/** The level the chosen model's chip shows: a dot per level, a bar at the chosen one. */
 export function EffortDots({ count, index }: { count: number; index: number }) {
   const theme = useTheme();
 
@@ -145,12 +150,18 @@ export function EffortDots({ count, index }: { count: number; index: number }) {
           key={stop}
           style={[
             stop === index ? dots.bar : dots.dot,
-            { backgroundColor: stop === index ? theme.label : theme.secondaryLabel },
+            { backgroundColor: chipMark(theme, stop, index) },
           ]}
         />
       ))}
     </View>
   );
+}
+
+function chipMark(theme: Theme, stop: number, index: number): string {
+  if (stop === index) return theme.label;
+
+  return stop < index ? theme.secondaryLabel : theme.trackMark;
 }
 
 const track = StyleSheet.create({
@@ -183,7 +194,7 @@ const track = StyleSheet.create({
 });
 
 const dots = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: space.tight, minHeight: sizes.target },
-  dot: { width: 3, height: 3, borderRadius: 1.5 },
-  bar: { width: 2, height: 12, borderRadius: 1 },
+  row: { flexDirection: "row", alignItems: "center", gap: space.tight },
+  dot: { width: CHIP.dot, height: CHIP.dot, borderRadius: CHIP.dot / 2 },
+  bar: { width: CHIP.bar.width, height: CHIP.bar.height, borderRadius: CHIP.bar.width / 2 },
 });

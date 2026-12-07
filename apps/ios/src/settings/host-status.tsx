@@ -4,18 +4,23 @@ import { useHostStatus } from "../computers/host-context.tsx";
 import { space, useTheme } from "../ui/theme.ts";
 
 /**
- * The active host's status as a row's short label: green while connected, red with a warning glyph
- * when it needs you, secondary otherwise. As a subtitle it takes the smaller footnote style.
+ * The active host's status as a row's short label: medium green while connected, red with a
+ * warning glyph when it needs you, secondary otherwise. As a subtitle it takes the footnote style.
  */
 export function ActiveHostStatus({ subtitle = false }: { subtitle?: boolean }) {
   const theme = useTheme();
   const { status, copy } = useHostStatus();
   const connected = status.kind === "live" || status.kind === "syncing";
   const warns = copy.glyph === "warning" || status.kind === "blocked";
-  const style = subtitle ? [font({ textStyle: "footnote" })] : [];
+  const textStyle = subtitle ? "footnote" : "body";
+  const style = subtitle ? [font({ textStyle })] : [];
 
   if (connected) {
-    return <Text modifiers={[...style, foregroundStyle(theme.successInk)]}>{copy.label}</Text>;
+    return (
+      <Text modifiers={[font({ textStyle, weight: "medium" }), foregroundStyle(theme.successInk)]}>
+        {copy.label}
+      </Text>
+    );
   }
 
   if (!warns) {

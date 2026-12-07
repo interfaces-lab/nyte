@@ -1,7 +1,7 @@
-import { createContext, use, useState } from "react";
+import { createContext, use, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { AppState } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useIsFocused } from "expo-router";
 import { sessionTitle } from "@nyte-ai/plugin/client/presentation";
 import type { CommitId, HeadName, SessionId, SessionInfo } from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
@@ -63,7 +63,13 @@ export function useActiveChat(): ActiveChat {
 /** Opens a chat for the screen under it: its view, row, subagents, question and actions. */
 export function ChatProvider({ session, children }: { session: SessionId; children: ReactNode }) {
   const host = useHost();
-  const [head, setHead] = useState<HeadName>();
+  const focused = useIsFocused();
+  const [selectedHead, setSelectedHead] = useState<{
+    readonly session: SessionId;
+    readonly head: HeadName;
+  }>();
+  const head =
+    selectedHead !== undefined && selectedHead.session === session ? selectedHead.head : undefined;
   const waiting = useWaitingStart(session);
   const chat = useChatView(session, head, waiting === undefined);
   const view = chat.view;
@@ -79,7 +85,6 @@ export function ChatProvider({ session, children }: { session: SessionId; childr
   const status = useHostStatus(chat.fresh);
   const away = hostUnavailableReason(status.status, host.host.name);
   const tip = view === undefined ? undefined : tipCommit(view);
-  const headHandle = host.client.session(session).head(head ?? MAIN_HEAD);
 
   const subagents =
     useSessions(host.client, { parents: { kind: "children", session } })?.sessions ?? [];
@@ -95,14 +100,22 @@ export function ChatProvider({ session, children }: { session: SessionId; childr
     reloadRow: chatRow.reload,
   });
 
-  useFocusEffect(() =>
-    seeWhileForeground({ appState: AppState, tip, see: (commit) => headHandle.see(commit) }),
-  );
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- marks the current tip commit seen only on focus or tip changes, never per token
+  useEffect(() => {
+    if (!focused || tip === undefined) return;
+    const targetHead = head ?? MAIN_HEAD;
+
+    return seeWhileForeground({
+      appState: AppState,
+      tip,
+      see: (commit) => host.client.session(session).head(targetHead).see(commit),
+    });
+  }, [focused, host.client, session, head, tip]);
 
   const value: ActiveChat = {
     session,
     head,
-    chooseHead: setHead,
+    chooseHead: (nextHead) => setSelectedHead({ session, head: nextHead }),
     row,
     title: row === undefined ? (waiting?.preview ?? "") : sessionTitle(row),
     parent:
@@ -130,8 +143,10 @@ export function ChatProvider({ session, children }: { session: SessionId; childr
 }
 
 function tipCommit(view: HeadView): CommitId | undefined {
-  for (const message of view.messages.toReversed()) {
-    if (message.status.kind === "landed" || message.status.kind === "settled") {
+  for (let i = view.messages.length - 1; i >= 0; i -= 1) {
+    const message = view.messages[i];
+
+    if (message?.status.kind === "landed" || message?.status.kind === "settled") {
       return message.status.commit;
     }
   }

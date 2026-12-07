@@ -39,12 +39,15 @@ Connect a host from the welcome screen. For a connected iPhone, see
 
 - The app saves several hosts and talks to one at a time. The host switcher at the
   top left changes it. Everything else targets the active host.
-- The app opens on a native, icons-only tab bar: Home, Agents, Active (badged with how
-  many wait on you), Archived, and the system Search tab. Home is New Agent: a greeting
-  over the composer, which sits just above the tab bar. Each list tab groups its chats
-  by project. Its bar holds the host switcher, whose menu also opens Settings, a project
-  filter, and New Agent. Swipe a chat right to pin it and left to archive it, or to bring an archived
-  one back; a long swipe acts on release. Long-press a chat for the same and Rename.
+- The app opens on Home. The tray along the bottom, Home, Chats and Search, stays under
+  every screen, chats included; a glass lens marks the chosen icon. Home and Chats dock
+  New Agent's composer above it. Home shows a greeting and the chats that need you
+  first. Chats lists Pinned first, then one section per project in recency order.
+  Swiping in from the left edge on Home opens the sidebar: search, Settings, Pinned and
+  the project folders. Finished chats stay grey, so colour marks only what wants
+  attention. Swipe a chat right to pin it and left to archive it, or to bring an
+  archived one back; a long swipe acts on release. Long-press a chat for the same and
+  Rename.
 - In a conversation, replies stream in order. Tool and reasoning activity sits in
   compact rows that open native detail sheets. Stop has its own control and never
   replaces Send or the microphone.

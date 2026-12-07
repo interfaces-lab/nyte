@@ -1,3 +1,4 @@
+import { use } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
@@ -13,7 +14,7 @@ import { updatedLabel } from "../inbox/sessions.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { Bar, DockColumn } from "../ui/layout.tsx";
 import { StatusLine } from "../ui/status-line.tsx";
-import { useTheme } from "../ui/theme.ts";
+import { sizes, useTheme } from "../ui/theme.ts";
 import { useActiveChat } from "./active-chat.tsx";
 import { AgentsPill } from "./agents-pill.tsx";
 import { ChatModelChip } from "./chat-model-chip.tsx";
@@ -29,9 +30,12 @@ const DOCK = { position: "absolute", width: "100%", bottom: 0, zIndex: 1 } as co
  * jump to latest, the host's status while it isn't live, and the composer, or a subagent's bar. The
  * measured part is the transcript's bottom inset. The pills' row counts while it shows; jump to
  * latest alone floats over the transcript, so it never moves the end.
+ *
+ * The chat sits inside a section, so its safe area already ends above the tray, and the dock rides
+ * the keyboard from there.
  */
 export function ChatDock({ view }: { view: HeadView }) {
-  const homeIndicator = useSafeAreaInsets().bottom;
+  const bottomInset = useSafeAreaInsets().bottom;
   const { dockRef, onDockLayout, away } = useScrollerContext();
   const active = useActiveChat();
   const parent = active.parent;
@@ -51,7 +55,7 @@ export function ChatDock({ view }: { view: HeadView }) {
     ) : null;
 
   return (
-    <KeyboardStickyView style={DOCK} offset={{ opened: homeIndicator }}>
+    <KeyboardStickyView style={DOCK} offset={{ opened: bottomInset }}>
       <DockColumn>
         {pills ? null : controls}
         <View ref={dockRef} onLayout={onDockLayout}>
@@ -151,9 +155,9 @@ function ChatComposer({ view }: { view: HeadView }) {
 }
 
 function composerPlaceholder({ asking, failed }: { asking: boolean; failed: boolean }): string {
-  if (asking) return "Reply instead";
+  if (failed && !asking) return "Reply to retry";
 
-  return failed ? "Reply to retry" : "Follow up…";
+  return "Reply to agent…";
 }
 
 const styles = css.create({

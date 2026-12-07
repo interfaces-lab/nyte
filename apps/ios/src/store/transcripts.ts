@@ -29,6 +29,8 @@ interface ChatEntry {
 
 const UNRESUMED_SEQ = 0;
 
+const decodedCache = new Map<string, Saved<HeadView> | undefined>();
+
 const encoder = new TextEncoder();
 
 const chatIndex = savedRecord<readonly ChatEntry[]>("chats", (value) =>
@@ -40,9 +42,21 @@ export function transcriptKey(session: SessionId, head: HeadName): string {
   return JSON.stringify(["chat", session, head]);
 }
 
-/** A saved chat as `text` holds it, or undefined when it doesn't read as one. */
+/** A saved chat as `text` holds it, or undefined when it doesn't read as one. Memoized by raw text. */
 export function decodeTranscript(text: string | undefined): Saved<HeadView> | undefined {
-  return decodeSaved(text, (value) => parsed(SessionViewSchema, value));
+  if (text === undefined) return undefined;
+
+  if (decodedCache.has(text)) return decodedCache.get(text);
+  const decoded = decodeSaved(text, (value) => parsed(SessionViewSchema, value));
+
+  if (decodedCache.size >= 32) {
+    const oldest = decodedCache.keys().next().value;
+
+    if (oldest !== undefined) decodedCache.delete(oldest);
+  }
+  decodedCache.set(text, decoded);
+
+  return decoded;
 }
 
 /** The chat as this iPhone last saved it, or undefined when it holds none that still reads. */
@@ -163,40 +177,44 @@ export function unsentMessage({
 }
 
 /**
+ * Empty shell view for a chat that has neither a live snapshot nor a cached transcript yet, so the
+ * chat screen mounts its real transcript and composer immediately with zero skeleton buffer.
+ */
+export const EMPTY_TRANSCRIPT: HeadView = {
+  revision: null,
+  activation: { kind: "active" },
+  messages: [],
+  queue: [],
+  leadingPrompt: null,
+  parts: [],
+  turns: [],
+  usage: {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    reasoning: null,
+    total: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  },
+  execution: { kind: "idle", lastRun: null },
+  reportsHeld: false,
+  background: [],
+  configuration: { selected: null, effective: null },
+  context: { tokens: 0, window: 0, lastRequest: null },
+  changes: [],
+  catalog: { commands: [], settings: [], skills: [], agents: [], tools: [] },
+  seenThrough: null,
+};
+
+/**
  * The saved copy of a chat the host hasn't started yet: no history, idle, and its first message
  * unsent. The chat screen draws it at once, the way it draws any saved chat, until the host's own
  * view replaces it.
  */
 export function startingTranscript(first: QueuedMessage): HeadView {
-  return {
-    revision: null,
-    activation: { kind: "active" },
-    messages: [],
-    queue: [first],
-    leadingPrompt: null,
-    parts: [],
-    turns: [],
-    usage: NO_USAGE,
-    execution: { kind: "idle", lastRun: null },
-    reportsHeld: false,
-    background: [],
-    configuration: { selected: null, effective: null },
-    context: { tokens: 0, window: 0, lastRequest: null },
-    changes: [],
-    catalog: { commands: [], settings: [], skills: [], agents: [], tools: [] },
-    seenThrough: null,
-  };
+  return { ...EMPTY_TRANSCRIPT, queue: [first] };
 }
-
-const NO_USAGE: HeadView["usage"] = {
-  input: 0,
-  output: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-  reasoning: null,
-  total: 0,
-  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-};
 
 /** Drops every saved head of a chat the host deleted. */
 export function dropTranscripts(storage: KeyValue, session: SessionId): void {

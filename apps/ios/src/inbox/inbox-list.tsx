@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable } from "react-native";
 import type { NativeScrollEvent } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { useHeaderHeight } from "expo-router/react-navigation";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
   Extrapolation,
   interpolate,
@@ -12,17 +13,23 @@ import Animated, {
 } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { SymbolView } from "expo-symbols";
+import type { SFSymbol } from "expo-symbols";
 import { css, html } from "react-strict-dom";
+import type { SessionInfo } from "@nyte-ai/sdk";
 import { useHost } from "../computers/host-context.tsx";
 import type { StatusCopy } from "../computers/host-status.ts";
+import { Card } from "../ui/card.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
-import { Inset } from "../ui/layout.tsx";
+import { DockHeight, Inset } from "../ui/layout.tsx";
+import { LitTile } from "../ui/lit-tile.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { rowHeights } from "../ui/row.tsx";
+import { Disclosure, Row, rowHeights } from "../ui/row.tsx";
 import { StatusLine } from "../ui/status-line.tsx";
 import {
   iconSizes,
+  litTile,
   opacities,
   sizes,
   space,
@@ -31,19 +38,34 @@ import {
   useTheme,
 } from "../ui/theme.ts";
 import type { InboxActions } from "./inbox-actions.ts";
-import type { Inbox, InboxFilter, InboxItem } from "./inbox-data.ts";
+import type { Inbox, InboxFilter, InboxItem, Project } from "./inbox-data.ts";
 import { InboxEmpty } from "./inbox-empty.tsx";
+import { TRAY_HEIGHT } from "./home-tray.tsx";
+import { groupWithPinned } from "./inbox-sections.ts";
 import { SessionRow } from "./session-row.tsx";
 
 const PALETTE_PULL = 80;
 
 const HINT_FADE_FROM = PALETTE_PULL / 4;
 
-const HEADER_TOP = 14;
+const FOLDER_GAP = 5;
+
+const NO_PROJECT = "No project";
+
+const PINNED = "Pinned";
+
+interface ChatSection {
+  readonly key: string;
+  readonly name: string;
+  readonly symbol: SFSymbol;
+  readonly sessions: readonly SessionInfo[];
+  readonly rowWorkspaceNames: ReadonlyMap<string, string> | undefined;
+}
 
 /**
- * The Inbox's chats by project, virtualised, under the host's status line and, while one project
- * is chosen, a line that names it. Pulling past the top and letting go opens the command palette.
+ * The Inbox's chats: the pinned ones first, then a card per workspace, virtualised by section under
+ * the host's status line. The archived chats are a row at the end. Pulling past the top and letting go opens the command
+ * palette.
  */
 export function InboxList({
   inbox,
@@ -55,28 +77,26 @@ export function InboxList({
   actions: InboxActions;
 }) {
   const restingInset = useHeaderHeight();
+  const bottom = useSafeAreaInsets().bottom;
+  const dock = use(DockHeight);
+  const underTray = dock > 0 ? dock - bottom + TRAY_HEIGHT : TRAY_HEIGHT;
   const pull = useSharedValue(0);
   const content = inbox.content;
-  const items = content.kind === "rows" ? content.items : [];
+  const sections = content.kind === "rows" ? chatSections(content.items, inbox.projects) : [];
+  const archivedLink = content.kind === "rows" && filter.show === "all";
 
   useStatusAnnouncement(inbox.copy);
 
   return (
     <LegendList
-      data={items}
-      keyExtractor={(item) => item.key}
-      getItemType={(item) => item.kind}
-      estimatedItemSize={rowHeights.tall}
-      renderItem={({ item }) => <InboxLine item={item} />}
+      data={sections}
+      keyExtractor={(section) => section.key}
+      estimatedItemSize={rowHeights.chat * 2}
+      renderItem={({ item, index }) => <WorkspaceSection section={item} first={index === 0} />}
       ListHeaderComponent={
         <>
           <PaletteHint pull={pull} />
           <StatusLine copy={inbox.copy} updated={inbox.updated} onPress={actions.openConnection} />
-          <FilterLine
-            inbox={inbox}
-            filter={filter}
-            onClear={() => actions.chooseProject(undefined)}
-          />
         </>
       }
       ListEmptyComponent={
@@ -85,12 +105,20 @@ export function InboxList({
         )
       }
       ListFooterComponent={
-        content.kind === "rows" && content.paging !== "complete" ? (
-          <ShowMore loading={content.paging === "loading"} onPress={inbox.showMore} />
+        content.kind === "rows" ? (
+          <>
+            {content.paging === "complete" ? null : (
+              <ShowMore loading={content.paging === "loading"} onPress={inbox.showMore} />
+            )}
+            {archivedLink ? <ArchivedLink onPress={() => actions.show("archived")} /> : null}
+          </>
         ) : undefined
       }
       style={layout.fill}
-      contentContainerStyle={items.length === 0 ? layout.grow : layout.content}
+      contentContainerStyle={[
+        sections.length === 0 ? layout.grow : layout.content,
+        { paddingBottom: space.turn + underTray },
+      ]}
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
@@ -103,64 +131,88 @@ export function InboxList({
   );
 }
 
-function InboxLine({ item }: { item: InboxItem }) {
-  switch (item.kind) {
-    case "project":
-      return <ProjectHeader name={item.name} count={item.count} />;
-    case "session":
-      return <SessionRow session={item.session} last={item.last} />;
-    default: {
-      const exhaustive: never = item;
+function chatSections(
+  items: readonly InboxItem[],
+  projects: readonly Project[],
+): readonly ChatSection[] {
+  const sessions = items.flatMap((item) => (item.kind === "session" ? [item.session] : []));
+  const names = new Map(projects.map((project) => [project.workspace, project.name]));
+  const { pinned, workspaces } = groupWithPinned(sessions);
 
-      return exhaustive;
-    }
-  }
+  const pinnedSection: ChatSection = {
+    key: "pinned",
+    name: PINNED,
+    symbol: "pin.fill",
+    sessions: pinned,
+    rowWorkspaceNames: names,
+  };
+
+  return [
+    ...(pinned.length === 0 ? [] : [pinnedSection]),
+    ...workspaces.map((group): ChatSection => ({
+      key: group.workspace,
+      name: names.get(group.workspace) ?? NO_PROJECT,
+      symbol: "folder",
+      sessions: group.items,
+      rowWorkspaceNames: undefined,
+    })),
+  ];
 }
 
-function ProjectHeader({ name, count }: { name: string; count: number }) {
+function WorkspaceSection({ section, first }: { section: ChatSection; first: boolean }) {
   return (
-    <Inset start="sheet" end="sheet">
-      <html.div style={styles.header}>
-        <html.h2 style={[textStyles.meta, styles.headerName]}>{name}</html.h2>
-        <html.span style={textStyles.meta}>{String(count)}</html.span>
-      </html.div>
-    </Inset>
+    <html.section style={[styles.section, first && styles.firstSection]}>
+      <Inset>
+        <html.div style={styles.sectionBody}>
+          <html.div style={styles.header}>
+            <Glyph name={section.symbol} size="section" />
+            <html.h2 style={[textStyles.sectionLabel, styles.headerName]}>{section.name}</html.h2>
+          </html.div>
+          <Card>
+            {section.sessions.map((session, index) => (
+              <SessionRow
+                key={session.id}
+                session={session}
+                project={
+                  section.rowWorkspaceNames === undefined
+                    ? undefined
+                    : (section.rowWorkspaceNames.get(session.workspace) ?? NO_PROJECT)
+                }
+                last={index === section.sessions.length - 1}
+              />
+            ))}
+          </Card>
+        </html.div>
+      </Inset>
+    </html.section>
   );
 }
 
-function FilterLine({
-  inbox,
-  filter,
-  onClear,
-}: {
-  inbox: Inbox;
-  filter: InboxFilter;
-  onClear: () => void;
-}) {
-  if (filter.project === undefined) return null;
-  const project = inbox.projects.find((candidate) => candidate.workspace === filter.project)?.name;
-
+function ArchivedLink({ onPress }: { onPress: () => void }) {
   return (
-    <Inset start="sheet" end="sheet">
-      <html.div style={styles.filter}>
-        <Glyph name="folder" size="chip" tone="secondaryLabel" />
-        <html.span style={[textStyles.meta, styles.filterText]}>
-          {project ?? "One project"}
-        </html.span>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Show all projects"
-          hitSlop={space.control}
-          onPress={onClear}
-        >
-          {({ pressed }) => (
-            <html.span style={[textStyles.meta, textTones.link, pressed && styles.pressed]}>
-              All Projects
-            </html.span>
-          )}
-        </Pressable>
-      </html.div>
-    </Inset>
+    <html.div style={styles.section}>
+      <Inset>
+        <Card>
+          <Row
+            onPress={onPress}
+            accessibilityLabel="Archived"
+            leading={
+              <LitTile tint="gray">
+                <SymbolView
+                  name="archivebox.fill"
+                  size={litTile.glyph}
+                  tintColor={litTile.ink}
+                  weight="semibold"
+                />
+              </LitTile>
+            }
+            title={<html.span style={textStyles.listTitle}>Archived</html.span>}
+            trailing={<Disclosure />}
+            separator={false}
+          />
+        </Card>
+      </Inset>
+    </html.div>
   );
 }
 
@@ -176,7 +228,7 @@ function ShowMore({ loading, onPress }: { loading: boolean; onPress: () => void 
       onPress={onPress}
     >
       {({ pressed }) => (
-        <Inset start="text">
+        <Inset>
           <html.div style={[styles.more, pressed && styles.pressed]}>
             {loading ? (
               <>
@@ -272,30 +324,31 @@ const layout = {
 } as const;
 
 const styles = css.create({
+  section: { paddingTop: space.turn },
+  firstSection: { paddingTop: space.control },
+  sectionBody: { display: "flex", flexDirection: "column", gap: space.glyphLabel },
   header: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.control,
-    paddingTop: HEADER_TOP,
-    paddingBottom: space.tight,
+    gap: FOLDER_GAP,
+    paddingInline: space.tight,
   },
-  headerName: { margin: 0, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
-  filter: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.glyphLabel,
-    paddingTop: space.control,
+  headerName: {
+    margin: 0,
+    flexShrink: 1,
+    minWidth: 0,
+    lineClamp: 1,
+    textAlign: "start",
   },
-  filterText: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
   more: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
     gap: space.glyphLabel,
     minHeight: sizes.target,
+    paddingTop: space.control,
+    paddingInline: space.tight,
   },
   pressed: { opacity: opacities.pressed },
 });

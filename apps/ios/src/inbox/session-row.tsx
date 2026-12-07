@@ -4,10 +4,12 @@ import { css, html } from "react-strict-dom";
 import type { SessionInfo } from "@nyte-ai/sdk";
 import { formatWholeDuration, mainHead, sessionMark } from "@nyte-ai/plugin/client/presentation";
 import { liveRun } from "../chat/view-helpers.ts";
+import { useHost } from "../computers/host-context.tsx";
+import { warmChat } from "../computers/live.ts";
 import { Row } from "../ui/row.tsx";
 import { runStateTones } from "../ui/run-state.ts";
 import type { RunState } from "../ui/run-state.ts";
-import { StatusGlyph } from "../ui/status-glyph.tsx";
+import { ProviderTile } from "../ui/provider-tile.tsx";
 import { SwipeActions } from "../ui/swipe-actions.tsx";
 import { useSelectedChat } from "../workspace/pane.ts";
 import { swipeTints, textStyles, textTones } from "../ui/theme.ts";
@@ -17,6 +19,8 @@ import { formatActivity, rowStatus, sessionState } from "./sessions.ts";
 const UNTITLED = "New chat";
 
 const SUBTITLE_GAP = 2;
+
+const STATUS_WEIGHT = 500;
 
 /** What every Inbox row reads: the time, since when the rows are stale, and the swipe and long-press actions. */
 export interface SessionRowScope {
@@ -29,11 +33,22 @@ export interface SessionRowScope {
 export const SessionRowContext = createContext<SessionRowScope | undefined>(undefined);
 
 /**
- * One chat in the Inbox. It always opens, live or saved. Swiping right pins it and swiping left
- * archives it, or brings an archived one back; long-pressing it offers the same and Rename. Beside
- * the chat it opened, in a wide window, it shows as selected.
+ * One chat in a card of chats. It always opens, live or saved. Swiping right pins it and swiping
+ * left archives it, or brings an archived one back; long-pressing it offers the same and Rename.
+ * Beside the chat it opened, in a wide window, it shows as selected. Its status line ends with
+ * `project` when given. Finished and new chats stay grey, so colour marks only what wants
+ * attention, and a chat waiting on the person is washed in its colour.
  */
-export function SessionRow({ session, last }: { session: SessionInfo; last: boolean }) {
+export function SessionRow({
+  session,
+  project,
+  last,
+}: {
+  session: SessionInfo;
+  project?: string;
+  last: boolean;
+}) {
+  const { client } = useHost();
   const scope = use(SessionRowContext);
   const selected = useSelectedChat() === session.id;
 
@@ -53,6 +68,10 @@ export function SessionRow({ session, last }: { session: SessionInfo; last: bool
 
   const titled = session.name !== null && session.name !== "";
   const title = titled ? session.name : UNTITLED;
+  const quiet = shownState === "finished" || shownState === "neutral";
+  const trail = [detail, project]
+    .filter((part) => part !== undefined && part !== "")
+    .join(" \u00B7 ");
 
   const actions = scope.actions;
 
@@ -73,27 +92,38 @@ export function SessionRow({ session, last }: { session: SessionInfo; last: bool
     >
       <Row
         href={`/chat/${session.id}`}
+        onPressIn={() => warmChat(client, session.id)}
         menu={sessionMenu(session, actions)}
-        accessibilityLabel={[title, status, detail].filter((part) => part !== undefined).join(", ")}
-        height="tall"
+        accessibilityLabel={[title, status, detail, project]
+          .filter((part) => part !== undefined)
+          .join(", ")}
+        height="chat"
         separator={!last}
         selected={selected}
-        leading={<StatusGlyph status={shownState} />}
+        attention={shownState === "needsYou"}
+        leading={<ProviderTile provider={undefined} status={shownState} />}
         title={
           <html.span
-            style={[textStyles.rowTitle, !titled && textTones.secondaryLabel, styles.line]}
+            style={[textStyles.listTitle, !titled && textTones.secondaryLabel, styles.line]}
           >
             {title}
           </html.span>
         }
         subtitle={
-          <html.span style={[textStyles.content, textTones.secondaryLabel, styles.subtitle]}>
-            <html.span style={textTones[runStateTones[shownState]]}>{status}</html.span>
-            {detail === undefined ? null : ` \u00B7 ${detail}`}
+          <html.span style={[textStyles.listDetail, styles.subtitle]}>
+            <html.span
+              style={[
+                styles.status,
+                quiet ? textTones.secondaryLabel : textTones[runStateTones[shownState]],
+              ]}
+            >
+              {status}
+            </html.span>
+            {trail === "" ? null : ` \u00B7 ${trail}`}
           </html.span>
         }
         meta={
-          <html.span style={textStyles.meta}>
+          <html.span style={textStyles.stamp}>
             {formatActivity(session.lastActivityAt, scope.now)}
           </html.span>
         }
@@ -174,4 +204,5 @@ function lastSeenDetail(staleSince: number, now: number): string | undefined {
 const styles = css.create({
   line: { lineClamp: 1, textAlign: "start" },
   subtitle: { paddingTop: SUBTITLE_GAP, lineClamp: 1, textAlign: "start" },
+  status: { fontWeight: STATUS_WEIGHT },
 });

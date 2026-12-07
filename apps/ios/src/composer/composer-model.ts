@@ -1,4 +1,4 @@
-import { useReducer, useState } from "react";
+import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import { useIsFocused } from "expo-router";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import {
@@ -30,7 +30,7 @@ import { useAttachments, errorText } from "./use-attachments.ts";
  * reducer for what the composer is doing and the one message it shows. Everything the capsule and
  * its notes draw is derived here.
  */
-export function useComposer(target: ComposerTarget, card: CardGeometry) {
+export function useComposer(target: ComposerTarget, card: CardGeometry, shortcutsEnabled = true) {
   const { client, host } = useHost();
   const status = useHostStatus().status;
   const sessionId = target.kind === "session" ? target.sessionId : undefined;
@@ -41,8 +41,9 @@ export function useComposer(target: ComposerTarget, card: CardGeometry) {
   const [caret, setCaret] = useState(draft.length);
   const [focused, setFocused] = useState(false);
   const delivery = useDelivery().value;
-  const screenFocused = useIsFocused();
+  const screenFocused = useIsFocused() && shortcutsEnabled;
   const [placedCaret, setPlacedCaret] = useState<{ draft: string; caret: number }>();
+  const previousSession = useRef(sessionId);
   const photos = staged.photos;
   const files = stagedFiles.files;
   const running = target.kind === "session" && target.running;
@@ -65,6 +66,20 @@ export function useComposer(target: ComposerTarget, card: CardGeometry) {
     onEnd: (failure) =>
       dispatch(failure === undefined ? { kind: "settle" } : { kind: "fail", text: failure }),
   });
+
+  const resetForSession = useEffectEvent(() => {
+    dictation.abort();
+    dispatch({ kind: "settle" });
+    setPlacedCaret(undefined);
+    setCaret(draft.length);
+  });
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- resets transient composer state when an iPad split view switches chats
+  useEffect(() => {
+    if (previousSession.current === sessionId) return;
+    previousSession.current = sessionId;
+    resetForSession();
+  }, [sessionId]);
 
   const attachments = useAttachments({
     sessionId,
@@ -148,11 +163,15 @@ export function useComposer(target: ComposerTarget, card: CardGeometry) {
     field: {
       value: draft,
       placedCaret,
+      onPlacedCaret: () => setPlacedCaret(undefined),
       // WARNING: a field that stops being editable resigns, which drops the keyboard; keep it editable while a send is in flight.
       editable: phase.kind !== "dictating",
       onChangeText: (text: string) => {
+        const delta = text.length - draft.length;
         setCaret((current) =>
-          current >= draft.length ? text.length : Math.min(current, text.length),
+          current >= draft.length
+            ? text.length
+            : Math.max(0, Math.min(text.length, current + delta)),
         );
         setDraft(text);
       },

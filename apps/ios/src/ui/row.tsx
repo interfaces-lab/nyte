@@ -21,6 +21,8 @@ export const rowHeights = {
   single: 52,
   detail: 56,
   double: 60,
+  /** A chat in a card: a 15pt title over a 13pt status line. */
+  chat: 64,
   tall: 68,
 } as const;
 
@@ -49,7 +51,11 @@ export interface RowProps {
   expanded?: boolean;
   /** The row whose page is open beside the list. */
   selected?: boolean;
+  /** A chat that wants the person, washed faintly in the needs-you colour. */
+  attention?: boolean;
   accessibilityLabel?: string;
+  /** Runs on touch down so rows can warm a destination before navigation mounts. */
+  onPressIn?: () => void;
   /** A `Link.Menu` the row opens on a long press. Only a row with an `href` shows it. */
   menu?: ReactNode;
 }
@@ -71,6 +77,7 @@ export function Row(props: RowProps & RowTarget) {
         accessibilityRole="link"
         accessibilityLabel={props.accessibilityLabel}
         accessibilityState={accessibilityState}
+        onPressIn={props.onPressIn}
       >
         {({ pressed }) => <RowBody {...props} pressed={pressed} />}
       </Pressable>
@@ -148,6 +155,7 @@ function RowBody(props: RowProps & { pressed: boolean }) {
     <html.div
       style={[
         styles.row,
+        props.attention === true && styles.attention,
         props.selected === true && styles.selected,
         props.pressed && styles.pressed,
         props.disabled === true && styles.disabled,
@@ -182,6 +190,7 @@ const styles = css.create({
     backgroundColor: "transparent",
     textDecoration: "none",
   },
+  attention: { backgroundColor: tokens.needsYouRow },
   selected: { backgroundColor: tokens.buttonFill },
   pressed: { backgroundColor: tokens.translucentCard },
   disabled: { opacity: opacities.disabled },
@@ -228,5 +237,6 @@ const heights = css.create({
   compact: { minHeight: rowHeights.compact },
   single: { minHeight: rowHeights.single },
   double: { minHeight: rowHeights.double },
+  chat: { minHeight: rowHeights.chat },
   tall: { minHeight: rowHeights.tall },
 });

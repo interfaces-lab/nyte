@@ -67,6 +67,10 @@ public final class NyteTailscaleModule: Module {
         TailnetSocket(url: url, subprotocol: subprotocol)
       }
 
+      Function("ready") { (socket: TailnetSocket) in
+        socket.ready()
+      }
+
       Function("sendText") { (socket: TailnetSocket, text: String) in
         socket.send(.string(text))
       }

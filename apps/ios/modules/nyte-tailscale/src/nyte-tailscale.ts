@@ -29,6 +29,7 @@ export declare class TailnetSocket extends SharedObject<{
   close(event: { readonly code: number; readonly reason: string }): void;
 }> {
   constructor(url: string, subprotocol: string | null);
+  ready(): void;
   sendText(text: string): void;
   sendBytes(bytes: Uint8Array): void;
   close(code: number, reason: string): void;

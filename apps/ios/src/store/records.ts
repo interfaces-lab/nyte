@@ -5,6 +5,7 @@ import {
   SessionInfoSchema,
   WorkspaceInfoSchema,
 } from "@nyte-ai/schema";
+import type { ProviderListing } from "../composer/model-sections.ts";
 import { parsed, parsedRows, savedRecord } from "./saved.ts";
 
 /** The most Inbox rows a host's store keeps. */
@@ -18,6 +19,7 @@ export interface SavedInbox {
 
 export interface SavedModels {
   readonly models: readonly ModelInfo[];
+  readonly providers: readonly ProviderListing[];
   readonly defaultRef: ModelRef | undefined;
 }
 
@@ -44,9 +46,42 @@ export const modelsRecord = savedRecord<SavedModels>("models", (value) => {
 
   if (models === undefined) return undefined;
   const defaultRef = "defaultRef" in value ? parsed(ModelRefSchema, value.defaultRef) : undefined;
+  const providers = "providers" in value ? readProviders(value.providers) : [];
 
-  return { models, defaultRef };
+  return { models, providers, defaultRef };
 });
+
+function readProviders(value: unknown): readonly ProviderListing[] {
+  if (!Array.isArray(value)) return [];
+
+  return value.flatMap((row: unknown): ProviderListing[] => {
+    if (
+      typeof row !== "object" ||
+      row === null ||
+      !("id" in row && "name" in row && "signedIn" in row) ||
+      typeof row.id !== "string" ||
+      typeof row.name !== "string" ||
+      typeof row.signedIn !== "boolean"
+    ) {
+      return [];
+    }
+
+    const listings = "listings" in row ? readListings(row.listings) : {};
+
+    return [{ id: row.id, name: row.name, signedIn: row.signedIn, listings }];
+  });
+}
+
+function readListings(value: unknown): ProviderListing["listings"] {
+  if (typeof value !== "object" || value === null) return {};
+
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, "hidden" | "favorite"] =>
+        entry[1] === "hidden" || entry[1] === "favorite",
+    ),
+  );
+}
 
 function readNames(value: unknown): Readonly<Record<string, string>> | undefined {
   if (typeof value !== "object" || value === null) return undefined;

@@ -82,10 +82,13 @@ export function SuggestionMenu({
 
   const viewport = useAnimatedStyle(() => {
     const content = measured.get().shown === shown ? measured.get().height : estimate;
-    const room = windowHeight - dock.get() - composerHeight.get() - headerHeight - space.control;
+    const room = Math.max(
+      0,
+      windowHeight - dock.get() - composerHeight.get() - headerHeight - space.control,
+    );
 
     return {
-      height: Math.max(rowHeights.single, Math.min(content, rowHeight * VISIBLE_ROWS, room)),
+      height: Math.min(Math.max(rowHeights.single, content), rowHeight * VISIBLE_ROWS, room),
     };
   });
 
@@ -96,7 +99,7 @@ export function SuggestionMenu({
           <Animated.View entering={rowsFadeIn} style={frame.clip}>
             {notice === undefined ? (
               <LegendList
-                key={shown}
+                key={completion.trigger.kind}
                 data={rows}
                 keyExtractor={suggestionKey}
                 estimatedItemSize={rowHeight}
