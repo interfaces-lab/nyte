@@ -1683,11 +1683,15 @@
         },
         "result": {
           "type": "object",
-          "properties": { "link": { "type": "string" }, "until": { "type": "string" } },
-          "required": ["link", "until"]
+          "properties": {
+            "link": { "type": "string" },
+            "qr": { "type": "array", "items": { "type": "string" } },
+            "until": { "type": "string" }
+          },
+          "required": ["link", "qr", "until"]
         }
       },
-      "description": "Let new devices ask to pair, and get the link to show them. Show link as a QR code, or copy it to the device; it holds a one-time token, so don't log it or save it. It also holds the server's tailnet address, its ID and name, which is what the device saves the server under: the machine's host name unless name is given, cut to 64 bytes. A device can use the link to ask to pair until, five minutes after the call; confirming one closes it. Every call makes a new link, and the devices waiting on the last one are told it closed. The server has to be on the tailnet with its HTTPS address ready, or the call fails with conflict.",
+      "description": "Let new devices ask to pair, and get the link to show them. Show qr, the link as a QR code: a row of 0s and 1s per line, 1 dark, drawn with a margin of four light modules; or copy link to the device. it holds a one-time token, so don't log it or save it. It also holds the server's tailnet address, its ID and name, which is what the device saves the server under: the machine's host name unless name is given, cut to 64 bytes. A device can use the link to ask to pair until, five minutes after the call; confirming one closes it. Every call makes a new link, and the devices waiting on the last one are told it closed. The server has to be on the tailnet with its HTTPS address ready, or the call fails with conflict.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3332,5 +3336,5 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "fb251e43d404"
+  "hash": "d5b0343d8e04"
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -111,5 +112,68 @@ func TestTheChatAppLearnsWhichNyteOpenedIt(t *testing.T) {
 
 	if want := resolved + " --resume"; string(printed) != want {
 		t.Errorf("nyte-tui got %q, want %q: the path of the nyte that opened it, then the options", printed, want)
+	}
+}
+
+func TestPairingNeedsATerminalAndDevicesAreListedAndRemovedByKey(t *testing.T) {
+	t.Parallel()
+
+	home := serve(t)
+	run := func(args ...string) (string, string, int) {
+		t.Helper()
+
+		cmd := exec.CommandContext(t.Context(), nyte, append(args, "--home", home)...)
+
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+
+		err := cmd.Run()
+
+		var exited *exec.ExitError
+		if errors.As(err, &exited) {
+			return stdout.String(), stderr.String(), exited.ExitCode()
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return stdout.String(), stderr.String(), 0
+	}
+
+	if _, stderr, code := run("server", "pair"); code != 2 || !strings.Contains(stderr, "Can't pair a device without a terminal to confirm it on") {
+		t.Errorf("nyte server pair without a terminal exited %d with %q, want 2 saying it needs one", code, stderr)
+	}
+
+	if stdout, stderr, code := run("server", "devices"); code != 0 || stdout != "" || strings.TrimSpace(stderr) != "No paired devices." {
+		t.Errorf("nyte server devices with none paired printed %q, %q and exited %d, want only the note", stdout, stderr, code)
+	}
+
+	if stdout, _, code := run("server", "devices", "--json"); code != 0 || strings.TrimSpace(stdout) != "[]" {
+		t.Errorf("nyte server devices --json with none paired printed %q and exited %d, want []", stdout, code)
+	}
+
+	unknown := "nodekey:" + strings.Repeat("0", 64)
+	if _, stderr, code := run("server", "devices", "remove", unknown); code != 1 || !strings.Contains(stderr, "No device with that key is paired") || !strings.Contains(stderr, "nyte server devices") {
+		t.Errorf("removing a device that isn't paired exited %d with %q, want 1 saying so and pointing at the list", code, stderr)
+	}
+
+	if _, stderr, code := run("server", "devices", "remove", "phone"); code != 2 || !strings.Contains(stderr, "nodekey:") {
+		t.Errorf("removing a device by a name exited %d with %q, want 2 asking for its key", code, stderr)
+	}
+}
+
+func TestAQRCodeIsDrawnTwoRowsToALineInsideAMargin(t *testing.T) {
+	t.Parallel()
+
+	drawn := strings.Split(strings.TrimSuffix(cli.DrawQR([]string{"10", "01"}, false), "\n"), "\n")
+
+	if len(drawn) != 5 {
+		t.Fatalf("a 2-module code was drawn in %d lines, want 5: ten rows with the margin, two to a line", len(drawn))
+	}
+
+	want := "████▄▀████"
+	if drawn[2] != want || drawn[0] != strings.Repeat("█", 10) {
+		t.Errorf("the line with the code is %q, want %q between lines of margin", drawn[2], want)
 	}
 }

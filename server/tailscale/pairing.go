@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/interfaces-lab/nyte/server/api"
+	"rsc.io/qr"
 )
 
 // openFor is how long a pairing link can be used to ask to pair.
@@ -95,6 +96,7 @@ type opened struct {
 	api.Object
 
 	Link  string    `json:"link"`
+	QR    []string  `json:"qr"`
 	Until time.Time `json:"until"`
 }
 
@@ -294,7 +296,7 @@ func (p *pairs) save(devices map[string]PairedDevice) error {
 
 func (t *Node) pairingMethods() []api.Method {
 	return []api.Method{
-		api.Define("server.pairing.open", "Let new devices ask to pair, and get the link to show them. Show link as a QR code, or copy it to the device; it holds a one-time token, so don't log it or save it. It also holds the server's tailnet address, its ID and name, which is what the device saves the server under: the machine's host name unless name is given, cut to 64 bytes. A device can use the link to ask to pair until, five minutes after the call; confirming one closes it. Every call makes a new link, and the devices waiting on the last one are told it closed. The server has to be on the tailnet with its HTTPS address ready, or the call fails with conflict.", t.openPairing, api.Local),
+		api.Define("server.pairing.open", "Let new devices ask to pair, and get the link to show them. Show qr, the link as a QR code: a row of 0s and 1s per line, 1 dark, drawn with a margin of four light modules; or copy link to the device. it holds a one-time token, so don't log it or save it. It also holds the server's tailnet address, its ID and name, which is what the device saves the server under: the machine's host name unless name is given, cut to 64 bytes. A device can use the link to ask to pair until, five minutes after the call; confirming one closes it. Every call makes a new link, and the devices waiting on the last one are told it closed. The server has to be on the tailnet with its HTTPS address ready, or the call fails with conflict.", t.openPairing, api.Local),
 		api.Stream("server.pairing.watch", "Follow pairing: the open window, with until and each device waiting on it, by its node key, the name it gave, its Tailscale login and the code it shows; and the devices paired, with when and how many connections each has open now. Each event is whole. Confirm a request only when its code is the one the device in the person's hand shows: anyone who saw the link can ask.", t.watchPairing, api.Local, api.Repeatable),
 		api.Define("server.pairing.confirm", "Pair the device that asked, by its node key. It can reach the server from then on, as the owner. The window closes, and any other device waiting is told so. If no device with that key is waiting, the call fails with not_found; if the list of devices can't be saved, with conflict, and the device keeps waiting.", t.confirmPairing, api.Local),
 		api.Define("server.pairing.reject", "Turn away the device that asked, by its node key. It is told so and can't ask again through this window, which stays open for another device. If no device with that key is waiting, the call fails with not_found.", t.rejectPairing, api.Local),
@@ -318,7 +320,7 @@ func (t *Node) openPairing(_ context.Context, _ api.Owner, params openParams) (o
 		name, _ = os.Hostname()
 	}
 
-	secret := make([]byte, 32)
+	secret := make([]byte, 16)
 	_, _ = rand.Read(secret)
 	token := base64.RawURLEncoding.EncodeToString(secret)
 
@@ -348,7 +350,33 @@ func (t *Node) openPairing(_ context.Context, _ api.Owner, params openParams) (o
 		"token":   {token},
 	}.Encode()}
 
-	return opened{Link: link.String(), Until: until}, nil
+	return opened{Link: link.String(), QR: modules(link.String()), Until: until}, nil
+}
+
+// modules is the link as a QR code, a row of 0s and 1s per line, 1 dark,
+// with no margin around it.
+func modules(link string) []string {
+	code, err := qr.Encode(link, qr.M)
+	if err != nil {
+		panic(fmt.Sprintf("tailscale: a pairing link doesn't fit a QR code: %v", err))
+	}
+
+	rows := make([]string, code.Size)
+
+	for y := range rows {
+		row := make([]byte, code.Size)
+
+		for x := range row {
+			row[x] = '0'
+			if code.Black(x, y) {
+				row[x] = '1'
+			}
+		}
+
+		rows[y] = string(row)
+	}
+
+	return rows
 }
 
 func (t *Node) watchPairing(ctx context.Context, _ api.Owner, _ api.None, emit func(Pairing) error) (api.None, error) {

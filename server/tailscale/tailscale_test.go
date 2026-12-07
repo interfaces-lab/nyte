@@ -359,7 +359,8 @@ func openLink(t *testing.T, local *client.Client) string {
 	t.Helper()
 
 	var link struct {
-		Link string `json:"link"`
+		Link string   `json:"link"`
+		QR   []string `json:"qr"`
 	}
 
 	if err := local.Call(t.Context(), "server.pairing.open", map[string]any{"name": "Studio"}, &link); err != nil {
@@ -369,6 +370,10 @@ func openLink(t *testing.T, local *client.Client) string {
 	parsed, err := url.Parse(link.Link)
 	if err != nil || parsed.Scheme != "nyte" || parsed.Host != "pair" || parsed.Query().Get("server") != "server_test" || parsed.Query().Get("name") != "Studio" || !strings.HasPrefix(parsed.Query().Get("address"), "https://") {
 		t.Fatalf("server.pairing.open gave the link %q (%v), want nyte://pair with the address, the server's ID and name and a token", link.Link, err)
+	}
+
+	if size := len(link.QR); size < 21 || size%4 != 1 || len(link.QR[0]) != size || strings.Trim(strings.Join(link.QR, ""), "01") != "" {
+		t.Fatalf("server.pairing.open gave a QR code of %d rows, want a square of 0s and 1s the size of a QR version", len(link.QR))
 	}
 
 	return parsed.Query().Get("token")

@@ -1332,6 +1332,7 @@ export interface Methods {
     };
     result: {
       link: string;
+      qr: string[];
       until: string;
     };
   };
@@ -1747,4 +1748,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "fb251e43d404";
+export const schemaHash = "d5b0343d8e04";

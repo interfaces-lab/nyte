@@ -86,6 +86,8 @@ func serverCommand(e *env) *cobra.Command {
 			RunE:  func(*cobra.Command, []string) error { return e.restart(opts) },
 		}),
 		status,
+		pairCommand(e),
+		devicesCommand(e),
 		&cobra.Command{
 			Use:   "schema",
 			Short: "Print this build's API manifest as JSON Schema, without a running server",
