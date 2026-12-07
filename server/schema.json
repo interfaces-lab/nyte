@@ -1729,13 +1729,14 @@
           "properties": {
             "version": { "type": "string" },
             "build": { "type": "string" },
+            "schema": { "type": "string" },
             "id": { "type": "string" },
             "name": { "type": "string" }
           },
-          "required": ["version", "build", "id", "name"]
+          "required": ["version", "build", "schema", "id", "name"]
         }
       },
-      "description": "Report the server's version, its build, its ID and its machine's name. The build is a short hash of the server's executable, so two servers with the same version can still be told apart. The ID is made once with the server's store, so a client can tell that an address now leads to another server.",
+      "description": "Report the server's version, its build, its schema, its ID and its machine's name. The build is a short hash of the server's executable, so two servers with the same version can still be told apart. The schema is the hash at the top of the API manifest, the same for every build that serves this API, so a client whose generated types carry another one knows the server runs a different version of the API. The ID is made once with the server's store, so a client can tell that an address now leads to another server.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner", "engine"]
@@ -3159,5 +3160,6 @@
       "code": "internal",
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
-  ]
+  ],
+  "hash": "794f8a858170"
 }

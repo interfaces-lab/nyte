@@ -1,4 +1,4 @@
-import { connect, methods, ServerError } from "../server/client.ts";
+import { connect, methods, schemaHash, ServerError } from "../server/client.ts";
 import type {
   Events,
   Method,
@@ -19,7 +19,7 @@ export type ServerInfo = Result<"server.version">;
 
 export type ConnectionState =
   | { readonly kind: "connecting" }
-  | { readonly kind: "open"; readonly server: ServerInfo }
+  | { readonly kind: "open"; readonly server: ServerInfo; readonly sameSchema: boolean }
   | { readonly kind: "away"; readonly reason: string; readonly retryAt: number }
   | { readonly kind: "refused"; readonly reason: "other-server"; readonly message: string }
   | { readonly kind: "closed" };
@@ -138,7 +138,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     }
 
     current = made;
-    state.set({ kind: "open", server: info });
+    state.set({ kind: "open", server: info, sameSchema: info.schema === schemaHash });
 
     return made;
   };

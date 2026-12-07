@@ -8,6 +8,8 @@ package api
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -497,7 +499,27 @@ type Manifest struct {
 	Defs    map[string]*jsonschema.Schema
 }
 
+// Hash names this API: a short hash of the manifest without the hash itself.
+// A client generated from the same manifest carries the same one.
+func (m Manifest) Hash() string {
+	unhashed, err := m.schema().MarshalJSON()
+	if err != nil {
+		panic(fmt.Sprintf("api: the manifest doesn't encode: %v", err))
+	}
+
+	sum := sha256.Sum256(unhashed)
+
+	return hex.EncodeToString(sum[:])[:12]
+}
+
 func (m Manifest) MarshalJSON() ([]byte, error) {
+	root := m.schema()
+	root.Extra["hash"] = m.Hash()
+
+	return root.MarshalJSON()
+}
+
+func (m Manifest) schema() *jsonschema.Schema {
 	root := &jsonschema.Schema{
 		Schema:               "https://json-schema.org/draft/2020-12/schema",
 		Title:                "Methods",
@@ -542,7 +564,7 @@ func (m Manifest) MarshalJSON() ([]byte, error) {
 
 	root.Required = root.PropertyOrder
 
-	return root.MarshalJSON()
+	return root
 }
 
 type Registry struct {

@@ -130,6 +130,8 @@ out.push(
   "",
   `export const errorCodes = ${JSON.stringify((root.errors ?? []).map((error) => error.code))} as const;`,
   "",
+  `export const schemaHash = ${JSON.stringify(root.hash)};`,
+  "",
 );
 
 process.stdout.write(out.join("\n"));

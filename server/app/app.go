@@ -71,6 +71,7 @@ type versionResult struct {
 
 	Version string `json:"version"`
 	Build   string `json:"build"`
+	Schema  string `json:"schema"`
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 }
@@ -126,12 +127,14 @@ func (a *App) Close() error {
 }
 
 func registry(opts Options, serverID string, conversations *chats.Chats, choices *models.Models, files *workspace.Workspace, shells *terminals.Terminals, servers *language.Language, remote *tailscale.Node, folderResources *resources.Resources, forwarding *ports.Ports) *api.Registry {
-	return api.NewRegistry(slices.Concat(
+	var schema string
+
+	r := api.NewRegistry(slices.Concat(
 		[]api.Method{
-			api.Define("server.version", "Report the server's version, its build, its ID and its machine's name. The build is a short hash of the server's executable, so two servers with the same version can still be told apart. The ID is made once with the server's store, so a client can tell that an address now leads to another server.", func(context.Context, api.Caller, api.None) (versionResult, error) {
+			api.Define("server.version", "Report the server's version, its build, its schema, its ID and its machine's name. The build is a short hash of the server's executable, so two servers with the same version can still be told apart. The schema is the hash at the top of the API manifest, the same for every build that serves this API, so a client whose generated types carry another one knows the server runs a different version of the API. The ID is made once with the server's store, so a client can tell that an address now leads to another server.", func(context.Context, api.Caller, api.None) (versionResult, error) {
 				name, _ := os.Hostname()
 
-				return versionResult{Version: opts.Version, Build: opts.Build, ID: serverID, Name: name}, nil
+				return versionResult{Version: opts.Version, Build: opts.Build, Schema: schema, ID: serverID, Name: name}, nil
 			}),
 			api.Define("server.stop", "Stop the server. The calls in progress are canceled and answered, every connection closes, and the store is closed last; the server has stopped once its sockets and its store are free.", func(context.Context, api.Owner, api.None) (api.None, error) {
 				opts.Stop()
@@ -149,4 +152,7 @@ func registry(opts Options, serverID string, conversations *chats.Chats, choices
 		folderResources.Methods(),
 		forwarding.Methods(),
 	)...)
+	schema = r.Manifest().Hash()
+
+	return r
 }

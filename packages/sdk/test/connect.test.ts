@@ -107,6 +107,20 @@ test("a message starting a chat is sent, then stays listed as sent until discard
   connection.close();
 });
 
+test("a connection says whether the server serves the API these types were generated from", async () => {
+  const current = open(localSocket(rig.socket));
+  const other = open(holdingServer().dial);
+
+  await expect(until(current.state, (state) => state.kind === "open")).resolves.toMatchObject({
+    sameSchema: true,
+  });
+  await expect(until(other.state, (state) => state.kind === "open")).resolves.toMatchObject({
+    sameSchema: false,
+  });
+  current.close();
+  other.close();
+});
+
 test("a refused message stays in the outbox until discarded", async () => {
   const connection = open(localSocket(rig.socket));
   const id = connection.outbox.send({ chat: newChat(), text: "to a chat that doesn't exist" });

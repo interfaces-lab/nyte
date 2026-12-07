@@ -794,3 +794,17 @@ test("an account change reads the catalog again, since the glance no longer carr
     },
   ]);
 });
+
+test("the footer names the server, and says so when it runs another version of the API", () => {
+  const server = { version: "dev", build: "abc", schema: "0", id: "server_1", name: "studio" };
+  const footer = (sameSchema: boolean) =>
+    deriveScreen(
+      play(idle(), { kind: "connection", state: { kind: "open", server, sameSchema } }).state,
+    ).footer;
+
+  expect(footer(true)).toMatchObject({ right: "studio", rightTone: "dim" });
+  expect(footer(false)).toMatchObject({
+    right: "studio runs another version: nyte server restart",
+    rightTone: "warning",
+  });
+});

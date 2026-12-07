@@ -148,6 +148,7 @@ func TestServerVersionNamesTheServerByItsStore(t *testing.T) {
 		Build   string `json:"build"`
 		ID      string `json:"id"`
 		Name    string `json:"name"`
+		Schema  string `json:"schema"`
 	}
 
 	ask := func(database string) version {
@@ -184,6 +185,10 @@ func TestServerVersionNamesTheServerByItsStore(t *testing.T) {
 
 	if before.Version != "1.2.3" || before.Build != "abc" || before.Name != host || !strings.HasPrefix(before.ID, "server_") {
 		t.Errorf("server.version answered %+v, want the version, the build, a server ID and the machine's name %q", before, host)
+	}
+
+	if hash := app.Manifest().Hash(); before.Schema != hash || len(hash) != 12 {
+		t.Errorf("server.version answered the schema %q, want the manifest's hash %q", before.Schema, hash)
 	}
 
 	if again.ID != before.ID || other.ID == before.ID {

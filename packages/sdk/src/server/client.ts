@@ -2,7 +2,7 @@ import { errorCodes } from "./api.gen.ts";
 import type { Methods } from "./api.gen.ts";
 
 export type * from "./api.gen.ts";
-export { errorCodes, methods } from "./api.gen.ts";
+export { errorCodes, methods, schemaHash } from "./api.gen.ts";
 
 /** The socket a client talks through: a browser `WebSocket`, or `ws` on a Unix socket. */
 export interface ServerSocket {

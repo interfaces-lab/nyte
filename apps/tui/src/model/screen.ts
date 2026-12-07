@@ -177,7 +177,13 @@ function footer(state: State): ScreenModel["footer"] {
     case "closed":
       return { left, right: "disconnected", rightTone: "dim" };
     case "open":
-      return { left, right: state.connection.server.name, rightTone: "dim" };
+      return state.connection.sameSchema
+        ? { left, right: state.connection.server.name, rightTone: "dim" }
+        : {
+            left,
+            right: `${state.connection.server.name} runs another version: nyte server restart`,
+            rightTone: "warning",
+          };
     default: {
       const _exhaustive: never = state.connection;
 

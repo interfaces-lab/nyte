@@ -1326,6 +1326,7 @@ export interface Methods {
     result: {
       version: string;
       build: string;
+      schema: string;
       id: string;
       name: string;
     };
@@ -1653,3 +1654,5 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 };
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
+
+export const schemaHash = "794f8a858170";
