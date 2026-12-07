@@ -45,7 +45,26 @@ func (s *scene) claims() { s.held = s.claim() }
 
 func (s *scene) finishes() { s.finish(s.held, "") }
 
-func (s *scene) stop() { ask[written](s.server, owner, "runs.stop", params{"chat": s.chat}) }
+func (s *scene) stop() {
+	ask[written](s.server, owner, "runs.stop", params{"chat": s.chat, "run": s.live()})
+}
+
+// live is the chat's run that hasn't ended, or else its latest, which
+// runs.stop needs named.
+func (s *scene) live() string {
+	runs := ask[change](s.server, owner, "chats.read", params{"chat": s.chat}).Runs
+	for _, r := range runs {
+		if r.EndedAt == "" && !r.Partial {
+			return r.ID
+		}
+	}
+
+	if len(runs) == 0 {
+		return newID("run")
+	}
+
+	return runs[len(runs)-1].ID
+}
 
 func (s *scene) deliver() { ask[written](s.server, owner, "inbox.deliver", params{"chat": s.chat}) }
 
@@ -149,10 +168,11 @@ func (s *scene) stopsWhileRunning(call string) (*chats.ToolCall, <-chan *api.Err
 	watching := s.watch(s.chat)
 	defer watching.cancel()
 
+	running := s.live()
 	stopped := make(chan *api.Error, 1)
 
 	go func() {
-		_, refused := raw(s.server, owner, "runs.stop", params{"chat": s.chat})
+		_, refused := raw(s.server, owner, "runs.stop", params{"chat": s.chat, "run": running})
 		stopped <- refused
 	}()
 
@@ -1441,10 +1461,11 @@ func TestAStopWinsOverAFailureAskedFirst(t *testing.T) {
 	_, _ = s.held.end(t)
 
 	watching := s.watch(s.chat)
+	running := s.live()
 	stopped := make(chan *api.Error, 1)
 
 	go func() {
-		_, refused := raw(s.server, owner, "runs.stop", params{"chat": s.chat})
+		_, refused := raw(s.server, owner, "runs.stop", params{"chat": s.chat, "run": running})
 		stopped <- refused
 	}()
 
@@ -1478,7 +1499,7 @@ func TestAChatThatDoesNotExistIsRefused(t *testing.T) {
 		{"chats.move", params{"chat": missing, "entry": newID("entry")}},
 		{"inbox.remove", params{"chat": missing, "item": newID("entry")}},
 		{"inbox.deliver", params{"chat": missing}},
-		{"runs.stop", params{"chat": missing}},
+		{"runs.stop", params{"chat": missing, "run": newID("run")}},
 	}
 
 	for _, c := range cases {
@@ -1967,10 +1988,11 @@ func TestAChatRemembersItsFolderAtEachPointToReturnTo(t *testing.T) {
 			name:     "a run stopped while the server runs its tool is snapshotted once the tool has exited",
 			snapshot: true,
 			end: func(s *scene, tool *chats.ToolCall, _ func() *server) *server {
+				running := s.live()
 				stopped := make(chan *api.Error, 1)
 
 				go func() {
-					_, refused := raw(s.server, owner, "runs.stop", params{"chat": s.chat})
+					_, refused := raw(s.server, owner, "runs.stop", params{"chat": s.chat, "run": running})
 					stopped <- refused
 				}()
 
@@ -2573,10 +2595,11 @@ func TestAStopEndsTheRunWhenItsCallerHangsUpWhileItsChildrenStop(t *testing.T) {
 
 	watching := first.watch(first.chat)
 	hangingUp, hangUp := context.WithCancel(context.Background())
+	running := s.live()
 	stopped := make(chan *api.Error, 1)
 
 	go func() {
-		_, refused := s.api.Call(hangingUp, owner, "runs.stop", []byte(`{"chat":"`+s.chat+`"}`), func(jsontext.Value) error { return nil })
+		_, refused := s.api.Call(hangingUp, owner, "runs.stop", []byte(`{"chat":"`+s.chat+`","run":"`+running+`"}`), func(jsontext.Value) error { return nil })
 		stopped <- refused
 	}()
 

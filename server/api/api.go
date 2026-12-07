@@ -219,7 +219,27 @@ type MethodSchema struct {
 	Params      *jsonschema.Schema `json:"params"`
 	Events      *jsonschema.Schema `json:"events,omitzero"`
 	Result      *jsonschema.Schema `json:"result"`
+
+	// Repeatable says a call can be sent again after its connection dropped
+	// before the answer came: the second has the effect the first had, or
+	// none. A method that doesn't say so may have run, so a client asks.
+	Repeatable bool `json:"repeatable,omitzero"`
+
+	// Ordered says a call waits for the ordered calls sent before it on the
+	// same connection to be answered, so two writes land in the order sent.
+	Ordered bool `json:"ordered,omitzero"`
 }
+
+// An Option says more about a method than its handler does.
+type Option func(*MethodSchema)
+
+var (
+	// Repeatable is MethodSchema.Repeatable.
+	Repeatable Option = func(m *MethodSchema) { m.Repeatable = true }
+
+	// Ordered is MethodSchema.Ordered.
+	Ordered Option = func(m *MethodSchema) { m.Ordered = true }
+)
 
 type Method struct {
 	schema MethodSchema
@@ -233,16 +253,17 @@ type Method struct {
 // Define and Stream panic on a definition that is wrong: a bad name, an empty
 // description, or params, events or a result that can't be described. Those
 // are mistakes in the server's own code, found the first time it starts.
-func Define[C Caller, P, R object](name, description string, handle func(context.Context, C, P) (R, error)) Method {
+func Define[C Caller, P, R object](name, description string, handle func(context.Context, C, P) (R, error), options ...Option) Method {
 	return define(name, description, nil, func(ctx context.Context, caller C, params P, _ func(None) error) (R, error) {
 		return handle(ctx, caller, params)
-	})
+	}, options)
 }
 
 // Stream makes a method that sends events before it answers. It stays open
 // for as long as its handler runs, and ends when the handler returns or its
-// context is canceled.
-func Stream[C Caller, P, E, R object](name, description string, handle func(context.Context, C, P, func(E) error) (R, error)) Method {
+// context is canceled. A stream can't be Ordered: it would hold every
+// ordered call after it until it ended.
+func Stream[C Caller, P, E, R object](name, description string, handle func(context.Context, C, P, func(E) error) (R, error), options ...Option) Method {
 	events, err := shapeFor[E]()
 	if err != nil {
 		panic(fmt.Sprintf("api: method %q: events: %v", name, err))
@@ -250,10 +271,10 @@ func Stream[C Caller, P, E, R object](name, description string, handle func(cont
 
 	allowMoreFields(events.listed)
 
-	return define(name, description, &events, handle)
+	return define(name, description, &events, handle, options)
 }
 
-func define[C Caller, P, E, R object](name, description string, events *shape, handle func(context.Context, C, P, func(E) error) (R, error)) Method {
+func define[C Caller, P, E, R object](name, description string, events *shape, handle func(context.Context, C, P, func(E) error) (R, error), options []Option) Method {
 	if !strings.Contains(name, ".") {
 		panic(fmt.Sprintf("api: method %q: name must be two or more dot-separated parts of lowercase letters, digits and underscores, each starting with a letter, like chats.list", name))
 	}
@@ -288,6 +309,14 @@ func define[C Caller, P, E, R object](name, description string, events *shape, h
 	allowMoreFields(result.listed)
 
 	schema := MethodSchema{Name: name, Description: description, Params: given.listed, Result: result.listed}
+
+	for _, option := range options {
+		option(&schema)
+	}
+
+	if schema.Ordered && events != nil {
+		panic(fmt.Sprintf("api: method %q: a stream can't be ordered: it would hold every ordered call after it until it ended", name))
+	}
 	defs := maps.Clone(given.defs)
 	maps.Copy(defs, result.defs)
 
@@ -499,6 +528,14 @@ func (m Manifest) MarshalJSON() ([]byte, error) {
 			Extra:                map[string]any{"callers": method.Callers},
 		}
 
+		if method.Repeatable {
+			described.Extra["repeatable"] = true
+		}
+
+		if method.Ordered {
+			described.Extra["ordered"] = true
+		}
+
 		if method.Events != nil {
 			described.Properties["events"] = method.Events
 			described.PropertyOrder = []string{"params", "events", "result"}
@@ -546,6 +583,12 @@ func NewRegistry(methods ...Method) *Registry {
 
 func (r *Registry) Manifest() Manifest {
 	return r.manifest
+}
+
+// Ordered says whether calls of the method named wait their turn on their
+// connection, as MethodSchema.Ordered says.
+func (r *Registry) Ordered(name string) bool {
+	return r.methods[name].schema.Ordered
 }
 
 // Described is one method and the definitions its schemas refer to, so it

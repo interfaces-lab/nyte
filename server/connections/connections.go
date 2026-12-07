@@ -150,6 +150,10 @@ type session struct {
 	drained chan struct{}
 	cutoff  chan struct{}
 	cut     *time.Timer
+
+	// lastOrdered closes once the ordered call that arrived last has been
+	// answered; the next ordered call waits for it.
+	lastOrdered chan struct{}
 }
 
 func Serve(ctx context.Context, registry *api.Registry, log *slog.Logger, sockets ...Socket) error {
@@ -449,7 +453,7 @@ func (s *session) serve(server, serving context.Context) {
 				return
 			}
 
-			go s.answerBinary(running, key, binID, method, params)
+			s.answer(method, func() { s.answerBinary(running, key, binID, method, params) })
 
 			continue
 		}
@@ -488,7 +492,7 @@ func (s *session) serve(server, serving context.Context) {
 			return
 		}
 
-		go s.answerText(running, call)
+		s.answer(call.Method, func() { s.answerText(running, call) })
 	}
 }
 
@@ -497,6 +501,33 @@ var errReused = errors.New("a request id was reused while its request was still 
 // maxInFlight is how many calls a connection may have waiting for their
 // answer at once. Each runs on a goroutine of its own.
 const maxInFlight = 1024
+
+// answer runs a call. An ordered one waits until the ordered call that
+// arrived before it on this connection has been answered, so writes land in
+// the order sent; any other runs at once.
+func (s *session) answer(method string, run func()) {
+	if !s.registry.Ordered(method) {
+		go run()
+
+		return
+	}
+
+	s.mu.Lock()
+	before := s.lastOrdered
+	answered := make(chan struct{})
+	s.lastOrdered = answered
+	s.mu.Unlock()
+
+	go func() {
+		defer close(answered)
+
+		if before != nil {
+			<-before
+		}
+
+		run()
+	}()
+}
 
 // malformed says whether a frame that couldn't be read may be answered
 // under the id it names. A call still running under that id can't be: its

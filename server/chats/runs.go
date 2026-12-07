@@ -99,7 +99,7 @@ type stopParams struct {
 	api.Object
 
 	Chat id.Chat `json:"chat"`
-	Run  *id.Run `json:"run,omitzero"`
+	Run  id.Run  `json:"run"`
 }
 
 // working is a claimed run for as long as it hasn't ended. Everything about
@@ -655,10 +655,10 @@ func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (written
 			return err
 		}
 
-		// A run that is named and is no longer the live one has ended. A Stop
-		// that arrives late, or is sent twice, must not stop the run after it.
-		if p.Run != nil && (!found || run.ID != *p.Run) {
-			named, err := requireRun(ctx, tx, *p.Run)
+		// A run that is no longer the live one has ended. A Stop that arrives
+		// late, or is sent twice, must not stop the run after it.
+		if !found || run.ID != p.Run {
+			named, err := requireRun(ctx, tx, p.Run)
 			if err != nil {
 				return err
 			}

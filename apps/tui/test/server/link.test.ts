@@ -141,7 +141,7 @@ test("a call the connection dropped is sent again only when the caller says it i
   const once = flaky();
   const strict = openLink(once.dial);
 
-  const refused = await strict.call("runs.stop", { chat: "chat_1" }).then(
+  const refused = await strict.call("runs.stop", { chat: "chat_1", run: "run_1" }).then(
     () => null,
     (cause: unknown) => cause,
   );

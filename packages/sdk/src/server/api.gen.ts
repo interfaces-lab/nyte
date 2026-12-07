@@ -1299,7 +1299,7 @@ export interface Methods {
   "runs.stop": {
     params: {
       chat: IdChat;
-      run?: IdRun;
+      run: IdRun;
     };
     result: {
       cursor: StoreSequence;

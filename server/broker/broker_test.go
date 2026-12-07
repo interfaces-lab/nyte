@@ -449,7 +449,9 @@ func TestAToolsOutputShowsWhileItRuns(t *testing.T) {
 func TestEndingARunEndsItsToolsProcesses(t *testing.T) {
 	t.Parallel()
 
-	stop := func(made *turn) { _, _ = ask[struct{}](made, owner, "runs.stop", params{"chat": made.chat}) }
+	stop := func(made *turn) {
+		_, _ = ask[struct{}](made, owner, "runs.stop", params{"chat": made.chat, "run": made.run.ID})
+	}
 	fail := func(made *turn) {
 		_, _ = ask[struct{}](made, engine, "runs.finish", params{"run": made.run.ID, "error": "the model refused"})
 	}
@@ -690,8 +692,10 @@ func TestAForegroundDelegateAnswersWithTheChildsReport(t *testing.T) {
 			says:    "partial\nFailed: the model refused",
 		},
 		{
-			name:    "a run the owner stopped in the delegated chat",
-			end:     func(child *turn) { must[struct{}](child, owner, "runs.stop", params{"chat": child.chat}) },
+			name: "a run the owner stopped in the delegated chat",
+			end: func(child *turn) {
+				must[struct{}](child, owner, "runs.stop", params{"chat": child.chat, "run": child.run.ID})
+			},
 			outcome: "stopped",
 			says:    "partial\n" + stoppedNote,
 		},
@@ -749,7 +753,7 @@ func TestStoppingAParentStopsWhatItDelegatedFirst(t *testing.T) {
 	stopped := make(chan struct{})
 
 	go func() {
-		_, _ = ask[struct{}](parent, owner, "runs.stop", params{"chat": parent.chat})
+		_, _ = ask[struct{}](parent, owner, "runs.stop", params{"chat": parent.chat, "run": parent.run.ID})
 		close(stopped)
 	}()
 
@@ -833,7 +837,8 @@ func TestABackgroundReportReachesItsParent(t *testing.T) {
 				parent.finish("")
 				must[struct{}](parent, owner, "chats.send", params{"chat": parent.chat, "id": newID("entry"), "text": "again"})
 				must[struct{}](parent, owner, "chats.send", params{"chat": parent.chat, "id": newID("entry"), "text": "later", "delivery": "queue"})
-				must[struct{}](parent, owner, "runs.stop", params{"chat": parent.chat})
+				runs := parent.read().Runs
+				must[struct{}](parent, owner, "runs.stop", params{"chat": parent.chat, "run": runs[len(runs)-1].ID})
 			},
 			check: func(t *testing.T, parent *turn, from string) {
 				t.Helper()
@@ -907,7 +912,7 @@ func TestAStopAtTheTopReachesEveryLevel(t *testing.T) {
 	bottom := middle.next()
 
 	bottom.say("deep down")
-	must[struct{}](top, owner, "runs.stop", params{"chat": top.chat})
+	must[struct{}](top, owner, "runs.stop", params{"chat": top.chat, "run": top.run.ID})
 
 	for _, level := range []*turn{top, middle, bottom} {
 		if status := level.read().Runs[0].Status; status != "stopped" {

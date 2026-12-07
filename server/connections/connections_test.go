@@ -1571,3 +1571,44 @@ func TestAClientThatStopsReadingIsDropped(t *testing.T) {
 		t.Fatalf("the server was still writing to a client that reads nothing %v later", within)
 	}
 }
+
+// TestOrderedCallsAreAnsweredInTheOrderSent holds the first of two ordered
+// calls. The second waits for it to be answered, while a call that isn't
+// ordered is answered at once.
+func TestOrderedCallsAreAnsweredInTheOrderSent(t *testing.T) {
+	t.Parallel()
+
+	release := make(chan struct{})
+	answer := func(context.Context, api.Owner, api.None) (api.None, error) { return api.None{}, nil }
+
+	socket, _ := serve(t,
+		api.Define("test.first", "Wait to be released.", func(ctx context.Context, _ api.Owner, _ api.None) (api.None, error) {
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+
+			return api.None{}, nil
+		}, api.Ordered),
+		api.Define("test.second", "Answer at once.", answer, api.Ordered),
+		api.Define("test.other", "Answer at once.", answer),
+	)
+
+	conn := dial(t, socket)
+
+	for _, method := range []string{"first", "second", "other"} {
+		send(t, conn, websocket.MessageText, `{"type":"request","id":"`+method+`","method":"test.`+method+`"}`)
+	}
+
+	if got, want := next(t, conn), "response other {}"; got != want {
+		t.Errorf("while an ordered call waited, a call that isn't ordered was answered %q, want %q", got, want)
+	}
+
+	close(release)
+
+	for _, want := range []string{"response first {}", "response second {}"} {
+		if got := next(t, conn); got != want {
+			t.Errorf("the ordered calls were answered %q, want %q next", got, want)
+		}
+	}
+}

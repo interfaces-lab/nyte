@@ -207,10 +207,14 @@ export async function printRun(options: PrintOptions): Promise<number> {
     let followed: IdRun | null = null;
     let progress = "";
 
+    let stopAsked = false;
+    const stopFollowed = (): void => {
+      if (followed === null) return;
+      void server.call("runs.stop", { chat, run: followed }).catch(() => undefined);
+    };
     const stop = (): void => {
-      void server
-        .call("runs.stop", followed === null ? { chat } : { chat, run: followed })
-        .catch(() => undefined);
+      stopAsked = true;
+      stopFollowed();
     };
 
     options.signal.addEventListener("abort", stop, { once: true });
@@ -221,7 +225,9 @@ export async function printRun(options: PrintOptions): Promise<number> {
 
       if (mine === null) continue;
       const turnRun = mine.run;
+      const arrived = followed === null;
       followed = turnRun;
+      if (arrived && stopAsked) stopFollowed();
       const last = mine.work.last ?? "";
 
       if (!flags.json && last !== "" && last !== progress) {

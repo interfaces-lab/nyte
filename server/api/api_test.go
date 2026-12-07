@@ -264,3 +264,48 @@ func TestAFieldNobodyDeclaredIsRefusedInsideANamedType(t *testing.T) {
 		t.Errorf("a label with a color answered %v, want %s mentioning color", refused, api.CodeBadRequest)
 	}
 }
+
+func TestAMethodSaysWhetherItRepeatsAndWaitsItsTurn(t *testing.T) {
+	t.Parallel()
+
+	answer := func(context.Context, api.Owner, api.None) (api.None, error) { return api.None{}, nil }
+	registry := api.NewRegistry(
+		api.Define("test.write", "Write.", answer, api.Repeatable, api.Ordered),
+		api.Define("test.read", "Read.", answer, api.Repeatable),
+		api.Define("test.once", "Once.", answer),
+	)
+
+	raw, err := json.Marshal(registry.Manifest())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var manifest struct {
+		Properties map[string]map[string]any `json:"properties"`
+	}
+
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, want := range map[string][2]any{"test.write": {true, true}, "test.read": {true, nil}, "test.once": {nil, nil}} {
+		got := [2]any{manifest.Properties[name]["repeatable"], manifest.Properties[name]["ordered"]}
+		if got != want {
+			t.Errorf("%s says repeatable and ordered %v in the manifest, want %v", name, got, want)
+		}
+	}
+
+	if !registry.Ordered("test.write") || registry.Ordered("test.read") {
+		t.Errorf("Ordered says test.write %v and test.read %v, want true and false", registry.Ordered("test.write"), registry.Ordered("test.read"))
+	}
+
+	defer func() {
+		if recover() == nil {
+			t.Error("an ordered stream was defined, want a panic: it would hold every ordered call after it")
+		}
+	}()
+
+	api.Stream("test.follow", "Follow.", func(context.Context, api.Owner, api.None, func(api.None) error) (api.None, error) {
+		return api.None{}, nil
+	}, api.Ordered)
+}
