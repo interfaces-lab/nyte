@@ -828,7 +828,7 @@ func TestARunCanBeUndone(t *testing.T) {
 	defer cancel()
 
 	go func() {
-		_ = server.owner.Stream(ctx, "chats.watch", params{"chat": chat}, func(event jsontext.Value) error {
+		_ = server.owner.Stream(ctx, "turns.watch", params{"chat": chat}, func(event jsontext.Value) error {
 			var got struct {
 				Runs []chatRun `json:"runs"`
 			}

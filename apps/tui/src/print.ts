@@ -138,7 +138,7 @@ async function readWork(
 
   do {
     const page = await server.call(
-      "chats.work",
+      "work.list",
       before === undefined ? { chat, turn } : { chat, turn, before },
     );
     pages.unshift(page.steps ?? []);
@@ -150,7 +150,7 @@ async function readWork(
 
 async function stepText(server: Server, chat: IdChat, step: ChatsStep): Promise<string> {
   if (step.clipped === undefined) return step.text ?? "";
-  const read = await server.call("chats.entry", { chat, entry: step.entry });
+  const read = await server.call("entries.read", { chat, entry: step.entry });
   const part = Number(step.key.slice(step.key.lastIndexOf(":") + 1));
 
   return read.entry.message.parts[part]?.text ?? step.text ?? "";
@@ -158,7 +158,7 @@ async function stepText(server: Server, chat: IdChat, step: ChatsStep): Promise<
 
 async function answerText(server: Server, chat: IdChat, answer: ChatsReply): Promise<string> {
   if (answer.clipped === undefined) return answer.text;
-  const read = await server.call("chats.entry", { chat, entry: answer.id });
+  const read = await server.call("entries.read", { chat, entry: answer.id });
 
   return entryText(read.entry);
 }
@@ -215,7 +215,7 @@ export async function printRun(options: PrintOptions): Promise<number> {
 
     options.signal.addEventListener("abort", stop, { once: true });
 
-    for await (const event of server.watch("chats.watch", { chat })) {
+    for await (const event of server.watch("turns.watch", { chat })) {
       view = applyChatEvent(view, event);
       mine = view.turns.find((turn) => turn.id === sent) ?? mine;
 

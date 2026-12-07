@@ -15,7 +15,7 @@ import (
 
 // What a view of a chat sends of any one text before it clips it, and how
 // much of the view it fills before it stops. A clipped text says how long
-// it is whole, and chats.entry reads it whole.
+// it is whole, and entries.read reads it whole.
 const (
 	messageLimit = 8 << 10
 	answerLimit  = 16 << 10

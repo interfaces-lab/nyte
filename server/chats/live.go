@@ -41,7 +41,7 @@ type Live struct {
 // which is how much of the item the watcher was already sent; at offset 0 it
 // is the whole item so far. Items the watcher hasn't seen come with at most
 // 16 KB in all, the end of each, from the offset they start at; Text is empty for
-// thinking and a tool's output in chats.watch, which shows only that they
+// thinking and a tool's output in turns.watch, which shows only that they
 // are there. Fresh says the watcher hasn't been sent the item as it is now
 // begun: replace what it holds of it, whatever the offset.
 type LiveItem struct {

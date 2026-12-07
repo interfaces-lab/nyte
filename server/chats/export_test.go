@@ -12,7 +12,7 @@ import (
 // History reads a chat's whole tree, as no client reads it: every entry of
 // every branch, every run, the inbox, the questions and the live drafts with
 // all their text. A test checks what the chat holds with it; what a client
-// is sent is chats.watch's.
+// is sent is turns.watch's.
 func (c *Chats) History(ctx context.Context, chat id.Chat) (jsontext.Value, error) {
 	var whole struct {
 		Cursor    store.Sequence   `json:"cursor"`

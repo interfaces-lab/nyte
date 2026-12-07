@@ -104,7 +104,7 @@ type answer struct {
 	Text   string `json:"text"`
 }
 
-// change is an event of chats.watch, and what chats.read answers. Entries
+// change is an event of turns.watch, and what chats.read answers. Entries
 // are only in a chat's whole tree, which read holds.
 type change struct {
 	Cursor    string     `json:"cursor"`
@@ -122,7 +122,7 @@ type change struct {
 	Live      *live      `json:"live"`
 }
 
-// workChange is an event of chats.watch_work, and what chats.work answers.
+// workChange is an event of work.watch, and what work.list answers.
 type workChange struct {
 	Cursor   string `json:"cursor"`
 	Snapshot bool   `json:"snapshot"`
@@ -145,7 +145,7 @@ type step struct {
 	Outcome string `json:"outcome"`
 }
 
-// turn is a turn as chats.watch sends it.
+// turn is a turn as turns.watch sends it.
 type turn struct {
 	ID      string `json:"id"`
 	Run     string `json:"run"`
@@ -184,7 +184,7 @@ type liveItem struct {
 	Fresh  bool   `json:"fresh"`
 }
 
-// listChange is an event of chats.watch_list, and what chats.list answers.
+// listChange is an event of chats.watch, and what chats.list answers.
 type listChange struct {
 	Cursor   string `json:"cursor"`
 	Snapshot bool   `json:"snapshot"`
@@ -447,7 +447,7 @@ func (s *server) read(chat string) change {
 func (s *server) watch(chat string) *stream[change, struct{}] {
 	s.t.Helper()
 
-	return open[change, struct{}](s, owner, "chats.watch", params{"chat": chat})
+	return open[change, struct{}](s, owner, "turns.watch", params{"chat": chat})
 }
 
 func (s *server) claim() *claim {

@@ -25,7 +25,7 @@ export async function followNewChat(
 
   await server.call("chats.create", { id: chat, ...options });
 
-  const watch = server.watch("chats.watch", { chat }, { signal });
+  const watch = server.watch("turns.watch", { chat }, { signal });
   const iterator = watch[Symbol.asyncIterator]();
 
   const events: Events = {
@@ -80,7 +80,7 @@ export async function transcript(server: Server, chat: IdChat, run?: IdRun): Pro
   const turns: ChatsTurn[] = [...(read.turns ?? [])];
 
   for (let earlier = read.earlier; earlier !== undefined;) {
-    const page = await server.call("chats.turns", { chat, before: earlier });
+    const page = await server.call("turns.list", { chat, before: earlier });
 
     turns.unshift(...page.turns);
     earlier = page.earlier;
@@ -93,7 +93,7 @@ export async function transcript(server: Server, chat: IdChat, run?: IdRun): Pro
 
     for (let before: string | undefined; ;) {
       const work = await server.call(
-        "chats.work",
+        "work.list",
         before === undefined ? { chat, turn: turn.id } : { chat, turn: turn.id, before },
       );
       const page: IdEntry[] = [];
@@ -111,7 +111,7 @@ export async function transcript(server: Server, chat: IdChat, run?: IdRun): Pro
     }
 
     for (const entry of new Set(entries)) {
-      lines.push(describe((await server.call("chats.entry", { chat, entry })).entry.message));
+      lines.push(describe((await server.call("entries.read", { chat, entry })).entry.message));
     }
   }
 

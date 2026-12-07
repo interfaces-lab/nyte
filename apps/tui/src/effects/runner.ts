@@ -49,7 +49,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     const signal = onlyStream("chat");
 
     try {
-      const events = link.follow("chats.watch", () => ({ chat }), signal);
+      const events = link.follow("turns.watch", () => ({ chat }), signal);
 
       for await (const event of events) dispatch({ kind: "chat-event", chat, event });
     } catch (cause) {
@@ -76,14 +76,14 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
 
     "load-turns": ({ chat, before, generation }) =>
       unlessChatMovedOn(async () => {
-        const page = await link.call("chats.turns", { chat, before });
+        const page = await link.call("turns.list", { chat, before });
 
         dispatch({ kind: "turns-loaded", chat, generation, before, page });
       }),
 
     "load-work": ({ chat, turn, generation }) =>
       unlessChatMovedOn(async () => {
-        const event = await link.call("chats.work", { chat, turn });
+        const event = await link.call("work.list", { chat, turn });
 
         dispatch({ kind: "work-event", chat, generation, turn, event });
       }),
@@ -94,7 +94,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       if (turn === null) return;
 
       await unlessChatMovedOn(async () => {
-        const events = link.follow("chats.watch_work", () => ({ chat, turn }), signal);
+        const events = link.follow("work.watch", () => ({ chat, turn }), signal);
 
         for await (const event of events) {
           dispatch({ kind: "work-event", chat, generation, turn, event });
@@ -103,13 +103,13 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     },
 
     async "read-entry"({ chat, entry, purpose }) {
-      const read = await link.call("chats.entry", { chat, entry });
+      const read = await link.call("entries.read", { chat, entry });
 
       dispatch({ kind: "entry-read", chat, entry: read.entry, purpose });
     },
 
     async "read-tree"({ chat }) {
-      const tree = await link.call("chats.tree", { chat });
+      const tree = await link.call("entries.list", { chat });
 
       dispatch({ kind: "tree-read", chat, tree });
     },
@@ -374,7 +374,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
   };
 
   const watchChats = async (): Promise<void> => {
-    const events = link.follow("chats.watch_list", () => ({}), life.signal);
+    const events = link.follow("chats.watch", () => ({}), life.signal);
 
     for await (const event of events) dispatch({ kind: "chats-event", event });
   };

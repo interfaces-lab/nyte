@@ -44,7 +44,7 @@ export interface CallOptions {
 /** The name of a method the server has, such as `chats.read`. */
 export type Method = keyof Methods;
 
-/** A method that sends events before it answers, such as `chats.watch`. */
+/** A method that sends events before it answers, such as `turns.watch`. */
 export type Stream = {
   [M in Method]: Methods[M] extends { readonly events: unknown } ? M : never;
 }[Method];

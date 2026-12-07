@@ -704,15 +704,6 @@ export interface Methods {
       cursor: StoreSequence;
     };
   };
-  "chats.entry": {
-    params: {
-      chat: IdChat;
-      entry: IdEntry;
-    };
-    result: {
-      entry: ChatsEntry;
-    };
-  };
   "chats.list": {
     params: {
       before?: ChatsMark;
@@ -747,19 +738,6 @@ export interface Methods {
       cursor: StoreSequence;
     };
   };
-  "chats.tree": {
-    params: {
-      chat: IdChat;
-    };
-    result: ChatsTree;
-  };
-  "chats.turns": {
-    params: {
-      chat: IdChat;
-      before: IdEntry;
-    };
-    result: ChatsTurns;
-  };
   "chats.update": {
     params: {
       chat: IdChat;
@@ -772,33 +750,9 @@ export interface Methods {
     };
   };
   "chats.watch": {
-    params: {
-      chat: IdChat;
-    };
-    events: ChatsChange;
-    result: {};
-  };
-  "chats.watch_list": {
     params: {};
     events: ChatsListChange;
     result: {};
-  };
-  "chats.watch_work": {
-    params: {
-      chat: IdChat;
-      turn: IdEntry;
-      before?: string;
-    };
-    events: ChatsWorkChange;
-    result: {};
-  };
-  "chats.work": {
-    params: {
-      chat: IdChat;
-      turn: IdEntry;
-      before?: string;
-    };
-    result: ChatsWorkChange;
   };
   "commands.run": {
     params: {
@@ -888,6 +842,21 @@ export interface Methods {
       step: ModelsStep;
     };
     result: {};
+  };
+  "entries.list": {
+    params: {
+      chat: IdChat;
+    };
+    result: ChatsTree;
+  };
+  "entries.read": {
+    params: {
+      chat: IdChat;
+      entry: IdEntry;
+    };
+    result: {
+      entry: ChatsEntry;
+    };
   };
   "files.follow": {
     params: {
@@ -1472,6 +1441,37 @@ export interface Methods {
     result: {
       tools: BrokerTool[];
     };
+  };
+  "turns.list": {
+    params: {
+      chat: IdChat;
+      before: IdEntry;
+    };
+    result: ChatsTurns;
+  };
+  "turns.watch": {
+    params: {
+      chat: IdChat;
+    };
+    events: ChatsChange;
+    result: {};
+  };
+  "work.list": {
+    params: {
+      chat: IdChat;
+      turn: IdEntry;
+      before?: string;
+    };
+    result: ChatsWorkChange;
+  };
+  "work.watch": {
+    params: {
+      chat: IdChat;
+      turn: IdEntry;
+      before?: string;
+    };
+    events: ChatsWorkChange;
+    result: {};
   };
   "workspace.trust": {
     params: {

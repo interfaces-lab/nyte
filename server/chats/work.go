@@ -32,7 +32,7 @@ func (StepKind) JSONSchema() *jsonschema.Schema {
 // place in it, or "call:" and a tool call's ID. Entry is the message it is
 // part of; the turn's answer is its last step. Text
 // is the text, thinking or summary, or a tool's output, at most 2 KB of it;
-// Clipped is its whole length when it was cut, and chats.entry reads entry,
+// Clipped is its whole length when it was cut, and entries.read reads entry,
 // or a tool's result, whole. A tool step has Name and Label, a line saying
 // what the call does, and once its result has landed Result, Outcome and
 // the files it wrote: up to 20, and 2 KB of their paths, with More saying
@@ -94,7 +94,7 @@ type workParams struct {
 // WorkChange brings a watcher of one turn's work up to date. A snapshot is
 // the turn's latest page of steps: replace what you hold. A later event
 // carries the steps that changed: replace those you hold with the same key
-// and add the others in order. Live is as chats.watch has it, with all its
+// and add the others in order. Live is as turns.watch has it, with all its
 // text, and only while the turn is the chat's latest.
 type WorkChange struct {
 	api.Object
@@ -112,13 +112,13 @@ func (c *Chats) turns(ctx context.Context, _ api.Owner, p turnsParams) (Turns, e
 	var answer Turns
 
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
-		chat, path, at, err := onPath(ctx, from, p.Chat, p.Before, "chats.turns")
+		chat, path, at, err := onPath(ctx, from, p.Chat, p.Before, "turns.list")
 		if err != nil {
 			return err
 		}
 
 		if Role(path[at].Role) != RoleUser {
-			return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("chats.turns: %s doesn't start a turn; pass a turn's id", p.Before)}
+			return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("turns.list: %s doesn't start a turn; pass a turn's id", p.Before)}
 		}
 
 		turns, _, earlier, err := page(ctx, from, chat.ID, path, at)
@@ -172,7 +172,7 @@ func (c *Chats) entry(ctx context.Context, _ api.Owner, p entryParams) (entryRes
 	}
 
 	if !found || node.Chat != p.Chat {
-		return entryResult{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("chats.entry: chat %s has no entry %s", p.Chat, p.Entry)}
+		return entryResult{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("entries.read: chat %s has no entry %s", p.Chat, p.Entry)}
 	}
 
 	read := entryFrom(node)
@@ -373,7 +373,7 @@ func workPage(ctx context.Context, from store.Reader, chat id.Chat, turn []store
 	}
 
 	if !found {
-		return nil, "", &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("chats.work: the turn has no step %q; pass a page's earlier as before", before)}
+		return nil, "", &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("work.list: the turn has no step %q; pass a page's earlier as before", before)}
 	}
 
 	slices.Reverse(taken)
@@ -511,7 +511,7 @@ func (c *Chats) nextWork(ctx context.Context, following *workFollower) (WorkChan
 }
 
 func (c *Chats) workWhole(ctx context.Context, from store.Reader, chat store.Chat, following *workFollower) (WorkChange, error) {
-	_, path, at, err := onPath(ctx, from, chat.ID, following.turn, "chats.work")
+	_, path, at, err := onPath(ctx, from, chat.ID, following.turn, "work.list")
 	if err != nil {
 		return WorkChange{}, err
 	}
@@ -616,7 +616,7 @@ func (c *Chats) recall(ctx context.Context, from store.Reader, chat store.Chat, 
 		return nil
 	}
 
-	_, path, at, err := onPath(ctx, from, chat.ID, following.turn, "chats.watch_work")
+	_, path, at, err := onPath(ctx, from, chat.ID, following.turn, "work.watch")
 	if err != nil {
 		return err
 	}

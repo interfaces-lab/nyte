@@ -48,7 +48,7 @@ export function run(
   return { id: RUN, created_at: AT, ...(status === undefined ? {} : { status }), ...extra };
 }
 
-/** A `chats.watch` event a write caused, with the chat, head and controls it always carries. */
+/** A `turns.watch` event a write caused, with the chat, head and controls it always carries. */
 export function change(
   cursor: number,
   part: Omit<Partial<ChatsChange>, "head"> & { readonly head: number },
@@ -65,7 +65,7 @@ export function change(
   };
 }
 
-/** A `chats.watch` event progress caused: live work and nothing else. */
+/** A `turns.watch` event progress caused: live work and nothing else. */
 export function progress(cursor: number, live?: ChatsChange["live"]): ChatsChange {
   return { cursor: String(cursor), ...(live === undefined ? {} : { live }) };
 }

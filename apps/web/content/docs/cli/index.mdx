@@ -131,7 +131,7 @@ nyte api call chats.send - < params.json
 ```
 
 `call` sends `{}` when you give no params, and reads them from stdin when you give `-`. A method
-that sends events, such as `chats.watch`, prints each one as a JSON document until you press Ctrl+C.
+that sends events, such as `turns.watch`, prints each one as a JSON document until you press Ctrl+C.
 A call the server refuses as malformed exits with code 2, and any other failure with code 1.
 
 ## Forward a port [#forward]

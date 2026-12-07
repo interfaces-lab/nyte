@@ -157,7 +157,7 @@ export interface State {
   /** Where a sign-in's browser is: on the server's machine, or elsewhere, which makes a provider give a code to copy. */
   readonly browser: "host" | "elsewhere";
   readonly option: number;
-  /** The work of every turn is shown, read with `chats.work` and followed for the latest turn. */
+  /** The work of every turn is shown, read with `work.list` and followed for the latest turn. */
   readonly toolsOpen: boolean;
   /** The run whose end the user hasn't looked at yet, for the `done` status. */
   readonly unseen: IdRun | null;

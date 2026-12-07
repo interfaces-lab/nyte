@@ -69,7 +69,7 @@ type link struct {
 	Background bool   `json:"background"`
 }
 
-// chatRead is what chats.read and each chats.watch event say of a chat.
+// chatRead is what chats.read and each turns.watch event say of a chat.
 type chatRead struct {
 	Chat  chatInfo `json:"chat"`
 	Turns []struct {
@@ -396,7 +396,7 @@ func TestAToolsOutputShowsWhileItRuns(t *testing.T) {
 	// A running tool's output is the turn's work, which a client follows
 	// while it shows that work.
 	turn := made.read().Turns[0].ID
-	frames, _ := follow[watched](made, owner, "chats.watch_work", params{"chat": made.chat, "turn": turn})
+	frames, _ := follow[watched](made, owner, "work.watch", params{"chat": made.chat, "turn": turn})
 	called := made.call()
 
 	showing := func(frame watched) string {
@@ -439,7 +439,7 @@ func TestAToolsOutputShowsWhileItRuns(t *testing.T) {
 		t.Errorf("tools.call answered %+v, want the whole output", got)
 	}
 
-	after, _ := ask[watched](made, owner, "chats.work", params{"chat": made.chat, "turn": turn})
+	after, _ := ask[watched](made, owner, "work.list", params{"chat": made.chat, "turn": turn})
 
 	if shown := showing(after); shown != "" {
 		t.Errorf("once its result landed the tool still shows %q", shown)
@@ -510,7 +510,7 @@ func TestEndingARunEndsItsToolsProcesses(t *testing.T) {
 			}
 
 			made := calling(t, "", "shell", params{"command": c.prepare + "sleep 600 > '" + hold + "' & wait"})
-			frames, _ := follow[watched](made, owner, "chats.watch", params{"chat": made.chat})
+			frames, _ := follow[watched](made, owner, "turns.watch", params{"chat": made.chat})
 			called := made.call()
 
 			// Opening the pipe returns once the background process has opened
@@ -745,7 +745,7 @@ func TestStoppingAParentStopsWhatItDelegatedFirst(t *testing.T) {
 	front.say("partial in front")
 	behind.say("partial behind")
 
-	frames, _ := follow[chatRead](parent, owner, "chats.watch", params{"chat": parent.chat})
+	frames, _ := follow[chatRead](parent, owner, "turns.watch", params{"chat": parent.chat})
 	stopped := make(chan struct{})
 
 	go func() {

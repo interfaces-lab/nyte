@@ -46,7 +46,7 @@ func apiCommand(e *env) *cobra.Command {
 		&cobra.Command{
 			Use:   "call <METHOD> [<JSON> | -]",
 			Short: "Call a method as the owner and print its result",
-			Long:  "A method that sends events, such as chats.watch, prints each event as one JSON document and keeps going until you press Ctrl+C.",
+			Long:  "A method that sends events, such as turns.watch, prints each event as one JSON document and keeps going until you press Ctrl+C.",
 			Args: func(cmd *cobra.Command, args []string) error {
 				if len(args) == 1 || len(args) == 2 {
 					return nil
@@ -54,7 +54,7 @@ func apiCommand(e *env) *cobra.Command {
 
 				return usage(cmd.CommandPath()+" takes a method name and optional JSON params", append(strings.Fields(cmd.CommandPath()), "--help")...)
 			},
-			Example: "  Read a chat:\n    nyte api call chats.read '{\"chat\":\"<CHAT_ID>\"}'\n\n  Read the params from stdin:\n    nyte api call chats.send - < params.json\n\n  Follow a chat:\n    nyte api call chats.watch '{\"chat\":\"<CHAT_ID>\"}'",
+			Example: "  Read a chat:\n    nyte api call chats.read '{\"chat\":\"<CHAT_ID>\"}'\n\n  Read the params from stdin:\n    nyte api call chats.send - < params.json\n\n  Follow a chat:\n    nyte api call turns.watch '{\"chat\":\"<CHAT_ID>\"}'",
 			RunE:    func(_ *cobra.Command, args []string) error { return e.apiCall(args) },
 		},
 	)

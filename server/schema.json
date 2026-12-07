@@ -230,29 +230,6 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
-    "chats.entry": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "chat": { "$ref": "#/$defs/id.Chat" },
-            "entry": { "$ref": "#/$defs/id.Entry" }
-          },
-          "required": ["chat", "entry"],
-          "additionalProperties": false
-        },
-        "result": {
-          "type": "object",
-          "properties": { "entry": { "$ref": "#/$defs/chats.Entry" } },
-          "required": ["entry"]
-        }
-      },
-      "description": "Read one entry of a chat whole: a message or tool result with all its text, as the chat's tree keeps it, but without signatures. Use it for a text chats.watch or chats.work clipped.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
-    },
     "chats.list": {
       "type": "object",
       "properties": {
@@ -266,7 +243,7 @@
         },
         "result": { "$ref": "#/$defs/chats.ListPage" }
       },
-      "description": "Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started. Pass the last row's sequence and id as before for the next page; more says there is one. Keep chats.watch_list open while paging: a chat that changes moves to the top, and the watch sends it.",
+      "description": "Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started. Pass the last row's sequence and id as before for the next page; more says there is one. Keep chats.watch open while paging: a chat that changes moves to the top, and the watch sends it.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -305,7 +282,7 @@
         },
         "result": { "$ref": "#/$defs/chats.Change" }
       },
-      "description": "Read a chat once: the first event chats.watch would send, as a plain result.",
+      "description": "Read a chat once: the first event turns.watch would send, as a plain result.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -332,41 +309,6 @@
         }
       },
       "description": "Send a message. On an idle chat it lands at once and starts a run. While a run is live it waits in the inbox: a steer (the default) joins the run at its next step, and a queued message waits for the run to end. A message keeps its ID when it lands as an entry. Sending to a chat whose inbox is held lifts the hold. files are files on the server's host to send with the text, or without it: each path absolute, or relative to the chat's folder. A client on another host uploads a file with PUT /api/attachments first and sends the path it answers. Each must be a regular file the server can read when the message is sent, or the message is refused, naming the path. The message lands as its text part followed by a file part for each file, which carries its absolute path, its name, its media type and its size; a message waiting in the inbox carries its files the same way. GET /api/attachments serves the bytes of a file part. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
-    },
-    "chats.tree": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "chat": { "$ref": "#/$defs/id.Chat" } },
-          "required": ["chat"],
-          "additionalProperties": false
-        },
-        "result": { "$ref": "#/$defs/chats.Tree" }
-      },
-      "description": "Read the outline of a chat's tree, to show its branches and move between them: each of the owner's messages and the assistant's messages with text and no tool calls, oldest first, as its first line, at most 120 bytes, under the nearest earlier one, so the tree branches where the chat was edited or moved. on_path marks the chat's path. Pass a node's id to chats.move to continue from it.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
-    },
-    "chats.turns": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "chat": { "$ref": "#/$defs/id.Chat" },
-            "before": { "$ref": "#/$defs/id.Entry" }
-          },
-          "required": ["chat", "before"],
-          "additionalProperties": false
-        },
-        "result": { "$ref": "#/$defs/chats.Turns" }
-      },
-      "description": "Read the page of turns before one on the chat's path, as chats.watch has turns: before is a turn's id, such as earlier from chats.watch or from a page before. It holds up to 20 turns or 64 KB of them, oldest first, and earlier when older ones are left, and the runs they belong to. A turn no longer on the chat's path, because it was edited or moved since, is refused as a conflict. head is the chat's.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -399,70 +341,12 @@
     "chats.watch": {
       "type": "object",
       "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "chat": { "$ref": "#/$defs/id.Chat" } },
-          "required": ["chat"],
-          "additionalProperties": false
-        },
-        "events": { "$ref": "#/$defs/chats.Change" },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Follow one chat. The first event is a snapshot of its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. Read a turn's work with chats.work or chats.watch_work, a clipped text whole with chats.entry, and older turns with chats.turns, passing earlier, which names the oldest turn sent when there are older ones. A snapshot holds up to 20 turns or 64 KB of them. runs are the runs the turns belong to: status, error, times, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed and to git.restore to undo it. before and after on a run name the folder when it was claimed and when it ended, for git.restore to undo everything it left changed. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. inbox holds the first 10 waiting messages, each text at most 1 KB, and waiting how many there are; questions the first 3 the run is waiting on, whole, and asking how many. Every later event that a write caused carries chat, head, inbox, waiting, questions and asking, so replace those; turns, replacing the ones you hold with the same id and adding the others in order, where a turn sent before comes without its message's text, from and clipped, so keep those; and the runs that changed. When the chat was edited or moved so its path no longer continues the one you hold, the event is a snapshot again. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; chats.watch_work carries their text. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. Each item carries the text added after offset: append it to what you hold of that item. A fresh item is one you haven't been sent as it is now begun, such as a reply that started over: replace what you hold of it with its text, which is its end from offset when the item was longer than its share of the 16 KB items you haven't seen take in all. When live is whole, drop every item it doesn't list; otherwise it lists only items that grew. An event without live means none is left. Cancel the request to stop.",
-      "required": ["params", "events", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
-    },
-    "chats.watch_list": {
-      "type": "object",
-      "properties": {
         "params": { "type": "object", "properties": {}, "additionalProperties": false },
         "events": { "$ref": "#/$defs/chats.ListChange" },
         "result": { "type": "object", "properties": {} }
       },
       "description": "Follow the list of chats. The first event is a snapshot: the newest 50 chats no agent started, newest change first, more when older ones are there, and the chats an agent started whose run is going or that are asking, up to 50, all within 48 KB. Replace what you hold with it. The call then stays open and sends an event whenever any chat has changed, carrying each changed chat as it is now, newest first: replace the ones you hold, add the others. A row says what names the chat and where it is, its newest run's status unless that run completed, and how many messages wait in its inbox and questions on you. Cancel the request to stop.",
       "required": ["params", "events", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
-    },
-    "chats.watch_work": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "chat": { "$ref": "#/$defs/id.Chat" },
-            "turn": { "$ref": "#/$defs/id.Entry" },
-            "before": { "type": "string" }
-          },
-          "required": ["chat", "turn"],
-          "additionalProperties": false
-        },
-        "events": { "$ref": "#/$defs/chats.WorkChange" },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Follow the work of one turn on the chat's path. The first event is a snapshot of its latest steps, up to 96 KB, oldest first, with earlier, the first step's key, when older ones are left: replace what you hold with it. A step is one piece of the work, named by key: text or thinking the assistant wrote, at most 2 KB, a compaction's summary, at most 2 KB, or a tool call, keyed call: and its ID, with its name and label, a line saying what it does, and once its result has landed result, the result's entry, outcome, at most 2 KB of its output and the files it wrote with their lines. clipped is a text's whole length when it was cut; read it whole with chats.entry. The turn's answer is its last step. The call then stays open and sends the steps that landed in the turn: replace the ones you hold with the same key and add the others. live is as chats.watch has it, but with the text of thinking and of tools' output, and only while the turn is the chat's latest. When the chat was edited or moved the turn is read again from the start, or the call is refused as a conflict once the turn is off the chat's path. Cancel the request to stop.",
-      "required": ["params", "events", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
-    },
-    "chats.work": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "chat": { "$ref": "#/$defs/id.Chat" },
-            "turn": { "$ref": "#/$defs/id.Entry" },
-            "before": { "type": "string" }
-          },
-          "required": ["chat", "turn"],
-          "additionalProperties": false
-        },
-        "result": { "$ref": "#/$defs/chats.WorkChange" }
-      },
-      "description": "Read a turn's work once: the first event chats.watch_work would send, as a plain result. Pass a page's earlier as before to read the steps before that step.",
-      "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
     },
@@ -677,6 +561,45 @@
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
+    },
+    "entries.list": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "chat": { "$ref": "#/$defs/id.Chat" } },
+          "required": ["chat"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/chats.Tree" }
+      },
+      "description": "Read the outline of a chat's tree, to show its branches and move between them: each of the owner's messages and the assistant's messages with text and no tool calls, oldest first, as its first line, at most 120 bytes, under the nearest earlier one, so the tree branches where the chat was edited or moved. on_path marks the chat's path. Pass a node's id to chats.move to continue from it.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "entries.read": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "entry": { "$ref": "#/$defs/id.Entry" }
+          },
+          "required": ["chat", "entry"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "entry": { "$ref": "#/$defs/chats.Entry" } },
+          "required": ["entry"]
+        }
+      },
+      "description": "Read one entry of a chat whole: a message or tool result with all its text, as the chat's tree keeps it, but without signatures. Use it for a text turns.watch or work.list clipped.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
     },
     "files.follow": {
       "type": "object",
@@ -1550,7 +1473,7 @@
         },
         "result": { "$ref": "#/$defs/chats.Answer" }
       },
-      "description": "Put a question to the owner and wait for the answer. The call stays open until it is answered and answers with the option chosen, or the text given when the question had no options. call names the tool call the question is about, when it is about one, such as a call the owner must approve. While it is open the question shows in chats.watch and counts in the chat list, on every client. The question is gone, and this call refused as ended, once the run is asked to end; canceling the call withdraws it. The engine makes the question's ID.",
+      "description": "Put a question to the owner and wait for the answer. The call stays open until it is answered and answers with the option chosen, or the text given when the question had no options. call names the tool call the question is about, when it is about one, such as a call the owner must approve. While it is open the question shows in turns.watch and counts in the chat list, on every client. The question is gone, and this call refused as ended, once the run is asked to end; canceling the call withdraws it. The engine makes the question's ID.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -1621,7 +1544,7 @@
           "required": ["entry"]
         }
       },
-      "description": "Save a compaction after the chat's latest entry: the engine's summary of the chat so far, which a model is given in place of every entry before it, so a chat that has outgrown its model's context window can go on. The entries before it stay in the chat, and chats.watch carries the compaction as an entry with the role compaction, to show where the chat was shortened. Compacting with a tool call open is refused. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "description": "Save a compaction after the chat's latest entry: the engine's summary of the chat so far, which a model is given in place of every entry before it, so a chat that has outgrown its model's context window can go on. The entries before it stay in the chat, and turns.watch carries the compaction as an entry with the role compaction, to show where the chat was shortened. Compacting with a tool call open is refused. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -1662,7 +1585,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Show work the run hasn't saved yet: the text or thinking of the reply being written, or the output of a tool the engine is running. text is added to the end of the item named by item: an ID of the engine's choosing, or the call's ID for a tool. Nothing is saved and no cursor moves; chats.watch carries the items as live. Text and thinking are gone from it in the same event that brings the next entry, so call runs.append as before; a tool's output is gone once its result is recorded. Send text in batches a few times a second, not one call per token.",
+      "description": "Show work the run hasn't saved yet: the text or thinking of the reply being written, or the output of a tool the engine is running. text is added to the end of the item named by item: an ID of the engine's choosing, or the call's ID for a tool. Nothing is saved and no cursor moves; turns.watch carries the items as live. Text and thinking are gone from it in the same event that brings the next entry, so call runs.append as before; a tool's output is gone once its result is recorded. Send text in batches a few times a second, not one call per token.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -2050,6 +1973,83 @@
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
+    },
+    "turns.list": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "before": { "$ref": "#/$defs/id.Entry" }
+          },
+          "required": ["chat", "before"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/chats.Turns" }
+      },
+      "description": "Read the page of turns before one on the chat's path, as turns.watch has turns: before is a turn's id, such as earlier from turns.watch or from a page before. It holds up to 20 turns or 64 KB of them, oldest first, and earlier when older ones are left, and the runs they belong to. A turn no longer on the chat's path, because it was edited or moved since, is refused as a conflict. head is the chat's.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "turns.watch": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "chat": { "$ref": "#/$defs/id.Chat" } },
+          "required": ["chat"],
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/chats.Change" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow one chat. The first event is a snapshot of its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. Read a turn's work with work.list or work.watch, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. A snapshot holds up to 20 turns or 64 KB of them. runs are the runs the turns belong to: status, error, times, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed and to git.restore to undo it. before and after on a run name the folder when it was claimed and when it ended, for git.restore to undo everything it left changed. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. inbox holds the first 10 waiting messages, each text at most 1 KB, and waiting how many there are; questions the first 3 the run is waiting on, whole, and asking how many. Every later event that a write caused carries chat, head, inbox, waiting, questions and asking, so replace those; turns, replacing the ones you hold with the same id and adding the others in order, where a turn sent before comes without its message's text, from and clipped, so keep those; and the runs that changed. When the chat was edited or moved so its path no longer continues the one you hold, the event is a snapshot again. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; work.watch carries their text. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. Each item carries the text added after offset: append it to what you hold of that item. A fresh item is one you haven't been sent as it is now begun, such as a reply that started over: replace what you hold of it with its text, which is its end from offset when the item was longer than its share of the 16 KB items you haven't seen take in all. When live is whole, drop every item it doesn't list; otherwise it lists only items that grew. An event without live means none is left. Cancel the request to stop.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "work.list": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "turn": { "$ref": "#/$defs/id.Entry" },
+            "before": { "type": "string" }
+          },
+          "required": ["chat", "turn"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/chats.WorkChange" }
+      },
+      "description": "Read a turn's work once: the first event work.watch would send, as a plain result. Pass a page's earlier as before to read the steps before that step.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "work.watch": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "turn": { "$ref": "#/$defs/id.Entry" },
+            "before": { "type": "string" }
+          },
+          "required": ["chat", "turn"],
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/chats.WorkChange" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow the work of one turn on the chat's path. The first event is a snapshot of its latest steps, up to 96 KB, oldest first, with earlier, the first step's key, when older ones are left: replace what you hold with it. A step is one piece of the work, named by key: text or thinking the assistant wrote, at most 2 KB, a compaction's summary, at most 2 KB, or a tool call, keyed call: and its ID, with its name and label, a line saying what it does, and once its result has landed result, the result's entry, outcome, at most 2 KB of its output and the files it wrote with their lines. clipped is a text's whole length when it was cut; read it whole with entries.read. The turn's answer is its last step. The call then stays open and sends the steps that landed in the turn: replace the ones you hold with the same key and add the others. live is as turns.watch has it, but with the text of thinking and of tools' output, and only while the turn is the chat's latest. When the chat was edited or moved the turn is read again from the start, or the call is refused as a conflict once the turn is off the chat's path. Cancel the request to stop.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
     },
     "workspace.trust": {
       "type": "object",
@@ -3047,18 +3047,12 @@
     "catalog.watch",
     "chats.create",
     "chats.edit",
-    "chats.entry",
     "chats.list",
     "chats.move",
     "chats.read",
     "chats.send",
-    "chats.tree",
-    "chats.turns",
     "chats.update",
     "chats.watch",
-    "chats.watch_list",
-    "chats.watch_work",
-    "chats.work",
     "commands.run",
     "documents.change",
     "documents.open",
@@ -3070,6 +3064,8 @@
     "engine.reply",
     "engine.serve",
     "engine.step",
+    "entries.list",
+    "entries.read",
     "files.follow",
     "files.list",
     "files.mkdir",
@@ -3137,6 +3133,10 @@
     "terminals.write",
     "tools.call",
     "tools.list",
+    "turns.list",
+    "turns.watch",
+    "work.list",
+    "work.watch",
     "workspace.trust"
   ],
   "additionalProperties": false,

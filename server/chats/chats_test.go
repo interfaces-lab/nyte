@@ -1472,7 +1472,7 @@ func TestAChatThatDoesNotExistIsRefused(t *testing.T) {
 	}{
 		{"chats.update", params{"chat": missing, "title": "renamed"}},
 		{"chats.read", params{"chat": missing}},
-		{"chats.watch", params{"chat": missing}},
+		{"turns.watch", params{"chat": missing}},
 		{"chats.send", params{"chat": missing, "id": newID("entry"), "text": "hello"}},
 		{"chats.edit", params{"chat": missing, "id": newID("entry"), "entry": newID("entry"), "text": "hello"}},
 		{"chats.move", params{"chat": missing, "entry": newID("entry")}},
@@ -1635,7 +1635,7 @@ func TestAWatchFollowsTheChatTurnByTurn(t *testing.T) {
 	}
 
 	// A watch always starts from a snapshot, which chats.read answers too.
-	again := open[change, struct{}](s.server, owner, "chats.watch", params{"chat": s.chat})
+	again := open[change, struct{}](s.server, owner, "turns.watch", params{"chat": s.chat})
 	got := again.next(t)
 	again.cancel()
 
@@ -1656,7 +1656,7 @@ func TestTheChatListFollowsEveryChat(t *testing.T) {
 	t.Parallel()
 
 	s := start(t)
-	watching := open[listChange, struct{}](s, owner, "chats.watch_list", params{})
+	watching := open[listChange, struct{}](s, owner, "chats.watch", params{})
 
 	if empty := watching.next(t); !empty.Snapshot || len(empty.Chats) != 0 {
 		t.Errorf("the list's first event on a new server is %+v, want an empty snapshot", empty)
@@ -1743,7 +1743,7 @@ func TestTheChatListFollowsEveryChat(t *testing.T) {
 
 	// Every watch starts from a snapshot, newest change first, and
 	// chats.list answers the same page.
-	again := open[listChange, struct{}](s, owner, "chats.watch_list", params{})
+	again := open[listChange, struct{}](s, owner, "chats.watch", params{})
 	got := again.next(t)
 	again.cancel()
 
@@ -1809,7 +1809,7 @@ func TestTheChatListComesAPageAtATime(t *testing.T) {
 		t.Errorf("the pages held %d chats, want all %d", len(seen), len(made))
 	}
 
-	listed := open[listChange, struct{}](s, owner, "chats.watch_list", params{}).next(t)
+	listed := open[listChange, struct{}](s, owner, "chats.watch", params{}).next(t)
 	if len(listed.Chats) != 50 || !listed.More {
 		t.Errorf("the list's snapshot holds %d chats (more %t), want the newest 50 and more", len(listed.Chats), listed.More)
 	}
@@ -2160,7 +2160,7 @@ func TestAToolsOutputShowsUntilItsResultLands(t *testing.T) {
 
 			turn := ask[change](s.server, owner, "chats.read", params{"chat": s.chat}).Turns[0].ID
 			watching := s.watch(s.chat)
-			working := open[workChange, struct{}](s.server, owner, "chats.watch_work", params{"chat": s.chat, "turn": turn})
+			working := open[workChange, struct{}](s.server, owner, "work.watch", params{"chat": s.chat, "turn": turn})
 			showing := func(seen *live, item string) bool {
 				return seen != nil && slices.ContainsFunc(seen.Items, func(shown liveItem) bool { return shown.ID == item })
 			}
@@ -2656,7 +2656,7 @@ func TestACompactionIsAnEntryTheNextRunIsHandedInOrder(t *testing.T) {
 	}
 }
 
-// holder applies chats.watch's events the way its description says a
+// holder applies turns.watch's events the way its description says a
 // client must.
 type holder struct {
 	turns []turn
@@ -2828,7 +2828,7 @@ func TestATurnFoldsItsWork(t *testing.T) {
 		}
 	}
 
-	work := ask[workChange](s.server, owner, "chats.work", params{"chat": s.chat, "turn": message})
+	work := ask[workChange](s.server, owner, "work.list", params{"chat": s.chat, "turn": message})
 
 	kinds := make([]string, len(work.Steps))
 	for i, done := range work.Steps {
@@ -2836,7 +2836,7 @@ func TestATurnFoldsItsWork(t *testing.T) {
 	}
 
 	if want := []string{"thinking " + work.Steps[0].Key, "text " + work.Steps[1].Key, "tool call:c1", "tool call:c2", "text " + work.Steps[4].Key}; !slices.Equal(kinds, want) {
-		t.Errorf("chats.work sent steps %q, want %q", kinds, want)
+		t.Errorf("work.list sent steps %q, want %q", kinds, want)
 	}
 
 	if output := work.Steps[2]; output.Outcome != "ok" || output.Clipped != len(strings.Repeat("the file\n", 1000)) || len(output.Text) > 2<<10 || output.Result == "" {
@@ -2845,10 +2845,10 @@ func TestATurnFoldsItsWork(t *testing.T) {
 
 	whole := ask[struct {
 		Entry entry `json:"entry"`
-	}](s.server, owner, "chats.entry", params{"chat": s.chat, "entry": work.Steps[2].Result}).Entry
+	}](s.server, owner, "entries.read", params{"chat": s.chat, "entry": work.Steps[2].Result}).Entry
 
 	if whole.Message.text() != strings.Repeat("the file\n", 1000) {
-		t.Errorf("chats.entry read the result as %d bytes, want it whole", len(whole.Message.text()))
+		t.Errorf("entries.read read the result as %d bytes, want it whole", len(whole.Message.text()))
 	}
 
 	thinking := ask[struct {
@@ -2857,10 +2857,10 @@ func TestATurnFoldsItsWork(t *testing.T) {
 				Parts []map[string]any `json:"parts"`
 			} `json:"message"`
 		} `json:"entry"`
-	}](s.server, owner, "chats.entry", params{"chat": s.chat, "entry": work.Steps[0].Entry}).Entry
+	}](s.server, owner, "entries.read", params{"chat": s.chat, "entry": work.Steps[0].Entry}).Entry
 
 	if _, signed := thinking.Message.Parts[0]["signature"]; signed {
-		t.Errorf("chats.entry sent the thinking with its signature: %+v", thinking.Message.Parts[0])
+		t.Errorf("entries.read sent the thinking with its signature: %+v", thinking.Message.Parts[0])
 	}
 }
 
@@ -2895,7 +2895,7 @@ func TestOlderTurnsComeAPageAtATime(t *testing.T) {
 		older := ask[struct {
 			Turns   []turn `json:"turns"`
 			Earlier string `json:"earlier"`
-		}](s.server, owner, "chats.turns", params{"chat": s.chat, "before": earlier})
+		}](s.server, owner, "turns.list", params{"chat": s.chat, "before": earlier})
 
 		ids := make([]string, len(older.Turns))
 		for i, held := range older.Turns {
@@ -2912,8 +2912,8 @@ func TestOlderTurnsComeAPageAtATime(t *testing.T) {
 
 	s.edit("question 3", "question 3 again")
 
-	if refused := refusal(s.server, owner, "chats.turns", params{"chat": s.chat, "before": sent[20]}); refused.Code != api.CodeConflict {
-		t.Errorf("chats.turns before a turn the edit left behind answered %s, want a conflict", refused.Code)
+	if refused := refusal(s.server, owner, "turns.list", params{"chat": s.chat, "before": sent[20]}); refused.Code != api.CodeConflict {
+		t.Errorf("turns.list before a turn the edit left behind answered %s, want a conflict", refused.Code)
 	}
 }
 
@@ -2941,7 +2941,7 @@ func TestTheTreeOffersOnlyWhatAMoveTakes(t *testing.T) {
 			Label  string `json:"label"`
 			OnPath bool   `json:"on_path"`
 		} `json:"nodes"`
-	}](s.server, owner, "chats.tree", params{"chat": s.chat})
+	}](s.server, owner, "entries.list", params{"chat": s.chat})
 
 	var labels []string
 
@@ -2950,7 +2950,7 @@ func TestTheTreeOffersOnlyWhatAMoveTakes(t *testing.T) {
 	}
 
 	if want := []string{"user A false", "assistant done false", "user A again true"}; !slices.Equal(labels, want) {
-		t.Errorf("chats.tree listed %q, want %q", labels, want)
+		t.Errorf("entries.list listed %q, want %q", labels, want)
 	}
 
 	s.claims()

@@ -193,7 +193,7 @@ func TestOpeningTheAppAndAChatStaysSmall(t *testing.T) {
 		heavyTurn(s, c, heavy, c.between(6, 14), folder)
 	}
 
-	listed := open[jsontext.Value, struct{}](s, owner, "chats.watch_list", params{}).next(t)
+	listed := open[jsontext.Value, struct{}](s, owner, "chats.watch", params{}).next(t)
 
 	read, refused := raw(s, owner, "chats.read", params{"chat": heavy})
 	if refused != nil {
@@ -210,7 +210,7 @@ func TestOpeningTheAppAndAChatStaysSmall(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Logf("chats.watch_list %6.1f KB (deflated %5.1f KB)", float64(len(listed))/1024, float64(deflated(listed))/1024)
+	t.Logf("chats.watch %6.1f KB (deflated %5.1f KB)", float64(len(listed))/1024, float64(deflated(listed))/1024)
 	t.Logf("chats.read       %6.1f KB (deflated %5.1f KB)", float64(len(read))/1024, float64(deflated(read))/1024)
 	t.Logf("whole tree       %6.1f KB (deflated %5.1f KB)", float64(len(whole))/1024, float64(deflated(whole))/1024)
 

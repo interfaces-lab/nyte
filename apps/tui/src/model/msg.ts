@@ -20,7 +20,7 @@ import type {
 import type { LinkState } from "../server/link.ts";
 import type { SearchMatch, Tone } from "./state.ts";
 
-/** What a whole entry was read for, once `chats.watch` sent only the start of its text. */
+/** What a whole entry was read for, once `turns.watch` sent only the start of its text. */
 export type EntryPurpose = "edit" | "copy";
 
 export type DialogName =

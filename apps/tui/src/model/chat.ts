@@ -26,13 +26,13 @@ export interface LiveItem {
   readonly text: string;
 }
 
-/** A run's unsaved work. In `chats.watch` only text items carry their text. */
+/** A run's unsaved work. In `turns.watch` only text items carry their text. */
 export interface Live {
   readonly run: IdRun;
   readonly items: readonly LiveItem[];
 }
 
-/** One turn's work as `chats.work` and `chats.watch_work` have brought it. */
+/** One turn's work as `work.list` and `work.watch` have brought it. */
 export interface TurnWork {
   readonly steps: readonly ChatsStep[];
   /** The key of the first step held, when older steps are left. */
@@ -40,14 +40,14 @@ export interface TurnWork {
   readonly live: Live | null;
 }
 
-/** One chat as `chats.watch` has brought it so far, with the pages read before it. */
+/** One chat as `turns.watch` has brought it so far, with the pages read before it. */
 export interface ChatView {
   readonly info: ChatsChatHeader;
   readonly head: IdEntry | null;
   /** The turns on the chat's path that are held, oldest first. */
   readonly turns: readonly ChatsTurn[];
   readonly runs: ReadonlyMap<IdRun, ChatsRunView>;
-  /** The oldest turn held, when older ones are left for `chats.turns`. */
+  /** The oldest turn held, when older ones are left for `turns.list`. */
   readonly earlier: IdEntry | null;
   readonly inbox: readonly StoreItem[];
   readonly waiting: number;
@@ -116,7 +116,7 @@ export type Row =
 type Standing = Pick<ChatView, "head" | "inbox" | "waiting" | "questions" | "asking">;
 
 /**
- * Applies one `chats.watch` event: a snapshot replaces everything; an event a write caused replaces
+ * Applies one `turns.watch` event: a snapshot replaces everything; an event a write caused replaces
  * the chat, head, inbox and questions, and merges the turns and runs it names; any event's live
  * replaces or extends the live work, and its absence means none is left.
  */
@@ -164,7 +164,7 @@ export function applyTurnsPage(view: ChatView, page: ChatsTurns): ChatView {
   };
 }
 
-/** Applies one `chats.work` result or `chats.watch_work` event to what is held of a turn's work. */
+/** Applies one `work.list` result or `work.watch` event to what is held of a turn's work. */
 export function applyWorkEvent(work: TurnWork | undefined, event: ChatsWorkChange): TurnWork {
   const kept = event.snapshot === true ? undefined : work;
   const steps = [...(kept?.steps ?? [])];

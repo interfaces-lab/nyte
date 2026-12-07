@@ -76,7 +76,7 @@ test("a followed stream picks up after the last cursor it saw when the connectio
 
   const following = (async () => {
     const events = link.follow(
-      "chats.watch_list",
+      "chats.watch",
       (after) => (after === undefined ? {} : { after }),
       stop.signal,
     );
