@@ -431,7 +431,25 @@ export interface StoreRun {
 export type StoreRunStatus = "queued" | "running" | "stopping" | "completed" | "failed" | "stopped";
 export type StoreSequence = string;
 export type StoreThinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export type TailscaleAnswer = "waiting" | "paired" | "rejected" | "closed";
 export type TailscaleHTTPS = "pending" | "available" | "unavailable";
+export interface TailscalePairedDevice {
+  key: string;
+  name: string;
+  login?: string;
+  paired_at: string;
+  connected: number;
+}
+export interface TailscalePairing {
+  window?: TailscaleWindow;
+  devices: TailscalePairedDevice[];
+}
+export interface TailscaleRequest {
+  device: string;
+  name: string;
+  login?: string;
+  code: string;
+}
 export type TailscaleState = "disabled" | "starting" | "needs_login" | "running" | "stopped";
 export interface TailscaleStatus {
   enabled: boolean;
@@ -443,6 +461,10 @@ export interface TailscaleStatus {
   auth_url?: string;
   https: TailscaleHTTPS;
   error?: string;
+}
+export interface TailscaleWindow {
+  until: string;
+  requests: TailscaleRequest[];
 }
 export interface TerminalsExit {
   code?: number;
@@ -1294,6 +1316,53 @@ export interface Methods {
       entries: ChatsEntry[];
     };
   };
+  "server.pairing.close": {
+    params: {};
+    result: {};
+  };
+  "server.pairing.confirm": {
+    params: {
+      device: string;
+    };
+    result: {};
+  };
+  "server.pairing.open": {
+    params: {
+      name?: string;
+    };
+    result: {
+      link: string;
+      until: string;
+    };
+  };
+  "server.pairing.reject": {
+    params: {
+      device: string;
+    };
+    result: {};
+  };
+  "server.pairing.remove": {
+    params: {
+      device: string;
+    };
+    result: {};
+  };
+  "server.pairing.request": {
+    params: {
+      token: string;
+      name?: string;
+    };
+    events: {
+      state: TailscaleAnswer;
+      code?: string;
+    };
+    result: {};
+  };
+  "server.pairing.watch": {
+    params: {};
+    events: TailscalePairing;
+    result: {};
+  };
   "server.stop": {
     params: {};
     result: {};
@@ -1603,6 +1672,29 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "runs.take": {},
+  "server.pairing.close": {
+    "local": true
+  },
+  "server.pairing.confirm": {
+    "local": true
+  },
+  "server.pairing.open": {
+    "local": true
+  },
+  "server.pairing.reject": {
+    "local": true
+  },
+  "server.pairing.remove": {
+    "local": true
+  },
+  "server.pairing.request": {
+    "stream": true
+  },
+  "server.pairing.watch": {
+    "repeatable": true,
+    "local": true,
+    "stream": true
+  },
   "server.stop": {
     "local": true
   },
@@ -1655,4 +1747,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "794f8a858170";
+export const schemaHash = "fb251e43d404";

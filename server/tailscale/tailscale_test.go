@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,6 +38,7 @@ import (
 	"tailscale.com/tsnet"
 	"tailscale.com/tstest/integration"
 	"tailscale.com/tstest/integration/testcontrol"
+	"tailscale.com/types/key"
 	"tailscale.com/types/logger"
 )
 
@@ -138,11 +140,12 @@ func serve(t *testing.T, controlURL string) (*client.Client, *tailscale.Node, ta
 	}
 
 	log := slog.New(slog.DiscardHandler)
-	remote := tailscale.New(tailscale.Options{Dir: dir, ControlURL: controlURL, Log: log})
+	remote := tailscale.New(tailscale.Options{Dir: dir, ControlURL: controlURL, ServerID: "server_test", Log: log})
 	registry := api.NewRegistry(append(remote.Methods(), api.Define("test.who", "Say which device called.", who))...)
 
 	serving, stop := context.WithCancel(context.Background())
-	handler := connections.NewHandler(serving, registry, log, tailscale.Admit, nil)
+	routes := map[string]http.Handler{"GET /api/test": http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "the owner's") })}
+	handler := connections.NewHandler(serving, registry, log, tailscale.Admit, routes)
 
 	err = remote.Serve(serving, handler)
 	if err != nil {
@@ -255,6 +258,180 @@ func device(t *testing.T, controlURL string, trusted *x509.CertPool) *http.Clien
 	return &http.Client{Transport: &http.Transport{DialContext: phone.Dial, TLSClientConfig: &tls.Config{RootCAs: trusted, MinVersion: tls.VersionTLS12}}}
 }
 
+// apiSession is a device's connection to the API through the tailnet.
+type apiSession struct {
+	t    *testing.T
+	conn *websocket.Conn
+	ids  int
+}
+
+type frame struct {
+	Type   string         `json:"type"`
+	Event  jsontext.Value `json:"event"`
+	Result jsontext.Value `json:"result"`
+	Error  *api.Error     `json:"error"`
+}
+
+func connect(t *testing.T, through *http.Client, status tailscale.Status) *apiSession {
+	t.Helper()
+
+	conn, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(status.Address, "http")+"/api/control", &websocket.DialOptions{HTTPClient: through}) //nolint:bodyclose // The connection owns the response of an upgrade.
+	if err != nil {
+		t.Fatalf("the device couldn't connect to %s: %v", status.Address, err)
+	}
+
+	t.Cleanup(func() { _ = conn.CloseNow() })
+
+	return &apiSession{t: t, conn: conn}
+}
+
+// send starts a call and answers its ID.
+func (s *apiSession) send(method, params string) {
+	s.t.Helper()
+	s.ids++
+
+	err := s.conn.Write(s.t.Context(), websocket.MessageText, []byte(fmt.Sprintf(`{"type":"request","id":"%d","method":%q,"params":%s}`, s.ids, method, params)))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// read answers the next frame, or the error that ended the connection.
+func (s *apiSession) read() (frame, error) {
+	ctx, cancel := context.WithTimeout(s.t.Context(), within)
+	defer cancel()
+
+	_, raw, err := s.conn.Read(ctx)
+	if err != nil {
+		return frame{}, err
+	}
+
+	var got frame
+
+	err = json.Unmarshal(raw, &got)
+
+	return got, err
+}
+
+func (s *apiSession) call(method, params string) (jsontext.Value, *api.Error) {
+	s.t.Helper()
+	s.send(method, params)
+
+	got, err := s.read()
+	if err != nil {
+		s.t.Fatalf("%s through the tailnet wasn't answered: %v", method, err)
+	}
+
+	return got.Result, got.Error
+}
+
+// event reads the next event of the stream that is open.
+func (s *apiSession) event(into any) {
+	s.t.Helper()
+
+	got, err := s.read()
+	if err != nil || got.Type != "event" {
+		s.t.Fatalf("wanted an event, got %+v (%v)", got, err)
+	}
+
+	if err := json.Unmarshal(got.Event, into); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// ended reads the response that ends the stream that is open.
+func (s *apiSession) ended() {
+	s.t.Helper()
+
+	got, err := s.read()
+	if err != nil || got.Type != "response" || got.Error != nil {
+		s.t.Fatalf("wanted the stream to end, got %+v (%v)", got, err)
+	}
+}
+
+type requested struct {
+	State string `json:"state"`
+	Code  string `json:"code"`
+}
+
+// openLink opens a pairing window and answers the link's token.
+func openLink(t *testing.T, local *client.Client) string {
+	t.Helper()
+
+	var link struct {
+		Link string `json:"link"`
+	}
+
+	if err := local.Call(t.Context(), "server.pairing.open", map[string]any{"name": "Studio"}, &link); err != nil {
+		t.Fatal(err)
+	}
+
+	parsed, err := url.Parse(link.Link)
+	if err != nil || parsed.Scheme != "nyte" || parsed.Host != "pair" || parsed.Query().Get("server") != "server_test" || parsed.Query().Get("name") != "Studio" || !strings.HasPrefix(parsed.Query().Get("address"), "https://") {
+		t.Fatalf("server.pairing.open gave the link %q (%v), want nyte://pair with the address, the server's ID and name and a token", link.Link, err)
+	}
+
+	return parsed.Query().Get("token")
+}
+
+// pairingAsOwner follows server.pairing.watch until wanted holds.
+func pairingAsOwner(t *testing.T, local *client.Client, wanted func(tailscale.Pairing) bool) tailscale.Pairing {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), within)
+	defer cancel()
+
+	var seen tailscale.Pairing
+
+	_ = local.Stream(ctx, "server.pairing.watch", map[string]any{}, func(event jsontext.Value) error {
+		seen = tailscale.Pairing{}
+		if err := json.Unmarshal(event, &seen); err != nil {
+			return err
+		}
+
+		if wanted(seen) {
+			cancel()
+		}
+
+		return nil
+	}, nil)
+
+	if !wanted(seen) {
+		t.Fatalf("pairing never got where the test waited for; it was last %+v", seen)
+	}
+
+	return seen
+}
+
+// pair has a device ask to pair through a new link and the owner confirm
+// it, as the person with both in hand would.
+func pair(t *testing.T, local *client.Client, through *http.Client, status tailscale.Status) {
+	t.Helper()
+
+	token := openLink(t, local)
+	device := connect(t, through, status)
+	device.send("server.pairing.request", fmt.Sprintf(`{"token":%q,"name":"phone"}`, token))
+
+	var waiting requested
+	device.event(&waiting)
+
+	request := pairingAsOwner(t, local, func(p tailscale.Pairing) bool { return p.Window != nil && len(p.Window.Requests) == 1 }).Window.Requests[0]
+	if request.Code != waiting.Code {
+		t.Fatalf("the owner sees the code %s, the device shows %s", request.Code, waiting.Code)
+	}
+
+	if err := local.Call(t.Context(), "server.pairing.confirm", map[string]any{"device": request.Device}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	var paired requested
+	if device.event(&paired); paired.State != "paired" {
+		t.Fatalf("the device was told %+v after the owner confirmed it, want paired", paired)
+	}
+
+	device.ended()
+}
+
 // TestTheOwnersDevicesReachTheServerThroughTheTailnet enables the tailnet
 // against a real control server and calls the API from a second device
 // signed in as the same user, over the WebSocket every client uses.
@@ -267,6 +444,7 @@ func TestTheOwnersDevicesReachTheServerThroughTheTailnet(t *testing.T) {
 	}
 
 	phone := device(t, controlURL, trusted)
+	pair(t, local, phone, status)
 
 	// The server is reached over HTTPS only: nothing answers plain HTTP.
 	plain, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+name+"/api/help", http.NoBody)
@@ -345,28 +523,86 @@ func TestTheOwnersDevicesReachTheServerThroughTheTailnet(t *testing.T) {
 	}
 }
 
-// TestAnotherUsersDeviceIsRefused has a device of the same tailnet, signed
-// in as someone else, ask for the API.
-func TestAnotherUsersDeviceIsRefused(t *testing.T) {
+// TestADeviceOnlyGetsInOnceTheOwnerPairsIt has two devices of other users
+// on the tailnet. Unpaired, each may only ask to pair. The owner turns the
+// first away and pairs the second, which then gets in as the owner until
+// the owner removes it.
+func TestADeviceOnlyGetsInOnceTheOwnerPairsIt(t *testing.T) {
 	controlURL := control(t, false)
-	_, _, status, trusted := serve(t, controlURL)
+	local, _, status, trusted := serve(t, controlURL)
+	laptop, phone := device(t, controlURL, trusted), device(t, controlURL, trusted)
 
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, status.Address+"/api/help", http.NoBody)
+	stranger := connect(t, phone, status)
+
+	if _, refused := stranger.call("test.who", `{}`); refused == nil || refused.Code != api.CodeDenied {
+		t.Errorf("an unpaired device's test.who was answered %v, want denied", refused)
+	}
+
+	if _, refused := stranger.call("server.pairing.request", `{"token":"guessed"}`); refused == nil || refused.Code != api.CodeDenied {
+		t.Errorf("asking to pair without a link was answered %v, want denied", refused)
+	}
+
+	route, err := http.NewRequestWithContext(t.Context(), http.MethodGet, status.Address+"/api/test", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	answer, err := device(t, controlURL, trusted).Do(request)
-	if err != nil {
+	if answer, err := phone.Do(route); err != nil || answer.StatusCode != http.StatusForbidden {
+		t.Errorf("an unpaired device's request for a route was answered %v (%v), want 403", answer, err)
+	} else {
+		_ = answer.Body.Close()
+	}
+
+	token := openLink(t, local)
+
+	turnedAway := connect(t, laptop, status)
+	turnedAway.send("server.pairing.request", fmt.Sprintf(`{"token":%q,"name":"laptop"}`, token))
+
+	var asked requested
+	turnedAway.event(&asked)
+
+	request := pairingAsOwner(t, local, func(p tailscale.Pairing) bool { return p.Window != nil && len(p.Window.Requests) == 1 }).Window.Requests[0]
+	if request.Name != "laptop" || request.Code != asked.Code || !strings.HasPrefix(request.Device, "nodekey:") {
+		t.Errorf("the owner sees the request %+v, want the laptop by its node key, showing %s", request, asked.Code)
+	}
+
+	if err := local.Call(t.Context(), "server.pairing.reject", map[string]any{"device": request.Device}, nil); err != nil {
 		t.Fatal(err)
 	}
 
-	defer answer.Body.Close()
+	if turnedAway.event(&asked); asked.State != "rejected" {
+		t.Errorf("the laptop was told %+v after the owner turned it away, want rejected", asked)
+	}
 
-	said, _ := io.ReadAll(answer.Body)
+	turnedAway.ended()
 
-	if answer.StatusCode != http.StatusForbidden || !strings.Contains(string(said), `"denied"`) {
-		t.Errorf("another user's device was answered %d %s, want 403 denied", answer.StatusCode, said)
+	if _, refused := turnedAway.call("server.pairing.request", fmt.Sprintf(`{"token":%q}`, token)); refused == nil || refused.Code != api.CodeDenied {
+		t.Errorf("the laptop asking again through the same link was answered %v, want denied", refused)
+	}
+
+	pair(t, local, phone, status)
+
+	owner := connect(t, phone, status)
+
+	if answer, refused := owner.call("test.who", `{}`); refused != nil || !strings.Contains(string(answer), `"phone"`) {
+		t.Errorf("the paired phone's test.who was answered %s %v, want the phone", answer, refused)
+	}
+
+	paired := pairingAsOwner(t, local, func(p tailscale.Pairing) bool { return len(p.Devices) == 1 && p.Devices[0].Connected > 0 })
+	if paired.Window != nil || paired.Devices[0].Name != "phone" {
+		t.Errorf("after pairing, the owner sees %+v, want the window closed and the phone paired", paired)
+	}
+
+	if err := local.Call(t.Context(), "server.pairing.remove", map[string]any{"device": paired.Devices[0].Key}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := owner.read(); websocket.CloseStatus(err) != websocket.StatusGoingAway {
+		t.Errorf("the removed phone's connection ended with %v, want the server to close it as going away", err)
+	}
+
+	if _, refused := connect(t, phone, status).call("test.who", `{}`); refused == nil || refused.Code != api.CodeDenied {
+		t.Errorf("the removed phone's test.who was answered %v, want denied", refused)
 	}
 }
 
@@ -383,8 +619,9 @@ func TestADeviceOnTheTailnetCantTakeTheServerOffIt(t *testing.T) {
 	} {
 		t.Run(call.method, func(t *testing.T) {
 			controlURL := control(t, true)
-			_, remote, status, trusted := serve(t, controlURL)
+			local, remote, status, trusted := serve(t, controlURL)
 			phone := device(t, controlURL, trusted)
+			pair(t, local, phone, status)
 
 			conn, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(status.Address, "http")+"/api/control", &websocket.DialOptions{HTTPClient: phone}) //nolint:bodyclose // The connection owns the response of an upgrade.
 			if err != nil {
@@ -457,7 +694,7 @@ func gated(t *testing.T, whois func(context.Context, string) (*apitype.WhoIsResp
 		t.Fatal(err)
 	}
 
-	gate, identify := tailscale.Gate(whois, 1, "nyte.test", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	gate, identify := tailscale.Gate(whois, "nyte.test", []string{phoneKey.String()}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		caller, err := tailscale.Admit(r, 1)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusForbidden)
@@ -479,9 +716,12 @@ func gated(t *testing.T, whois func(context.Context, string) (*apitype.WhoIsResp
 	return listener.Addr().String()
 }
 
+// phoneKey is the node key of the owner's phone, which is paired.
+var phoneKey = key.NewNode().Public()
+
 // phone is what the tailnet says of the owner's phone.
 var phone = &apitype.WhoIsResponse{
-	Node:        &tailcfg.Node{User: 1, Name: "phone.tail-scale.ts.net.", ComputedName: "phone"},
+	Node:        &tailcfg.Node{User: 1, Key: phoneKey, Name: "phone.tail-scale.ts.net.", ComputedName: "phone"},
 	UserProfile: &tailcfg.UserProfile{LoginName: "ada@example.com"},
 }
 

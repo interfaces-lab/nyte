@@ -268,7 +268,7 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 	h := &Handler{mux: http.NewServeMux(), admit: admit}
 
 	for pattern, handler := range routes {
-		h.mux.Handle(pattern, handler)
+		h.mux.Handle(pattern, ownersOnly(handler))
 	}
 
 	// GET /api/help is the whole manifest. With ?method= it is that one method
@@ -337,6 +337,23 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 }
 
 type callerKey struct{}
+
+// ownersOnly serves a route to the owner. A route reads and writes the
+// owner's files and terminals, so a device that only asked to pair gets none.
+func ownersOnly(route http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, owner := r.Context().Value(callerKey{}).(api.Owner); !owner {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+
+			_ = json.MarshalWrite(w, &api.Error{Code: api.CodeDenied, Message: "Only the server's owner, or a device paired with it, may use " + r.URL.Path + "."})
+
+			return
+		}
+
+		route.ServeHTTP(w, r)
+	})
+}
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	caller, err := h.admit(r, h.connected.Add(1))

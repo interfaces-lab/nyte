@@ -45,15 +45,22 @@ type CallerSchema struct {
 	Description string `json:"description"`
 }
 
-// Owner is the server's owner. Device is the device on the owner's tailnet
-// they called from, or nil when they called on the owner's socket.
+// Owner is the server's owner. Device is the paired device they called from
+// over the tailnet, or nil when they called on the owner's socket.
 type Owner struct {
 	Device *Device
 }
 
-// Device is one of the owner's devices on their tailnet: its name there and
-// the Tailscale login it is signed in as.
+// Stranger is a device on the tailnet that isn't paired with the server. It
+// may only ask to pair.
+type Stranger struct {
+	Device *Device
+}
+
+// Device is a device on the tailnet: its node key, which names it to the
+// server, its name there, and the Tailscale login it is signed in as, if any.
 type Device struct {
+	Key   string
 	Name  string
 	Login string
 }
@@ -72,6 +79,13 @@ func (Engine) schema() CallerSchema {
 	return CallerSchema{Name: "engine", Socket: EngineSocket, Description: "the agent engine"}
 }
 
+func (Stranger) schema() CallerSchema {
+	return CallerSchema{Name: "stranger", Socket: "the tailnet", Description: "a device on the tailnet that isn't paired with the server"}
+}
+
+// callersFor lists who may call a method whose handler takes C. A handler
+// that takes any Caller is for the owner and the engine: a stranger only
+// ever gets the methods made for it.
 func callersFor[C Caller]() []CallerSchema {
 	var only C
 
@@ -327,7 +341,7 @@ func define[C Caller, P, E, R object](name, description string, events *shape, h
 		// Only a method for a single kind of caller can refuse one, so there is
 		// exactly one socket to point at.
 		typed, ok := caller.(C)
-		if !ok {
+		if !ok || !slices.ContainsFunc(allowed, func(may CallerSchema) bool { return may.Name == caller.schema().Name }) {
 			return nil, &Error{Code: CodeDenied, Message: fmt.Sprintf("%s is only for %s: call it on %s, not %s", name, allowed[0].Description, allowed[0].Socket, caller.schema().Socket)}
 		}
 
@@ -577,7 +591,7 @@ type Registry struct {
 func NewRegistry(methods ...Method) *Registry {
 	r := &Registry{
 		methods:  make(map[string]Method, len(methods)),
-		manifest: Manifest{Control: control, Callers: callersFor[Caller](), Errors: codes, Methods: make([]MethodSchema, 0, len(methods)), Defs: map[string]*jsonschema.Schema{}},
+		manifest: Manifest{Control: control, Callers: []CallerSchema{Owner{}.schema(), Engine{}.schema(), Stranger{}.schema()}, Errors: codes, Methods: make([]MethodSchema, 0, len(methods)), Defs: map[string]*jsonschema.Schema{}},
 	}
 
 	for _, m := range methods {

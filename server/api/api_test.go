@@ -96,6 +96,8 @@ func TestCallersAreChecked(t *testing.T) {
 		{method: "test.repeat", params: `{"text":"hi"}`, caller: api.Owner{}, denied: "test.repeat is only for the agent engine: call it on engine.sock, not nyte.sock"},
 		{method: "test.who", caller: api.Owner{}},
 		{method: "test.who", caller: api.Engine{}},
+		{method: "test.who", caller: api.Stranger{}, denied: "test.who is only for the server's owner: call it on nyte.sock, not the tailnet"},
+		{method: "test.say", params: `{"text":"hi"}`, caller: api.Stranger{}, denied: "test.say is only for the server's owner: call it on nyte.sock, not the tailnet"},
 	}
 
 	for _, c := range cases {

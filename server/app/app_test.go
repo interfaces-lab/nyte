@@ -104,6 +104,13 @@ func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
 		{"runs.result", "engine", false},
 		{"runs.stop", "owner", false},
 		{"runs.take", "engine", false},
+		{"server.pairing.close", "owner", false},
+		{"server.pairing.confirm", "owner", false},
+		{"server.pairing.open", "owner", false},
+		{"server.pairing.reject", "owner", false},
+		{"server.pairing.remove", "owner", false},
+		{"server.pairing.request", "stranger", true},
+		{"server.pairing.watch", "owner", true},
 		{"server.stop", "owner", false},
 		{"server.tailscale.disable", "owner", false},
 		{"server.tailscale.enable", "owner", false},
@@ -207,7 +214,7 @@ func TestOnlyTheServersOwnMachineStopsItOrChangesHowItIsReached(t *testing.T) {
 		}
 	}
 
-	want := []string{"server.stop", "server.tailscale.disable", "server.tailscale.enable", "server.tailscale.logout"}
+	want := []string{"server.pairing.close", "server.pairing.confirm", "server.pairing.open", "server.pairing.reject", "server.pairing.remove", "server.pairing.watch", "server.stop", "server.tailscale.disable", "server.tailscale.enable", "server.tailscale.logout"}
 	if !slices.Equal(local, want) {
 		t.Errorf("the methods only the server's machine may call are %v, want %v", local, want)
 	}

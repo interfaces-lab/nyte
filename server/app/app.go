@@ -99,7 +99,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		return nil, errors.Join(err, records.Close())
 	}
 
-	remote := tailscale.New(tailscale.Options{Dir: opts.Tailscale, Log: opts.Log})
+	remote := tailscale.New(tailscale.Options{Dir: opts.Tailscale, ServerID: records.ID(), Log: opts.Log})
 	channel := data.New(ctx, data.TicketTTL)
 
 	return &App{

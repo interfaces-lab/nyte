@@ -1644,6 +1644,127 @@
       "additionalProperties": false,
       "callers": ["engine"]
     },
+    "server.pairing.close": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Close the window: the link stops working and the devices waiting are told it closed. Paired devices stay paired. Calling it with no window open changes nothing.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "local": true
+    },
+    "server.pairing.confirm": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "device": { "type": "string" } },
+          "required": ["device"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Pair the device that asked, by its node key. It can reach the server from then on, as the owner. The window closes, and any other device waiting is told so. If no device with that key is waiting, the call fails with not_found; if the list of devices can't be saved, with conflict, and the device keeps waiting.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "local": true
+    },
+    "server.pairing.open": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "name": { "type": "string" } },
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "link": { "type": "string" }, "until": { "type": "string" } },
+          "required": ["link", "until"]
+        }
+      },
+      "description": "Let new devices ask to pair, and get the link to show them. Show link as a QR code, or copy it to the device; it holds a one-time token, so don't log it or save it. It also holds the server's tailnet address, its ID and name, which is what the device saves the server under: the machine's host name unless name is given, cut to 64 bytes. A device can use the link to ask to pair until, five minutes after the call; confirming one closes it. Every call makes a new link, and the devices waiting on the last one are told it closed. The server has to be on the tailnet with its HTTPS address ready, or the call fails with conflict.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "local": true
+    },
+    "server.pairing.reject": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "device": { "type": "string" } },
+          "required": ["device"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Turn away the device that asked, by its node key. It is told so and can't ask again through this window, which stays open for another device. If no device with that key is waiting, the call fails with not_found.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "local": true
+    },
+    "server.pairing.remove": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "device": { "type": "string" } },
+          "required": ["device"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Unpair a device, by its node key. Its connections end, and it can't reach the server again unless it pairs again. If no device with that key is paired, the call fails with not_found.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "local": true
+    },
+    "server.pairing.request": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "token": { "type": "string" }, "name": { "type": "string" } },
+          "required": ["token"],
+          "additionalProperties": false
+        },
+        "events": {
+          "type": "object",
+          "properties": {
+            "state": { "$ref": "#/$defs/tailscale.Answer" },
+            "code": { "type": "string" }
+          },
+          "required": ["state"]
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Ask to pair, from a device on the tailnet that isn't paired, with the token from a pairing link and the name the owner should see. The first event says waiting, with the code to show: the owner confirms only when theirs matches. The last says how it ended: paired, then connect again, rejected, or closed when the window closed or another device was paired. A token that isn't the open link's, or a device rejected through it, is denied. Cancel the request to give up.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["stranger"]
+    },
+    "server.pairing.watch": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "events": { "$ref": "#/$defs/tailscale.Pairing" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow pairing: the open window, with until and each device waiting on it, by its node key, the name it gave, its Tailscale login and the code it shows; and the devices paired, with when and how many connections each has open now. Each event is whole. Confirm a request only when its code is the one the device in the person's hand shows: anyone who saw the link can ask.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "local": true,
+      "repeatable": true
+    },
     "server.stop": {
       "type": "object",
       "properties": {
@@ -2766,7 +2887,37 @@
       "type": "string",
       "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
     },
+    "tailscale.Answer": { "type": "string", "enum": ["waiting", "paired", "rejected", "closed"] },
     "tailscale.HTTPS": { "type": "string", "enum": ["pending", "available", "unavailable"] },
+    "tailscale.PairedDevice": {
+      "type": "object",
+      "properties": {
+        "key": { "type": "string" },
+        "name": { "type": "string" },
+        "login": { "type": "string" },
+        "paired_at": { "type": "string" },
+        "connected": { "type": "integer" }
+      },
+      "required": ["key", "name", "paired_at", "connected"]
+    },
+    "tailscale.Pairing": {
+      "type": "object",
+      "properties": {
+        "window": { "$ref": "#/$defs/tailscale.Window" },
+        "devices": { "type": "array", "items": { "$ref": "#/$defs/tailscale.PairedDevice" } }
+      },
+      "required": ["devices"]
+    },
+    "tailscale.Request": {
+      "type": "object",
+      "properties": {
+        "device": { "type": "string" },
+        "name": { "type": "string" },
+        "login": { "type": "string" },
+        "code": { "type": "string" }
+      },
+      "required": ["device", "name", "code"]
+    },
     "tailscale.State": {
       "type": "string",
       "enum": ["disabled", "starting", "needs_login", "running", "stopped"]
@@ -2785,6 +2936,14 @@
         "error": { "type": "string" }
       },
       "required": ["enabled", "state", "hostname", "https"]
+    },
+    "tailscale.Window": {
+      "type": "object",
+      "properties": {
+        "until": { "type": "string" },
+        "requests": { "type": "array", "items": { "$ref": "#/$defs/tailscale.Request" } }
+      },
+      "required": ["until", "requests"]
     },
     "terminals.Exit": { "type": "object", "properties": { "code": { "type": "integer" } } },
     "terminals.Listed": {
@@ -3101,6 +3260,13 @@
     "runs.result",
     "runs.stop",
     "runs.take",
+    "server.pairing.close",
+    "server.pairing.confirm",
+    "server.pairing.open",
+    "server.pairing.reject",
+    "server.pairing.remove",
+    "server.pairing.request",
+    "server.pairing.watch",
     "server.stop",
     "server.tailscale.disable",
     "server.tailscale.enable",
@@ -3128,7 +3294,12 @@
   "additionalProperties": false,
   "callers": [
     { "name": "owner", "socket": "nyte.sock", "description": "the server's owner" },
-    { "name": "engine", "socket": "engine.sock", "description": "the agent engine" }
+    { "name": "engine", "socket": "engine.sock", "description": "the agent engine" },
+    {
+      "name": "stranger",
+      "socket": "the tailnet",
+      "description": "a device on the tailnet that isn't paired with the server"
+    }
   ],
   "control": "GET /api/control on a caller's socket opens a WebSocket. Send {\"type\":\"request\",\"id\":\"…\",\"method\":\"…\",\"params\":{…}}; the id is yours to choose and must not be in use by a request still running on the connection. A method with events answers with any number of {\"type\":\"event\",\"id\":\"…\",\"event\":{…}} frames first. Every request ends with one {\"type\":\"response\",\"id\":\"…\"} frame carrying either \"result\" or \"error\":{\"code\":\"…\",\"message\":\"…\"}. Send {\"type\":\"cancel\",\"id\":\"…\"} to end a running request; it answers with the error canceled. Closing the connection cancels its requests.",
   "errors": [
@@ -3161,5 +3332,5 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "794f8a858170"
+  "hash": "fb251e43d404"
 }
