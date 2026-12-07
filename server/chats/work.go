@@ -51,12 +51,15 @@ type Step struct {
 	More    int        `json:"more_edits,omitzero"`
 }
 
-// EditView is an edit record as a step shows it.
+// EditView is an edit record as a step shows it: the start of its patch,
+// and PatchClipped the patch's whole length when it was cut.
 type EditView struct {
-	Path    string     `json:"path"`
-	Status  EditStatus `json:"status"`
-	Added   int        `json:"added"`
-	Removed int        `json:"removed"`
+	Path         string     `json:"path"`
+	Status       EditStatus `json:"status"`
+	Added        int        `json:"added"`
+	Removed      int        `json:"removed"`
+	Patch        string     `json:"patch,omitzero"`
+	PatchClipped int        `json:"patch_clipped,omitzero"`
 }
 
 type turnsParams struct {
@@ -255,7 +258,7 @@ func step(entry id.Entry, message Message, calls map[string]Step) []Step {
 		called.Result, called.Outcome = &result, cmp.Or(message.Outcome, OutcomeOK)
 		called.Text, called.Clipped = clip(spoken(message), stepLimit)
 		called.Edits, called.More = nil, 0
-		paths := cardBytes
+		paths, patches := cardBytes, stepLimit
 
 		for i, edit := range message.Edits {
 			if paths -= jsonSize(edit.Path) + 40; i == stepEdits || paths < 0 {
@@ -264,7 +267,11 @@ func step(entry id.Entry, message Message, calls map[string]Step) []Step {
 				break
 			}
 
-			called.Edits = append(called.Edits, EditView{Path: edit.Path, Status: edit.Status, Added: edit.Added, Removed: edit.Removed})
+			shown := EditView{Path: edit.Path, Status: edit.Status, Added: edit.Added, Removed: edit.Removed}
+			shown.Patch, shown.PatchClipped = clip(edit.Patch, max(patches, 0))
+			patches -= jsonSize(shown.Patch)
+
+			called.Edits = append(called.Edits, shown)
 		}
 
 		calls[message.Call] = called
