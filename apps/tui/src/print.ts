@@ -21,7 +21,7 @@ import { encode } from "./lib/program-status.ts";
 import type { ProgramState } from "./lib/program-status.ts";
 import { applyChatEvent, choices, entryText } from "./model/chat.ts";
 import type { ChatView } from "./model/chat.ts";
-import { dialer } from "./server/endpoint.ts";
+import { dialer, reachServer } from "./server/endpoint.ts";
 import type { Endpoint } from "./server/endpoint.ts";
 
 interface PrintOptions {
@@ -33,15 +33,6 @@ interface PrintOptions {
 }
 
 const ENDED: ReadonlySet<string> = new Set(["completed", "failed", "stopped"]);
-
-export function serverNotRunning(endpoint: Endpoint, cause: string): CliError {
-  return endpoint.kind === "local"
-    ? new CliError("server_not_running", "The Nyte server isn't running.", {
-        details: [{ label: "Home", value: endpoint.home }],
-        next: [{ label: "Start it", argv: ["nyte", "server", "start", "--home", endpoint.home] }],
-      })
-    : new CliError("network_error", `Couldn't reach the Nyte server at ${endpoint.url}: ${cause}`);
-}
 
 function refused(cause: unknown, chat: string): CliError {
   if (cause instanceof CliError) return cause;
@@ -175,16 +166,10 @@ function report(status: ProgramState): void {
 export async function printRun(options: PrintOptions): Promise<number> {
   const { flags, mode } = options;
   const prompt = await readPrompt(flags, mode);
+  await reachServer(options.endpoint, process.env);
   const server = connect(dialer(options.endpoint)());
 
   try {
-    await server.call("server.version", {}).catch((cause: unknown) => {
-      throw serverNotRunning(
-        options.endpoint,
-        cause instanceof Error ? cause.message : String(cause),
-      );
-    });
-
     const chat = await targetChat(server, options);
     const sent: IdEntry = `entry_${crypto.randomUUID()}`;
     const open: NextStep = { label: "Open the chat", argv: ["nyte", "--chat", chat] };

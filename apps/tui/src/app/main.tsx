@@ -1,5 +1,4 @@
 import { open } from "@nyte-ai/sdk/connect";
-import { connect } from "@nyte-ai/sdk/server";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import process from "node:process";
 import { CliRenderer, CliRenderEvents, NativeSession, SyntaxStyle } from "@opentui/core";
@@ -17,8 +16,7 @@ import { takeResumeToken } from "../lib/program-resume.ts";
 import { themeFor } from "../lib/theme.ts";
 import type { CliTheme } from "../lib/theme.ts";
 import { initialState } from "../model/state.ts";
-import { serverNotRunning } from "../print.ts";
-import { dialer } from "../server/endpoint.ts";
+import { dialer, reachServer } from "../server/endpoint.ts";
 import type { Endpoint } from "../server/endpoint.ts";
 import { TUI_RENDERER_CONFIG } from "../services/rendering.ts";
 import { registerSyntaxParsers } from "../services/syntax-parsers.ts";
@@ -55,13 +53,8 @@ function syntaxStyle(theme: CliTheme, renderer: CliRenderer): SyntaxStyle {
 export async function runTui(flags: Flags, endpoint: Endpoint): Promise<number> {
   // WARNING: take the token before anything is spawned. A child that inherits it can register a command the terminal later runs as the user.
   const resumeToken = takeResumeToken(process.env);
+  await reachServer(endpoint, process.env);
   const dial = dialer(endpoint);
-  const probe = connect(dial());
-
-  await probe.call("server.version", {}).catch((cause: unknown) => {
-    throw serverNotRunning(endpoint, cause instanceof Error ? cause.message : String(cause));
-  });
-  probe.close();
 
   const signalled = Promise.withResolvers<Ending>();
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
@@ -87,5 +88,28 @@ func TestASecondSignalWhileStoppingExitsAtOnce(t *testing.T) {
 				t.Errorf("the server was still stopping 10s after a second %v", sig)
 			}
 		})
+	}
+}
+
+func TestTheChatAppLearnsWhichNyteOpenedIt(t *testing.T) {
+	t.Parallel()
+
+	app := filepath.Join(filepath.Dir(nyte), "nyte-tui")
+	if err := os.WriteFile(app, []byte("#!/bin/sh\nprintf '%s %s' \"$NYTE_EXECUTABLE\" \"$*\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	printed, err := exec.CommandContext(t.Context(), nyte, "--resume").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resolved, err := filepath.EvalSymlinks(nyte)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := resolved + " --resume"; string(printed) != want {
+		t.Errorf("nyte-tui got %q, want %q: the path of the nyte that opened it, then the options", printed, want)
 	}
 }

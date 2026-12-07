@@ -137,6 +137,10 @@ func newRoot(e *env) *cobra.Command {
 	return root
 }
 
+// executableVariable tells nyte-tui which nyte opened it, so the server it
+// starts when none answers is this build and not whichever nyte is on PATH.
+const executableVariable = "NYTE_EXECUTABLE"
+
 func openChat(e *env, args []string) error {
 	app, looked := findChatApp()
 	if app == "" {
@@ -153,7 +157,15 @@ func openChat(e *env, args []string) error {
 		args = append([]string{"--home", e.home}, args...)
 	}
 
-	return syscall.Exec(app, append([]string{"nyte-tui"}, args...), os.Environ())
+	environment := os.Environ()
+
+	if self, err := os.Executable(); err == nil {
+		if resolved, err := filepath.EvalSymlinks(self); err == nil {
+			environment = append(environment, executableVariable+"="+resolved)
+		}
+	}
+
+	return syscall.Exec(app, append([]string{"nyte-tui"}, args...), environment)
 }
 
 func findChatApp() (string, string) {
