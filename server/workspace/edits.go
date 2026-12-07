@@ -13,10 +13,10 @@ import (
 // Edit changes the file at an absolute path through change, which is given
 // what the file holds, nil when there is none, and returns what it should
 // hold. It runs under the lock every write of the server's takes, so none
-// lands between the read and the write. The file is written in place, as
-// files.write writes it, or made with the folders above it. The path can
-// be anywhere, as a command the shell tool runs can write anywhere. Edit
-// returns what the file held, nil for none, and what it holds now.
+// lands between the read and the write. The file is written in place, or
+// made with the folders above it. The path can be anywhere, as a command
+// the shell tool runs can write anywhere. Edit returns what the file held,
+// nil for none, and what it holds now.
 func (w *Workspace) Edit(path string, change func(held []byte) ([]byte, error)) (before, after []byte, err error) {
 	w.writing.Lock()
 	defer w.writing.Unlock()

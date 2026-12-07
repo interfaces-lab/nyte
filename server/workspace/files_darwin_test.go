@@ -1,6 +1,7 @@
 package workspace_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -8,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"io/fs"
 	"maps"
@@ -748,4 +750,208 @@ func spliced(text string, edit workspace.Edit) string {
 	units := utf16.Encode([]rune(text))
 
 	return string(utf16.Decode(units[:at(edit.Range.Start)])) + edit.Text + string(utf16.Decode(units[at(edit.Range.End):]))
+}
+
+// uploading sends the head of a PUT of a.txt's bytes in dir on a
+// connection of its own, so a test can send the body as slowly, as brokenly
+// or as largely as it likes, and read the answer itself.
+func uploading(t *testing.T, server *rig, dir, head string) (net.Conn, *bufio.Reader) {
+	t.Helper()
+
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "unix", server.socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = conn.Close() })
+
+	if err = conn.SetDeadline(time.Now().Add(within)); err != nil {
+		t.Fatal(err)
+	}
+
+	query := url.Values{"folder": {dir}, "path": {"a.txt"}}
+
+	if _, err = fmt.Fprintf(conn, "PUT /api/files?%s HTTP/1.1\r\nHost: nyte\r\n%s\r\n", query.Encode(), head); err != nil {
+		t.Fatal(err)
+	}
+
+	return conn, bufio.NewReader(conn)
+}
+
+// unchanged fails the test unless dir holds a.txt as it was and nothing
+// else.
+func unchanged(t *testing.T, dir string, was []byte, after string) {
+	t.Helper()
+
+	now, err := os.ReadFile(filepath.Join(dir, "a.txt"))
+	if err != nil || !bytes.Equal(now, was) {
+		t.Errorf("after %s, a.txt holds %q (%v), want %q as it was", after, now, err, was)
+	}
+
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("after %s, the folder holds %d files, want a.txt alone", after, len(entries))
+	}
+}
+
+// TestABrokenUploadLeavesTheFileAsItWas sends part of a file's new bytes
+// and then something that isn't the rest of them.
+func TestABrokenUploadLeavesTheFileAsItWas(t *testing.T) {
+	t.Parallel()
+
+	dir := realTempDir(t)
+	was := []byte("what the file held before\n")
+
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), was, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	server := start(t, newPlace(t))
+	conn, answers := uploading(t, server, dir, "Transfer-Encoding: chunked\r\n")
+
+	if _, err := fmt.Fprint(conn, "a\r\npartial!!\n\r\nnot a chunk\r\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	answer, err := http.ReadResponse(answers, nil)
+	if err != nil {
+		t.Fatalf("a broken upload wasn't answered: %v", err)
+	}
+
+	_ = answer.Body.Close()
+
+	if answer.StatusCode == http.StatusOK {
+		t.Errorf("a broken upload was answered %d, want a refusal", answer.StatusCode)
+	}
+
+	unchanged(t, dir, was, "a broken upload")
+}
+
+// TestAStalledUploadHoldsUpNoOtherWrite starts an upload that stops
+// sending partway, and writes another file meanwhile.
+func TestAStalledUploadHoldsUpNoOtherWrite(t *testing.T) {
+	t.Parallel()
+
+	dir := realTempDir(t)
+	was := []byte("what the file held before\n")
+
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), was, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	server := start(t, newPlace(t))
+	conn, answers := uploading(t, server, dir, "Content-Length: 100000\r\nExpect: 100-continue\r\n")
+
+	// The server asks for the body once it starts reading it.
+	asked, err := http.ReadResponse(answers, nil)
+	if err != nil || asked.StatusCode != http.StatusContinue {
+		t.Fatalf("the upload was answered %v (%v), want 100 Continue", asked, err)
+	}
+
+	_ = asked.Body.Close()
+
+	if _, err = fmt.Fprint(conn, "partial!!\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), within)
+	defer cancel()
+
+	err = server.owner.Call(ctx, "files.write", params{"folder": dir, "path": "b.txt", "text": "an agent's edit\n"}, nil)
+	if err != nil {
+		t.Fatalf("files.write of another file while an upload stalled: %v", err)
+	}
+
+	now, err := os.ReadFile(filepath.Join(dir, "a.txt"))
+	if err != nil || !bytes.Equal(now, was) {
+		t.Errorf("while its upload stalls, a.txt holds %q (%v), want %q as it was", now, err, was)
+	}
+}
+
+// TestAnOversizedUploadIsRefused sends more than a file may be over HTTP,
+// once saying so up front and once without saying.
+func TestAnOversizedUploadIsRefused(t *testing.T) {
+	t.Parallel()
+
+	// limit is the most a file sent over HTTP may hold.
+	const limit = 100 << 20
+
+	dir := realTempDir(t)
+	was := []byte("what the file held before\n")
+
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), was, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	server := start(t, newPlace(t))
+
+	_, answers := uploading(t, server, dir, fmt.Sprintf("Content-Length: %d\r\n", limit+1))
+
+	answer, err := http.ReadResponse(answers, nil)
+	if err != nil || answer.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("an upload that says it is over the limit was answered %v (%v), want 413", answer, err)
+	}
+
+	_ = answer.Body.Close()
+
+	unchanged(t, dir, was, "an upload that says it is over the limit")
+
+	conn, answers := uploading(t, server, dir, "Transfer-Encoding: chunked\r\n")
+
+	// The body stops a little past the limit, so a server without one
+	// answers too.
+	go func() {
+		chunk := make([]byte, 1<<20)
+
+		for range limit>>20 + 2 {
+			if _, failed := fmt.Fprintf(conn, "%x\r\n%s\r\n", len(chunk), chunk); failed != nil {
+				return
+			}
+		}
+
+		_, _ = fmt.Fprint(conn, "0\r\n\r\n")
+	}()
+
+	answer, err = http.ReadResponse(answers, nil)
+	if err != nil || answer.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("an upload that grows past the limit was answered %v (%v), want 413", answer, err)
+	}
+
+	_ = answer.Body.Close()
+
+	unchanged(t, dir, was, "an upload that grows past the limit")
+}
+
+func TestAWriteKeepsTheLinksToAFile(t *testing.T) {
+	t.Parallel()
+
+	dir := realTempDir(t)
+
+	for name, held := range map[string]string{"target.txt": "the target\n", "shared.txt": "shared\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(held), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := os.Symlink("target.txt", filepath.Join(dir, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Link(filepath.Join(dir, "shared.txt"), filepath.Join(dir, "other-name.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	server := start(t, newPlace(t))
+
+	call[struct{}](t, server, "files.write", params{"folder": dir, "path": "link.txt", "text": "through the link\n"})
+	call[struct{}](t, server, "files.write", params{"folder": dir, "path": "shared.txt", "text": "through one name\n"})
+
+	if info, err := os.Lstat(filepath.Join(dir, "link.txt")); err != nil || info.Mode()&fs.ModeSymlink == 0 {
+		t.Errorf("after a write through it, link.txt is %v, %v; want it still a symlink", info, err)
+	}
+
+	for name, want := range map[string]string{"target.txt": "through the link\n", "other-name.txt": "through one name\n"} {
+		if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != want {
+			t.Errorf("%s holds %q, %v; want %q", name, got, err, want)
+		}
+	}
 }

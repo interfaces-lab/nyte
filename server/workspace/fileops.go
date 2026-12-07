@@ -3,6 +3,7 @@ package workspace
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -16,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -26,6 +28,15 @@ import (
 // takes. It is the size past which a snapshot leaves an untracked file out,
 // so what a client can write, an undo can bring back.
 const contentLimit = snapshotFileLimit
+
+const (
+	// putLimit is the most bytes a file sent over HTTP may hold.
+	putLimit = 100 << 20
+
+	// putIdle is how long a file sent over HTTP may go without a byte of
+	// it arriving before it is given up on, however long the whole takes.
+	putIdle = 30 * time.Second
+)
 
 // absent is the version of a file that isn't there: what files.write
 // expects of one that must not be there yet, and what files.follow says of
@@ -268,18 +279,60 @@ func (w *Workspace) put(ctx context.Context, folder, path, expect string, body i
 	return w.store(ctx, t, root, path, expect, body)
 }
 
-// store is put in a folder that is already open.
+// store is put in a folder that is already open. The body goes to a file
+// beside path first, outside the lock every write takes, so one that is
+// slow to arrive holds up no other write, and one that never arrives whole
+// leaves the file as it was. The new file then takes the old one's place
+// and its mode in one rename, unless the old one is reached through a
+// symlink or by other names: those keep pointing at it, so it takes the
+// new content in place.
 func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, expect string, body io.Reader) (wrote, error) {
+	err := root.MkdirAll(filepath.Dir(path), 0o755)
+	if err != nil {
+		return wrote{}, refusal(err, path)
+	}
+
+	spool := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+rand.Text()+".nyte")
+
+	file, err := root.OpenFile(spool, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return wrote{}, refusal(err, path)
+	}
+
+	// Once the file has taken its place, there is nothing here to remove.
+	defer func() { _ = root.Remove(spool) }()
+
+	sum := sha256.New()
+	_, err = io.Copy(io.MultiWriter(file, sum), body)
+
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		return wrote{}, err
+	}
+
 	// One write at a time, so nothing lands between the check and the write.
 	w.writing.Lock()
 	defer w.writing.Unlock()
 
-	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	info, err := root.Stat(path)
+
+	switch {
+	case err == nil:
+		err = root.Chmod(spool, info.Mode().Perm())
+	case errors.Is(err, fs.ErrNotExist):
+		err = nil
+	}
+
+	if err != nil {
+		return wrote{}, refusal(err, path)
+	}
 
 	switch expect {
 	case "":
 	case absent:
-		flags |= os.O_EXCL
+		if info != nil {
+			return wrote{}, &api.Error{Code: api.CodeConflict, Message: path + " is already there"}
+		}
 	default:
 		held, failed := root.Open(path)
 		if errors.Is(failed, fs.ErrNotExist) {
@@ -290,46 +343,63 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 			return wrote{}, refusal(failed, path)
 		}
 
-		sum := sha256.New()
-		_, failed = io.Copy(sum, held)
+		had := sha256.New()
+		_, failed = io.Copy(had, held)
 
 		failed = errors.Join(failed, held.Close())
 		if failed != nil {
 			return wrote{}, failed
 		}
 
-		if version(sum.Sum(nil)) != expect {
+		if version(had.Sum(nil)) != expect {
 			return wrote{}, &api.Error{Code: api.CodeConflict, Message: path + " changed since it was read"}
 		}
 	}
 
-	err := root.MkdirAll(filepath.Dir(path), 0o755)
-	if err != nil {
-		return wrote{}, refusal(err, path)
-	}
-
-	// The file is written in place, as an editor does, so it stays the same
-	// file to whoever has it open, with its mode and its links.
-	file, err := root.OpenFile(path, flags, 0o644)
-	if errors.Is(err, fs.ErrExist) {
-		return wrote{}, &api.Error{Code: api.CodeConflict, Message: path + " is already there"}
+	if linked(root, path) {
+		err = copyOver(root, spool, path)
+	} else {
+		err = root.Rename(spool, path)
 	}
 
 	if err != nil {
 		return wrote{}, refusal(err, path)
-	}
-
-	sum := sha256.New()
-	_, err = io.Copy(io.MultiWriter(file, sum), body)
-
-	err = errors.Join(err, file.Close())
-	if err != nil {
-		return wrote{}, err
 	}
 
 	cursor, err := t.settle(ctx)
 
 	return wrote{Cursor: cursor, Version: version(sum.Sum(nil))}, err
+}
+
+// linked says whether path is a symlink or a file with other names.
+func linked(root *os.Root, path string) bool {
+	info, err := root.Lstat(path)
+	if err != nil {
+		return false
+	}
+
+	held, ok := info.Sys().(*syscall.Stat_t)
+
+	return info.Mode()&fs.ModeSymlink != 0 || ok && held.Nlink > 1
+}
+
+// copyOver writes the whole of from over what to holds, through any link.
+func copyOver(root *os.Root, from, to string) error {
+	source, err := root.Open(from)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = source.Close() }()
+
+	target, err := root.OpenFile(to, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return err
+	}
+
+	_, err = io.Copy(target, source)
+
+	return errors.Join(err, target.Close())
 }
 
 func (w *Workspace) mkdir(ctx context.Context, _ api.Owner, p pathParams) (written, error) {
@@ -461,13 +531,23 @@ func refusal(err error, path string) error {
 //
 // GET answers the bytes, with ranges and Last-Modified as net/http serves
 // any file. PUT writes the body as files.write does, with expect as a query
-// parameter, and answers what files.write answers.
+// parameter, and answers what files.write answers. A body past putLimit is
+// refused with 413, and one that stops arriving for putIdle is given up on;
+// either way the file stays as it was.
 func (w *Workspace) ServeFile(rw http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	folder, path := query.Get("folder"), query.Get("path")
 
 	if r.Method == http.MethodPut {
-		saved, err := w.put(r.Context(), folder, path, query.Get("expect"), r.Body)
+		if r.ContentLength > putLimit {
+			refuseHTTP(rw, &http.MaxBytesError{Limit: putLimit})
+
+			return
+		}
+
+		body := http.MaxBytesReader(rw, arriving{ReadCloser: r.Body, conn: http.NewResponseController(rw)}, putLimit)
+
+		saved, err := w.put(r.Context(), folder, path, query.Get("expect"), body)
 		if err != nil {
 			refuseHTTP(rw, err)
 
@@ -507,7 +587,39 @@ func (w *Workspace) ServeFile(rw http.ResponseWriter, r *http.Request) {
 	http.ServeContent(rw, r, path, info.ModTime(), file)
 }
 
+// arriving is a request body that is given up on once putIdle passes
+// without a byte of it.
+type arriving struct {
+	io.ReadCloser
+
+	conn *http.ResponseController
+}
+
+func (a arriving) Read(p []byte) (int, error) {
+	if err := a.conn.SetReadDeadline(time.Now().Add(putIdle)); err != nil {
+		return 0, err
+	}
+
+	n, err := a.ReadCloser.Read(p)
+
+	// The connection reads on while the request is answered, and a write
+	// that settles slowly mustn't take it for one that stalled.
+	if errors.Is(err, io.EOF) {
+		_ = a.conn.SetReadDeadline(time.Time{})
+	}
+
+	return n, err
+}
+
 func refuseHTTP(rw http.ResponseWriter, err error) {
+	if tooLarge, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		rw.WriteHeader(http.StatusRequestEntityTooLarge)
+
+		_ = json.MarshalWrite(rw, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("a file sent over HTTP may be up to %d MB, and this one is larger; the file is as it was", tooLarge.Limit>>20)})
+
+		return
+	}
+
 	refused, ok := errors.AsType[*api.Error](err)
 	if !ok {
 		refused = &api.Error{Code: api.CodeInternal, Message: err.Error()}
