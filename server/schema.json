@@ -2160,7 +2160,7 @@
         "events": { "$ref": "#/$defs/chats.WorkChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the work of one turn on the chat's path. The first event is a snapshot of its latest steps, up to 96 KB, oldest first, with earlier, the first step's key, when older ones are left: replace what you hold with it. A step is one piece of the work, named by key: text or thinking the assistant wrote, at most 2 KB, a compaction's summary, at most 2 KB, or a tool call, keyed call: and its ID, with its name and label, a line saying what it does, and once its result has landed result, the result's entry, outcome, at most 2 KB of its output and the files it wrote with their lines, and the start of each file's patch, a unified diff with three lines of context, at most 2 KB of patches in all; patch_clipped is a patch's whole length when it was cut, and entries.read has it whole. A change too large to print keeps only its lines. clipped is a text's whole length when it was cut; read it whole with entries.read. The turn's answer is its last step. The call then stays open and sends the steps that landed in the turn: replace the ones you hold with the same key and add the others. live is as turns.watch has it, but with the text of thinking and of tools' output, and only while the turn is the chat's latest. When the chat was edited or moved the turn is read again from the start, or the call is refused as a conflict once the turn is off the chat's path. Cancel the request to stop.",
+      "description": "Follow the work of one turn on the chat's path. The first event is a snapshot of its latest steps, up to 96 KB, oldest first, with earlier, the first step's key, when older ones are left: replace what you hold with it. A step is one piece of the work, named by key: text or thinking the assistant wrote, at most 2 KB, a compaction's summary, at most 2 KB, or a tool call, keyed call: and its ID, with its name and label, a line saying what it does, and once its result has landed result, the result's entry, outcome, at most 2 KB of its output and the files it wrote with their lines. clipped is a text's whole length when it was cut; read it whole with entries.read. The turn's answer is its last step. The call then stays open and sends the steps that landed in the turn: replace the ones you hold with the same key and add the others. live is as turns.watch has it, but with the text of thinking and of tools' output, and only while the turn is the chat's latest. When the chat was edited or moved the turn is read again from the start, or the call is refused as a conflict once the turn is off the chat's path. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2260,8 +2260,7 @@
         "added": { "type": "integer" },
         "removed": { "type": "integer" },
         "old": { "type": "string" },
-        "new": { "type": "string" },
-        "patch": { "type": "string" }
+        "new": { "type": "string" }
       },
       "required": ["path", "status", "added", "removed"]
     },
@@ -2272,9 +2271,7 @@
         "path": { "type": "string" },
         "status": { "$ref": "#/$defs/chats.EditStatus" },
         "added": { "type": "integer" },
-        "removed": { "type": "integer" },
-        "patch": { "type": "string" },
-        "patch_clipped": { "type": "integer" }
+        "removed": { "type": "integer" }
       },
       "required": ["path", "status", "added", "removed"]
     },
@@ -3339,5 +3336,5 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "c782fd9afd66"
+  "hash": "d5b0343d8e04"
 }

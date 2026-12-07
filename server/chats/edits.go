@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/aymanbagabas/go-udiff"
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -15,9 +14,11 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// patchLimit is the largest patch an edit record keeps. A bigger change, such
-// as a file rewritten whole, keeps only its line counts.
-const patchLimit = 1 << 20
+// diffWork bounds the work of counting a write's changed lines, in steps of
+// the line diff. Past it, the lines between the part the two texts share at
+// their start and the part they share at their end count as all removed and
+// all added, which is right for a file rewritten whole.
+const diffWork = 1 << 24
 
 // Write is what one tool call wrote to one file, as whoever ran the tool
 // hands it over: the file's absolute path and its whole text before and
@@ -47,9 +48,7 @@ func (EditStatus) JSONSchema() *jsonschema.Schema {
 // and Removed count the lines the write changed. Old and New name the text
 // before and after as git blobs, kept in the workspace's own objects; a side
 // that is no file has none, and neither has one that couldn't be kept, as
-// outside a git repository. Patch is the write as a unified diff with three
-// lines of context, as git diff prints a file's hunks, unless it would be
-// longer than patchLimit.
+// outside a git repository.
 type Edit struct {
 	Path    string     `json:"path"`
 	Status  EditStatus `json:"status"`
@@ -57,7 +56,6 @@ type Edit struct {
 	Removed int        `json:"removed"`
 	Old     string     `json:"old,omitzero"`
 	New     string     `json:"new,omitzero"`
-	Patch   string     `json:"patch,omitzero"`
 }
 
 // trees are a run's net change written as two trees of its folder's
@@ -108,7 +106,7 @@ func (c *Chats) record(ctx context.Context, folder string, writes []Write) []Edi
 			before, after = *write.OldText, *write.NewText
 		}
 
-		edit.Added, edit.Removed, edit.Patch = diff(folder, edit, before, after)
+		edit.Added, edit.Removed = changedLines(before, after)
 		edit.Old, edit.New = c.keep(ctx, folder, edit.Path, write.OldText), c.keep(ctx, folder, edit.Path, write.NewText)
 
 		edits = append(edits, edit)
@@ -236,49 +234,67 @@ func sides(entries []store.Node[Message]) (before, after map[string]string, name
 	return before, after, named
 }
 
-// diff counts the lines a write adds and removes, as a line diff counts them,
-// and prints it as a patch. A line keeps its newline, so a last line without
-// one differs from the same line with one, as it does to git. The patch names
-// the file by its path in folder, the way git does inside a repository, and
-// a side that is no file as /dev/null.
-func diff(folder string, edit Edit, before, after string) (added, removed int, patch string) {
-	changes := udiff.Lines(before, after)
+// changedLines counts the lines a change from before to after adds and
+// removes, as a line diff counts them: the fewest that make one text the
+// other. A line keeps its newline, so a last line without one differs from
+// the same line with one, as it does to git.
+func changedLines(before, after string) (added, removed int) {
+	a, b := slices.Collect(strings.Lines(before)), slices.Collect(strings.Lines(after))
 
-	for _, change := range changes {
-		removed += lineCount(before[change.Start:change.End])
-		added += lineCount(change.New)
+	for len(a) > 0 && len(b) > 0 && a[0] == b[0] {
+		a, b = a[1:], b[1:]
 	}
 
-	name := edit.Path
-	if inside, err := filepath.Rel(folder, edit.Path); err == nil && folder != "" && !strings.HasPrefix(inside, "..") {
-		name = inside
+	for len(a) > 0 && len(b) > 0 && a[len(a)-1] == b[len(b)-1] {
+		a, b = a[:len(a)-1], b[:len(b)-1]
 	}
 
-	from, to := "a/"+name, "b/"+name
-
-	switch edit.Status {
-	case EditAdded:
-		from = "/dev/null"
-	case EditDeleted:
-		to = "/dev/null"
+	steps, ok := distance(a, b)
+	if !ok {
+		return len(b), len(a)
 	}
 
-	printed, err := udiff.ToUnified(from, to, before, changes, udiff.DefaultContextLines)
-	if err != nil || len(printed) > patchLimit {
-		return added, removed, ""
-	}
-
-	return added, removed, printed
+	return (steps + len(b) - len(a)) / 2, (steps + len(a) - len(b)) / 2
 }
 
-// lineCount is how many lines text holds, counting a last line without a
-// newline.
-func lineCount(text string) int {
-	lines := strings.Count(text, "\n")
-
-	if text != "" && !strings.HasSuffix(text, "\n") {
-		lines++
+// distance is the fewest lines to remove from a and add to make b, found by
+// Myers' greedy search. It gives up, and says so, past what diffWork allows.
+func distance(a, b []string) (int, bool) {
+	n, m := len(a), len(b)
+	if n+m == 0 {
+		return 0, true
 	}
 
-	return lines
+	limit := min(n+m, max(diffWork/(n+m), 1))
+	offset := limit + 1
+
+	// reach holds, for each diagonal k, the furthest x a path of the current
+	// length reaches on it, where y is x-k.
+	reach := make([]int, 2*limit+3)
+
+	for steps := 0; steps <= limit; steps++ {
+		for k := -steps; k <= steps; k += 2 {
+			var x int
+
+			if k == -steps || k != steps && reach[offset+k-1] < reach[offset+k+1] {
+				x = reach[offset+k+1]
+			} else {
+				x = reach[offset+k-1] + 1
+			}
+
+			y := x - k
+
+			for x < n && y < m && a[x] == b[y] {
+				x, y = x+1, y+1
+			}
+
+			reach[offset+k] = x
+
+			if x >= n && y >= m {
+				return steps, true
+			}
+		}
+	}
+
+	return 0, false
 }

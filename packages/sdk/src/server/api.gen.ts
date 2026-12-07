@@ -56,7 +56,6 @@ export interface ChatsEdit {
   removed: number;
   old?: string;
   new?: string;
-  patch?: string;
 }
 export type ChatsEditStatus = "added" | "modified" | "deleted";
 export interface ChatsEditView {
@@ -64,8 +63,6 @@ export interface ChatsEditView {
   status: ChatsEditStatus;
   added: number;
   removed: number;
-  patch?: string;
-  patch_clipped?: number;
 }
 export interface ChatsEntry {
   id: IdEntry;
@@ -1751,4 +1748,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "c782fd9afd66";
+export const schemaHash = "d5b0343d8e04";

@@ -3,7 +3,6 @@ module github.com/interfaces-lab/nyte/server
 go 1.27.4
 
 require (
-	github.com/aymanbagabas/go-udiff v0.4.2
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
 	github.com/ebitengine/purego v0.11.3
