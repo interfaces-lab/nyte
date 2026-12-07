@@ -299,3 +299,26 @@ test("a call the connection drops under is sent again only when the schema says 
   expect(fake.asked).toEqual(["chats.move", "chats.send", "chats.send"]);
   connection.close();
 });
+
+test("a stream the connection drops under opens again only when the schema says it may", async () => {
+  const fake = holdingServer();
+  const connection = open(fake.dial);
+
+  await opened(connection);
+  const glances = connection.watch("models.watch", {})[Symbol.asyncIterator]();
+  const signIn = connection
+    .watch("accounts.login", { id: "login_1", provider: "scripted", method: "oauth" })
+    [Symbol.asyncIterator]();
+  const nextGlance = glances.next();
+  const nextStep = signIn.next();
+
+  await fake.bothAsked;
+  fake.drop();
+
+  await expect(nextStep).rejects.toSatisfy(
+    (cause) => cause instanceof ServerError && cause.code === "unknown",
+  );
+  await expect(nextGlance).resolves.toMatchObject({ done: true });
+  expect(fake.asked.toSorted()).toEqual(["accounts.login", "models.watch", "models.watch"]);
+  connection.close();
+});

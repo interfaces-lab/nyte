@@ -1166,7 +1166,8 @@
       "description": "Follow a folder's repository. The call stays open and sends an event whenever the status has changed. repository is whole in every event: the root of the work tree, the commit and the branch HEAD is on, the branch's upstream with how far ahead and behind it is, and an operation in progress such as a merge. It is absent while the folder is in no repository, and the call stays open and says when one appears. files are the files whose status is new or has changed since your last event, and removed the files that no longer differ from HEAD: add or replace the first, drop the second. A file has status, which says in one word how it differs from HEAD: added, deleted, modified, renamed, untracked or conflicted, where what is in the folder wins over what is staged. Beside it are the parts: index, how the index differs from HEAD; worktree, how the file differs from the index, with untracked for a file the index doesn't know; or conflict when it is unmerged. A file is sent again when its content changed even if its status reads the same, so every path an event names is one whose patch to read again. Without after, or when after isn't the repository's latest cursor, the first event is everything and says snapshot: replace what you hold. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "inbox.deliver": {
       "type": "object",
@@ -1345,7 +1346,8 @@
       "description": "Follow what a client needs before it opens a picker: connected, which says an engine is there (without one, every models.refresh and accounts call is refused), the owner's default model and thinking level, and up to 20 of the providers that can answer now or have accounts, each with its id, its name cut at 120 bytes and whether it is configured; their models, accounts and limits are in models.list. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Read every provider with its models, how to sign in, and the owner's listings with models.list, when a picker or a sign-in opens. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "ports.forward": {
       "type": "object",
@@ -1715,7 +1717,8 @@
       "description": "Follow the server's Tailscale device status, emitting whenever it changes.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "server.version": {
       "type": "object",

@@ -214,6 +214,13 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
         if (aborted(signal)) return;
         if (!connectionLost(cause, signal)) throw cause;
         live.drop(cause.message);
+
+        if (methods[method].repeatable !== true) {
+          throw new ServerError(
+            "unknown",
+            `${method} ended when the connection dropped, and isn't safe to open again.`,
+          );
+        }
       }
     }
   }

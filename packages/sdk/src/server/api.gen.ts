@@ -1564,6 +1564,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "git.status": {},
   "git.unstage": {},
   "git.watch": {
+    "repeatable": true,
     "stream": true
   },
   "inbox.deliver": {},
@@ -1578,6 +1579,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "models.set_default": {},
   "models.set_listing": {},
   "models.watch": {
+    "repeatable": true,
     "stream": true
   },
   "ports.forward": {},
@@ -1614,6 +1616,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "server.tailscale.status": {},
   "server.tailscale.watch": {
+    "repeatable": true,
     "stream": true
   },
   "server.version": {},
