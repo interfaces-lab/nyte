@@ -10,6 +10,7 @@
       "default": "./src/index.ts"
     },
     "./client": "./src/index.client.ts",
+    "./connect": "./src/connect/index.ts",
     "./server": "./src/server/client.ts",
     "./server/node": "./src/server/node.ts",
     "./server/testing": "./src/server/testing.ts",

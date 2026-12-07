@@ -1461,3 +1461,192 @@ export interface Methods {
     result: {};
   };
 }
+
+export interface MethodFacts {
+  readonly repeatable?: true;
+  readonly ordered?: true;
+  readonly local?: true;
+  readonly stream?: true;
+}
+
+export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
+  "accounts.answer": {},
+  "accounts.cancel": {},
+  "accounts.login": {
+    "stream": true
+  },
+  "accounts.remove": {},
+  "accounts.rename": {},
+  "accounts.select": {},
+  "blobs.read": {},
+  "blobs.write": {},
+  "catalog.read": {},
+  "catalog.watch": {
+    "stream": true
+  },
+  "chats.create": {
+    "repeatable": true,
+    "ordered": true
+  },
+  "chats.edit": {
+    "repeatable": true,
+    "ordered": true
+  },
+  "chats.list": {
+    "repeatable": true
+  },
+  "chats.move": {
+    "ordered": true
+  },
+  "chats.read": {
+    "repeatable": true
+  },
+  "chats.send": {
+    "repeatable": true,
+    "ordered": true
+  },
+  "chats.update": {
+    "ordered": true
+  },
+  "chats.watch": {
+    "repeatable": true,
+    "stream": true
+  },
+  "commands.run": {},
+  "documents.change": {},
+  "documents.open": {
+    "stream": true
+  },
+  "documents.read": {},
+  "documents.reload": {},
+  "documents.save": {},
+  "engine.hello": {},
+  "engine.publish": {},
+  "engine.reply": {},
+  "engine.serve": {
+    "stream": true
+  },
+  "engine.step": {},
+  "entries.list": {
+    "repeatable": true
+  },
+  "entries.read": {
+    "repeatable": true
+  },
+  "files.follow": {
+    "stream": true
+  },
+  "files.list": {},
+  "files.mkdir": {},
+  "files.move": {},
+  "files.read": {},
+  "files.remove": {},
+  "files.search": {
+    "stream": true
+  },
+  "files.watch": {
+    "stream": true
+  },
+  "files.write": {},
+  "git.blame": {},
+  "git.branch": {},
+  "git.changes": {},
+  "git.checkout": {},
+  "git.commit": {},
+  "git.discard": {},
+  "git.file": {},
+  "git.log": {},
+  "git.patches": {},
+  "git.push": {},
+  "git.refs": {},
+  "git.restore": {},
+  "git.stage": {},
+  "git.status": {},
+  "git.unstage": {},
+  "git.watch": {
+    "stream": true
+  },
+  "inbox.deliver": {},
+  "inbox.remove": {},
+  "language.diagnostics": {
+    "stream": true
+  },
+  "language.request": {},
+  "language.status": {},
+  "models.list": {},
+  "models.refresh": {},
+  "models.set_default": {},
+  "models.set_listing": {},
+  "models.watch": {
+    "stream": true
+  },
+  "ports.forward": {},
+  "ports.list": {},
+  "ports.watch": {
+    "stream": true
+  },
+  "questions.answer": {},
+  "runs.append": {},
+  "runs.ask": {},
+  "runs.attachment": {},
+  "runs.claim": {
+    "stream": true
+  },
+  "runs.compact": {},
+  "runs.finish": {},
+  "runs.progress": {},
+  "runs.result": {},
+  "runs.stop": {
+    "repeatable": true
+  },
+  "runs.take": {},
+  "server.stop": {
+    "local": true
+  },
+  "server.tailscale.disable": {
+    "local": true
+  },
+  "server.tailscale.enable": {
+    "local": true
+  },
+  "server.tailscale.logout": {
+    "local": true
+  },
+  "server.tailscale.status": {},
+  "server.tailscale.watch": {
+    "stream": true
+  },
+  "server.version": {},
+  "terminals.attach": {
+    "stream": true
+  },
+  "terminals.list": {},
+  "terminals.read": {},
+  "terminals.remove": {},
+  "terminals.resize": {},
+  "terminals.start": {},
+  "terminals.stop": {},
+  "terminals.watch": {
+    "stream": true
+  },
+  "terminals.write": {},
+  "tools.call": {},
+  "tools.list": {},
+  "turns.list": {
+    "repeatable": true
+  },
+  "turns.watch": {
+    "repeatable": true,
+    "stream": true
+  },
+  "work.list": {
+    "repeatable": true
+  },
+  "work.watch": {
+    "repeatable": true,
+    "stream": true
+  },
+  "workspace.trust": {}
+};
+
+export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;

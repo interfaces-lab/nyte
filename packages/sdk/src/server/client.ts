@@ -1,6 +1,8 @@
+import { errorCodes } from "./api.gen.ts";
 import type { Methods } from "./api.gen.ts";
 
 export type * from "./api.gen.ts";
+export { errorCodes, methods } from "./api.gen.ts";
 
 /** The socket a client talks through: a browser `WebSocket`, or `ws` on a Unix socket. */
 export interface ServerSocket {
@@ -12,20 +14,8 @@ export interface ServerSocket {
   addEventListener(type: "message", listener: (event: { readonly data: unknown }) => void): void;
 }
 
-const ERROR_CODES = [
-  "bad_request",
-  "denied",
-  "not_found",
-  "conflict",
-  "ended",
-  "canceled",
-  "internal",
-] as const;
+export type ServerErrorCode = (typeof errorCodes)[number] | "unavailable" | "unknown";
 
-/** A code the server refuses with, or `unavailable` when the connection ended before it answered. */
-export type ServerErrorCode = (typeof ERROR_CODES)[number] | "unavailable";
-
-/** A refusal from the server, or `unavailable` when the connection ended before it answered. */
 export class ServerError extends Error {
   readonly code: ServerErrorCode;
 
@@ -135,11 +125,11 @@ function asBytes(data: unknown): Uint8Array | undefined {
 }
 
 function wireErrorCode(byte: number): ServerErrorCode {
-  return ERROR_CODES[byte - 1] ?? "internal";
+  return errorCodes[byte - 1] ?? "internal";
 }
 
 function parseErrorCode(value: unknown): ServerErrorCode {
-  for (const code of ERROR_CODES) {
+  for (const code of errorCodes) {
     if (value === code) return code;
   }
 

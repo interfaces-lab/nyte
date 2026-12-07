@@ -11,6 +11,7 @@ export const SERVER_START_MS = 180_000;
 export interface TestServer {
   /** A connection on the owner's socket, to the server as it runs now. */
   readonly server: Server;
+  readonly socket: string;
   /** The socket an engine connects to. */
   readonly engineSocket: string;
   /** Ends the server and runs it again on the same home. `server` is then a new connection. */
@@ -95,6 +96,7 @@ export async function startServer(): Promise<TestServer> {
     get server() {
       return current.server;
     },
+    socket,
     engineSocket: join(dir, "home", "server", "engine.sock"),
     async restart() {
       await current.end();

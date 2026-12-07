@@ -95,44 +95,22 @@ const (
 	CodeInternal   Code = "internal"
 )
 
-// Wire returns the compact 1-byte code used on binary control frames.
 func (c Code) Wire() uint8 {
-	switch c {
-	case CodeBadRequest:
-		return 1
-	case CodeDenied:
-		return 2
-	case CodeNotFound:
-		return 3
-	case CodeConflict:
-		return 4
-	case CodeEnded:
-		return 5
-	case CodeCanceled:
-		return 6
-	default:
-		return 7
+	for i, known := range codes {
+		if known.Code == c {
+			return uint8(i + 1)
+		}
 	}
+
+	return CodeInternal.Wire()
 }
 
-// CodeFromWire decodes a compact 1-byte code from a binary control frame.
 func CodeFromWire(b uint8) Code {
-	switch b {
-	case 1:
-		return CodeBadRequest
-	case 2:
-		return CodeDenied
-	case 3:
-		return CodeNotFound
-	case 4:
-		return CodeConflict
-	case 5:
-		return CodeEnded
-	case 6:
-		return CodeCanceled
-	default:
+	if b < 1 || int(b) > len(codes) {
 		return CodeInternal
 	}
+
+	return codes[b-1].Code
 }
 
 // ErrStopping is why a call's context was canceled when the server is

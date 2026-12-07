@@ -105,8 +105,31 @@ for (const name of defNames) {
   }
 }
 
-out.push("");
-out.push(`export interface Methods ${emitType(root, "")}`);
-out.push("");
+const facts = {};
+for (const [name, method] of Object.entries(root.properties ?? {})) {
+  facts[name] = {
+    ...(method.repeatable === true ? { repeatable: true } : {}),
+    ...(method.ordered === true ? { ordered: true } : {}),
+    ...(method.local === true ? { local: true } : {}),
+    ...(method.properties?.events === undefined ? {} : { stream: true }),
+  };
+}
+
+out.push(
+  "",
+  `export interface Methods ${emitType(root, "")}`,
+  "",
+  "export interface MethodFacts {",
+  "  readonly repeatable?: true;",
+  "  readonly ordered?: true;",
+  "  readonly local?: true;",
+  "  readonly stream?: true;",
+  "}",
+  "",
+  `export const methods: { readonly [M in keyof Methods]: MethodFacts } = ${JSON.stringify(facts, null, 2)};`,
+  "",
+  `export const errorCodes = ${JSON.stringify((root.errors ?? []).map((error) => error.code))} as const;`,
+  "",
+);
 
 process.stdout.write(out.join("\n"));
