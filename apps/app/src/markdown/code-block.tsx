@@ -207,7 +207,6 @@ export function CodeBlock({
               <Button
                 size="sm"
                 variant="outline"
-                tone={copied ? "success" : "neutral"}
                 iconOnly
                 icon={copied ? "checkmark" : "copy"}
                 data-copied={copied || undefined}

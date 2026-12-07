@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import type { ReactNode } from "react";
-import { AlertDialog, ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
+import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import {
   Autocomplete,
   AutocompleteClear,
@@ -170,8 +170,7 @@ export async function run(): Promise<string> {
               { variant: "outline", pill: false },
               { variant: "outline", pill: true },
               { variant: "solid", pill: false },
-              { variant: "plain", pill: false },
-              { variant: "text", pill: false },
+              { variant: "link", pill: false },
             ] as const
           ).flatMap(({ variant, pill }) =>
             (["2xs", "xs", "sm", "md", "lg", "xl"] as const).map((size) => (
@@ -297,9 +296,6 @@ export async function run(): Promise<string> {
             <Dialog.Root>
               <Dialog.Trigger render={<Button>Open Dialog</Button>} />
             </Dialog.Root>
-            <AlertDialog.Root>
-              <AlertDialog.Trigger render={<Button>Delete File</Button>} />
-            </AlertDialog.Root>
             <Popover.Root>
               <Popover.Trigger render={<Button>Options</Button>} />
             </Popover.Root>

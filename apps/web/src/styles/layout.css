@@ -11,14 +11,14 @@
     text-rendering: optimizeLegibility;
   }
 
-  .doc :focus-visible:where(:not(.cloud-preview *, .design-canvas *)) {
+  .doc :focus-visible:where(:not(.design-example-preview *, .design-canvas *)) {
     outline: 1px solid;
     @apply outline-ring;
     outline-offset: 2px;
     border-radius: 3px;
   }
 
-  .doc a:where(:not(.cloud-preview *)) {
+  .doc a:where(:not(.design-example-preview *)) {
     color: inherit;
     text-decoration: none;
   }

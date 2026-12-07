@@ -1,53 +1,20 @@
 import { open } from "@nyte-ai/sdk/connect";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import process from "node:process";
-import { CliRenderer, CliRenderEvents, NativeSession, SyntaxStyle } from "@opentui/core";
-import { RendererContext, _render, createComponent } from "@opentui/solid";
-import { createEffect, createMemo, createRoot, createSignal } from "solid-js";
+import { CliRenderer, CliRenderEvents, NativeSession } from "@opentui/core";
 import { createHandle, uuidIds } from "../effects/ports.ts";
 import type { Ports } from "../effects/ports.ts";
-import { createRunner } from "../effects/runner.ts";
 import { terminalPort } from "../effects/terminal-port.ts";
 import type { Flags } from "../flags.ts";
 import { exitStatus, exitWithin, onEnding, watchTerminal } from "../lifecycle.ts";
 import type { Ending } from "../lifecycle.ts";
 import { createProgramReports } from "../lib/program-reports.ts";
 import { takeResumeToken } from "../lib/program-resume.ts";
-import { themeFor } from "../lib/theme.ts";
-import type { CliTheme } from "../lib/theme.ts";
-import { initialState } from "../model/state.ts";
 import { dialer, reachServer } from "../server/endpoint.ts";
 import type { Endpoint } from "../server/endpoint.ts";
 import { TUI_RENDERER_CONFIG } from "../services/rendering.ts";
 import { registerSyntaxParsers } from "../services/syntax-parsers.ts";
-import { Screen } from "../ui/screen.tsx";
-import { AppProvider } from "./context.tsx";
-import { createKeymap, installKeys } from "./keys.ts";
-import { createStore } from "./store.ts";
-
-function syntaxStyle(theme: CliTheme, renderer: CliRenderer): SyntaxStyle {
-  return SyntaxStyle.fromStyles(
-    {
-      default: { fg: theme.foreground },
-      keyword: { fg: theme.code },
-      string: { fg: theme.string },
-      number: { fg: theme.number },
-      comment: { fg: theme.dim, italic: true },
-      function: { fg: theme.user },
-      type: { fg: theme.type },
-      operator: { fg: theme.operator },
-      punctuation: { fg: theme.dim },
-      "markup.heading": { fg: theme.foreground, bold: true },
-      "markup.strong": { fg: theme.foreground, bold: true },
-      "markup.italic": { italic: true },
-      "markup.raw": { fg: theme.code },
-      "markup.link": { fg: theme.link, underline: true },
-      "markup.list": { fg: theme.dim },
-      "markup.quote": { fg: theme.dim, italic: true },
-    },
-    renderer.nativeScene,
-  );
-}
+import { mountApp } from "./mount.ts";
 
 /** Runs the full-screen chat until the user quits or the terminal goes away, and answers with the exit code. */
 export async function runTui(flags: Flags, endpoint: Endpoint): Promise<number> {
@@ -134,89 +101,17 @@ export async function runTui(flags: Flags, endpoint: Endpoint): Promise<number> 
 
   const target: IdChat = flags.target.kind === "chat" ? flags.target.id : ports.ids.chat();
 
-  const app = createRoot((dispose) => {
-    const runner = createRunner(ports, (msg) => store.dispatch(msg));
-
-    const store = createStore(
-      initialState({
-        cwd,
-        chat: target,
-        created: flags.target.kind === "chat",
-        resumeLatest: flags.target.kind === "latest",
-        model: flags.model ?? null,
-        thinking: flags.thinking ?? null,
-        browser:
-          endpoint.kind === "local" && (process.env["SSH_CONNECTION"] ?? "") === ""
-            ? "host"
-            : "elsewhere",
-      }),
-      (effect) => runner.run(effect),
-    );
-
-    const [mode, setMode] = createSignal(renderer.themeMode);
-    const theme = createMemo(() => themeFor("auto", mode()));
-    const syntax = createMemo(() => syntaxStyle(theme(), renderer));
-    const onTheme = (): void => void setMode(renderer.themeMode);
-
-    renderer.on(CliRenderEvents.THEME_MODE, onTheme);
-
-    createEffect(() => {
-      const { title } = store.screen();
-
-      terminal.setTitle(title === "" ? "Nyte" : `Nyte - ${title}`);
-    });
-    createEffect(() => terminal.programStatus(store.screen().program));
-    createEffect(() => terminal.programResume(store.screen().resume));
-
-    const onFocus = (): void => store.dispatch({ kind: "focus", focused: true });
-    const onBlur = (): void => store.dispatch({ kind: "focus", focused: false });
-
-    renderer.on(CliRenderEvents.FOCUS, onFocus);
-    renderer.on(CliRenderEvents.BLUR, onBlur);
-
-    const uninstallKeys = installKeys(renderer, createKeymap(renderer), store);
-
-    const unmount = _render(
-      () =>
-        createComponent(RendererContext.Provider, {
-          value: renderer,
-          get children() {
-            return createComponent(AppProvider, {
-              value: {
-                screen: store.screen,
-                dispatch: (msg) => store.dispatch(msg),
-                theme,
-                syntax,
-                attach: {
-                  composer: (run) => ports.composer.attach(run),
-                  scroll: (run) => ports.scroll.attach(run),
-                },
-              },
-              get children() {
-                return createComponent(Screen, {});
-              },
-            });
-          },
-        }),
-      renderer.root,
-    );
-
-    runner.start(flags.target.kind === "chat" ? target : null);
-
-    if (flags.target.kind !== "chat") store.dispatch({ kind: "blank", chat: target });
-
-    return {
-      runner,
-      close() {
-        uninstallKeys();
-        renderer.off(CliRenderEvents.THEME_MODE, onTheme);
-        renderer.off(CliRenderEvents.FOCUS, onFocus);
-        renderer.off(CliRenderEvents.BLUR, onBlur);
-        runner.dispose();
-        unmount();
-        dispose();
-      },
-    };
+  const app = mountApp(renderer, ports, {
+    cwd,
+    target,
+    created: flags.target.kind === "chat",
+    resumeLatest: flags.target.kind === "latest",
+    model: flags.model ?? null,
+    thinking: flags.thinking ?? null,
+    browser:
+      endpoint.kind === "local" && (process.env["SSH_CONNECTION"] ?? "") === ""
+        ? "host"
+        : "elsewhere",
   });
 
   const status = await Promise.race([

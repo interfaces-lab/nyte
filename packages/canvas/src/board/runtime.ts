@@ -19,7 +19,6 @@ function without(props: Props, name: string): Props {
   return Object.fromEntries(Object.entries(props).filter((entry) => entry[0] !== name));
 }
 
-// oxlint-disable-next-line nyte-code/no-one-off-boolean-helpers -- typeof narrows a component type only to Function, not to a callable render
 function rendersAsFunction(type: unknown): type is Render {
   return typeof type === "function" && !(type.prototype instanceof Component);
 }

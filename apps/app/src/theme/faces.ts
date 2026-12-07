@@ -1,3 +1,2 @@
-import "@fontsource-variable/inter/opsz.css";
-import "@fontsource-variable/inter/opsz-italic.css";
+import "@nyte-ai/ui/fonts/inter.css";
 import "@fontsource-variable/jetbrains-mono/wght.css";

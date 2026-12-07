@@ -2,7 +2,9 @@ const exact = new Map([
   ["/cloud", "/design"],
   ["/docs/components", "/design"],
   ["/docs/components/introduction", "/design"],
-  ["/docs/components/components", "/design/components"],
+  ["/docs/components/components", "/design"],
+  ["/design/components", "/design"],
+  ["/design/alert-dialog", "/design/dialog"],
   ["/docs/cli/print-mode", "/docs/cli"],
   ["/docs/configure/trust", "/docs/configure/context-files"],
   ["/docs/desktop", "/docs"],
@@ -24,5 +26,7 @@ export function retiredPathTarget(pathname: string): string | undefined {
   if (oldHostApiDocs.test(trimmed)) return "/docs/cli";
   if (oldHostDocs.test(trimmed)) return "/docs";
   const [, name] = movedReference.exec(trimmed) ?? [];
-  return name ? `/design/${name}` : undefined;
+  if (!name) return undefined;
+  const moved = `/design/${name}`;
+  return exact.get(moved) ?? moved;
 }

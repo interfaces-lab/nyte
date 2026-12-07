@@ -641,7 +641,7 @@ export function ChangesCommitBar({
                 href={result.url}
                 target="_blank"
                 rel="noreferrer"
-                variant="text"
+                variant="ghost"
                 onClick={(event) => {
                   event.preventDefault();
 

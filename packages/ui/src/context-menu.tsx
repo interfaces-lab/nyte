@@ -18,10 +18,30 @@ export {
   MenuGroupLabel as ContextMenuGroupLabel,
 } from "./menu.tsx";
 
+const POINTER_COLLISION: NonNullable<MenuContentProps["collisionAvoidance"]> = {
+  side: "flip",
+  align: "flip",
+  fallbackAxisSide: "none",
+};
+
 export const ContextMenu = ContextMenuPrimitive.Root;
 
 export const ContextMenuTrigger = ContextMenuPrimitive.Trigger;
 
-export function ContextMenuContent(props: MenuContentProps): ReactElement {
-  return <MenuLayer data-slot="context-menu-content" {...props} />;
+export function ContextMenuContent({
+  sideOffset = 0,
+  alignOffset = 0,
+  collisionAvoidance = POINTER_COLLISION,
+  ...rest
+}: MenuContentProps): ReactElement {
+  return (
+    <MenuLayer
+      data-slot="context-menu-content"
+      motion="scale"
+      sideOffset={sideOffset}
+      alignOffset={alignOffset}
+      collisionAvoidance={collisionAvoidance}
+      {...rest}
+    />
+  );
 }

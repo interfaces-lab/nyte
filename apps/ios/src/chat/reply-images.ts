@@ -1,6 +1,5 @@
 import type { WorkspaceId } from "@nyte-ai/sdk";
 import type { HostClient } from "@nyte-ai/sdk/client";
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import { nyteNative } from "../../modules/nyte-native/src/nyte-native.ts";
 import { needsRoot, placeInFolder } from "./link-targets.ts";
 import { REPLY_IMAGE, hostFileKey, imageExtension } from "./reply-image-source.ts";

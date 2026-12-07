@@ -1,3 +1,5 @@
+@import "./hairline.css";
+
 @theme inline {
   --font-heading: var(--nyte-font-family-sans);
   --font-sans: var(--nyte-font-family-sans);

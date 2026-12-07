@@ -1,7 +1,8 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { create, defaultMarker, props, when } from "@stylexjs/stylex";
 import { controlRoot } from "./styles/control.stylex.ts";
-import type { ReactElement, ReactNode } from "react";
+import { createContext, use } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 
 import { focus } from "./styles/a11y.stylex.ts";
 
@@ -21,7 +22,7 @@ import { styled } from "./styled.tsx";
 import type { StateStyledProps, StyledProps, XStyle } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { intent } from "./surface-theme.ts";
-import { appearance, motion, role, shadow, type } from "./styles/vars.stylex.ts";
+import { motion, role, shadow, strokeWidth, type } from "./styles/vars.stylex.ts";
 import { truncate } from "./styles/text.stylex.ts";
 import { Icon } from "./icon.tsx";
 import type { IconName } from "./icon.tsx";
@@ -35,6 +36,12 @@ export const MENU_COLLISION: NonNullable<MenuPrimitive.Positioner.Props["collisi
 const THUMB_TRAVEL = `calc(${switchControl.widthMd} - ${switchControl.knobMd} - ${switchControl.paddingMd} * 2)`;
 
 const styles = create({
+  positioner: {
+    visibility: {
+      default: "visible",
+      "[data-anchor-hidden]:not(:has(input:focus))": "hidden",
+    },
+  },
   submenuPositioner: { zIndex: layer.submenu },
   popup: {
     display: "flex",
@@ -46,6 +53,7 @@ const styles = create({
     borderRadius: menu.radius,
     outline: "none",
     color: role.contentPrimary,
+    overflowX: "hidden",
     overflowY: "auto",
     overscrollBehavior: "contain",
   },
@@ -62,6 +70,7 @@ const styles = create({
     transitionTimingFunction: motion.easeOutQuint,
   },
   item: {
+    fontWeight: type.weightSemimedium,
     display: "grid",
     gridTemplateColumns: `${glyph.sm} minmax(0, 1fr) minmax(${menu.metaMinWidth}, auto)`,
     alignItems: "start",
@@ -70,9 +79,12 @@ const styles = create({
     paddingBlock: menu.itemPaddingBlock,
     paddingInline: menu.itemPaddingInline,
     borderRadius: menu.itemRadius,
-    outlineStyle: { default: "none", "[data-highlighted]:not([data-disabled])": "solid" },
+    outlineStyle: {
+      default: "none",
+      "[data-highlighted]:not([data-disabled])": { [media.forcedColors]: "solid" },
+    },
     outlineWidth: 1,
-    outlineColor: appearance.focusRing,
+    outlineColor: "Highlight",
     outlineOffset: -1,
     backgroundColor: {
       default: "transparent",
@@ -105,7 +117,7 @@ const styles = create({
       default: role.contentSecondary,
       [when.ancestor("[data-disabled]")]: role.contentDisabled,
     },
-    fontSize: type.fontBase,
+    fontSize: type.fontSm,
     lineHeight: type.leadingBase,
     whiteSpace: "nowrap",
   },
@@ -141,7 +153,7 @@ const styles = create({
   body: { minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" },
   footer: { flexShrink: 0 },
   separator: {
-    height: 1,
+    height: strokeWidth.hairline,
     marginBlock: space.s1,
     marginInline: `calc(${menu.padding} * -1)`,
     backgroundColor: role.strokeQuaternary,
@@ -155,8 +167,12 @@ const styles = create({
     paddingBlock: space.s0_5,
     color: role.contentSecondary,
     fontSize: type.fontXs,
+    fontWeight: type.weightMedium,
     lineHeight: type.leadingXs,
     userSelect: "none",
+  },
+  groupLabelInset: {
+    paddingInlineStart: `calc(${menu.itemPaddingInline} + ${glyph.sm} + ${menu.itemGap})`,
   },
   submenuTriggerOpen: {
     backgroundColor: {
@@ -325,8 +341,22 @@ export type MenuContentProps = StyledProps<MenuPrimitive.Popup.Props, Restyle<"M
     | "collisionPadding"
   >;
 
+const MenuSubSideContext = createContext<MenuPrimitive.Positioner.Props["side"]>(undefined);
+
+function renderSubPositioner(
+  positionerProps: ComponentProps<"div">,
+  state: MenuPrimitive.Positioner.State,
+): ReactElement {
+  return (
+    <div {...positionerProps}>
+      <MenuSubSideContext value={state.side}>{positionerProps.children}</MenuSubSideContext>
+    </div>
+  );
+}
+
 export function MenuLayer({
   submenu = false,
+  motion = "side",
   side,
   align,
   sideOffset,
@@ -340,6 +370,7 @@ export function MenuLayer({
   ...rest
 }: Omit<MenuContentProps, "xstyle"> & {
   readonly submenu?: boolean;
+  readonly motion?: "side" | "scale";
   readonly xstyle?: XStyle;
 }): ReactElement {
   return (
@@ -353,7 +384,12 @@ export function MenuLayer({
         alignOffset={alignOffset}
         collisionAvoidance={collisionAvoidance}
         collisionPadding={collisionPadding}
-        {...props(floatingSurfaceStyles.positioner, submenu && styles.submenuPositioner)}
+        render={submenu ? renderSubPositioner : undefined}
+        {...props(
+          floatingSurfaceStyles.positioner,
+          styles.positioner,
+          submenu && styles.submenuPositioner,
+        )}
       >
         <MenuPrimitive.Popup
           {...rest}
@@ -361,7 +397,11 @@ export function MenuLayer({
             props(
               floatingSurfaceStyles.popup,
               styles.popup,
-              submenu ? styles.submenuPopupMotion : floatingSurfaceStyles.sideMotion,
+              submenu
+                ? styles.submenuPopupMotion
+                : motion === "scale"
+                  ? floatingSurfaceStyles.scaleMotion
+                  : floatingSurfaceStyles.sideMotion,
               xstyle,
             ),
             className,
@@ -413,15 +453,19 @@ export function MenuContent({
 }
 
 export function MenuSubContent({
+  side,
   sideOffset = 6,
   align,
   alignOffset,
   ...rest
 }: MenuContentProps): ReactElement {
+  const parentSide = use(MenuSubSideContext);
+
   return (
     <MenuLayer
       submenu
       data-slot="menu-sub-content"
+      side={side ?? parentSide}
       sideOffset={sideOffset}
       align={align}
       alignOffset={alignOffset ?? (align === "center" ? 0 : -4)}
@@ -561,9 +605,24 @@ export function MenuSeparator({
   );
 }
 
-export const MenuGroupLabel = styled(
-  "MenuGroupLabel",
-  MenuPrimitive.GroupLabel,
-  styles.groupLabel,
-  "menu-group-label",
-);
+export function MenuGroupLabel({
+  inset = false,
+  xstyle,
+  className,
+  style,
+  ...rest
+}: StyledProps<MenuPrimitive.GroupLabel.Props, Restyle<"MenuGroupLabel">> & {
+  readonly inset?: boolean;
+}): ReactElement {
+  return (
+    <MenuPrimitive.GroupLabel
+      data-slot="menu-group-label"
+      {...mergeStyleProps(
+        props(styles.groupLabel, inset && styles.groupLabelInset, xstyle),
+        className,
+        style,
+      )}
+      {...rest}
+    />
+  );
+}

@@ -159,8 +159,41 @@ function heldRows<Row>(
   return rows;
 }
 
-export function sameJson<T>(left: T, right: T): boolean {
-  return left === right || JSON.stringify(left) === JSON.stringify(right);
+export function sameJson(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+
+  if (Array.isArray(left)) {
+    if (!Array.isArray(right) || left.length !== right.length) return false;
+
+    for (let i = 0; i < left.length; i += 1) {
+      if (!sameJson(left[i], right[i])) return false;
+    }
+
+    return true;
+  }
+
+  if (!recordObject(left) || !recordObject(right)) return false;
+
+  let leftCount = 0;
+
+  for (const key in left) {
+    if (!Object.hasOwn(left, key)) continue;
+    leftCount += 1;
+
+    if (!Object.hasOwn(right, key) || !sameJson(left[key], right[key])) return false;
+  }
+
+  let rightCount = 0;
+
+  for (const key in right) {
+    if (Object.hasOwn(right, key)) rightCount += 1;
+  }
+
+  return leftCount === rightCount;
+}
+
+function recordObject(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export interface Listeners {
@@ -177,13 +210,12 @@ export function listenerSet(): Listeners {
 
   const flush = (): void => {
     queued = false;
+    const snapshot = [...listeners];
 
-    for (const [listener, since] of listeners) {
+    for (const [listener, since] of snapshot) {
       if (since === changes) continue;
 
-      queueMicrotask(() => {
-        if (listeners.get(listener) === since) listener();
-      });
+      if (listeners.get(listener) === since) listener();
     }
   };
 

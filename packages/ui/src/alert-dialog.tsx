@@ -3,7 +3,6 @@ import { create, props } from "@stylexjs/stylex";
 import { useRef } from "react";
 import type { ReactElement, ReactNode } from "react";
 
-import { styled } from "./styled.tsx";
 import { intent } from "./surface-theme.ts";
 import type { Tint } from "./surface-theme.ts";
 import { text } from "./styles/text.stylex.ts";
@@ -17,17 +16,6 @@ const styles = create({
     color: role.contentSecondary,
   },
 });
-
-const alertDialogParts = {
-  Root: AlertDialog.Root,
-  Trigger: styled("AlertDialog.Trigger", AlertDialog.Trigger),
-  Popup: Dialog.Popup,
-  Header: Dialog.Header,
-  Title: Dialog.Title,
-  Description: Dialog.Description,
-  Footer: Dialog.Footer,
-  Close: Dialog.Close,
-};
 
 export function ConfirmDialog({
   open,
@@ -55,7 +43,7 @@ export function ConfirmDialog({
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   return (
-    <alertDialogParts.Root
+    <AlertDialog.Root
       open={open}
       onOpenChange={(nextOpen, eventDetails) => {
         if (nextOpen) return;
@@ -69,16 +57,16 @@ export function ConfirmDialog({
         onOpenChange(false, eventDetails);
       }}
     >
-      <alertDialogParts.Popup
+      <Dialog.Popup
         tint={tint}
         initialFocus={cancelRef}
         finalFocus={finalFocus}
         aria-busy={pending}
       >
-        <alertDialogParts.Header>
-          <alertDialogParts.Title>{title}</alertDialogParts.Title>
-          <alertDialogParts.Description>{description}</alertDialogParts.Description>
-        </alertDialogParts.Header>
+        <Dialog.Header>
+          <Dialog.Title>{title}</Dialog.Title>
+          <Dialog.Description>{description}</Dialog.Description>
+        </Dialog.Header>
         {error !== undefined && (
           <p role="alert" {...props(text.base, intent.danger, styles.text)}>
             {error}
@@ -89,8 +77,8 @@ export function ConfirmDialog({
             {pendingLabel}
           </p>
         )}
-        <alertDialogParts.Footer>
-          <alertDialogParts.Close
+        <Dialog.Footer>
+          <Dialog.Close
             ref={cancelRef}
             render={
               <Button variant="outline" loading={pending}>
@@ -101,10 +89,8 @@ export function ConfirmDialog({
           <Button variant="solid" tone="danger" loading={pending} onClick={onConfirm}>
             {confirmLabel}
           </Button>
-        </alertDialogParts.Footer>
-      </alertDialogParts.Popup>
-    </alertDialogParts.Root>
+        </Dialog.Footer>
+      </Dialog.Popup>
+    </AlertDialog.Root>
   );
 }
-
-export { alertDialogParts as AlertDialog };

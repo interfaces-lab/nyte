@@ -207,7 +207,7 @@ function HiddenFolders({
       <Menu>
         <MenuTrigger
           render={
-            <Button ref={trigger} variant="plain" title={directories.at(-1)} xstyle={styles.crumb}>
+            <Button ref={trigger} variant="ghost" title={directories.at(-1)} xstyle={styles.crumb}>
               {HIDDEN_LABEL}
             </Button>
           }
@@ -270,7 +270,7 @@ function FileCrumb({
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         render={
-          <Button variant="plain" title={directory} xstyle={styles.crumb}>
+          <Button variant="ghost" title={directory} xstyle={styles.crumb}>
             <span {...props(styles.label)}>{label}</span>
           </Button>
         }

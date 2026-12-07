@@ -20,7 +20,7 @@ export function EditorStatusBar({
         <span {...props(styles.branch)}>
           <Button
             size="2xs"
-            variant="plain"
+            variant="ghost"
             icon="git-branch"
             title="Show Changes"
             onClick={onBranch}

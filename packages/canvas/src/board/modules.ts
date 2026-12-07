@@ -264,12 +264,10 @@ function clip(message: string): string {
   return message.length > MESSAGE_LIMIT ? `${message.slice(0, MESSAGE_LIMIT - 1)}…` : message;
 }
 
-// oxlint-disable-next-line nyte-code/no-one-off-boolean-helpers -- typeof narrows a module's factory only to Function, not to a callable factory
 function makesExports(value: unknown): value is Factory {
   return typeof value === "function";
 }
 
-// oxlint-disable-next-line nyte-code/no-one-off-boolean-helpers -- typeof narrows a default export only to Function, not to a component
 function drawsSheet(value: unknown): value is ComponentType {
   return typeof value === "function";
 }

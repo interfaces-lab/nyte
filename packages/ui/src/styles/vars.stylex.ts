@@ -49,6 +49,7 @@ export const role = defineConsts({
 export const type = defineConsts({
   fontSans: "var(--nyte-font-family-sans)",
   fontMono: "var(--nyte-font-family-mono)",
+  fontFeatures: "var(--nyte-font-feature-settings)",
   fontXs: "var(--nyte-font-size-xs)",
   fontSm: "var(--nyte-font-size-sm)",
   fontBase: "var(--nyte-font-size-base)",
@@ -65,10 +66,12 @@ export const type = defineConsts({
   leading2xl: "var(--nyte-line-height-2xl)",
   leading3xl: "var(--nyte-line-height-3xl)",
   leadingCode: "var(--nyte-line-height-code)",
+  leadingProse: "var(--nyte-line-height-prose)",
   letterBase: "var(--nyte-letter-spacing-base)",
   letterLg: "var(--nyte-letter-spacing-lg)",
   weightRegular: "var(--nyte-font-weight-regular)",
   weightMedium: "var(--nyte-font-weight-medium)",
+  weightSemimedium: "var(--nyte-font-weight-semimedium)",
   weightSemibold: "var(--nyte-font-weight-semibold)",
   uiFontInter: "var(--nyte-ui-font-inter)",
   uiFontSystem: "var(--nyte-ui-font-system)",
@@ -83,7 +86,12 @@ export const motion = defineConsts({
   durationSlow: "var(--nyte-duration-slow)",
   easeOut: "var(--nyte-easing-out)",
   easeOutQuint: "var(--nyte-easing-out-quint)",
+  easeStandard: "var(--nyte-easing-standard)",
   easeInOutStrong: "var(--nyte-easing-in-out-strong)",
+});
+
+export const strokeWidth = defineConsts({
+  hairline: "var(--nyte-hairline-width)",
 });
 
 export const shadow = defineConsts({

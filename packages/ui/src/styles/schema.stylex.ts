@@ -134,6 +134,7 @@ export const table = defineConsts({
 
 export const command = defineConsts({
   barHeight: "var(--nyte-command-bar-height)",
+  rowHeight: "var(--nyte-command-row-height)",
 });
 
 export const menu = defineConsts({

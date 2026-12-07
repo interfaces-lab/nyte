@@ -15,7 +15,7 @@ export function DesignMark({ size = 24 }: { size?: number }) {
 export function DesignWordmark() {
   return (
     <span className="design-wordmark">
-      <DesignMark />
+      <DesignMark size={20} />
       <span>Nyte Design</span>
     </span>
   );

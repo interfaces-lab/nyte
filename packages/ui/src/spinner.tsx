@@ -2,7 +2,7 @@ import { create, keyframes, props } from "@stylexjs/stylex";
 import { useLayoutEffect, useRef } from "react";
 import type { CSSProperties, ReactElement } from "react";
 
-import { glyph } from "./styles/schema.stylex.ts";
+import { glyph, space } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { SPINNER_DISC_STRIP, SPINNER_LIT_STRIP, SPINNER_SIZE } from "./spinner-frames.ts";
@@ -24,8 +24,6 @@ const styles = create({
   root: {
     display: "inline-block",
     flexShrink: 0,
-    width: glyph.md,
-    height: glyph.md,
     overflow: "hidden",
     color: "inherit",
   },
@@ -47,11 +45,26 @@ const styles = create({
   earthshine: { opacity: 0.22 },
 });
 
+const sizeStyles = create({
+  xs: { width: glyph.xs, height: glyph.xs },
+  sm: { width: glyph.sm, height: glyph.sm },
+  md: { width: glyph.md, height: glyph.md },
+  lg: { width: glyph.lg, height: glyph.lg },
+  xl: { width: space.s6, height: space.s6 },
+  "2xl": { width: space.s8, height: space.s8 },
+});
+
+export type SpinnerSize = keyof typeof sizeStyles;
+
 export function Spinner({
+  size = "md",
+  label,
   className,
   style,
   xstyle,
 }: {
+  readonly size?: SpinnerSize;
+  readonly label?: string;
   readonly className?: string;
   readonly style?: CSSProperties;
   readonly xstyle?: Restyle<"Spinner">;
@@ -63,14 +76,19 @@ export function Spinner({
     root.current?.style.setProperty("--moon-sync", `${performance.now() % LOOP_MS}ms`);
   }, []);
 
+  const a11y =
+    label === undefined ? { "aria-hidden": true } : { role: "status", "aria-label": label };
+
   return (
     <span
       ref={root}
-      aria-hidden="true"
-      {...mergeStyleProps(props(styles.root, xstyle), className, style)}
+      data-slot="spinner"
+      {...a11y}
+      {...mergeStyleProps(props(styles.root, sizeStyles[size], xstyle), className, style)}
     >
       <span {...props(styles.strip)}>
         <svg
+          aria-hidden="true"
           viewBox={`0 0 ${FRAME_COUNT * SPINNER_SIZE} ${SPINNER_SIZE}`}
           fill="currentColor"
           shapeRendering="crispEdges"

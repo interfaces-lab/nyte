@@ -1,120 +1,28 @@
 ---
 title: Select
-description: "A compact trigger for picking values from a list"
+description: "A trigger and popup menu for picking a value from a list"
 ---
 
-```ts title="Import"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@nyte-ai/ui/select";
-```
+## Default
 
-For a searchable list, use [Autocomplete](/design/autocomplete). For a list of
-actions, use [Menu](/design/menu).
+<Example name="select/default" />
 
-## Usage
+## Sizes
 
-- Pass `items` to `Select` so `SelectValue` shows the chosen label instead of the raw value.
-- `onValueChange` can receive `null` in single-selection mode. With `multiple`, values and callbacks use arrays.
+<Example name="select/sizes" />
 
-## Anatomy
+## Grouped
 
-```tsx
-<Select>
-  <SelectTrigger>
-    <SelectValue />
-  </SelectTrigger>
-  <SelectContent>
-    <SelectItem value="choice">Choice</SelectItem>
-  </SelectContent>
-</Select>
-```
+<Example name="select/grouped" />
 
-## Examples
+## States
 
-<Preview>
-  <SelectDemo />
-</Preview>
+<Example name="select/states" />
 
-```tsx
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@nyte-ai/ui/select";
-import { useState } from "react";
+## With description
 
-type Theme = "system" | "light" | "dark";
+<Example name="select/with-description" />
 
-const themes = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-] as const satisfies readonly { readonly value: Theme; readonly label: string }[];
+## Danger item
 
-function ThemeSelect() {
-  const [theme, setTheme] = useState<Theme>("system");
-
-  return (
-    <Select
-      items={themes}
-      value={theme}
-      onValueChange={(next) => {
-        if (next !== null) setTheme(next);
-      }}
-    >
-      <SelectTrigger aria-label="Theme">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {themes.map((option) => (
-          <SelectItem key={option.value} value={option.value} label={option.label}>
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
-```
-
-```tsx
-<SelectTrigger aria-label="Default model" width="wide">
-  <SelectValue />
-</SelectTrigger>
-```
-
-## Props
-
-Styled parts take `xstyle`. `className` and `style` accept values or Base UI part-state functions.
-See [Theming](/design/theming).
-
-`Select` and `SelectValue` pass through Base UI unstyled, without `xstyle`.
-
-For every other prop, see Base UI's [Select](https://base-ui.com/react/components/select) reference.
-
-### SelectTrigger
-
-Takes Base UI trigger props except `render`. Style callbacks receive Button state (`disabled`).
-
-| Prop     | Type                   | Default      | Description                |
-| -------- | ---------------------- | ------------ | -------------------------- |
-| `width`  | `"standard" \| "wide"` | `"standard"` | Maximum `180px` or `100%`. |
-| `xstyle` | `ButtonLayout`         |              |                            |
-
-### SelectContent
-
-The popup is the listbox. `render`, `className`, `style`, and `xstyle` target the popup.
-
-| Prop                 | Type                                                                       | Default                                                      | Description                       |
-| -------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------ | --------------------------------- |
-| `side`               | `"top" \| "bottom" \| "left" \| "right" \| "inline-start" \| "inline-end"` | `"bottom"`                                                   |                                   |
-| `align`              | `"start" \| "center" \| "end"`                                             | `"end"`                                                      |                                   |
-| `sideOffset`         | `number \| OffsetFunction`                                                 | `4`                                                          | Ignored during trigger alignment. |
-| `alignOffset`        | `number \| OffsetFunction`                                                 | `0`                                                          |                                   |
-| `collisionAvoidance` | `CollisionAvoidance`                                                       | `{ side: "flip", align: "shift", fallbackAxisSide: "none" }` |                                   |
-| `xstyle`             | `Restyle<"SelectContent">`                                                 |                                                              |                                   |
-
-### SelectItem
-
-| Prop     | Type                    |
-| -------- | ----------------------- |
-| `xstyle` | `Restyle<"SelectItem">` |
-
-## Accessibility
-
-Name the trigger with `aria-label`.
+<Example name="select/danger-item" />

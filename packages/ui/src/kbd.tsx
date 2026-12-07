@@ -1,4 +1,3 @@
-import { glyph, radius, space } from "./styles/schema.stylex.ts";
 import { create, props } from "@stylexjs/stylex";
 import type { ComponentProps, ReactElement } from "react";
 
@@ -6,8 +5,9 @@ import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
+import { glyph, media, radius, space } from "./styles/schema.stylex.ts";
 import { text } from "./styles/text.stylex.ts";
-import { motion, role, type } from "./styles/vars.stylex.ts";
+import { motion, role, strokeWidth, type } from "./styles/vars.stylex.ts";
 
 const styles = create({
   kbd: {
@@ -22,33 +22,75 @@ const styles = create({
     backgroundColor: role.fillTertiary,
     color: role.contentSecondary,
     fontFamily: type.fontSans,
-    fontWeight: type.weightRegular,
+    fontWeight: type.weightMedium,
+    fontFeatureSettings: '"ss02"',
     fontVariantNumeric: "tabular-nums",
     whiteSpace: "nowrap",
+    userSelect: "none",
     transitionProperty: "background-color, color",
-    transitionDuration: motion.durationInstant,
+    transitionDuration: {
+      default: motion.durationInstant,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+  },
+  md: {
+    paddingBlock: space.s0_5,
+    paddingInline: space.s1_5,
   },
   plain: { padding: 0, backgroundColor: "transparent" },
-  keycap: {
+  keycaps: { padding: 0, backgroundColor: "transparent" },
+  cap: {
+    boxSizing: "border-box",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
     minWidth: glyph.md,
-    minHeight: glyph.md,
-    padding: 0,
+    height: glyph.md,
+    borderRadius: radius.indicator,
+    backgroundColor: role.fillTertiary,
   },
+  capMd: {
+    minWidth: glyph.lg,
+    height: glyph.lg,
+  },
+  wideCap: { paddingInline: space.s1_5 },
   held: { backgroundColor: role.fillPrimary, color: role.contentPrimary },
+  invertedText: { color: role.contentOnInteractiveStrong },
+  invertedSurface: {
+    backgroundColor: `color-mix(in oklab, ${role.contentOnInteractiveStrong} 16%, transparent)`,
+    color: role.contentOnInteractiveStrong,
+    boxShadow: `inset 0 0 0 ${strokeWidth.hairline} color-mix(in oklab, ${role.contentOnInteractiveStrong} 24%, transparent)`,
+    outlineStyle: { default: null, [media.forcedColors]: "solid" },
+    outlineWidth: { default: null, [media.forcedColors]: 1 },
+    outlineColor: { default: null, [media.forcedColors]: "CanvasText" },
+    outlineOffset: { default: null, [media.forcedColors]: -1 },
+  },
+  disabled: {
+    color: role.contentDisabled,
+    opacity: 0.75,
+  },
 });
+
+export type KbdSize = "sm" | "md";
 
 export type KbdProps = Omit<StyledProps<ComponentProps<"kbd">, Restyle<"Kbd">>, "children"> & {
   readonly keys: readonly string[];
+  readonly size?: KbdSize;
   readonly plain?: boolean;
   readonly keycap?: boolean;
   readonly held?: boolean;
+  readonly inverted?: boolean;
+  readonly disabled?: boolean;
 };
 
 export function Kbd({
   keys,
+  size = "sm",
   plain = false,
   keycap = false,
   held = false,
+  inverted = false,
+  disabled = false,
   className,
   style,
   xstyle,
@@ -56,24 +98,45 @@ export function Kbd({
 }: KbdProps): ReactElement {
   return (
     <kbd
+      data-slot="kbd"
+      data-disabled={disabled ? "" : undefined}
       {...rest}
       {...mergeStyleProps(
         props(
           text.sm,
           styles.kbd,
-          !plain && hairline.ring,
+          !plain && !keycap && size === "md" && styles.md,
+          !plain && !keycap && !inverted && hairline.ring,
           plain && styles.plain,
-          keycap && styles.keycap,
-          held && styles.held,
+          keycap && [size === "md" ? text.sm : text.xs, styles.keycaps],
+          inverted && (plain || keycap ? styles.invertedText : styles.invertedSurface),
+          held && !keycap && styles.held,
+          disabled && styles.disabled,
           xstyle,
         ),
         className,
         style,
       )}
     >
-      {keys.map((key) => (
-        <span key={key}>{key}</span>
-      ))}
+      {keys.map((key, index) =>
+        keycap ? (
+          <span
+            key={`${key}-${index}`}
+            {...props(
+              styles.cap,
+              size === "md" && styles.capMd,
+              !inverted && hairline.ring,
+              inverted && styles.invertedSurface,
+              key.length > 1 && styles.wideCap,
+              held && styles.held,
+            )}
+          >
+            {key}
+          </span>
+        ) : (
+          <span key={`${key}-${index}`}>{key}</span>
+        ),
+      )}
     </kbd>
   );
 }

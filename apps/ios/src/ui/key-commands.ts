@@ -1,6 +1,5 @@
 import { useEffect, useEffectEvent } from "react";
 import type { EventSubscription } from "expo";
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import { nyteNative } from "../../modules/nyte-native/src/nyte-native.ts";
 
 /** ⌘N starts a new agent, ⌘K opens the command palette, ⌘Return sends, Esc or ⌘. stops, and ⌘[ goes back, on a hardware keyboard. */

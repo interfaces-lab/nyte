@@ -1,128 +1,24 @@
 ---
 title: Tabs
-description: "Switches between related panels on the same page"
+description: "Switches between related panels in segmented, underline, pill, and plain styles"
 ---
 
-```ts title="Import"
-import { Tabs } from "@nyte-ai/ui/tabs";
-```
+## Default
 
-A row of tabs with one panel visible at a time. Without panels, the list is a switcher whose
-`onValueChange` drives your own view.
+<Example name="tabs/default" align="stretch" />
 
-## Usage
+## Underline
 
-- Set `variant` on the root to style the list and tabs.
-- Match each `Tabs.Tab` and `Tabs.Panel` by `value`.
-- `value` with `onValueChange` controls the root. `value={null}` leaves no tab active.
-- Pass `keepMounted` to preserve an inactive panel in the DOM. Preserve its `hidden` behavior
-  when adding styles.
-- `Tabs.Root` and `Tabs.Panel` bring no look of their own. Lay them out with `xstyle`.
-- Give `Tabs.Indicator` a class for its fill. Its `xstyle` only allows placement.
+<Example name="tabs/underline" align="stretch" />
 
-## Anatomy
+## Pill
 
-```tsx
-<Tabs.Root>
-  <Tabs.List>
-    <Tabs.Tab value="overview">Overview</Tabs.Tab>
-    <Tabs.Indicator />
-  </Tabs.List>
-  <Tabs.Panel value="overview" />
-</Tabs.Root>
-```
+<Example name="tabs/pill" />
 
-## Examples
+## Plain
 
-### Basic
+<Example name="tabs/plain" align="stretch" />
 
-<Preview>
-  <TabsDemo />
-</Preview>
+## Sizes
 
-```tsx
-<Tabs.Root defaultValue="overview">
-  <Tabs.List aria-label="Session">
-    <Tabs.Tab value="overview">Overview</Tabs.Tab>
-    <Tabs.Tab value="activity">Activity</Tabs.Tab>
-  </Tabs.List>
-  <Tabs.Panel value="overview">Three heads, two of them running.</Tabs.Panel>
-  <Tabs.Panel value="activity">Last run finished 2 minutes ago.</Tabs.Panel>
-</Tabs.Root>
-```
-
-### Segmented
-
-<Preview>
-  <TabsSegmentedDemo />
-</Preview>
-
-```tsx
-<Tabs.Root variant="segmented" defaultValue="spend">
-  <Tabs.List aria-label="Usage">
-    <Tabs.Tab value="spend">Spend</Tabs.Tab>
-    <Tabs.Tab value="limits">Limits</Tabs.Tab>
-    <Tabs.Tab value="tools">All tools</Tabs.Tab>
-  </Tabs.List>
-</Tabs.Root>
-```
-
-### Underline
-
-<Preview>
-  <TabsUnderlineDemo />
-</Preview>
-
-```tsx
-<Tabs.Root variant="underline" defaultValue="models">
-  <Tabs.List aria-label="Breakdown">
-    <Tabs.Tab value="models">Models</Tabs.Tab>
-    <Tabs.Tab value="tools">Tools</Tabs.Tab>
-    <Tabs.Tab value="folders">Folders</Tabs.Tab>
-  </Tabs.List>
-</Tabs.Root>
-```
-
-### Pill
-
-<Preview>
-  <TabsPillDemo />
-</Preview>
-
-```tsx
-<Tabs.Root variant="pill" defaultValue="plugins">
-  <Tabs.List aria-label="Inventory">
-    <Tabs.Tab value="plugins">Plugins</Tabs.Tab>
-    <Tabs.Tab value="skills">Skills</Tabs.Tab>
-    <Tabs.Tab value="settings">Settings</Tabs.Tab>
-  </Tabs.List>
-</Tabs.Root>
-```
-
-## Props
-
-Every part preserves Base UI's `className` and `style` state callbacks. See [Theming](/design/theming).
-
-| Part            | Prop     | Type                                                    |
-| --------------- | -------- | ------------------------------------------------------- |
-| `Root`, `Panel` | `xstyle` | `XStyle`                                                |
-| `List`          | `xstyle` | `Restyle<"Tabs.List">`                                  |
-| `Tab`           | `xstyle` | `Restyle<"Tabs.Tab">` or `XStyle` with `variant="bare"` |
-| `Indicator`     | `xstyle` | `Restyle<"Tabs.Indicator">`                             |
-
-| Part   | Prop              | Type                                              | Default                                   | Description                                                               |
-| ------ | ----------------- | ------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------- |
-| `Root` | `variant`         | `"plain" \| "segmented" \| "underline" \| "pill"` | `"plain"`                                 |                                                                           |
-| `List` | `activateOnFocus` | `boolean`                                         | `true` for `segmented`, otherwise `false` |                                                                           |
-| `Tab`  | `variant`         | `"bare"`                                          |                                           | Removes tab appearance, not target sizing, disabled state, or focus ring. |
-
-For every other prop, see Base UI's [Tabs](https://base-ui.com/react/components/tabs) reference.
-
-## Accessibility
-
-- Label `Tabs.List` with `aria-label` or `aria-labelledby`.
-- Arrow keys move focus along the list. Set `loopFocus={false}` on `Tabs.List` to stop focus wrapping.
-- Enter and Space activate the focused tab. With `activateOnFocus`, focus activates it. `segmented`
-  turns `activateOnFocus` on by default.
-- A disabled first tab is skipped. Server rendering cannot skip it, so set `defaultValue` or `value`
-  to an enabled tab.
+<Example name="tabs/sizes" align="start" />

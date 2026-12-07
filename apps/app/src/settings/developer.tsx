@@ -148,7 +148,7 @@ function BundledCliSection({
               </StatusTitle>
             }
           >
-            <Button variant="text" tone="primary" onClick={() => setOpen(true)}>
+            <Button variant="ghost" onClick={() => setOpen(true)}>
               Show Details
             </Button>
           </SettingsRow>

@@ -230,7 +230,6 @@ const conventions = {
   "eslint/no-regex-spaces": "error",
   "eslint/no-self-compare": "error",
   "eslint/no-sequences": "error",
-  "eslint/no-throw-literal": "error",
   "eslint/no-var": "error",
   "eslint/no-warning-comments": [
     "error",
@@ -266,7 +265,6 @@ const conventions = {
   "typescript/no-unnecessary-qualifier": "error",
   "typescript/no-unsafe-function-type": "error",
   "typescript/parameter-properties": "error",
-  "typescript/prefer-includes": "error",
   "typescript/prefer-reduce-type-parameter": "error",
   "typescript/prefer-return-this-type": "error",
   "unicorn/consistent-empty-array-spread": "error",
@@ -282,7 +280,6 @@ const conventions = {
   "unicorn/no-length-as-slice-end": "error",
   "unicorn/no-magic-array-flat-depth": "error",
   "unicorn/no-static-only-class": "error",
-  "unicorn/no-this-assignment": "error",
   "unicorn/no-typeof-undefined": "error",
   "unicorn/no-unnecessary-array-flat-depth": "error",
   "unicorn/no-unnecessary-array-splice-count": "error",

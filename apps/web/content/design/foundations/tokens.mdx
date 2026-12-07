@@ -3,16 +3,6 @@ title: Tokens
 description: Roles, scoped colours, and component measurements
 ---
 
-```ts
-import { role, type, motion, shadow, appearance } from "@nyte-ai/ui/styles/vars.stylex";
-import { button, radius } from "@nyte-ai/ui/styles/schema.stylex";
-import { surfaceTheme, intent } from "@nyte-ai/ui/surface-theme";
-```
-
-Use colour roles inside scopes, component handles for controls, and radius names for containers.
-Ramps and theme mappings have no public subpath. `styles/tokens.stylex` exports variable groups
-for theme overrides.
-
 ## Usage
 
 ```tsx
@@ -35,10 +25,6 @@ export function Status() {
 }
 ```
 
-The default scope is neutral gray. `surfaceTheme.gray` applies tinted gray roles.
-`surfaceTheme.custom` reads `--nyte-custom-hue` and `--nyte-custom-chroma-scale`.
-Other scopes are `brown`, `orange`, `yellow`, `green`, `blue`, `purple`, `pink`, `red`, and `teal`.
-
 | Colour use    | Scope                                               | Role                                       |
 | ------------- | --------------------------------------------------- | ------------------------------------------ |
 | Status        | `intent.success`, `intent.warning`, `intent.danger` | `contentSecondary`                         |
@@ -46,11 +32,6 @@ Other scopes are `brown`, `orange`, `yellow`, `green`, `blue`, `purple`, `pink`,
 | Dot, glyph    | Category hue                                        | `contentAccent`                            |
 | Chart         | Category hue                                        | `chartSeries`                              |
 | Avatar        | Avatar hue                                          | `fillTertiary`, `contentPrimary`           |
-
-Apply scopes with `props(surfaceTheme.blue, styles.item)`. Scope a list when items share a hue.
-
-Code highlighting uses `codeThemes` from `@nyte-ai/ui/code-themes`. Diff tints are not
-`fillTertiary` or `fillSecondary`.
 
 ## Layers
 
@@ -66,21 +47,6 @@ Code highlighting uses `codeThemes` from `@nyte-ai/ui/code-themes`. Diff tints a
 | Shadow              | `shadow`                                                                                                                                                 |
 | Appearance          | `appearance`                                                                                                                                             |
 
-`radius` names are `indicator`, `control`, `card`, `surface`, and `pill`.
-Component radii use component handles.
-
-`control.height2xs` through `control.heightXl` run from 16–36px, or 28–48px under a coarse pointer.
-`row.heightMd` and `row.heightLg` enforce `target.min`, reaching 44px on touch.
-Glyphs, avatars, and container radii stay fixed.
-
-Scheme-dependent roles follow `color-scheme`. `chartSeries` and `strokeAccent` use fixed ramp steps.
-Focus ignores hue scopes.
-
-See [Colors](/design/colors) for stairs and contrast floors. `contentAccent` supplies scoped ink,
-including errors under `intent.danger`.
-
-Import handles instead of raw variables. Use scale literals when no handle exists.
-
 ## Native colours
 
 ```ts
@@ -90,14 +56,7 @@ const page = platformColors.light.bgBase;
 const status = platformScopes.light.green.contentSecondary;
 ```
 
-`platformColors` snapshots neutral light/dark values at normal contrast. `platformScopes` snapshots
-selected category roles for ten fixed hues, excluding `custom` and intent overrides.
-Neither reacts to runtime appearance overrides.
-
 ## Compiled styles
-
-Without a StyleX compiler, load compiled component styles and the browser baseline once.
-Your own `create()` calls and source-only token modules still need compilation.
 
 ```css
 @import "@nyte-ai/ui/styles/base.css";

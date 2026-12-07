@@ -1,4 +1,3 @@
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import { nyteNative } from "../../modules/nyte-native/src/nyte-native.ts";
 
 type Haptic = "light" | "medium" | "rigid" | "selection" | "success" | "warning" | "error";

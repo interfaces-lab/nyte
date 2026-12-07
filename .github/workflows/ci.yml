@@ -193,7 +193,7 @@ jobs:
           bun: "true"
           test-dependencies: "true"
           browsers: chromium
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: desktop-e2e-build-${{ github.run_attempt }}
           path: ${{ runner.temp }}
@@ -246,7 +246,7 @@ jobs:
           bun: "true"
           test-dependencies: "true"
           browsers: chromium
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: desktop-e2e-build-${{ github.run_attempt }}
           path: ${{ runner.temp }}

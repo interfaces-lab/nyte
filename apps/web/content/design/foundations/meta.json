@@ -2,13 +2,12 @@
   "pages": [
     "colors",
     "radius",
-    "spacing",
-    "typography",
     "shadows",
+    "spacing",
     "motion",
-    "tokens",
-    "theming",
     "focus",
-    "icons"
+    "icons",
+    "tokens",
+    "theming"
   ]
 }

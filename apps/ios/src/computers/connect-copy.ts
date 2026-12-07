@@ -2,7 +2,6 @@ import type { SdkError } from "@nyte-ai/sdk";
 import type { SFSymbol } from "expo-symbols";
 import type { BlockedReason } from "./host-status.ts";
 import type { TailnetRoute } from "./tailnet-gate.ts";
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import type { TailnetStatus } from "../../modules/nyte-tailscale/src/nyte-tailscale.ts";
 import { DEVICE } from "../ui/device.ts";
 

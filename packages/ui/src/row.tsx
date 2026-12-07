@@ -47,6 +47,7 @@ const styles = create({
     paddingBlock: space.s1_5,
   },
   interactive: {
+    "--_ghost-layer": "none",
     "--_row-fill": {
       default: "transparent",
       ":hover": { [media.hover]: role.fillTertiary },
@@ -54,6 +55,7 @@ const styles = create({
     },
   },
   nav: {
+    "--_ghost-layer": "none",
     "--_row-fill": {
       default: "transparent",
       ":hover:not(:disabled, [data-disabled])": { [media.hover]: role.fillTertiary },
@@ -148,7 +150,7 @@ const styles = create({
     flex: 1,
     minWidth: 0,
   },
-  label: { flex: 1, minWidth: 0 },
+  label: { flex: 1, minWidth: 0, fontWeight: type.weightSemimedium },
   description: {
     color: role.contentSecondary,
     fontSize: type.fontSm,

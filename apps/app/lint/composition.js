@@ -2,7 +2,6 @@ const UI_MODULE = "@nyte-ai/ui/";
 
 const requiredParts = {
   "Dialog.Root": ["Dialog.Popup"],
-  "AlertDialog.Root": ["AlertDialog.Popup"],
   "Command.Root": ["Command.Popup"],
   "Popover.Root": ["Popover.Popup"],
   "Tabs.Root": ["Tabs.List"],
@@ -20,7 +19,6 @@ const requiredParts = {
 
 const titledPopups = {
   "Dialog.Popup": "Dialog.Title",
-  "AlertDialog.Popup": "AlertDialog.Title",
 };
 
 const NAME_ATTRIBUTES = new Set(["aria-label", "aria-labelledby"]);

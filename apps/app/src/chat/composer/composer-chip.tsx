@@ -78,7 +78,7 @@ export function ComposerChipView({
         content
       ) : (
         <Button
-          variant="inline"
+          variant="link"
           onMouseDown={onRemove === undefined ? undefined : (event) => event.preventDefault()}
           onClick={(event) => {
             event.stopPropagation();
@@ -94,7 +94,7 @@ export function ComposerChipView({
             <TooltipTrigger
               render={
                 <Button
-                  variant="plain"
+                  variant="ghost"
                   size="2xs"
                   iconOnly
                   icon="x"

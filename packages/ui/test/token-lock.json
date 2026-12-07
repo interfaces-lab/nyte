@@ -626,6 +626,7 @@
       "--nyte-clipboard-preview-max-height",
       "--nyte-clipboard-preview-max-width",
       "--nyte-command-bar-height",
+      "--nyte-command-row-height",
       "--nyte-dialog-gap",
       "--nyte-dialog-padding",
       "--nyte-dialog-radius",
@@ -707,16 +708,19 @@
       "--nyte-duration-slow",
       "--nyte-easing-in-out-strong",
       "--nyte-easing-out",
-      "--nyte-easing-out-quint"
+      "--nyte-easing-out-quint",
+      "--nyte-easing-standard"
     ],
     "ui/src/styles/tokens.stylex.ts pointerCursor": ["--nyte-cursor-interactive"],
     "ui/src/styles/tokens.stylex.ts spacing": ["--nyte-space-unit"],
+    "ui/src/styles/tokens.stylex.ts strokeWidth": ["--nyte-hairline-width"],
     "ui/src/styles/tokens.stylex.ts transparency": ["--nyte-reduce-transparency"],
     "ui/src/styles/tokens.stylex.ts typography": [
       "--nyte-code-font-jetbrains-mono",
       "--nyte-code-font-system",
       "--nyte-font-family-mono",
       "--nyte-font-family-sans",
+      "--nyte-font-feature-settings",
       "--nyte-font-size-2xl",
       "--nyte-font-size-3xl",
       "--nyte-font-size-base",
@@ -728,6 +732,7 @@
       "--nyte-font-weight-medium",
       "--nyte-font-weight-regular",
       "--nyte-font-weight-semibold",
+      "--nyte-font-weight-semimedium",
       "--nyte-letter-spacing-base",
       "--nyte-letter-spacing-lg",
       "--nyte-line-height-2xl",
@@ -735,6 +740,7 @@
       "--nyte-line-height-base",
       "--nyte-line-height-code",
       "--nyte-line-height-lg",
+      "--nyte-line-height-prose",
       "--nyte-line-height-sm",
       "--nyte-line-height-xl",
       "--nyte-line-height-xs",
@@ -851,7 +857,8 @@
       "durationSlow",
       "easeInOutStrong",
       "easeOut",
-      "easeOutQuint"
+      "easeOutQuint",
+      "easeStandard"
     ],
     "ui/src/styles/vars.stylex.ts role": [
       "bgBase",
@@ -904,6 +911,7 @@
       "shadowWorkbench",
       "shadowXl"
     ],
+    "ui/src/styles/vars.stylex.ts strokeWidth": ["hairline"],
     "ui/src/styles/vars.stylex.ts type": [
       "codeFontJetbrainsMono",
       "codeFontSystem",
@@ -911,6 +919,7 @@
       "font3xl",
       "fontBase",
       "fontCode",
+      "fontFeatures",
       "fontLg",
       "fontMono",
       "fontSans",
@@ -922,6 +931,7 @@
       "leadingBase",
       "leadingCode",
       "leadingLg",
+      "leadingProse",
       "leadingSm",
       "leadingXl",
       "leadingXs",
@@ -931,7 +941,8 @@
       "uiFontSystem",
       "weightMedium",
       "weightRegular",
-      "weightSemibold"
+      "weightSemibold",
+      "weightSemimedium"
     ],
     "ui/src/styles/schema.stylex.ts avatar": ["lg", "md", "sm", "xs"],
     "ui/src/styles/schema.stylex.ts button": [
@@ -963,7 +974,7 @@
     ],
     "ui/src/styles/schema.stylex.ts checkbox": ["radius", "sizeLg", "sizeMd"],
     "ui/src/styles/schema.stylex.ts clipboardPreview": ["maxHeight", "maxWidth"],
-    "ui/src/styles/schema.stylex.ts command": ["barHeight"],
+    "ui/src/styles/schema.stylex.ts command": ["barHeight", "rowHeight"],
     "ui/src/styles/schema.stylex.ts control": [
       "height2xs",
       "heightLg",

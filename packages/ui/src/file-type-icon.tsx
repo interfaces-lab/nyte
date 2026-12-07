@@ -1,6 +1,7 @@
 import { create, props } from "@stylexjs/stylex";
 import { createFileTreeIconResolver, getBuiltInSpriteSheet } from "@pierre/trees";
 import type { ReactElement } from "react";
+import { GLYPHS } from "./glyphs/selected.generated.ts";
 import { glyph } from "./styles/schema.stylex.ts";
 import { role } from "./styles/vars.stylex.ts";
 import { surfaceTheme } from "./surface-theme.ts";
@@ -22,6 +23,10 @@ const resolver = createFileTreeIconResolver("complete");
 
 const spriteMarkup = { __html: getBuiltInSpriteSheet("complete") };
 
+const FOLDER_SYMBOL = "nyte-file-icon-folder";
+
+const FolderGlyph = GLYPHS.folder;
+
 const styles = create({
   root: {
     display: "inline-flex",
@@ -33,6 +38,12 @@ const styles = create({
     fontSize: 14,
     lineHeight: 1,
     color: role.contentAccent,
+  },
+  folder: {
+    display: "inline-flex",
+    flexShrink: 0,
+    width: glyph.xs,
+    height: glyph.xs,
   },
   sprite: {
     position: "absolute",
@@ -108,17 +119,31 @@ const TOKEN_TONE = new Map<string, FileIconTone>(
   }),
 );
 
-export function FileTypeIcon({ path }: { readonly path: string }): ReactElement {
+interface ResolvedIcon {
+  readonly name: string;
+  readonly viewBox: string;
+  readonly className: string;
+}
+
+function resolveFileIcon(path: string): ResolvedIcon {
   const icon = resolver.resolveIcon("file-tree-icon-file", path.replaceAll("\\", "/"));
   const tone = TOKEN_TONE.get(icon.token ?? "") ?? "gray";
-  const width = icon.width ?? 16;
-  const height = icon.height ?? 16;
+
+  return {
+    name: icon.name,
+    viewBox: icon.viewBox ?? `0 0 ${String(icon.width ?? 16)} ${String(icon.height ?? 16)}`,
+    className: props(TONE_THEME[tone], styles.root).className ?? "",
+  };
+}
+
+export function FileTypeIcon({ path }: { readonly path: string }): ReactElement {
+  const icon = resolveFileIcon(path);
 
   return (
-    <span aria-hidden="true" {...props(TONE_THEME[tone], styles.root)}>
+    <span aria-hidden="true" className={icon.className}>
       <svg
         data-icon-name={icon.name}
-        viewBox={icon.viewBox ?? `0 0 ${String(width)} ${String(height)}`}
+        viewBox={icon.viewBox}
         width={GLYPH_SIZE}
         height={GLYPH_SIZE}
         focusable="false"
@@ -129,8 +154,32 @@ export function FileTypeIcon({ path }: { readonly path: string }): ReactElement 
   );
 }
 
+/**
+ * The markup `FileTypeIcon` renders, for HTML that React does not own, such as Markdown.
+ * Like the component, it draws from `FileTypeIconSprite`.
+ */
+export function fileTypeIconHtml(path: string): string {
+  const icon = resolveFileIcon(path);
+
+  return `<span aria-hidden="true" class="${icon.className}"><svg data-icon-name="${icon.name}" viewBox="${icon.viewBox}" width="${GLYPH_SIZE}" height="${GLYPH_SIZE}" focusable="false"><use href="#${icon.name}"></use></svg></span>`;
+}
+
+const folderClass = props(styles.folder).className ?? "";
+
+/** The folder glyph as markup, drawn from `FileTypeIconSprite`. */
+export function folderIconHtml(): string {
+  return `<span aria-hidden="true" class="${folderClass}"><svg width="100%" height="100%" focusable="false"><use href="#${FOLDER_SYMBOL}"></use></svg></span>`;
+}
+
 export function FileTypeIconSprite(): ReactElement {
   return (
-    <span aria-hidden="true" {...props(styles.sprite)} dangerouslySetInnerHTML={spriteMarkup} />
+    <span aria-hidden="true" {...props(styles.sprite)}>
+      <span dangerouslySetInnerHTML={spriteMarkup} />
+      <svg>
+        <symbol id={FOLDER_SYMBOL} viewBox="0 0 24 24">
+          <FolderGlyph size="100%" />
+        </symbol>
+      </svg>
+    </span>
   );
 }

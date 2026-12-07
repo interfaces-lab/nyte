@@ -1,4 +1,3 @@
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import { quickLook } from "../../modules/nyte-quick-look/src/nyte-quick-look.ts";
 
 /** A file the Files picker copied into this app. */

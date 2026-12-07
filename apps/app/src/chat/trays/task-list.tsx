@@ -218,18 +218,17 @@ function TaskList<T extends Task>({
             {task.live ? (
               <Button
                 size="sm"
-                variant="plain"
+                variant="ghost"
                 iconOnly
                 icon="square"
                 aria-label={`Stop ${label(task)}`}
-                tone={armed && !stop.stopping.has(task.id) ? "danger" : undefined}
                 loading={stop.stopping.has(task.id)}
                 onClick={() => stop.run([task.id])}
               />
             ) : (
               <Button
                 size="sm"
-                variant="plain"
+                variant="ghost"
                 iconOnly
                 icon="eraser"
                 aria-label={`Clear ${label(task)}`}
@@ -263,7 +262,7 @@ function TaskList<T extends Task>({
               <Button
                 size="sm"
                 variant={armed ? "solid" : "ghost"}
-                tone="danger"
+                tone={armed ? "danger" : undefined}
                 loading={stoppable.length === 0}
                 title={
                   armed

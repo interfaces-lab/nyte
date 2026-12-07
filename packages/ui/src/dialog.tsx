@@ -29,6 +29,7 @@ const styles = create({
     transitionTimingFunction: motion.easeOutQuint,
   },
   popup: {
+    boxSizing: "border-box",
     position: "fixed",
     top: "50%",
     left: "50%",
@@ -40,10 +41,13 @@ const styles = create({
     maxHeight: "calc(100dvh - 48px)",
     padding: dialog.padding,
     overflowY: "auto",
+    overscrollBehavior: "contain",
+    containerType: "inline-size",
     borderRadius: dialog.radius,
     outline: "none",
     color: role.contentPrimary,
     transform: "translate(-50%, -50%)",
+    transformOrigin: "center",
     transitionDuration: {
       default: motion.durationFast,
       "@media (prefers-reduced-motion: reduce)": "0s",
@@ -58,8 +62,14 @@ const styles = create({
   description: {
     margin: 0,
     color: role.contentSecondary,
+    textWrap: "pretty",
   },
-  footer: { display: "flex", justifyContent: "flex-end", gap: space.s2 },
+  footer: {
+    display: "flex",
+    flexDirection: { default: "row", "@container (max-width: 320px)": "column-reverse" },
+    justifyContent: "flex-end",
+    gap: space.s2,
+  },
 });
 
 function DialogPopup({
@@ -99,10 +109,10 @@ const dialogParts = {
   Root: Dialog.Root,
   Trigger: styled("Dialog.Trigger", Dialog.Trigger),
   Popup: DialogPopup,
-  Header: styled("Dialog.Header", "div", styles.header),
-  Title: styled("Dialog.Title", Dialog.Title, [text.lg, styles.title]),
+  Header: styled("Dialog.Header", "div", styles.header, "dialog-header"),
+  Title: styled("Dialog.Title", Dialog.Title, [text.lg, styles.title], "dialog-title"),
   Description: styled("Dialog.Description", Dialog.Description, [text.base, styles.description]),
-  Footer: styled("Dialog.Footer", "div", styles.footer),
+  Footer: styled("Dialog.Footer", "div", styles.footer, "dialog-footer"),
   Close: styled("Dialog.Close", Dialog.Close),
 };
 

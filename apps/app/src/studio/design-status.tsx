@@ -67,7 +67,7 @@ function TroubleRow(input: {
           </Button>
           <Button
             size="2xs"
-            variant="plain"
+            variant="ghost"
             disabled={running}
             onClick={() => run((design) => store.reload(design))}
           >

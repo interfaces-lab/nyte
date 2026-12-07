@@ -1,12 +1,15 @@
 import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
-import { canonicalRedirect } from "~/lib/hosts";
+import { canonicalRedirect, internalUrl, publicUrl } from "~/lib/hosts";
 import { retiredPathTarget } from "~/lib/redirects";
 
 const placement = createMiddleware().server(({ request, next }) => {
-  const url = new URL(request.url);
+  const url = internalUrl(request.url);
   const retired = retiredPathTarget(url.pathname);
-  if (retired) url.pathname = retired;
-  const target = canonicalRedirect(url.href) ?? (retired ? url : undefined);
+  if (retired) {
+    url.pathname = retired;
+    return Response.redirect(publicUrl(url), 308);
+  }
+  const target = canonicalRedirect(request.url);
   if (target) return Response.redirect(target, 308);
   return next();
 });

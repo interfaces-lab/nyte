@@ -6,11 +6,9 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { MobileMenu } from "~/components/site-nav/mobile-menu";
 import { SearchDialog, useSearchShortcut } from "~/components/site-nav/search";
-import { HrefLink } from "~/components/site/href-link";
-import { designRoute, docsRoute, githubUrl } from "~/lib/shared";
+import { designRoute } from "~/lib/shared";
 import { DesignWordmark } from "./mark";
 import { DesignNav } from "./nav";
-import { ThemeSwitch } from "./theme-switch";
 
 const { IconMagnifyingGlass } = glyphs;
 
@@ -36,15 +34,7 @@ export function DesignShell({ children }: { children: ReactNode }) {
             <IconMagnifyingGlass size={16} />
           </button>
           <MobileMenu buttonClassName="design-bar-button" panelClassName="design-menu">
-            {(close) => (
-              <>
-                <DesignNav onNavigate={close} />
-                <div className="design-menu-foot">
-                  <ThemeSwitch />
-                  <ElsewhereLinks onNavigate={close} />
-                </div>
-              </>
-            )}
+            {(close) => <DesignNav onNavigate={close} />}
           </MobileMenu>
         </div>
       </header>
@@ -61,10 +51,6 @@ export function DesignShell({ children }: { children: ReactNode }) {
           <div className="design-rail-scroll">
             <DesignNav />
           </div>
-          <div className="design-rail-foot">
-            <ThemeSwitch />
-            <ElsewhereLinks />
-          </div>
         </aside>
         {children}
       </div>
@@ -73,34 +59,16 @@ export function DesignShell({ children }: { children: ReactNode }) {
   );
 }
 
-export function DesignMain({ children }: { children: ReactNode }) {
+export function DesignMain({
+  layout = "page",
+  children,
+}: {
+  layout?: "page" | "bento";
+  children: ReactNode;
+}) {
   return (
-    <main className="design-main">
-      <div className="design-ruler" aria-hidden="true" />
+    <main className="design-main" data-layout={layout}>
       {children}
-      <footer className="design-footer">
-        <Link to={designRoute} aria-label="Nyte Design, home" className="design-home">
-          <DesignWordmark />
-        </Link>
-        <ElsewhereLinks />
-      </footer>
     </main>
-  );
-}
-
-function ElsewhereLinks({ onNavigate }: { onNavigate?: () => void }) {
-  return (
-    <nav aria-label="Elsewhere" className="design-elsewhere">
-      <HrefLink href="/" onClick={onNavigate}>
-        Nyte
-      </HrefLink>
-      <HrefLink href={docsRoute} onClick={onNavigate}>
-        Docs
-      </HrefLink>
-      <a href={githubUrl} target="_blank" rel="noreferrer">
-        GitHub
-      </a>
-      <a href="/llms.txt">llms.txt</a>
-    </nav>
   );
 }

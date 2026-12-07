@@ -298,7 +298,6 @@ function ProjectDialog({ project }: { readonly project: ProjectInfo | null }): R
           <Dialog.Footer>
             {project !== null && (
               <Button
-                tone="danger"
                 variant="ghost"
                 disabled={pending}
                 loading={archive.isPending}

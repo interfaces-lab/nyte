@@ -64,7 +64,7 @@ const HAIRLINE_SIZES = new Set([1, 1.5]);
 
 const SCHEMA_PATH = "packages/ui/src/styles/schema.stylex.ts";
 
-const DESKTOP_SCHEMA_PATH = "packages/app/src/theme/schema.stylex.ts";
+const APP_SCHEMA_PATH = "apps/app/src/theme/schema.stylex.ts";
 
 const SCHEMA_MODULE = "@nyte-ai/ui/styles/schema.stylex";
 
@@ -76,7 +76,7 @@ const TOKENS_PATH = "packages/ui/src/styles/tokens.stylex.ts";
 
 const ROLES_PATH = "packages/ui/src/styles/roles.stylex.ts";
 
-const DESKTOP_TOKENS_PATH = "packages/app/src/theme/tokens.stylex.ts";
+const APP_TOKENS_PATH = "apps/app/src/theme/tokens.stylex.ts";
 
 const colorHandles = (property) => {
   if (property.startsWith("background")) {
@@ -139,15 +139,21 @@ const COLOR_FUNCTION = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^)]*\)
 
 const HEX_COLOR = /#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})\b/i;
 
-const literalColor = (text) => {
-  const hex = HEX_COLOR.exec(text);
+const TAKES_COLOR_WORD =
+  /color$|^background|^border|^outline|^(?:box|text)Shadow$|^fill$|^stroke$|^filter$|^textDecoration$|^columnRule$|^--/i;
+
+const literalColor = (text, property) => {
+  const bare = text.replaceAll(/var\(\s*--[\w-]+/g, "var(").replaceAll(/url\([^)]*\)/gi, "url()");
+  const hex = HEX_COLOR.exec(bare);
 
   if (hex) return hex[0];
-  const fn = COLOR_FUNCTION.exec(text);
+  const fn = COLOR_FUNCTION.exec(bare);
 
   if (fn) return fn[0];
 
-  for (const word of text.split(/[^A-Za-z]+/)) {
+  if (!TAKES_COLOR_WORD.test(property)) return null;
+
+  for (const word of bare.split(/[^A-Za-z]+/)) {
     if (NAMED_COLORS.has(word.toLowerCase())) return word;
   }
 
@@ -209,8 +215,8 @@ const spacingMessage = (property, value) => {
   if (magnitude > top) {
     return (
       `${written} is past the space scale, which stops at space.s8 (${top}). Use the named ` +
-      `measurement for this layout from ${SCHEMA_MODULE} or ${DESKTOP_SCHEMA_PATH}. Name a ` +
-      `new one in ${SCHEMA_PATH}, or the desktop schema for desktop layout, only if the ` +
+      `measurement for this layout from ${SCHEMA_MODULE} or ${APP_SCHEMA_PATH}. Name a ` +
+      `new one in ${SCHEMA_PATH}, or ${APP_SCHEMA_PATH} for app layout, only if the ` +
       `design calls for this length.`
     );
   }
@@ -224,8 +230,8 @@ const spacingMessage = (property, value) => {
 
   return (
     `${written} is off the space scale, which owns spacing. Use ${nearest.join(" or ")} ` +
-    `from ${SCHEMA_MODULE}. Name a measurement in ${SCHEMA_PATH}, or ${DESKTOP_SCHEMA_PATH} ` +
-    `for desktop layout, only if the design calls for a structural value rather than a step.`
+    `from ${SCHEMA_MODULE}. Name a measurement in ${SCHEMA_PATH}, or ${APP_SCHEMA_PATH} ` +
+    `for app layout, only if the design calls for a structural value rather than a step.`
   );
 };
 
@@ -290,6 +296,10 @@ const spacingScale = styleValueRule(
   },
 );
 
+const CONTROL_SIZE_MIN = 14;
+
+const CONTROL_SIZE_MAX = 36;
+
 const sizeGrid = styleValueRule(
   "Keep StyleX box sizes on the 2px grid.",
   (context, property, value, member) => {
@@ -297,13 +307,14 @@ const sizeGrid = styleValueRule(
     const size = Math.abs(value);
 
     if (HAIRLINE_SIZES.has(size) || size % 2 === 0) return;
-    const named = boxHandlesAt(size).map((handle) => `${handle} (${size}) from ${SCHEMA_MODULE}`);
+
+    if (size >= CONTROL_SIZE_MIN && size <= CONTROL_SIZE_MAX) return;
     context.report({
       node: member,
       message:
         `"${property}: ${value}" is off the 2px sizing grid, so an odd box centres even ` +
-        `content on a half pixel. Use ${either([Math.floor(size / 2) * 2, Math.ceil(size / 2) * 2, ...named])}. ` +
-        `Name an odd size in ${SCHEMA_PATH}, or ${DESKTOP_SCHEMA_PATH} for desktop layout, ` +
+        `content on a half pixel. Use ${Math.floor(size / 2) * 2} or ${Math.ceil(size / 2) * 2}. ` +
+        `Name an odd size in ${SCHEMA_PATH}, or ${APP_SCHEMA_PATH} for app layout, ` +
         `only if the design calls for one.`,
     });
   },
@@ -316,7 +327,8 @@ const noRawColors = {
       if (MASK_PROPERTIES.has(property)) return;
 
       for (const text of styleText(value)) {
-        const color = literalColor(text);
+        if (/light-dark\(/i.test(text)) continue;
+        const color = literalColor(text, property);
 
         if (color === null) continue;
         context.report({
@@ -334,10 +346,6 @@ const noRawColors = {
     });
   },
 };
-
-const CONTROL_SIZE_MIN = 14;
-
-const CONTROL_SIZE_MAX = 36;
 
 const controlSize = styleValueRule(
   "Size glyph slots, avatars, controls, and rows from their component tokens.",
@@ -381,7 +389,7 @@ const touchInTokens = {
           `"${property}" sets its own "${condition}" value: the tokens own touch sizing and ` +
           `already grow under a coarse pointer. Use ${either(touchHandles(property))} from ` +
           `${SCHEMA_MODULE}. Add a coarse value to a token in ${TOKENS_PATH}, or ` +
-          `${DESKTOP_TOKENS_PATH} for desktop layout, only if no handle covers this measurement.`,
+          `${APP_TOKENS_PATH} for app layout, only if no handle covers this measurement.`,
       });
     });
   },
@@ -389,6 +397,7 @@ const touchInTokens = {
 
 const WEIGHT_HANDLES = new Map([
   [400, "type.weightRegular"],
+  [450, "type.weightSemimedium"],
   [500, "type.weightMedium"],
   [600, "type.weightSemibold"],
 ]);

@@ -5,13 +5,6 @@ description: "Focus rings, modality, and Base UI keyboard behavior"
 
 ## The ring
 
-`focus` draws a 1px `appearance.focusRing` outline on `:focus-visible`, independent of hue scopes.
-Menus use `data-highlighted`. The ring is blue, or `Highlight` in forced colors.
-
-```ts title="Import"
-import { focus, srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-```
-
 | Style             | Use                            |
 | ----------------- | ------------------------------ |
 | `focus.ring`      | Standalone control             |
@@ -35,13 +28,7 @@ export function SettingsLink() {
 }
 ```
 
-`Input` and `Textarea` replace outlines with `appearance.focusColor` borders on `:focus`.
-Invalid borders can remain error-colored. `Input`'s `bare` variant has no focus indicator.
-`InputGroup` uses `:focus-within`.
-
 ## Focus modality
-
-Apply a `focusModality` theme to the document for pointer focus.
 
 ```ts title="pointer-focus.stylex.ts"
 import { createTheme } from "@stylexjs/stylex";
@@ -52,9 +39,6 @@ export const pointerFocus = createTheme(focusModality, {
 });
 ```
 
-Start in pointer mode. Switch to keyboard mode on Tab inside text fields, or any non-modifier
-key elsewhere. Listen during capture. Remove the override for keyboard focus. Input borders remain.
-
 ## Keyboard defaults
 
 | Component            | Keys                                                                                                     |
@@ -63,7 +47,3 @@ key elsewhere. Listen during capture. Remove the override for keyboard focus. In
 | Dialog, Alert dialog | Focus enters, stays inside, then returns. Escape requests closing. Alert dialog ignores outside presses. |
 | Menu                 | Arrows move, Home/End jump, typing matches labels, Enter/Space activate, Escape closes                   |
 | Input                | Native                                                                                                   |
-
-## Disabled
-
-Disabled buttons, toggles, and menu items use `role.contentDisabled`. Loading buttons retain normal ink.

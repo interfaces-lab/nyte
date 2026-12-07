@@ -31,7 +31,7 @@ function ChangesCard({
       <div {...props(turnStyles.changesHeader)}>
         <span {...props(turnStyles.changesTitle)}>{title}</span>
         <Button
-          variant="plain"
+          variant="ghost"
           size="sm"
           onClick={() => onOpenChanges(null)}
           xstyle={turnStyles.changesReview}

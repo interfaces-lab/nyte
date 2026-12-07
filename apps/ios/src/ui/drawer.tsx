@@ -21,7 +21,6 @@ import Animated, {
 } from "react-native-reanimated";
 import { FullWindowOverlay } from "react-native-screens";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks the local native backdrop from modules/
 import { SidebarBackdropView } from "../../modules/nyte-native/src/sidebar-backdrop.ts";
 import { useReduceTransparency } from "./glass.tsx";
 import { useKeyCommand } from "./key-commands.ts";

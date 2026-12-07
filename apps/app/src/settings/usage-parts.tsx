@@ -173,7 +173,7 @@ export function PinnedModel(): ReactElement | null {
     <span {...props(text.sm, styles.pinned)}>
       <Icon name="pin" size="sm" {...props(styles.pinIcon)} />
       <span {...props(styles.pinnedName)}>{names.get(pinned) ?? pinned}</span>
-      <Button variant="text" size="sm" onClick={() => toggle(pinned)}>
+      <Button variant="ghost" size="sm" onClick={() => toggle(pinned)}>
         Clear Focus
       </Button>
     </span>

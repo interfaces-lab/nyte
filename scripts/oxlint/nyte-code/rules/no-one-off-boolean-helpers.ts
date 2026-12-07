@@ -76,7 +76,7 @@ function returnsBoolean(fn: FunctionValue, expression: ESTree.Expression): boole
   const returnType = fn.returnType?.typeAnnotation;
 
   if (returnType === undefined) return readsAsBoolean(expression);
-  if (returnType.type === "TSTypePredicate") return !returnType.asserts;
+  if (returnType.type === "TSTypePredicate") return false;
   return returnType.type === "TSBooleanKeyword";
 }
 

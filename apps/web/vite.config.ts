@@ -4,19 +4,30 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
 import { fumadocsMdx } from "fumadocs-mdx/vite";
 import { nitro } from "nitro/vite";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defaultClientConditions, defaultServerConditions, defineConfig } from "vite";
+import { exampleSource } from "./example-source.ts";
 
-const uiIcons = readFileSync(
+const uiCentral = readFileSync(
   new URL("../../packages/ui/src/glyphs/selected.generated.ts", import.meta.url),
   "utf8",
-).includes('"./central')
+).includes('"./central');
+
+const uiIcons = uiCentral
   ? ["@nyte-ai/ui > central-icons", "@nyte-ai/ui > central-icons-filled"]
   : ["@nyte-ai/ui > lucide-react", "@nyte-ai/ui > simple-icons"];
 
+const uiCentralAliases = uiCentral
+  ? ["central-icons", "central-icons-filled"].map((name) => ({
+      find: new RegExp(`^${name}$`),
+      replacement: realpathSync(new URL(`../../packages/ui/node_modules/${name}`, import.meta.url)),
+    }))
+  : [];
+
 export default defineConfig({
   plugins: [
+    exampleSource(),
     fumadocsMdx(),
     stylex.vite({
       useCSSLayers: true,
@@ -74,7 +85,10 @@ export default defineConfig({
   resolve: {
     conditions: ["nyte-source", ...defaultClientConditions],
     dedupe: ["react", "react-dom"],
-    alias: { "~": fileURLToPath(new URL("./src", import.meta.url)) },
+    alias: [
+      { find: "~", replacement: fileURLToPath(new URL("./src", import.meta.url)) },
+      ...uiCentralAliases,
+    ],
   },
   ssr: { resolve: { conditions: ["nyte-source", ...defaultServerConditions] } },
 });

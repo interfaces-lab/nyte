@@ -28,7 +28,7 @@ import {
   IconStorage,
   IconStreaming,
   IconSun,
-} from "central-icons";
+} from "central-icons-site";
 
 import type { DocsGlyph, DocsGlyphName } from "./names.ts";
 

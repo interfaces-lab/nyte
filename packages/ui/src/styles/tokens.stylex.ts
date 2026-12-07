@@ -24,7 +24,7 @@ export const focusModality = defineVars({
 
 export const elevation = defineVars({
   "--nyte-shadow-sm":
-    "0 4px 12px light-dark(#42230308, #42230310), 0 1px 2px light-dark(#42230308, #42230310)",
+    "0 1px 1px -1px light-dark(#2a1c001a, #00000040), 0 1px 2px light-dark(#2a1c000d, #00000026)",
   "--nyte-shadow-lg":
     "0 20px 24px light-dark(#2a1c0012, #2a1c0024), 0 5px 8px light-dark(#42230308, #42230310)",
   "--nyte-shadow-xl":
@@ -33,13 +33,14 @@ export const elevation = defineVars({
 });
 
 export const typography = defineVars({
-  "--nyte-ui-font-inter": '"Inter Variable", system-ui, sans-serif',
+  "--nyte-ui-font-inter": '"InterVariable", "Inter Variable", system-ui, sans-serif',
   "--nyte-ui-font-system": "system-ui, sans-serif",
   "--nyte-code-font-jetbrains-mono": '"JetBrains Mono Variable", ui-monospace, monospace',
   "--nyte-code-font-system":
     'ui-monospace, Menlo, "DejaVu Sans Mono", "Liberation Mono", Consolas, monospace',
   "--nyte-font-family-sans": "var(--nyte-ui-font-inter)",
   "--nyte-font-family-mono": "var(--nyte-code-font-system)",
+  "--nyte-font-feature-settings": '"ss03"',
   "--nyte-font-size-base": "13px",
   "--nyte-font-size-code": "12px",
   "--nyte-font-size-xs": "calc(var(--nyte-font-size-base) * 11 / 13)",
@@ -56,15 +57,24 @@ export const typography = defineVars({
   "--nyte-line-height-2xl": "round(up, calc(var(--nyte-font-size-base) * 32 / 13), 1px)",
   "--nyte-line-height-3xl": "round(up, calc(var(--nyte-font-size-base) * 34 / 13), 1px)",
   "--nyte-line-height-code": "round(up, calc(var(--nyte-font-size-code) * 18 / 12), 1px)",
+  "--nyte-line-height-prose": "round(up, calc(var(--nyte-font-size-base) * 20 / 13), 1px)",
   "--nyte-letter-spacing-base": "0em",
   "--nyte-letter-spacing-lg": "-0.016em",
   "--nyte-font-weight-regular": "400",
+  "--nyte-font-weight-semimedium": "450",
   "--nyte-font-weight-medium": "500",
   "--nyte-font-weight-semibold": "600",
 });
 
 export const spacing = defineVars({
   "--nyte-space-unit": "4px",
+});
+
+export const strokeWidth = defineVars({
+  "--nyte-hairline-width": {
+    default: "1px",
+    "@media (min-resolution: 2dppx)": "0.5px",
+  },
 });
 
 export const motion = defineVars({
@@ -74,6 +84,7 @@ export const motion = defineVars({
   "--nyte-duration-slow": "200ms",
   "--nyte-easing-out": "ease-out",
   "--nyte-easing-out-quint": "cubic-bezier(0.16, 1, 0.3, 1)",
+  "--nyte-easing-standard": "cubic-bezier(0.4, 0, 0.2, 1)",
   "--nyte-easing-in-out-strong": "cubic-bezier(0.77, 0, 0.175, 1)",
 });
 
@@ -132,11 +143,11 @@ export const components = defineVars({
     "@media (pointer: coarse)": "12px",
   },
   "--nyte-btn-gap-sm": {
-    default: "6px",
+    default: "4px",
     "@media (pointer: coarse)": "8px",
   },
   "--nyte-btn-padding-inline-md": {
-    default: "8px",
+    default: "10px",
     "@media (pointer: coarse)": "12px",
   },
   "--nyte-btn-pill-padding-inline-md": {
@@ -144,7 +155,7 @@ export const components = defineVars({
     "@media (pointer: coarse)": "16px",
   },
   "--nyte-btn-radius-md": {
-    default: "8px",
+    default: "6px",
     "@media (pointer: coarse)": "12px",
   },
   "--nyte-btn-gap-md": {
@@ -152,7 +163,7 @@ export const components = defineVars({
     "@media (pointer: coarse)": "10px",
   },
   "--nyte-btn-padding-inline-lg": {
-    default: "10px",
+    default: "12px",
     "@media (pointer: coarse)": "14px",
   },
   "--nyte-btn-pill-padding-inline-lg": {
@@ -164,7 +175,7 @@ export const components = defineVars({
     "@media (pointer: coarse)": "14px",
   },
   "--nyte-btn-gap-lg": {
-    default: "8px",
+    default: "6px",
     "@media (pointer: coarse)": "10px",
   },
   "--nyte-btn-padding-inline-xl": {
@@ -195,7 +206,7 @@ export const components = defineVars({
     "@media (pointer: coarse)": "9px",
   },
   "--nyte-input-radius-md": {
-    default: "8px",
+    default: "6px",
     "@media (pointer: coarse)": "12px",
   },
   "--nyte-input-inset-lg": "6px",
@@ -267,6 +278,7 @@ export const components = defineVars({
   "--nyte-avatar-lg": "36px",
   "--nyte-slider-thumb": { default: "14px", "@media (pointer: coarse)": "22px" },
   "--nyte-command-bar-height": "48px",
+  "--nyte-command-row-height": "max(36px, var(--nyte-target-min))",
   "--nyte-menu-meta-min-width": "32px",
   "--nyte-menu-padding": "6px",
   "--nyte-menu-radius": "14px",

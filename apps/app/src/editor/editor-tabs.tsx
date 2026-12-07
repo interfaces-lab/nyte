@@ -199,7 +199,7 @@ export function EditorTabs(input: {
                       <span {...props(styles.close)}>
                         <Button
                           size="2xs"
-                          variant="plain"
+                          variant="ghost"
                           iconOnly
                           icon="x"
                           tabIndex={active ? 0 : -1}

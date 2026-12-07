@@ -64,7 +64,7 @@ export function ContextTrigger({
 }): ReactElement {
   return (
     <Button
-      variant={size === "xs" ? "quiet" : "plain"}
+      variant="ghost"
       size={size}
       xstyle={[contextStyles.controlLayout, size === "xs" && contextStyles.footerLayout]}
       {...rest}

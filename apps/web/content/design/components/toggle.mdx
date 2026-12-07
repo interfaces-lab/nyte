@@ -3,50 +3,6 @@ title: Toggle
 description: "A button that holds a pressed state"
 ---
 
-```ts title="Import"
-import { Toggle } from "@nyte-ai/ui/toggle";
-```
+## Default
 
-Use it to switch one thing on and off without a form value.
-
-## Usage
-
-- `iconOnly` requires `aria-label`, which also becomes the native `title`.
-- Without `iconOnly`, label with `children`, not `aria-label`.
-
-## Examples
-
-<Preview>
-  <ToggleDemo />
-</Preview>
-
-```tsx
-const [pinned, setPinned] = useState(true);
-
-<Toggle iconOnly icon="pin" aria-label="Pin" pressed={pinned} onPressedChange={setPinned} />
-<Toggle icon="eye" defaultPressed>
-  Preview
-</Toggle>
-```
-
-## Props
-
-Takes Base UI `Toggle` props with the label constraints above.
-`className` and `style` accept values or toggle-state functions.
-
-| Prop                 | Type                                                           | Default     | Description                       |
-| -------------------- | -------------------------------------------------------------- | ----------- | --------------------------------- |
-| `indicator`          | `"fill" \| "glyph"`                                            | `"fill"`    | `"glyph"` drops the pressed fill. |
-| `size`               | `"2xs" \| "xs" \| "sm" \| "md" \| "lg" \| "xl"`                | `"md"`      |                                   |
-| `pill`               | `boolean`                                                      | `false`     |                                   |
-| `iconOnly`           | `boolean`                                                      | `false`     |                                   |
-| `icon`               | `IconName`                                                     |             |                                   |
-| `tone`               | `"neutral" \| "primary" \| "success" \| "warning" \| "danger"` | `"neutral"` |                                   |
-| `xstyle`             | `ButtonLayout`                                                 |             |                                   |
-| `className`, `style` | see [Theming](/design/theming)                                 |             |                                   |
-
-For every other prop, see Base UI's [Toggle](https://base-ui.com/react/components/toggle) reference.
-
-## Accessibility
-
-The `aria-label` names the control, not its state.
+<Example name="toggle/default" />

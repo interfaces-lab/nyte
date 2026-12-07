@@ -61,6 +61,14 @@ export const hostRewrite: LocationRewrite = {
   output: ({ url }) => toPublic(url),
 };
 
+export function internalUrl(requestUrl: string): URL {
+  return toInternal(new URL(requestUrl));
+}
+
+export function publicUrl(url: URL): URL {
+  return toPublic(new URL(url));
+}
+
 export function canonicalRedirect(requestUrl: string): URL | undefined {
   const url = new URL(requestUrl);
   if (servesDesign(url.hostname) || !hostsWithDesign.has(url.hostname)) return undefined;

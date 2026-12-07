@@ -1,0 +1,19 @@
+import { Button } from "@nyte-ai/ui/button";
+import { Toggle } from "@nyte-ai/ui/toggle";
+import { Toolbar } from "@nyte-ai/ui/toolbar";
+
+export function Component() {
+  return (
+    <Toolbar.Root aria-label="Layout">
+      <Toolbar.Group aria-label="Panels">
+        <Toolbar.Button
+          render={<Toggle iconOnly icon="panel-left" aria-label="Sidebar" defaultPressed />}
+        />
+        <Toolbar.Button render={<Toggle iconOnly icon="console" aria-label="Terminal" />} />
+      </Toolbar.Group>
+      <Toolbar.Separator />
+      <Toolbar.Button render={<Button iconOnly icon="refresh" aria-label="Refresh" />} />
+      <Toolbar.Button render={<Button iconOnly icon="trash" aria-label="Delete" />} />
+    </Toolbar.Root>
+  );
+}

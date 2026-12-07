@@ -193,7 +193,7 @@ export function UsageSettings(): ReactElement {
           <Notice
             alert
             action={
-              <Button variant="text" onClick={refresh}>
+              <Button variant="ghost" onClick={refresh}>
                 Refresh Usage
               </Button>
             }

@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { WorkspaceId } from "@nyte-ai/sdk";
 import type { HostClient } from "@nyte-ai/sdk/client";
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import { quickLook } from "../../modules/nyte-quick-look/src/nyte-quick-look.ts";
 import { currentQuickLookJob, runQuickLookJob, subscribeQuickLookJob } from "./quick-look-job.ts";
 import type { QuickLookJob, QuickLookOutcome } from "./quick-look-job.ts";

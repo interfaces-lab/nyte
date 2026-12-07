@@ -39,13 +39,13 @@
   },
   "devDependencies": {
     "@nyte-ai/sdk": "workspace:*",
-    "@oxlint/plugins": "^1.94.0",
+    "@oxlint/plugins": "^1.97.0",
     "@shadcn/lint": "^0.2.5",
-    "@types/node": "^26.6.6",
-    "oxfmt": "^0.79.0",
-    "oxlint": "~1.94.0",
+    "@types/node": "^26.6.11",
+    "oxfmt": "^0.82.0",
+    "oxlint": "~1.97.0",
     "tsrs": "catalog:",
-    "turbo": "^2.11.11",
+    "turbo": "^2.11.14",
     "typescript": "catalog:"
   },
   "release": {
@@ -55,7 +55,7 @@
       "@nyte-ai/ios"
     ]
   },
-  "packageManager": "pnpm@12.21.0",
+  "packageManager": "pnpm@12.26.0",
   "intent": {
     "skills": [
       "@tanstack/*"

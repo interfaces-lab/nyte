@@ -1,0 +1,144 @@
+import { CliRenderEvents, SyntaxStyle } from "@opentui/core";
+import type { CliRenderer } from "@opentui/core";
+import type { IdChat, StoreModel, StoreThinking } from "@nyte-ai/sdk/server";
+import { RendererContext, _render, createComponent } from "@opentui/solid";
+import { createEffect, createMemo, createRoot, createSignal } from "solid-js";
+import type { Ports } from "../effects/ports.ts";
+import { createRunner } from "../effects/runner.ts";
+import type { Runner } from "../effects/runner.ts";
+import { themeFor } from "../lib/theme.ts";
+import type { CliTheme } from "../lib/theme.ts";
+import { initialState } from "../model/state.ts";
+import { Screen } from "../ui/screen.tsx";
+import { AppProvider } from "./context.tsx";
+import { createKeymap, installKeys } from "./keys.ts";
+import { createStore } from "./store.ts";
+import type { Store } from "./store.ts";
+
+/** Where the app starts: the folder, the chat on screen and the choices for a new chat. */
+export interface AppStart {
+  readonly cwd: string;
+  readonly target: IdChat;
+  /** The server has the chat, so it is followed; otherwise it starts blank. */
+  readonly created: boolean;
+  readonly resumeLatest: boolean;
+  readonly model: StoreModel | null;
+  readonly thinking: StoreThinking | null;
+  readonly browser: "host" | "elsewhere";
+}
+
+export interface MountedApp {
+  readonly runner: Runner;
+  readonly store: Store;
+  close(): void;
+}
+
+function syntaxStyle(theme: CliTheme, renderer: CliRenderer): SyntaxStyle {
+  return SyntaxStyle.fromStyles(
+    {
+      default: { fg: theme.foreground },
+      keyword: { fg: theme.code },
+      string: { fg: theme.string },
+      number: { fg: theme.number },
+      comment: { fg: theme.dim, italic: true },
+      function: { fg: theme.user },
+      type: { fg: theme.type },
+      operator: { fg: theme.operator },
+      punctuation: { fg: theme.dim },
+      "markup.heading": { fg: theme.foreground, bold: true },
+      "markup.strong": { fg: theme.foreground, bold: true },
+      "markup.italic": { italic: true },
+      "markup.raw": { fg: theme.code },
+      "markup.link": { fg: theme.link, underline: true },
+      "markup.list": { fg: theme.dim },
+      "markup.quote": { fg: theme.dim, italic: true },
+    },
+    renderer.nativeScene,
+  );
+}
+
+/** Mounts the chat on a renderer, the terminal's or a test's, and starts following the server. */
+export function mountApp(renderer: CliRenderer, ports: Ports, start: AppStart): MountedApp {
+  return createRoot((dispose) => {
+    const runner = createRunner(ports, (msg) => store.dispatch(msg));
+
+    const store = createStore(
+      initialState({
+        cwd: start.cwd,
+        chat: start.target,
+        created: start.created,
+        resumeLatest: start.resumeLatest,
+        model: start.model,
+        thinking: start.thinking,
+        browser: start.browser,
+      }),
+      (effect) => runner.run(effect),
+    );
+
+    const [mode, setMode] = createSignal(renderer.themeMode);
+    const theme = createMemo(() => themeFor("auto", mode()));
+    const syntax = createMemo(() => syntaxStyle(theme(), renderer));
+    const onTheme = (): void => void setMode(renderer.themeMode);
+
+    renderer.on(CliRenderEvents.THEME_MODE, onTheme);
+
+    createEffect(() => {
+      const { title } = store.screen();
+
+      ports.terminal.setTitle(title === "" ? "Nyte" : `Nyte - ${title}`);
+    });
+    createEffect(() => ports.terminal.programStatus(store.screen().program));
+    createEffect(() => ports.terminal.programResume(store.screen().resume));
+
+    const onFocus = (): void => store.dispatch({ kind: "focus", focused: true });
+    const onBlur = (): void => store.dispatch({ kind: "focus", focused: false });
+
+    renderer.on(CliRenderEvents.FOCUS, onFocus);
+    renderer.on(CliRenderEvents.BLUR, onBlur);
+
+    const uninstallKeys = installKeys(renderer, createKeymap(renderer), store);
+
+    const unmount = _render(
+      () =>
+        createComponent(RendererContext.Provider, {
+          value: renderer,
+          get children() {
+            return createComponent(AppProvider, {
+              value: {
+                screen: store.screen,
+                dispatch: (msg) => store.dispatch(msg),
+                theme,
+                syntax,
+                attach: {
+                  composer: (run) => ports.composer.attach(run),
+                  scroll: (run) => ports.scroll.attach(run),
+                },
+              },
+              get children() {
+                return createComponent(Screen, {});
+              },
+            });
+          },
+        }),
+      renderer.root,
+    );
+
+    runner.start(start.created ? start.target : null);
+
+    if (!start.created) store.dispatch({ kind: "blank", chat: start.target });
+
+    return {
+      runner,
+      store,
+      close() {
+        uninstallKeys();
+        renderer.off(CliRenderEvents.THEME_MODE, onTheme);
+        renderer.off(CliRenderEvents.FOCUS, onFocus);
+        renderer.off(CliRenderEvents.BLUR, onBlur);
+        runner.dispose();
+        unmount();
+        dispose();
+      },
+    };
+  });
+}

@@ -1,6 +1,4 @@
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import { nyteAttach } from "../../modules/nyte-attach/src/nyte-attach.ts";
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import type { ExportedVideo } from "../../modules/nyte-attach/src/nyte-attach.ts";
 import { MAX_FILE_BYTES } from "./attachment-limits.ts";
 

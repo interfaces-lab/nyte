@@ -23,7 +23,7 @@ export function RecoveryAction({ recovery }: { readonly recovery: Recovery }): R
     case "sign-in":
       return showsSettingsSection("providers") ? (
         <Button
-          variant="text"
+          variant="ghost"
           onClick={() => appActions.run("settings.open", { page: "providers" })}
         >
           Sign In Again
@@ -62,7 +62,7 @@ function CompactButton({ sessionId }: { readonly sessionId: SessionId }): ReactE
   };
 
   return (
-    <Button variant="text" loading={compacting} onClick={() => void compact()}>
+    <Button variant="ghost" loading={compacting} onClick={() => void compact()}>
       Compact Chat
     </Button>
   );

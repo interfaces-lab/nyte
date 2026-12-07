@@ -1,13 +1,14 @@
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { Dialog } from "@base-ui/react/dialog";
-import { create, props } from "@stylexjs/stylex";
-import type { ReactElement, ReactNode } from "react";
+import { create, defaultMarker, props, when } from "@stylexjs/stylex";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 
 import { srOnly } from "./styles/a11y.stylex.ts";
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
 import {
   command,
+  control,
   glyph,
   layer,
   media,
@@ -21,8 +22,9 @@ import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { text, truncate } from "./styles/text.stylex.ts";
-import { appearance, motion, role, type } from "./styles/vars.stylex.ts";
+import { motion, role, type } from "./styles/vars.stylex.ts";
 import { Icon } from "./icon.tsx";
+import { Kbd } from "./kbd.tsx";
 
 const styles = create({
   backdrop: {
@@ -46,7 +48,7 @@ const styles = create({
     display: "flex",
     alignItems: "flex-start",
     justifyContent: "center",
-    paddingBlockStart: "clamp(72px, 12vh, 144px)",
+    paddingBlockStart: "clamp(48px, 20vh, 200px)",
     paddingBlockEnd: space.s4,
     paddingInline: space.s4,
     overflow: "clip",
@@ -54,9 +56,9 @@ const styles = create({
   popup: {
     display: "flex",
     flexDirection: "column",
-    width: "min(560px, 100%)",
-    maxHeight: "min(432px, 100%)",
-    borderRadius: `calc(${radius.card} + 8px)`,
+    width: "min(720px, 100%)",
+    maxHeight: "min(544px, 100%)",
+    borderRadius: `calc(${radius.card} + 4px)`,
     outline: "none",
     overflow: "clip",
     color: role.contentPrimary,
@@ -79,13 +81,13 @@ const styles = create({
     display: "grid",
     gridTemplateColumns: `${glyph.md} minmax(0, 1fr) auto`,
     alignItems: "center",
-    gap: space.s2_5,
+    gap: space.s2,
     flexShrink: 0,
     minHeight: `max(${command.barHeight}, calc(${target.min} + ${space.s4}))`,
-    paddingInline: space.s5,
-    outlineStyle: { default: "none", ":focus-within": "solid" },
+    paddingInline: `calc(${space.s1} + ${space.s2_5})`,
+    outlineStyle: { default: "none", ":focus-within": { [media.forcedColors]: "solid" } },
     outlineWidth: 1,
-    outlineColor: appearance.focusRing,
+    outlineColor: "Highlight",
     outlineOffset: -1,
     color: role.contentSecondary,
     cursor: "text",
@@ -106,6 +108,7 @@ const styles = create({
     backgroundColor: "transparent",
     color: role.contentPrimary,
     fontFamily: type.fontSans,
+    fontWeight: type.weightSemimedium,
     fontSize: {
       default: type.fontBase,
       "@media (pointer: coarse)": `max(16px, ${type.fontBase})`,
@@ -116,34 +119,40 @@ const styles = create({
   list: {
     minHeight: 0,
     flex: "1 1 auto",
-    padding: space.s2,
+    paddingInline: space.s2,
     overflowY: "auto",
     overscrollBehavior: "contain",
     scrollPaddingBlock: 8,
     outline: "none",
   },
+  group: {
+    display: "grid",
+    rowGap: space.s0_5,
+    paddingBlockEnd: space.s2,
+  },
   groupLabel: {
-    paddingInline: space.s3,
-    paddingBlock: space.s2,
-    color: role.contentSecondary,
+    paddingInline: space.s2,
+    paddingBlockStart: space.s2,
+    paddingBlockEnd: space.s1_5,
+    color: role.contentTertiary,
+    fontWeight: type.weightMedium,
     userSelect: "none",
   },
   item: {
+    fontWeight: type.weightSemimedium,
     boxSizing: "border-box",
     display: "grid",
     gridTemplateColumns: `${glyph.md} minmax(0, 1fr) auto`,
     alignItems: "center",
-    columnGap: space.s2_5,
-    minHeight: row.heightLg,
+    columnGap: space.s2,
+    minHeight: command.rowHeight,
     paddingBlock: space.s1_5,
-    paddingInline: space.s3,
+    paddingInlineStart: space.s2,
+    paddingInlineEnd: space.s2_5,
     borderRadius: row.radius,
-    outlineStyle: { default: "none", "[data-highlighted]": "solid" },
+    outlineStyle: { default: "none", "[data-highlighted]": { [media.forcedColors]: "solid" } },
     outlineWidth: 1,
-    outlineColor: {
-      default: appearance.focusRing,
-      "[data-highlighted]": { [media.forcedColors]: "Highlight" },
-    },
+    outlineColor: "Highlight",
     outlineOffset: -1,
     backgroundColor: { default: "transparent", "[data-highlighted]": role.fillTertiary },
     color: { default: role.contentPrimary, "[data-disabled]": role.contentDisabled },
@@ -157,6 +166,10 @@ const styles = create({
     justifyContent: "center",
     width: glyph.md,
     height: glyph.md,
+    color: {
+      default: role.contentTertiary,
+      [when.ancestor("[data-highlighted]")]: role.contentPrimary,
+    },
   },
   itemLabel: { minWidth: 0 },
   itemMeta: {
@@ -177,12 +190,73 @@ const styles = create({
   empty: {
     display: "grid",
     placeItems: "center",
-    minHeight: { default: 0, ":not(:empty)": 152 },
-    padding: { default: 0, ":not(:empty)": space.s6 },
+    minHeight: { default: 0, ":not(:empty)": `calc(${space.s8} * 2)` },
+    paddingInline: { default: 0, ":not(:empty)": space.s4 },
     color: role.contentSecondary,
+    fontWeight: type.weightSemimedium,
     textAlign: "center",
   },
+  footer: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s4,
+    flexShrink: 0,
+    paddingBlock: space.s1_5,
+    paddingInlineStart: space.s4,
+    paddingInlineEnd: space.s2,
+    color: role.contentSecondary,
+    userSelect: "none",
+  },
+  hint: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.s2,
+    whiteSpace: "nowrap",
+  },
+  mark: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: control.heightMd,
+    height: control.heightMd,
+    marginInlineStart: "auto",
+    color: role.contentQuaternary,
+  },
 });
+
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5] as const;
+
+const DITHER_CELLS = 9;
+
+const DITHER_PIXEL = 2;
+
+function ditherPaths(): { readonly lit: string; readonly unlit: string } {
+  const lit: string[] = [];
+  const unlit: string[] = [];
+  const middle = DITHER_CELLS / 2;
+
+  for (let y = 0; y < DITHER_CELLS; y += 1) {
+    for (let x = 0; x < DITHER_CELLS; x += 1) {
+      const nx = (x + 0.5 - middle) / middle;
+      const ny = (y + 0.5 - middle) / middle;
+      const depth = 1 - nx * nx - ny * ny;
+      const threshold = BAYER4[(y % 4) * 4 + (x % 4)];
+
+      if (depth <= 0 || threshold === undefined) continue;
+
+      const square = `M${String(x * DITHER_PIXEL)} ${String(y * DITHER_PIXEL)}h${String(
+        DITHER_PIXEL - 1,
+      )}v${String(DITHER_PIXEL - 1)}h-${String(DITHER_PIXEL - 1)}z`;
+      const shade = -0.62 * nx - 0.5 * ny + 0.6 * Math.sqrt(depth);
+
+      (shade * 16 > threshold + 0.5 ? lit : unlit).push(square);
+    }
+  }
+
+  return { lit: lit.join(""), unlit: unlit.join("") };
+}
+
+const DITHER = ditherPaths();
 
 type PaletteProps<ItemValue> = Pick<
   Autocomplete.Root.Props<ItemValue>,
@@ -265,10 +339,7 @@ function CommandInput({
   readonly trailing?: ReactNode;
 }): ReactElement {
   return (
-    <Autocomplete.InputGroup
-      data-slot="command-input-group"
-      {...props(styles.inputGroup, hairline.blockEnd)}
-    >
+    <Autocomplete.InputGroup data-slot="command-input-group" {...props(styles.inputGroup)}>
       <span aria-hidden="true" {...props(styles.inputIcon)}>
         <Icon name="search" size="md" />
       </span>
@@ -299,7 +370,7 @@ function CommandGroup({
     <Autocomplete.Group
       data-slot="command-group"
       {...rest}
-      {...mergeStyleProps(props(xstyle), className, style)}
+      {...mergeStyleProps(props(styles.group, xstyle), className, style)}
     >
       {heading !== undefined && (
         <Autocomplete.GroupLabel {...props(text.sm, styles.groupLabel)}>
@@ -315,6 +386,7 @@ function CommandItem({
   value,
   leading,
   meta,
+  shortcut,
   children,
   xstyle,
   className,
@@ -324,20 +396,73 @@ function CommandItem({
   readonly value: unknown;
   readonly leading?: ReactNode;
   readonly meta?: ReactNode;
+  readonly shortcut?: readonly string[];
 }): ReactElement {
+  const shortcutShown = shortcut !== undefined && shortcut.length > 0;
+
   return (
     <Autocomplete.Item
       data-slot="command-item"
       value={value}
       {...rest}
-      {...mergeStyleProps(props(text.base, styles.item, xstyle), className, style)}
+      {...mergeStyleProps(props(text.base, styles.item, defaultMarker(), xstyle), className, style)}
     >
       <span aria-hidden="true" {...props(styles.itemLeading)}>
         {leading}
       </span>
       <span {...props(truncate, styles.itemLabel)}>{children}</span>
-      {meta !== undefined && <span {...props(text.base, styles.itemMeta)}>{meta}</span>}
+      {(meta !== undefined || shortcutShown) && (
+        <span {...props(text.base, styles.itemMeta)}>
+          {meta}
+          {shortcutShown && <Kbd keys={shortcut} keycap />}
+        </span>
+      )}
     </Autocomplete.Item>
+  );
+}
+
+function CommandHint({
+  keys,
+  children,
+}: {
+  readonly keys: readonly string[];
+  readonly children: string;
+}): ReactElement {
+  return (
+    <span {...props(styles.hint)}>
+      <Kbd keys={keys} keycap />
+      {children}
+    </span>
+  );
+}
+
+function CommandFooter({
+  xstyle,
+  className,
+  style,
+  ...rest
+}: StyledProps<ComponentProps<"footer">, Restyle<"Command.Footer">>): ReactElement {
+  return (
+    <footer
+      aria-hidden="true"
+      data-slot="command-footer"
+      {...rest}
+      {...mergeStyleProps(
+        props(text.sm, styles.footer, hairline.blockStart, xstyle),
+        className,
+        style,
+      )}
+    >
+      <CommandHint keys={["↑", "↓"]}>Navigate</CommandHint>
+      <CommandHint keys={["↵"]}>Select</CommandHint>
+      <CommandHint keys={["esc"]}>Close</CommandHint>
+      <span {...props(styles.mark)}>
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" shapeRendering="crispEdges">
+          <path d={DITHER.unlit} fill="currentColor" opacity={0.1} />
+          <path d={DITHER.lit} fill="currentColor" />
+        </svg>
+      </span>
+    </footer>
   );
 }
 
@@ -356,6 +481,7 @@ const commandParts = {
   ),
   Item: CommandItem,
   Empty: styled("Command.Empty", Autocomplete.Empty, [text.base, styles.empty], "command-empty"),
+  Footer: CommandFooter,
   Close: styled("Command.Close", Dialog.Close),
 };
 

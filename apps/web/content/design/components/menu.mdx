@@ -3,238 +3,30 @@ title: Menu
 description: "A list of actions opened from a trigger"
 ---
 
-```ts title="Import"
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@nyte-ai/ui/menu";
-```
+## Default
 
-Actions opened from a button. For a control showing the current choice, use [Select](/design/select).
+<Example name="menu/default" />
 
-## Usage
+## Shortcuts
 
-- `MenuItem` and `MenuRadioItem` close on click. `MenuCheckboxItem` and `MenuSwitchItem` stay open.
-  `closeOnClick` changes either.
-- For a searchable palette under a scrim, use [Command](/design/command).
-- To search a menu, wrap `Menu` in `MenuFilterProvider`, put `MenuInput` in the popup, and put the
-  items in `MenuList`. The input keeps focus while the arrow keys move the highlight.
+<Example name="menu/shortcuts" />
 
-## Anatomy
+## Checkbox
 
-```tsx
-<Menu>
-  <MenuTrigger />
-  <MenuContent>
-    <MenuGroup>
-      <MenuGroupLabel />
-      <MenuItem />
-      <MenuLinkItem />
-      <MenuCheckboxItem />
-      <MenuSwitchItem />
-    </MenuGroup>
-    <MenuSeparator />
-    <MenuRadioGroup>
-      <MenuRadioItem value="choice" />
-    </MenuRadioGroup>
-    <MenuSub>
-      <MenuSubTrigger />
-      <MenuSubContent>
-        <MenuItem />
-      </MenuSubContent>
-    </MenuSub>
-  </MenuContent>
-</Menu>
-```
+<Example name="menu/checkbox" />
 
-A searchable menu adds three parts:
+## Radio group
 
-```tsx
-<MenuFilterProvider>
-  <Menu>
-    <MenuTrigger />
-    <MenuContent>
-      <MenuInput aria-label="Search" />
-      <MenuList>
-        <MenuItem />
-      </MenuList>
-    </MenuContent>
-  </Menu>
-</MenuFilterProvider>
-```
+<Example name="menu/radio-group" />
 
-## Examples
+## Submenu
 
-<Preview>
-  <MenuDemo />
-</Preview>
+<Example name="menu/submenu" />
 
-```tsx
-import { Button } from "@nyte-ai/ui/button";
-import {
-  Menu,
-  MenuContent,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuSeparator,
-  MenuSub,
-  MenuSubContent,
-  MenuSubTrigger,
-  MenuSwitchItem,
-  MenuTrigger,
-} from "@nyte-ai/ui/menu";
-import { useState } from "react";
+## Checkbox submenu
 
-function SessionMenu() {
-  const [effort, setEffort] = useState("medium");
-  const [pinned, setPinned] = useState(false);
+<Example name="menu/checkbox-submenu" />
 
-  return (
-    <Menu>
-      <MenuTrigger render={<Button variant="outline">Session</Button>} />
-      <MenuContent>
-        <MenuGroup>
-          <MenuGroupLabel>Session</MenuGroupLabel>
-          <MenuItem icon="pencil" meta="⌘R" onClick={() => {}}>
-            Rename
-          </MenuItem>
-          <MenuItem icon="copy" onClick={() => {}}>
-            Duplicate
-          </MenuItem>
-          <MenuItem icon="archive" disabled>
-            Archive
-          </MenuItem>
-          <MenuSwitchItem icon="pin" checked={pinned} onCheckedChange={setPinned}>
-            Pinned
-          </MenuSwitchItem>
-        </MenuGroup>
-        <MenuSeparator />
-        <MenuSub>
-          <MenuSubTrigger icon="bolt" value={effort}>
-            Effort
-          </MenuSubTrigger>
-          <MenuSubContent>
-            <MenuRadioGroup value={effort} onValueChange={setEffort}>
-              <MenuRadioItem value="low">low</MenuRadioItem>
-              <MenuRadioItem value="medium">medium</MenuRadioItem>
-              <MenuRadioItem value="high">high</MenuRadioItem>
-            </MenuRadioGroup>
-          </MenuSubContent>
-        </MenuSub>
-        <MenuSeparator />
-        <MenuItem icon="trash" variant="danger" onClick={() => {}}>
-          Delete
-        </MenuItem>
-      </MenuContent>
-    </Menu>
-  );
-}
-```
+## Inset
 
-## Props
-
-The styled popup and row parts take `xstyle`, `className`, and `style`. `className` and `style`
-accept plain values or functions of the underlying Base UI part's state. See [Theming](/design/theming).
-
-`Menu`, `MenuTrigger`, `MenuRadioGroup`, `MenuGroup`, `MenuSub`, and `MenuFilterProvider`
-pass through Base UI unstyled.
-
-For every other prop, see Base UI's [Menu](https://base-ui.com/react/components/menu) reference.
-
-### Menu
-
-`onItemHighlighted` accepts `(item: HTMLElement | undefined, eventDetails) => void`.
-Details include `label` and `reason` (`"keyboard"`, `"pointer"`, or `"none"`).
-
-### MenuContent
-
-Only the positioning props in this table are accepted. `ref`, `className`, and `style` target the popup.
-
-| Prop                 | Type                                                                                                           | Default                                                      |
-| -------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `side`               | `"top" \| "bottom" \| "left" \| "right" \| "inline-start" \| "inline-end"`                                     | `"bottom"`                                                   |
-| `align`              | `"start" \| "center" \| "end"`                                                                                 | `"start"`                                                    |
-| `sideOffset`         | `number \| OffsetFunction`                                                                                     | `4`                                                          |
-| `alignOffset`        | `number \| OffsetFunction`                                                                                     | `0`                                                          |
-| `anchor`             | `Element \| VirtualElement \| RefObject<Element \| null> \| (() => Element \| VirtualElement \| null) \| null` | the trigger                                                  |
-| `collisionAvoidance` | `CollisionAvoidance`                                                                                           | `{ side: "flip", align: "shift", fallbackAxisSide: "none" }` |
-| `collisionPadding`   | `number \| Padding`                                                                                            | `8`                                                          |
-| `matchAnchorWidth`   | `boolean`                                                                                                      | `false`                                                      |
-| `footer`             | `ReactNode`                                                                                                    |                                                              |
-
-`footer` stays below the scrollable body, after a separator.
-
-### MenuSubContent
-
-Takes `MenuContent` props except `matchAnchorWidth` and `footer`. Defaults to `side="inline-end"`,
-`align="start"`, and `collisionAvoidance={{ fallbackAxisSide: "end" }}`.
-
-| Prop          | Default                           |
-| ------------- | --------------------------------- |
-| `sideOffset`  | `6`                               |
-| `alignOffset` | `0` when centered, otherwise `-4` |
-
-### MenuItem
-
-| Prop       | Type                               | Default     | Description                                                      |
-| ---------- | ---------------------------------- | ----------- | ---------------------------------------------------------------- |
-| `icon`     | `IconName`                         |             |                                                                  |
-| `leading`  | `ReactNode`                        |             | Non-nullish content replaces `icon` in `menu` layout.            |
-| `meta`     | `ReactNode`                        |             | Binds no key.                                                    |
-| `variant`  | `"default" \| "danger" \| "quiet"` | `"default"` |                                                                  |
-| `layout`   | `"menu" \| "plain" \| "action"`    | `"menu"`    | `plain` removes leading content. `action` centers a compact row. |
-| `children` | `ReactNode`                        |             |                                                                  |
-
-### MenuLinkItem
-
-Renders a link. Takes the props in the `MenuItem` table except `variant`.
-
-### MenuCheckboxItem
-
-Takes the props in the `MenuItem` table except `variant`. A checkmark follows `meta`
-while checked.
-
-### MenuSwitchItem
-
-A `MenuCheckboxItem` that draws a switch in place of `meta` and the checkmark. It takes no `meta`.
-
-### MenuRadioItem
-
-Takes the props in the `MenuItem` table except `variant`. A checkmark follows `meta`
-on the chosen row.
-
-| Prop           | Type      | Default |
-| -------------- | --------- | ------- |
-| `closeOnClick` | `boolean` | `true`  |
-
-### MenuSeparator
-
-| Prop    | Type      | Default |
-| ------- | --------- | ------- |
-| `inset` | `boolean` | `false` |
-
-### MenuSub
-
-Accepts `onItemHighlighted` as described for `Menu`.
-
-### MenuSubTrigger
-
-Takes `icon`, `leading`, and `layout` as `MenuItem` does.
-
-| Prop    | Type        | Description                       |
-| ------- | ----------- | --------------------------------- |
-| `value` | `ReactNode` | Choice before the chevron.        |
-| `meta`  | `ReactNode` | Replaces `value` and the chevron. |
-
-### MenuInput
-
-A bare input with no padding or icon. Place it in a row of your own.
-
-### MenuList
-
-Grows to fill the popup and scrolls.
-
-## Accessibility
-
-- Give the popup `aria-label` when the trigger text does not name it.
-- Put the action in the row label. Icons, switches, and checkmarks are hidden from assistive technology.
+<Example name="menu/inset" />

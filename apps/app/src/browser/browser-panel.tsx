@@ -799,7 +799,7 @@ export function BrowserPanel({
                     <Row.Actions placement="overlay">
                       <Button
                         size="sm"
-                        variant="plain"
+                        variant="ghost"
                         iconOnly
                         icon="x"
                         aria-label={`Remove from history: ${entry.title || displayAddress(entry.url)}`}

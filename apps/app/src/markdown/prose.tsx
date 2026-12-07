@@ -1,8 +1,7 @@
 import "@nyte-ai/ui/words/styles.css";
 import { asId } from "@nyte-ai/schema";
 import type { ByteReader, SessionId, WorkspaceId } from "@nyte-ai/sdk";
-import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
-import { Icon } from "@nyte-ai/ui/icon";
+import { fileTypeIconHtml, folderIconHtml } from "@nyte-ai/ui/file-type-icon";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { Tooltip, TooltipContent, tooltipTiming } from "@nyte-ai/ui/tooltip";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
@@ -86,9 +85,15 @@ const tableHostClass = props(proseStyles.tableHost).className ?? "";
 
 const slotClass = props(codeBlockStyles.slot).className ?? "";
 
-const citedCodeClasses = (props(intent.primary, proseStyles.link).className ?? "")
-  .split(" ")
-  .filter((name) => name !== "");
+const inlineCodeClass = props(proseStyles.inlineCode).className ?? "";
+
+const citedCodeClass = [
+  ...new Set(
+    `${inlineCodeClass} ${props(intent.primary, proseStyles.link).className ?? ""}`
+      .split(" ")
+      .filter((name) => name !== ""),
+  ),
+].join(" ");
 
 const iconClass = props(proseStyles.linkIcon).className ?? "";
 
@@ -100,28 +105,58 @@ const OPAQUE_ISLAND = '[data-nyte-island]:not([data-nyte-island="table"])';
 
 const URL_SCHEME = /^[a-z][a-z\d+.-]*:/iu;
 
-const components = {
-  p: styled("p", props(proseStyles.paragraph)),
-  h1: styled("h1", props(proseStyles.heading, proseStyles.h1)),
-  h2: styled("h2", props(proseStyles.heading, proseStyles.h2)),
-  h3: styled("h3", props(proseStyles.heading, proseStyles.h3)),
-  h4: styled("h4", props(proseStyles.heading, proseStyles.h4)),
-  h5: styled("h5", props(proseStyles.heading, proseStyles.h5)),
-  h6: styled("h6", props(proseStyles.heading, proseStyles.h6)),
-  strong: styled("strong", props(proseStyles.strong)),
-  inlineCode: styled("code", props(proseStyles.inlineCode)),
-  a: agentIsland,
-  ul: styled("ul", props(proseStyles.list)),
-  ol: styled("ol", props(proseStyles.list)),
-  li: styled("li", props(proseStyles.listItem)),
-  input: styled("input", props(proseStyles.taskCheckbox)),
-  blockquote: styled("blockquote", props(proseStyles.blockquote)),
-  hr: styled("hr", props(proseStyles.rule)),
-  div: codeBlockIsland,
-  img: imageIsland,
-  // WARNING: keep `table` last. Words applies components in order, so its cells arrive styled.
-  table: tableIsland,
-} satisfies Components;
+const LINKED_CODE = "<code data-nyte-linked ";
+
+const componentsByFiles = new WeakMap<readonly MentionFile[], Components>();
+
+// WARNING: cite paths in the HTML Words writes. Words strips whatever is patched onto a streaming block.
+function proseComponents(files: readonly MentionFile[]): Components {
+  const known = componentsByFiles.get(files);
+
+  if (known !== undefined) return known;
+
+  const built = {
+    p: styled("p", props(proseStyles.paragraph)),
+    h1: styled("h1", props(proseStyles.heading, proseStyles.h1)),
+    h2: styled("h2", props(proseStyles.heading, proseStyles.h2)),
+    h3: styled("h3", props(proseStyles.heading, proseStyles.h3)),
+    h4: styled("h4", props(proseStyles.heading, proseStyles.h4)),
+    h5: styled("h5", props(proseStyles.heading, proseStyles.h5)),
+    h6: styled("h6", props(proseStyles.heading, proseStyles.h6)),
+    strong: styled("strong", props(proseStyles.strong)),
+    // WARNING: keep `a` before `inlineCode`, so code inside a link is marked and stays uncited.
+    a: (html: string) => linkHook(html, files),
+    inlineCode: (html: string) => codeHook(html, files),
+    ul: styled("ul", props(proseStyles.list)),
+    ol: styled("ol", props(proseStyles.list)),
+    li: styled("li", props(proseStyles.listItem)),
+    input: styled("input", props(proseStyles.taskCheckbox)),
+    blockquote: styled("blockquote", props(proseStyles.blockquote)),
+    hr: styled("hr", props(proseStyles.rule)),
+    div: codeBlockIsland,
+    img: imageIsland,
+    // WARNING: keep `table` last. Words applies components in order, so its cells arrive styled.
+    table: tableIsland,
+  } satisfies Components;
+
+  componentsByFiles.set(files, built);
+
+  return built;
+}
+
+const generations = new WeakMap<readonly MentionFile[], number>();
+
+let lastGeneration = 0;
+
+function filesGeneration(files: readonly MentionFile[]): number {
+  const known = generations.get(files);
+
+  if (known !== undefined) return known;
+  lastGeneration += 1;
+  generations.set(files, lastGeneration);
+
+  return lastGeneration;
+}
 
 const webLink = styled("a", props(intent.primary, proseStyles.link, proseStyles.webLink));
 
@@ -191,7 +226,7 @@ export function Prose({
   return (
     // oxlint-disable-next-line nyte-interactions/no-clickable-non-control -- delegates clicks from the native links and file paths that Words renders inside
     <div
-      ref={(element) => (element === null ? undefined : watcher.attach(element, files))}
+      ref={(element) => (element === null ? undefined : watcher.attach(element))}
       {...props(proseStyles.root)}
       onClick={(event) => {
         const action = clickAction(event.target, opener, files);
@@ -206,9 +241,10 @@ export function Prose({
       onBlur={(event) => leave(event.target, event.relatedTarget)}
     >
       <Markdown
+        key={filesGeneration(files)}
         isAnimating={streaming}
         animated
-        components={components}
+        components={proseComponents(files)}
         controls={false}
         lineNumbers={false}
         urlTransform={urlTransform}
@@ -249,8 +285,7 @@ type Island =
       readonly kind: "table";
       readonly head: MarkdownRow;
       readonly rows: readonly MarkdownRow[];
-    }
-  | { readonly kind: "citation"; readonly reference: FileReference };
+    };
 
 interface MountedIsland {
   readonly key: string;
@@ -281,12 +316,6 @@ function IslandContent({ island }: { readonly island: Island }): ReactNode {
       return <MarkdownImage src={island.src} alt={island.alt} />;
     case "table":
       return <MarkdownTable head={island.head} rows={island.rows} />;
-    case "citation":
-      return island.reference.file.kind === "folder" ? (
-        <Icon name="folder" size="xs" />
-      ) : (
-        <FileTypeIcon path={island.reference.file.path} />
-      );
   }
 }
 
@@ -361,29 +390,19 @@ interface OwnedSlot {
   mounted: MountedIsland | undefined;
 }
 
-interface CitationCache {
-  readonly files: readonly MentionFile[];
-  readonly parent: Node | null;
-  readonly source: string;
-  readonly reference: FileReference | undefined;
-}
-
 function watchIslands(
   publish: (update: (islands: readonly MountedIsland[]) => readonly MountedIsland[]) => void,
 ) {
   const owned = new WeakMap<HTMLElement, OwnedSlot>();
-  const citations = new WeakMap<HTMLElement, CitationCache>();
   let created = 0;
 
-  const adopt = (host: HTMLElement, block: boolean, citation: boolean): OwnedSlot => {
+  const adopt = (host: HTMLElement, block: boolean): OwnedSlot => {
     const known = owned.get(host);
 
     if (known !== undefined) return known;
     created += 1;
 
     const container = document.createElement(block ? "div" : "span");
-
-    if (citation) container.className = iconClass;
 
     const fresh: OwnedSlot = {
       key: String(created),
@@ -400,10 +419,8 @@ function watchIslands(
     return fresh;
   };
 
-  const place = (host: HTMLElement, container: HTMLElement, first: boolean): void => {
-    if (first ? host.firstChild !== container : container.parentNode !== host) {
-      host.insertBefore(container, first ? host.firstChild : null);
-    }
+  const place = (host: HTMLElement, container: HTMLElement): void => {
+    if (container.parentNode !== host) host.append(container);
   };
 
   const syncHost = (host: HTMLElement): MountedIsland | undefined => {
@@ -436,8 +453,8 @@ function watchIslands(
         return undefined;
     }
 
-    const slot = adopt(host, kind === "code" || kind === "table", false);
-    place(host, slot.container, false);
+    const slot = adopt(host, kind === "code" || kind === "table");
+    place(host, slot.container);
 
     if (
       slot.mounted !== undefined &&
@@ -467,41 +484,8 @@ function watchIslands(
     return slot.mounted;
   };
 
-  const syncCitation = (host: HTMLElement, reference: FileReference): MountedIsland => {
-    const slot = adopt(host, false, true);
-    place(host, slot.container, true);
-    const key = reference.file.url;
-    const lineKey =
-      reference.lines === undefined
-        ? ""
-        : `${String(reference.lines.start)}:${String(reference.lines.end)}`;
-
-    if (
-      slot.mounted !== undefined &&
-      slot.rawKind === "citation" &&
-      slot.rawA === key &&
-      slot.rawB === lineKey
-    ) {
-      return slot.mounted;
-    }
-
-    slot.rawKind = "citation";
-    slot.rawA = key;
-    slot.rawB = lineKey;
-    slot.rawC = false;
-
-    slot.mounted = {
-      key: slot.key,
-      container: slot.container,
-      island: { kind: "citation", reference },
-      signature: `citation\u0000${key}\u0000${lineKey}`,
-    };
-
-    return slot.mounted;
-  };
-
   return {
-    attach(element: HTMLDivElement, files: readonly MentionFile[]): () => void {
+    attach(element: HTMLDivElement): () => void {
       const sync = (): void => {
         const next: MountedIsland[] = [];
         const islandHosts = element.querySelectorAll<HTMLElement>(ISLAND);
@@ -513,14 +497,6 @@ function watchIslands(
           const mounted = syncHost(host);
 
           if (mounted !== undefined) next.push(mounted);
-        }
-
-        const cited = citationHosts(element, files, citations);
-
-        for (let index = 0; index < cited.length; index += 1) {
-          const citation = cited[index];
-
-          if (citation !== undefined) next.push(syncCitation(citation.host, citation.reference));
         }
 
         publish((current) =>
@@ -553,63 +529,6 @@ function watchIslands(
       return () => observer.disconnect();
     },
   };
-}
-
-function citationHosts(
-  element: HTMLElement,
-  files: readonly MentionFile[],
-  cache: WeakMap<HTMLElement, CitationCache>,
-): readonly { readonly host: HTMLElement; readonly reference: FileReference }[] {
-  const candidates = element.querySelectorAll<HTMLElement>(
-    files.length === 0 ? "a[href]" : "a[href], code",
-  );
-
-  const results: { readonly host: HTMLElement; readonly reference: FileReference }[] = [];
-
-  for (let index = 0; index < candidates.length; index += 1) {
-    const host = candidates[index];
-
-    if (host === undefined) continue;
-    const code = host.localName === "code";
-    const source = code ? (host.textContent ?? "") : (host.getAttribute("href") ?? "");
-    const parent = host.parentNode;
-    const cached = cache.get(host);
-    let reference: FileReference | undefined;
-
-    if (
-      cached !== undefined &&
-      cached.files === files &&
-      cached.parent === parent &&
-      cached.source === source
-    ) {
-      reference = cached.reference;
-    } else {
-      if (host.closest(OPAQUE_ISLAND) === null && (!code || host.closest("a, pre") === null)) {
-        const parsed = code ? inlineCodeReference(source, files) : linkReference(source, files);
-
-        if (parsed?.kind === "file") reference = parsed;
-      }
-
-      cache.set(host, { files, parent, source, reference });
-    }
-
-    if (reference === undefined) continue;
-
-    if (host.dataset["citation"] !== reference.file.kind) {
-      host.dataset["citation"] = reference.file.kind;
-    }
-    const title = referenceTitle(reference) ?? "";
-
-    if (host.dataset["tip"] !== title) host.dataset["tip"] = title;
-
-    if (code && !citedCodeClasses.every((name) => host.classList.contains(name))) {
-      host.classList.add(...citedCodeClasses);
-    }
-
-    results.push({ host, reference });
-  }
-
-  return results;
 }
 
 function buildIsland(kind: string, rawA: string, rawB: string, rawC: boolean): Island | undefined {
@@ -703,17 +622,67 @@ function codeBlockIsland(html: string): string {
   return `<figure data-nyte-island="code" role="none" class="${slotClass}" data-language="${attribute(tag, "data-language")}"${tag.includes(" data-incomplete=") ? " data-open" : ""} data-code="${code.replaceAll(/<[^>]*>/gu, "")}"></figure>`;
 }
 
-function agentIsland(html: string): string {
+function linkHook(html: string, files: readonly MentionFile[]): string {
   const tag = html.slice(0, html.indexOf(">"));
   const href = attribute(tag, "href");
-
-  if (!href.startsWith(`#${AGENT_LINK}`)) return webLink(html);
   const inner = html.slice(tag.length + 1, html.lastIndexOf("</a>"));
-  const session = href.slice(AGENT_LINK.length + 1);
 
-  if (session === "") return inner;
+  if (href.startsWith(`#${AGENT_LINK}`)) {
+    const session = href.slice(AGENT_LINK.length + 1);
 
-  return `<span data-nyte-island="agent" data-session="${session}" data-label="${inner.replaceAll(/<[^>]*>/gu, "").replaceAll('"', "&quot;")}"></span>`;
+    if (session === "") return inner;
+
+    return `<span data-nyte-island="agent" data-session="${session}" data-label="${inner.replaceAll(/<[^>]*>/gu, "").replaceAll('"', "&quot;")}"></span>`;
+  }
+
+  const linked = webLink(`${tag}>${inner.replaceAll("<code ", LINKED_CODE)}</a>`);
+  const reference = href === "" ? undefined : linkReference(decodeHtml(href), files);
+
+  if (reference?.kind !== "file") return linked;
+  const open = linked.indexOf(">");
+
+  return `${linked.slice(0, open)}${citationAttributes(reference)}>${citationIcon(reference)}${linked.slice(open + 1)}`;
+}
+
+function codeHook(html: string, files: readonly MentionFile[]): string {
+  const open = html.indexOf(">");
+  const rest = html.slice(open);
+  const reference = html.startsWith(LINKED_CODE)
+    ? undefined
+    : inlineCodeReference(decodeHtml(html.slice(open + 1, html.lastIndexOf("</code>"))), files);
+
+  if (reference?.kind !== "file") return `<code class="${inlineCodeClass}"${html.slice(5)}`;
+
+  return `<code class="${citedCodeClass}"${html.slice(5, open)}${citationAttributes(reference)}>${citationIcon(reference)}${rest.slice(1)}`;
+}
+
+function citationAttributes(reference: FileReference): string {
+  const tip = (referenceTitle(reference) ?? "").replaceAll(HTML_ESCAPE, escapeHtmlAttr);
+
+  return ` data-citation="${reference.file.kind}" data-tip="${tip}"`;
+}
+
+function citationIcon(reference: FileReference): string {
+  const icon =
+    reference.file.kind === "folder" ? folderIconHtml() : fileTypeIconHtml(reference.file.path);
+
+  return `<span class="${iconClass}" aria-hidden="true">${icon}</span>`;
+}
+
+const HTML_ENTITY = /&(?:amp|lt|gt|quot|#39);/gu;
+
+const ENTITIES = new Map([
+  ["&amp;", "&"],
+  ["&lt;", "<"],
+  ["&gt;", ">"],
+  ["&quot;", '"'],
+  ["&#39;", "'"],
+]);
+
+function decodeHtml(text: string): string {
+  return text.includes("&")
+    ? text.replaceAll(HTML_ENTITY, (entity) => ENTITIES.get(entity) ?? entity)
+    : text;
 }
 
 function imageIsland(html: string): string {

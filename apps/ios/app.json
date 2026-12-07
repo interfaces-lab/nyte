@@ -31,6 +31,17 @@
       "expo-dev-client",
       "expo-secure-store",
       [
+        "expo-font",
+        {
+          "ios": {
+            "fonts": [
+              "node_modules/@nyte-ai/ui/fonts/InterVariable.ttf",
+              "node_modules/@nyte-ai/ui/fonts/InterVariable-Italic.ttf"
+            ]
+          }
+        }
+      ],
+      [
         "expo-media-library",
         {
           "photosPermission": "Show your latest photos in the composer so you can attach one.",

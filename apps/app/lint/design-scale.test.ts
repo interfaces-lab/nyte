@@ -32,6 +32,7 @@ const pluginOnlyConfig = {
   rules: {
     "nyte-design/spacing-scale": "error",
     "nyte-design/size-grid": "error",
+    "nyte-design/no-raw-colors": "error",
     "nyte-design/no-raw-font-weight": "error",
     "nyte-design/no-light-dark-outside-tokens": "error",
     "nyte-design/guarded-hover": "error",
@@ -125,6 +126,7 @@ test("reports every raw spacing length, off-grid size, raw weight, light-dark(),
       findLine("shorthandString:"),
       findLine("mixedShorthand:"),
       findLine("offGridSize:"),
+      findLine("rawColor:"),
       findLine("rawWeight:"),
       findLine("stringWeight:"),
       findLine("offTokenWeight:"),
@@ -167,6 +169,8 @@ const SPACING = "nyte-design(spacing-scale)";
 
 const SIZE_GRID = "nyte-design(size-grid)";
 
+const RAW_COLORS = "nyte-design(no-raw-colors)";
+
 const RAW_WEIGHT = "nyte-design(no-raw-font-weight)";
 
 const LIGHT_DARK = "nyte-design(no-light-dark-outside-tokens)";
@@ -187,6 +191,7 @@ test.each<{ readonly needle: string; readonly rules: readonly string[] }>([
   { needle: "shorthandString:", rules: [SPACING, SPACING] },
   { needle: "offGridSize:", rules: [SIZE_GRID, SIZE_GRID] },
   { needle: "offScale:", rules: [SPACING, SPACING] },
+  { needle: "rawColor:", rules: [RAW_COLORS] },
   { needle: "rawWeight:", rules: [RAW_WEIGHT] },
   { needle: "stringWeight:", rules: [RAW_WEIGHT, RAW_WEIGHT] },
   { needle: "lightDark:", rules: [LIGHT_DARK] },
@@ -223,7 +228,8 @@ test.each<{ readonly needle: string; readonly fix: string }>([
   { needle: "offScale:", fix: "Use space.s1_5 (6) or space.s2 (8)" },
   { needle: "negative:", fix: "Use calc(${space.s1} * -1) (-4) or calc(${space.s1_5} * -1) (-6)" },
   { needle: "aboveScale:", fix: "packages/ui/src/styles/schema.stylex.ts" },
-  { needle: "offGridSize:", fix: "Use 14 or 16." },
+  { needle: "offGridSize:", fix: "Use 12 or 14." },
+  { needle: "rawColor:", fix: "Use a content role such as role.contentPrimary" },
   { needle: "rawWeight:", fix: "Use type.weightSemibold" },
   { needle: "offTokenWeight:", fix: "Use the nearest, type.weightSemibold (600)" },
   { needle: "lightDark:", fix: "packages/ui/src/styles/roles.stylex.ts" },
@@ -238,7 +244,7 @@ test.each<{ readonly needle: string; readonly fix: string }>([
     needle: "const DIMMED =",
     fix: "Mixing content roles makes an off-stair colour; pick a stair.",
   },
-  { needle: "thinking:", fix: "Pick a lower content stair (role.contentTertiary" },
+  { needle: "thinking:", fix: "Drop the opacity and set color to role.contentTertiary." },
   { needle: "fadedPseudo:", fix: '"opacity: 0.6" fades text set to role.contentTertiary' },
   { needle: "fadedText:", fix: "blends role.contentPrimary with another colour" },
   { needle: "rawMix:", fix: "blends var(--nyte-content-primary)" },
@@ -246,7 +252,10 @@ test.each<{ readonly needle: string; readonly fix: string }>([
   { needle: "idleRing:", fix: "role.contentQuaternary for decoration" },
   { needle: "fadedHover:", fix: '"opacity: 0.5" fades text set to role.contentPrimary' },
   { needle: "fadedAroundInk:", fix: '"opacity: 0.5" fades text set to role.contentPrimary' },
-  { needle: "fadedWhileEnabled:", fix: "Pick a lower content stair" },
+  {
+    needle: "fadedWhileEnabled:",
+    fix: "set color to role.contentSecondary or role.contentTertiary.",
+  },
   {
     needle: '":not([data-disabled])": role.contentDisabled',
     fix: "contentDisabled is for disabled controls",

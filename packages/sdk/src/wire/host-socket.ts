@@ -51,7 +51,10 @@ export async function openHostSocket(input: {
   readonly client: ClientInfo;
   readonly apiMinRevision?: number;
 }): Promise<HostSocket> {
-  const control = await openControl({ url: input.url, socket: input.socket });
+  const [control, operations] = await Promise.all([
+    openControl({ url: input.url, socket: input.socket }),
+    operationsDigest(),
+  ]);
   const eventListeners = new Set<(event: SocketEvent) => void>();
   const textListeners = new Set<(frame: TextFrame) => void>();
   const greeted = Promise.withResolvers<WelcomeFrame>();
@@ -101,7 +104,10 @@ export async function openHostSocket(input: {
     }
   };
 
-  const idle = setInterval(() => void ask(PROBE_MS).catch(() => undefined), IDLE_PROBE_MS);
+  const idle = setInterval(() => {
+    if (performance.now() - control.heard() < IDLE_PROBE_MS) return;
+    void ask(PROBE_MS).catch(() => undefined);
+  }, IDLE_PROBE_MS);
 
   control.onEvent((event) => {
     const frame = event.runtime;
@@ -118,7 +124,7 @@ export async function openHostSocket(input: {
     type: "hello",
     api_min_revision: input.apiMinRevision ?? API_MIN_REVISION,
     api_revision: API_REVISION,
-    operations: await operationsDigest(),
+    operations,
     client: input.client,
   } satisfies Json;
 

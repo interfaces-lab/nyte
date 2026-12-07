@@ -152,7 +152,7 @@ function Check({
           href={url}
           target="_blank"
           rel="noreferrer"
-          variant="text"
+          variant="ghost"
           size="xs"
           onClick={(event) => {
             event.preventDefault();
@@ -186,7 +186,7 @@ export function ChangesPullRequest({
           href={pullRequest.url}
           target="_blank"
           rel="noreferrer"
-          variant="text"
+          variant="ghost"
           size="xs"
           title={pullRequest.title}
           xstyle={styles.title}

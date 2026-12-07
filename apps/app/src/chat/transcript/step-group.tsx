@@ -241,7 +241,7 @@ export function StepGroupFactsView({
           <div ref={callsRef} {...props(stepGroupStyles.calls)}>
             {expanded && earlier > 0 && (
               <Button
-                variant="plain"
+                variant="ghost"
                 size="sm"
                 onClick={() => {
                   flushSync(() => setShowEarlier(true));

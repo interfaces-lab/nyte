@@ -169,7 +169,7 @@ export function WorkbenchDock({
                   <span {...props(styles.close)}>
                     <Button
                       size="2xs"
-                      variant="plain"
+                      variant="ghost"
                       iconOnly
                       icon="x"
                       tabIndex={selected ? 0 : -1}

@@ -1,8 +1,4 @@
-@property --nyte-hairline-elevation {
-  syntax: "*";
-  inherits: false;
-  initial-value: 0 0 #0000;
-}
+@import "./hairline.css";
 
 @layer base {
   *,
@@ -23,6 +19,7 @@
     line-height: var(--nyte-line-height-base);
     font-weight: var(--nyte-font-weight-regular);
     font-optical-sizing: auto;
+    font-feature-settings: var(--nyte-font-feature-settings);
     font-synthesis: none;
     color: var(--nyte-content-primary);
     tab-size: 4;
@@ -71,6 +68,7 @@
   pre {
     font-family: var(--nyte-font-family-mono);
     font-size: 1em;
+    font-feature-settings: normal;
   }
 
   input,

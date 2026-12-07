@@ -9,12 +9,12 @@ import { designRoute, docsRoute } from "./shared";
 
 const docsContent = defineDocs({
   dir: "content/docs",
-  docs: { postprocess: { includeProcessedMarkdown: true } },
+  docs: { async: false, postprocess: { includeProcessedMarkdown: true } },
 });
 
 const designContent = defineDocs({
   dir: "content/design",
-  docs: { postprocess: { includeProcessedMarkdown: true } },
+  docs: { async: false, postprocess: { includeProcessedMarkdown: true } },
 });
 
 const docsSource = loader({ baseUrl: docsRoute, source: docsContent.toFumadocsSource() });

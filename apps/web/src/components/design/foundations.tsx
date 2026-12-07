@@ -1,10 +1,10 @@
 import { platformColors, platformScopes } from "@nyte-ai/ui/platform-colors";
 import { platformRamps } from "@nyte-ai/ui/platform-ramps";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { motion, role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { intent, surfaceTheme } from "@nyte-ai/ui/surface-theme";
-import type { Tint } from "@nyte-ai/ui/surface-theme";
+import { motion, role, shadow, strokeWidth, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props, when } from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 import { atDefaultSize, declaredToken } from "~/lib/design-tokens";
@@ -44,52 +44,51 @@ function kebab(name: string): string {
   return name.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 }
 
-function Chip({ color, backdrop }: { color: string; backdrop: string }) {
-  return (
-    <span {...props(styles.chipBackdrop(backdrop))}>
-      <span {...props(styles.chip(color))} />
-    </span>
-  );
-}
-
 function Value({ children }: { children: ReactNode }) {
   return <code {...props(styles.value)}>{children}</code>;
 }
 
-export function RoleTable({ group }: { group: RoleGroup }) {
-  const rows = roleNames.filter((name) => roleGroup(name) === group);
+function Swatch({
+  name,
+  fill,
+  light,
+  dark,
+}: {
+  name: string;
+  fill: ReactNode;
+  light: string;
+  dark: string;
+}) {
   return (
-    <div className="doc-table-scroll">
-      <table>
-        <thead>
-          <tr>
-            <th>Role</th>
-            <th>Light</th>
-            <th>Dark</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((name) => (
-            <tr key={name}>
-              <td>
-                <code>role.{name}</code>
-                <div {...props(styles.cssName)}>--nyte-{kebab(name)}</div>
-              </td>
-              {(["light", "dark"] as const).map((scheme) => (
-                <td key={scheme}>
-                  <span {...props(styles.chipRow)}>
-                    <Chip
-                      color={platformColors[scheme][name]}
-                      backdrop={platformColors[scheme].bgBase}
-                    />
-                    <Value>{platformColors[scheme][name]}</Value>
-                  </span>
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div {...props(styles.swatch)}>
+      {fill}
+      <div {...props(styles.swatchText)}>
+        <span title={name} {...props(text.sm, styles.swatchName)}>
+          {name}
+        </span>
+        <span {...props(styles.swatchValue)}>
+          <span data-scheme="light">{light}</span>
+          <span data-scheme="dark">{dark}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export function Swatches({ group }: { group: RoleGroup }) {
+  return (
+    <div {...props(styles.swatchGrid)}>
+      {roleNames
+        .filter((name) => roleGroup(name) === group)
+        .map((name) => (
+          <Swatch
+            key={name}
+            name={name}
+            light={platformColors.light[name]}
+            dark={platformColors.dark[name]}
+            fill={<span {...props(styles.swatchFill(`var(--nyte-${kebab(name)})`))} />}
+          />
+        ))}
     </div>
   );
 }
@@ -98,138 +97,17 @@ type Hue = keyof typeof platformRamps;
 
 const hues = Object.keys(platformRamps).filter((hue): hue is Hue => hue in platformRamps);
 
-type ScopedRole = keyof (typeof platformScopes)["light"][Hue];
-
-const scopedRoles = Object.keys(platformScopes.light.gray).filter(
-  (name): name is ScopedRole => name in platformScopes.light.gray,
-);
-
-export function HueRamps() {
+export function Ramps() {
   return (
     <div {...props(styles.ramps)}>
       {hues.map((hue) => (
-        <details key={hue} {...props(styles.rampDetails)}>
-          <summary {...props(styles.rampSummary)}>
-            <code {...props(styles.rampName)}>{hue}</code>
-            <span {...props(styles.rampStrip)}>
-              {Object.values(platformRamps[hue].opaque).map((color) => (
-                <span key={color} {...props(styles.rampStep(color))} />
-              ))}
-            </span>
-          </summary>
-          <div className="doc-table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Step</th>
-                  <th>Opaque</th>
-                  <th>Translucent, light</th>
-                  <th>Translucent, dark</th>
-                </tr>
-              </thead>
-              <tbody>
-                {Object.keys(platformRamps[hue].opaque).map((step) => (
-                  <tr key={step}>
-                    <td>
-                      <code>--nyte-theme-{step}</code>
-                    </td>
-                    {(
-                      [
-                        [platformRamps[hue].opaque, platformColors.light.bgBase],
-                        [platformRamps[hue].translucentLight, platformColors.light.bgBase],
-                        [platformRamps[hue].translucentDark, platformColors.dark.bgBase],
-                      ] as const
-                    ).map(([ramp, backdrop], index) => (
-                      <td key={index}>
-                        <span {...props(styles.chipRow)}>
-                          <Chip color={rampValue(ramp, step)} backdrop={backdrop} />
-                          <Value>{rampValue(ramp, step)}</Value>
-                        </span>
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </details>
-      ))}
-    </div>
-  );
-}
-
-function rampValue(ramp: Readonly<Record<string, string>>, step: string): string {
-  return ramp[step] ?? "";
-}
-
-export function ScopeTables() {
-  return (
-    <div {...props(styles.ramps)}>
-      {hues.map((hue) => (
-        <details key={hue} {...props(styles.rampDetails)}>
-          <summary {...props(styles.rampSummary)}>
-            <code {...props(styles.rampName)}>surfaceTheme.{hue}</code>
-            <span {...props(styles.rampStrip)}>
-              {(
-                [
-                  "contentPrimary",
-                  "contentSecondary",
-                  "contentTertiary",
-                  "contentQuaternary",
-                ] as const
-              ).map((name) => (
-                <span key={name} {...props(styles.rampStep(platformScopes.light[hue][name]))} />
-              ))}
-            </span>
-          </summary>
-          <div className="doc-table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Role</th>
-                  <th>Light</th>
-                  <th>Dark</th>
-                </tr>
-              </thead>
-              <tbody>
-                {scopedRoles.map((name) => (
-                  <tr key={name}>
-                    <td>
-                      <code>role.{name}</code>
-                    </td>
-                    {(["light", "dark"] as const).map((scheme) => (
-                      <td key={scheme}>
-                        <span {...props(styles.chipRow)}>
-                          <Chip
-                            color={platformScopes[scheme][hue][name]}
-                            backdrop={platformColors[scheme].bgBase}
-                          />
-                          <Value>{platformScopes[scheme][hue][name]}</Value>
-                        </span>
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </details>
-      ))}
-    </div>
-  );
-}
-
-const tints = Object.keys(surfaceTheme).filter((tint): tint is Tint => tint in surfaceTheme);
-
-export function HueScopes() {
-  return (
-    <div {...props(styles.scopeGrid)}>
-      {tints.map((tint) => (
-        <div key={tint} {...props(surfaceTheme[tint], styles.scope)}>
-          <span {...props(styles.dot)} />
-          <code {...props(styles.scopeName)}>{tint}</code>
-          <span {...props(styles.scopePill)}>Label</span>
-          <span {...props(styles.scopeFill)}>Action</span>
+        <div key={hue} {...props(styles.ramp)}>
+          <span {...props(text.sm, styles.swatchName)}>{hue}</span>
+          <span {...props(styles.rampStrip)}>
+            {Object.entries(platformRamps[hue].opaque).map(([step, color]) => (
+              <span key={step} title={`${step} ${color}`} {...props(styles.rampStep(color))} />
+            ))}
+          </span>
         </div>
       ))}
     </div>
@@ -237,47 +115,24 @@ export function HueScopes() {
 }
 
 const intents = [
-  {
-    name: "primary",
-    hue: "blue",
-    use: "Filled actions, links, switches and checks, the current item",
-  },
-  { name: "success", hue: "green", use: "Status text: done, passing" },
-  { name: "warning", hue: "yellow", use: "Status text: needs attention" },
-  { name: "danger", hue: "red", use: "Status text, destructive menu items and alert actions" },
+  { name: "primary", hue: "blue" },
+  { name: "success", hue: "green" },
+  { name: "warning", hue: "yellow" },
+  { name: "danger", hue: "red" },
 ] as const;
 
-export function IntentTable() {
+export function IntentSwatches() {
   return (
-    <div className="doc-table-scroll">
-      <table>
-        <thead>
-          <tr>
-            <th>Intent</th>
-            <th>Hue</th>
-            <th>Text</th>
-            <th>Use</th>
-          </tr>
-        </thead>
-        <tbody>
-          {intents.map(({ name, hue, use }) => (
-            <tr key={name}>
-              <td>
-                <code>intent.{name}</code>
-              </td>
-              <td>
-                <code>{hue}</code>
-              </td>
-              <td>
-                <span {...props(intent[name], styles.intentText)}>
-                  {platformScopes.light[hue].contentSecondary}
-                </span>
-              </td>
-              <td>{use}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div {...props(styles.swatchGrid)}>
+      {intents.map(({ name, hue }) => (
+        <Swatch
+          key={name}
+          name={`intent.${name}`}
+          light={platformScopes.light[hue].contentSecondary}
+          dark={platformScopes.dark[hue].contentSecondary}
+          fill={<span {...props(intent[name], styles.swatchFill(role.contentSecondary))} />}
+        />
+      ))}
     </div>
   );
 }
@@ -298,73 +153,68 @@ function Fine({ token }: { token: DeclaredToken }) {
 
 const radii = [
   {
+    name: "Indicator",
     handle: "radius.indicator",
     token: "--nyte-shape-indicator",
     value: radius.indicator,
-    use: "Keycaps, meters, small buttons",
   },
   {
+    name: "Control",
     handle: "radius.control",
     token: "--nyte-shape-control",
     value: radius.control,
-    use: "Menu items, autocomplete rows, chart tooltips, toasts",
   },
   {
+    name: "Card",
     handle: "radius.card",
     token: "--nyte-shape-card",
     value: radius.card,
-    use: "Popovers, the command palette",
   },
   {
+    name: "Surface",
     handle: "radius.surface",
     token: "--nyte-shape-surface",
     value: radius.surface,
-    use: "Floating surfaces",
   },
   {
+    name: "Pill",
     handle: "radius.pill",
     token: "--nyte-shape-pill",
     value: radius.pill,
-    use: "Avatars, checkboxes, pill buttons",
   },
 ] as const;
 
 export function RadiusScale() {
   return (
-    <div {...props(styles.specimenGrid)}>
+    <div {...props(styles.tileGrid, styles.tileGridThree)}>
       {radii.map((item) => (
-        <figure key={item.handle} {...props(styles.specimen)}>
-          <div {...props(styles.radiusBox(item.value))} />
-          <figcaption {...props(styles.caption)}>
-            <code>{item.handle}</code>
-            <Fine token={declaredToken(item.token)} />
-            <span {...props(styles.use)}>{item.use}</span>
-          </figcaption>
+        <figure key={item.handle} {...props(styles.tile)}>
+          <div {...props(styles.radiusCorner(item.value))} />
+          <TileCaption
+            name={item.name}
+            value={
+              item.handle === "radius.pill"
+                ? "pill"
+                : atDefaultSize(declaredToken(item.token).value)
+            }
+            handle={item.handle}
+          />
         </figure>
       ))}
     </div>
   );
 }
 
-const componentRadii = [
-  ["Button 2xs", "--nyte-btn-radius-2xs"],
-  ["Button xs", "--nyte-btn-radius-xs"],
-  ["Button sm", "--nyte-btn-radius-sm"],
-  ["Button md", "--nyte-btn-radius-md"],
-  ["Button lg", "--nyte-btn-radius-lg"],
-  ["Button xl", "--nyte-btn-radius-xl"],
-  ["Input md", "--nyte-input-radius-md"],
-  ["Input lg", "--nyte-input-radius-lg"],
-  ["Input xl", "--nyte-input-radius-xl"],
-  ["Checkbox", "--nyte-checkbox-radius"],
-  ["Row", "--nyte-row-radius"],
-  ["Menu item", "--nyte-menu-item-radius"],
-  ["Menu", "--nyte-menu-radius"],
-  ["Dialog", "--nyte-dialog-radius"],
-] as const;
-
-export function ComponentRadii() {
-  return <TokenRows rows={componentRadii} />;
+function TileCaption({ name, value, handle }: { name: string; value?: string; handle: string }) {
+  return (
+    <figcaption {...props(styles.tileCaption)}>
+      <span {...props(styles.tileHead)}>
+        <span {...props(text.base, styles.tileName)}>{name}</span>
+        {value ? <span {...props(styles.tileValue)}>{value}</span> : null}
+      </span>
+      <code {...props(styles.tileHandle)}>{handle}</code>
+    </figcaption>
+  );
 }
 
 export function TargetRows() {
@@ -458,153 +308,249 @@ export function SpaceScale() {
 const textStyles = [
   {
     name: "xs",
+    group: "caption",
+    label: "Small caption",
     style: text.xs,
     size: "--nyte-font-size-xs",
     leading: "--nyte-line-height-xs",
     tracking: "--nyte-letter-spacing-base",
-    use: "Chart labels, composer chips",
   },
   {
     name: "sm",
+    group: "caption",
+    label: "Large caption",
     style: text.sm,
     size: "--nyte-font-size-sm",
     leading: "--nyte-line-height-sm",
     tracking: "--nyte-letter-spacing-base",
-    use: "Small buttons, field hints, sidebars, tooltips",
   },
   {
     name: "baseCompact",
+    group: "text",
+    label: "Compact text",
     style: text.baseCompact,
     size: "--nyte-font-size-base",
     leading: "--nyte-line-height-sm",
     tracking: "--nyte-letter-spacing-base",
-    use: "A one-line 13px label; the floor for 13px Inter",
   },
   {
     name: "base",
+    group: "text",
+    label: "Base text",
     style: text.base,
     size: "--nyte-font-size-base",
     leading: "--nyte-line-height-base",
     tracking: "--nyte-letter-spacing-base",
-    use: "Body text, controls, dialogs",
+  },
+  {
+    name: "prose",
+    group: "text",
+    label: "Prose text",
+    style: text.prose,
+    size: "--nyte-font-size-base",
+    leading: "--nyte-line-height-prose",
+    tracking: "--nyte-letter-spacing-base",
   },
   {
     name: "lg",
+    group: "text",
+    label: "Large text",
     style: text.lg,
     size: "--nyte-font-size-lg",
     leading: "--nyte-line-height-lg",
     tracking: "--nyte-letter-spacing-lg",
-    use: "Dialog titles, the transcript, settings section titles",
   },
   {
     name: "xl",
+    group: "heading",
+    label: "Heading 3",
     style: text.xl,
     size: "--nyte-font-size-xl",
     leading: "--nyte-line-height-xl",
     tracking: "--nyte-letter-spacing-lg",
-    use: "Canvas headings and stats",
   },
   {
     name: '["2xl"]',
+    group: "heading",
+    label: "Heading 2",
     style: text["2xl"],
     size: "--nyte-font-size-2xl",
     leading: "--nyte-line-height-2xl",
     tracking: "--nyte-letter-spacing-lg",
-    use: "Settings page titles",
   },
   {
     name: '["3xl"]',
+    group: "heading",
+    label: "Heading 1",
     style: text["3xl"],
     size: "--nyte-font-size-3xl",
     leading: "--nyte-line-height-3xl",
     tracking: "--nyte-letter-spacing-lg",
-    use: "The About title, usage figures",
   },
   {
     name: "code",
+    group: "text",
+    label: "Code text",
     style: text.code,
     size: "--nyte-font-size-code",
     leading: "--nyte-line-height-code",
     tracking: undefined,
-    use: "Code blocks, diffs, tool calls",
   },
 ] as const;
 
-export function TypeScale() {
+function SpecimenList({ children }: { children: ReactNode }) {
+  return <div {...props(hairline.ringAfter, styles.specimenList)}>{children}</div>;
+}
+
+function SpecimenRow({ sample, tags }: { sample: ReactNode; tags: readonly string[] }) {
   return (
-    <div {...props(styles.typeList)}>
-      {textStyles.map((item) => (
-        <div key={item.name} {...props(styles.typeRow)}>
-          <p {...props(item.style, styles.typeSample)}>Every session is a tree of commits</p>
-          <div {...props(styles.typeMeta)}>
-            <code>{`text${item.name.startsWith("[") ? "" : "."}${item.name}`}</code>
-            <Value>
-              {atDefaultSize(declaredToken(item.size).value)} /{" "}
-              {atDefaultSize(declaredToken(item.leading).value)}
-              {item.tracking ? ` · ${declaredToken(item.tracking).value}` : ""}
-            </Value>
-            <span {...props(styles.use)}>{item.use}</span>
-          </div>
-        </div>
-      ))}
+    <div {...props(hairline.blockStartBetween, styles.specimenRow)}>
+      <div {...props(styles.specimenSample)}>{sample}</div>
+      <div {...props(styles.specimenTags)}>
+        {tags.map((tag) => (
+          <code key={tag} {...props(styles.specimenTag)}>
+            {tag}
+          </code>
+        ))}
+      </div>
     </div>
   );
 }
 
-const weights = [
-  { name: "weightRegular", token: "--nyte-font-weight-regular", style: type.weightRegular },
-  { name: "weightMedium", token: "--nyte-font-weight-medium", style: type.weightMedium },
-  { name: "weightSemibold", token: "--nyte-font-weight-semibold", style: type.weightSemibold },
-] as const;
+const pangram = "The quick brown fox jumps over the lazy dog";
 
-export function TypeWeights() {
+export function TypeScale({ group }: { group: "heading" | "text" | "caption" }) {
+  const rows = textStyles
+    .filter((item) => item.group === group)
+    .toReversed()
+    .toSorted((a, b) => Number(a.name === "code") - Number(b.name === "code"));
+
   return (
-    <div {...props(styles.typeList)}>
-      {weights.map((item) => (
-        <div key={item.name} {...props(styles.typeRow)}>
-          <p {...props(text.lg, styles.weight(item.style))}>Agent core</p>
-          <div {...props(styles.typeMeta)}>
-            <code>type.{item.name}</code>
-            <Value>{declaredToken(item.token).value}</Value>
-          </div>
-        </div>
+    <SpecimenList>
+      {rows.map((item) => (
+        <SpecimenRow
+          key={item.name}
+          sample={<p {...props(item.style, styles.sampleText)}>{item.label}</p>}
+          tags={[
+            `text${item.name.startsWith("[") ? "" : "."}${item.name}`,
+            `${atDefaultSize(declaredToken(item.size).value)}/${atDefaultSize(declaredToken(item.leading).value)}`,
+          ]}
+        />
       ))}
-    </div>
+    </SpecimenList>
+  );
+}
+
+const faces = {
+  inter: {
+    handle: "type.uiFontInter",
+    style: type.uiFontInter,
+    mono: false,
+    weights: ["weightRegular", "weightSemimedium", "weightMedium", "weightSemibold"],
+  },
+  jetbrainsMono: {
+    handle: "type.codeFontJetbrainsMono",
+    style: type.codeFontJetbrainsMono,
+    mono: true,
+    weights: ["weightRegular", "weightMedium", "weightSemibold"],
+  },
+  systemMono: {
+    handle: "type.codeFontSystem",
+    style: type.codeFontSystem,
+    mono: true,
+    weights: ["weightRegular", "weightSemibold"],
+  },
+} as const;
+
+const weightNames = {
+  weightRegular: "Regular",
+  weightSemimedium: "Semimedium",
+  weightMedium: "Medium",
+  weightSemibold: "Semibold",
+} as const;
+
+const weightSizes = { xl: text.xl, lg: text.lg, sm: text.sm } as const;
+
+export function TypeWeights({ size }: { size: keyof typeof weightSizes }) {
+  return (
+    <SpecimenList>
+      {faces.inter.weights.map((weight) => (
+        <SpecimenRow
+          key={weight}
+          sample={
+            <p {...props(weightSizes[size], styles.sampleText, styles.weight(type[weight]))}>
+              {weightNames[weight]}
+            </p>
+          }
+          tags={[`type.${weight}`]}
+        />
+      ))}
+    </SpecimenList>
+  );
+}
+
+export function FontFace({ face }: { face: keyof typeof faces }) {
+  const item = faces[face];
+
+  return (
+    <SpecimenList>
+      {item.weights.map((weight) => (
+        <SpecimenRow
+          key={weight}
+          sample={
+            <p
+              {...props(
+                text.lg,
+                styles.sampleText,
+                styles.family(item.style),
+                item.mono && styles.monoFeatures,
+                styles.weight(type[weight]),
+              )}
+            >
+              {pangram}
+            </p>
+          }
+          tags={[`type.${weight}`]}
+        />
+      ))}
+    </SpecimenList>
   );
 }
 
 const shadows = [
   {
+    name: "Small",
     handle: "shadow.shadowSm",
     token: "--nyte-shadow-sm",
     value: shadow.shadowSm,
-    use: "Buttons, switches, slider thumbs, tabs",
   },
   {
+    name: "Outline",
     handle: "shadow.shadowMdOutline",
     token: "--nyte-shadow-md-outline",
     value: shadow.shadowMdOutline,
-    use: "Tooltips: a drop plus a hairline",
   },
   {
+    name: "Large",
     handle: "shadow.shadowLg",
     token: "--nyte-shadow-lg",
     value: shadow.shadowLg,
-    use: "Floating surfaces, select popups, toasts",
   },
-  { handle: "shadow.shadowXl", token: "--nyte-shadow-xl", value: shadow.shadowXl, use: "Dialogs" },
+  {
+    name: "Extra large",
+    handle: "shadow.shadowXl",
+    token: "--nyte-shadow-xl",
+    value: shadow.shadowXl,
+  },
 ] as const;
 
 export function ShadowScale() {
   return (
-    <div {...props(styles.specimenGrid)}>
+    <div {...props(styles.tileGrid, styles.tileGridTwo)}>
       {shadows.map((item) => (
-        <figure key={item.handle} {...props(styles.specimen)}>
-          <div {...props(styles.shadowBox(item.value))} />
-          <figcaption {...props(styles.caption)}>
-            <code>{item.handle}</code>
-            <span {...props(styles.use)}>{item.use}</span>
-          </figcaption>
+        <figure key={item.handle} {...props(styles.tile)}>
+          <div {...props(styles.shadowCard(item.value))} />
+          <TileCaption name={item.name} handle={item.handle} />
         </figure>
       ))}
     </div>
@@ -622,7 +568,7 @@ const durations = [
     handle: "durationFast",
     token: "--nyte-duration-fast",
     value: motion.durationFast,
-    use: "Buttons, menus, popovers, meters",
+    use: "Buttons, menus, meters",
   },
   {
     handle: "durationNormal",
@@ -634,7 +580,7 @@ const durations = [
     handle: "durationSlow",
     token: "--nyte-duration-slow",
     value: motion.durationSlow,
-    use: "Switches, the sidebar",
+    use: "Popovers, switches, the sidebar",
   },
 ] as const;
 
@@ -649,7 +595,13 @@ const easings = [
     handle: "easeOutQuint",
     token: "--nyte-easing-out-quint",
     value: motion.easeOutQuint,
-    use: "Menus, popovers, select, the command palette",
+    use: "Menus, select, the command palette",
+  },
+  {
+    handle: "easeStandard",
+    token: "--nyte-easing-standard",
+    value: motion.easeStandard,
+    use: "Popovers",
   },
   {
     handle: "easeInOutStrong",
@@ -711,29 +663,47 @@ export function MotionScale() {
 }
 
 const styles = create({
-  ramps: { display: "flex", flexDirection: "column", gap: space.s2 },
-  rampDetails: {
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: role.strokeQuaternary,
+  swatchGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fill, minmax(168px, 1fr))",
+    columnGap: space.s4,
+    rowGap: space.s6,
+  },
+  swatch: { display: "flex", flexDirection: "column", gap: space.s2, minWidth: 0 },
+  swatchFill: (color: string) => ({
+    display: "block",
+    height: `calc(${space.s8} * 2)`,
     borderRadius: radius.card,
-    paddingInline: space.s3,
-    paddingBlock: space.s2,
+    backgroundColor: color,
+    boxShadow: `inset 0 0 0 1px ${role.strokeQuaternary}`,
+  }),
+  swatchText: { display: "flex", flexDirection: "column", minWidth: 0 },
+  swatchName: {
+    fontWeight: type.weightMedium,
+    color: role.contentPrimary,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
   },
-  rampSummary: {
-    display: "flex",
+  swatchValue: {
+    fontFamily: type.fontMono,
+    fontSize: type.fontXs,
+    lineHeight: type.leadingXs,
+    color: role.contentTertiary,
+  },
+  ramps: { display: "flex", flexDirection: "column", gap: space.s3 },
+  ramp: {
+    display: "grid",
+    gridTemplateColumns: "72px minmax(0, 1fr)",
     alignItems: "center",
-    gap: space.s3,
-    cursor: "pointer",
+    gap: space.s4,
   },
-  rampName: { minWidth: "9rem" },
   rampStrip: {
     display: "flex",
-    flex: 1,
-    minWidth: 0,
-    height: space.s4,
+    height: space.s8,
     overflow: "hidden",
-    borderRadius: radius.indicator,
+    borderRadius: radius.control,
+    boxShadow: `inset 0 0 0 1px ${role.strokeQuaternary}`,
   },
   rampStep: (color: string) => ({ flex: 1, backgroundColor: color }),
   value: {
@@ -742,116 +712,52 @@ const styles = create({
     color: role.contentSecondary,
     whiteSpace: "nowrap",
   },
-  cssName: {
-    marginBlockStart: space.s0_5,
-    fontFamily: type.fontMono,
-    fontSize: type.fontXs,
-    lineHeight: type.leadingXs,
-    color: role.contentTertiary,
-  },
   coarse: {
     color: role.contentTertiary,
     whiteSpace: "nowrap",
   },
-  chipRow: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.s2,
+  tileGrid: { display: "grid", rowGap: space.s8 },
+  tileGridTwo: {
+    gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))",
+    columnGap: space.s4,
   },
-  chipBackdrop: (backdrop: string) => ({
-    display: "inline-flex",
-    padding: space.s1,
-    borderRadius: radius.control,
-    backgroundColor: backdrop,
-    boxShadow: `inset 0 0 0 1px ${role.strokeQuaternary}`,
-  }),
-  chip: (color: string) => ({
-    display: "block",
-    width: space.s6,
-    height: space.s4,
-    borderRadius: radius.indicator,
-    backgroundColor: color,
-  }),
-  scopeGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
-    gap: space.s2,
-    marginBlock: space.s4,
-  },
-  scope: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.s2,
-    padding: space.s2,
-    borderRadius: radius.card,
-    backgroundColor: role.bgMutedTranslucent,
-  },
-  dot: {
-    width: space.s2,
-    height: space.s2,
-    flexShrink: 0,
-    borderRadius: radius.pill,
-    backgroundColor: role.contentAccent,
-  },
-  scopeName: {
-    flexGrow: 1,
-    color: role.contentSecondary,
-  },
-  scopePill: {
-    paddingInline: space.s2,
-    borderRadius: radius.pill,
-    backgroundColor: role.fillTertiary,
-    color: role.contentPrimary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingBase,
-  },
-  scopeFill: {
-    paddingInline: space.s2,
-    borderRadius: radius.control,
-    backgroundColor: role.buttonFill,
-    color: role.contentOnInteractiveStrong,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingBase,
-  },
-  intentText: {
-    fontFamily: type.fontMono,
-    fontSize: type.fontCode,
-    color: role.contentSecondary,
-  },
-  specimenGrid: {
-    display: "grid",
+  tileGridThree: {
     gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
-    gap: space.s6,
-    marginBlock: space.s6,
+    columnGap: `calc(${space.s6} * 2)`,
   },
-  specimen: {
+  tile: { display: "flex", flexDirection: "column", gap: space.s4, margin: 0, minWidth: 0 },
+  tileCaption: { display: "flex", flexDirection: "column", gap: space.s1 },
+  tileHead: {
     display: "flex",
-    flexDirection: "column",
+    alignItems: "baseline",
+    justifyContent: "space-between",
     gap: space.s3,
-    margin: 0,
   },
-  caption: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
-    gap: space.s1,
-  },
-  use: {
-    color: role.contentSecondary,
+  tileName: { fontWeight: type.weightMedium, color: role.contentPrimary },
+  tileValue: {
+    fontFamily: type.fontMono,
     fontSize: type.fontSm,
     lineHeight: type.leadingSm,
+    color: role.contentTertiary,
   },
-  radiusBox: (value: string) => ({
-    height: 96,
-    borderStartStartRadius: value,
-    borderStartEndRadius: value,
-    borderEndStartRadius: value,
-    borderEndEndRadius: value,
-    backgroundColor: role.fillTertiary,
-    boxShadow: `inset 0 0 0 1px ${role.strokeTertiary}`,
+  tileHandle: {
+    fontFamily: type.fontMono,
+    fontSize: type.fontSm,
+    lineHeight: type.leadingSm,
+    color: role.contentSecondary,
+  },
+  radiusCorner: (value: string) => ({
+    height: `calc(${space.s6} * 4)`,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: "transparent",
+    borderRadius: value,
+    backgroundImage: `linear-gradient(to top right, ${role.fillTertiary}, transparent 60%), linear-gradient(${role.bgChrome}, ${role.bgChrome}), linear-gradient(to top right, ${role.strokeSecondary}, transparent 55%)`,
+    backgroundOrigin: "border-box",
+    backgroundClip: "padding-box, padding-box, border-box",
   }),
-  shadowBox: (value: string) => ({
-    height: 96,
+  shadowCard: (value: string) => ({
+    height: `calc(${space.s6} * 4 + ${space.s4})`,
     borderRadius: radius.card,
     backgroundColor: role.bgElevated,
     boxShadow: value,
@@ -863,35 +769,48 @@ const styles = create({
     borderRadius: 1,
     backgroundColor: role.contentAccent,
   }),
-  typeList: {
+  specimenList: {
+    "--nyte-hairline-elevation": shadow.shadowSm,
+    position: "relative",
     display: "flex",
     flexDirection: "column",
-    marginBlock: space.s4,
+    overflow: "hidden",
+    borderRadius: radius.surface,
+    backgroundColor: role.bgElevated,
   },
-  typeRow: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) 220px",
-    alignItems: "baseline",
+  specimenRow: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: space.s4,
-    paddingBlock: space.s3,
-    borderBlockEndWidth: 1,
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: role.strokeQuaternary,
+    minHeight: `calc(${space.s6} * 2)`,
+    paddingInline: space.s4,
+    paddingBlock: space.s4,
   },
-  typeSample: {
+  specimenSample: { minWidth: 0 },
+  sampleText: {
     margin: 0,
     color: role.contentPrimary,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  typeMeta: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
-    gap: space.s0_5,
+  specimenTags: { display: "flex", flexShrink: 0, gap: space.s1_5 },
+  specimenTag: {
+    paddingInline: space.s1_5,
+    paddingBlock: space.s0_5,
+    borderRadius: radius.indicator,
+    backgroundColor: role.bgElevated,
+    boxShadow: `inset 0 0 0 ${strokeWidth.hairline} ${role.strokeTertiary}, ${shadow.shadowSm}`,
+    fontFamily: type.fontMono,
+    fontSize: type.fontSm,
+    lineHeight: type.leadingSm,
+    color: role.contentSecondary,
+    whiteSpace: "nowrap",
   },
-  weight: (fontWeight: string) => ({ margin: 0, fontWeight }),
+  family: (fontFamily: string) => ({ fontFamily }),
+  monoFeatures: { fontFeatureSettings: "normal" },
+  weight: (fontWeight: string) => ({ fontWeight }),
   track: {
     display: "block",
     position: "relative",

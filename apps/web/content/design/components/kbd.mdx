@@ -1,46 +1,32 @@
 ---
 title: Kbd
-description: "A keyboard shortcut drawn as a key cap"
+description: "Keyboard shortcuts drawn as pills, individual key caps, or plain text"
 ---
 
-```ts title="Import"
-import { Kbd } from "@nyte-ai/ui/kbd";
-```
+## Default
 
-Shows a command's shortcut in one shared key cap.
+<Example name="kbd/default" />
 
-## Usage
+## Sizes
 
-- Pass one string per key in display order.
-- Show a shortcut on hover or in a [Tooltip](/design/tooltip) (`shortcut`), not beside every
-  idle row.
+<Example name="kbd/sizes" />
 
-## Examples
+## Combination
 
-<Preview>
-  <KbdDemo />
-</Preview>
+<Example name="kbd/combination" />
 
-```tsx
-<Kbd keys={["⌘", "K"]} />
-<Kbd keys={["⇧", "⌘", "D"]} />
-<Kbd keys={["⌘", "N"]} plain />
-```
+## Long labels
 
-## Props
+<Example name="kbd/long-labels" />
 
-Native `<kbd>` attributes pass through except `children`, which comes from `keys`.
+## Inverted
 
-| Prop        | Type                  | Default  | Description                        |
-| ----------- | --------------------- | -------- | ---------------------------------- |
-| `keys`      | `readonly string[]`   | Required |                                    |
-| `plain`     | `boolean`             | `false`  | No fill, edge, or padding.         |
-| `keycap`    | `boolean`             | `false`  | Unpadded, glyph-sized minimum box. |
-| `held`      | `boolean`             | `false`  | Appearance only.                   |
-| `xstyle`    | `Restyle<"Kbd">`      |          |                                    |
-| `className` | `string`              |          |                                    |
-| `style`     | `React.CSSProperties` |          |                                    |
+<Example name="kbd/inverted" />
 
-## Accessibility
+## In a tooltip
 
-- Does not register shortcuts.
+<Example name="kbd/in-tooltip" />
+
+## States
+
+<Example name="kbd/states" />

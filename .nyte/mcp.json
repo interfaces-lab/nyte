@@ -1,7 +1,8 @@
 {
   "mcpServers": {
     "linear": {
-      "url": "https://mcp.linear.app/mcp"
+      "url": "https://mcp.linear.app/mcp",
+      "enabled": false
     },
     "superlogical": {
       "url": "https://www.superlogical.com/rex/community-mcp"

@@ -1,37 +1,16 @@
 ---
 title: Textarea
-description: "A multi-line field with vertical resize"
+description: "A multi-line text field with content sizing, four variants, and four sizes"
 ---
 
-```ts title="Import"
-import { Textarea } from "@nyte-ai/ui/textarea";
-```
+## Variants
 
-A native `<textarea>` framed like [Input](/design/input).
+<Example name="textarea/variants" />
 
-## Usage
+## Sizes
 
-- Disable resizing with `style={{ resize: "none" }}`, not `xstyle`.
+<Example name="textarea/sizes" />
 
-## Examples
+## States
 
-<Preview>
-  <TextareaDemo />
-</Preview>
-
-```tsx
-<Textarea placeholder="Answer in concise sentences." aria-label="System prompt" />
-```
-
-## Props
-
-Native `<textarea>` props. `className` and `style` take plain values.
-
-| Prop                           | Type                           | Default |
-| ------------------------------ | ------------------------------ | ------- |
-| `size`                         | `"md" \| "lg" \| "xl"`         | `"md"`  |
-| `className`, `style`, `xstyle` | see [Theming](/design/theming) |         |
-
-## Accessibility
-
-Name it with a `<label>` or `aria-label`.
+<Example name="textarea/states" />

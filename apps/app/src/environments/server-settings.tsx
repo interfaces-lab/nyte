@@ -105,12 +105,7 @@ function ServerStatus(): ReactElement | null {
             >
               Restart
             </Button>
-            <Button
-              variant="outline"
-              tone="danger"
-              disabled={act.isPending}
-              onClick={() => act.mutate("stop")}
-            >
+            <Button variant="outline" disabled={act.isPending} onClick={() => act.mutate("stop")}>
               Stop…
             </Button>
           </>

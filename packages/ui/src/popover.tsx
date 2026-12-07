@@ -9,15 +9,33 @@ import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { text } from "./styles/text.stylex.ts";
-import { role, type } from "./styles/vars.stylex.ts";
+import { motion, role, type } from "./styles/vars.stylex.ts";
 
 const styles = create({
   popup: {
+    maxHeight: "var(--available-height)",
     padding: space.s2,
     borderRadius: radius.card,
     outline: "none",
     color: role.contentPrimary,
+    overflowX: "hidden",
+    overflowY: "auto",
+    overscrollBehavior: "contain",
   },
+  motion: {
+    transformOrigin: "var(--transform-origin)",
+    opacity: { default: 1, "[data-starting-style]": 0, "[data-ending-style]": 0 },
+    scale: {
+      default: 1,
+      "[data-starting-style]": 0.95,
+      "[data-ending-style]": 0.95,
+      "@media (prefers-reduced-motion: reduce)": 1,
+    },
+    transitionProperty: "opacity, scale",
+    transitionDuration: motion.durationSlow,
+    transitionTimingFunction: motion.easeStandard,
+  },
+  anchorWidth: { width: "var(--anchor-width)", minWidth: 0 },
   title: {
     margin: 0,
     color: role.contentPrimary,
@@ -26,6 +44,7 @@ const styles = create({
   description: {
     margin: 0,
     color: role.contentSecondary,
+    textWrap: "pretty",
   },
 });
 
@@ -48,11 +67,14 @@ function PopoverPositioner({
 }
 
 function PopoverPopup({
+  matchAnchorWidth = false,
   className,
   style,
   xstyle,
   ...rest
-}: StyledProps<Popover.Popup.Props, Restyle<"Popover.Popup">>): ReactElement {
+}: StyledProps<Popover.Popup.Props, Restyle<"Popover.Popup">> & {
+  readonly matchAnchorWidth?: boolean;
+}): ReactElement {
   return (
     <Popover.Popup
       data-slot="popover-popup"
@@ -61,7 +83,8 @@ function PopoverPopup({
           text.base,
           floatingSurfaceStyles.popup,
           styles.popup,
-          floatingSurfaceStyles.scaleMotion,
+          styles.motion,
+          matchAnchorWidth && styles.anchorWidth,
           xstyle,
         ),
         className,

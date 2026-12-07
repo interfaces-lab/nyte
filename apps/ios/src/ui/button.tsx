@@ -28,7 +28,6 @@ export function Button({
   systemImage,
   variant = "primary",
   size = "large",
-  fill: stretch = false,
   destructive = false,
   busy = false,
   disabled = false,
@@ -38,7 +37,6 @@ export function Button({
   systemImage?: SFSymbol;
   variant?: "primary" | "secondary" | "plain";
   size?: ButtonSize;
-  fill?: boolean;
   destructive?: boolean;
   /** Shows a loader in place of the symbol and ignores presses, keeping the label. */
   busy?: boolean;
@@ -56,7 +54,7 @@ export function Button({
       accessibilityState={{ disabled: disabled || busy, busy }}
       disabled={disabled || busy}
       onPress={onPress}
-      style={size === "large" || stretch ? fill : hug}
+      style={size === "large" ? fill : hug}
     >
       {({ pressed }) => (
         <html.div

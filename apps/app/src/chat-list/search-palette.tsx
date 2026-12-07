@@ -1,7 +1,7 @@
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { props } from "@stylexjs/stylex";
 import { useState } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 import type { SessionId, SessionInfo } from "@nyte-ai/sdk";
 import { Command } from "@nyte-ai/ui/command";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -17,9 +17,9 @@ import { sessionTitle } from "@nyte-ai/plugin/client/presentation";
 import { chatMark, useChats } from "../chats/index.ts";
 import { useChatWindow } from "../window/index.ts";
 
+import { labelRank, matchesWords } from "./palette-match.ts";
 import { amongOptions, sessionsForNavigation } from "./session-view.ts";
 import { useSessionSearch } from "../data/sessions.ts";
-import { PaletteLegend } from "../components/palette-legend.tsx";
 import { paletteTabStyles as styles } from "../components/palette-tabs.stylex.ts";
 import { settingsSectionGroups } from "../settings-sections/sections.ts";
 import { clientActionKeys, clientActions } from "../contract/client-actions.ts";
@@ -51,18 +51,8 @@ interface PaletteAction {
   readonly keywords: string;
   readonly icon: IconName;
   readonly group: "actions" | "settings";
-  readonly meta?: ReactNode;
+  readonly shortcut: readonly string[];
   readonly run: () => void;
-}
-
-function matches(action: PaletteAction, query: string): boolean {
-  const normalized = query.trim().toLocaleLowerCase();
-
-  return (
-    normalized === "" ||
-    action.label.toLocaleLowerCase().includes(normalized) ||
-    action.keywords.includes(normalized)
-  );
 }
 
 const TAB_LABELS = {
@@ -118,12 +108,15 @@ export function SearchPalette({
   if (open !== shownOpen) {
     setShownOpen(open);
 
-    if (open) setTab("all");
-    else setQuery("");
+    if (open) {
+      setTab("all");
+      setQuery("");
+    }
   }
 
+  const needle = query.trim();
   const includesAgents = tab === "all" || tab === "agents";
-  const searchingAgents = includesAgents && query.trim() !== "";
+  const searchingAgents = includesAgents && needle !== "";
   const sessionSearch = useSessionSearch(query, open && searchingAgents);
 
   const sessions = searchingAgents
@@ -147,15 +140,13 @@ export function SearchPalette({
 
     if (action.id === "open-home" && !home) return [];
 
-    const keys = clientActionKeys(action, mac);
-
     return [
       {
         key: action.id,
         label: action.label,
         ...action.palette,
         icon: actionIcons[action.id],
-        meta: keys.length === 0 ? undefined : <Kbd keys={keys} plain />,
+        shortcut: clientActionKeys(action, mac),
         run: () => {
           appActions.run(action.action, "input" in action ? action.input : {});
           onRan?.(action.action);
@@ -164,40 +155,59 @@ export function SearchPalette({
     ];
   });
 
-  const visibleActions = actions.filter(
-    (action) => (tab === "all" || tab === action.group) && matches(action, query),
-  );
+  const visibleActions =
+    tab === "agents"
+      ? []
+      : actions
+          .filter(
+            (action) =>
+              (tab === "all" || tab === action.group) &&
+              matchesWords([action.label, action.keywords, action.group], query),
+          )
+          .toSorted((left, right) => labelRank(left.label, query) - labelRank(right.label, query));
 
-  const rows = [
-    ...(includesAgents ? sessions.map((session) => session.id) : []),
-    ...(tab === "agents" ? [] : visibleActions.map((action) => action.key)),
-  ];
+  const shownSessions = includesAgents ? sessions : [];
+  const [bestAction] = visibleActions;
+
+  const actionsFirst =
+    bestAction !== undefined &&
+    labelRank(bestAction.label, query) <
+      Math.min(...shownSessions.map((session) => labelRank(sessionTitle(session), query)));
+
+  const chatRows = shownSessions.map((session) => session.id);
+  const actionRows = visibleActions.map((action) => action.key);
+  const rows = actionsFirst ? [...actionRows, ...chatRows] : [...chatRows, ...actionRows];
 
   const run = (action: () => void): void => {
     onOpenChange(false);
     action();
   };
 
-  const chatsPending = searchingAgents
-    ? sessionSearch.data === undefined
-    : recentSessions === undefined;
+  const loading =
+    includesAgents &&
+    (searchingAgents ? sessionSearch.data === undefined : recentSessions === undefined);
+
+  const clearable = rows.length === 0 && !loading && needle !== "";
 
   const emptyMessage = (): string => {
-    if (includesAgents && chatsPending) return "Loading chats…";
+    if (loading) return "Loading chats…";
 
-    if (tab === "agents") {
-      return searchingAgents ? `No chats match "${query.trim()}"` : "No chats yet";
-    }
+    if (needle === "") return "No chats yet";
 
-    if (tab === "all") return `Nothing matches "${query.trim()}"`;
+    const missed = {
+      all: `Nothing matches "${needle}".`,
+      agents: `No chats match "${needle}".`,
+      actions: `No actions match "${needle}".`,
+      settings: `No settings match "${needle}".`,
+    }[tab];
 
-    return `No ${tab} match this search.`;
+    return `${missed} Press ${mac ? "Return" : "Enter"} to clear the search.`;
   };
 
-  const chatGroup = sessions.length > 0 && (
+  const chatGroup = shownSessions.length > 0 && (
     <ChatGroup
       heading={searchingAgents ? "Chats" : "Recent chats"}
-      sessions={sessions}
+      sessions={shownSessions}
       onOpen={(sessionId) => run(() => onOpenSession(sessionId))}
     />
   );
@@ -209,7 +219,7 @@ export function SearchPalette({
           key={action.key}
           value={action.key}
           leading={<Icon name={action.icon} size="md" />}
-          meta={action.meta}
+          shortcut={action.shortcut}
           onClick={() => run(action.run)}
         >
           {action.label}
@@ -231,6 +241,11 @@ export function SearchPalette({
           aria-label="Search"
           placeholder="Search chats and actions…"
           trailing={<Kbd keys={clientActionKeys(clientActions.search, mac)} plain />}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing || !clearable) return;
+            event.preventDefault();
+            setQuery("");
+          }}
         />
         <Tabs.Root
           variant="plain"
@@ -252,11 +267,11 @@ export function SearchPalette({
           {`${String(rows.length)} ${rows.length === 1 ? "result" : "results"}`}
         </div>
         <Command.List aria-label={TAB_LABELS[tab]}>
-          <Command.Empty aria-busy={includesAgents && chatsPending}>{emptyMessage()}</Command.Empty>
-          {includesAgents && chatGroup}
-          {tab !== "agents" && actionGroup}
+          <Command.Empty aria-busy={loading}>{emptyMessage()}</Command.Empty>
+          {actionsFirst ? actionGroup : chatGroup}
+          {actionsFirst ? chatGroup : actionGroup}
         </Command.List>
-        <PaletteLegend />
+        <Command.Footer />
       </Command.Popup>
     </Command.Root>
   );

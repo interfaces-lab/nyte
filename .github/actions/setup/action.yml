@@ -26,7 +26,7 @@ runs:
       shell: bash
       run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
     - id: store-cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v6
       with:
         path: ${{ steps.store.outputs.path }}
         key: ${{ runner.os }}-${{ runner.arch }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml', 'patches/**') }}
@@ -49,7 +49,7 @@ runs:
       with:
         version: ${{ steps.zig.outputs.version }}
     - if: inputs.go == 'true'
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/.cache/nyte/libghostty-vt
         key: ${{ runner.os }}-${{ runner.arch }}-libghostty-vt-${{ hashFiles('ghostty-vt.json', 'server/scripts/vt.sh') }}
@@ -61,7 +61,7 @@ runs:
         [ -n "$version" ] || { echo "::error::mise.toml has no golangci-lint = \"<version>\" line."; exit 1; }
         echo "version=$version" >> "$GITHUB_OUTPUT"
     - if: inputs.go == 'true'
-      uses: golangci/golangci-lint-action@v7
+      uses: golangci/golangci-lint-action@v9
       with:
         version: v${{ steps.golangci.outputs.version }}
         install-only: true
@@ -73,7 +73,7 @@ runs:
         [ -n "$version" ] || { echo "::error::mise.toml has no sqlc = \"<version>\" line."; exit 1; }
         echo "version=$version" >> "$GITHUB_OUTPUT"
     - if: inputs.go == 'true'
-      uses: sqlc-dev/setup-sqlc@v4
+      uses: sqlc-dev/setup-sqlc@v5
       with:
         sqlc-version: ${{ steps.sqlc.outputs.version }}
     # setup-bun's bun-version-file does not read mise.toml.
@@ -91,7 +91,7 @@ runs:
     - shell: bash
       run: pnpm install --frozen-lockfile
     - if: steps.store-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@v6
       with:
         path: ${{ steps.store.outputs.path }}
         key: ${{ steps.store-cache.outputs.cache-primary-key }}
@@ -120,7 +120,7 @@ runs:
         echo "version=$(pnpm --dir apps/app exec playwright --version | tr -d '\n')" >> "$GITHUB_OUTPUT"
     - id: browser-cache
       if: inputs.browsers != ''
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/.cache/nyte-playwright
         key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}-${{ inputs.browsers }}

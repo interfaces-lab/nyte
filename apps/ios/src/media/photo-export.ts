@@ -1,6 +1,5 @@
 import { Share } from "react-native";
 import { Asset, requestPermissionsAsync } from "expo-media-library";
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import { quickLook } from "../../modules/nyte-quick-look/src/nyte-quick-look.ts";
 import { dataUriBytes, photoFileName } from "./photo-file.ts";
 

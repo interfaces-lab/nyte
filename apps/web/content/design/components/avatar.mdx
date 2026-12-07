@@ -1,83 +1,28 @@
 ---
 title: Avatar
-description: "Image with initials fallback in four sizes, two shapes, and five tones"
+description: "Image with initials fallback in four sizes, two shapes, five tones, and overlapping groups"
 ---
 
-```ts title="Import"
-import { Avatar, AvatarFallback, AvatarImage } from "@nyte-ai/ui/avatar";
-```
+## Individual
 
-An image that falls back to initials while it loads or when it fails.
+<Example name="avatar/individual" />
 
-## Usage
+## Group
 
-- Include `AvatarFallback` with two-character initials.
-- Choose `tone` for identity, not status.
-- `AvatarImage` needs `alt`. Use `alt=""` beside a visible name.
+<Example name="avatar/group" />
 
-## Anatomy
+## Sizes
 
-```tsx
-<Avatar>
-  <AvatarImage alt="" />
-  <AvatarFallback />
-</Avatar>
-```
+<Example name="avatar/sizes" />
 
-## Examples
+## Outline
 
-### Sizes and shapes
+<Example name="avatar/outline" />
 
-<Preview>
-  <AvatarDemo />
-</Preview>
+## Shapes
 
-```tsx
-<Avatar size="lg">
-  <AvatarImage src="https://github.com/interfaces-lab.png" alt="interfaces-lab" />
-  <AvatarFallback>IL</AvatarFallback>
-</Avatar>
-<Avatar size="md"><AvatarFallback>NY</AvatarFallback></Avatar>
-<Avatar size="sm" corners="rounded"><AvatarFallback>SM</AvatarFallback></Avatar>
-<Avatar size="xs" corners="rounded"><AvatarFallback>XS</AvatarFallback></Avatar>
-```
+<Example name="avatar/shapes" />
 
-### Tones
+## Tones
 
-<Preview>
-  <AvatarTonesDemo />
-</Preview>
-
-```tsx
-<Avatar tone="neutral"><AvatarFallback>NE</AvatarFallback></Avatar>
-<Avatar tone="orange"><AvatarFallback>OR</AvatarFallback></Avatar>
-<Avatar tone="blue"><AvatarFallback>BL</AvatarFallback></Avatar>
-<Avatar tone="violet"><AvatarFallback>VI</AvatarFallback></Avatar>
-<Avatar tone="green"><AvatarFallback>GR</AvatarFallback></Avatar>
-```
-
-## Props
-
-All three parts accept Base UI state callbacks for `className` and `style`.
-
-| Part             | Prop     | Type                        |
-| ---------------- | -------- | --------------------------- |
-| `Avatar`         | `xstyle` | `Restyle<"Avatar">`         |
-| `AvatarImage`    | `xstyle` | `Restyle<"AvatarImage">`    |
-| `AvatarFallback` | `xstyle` | `Restyle<"AvatarFallback">` |
-
-### Avatar
-
-| Prop                           | Type                                                     | Default     | Description          |
-| ------------------------------ | -------------------------------------------------------- | ----------- | -------------------- |
-| `size`                         | `"xs" \| "sm" \| "md" \| "lg"`                           | `"md"`      | 20, 24, 28, or 36px. |
-| `corners`                      | `"circle" \| "rounded"`                                  | `"circle"`  |                      |
-| `tone`                         | `"neutral" \| "orange" \| "blue" \| "violet" \| "green"` | `"neutral"` |                      |
-| `className`, `style`, `xstyle` | see [Theming](/design/theming)                           |             |                      |
-
-For every other prop, see Base UI's [Avatar](https://base-ui.com/react/components/avatar) reference.
-
-## Accessibility
-
-- Name the fallback with visible text or `role="img"` and `aria-label`. Image `alt` is unavailable
-  during fallback. Hide redundant initials with `aria-hidden`.
+<Example name="avatar/tones" />

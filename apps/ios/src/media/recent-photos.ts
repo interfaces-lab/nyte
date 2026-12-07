@@ -5,7 +5,6 @@ import {
   Query,
   requestPermissionsAsync,
 } from "expo-media-library";
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import { photoAccess } from "../../modules/nyte-photo-access/src/nyte-photo-access.ts";
 
 /**

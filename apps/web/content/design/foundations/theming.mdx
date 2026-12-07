@@ -11,8 +11,6 @@ description: "Token overrides, className, and xstyle"
 
 ## Colour scopes
 
-Pass scopes to `props()` for tinted roles. Use `intent` for meaning, `surfaceTheme` for categories.
-
 ```tsx
 import { create, props } from "@stylexjs/stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
@@ -27,27 +25,13 @@ export function PreviewPanel() {
 }
 ```
 
-## Measurements
-
-Read geometry from `@nyte-ai/ui/styles/schema.stylex`. `control` supplies heights, `button` and
-`input` padding and radii. `row` heights enforce `target.min`. Use scale literals when no handle exists.
-
 ## Styling a component
-
-Choose appearance through `size`, `variant`, and `tone`.
 
 | Prop        | Takes                                                  |
 | ----------- | ------------------------------------------------------ |
 | `xstyle`    | `create()` styles within the part's `Restyle` contract |
 | `className` | String or supported state function                     |
 | `style`     | `CSSProperties` or supported state function            |
-
-State functions require a Base UI-backed part. Check its prop type.
-`xstyle` merges last. Classes follow cascade order. Inline styles override ordinary stylesheet declarations.
-Set each property through one channel.
-
-`Button` and `Toggle` accept `ButtonLayout`, including placement and `borderRadius`, not padding,
-height, or colors.
 
 ## Data attributes
 
@@ -62,12 +46,8 @@ height, or colors.
 
 ## Dark mode
 
-Use `applyDisplayMode` with `"light"` or `"dark"`. Resolve system preference yourself.
-
 ```ts
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
 
 applyDisplayMode("dark");
 ```
-
-A custom `.dark` class must set `color-scheme: dark`.

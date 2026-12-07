@@ -38,7 +38,7 @@ const variants = {
   secondary: "ghost",
   ghost: "ghost",
   destructive: "solid",
-  link: "text",
+  link: "link",
 } as const satisfies Record<NonNullable<ChatButtonProps["variant"]>, ButtonVariant>;
 
 const sizes = {

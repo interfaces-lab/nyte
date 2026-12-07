@@ -56,7 +56,7 @@ function EarlierSteps(): ReactElement {
   return (
     <StatusMarker role="status">
       {!loadable || scope.historyStalled ? (
-        <Button variant="text" disabled={!loadable} onClick={() => controls.history()}>
+        <Button variant="ghost" disabled={!loadable} onClick={() => controls.history()}>
           Show Earlier Steps
         </Button>
       ) : (
@@ -100,7 +100,7 @@ const TranscriptRowView = memo(function TranscriptRowView({
       return (
         <StatusMarker role="alert" variant="destructive">
           Couldn&rsquo;t load this chat.{" "}
-          <Button variant="text" onClick={() => onRetry()}>
+          <Button variant="ghost" onClick={() => onRetry()}>
             Try Again
           </Button>
         </StatusMarker>

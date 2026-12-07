@@ -1,7 +1,7 @@
 import { Toast } from "@base-ui/react/toast";
 import type { ToastManager, ToastManagerAddOptions, ToastObject } from "@base-ui/react/toast";
 import { create, props } from "@stylexjs/stylex";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useId, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { hairline } from "./styles/hairline.stylex.ts";
@@ -19,6 +19,7 @@ import { appearance, motion, role, shadow, type } from "./styles/vars.stylex.ts"
 import { Button, buttonStyle } from "./button.tsx";
 import { Icon } from "./icon.tsx";
 import { Spinner } from "./spinner.tsx";
+import { useMountEffect } from "./use-mount-effect.ts";
 
 export interface ToastData {
   readonly at?: number;
@@ -150,6 +151,7 @@ const styles = create({
     color: role.contentAccent,
   },
   plainGlyph: { color: role.contentSecondary },
+  loadingGlyph: { color: role.contentPrimary },
   words: { display: "flex", flexDirection: "column", flex: 1, minWidth: 0 },
   headline: { display: "flex", alignItems: "baseline", gap: space.s1_5 },
   title: {
@@ -186,16 +188,17 @@ const styles = create({
 
 const STATUS_ICON = new Map(
   Object.entries({
-    success: { intent: intent.success, name: "checkmark" },
-    error: { intent: intent.danger, name: "warning" },
-    warning: { intent: intent.warning, name: "warning" },
+    success: { intent: intent.success, name: "circle-check" },
+    error: { intent: intent.danger, name: "circle-x" },
+    warning: { intent: intent.warning, name: "triangle-alert" },
+    info: { intent: intent.primary, name: "circle-info" },
   } as const),
 );
 
 export function ToastGlyph({ type: kind }: { readonly type: string | undefined }): ReactElement {
   if (kind === "loading") {
     return (
-      <span {...props(styles.glyph)}>
+      <span {...props(styles.glyph, styles.loadingGlyph)}>
         <Spinner />
       </span>
     );
@@ -227,6 +230,8 @@ function CopyButton({ value }: { readonly value: string }): ReactElement {
   const [copied, setCopied] = useState(false);
   const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
 
+  useMountEffect(() => () => clearTimeout(reset.current));
+
   const copy = async () => {
     await navigator.clipboard.writeText(value);
     clearTimeout(reset.current);
@@ -238,7 +243,7 @@ function CopyButton({ value }: { readonly value: string }): ReactElement {
     <button
       type="button"
       onClick={() => void copy()}
-      {...buttonStyle("text", "sm", { tone: "neutral", xstyle: styles.copy })}
+      {...buttonStyle("ghost", "sm", { xstyle: styles.copy })}
     >
       <span {...props(styles.copyLabel, copied && styles.copyHidden)}>Copy error</span>
       <span {...props(styles.copyLabel, !copied && styles.copyHidden)}>
@@ -280,7 +285,7 @@ function ToastCards({ anchor }: { readonly anchor: string | undefined }): ReactE
           {(item.actionProps !== undefined || copy !== undefined) && (
             <div {...props(styles.actions)}>
               {copy !== undefined && <CopyButton value={copy} />}
-              <Toast.Action {...buttonStyle("text", "sm", {})} />
+              <Toast.Action {...buttonStyle("ghost", "sm", {})} />
             </div>
           )}
           <Toast.Close
@@ -420,13 +425,48 @@ export function useToasts(): readonly ToastItem[] {
   return Toast.useToastManager<ToastData>().toasts;
 }
 
+let stacks: readonly string[] = [];
+
+const stackListeners = new Set<() => void>();
+
+function notifyStacks(): void {
+  for (const listener of stackListeners) listener();
+}
+
+function subscribeStacks(listener: () => void): () => void {
+  stackListeners.add(listener);
+
+  return () => stackListeners.delete(listener);
+}
+
+function registerStack(id: string): () => void {
+  stacks = [...stacks, id];
+  notifyStacks();
+
+  return () => {
+    stacks = stacks.filter((item) => item !== id);
+    notifyStacks();
+  };
+}
+
 export function ToastStack({
   anchor,
   hidden = false,
 }: {
   readonly anchor?: string;
   readonly hidden?: boolean;
-}): ReactElement {
+}): ReactElement | null {
+  const id = useId();
+  const owner = useSyncExternalStore(
+    subscribeStacks,
+    () => stacks[0],
+    () => undefined,
+  );
+
+  useMountEffect(() => registerStack(id));
+
+  if (owner !== id) return null;
+
   return (
     <Toast.Portal>
       <Toast.Viewport

@@ -15,12 +15,12 @@
   "dependencies": {
     "@nyte-ai/ai": "workspace:*",
     "@nyte-ai/sdk": "workspace:*",
-    "typebox": "^1.4.7"
+    "typebox": "^1.4.8"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=26.4.0"

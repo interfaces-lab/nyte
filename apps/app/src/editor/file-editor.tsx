@@ -414,7 +414,7 @@ export function TextFileEditor({
           <span>Read-only library file</span>
           <Button
             size="2xs"
-            variant="plain"
+            variant="ghost"
             onClick={() => fileActions.setReadOnly(viewKey, file.path, false)}
           >
             Edit Anyway

@@ -41,22 +41,20 @@ const visibleText = (node) =>
     ) &&
     node.children.some((child) => child.type === "JSXText" && child.value.trim()));
 
+const onlyStops = (value) => {
+  const handler = value?.type === "JSXExpressionContainer" ? value.expression : undefined;
+  const body = handler?.type === "ArrowFunctionExpression" ? handler.body : undefined;
+  const call =
+    body?.type === "BlockStatement" && body.body.length === 1 ? body.body[0].expression : body;
+
+  return (
+    call?.type === "CallExpression" &&
+    call.callee.type === "MemberExpression" &&
+    readName(call.callee.property) === "stopPropagation"
+  );
+};
+
 const nonControls = new Set(["div", "span", "li", "img", "section", "p"]);
-
-const elementName = (node) =>
-  node.type === "JSXMemberExpression"
-    ? `${elementName(node.object)}.${elementName(node.property)}`
-    : readName(node);
-
-const fillingControls = new Set([
-  "Button",
-  "ButtonLink",
-  "Toggle",
-  "SplitButton.Main",
-  "SplitButton.MenuTrigger",
-]);
-
-const unfilledVariants = new Set(["plain", "quiet", "text", "inline", "outline", "solid"]);
 
 const dragHandles = new Map([
   ["packages/ui/src/slider.tsx", new Set(["control"])],
@@ -86,16 +84,45 @@ const smallWords = new Set([
   "the",
   "to",
   "via",
+  "vs",
   "with",
 ]);
 
+const lowercaseWord = /^[a-z][a-z'’-]*$/;
+
+const vague = /^(OK|Ok|Confirm|Submit|Yes|No)$/;
+
+const elementName = (node) =>
+  node.type === "JSXMemberExpression"
+    ? `${elementName(node.object)}.${elementName(node.property)}`
+    : readName(node);
+
 const labels = new Set([
   "Button",
-  "MenuItem",
-  "MenuSwitchItem",
-  "MenuCheckboxItem",
-  "ContextMenuItem",
+  "ButtonLink",
+  "SplitButton.Main",
+  "Toolbar.Button",
   "Toggle",
+  "MenuItem",
+  "MenuLinkItem",
+  "MenuRadioItem",
+  "MenuCheckboxItem",
+  "MenuSwitchItem",
+  "MenuSubTrigger",
+  "ContextMenuItem",
+  "ContextMenuLinkItem",
+  "ContextMenuRadioItem",
+  "ContextMenuCheckboxItem",
+  "ContextMenuSubTrigger",
+  "Dialog.Close",
+]);
+
+const captioned = new Set([
+  ...labels,
+  "Command.Item",
+  "SelectItem",
+  "CheckboxField",
+  "SwitchField",
 ]);
 
 export default {
@@ -103,7 +130,9 @@ export default {
   rules: {
     "no-clickable-non-control": rule("Use a control for a clickable target.", (context) => ({
       JSXOpeningElement(node) {
-        if (!nonControls.has(readName(node.name)) || !attribute(node, "onClick")) return;
+        const onClick = attribute(node, "onClick");
+
+        if (!nonControls.has(readName(node.name)) || !onClick || onlyStops(onClick.value)) return;
 
         if (["option", "treeitem"].includes(literal(attribute(node, "role")?.value))) return;
         const element = readName(node.name);
@@ -117,48 +146,6 @@ export default {
         });
       },
     })),
-    "no-stacked-fills": rule(
-      "Keep one hover fill under the pointer: no filling control inside a filling row.",
-      (context) => ({
-        JSXOpeningElement(node) {
-          const control = elementName(node.name);
-
-          if (!fillingControls.has(control)) return;
-
-          const variant = attribute(node, "variant");
-
-          if (variant !== undefined && literal(variant.value) === undefined) return;
-
-          if (control !== "Toggle" && unfilledVariants.has(literal(variant?.value))) return;
-
-          for (let parent = node.parent?.parent; parent; parent = parent.parent) {
-            if (parent.type !== "JSXElement") continue;
-
-            const row = parent.openingElement;
-            const interactive = attribute(row, "interactive");
-
-            if (
-              elementName(row.name) !== "Row" ||
-              ((interactive === undefined || literal(interactive.value) === false) &&
-                literal(attribute(row, "variant")?.value) !== "nav")
-            ) {
-              continue;
-            }
-
-            context.report({
-              node,
-              message:
-                `<${control}> paints its own hover fill inside a <Row> that fills on hover and ` +
-                `focus-within, so two translucent fills stack under the pointer and read as a ` +
-                `stain. Give the row's control variant="plain", which answers with its ink, or ` +
-                `drop interactive from the row if the control is its only target.`,
-            });
-
-            return;
-          }
-        },
-      }),
-    ),
     "drag-only-touch-action": rule("Reserve touchAction none for drag handles.", (context) => ({
       Property(node) {
         if (readName(node.key) !== "touchAction" || literal(node.value) !== "none") return;
@@ -179,7 +166,7 @@ export default {
           message:
             `touchAction "none"${style === undefined ? "" : ` on "${style}"`} blocks scrolling ` +
             `and pinch-zoom wherever a finger lands. Use "manipulation" for a control. Register ` +
-            `a drag handle in dragHandles in packages/app/lint/interactions.js only if it tracks ` +
+            `a drag handle in dragHandles in apps/app/lint/interactions.js only if it tracks ` +
             `the pointer itself.`,
         });
       },
@@ -190,7 +177,7 @@ export default {
         context.report({
           node,
           message:
-            `finalFocus={false} on <${readName(node.parent.name)}> drops focus to the page when ` +
+            `finalFocus={false} on <${elementName(node.parent.name)}> drops focus to the page when ` +
             `the popup closes, so a keyboard user loses their place. Omit finalFocus to return ` +
             `focus to the trigger, or pass a ref to the element that should take it.`,
         });
@@ -235,8 +222,14 @@ export default {
         JSXOpeningElement(node) {
           if (
             readName(node.name) !== "Pressable" ||
-            attribute(node, "accessibilityRole") ||
-            attribute(node, "accessibilityLabel")
+            literal(attribute(node, "accessible")?.value) === false ||
+            node.attributes.some(
+              (item) =>
+                item.type === "JSXSpreadAttribute" ||
+                ["accessibilityRole", "accessibilityLabel", "role", "aria-label"].includes(
+                  readName(item.name),
+                ),
+            )
           ) {
             return;
           }
@@ -252,10 +245,27 @@ export default {
       }),
     ),
     "specific-confirm-label": rule("Name the action in confirmation labels.", (context) => ({
+      JSXAttribute(node) {
+        const label = literal(node.value);
+
+        if (readName(node.name) !== "label" || typeof label !== "string" || !vague.test(label)) {
+          return;
+        }
+
+        if (!["Button", "GlassButton"].includes(elementName(node.parent.name))) return;
+        context.report({
+          node,
+          message:
+            `"${label}" does not say what happens. Name the action and its target in Title ` +
+            `Case, such as "Delete Thread" or "Discard Changes".`,
+        });
+      },
       JSXText(node) {
-        if (!/^(OK|Ok|Confirm|Submit|Yes|No)$/.test(node.value.trim())) return;
+        if (!vague.test(node.value.trim())) return;
 
         if (node.parent?.type !== "JSXElement") return;
+
+        if (!labels.has(elementName(node.parent.openingElement.name))) return;
 
         const children = node.parent.children.filter(
           (child) => child.type !== "JSXText" || child.value.trim(),
@@ -290,20 +300,24 @@ export default {
                 ? [expression.left, [expression.right]]
                 : [undefined, []];
 
+          const owner = parent?.type === "JSXAttribute" ? parent.parent : parent?.openingElement;
+
+          if (!owner || !captioned.has(elementName(owner.name))) return;
+
           if (!branches.some(visibleText) || !disabledFlag(test)) return;
           context.report({
             node,
             message:
               `This caption shows only while "${context.sourceCode.getText(test)}" holds, but a ` +
-              `disabled control shows its label and shortcut only. Drop the caption, and give a ` +
-              `Button a title only when the reason it is disabled is not obvious.`,
+              `disabled control shows its label and shortcut only. Drop the caption, and pass ` +
+              `disabledReason to Button only when the reason it is disabled is not obvious.`,
           });
         },
       }),
     ),
     "title-case-control-label": rule("Use Title Case for visible control labels.", (context) => ({
       JSXElement(node) {
-        if (!labels.has(readName(node.openingElement.name))) return;
+        if (!labels.has(elementName(node.openingElement.name))) return;
 
         const children = node.children.filter(
           (child) => child.type !== "JSXText" || child.value.trim(),
@@ -319,7 +333,9 @@ export default {
         if (
           text
             .split(/\s+/)
-            .every((word, index) => (index > 0 && smallWords.has(word)) || !/^[a-z]/.test(word))
+            .every(
+              (word, index) => (index > 0 && smallWords.has(word)) || !lowercaseWord.test(word),
+            )
         ) {
           return;
         }
@@ -327,14 +343,16 @@ export default {
         const titled = text
           .split(" ")
           .map((word, index) =>
-            index > 0 && smallWords.has(word) ? word : word.charAt(0).toUpperCase() + word.slice(1),
+            (index > 0 && smallWords.has(word)) || !lowercaseWord.test(word)
+              ? word
+              : word.charAt(0).toUpperCase() + word.slice(1),
           )
           .join(" ");
 
         context.report({
           node: children[0],
           message:
-            `"${text}" on <${readName(node.openingElement.name)}> is not Title Case. Write ` +
+            `"${text}" on <${elementName(node.openingElement.name)}> is not Title Case. Write ` +
             `"${titled}": button and menu labels capitalize every word except short ones such ` +
             `as a, of, and to after the first.`,
         });

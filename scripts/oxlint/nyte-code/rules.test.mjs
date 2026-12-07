@@ -88,7 +88,7 @@ const known = (key: string) => keys.has(key);
 export function run(list: string[], state: State, value: Entry, key: string) {
   return hasItems(list) && ready(state) && guard(value) && known(key);
 }`,
-    rejectedLines: [1, 2, 3, 4],
+    rejectedLines: [1, 2, 4],
     accepted: `function twice(list: string[]) { return list.length > 0; }
 export function exported(value: number) { return value > 0; }
 function multi(value: number) { const next = value + 1; return next > 0; }
@@ -158,15 +158,15 @@ const stored = workbenchPersistence(area, windowApp());`,
 import type { Part } from "../../../packages/core/src/part.ts";
 export * from "../../core/test/harness.ts";
 export { main } from "../../core";
-const native = await import("../modules/native/src/index.ts");
 const outside = require("../../../../outside.cjs");`,
-    rejectedLines: [1, 2, 3, 4, 5, 6],
+    rejectedLines: [1, 2, 3, 4, 5],
     accepted: `import { join } from "node:path";
 import { fold } from "@nyte-ai/core";
 import { local } from "./local.ts";
 import { fixture } from "../test/fixture.ts";
 export * from "../package.json";
 const later = await import("./later.ts");
+const native = await import("../modules/native/src/index.ts");
 const config = require("../app.config.cjs");`,
   },
   {
@@ -193,6 +193,7 @@ const readChild = (value: Entry) => value.child;
 function stopReceipt(decodeOutcome: (value: Json) => Json) {}
 const helpers = { indexOf: 2, partOf: "part", findModel(value: Entry) { return value.model; } };
 const [headOf] = tuple;
+class Money { valueOf() { return 1; } }
 const property = "keyOf";
 const computed = { [property]: (value: Entry) => value.id };
 const index = messages.indexOf(message);

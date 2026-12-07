@@ -119,7 +119,7 @@ function QuestionCard({
                     size="2xs"
                     iconOnly
                     icon={dock.answered[index] ? "checkmark" : undefined}
-                    variant={index === dock.current ? "outline" : "plain"}
+                    variant={index === dock.current ? "outline" : "ghost"}
                     aria-label={`${field.header}, question ${index + 1}`}
                     aria-current={index === dock.current ? "step" : undefined}
                     disabled={blocked}
@@ -149,7 +149,7 @@ function QuestionCard({
               "this chat"
             ) : (
               <Button
-                variant="inline"
+                variant="link"
                 type="button"
                 onClick={() => windowTabs.openChat(origin.sessionId, "next-to-parent")}
               >

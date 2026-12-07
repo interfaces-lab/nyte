@@ -7,13 +7,13 @@ import { hairline } from "./styles/hairline.stylex.ts";
 import { focus } from "./styles/a11y.stylex.ts";
 import { joinedSolid } from "./styles/button.stylex.ts";
 import { controlRoot } from "./styles/control.stylex.ts";
-import { button, control, media, radius, space, target } from "./styles/schema.stylex.ts";
+import { button, control, glyph, media, radius, space, target } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { StateStyledProps, StaticStyleProps, StyledProps, XStyle } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { intent } from "./surface-theme.ts";
 import { text, truncate } from "./styles/text.stylex.ts";
-import { appearance, motion, role, shadow, type } from "./styles/vars.stylex.ts";
+import { appearance, motion, role, shadow, strokeWidth, type } from "./styles/vars.stylex.ts";
 import { ControlGlyphs, Icon, IconSwap } from "./icon.tsx";
 import type { GlyphSize, IconName } from "./icon.tsx";
 import { Loader } from "./loader.tsx";
@@ -61,9 +61,8 @@ const controlStyles = create({
       '[aria-expanded="true"]:not([data-disabled])': role.contentPrimary,
       [disabled]: role.contentDisabled,
     },
-    scale: { default: "1", ":active:not([data-disabled])": "0.97" },
     touchAction: "manipulation",
-    transitionProperty: "background-color, color, scale",
+    transitionProperty: "background-color, color",
     transitionDuration: {
       default: motion.durationFast,
       ":active:not([data-disabled])": "0s",
@@ -96,7 +95,7 @@ const controlStyles = create({
       position: "absolute",
       insetBlock: space.s1,
       insetInlineStart: 0,
-      width: 1,
+      width: strokeWidth.hairline,
       backgroundColor: role.strokeTertiary,
       pointerEvents: "none",
     },
@@ -109,8 +108,8 @@ const controlStyles = create({
   },
   joinedOutline: {
     boxShadow: {
-      default: `inset 0 0 0 1px ${role.strokeTertiary}, ${shadow.shadowSm}`,
-      [disabled]: `inset 0 0 0 1px ${role.strokeTertiary}`,
+      default: `inset 0 0 0 ${strokeWidth.hairline} ${role.strokeTertiary}, ${shadow.shadowSm}`,
+      [disabled]: `inset 0 0 0 ${strokeWidth.hairline} ${role.strokeTertiary}`,
     },
   },
   pill: { borderRadius: radius.pill },
@@ -167,6 +166,41 @@ const buttonSizes = create({
   },
 });
 
+const squareIconStart = create({
+  "2xs": { paddingInlineStart: `calc((var(--_btn-height) - ${glyph.xs}) / 2)` },
+  xs: { paddingInlineStart: `calc((var(--_btn-height) - ${glyph.xs}) / 2)` },
+  sm: { paddingInlineStart: `calc((var(--_btn-height) - ${glyph.sm}) / 2)` },
+  md: { paddingInlineStart: `calc((var(--_btn-height) - ${glyph.sm}) / 2)` },
+  lg: { paddingInlineStart: `calc((var(--_btn-height) - ${glyph.sm}) / 2)` },
+  xl: { paddingInlineStart: `calc((var(--_btn-height) - ${glyph.md}) / 2)` },
+});
+
+const squareIconEnd = create({
+  "2xs": { paddingInlineEnd: `calc((var(--_btn-height) - ${glyph.xs}) / 2)` },
+  xs: { paddingInlineEnd: `calc((var(--_btn-height) - ${glyph.xs}) / 2)` },
+  sm: { paddingInlineEnd: `calc((var(--_btn-height) - ${glyph.sm}) / 2)` },
+  md: { paddingInlineEnd: `calc((var(--_btn-height) - ${glyph.sm}) / 2)` },
+  lg: { paddingInlineEnd: `calc((var(--_btn-height) - ${glyph.sm}) / 2)` },
+  xl: { paddingInlineEnd: `calc((var(--_btn-height) - ${glyph.md}) / 2)` },
+});
+
+const narrowIconEnd = create({
+  "2xs": { paddingInlineEnd: `calc(${button.paddingInline2xs} - ${glyph.xs} / 4)` },
+  xs: { paddingInlineEnd: `calc(${button.paddingInlineXs} - ${glyph.xs} / 4)` },
+  sm: { paddingInlineEnd: `calc(${button.paddingInlineSm} - ${glyph.sm} / 4)` },
+  md: { paddingInlineEnd: `calc(${button.paddingInlineMd} - ${glyph.sm} / 4)` },
+  lg: { paddingInlineEnd: `calc(${button.paddingInlineLg} - ${glyph.sm} / 4)` },
+  xl: { paddingInlineEnd: `calc(${button.paddingInlineXl} - ${glyph.md} / 4)` },
+});
+
+const narrowIcons: ReadonlySet<IconName> = new Set([
+  "chevron-down",
+  "chevron-right",
+  "chevron-up-down",
+]);
+
+const opticalVariants: ReadonlySet<ButtonVariant> = new Set(["ghost", "outline", "solid"]);
+
 const pillSizes = create({
   "2xs": { paddingInline: button.pillPaddingInline2xs },
   xs: { paddingInline: button.pillPaddingInlineXs },
@@ -183,21 +217,16 @@ const ghostFill = {
 } as const;
 
 const buttonVariants = create({
-  ghost: { backgroundColor: ghostFill },
-  soft: {
-    backgroundColor: {
-      default: `color-mix(in oklab, ${role.contentAccent} 12%, transparent)`,
-      [disabled]: role.fillTertiary,
-    },
+  ghost: {
+    backgroundColor: ghostFill,
     backgroundImage: {
       default: "none",
-      ":hover:not([data-disabled])": { [media.hover]: role.layerHover },
-      ":active:not([data-disabled])": role.layerPressed,
-      "[data-pressed]:not([data-disabled])": role.layerPressed,
-      '[aria-expanded="true"]:not([data-disabled])': role.layerPressed,
+      ":hover:not([data-disabled])": { [media.hover]: `var(--_ghost-layer, ${role.layerHover})` },
+      ":active:not([data-disabled])": `var(--_ghost-layer, ${role.layerPressed})`,
     },
   },
   outline: {
+    color: { default: role.contentPrimary, [disabled]: role.contentDisabled },
     backgroundColor: { default: role.bgElevated, [disabled]: role.fillTertiary },
     backgroundImage: {
       default: "none",
@@ -245,35 +274,7 @@ const buttonVariants = create({
     },
     backgroundImage: "none",
   },
-  plain: {
-    fontWeight: type.weightRegular,
-    backgroundImage: "none",
-    backgroundColor: {
-      default: "transparent",
-      '[aria-expanded="true"]': role.fillSecondary,
-    },
-  },
-  quiet: {
-    paddingInline: button.paddingInlineTight,
-    fontWeight: type.weightRegular,
-    backgroundImage: "none",
-    backgroundColor: {
-      default: "transparent",
-      '[aria-expanded="true"]': role.fillSecondary,
-    },
-  },
-  text: {
-    paddingInline: 0,
-    backgroundImage: "none",
-    fontSize: "inherit",
-    fontWeight: "inherit",
-    lineHeight: "inherit",
-    textDecoration: {
-      default: "none",
-      ":hover:not([data-disabled])": { [media.hover]: "underline" },
-    },
-  },
-  inline: {
+  link: {
     "--_btn-hit-inset": "0px",
     "--_btn-inline-hover": {
       default: "transparent",
@@ -344,6 +345,7 @@ export type ButtonLayout = Restyle<"Button">;
 
 export interface ButtonAppearance {
   readonly icon?: IconName;
+  readonly iconEnd?: IconName;
   readonly tone?: ButtonTone;
   readonly xstyle?: ButtonLayout;
 }
@@ -368,8 +370,9 @@ export function buttonGlyphSize(size: ButtonSize, iconOnly: boolean): GlyphSize 
   return glyphSizes[iconOnly ? "iconOnly" : "text"][size];
 }
 
-type ButtonStyleOptions = Omit<ButtonAppearance, "xstyle"> & {
+type ButtonStyleOptions = Omit<ButtonAppearance, "xstyle" | "icon"> & {
   readonly iconOnly?: boolean;
+  readonly iconStart?: boolean;
   readonly joined?: boolean;
   readonly grouped?: boolean;
   readonly pill?: boolean;
@@ -393,10 +396,12 @@ export function buttonStyle<State>(
   size: ButtonSize,
   {
     iconOnly = false,
+    iconStart = false,
+    iconEnd,
     joined = false,
     grouped = false,
     pill = false,
-    tone = variant === "text" ? "primary" : "neutral",
+    tone = "neutral",
     xstyle,
     className,
     style,
@@ -413,6 +418,12 @@ export function buttonStyle<State>(
       pill && pillSizes[size],
       iconOnly && controlStyles.iconOnly,
       buttonVariants[variant],
+      iconStart && !iconOnly && !pill && opticalVariants.has(variant) && squareIconStart[size],
+      iconEnd !== undefined &&
+        !iconOnly &&
+        !pill &&
+        opticalVariants.has(variant) &&
+        (narrowIcons.has(iconEnd) ? narrowIconEnd[size] : squareIconEnd[size]),
       variant === "outline" && (joined ? controlStyles.joinedOutline : hairline.controlRing),
       pill && controlStyles.pill,
       joined && controlStyles.joined,
@@ -434,11 +445,12 @@ export function tooltipTitle(iconOnly: boolean, label: string | undefined): stri
 
 function ButtonContent({
   icon,
+  iconEnd,
   size,
   iconOnly,
   children,
   loading = false,
-}: Pick<ButtonAppearance, "icon"> & {
+}: Pick<ButtonAppearance, "icon" | "iconEnd"> & {
   readonly size: ButtonSize;
   readonly iconOnly: boolean;
   readonly children: ReactNode;
@@ -449,6 +461,9 @@ function ButtonContent({
       <span {...props(contentStyles.content, loading && contentStyles.loading)}>
         {icon !== undefined && <IconSwap name={icon} size={buttonGlyphSize(size, iconOnly)} />}
         {children}
+        {iconEnd !== undefined && !iconOnly && (
+          <IconSwap name={iconEnd} size={buttonGlyphSize(size, false)} />
+        )}
       </span>
       {loading && (
         <span aria-hidden="true" {...props(contentStyles.spinner)}>
@@ -465,6 +480,7 @@ export function Button({
   iconOnly = false,
   pill = false,
   icon,
+  iconEnd,
   tone,
   xstyle,
   className,
@@ -485,9 +501,25 @@ export function Button({
       focusableWhenDisabled={showReason || loading}
       {...rest}
       disabled={disabled || loading}
-      {...buttonStyle(variant, size, { iconOnly, joined, pill, tone, xstyle, className, style })}
+      {...buttonStyle(variant, size, {
+        iconOnly,
+        iconStart: icon !== undefined,
+        iconEnd,
+        joined,
+        pill,
+        tone,
+        xstyle,
+        className,
+        style,
+      })}
     >
-      <ButtonContent icon={icon} size={size} iconOnly={iconOnly} loading={loading}>
+      <ButtonContent
+        icon={icon}
+        iconEnd={iconEnd}
+        size={size}
+        iconOnly={iconOnly}
+        loading={loading}
+      >
         {children}
       </ButtonContent>
     </ButtonPrimitive>
@@ -497,7 +529,6 @@ export function Button({
 const picker = create({
   trigger: {
     maxWidth: 180,
-    scale: "1",
   },
   value: {
     display: "block",
@@ -549,6 +580,7 @@ export function ButtonLink({
   iconOnly = false,
   pill = false,
   icon,
+  iconEnd,
   tone,
   xstyle,
   className,
@@ -567,9 +599,19 @@ export function ButtonLink({
     <a
       title={tooltipTitle(iconOnly, rest["aria-label"])}
       {...rest}
-      {...buttonStyle(variant, size, { iconOnly, joined, pill, tone, xstyle, className, style })}
+      {...buttonStyle(variant, size, {
+        iconOnly,
+        iconStart: icon !== undefined,
+        iconEnd,
+        joined,
+        pill,
+        tone,
+        xstyle,
+        className,
+        style,
+      })}
     >
-      <ButtonContent icon={icon} size={size} iconOnly={iconOnly}>
+      <ButtonContent icon={icon} iconEnd={iconEnd} size={size} iconOnly={iconOnly}>
         {children}
       </ButtonContent>
     </a>

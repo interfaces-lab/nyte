@@ -400,7 +400,7 @@ function Peek({
                   />
                 </>
               )}
-              <Button size="2xs" variant="plain" onClick={edit}>
+              <Button size="2xs" variant="ghost" onClick={edit}>
                 Edit Source <Kbd keys={[mac ? "↩" : "Enter"]} />
               </Button>
             </div>

@@ -58,7 +58,7 @@ function NeedsYouList({
           {rows.length > 0 && (
             <Button
               size="xs"
-              variant="text"
+              variant="ghost"
               tone="neutral"
               onClick={() => {
                 for (const item of rows) toast.close(item.id);

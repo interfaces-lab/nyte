@@ -124,6 +124,16 @@
       "types": "./dist/highlights.d.ts",
       "default": "./dist/highlights.js"
     },
+    "./highlights/core": {
+      "nyte-source": "./src/highlights/core.ts",
+      "types": "./dist/highlights/core.d.ts",
+      "default": "./dist/highlights/core.js"
+    },
+    "./highlights/langs/tsx": {
+      "nyte-source": "./src/highlights/langs/tsx.ts",
+      "types": "./dist/highlights/langs/tsx.d.ts",
+      "default": "./dist/highlights/langs/tsx.js"
+    },
     "./table": {
       "nyte-source": "./src/table.tsx",
       "types": "./dist/table.d.ts",
@@ -295,6 +305,8 @@
     "./styles/text.stylex": "./src/styles/text.stylex.ts",
     "./styles/contracts": "./src/styles/contracts.ts",
     "./test/icon-references": "./test/icon-references.ts",
+    "./fonts/inter.css": "./fonts/inter.css",
+    "./fonts/*": "./fonts/*",
     "./styles/base.css": "./src/styles/base.css",
     "./styles/tailwind.css": "./src/styles/tailwind.css",
     "./words/styles.css": "./src/words/styles.css",
@@ -332,34 +344,34 @@
     "@nivo/bar": "^0.99.0",
     "@nivo/line": "^0.99.0",
     "@pierre/diffs": "1.7.0-beta.3",
-    "@pierre/highlights": "^0.5.1",
+    "@pierre/highlights": "^0.6.0",
     "@pierre/theme": "2.0.0",
-    "@pierre/trees": "^1.0.0",
-    "@pierre/words": "^0.2.2",
+    "@pierre/trees": "^1.1.1",
+    "@pierre/words": "^0.3.0",
     "@shadcn/react": "^0.3.1",
     "@stylexjs/stylex": "^0.19.2",
     "@tanstack/react-table": "^9.3.1",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
-    "lucide-react": "^1.73.0",
-    "motion": "^14.14.0",
-    "simple-icons": "^16.38.0"
+    "lucide-react": "^1.88.0",
+    "motion": "^15.0.1",
+    "simple-icons": "^16.40.0"
   },
   "devDependencies": {
     "@stylexjs/unplugin": "^0.19.2",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "vite": "^8.3.8"
+    "vite": "^8.4.1"
   },
   "peerDependencies": {
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "optionalDependencies": {
-    "central-icons": "npm:@central-icons-react/round-outlined-radius-2-stroke-1.5@^1.2.46",
-    "central-icons-filled": "npm:@central-icons-react/round-filled-radius-2-stroke-1.5@^1.2.46"
+    "central-icons": "npm:@central-icons-react/round-outlined-radius-2-stroke-1.5@^1.2.88",
+    "central-icons-filled": "npm:@central-icons-react/round-filled-radius-2-stroke-1.5@^1.2.88"
   }
 }

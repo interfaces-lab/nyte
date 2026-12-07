@@ -353,7 +353,7 @@ export function Composer({
                 }
               >
                 {feedback !== null && feedback.restore !== null && (
-                  <Button variant="text" onClick={() => dispatch({ kind: "restored" })}>
+                  <Button variant="ghost" onClick={() => dispatch({ kind: "restored" })}>
                     Restore Draft
                   </Button>
                 )}

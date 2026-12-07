@@ -8,10 +8,11 @@ import type {
   TouchEvent as ReactTouchEvent,
 } from "react";
 
+import { mergeStyleProps } from "./style.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
 import { media, radius, space, table } from "./styles/schema.stylex.ts";
 import { text } from "./styles/text.stylex.ts";
-import { role, type } from "./styles/vars.stylex.ts";
+import { motion, role, strokeWidth, type } from "./styles/vars.stylex.ts";
 
 export {
   columnResizingFeature,
@@ -25,20 +26,43 @@ export type { ColumnSizingState } from "@tanstack/react-table";
 
 const CALC_SIZE = "@supports (width: calc-size(auto, size))";
 
+const W = strokeWidth.hairline;
+
 const styles = create({
   container: {
     width: "fit-content",
     maxWidth: "100%",
     overflowX: "auto",
     overflowY: "hidden",
+    overscrollBehaviorX: "contain",
     borderRadius: radius.control,
+  },
+  containerFull: {
+    width: "100%",
   },
   table: {
     width: "100%",
     borderCollapse: "separate",
     borderSpacing: 0,
+    fontVariantNumeric: "tabular-nums",
   },
   fixed: (width: number) => ({ width, tableLayout: "fixed" }),
+  rowInteractive: {
+    backgroundColor: {
+      default: "transparent",
+      ":hover": { [media.hover]: role.fillTertiary },
+      ":focus-within": role.fillTertiary,
+    },
+    transitionProperty: "background-color",
+    transitionDuration: {
+      default: motion.durationFast,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
+  },
+  rowSelected: {
+    backgroundColor: role.fillSecondary,
+  },
   cell: {
     boxSizing: "border-box",
     position: "relative",
@@ -47,7 +71,26 @@ const styles = create({
     textAlign: "start",
     verticalAlign: "top",
   },
-  head: { backgroundColor: role.bgMutedTranslucent, fontWeight: type.weightSemibold },
+  cellSecondary: {
+    color: role.contentSecondary,
+  },
+  head: {
+    backgroundColor: role.bgMutedTranslucent,
+    color: role.contentSecondary,
+    fontWeight: type.weightMedium,
+  },
+  footerCell: {
+    "--_hairline-dir": { default: "1", ":dir(rtl)": "-1" },
+    "--_hairline-inline-end": { default: W, ":last-child": "0px" },
+    backgroundColor: role.bgMutedTranslucent,
+    fontWeight: type.weightMedium,
+    boxShadow: `inset 0 ${W} 0 ${role.strokeQuaternary}, inset calc(-1 * var(--_hairline-dir) * var(--_hairline-inline-end)) 0 0 ${role.strokeQuaternary}`,
+    borderImage: {
+      default: null,
+      [media.forcedColors]:
+        "linear-gradient(CanvasText, CanvasText) 1 / 1px calc(var(--_hairline-inline-end) * max(0, var(--_hairline-dir))) 0 calc(var(--_hairline-inline-end) * max(0, -1 * var(--_hairline-dir))) / 0 stretch",
+    },
+  },
   center: { textAlign: "center" },
   end: { textAlign: "end" },
   width: (width: number) => ({ width }),
@@ -96,20 +139,23 @@ const measureClass = props(styles.measure).className ?? "";
 
 const Layout = createContext<"auto" | "fixed">("auto");
 
+const Section = createContext<"body" | "footer">("body");
+
 type Align = "start" | "center" | "end";
 
 export type TableProps = Omit<ComponentProps<"table">, "className" | "style" | "width"> & {
   /** Fixes the layout to this many pixels; the columns take their `TableHead` widths. */
   readonly width?: number | undefined;
+  readonly fullWidth?: boolean;
 };
 
 /** A framed table that keeps each column at a readable width and scrolls sideways when they don't fit. */
-export function Table({ width, ...rest }: TableProps): ReactElement {
+export function Table({ width, fullWidth = false, ...rest }: TableProps): ReactElement {
   return (
     <div
       data-slot="table-container"
       data-nyte-scrollport
-      {...props(styles.container, hairline.ring)}
+      {...props(styles.container, fullWidth && styles.containerFull, hairline.ring)}
     >
       <Layout value={width === undefined ? "auto" : "fixed"}>
         <table
@@ -127,11 +173,45 @@ export function TableHeader(rest: ComponentProps<"thead">): ReactElement {
 }
 
 export function TableBody(rest: ComponentProps<"tbody">): ReactElement {
-  return <tbody data-slot="table-body" {...rest} />;
+  return (
+    <Section value="body">
+      <tbody data-slot="table-body" {...rest} />
+    </Section>
+  );
 }
 
-export function TableRow(rest: ComponentProps<"tr">): ReactElement {
-  return <tr data-slot="table-row" {...rest} />;
+export function TableFooter(rest: ComponentProps<"tfoot">): ReactElement {
+  return (
+    <Section value="footer">
+      <tfoot data-slot="table-footer" {...rest} />
+    </Section>
+  );
+}
+
+export type TableRowProps = ComponentProps<"tr"> & {
+  readonly interactive?: boolean;
+  readonly selected?: boolean;
+};
+
+export function TableRow({
+  interactive = false,
+  selected = false,
+  className,
+  style,
+  ...rest
+}: TableRowProps): ReactElement {
+  return (
+    <tr
+      data-slot="table-row"
+      data-selected={selected ? "" : undefined}
+      {...mergeStyleProps(
+        props(interactive && styles.rowInteractive, selected && styles.rowSelected),
+        className,
+        style,
+      )}
+      {...rest}
+    />
+  );
 }
 
 export type TableHeadProps = Omit<
@@ -170,18 +250,32 @@ export function TableHead({
   );
 }
 
+export type TableCellTone = "primary" | "secondary";
+
 export type TableCellProps = Omit<ComponentProps<"td">, "align" | "className" | "style"> & {
   readonly align?: Align;
+  readonly tone?: TableCellTone;
 };
 
-export function TableCell({ align = "start", children, ...rest }: TableCellProps): ReactElement {
+export function TableCell({
+  align = "start",
+  tone = "primary",
+  children,
+  ...rest
+}: TableCellProps): ReactElement {
   const fixed = use(Layout) === "fixed";
+  const inFooter = use(Section) === "footer";
 
   return (
     <td
       data-slot="table-cell"
       {...rest}
-      {...props(styles.cell, hairline.tableCell, alignment(align))}
+      {...props(
+        styles.cell,
+        inFooter ? styles.footerCell : hairline.tableCell,
+        tone === "secondary" && styles.cellSecondary,
+        alignment(align),
+      )}
     >
       <div data-slot="table-content" {...props(fixed ? styles.fixedContent : styles.content)}>
         {children}

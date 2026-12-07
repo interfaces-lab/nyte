@@ -3,35 +3,10 @@ title: Spinner
 description: "A dithered moon that cycles its phases while AI works"
 ---
 
-```ts title="Import"
-import { Spinner } from "@nyte-ai/ui/spinner";
-```
+## Default
 
-A dithered moon for a running chat, turn, subagent, or tool call. It inherits text color in a 16px glyph slot.
+<Example name="spinner/default" />
 
-## Usage
+## Sizes
 
-- Use `Spinner` for AI work and [Loader](/design/loader) for other loading.
-
-## Examples
-
-<Preview>
-  <SpinnerDemo />
-</Preview>
-
-```tsx
-<Spinner />
-```
-
-## Props
-
-| Prop        | Type                  |
-| ----------- | --------------------- |
-| `xstyle`    | `Restyle<"Spinner">`  |
-| `className` | `string`              |
-| `style`     | `React.CSSProperties` |
-
-## Accessibility
-
-- The spinner is `aria-hidden`. Announce the running state with nearby text or `aria-busy` on the
-  region.
+<Example name="spinner/sizes" />

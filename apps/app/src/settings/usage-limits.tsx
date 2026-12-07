@@ -86,7 +86,7 @@ export function LimitCards(): ReactElement | null {
 
   const refresh = (
     <Button
-      variant="text"
+      variant="ghost"
       size="2xs"
       iconOnly
       icon="refresh"

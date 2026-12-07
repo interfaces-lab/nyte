@@ -1,8 +1,4 @@
 @layer components {
-  .design-trip-figure {
-    margin: 16px 0 40px;
-  }
-
   .design-trip-image {
     display: block;
     max-width: 100%;
@@ -27,7 +23,7 @@
 
   .design-trip-caption {
     max-width: var(--design-measure);
-    margin-top: 12px;
+    margin-top: var(--design-s3);
     color: var(--color-muted-foreground);
     font-size: 14px;
     line-height: 22px;
@@ -41,9 +37,8 @@
   .design-trip-gallery {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 148px), 1fr));
-    gap: 24px 20px;
+    gap: var(--design-pad);
     max-width: 920px;
-    margin: 16px 0 40px;
   }
 
   .design-trip-gallery[data-size="large"] {
@@ -51,39 +46,34 @@
     max-width: 640px;
   }
 
-  .design-trip-gallery .design-trip-figure {
-    margin: 0;
-  }
-
   .design-trip-gallery .design-trip-figure[data-size] .design-trip-image {
     width: 100%;
   }
 
   .design-trip-gallery .design-trip-caption {
-    margin-top: 8px;
+    margin-top: var(--design-s2);
     font-size: 13px;
     line-height: 19px;
   }
 
   .design .design-article > .design-trip-feedback {
     max-width: calc(var(--design-measure) + 2 * var(--design-inset));
-    margin: 8px 0 24px;
   }
 
   .design-trip-feedback > * {
     margin: 0;
-    padding-block: 0 10px;
-    padding-inline-start: 16px;
+    padding-block: 0 var(--design-s2);
+    padding-inline-start: var(--design-s4);
     border-inline-start: 2px solid var(--design-accent);
     color: var(--color-foreground);
   }
 
   .design-trip-feedback > :last-child {
-    padding-block-end: 2px;
+    padding-block-end: var(--design-s0_5);
   }
 
   .design-trip-feedback .design-trip-feedback-label {
-    padding-block-end: 4px;
+    padding-block-end: var(--design-s1);
     color: var(--design-accent);
     font-family: var(--font-mono);
     font-size: 11px;
@@ -93,15 +83,14 @@
   .design-trip-plate {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
+    gap: var(--design-pad);
     max-width: 1040px;
-    margin: 16px 0 48px;
   }
 
   @container (min-width: 840px) {
     .design-trip-plate {
       grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
-      gap: 40px;
+      gap: var(--design-s10);
       align-items: start;
     }
   }
@@ -119,7 +108,7 @@
   .design-trip-facts-caption {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--design-s3);
   }
 
   .design-trip-plate-title {
@@ -137,8 +126,8 @@
   .design-trip-fact {
     display: grid;
     grid-template-columns: minmax(0, 13ch) minmax(0, 1fr);
-    gap: 16px;
-    padding-block: 8px;
+    gap: var(--design-s4);
+    padding-block: var(--design-s2);
     border-bottom: 1px solid var(--design-line);
     font-size: 13px;
     line-height: 20px;

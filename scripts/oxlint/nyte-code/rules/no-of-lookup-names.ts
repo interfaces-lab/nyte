@@ -39,6 +39,13 @@ export const noOfLookupNamesRule = defineRule({
     };
 
     const reportFunctionKey = (key: ESTree.PropertyKey, computed: boolean) => {
+      if (
+        (key.type === "Identifier" && key.name === "valueOf") ||
+        (key.type === "Literal" && key.value === "valueOf")
+      ) {
+        return;
+      }
+
       if (!computed && (key.type === "Identifier" || key.type === "PrivateIdentifier")) {
         reportOfLookupName(key, key.name);
       }

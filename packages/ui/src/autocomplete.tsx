@@ -5,13 +5,13 @@ import type { ReactElement } from "react";
 import { focus } from "./styles/a11y.stylex.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
-import { control, glyph, menu, radius, row, space } from "./styles/schema.stylex.ts";
+import { control, glyph, media, menu, radius, row, space } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { text, truncate } from "./styles/text.stylex.ts";
-import { appearance, role, type } from "./styles/vars.stylex.ts";
+import { role, type } from "./styles/vars.stylex.ts";
 import { PickerTrigger } from "./button.tsx";
 import type { PickerTriggerProps } from "./button.tsx";
 import { Icon } from "./icon.tsx";
@@ -44,6 +44,7 @@ const styles = create({
     paddingInline: space.s3,
     borderStyle: "none",
     borderRadius: 0,
+    outline: "none",
     backgroundColor: "transparent",
     color: role.contentPrimary,
     fontFamily: type.fontSans,
@@ -65,6 +66,7 @@ const styles = create({
     outline: "none",
   },
   item: {
+    fontWeight: type.weightSemimedium,
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr) 12px",
     alignItems: "center",
@@ -73,9 +75,9 @@ const styles = create({
     paddingBlock: 0,
     paddingInline: space.s3,
     borderRadius: radius.control,
-    outlineStyle: { default: "none", "[data-highlighted]": "solid" },
+    outlineStyle: { default: "none", "[data-highlighted]": { [media.forcedColors]: "solid" } },
     outlineWidth: 1,
-    outlineColor: appearance.focusRing,
+    outlineColor: "Highlight",
     outlineOffset: -1,
     backgroundColor: { default: "transparent", "[data-highlighted]": role.fillTertiary },
     color: { default: role.contentPrimary, "[data-disabled]": role.contentDisabled },
@@ -246,7 +248,6 @@ export function AutocompleteInput({
         props(
           styles.input,
           variant === "popup" && hairline.blockEnd,
-          focus.ringInset,
           inputVariants[variant],
           xstyle,
         ),

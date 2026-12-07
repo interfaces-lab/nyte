@@ -1,7 +1,9 @@
 import { create } from "@stylexjs/stylex";
 
 import { media } from "./schema.stylex.ts";
-import { role } from "./vars.stylex.ts";
+import { role, strokeWidth } from "./vars.stylex.ts";
+
+const W = strokeWidth.hairline;
 
 const ELEVATION = "var(--nyte-hairline-elevation, 0 0 #0000)";
 
@@ -16,12 +18,12 @@ const FORCED_RIGHT = "linear-gradient(CanvasText, CanvasText) 0 1 0 0 / 0 1px 0 
 
 export const hairline = create({
   blockStart: {
-    boxShadow: `${ELEVATION}, inset 0 1px 0 ${role.strokeQuaternary}`,
+    boxShadow: `${ELEVATION}, inset 0 ${W} 0 ${role.strokeQuaternary}`,
     borderImage: { default: null, [media.forcedColors]: FORCED_BLOCK_START },
   },
   blockStartBetween: {
     boxShadow: {
-      default: `${ELEVATION}, inset 0 1px 0 ${role.strokeQuaternary}`,
+      default: `${ELEVATION}, inset 0 ${W} 0 ${role.strokeQuaternary}`,
       ":first-child": ELEVATION,
     },
     borderImage: {
@@ -30,13 +32,13 @@ export const hairline = create({
     },
   },
   blockEnd: {
-    boxShadow: `${ELEVATION}, inset 0 -1px 0 ${role.strokeQuaternary}`,
+    boxShadow: `${ELEVATION}, inset 0 calc(-1 * ${W}) 0 ${role.strokeQuaternary}`,
     borderImage: { default: null, [media.forcedColors]: FORCED_BLOCK_END },
   },
   inlineStart: {
     boxShadow: {
-      default: `${ELEVATION}, inset 1px 0 0 ${role.strokeQuaternary}`,
-      ":dir(rtl)": `${ELEVATION}, inset -1px 0 0 ${role.strokeQuaternary}`,
+      default: `${ELEVATION}, inset ${W} 0 0 ${role.strokeQuaternary}`,
+      ":dir(rtl)": `${ELEVATION}, inset calc(-1 * ${W}) 0 0 ${role.strokeQuaternary}`,
     },
     borderImage: {
       default: null,
@@ -55,15 +57,15 @@ export const hairline = create({
       content: '""',
       position: "absolute",
       inset: 0,
-      borderInlineStartWidth: 1,
+      borderInlineStartWidth: W,
       borderColor: { default: role.strokeQuaternary, [media.forcedColors]: "CanvasText" },
       pointerEvents: "none",
     },
   },
   tableCell: {
     "--_hairline-dir": { default: "1", ":dir(rtl)": "-1" },
-    "--_hairline-block-end": { default: "1px", ":is(tbody > tr:last-child > *)": "0px" },
-    "--_hairline-inline-end": { default: "1px", ":last-child": "0px" },
+    "--_hairline-block-end": { default: W, ":is(tbody > tr:last-child > *)": "0px" },
+    "--_hairline-inline-end": { default: W, ":last-child": "0px" },
     boxShadow: `${ELEVATION}, inset 0 calc(-1 * var(--_hairline-block-end)) 0 ${role.strokeQuaternary}, inset calc(-1 * var(--_hairline-dir) * var(--_hairline-inline-end)) 0 0 ${role.strokeQuaternary}`,
     borderImage: {
       default: null,
@@ -76,8 +78,8 @@ export const hairline = create({
       content: '""',
       position: "absolute",
       inset: 0,
-      borderBlockStartWidth: 1,
-      borderInlineStartWidth: 1,
+      borderBlockStartWidth: W,
+      borderInlineStartWidth: W,
       borderColor: { default: role.strokeQuaternary, [media.forcedColors]: "CanvasText" },
       pointerEvents: "none",
     },
@@ -87,8 +89,8 @@ export const hairline = create({
       content: '""',
       position: "absolute",
       inset: 0,
-      borderBlockEndWidth: 1,
-      borderInlineEndWidth: 1,
+      borderBlockEndWidth: W,
+      borderInlineEndWidth: W,
       borderColor: { default: role.strokeQuaternary, [media.forcedColors]: "CanvasText" },
       pointerEvents: "none",
     },
@@ -100,7 +102,7 @@ export const hairline = create({
       position: "absolute",
       inset: 0,
       borderRadius: "inherit",
-      boxShadow: `inset 0 0 0 1px ${role.strokeQuaternary}`,
+      boxShadow: `inset 0 0 0 ${W} ${role.strokeQuaternary}`,
       borderWidth: { default: 0, [media.forcedColors]: 1 },
       borderStyle: "solid",
       borderColor: { default: "transparent", [media.forcedColors]: "CanvasText" },
@@ -108,7 +110,7 @@ export const hairline = create({
     },
   },
   controlRing: {
-    boxShadow: `${ELEVATION}, inset 0 0 0 1px ${role.strokeTertiary}`,
+    boxShadow: `${ELEVATION}, inset 0 0 0 ${W} ${role.strokeTertiary}`,
     "::after": {
       content: { default: null, [media.forcedColors]: '""' },
       position: "absolute",
@@ -134,7 +136,7 @@ export const hairline = create({
     },
   },
   ring: {
-    boxShadow: `${ELEVATION}, inset 0 0 0 1px ${role.strokeQuaternary}`,
+    boxShadow: `${ELEVATION}, inset 0 0 0 ${W} ${role.strokeQuaternary}`,
     outlineStyle: { default: null, [media.forcedColors]: "solid" },
     outlineWidth: { default: null, [media.forcedColors]: 1 },
     outlineColor: { default: null, [media.forcedColors]: "CanvasText" },

@@ -50,6 +50,7 @@ const CONCERNS = [
   ["motion", /^(transition|animation|transform$|translate$|scale$|rotate$)/],
   ["size", /^(min|max)?(Width|Height)$|^(width|height)$/],
   ["states", /^[:@[]/],
+  ["interaction", /^(cursor|userSelect|touchAction|WebkitUserDrag|WebkitAppRegion)$/],
 ];
 
 const classifyConcern = (property) =>
@@ -286,9 +287,16 @@ const noRestyle = {
         if (!imported) return;
         const component = element.part ? `${imported}.${element.part}` : imported;
 
-        if (BYPASSES.has(attribute)) {
-          const contract = restyleContracts[component];
+        const variant = node.parent.attributes.find(
+          (attribute) => attribute.type === "JSXAttribute" && attribute.name.name === "variant",
+        )?.value;
 
+        const contract =
+          (variant?.type === "Literal" &&
+            restyleContracts[`${component}[variant=${variant.value}]`]) ||
+          restyleContracts[component];
+
+        if (BYPASSES.has(attribute)) {
           if (contract?.host === true) return;
 
           context.report({
@@ -305,15 +313,6 @@ const noRestyle = {
         }
 
         if (node.value?.type !== "JSXExpressionContainer") return;
-
-        const variant = node.parent.attributes.find(
-          (attribute) => attribute.type === "JSXAttribute" && attribute.name.name === "variant",
-        )?.value;
-
-        const contract =
-          (variant?.type === "Literal" &&
-            restyleContracts[`${component}[variant=${variant.value}]`]) ||
-          restyleContracts[component];
 
         if (!contract || contract.host === true) return;
         uses.push({ node, component, contract });

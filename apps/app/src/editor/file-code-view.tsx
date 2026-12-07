@@ -272,7 +272,7 @@ export function CaretPosition(input: {
   return (
     <Button
       size="2xs"
-      variant="plain"
+      variant="ghost"
       title={`Go to Line (${input.mac ? "⌃G" : "Ctrl+G"})`}
       onClick={input.onGoToLine}
     >

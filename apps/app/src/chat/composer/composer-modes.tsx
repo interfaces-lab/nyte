@@ -5,6 +5,8 @@ import type { SettingInfo, SettingTint } from "@nyte-ai/schema";
 import { Button } from "@nyte-ai/ui/button";
 import { ICON_NAMES, Icon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
+import { radius } from "@nyte-ai/ui/styles/schema.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { toast } from "@nyte-ai/ui/toast";
 import { useConfigureSession, useSessionChoice } from "../../data/sessions.ts";
@@ -28,6 +30,11 @@ export interface ComposerModes {
 }
 
 const styles = create({
+  pill: {
+    display: "inline-flex",
+    borderRadius: radius.pill,
+    backgroundColor: `color-mix(in oklab, ${role.contentAccent} 12%, transparent)`,
+  },
   label: { display: { default: "inline", "@container (max-width: 400px)": "none" } },
   tint: (hue: number, chroma: number) => ({
     "--nyte-custom-hue": hue,
@@ -158,12 +165,13 @@ export function modeControl(modes: ComposerModes): ReactElement | undefined {
   return (
     <span
       {...props(
+        styles.pill,
         tint !== null && surfaceTheme.custom,
         tint !== null && styles.tint(tint.hue, Math.min(1, tint.chroma / RAMP_PEAK_CHROMA)),
       )}
     >
       <Button
-        variant="soft"
+        variant="ghost"
         size="sm"
         pill
         aria-pressed

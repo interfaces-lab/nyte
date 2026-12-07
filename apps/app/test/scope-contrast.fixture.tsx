@@ -118,7 +118,7 @@ export async function mount(): Promise<void> {
             Could not run the task.
           </Tray.Status>
         </div>
-        {(["ghost", "soft", "outline", "plain", "quiet", "text"] as const).flatMap((variant) =>
+        {(["solid"] as const).flatMap((variant) =>
           ["rest", "open", "disabled"].map((state) => (
             <Button
               key={`${variant}-${state}`}

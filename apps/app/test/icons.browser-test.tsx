@@ -152,7 +152,7 @@ export function mount(): void {
             </div>
           )),
         )}
-        {(["ghost", "outline", "solid", "plain", "text"] as const).flatMap((variant) =>
+        {(["ghost", "outline", "solid"] as const).flatMap((variant) =>
           [false, true].map((disabled) => (
             <div key={`${variant}:${disabled}`} data-control={`button:${variant}:${disabled}`}>
               <Button variant={variant} disabled={disabled} iconOnly aria-label="Back">

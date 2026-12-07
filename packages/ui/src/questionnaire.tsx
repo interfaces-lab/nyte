@@ -10,10 +10,12 @@ import { mergeStyleProps } from "./style.ts";
 import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
-import { choiceInput } from "./styles/questionnaire.stylex.ts";
+import { hairline } from "./styles/hairline.stylex.ts";
+import { choice, choiceInput } from "./styles/questionnaire.stylex.ts";
 import { checkbox, media, radius, row, space } from "./styles/schema.stylex.ts";
 import { text } from "./styles/text.stylex.ts";
-import { appearance, role, type } from "./styles/vars.stylex.ts";
+import { danger } from "./styles/theme.stylex.ts";
+import { appearance, motion, role, strokeWidth, type } from "./styles/vars.stylex.ts";
 import { intent } from "./surface-theme.ts";
 
 const styles = create({
@@ -64,6 +66,8 @@ const styles = create({
       default: "none",
       ':has(input[type="checkbox"]:checked)': "flex",
     },
+    position: "relative",
+    isolation: "isolate",
     display: "flex",
     alignItems: "flex-start",
     gap: space.s2,
@@ -78,17 +82,44 @@ const styles = create({
       ":hover:not([data-disabled])": {
         [media.hover]: role.fillTertiary,
       },
-      "[data-checked]": role.fillSecondary,
+      ":active:not([data-disabled])": role.fillSecondary,
     },
+    transitionProperty: "background-color",
+    transitionDuration: {
+      default: motion.durationFast,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
     cursor: { default: appearance.cursorInteractive, "[data-disabled]": "default" },
-    boxShadow: {
-      default: `inset 0 0 0 1px ${role.strokeQuaternary}`,
-      "[data-checked]": `inset 0 0 0 1px ${role.strokeTertiary}`,
-    },
+    userSelect: "none",
+    WebkitTapHighlightColor: "transparent",
     outlineStyle: { default: "none", ":has(input:focus-visible)": "solid" },
-    outlineWidth: space.s0_5,
+    outlineWidth: 1,
     outlineColor: appearance.focusRing,
     outlineOffset: space.px,
+  },
+  selected: {
+    position: "absolute",
+    inset: 0,
+    zIndex: -1,
+    borderRadius: "inherit",
+    backgroundColor: role.fillTertiary,
+    boxShadow: `inset 0 0 0 ${strokeWidth.hairline} ${role.strokeAccent}`,
+    borderWidth: { default: 0, [media.forcedColors]: 2 },
+    borderStyle: "solid",
+    borderColor: "Highlight",
+    pointerEvents: "none",
+    opacity: {
+      default: 0,
+      [when.siblingBefore(":checked:enabled", choiceInput)]: 1,
+      [when.siblingBefore(":checked:disabled", choiceInput)]: 0.5,
+    },
+    transitionProperty: "opacity",
+    transitionDuration: {
+      default: motion.durationFast,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
   },
   copy: { display: "flex", flexDirection: "column", gap: space.s1, minWidth: 0 },
   choiceDescription: { color: "var(--_question-description-color)", textWrap: "pretty" },
@@ -104,13 +135,29 @@ const styles = create({
     borderColor: {
       default: role.strokePrimary,
       [when.siblingBefore(":checked", choiceInput)]: role.bgControlSelected,
+      [when.siblingBefore(":not(:checked):disabled", choiceInput)]: role.strokeTertiary,
+      [when.siblingBefore(":not(:checked):enabled[aria-invalid=true]", choiceInput)]:
+        danger.border,
     },
     borderRadius: "var(--_question-control-radius)",
     backgroundColor: {
       default: "transparent",
       [when.siblingBefore(":checked", choiceInput)]: role.bgControlSelected,
+      [when.siblingBefore(":not(:checked):disabled", choiceInput)]: role.fillTertiary,
     },
     color: role.contentOnControl,
+    opacity: { default: 1, [when.siblingBefore(":checked:disabled", choiceInput)]: 0.5 },
+    scale: {
+      default: 1,
+      [when.ancestor(":active:not([data-disabled])", choice)]: 0.92,
+      "@media (prefers-reduced-motion: reduce)": 1,
+    },
+    transitionProperty: "background-color, border-color, scale",
+    transitionDuration: {
+      default: motion.durationNormal,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOutQuint,
   },
   dot: {
     display: "var(--_question-dot-display)",
@@ -175,12 +222,17 @@ export function QuestionnaireChoice({
     <Questionnaire.Choice
       data-slot="questionnaire-choice"
       {...componentProps}
-      {...mergeStyleProps(props(text.base, styles.choice, xstyle), className, style)}
+      {...mergeStyleProps(
+        props(text.base, styles.choice, hairline.controlRing, choice, xstyle),
+        className,
+        style,
+      )}
     >
       <Questionnaire.ChoiceInput
         data-slot="questionnaire-choice-input"
         {...props(srOnly, choiceInput)}
       />
+      <span aria-hidden="true" {...props(intent.primary, styles.selected)} />
       <span
         data-slot="questionnaire-choice-indicator"
         aria-hidden="true"

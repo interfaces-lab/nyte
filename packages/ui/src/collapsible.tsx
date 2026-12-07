@@ -36,6 +36,7 @@ const styles = create({
     color: {
       default: role.contentSecondary,
       ":hover:not([data-disabled])": { [media.hover]: role.contentPrimary },
+      "[data-disabled]": role.contentDisabled,
     },
     userSelect: "none",
     transitionProperty: "color",
@@ -159,16 +160,19 @@ function CollapsibleTrigger({
 }
 
 function CollapsiblePanel({
+  animated = true,
   xstyle,
   className,
   style,
   ...rest
-}: StyledProps<CollapsiblePrimitive.Panel.Props>): ReactElement {
+}: StyledProps<CollapsiblePrimitive.Panel.Props> & {
+  readonly animated?: boolean;
+}): ReactElement {
   return (
     <CollapsiblePrimitive.Panel
       hiddenUntilFound
       {...rest}
-      {...mergeStyleProps(props(styles.panel, xstyle), className, style)}
+      {...mergeStyleProps(props(animated && styles.panel, xstyle), className, style)}
     />
   );
 }

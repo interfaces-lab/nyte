@@ -9,9 +9,21 @@ import {
   styleText,
 } from "./stylex-styles.js";
 
-const FADED_INK =
-  "Pick a lower content stair (role.contentTertiary, role.contentQuaternary) instead of fading " +
-  "text with opacity.";
+const TEXT_STAIRS = ["role.contentPrimary", "role.contentSecondary", "role.contentTertiary"];
+
+const quieterInk = (ink) => {
+  const stair = ink.replace(
+    /^--nyte-content-(\w)/,
+    (_, first) => `role.content${first.toUpperCase()}`,
+  );
+  const at = TEXT_STAIRS.indexOf(stair);
+  const below = at < 0 ? [] : TEXT_STAIRS.slice(at + 1);
+
+  return below.length > 0
+    ? `Drop the opacity and set color to ${below.join(" or ")}.`
+    : "Drop the opacity: role.contentTertiary is the quietest stair for text, " +
+        "role.contentQuaternary is for decoration.";
+};
 
 const MIXED_INK = "Mixing content roles makes an off-stair colour; pick a stair.";
 
@@ -117,14 +129,14 @@ const reportMixedInk = (context, node, text) => {
     message:
       `This color-mix() blends ${stairs.length > 1 ? stairs.join(" and ") : `${stairs[0]} with another colour`}. ` +
       `${MIXED_INK} ` +
-      `For quieter text use role.contentTertiary or role.contentQuaternary.`,
+      `For quieter text use role.contentSecondary or role.contentTertiary.`,
   });
 };
 
 const namesDisabled = (text) => /disabled/i.test(text ?? "");
 
 const DISABLED_SELECTOR =
-  /:disabled(?![-\w])|\[(?:data-)?disabled\]|\[aria-disabled=(["']?)true\1\]/;
+  /:disabled(?![-\w])|\[(?:data-)?disabled\]|\[aria-disabled(?:=(["']?)true\1)?\]/;
 
 const withoutNegations = (text) => {
   const open = text.indexOf(":not(");
@@ -205,16 +217,20 @@ const innerInk = (context, block) =>
     .map((member) => innerInk(context, member.value))
     .find((stair) => stair !== undefined);
 
+const restingLeaf = (node) => {
+  if (node.type !== "ObjectExpression") return node;
+  const resting = findMember(node, "default");
+
+  return resting === undefined ? undefined : restingLeaf(resting.value);
+};
+
 const fadedOpacities = (context, block, inherited, disabled) => {
   const ink = blockInk(context, block) ?? inherited;
   const opacity = findMember(block, "opacity");
 
-  const fade =
-    opacity === undefined || disabled
-      ? undefined
-      : enabledLeaves(context, opacity.value)
-          .map(opacityAmount)
-          .find((amount) => amount !== null && amount > 0 && amount < 1);
+  const resting = opacity === undefined || disabled ? undefined : restingLeaf(opacity.value);
+  const amount = resting === undefined ? null : opacityAmount(resting);
+  const fade = amount !== null && amount > 0 && amount < 1 ? amount : undefined;
 
   const faded = fade === undefined ? undefined : (ink ?? innerInk(context, block));
 
@@ -241,7 +257,7 @@ export const noFadedInk = {
         for (const faded of fadedOpacities(context, style, undefined, disabled)) {
           context.report({
             node: faded.member,
-            message: `"opacity: ${faded.fade}" fades text set to ${faded.ink}. ${FADED_INK}`,
+            message: `"opacity: ${faded.fade}" fades text set to ${faded.ink}. ${quieterInk(faded.ink)}`,
           });
         }
       }),

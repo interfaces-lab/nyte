@@ -12,7 +12,6 @@ import Animated, {
 } from "react-native-reanimated";
 import { html } from "react-strict-dom";
 import { scheduleOnRN } from "react-native-worklets";
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import { PhotoPeekView } from "../../modules/nyte-photo-access/src/nyte-photo-access.ts";
 import type { RecentPhoto } from "../media/recent-photos.ts";
 import { spokenDuration } from "../media/videos.ts";

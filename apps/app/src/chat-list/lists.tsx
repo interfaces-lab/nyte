@@ -432,7 +432,7 @@ export function ProjectsSection(): ReactElement | null {
           <Row.Actions placement="overlay">
             <Button
               size="sm"
-              variant="plain"
+              variant="ghost"
               iconOnly
               icon="settings"
               aria-label={`${project.name} Settings`}

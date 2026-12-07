@@ -24,14 +24,14 @@
     "test": "vitest --run"
   },
   "dependencies": {
-    "typebox": "^1.4.7",
-    "ws": "^8.23.0"
+    "typebox": "^1.4.8",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/ws": "^8.18.2",
     "json-schema-to-typescript": "^16.0.0",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=26.4.0"

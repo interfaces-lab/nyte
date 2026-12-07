@@ -6,6 +6,7 @@ export const text = create({
   xs: { fontSize: type.fontXs, lineHeight: type.leadingXs, letterSpacing: type.letterBase },
   sm: { fontSize: type.fontSm, lineHeight: type.leadingSm, letterSpacing: type.letterBase },
   base: { fontSize: type.fontBase, lineHeight: type.leadingBase, letterSpacing: type.letterBase },
+  prose: { fontSize: type.fontBase, lineHeight: type.leadingProse, letterSpacing: type.letterBase },
   baseCompact: {
     fontSize: type.fontBase,
     lineHeight: type.leadingSm,

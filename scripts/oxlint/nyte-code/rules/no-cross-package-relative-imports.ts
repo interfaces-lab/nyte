@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 
 import { defineRule } from "@oxlint/plugins";
 
@@ -44,6 +44,14 @@ export const noCrossPackageRelativeImportsRule = defineRule({
       const target = findPackageRoot(resolve(dirname(context.filename), source.value));
 
       if (target === importer) return;
+      if (
+        target !== null &&
+        importer !== null &&
+        !existsSync(join(importer, "pnpm-workspace.yaml")) &&
+        target.startsWith(importer + sep)
+      ) {
+        return;
+      }
       context.report({
         node: source,
         messageId: "crossPackage",

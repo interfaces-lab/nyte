@@ -1,5 +1,7 @@
 import { decodeError, isJsonObject, parseJson, SdkError } from "@nyte-ai/schema";
 import type { Json, RequestOptions, SdkErrorCode } from "@nyte-ai/schema";
+import { createBinaryDecoder, createBinaryEncoder } from "./binary.ts";
+import type { DecodedControlFrame } from "./binary.ts";
 import { hostAnswer } from "./errors.ts";
 
 export interface WireSocket {
@@ -72,11 +74,15 @@ export async function openControl(options: {
 }): Promise<ControlClient> {
   const open = options.socket ?? globalSocket;
   const socket = open(wireUrl(options.url, CONTROL_PATH), CONTROL_SUBPROTOCOL);
+  socket.binaryType = "arraybuffer";
   const waiting = new Map<string, PromiseWithResolvers<Json>>();
   const listeners = new Set<(event: ControlEvent) => void>();
   const greeted = Promise.withResolvers<ControlWelcome>();
   const ended = Promise.withResolvers<{ readonly code: number; readonly reason: string }>();
   const fragmentTexts: string[] = [];
+  const binaryEncoder = createBinaryEncoder();
+  const binaryDecoder = createBinaryDecoder();
+  let binaryMode = false;
   let next = 0;
   let lost: SdkError | null = null;
   let heard = performance.now();
@@ -92,6 +98,7 @@ export async function openControl(options: {
         type: "hello",
         min_revision: REVISION,
         max_revision: REVISION,
+        binary: 1,
         ...(options.reconnectToken === undefined
           ? {}
           : { reconnect_token: options.reconnectToken }),
@@ -99,11 +106,39 @@ export async function openControl(options: {
     ),
   );
 
+  const deliverBinary = (frame: DecodedControlFrame): void => {
+    if (frame.kind === "batch") {
+      for (const child of frame.frames) deliverBinary(child);
+
+      return;
+    }
+
+    if (frame.kind === "event") {
+      const delivered: ControlEvent = {
+        seq: frame.seq,
+        ...(frame.payload === undefined ? {} : { payload: frame.payload }),
+        ...(frame.runtime === undefined ? {} : { runtime: frame.runtime }),
+        ...(frame.tailscale === undefined ? {} : { tailscale: frame.tailscale }),
+      };
+
+      for (const listener of listeners) listener(delivered);
+
+      return;
+    }
+
+    const pending = waiting.get(frame.id);
+    waiting.delete(frame.id);
+
+    if (frame.kind === "response") pending?.resolve(frame.payload);
+    else pending?.reject(controlError(frame.error));
+  };
+
   const receive = (message: Json): void => {
     if (!isJsonObject(message)) return;
 
     if (message.type === "welcome") {
       clearTimeout(timer);
+      binaryMode = message.binary === 1 || message.binary === true;
       greeted.resolve({
         revision: Number(message.revision),
         clientId: typeof message.client_id === "string" ? message.client_id : "",
@@ -141,6 +176,15 @@ export async function openControl(options: {
 
   socket.addEventListener("message", (event) => {
     heard = performance.now();
+
+    if (event.data instanceof ArrayBuffer || event.data instanceof Uint8Array) {
+      const bytes = event.data instanceof Uint8Array ? event.data : new Uint8Array(event.data);
+      const decoded = binaryDecoder.decode(bytes);
+
+      if (decoded !== undefined) deliverBinary(decoded);
+
+      return;
+    }
 
     if (typeof event.data !== "string") return;
     const message = parseJson(event.data);
@@ -195,17 +239,27 @@ export async function openControl(options: {
 
       if (signal?.aborted === true) return Promise.reject(signal.reason);
       next += 1;
-      const id = String(next);
-
-      const text = JSON.stringify({
-        type: "request",
-        id,
-        method,
-        ...(payload === undefined ? {} : { payload }),
-      });
-
+      const numericId = next;
+      const id = String(numericId);
       const limit = welcome.maxMessageBytes;
-      const bytes = text.length * 3 > limit ? new TextEncoder().encode(text).byteLength : 0;
+      let wire: string | Uint8Array<ArrayBuffer>;
+      let bytes = 0;
+
+      if (binaryMode) {
+        const frame = binaryEncoder.encodeRequest(numericId, method, payload);
+        wire = frame;
+        bytes = frame.byteLength;
+      } else {
+        const text = JSON.stringify({
+          type: "request",
+          id,
+          method,
+          ...(payload === undefined ? {} : { payload }),
+        });
+
+        wire = text;
+        bytes = text.length * 3 > limit ? new TextEncoder().encode(text).byteLength : 0;
+      }
 
       if (bytes > limit) {
         return Promise.reject(
@@ -217,7 +271,7 @@ export async function openControl(options: {
       }
       const pending = Promise.withResolvers<Json>();
       waiting.set(id, pending);
-      socket.send(text);
+      socket.send(wire);
 
       if (signal === undefined) return pending.promise;
 

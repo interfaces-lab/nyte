@@ -1,9 +1,10 @@
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
-import { create, props } from "@stylexjs/stylex";
+import { create, props, when } from "@stylexjs/stylex";
 import type { ComponentProps, ReactElement } from "react";
 
 import { focus } from "./styles/a11y.stylex.ts";
-import { media, radius, switchControl, target } from "./styles/schema.stylex.ts";
+import { media, radius, space, switchControl, target } from "./styles/schema.stylex.ts";
+import { switchRoot } from "./styles/switch.stylex.ts";
 import { ControlField } from "./control-field.tsx";
 import type { ControlFieldProps } from "./control-field.tsx";
 import { mergeStyleProps } from "./style.ts";
@@ -12,7 +13,7 @@ import type { Restyle } from "./styles/contracts.ts";
 import { intent } from "./surface-theme.ts";
 import { appearance, motion, role, shadow } from "./styles/vars.stylex.ts";
 
-const THUMB_TRAVEL = `calc(${switchControl.widthMd} - ${switchControl.knobMd} - ${switchControl.paddingMd} * 2)`;
+const TRACK_INNER = `calc(${switchControl.widthMd} - ${switchControl.paddingMd} * 2)`;
 
 const styles = create({
   target: {
@@ -59,13 +60,28 @@ const styles = create({
     },
     opacity: { default: 1, "[data-disabled]": 0.5 },
     transitionProperty: "background-color",
-    transitionDuration: { default: motion.durationFast, ":active:not([data-disabled])": "0s" },
+    transitionDuration: {
+      default: motion.durationFast,
+      ":active:not([data-disabled])": "0s",
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
     transitionTimingFunction: motion.easeOut,
     cursor: { default: appearance.cursorInteractive, "[data-disabled]": "default" },
   },
+  focusOffset: { outlineOffset: space.s0_5 },
   thumb: {
     display: "block",
-    width: switchControl.knobMd,
+    flexShrink: 0,
+    width: {
+      default: switchControl.knobMd,
+      [when.ancestor(":hover:not([data-disabled])", switchRoot)]: {
+        default: switchControl.knobMd,
+        [media.hover]: `calc(${switchControl.knobMd} + 2px)`,
+      },
+      [when.ancestor(":active:not([data-disabled])", switchRoot)]:
+        `calc(${switchControl.knobMd} + 3px)`,
+      "@media (prefers-reduced-motion: reduce)": switchControl.knobMd,
+    },
     height: switchControl.knobMd,
     borderRadius: radius.pill,
     backgroundColor: role.contentOnControl,
@@ -73,13 +89,13 @@ const styles = create({
     transform: {
       default: "translateX(0)",
       "[data-checked]": {
-        default: `translateX(${THUMB_TRAVEL})`,
-        ":dir(rtl)": `translateX(calc(${THUMB_TRAVEL} * -1))`,
+        default: `translateX(calc(${TRACK_INNER} - 100%))`,
+        ":dir(rtl)": `translateX(calc((${TRACK_INNER} - 100%) * -1))`,
       },
     },
-    transitionProperty: "transform",
+    transitionProperty: "transform, width",
     transitionDuration: {
-      default: motion.durationSlow,
+      default: motion.durationNormal,
       "@media (prefers-reduced-motion: reduce)": "0s",
     },
     transitionTimingFunction: motion.easeInOutStrong,
@@ -95,14 +111,15 @@ function SwitchControl({
   return (
     <span {...props(styles.target)}>
       <SwitchPrimitive.Root
+        data-slot="switch"
         {...rest}
         {...mergeStyleProps(
-          props(intent.primary, styles.track, focus.ring, xstyle),
+          props(intent.primary, styles.track, switchRoot, focus.ring, styles.focusOffset, xstyle),
           className,
           style,
         )}
       >
-        <SwitchPrimitive.Thumb {...props(styles.thumb)} />
+        <SwitchPrimitive.Thumb data-slot="switch-thumb" {...props(styles.thumb)} />
       </SwitchPrimitive.Root>
     </span>
   );
@@ -131,7 +148,11 @@ export function SwitchField({
   ...rest
 }: SwitchFieldProps): ReactElement {
   return (
-    <ControlField kind="switch" field={{ label, description, id, xstyle, className, style }}>
+    <ControlField
+      kind="switch"
+      disabled={rest.disabled}
+      field={{ label, description, id, xstyle, className, style }}
+    >
       {(control) => <SwitchControl {...rest} {...control} />}
     </ControlField>
   );

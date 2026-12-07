@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import { AttachDropZoneView } from "../../modules/nyte-attach/src/nyte-attach.ts";
 import { useTheme, radii } from "../ui/theme.ts";
 import { useComposerContext } from "./composer-context.ts";

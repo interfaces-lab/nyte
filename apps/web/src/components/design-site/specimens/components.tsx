@@ -8,7 +8,6 @@ import { Command } from "@nyte-ai/ui/command";
 import { Icon, PanelToggleIcon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { Input, InputGroup, Textarea } from "@nyte-ai/ui/input";
-import { Kbd } from "@nyte-ai/ui/kbd";
 import { Marker, MarkerContent, MarkerIcon } from "@nyte-ai/ui/marker";
 import { Message, MessageAvatar, MessageContent, MessageGroup } from "@nyte-ai/ui/message";
 import {
@@ -35,21 +34,22 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
-import { AutocompleteDemo } from "~/components/components/demos/autocomplete";
-import { CheckboxDemo } from "~/components/components/demos/checkbox";
-import { ContextMenuDemo } from "~/components/components/demos/context-menu";
-import { AlertDialogDemo, DialogDemo } from "~/components/components/demos/dialog";
-import { KbdDemo } from "~/components/components/demos/kbd";
-import { MenuDemo } from "~/components/components/demos/menu";
-import { NumberFieldDemo } from "~/components/components/demos/number-field";
-import { PopoverDemo } from "~/components/components/demos/popover";
-import { PreviewCardDemo } from "~/components/components/demos/preview-card";
-import { SelectDemo } from "~/components/components/demos/select";
-import { SpinnerDemo } from "~/components/components/demos/spinner";
-import { SwitchDemo } from "~/components/components/demos/switch";
-import { ToggleDemo, ToggleGroupDemo } from "~/components/components/demos/toggle";
-import { ToolbarDemo } from "~/components/components/demos/toolbar";
-import { TooltipDemo } from "~/components/components/demos/tooltip";
+import { Component as AutocompleteDemo } from "~/components/components/examples/autocomplete/default";
+import { Component as CheckboxDemo } from "~/components/components/examples/checkbox/default";
+import { Component as ContextMenuDemo } from "~/components/components/examples/context-menu/default";
+import { Component as DialogDemo } from "~/components/components/examples/dialog/default";
+import { Component as KbdDemo } from "~/components/components/examples/kbd/default";
+import { Component as MenuDemo } from "~/components/components/examples/menu/default";
+import { Component as NumberFieldDemo } from "~/components/components/examples/number-field/default";
+import { Component as PopoverDemo } from "~/components/components/examples/popover/default";
+import { Component as PreviewCardDemo } from "~/components/components/examples/preview-card/default";
+import { Component as SelectDemo } from "~/components/components/examples/select/default";
+import { Component as SpinnerDemo } from "~/components/components/examples/spinner/default";
+import { Component as SwitchDemo } from "~/components/components/examples/switch/default";
+import { Component as ToggleGroupDemo } from "~/components/components/examples/toggle-group/default";
+import { Component as ToggleDemo } from "~/components/components/examples/toggle/default";
+import { Component as ToolbarDemo } from "~/components/components/examples/toolbar/default";
+import { Component as TooltipDemo } from "~/components/components/examples/tooltip/default";
 
 const styles = create({
   stack: { display: "flex", flexDirection: "column", gap: space.s3, width: "100%", maxWidth: 240 },
@@ -102,10 +102,6 @@ const styles = create({
   sliderHead: { display: "flex", alignItems: "baseline", justifyContent: "space-between" },
   questionnaire: { width: "100%", maxWidth: 240 },
 });
-
-function AlertDialogSpecimen() {
-  return <AlertDialogDemo />;
-}
 
 function AutocompleteSpecimen() {
   return <AutocompleteDemo />;
@@ -256,7 +252,7 @@ function CommandSpecimen() {
                 key={command.id}
                 value={command.id}
                 leading={<Icon name={command.icon} size="md" />}
-                meta={<Kbd keys={command.keys} plain />}
+                shortcut={command.keys}
                 onClick={() => setOpen(false)}
               >
                 {command.label}
@@ -543,7 +539,6 @@ function TooltipSpecimen() {
 }
 
 export const componentSpecimens = {
-  "alert-dialog": AlertDialogSpecimen,
   autocomplete: AutocompleteSpecimen,
   avatar: AvatarSpecimen,
   bubble: BubbleSpecimen,

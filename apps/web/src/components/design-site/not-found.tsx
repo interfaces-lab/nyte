@@ -5,17 +5,16 @@ import { DesignMain } from "./shell";
 export function DesignNotFound() {
   return (
     <DesignMain>
-      <section className="design-hero" aria-labelledby="design-missing">
-        <h1 id="design-missing" className="design-hero-title">
-          <span>404</span>
-        </h1>
-        <div className="design-hero-text">
-          <p className="design-hero-lede">This page moved or never existed.</p>
-          <Link to={designRoute} className="design-hero-link">
-            Back to the index
+      <div className="design-page">
+        <h1 className="design-title">Page not found</h1>
+        <hr className="design-rule" />
+        <nav className="design-pager" aria-label="Pages">
+          <Link to={designRoute} className="design-pager-link" data-dir="previous">
+            <span className="design-pager-dir">Back to</span>
+            <span className="design-pager-title">Introduction</span>
           </Link>
-        </div>
-      </section>
+        </nav>
+      </div>
     </DesignMain>
   );
 }

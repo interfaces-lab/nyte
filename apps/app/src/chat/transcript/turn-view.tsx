@@ -108,7 +108,7 @@ function UserMessagePreview({
       </div>
       {expandable && overflowing && (
         <Button
-          variant="text"
+          variant="ghost"
           tone="neutral"
           size="xs"
           data-slot={expanded ? undefined : "row-primary"}

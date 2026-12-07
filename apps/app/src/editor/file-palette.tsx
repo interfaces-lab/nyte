@@ -7,7 +7,6 @@ import { Kbd } from "@nyte-ai/ui/kbd";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { PaletteLegend } from "../components/palette-legend.tsx";
 import { paletteTabStyles } from "../components/palette-tabs.stylex.ts";
 import { Button } from "@nyte-ai/ui/button";
 import { FileTypeIcon, FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
@@ -236,13 +235,8 @@ export function FilePalette({
                         <Icon name="chevron-right" size="md" />
                       )
                     }
-                    meta={
-                      row.target.kind === "command" && row.target.command.keys.length > 0 ? (
-                        <Kbd keys={[...row.target.command.keys]} plain />
-                      ) : (
-                        row.detail
-                      )
-                    }
+                    meta={row.detail}
+                    shortcut={row.target.kind === "command" ? row.target.command.keys : undefined}
                     onClick={() => run(row.run)}
                   >
                     {row.label}
@@ -251,7 +245,7 @@ export function FilePalette({
               </Command.Group>
             ))}
         </Command.List>
-        {commands !== undefined && <PaletteLegend />}
+        {commands !== undefined && <Command.Footer />}
       </Command.Popup>
     </Command.Root>
   );

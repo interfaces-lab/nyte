@@ -522,7 +522,7 @@ export function ShareRows({
       </div>
       {rows.length > 6 && (
         <Button
-          variant="text"
+          variant="ghost"
           size="sm"
           xstyle={styles.more}
           onClick={() => setAll((open) => !open)}

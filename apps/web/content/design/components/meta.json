@@ -1,7 +1,5 @@
 {
   "pages": [
-    "index",
-    "alert-dialog",
     "autocomplete",
     "avatar",
     "bubble",

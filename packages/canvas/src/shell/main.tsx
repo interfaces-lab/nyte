@@ -266,7 +266,6 @@ function paint(): void {
   root.render(<Shell {...state} />);
 }
 
-// oxlint-disable-next-line nyte-code/no-one-off-boolean-helpers -- typeof narrows an imported default export only to Function, not ComponentType
 function exportsComponent(value: unknown): value is ComponentType<ViewProps> {
   return typeof value === "function";
 }

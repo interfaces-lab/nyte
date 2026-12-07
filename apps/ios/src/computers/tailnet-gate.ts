@@ -1,4 +1,3 @@
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import type { TailnetStatus } from "../../modules/nyte-tailscale/src/nyte-tailscale.ts";
 
 /**

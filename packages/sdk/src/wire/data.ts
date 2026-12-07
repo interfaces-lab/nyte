@@ -244,29 +244,51 @@ export async function* readData(options: {
 
 export async function* readFrames(chunks: AsyncIterable<Uint8Array>): AsyncGenerator<Json> {
   const decoder = new TextDecoder();
-  let pending: Uint8Array = EMPTY_BYTES;
+  let buf: Uint8Array = EMPTY_BYTES;
+  let readPos = 0;
+  let writePos = 0;
 
   for await (const chunk of chunks) {
-    if (pending.byteLength === 0) {
-      pending = chunk;
+    if (chunk.byteLength === 0) continue;
+    const unread = writePos - readPos;
+
+    if (unread === 0) {
+      buf = chunk;
+      readPos = 0;
+      writePos = chunk.byteLength;
     } else {
-      const joined = new Uint8Array(pending.byteLength + chunk.byteLength);
-      joined.set(pending);
-      joined.set(chunk, pending.byteLength);
-      pending = joined;
+      const needed = unread + chunk.byteLength;
+
+      if (needed > buf.byteLength) {
+        let capacity = Math.max(4096, buf.byteLength);
+
+        while (capacity < needed) capacity *= 2;
+        const grown = new Uint8Array(capacity);
+        grown.set(buf.subarray(readPos, writePos), 0);
+        buf = grown;
+        readPos = 0;
+        writePos = unread;
+      } else if (writePos + chunk.byteLength > buf.byteLength) {
+        buf.copyWithin(0, readPos, writePos);
+        readPos = 0;
+        writePos = unread;
+      }
+
+      buf.set(chunk, writePos);
+      writePos += chunk.byteLength;
     }
 
-    let offset = 0;
+    while (writePos - readPos >= 4) {
+      const length =
+        ((buf[readPos] ?? 0) |
+          ((buf[readPos + 1] ?? 0) << 8) |
+          ((buf[readPos + 2] ?? 0) << 16) |
+          ((buf[readPos + 3] ?? 0) << 24)) >>>
+        0;
 
-    while (pending.byteLength - offset >= 4) {
-      const length = new DataView(pending.buffer, pending.byteOffset + offset, 4).getUint32(
-        0,
-        true,
-      );
-
-      if (pending.byteLength - offset < 4 + length) break;
-      const record = parseJson(decoder.decode(pending.subarray(offset + 4, offset + 4 + length)));
-      offset += 4 + length;
+      if (writePos - readPos < 4 + length) break;
+      const record = parseJson(decoder.decode(buf.subarray(readPos + 4, readPos + 4 + length)));
+      readPos += 4 + length;
 
       if (!isJsonObject(record)) {
         throw new SdkError("internal", "The server sent a frame that isn't a record.");
@@ -277,8 +299,9 @@ export async function* readFrames(chunks: AsyncIterable<Uint8Array>): AsyncGener
       yield record.frame ?? null;
     }
 
-    if (offset > 0) {
-      pending = offset === pending.byteLength ? EMPTY_BYTES : pending.slice(offset);
+    if (readPos === writePos) {
+      readPos = 0;
+      writePos = 0;
     }
   }
 }
@@ -290,9 +313,12 @@ function sendableBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
 }
 
 function hello(ticket: string): Uint8Array<ArrayBuffer> {
-  const key = Uint8Array.from(atob(ticket.replaceAll("-", "+").replaceAll("_", "/")), (char) =>
-    char.charCodeAt(0),
-  );
+  const base64 = ticket.replaceAll("-", "+").replaceAll("_", "/");
+  const padded =
+    base64.length % 4 === 0
+      ? base64
+      : base64.padEnd(base64.length + (4 - (base64.length % 4)), "=");
+  const key = Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
   const frame = new Uint8Array(1 + key.byteLength);
   frame[0] = FRAME_HELLO;
   frame.set(key, 1);

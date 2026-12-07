@@ -3,20 +3,27 @@ import { create, props } from "@stylexjs/stylex";
 import { createContext, use } from "react";
 import type { ComponentProps, ReactElement } from "react";
 
-import { control, input, space, target } from "./styles/schema.stylex.ts";
+import { button, control, input, media, space, target } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { intent } from "./surface-theme.ts";
 import { danger } from "./styles/theme.stylex.ts";
-import { appearance, role, type } from "./styles/vars.stylex.ts";
+import { appearance, motion, role, shadow, type } from "./styles/vars.stylex.ts";
 
 const field = create({
   base: {
     boxSizing: "border-box",
     minWidth: 0,
     margin: 0,
-    color: role.contentPrimary,
+    color: { default: role.contentPrimary, ":disabled": role.contentDisabled },
+    caretColor: {
+      default: role.contentSecondary,
+      ":user-invalid": danger.border,
+      "[aria-invalid=true]": role.contentAccent,
+      ":disabled": role.contentDisabled,
+    },
+    cursor: { default: "text", ":disabled": "default" },
     fontFamily: "inherit",
     fontSize: {
       default: type.fontBase,
@@ -24,7 +31,15 @@ const field = create({
     },
     lineHeight: type.leadingBase,
     letterSpacing: type.letterBase,
-    "::placeholder": { color: role.contentTertiary },
+    "::placeholder": { color: role.contentTertiary, userSelect: "none" },
+    ":disabled::placeholder": { color: role.contentDisabled },
+  },
+  smText: {
+    fontSize: {
+      default: type.fontSm,
+      "@media (pointer: coarse)": `max(16px, ${type.fontSm})`,
+    },
+    lineHeight: type.leadingSm,
   },
   framed: {
     borderWidth: 1,
@@ -33,7 +48,17 @@ const field = create({
     outlineStyle: { default: "none", ":focus-visible": "solid" },
     outlineWidth: 1,
     outlineOffset: -1,
-    outlineColor: appearance.focusRing,
+    outlineColor: {
+      default: appearance.focusRing,
+      ":user-invalid": danger.border,
+      "[aria-invalid=true]": role.strokeAccent,
+    },
+    transitionProperty: "background-color, border-color, color, box-shadow",
+    transitionDuration: {
+      default: motion.durationNormal,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
   },
   bare: {
     padding: 0,
@@ -51,26 +76,52 @@ const variants = create({
   raised: {
     borderColor: {
       default: role.strokeTertiary,
+      ":hover:not(:disabled):not(:focus-visible)": { [media.hover]: role.strokeSecondary },
+      ":focus-visible": appearance.focusRing,
       ":user-invalid": danger.border,
       "[aria-invalid=true]": role.strokeAccent,
+      ":disabled": role.strokeQuaternary,
     },
-    backgroundColor: role.bgElevated,
+    backgroundColor: {
+      default: role.bgElevated,
+      "[aria-invalid=true]": role.fillTertiary,
+      ":disabled": role.fillTertiary,
+    },
+    boxShadow: {
+      default: shadow.shadowSm,
+      "[aria-invalid=true]": "none",
+      ":disabled": "none",
+    },
   },
   quiet: {
     borderColor: {
       default: role.strokeQuaternary,
+      ":hover:not(:disabled):not(:focus-visible)": { [media.hover]: role.strokeTertiary },
+      ":focus-visible": appearance.focusRing,
       ":user-invalid": danger.border,
       "[aria-invalid=true]": role.strokeAccent,
+      ":disabled": role.strokeQuaternary,
     },
-    backgroundColor: role.bgMutedTranslucent,
+    backgroundColor: {
+      default: role.bgMutedTranslucent,
+      "[aria-invalid=true]": role.fillTertiary,
+      ":disabled": role.fillTertiary,
+    },
   },
   code: {
     borderColor: {
       default: role.strokeQuaternary,
+      ":hover:not(:disabled):not(:focus-visible)": { [media.hover]: role.strokeTertiary },
+      ":focus-visible": appearance.focusRing,
       ":user-invalid": danger.border,
       "[aria-invalid=true]": role.strokeAccent,
+      ":disabled": role.strokeQuaternary,
     },
-    backgroundColor: role.bgBase,
+    backgroundColor: {
+      default: role.bgBase,
+      "[aria-invalid=true]": role.fillTertiary,
+      ":disabled": role.fillTertiary,
+    },
     fontFamily: type.fontMono,
     "::placeholder": { fontFamily: type.fontSans },
   },
@@ -78,12 +129,44 @@ const variants = create({
 
 const groupVariants = create({
   raised: {
-    borderColor: role.strokeTertiary,
-    backgroundColor: role.bgElevated,
+    borderColor: {
+      default: role.strokeTertiary,
+      ":hover:not(:has(:disabled)):not(:has(:focus-visible))": {
+        [media.hover]: role.strokeSecondary,
+      },
+      ":has(:focus-visible)": appearance.focusRing,
+      "[aria-invalid=true]": role.strokeAccent,
+      ":has([aria-invalid=true])": danger.border,
+      ":has(:disabled)": role.strokeQuaternary,
+    },
+    backgroundColor: {
+      default: role.bgElevated,
+      "[aria-invalid=true]": role.fillTertiary,
+      ":has(:disabled)": role.fillTertiary,
+    },
+    boxShadow: {
+      default: shadow.shadowSm,
+      "[aria-invalid=true]": "none",
+      ":has([aria-invalid=true])": "none",
+      ":has(:disabled)": "none",
+    },
   },
   quiet: {
-    borderColor: role.strokeQuaternary,
-    backgroundColor: role.bgMutedTranslucent,
+    borderColor: {
+      default: role.strokeQuaternary,
+      ":hover:not(:has(:disabled)):not(:has(:focus-visible))": {
+        [media.hover]: role.strokeTertiary,
+      },
+      ":has(:focus-visible)": appearance.focusRing,
+      "[aria-invalid=true]": role.strokeAccent,
+      ":has([aria-invalid=true])": danger.border,
+      ":has(:disabled)": role.strokeQuaternary,
+    },
+    backgroundColor: {
+      default: role.bgMutedTranslucent,
+      "[aria-invalid=true]": role.fillTertiary,
+      ":has(:disabled)": role.fillTertiary,
+    },
   },
 });
 
@@ -102,12 +185,32 @@ const group = create({
     outlineStyle: { default: "none", ":has(:focus-visible)": "solid" },
     outlineWidth: 1,
     outlineOffset: -1,
-    outlineColor: appearance.focusRing,
-    color: role.contentTertiary,
+    outlineColor: {
+      default: appearance.focusRing,
+      "[aria-invalid=true]": role.strokeAccent,
+      ":has([aria-invalid=true])": danger.border,
+    },
+    color: { default: role.contentTertiary, ":has(:disabled)": role.contentDisabled },
+    cursor: { default: "text", ":has(:disabled)": "default" },
+    transitionProperty: "background-color, border-color, color, box-shadow",
+    transitionDuration: {
+      default: motion.durationNormal,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
   },
 });
 
 const sizes = create({
+  sm: {
+    "--_input-radius": button.radiusSm,
+    "--_input-inset": space.s0_5,
+    "--_input-padding-end": space.s1,
+    "--_input-textarea-min-height": "44px",
+    "--_input-textarea-padding-block": space.s1,
+    minHeight: target.min,
+    height: control.heightSm,
+  },
   md: {
     "--_input-radius": input.radiusMd,
     "--_input-inset": input.insetMd,
@@ -153,8 +256,12 @@ const textarea = create({
     minHeight: "var(--_input-textarea-min-height)",
     maxHeight: "12lh",
     paddingBlock: "var(--_input-textarea-padding-block)",
-    paddingInline: "calc(var(--_input-inset) + 4px) var(--_input-inset)",
+    paddingInline: "calc(var(--_input-inset) + 4px)",
     resize: "vertical",
+  },
+  bare: {
+    paddingBlock: 0,
+    paddingInline: 0,
   },
 });
 
@@ -183,6 +290,7 @@ export function Input({
         (state: InputPrimitive.State) =>
           props(
             field.base,
+            resolvedSize === "sm" && field.smText,
             (state.valid === false || (rest["aria-invalid"] && rest["aria-invalid"] !== "false")) &&
               intent.danger,
             resolvedVariant === "bare"
@@ -232,12 +340,14 @@ export function InputGroup({
 }
 
 export function Textarea({
+  variant = "raised",
   size = "md",
   xstyle,
   className,
   style,
   ...rest
 }: StyledProps<ComponentProps<"textarea">, Restyle<"Textarea">> & {
+  readonly variant?: keyof typeof variants | "bare";
   readonly size?: keyof typeof sizes;
 }): ReactElement {
   return (
@@ -248,10 +358,10 @@ export function Textarea({
         props(
           rest["aria-invalid"] && rest["aria-invalid"] !== "false" && intent.danger,
           field.base,
-          field.framed,
-          variants.raised,
-          sizes[size],
-          textarea.base,
+          size === "sm" && field.smText,
+          variant === "bare"
+            ? [field.bare, sizes[size], textarea.base, textarea.bare]
+            : [field.framed, variants[variant], sizes[size], textarea.base],
           xstyle,
         ),
         className,

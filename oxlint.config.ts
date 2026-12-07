@@ -3,20 +3,6 @@ import type { OxlintOverride } from "oxlint";
 
 import { moduleMockProperties, nyteRules } from "./scripts/oxlint/nyte-rules.ts";
 
-const rendererCoreImports = [
-  {
-    name: "@nyte-ai/core",
-    allowTypeImports: true,
-    message:
-      "The renderer takes only types from @nyte-ai/core. Runtime values come from @nyte-ai/sdk and @nyte-ai/schema.",
-  },
-];
-
-const clientHostImports = {
-  group: ["@nyte-ai/host", "@nyte-ai/host/**"],
-  message: "Client code never imports @nyte-ai/host. Reach the host through @nyte-ai/sdk/client.",
-};
-
 const compilerMemoImport = {
   name: "react",
   importNames: ["useMemo", "useCallback", "memo"],
@@ -36,7 +22,7 @@ const uiLibraryImports = [
   {
     group: ["@pierre/**"],
     message:
-      "Import Pierre through @nyte-ai/ui/<same subpath without @pierre/>, e.g. @nyte-ai/ui/diffs/react.",
+      "Import Pierre through @nyte-ai/ui: @nyte-ai/ui/diffs, diffs/react, diffs/edit, diffs/worker, trees or trees/react. For another Pierre module, add its re-export to packages/ui first.",
   },
 ];
 
@@ -52,11 +38,11 @@ const desktopProcessImports = (...folders: readonly string[]) =>
   }));
 
 const desktopProcessFolders = [
-  { folder: "main", forbidden: ["workers", "preload"] },
-  { folder: "host", forbidden: ["main", "preload"] },
-  { folder: "workers", forbidden: ["main", "host", "preload"] },
-  { folder: "preload", forbidden: ["main", "host", "workers"] },
-  { folder: "shared", forbidden: ["main", "host", "workers", "preload"] },
+  { folder: "main", forbidden: ["workers", "preload", "renderer"] },
+  { folder: "host", forbidden: ["main", "preload", "renderer"] },
+  { folder: "workers", forbidden: ["main", "host", "preload", "renderer"] },
+  { folder: "preload", forbidden: ["main", "host", "workers", "renderer"] },
+  { folder: "shared", forbidden: ["main", "host", "workers", "preload", "renderer"] },
 ];
 
 const buttonLibraryMessage =
@@ -106,23 +92,8 @@ const fixedPageWait = {
   message: "Wait for an observable state with a web-first matcher, never a fixed time.",
 };
 
-const canvasKitImport = {
-  name: "nyte/canvas",
-  message: "nyte/canvas only resolves in the canvas runtime. Import it only from *.view.tsx files.",
-};
-
 export default defineConfig({
-  ignorePatterns: [
-    "output/**",
-    ".agents/**",
-    "scripts/oxlint/landmines/**",
-    "**/worker-configuration.d.ts",
-    "**/routeTree.gen.ts",
-    "**/*.gen.*",
-    "**/models.generated*",
-    "**/.local/**",
-    "packages/host/test/fixtures/language/**",
-  ],
+  ignorePatterns: [".agents/**", "scripts/oxlint/landmines/**", "**/*.gen.*", "**/.local/**"],
   plugins: [
     "react",
     "eslint",
@@ -166,7 +137,6 @@ export default defineConfig({
   settings: {
     "react-hooks": { additionalEffectHooks: "(useMountEffect)" },
     shadcn: { ui: "@nyte-ai/ui" },
-    tailwindcss: { callees: ["clsx", "cva", "cn"] },
   },
   overrides: [
     {
@@ -175,7 +145,7 @@ export default defineConfig({
       rules: {
         "shadcn/no-unknown-classes": [
           "error",
-          { allow: ["doc", "doc-*", "docs-*", "cloud-*", "design", "design-*"] },
+          { allow: ["doc", "doc-*", "docs-*", "design", "design-*"] },
         ],
         "shadcn/no-arbitrary-values": ["error", { allow: ["layout"] }],
         "shadcn/no-raw-colors": "error",
@@ -189,7 +159,7 @@ export default defineConfig({
             contracts: [
               { pattern: "^Input$", allow: ["layout", "typography"] },
               {
-                pattern: "^(MenuTrigger|popoverPartsTrigger|SliderRoot)$",
+                pattern: "^(MenuTrigger|popoverPartsTrigger)$",
                 allow: ["layout", "color", "typography", "spacing", "shape", "effects", "motion"],
               },
             ],
@@ -224,26 +194,18 @@ export default defineConfig({
         "scripts/oxlint/**",
         "apps/app/src/lib/deferred-urls.ts",
         "packages/canvas/test/probes/**",
-        "packages/examples/**",
         "apps/ios/src/app/**",
-        "packages/plugin/src/**",
-        "apps/tui/src/{codemode-wasm,docs-files,photon-wasm}.ts",
         "packages/ai/worker/index.ts",
       ],
       rules: { "import/no-default-export": "off" },
     },
     {
       files: ["apps/tui/src/**/*.tsx"],
-      rules: {
-        "react/refs": "off",
-        "react/immutability": "off",
-        "react/todo": "off",
-      },
+      rules: { "react/immutability": "off" },
     },
     {
       files: ["apps/app/e2e/**", "apps/desktop/e2e/**"],
       rules: {
-        "react/rules-of-hooks": "off",
         "eslint/no-restricted-properties": ["error", ...moduleMockProperties, fixedPageWait],
       },
     },
@@ -269,7 +231,7 @@ export default defineConfig({
       },
     },
     {
-      files: ["apps/tui/**", "packages/plugin/**"],
+      files: ["apps/tui/**"],
       rules: {
         "eslint/no-console": "error",
         "eslint/no-shadow": "error",
@@ -286,45 +248,24 @@ export default defineConfig({
     },
     {
       files: [
-        "packages/ai/src/api/**",
+        "packages/ai/src/api/openai-responses-stream.ts",
         "packages/ai/src/models.ts",
-        "packages/ai/src/models-store.ts",
-        "packages/ai/src/utils/**",
-        "packages/ai/src/auth/**",
-        "packages/ai/scripts/**",
-        "packages/ai/src/env-api-keys.ts",
-        "packages/ai/src/session-resources.ts",
+        "packages/ai/src/auth/oauth/anthropic.ts",
       ],
       rules: {
-        "typescript/no-floating-promises": "off",
         "eslint/no-constant-binary-expression": "off",
         "unicorn/no-useless-fallback-in-spread": "off",
-        "eslint/no-unused-vars": "off",
-        "eslint/no-useless-escape": "off",
         "typescript/restrict-template-expressions": "off",
-        "typescript/no-redundant-type-constituents": "off",
-        "typescript/unbound-method": "off",
-        "typescript/require-array-sort-compare": "off",
         "typescript/no-base-to-string": "off",
-        "eslint/complexity": "off",
-      },
-    },
-    {
-      files: ["**/*.test.ts", "**/*.test.tsx"],
-      rules: {
-        "typescript/no-floating-promises": "off",
-      },
-    },
-    {
-      files: ["packages/schema/src/model/model.ts"],
-      rules: {
-        "typescript/no-redundant-type-constituents": "off",
       },
     },
     ...[
-      { files: ["apps/app/src/**/*.{ts,tsx}"], corePaths: [] },
-      { files: ["apps/desktop/src/renderer/**/*.{ts,tsx}"], corePaths: rendererCoreImports },
-    ].map(({ files, corePaths }): OxlintOverride => ({
+      { files: ["apps/app/src/**/*.{ts,tsx}"], processPatterns: [] },
+      {
+        files: ["apps/desktop/src/renderer/**/*.{ts,tsx}"],
+        processPatterns: desktopProcessImports("main", "host", "workers", "preload"),
+      },
+    ].map(({ files, processPatterns }): OxlintOverride => ({
       files,
       rules: {
         "react/forbid-elements": [
@@ -334,8 +275,8 @@ export default defineConfig({
         "eslint/no-restricted-imports": [
           "error",
           {
-            paths: [...corePaths, compilerMemoImport, ...runtimeLoadImports],
-            patterns: [...uiLibraryImports, ...conceptFolderImports, clientHostImports],
+            paths: [compilerMemoImport, ...runtimeLoadImports],
+            patterns: [...uiLibraryImports, ...conceptFolderImports, ...processPatterns],
           },
         ],
       },
@@ -370,7 +311,6 @@ export default defineConfig({
         "nyte-interactions/specific-confirm-label": "error",
         "nyte-interactions/no-disabled-caption": "error",
         "nyte-interactions/title-case-control-label": "error",
-        "nyte-interactions/no-stacked-fills": "error",
         "nyte-composition/complete-composition": "error",
       },
     },
@@ -384,6 +324,8 @@ export default defineConfig({
         "apps/app/**/*.{ts,tsx}",
         "packages/ui/**/*.{ts,tsx}",
         "packages/lab/**/*.{ts,tsx}",
+        "packages/canvas/**/*.{ts,tsx}",
+        "apps/desktop/src/renderer/**/*.{ts,tsx}",
         "apps/ios/**/*.{ts,tsx}",
       ],
       rules: { "nyte-interactions/named-stylex-imports": "error" },
@@ -402,13 +344,6 @@ export default defineConfig({
       },
     },
     {
-      files: ["apps/app/src/**/*.browser-test.tsx"],
-      rules: {
-        "react/forbid-elements": "off",
-        "nyte-interactions/no-clickable-non-control": "off",
-      },
-    },
-    {
       files: ["packages/ui/**"],
       excludeFiles: ["packages/ui/src/**"],
       rules: { "eslint/no-restricted-imports": "off" },
@@ -416,25 +351,6 @@ export default defineConfig({
     {
       files: ["packages/ui/src/**"],
       rules: { "eslint/no-restricted-imports": ["error", { paths: runtimeLoadImports }] },
-    },
-    {
-      files: ["packages/plugin/src/**"],
-      excludeFiles: ["packages/plugin/src/**/*.view.tsx"],
-      rules: {
-        "eslint/no-restricted-imports": [
-          "error",
-          { paths: [...runtimeLoadImports, canvasKitImport], patterns: uiLibraryImports },
-        ],
-      },
-    },
-    {
-      files: ["packages/plugin/src/codemode-runtime.ts"],
-      rules: {
-        "eslint/no-restricted-imports": [
-          "error",
-          { paths: [canvasKitImport], patterns: uiLibraryImports },
-        ],
-      },
     },
     {
       files: ["packages/lab/src/**/*.{ts,tsx}"],

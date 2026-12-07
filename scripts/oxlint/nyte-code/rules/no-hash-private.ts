@@ -21,6 +21,7 @@ export const noHashPrivateRule = defineRule({
       node: ESTree.MethodDefinition | ESTree.PropertyDefinition | ESTree.AccessorProperty,
     ) => {
       if (node.key.type !== "PrivateIdentifier") return;
+      if (!/\.[cm]?tsx?$/u.test(context.filename)) return;
 
       const owner = node.parent.parent;
       const base =

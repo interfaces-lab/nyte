@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import { networkPaths } from "../../modules/nyte-network/src/nyte-network.ts";
 
 export type Reachability =

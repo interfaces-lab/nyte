@@ -1,103 +1,24 @@
 ---
 title: Input
-description: "A single-line text field, framed alone or inside a group"
+description: "A single-line text field with four variants, four sizes, and grouped slots"
 ---
 
-```ts title="Import"
-import { Input, InputGroup } from "@nyte-ai/ui/input";
-```
+## Variants
 
-`InputGroup` frames an `Input` with the icons or controls beside it. For multi-line text, use
-[Textarea](/design/textarea).
+<Example name="input/variants" />
 
-## Usage
+## Sizes
 
-- Inside `InputGroup`, set `size` and `variant` on the group.
+<Example name="input/sizes" />
 
-## Anatomy
+## With label
 
-```tsx
-<InputGroup>
-  <Icon name="search" size="xs" />
-  <Input />
-</InputGroup>
-```
+<Example name="input/with-label" />
 
-## Examples
+## With icon
 
-<Preview>
-  <InputDemo />
-</Preview>
+<Example name="input/with-icon" />
 
-```tsx
-<Input placeholder="Release notes" aria-label="Chat name" />
-<Input
-  variant="quiet"
-  type="password"
-  aria-label="API key"
-  aria-describedby="api-key-help"
-/>
-<p id="api-key-help">Paste an API key from your provider.</p>
-<Input
-  placeholder="https://example.com"
-  aria-label="Server URL"
-  aria-invalid
-  aria-describedby="server-url-error"
-  defaultValue="not-a-url"
-/>
-<p id="server-url-error">Enter a complete URL, such as https://example.com.</p>
-```
+## States
 
-### In a group
-
-<Preview>
-  <InputGroupDemo />
-</Preview>
-
-```tsx
-<InputGroup>
-  <Icon name="search" size="xs" />
-  <Input placeholder="README.md" aria-label="Search workspace" />
-</InputGroup>
-<InputGroup variant="quiet">
-  <Icon name="search" size="sm" />
-  <Input placeholder="Claude" aria-label="Search models" />
-</InputGroup>
-```
-
-### Controlled
-
-```tsx
-const [query, setQuery] = useState("");
-
-<Input aria-label="Search" value={query} onValueChange={setQuery} />;
-```
-
-## Props
-
-### Input
-
-Takes Base UI `Input` props except native `size`. `className` and `style` accept values or input-state functions.
-
-| Prop                           | Type                                      | Default                             |
-| ------------------------------ | ----------------------------------------- | ----------------------------------- |
-| `variant`                      | `"raised" \| "quiet" \| "code" \| "bare"` | `"raised"`, `"bare"` inside a group |
-| `size`                         | `"md" \| "lg" \| "xl"`                    | `"md"`, or the group's size         |
-| `className`, `style`, `xstyle` | see [Theming](/design/theming)            |                                     |
-
-For every other prop, see Base UI's [Input](https://base-ui.com/react/components/input) reference.
-
-### InputGroup
-
-Takes native `<label>` attributes. `className` and `style` accept plain values only.
-
-| Prop                           | Type                           | Default    | Description             |
-| ------------------------------ | ------------------------------ | ---------- | ----------------------- |
-| `variant`                      | `"raised" \| "quiet"`          | `"raised"` |                         |
-| `size`                         | `"md" \| "lg" \| "xl"`         | `"md"`     | Group and input height. |
-| `className`, `style`, `xstyle` | see [Theming](/design/theming) |            |                         |
-
-## Accessibility
-
-- `InputGroup` renders a `<label>`. The input's `aria-label` overrides it.
-- Supply a focus indicator for `variant="bare"` outside `InputGroup`.
+<Example name="input/states" />

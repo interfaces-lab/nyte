@@ -63,7 +63,7 @@ function mountApp(
   performance.mark("nyte:startup");
 
   startRendererStartup({
-    fonts: ['13px "Inter Variable"', '12px "JetBrains Mono Variable"'],
+    fonts: ["13px InterVariable", '12px "JetBrains Mono Variable"'],
     router,
     mountShell: () =>
       mount(

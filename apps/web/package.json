@@ -13,41 +13,42 @@
     "typecheck": "node ../../scripts/icons.mjs && tsc --noEmit"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "^5.3.0",
-    "@fontsource-variable/geist-mono": "^5.3.0",
-    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@modelcontextprotocol/server": "^2.4.0",
     "@nyte-ai/app": "workspace:*",
     "@nyte-ai/ui": "workspace:*",
     "@stylexjs/stylex": "^0.19.2",
-    "@tanstack/react-router": "^1.170.46",
-    "@tanstack/react-start": "^1.169.5",
-    "algoliasearch": "^5.64.0",
+    "@tanstack/react-router": "^1.171.0",
+    "@tanstack/react-start": "^1.170.1",
+    "algoliasearch": "^5.65.1",
     "beautiful-mermaid": "^1.1.3",
     "cn": "^0.5.2",
-    "fumadocs-core": "^16.19.3",
-    "fumadocs-mdx": "^15.6.3",
-    "lucide-react": "^1.73.0",
+    "fumadocs-core": "^16.20.0",
+    "fumadocs-mdx": "^16.0.0",
+    "lucide-react": "^1.88.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "takumi-js": "^2.20.0",
+    "takumi-js": "^2.22.1",
     "use-sync-external-store": "^1.7.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "@types/mdx": "^2.0.14",
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.3.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "nitro": "^3.0.260610-beta",
-    "oxc-transform-react": "^0.156.0",
+    "oxc-transform-react": "^0.158.0",
+    "react-grab": "^0.2.0",
     "tailwindcss": "^4.3.5",
-    "vite": "^8.3.8"
+    "vite": "^8.4.1"
   },
   "optionalDependencies": {
-    "central-icons": "npm:@central-icons-react/round-outlined-radius-1-stroke-1.5@^1.2.46",
-    "central-icons-desktop": "npm:@central-icons-react/round-outlined-radius-2-stroke-1.5@^1.2.46"
+    "central-icons-desktop": "npm:@central-icons-react/round-outlined-radius-2-stroke-1.5@^1.2.88",
+    "central-icons-site": "npm:@central-icons-react/round-outlined-radius-1-stroke-1.5@^1.2.88"
   }
 }

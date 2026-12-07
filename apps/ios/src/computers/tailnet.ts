@@ -2,9 +2,7 @@ import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { createMMKV } from "react-native-mmkv";
 import type { OpenWireSocket } from "@nyte-ai/sdk/client";
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import { nyteTailscale } from "../../modules/nyte-tailscale/src/nyte-tailscale.ts";
-// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Expo autolinks local modules from modules/, and the app imports them by path
 import type { TailnetStatus } from "../../modules/nyte-tailscale/src/nyte-tailscale.ts";
 import { nativeSocket } from "./live.ts";
 import { settledRoute, tailnetGate, usesTailnet } from "./tailnet-gate.ts";

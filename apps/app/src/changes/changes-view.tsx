@@ -362,7 +362,7 @@ function RepositoryChanges({
                 href={result.url}
                 target="_blank"
                 rel="noreferrer"
-                variant="text"
+                variant="ghost"
                 onClick={(event) => {
                   event.preventDefault();
 
@@ -489,7 +489,7 @@ function ChangeRows({
                 <Row.Actions>
                   <Button
                     size="2xs"
-                    variant="plain"
+                    variant="ghost"
                     iconOnly
                     icon="refresh"
                     aria-label={`Discard changes to ${file.path}`}

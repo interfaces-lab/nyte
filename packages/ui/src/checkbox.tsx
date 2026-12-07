@@ -3,14 +3,14 @@ import { create, props } from "@stylexjs/stylex";
 import type { ComponentProps, ReactElement } from "react";
 
 import { focus } from "./styles/a11y.stylex.ts";
-import { checkbox, media, radius, target } from "./styles/schema.stylex.ts";
+import { checkbox, media, radius, space, target } from "./styles/schema.stylex.ts";
 import { ControlField } from "./control-field.tsx";
 import type { ControlFieldProps } from "./control-field.tsx";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { intent } from "./surface-theme.ts";
-import { appearance, role } from "./styles/vars.stylex.ts";
+import { appearance, motion, role } from "./styles/vars.stylex.ts";
 import { Icon } from "./icon.tsx";
 
 const styles = create({
@@ -47,24 +47,43 @@ const styles = create({
     borderRadius: checkbox.radius,
     borderColor: {
       default: role.bgControlSelected,
-      "[data-unchecked]": role.strokePrimary,
+      "[data-unchecked]:not([data-indeterminate])": role.strokePrimary,
+      "[data-disabled][data-unchecked]:not([data-indeterminate])": role.strokeTertiary,
     },
     backgroundColor: {
       default: role.bgControlSelected,
-      "[data-unchecked]": "transparent",
+      "[data-unchecked]:not([data-indeterminate])": "transparent",
+      "[data-disabled][data-unchecked]:not([data-indeterminate])": role.fillTertiary,
       ":hover:not([data-disabled])": {
         [media.hover]: role.bgControlSelectedHover,
       },
-      ":hover:is([data-unchecked]):not([data-disabled])": {
+      ":hover:is([data-unchecked]:not([data-indeterminate])):not([data-disabled])": {
         [media.hover]: role.fillTertiary,
       },
       ":active:not([data-disabled])": role.bgControlSelectedPressed,
-      ":active:is([data-unchecked]):not([data-disabled])": role.fillSecondary,
+      ":active:is([data-unchecked]:not([data-indeterminate])):not([data-disabled])":
+        role.fillSecondary,
     },
     color: role.contentOnControl,
-    opacity: { default: 1, "[data-disabled]": 0.5 },
+    scale: {
+      default: 1,
+      ":active:not([data-disabled])": 0.96,
+      "@media (prefers-reduced-motion: reduce)": 1,
+    },
+    opacity: {
+      default: 1,
+      "[data-disabled][data-checked]": 0.5,
+      "[data-disabled][data-indeterminate]": 0.5,
+    },
+    transitionProperty: "background-color, border-color, color, scale",
+    transitionDuration: {
+      default: motion.durationNormal,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOutQuint,
     cursor: { default: appearance.cursorInteractive, "[data-disabled]": "default" },
   },
+  focusOffset: { outlineOffset: space.s0_5 },
   md: { "--_checkbox-size": checkbox.sizeMd },
   lg: { "--_checkbox-size": checkbox.sizeLg },
   indicator: { display: "contents" },
@@ -101,6 +120,7 @@ export function Checkbox({
   return (
     <span {...props(styles.target, styles[size])}>
       <CheckboxPrimitive.Root
+        data-slot="checkbox"
         {...rest}
         {...mergeStyleProps(
           props(
@@ -108,6 +128,7 @@ export function Checkbox({
             styles.box,
             attention && [intent.warning, styles.attention],
             focus.ring,
+            styles.focusOffset,
             xstyle,
           ),
           className,
@@ -145,7 +166,11 @@ export function CheckboxField({
 > &
   ControlFieldProps<Restyle<"CheckboxField">>): ReactElement {
   return (
-    <ControlField kind="checkbox" field={{ label, description, id, xstyle, className, style }}>
+    <ControlField
+      kind="checkbox"
+      disabled={rest.disabled}
+      field={{ label, description, id, xstyle, className, style }}
+    >
       {(control) => <Checkbox {...rest} {...control} />}
     </ControlField>
   );

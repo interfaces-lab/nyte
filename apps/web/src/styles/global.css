@@ -1,15 +1,14 @@
 @layer properties, theme, base, priority1, priority2, priority3, priority4, priority5, priority6, components, utilities;
 @import "tailwindcss";
 @import "@nyte-ai/ui/styles/tailwind.css";
-@import "@fontsource-variable/inter";
+@import "@nyte-ai/ui/fonts/inter.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 @import "./layout.css";
 @import "./docs.css";
-@import "./components.css";
 @import "./design.css";
 @import "./field-trip.css";
-@import "./good-nyte.css";
 
 @font-face {
   font-family: "Geist Pixel Square";
@@ -19,7 +18,7 @@
 }
 
 :root {
-  --font-inter: "Inter Variable";
+  --font-inter: "InterVariable";
   --font-geist-sans: "Geist Variable";
   --font-geist-mono: "Geist Mono Variable";
   --font-geist-pixel-square: "Geist Pixel Square";

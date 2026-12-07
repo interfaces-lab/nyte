@@ -9,7 +9,7 @@ import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { text } from "./styles/text.stylex.ts";
-import { motion, role, shadow } from "./styles/vars.stylex.ts";
+import { motion, role, shadow, type } from "./styles/vars.stylex.ts";
 
 const styles = create({
   positioner: { zIndex: layer.tooltip, outline: "none" },
@@ -20,9 +20,16 @@ const styles = create({
     borderRadius: radius.control,
     backgroundColor: role.bgElevated,
     boxShadow: shadow.shadowMdOutline,
-    color: role.contentSecondary,
+    color: role.contentPrimary,
+    fontWeight: type.weightMedium,
+    textWrap: "balance",
     whiteSpace: "pre-line",
     overflowWrap: "anywhere",
+    userSelect: "none",
+    transitionProperty: {
+      default: "opacity, transform",
+      "[data-instant]": "none",
+    },
     transitionDuration: {
       default: motion.durationFast,
       "[data-instant]": "0s",
@@ -92,7 +99,7 @@ export function TooltipContent({
           {...mergeStyleProps(
             props(
               text.sm,
-              floatingSurfaceStyles.scaleMotion,
+              floatingSurfaceStyles.sideMotion,
               styles.popup,
               shortcut.length > 0 && styles.shortcut,
               xstyle,
