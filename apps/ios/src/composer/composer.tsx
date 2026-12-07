@@ -11,12 +11,9 @@ import type { ComposerTarget } from "./composer-target.ts";
 import { SuggestionMenu } from "./suggestion-menu.tsx";
 
 /**
- * The composer: `@` and `/` suggestions, the notes above the capsule, and the one glass capsule
- * across the screen's gutters, whose + opens the attachment surface. `options` sit on the capsule's
- * controls line beside the +, such as the project, model and thinking a chat runs with. The suggestions float over
- * the transcript, outside the composer's measured height, so opening them never moves it, and
- * step aside while the attachment surface is open. The space it keeps clear at the bottom lets
- * touches through, to the tab row the Home dock draws there.
+ * One stable editor, its attachment controls and the suggestions above it. Model and project
+ * options appear above the input row while composing. The transparent dock passes touches to
+ * the navigation tray below it.
  */
 export function Composer({
   target,
@@ -51,7 +48,7 @@ export function Composer({
         <View onLayout={(event) => geometry.notes.set(event.nativeEvent.layout.height)}>
           <ComposerNotes />
         </View>
-        <Bar align="end">
+        <Bar align="end" inset="composer">
           <ComposerDropZone>
             <ComposerCapsule
               placeholder={placeholder}

@@ -3,9 +3,9 @@ import { Pressable } from "react-native";
 import { css, html } from "react-strict-dom";
 import { Glyph } from "./glyph.tsx";
 import { Inset } from "./layout.tsx";
-import { opacities, radii, space, textStyles, textTones, tokens } from "./theme.ts";
+import { opacities, radii, sizes, space, textStyles, textTones, tokens } from "./theme.ts";
 
-/** A white card of rows, as v2 groups chats: rounded, with a hairline edge and a soft lift. */
+/** A group of rows on a quiet tinted fill. */
 export function Card({ children }: { children: ReactNode }) {
   return <html.div style={styles.card}>{children}</html.div>;
 }
@@ -32,16 +32,15 @@ export function CardSection({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={action.label}
-              hitSlop={space.slot}
               onPress={action.run}
             >
               {({ pressed }) => (
-                <html.span style={[styles.action, pressed && styles.pressed]}>
+                <html.div style={[styles.action, pressed && styles.pressed]}>
                   <html.span style={[textStyles.sectionLabel, textTones.link]}>
                     {action.label}
                   </html.span>
                   <Glyph name="chevron.right" size="chevron" tone="link" />
-                </html.span>
+                </html.div>
               )}
             </Pressable>
           )}
@@ -54,12 +53,14 @@ export function CardSection({
 
 const styles = css.create({
   card: {
+    position: "relative",
+    boxSizing: "border-box",
     display: "flex",
     flexDirection: "column",
     overflow: "hidden",
     borderRadius: radii.card,
-    backgroundColor: tokens.groupedCard,
-    boxShadow: tokens.cardShadow,
+    borderCurve: "continuous",
+    backgroundColor: tokens.opaqueCard,
   },
   section: { display: "flex", flexDirection: "column", gap: space.control },
   header: {
@@ -67,9 +68,17 @@ const styles = css.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    minHeight: sizes.target,
     paddingInline: space.tight,
   },
   title: { margin: 0 },
-  action: { display: "flex", flexDirection: "row", alignItems: "center", gap: 2 },
+  action: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    minWidth: sizes.target,
+    minHeight: sizes.target,
+  },
   pressed: { opacity: opacities.pressed },
 });

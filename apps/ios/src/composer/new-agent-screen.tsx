@@ -4,11 +4,10 @@ import { StyleSheet, View } from "react-native";
 import { router, useIsFocused } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { useHost } from "../computers/host-context.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
-import { DockColumn, DockHeight } from "../ui/layout.tsx";
+import { DockColumn, DockHeight, useWindowBottomInset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { useTheme, tokens, space, iconSizes, textStyles } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
@@ -20,12 +19,11 @@ import type { NewTarget } from "./composer-target.ts";
 import { NewAgentOptions, useStartOptions } from "./start-options.tsx";
 
 /**
- * New Agent as a pushed page: the composer, with the project, model and thinking on its controls
- * line. Its chat opens in its place. Home and Chats dock the same composer with `ComposerTab`.
+ * New Agent as a pushed page: the composer, with project and model choices while composing. Its chat opens in its place. Home and Chats dock the same composer with `ComposerTab`.
  */
 export function NewAgentScreen() {
   const headerHeight = useHeaderHeight();
-  const bottomInset = useSafeAreaInsets().bottom;
+  const bottomInset = useWindowBottomInset();
   const projects = useProjects();
   const focused = useIsFocused();
   const detailRoot = useIsDetailRoot();
@@ -53,7 +51,7 @@ export function NewAgentScreen() {
  * `DockHeight`.
  */
 export function ComposerTab({ children }: { children: ReactNode }) {
-  const bottomInset = useSafeAreaInsets().bottom;
+  const bottomInset = useWindowBottomInset();
   const projects = useProjects();
   const focused = useIsFocused();
   const [height, setHeight] = useState(0);

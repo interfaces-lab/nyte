@@ -121,7 +121,7 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
           UNSTABLE_router={workspaceRouter}
           screenOptions={stackScreenOptions(theme)}
         >
-          <Stack.Screen name="(inbox)" options={{ headerShown: false }} />
+          <Stack.Screen name="(inbox)" options={{ headerShown: false, gestureEnabled: false }} />
           <Stack.Screen name="new" options={{ title: "New Agent" }} />
           <Stack.Screen name="settings" options={formSheet(theme, [1])} />
           <Stack.Screen
@@ -139,12 +139,16 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
           <Stack.Protected guard={false} redirectTo="/">
             <Stack.Screen name="welcome" />
           </Stack.Protected>
-          <Stack.Screen name="canvas/[id]" options={{ presentation: "fullScreenModal" }} />
+          <Stack.Screen
+            name="canvas/[id]"
+            options={{ presentation: "fullScreenModal", gestureEnabled: true }}
+          />
           <Stack.Screen name="changes/[id]" options={{ title: "Changed Files" }} />
           <Stack.Screen
             name="annotate"
             options={{
               presentation: "fullScreenModal",
+              gestureEnabled: true,
               title: "Markup",
               headerTintColor: themes.dark.label,
               headerTitleStyle: { color: themes.dark.label },
@@ -152,6 +156,7 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
             }}
           />
         </Stack>
+
         <WaitingAlert />
       </HostProvider>
     </QueryClientProvider>
@@ -187,6 +192,7 @@ function PairingStack() {
 function formSheet(theme: Theme, detents: number[]) {
   return {
     presentation: "formSheet",
+    gestureEnabled: true,
     sheetAllowedDetents: detents,
     sheetGrabberVisible: true,
     headerShown: false,
@@ -194,7 +200,11 @@ function formSheet(theme: Theme, detents: number[]) {
   } as const;
 }
 
-const SCANNER = { presentation: "fullScreenModal", headerShown: false } as const;
+const SCANNER = {
+  presentation: "fullScreenModal",
+  headerShown: false,
+  gestureEnabled: true,
+} as const;
 
 const layoutRoot = StyleSheet.create({
   fill: { flex: 1 },

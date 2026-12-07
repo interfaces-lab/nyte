@@ -1,6 +1,5 @@
 import { SymbolView } from "expo-symbols";
 import { css, html } from "react-strict-dom";
-import { Glyph } from "../ui/glyph.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { tokens, useTheme, sizes, iconSizes, radii, opacities } from "../ui/theme.ts";
 import { useComposerContext } from "./composer-context.ts";
@@ -81,7 +80,12 @@ export function TrailingAction() {
           onClick={composer.dictate}
           style={[styles.slot, trailing.disabled && styles.muted]}
         >
-          <Glyph name="mic.fill" size="button" />
+          <SymbolView
+            name="mic"
+            size={iconSizes.navigation}
+            weight="regular"
+            tintColor={theme.label}
+          />
         </html.button>
       );
     default: {

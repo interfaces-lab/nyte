@@ -1,4 +1,5 @@
 import { use, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { AccessibilityInfo, Pressable } from "react-native";
 import type { NativeScrollEvent } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
@@ -13,7 +14,6 @@ import Animated, {
 } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { SymbolView } from "expo-symbols";
 import type { SFSymbol } from "expo-symbols";
 import { css, html } from "react-strict-dom";
 import type { SessionInfo } from "@nyte-ai/sdk";
@@ -23,18 +23,17 @@ import { Card } from "../ui/card.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { DockHeight, Inset } from "../ui/layout.tsx";
-import { LitTile } from "../ui/lit-tile.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { Disclosure, Row, rowHeights } from "../ui/row.tsx";
+import { Disclosure, rowHeights } from "../ui/row.tsx";
 import { StatusLine } from "../ui/status-line.tsx";
 import {
   iconSizes,
-  litTile,
-  opacities,
+  radii,
   sizes,
   space,
   textStyles,
   textTones,
+  tokens,
   useTheme,
 } from "../ui/theme.ts";
 import type { InboxActions } from "./inbox-actions.ts";
@@ -71,10 +70,12 @@ export function InboxList({
   inbox,
   filter,
   actions,
+  header,
 }: {
   inbox: Inbox;
   filter: InboxFilter;
   actions: InboxActions;
+  header?: ReactNode;
 }) {
   const restingInset = useHeaderHeight();
   const bottom = useSafeAreaInsets().bottom;
@@ -97,6 +98,7 @@ export function InboxList({
         <>
           <PaletteHint pull={pull} />
           <StatusLine copy={inbox.copy} updated={inbox.updated} onPress={actions.openConnection} />
+          {header}
         </>
       }
       ListEmptyComponent={
@@ -106,12 +108,26 @@ export function InboxList({
       }
       ListFooterComponent={
         content.kind === "rows" ? (
-          <>
-            {content.paging === "complete" ? null : (
-              <ShowMore loading={content.paging === "loading"} onPress={inbox.showMore} />
-            )}
-            {archivedLink ? <ArchivedLink onPress={() => actions.show("archived")} /> : null}
-          </>
+          <Inset>
+            <html.div style={styles.utilities}>
+              {content.paging === "complete" ? null : (
+                <UtilityRow
+                  label={content.paging === "loading" ? "Loading more chats" : "Show more"}
+                  icon="ellipsis.circle"
+                  busy={content.paging === "loading"}
+                  onPress={inbox.showMore}
+                />
+              )}
+              {archivedLink ? (
+                <UtilityRow
+                  label="Archived"
+                  icon="archivebox"
+                  disclosure
+                  onPress={() => actions.show("archived")}
+                />
+              ) : null}
+            </html.div>
+          </Inset>
         ) : undefined
       }
       style={layout.fill}
@@ -188,63 +204,45 @@ function WorkspaceSection({ section, first }: { section: ChatSection; first: boo
   );
 }
 
-function ArchivedLink({ onPress }: { onPress: () => void }) {
-  return (
-    <html.div style={styles.section}>
-      <Inset>
-        <Card>
-          <Row
-            onPress={onPress}
-            accessibilityLabel="Archived"
-            leading={
-              <LitTile tint="gray">
-                <SymbolView
-                  name="archivebox.fill"
-                  size={litTile.glyph}
-                  tintColor={litTile.ink}
-                  weight="semibold"
-                />
-              </LitTile>
-            }
-            title={<html.span style={textStyles.listTitle}>Archived</html.span>}
-            trailing={<Disclosure />}
-            separator={false}
-          />
-        </Card>
-      </Inset>
-    </html.div>
-  );
-}
-
-function ShowMore({ loading, onPress }: { loading: boolean; onPress: () => void }) {
+function UtilityRow({
+  label,
+  icon,
+  busy = false,
+  disclosure = false,
+  onPress,
+}: {
+  label: string;
+  icon: SFSymbol;
+  busy?: boolean;
+  disclosure?: boolean;
+  onPress: () => void;
+}) {
   const theme = useTheme();
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={loading ? "Loading" : "Show more"}
-      accessibilityState={{ busy: loading }}
-      disabled={loading}
+      accessibilityLabel={label}
+      accessibilityState={{ busy, disabled: busy }}
+      disabled={busy}
       onPress={onPress}
     >
       {({ pressed }) => (
-        <Inset>
-          <html.div style={[styles.more, pressed && styles.pressed]}>
-            {loading ? (
-              <>
-                <Loader size={iconSizes.status} color={theme.secondaryLabel} />
-                <html.span style={[textStyles.content, textTones.secondaryLabel]}>
-                  Loading…
-                </html.span>
-              </>
+        <html.div style={[styles.utility, pressed && styles.utilityPressed]}>
+          <html.div style={styles.utilityGlyph} aria-hidden>
+            {busy ? (
+              <Loader size={iconSizes.row} color={theme.secondaryLabel} />
             ) : (
-              <>
-                <html.span style={[textStyles.cardButton, textTones.link]}>Show more</html.span>
-                <Glyph name="chevron.down" size="chevron" tone="link" />
-              </>
+              <Glyph name={icon} size="row" />
             )}
           </html.div>
-        </Inset>
+          <html.span style={[textStyles.rowLabel, textTones.secondaryLabel, styles.utilityLabel]}>
+            {label}
+          </html.span>
+          <html.div style={styles.utilityGlyph} aria-hidden>
+            {disclosure ? <Disclosure /> : null}
+          </html.div>
+        </html.div>
       )}
     </Pressable>
   );
@@ -341,14 +339,25 @@ const styles = css.create({
     lineClamp: 1,
     textAlign: "start",
   },
-  more: {
+  utilities: { display: "flex", flexDirection: "column", paddingTop: space.slot },
+  utility: {
+    boxSizing: "border-box",
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: space.glyphLabel,
+    gap: space.slot,
     minHeight: sizes.target,
-    paddingTop: space.control,
-    paddingInline: space.tight,
+    paddingBlock: space.control,
+    paddingInline: space.gutter,
+    borderRadius: radii.code,
   },
-  pressed: { opacity: opacities.pressed },
+  utilityGlyph: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: sizes.glyphSlot,
+    flexShrink: 0,
+  },
+  utilityLabel: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 2, textAlign: "start" },
+  utilityPressed: { backgroundColor: tokens.translucentCard },
 });

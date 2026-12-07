@@ -19,14 +19,14 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import { savePhoto, sharePhoto } from "../media/photo-export.ts";
 import { DarkScheme } from "../ui/dark-scheme.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
-import { Bar, WholeWindow } from "../ui/layout.tsx";
+import { ViewportBottomOffset, Bar, WholeWindow } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { crossfadeTiming } from "../ui/motion.ts";
 import { iconSizes, space, useTheme } from "../ui/theme.ts";
@@ -132,21 +132,35 @@ export function PhotoViewer(props: {
   onStandIn: (index: number | undefined) => void;
   onClosed: () => void;
 }) {
+  const [visible, setVisible] = useState(true);
+  const dismiss = () => setVisible(false);
+  const complete = () => {
+    props.onStandIn(undefined);
+    props.onClosed();
+  };
+
   return (
     <Modal
-      visible
+      visible={visible}
+      onDismiss={complete}
       transparent
       animationType="none"
       presentationStyle="overFullScreen"
       supportedOrientations={ORIENTATIONS}
     >
-      <GestureHandlerRootView style={StyleSheet.absoluteFill}>
-        <DarkScheme>
-          <WholeWindow>
-            <ViewerBody {...props} />
-          </WholeWindow>
-        </DarkScheme>
-      </GestureHandlerRootView>
+      <ViewportBottomOffset value={0}>
+        <SafeAreaProvider>
+          <GestureHandlerRootView style={StyleSheet.absoluteFill}>
+            <DarkScheme>
+              <WholeWindow>
+                <View pointerEvents={visible ? "auto" : "none"} style={StyleSheet.absoluteFill}>
+                  <ViewerBody {...props} onClosed={dismiss} />
+                </View>
+              </WholeWindow>
+            </DarkScheme>
+          </GestureHandlerRootView>
+        </SafeAreaProvider>
+      </ViewportBottomOffset>
     </Modal>
   );
 }

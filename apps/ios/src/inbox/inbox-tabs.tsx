@@ -1,103 +1,71 @@
-import { useState } from "react";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-import { TabList, TabSlot, TabTrigger, Tabs, useTabTrigger } from "expo-router/ui";
+import { useIsFocused } from "expo-router";
+import { TabList, TabSlot, TabTrigger, Tabs } from "expo-router/ui";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDrawer } from "../ui/drawer.tsx";
+import { ViewportBottomOffset } from "../ui/layout.tsx";
+import { INBOX_TABS } from "./inbox-navigation.ts";
 import { HomeDrawer } from "./home-sidebar.tsx";
+import { useInboxTabNavigation } from "./inbox-tab-navigation.ts";
 import { HomeTray, TRAY_HEIGHT } from "./home-tray.tsx";
 import type { HomeSection } from "./home-tray.tsx";
 
-const TABS = [
-  {
-    name: "home",
-    href: "/",
-    section: { label: "Home", icon: "house", chosenIcon: "house.fill" },
-  },
-  {
-    name: "agents",
-    href: "/agents",
-    section: {
-      label: "Chats",
-      icon: "bubble.left.and.bubble.right",
-      chosenIcon: "bubble.left.and.bubble.right.fill",
-    },
-  },
-  {
-    name: "search",
-    href: "/search",
-    section: { label: "Search", icon: "magnifyingglass", chosenIcon: "magnifyingglass" },
-  },
-] as const satisfies readonly {
-  name: string;
-  href: string;
-  section: HomeSection;
-}[];
-
-const SECTIONS: readonly HomeSection[] = TABS.map((tab) => tab.section);
+const SECTIONS: readonly HomeSection[] = INBOX_TABS.map((tab) => tab.section);
 
 /**
- * The app's sections: Home, Chats and Search, picked with the tray at the bottom of every screen.
- * The tray is part of the layout: a chat pushes inside the section it was opened from and the tray
- * stays put under it. Every page's safe area ends above the tray, so a composer, New Agent's or a
- * chat's, sits on top of it and rides the keyboard over it.
+ * The app's primary sections: Home, Chats, and Projects, picked with the tray at the bottom of every screen.
+ * The viewport ends above the tray. Detail pages keep the same footer, and reselecting a tab
+ * returns to its primary route. Composer geometry also knows the reserved window space.
  */
 export function InboxTabs() {
+  const focused = useIsFocused();
+
   return (
-    <HomeDrawer>
-      <Tabs style={frame.fill}>
+    <Tabs style={frame.fill}>
+      <HomeDrawer>
         <AboveTray>
           <TabSlot style={frame.fill} />
         </AboveTray>
-        <BottomTray />
-        <TabList style={frame.hidden}>
-          {TABS.map((tab) => (
-            <TabTrigger key={tab.name} name={tab.name} href={tab.href} />
-          ))}
-        </TabList>
-      </Tabs>
-    </HomeDrawer>
+        <BottomTray focused={focused} />
+      </HomeDrawer>
+      <TabList style={frame.hidden}>
+        {INBOX_TABS.map((tab) => (
+          <TabTrigger key={tab.name} name={tab.name} href={tab.href} />
+        ))}
+        <TabTrigger name="search" href="/search" />
+      </TabList>
+    </Tabs>
   );
 }
 
 function AboveTray({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
 
+  const reserved = insets.bottom + TRAY_HEIGHT;
+
   return (
-    <SafeAreaInsetsContext value={{ ...insets, bottom: insets.bottom + TRAY_HEIGHT }}>
-      {children}
-    </SafeAreaInsetsContext>
+    <View style={[frame.viewport, { marginBottom: reserved }]}>
+      <ViewportBottomOffset value={reserved}>
+        <SafeAreaInsetsContext value={{ ...insets, bottom: 0 }}>{children}</SafeAreaInsetsContext>
+      </ViewportBottomOffset>
+    </View>
   );
 }
 
-function BottomTray() {
+function BottomTray({ focused }: { focused: boolean }) {
   const bottom = useSafeAreaInsets().bottom;
-  const tabs = useTabTrigger({ name: "home" });
-  const current = Math.max(
-    0,
-    TABS.findIndex((tab) => tabs.getTrigger(tab.name)?.isFocused === true),
-  );
-
-  const [asked, setAsked] = useState(current);
-  const [epoch, setEpoch] = useState(0);
-
-  if (asked !== current) {
-    setAsked(current);
-    setEpoch(epoch + 1);
-  }
+  const navigation = useInboxTabNavigation();
+  const drawer = useDrawer();
 
   return (
     <View style={[frame.tray, { height: TRAY_HEIGHT + bottom, paddingBottom: bottom }]}>
       <HomeTray
-        key={epoch}
         sections={SECTIONS}
-        initial={current}
-        onRequest={(index) => {
-          const tab = TABS[index];
-
-          if (tab === undefined) return;
-          setAsked(index);
-          tabs.switchTab(tab.name, {});
-        }}
+        selected={navigation.current}
+        active={focused && drawer?.open !== true}
+        onOpenSidebar={navigation.primary ? drawer?.show : undefined}
+        onRequest={navigation.select}
       />
     </View>
   );
@@ -105,6 +73,7 @@ function BottomTray() {
 
 const frame = StyleSheet.create({
   fill: { flex: 1 },
+  viewport: { flex: 1, overflow: "hidden" },
   hidden: { display: "none" },
   tray: {
     position: "absolute",

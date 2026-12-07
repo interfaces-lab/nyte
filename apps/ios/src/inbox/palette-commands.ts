@@ -1,8 +1,10 @@
+import type { SessionInfo } from "@nyte-ai/sdk";
 import type { SFSymbol } from "expo-symbols";
 import type { LitTint } from "../ui/theme.ts";
 import type { SavedHost } from "../computers/connection.ts";
 import type { InboxActions } from "./inbox-actions.ts";
-import type { Inbox } from "./inbox-data.ts";
+import type { Inbox, Paging } from "./inbox-data.ts";
+import { unsettled } from "./sessions.ts";
 import type { InboxShow } from "./inbox-show.ts";
 
 export interface PaletteCommand {
@@ -132,4 +134,69 @@ export function paletteCommands({
           run: () => actions.show("archived"),
         },
   ];
+}
+
+export type PaletteItem =
+  | {
+      readonly kind: "header";
+      readonly key: string;
+      readonly title: string;
+      readonly first: boolean;
+    }
+  | { readonly kind: "chat"; readonly key: string; readonly session: SessionInfo }
+  | { readonly kind: "command"; readonly key: string; readonly command: PaletteCommand }
+  | { readonly kind: "more"; readonly key: string; readonly loading: boolean };
+
+/** Search matches in display order, with a visible continuation when the host has another page. */
+export function paletteItems({
+  query,
+  sessions,
+  commands,
+  paging,
+}: {
+  query: string;
+  sessions: readonly SessionInfo[];
+  commands: readonly PaletteCommand[];
+  paging: Paging;
+}): readonly PaletteItem[] {
+  const needle = query.trim().toLowerCase();
+  const chats =
+    needle === ""
+      ? sessions.filter(unsettled).slice(0, 5)
+      : sessions.filter((session) => (session.name ?? "").toLowerCase().includes(needle));
+  const matchedCommands =
+    needle === ""
+      ? commands
+      : commands.filter((command) => command.label.toLowerCase().includes(needle));
+  const items: PaletteItem[] = [];
+
+  if (chats.length > 0) {
+    items.push(
+      { kind: "header", key: "header/chats", title: "Chats", first: true },
+      ...chats.map((session): PaletteItem => ({
+        kind: "chat",
+        key: `chat/${session.id}`,
+        session,
+      })),
+    );
+  }
+  if (needle !== "" && paging !== "complete") {
+    items.push({ kind: "more", key: "more/chats", loading: paging === "loading" });
+  }
+  if (matchedCommands.length > 0) {
+    items.push(
+      {
+        kind: "header",
+        key: "header/commands",
+        title: "Commands",
+        first: chats.length === 0,
+      },
+      ...matchedCommands.map((command): PaletteItem => ({
+        kind: "command",
+        key: `command/${command.key}`,
+        command,
+      })),
+    );
+  }
+  return items;
 }

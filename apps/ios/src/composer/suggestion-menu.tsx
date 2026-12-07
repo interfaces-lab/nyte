@@ -93,7 +93,7 @@ export function SuggestionMenu({
   });
 
   return (
-    <Inset>
+    <Inset start="composer" end="composer">
       <Animated.View entering={rise} style={[frame.panel, viewport]}>
         <GlassSurface variant="menu">
           <Animated.View entering={rowsFadeIn} style={frame.clip}>

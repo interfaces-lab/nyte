@@ -4,6 +4,9 @@ import { css } from "react-strict-dom";
 
 const light = {
   paper: "#FAFAFA",
+  sidebarShadeLeading: "#FFFFFF70",
+  sidebarShadeMiddle: "#FFFFFFB8",
+  sidebarShadeTrailing: "#FFFFFFF7",
   groupedSheet: "#F4F4F5",
   groupedCard: "#FFFFFF",
   elevated: "#FFFFFF",
@@ -35,7 +38,7 @@ const light = {
   removedLine: "#CE2C311A",
   hunkHeader: "#0C64C114",
   elevatedShadow: "0 0 0 0.5px #14141414, 0 8px 28px #0000001F",
-  cardShadow: "0 0 0 0.5px #09090B0F, 0 2px 10px -2px #09090B0A",
+  cardShadow: "0 1px 2px #09090B08, 0 6px 18px -8px #09090B24",
   grabber: "#D4D4D8",
   focusShadow: "inset 0 0 0 1px #0A66D657, 0 0 0 3px #0A66D614",
 };
@@ -45,6 +48,9 @@ export type Theme = Record<keyof typeof light, string>;
 
 const dark: Theme = {
   paper: "#141414",
+  sidebarShadeLeading: "#00000070",
+  sidebarShadeMiddle: "#000000B8",
+  sidebarShadeTrailing: "#000000F7",
   groupedSheet: "#1C1C1E",
   groupedCard: "#2C2C2E",
   elevated: "#1C1C1E",
@@ -52,7 +58,7 @@ const dark: Theme = {
   translucentCard: "#F7EAEA0E",
   label: "#FFFFFF",
   secondaryLabel: "#EBEBF599",
-  tertiaryLabel: "#EBEBF54D",
+  tertiaryLabel: "#EBEBF599",
   inkOnSolid: "#FFFFFF",
   link: "#459FFE",
   errorInk: "#FF9592",
@@ -76,7 +82,7 @@ const dark: Theme = {
   removedLine: "#FF959226",
   hunkHeader: "#459FFE1F",
   elevatedShadow: "0 0 0 0.5px #FCFCFC14, 0 8px 28px #00000066",
-  cardShadow: "0 0 0 0.5px #FCFCFC14",
+  cardShadow: "0 1px 2px #00000026, 0 8px 22px -10px #00000080",
   grabber: "#5A5A5E",
   focusShadow: "inset 0 0 0 1px #459FFE66, 0 0 0 3px #459FFE24",
 };
@@ -109,6 +115,9 @@ function adaptive(role: keyof Theme) {
 /** The palette as CSS variables for `css.create`; each follows the system appearance. */
 export const tokens = css.defineVars({
   paper: adaptive("paper"),
+  sidebarShadeLeading: adaptive("sidebarShadeLeading"),
+  sidebarShadeMiddle: adaptive("sidebarShadeMiddle"),
+  sidebarShadeTrailing: adaptive("sidebarShadeTrailing"),
   groupedSheet: adaptive("groupedSheet"),
   groupedCard: adaptive("groupedCard"),
   elevated: adaptive("elevated"),
@@ -202,6 +211,7 @@ export const sizes = {
 
 /** SF Symbol point sizes by where the symbol sits. */
 export const iconSizes = {
+  navigation: 24,
   chip: 14,
   status: 16,
   activity: 18,
@@ -210,7 +220,7 @@ export const iconSizes = {
   chevron: 12,
   /** The folder before a workspace's name over its card of chats. */
   section: 13,
-  sidebarSection: 18,
+  sidebarSection: 20,
 } as const;
 
 export type IconSize = keyof typeof iconSizes;
@@ -277,10 +287,12 @@ export const tileTints = {
 
 export type TileTint = keyof typeof tileTints;
 
-/** A list row's swipe actions, filled with the system colours Mail uses for the same jobs. */
+/** Swipe actions pair each fill with readable text and symbols in both appearances. */
 export const swipeTints = {
   pin: PlatformColor("systemOrange"),
-  archive: PlatformColor("systemIndigo"),
+  pinInk: PlatformColor("darkText"),
+  archive: litTints.indigo[1],
+  archiveInk: "#FFFFFF",
 } as const;
 
 /** Photo markup's inks, iOS's dark system colours, since markup always draws on a dark canvas. */
@@ -331,16 +343,18 @@ export const commandPanel = {
 
 /** Home sidebar geometry, measured within the shared screen inset. */
 export const sidebarMetrics = {
-  toolsTop: 2,
-  toolsBelow: space.slot,
-  sectionGap: space.slot,
+  navRow: 56,
+  navGap: space.gutter,
+  navTop: space.turn,
+  navBelow: space.section,
+  sectionGap: space.control,
   header: sizes.target,
   pinnedHeader: 36,
-  headerStart: space.glyphLabel,
+  headerStart: space.tight,
   sectionGlyph: iconSizes.sidebarSection,
-  row: 48,
-  activityRow: 60,
-  rowStart: 30,
+  row: sizes.target,
+  activityRow: 56,
+  rowStart: 32,
   rowEnd: space.glyphLabel,
   detailGap: 2,
   timestampWidth: 32,
@@ -372,6 +386,7 @@ export const MONOSPACE_FONT = "Menlo";
 
 /** Paper's type roles as numbers, for native props such as `TextInput` and Markdown styles. */
 export const typeScale = {
+  sidebarNav: { fontSize: 22, lineHeight: 28, fontWeight: 400 },
   sheetTitle: { fontSize: 22, lineHeight: 28, fontWeight: 600, letterSpacing: -0.22 },
   /** Home's greeting. */
   greeting: { fontSize: 34, lineHeight: 40, fontWeight: 600, letterSpacing: -1 },
@@ -384,20 +399,20 @@ export const typeScale = {
   title: { fontSize: 17, lineHeight: 22, fontWeight: 600 },
   /** The host's name in the header's host pill. */
   hostName: { fontSize: 16, lineHeight: 20, fontWeight: 600 },
-  body: { fontSize: 17, lineHeight: 23, fontWeight: 400 },
+  body: { fontSize: 17, lineHeight: 24, fontWeight: 400 },
   /** Body type with the open leading long transcript paragraphs need. */
   reading: { fontSize: 17, lineHeight: 26, fontWeight: 400 },
   rowTitle: { fontSize: 17, lineHeight: 22, fontWeight: 500 },
-  rowLabel: { fontSize: 17, lineHeight: 22, fontWeight: 400 },
-  content: { fontSize: 15, lineHeight: 21, fontWeight: 400 },
+  rowLabel: { fontSize: 17, lineHeight: 24, fontWeight: 400 },
+  content: { fontSize: 15, lineHeight: 20, fontWeight: 400 },
   button: { fontSize: 17, lineHeight: 22, fontWeight: 600 },
   cardButton: { fontSize: 15, lineHeight: 20, fontWeight: 500 },
   cardButtonStrong: { fontSize: 15, lineHeight: 20, fontWeight: 600 },
   meta: { fontSize: 13, lineHeight: 18, fontWeight: 400 },
   /** A chat's title in a card of chats. */
-  listTitle: { fontSize: 15, lineHeight: 20, fontWeight: 500 },
+  listTitle: { fontSize: 17, lineHeight: 24, fontWeight: 400 },
   /** A chat's status line under its title. */
-  listDetail: { fontSize: 13, lineHeight: 17, fontWeight: 400 },
+  listDetail: { fontSize: 13, lineHeight: 18, fontWeight: 400 },
   /** A section's name over a card, and a short count. */
   sectionLabel: { fontSize: 13, lineHeight: 16, fontWeight: 500 },
   /** A time at a row's end. */
@@ -405,19 +420,21 @@ export const typeScale = {
   /** A run state's word at the end of a command panel row. */
   stateWord: { fontSize: 12, lineHeight: 16, fontWeight: 500 },
   /** A section's name in Home's sidebar, such as a workspace. */
-  sidebarSection: { fontSize: 14, lineHeight: 20, fontWeight: 500, letterSpacing: -0.14 },
+  sidebarSection: { fontSize: 17, lineHeight: 22, fontWeight: 500 },
+  sidebarPinned: { fontSize: 17, lineHeight: 22, fontWeight: 600 },
   /** A chat's title in Home's sidebar. */
-  sidebarRow: { fontSize: 16, lineHeight: 22, fontWeight: 400, letterSpacing: -0.32 },
-  sidebarStatus: { fontSize: 13, lineHeight: 18, fontWeight: 500 },
-  sidebarStamp: { fontSize: 12, lineHeight: 18, fontWeight: 400 },
+  sidebarRow: { fontSize: 17, lineHeight: 24, fontWeight: 400 },
+  sidebarStatus: { fontSize: 13, lineHeight: 18, fontWeight: 400 },
+  sidebarStamp: { fontSize: 13, lineHeight: 18, fontWeight: 400 },
   /** "Show N more" under a section of Home's sidebar. */
-  sidebarMore: { fontSize: 14, lineHeight: 20, fontWeight: 500 },
+  sidebarMore: { fontSize: 17, lineHeight: 24, fontWeight: 400 },
   mono: { fontSize: 15, lineHeight: 21, fontWeight: 400, fontFamily: MONOSPACE_FONT },
   code: { fontSize: 13, lineHeight: 18, fontWeight: 400, fontFamily: MONOSPACE_FONT },
 } as const;
 
 /** Paper's type roles for React Strict DOM text, each in its default colour. */
 export const textStyles = css.create({
+  sidebarNav: { ...typeScale.sidebarNav, lineHeight: "28px", color: tokens.label },
   sheetTitle: { ...typeScale.sheetTitle, lineHeight: "28px", color: tokens.label },
   greeting: { ...typeScale.greeting, lineHeight: "40px", color: tokens.label },
   greetingDetail: {
@@ -430,10 +447,10 @@ export const textStyles = css.create({
   chipLabel: { ...typeScale.chipLabel, lineHeight: "18px", color: tokens.secondaryLabel },
   title: { ...typeScale.title, lineHeight: "22px", color: tokens.label },
   hostName: { ...typeScale.hostName, lineHeight: "20px", color: tokens.label },
-  body: { ...typeScale.body, lineHeight: "23px", color: tokens.label },
+  body: { ...typeScale.body, lineHeight: "24px", color: tokens.label },
   rowTitle: { ...typeScale.rowTitle, lineHeight: "22px", color: tokens.label },
-  rowLabel: { ...typeScale.rowLabel, lineHeight: "22px", color: tokens.label },
-  content: { ...typeScale.content, lineHeight: "21px", color: tokens.label },
+  rowLabel: { ...typeScale.rowLabel, lineHeight: "24px", color: tokens.label },
+  content: { ...typeScale.content, lineHeight: "20px", color: tokens.label },
   button: { ...typeScale.button, lineHeight: "22px", color: tokens.label },
   cardButton: { ...typeScale.cardButton, lineHeight: "20px", color: tokens.label },
   cardButtonStrong: { ...typeScale.cardButtonStrong, lineHeight: "20px", color: tokens.label },
@@ -443,8 +460,8 @@ export const textStyles = css.create({
     color: tokens.secondaryLabel,
     fontVariant: "tabular-nums",
   },
-  listTitle: { ...typeScale.listTitle, lineHeight: "20px", color: tokens.label },
-  listDetail: { ...typeScale.listDetail, lineHeight: "17px", color: tokens.tertiaryLabel },
+  listTitle: { ...typeScale.listTitle, lineHeight: "24px", color: tokens.label },
+  listDetail: { ...typeScale.listDetail, lineHeight: "18px", color: tokens.tertiaryLabel },
   sectionLabel: {
     ...typeScale.sectionLabel,
     lineHeight: "16px",
@@ -458,16 +475,17 @@ export const textStyles = css.create({
     fontVariant: "tabular-nums",
   },
   stateWord: { ...typeScale.stateWord, lineHeight: "16px", color: tokens.secondaryLabel },
-  sidebarSection: { ...typeScale.sidebarSection, lineHeight: "20px", color: tokens.secondaryLabel },
-  sidebarRow: { ...typeScale.sidebarRow, lineHeight: "22px", color: tokens.label },
+  sidebarSection: { ...typeScale.sidebarSection, lineHeight: "22px", color: tokens.secondaryLabel },
+  sidebarPinned: { ...typeScale.sidebarPinned, lineHeight: "22px", color: tokens.secondaryLabel },
+  sidebarRow: { ...typeScale.sidebarRow, lineHeight: "24px", color: tokens.label },
   sidebarStatus: { ...typeScale.sidebarStatus, lineHeight: "18px", color: tokens.secondaryLabel },
   sidebarStamp: {
     ...typeScale.sidebarStamp,
     lineHeight: "18px",
-    color: tokens.tertiaryLabel,
+    color: tokens.secondaryLabel,
     fontVariant: "tabular-nums",
   },
-  sidebarMore: { ...typeScale.sidebarMore, lineHeight: "20px", color: tokens.secondaryLabel },
+  sidebarMore: { ...typeScale.sidebarMore, lineHeight: "24px", color: tokens.secondaryLabel },
   mono: { ...typeScale.mono, lineHeight: "21px", color: tokens.label },
   code: { ...typeScale.code, lineHeight: "18px", color: tokens.label },
 });

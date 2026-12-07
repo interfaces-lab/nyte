@@ -15,6 +15,7 @@ import { useSelectedChat } from "../workspace/pane.ts";
 import { swipeTints, textStyles, textTones } from "../ui/theme.ts";
 import type { SessionActions } from "./session-actions.ts";
 import { formatActivity, rowStatus, sessionState } from "./sessions.ts";
+import { sessionProvider } from "./session-provider.ts";
 
 const UNTITLED = "New chat";
 
@@ -48,11 +49,12 @@ export function SessionRow({
   project?: string;
   last: boolean;
 }) {
-  const { client } = useHost();
+  const { client, store } = useHost();
   const scope = use(SessionRowContext);
   const selected = useSelectedChat() === session.id;
 
   if (scope === undefined) throw new Error("SessionRow needs a SessionRowContext.");
+  const provider = sessionProvider({ session, client, store });
   const state = sessionState(session);
   const running = state === "working" || state === "retrying";
   const staleSince = running ? scope.staleSince : undefined;
@@ -81,12 +83,14 @@ export function SessionRow({
         label: session.pinned ? "Unpin" : "Pin",
         icon: session.pinned ? "pin.slash.fill" : "pin.fill",
         tint: swipeTints.pin,
+        ink: swipeTints.pinInk,
         run: () => actions.togglePin(session),
       }}
       trailing={{
         label: session.archived ? "Unarchive" : "Archive",
         icon: session.archived ? "tray.and.arrow.up.fill" : "archivebox.fill",
         tint: swipeTints.archive,
+        ink: swipeTints.archiveInk,
         run: () => actions.toggleArchived(session),
       }}
     >
@@ -101,7 +105,7 @@ export function SessionRow({
         separator={!last}
         selected={selected}
         attention={shownState === "needsYou"}
-        leading={<ProviderTile provider={undefined} status={shownState} />}
+        leading={<ProviderTile provider={provider} status={shownState} />}
         title={
           <html.span
             style={[textStyles.listTitle, !titled && textTones.secondaryLabel, styles.line]}

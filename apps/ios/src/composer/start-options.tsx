@@ -34,7 +34,7 @@ export function useStartOptions() {
 export type StartOptions = ReturnType<typeof useStartOptions>;
 
 /**
- * New Agent's controls on the composer's line: the project it starts in, then the model and its
+ * New Agent's controls above the composer's input: the project it starts in, then the model and its
  * thinking, which open the model sheet. The project takes the room it needs and truncates its
  * name before the model's.
  */

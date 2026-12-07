@@ -1,11 +1,12 @@
 import { createContext, use } from "react";
 import type { ReactNode } from "react";
 import { useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { sizes, space } from "./theme.ts";
 
 /** Where content stops short of a screen edge: the screen gutter, a sheet's inset or the text column. */
-type InsetStop = "screen" | "sheet" | "text";
+type InsetStop = "screen" | "sheet" | "text" | "composer";
 
 const READING_WIDTH = 768;
 
@@ -14,6 +15,14 @@ const READING_WIDTH = 768;
  * `undefined` means the whole window.
  */
 export const PaneWidth = createContext<number | undefined>(undefined);
+
+/** The window space reserved below the current scene, such as persistent bottom navigation. */
+export const ViewportBottomOffset = createContext(0);
+
+/** The scene's bottom safe area plus the space reserved beneath its viewport. */
+export function useWindowBottomInset(): number {
+  return useSafeAreaInsets().bottom + use(ViewportBottomOffset);
+}
 
 const ColumnMargin = createContext(0);
 
@@ -82,8 +91,10 @@ export function Inset({
 export function Bar({
   justify = "start",
   align = "center",
+  inset = "screen",
   children,
 }: {
+  inset?: "screen" | "composer";
   justify?: "start" | "between" | "end";
   align?: "center" | "end";
   children: ReactNode;
@@ -94,6 +105,7 @@ export function Bar({
     <html.div
       style={[
         styles.bar,
+        inset === "composer" && styles.composerBar,
         justifications[justify],
         alignments[align],
         column > 0 && styles.column(column),
@@ -115,6 +127,7 @@ const styles = css.create({
     paddingInline: space.gutter,
     paddingBlock: space.control,
   },
+  composerBar: { paddingInline: space.turn },
   column: (margin: number) => ({ marginInline: margin }),
   dock: (width: number) => ({
     display: "flex",
@@ -127,12 +140,14 @@ const styles = css.create({
 
 const starts = css.create({
   screen: { paddingInlineStart: space.gutter },
+  composer: { paddingInlineStart: space.turn },
   sheet: { paddingInlineStart: space.sheet },
   text: { paddingInlineStart: sizes.textColumn },
 });
 
 const ends = css.create({
   screen: { paddingInlineEnd: space.gutter },
+  composer: { paddingInlineEnd: space.turn },
   sheet: { paddingInlineEnd: space.sheet },
   text: { paddingInlineEnd: sizes.textColumn },
 });

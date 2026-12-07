@@ -1,25 +1,29 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, Text } from "react-native";
 import type { ColorValue } from "react-native";
 import ReanimatedSwipeable, {
   SwipeDirection,
 } from "react-native-gesture-handler/ReanimatedSwipeable";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
-import Animated, { useAnimatedReaction, useAnimatedStyle } from "react-native-reanimated";
+import Animated, {
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { SymbolView } from "expo-symbols";
 import type { SFSymbol } from "expo-symbols";
-import { html } from "react-strict-dom";
+import { useDrawerEdgeGesture } from "./drawer.tsx";
 import { haptic } from "./haptics.ts";
-import { iconSizes, space, textStyles, textTones, useTheme } from "./theme.ts";
+import { iconSizes, sizes, space, typeScale, useTheme } from "./theme.ts";
 
-/** One action a row reveals when swiped: a full-height button in a system colour. */
 export interface SwipeAction {
   readonly label: string;
   readonly icon: SFSymbol;
   readonly tint: ColorValue;
+  readonly ink?: ColorValue;
   readonly run: () => void;
 }
 
@@ -29,15 +33,9 @@ const ACTION_WIDTH = 80;
 
 const FULL_SWIPE_SHARE = 0.5;
 
-const FALLBACK_ROW_WIDTH = 390;
-
 let openRow: SwipeableMethods | null = null;
 
-/**
- * A list row with an action under each edge. A short swipe opens the action to tap; a long one
- * runs it on release with a tap of haptics as it arms, and the row springs back. Long-pressing the
- * row still opens its menu, which VoiceOver reaches too.
- */
+/** A short swipe reveals an action to tap. A full swipe keeps the existing release action. */
 export function SwipeActions({
   leading,
   trailing,
@@ -47,9 +45,9 @@ export function SwipeActions({
   trailing?: SwipeAction;
   children: ReactNode;
 }) {
-  const theme = useTheme();
+  const edge = useDrawerEdgeGesture();
   const row = useRef<SwipeableMethods>(null);
-  const width = useRef(FALLBACK_ROW_WIDTH);
+  const width = useSharedValue(0);
   const armed = useRef<Side | undefined>(undefined);
 
   const arm = (side: Side | undefined) => {
@@ -68,12 +66,13 @@ export function SwipeActions({
   const panel = (side: Side, action: SwipeAction | undefined) =>
     action === undefined
       ? undefined
-      : (_progress: SharedValue<number>, translation: SharedValue<number>) => (
+      : (progress: SharedValue<number>, translation: SharedValue<number>) => (
           <ActionPanel
             side={side}
             action={action}
+            progress={progress}
             translation={translation}
-            rowWidth={width.current}
+            rowWidth={width}
             onArm={arm}
             onPress={() => fire(side)}
           />
@@ -82,6 +81,7 @@ export function SwipeActions({
   return (
     <ReanimatedSwipeable
       ref={row}
+      requireToFail={edge}
       friction={1}
       overshootFriction={1}
       leftThreshold={ACTION_WIDTH / 2}
@@ -90,7 +90,6 @@ export function SwipeActions({
       overshootRight={trailing !== undefined}
       renderLeftActions={panel("leading", leading)}
       renderRightActions={panel("trailing", trailing)}
-      childrenContainerStyle={{ backgroundColor: theme.paper }}
       onSwipeableWillOpen={(direction) => {
         if (openRow !== row.current) openRow?.close();
         openRow = row.current;
@@ -104,11 +103,7 @@ export function SwipeActions({
         if (openRow === row.current) openRow = null;
       }}
     >
-      <Animated.View
-        onLayout={(event) => {
-          width.current = event.nativeEvent.layout.width;
-        }}
-      >
+      <Animated.View onLayout={(event) => width.set(event.nativeEvent.layout.width)}>
         {children}
       </Animated.View>
     </ReanimatedSwipeable>
@@ -118,6 +113,7 @@ export function SwipeActions({
 function ActionPanel({
   side,
   action,
+  progress,
   translation,
   rowWidth,
   onArm,
@@ -125,54 +121,92 @@ function ActionPanel({
 }: {
   side: Side;
   action: SwipeAction;
+  progress: SharedValue<number>;
   translation: SharedValue<number>;
-  rowWidth: number;
+  rowWidth: SharedValue<number>;
   onArm: (side: Side | undefined) => void;
   onPress: () => void;
 }) {
   const theme = useTheme();
+  const [revealed, setRevealed] = useState(false);
   const direction = side === "leading" ? 1 : -1;
-  const fullSwipe = rowWidth * FULL_SWIPE_SHARE;
+  const ink = action.ink ?? theme.inkOnSolid;
 
   useAnimatedReaction(
-    () => translation.get() * direction > fullSwipe,
+    () => progress.get() > 0,
+    (visible, previous) => {
+      if (visible !== previous) scheduleOnRN(setRevealed, visible);
+    },
+  );
+
+  useAnimatedReaction(
+    () => rowWidth.get() > 0 && translation.get() * direction > rowWidth.get() * FULL_SWIPE_SHARE,
     (past, before) => {
       if (past !== before) scheduleOnRN(onArm, past ? side : undefined);
     },
   );
 
-  const follow = useAnimatedStyle(() => {
-    const revealed = Math.max(translation.get() * direction, ACTION_WIDTH);
+  const strip = useAnimatedStyle(() => ({
+    width: Math.max(translation.get() * direction, 0),
+    opacity: progress.get() > 0 ? 1 : 0,
+  }));
 
-    return { transform: [{ translateX: (revealed - ACTION_WIDTH) * direction }] };
+  const follow = useAnimatedStyle(() => {
+    const distance = Math.max(translation.get() * direction, 0);
+    const offset = distance - ACTION_WIDTH;
+
+    return { transform: [{ translateX: (offset < 0 ? offset / 2 : offset) * direction }] };
   });
 
   return (
     <Pressable
+      accessible={revealed}
       accessibilityRole="button"
       accessibilityLabel={action.label}
+      accessibilityElementsHidden={!revealed}
+      importantForAccessibility={revealed ? "yes" : "no-hide-descendants"}
       onPress={onPress}
       style={panel.button}
     >
-      <View
+      <Animated.View
         style={[
-          panel.fill,
-          side === "leading" ? panel.fillLeading : panel.fillTrailing,
-          { width: rowWidth, backgroundColor: action.tint },
+          panel.strip,
+          side === "leading" ? panel.leading : panel.trailing,
+          { backgroundColor: action.tint },
+          strip,
         ]}
-      />
-      <Animated.View style={[panel.content, follow]}>
-        <SymbolView name={action.icon} size={iconSizes.button} tintColor={theme.inkOnSolid} />
-        <html.span style={[textStyles.meta, textTones.inkOnSolid]}>{action.label}</html.span>
+      >
+        <Animated.View
+          style={[panel.content, side === "leading" ? panel.leading : panel.trailing, follow]}
+        >
+          <SymbolView name={action.icon} size={iconSizes.button} tintColor={ink} />
+          <Text numberOfLines={2} style={[panel.label, { color: ink }]}>
+            {action.label}
+          </Text>
+        </Animated.View>
       </Animated.View>
     </Pressable>
   );
 }
 
 const panel = StyleSheet.create({
-  button: { width: ACTION_WIDTH, height: "100%", justifyContent: "center", overflow: "visible" },
-  fill: { position: "absolute", top: 0, bottom: 0 },
-  fillLeading: { left: 0 },
-  fillTrailing: { right: 0 },
-  content: { width: ACTION_WIDTH, alignItems: "center", gap: space.tight },
+  button: { width: ACTION_WIDTH, height: "100%", minHeight: sizes.target, overflow: "visible" },
+  strip: { position: "absolute", top: 0, bottom: 0, overflow: "hidden" },
+  leading: { left: 0 },
+  trailing: { right: 0 },
+  content: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    width: ACTION_WIDTH,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: space.tight,
+  },
+  label: {
+    ...typeScale.meta,
+    maxWidth: ACTION_WIDTH,
+    paddingHorizontal: space.control,
+    textAlign: "center",
+  },
 });

@@ -156,6 +156,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
       atLimit: attached + attachments.exporting.length >= MAX_ATTACHMENTS,
     }),
     steering: running && hasContent,
+    expanded: focused || hasContent || phase.kind !== "idle",
     choosesHead:
       (focused || phase.kind === "dictating") &&
       target.kind === "session" &&

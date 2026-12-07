@@ -4,11 +4,17 @@ import { AccessibilityInfo, StyleSheet } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 import { GlassView } from "expo-glass-effect";
 import type { GlassViewProps } from "expo-glass-effect";
-import Animated from "react-native-reanimated";
-import type { AnimatedStyle } from "react-native-reanimated";
+import Animated, {
+  useAnimatedProps,
+  useAnimatedStyle,
+  useReducedMotion,
+  withTiming,
+} from "react-native-reanimated";
+import type { AnimatedStyle, SharedValue } from "react-native-reanimated";
 import { radii, sizes, space, useForcedScheme, useTheme } from "./theme.ts";
 
 const MATERIALIZE_SECONDS = 0.16;
+const LENS_MATERIAL_MS = 120;
 
 /** The space `GlassTitle` adds on each side of its title. */
 export const GLASS_TITLE_INSET = space.gutter;
@@ -56,7 +62,7 @@ export function useReduceTransparency(): boolean {
  */
 export function GlassSurface(
   props:
-    | { variant?: "capsule" | "menu"; children: ReactNode }
+    | { variant?: "capsule" | "compact" | "menu"; children: ReactNode }
     | {
         variant: "morph";
         materialized: boolean;
@@ -121,20 +127,44 @@ export function GlassTitle({ children }: { children: ReactNode }) {
 
 /**
  * The glass lens on the bottom tray's chosen icon. It slides, grows under a finger and stretches
- * with speed through the animated `style`, which sets its frame and transform; it has no content
- * of its own, since the icons draw over it. Under Reduce Transparency it is a solid fill.
+ * with speed through the animated `style`. Its mounted surface is matte at rest and glass during
+ * interaction and settling. Under Reduce Transparency it remains a solid fill.
  */
-export function GlassLens({ style }: { style: StyleProp<AnimatedStyle<StyleProp<ViewStyle>>> }) {
+export function GlassLens({
+  active,
+  style,
+}: {
+  active: SharedValue<boolean>;
+  style: StyleProp<AnimatedStyle<StyleProp<ViewStyle>>>;
+}) {
   const theme = useTheme();
   const forcedScheme = useForcedScheme();
   const opaque = useReduceTransparency();
+  const reduced = useReducedMotion();
+  const material = useAnimatedProps<GlassViewProps>(() => ({
+    glassEffectStyle: {
+      style: active.get() && !opaque ? "regular" : "none",
+      animate: !reduced && !opaque,
+      animationDuration: LENS_MATERIAL_MS / 1000,
+    },
+  }));
+  const matte = useAnimatedStyle(() => {
+    const backgroundColor = active.get() && !opaque ? "transparent" : theme.opaqueCard;
+    return {
+      backgroundColor:
+        reduced || opaque
+          ? backgroundColor
+          : withTiming(backgroundColor, { duration: LENS_MATERIAL_MS }),
+    };
+  });
 
   return (
     <AnimatedGlassView
-      glassEffectStyle={opaque ? "none" : "regular"}
+      glassEffectStyle="none"
+      animatedProps={material}
       colorScheme={forcedScheme ?? "auto"}
       pointerEvents="none"
-      style={[surface.lens, opaque && { backgroundColor: theme.buttonFill }, style]}
+      style={[surface.lens, matte, style]}
     />
   );
 }
@@ -144,7 +174,7 @@ function StaticGlass({
   fill,
   children,
 }: {
-  variant: "capsule" | "menu";
+  variant: "capsule" | "compact" | "menu";
   fill: false | ViewStyle;
   children: ReactNode;
 }) {
@@ -155,7 +185,9 @@ function StaticGlass({
 
   const glass: GlassViewProps["glassEffectStyle"] = menu
     ? { style: laidOut ? "regular" : "none", animate: true, animationDuration: MATERIALIZE_SECONDS }
-    : "regular";
+    : variant === "compact"
+      ? "clear"
+      : "regular";
 
   return (
     <GlassView

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet } from "react-native";
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions } from "react-native";
 import { router, usePathname } from "expo-router";
 import type { SFSymbol } from "expo-symbols";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -8,26 +8,27 @@ import { css, html } from "react-strict-dom";
 import type { SessionInfo } from "@nyte-ai/sdk";
 import { useHost } from "../computers/host-context.tsx";
 import { warmChat } from "../computers/live.ts";
-import { Button } from "../ui/button.tsx";
 import { Drawer, useDrawer } from "../ui/drawer.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset, WholeWindow } from "../ui/layout.tsx";
 import { runStateTones } from "../ui/run-state.ts";
-import { SearchField } from "../ui/search-field.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import {
   opacities,
   radii,
   sidebarMetrics,
+  sizes,
   space,
   textStyles,
   textTones,
   tokens,
 } from "../ui/theme.ts";
-import { Unavailable } from "../ui/unavailable.tsx";
 import type { InboxFilter } from "./inbox-data.ts";
 import { useInbox } from "./inbox-data.ts";
+import { INBOX_TABS } from "./inbox-navigation.ts";
+import { useInboxTabNavigation } from "./inbox-tab-navigation.ts";
+import { workspaceLayout } from "../workspace/workspace-layout.ts";
 import { groupWithPinned } from "./inbox-sections.ts";
 import { formatActivity, rowStatus, sessionState } from "./sessions.ts";
 
@@ -40,14 +41,14 @@ const NO_PROJECT = "No project";
 const EVERY_CHAT = { search: "", project: undefined, show: "all" } as const satisfies InboxFilter;
 
 /**
- * The tabs inside Home's sidebar drawer. The edge swipe opens it only while Home's first page is
- * in front, so it never fights a chat's back swipe.
+ * The authenticated stack's shared sidebar, including pages presented above the Inbox.
  */
 export function HomeDrawer({ children }: { children: ReactNode }) {
-  const home = usePathname() === "/";
+  const path = usePathname();
+  const primary = INBOX_TABS.some((tab) => tab.path === path) || path === "/search";
 
   return (
-    <Drawer panel={<HomeSidebar />} edgeSwipe={home}>
+    <Drawer edgeEnabled={primary} panel={<HomeSidebar />}>
       {children}
     </Drawer>
   );
@@ -56,18 +57,11 @@ export function HomeDrawer({ children }: { children: ReactNode }) {
 function HomeSidebar() {
   const insets = useSafeAreaInsets();
   const inbox = useInbox(EVERY_CHAT);
-  const [query, setQuery] = useState("");
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [shown, setShown] = useState<ReadonlyMap<string, number>>(new Map());
-  const needle = query.trim().toLowerCase();
-  const searching = needle !== "";
   const names = new Map(inbox.projects.map((project) => [project.workspace, project.name]));
 
-  const matching = searching
-    ? inbox.sessions.filter((session) => session.name?.toLowerCase().includes(needle) === true)
-    : inbox.sessions;
-
-  const { pinned, workspaces } = groupWithPinned(matching);
+  const { pinned, workspaces } = groupWithPinned(inbox.sessions);
 
   const fold = (workspace: string) => {
     const next = new Set(folded);
@@ -78,21 +72,13 @@ function HomeSidebar() {
 
   return (
     <WholeWindow>
-      <html.div style={[styles.panel, styles.top(insets.top + sidebarMetrics.toolsTop)]}>
+      <html.div style={[styles.panel, styles.top(insets.top)]}>
         <Inset>
-          <html.div style={styles.tools}>
-            <SearchField
-              value={query}
-              onChangeText={setQuery}
-              placeholder="Search"
-              autoFocus={false}
-            />
-            <SettingsButton />
-          </html.div>
+          <SidebarNavigation />
         </Inset>
         <ScrollView
           style={frame.fill}
-          contentContainerStyle={frame.listContent}
+          contentContainerStyle={{ paddingBottom: insets.bottom + sizes.target + space.turn }}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
         >
@@ -113,8 +99,8 @@ function HomeSidebar() {
               )}
               {workspaces.map((group) => {
                 const name = names.get(group.workspace) ?? NO_PROJECT;
-                const open = searching || !folded.has(group.workspace);
-                const limit = searching ? group.items.length : (shown.get(group.workspace) ?? PAGE);
+                const open = !folded.has(group.workspace);
+                const limit = shown.get(group.workspace) ?? PAGE;
                 const hidden = group.items.length - limit;
 
                 return (
@@ -122,18 +108,18 @@ function HomeSidebar() {
                     <SectionHeader
                       symbol="folder"
                       name={name}
-                      fold={searching ? undefined : { open, toggle: () => fold(group.workspace) }}
+                      fold={{ open, toggle: () => fold(group.workspace) }}
                     />
                     {open
                       ? group.items
                           .slice(0, limit)
                           .map((session) => (
                             <SidebarRow
-                      key={session.id}
-                      session={session}
-                      now={inbox.now}
-                      staleSince={inbox.staleSince}
-                    />
+                              key={session.id}
+                              session={session}
+                              now={inbox.now}
+                              staleSince={inbox.staleSince}
+                            />
                           ))
                       : null}
                     {open && hidden > 0 ? (
@@ -145,19 +131,12 @@ function HomeSidebar() {
                   </html.section>
                 );
               })}
-              {searching && matching.length === 0 ? (
-                <Unavailable
-                  title="No Results"
-                  description={`No chat titles match “${query.trim()}”.`}
-                  systemImage="magnifyingglass"
-                />
-              ) : null}
             </html.div>
           </Inset>
         </ScrollView>
         <html.div style={[styles.footer, styles.bottom(insets.bottom + space.tight)]}>
           <Inset>
-            <NewChatButton />
+            <SidebarActions />
           </Inset>
         </html.div>
       </html.div>
@@ -165,37 +144,80 @@ function HomeSidebar() {
   );
 }
 
-function SettingsButton() {
+function SidebarNavigation() {
   const drawer = useDrawer();
+  const navigation = useInboxTabNavigation();
 
   return (
-    <GlassButton
-      label="Settings"
-      systemImage="gearshape"
-      iconOnly
-      size="target"
-      onPress={() => {
-        drawer?.hide(true);
-        router.push("/settings");
-      }}
-    />
+    <html.div style={styles.navigation}>
+      {INBOX_TABS.map((tab, index) => {
+        const selected = navigation.current === index;
+
+        return (
+          <Pressable
+            key={tab.name}
+            accessibilityRole="button"
+            accessibilityLabel={tab.section.label}
+            accessibilityState={{ selected }}
+            onPress={() => {
+              const run = () => navigation.select(index);
+              if (drawer === undefined) run();
+              else drawer.navigate(run);
+            }}
+          >
+            {({ pressed }) => (
+              <NavigationRow
+                symbol={selected ? tab.section.chosenIcon : tab.section.icon}
+                label={tab.section.label}
+                pressed={pressed}
+              />
+            )}
+          </Pressable>
+        );
+      })}
+    </html.div>
   );
 }
 
-function NewChatButton() {
+function NavigationRow({
+  symbol,
+  label,
+  pressed = false,
+}: {
+  symbol: SFSymbol;
+  label: string;
+  pressed?: boolean;
+}) {
+  return (
+    <html.div style={[styles.navRow, pressed && styles.pressedRow]} aria-hidden>
+      <html.div style={styles.navGlyph}>
+        <Glyph name={symbol} size="navigation" tone="label" />
+      </html.div>
+      <html.span style={[textStyles.sidebarNav, styles.navLabel]}>{label}</html.span>
+    </html.div>
+  );
+}
+
+function SidebarActions() {
   const drawer = useDrawer();
+  const navigation = useInboxTabNavigation();
+  const wide = workspaceLayout(useWindowDimensions().width).kind === "regular";
 
   return (
-    <Button
-      label="New chat"
-      systemImage="plus"
-      size="small"
-      fill
-      onPress={() => {
-        drawer?.hide(true);
-        router.push("/new");
-      }}
-    />
+    <html.div style={styles.actions}>
+      <GlassButton
+        label="New"
+        systemImage="square.and.pencil"
+        size="target"
+        prominent
+        onPress={() => {
+          const href = wide ? "/new" : (INBOX_TABS[navigation.current]?.newHref ?? "/(home)/new");
+          const run = () => router.push(href);
+          if (drawer === undefined) run();
+          else drawer.navigate(run);
+        }}
+      />
+    </html.div>
   );
 }
 
@@ -211,11 +233,17 @@ function SectionHeader({
   fold?: { readonly open: boolean; readonly toggle: () => void };
 }) {
   const header = (pressed: boolean) => (
-    <html.div style={[styles.header, pinned && styles.pinnedHeader, pressed && styles.pressedButton]}>
+    <html.div
+      style={[styles.header, pinned && styles.pinnedHeader, pressed && styles.pressedButton]}
+    >
       <html.div style={styles.sectionGlyph}>
         <Glyph name={symbol} size="sidebarSection" />
       </html.div>
-      <html.h2 style={[textStyles.sidebarSection, styles.headerName]}>{name}</html.h2>
+      <html.h2
+        style={[pinned ? textStyles.sidebarPinned : textStyles.sidebarSection, styles.headerName]}
+      >
+        {name}
+      </html.h2>
       {fold === undefined ? null : (
         <Glyph
           name={fold.open ? "chevron.down" : "chevron.right"}
@@ -269,24 +297,43 @@ function SidebarRow({
       accessibilityLabel={[title, status, time].filter((part) => part !== undefined).join(", ")}
       onPressIn={() => warmChat(client, session.id)}
       onPress={() => {
-        drawer?.hide(true);
-        router.push(`/chat/${session.id}`);
+        const run = () => router.push(`/chat/${session.id}`);
+        if (drawer === undefined) run();
+        else drawer.navigate(run);
       }}
     >
       {({ pressed }) => (
-        <html.div style={[styles.row, status !== undefined && styles.activityRow, pressed && styles.pressedRow]}>
+        <html.div
+          style={[
+            styles.row,
+            status !== undefined && styles.activityRow,
+            pressed && styles.pressedRow,
+          ]}
+        >
           <html.div style={styles.copy}>
             <html.span style={[textStyles.sidebarRow, styles.title]}>{title}</html.span>
             {status === undefined ? null : (
               <html.div style={styles.activity}>
                 {shownState === "needsYou" ? null : <StatusGlyph status={shownState} size="chip" />}
-                <html.span style={[textStyles.sidebarStatus, textTones[runStateTones[shownState]], styles.status]}>
+                <html.span
+                  style={[
+                    textStyles.sidebarStatus,
+                    textTones[runStateTones[shownState]],
+                    styles.status,
+                  ]}
+                >
                   {status}
                 </html.span>
               </html.div>
             )}
           </html.div>
-          <html.span style={[textStyles.sidebarStamp, styles.time, status !== undefined && styles.activityTime]}>
+          <html.span
+            style={[
+              textStyles.sidebarStamp,
+              styles.time,
+              status !== undefined && styles.activityTime,
+            ]}
+          >
             {time}
           </html.span>
         </html.div>
@@ -311,7 +358,6 @@ function ShowMore({ count, onPress }: { count: number; onPress: () => void }) {
 
 const frame = StyleSheet.create({
   fill: { flex: 1 },
-  listContent: { paddingBottom: space.control },
 });
 
 const styles = css.create({
@@ -320,17 +366,33 @@ const styles = css.create({
     flexDirection: "column",
     flexGrow: 1,
     minHeight: 0,
-    backgroundColor: tokens.elevated,
+    position: "relative",
   },
   top: (inset: number) => ({ paddingTop: inset }),
   bottom: (inset: number) => ({ paddingBottom: inset }),
-  tools: {
+  navigation: {
+    display: "flex",
+    flexDirection: "column",
+    paddingTop: sidebarMetrics.navTop,
+    paddingBottom: sidebarMetrics.navBelow,
+    paddingInline: space.slot,
+  },
+  navRow: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: space.control,
-    paddingBottom: sidebarMetrics.toolsBelow,
+    minHeight: sidebarMetrics.navRow,
+    gap: sidebarMetrics.navGap,
+    borderRadius: radii.code,
   },
+  navGlyph: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: sizes.glyphSlot,
+    flexShrink: 0,
+  },
+  navLabel: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
   lists: {
     display: "flex",
     flexDirection: "column",
@@ -362,12 +424,13 @@ const styles = css.create({
     textAlign: "start",
   },
   row: {
+    boxSizing: "border-box",
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
     gap: space.control,
     minHeight: sidebarMetrics.row,
-    paddingBlock: space.control,
+    paddingBlock: space.glyphLabel,
     paddingInlineStart: sidebarMetrics.rowStart,
     paddingInlineEnd: sidebarMetrics.rowEnd,
     borderRadius: radii.code,
@@ -397,7 +460,18 @@ const styles = css.create({
     textAlign: "end",
   },
   activityTime: { alignSelf: "flex-start", paddingTop: sidebarMetrics.activityStampTop },
-  footer: { flexShrink: 0, paddingTop: space.slot },
+  footer: {
+    position: "absolute",
+    bottom: 0,
+    insetInline: 0,
+  },
+  actions: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.gutter,
+  },
   pressedRow: { backgroundColor: tokens.translucentCard },
   pressedButton: { opacity: opacities.pressed },
 });

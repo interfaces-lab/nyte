@@ -1,7 +1,6 @@
 import { use, useState } from "react";
 import type { ReactNode } from "react";
 import { ScrollView, StyleSheet } from "react-native";
-import { Stack } from "expo-router/stack";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { css, html } from "react-strict-dom";
 import type { SessionInfo } from "@nyte-ai/sdk";
@@ -15,7 +14,7 @@ import { DockHeight, Inset } from "../ui/layout.tsx";
 import { radii, space, textStyles, textTones, tokens } from "../ui/theme.ts";
 import { useShown } from "../workspace/pane.ts";
 import { CommandPalette } from "./command-palette.tsx";
-import { HostMenu } from "./host-menu.tsx";
+import { InboxToolbar } from "./inbox-toolbar.tsx";
 import { useInboxActions } from "./inbox-actions.ts";
 import { useInbox } from "./inbox-data.ts";
 import type { Inbox, WorkspaceId } from "./inbox-data.ts";
@@ -35,22 +34,24 @@ const COUNT = { dot: 6, ruleHeight: 10, ruleWidth: 1 } as const;
 /**
  * The Home tab: the mark and a greeting with the live counts, and under them, just over New Agent's
  * composer, the chats running now, the ones that want the person first. A new chat starts here,
- * where the app opens. The bar's first button opens the sidebar from the `HomeDrawer` around the
- * tabs.
+ * where the app opens. A leading-edge swipe opens the sidebar around the tabs.
  */
 export function HomeScreen() {
   const { host, hosts } = useHost();
   const shown = useShown();
+  const drawer = useDrawer();
   const [project, setProject] = useState<WorkspaceId>();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const inbox = useInbox({ search: "", project, show: "active" });
   const sessionActions = useSessionActions(inbox.status);
-  const sidebar = useDrawer();
   const live = liveSessions(inbox);
 
   const actions = useInboxActions({
     folders: inbox.folders,
-    openPalette: () => setPaletteOpen(true),
+    openPalette: () => {
+      if (drawer?.open === true) drawer.hide(true);
+      setPaletteOpen(true);
+    },
     chooseProject: setProject,
   });
 
@@ -58,25 +59,7 @@ export function HomeScreen() {
 
   return (
     <ComposerTab>
-      <Stack.Toolbar placement="left">
-        {sidebar === undefined || sidebar.open ? null : (
-          <Stack.Toolbar.Button
-            icon="sidebar.left"
-            accessibilityLabel="Sidebar"
-            onPress={sidebar.show}
-          />
-        )}
-        <Stack.Toolbar.View>
-          <HostMenu status={inbox.status} copy={inbox.copy} actions={actions} />
-        </Stack.Toolbar.View>
-      </Stack.Toolbar>
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          icon="magnifyingglass"
-          accessibilityLabel="Search"
-          onPress={actions.openPalette}
-        />
-      </Stack.Toolbar>
+      <InboxToolbar inbox={inbox} actions={actions} search={undefined} />
       <HomeScroll>
         <NewAgentState
           projects={inbox.folders}
@@ -109,6 +92,7 @@ export function HomeScreen() {
       <CommandPalette
         open={paletteOpen}
         sessions={inbox.sessions}
+        staleSince={inbox.staleSince}
         commands={paletteCommands({ inbox, actions, host, hosts, show: "active" })}
         onClose={() => setPaletteOpen(false)}
       />

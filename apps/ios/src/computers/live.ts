@@ -108,6 +108,20 @@ export function useChatRead(
   return useSyncExternalStore(chat.subscribe, chat.snapshot);
 }
 
+/** The newest head view already held in the host's chat cache. */
+export function cachedChatView(
+  client: HostClient,
+  session: SessionId,
+  head: HeadName,
+): HeadView | undefined {
+  return (
+    opened
+      .get(client)
+      ?.get(JSON.stringify([session, head]))
+      ?.snapshot().view ?? undefined
+  );
+}
+
 export function chatFor(client: HostClient, session: SessionId, head: HeadName): Chat {
   const byKey = opened.get(client) ?? new Map<string, Chat>();
   opened.set(client, byKey);

@@ -5,6 +5,7 @@ import type { TextInputInstance, ViewInstance } from "react-native";
 import Animated, { useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { html, css } from "react-strict-dom";
 import { GlassSurface } from "../ui/glass.tsx";
+import { ACCESSIBILITY_FONT_SCALE } from "../ui/row.tsx";
 import { useTheme, iconSizes, space, typeScale, textStyles, textTones } from "../ui/theme.ts";
 import { sentImage } from "../media/staged-photos.ts";
 import { AddButton } from "./add-button.tsx";
@@ -21,15 +22,7 @@ const WAVE = { bar: 2, gap: 2 } as const;
 
 const REMEASURE_NUDGE = 0.01;
 
-/**
- * The composer's one glass capsule: staged photos and files on top, then the field across the
- * capsule, then the controls line: the +, the `options` such as the model, and the trailing slot.
- * The controls stay on the bottom line as the field grows. A tap on the +
- * opens the attachment surface, a separate glass shape over the capsule and the keyboard, and the
- * capsule itself stays as it is. Around the glass, in window coordinates, sits the overlay the hold
- * tray and the flying photo draw in; while the surface is up, the photo flies in the surface's
- * window instead, above it.
- */
+/** A stable input row with model controls above it while composing. */
 export function ComposerCapsule({
   placeholder,
   options,
@@ -40,6 +33,7 @@ export function ComposerCapsule({
   onPlace: (left: number, width: number) => void;
 }) {
   const composer = useComposerContext();
+  const largeText = useWindowDimensions().fontScale >= ACCESSIBILITY_FONT_SCALE;
   const card = composer.card;
   const body = card.body;
   const surface = composer.attachments.surface;
@@ -59,17 +53,19 @@ export function ComposerCapsule({
         })
       }
     >
-      <GlassSurface>
+      <GlassSurface variant={composer.expanded ? "capsule" : "compact"}>
         <View style={frame.inside}>
           <AttachmentStrip />
           <View
             onLayout={(event) => body.set(event.nativeEvent.layout.height + CAPSULE.padding * 2)}
           >
             {composer.dictation.recording ? <DictationLine /> : null}
-            <Field placeholder={placeholder} />
+            {composer.expanded && options !== undefined ? (
+              <View style={[frame.options, largeText && frame.optionsColumn]}>{options}</View>
+            ) : null}
             <View style={frame.controls}>
               <AddButton />
-              <View style={frame.options}>{options}</View>
+              <Field placeholder={placeholder} />
               <TrailingAction />
             </View>
           </View>
@@ -248,21 +244,29 @@ const frame = StyleSheet.create({
     overflow: "hidden",
   },
   waveBar: { width: WAVE.bar, borderRadius: WAVE.bar / 2 },
-  controls: { flexDirection: "row", alignItems: "center", gap: CAPSULE.gap },
+  controls: { flexDirection: "row", alignItems: "flex-end" },
   options: {
-    flex: 1,
+    paddingHorizontal: FIELD.inline,
     minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
     gap: space.slot,
     overflow: "hidden",
   },
-  field: { paddingTop: FIELD.inline, paddingHorizontal: FIELD.inline },
+  optionsColumn: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: space.control,
+    paddingVertical: space.control,
+  },
+  field: { flex: 1, minWidth: 0, paddingVertical: FIELD.textBlock },
   input: {
     minWidth: 0,
     fontSize: typeScale.body.fontSize,
     lineHeight: typeScale.body.lineHeight,
     padding: 0,
+    textAlign: "left",
+    writingDirection: "ltr",
     textAlignVertical: "top",
     alignSelf: "stretch",
   },

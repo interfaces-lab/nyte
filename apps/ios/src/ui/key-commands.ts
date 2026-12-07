@@ -4,7 +4,14 @@ import type { EventSubscription } from "expo";
 import { nyteNative } from "../../modules/nyte-native/src/nyte-native.ts";
 
 /** ⌘N starts a new agent, ⌘K opens the command palette, ⌘Return sends, Esc or ⌘. stops, and ⌘[ goes back, on a hardware keyboard. */
-type KeyCommand = "newAgent" | "palette" | "send" | "stop" | "back";
+type KeyCommand =
+  | "newAgent"
+  | "palette"
+  | "send"
+  | "stop"
+  | "back"
+  | "palettePrevious"
+  | "paletteNext";
 
 interface Binding {
   command: KeyCommand;

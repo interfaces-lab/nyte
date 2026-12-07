@@ -17,6 +17,8 @@ private let keyCommands = [
   KeyCommand(event: "stop", title: "Stop Agent", input: UIKeyCommand.inputEscape, modifiers: []),
   KeyCommand(event: "stop", title: "Stop Agent", input: ".", modifiers: .command),
   KeyCommand(event: "back", title: "Back", input: "[", modifiers: .command),
+  KeyCommand(event: "palettePrevious", title: "Previous Result", input: UIKeyCommand.inputUpArrow, modifiers: []),
+  KeyCommand(event: "paletteNext", title: "Next Result", input: UIKeyCommand.inputDownArrow, modifiers: []),
 ]
 
 public final class NyteNativeModule: Module {
@@ -30,6 +32,15 @@ public final class NyteNativeModule: Module {
     Name("NyteNative")
 
     Events("onKeyCommand")
+
+    View(SidebarBackdropView.self) {
+      Prop("progress") { (view: SidebarBackdropView, progress: Double) in
+        view.setProgress(progress)
+      }
+      Prop("appearance") { (view: SidebarBackdropView, appearance: String) in
+        view.setAppearance(appearance)
+      }
+    }
 
     OnCreate {
       self.observer = NotificationCenter.default.addObserver(

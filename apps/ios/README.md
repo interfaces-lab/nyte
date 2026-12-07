@@ -39,15 +39,17 @@ Connect a host from the welcome screen. For a connected iPhone, see
 
 - The app saves several hosts and talks to one at a time. The host switcher at the
   top left changes it. Everything else targets the active host.
-- The app opens on Home. The tray along the bottom, Home, Chats and Search, stays under
-  every screen, chats included; a glass lens marks the chosen icon. Home and Chats dock
-  New Agent's composer above it. Home shows a greeting and the chats that need you
-  first. Chats lists Pinned first, then one section per project in recency order.
-  Swiping in from the left edge on Home opens the sidebar: search, Settings, Pinned and
-  the project folders. Finished chats stay grey, so colour marks only what wants
-  attention. Swipe a chat right to pin it and left to archive it, or to bring an
-  archived one back; a long swipe acts on release. Long-press a chat for the same and
-  Rename.
+- The app opens on Home. Home, Chats, and Projects share the bottom tray. Home and
+  Chats dock the new-agent composer above it. Home shows Nyte's mark, a greeting,
+  live counts, and chats that need attention. Chats groups sessions by project,
+  with pinned sessions first. Projects lists host workspaces by name, path, and
+  availability. Opening a project scopes its chats and new-agent action to that
+  workspace.
+  Search opens the command panel from the top toolbar, beside Settings. The host
+  chip switches hosts. On a primary screen, a rightward swipe from the leading edge
+  opens the sidebar, whose destinations match the bottom tray. On a detail screen,
+  the same edge goes Back. Swipe a chat outside the sidebar edge to pin
+  or archive it, or hold it for its native action menu.
 - In a conversation, replies stream in order. Tool and reasoning activity sits in
   compact rows that open native detail sheets. Stop has its own control and never
   replaces Send or the microphone.
@@ -61,8 +63,9 @@ Connect a host from the welcome screen. For a connected iPhone, see
 - Sending from New Agent opens the chat at once, without a transition, with the message
   waiting as unsent until the host starts it. A start the host refuses puts the draft
   back on Home and says why in the chat.
-- In the composer, Return inserts a newline. The line under the field holds the +, the
-  model chip and Send or the mic; New Agent adds the project there. The model chip
+- In the composer, Return inserts a newline. At rest, +, the left-aligned field, and the
+  mic share one row. While composing, the model and thinking controls appear above
+  that row. New Agent includes the project there. The model chip
   opens the model sheet. Its Model page lists the host's models; the chosen one sits in
   a pill with its effort, and tapping it slides to the Effort page, a segmented track
   you drag or tap. Choices apply at once. The mic dictates on device. Type `@` to pick a file from
@@ -501,73 +504,266 @@ has no camera, so test attachments with its photo library. Dictation uses
 
 ## Design
 
-The interface reads like a messaging app. It has a light gray inbox with white status
-cards and inset separators. Conversations use blue outgoing and gray incoming bubbles
-with larger message text, plus compact activity summaries that open native sheets.
+This section defines the app-wide interface contract. Shared values live in
+[`theme.ts`](src/ui/theme.ts). Features use its color, type, spacing, size, and radius
+roles through the shared UI components. React Strict DOM supplies native layout and
+the `css` API. Native controls own their system materials and interaction states.
 
-- Header actions use one native glass button, with no second ring around an icon or
-  profile photo. Page and action icons use the shared 22pt size. Settings and profile
-  row icons stay bare in a 28pt column, with 44pt touch targets. Selected cards use a
-  border, not a checkmark.
-- Shared content buttons use SwiftUI for full-width, labeled, and icon actions. Their
-  semantic text styles grow with Dynamic Type. Busy actions are disabled for touch
-  and VoiceOver. Native navigation owns title sizing and reports the header height
-  that insets the transcript. Model and connection sheets allow swipe dismissal. The
-  model picker reads its own sheet's safe area.
-- The composer is one elevated glass capsule over a transparent dock. It uses
-  `expo-glass-effect`, which wraps Apple's `UIGlassEffect`. The native input grows to
-  six lines before it scrolls and follows Dynamic Type. Attachment, send, and mic
-  controls stay at the capsule edges. Stop sits above it during a response. The input
-  and the glass follow the app's light or dark appearance.
-- The model, thinking level and what a message does while the agent works (steer or
-  queue) are settings, not composer controls. A chat's ••• menu changes its model.
-- The attachment surface ports [expo-morphing-menu](https://github.com/rit3zh/expo-morphing-menu):
-  a second glass shape in the keyboard's window opens out of the +, scaling up about
-  its leading edge with a slight overshoot while its glass materializes, then grows
-  into a panel. The composer and the keyboard stay where they are underneath. The
-  menu and the panel share a top edge, so the panel only grows to the right and down
-  to the screen's bottom edge, where its corners follow the display's. Each side's
-  content keeps its layout and is scaled to the shape while one fades out and the
-  other in. The geometry and springs are measured from a recording of the reference
-  interaction (`attachment-morph.ts`). A photo tapped in the grid flies into the Done
-  button, since the panel covers the strip. Under Reduce Motion the shape takes each
-  frame at once and its content fades; under Reduce Transparency it is a solid fill.
-- Holding + fans recent photos into a tray, ported from
-  [expo-composer-hold-menu](https://github.com/rit3zh/expo-composer-hold-menu). As
-  upstream, a release away from a tile leaves it open. Unlike upstream, choosing a
-  photo doesn't close it: each tile toggles, with a ring and a check while its photo
-  is in the strip. The tray draws in the composer's own view tree, not in a window
-  over the keyboard, so only the tile row and the area above the band take touches.
-  The transcript scrolls under the band and the field and Send stay live. VoiceOver
-  opens it with the + button's Show recent photos action and closes it with the
-  escape gesture.
-- Both keep Nyte's controlled draft, camera, staging, and annotation. The licenses
-  and source revisions are in [NOTICE.md](NOTICE.md).
-- The `@` and `/` menu is one glass panel 8pt above the capsule, across the same
-  gutters and on the capsule's glass, so the two read as one family. It floats over
-  the transcript, which shows through it and doesn't move. Each 52pt row
-  leads with the desktop's command, skill, file, or folder glyph, then one line of
-  `label · detail`, with hairlines from the text's edge. Five rows show before the
-  virtualized list scrolls, and it never reaches past the header. At accessibility
-  text sizes a row takes two lines. The glass materializes as the panel scales up from
-  the capsule, or only fades in under Reduce Motion. Under Reduce Transparency the
-  panel and the capsule are solid. Moving the caret through a completed file reference
-  doesn't reopen search.
-- The welcome screen shows Nyte's mark in the text color.
+### Type and spacing
 
-React Strict DOM supplies the StyleX-compatible `css` API for native layout. Colors
-come from the shared roles in `packages/ui` through `@nyte-ai/ui/platform-colors`.
-`pnpm --dir packages/ui check:tokens` rejects stale native output. The app follows the
-system appearance by default. A Settings override goes through
-`Appearance.setColorScheme`, so React Native, React Strict DOM, navigation, and native
-controls switch together.
+Layout values are logical points. The table gives base font size and line height at
+the default text size. Native iOS resolves semantic text styles as Dynamic Type
+changes. React Strict DOM fixed line heights use pixel strings, such as `"24px"`.
+Native `TextInput` and Markdown style props use numeric values.
 
-Legend List virtualizes messages. Keyboard Controller coordinates the composer and
-list insets. Enriched Markdown renders replies natively, respects Reduce Motion, and
-highlights code with the shared content roles. While a reply streams, `remend` closes
-dangling inline markers. Code highlighting waits for the closing fence. Host failures
-for rename, pin, delete, or opening a link appear as toasts. Loading lists draw
-skeleton rows.
+The source-backed roles come from the recovered Codex iOS 1.2026.328 declarations.
+The local evidence is retained in `references/codex-mobile/docs/70-list-items.md`
+and `60-layout.md`. Screenshot measurements record their viewport and capture scale.
+Nyte's additional roles name a product choice in the table.
+
+| Role | Font / line height | Weight | Basis |
+| --- | --- | --- | --- |
+| Body, chat titles, and list labels | 17 / 24 | Regular | Codex Body declaration |
+| Section title | 17 / 22 | Medium | Codex BodyMedium declaration |
+| Group heading and native title | 17 / 22 | Semibold | Codex Headline declaration |
+| Secondary content | 15 / 20 | Regular | Codex Subheadline declaration |
+| Metadata, activity, and sidebar time | 13 / 18 | Regular | Codex Footnote declaration |
+| Compact context | 12 / 16 | Regular | Codex Caption declaration |
+| Sidebar navigation | 22 / 28 | Regular | Nyte navigation role |
+| Sheet title | 22 / 28 | Semibold | Nyte sheet role |
+| Home greeting | 34 / 40 | Semibold | Nyte greeting role |
+| Transcript paragraphs | 17 / 26 | Regular | Nyte reading role |
+| Code | 13 / 18 | Regular, Menlo | Nyte code role |
+
+The spacing scale has a 4pt base. Its main steps are 8, 12, 16, 20, 24, and 32pt.
+A 6pt gap joins a small glyph and its label. Screen gutters are 16pt, composer
+gutters are 24pt, and sheet insets are 20pt. `Inset`, `Bar`, and `Row` place content
+against those edges. Reading
+content fits a measured column of at most 768pt inside its pane.
+
+Interactive targets have a 44pt minimum in each dimension and grow with their
+content. Standard action and row glyphs are 20pt, with 12pt disclosure chevrons.
+Bottom and sidebar navigation glyphs use a shared 24pt role. The bottom tray uses
+86pt slots and a 66 × 40pt selected lens. Repeated rows reserve
+fixed glyph and trailing-action columns, while the text column grows and shrinks.
+Use border-box sizing where a declared row height includes its padding. Row heights
+are minimums so translated text and Dynamic Type can enlarge them.
+
+At the default text size, a chat row in a card measures 80pt. Its 64pt content
+minimum sits inside 8pt of top and bottom padding. Provider tiles occupy a fixed
+28pt slot. Sidebar rows measure at least 44pt, with 56pt for a title and activity
+line. Command-panel choices have a 44pt minimum. The Home section's All chats
+action and its header also have a 44pt minimum.
+
+Chat lists scroll inside the available page height. The final row can scroll clear
+of the measured composer dock, with 16pt of visible clearance in the end-of-list
+scene. Show more and Archived belong to the list footer after the loaded sections.
+That footer begins 12pt after the last card. Each neutral icon-and-label row has a
+44pt minimum, 16pt internal horizontal insets, a 28pt glyph slot, and a 12pt gap to
+its 17 / 24 regular label. The glyph draws at 20pt. Archived ends with a 12pt
+disclosure chevron.
+
+### Color and materials
+
+The light and dark palettes are the semantic roles in `theme.ts`. The appearance
+setting goes through `Appearance.setColorScheme`, so React Native, React Strict DOM,
+navigation, and native controls switch together. Camera and photo surfaces use
+`DarkScheme`. Top-level Settings icons use system-colored tiles, and detail rows use
+bare symbols or their actual profile images.
+
+Content cards use the flat `opaqueCard` fill, #F3F3F5 in light appearance and
+#202020 in dark, with a continuous 20pt radius. They have no gradient, outline,
+shine, drop shadow, or native blur. A needs-you row retains its faint status wash.
+Chat rows keep their 80pt default size. These surfaces are Nyte choices from the
+supplied reference.
+
+Body and control text require at least 4.5:1 rendered contrast. Large text requires
+3:1, as do meaningful control boundaries and icons. Check alpha colors against their
+composited background in both appearances, including glass and Reduce Transparency.
+State has a word or glyph alongside its semantic color. Primary emphasis belongs to
+one filled action in a view.
+
+Screen actions are `Stack.Toolbar` items, with their glass supplied by iOS. Floating
+controls use `GlassButton`. Content actions use the
+React Strict DOM `Button` with a React Native press target. Native menus, pickers,
+toggles, and sheets use Expo UI or Expo Router.
+
+`GlassSurface` renders the idle composer with native clear glass. The expanded
+capsule, completion menu, attachment shape, and `GlassTitle` use regular glass.
+`GlassLens` switches material with the tray's interaction state. The native material
+owns translucency, with the glass view and its ancestors at full opacity.
+The shared `Drawer` uses `nyte-native`'s `SidebarBackdropView`, backed by UIKit
+`UIVisualEffectView` with `systemMaterial`. A paused `UIViewPropertyAnimator` follows
+UI-thread drawer progress through `fractionComplete`, while the blur view and its
+ancestors stay at alpha 1. A separate horizontal tint gradient uses progress-driven
+opacity. Both layers stay fixed across the window. Only the sidebar content
+translates over the current page in its existing position. Its shade stops and
+navigation layout are Nyte values. Reduce Transparency uses a solid elevated fill.
+Reduce Motion keeps selection and state feedback while removing travel, stretch,
+and overshoot.
+
+### Navigation and rows
+
+The sidebar and bottom navbar read Home, Chats, and Projects from the same
+[`INBOX_TABS`](src/inbox/inbox-navigation.ts) definition. Labels, routes, outline
+symbols, and chosen symbols stay in one place. The selected bottom item rests on a
+flat matte `opaqueCard` pill, #F3F3F5 in light appearance and #202020 in dark. Press,
+drag, release, and settling activate regular glass. It returns to matte after the
+position, stretch, and release scale reach their visible rest thresholds. Material
+state stays on the UI thread. The native effect and matte fill transition over
+120ms, with the native glass view and its ancestors at full opacity. These material
+states and fill values are Nyte's choices from the supplied reference. Reduce
+Transparency keeps the matte fill throughout. Under Reduce Motion, release returns
+it to matte with the instant settle.
+
+Search opens the command panel from the native toolbar, with Settings beside it.
+The tray stays mounted across tab changes, and route content mounts lazily.
+Each Inbox tab keeps its primary screen and at most one content detail. Opening
+another detail replaces the previous detail in the active history. A run can add
+one native sheet above it; a later run sheet replaces the earlier one. Native Back
+and the leading-edge Back gesture return from a detail to its primary screen.
+Re-tapping the selected tab dismisses to its primary screen. Switching tabs also
+starts at the destination's primary screen. A project detail can open a chat from
+the command panel, and Back returns directly to Projects.
+
+The shared route layout exports a group-specific `unstable_settings.anchor` for
+Home, Chats, Search, and Projects. Cold chat links keep the correct primary screen
+beneath them. Canonical `/new` stays on the root stack for Settings and wide windows;
+the compact sidebar uses each tab's explicit `newHref` to keep New Agent in its tab.
+Settings, model selection, and the other native modal flows sit outside the
+sidebar gesture scope.
+
+The installed Reanimated 4.7.1 spring model puts material-transition eligibility at
+367–400ms after a 100ms same-tab press, 383–400ms for a one-slot tap, and
+417–450ms for a two-slot tap. A modeled swipe ending 43pt from its destination
+reaches eligibility at 442–467ms. The configured 120ms material transition follows
+that point. These ranges bracket 60Hz and 120Hz sampling and spring/observer order;
+they measure animation logic, not device frame rate, native scheduling, or dropped
+frames. The model and router checks are recorded in
+`references/nyte-navigation-audit/2026-12-07` in the reference workspace.
+
+Home shows Nyte's mark, greeting, live counts, and the chats that need attention.
+Chats and the sidebar use the host's session data, with pinned chats and project
+sections. Rows keep a full accessible title when the visible title is truncated.
+Activity and stale-state wording come from the shared presentation helpers.
+New and a chat selection close the sidebar before navigating. The Projects index
+shows the host's workspace names, paths, and availability. A project opens its own
+scoped workspace.
+
+Conversation messages use `humanBubble` and its text role for the person's messages.
+Assistant replies use the themed canvas and reading role. Compact tool and reasoning
+summaries open native detail sheets. Legend List virtualizes messages. Enriched
+Markdown renders replies and code natively, while `remend` closes incomplete inline
+markers during streaming. Code highlighting waits for the closing fence.
+
+Loading, empty, offline, error, busy, and disabled states have explicit UI. Connection
+wording comes from `statusCopy`, shown through `StatusLine` and `HostStatusBadge`.
+Busy actions disable repeated presses and expose their busy state to VoiceOver.
+Host failures for rename, pin, delete, or opening a link appear as toasts. Loading
+lists draw skeleton rows.
+
+### Sidebar gesture ownership
+
+Home, Chats, and Projects share one sidebar controller. Its window-level opening
+recognizer is enabled only on a primary destination. A one-finger rightward drag
+from the leading 28pt of the window opens it. The gesture claims horizontal intent
+after 12pt, while an
+8pt vertical movement leaves the gesture with scrolling content. Once active, the
+sidebar follows the horizontal drag at one-to-one scale.
+Distance and release velocity choose the final state, and a new drag can catch a
+settling sidebar.
+
+The sidebar's leftward drag closes it. Starting an open or close interaction
+dismisses the keyboard. While closed, the current page owns touches and
+accessibility traversal. While open, the sidebar owns navigation focus and responds
+to accessibility Escape.
+
+On a secondary screen, the leading edge belongs to native Back and does not open
+the sidebar. Toolbar Back returns to the tab's primary screen. Native sheets keep
+their vertical swipe dismissal and their own close or back controls. On a primary
+screen, a chat row's horizontal swipe starts outside the sidebar band. A short
+swipe reveals its labeled Pin or Archive action, and a full swipe commits on
+release. The row's native action menu exposes the same actions.
+
+### Composer, keyboard, and safe areas
+
+The idle composer is a 44pt capsule inside the named 24pt composer gutter. A bare
+24pt regular-weight + and an outlined 24pt mic sit in 44pt targets around the
+left-aligned 17 / 24 input. The shared continuous corner radius resolves to 22pt at
+that height. The surrounding `Bar` adds 8pt of vertical spacing on each
+side, making the compact dock 60pt tall.
+
+Focus, draft content, or an active composer phase reveals a 44pt options row above
+the input. The one-line expanded capsule starts at 88pt, before attachments or
+dictation add content. The input remains mounted in its bottom row. Its placeholder,
+caret, and text stay left-aligned and explicitly left-to-right when idle, focused,
+or multiline. Its native field grows to six lines
+before it scrolls and follows Dynamic Type. The options row appears in the normal
+layout.
+
+These composer dimensions are Nyte choices guided by the supplied reference crop.
+The recovered Codex source supports several adaptive composer variants. The model
+chip opens the native model and thinking sheet. Response controls keep their
+measured slots. Draft text and staged attachments survive navigation through the
+existing per-host draft stores. Projects starts new agents through project actions.
+
+Keyboard Controller moves the composer with the keyboard. The transcript reserves
+the dock's measured height, including visible status and activity rows. Each pane
+uses its actual safe areas and header height. Tab pages have a clipped viewport
+above the whole 52pt navigation tray and physical bottom safe area, 86pt reserved
+on the 420 × 912pt iPhone Air. Projects and other list content cannot scroll behind
+that region. The page's local bottom safe area is zero; composer and keyboard
+geometry retain the reserved window offset and account for it once. Native sheets
+reset that offset and read their own safe areas. Command and photo modals also use
+their own safe-area provider. System swipe dismissal stays available, and a
+subsequent screen opens after dismissal completes.
+
+The attachment menu grows from + in the keyboard's window, then expands into the
+camera or photo panel. The field, composer, and keyboard keep their positions below
+it. The menu and panel share a top edge. The panel grows right and down to the
+screen's bottom edge, where its corners follow the display. Each side's content
+keeps its layout and scales with the shape while the content cross-fades. A photo
+tapped in the grid flies into Done while the panel covers the strip.
+The geometry and springs come from the recorded reference interaction used by
+`attachment-morph.ts`.
+
+Holding + opens the recent-photo tray. Releasing away from a tile leaves it open.
+Each tile toggles its media in the strip and shows a ring and check when selected.
+The tray belongs to the composer's view tree. Its tile row and the area above the
+band receive touches, while the transcript scrolls beneath and the field and Send
+remain available. VoiceOver opens the tray through the attachment button's
+recent-photos action and closes it with the escape gesture.
+
+The `@` and `/` completion menu sits 8pt above the capsule and shares its gutters.
+Its 52pt rows lead with the desktop command, skill, file, or folder glyph, followed
+by `label · detail`, with separators aligned to the text. Five rows show before the
+virtualized list scrolls. Accessibility text sizes allow two lines per row, and the
+menu stays clear of the header. Moving the caret through a completed file reference
+keeps search closed. The controlled draft, camera, media staging, annotation, and
+source licenses are described in the feature sections and the references below.
+
+### Navigation performance
+
+An accepted release requests its destination immediately. The UI-thread lens settles
+independently of route rendering and host reads. A new gesture can interrupt that
+settle. Haptics and icon changes occur at discrete selection crossings. The tray
+schedules zero app-owned frame callbacks while idle or hidden, and switching tabs
+keeps the tray and its draft owner mounted.
+
+The response target is at least a 50% reduction in p95 release-to-visible-frame time
+against a recorded baseline. Compare the same Release configuration, device, data,
+text size, appearance, and interaction sequence. Record cold and warm navigation
+separately. Report the before and after values, run counts, capture timing, and the
+calculation used for the percentage.
+
+Smoothness is measured separately through hitch duration, hitch-time ratio, and
+frame timing. CPU traces identify work that delays rendering. Simulator results
+cover that host and runtime. A physical iPhone verifies display refresh behavior,
+GPU rendering, thermal effects, and haptic timing. Browser mirrors and recorded
+video also have their own sampling cadence.
+
+The matched before-and-after performance result is pending. The 50% figure remains
+a target until comparable measurements establish it.
 
 ### References
 
@@ -595,7 +791,7 @@ skeleton rows.
 | `@nyte-ai/plugin` | Shared session and tool presentation, and the canvas protocol |
 | `@nyte-ai/canvas`, `react-native-webview` | The canvas shell and the web view that draws it |
 | `@expo/ui` 58 | SwiftUI glass buttons, menus, and bottom sheets |
-| `expo-glass-effect` | Glass composer and menus, through `GlassView` directly. The app needs iOS 26, so glass is always there |
+| `expo-glass-effect` | Native clear and regular materials for the composer, menus, titles, and interacting tray pill |
 | `react-strict-dom`, `@nyte-ai/ui/platform-colors` | StyleX-compatible native layout and shared Nyte colors |
 | `@legendapp/list` | Virtualized transcript and sent-message anchoring |
 | `react-native-keyboard-controller` | Native keyboard coordination |

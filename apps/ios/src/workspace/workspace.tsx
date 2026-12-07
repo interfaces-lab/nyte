@@ -3,7 +3,7 @@ import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { Dimensions, StyleSheet, View, useWindowDimensions } from "react-native";
 import { isActionHandled } from "expo-router";
 import type { Stack } from "expo-router/stack";
-import { PaneWidth } from "../ui/layout.tsx";
+import { PaneWidth, ViewportBottomOffset } from "../ui/layout.tsx";
 import { sizes, useTheme } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { PaneContext } from "./pane.ts";
@@ -46,7 +46,9 @@ export const workspaceScreenLayout: NonNullable<StackProps["screenLayout"]> = ({
   children,
 }) =>
   coversWindow(options.presentation) ? (
-    <PaneWidth value={undefined}>{children}</PaneWidth>
+    <ViewportBottomOffset value={0}>
+      <PaneWidth value={undefined}>{children}</PaneWidth>
+    </ViewportBottomOffset>
   ) : (
     children
   );

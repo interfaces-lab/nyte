@@ -8,6 +8,7 @@ import { typeScale } from "./theme.ts";
 export function stackScreenOptions(theme: Theme) {
   return {
     title: "",
+    gestureEnabled: true,
     headerTransparent: true,
     scrollEdgeEffects: { top: "soft", bottom: "soft" },
     headerShadowVisible: false,

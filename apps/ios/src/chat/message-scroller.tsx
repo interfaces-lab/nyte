@@ -2,9 +2,9 @@ import { createContext, use, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 import type { NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardAwareLegendList, useKeyboardChatComposerInset } from "@legendapp/list/keyboard";
 import type { LegendListRef } from "@legendapp/list/react-native";
+import { useWindowBottomInset } from "../ui/layout.tsx";
 import { sizes } from "../ui/theme.ts";
 
 interface ScrollerItem {
@@ -102,7 +102,7 @@ export function MessageScroller<T extends ScrollerItem>(
     | "ListFooterComponentStyle"
   >,
 ) {
-  const homeIndicator = useSafeAreaInsets().bottom;
+  const windowBottomInset = useWindowBottomInset();
   const { listRef, contentInsetEndAdjustment, away, onScroll, onScrollBeginDrag, onScrollEndDrag } =
     useScrollerContext();
 
@@ -118,7 +118,7 @@ export function MessageScroller<T extends ScrollerItem>(
       initialScrollAtEnd
       maintainScrollAtEnd={!away}
       keyboardLiftBehavior="always"
-      keyboardOffset={homeIndicator}
+      keyboardOffset={windowBottomInset}
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
       contentInsetEndAdjustment={contentInsetEndAdjustment}

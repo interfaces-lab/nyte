@@ -1,11 +1,10 @@
-import { Pressable } from "react-native";
+import { Pressable, useWindowDimensions } from "react-native";
 import { css, html } from "react-strict-dom";
 import { Glyph } from "../ui/glyph.tsx";
+import { ACCESSIBILITY_FONT_SCALE } from "../ui/row.tsx";
 import { opacities, sizes, space, textStyles, textTones, tokens } from "../ui/theme.ts";
 import { THINKING_LABELS } from "./thinking.ts";
 import type { ThinkingLevel } from "./thinking.ts";
-
-const CHIP_SLOP = (sizes.target - sizes.chipHeight) / 2;
 
 const RULE = { width: 1, height: 14 } as const;
 
@@ -34,7 +33,6 @@ export function ModelChip({
         level === undefined ? `Model, ${name}` : `Model, ${name}, thinking ${level}`
       }
       accessibilityHint="Chooses the model and how hard it thinks"
-      hitSlop={CHIP_SLOP}
       onPress={onPress}
       style={chip.target}
     >
@@ -57,6 +55,10 @@ export function ModelChip({
 
 /** The hairline that parts two chips on the composer's controls line. */
 export function ChipRule() {
+  const largeText = useWindowDimensions().fontScale >= ACCESSIBILITY_FONT_SCALE;
+
+  if (largeText) return null;
+
   return <html.div aria-hidden style={styles.rule} />;
 }
 
@@ -68,7 +70,7 @@ const styles = css.create({
     flexDirection: "row",
     alignItems: "center",
     gap: space.glyphLabel,
-    height: sizes.chipHeight,
+    minHeight: sizes.target,
   },
   name: { flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
   level: { flexShrink: 0, lineClamp: 1, fontWeight: 400 },

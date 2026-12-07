@@ -4,21 +4,22 @@ import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller
 import { Easing, useDerivedValue, useSharedValue } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useWindowBottomInset } from "../ui/layout.tsx";
 import { space, sizes, typeScale } from "../ui/theme.ts";
 
-/** The glass capsule: its padding around the field and the controls line under it. */
+/** The capsule keeps one 44pt input row and grows upward while composing. */
 export const CAPSULE = {
-  padding: 2,
+  padding: 0,
   gap: space.tight,
   maxLines: 6,
 } as const;
 
 /** The + inside the capsule: a plain circle in a 44pt slot, and its glyph. */
-export const ADD = { circle: 34, glyph: 17, turn: 45 } as const;
+export const ADD = { circle: 34, glyph: 24, turn: 45 } as const;
 
 export const FIELD = {
   textBlock: (sizes.target - typeScale.body.lineHeight) / 2,
-  /** The field's text starts where the + circle's edge does, on the line below it. */
+  /** The inset for the model row above the input. */
   inline: space.slot - CAPSULE.padding,
   trailingDisc: 34,
   arrow: 16,
@@ -51,7 +52,7 @@ export interface CardGeometry {
 
 /** The capsule spans the screen between its gutters until its layout says where it really is. */
 export function capsuleFrame(windowWidth: number): { left: number; width: number } {
-  return { left: space.gutter, width: windowWidth - space.gutter * 2 };
+  return { left: space.turn, width: windowWidth - space.turn * 2 };
 }
 
 /** The top of the capsule's own content, the strip and the input body, down the window. */
@@ -101,6 +102,7 @@ export function addCenter(card: CardGeometry): { x: number; y: number } {
 export function useCapsuleGeometry() {
   const keyboard = useReanimatedKeyboardAnimation();
   const insets = useSafeAreaInsets();
+  const windowBottomInset = useWindowBottomInset();
   const screen = useWindowDimensions();
   const [measured, setMeasured] = useState<{ left: number; width: number }>();
   const strip = useSharedValue(0);
@@ -110,8 +112,8 @@ export function useCapsuleGeometry() {
   const dock = useDerivedValue(
     () =>
       Math.max(
-        insets.bottom,
-        -keyboard.height.get() + insets.bottom * (1 - keyboard.progress.get()),
+        windowBottomInset,
+        -keyboard.height.get() + windowBottomInset * (1 - keyboard.progress.get()),
       ) + space.control,
   );
 

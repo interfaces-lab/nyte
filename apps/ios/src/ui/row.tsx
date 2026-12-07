@@ -10,6 +10,7 @@ import { opacities, sizes, space, textStyles, tokens } from "./theme.ts";
 export const ACCESSIBILITY_FONT_SCALE = 1.6;
 
 const LANES = {
+  text: { slot: 0, separated: false },
   list: { slot: sizes.glyphSlot, separated: true },
   menu: { slot: 20, separated: false },
   circle: { slot: sizes.target, separated: false },
@@ -37,6 +38,7 @@ export interface RowProps {
   /**
    * Where the content sits: `list` leads with a glyph in the 28pt slot, `menu` with a 20pt slot and
    * no hairline, and `circle` with a 44pt slot, for a glyph on a filled circle, and no hairline.
+   * `text` omits the leading glyph column.
    */
   lane?: keyof typeof LANES;
   /**
@@ -161,7 +163,7 @@ function RowBody(props: RowProps & { pressed: boolean }) {
         props.disabled === true && styles.disabled,
       ]}
     >
-      <html.div style={styles.slot(lane.slot)}>{props.leading}</html.div>
+      {lane.slot > 0 ? <html.div style={styles.slot(lane.slot)}>{props.leading}</html.div> : null}
       <html.div
         style={[styles.body, heights[props.height ?? "single"], separated && styles.hairline]}
       >

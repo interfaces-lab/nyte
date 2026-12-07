@@ -1,8 +1,6 @@
-import { use } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { sessionMark, taskEnded } from "@nyte-ai/plugin/client/presentation";
 import type { HeadView } from "@nyte-ai/sdk/client";
@@ -12,9 +10,9 @@ import { useJobs } from "../computers/live.ts";
 import { useSecondClock } from "../computers/second-clock.ts";
 import { updatedLabel } from "../inbox/sessions.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
-import { Bar, DockColumn } from "../ui/layout.tsx";
+import { Bar, DockColumn, useWindowBottomInset } from "../ui/layout.tsx";
 import { StatusLine } from "../ui/status-line.tsx";
-import { sizes, useTheme } from "../ui/theme.ts";
+import { useTheme } from "../ui/theme.ts";
 import { useActiveChat } from "./active-chat.tsx";
 import { AgentsPill } from "./agents-pill.tsx";
 import { ChatModelChip } from "./chat-model-chip.tsx";
@@ -35,7 +33,7 @@ const DOCK = { position: "absolute", width: "100%", bottom: 0, zIndex: 1 } as co
  * the keyboard from there.
  */
 export function ChatDock({ view }: { view: HeadView }) {
-  const bottomInset = useSafeAreaInsets().bottom;
+  const bottomInset = useWindowBottomInset();
   const { dockRef, onDockLayout, away } = useScrollerContext();
   const active = useActiveChat();
   const parent = active.parent;

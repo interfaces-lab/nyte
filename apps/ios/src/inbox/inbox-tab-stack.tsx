@@ -1,6 +1,8 @@
 import { Stack } from "expo-router/stack";
 import { stackScreenOptions } from "../ui/stack-options.ts";
+import { PRIMARY_TAB_ROUTES, twoLevelTabRouter } from "./inbox-stack-policy.tsx";
 import { useTheme } from "../ui/theme.ts";
+import { workspaceScreenLayout } from "../workspace/workspace.tsx";
 
 /**
  * The stack inside each tab. A chat pushes here, inside the tab it was opened from, so the tab bar
@@ -11,7 +13,15 @@ export function InboxTabStack() {
   const theme = useTheme();
 
   return (
-    <Stack screenOptions={stackScreenOptions(theme)}>
+    <Stack
+      screenOptions={({ route }) => ({
+        ...stackScreenOptions(theme),
+        gestureEnabled: !PRIMARY_TAB_ROUTES.has(route.name),
+      })}
+      screenLayout={workspaceScreenLayout}
+      UNSTABLE_router={twoLevelTabRouter}
+    >
+      <Stack.Screen name="new" options={{ title: "New Agent" }} />
       <Stack.Screen
         name="chat/[id]"
         options={({ route }) => ({
@@ -26,6 +36,7 @@ export function InboxTabStack() {
         name="chat/[id]/run"
         options={{
           presentation: "formSheet",
+          gestureEnabled: true,
           sheetAllowedDetents: [0.5, 1],
           sheetGrabberVisible: true,
           headerShown: true,

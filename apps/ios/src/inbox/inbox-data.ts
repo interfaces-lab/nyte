@@ -66,6 +66,7 @@ export type InboxContent =
 
 export interface Inbox {
   readonly content: InboxContent;
+  readonly paging: Paging;
   /** Every project with a chat, archived ones included, for the filter menu. */
   readonly projects: readonly Project[];
   /** The loaded chats, archived ones left out. */
@@ -118,6 +119,7 @@ export function useInbox(filter: InboxFilter): Inbox {
     (status.kind === "offline" || status.kind === "away" || status.kind === "blocked");
 
   return {
+    paging: list.paging,
     content: inboxContent({
       rows: list.rows,
       visible,
