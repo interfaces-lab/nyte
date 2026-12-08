@@ -1,15 +1,36 @@
 // Generated from server/schema.json. Run `pnpm --dir packages/sdk generate`.
 
+export interface ActivityAct {
+  action?: string;
+  text?: string;
+}
+export interface ActivityAction {
+  id: string;
+  label: string;
+}
+export type ActivityKind = "permission" | "question" | "auth";
+export interface ActivityListed {
+  records: ActivityRecord[];
+}
+export interface ActivityRecord {
+  id: string;
+  app: string;
+  state: ActivityState;
+  kind?: ActivityKind;
+  title?: string;
+  msg?: string;
+  progress?: number;
+  chat?: IdChat;
+  run?: IdRun;
+  actions?: ActivityAction[];
+}
+export type ActivityState = "idle" | "working" | "done" | "blocked" | "error";
 export type ApiCursor = string;
 export type ApiJSONObject = { [k: string]: unknown };
 export interface BrokerTool {
   name: string;
   description: string;
   input: ApiJSONObject;
-}
-export interface ChatsAnswer {
-  option?: string;
-  text?: string;
 }
 export interface ChatsAttachment {
   path: string;
@@ -36,8 +57,6 @@ export interface ChatsChange {
   inbox?: StoreItem[];
   waiting?: number;
   waiting_ids?: IdEntry[];
-  questions?: StoreQuestion[];
-  asking?: number;
   live?: ChatsLive;
 }
 export interface ChatsChatHeader {
@@ -48,6 +67,7 @@ export interface ChatsChatHeader {
   thinking?: StoreThinking;
   held: boolean;
   parent?: StoreParent;
+  context?: number;
 }
 export interface ChatsEdit {
   path: string;
@@ -107,6 +127,7 @@ export interface ChatsMessage {
   outcome?: ChatsOutcome;
   edits?: ChatsEdit[];
   from?: IdChat;
+  usage?: StoreUsage;
 }
 export interface ChatsNode {
   id: IdEntry;
@@ -143,7 +164,6 @@ export interface ChatsRow {
   sequence: StoreSequence;
   status?: StoreRunStatus;
   waiting?: number;
-  asking?: number;
 }
 export interface ChatsRunView {
   id: IdRun;
@@ -154,6 +174,7 @@ export interface ChatsRunView {
   before?: string;
   after?: string;
   changes?: ChatsCard;
+  usage?: StoreUsage;
   partial?: boolean;
 }
 export interface ChatsStep {
@@ -212,7 +233,6 @@ export interface ChatsWrite {
 export type IdChat = string;
 export type IdEntry = string;
 export type IdPush = string;
-export type IdQuestion = string;
 export type IdRun = string;
 export type IdTerminal = string;
 export type LanguageState = "starting" | "ready" | "failed" | "missing";
@@ -367,6 +387,10 @@ export interface StoreChat {
   created_at: string;
   updated_at: string;
 }
+export interface StoreCompaction {
+  id: IdEntry;
+  instructions?: string;
+}
 export interface StoreDefault {
   model?: StoreModel;
   thinking?: StoreThinking;
@@ -404,13 +428,6 @@ export interface StoreParent {
   call: string;
   background?: boolean;
 }
-export interface StoreQuestion {
-  id: IdQuestion;
-  run: IdRun;
-  call?: string;
-  text: string;
-  options?: StoreOption[];
-}
 export interface StoreRun {
   id: IdRun;
   chat: IdChat;
@@ -422,10 +439,18 @@ export interface StoreRun {
   before?: string;
   after?: string;
   changes?: StoreChanges;
+  usage?: StoreUsage;
 }
 export type StoreRunStatus = "queued" | "running" | "stopping" | "completed" | "failed" | "stopped";
 export type StoreSequence = string;
 export type StoreThinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export interface StoreUsage {
+  input?: number;
+  output?: number;
+  cache_read?: number;
+  cache_write?: number;
+  cost?: number;
+}
 export type TailscaleAnswer = "waiting" | "paired" | "rejected" | "closed";
 export type TailscaleHTTPS = "pending" | "available" | "unavailable";
 export interface TailscalePairedDevice {
@@ -663,6 +688,24 @@ export interface Methods {
     };
     result: {};
   };
+  "activity.act": {
+    params: {
+      id: string;
+      action?: string;
+      text?: string;
+    };
+    result: {};
+  };
+  "activity.notify": {
+    params: ActivityRecord;
+    events: ActivityAct;
+    result: {};
+  };
+  "activity.watch": {
+    params: {};
+    events: ActivityListed;
+    result: {};
+  };
   "blobs.read": {
     params: {
       name: string;
@@ -694,6 +737,16 @@ export interface Methods {
     };
     events: ResourcesCatalog;
     result: {};
+  };
+  "chats.compact": {
+    params: {
+      chat: IdChat;
+      id: IdEntry;
+      instructions?: string;
+    };
+    result: {
+      entry: ChatsEntry;
+    };
   };
   "chats.create": {
     params: {
@@ -1190,34 +1243,16 @@ export interface Methods {
     events: PortsListening;
     result: {};
   };
-  "questions.answer": {
-    params: {
-      chat: IdChat;
-      question: IdQuestion;
-      option?: string;
-      text?: string;
-    };
-    result: {};
-  };
   "runs.append": {
     params: {
       run: IdRun;
       id: IdEntry;
       parts: ChatsPart[];
+      usage?: StoreUsage;
     };
     result: {
       entry: ChatsEntry;
     };
-  };
-  "runs.ask": {
-    params: {
-      run: IdRun;
-      id: IdQuestion;
-      call?: string;
-      text: string;
-      options?: StoreOption[];
-    };
-    result: ChatsAnswer;
   };
   "runs.attachment": {
     params: {
@@ -1240,6 +1275,7 @@ export interface Methods {
       model?: StoreModel;
       thinking?: StoreThinking;
       instructions?: ResourcesInstructions;
+      compact?: StoreCompaction;
     };
     result: {
       run?: StoreRun;
@@ -1529,17 +1565,31 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "accounts.answer": {},
   "accounts.cancel": {},
   "accounts.login": {
+    "repeatable": true,
     "stream": true
   },
   "accounts.remove": {},
   "accounts.rename": {},
   "accounts.select": {},
+  "activity.act": {},
+  "activity.notify": {
+    "stream": true
+  },
+  "activity.watch": {
+    "repeatable": true,
+    "stream": true
+  },
   "blobs.read": {},
   "blobs.write": {},
-  "catalog.read": {},
+  "catalog.read": {
+    "repeatable": true
+  },
   "catalog.watch": {
     "repeatable": true,
     "stream": true
+  },
+  "chats.compact": {
+    "repeatable": true
   },
   "chats.create": {
     "repeatable": true,
@@ -1574,7 +1624,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
-  "documents.read": {},
+  "documents.read": {
+    "repeatable": true
+  },
   "documents.reload": {},
   "documents.save": {},
   "engine.hello": {},
@@ -1594,10 +1646,14 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
-  "files.list": {},
+  "files.list": {
+    "repeatable": true
+  },
   "files.mkdir": {},
   "files.move": {},
-  "files.read": {},
+  "files.read": {
+    "repeatable": true
+  },
   "files.remove": {},
   "files.search": {
     "stream": true
@@ -1607,34 +1663,58 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "stream": true
   },
   "files.write": {},
-  "git.blame": {},
+  "git.blame": {
+    "repeatable": true
+  },
   "git.branch": {},
-  "git.changes": {},
+  "git.changes": {
+    "repeatable": true
+  },
   "git.checkout": {},
   "git.commit": {},
   "git.discard": {},
-  "git.file": {},
-  "git.log": {},
-  "git.patches": {},
-  "git.push": {},
-  "git.refs": {},
+  "git.file": {
+    "repeatable": true
+  },
+  "git.log": {
+    "repeatable": true
+  },
+  "git.patches": {
+    "repeatable": true
+  },
+  "git.push": {
+    "repeatable": true
+  },
+  "git.refs": {
+    "repeatable": true
+  },
   "git.restore": {},
   "git.stage": {},
-  "git.status": {},
+  "git.status": {
+    "repeatable": true
+  },
   "git.unstage": {},
   "git.watch": {
     "repeatable": true,
     "stream": true
   },
-  "inbox.deliver": {},
-  "inbox.remove": {},
+  "inbox.deliver": {
+    "repeatable": true
+  },
+  "inbox.remove": {
+    "repeatable": true
+  },
   "language.diagnostics": {
     "repeatable": true,
     "stream": true
   },
   "language.request": {},
-  "language.status": {},
-  "models.list": {},
+  "language.status": {
+    "repeatable": true
+  },
+  "models.list": {
+    "repeatable": true
+  },
   "models.refresh": {},
   "models.set_default": {},
   "models.set_listing": {},
@@ -1643,14 +1723,14 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "stream": true
   },
   "ports.forward": {},
-  "ports.list": {},
+  "ports.list": {
+    "repeatable": true
+  },
   "ports.watch": {
     "repeatable": true,
     "stream": true
   },
-  "questions.answer": {},
   "runs.append": {},
-  "runs.ask": {},
   "runs.attachment": {},
   "runs.claim": {
     "stream": true
@@ -1698,17 +1778,25 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "server.tailscale.logout": {
     "local": true
   },
-  "server.tailscale.status": {},
+  "server.tailscale.status": {
+    "repeatable": true
+  },
   "server.tailscale.watch": {
     "repeatable": true,
     "stream": true
   },
-  "server.version": {},
+  "server.version": {
+    "repeatable": true
+  },
   "terminals.attach": {
     "stream": true
   },
-  "terminals.list": {},
-  "terminals.read": {},
+  "terminals.list": {
+    "repeatable": true
+  },
+  "terminals.read": {
+    "repeatable": true
+  },
   "terminals.remove": {},
   "terminals.resize": {},
   "terminals.start": {},
@@ -1739,4 +1827,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "138cb15b2124";
+export const schemaHash = "d54b3a502a4b";

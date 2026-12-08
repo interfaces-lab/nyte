@@ -15,12 +15,6 @@ type watchParams struct {
 	Chat id.Chat `json:"chat"`
 }
 
-// Change brings a watcher of one chat up to date. The first event of a watch
-// is a snapshot: replace everything you hold with it. Every later event that
-// a write caused carries chat, head, inbox, questions and their counts, so
-// replace those, and the turns and runs that changed, so replace those you
-// hold with the same ID and add the others in order. One that progress
-// caused carries only live.
 type Change struct {
 	api.Object
 
@@ -31,19 +25,13 @@ type Change struct {
 	Runs     []RunView   `json:"runs,omitzero"`
 	Earlier  *id.Entry   `json:"earlier,omitzero"`
 
-	Inbox      []store.Item     `json:"inbox,omitzero"`
-	Waiting    int              `json:"waiting,omitzero"`
-	WaitingIDs []id.Entry       `json:"waiting_ids,omitzero"`
-	Questions  []store.Question `json:"questions,omitzero"`
-	Asking     int              `json:"asking,omitzero"`
+	Inbox      []store.Item `json:"inbox,omitzero"`
+	Waiting    int          `json:"waiting,omitzero"`
+	WaitingIDs []id.Entry   `json:"waiting_ids,omitzero"`
 
-	// Live is the run's unsaved work: a reply being written and tools still
-	// running. It is absent when there is none, which also means any shown
-	// before is gone.
 	Live *Live `json:"live,omitzero"`
 }
 
-// ChatHeader is a chat as its view heads it.
 type ChatHeader struct {
 	ID       id.Chat        `json:"id"`
 	Title    string         `json:"title"`
@@ -52,6 +40,31 @@ type ChatHeader struct {
 	Thinking store.Thinking `json:"thinking,omitzero"`
 	Held     bool           `json:"held"`
 	Parent   *store.Parent  `json:"parent,omitzero"`
+	Context  int64          `json:"context,omitzero"`
+}
+
+func contextOf(ctx context.Context, from store.Reader, at *id.Entry) (int64, error) {
+	for range contextLook {
+		if at == nil {
+			return 0, nil
+		}
+
+		node, found, err := store.Lookup[Message](ctx, from, *at)
+		if err != nil || !found {
+			return 0, err
+		}
+
+		switch said := node.Body; {
+		case said.Role == RoleCompaction:
+			return 0, nil
+		case said.Role == RoleAssistant && said.Usage != nil:
+			return said.Usage.Input + said.Usage.CacheRead + said.Usage.CacheWrite + said.Usage.Output, nil
+		}
+
+		at = node.Parent
+	}
+
+	return 0, nil
 }
 
 func header(chat store.Chat) *ChatHeader {
@@ -60,20 +73,14 @@ func header(chat store.Chat) *ChatHeader {
 	return &ChatHeader{ID: chat.ID, Title: title, Folder: chat.Folder, Model: chat.Model, Thinking: chat.Thinking, Held: chat.Held, Parent: chat.Parent}
 }
 
-// follower is what one watcher of a chat has been sent, so the next event
-// carries only what changed since.
 type follower struct {
 	chat     id.Chat
 	since    store.Sequence
 	sentOnce bool
 
-	// head is the entry the watcher's transcript ends at, and open the turn
-	// it ends in, as sent.
 	head *id.Entry
 	open *fold
 
-	// Live run snapshot from the last durable read, so live-only wakes avoid
-	// querying SQLite when c.store.Seq() == since.
 	hasLive  bool
 	liveRun  id.Run
 	liveHead *id.Entry
@@ -116,11 +123,7 @@ func follow(p watchParams) *follower {
 	return &follower{chat: p.Chat, live: sent{brief: true}}
 }
 
-// next reads what changed in the chat since the watcher's last event, at one
-// moment of the store, and remembers what it is about to send.
 func (c *Chats) next(ctx context.Context, following *follower) (Change, bool, error) {
-	// Fast path: nothing in SQLite changed since the last event we sent this
-	// watcher. Serve live streaming deltas straight from memory with 0 DB reads.
 	if following.sentOnce && c.store.Seq() == following.since {
 		if !following.hasLive {
 			return Change{}, false, nil
@@ -160,6 +163,10 @@ func (c *Chats) next(ctx context.Context, following *follower) (Change, bool, er
 
 		change.Chat, change.Head = header(chat), chat.Head
 
+		if change.Chat.Context, err = contextOf(ctx, from, chat.Head); err != nil {
+			return err
+		}
+
 		if waitErr := controls(ctx, from, chat.ID, &change); waitErr != nil {
 			return waitErr
 		}
@@ -191,7 +198,6 @@ func (c *Chats) next(ctx context.Context, following *follower) (Change, bool, er
 	return change, true, err
 }
 
-// whole reads the chat's latest page of turns and the runs they name.
 func (c *Chats) whole(ctx context.Context, from store.Reader, chat store.Chat, following *follower) (Change, error) {
 	change := Change{Snapshot: true, Turns: []Turn{}, Runs: []RunView{}}
 	following.open = nil
@@ -231,7 +237,6 @@ func (c *Chats) whole(ctx context.Context, from store.Reader, chat store.Chat, f
 	return change, err
 }
 
-// runsOn reads the views of the named runs, each once, as path shows them.
 func runsOn(ctx context.Context, from store.Reader, path []store.Outlined, named []id.Run) ([]RunView, error) {
 	ends := map[id.Run]int{}
 	for _, entry := range path {
@@ -262,9 +267,6 @@ func runsOn(ctx context.Context, from store.Reader, path []store.Outlined, named
 	return views(ctx, from, runs, ends)
 }
 
-// changes reads what changed since the watcher's last event. When the chat's
-// path no longer continues the one the watcher holds, because the chat was
-// edited or moved, it is a snapshot.
 func (c *Chats) changes(ctx context.Context, from store.Reader, chat store.Chat, following *follower) (Change, error) {
 	landed, err := store.EntriesAfter[Message](ctx, from, chat.ID, following.since)
 	if err != nil {
@@ -276,8 +278,6 @@ func (c *Chats) changes(ctx context.Context, from store.Reader, chat store.Chat,
 		byID[node.ID] = node
 	}
 
-	// The entries from the head back to the first one the watcher already
-	// has, which must be the head it holds.
 	var chain []store.Node[Message]
 
 	at := chat.Head
@@ -291,8 +291,6 @@ func (c *Chats) changes(ctx context.Context, from store.Reader, chat store.Chat,
 		at = node.Parent
 	}
 
-	// An entry that landed off the path, such as an edit the chat was then
-	// moved away from, changes which messages have branches.
 	if !samePlace(at, following.head) || len(chain) != len(landed) {
 		return c.whole(ctx, from, chat, following)
 	}
@@ -304,10 +302,6 @@ func (c *Chats) changes(ctx context.Context, from store.Reader, chat store.Chat,
 
 	var placed map[id.Entry]*Branch
 
-	// The turn the watcher holds last goes on until a message starts the
-	// next. Each turn that changed is sent once, in order. A turn a message
-	// closed is sent again when it showed its latest call, which only the
-	// latest turn shows.
 	extending := false
 
 	for _, node := range chain {
@@ -344,8 +338,6 @@ func (c *Chats) changes(ctx context.Context, from store.Reader, chat store.Chat,
 		change.Turns = append(change.Turns, following.open.turn)
 	}
 
-	// The watcher has the message of the turn it held: a message never
-	// changes, so that turn comes without it.
 	if before != nil && len(change.Turns) > 0 && change.Turns[0].ID == before.turn.ID {
 		change.Turns[0].From, change.Turns[0].Text, change.Turns[0].Clipped = nil, "", 0
 	}
@@ -373,26 +365,18 @@ func samePlace(a, b *id.Entry) bool {
 	return *a == *b
 }
 
-// controls reads what a chat waits on: its inbox and the questions its run
-// asks, the first of each and how many there are.
 func controls(ctx context.Context, from store.Reader, chat id.Chat, change *Change) error {
 	inbox, err := store.Inbox(ctx, from, chat)
 	if err != nil {
 		return err
 	}
 
-	questions, err := store.Questions(ctx, from, chat)
-	if err != nil {
-		return err
-	}
-
-	change.Waiting, change.Asking = len(inbox), len(questions)
+	change.Waiting = len(inbox)
 	change.Inbox = inbox[:min(len(inbox), inboxItems)]
 
 	for _, item := range inbox {
 		change.WaitingIDs = append(change.WaitingIDs, item.ID)
 	}
-	change.Questions = questions[:min(len(questions), openQuestions)]
 
 	for i := range change.Inbox {
 		change.Inbox[i].Text, _ = clip(change.Inbox[i].Text, inboxLimit)
@@ -400,10 +384,6 @@ func controls(ctx context.Context, from store.Reader, chat id.Chat, change *Chan
 
 	if change.Inbox == nil {
 		change.Inbox = []store.Item{}
-	}
-
-	if change.Questions == nil {
-		change.Questions = []store.Question{}
 	}
 
 	return nil

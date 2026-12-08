@@ -1,14 +1,3 @@
-// Package language runs the language servers already on the machine and
-// passes the Language Server Protocol through to them.
-//
-// It owns three things: which server serves a file, the lifecycle of that
-// server, and keeping the server's copy of a file's text current. It models
-// no language feature. A client sends an LSP request and gets the LSP
-// answer, so a feature a server adds needs nothing here.
-//
-// Nothing is downloaded or installed. A server is looked for in the
-// project's node_modules/.bin and on the PATH, and one that isn't there is
-// a status that says what to install.
 package language
 
 import (
@@ -33,27 +22,18 @@ import (
 )
 
 const (
-	// settleFor is how long the diagnostics loop waits after it is woken,
-	// so a burst of keystrokes is shown to the server once.
 	settleFor = 40 * time.Millisecond
 
-	// stopWithin is how long Close gives the servers to shut down before it
-	// kills them.
 	stopWithin = 2 * time.Second
 )
 
-// server is a language server the package knows how to run.
 type server struct {
 	name string
 
-	// commands are the ways to start it, the first one found winning.
 	commands [][]string
 
-	// languages has the LSP languageId of each file it serves, by extension,
-	// or by name for a file that has no extension of its own.
 	languages map[string]string
 
-	// markers are the names of files that mark a project's root.
 	markers []string
 }
 
@@ -102,12 +82,9 @@ var servers = []server{
 	},
 }
 
-// Language is every language server the server runs, one for each kind of
-// server and project root that has been asked about.
 type Language struct {
 	files *workspace.Workspace
 
-	// ctx ends when the package closes, which kills what is still running.
 	ctx  context.Context
 	stop context.CancelFunc
 
@@ -153,7 +130,6 @@ type statuses struct {
 	Servers []Status `json:"servers"`
 }
 
-// State is the lifecycle state of a language server.
 type State string
 
 const (
@@ -167,7 +143,6 @@ func (State) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{StateStarting, StateReady, StateFailed, StateMissing}}
 }
 
-// Status is one server that serves a file.
 type Status struct {
 	Name    string `json:"name"`
 	Root    string `json:"root"`
@@ -175,7 +150,6 @@ type Status struct {
 	Message string `json:"message,omitzero"`
 }
 
-// value is JSON a language server sent, passed on as it came.
 type value jsontext.Value
 
 func (v value) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -186,7 +160,6 @@ func (value) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{}
 }
 
-// target is one file a call is about.
 type target struct {
 	folder, path string
 }
@@ -197,8 +170,6 @@ func New(files *workspace.Workspace) *Language {
 	return &Language{files: files, ctx: ctx, stop: stop, running: map[key]*instance{}}
 }
 
-// Close asks every server to shut down and kills those that haven't after
-// a short wait.
 func (l *Language) Close() error {
 	l.mu.Lock()
 	running := slices.Collect(maps.Values(l.running))
@@ -230,7 +201,7 @@ func (l *Language) Methods() []api.Method {
 	return []api.Method{
 		api.Define("language.request", "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it. method is the LSP method, such as textDocument/definition, and params are its LSP params, passed on untouched: name the file in them as a file:// URI of its absolute path, and expect file:// URIs in the answer. Before the request goes, the server is shown the file's text as its editors share it, unsaved changes included. A server that is starting is waited for. An error the server answers with is a bad_request carrying its message. Cancel the call to cancel the request."+within, l.request),
 		api.Stream("language.diagnostics", "Follow the diagnostics for a file. The call stays open, and sends an event whenever the list is another: diagnostics has every one the server has for the file, as LSP diagnostics. The first event comes once the server is ready. The server is shown the file's text as its editors share it, again whenever it changes, so unsaved changes are diagnosed too. Cancel the call to stop."+within, l.diagnostics, api.Repeatable),
-		api.Define("language.status", "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what it said, or missing with message naming the commands looked for. A server that failed is started again by the next language.request or language.diagnostics."+within, l.status),
+		api.Define("language.status", "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what it said, or missing with message naming the commands looked for. A server that failed is started again by the next language.request or language.diagnostics."+within, l.status, api.Repeatable),
 	}
 }
 
@@ -298,7 +269,6 @@ func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, e
 			sent = diagnostics
 		}
 
-		// A server that exits is started again by the next round.
 		select {
 		case <-changed:
 		case <-published:
@@ -333,7 +303,6 @@ func (l *Language) status(_ context.Context, _ api.Owner, p fileParams) (statuse
 			continue
 		}
 
-		// A server that failed is left as it is, so its message can be read.
 		l.mu.Lock()
 
 		in := l.running[key{s.name, root}]
@@ -350,8 +319,6 @@ func (l *Language) status(_ context.Context, _ api.Owner, p fileParams) (statuse
 	return answer, nil
 }
 
-// serving finds the server for a file, starting it when it isn't running
-// or has failed, and waits until it is ready.
 func (l *Language) serving(ctx context.Context, t target) (*instance, error) {
 	s, argv, err := t.pick()
 	if err != nil {
@@ -388,7 +355,6 @@ func (l *Language) serving(ctx context.Context, t target) (*instance, error) {
 	return in, nil
 }
 
-// start runs a server for a root and remembers it. The caller holds l.mu.
 func (l *Language) start(s *server, argv []string, root string) *instance {
 	in := launch(l.ctx, s, argv, root)
 	l.running[key{s.name, root}] = in
@@ -396,8 +362,6 @@ func (l *Language) start(s *server, argv []string, root string) *instance {
 	return in
 }
 
-// locate reads the file a call names. The path must stay inside the folder,
-// so that walking up from it ends at the folder.
 func locate(folder, path string) (target, error) {
 	if !filepath.IsAbs(folder) || !filepath.IsLocal(path) {
 		return target{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("folder is %q and path %q; give an absolute folder and a path inside it", folder, path)}
@@ -414,13 +378,10 @@ func (t target) uri() string {
 	return fileURI(t.file())
 }
 
-// fileURI is a path as the Language Server Protocol names a file.
 func fileURI(path string) string {
 	return (&url.URL{Scheme: "file", Path: path}).String()
 }
 
-// folders are the file's folder and each one above it, up to the folder
-// the call named.
 func (t target) folders() iter.Seq[string] {
 	return func(yield func(string) bool) {
 		for rel := filepath.Dir(t.path); ; rel = filepath.Dir(rel) {
@@ -431,7 +392,6 @@ func (t target) folders() iter.Seq[string] {
 	}
 }
 
-// servers are the servers that serve the file, installed or not.
 func (t target) servers() iter.Seq[*server] {
 	return func(yield func(*server) bool) {
 		for i := range servers {
@@ -442,8 +402,6 @@ func (t target) servers() iter.Seq[*server] {
 	}
 }
 
-// pick finds the first server that serves the file and is installed, and
-// the command that starts it.
 func (t target) pick() (*server, []string, error) {
 	var wanted []string
 
@@ -462,7 +420,6 @@ func (t target) pick() (*server, []string, error) {
 	return nil, nil, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("%s needs a language server that isn't installed: install %s", t.path, strings.Join(wanted, ", or "))}
 }
 
-// root is the root of the project the file is in, for one server.
 func (t target) root(s *server) string {
 	for dir := range t.folders() {
 		for _, marker := range s.markers {
@@ -483,9 +440,6 @@ func (s *server) language(path string) string {
 	return s.languages[filepath.Ext(path)]
 }
 
-// find looks for the first of the server's commands that is installed: in
-// each node_modules/.bin from the file's folder up, then on the PATH. It
-// answers the command with the path of the program first.
 func (s *server) find(t target) ([]string, bool) {
 	for _, command := range s.commands {
 		for dir := range t.folders() {
@@ -502,7 +456,6 @@ func (s *server) find(t target) ([]string, bool) {
 	return nil, false
 }
 
-// wanted names the commands that would start the server.
 func (s *server) wanted() string {
 	names := make([]string, len(s.commands))
 

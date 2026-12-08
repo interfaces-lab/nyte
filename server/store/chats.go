@@ -14,14 +14,11 @@ import (
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
 
-// Model names a model by its provider and its ID there. The server keeps the
-// name as it was given and never reads it: only the engine knows providers.
 type Model struct {
 	Provider string `json:"provider"`
 	ID       string `json:"id"`
 }
 
-// Thinking is how hard a model thinks before it answers.
 type Thinking string
 
 const (
@@ -38,12 +35,6 @@ func (Thinking) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ThinkingOff, ThinkingMinimal, ThinkingLow, ThinkingMedium, ThinkingHigh, ThinkingXHigh, ThinkingMax}}
 }
 
-// Chat is one conversation. Folder is where its tools run, and may be empty.
-// Model and Thinking are the chat's own, and absent while it follows the
-// server's default; the model's provider decides which engine answers. Head is the entry the chat continues from, absent
-// until its first message lands. Held says the messages waiting in its inbox
-// are kept back until the owner delivers them. Parent is there for a chat an
-// agent started.
 type Chat struct {
 	ID        id.Chat   `json:"id"`
 	Title     string    `json:"title"`
@@ -57,10 +48,6 @@ type Chat struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// Parent is where a chat that an agent started came from: the chat, the run
-// and the tool call that delegated to it. A chat started in the Background
-// owes its parent a report when its first run ends, and Reported says it has
-// been given.
 type Parent struct {
 	Chat       id.Chat `json:"chat"`
 	Run        id.Run  `json:"run"`
@@ -103,21 +90,20 @@ func GetChat(ctx context.Context, from Reader, chat id.Chat) (Chat, bool, error)
 	return found, err == nil, err
 }
 
-// ChangedChats reads the chats changed after the given position, newest
-// first. Position 0 is before every chat.
 func ChangedChats(ctx context.Context, from Reader, after Sequence) ([]Chat, error) {
 	return chatsFrom(from.queries().ChangedChats(ctx, int64(after)))
 }
 
-// ChildrenOfRun reads the chats a run delegated to.
 func ChildrenOfRun(ctx context.Context, from Reader, run id.Run) ([]Chat, error) {
 	return chatsFrom(from.queries().ChildrenOfRun(ctx, &run))
 }
 
-// SetReported notes that a chat started in the background has given its
-// parent its report.
 func SetReported(ctx context.Context, tx *Tx, chat id.Chat) error {
 	return tx.write.SetReported(ctx, chat)
+}
+
+func SetParent(ctx context.Context, tx *Tx, chat id.Chat, parent Parent) error {
+	return tx.write.SetParent(ctx, db.SetParentParams{ID: chat, ParentRun: &parent.Run, ParentCall: parent.Call, Background: parent.Background, Reported: parent.Reported})
 }
 
 func SetChatModel(ctx context.Context, tx *Tx, chat id.Chat, model Model) error {
@@ -136,15 +122,11 @@ func SetChatThinking(ctx context.Context, tx *Tx, chat id.Chat, thinking Thinkin
 	return tx.write.SetChatThinking(ctx, db.SetChatThinkingParams{ID: chat, Thinking: string(thinking)})
 }
 
-// Default is what a chat that names no model of its own is answered with.
-// Model is absent until the owner has chosen one.
 type Default struct {
 	Model    *Model   `json:"model,omitzero"`
 	Thinking Thinking `json:"thinking,omitzero"`
 }
 
-// Listing is how the owner lists one model: Hidden keeps it out of the
-// picker, and Starred puts it first.
 type Listing struct {
 	Model   Model `json:"model"`
 	Hidden  bool  `json:"hidden,omitzero"`
@@ -164,7 +146,6 @@ func PutDefault(ctx context.Context, tx *Tx, chosen Default) error {
 	return putSetting(ctx, tx, defaultSetting, chosen)
 }
 
-// GetListings reads every model the owner has hidden or starred.
 func GetListings(ctx context.Context, from Reader) ([]Listing, error) {
 	return setting[[]Listing](ctx, from, listingsSetting)
 }
@@ -173,8 +154,6 @@ func PutListings(ctx context.Context, tx *Tx, listings []Listing) error {
 	return putSetting(ctx, tx, listingsSetting, listings)
 }
 
-// setting reads one of the owner's choices, or its zero value when the
-// owner has made none.
 func setting[T any](ctx context.Context, from Reader, name string) (T, error) {
 	var chosen T
 
@@ -265,7 +244,6 @@ func chatFrom(row db.Chat) (Chat, error) {
 	return chat, nil
 }
 
-// timestamp writes a time the way every table keeps one.
 func timestamp(at time.Time) string {
 	return at.UTC().Format(time.RFC3339Nano)
 }

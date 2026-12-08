@@ -25,6 +25,10 @@ SELECT * FROM chats WHERE parent_run = sqlc.arg(run) ORDER BY id;
 -- name: SetReported :exec
 UPDATE chats SET reported = 1 WHERE id = sqlc.arg(id);
 
+-- name: SetParent :exec
+UPDATE chats SET parent_run = sqlc.arg(parent_run), parent_call = sqlc.arg(parent_call), background = sqlc.arg(background), reported = sqlc.arg(reported)
+WHERE id = sqlc.arg(id);
+
 -- name: GetChat :one
 SELECT * FROM chats WHERE id = sqlc.arg(id);
 
@@ -106,8 +110,11 @@ SELECT * FROM entries WHERE chat = sqlc.arg(chat) AND sequence > sqlc.arg(after)
 SELECT * FROM entries WHERE run = sqlc.arg(run) ORDER BY number;
 
 -- name: InsertRun :exec
-INSERT INTO runs (id, chat, input, status, created_at, sequence)
-VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), 'queued', sqlc.arg(created_at), sqlc.arg(sequence));
+INSERT INTO runs (id, chat, input, status, created_at, sequence, compact)
+VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), 'queued', sqlc.arg(created_at), sqlc.arg(sequence), sqlc.arg(compact));
+
+-- name: CompactionRun :one
+SELECT * FROM runs WHERE compact != '' AND json_extract(compact, '$.id') = CAST(sqlc.arg(entry) AS TEXT) ORDER BY id DESC LIMIT 1;
 
 -- name: GetRun :one
 SELECT * FROM runs WHERE id = sqlc.arg(id);
@@ -140,22 +147,12 @@ UPDATE runs SET after = sqlc.arg(after), sequence = sqlc.arg(sequence) WHERE id 
 -- name: SetRunChanges :exec
 UPDATE runs SET changes = sqlc.arg(changes), sequence = sqlc.arg(sequence) WHERE id = sqlc.arg(id);
 
+-- name: SetRunUsage :exec
+UPDATE runs SET usage = sqlc.arg(usage), sequence = sqlc.arg(sequence) WHERE id = sqlc.arg(id);
+
 -- name: Enqueue :exec
 INSERT INTO inbox (id, chat, delivery, text, source, files)
 VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(delivery), sqlc.arg(text), sqlc.narg(source), sqlc.arg(files));
-
--- name: InsertQuestion :exec
-INSERT INTO questions (id, chat, run, call, text, options)
-VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(run), sqlc.arg(call), sqlc.arg(text), sqlc.arg(options));
-
--- name: Questions :many
-SELECT * FROM questions WHERE chat = sqlc.arg(chat) ORDER BY position;
-
--- name: DeleteQuestion :execrows
-DELETE FROM questions WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id);
-
--- name: DeleteRunQuestions :exec
-DELETE FROM questions WHERE run = sqlc.arg(run);
 
 -- name: Waiting :one
 SELECT * FROM inbox WHERE id = sqlc.arg(id);
@@ -197,8 +194,7 @@ SELECT id, parent, run, number, role FROM entries WHERE chat = sqlc.arg(chat) OR
 -- name: RootRows :many
 SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
 	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
-	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting,
-	(SELECT count(*) FROM questions WHERE questions.chat = chats.id) AS asking
+	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting
 FROM chats
 WHERE chats.parent IS NULL AND (chats.sequence < sqlc.arg(before) OR (chats.sequence = sqlc.arg(before) AND chats.id < CAST(sqlc.arg(before_id) AS TEXT)))
 ORDER BY chats.sequence DESC, chats.id DESC
@@ -207,8 +203,7 @@ LIMIT sqlc.arg(count);
 -- name: ChildRows :many
 SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
 	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
-	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting,
-	(SELECT count(*) FROM questions WHERE questions.chat = chats.id) AS asking
+	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting
 FROM chats
 WHERE chats.parent = sqlc.arg(parent) AND (chats.sequence < sqlc.arg(before) OR (chats.sequence = sqlc.arg(before) AND chats.id < CAST(sqlc.arg(before_id) AS TEXT)))
 ORDER BY chats.sequence DESC, chats.id DESC
@@ -217,19 +212,16 @@ LIMIT sqlc.arg(count);
 -- name: BusyChildRows :many
 SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
 	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
-	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting,
-	(SELECT count(*) FROM questions WHERE questions.chat = chats.id) AS asking
+	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting
 FROM chats
 WHERE chats.parent IS NOT NULL
-	AND (EXISTS (SELECT 1 FROM runs WHERE runs.chat = chats.id AND runs.status IN ('queued', 'running', 'stopping'))
-		OR EXISTS (SELECT 1 FROM questions WHERE questions.chat = chats.id))
+	AND EXISTS (SELECT 1 FROM runs WHERE runs.chat = chats.id AND runs.status IN ('queued', 'running', 'stopping'))
 ORDER BY chats.sequence DESC, chats.id DESC;
 
 -- name: ChangedRows :many
 SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
 	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
-	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting,
-	(SELECT count(*) FROM questions WHERE questions.chat = chats.id) AS asking
+	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting
 FROM chats
 WHERE chats.sequence > sqlc.arg(after)
 ORDER BY chats.sequence DESC, chats.id DESC;

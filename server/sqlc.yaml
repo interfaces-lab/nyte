@@ -40,12 +40,6 @@ sql:
               type: Chat
               pointer: true
             nullable: true
-          - column: questions.id
-            go_type: github.com/interfaces-lab/nyte/server/id.Question
-          - column: questions.chat
-            go_type: github.com/interfaces-lab/nyte/server/id.Chat
-          - column: questions.run
-            go_type: github.com/interfaces-lab/nyte/server/id.Run
           - column: entries.id
             go_type: github.com/interfaces-lab/nyte/server/id.Entry
           - column: entries.chat

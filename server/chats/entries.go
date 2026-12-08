@@ -21,8 +21,6 @@ const (
 	RoleAssistant Role = "assistant"
 	RoleTool      Role = "tool"
 
-	// RoleCompaction is a summary that stands in for every entry before it
-	// when the chat is given to a model.
 	RoleCompaction Role = "compaction"
 )
 
@@ -37,7 +35,6 @@ const (
 	PartThinking PartType = "thinking"
 	PartToolCall PartType = "tool_call"
 
-	// PartFile is a file sent with one of the owner's messages.
 	PartFile PartType = "file"
 )
 
@@ -52,8 +49,6 @@ const (
 	OutcomeError   Outcome = "error"
 	OutcomeUnknown Outcome = "unknown"
 
-	// OutcomeStopped is a tool that was ended before it finished, because
-	// its run was. It didn't fail.
 	OutcomeStopped Outcome = "stopped"
 )
 
@@ -61,10 +56,6 @@ func (Outcome) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{OutcomeOK, OutcomeError, OutcomeUnknown, OutcomeStopped}}
 }
 
-// Part is one piece of a message. Which fields it uses depends on Type: text
-// and thinking use Text, a tool_call uses ID, Name and Input, and a file uses
-// Path, Name, Mime and Size: its absolute path on the server's host, its leaf
-// name, its media type and its size in bytes when it was sent.
 type Part struct {
 	Type      PartType       `json:"type"`
 	Text      string         `json:"text,omitzero"`
@@ -77,16 +68,6 @@ type Part struct {
 	Size      int64          `json:"size,omitzero"`
 }
 
-// Message is an entry's content. A tool message is the result of one tool
-// call: Call and Name say which, Outcome says how it went, and Edits are the
-// edit records of the files it wrote.
-//
-// A user message is the owner's unless From names the chat that sent it: the
-// report of a chat an agent started.
-//
-// A compaction is the engine's summary of the chat so far, as one text part.
-// The entries before it stay in the chat for the owner to read; a model is
-// given the summary in their place.
 type Message struct {
 	Role    Role     `json:"role"`
 	Parts   []Part   `json:"parts"`
@@ -95,10 +76,11 @@ type Message struct {
 	Outcome Outcome  `json:"outcome,omitzero"`
 	Edits   []Edit   `json:"edits,omitzero"`
 	From    *id.Chat `json:"from,omitzero"`
+	Usage   *Usage   `json:"usage,omitzero"`
 }
 
-// Entry is a message in a chat's tree. Snapshot names the state of the
-// chat's folder right after the tool whose result the entry is.
+type Usage = store.Usage
+
 type Entry struct {
 	ID        id.Entry  `json:"id"`
 	Number    int       `json:"number"`
@@ -142,9 +124,6 @@ type entryResult struct {
 	Entry Entry `json:"entry"`
 }
 
-// send checks the files a message names before the write, which mustn't wait
-// on files, and after looking for the message: a resend answers as the first
-// did though a file has gone since.
 func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (api.None, error) {
 	if p.Text == "" && len(p.Files) == 0 {
 		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.send: the message is empty; give text, files or both"}
@@ -219,9 +198,6 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, 
 		return api.None{}, err
 	}
 
-	// An edit that will be refused, or that already applied, must not stop a
-	// run. So it is checked before the run is stopped, and stopping takes as
-	// long as the run's tools take to end, so it can't happen inside a write.
 	again, err := resent(ctx, c.store, p.Chat, p.ID, p.Text, paths)
 	if err != nil {
 		return api.None{}, err
@@ -265,8 +241,6 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, 
 	})
 }
 
-// sendingAlone waits until no other send or edit is writing message, then
-// holds it until the call it returns.
 func (c *Chats) sendingAlone(message id.Entry) func() {
 	for {
 		c.mu.Lock()
@@ -290,8 +264,6 @@ func (c *Chats) sendingAlone(message id.Entry) func() {
 	}
 }
 
-// editable returns the message an edit replaces, which has to be one of the
-// owner's.
 func editable(ctx context.Context, from store.Reader, p editParams) (store.Node[Message], error) {
 	target, err := requireEntry(ctx, from, p.Chat, p.Entry)
 	if err != nil {
@@ -321,9 +293,6 @@ func (c *Chats) move(ctx context.Context, _ api.Owner, p moveParams) (api.None, 
 			return err
 		}
 
-		// A branch that continued from here would carry a tool call with no
-		// result, and nothing could ever give it one: its results are on the
-		// branch being left.
 		if _, open := calls(path); len(open) > 0 {
 			return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("entry %s leaves tool call %q without its result; move to an entry after the results", target.ID, open[0].ID)}
 		}
@@ -332,12 +301,6 @@ func (c *Chats) move(ctx context.Context, _ api.Owner, p moveParams) (api.None, 
 	})
 }
 
-// resent reports whether the chat already has this message under this ID,
-// landed, waiting, or taken out of the inbox before it was delivered: the
-// call is then a resend of one that took effect. An
-// ID that names anything else is refused, because answering as if the message
-// had been taken would lose it. paths are the files the message names, as
-// absolute paths.
 func resent(ctx context.Context, from store.Reader, chat id.Chat, message id.Entry, text string, paths []string) (bool, error) {
 	asked := asSent{text: text, files: strings.Join(paths, "\x00")}
 
@@ -373,8 +336,6 @@ func resent(ctx context.Context, from store.Reader, chat id.Chat, message id.Ent
 	return true, nil
 }
 
-// asSent is what a resend of a message has to match: its text, and the paths
-// of its files in order.
 type asSent struct {
 	text  string
 	files string
@@ -399,13 +360,10 @@ func sentAs(message Message) asSent {
 	return sent
 }
 
-// idConflict refuses an ID that was already used for something else.
 func idConflict(used id.Entry) error {
 	return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("the ID %s is already used for something else; make a new ID for each message", used)}
 }
 
-// requireIdle refuses a change of branch while a run is live: the run writes
-// after the chat's head, which the change would move from under it.
 func requireIdle(ctx context.Context, from store.Reader, chat id.Chat, change string) error {
 	run, live, err := store.LiveRun(ctx, from, chat)
 	if err != nil {
@@ -432,8 +390,6 @@ func requireEntry(ctx context.Context, from store.Reader, chat id.Chat, entry id
 	return node, nil
 }
 
-// titleFrom makes a chat's title from its first message: the first line, cut
-// to a length that fits a list.
 func titleFrom(text string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
 
@@ -444,8 +400,6 @@ func titleFrom(text string) string {
 	return line
 }
 
-// textMessage builds a message of plain text. No text makes a message with
-// no parts, which is what a tool that printed nothing leaves.
 func textMessage(role Role, text string) Message {
 	if text == "" {
 		return Message{Role: role, Parts: []Part{}}
@@ -480,8 +434,6 @@ func checkParts(parts []Part) error {
 	return nil
 }
 
-// partProblem says what is wrong with a part's fields for its type, or
-// nothing when they fit.
 func partProblem(part Part) string {
 	hasCall := part.ID != "" || part.Name != "" || part.Input != nil
 

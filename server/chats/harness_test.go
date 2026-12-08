@@ -71,7 +71,6 @@ type chat struct {
 	Parent *link  `json:"parent"`
 }
 
-// link is where a delegated chat came from.
 type link struct {
 	Chat       string `json:"chat"`
 	Run        string `json:"run"`
@@ -86,43 +85,20 @@ type item struct {
 	From     string `json:"from"`
 }
 
-type question struct {
-	ID      string   `json:"id"`
-	Run     string   `json:"run"`
-	Call    string   `json:"call"`
-	Text    string   `json:"text"`
-	Options []option `json:"options"`
-}
-
-type option struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-}
-
-type answer struct {
-	Option string `json:"option"`
-	Text   string `json:"text"`
-}
-
-// change is an event of turns.watch, and what chats.read answers. Entries
-// are only in a chat's whole tree, which read holds.
 type change struct {
-	Snapshot   bool       `json:"snapshot"`
-	Chat       chat       `json:"chat"`
-	Head       string     `json:"head"`
-	Turns      []turn     `json:"turns"`
-	Earlier    string     `json:"earlier"`
-	Waiting    int        `json:"waiting"`
-	WaitingIDs []string   `json:"waiting_ids"`
-	Asking     int        `json:"asking"`
-	Entries    []entry    `json:"entries"`
-	Runs       []run      `json:"runs"`
-	Inbox      []item     `json:"inbox"`
-	Questions  []question `json:"questions"`
-	Live       *live      `json:"live"`
+	Snapshot   bool     `json:"snapshot"`
+	Chat       chat     `json:"chat"`
+	Head       string   `json:"head"`
+	Turns      []turn   `json:"turns"`
+	Earlier    string   `json:"earlier"`
+	Waiting    int      `json:"waiting"`
+	WaitingIDs []string `json:"waiting_ids"`
+	Entries    []entry  `json:"entries"`
+	Runs       []run    `json:"runs"`
+	Inbox      []item   `json:"inbox"`
+	Live       *live    `json:"live"`
 }
 
-// workChange is an event of work.watch, and what work.list answers.
 type workChange struct {
 	Snapshot bool   `json:"snapshot"`
 	Head     string `json:"head"`
@@ -131,7 +107,6 @@ type workChange struct {
 	Live     *live  `json:"live"`
 }
 
-// step is a step of a turn's work.
 type step struct {
 	Key     string `json:"key"`
 	Entry   string `json:"entry"`
@@ -144,7 +119,6 @@ type step struct {
 	Outcome string `json:"outcome"`
 }
 
-// turn is a turn as turns.watch sends it.
 type turn struct {
 	ID      string `json:"id"`
 	Run     string `json:"run"`
@@ -183,14 +157,12 @@ type liveItem struct {
 	Fresh  bool   `json:"fresh"`
 }
 
-// listChange is an event of chats.watch, and what chats.list answers.
 type listChange struct {
 	Snapshot bool  `json:"snapshot"`
 	Chats    []row `json:"chats"`
 	More     bool  `json:"more"`
 }
 
-// row is a chat as a list shows it.
 type row struct {
 	ID       string `json:"id"`
 	Title    string `json:"title"`
@@ -199,7 +171,6 @@ type row struct {
 	Sequence string `json:"sequence"`
 	Status   string `json:"status"`
 	Waiting  int    `json:"waiting"`
-	Asking   int    `json:"asking"`
 }
 
 type claimed struct {
@@ -367,7 +338,6 @@ func (o *stream[E, R]) next(t *testing.T) E {
 	}
 }
 
-// until skips events until one satisfies want, and returns it.
 func (o *stream[E, R]) until(t *testing.T, want func(E) bool) E {
 	t.Helper()
 
@@ -400,7 +370,6 @@ func (s *server) create() string {
 	return made
 }
 
-// sent is a message chats.send took: its ID.
 type sent struct {
 	ID string
 }
@@ -414,8 +383,6 @@ func (s *server) send(chat, text, delivery string) sent {
 	return sent{ID: message}
 }
 
-// read is the chat's whole tree, to check what it holds. What a client is
-// sent is what chats.read answers.
 func (s *server) read(chat string) change {
 	s.t.Helper()
 
@@ -448,8 +415,6 @@ func (s *server) watch(chat string) *stream[change, struct{}] {
 func (s *server) claim() *claim {
 	s.t.Helper()
 
-	// Without wait, a test whose run never got queued fails here with a
-	// message, where a waiting claim would hang until the test timed out.
 	holding := open[claimed, ended](s, engine, "runs.claim", params{})
 
 	return &claim{stream: holding, claimed: holding.next(s.t)}
@@ -469,8 +434,6 @@ func (s *server) progress(held *claim, item, kind, text string) {
 	ask[struct{}](s, engine, "runs.progress", params{"run": held.Run.ID, "item": item, "kind": kind, "text": text})
 }
 
-// finish ends the run with runs.finish and checks that the claim answered
-// with it.
 func (s *server) finish(held *claim, failure string) run {
 	s.t.Helper()
 
@@ -492,7 +455,6 @@ func (s *server) finish(held *claim, failure string) run {
 	return finished
 }
 
-// starts begins one of the run's tool calls as the broker does.
 func (s *server) starts(held *claim, call string) (*chats.ToolCall, *api.Error) {
 	s.t.Helper()
 
@@ -539,7 +501,6 @@ func (m message) text() string {
 	return strings.Join(said, " + ")
 }
 
-// line describes an entry as a test expects to read it.
 func (e entry) line() string {
 	if e.Message.Role == "tool" {
 		return "tool " + e.Message.Call + " " + e.Message.Name + " " + e.Message.Outcome + ": " + e.Message.text()
@@ -559,7 +520,6 @@ func find(t *testing.T, entries []entry, text string) entry {
 	return entries[at]
 }
 
-// transcript is the path from a root to the chat's head, one line per entry.
 func transcript(t *testing.T, seen change) []string {
 	t.Helper()
 
@@ -584,7 +544,6 @@ func transcript(t *testing.T, seen change) []string {
 	return lines
 }
 
-// turns describes each run as its status and the user messages it was given.
 func turns(seen change) []string {
 	described := make([]string, len(seen.Runs))
 

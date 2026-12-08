@@ -54,7 +54,8 @@
       "description": "Sign in to a provider, with one of the methods its sign_in lists. The caller makes the ID. The call sends each step of the sign-in: open, a URL to open in a browser, with a code to enter there when there is one; paste, something to send back with accounts.answer, which is secret when it says so; choose, options to pick one of with accounts.answer; waiting, nothing to do yet; then done or failed, after which it answers. browser says where the browser is: host when it is on the server's machine, elsewhere otherwise, which makes the provider give a code or a page to copy from instead of calling back to the server. The sign-in belongs to the ID, not to this call: when the call is canceled or its connection drops, as when a phone suspends the app behind its browser, the sign-in goes on, and calling again with the same ID sends every step so far and follows it from there. A sign-in nobody follows is kept ten minutes, then canceled. accounts.cancel ends one at once.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "accounts.remove": {
       "type": "object",
@@ -108,6 +109,51 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
+    "activity.act": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string" },
+            "action": { "type": "string" },
+            "text": { "type": "string" }
+          },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Act on a record: with action, one of its actions, or with text when it has none. The act goes only to whoever holds the record, and the call answers once they have taken it. A blocked record takes one act: it is gone from activity.watch once the call answers, and acting on it again is not found. A record nothing holds any longer is a conflict.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "activity.notify": {
+      "type": "object",
+      "properties": {
+        "params": { "$ref": "#/$defs/activity.Record" },
+        "events": { "$ref": "#/$defs/activity.Act" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Report what you are doing, as a record the owner sees in activity.watch: state is idle, working, done, blocked or error; kind says what a blocked record waits for: permission, question or auth. app says what the record belongs to, such as agent, subagent, job, terminal or mcp, in 1 to 32 of A-Z, a-z, 0-9 and _.+-. title is a short label and msg one line on what it is doing, waiting for or finished; progress is from 0 to 100. chat and run tie it to a chat and a run. actions are what the owner can do about it now, each with an id and a label; a record without actions takes text. The call stays open and holds the record: each act on it comes as an event, in order. To change the record, call again with the same id from the same connection: the new record replaces the old one whole, and the earlier call answers. An id another connection holds is a conflict. When the call ends, a working, idle or blocked record goes away, and a done or error record stays until something replaces it.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "activity.watch": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "events": { "$ref": "#/$defs/activity.Listed" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow every record that holders report with activity.notify, and those the server reports for its own work, such as the agent's questions. The first event is the list as it is, oldest first, and each later one replaces it whole, sent when it changes. Cancel the request to stop.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
     "blobs.read": {
       "type": "object",
       "properties": {
@@ -160,7 +206,8 @@
       "description": "Read what a folder brings to a chat once: the first event catalog.watch would send for the same params, as a plain result. folder is the chat's absolute path; without one, only the home's are found.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "catalog.watch": {
       "type": "object",
@@ -175,6 +222,31 @@
       },
       "description": "Follow what a folder brings to a chat: its context files and its skills. The call stays open and sends the whole catalog again whenever it has changed; replace what you hold. A file's change shows within a second. A context file is the first of AGENTS.override.md, AGENTS.md, AGENTS.MD, CLAUDE.md and CLAUDE.MD found in the .nyte folder of the owner's home (scope user), in each folder above the chat's from the root down (ancestor), and in the chat's folder (project); a file found twice, through a link or as a worktree's main checkout, counts once. Every run in the folder is given them, in that order. A skill is a folder holding a SKILL.md, in .nyte/skills, .agents/skills or .gemini/skills of the chat's folder (project) or the home (user); its name and description come from the file's front matter, the name falling back to the folder's. A folder inside a skills folder that holds its own SKILL.md, up to six folders down and leaving out hidden folders and node_modules, is a skill too, named by its path from the skills folder, such as react-native-best-practices/references/svg. A project skill hides a home skill of the same name. trusted says whether the owner trusts the folder: until workspace.trust does, context_files has only the home's, and a run is given neither the folder's .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, the home's counting instead, nor its skills in its list; skills lists them either way. Cancel the request to stop. folder is the chat's absolute path; without one, only the home's are found.",
       "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "chats.compact": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "id": { "$ref": "#/$defs/id.Entry" },
+            "instructions": { "type": "string" }
+          },
+          "required": ["chat", "id"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "entry": { "$ref": "#/$defs/chats.Entry" } },
+          "required": ["entry"]
+        }
+      },
+      "description": "Have the engine summarize the chat so far, so a chat that is filling its model's context window can go on: the engine is given a run that does nothing else, with compact in its claim, and the summary lands as a compaction entry with the ID given, which a model is given in place of every entry before it. instructions say what the summary should keep or focus on. It needs a chat with no run going: while one is, the call is refused as a conflict, so finish or stop the run first. Nothing joins a compaction: a message steered while it is going waits in the inbox, and once it ends, the steers waiting land together in the next run, as they would after any run. The call answers once the compaction has landed, with its entry, or fails with why it didn't: the engine failed or ended without saving it, or it was stopped. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used follows that compaction and answers as the first one did.",
+      "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
       "repeatable": true
@@ -336,7 +408,7 @@
         "events": { "$ref": "#/$defs/chats.ListChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the list of chats. The first event is a snapshot: the newest 50 chats no agent started, newest change first, more when older ones are there, and the chats an agent started whose run is going or that are asking, up to 50, all within 48 KB. Replace what you hold with it. The call then stays open and sends an event whenever any chat has changed, carrying each changed chat as it is now, newest first: replace the ones you hold, add the others. A row says what names the chat and where it is, its newest run's status unless that run completed, and how many messages wait in its inbox and questions on you. Cancel the request to stop.",
+      "description": "Follow the list of chats. The first event is a snapshot: the newest 50 chats no agent started, newest change first, more when older ones are there, and the chats an agent started whose run is going, up to 50, all within 48 KB. Replace what you hold with it. The call then stays open and sends an event whenever any chat has changed, carrying each changed chat as it is now, newest first: replace the ones you hold, add the others. A row says what names the chat and where it is, its newest run's status unless that run completed, and how many messages wait in its inbox. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -400,7 +472,8 @@
       "description": "Read a file's text as its editors share it, unsaved changes included: the first event documents.open would send. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "documents.reload": {
       "type": "object",
@@ -609,7 +682,8 @@
       "description": "List a folder's files once: the first event files.watch would send for the same params, as a plain result. folder is an absolute path. Paths in the answer are relative to root, which is that folder, use slashes, and end in one for a folder. Inside a repository, what git ignores is listed in ignored and not looked into; list an ignored folder itself to see inside it. Git directories are never listed, and a symbolic link is listed as a file. truncated says the folder holds more than the 200,000 paths listed, which are then the ones nearest the top.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "files.mkdir": {
       "type": "object",
@@ -673,7 +747,8 @@
       "description": "Read a file. A file that is UTF-8 text has text, and any other says binary; with base64 the bytes come as base64 whatever they are. version names the content: pass it to files.write as expect. A file over the limit has no content and no version, and limit says how many bytes that is. An empty file has no text and is not binary. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "files.remove": {
       "type": "object",
@@ -798,7 +873,8 @@
       "description": "Say which commit last changed each line of a file as it is in the work tree. ranges cover the file's lines in order; a range without a commit is lines not committed yet. commits has each commit the ranges name, once. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "git.branch": {
       "type": "object",
@@ -845,7 +921,8 @@
       "description": "List the files that differ between two states, with renames paired as git diff -M pairs them. Each file has its status, the lines added and removed unless it is binary or too large to count, and an id that changes whenever its patch would. An untracked file is an added file that says untracked. An unmerged file is conflicted when the new side is the work tree, with no counts, and is left out when it is the index. A commit with no parent is compared against the empty tree, 4b825dc642cb6eb9a060e54bf8d69288fbee4904. old and new each name a state of the files: worktree, index, or a revision, which is HEAD, a branch, a tag, a commit, a tree or a snapshot, as git reads it. worktree is only ever new; index is new against a revision, or old against worktree. As old, A...B names the merge base of two revisions, HEAD where a side is empty. Unstaged changes are index against worktree, staged ones HEAD against index, and what a run changed is its changes.before against its changes.after. A revision git can't read is not_found with what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "git.checkout": {
       "type": "object",
@@ -938,7 +1015,8 @@
       "description": "Read both sides of one file between two states, to draw a full diff or to edit against. A side that has no such file is absent. Text longer than the limit is cut and says truncated; a binary side carries no text. For a renamed file, path is its new name and old is read from where it came from. old and new each name a state of the files: worktree, index, or a revision, which is HEAD, a branch, a tag, a commit, a tree or a snapshot, as git reads it. worktree is only ever new; index is new against a revision, or old against worktree. As old, A...B names the merge base of two revisions, HEAD where a side is empty. Unstaged changes are index against worktree, staged ones HEAD against index, and what a run changed is its changes.before against its changes.after. A revision git can't read is not_found with what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "git.log": {
       "type": "object",
@@ -966,7 +1044,8 @@
       "description": "List commits from a revision back through history, newest first as git log does: HEAD unless rev is given, limit at a time, skipping the first skip. more says whether there are older ones. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "git.patches": {
       "type": "object",
@@ -994,7 +1073,8 @@
       "description": "Read the patches of some of the files that differ between two states. patch is what git diff prints for the file, from its diff --git line to its last hunk, with full object names on the index line. A binary file's patch is git's one line saying so. A file too large to diff has no patch, and limit says how many bytes that is. A conflicted file has no patch either: read it with git.file, whose new side has the conflict markers. A path that doesn't differ is left out. Ask for the files in view, not for all of them. old and new each name a state of the files: worktree, index, or a revision, which is HEAD, a branch, a tag, a commit, a tree or a snapshot, as git reads it. worktree is only ever new; index is new against a revision, or old against worktree. As old, A...B names the merge base of two revisions, HEAD where a side is empty. Unstaged changes are index against worktree, staged ones HEAD against index, and what a run changed is its changes.before against its changes.after. A revision git can't read is not_found with what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "git.push": {
       "type": "object",
@@ -1010,7 +1090,8 @@
       "description": "Push the current branch with the user's git. It goes to its upstream, or when it has none, to the repository's only remote, else origin, under the same name, which becomes its upstream. The caller makes the ID, and one ID pushes once: the intent is saved before git runs and the outcome after, and sending the ID again answers with what was saved. If the server died in between, the same call asks the remote what it has and answers pushed, failed if the push never arrived, or unknown with what the remote holds. The server never pushes again on its own. outcome is pushed, up_to_date, rejected, failed or unknown. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "git.refs": {
       "type": "object",
@@ -1035,7 +1116,8 @@
       "description": "List a repository's branches, each with its commit and its upstream, the commit and branch HEAD is on, and the remotes. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "git.restore": {
       "type": "object",
@@ -1103,7 +1185,8 @@
       "description": "Read a folder's repository once: the first event git.watch would send for the same params, as a plain result. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "git.unstage": {
       "type": "object",
@@ -1163,7 +1246,8 @@
       "description": "Deliver a held inbox: start the next run from it, as the end of a run would. Nothing starts when a run is live or nothing waits, so calling it again is safe.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "inbox.remove": {
       "type": "object",
@@ -1179,10 +1263,11 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Take a waiting message out of the inbox.",
+      "description": "Take a waiting message out of the inbox. Removing one that was already removed answers as the first removal did and changes nothing, so it is safe to send again.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "language.diagnostics": {
       "type": "object",
@@ -1249,7 +1334,8 @@
       "description": "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what it said, or missing with message naming the commands looked for. A server that failed is started again by the next language.request or language.diagnostics. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. A server is looked for in each node_modules/.bin from the file's folder up to folder, then on the PATH. It runs for the project the file is in, whose root is the nearest folder holding a file that marks one, such as go.mod or package.json, and else folder. A file no server serves, or whose server isn't installed, is not_found with what to install.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "models.list": {
       "type": "object",
@@ -1260,7 +1346,8 @@
       "description": "Read every provider once: whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, and listings, the models starred or hidden. Read it when a picker or sign-in opens; models.watch says when what it shows outside one has changed.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "models.refresh": {
       "type": "object",
@@ -1361,7 +1448,8 @@
       "description": "List the TCP ports the owner's processes on the server's machine listen on: the first event ports.watch would send, as a plain result. Each port has the address it is bound to, the pid of a process that holds it and that process's command line; a socket two processes hold is listed for each. complete is false when some of the owner's processes couldn't be read: a port missing from such a list may still be open, so keep what you held for it.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "ports.watch": {
       "type": "object",
@@ -1376,27 +1464,6 @@
       "callers": ["owner"],
       "repeatable": true
     },
-    "questions.answer": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "chat": { "$ref": "#/$defs/id.Chat" },
-            "question": { "$ref": "#/$defs/id.Question" },
-            "option": { "type": "string" },
-            "text": { "type": "string" }
-          },
-          "required": ["chat", "question"],
-          "additionalProperties": false
-        },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Answer a question a run is waiting on: with one of its options, or with text when it gave none. The first answer counts: answering a question that was answered, or whose run has ended, is refused as a conflict. The question is then gone from the chat, and what came of it shows in what the run writes next.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
-    },
     "runs.append": {
       "type": "object",
       "properties": {
@@ -1405,7 +1472,8 @@
           "properties": {
             "run": { "$ref": "#/$defs/id.Run" },
             "id": { "$ref": "#/$defs/id.Entry" },
-            "parts": { "type": "array", "items": { "$ref": "#/$defs/chats.Part" } }
+            "parts": { "type": "array", "items": { "$ref": "#/$defs/chats.Part" } },
+            "usage": { "$ref": "#/$defs/store.Usage" }
           },
           "required": ["run", "id", "parts"],
           "additionalProperties": false
@@ -1416,29 +1484,7 @@
           "required": ["entry"]
         }
       },
-      "description": "Add the assistant's message after the chat's latest entry: its text, thinking and tool_call parts, in the order the model produced them. A tool_call part carries the model's id for the call, the tool's name and its input. signature holds whatever the provider needs back with a part; the server keeps it as it is. Every call needs a result before the next message, so appending with a call still open is refused. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["engine"]
-    },
-    "runs.ask": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "run": { "$ref": "#/$defs/id.Run" },
-            "id": { "$ref": "#/$defs/id.Question" },
-            "call": { "type": "string" },
-            "text": { "type": "string" },
-            "options": { "type": "array", "items": { "$ref": "#/$defs/store.Option" } }
-          },
-          "required": ["run", "id", "text"],
-          "additionalProperties": false
-        },
-        "result": { "$ref": "#/$defs/chats.Answer" }
-      },
-      "description": "Put a question to the owner and wait for the answer. The call stays open until it is answered and answers with the option chosen, or the text given when the question had no options. call names the tool call the question is about, when it is about one, such as a call the owner must approve. While it is open the question shows in turns.watch and counts in the chat list, on every client. The question is gone, and this call refused as ended, once the run is asked to end; canceling the call withdraws it. The engine makes the question's ID.",
+      "description": "Add the assistant's message after the chat's latest entry: its text, thinking and tool_call parts, in the order the model produced them. A tool_call part carries the model's id for the call, the tool's name and its input. signature holds whatever the provider needs back with a part; the server keeps it as it is. usage is what the response took: its tokens and its cost, kept with the message and added to the run's. Every call needs a result before the next message, so appending with a call still open is refused. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -1479,7 +1525,8 @@
             "history": { "type": "array", "items": { "$ref": "#/$defs/chats.Entry" } },
             "model": { "$ref": "#/$defs/store.Model" },
             "thinking": { "$ref": "#/$defs/store.Thinking" },
-            "instructions": { "$ref": "#/$defs/resources.Instructions" }
+            "instructions": { "$ref": "#/$defs/resources.Instructions" },
+            "compact": { "$ref": "#/$defs/store.Compaction" }
           },
           "required": ["run", "chat", "history"]
         },
@@ -1812,7 +1859,8 @@
       "description": "Read the server's Tailscale device status once.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "server.tailscale.watch": {
       "type": "object",
@@ -1846,7 +1894,8 @@
       "description": "Report the server's version, its build, its schema, its ID and its machine's name. The build is a short hash of the server's executable, so two servers with the same version can still be told apart. The schema is the hash at the top of the API manifest, the same for every build that serves this API, so a client whose generated types carry another one knows the server runs a different version of the API. The ID is made once with the server's store, so a client can tell that an address now leads to another server.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner", "engine"]
+      "callers": ["owner", "engine"],
+      "repeatable": true
     },
     "terminals.attach": {
       "type": "object",
@@ -1882,7 +1931,8 @@
       "description": "List the terminals once: the first event terminals.watch would send without after, as a plain result. With chat, only that chat's terminals.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "terminals.read": {
       "type": "object",
@@ -1902,7 +1952,8 @@
       "description": "Read a terminal's output once: the first event terminals.attach would send for the same params, as a plain result. data is empty when nothing follows after.",
       "required": ["params", "result"],
       "additionalProperties": false,
-      "callers": ["owner"]
+      "callers": ["owner"],
+      "repeatable": true
     },
     "terminals.remove": {
       "type": "object",
@@ -2100,7 +2151,7 @@
         "events": { "$ref": "#/$defs/chats.Change" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow one chat. The first event is a snapshot of its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. Read a turn's work with work.list or work.watch, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. A snapshot holds up to 20 turns or 64 KB of them. runs are the runs the turns belong to: status, error, times, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed and to git.restore to undo it. before and after on a run name the folder when it was claimed and when it ended, for git.restore to undo everything it left changed. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. inbox holds the first 10 waiting messages, each text at most 1 KB, waiting how many there are, and waiting_ids the ID of every one in the order they arrived, so a client finds a message it sent though it is past the first 10; questions the first 3 the run is waiting on, whole, and asking how many. Every later event that a write caused carries chat, head, inbox, waiting, waiting_ids, questions and asking, so replace those; turns, replacing the ones you hold with the same id and adding the others in order, where a turn sent before comes without its message's text, from and clipped, so keep those; and the runs that changed. When the chat was edited or moved so its path no longer continues the one you hold, the event is a snapshot again. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; work.watch carries their text. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. Each item carries the text added after offset: append it to what you hold of that item. A fresh item is one you haven't been sent as it is now begun, such as a reply that started over: replace what you hold of it with its text, which is its end from offset when the item was longer than its share of the 16 KB items you haven't seen take in all. When live is whole, drop every item it doesn't list; otherwise it lists only items that grew. An event without live means none is left. Cancel the request to stop.",
+      "description": "Follow one chat. The first event is a snapshot of its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. Read a turn's work with work.list or work.watch, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. A snapshot holds up to 20 turns or 64 KB of them. runs are the runs the turns belong to: status, error, times, usage, every response's tokens and cost added up, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed and to git.restore to undo it. before and after on a run name the folder when it was claimed and when it ended, for git.restore to undo everything it left changed. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. context on the chat is how many tokens the latest response on the path took in all, to show against its model's context_window; it is absent from a compaction until the next response. inbox holds the first 10 waiting messages, each text at most 1 KB, waiting how many there are, and waiting_ids the ID of every one in the order they arrived, so a client finds a message it sent though it is past the first 10. Every later event that a write caused carries chat, head, inbox, waiting and waiting_ids, so replace those; turns, replacing the ones you hold with the same id and adding the others in order, where a turn sent before comes without its message's text, from and clipped, so keep those; and the runs that changed. When the chat was edited or moved so its path no longer continues the one you hold, the event is a snapshot again. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; work.watch carries their text. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. Each item carries the text added after offset: append it to what you hold of that item. A fresh item is one you haven't been sent as it is now begun, such as a reply that started over: replace what you hold of it with its text, which is its end from offset when the item was longer than its share of the 16 KB items you haven't seen take in all. When live is whole, drop every item it doesn't list; otherwise it lists only items that grew. An event without live means none is left. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2168,6 +2219,43 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "activity.Act": {
+      "type": "object",
+      "properties": { "action": { "type": "string" }, "text": { "type": "string" } }
+    },
+    "activity.Action": {
+      "type": "object",
+      "properties": { "id": { "type": "string" }, "label": { "type": "string" } },
+      "required": ["id", "label"]
+    },
+    "activity.Kind": { "type": "string", "enum": ["permission", "question", "auth"] },
+    "activity.Listed": {
+      "type": "object",
+      "properties": {
+        "records": { "type": "array", "items": { "$ref": "#/$defs/activity.Record" } }
+      },
+      "required": ["records"]
+    },
+    "activity.Record": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "app": { "type": "string" },
+        "state": { "$ref": "#/$defs/activity.State" },
+        "kind": { "$ref": "#/$defs/activity.Kind" },
+        "title": { "type": "string" },
+        "msg": { "type": "string" },
+        "progress": {
+          "type": "integer",
+          "description": "how far along, from 0 to 100; absent when there is no telling"
+        },
+        "chat": { "$ref": "#/$defs/id.Chat" },
+        "run": { "$ref": "#/$defs/id.Run" },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/activity.Action" } }
+      },
+      "required": ["id", "app", "state"]
+    },
+    "activity.State": { "type": "string", "enum": ["idle", "working", "done", "blocked", "error"] },
     "api.Cursor": { "type": "string", "pattern": "^[0-9]+$" },
     "api.JSONObject": { "type": "object", "additionalProperties": true },
     "broker.Tool": {
@@ -2178,10 +2266,6 @@
         "input": { "$ref": "#/$defs/api.JSONObject" }
       },
       "required": ["name", "description", "input"]
-    },
-    "chats.Answer": {
-      "type": "object",
-      "properties": { "option": { "type": "string" }, "text": { "type": "string" } }
     },
     "chats.Attachment": {
       "type": "object",
@@ -2217,8 +2301,6 @@
         "inbox": { "type": "array", "items": { "$ref": "#/$defs/store.Item" } },
         "waiting": { "type": "integer" },
         "waiting_ids": { "type": "array", "items": { "$ref": "#/$defs/id.Entry" } },
-        "questions": { "type": "array", "items": { "$ref": "#/$defs/store.Question" } },
-        "asking": { "type": "integer" },
         "live": { "$ref": "#/$defs/chats.Live" }
       }
     },
@@ -2231,7 +2313,8 @@
         "model": { "$ref": "#/$defs/store.Model" },
         "thinking": { "$ref": "#/$defs/store.Thinking" },
         "held": { "type": "boolean" },
-        "parent": { "$ref": "#/$defs/store.Parent" }
+        "parent": { "$ref": "#/$defs/store.Parent" },
+        "context": { "type": "integer" }
       },
       "required": ["id", "title", "held"]
     },
@@ -2326,7 +2409,8 @@
         "name": { "type": "string" },
         "outcome": { "$ref": "#/$defs/chats.Outcome" },
         "edits": { "type": "array", "items": { "$ref": "#/$defs/chats.Edit" } },
-        "from": { "$ref": "#/$defs/id.Chat" }
+        "from": { "$ref": "#/$defs/id.Chat" },
+        "usage": { "$ref": "#/$defs/store.Usage" }
       },
       "required": ["role", "parts"]
     },
@@ -2378,8 +2462,7 @@
         "updated_at": { "type": "string" },
         "sequence": { "$ref": "#/$defs/store.Sequence" },
         "status": { "$ref": "#/$defs/store.RunStatus" },
-        "waiting": { "type": "integer" },
-        "asking": { "type": "integer" }
+        "waiting": { "type": "integer" }
       },
       "required": ["id", "title", "updated_at", "sequence"]
     },
@@ -2394,6 +2477,7 @@
         "before": { "type": "string" },
         "after": { "type": "string" },
         "changes": { "$ref": "#/$defs/chats.Card" },
+        "usage": { "$ref": "#/$defs/store.Usage" },
         "partial": { "type": "boolean" }
       },
       "required": ["id", "created_at"]
@@ -2491,11 +2575,6 @@
       "type": "string",
       "description": "push_ followed by a lowercase UUID, as in push_01890a5d-ac96-774b-bcce-b302099a8057",
       "format": "push-id"
-    },
-    "id.Question": {
-      "type": "string",
-      "description": "question_ followed by a lowercase UUID, as in question_01890a5d-ac96-774b-bcce-b302099a8057",
-      "format": "question-id"
     },
     "id.Run": {
       "type": "string",
@@ -2774,6 +2853,17 @@
       },
       "required": ["id", "title", "held", "created_at", "updated_at"]
     },
+    "store.Compaction": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id.Entry", "description": "the ID the compaction's entry takes" },
+        "instructions": {
+          "type": "string",
+          "description": "what the owner asked the summary to keep or focus on"
+        }
+      },
+      "required": ["id"]
+    },
     "store.Default": {
       "type": "object",
       "properties": {
@@ -2832,17 +2922,6 @@
       },
       "required": ["chat", "run", "call"]
     },
-    "store.Question": {
-      "type": "object",
-      "properties": {
-        "id": { "$ref": "#/$defs/id.Question" },
-        "run": { "$ref": "#/$defs/id.Run" },
-        "call": { "type": "string" },
-        "text": { "type": "string" },
-        "options": { "type": "array", "items": { "$ref": "#/$defs/store.Option" } }
-      },
-      "required": ["id", "run", "text"]
-    },
     "store.Run": {
       "type": "object",
       "properties": {
@@ -2855,7 +2934,8 @@
         "ended_at": { "type": "string" },
         "before": { "type": "string" },
         "after": { "type": "string" },
-        "changes": { "$ref": "#/$defs/store.Changes" }
+        "changes": { "$ref": "#/$defs/store.Changes" },
+        "usage": { "$ref": "#/$defs/store.Usage" }
       },
       "required": ["id", "chat", "input", "status", "created_at"]
     },
@@ -2867,6 +2947,22 @@
     "store.Thinking": {
       "type": "string",
       "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+    },
+    "store.Usage": {
+      "type": "object",
+      "properties": {
+        "input": { "type": "integer", "description": "tokens read that no cache held" },
+        "output": { "type": "integer", "description": "tokens written, thinking included" },
+        "cache_read": { "type": "integer", "description": "tokens read from the provider's cache" },
+        "cache_write": {
+          "type": "integer",
+          "description": "tokens written to the provider's cache"
+        },
+        "cost": {
+          "type": "number",
+          "description": "what it cost in US dollars, as the provider prices it"
+        }
+      }
     },
     "tailscale.Answer": { "type": "string", "enum": ["waiting", "paired", "rejected", "closed"] },
     "tailscale.HTTPS": { "type": "string", "enum": ["pending", "available", "unavailable"] },
@@ -3167,10 +3263,14 @@
     "accounts.remove",
     "accounts.rename",
     "accounts.select",
+    "activity.act",
+    "activity.notify",
+    "activity.watch",
     "blobs.read",
     "blobs.write",
     "catalog.read",
     "catalog.watch",
+    "chats.compact",
     "chats.create",
     "chats.edit",
     "chats.list",
@@ -3229,9 +3329,7 @@
     "ports.forward",
     "ports.list",
     "ports.watch",
-    "questions.answer",
     "runs.append",
-    "runs.ask",
     "runs.attachment",
     "runs.claim",
     "runs.compact",
@@ -3312,5 +3410,5 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "138cb15b2124"
+  "hash": "d54b3a502a4b"
 }

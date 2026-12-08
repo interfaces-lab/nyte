@@ -29,17 +29,10 @@ func (RunStatus) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{RunQueued, RunRunning, RunStopping, RunCompleted, RunFailed, RunStopped}}
 }
 
-// Live reports whether the run is still the chat's one run that is queued,
-// running or stopping.
 func (s RunStatus) Live() bool {
 	return s == RunQueued || s == RunRunning || s == RunStopping
 }
 
-// Run is one stretch of an engine's work on a chat. Input is the entry that
-// started it. Before and After name the state of the chat's folder when the
-// run was claimed and when it ended, and are empty when there was none to
-// name. Changes is the run's change card, absent until one of its tool
-// results carries an edit record.
 type Run struct {
 	ID        id.Run     `json:"id"`
 	Chat      id.Chat    `json:"chat"`
@@ -51,13 +44,24 @@ type Run struct {
 	Before    string     `json:"before,omitzero"`
 	After     string     `json:"after,omitzero"`
 	Changes   *Changes   `json:"changes,omitzero"`
+	Usage     *Usage     `json:"usage,omitzero"`
+
+	Compact *Compaction `json:"-"`
 }
 
-// Changes is a run's change card: the files its own tool calls changed, from
-// their edit records, each with the lines those records added and removed.
-// Before and After are trees that hold just those files, as they were before
-// the run's first edit of each and after its last; they are written when the
-// run ends, and only for files in a git repository.
+type Compaction struct {
+	ID           id.Entry `json:"id" jsonschema:"the ID the compaction's entry takes"`
+	Instructions string   `json:"instructions,omitzero" jsonschema:"what the owner asked the summary to keep or focus on"`
+}
+
+type Usage struct {
+	Input      int64   `json:"input,omitzero" jsonschema:"tokens read that no cache held"`
+	Output     int64   `json:"output,omitzero" jsonschema:"tokens written, thinking included"`
+	CacheRead  int64   `json:"cache_read,omitzero" jsonschema:"tokens read from the provider's cache"`
+	CacheWrite int64   `json:"cache_write,omitzero" jsonschema:"tokens written to the provider's cache"`
+	Cost       float64 `json:"cost,omitzero" jsonschema:"what it cost in US dollars, as the provider prices it"`
+}
+
 type Changes struct {
 	Files  []ChangedFile `json:"files"`
 	Before string        `json:"before,omitzero"`
@@ -71,26 +75,42 @@ type ChangedFile struct {
 }
 
 func AdmitRun(ctx context.Context, tx *Tx, run id.Run, chat id.Chat, input id.Entry) error {
-	sequence, err := tx.stamp(ctx, chat)
+	return admit(ctx, tx, db.InsertRunParams{ID: run, Chat: chat, Input: input})
+}
+
+func AdmitCompaction(ctx context.Context, tx *Tx, run id.Run, chat id.Chat, input id.Entry, compaction Compaction) error {
+	encoded, err := json.Marshal(compaction)
+	if err != nil {
+		return err
+	}
+
+	return admit(ctx, tx, db.InsertRunParams{ID: run, Chat: chat, Input: input, Compact: string(encoded)})
+}
+
+func admit(ctx context.Context, tx *Tx, insert db.InsertRunParams) error {
+	sequence, err := tx.stamp(ctx, insert.Chat)
 	if err != nil {
 		return err
 	}
 
 	tx.queuedRun = true
+	insert.CreatedAt, insert.Sequence = timestamp(time.Now()), sequence
 
-	return tx.write.InsertRun(ctx, db.InsertRunParams{ID: run, Chat: chat, Input: input, CreatedAt: timestamp(time.Now()), Sequence: sequence})
+	return tx.write.InsertRun(ctx, insert)
+}
+
+func CompactionRun(ctx context.Context, from Reader, entry id.Entry) (Run, bool, error) {
+	return runFrom(from.queries().CompactionRun(ctx, entry.String()))
 }
 
 func GetRun(ctx context.Context, from Reader, run id.Run) (Run, bool, error) {
 	return runFrom(from.queries().GetRun(ctx, run))
 }
 
-// LiveRun reads the chat's run that is queued, running or stopping.
 func LiveRun(ctx context.Context, from Reader, chat id.Chat) (Run, bool, error) {
 	return runFrom(from.queries().LiveRun(ctx, chat))
 }
 
-// LatestRun reads the chat's newest run, whatever its status.
 func LatestRun(ctx context.Context, from Reader, chat id.Chat) (Run, bool, error) {
 	return runFrom(from.queries().LatestRun(ctx, chat))
 }
@@ -99,8 +119,6 @@ func OldestQueuedRun(ctx context.Context, from Reader) (Run, bool, error) {
 	return runFrom(from.queries().OldestQueuedRun(ctx))
 }
 
-// UnfinishedRuns lists the runs that are running or stopping. Right after a
-// start, those are the ones the last server left behind.
 func UnfinishedRuns(ctx context.Context, from Reader) ([]Run, error) {
 	return runsFrom(from.queries().UnfinishedRuns(ctx))
 }
@@ -109,8 +127,6 @@ func ChangedRuns(ctx context.Context, from Reader, chat id.Chat, after Sequence)
 	return runsFrom(from.queries().ChangedRuns(ctx, db.ChangedRunsParams{Chat: chat, After: int64(after)}))
 }
 
-// SetRunStatus moves the run to a status. A status that isn't live ends the
-// run, and reason says why when it failed.
 func SetRunStatus(ctx context.Context, tx *Tx, run Run, status RunStatus, reason string) error {
 	sequence, err := tx.stamp(ctx, run.Chat)
 	if err != nil {
@@ -126,7 +142,6 @@ func SetRunStatus(ctx context.Context, tx *Tx, run Run, status RunStatus, reason
 	return tx.write.SetRunStatus(ctx, db.SetRunStatusParams{ID: run.ID, Status: string(status), Reason: reason, EndedAt: ended, Sequence: sequence})
 }
 
-// SetRunBefore names the state of the run's folder when it was claimed.
 func SetRunBefore(ctx context.Context, tx *Tx, run Run, before string) error {
 	sequence, err := tx.stamp(ctx, run.Chat)
 	if err != nil {
@@ -136,7 +151,6 @@ func SetRunBefore(ctx context.Context, tx *Tx, run Run, before string) error {
 	return tx.write.SetRunBefore(ctx, db.SetRunBeforeParams{ID: run.ID, Before: before, Sequence: sequence})
 }
 
-// SetRunAfter names the state of the run's folder when it ended.
 func SetRunAfter(ctx context.Context, tx *Tx, run Run, after string) error {
 	sequence, err := tx.stamp(ctx, run.Chat)
 	if err != nil {
@@ -146,7 +160,30 @@ func SetRunAfter(ctx context.Context, tx *Tx, run Run, after string) error {
 	return tx.write.SetRunAfter(ctx, db.SetRunAfterParams{ID: run.ID, After: after, Sequence: sequence})
 }
 
-// SetRunChanges saves the run's change card.
+func AddRunUsage(ctx context.Context, tx *Tx, run Run, more Usage) error {
+	total := more
+
+	if run.Usage != nil {
+		total.Input += run.Usage.Input
+		total.Output += run.Usage.Output
+		total.CacheRead += run.Usage.CacheRead
+		total.CacheWrite += run.Usage.CacheWrite
+		total.Cost += run.Usage.Cost
+	}
+
+	encoded, err := json.Marshal(total)
+	if err != nil {
+		return err
+	}
+
+	sequence, err := tx.stamp(ctx, run.Chat)
+	if err != nil {
+		return err
+	}
+
+	return tx.write.SetRunUsage(ctx, db.SetRunUsageParams{ID: run.ID, Usage: string(encoded), Sequence: sequence})
+}
+
 func SetRunChanges(ctx context.Context, tx *Tx, run Run, changes Changes) error {
 	encoded, err := json.Marshal(changes)
 	if err != nil {
@@ -192,6 +229,22 @@ func runFrom(row db.Run, err error) (Run, bool, error) {
 		run.Changes = &Changes{}
 
 		if decodeErr := json.Unmarshal([]byte(row.Changes), run.Changes); decodeErr != nil {
+			return Run{}, false, fmt.Errorf("run %s: %w", row.ID, decodeErr)
+		}
+	}
+
+	if row.Compact != "" {
+		run.Compact = &Compaction{}
+
+		if decodeErr := json.Unmarshal([]byte(row.Compact), run.Compact); decodeErr != nil {
+			return Run{}, false, fmt.Errorf("run %s: %w", row.ID, decodeErr)
+		}
+	}
+
+	if row.Usage != "" {
+		run.Usage = &Usage{}
+
+		if decodeErr := json.Unmarshal([]byte(row.Usage), run.Usage); decodeErr != nil {
 			return Run{}, false, fmt.Errorf("run %s: %w", row.ID, decodeErr)
 		}
 	}

@@ -1,5 +1,3 @@
-// Package app builds the server's modules and gathers their methods into one
-// registry.
 package app
 
 import (
@@ -10,6 +8,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/interfaces-lab/nyte/server/activity"
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/attachments"
 	"github.com/interfaces-lab/nyte/server/broker"
@@ -30,18 +29,12 @@ type Options struct {
 	Build    string
 	Database string
 
-	// Workspace is the folder the workspace module keeps its own files in.
 	Workspace string
 
-	// Tailscale is the folder the server's device on the owner's tailnet
-	// keeps its identity in.
 	Tailscale string
 
-	// Attachments is the folder the files clients upload are kept in.
 	Attachments string
 
-	// Home is the owner's home folder, where their own context files,
-	// skills and prompt files are found. Empty finds none.
 	Home string
 
 	Log  *slog.Logger
@@ -51,12 +44,8 @@ type Options struct {
 type App struct {
 	API *api.Registry
 
-	// Routes are what the owner's socket serves over plain HTTP beside the
-	// API: the bytes of files, and of files sent with messages.
 	Routes map[string]http.Handler
 
-	// Tailscale is the server's device on the owner's tailnet. Whoever serves
-	// the API hands it what to serve.
 	Tailscale *tailscale.Node
 
 	store     *store.Store
@@ -103,7 +92,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	channel := data.New(ctx, data.TicketTTL)
 
 	return &App{
-		API:       registry(opts, records.ID(), conversations, choices, files, shells, servers, remote, folderResources, ports.New(channel)),
+		API:       registry(opts, records.ID(), activity.New(), conversations, choices, files, shells, servers, remote, folderResources, ports.New(channel)),
 		Tailscale: remote,
 		Routes:    map[string]http.Handler{"GET /api/files": serveFile, "PUT /api/files": serveFile, "GET /api/attachments": http.HandlerFunc(uploads.Get), "PUT /api/attachments": http.HandlerFunc(uploads.Put), "GET " + data.Path: channel},
 		store:     records,
@@ -114,10 +103,8 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	}, nil
 }
 
-// Manifest describes the API this build serves. A method is described from
-// its definition and never called, so no store is opened.
 func Manifest() api.Manifest {
-	return registry(Options{}, "", chats.New(nil, nil, "", nil, nil), models.New(nil), workspace.New(workspace.Options{}), terminals.New(nil, nil), language.New(nil), tailscale.New(tailscale.Options{}), resources.New(nil, ""), ports.New(nil)).Manifest()
+	return registry(Options{}, "", activity.New(), chats.New(nil, nil, "", nil, nil), models.New(nil), workspace.New(workspace.Options{}), terminals.New(nil, nil), language.New(nil), tailscale.New(tailscale.Options{}), resources.New(nil, ""), ports.New(nil)).Manifest()
 }
 
 func (a *App) Close() error {
@@ -126,7 +113,7 @@ func (a *App) Close() error {
 	return errors.Join(a.Tailscale.Close(), a.language.Close(), a.terminals.Close(), a.files.Close(), a.store.Close())
 }
 
-func registry(opts Options, serverID string, conversations *chats.Chats, choices *models.Models, files *workspace.Workspace, shells *terminals.Terminals, servers *language.Language, remote *tailscale.Node, folderResources *resources.Resources, forwarding *ports.Ports) *api.Registry {
+func registry(opts Options, serverID string, doing *activity.Activity, conversations *chats.Chats, choices *models.Models, files *workspace.Workspace, shells *terminals.Terminals, servers *language.Language, remote *tailscale.Node, folderResources *resources.Resources, forwarding *ports.Ports) *api.Registry {
 	var schema string
 
 	r := api.NewRegistry(slices.Concat(
@@ -135,16 +122,17 @@ func registry(opts Options, serverID string, conversations *chats.Chats, choices
 				name, _ := os.Hostname()
 
 				return versionResult{Version: opts.Version, Build: opts.Build, Schema: schema, ID: serverID, Name: name}, nil
-			}),
+			}, api.Repeatable),
 			api.Define("server.stop", "Stop the server. The calls in progress are canceled and answered, every connection closes, and the store is closed last; the server has stopped once its sockets and its store are free.", func(context.Context, api.Owner, api.None) (api.None, error) {
 				opts.Stop()
 
 				return api.None{}, nil
 			}, api.Local),
 		},
+		doing.Methods(),
 		conversations.Methods(),
 		choices.Methods(),
-		broker.New(conversations, files).Methods(),
+		broker.New(conversations, files, shells, doing).Methods(),
 		files.Methods(),
 		shells.Methods(),
 		servers.Methods(),

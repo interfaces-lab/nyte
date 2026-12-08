@@ -1,0 +1,144 @@
+package broker
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/interfaces-lab/nyte/server/activity"
+	"github.com/interfaces-lab/nyte/server/chats"
+	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/terminals"
+)
+
+const (
+	jobColumns = 200
+	jobRows    = 50
+
+	jobTitle = 200
+)
+
+func (b *Broker) startJob(ctx context.Context, where place, dir, command string) (string, chats.Outcome) {
+	chat, run, job := where.call.Chat(), where.call.Run(), id.NewTerminal()
+
+	if err := b.terminals.Start(context.WithoutCancel(ctx), terminals.Terminal{ID: job, Folder: dir, Command: command, Chat: &chat, Columns: jobColumns, Rows: jobRows}); err != nil {
+		return "Couldn't start the job: " + err.Error(), chats.OutcomeError
+	}
+
+	returned, exited, err := b.terminals.Exited(job)
+	if err != nil {
+		return "Couldn't follow the job: " + err.Error(), chats.OutcomeError
+	}
+
+	select {
+	case <-returned:
+		<-exited
+
+		text, exit, readErr := b.terminals.Text(job)
+		if readErr != nil {
+			return "Couldn't read what it printed: " + readErr.Error(), chats.OutcomeError
+		}
+
+		if code := *exit.Code; code != 0 {
+			return fmt.Sprintf("%s\nExit code %d.", keepLast(text), code), chats.OutcomeError
+		}
+
+		return keepLast(text), chats.OutcomeOK
+	case <-time.After(time.Second):
+	case <-ctx.Done():
+	}
+
+	title := command
+	if len(title) > jobTitle {
+		title = strings.ToValidUTF8(title[:jobTitle], "") + "…"
+	}
+
+	record := activity.Record{ID: job.String(), App: "job", State: activity.StateWorking, Title: title, Chat: &chat, Run: &run, Actions: []activity.Action{{ID: "stop", Label: "Stop"}}}
+
+	holder, err := b.activity.Hold(record)
+	if err != nil {
+		return "Couldn't report the job: " + err.Error(), chats.OutcomeError
+	}
+
+	b.mu.Lock()
+	b.jobs[job] = chat
+	b.mu.Unlock()
+
+	go b.followJob(context.WithoutCancel(ctx), job, holder, record, exited)
+
+	text, _, err := b.terminals.Text(job)
+	if err != nil {
+		return "Couldn't read what it printed: " + err.Error(), chats.OutcomeError
+	}
+
+	return fmt.Sprintf("Running in the background as job %s; read it or stop it with job. So far it printed:\n%s", job, keepLast(text)), chats.OutcomeOK
+}
+
+func (b *Broker) followJob(ctx context.Context, job id.Terminal, holder *activity.Holder, record activity.Record, exited <-chan struct{}) {
+	acting, stopActing := context.WithCancel(ctx)
+
+	go func() {
+		for {
+			_, taken, err := holder.Next(acting)
+			if err != nil {
+				return
+			}
+
+			taken(b.terminals.Stop(ctx, job))
+		}
+	}()
+
+	<-exited
+	stopActing()
+
+	record.State, record.Actions, record.Msg = activity.StateDone, nil, "Exited with code 0."
+
+	if _, exit, err := b.terminals.Text(job); err == nil && *exit.Code != 0 {
+		record.State, record.Msg = activity.StateError, exitNote(*exit.Code)
+	}
+
+	holder.Update(record)
+	holder.Release()
+}
+
+type jobInput struct {
+	ID   id.Terminal `json:"id" jsonschema:"the job, by the ID shell answered with"`
+	Stop bool        `json:"stop,omitzero" jsonschema:"end the job first"`
+}
+
+func (b *Broker) job(ctx context.Context, where place, input jobInput) (string, chats.Outcome) {
+	b.mu.Lock()
+	owner, known := b.jobs[input.ID]
+	b.mu.Unlock()
+
+	if !known || owner != where.call.Chat() {
+		return fmt.Sprintf("This chat has no job %s.", input.ID), chats.OutcomeError
+	}
+
+	if input.Stop {
+		if err := b.terminals.Stop(ctx, input.ID); err != nil {
+			return "Couldn't stop it: " + err.Error(), chats.OutcomeError
+		}
+	}
+
+	text, exit, err := b.terminals.Text(input.ID)
+	if err != nil {
+		return "Couldn't read it: " + err.Error(), chats.OutcomeError
+	}
+
+	state := "is running"
+	if exit != nil {
+		state = strings.ToLower(strings.TrimSuffix(exitNote(*exit.Code), "."))
+	}
+
+	return fmt.Sprintf("[job %s %s]\n%s", input.ID, state, keepLast(text)), chats.OutcomeOK
+}
+
+func exitNote(code int) string {
+	if code < 0 {
+		return "Exited when it was stopped."
+	}
+
+	return fmt.Sprintf("Exited with code %d.", code)
+}

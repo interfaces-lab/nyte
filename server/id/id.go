@@ -1,6 +1,3 @@
-// Package id has the server's typed IDs. Each kind has its own type and
-// prefix, as in chat_… and run_…, so one can't be passed where another is
-// expected.
 package id
 
 import (
@@ -48,13 +45,6 @@ type Entry = ID[entry]
 
 func NewEntry() Entry { return Entry{value: uuid.NewV7()} }
 
-type question struct{}
-
-func (question) prefix() string     { return "question" }
-func (question) schemaName() string { return "id.Question" }
-
-type Question = ID[question]
-
 type push struct{}
 
 func (push) prefix() string     { return "push" }
@@ -68,6 +58,8 @@ func (terminal) prefix() string     { return "term" }
 func (terminal) schemaName() string { return "id.Terminal" }
 
 type Terminal = ID[terminal]
+
+func NewTerminal() Terminal { return Terminal{value: uuid.NewV7()} }
 
 func (i ID[K]) String() string {
 	var kind K
@@ -119,8 +111,6 @@ func (i *ID[K]) Scan(src any) error {
 	return i.UnmarshalText([]byte(text))
 }
 
-// SchemaName names an ID's type in the API's manifest as Go code names it,
-// like id.Chat. Reflection can't: Chat is an alias, and all it sees is ID[chat].
 func (ID[K]) SchemaName() string {
 	var kind K
 

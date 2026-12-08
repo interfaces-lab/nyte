@@ -11,13 +11,9 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// ToolCall is a tool call the server is running for a run. Context ends when
-// the request does or when the run is asked to end, whichever comes first,
-// and is what must end the tool's processes.
 type ToolCall struct {
 	Part
 
-	// Folder is the folder of the chat the call was made in.
 	Folder  string
 	Context context.Context
 
@@ -25,14 +21,9 @@ type ToolCall struct {
 	run     store.Run
 	release func()
 
-	// edits are the records of what the tool wrote, saved with its result.
 	edits []Edit
 }
 
-// StartCall begins one of the run's open tool calls for the server to run,
-// for the engine connection that holds the run. Until the call is released
-// the engine can't record a result for it itself, and the run can't end: an
-// end asked for meanwhile waits for it.
 func (c *Chats) StartCall(ctx context.Context, engine api.Engine, run id.Run, call string) (*ToolCall, error) {
 	started := &ToolCall{chats: c}
 
@@ -72,9 +63,6 @@ func (c *Chats) StartCall(ctx context.Context, engine api.Engine, run id.Run, ca
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	// The run may have been asked to end since the read. Checked under the
-	// lock that an end takes, a call can never start after its run was told
-	// to end.
 	if work.ending {
 		return nil, ended(run, "ending")
 	}
@@ -106,21 +94,18 @@ func (c *Chats) StartCall(ctx context.Context, engine api.Engine, run id.Run, ca
 	return started, nil
 }
 
-// Progress shows what the tool has printed so far to the chat's watchers.
+func (t *ToolCall) Chat() id.Chat { return t.run.Chat }
+
+func (t *ToolCall) Run() id.Run { return t.run.ID }
+
 func (t *ToolCall) Progress(output string) {
 	t.chats.extendDraft(t.run, t.ID, LiveTool, output)
 }
 
-// Wrote records a write the tool made to a file, as an edit record saved
-// with the call's result. Call it as each write happens, while both texts are
-// at hand. The file is written by then, so the record is kept even when the
-// run is being stopped.
 func (t *ToolCall) Wrote(write Write) {
 	t.edits = append(t.edits, t.chats.record(context.WithoutCancel(t.Context), t.Folder, []Write{write})...)
 }
 
-// Finish saves the tool's result and releases the call. The request that
-// started the tool may be gone by now, so the write doesn't depend on it.
 func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {
 	defer t.release()
 
@@ -128,7 +113,6 @@ func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {
 
 	ctx := context.WithoutCancel(t.Context)
 
-	// The tool has finished, so the folder holds what it did.
 	snapshot := t.chats.snapshot(ctx, t.Folder)
 
 	err := t.chats.store.Write(ctx, func(tx *store.Tx) error {
@@ -152,9 +136,6 @@ func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {
 	return entry, err
 }
 
-// Release lets go of a call that Finish never saved, as after a panic in the
-// tool. The call stays open, and gets a result with the outcome unknown when
-// its run ends.
 func (t *ToolCall) Release() {
 	t.release()
 }
@@ -166,7 +147,6 @@ func resultMessage(call Part, text string, outcome Outcome, edits []Edit) Messag
 	return result
 }
 
-// findCall finds one of the run's tool calls, and its result if it has one.
 func findCall(ctx context.Context, from store.Reader, run store.Run, call string) (Part, *Entry, error) {
 	written, err := store.RunEntries[Message](ctx, from, run.ID)
 	if err != nil {
@@ -189,9 +169,6 @@ func findCall(ctx context.Context, from store.Reader, run store.Run, call string
 	return made[at], nil, nil
 }
 
-// toolCalls lists the calls the run's assistant messages made, and those among
-// them without a result. Only the run's own entries are read: every run ends
-// with its calls closed, so earlier runs can't leave one open.
 func toolCalls(ctx context.Context, from store.Reader, run id.Run) (made, open []Part, err error) {
 	written, err := store.RunEntries[Message](ctx, from, run)
 	if err != nil {
@@ -203,8 +180,6 @@ func toolCalls(ctx context.Context, from store.Reader, run id.Run) (made, open [
 	return made, open, nil
 }
 
-// calls lists the tool calls the entries make, and those among them that no
-// later entry answers.
 func calls(entries []store.Node[Message]) (made, open []Part) {
 	for _, node := range entries {
 		for _, part := range node.Body.Parts {

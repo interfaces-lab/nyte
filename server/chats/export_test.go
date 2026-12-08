@@ -9,18 +9,13 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// History reads a chat's whole tree, as no client reads it: every entry of
-// every branch, every run, the inbox, the questions and the live drafts with
-// all their text. A test checks what the chat holds with it; what a client
-// is sent is turns.watch's.
 func (c *Chats) History(ctx context.Context, chat id.Chat) (jsontext.Value, error) {
 	var whole struct {
-		Chat      store.Chat       `json:"chat"`
-		Entries   []Entry          `json:"entries"`
-		Runs      []store.Run      `json:"runs"`
-		Inbox     []store.Item     `json:"inbox"`
-		Questions []store.Question `json:"questions"`
-		Live      *Live            `json:"live,omitzero"`
+		Chat    store.Chat   `json:"chat"`
+		Entries []Entry      `json:"entries"`
+		Runs    []store.Run  `json:"runs"`
+		Inbox   []store.Item `json:"inbox"`
+		Live    *Live        `json:"live,omitzero"`
 	}
 
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
@@ -42,10 +37,6 @@ func (c *Chats) History(ctx context.Context, chat id.Chat) (jsontext.Value, erro
 		}
 
 		if whole.Inbox, err = store.Inbox(ctx, from, chat); err != nil {
-			return err
-		}
-
-		if whole.Questions, err = store.Questions(ctx, from, chat); err != nil {
 			return err
 		}
 

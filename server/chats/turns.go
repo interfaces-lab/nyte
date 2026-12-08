@@ -13,9 +13,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// What a view of a chat sends of any one text before it clips it, and how
-// much of the view it fills before it stops. A clipped text says how long
-// it is whole, and entries.read reads it whole.
 const (
 	messageLimit = 8 << 10
 	answerLimit  = 16 << 10
@@ -23,46 +20,27 @@ const (
 	stepLimit    = 2 << 10
 	errorLimit   = 512
 
-	// nameLimit is what an ID or name the engine makes, such as a tool
-	// call's, may take written out. A view sends those whole.
 	nameLimit  = 256
 	labelLimit = 160
 	liveLimit  = 16 << 10
 
-	// pageBytes is how much a page of steps may fill, and turnBytes how much
-	// of a chat's view its turns may, so that with every other part at its
-	// limit a chat and the list open in under 300 KB. A page always has at
-	// least one.
 	pageBytes = 96 << 10
 	turnBytes = 64 << 10
 	pageTurns = 20
 
-	// envelope is what a page leaves for what comes around its turns or
-	// steps, so the whole of it fits pageBytes.
 	envelope = 2 << 10
 
 	cardFiles = 10
 	cardBytes = 2 << 10
 	stepEdits = 20
 
-	// liveItems is how many items a run may show at once.
 	liveItems = 64
 
-	// folderLimit is what a chat's folder may take written out, a path the
-	// longest any system takes.
-	folderLimit   = 1 << 10
-	inboxItems    = 10
-	openQuestions = 3
+	folderLimit = 1 << 10
+	inboxItems  = 10
+	contextLook = 64
 )
 
-// Turn is one of the owner's messages and the work that answered it: every
-// entry after it on the chat's path up to the next user message. A run that
-// takes a steer spans two turns.
-//
-// Text, From and Clipped are sent the first time a watch sends the turn and
-// left out when it sends the turn again, since a message never changes.
-// Answer is the turn's last entry when that is the assistant's message with
-// no tool calls. While its run hasn't completed it may not be its last word.
 type Turn struct {
 	ID      id.Entry `json:"id"`
 	Run     id.Run   `json:"run"`
@@ -74,17 +52,11 @@ type Turn struct {
 	Answer  *Reply   `json:"answer,omitzero"`
 }
 
-// Branch places a message among the owner's messages that share its parent,
-// the branches edits made there: Index counts from 1, oldest first.
 type Branch struct {
 	Index int `json:"index"`
 	Count int `json:"count"`
 }
 
-// Work counts what a turn did between its message and its answer: the
-// assistant's messages, the tool results and how many of them didn't end ok.
-// Last is the latest tool call, as a line, while the turn is the chat's
-// latest and its latest message of the assistant's made calls. Compacted says the chat was compacted in the turn.
 type Work struct {
 	Steps     int    `json:"steps,omitzero"`
 	Calls     int    `json:"calls,omitzero"`
@@ -93,19 +65,12 @@ type Work struct {
 	Compacted bool   `json:"compacted,omitzero"`
 }
 
-// Reply is the text of one of the assistant's messages.
 type Reply struct {
 	ID      id.Entry `json:"id"`
 	Text    string   `json:"text"`
 	Clipped int      `json:"clipped,omitzero"`
 }
 
-// RunView is a run as a chat's view shows it. Before and After name the
-// chat's folder when the run was claimed and when it ended, to undo all it
-// left changed with git.restore, a shell command's writes too. Partial says
-// the chat's path leaves the run before its end, because the chat was moved
-// back into it: then it has no status, and neither its ending nor its
-// change card is shown.
 type RunView struct {
 	ID        id.Run          `json:"id"`
 	Status    store.RunStatus `json:"status,omitzero"`
@@ -115,12 +80,10 @@ type RunView struct {
 	Before    string          `json:"before,omitzero"`
 	After     string          `json:"after,omitzero"`
 	Changes   *Card           `json:"changes,omitzero"`
+	Usage     *Usage          `json:"usage,omitzero"`
 	Partial   bool            `json:"partial,omitzero"`
 }
 
-// Card is a run's change card as a view shows it: its first files, up to 10
-// and 2 KB of paths, how many more there are, and the lines of every file summed. Before and After are
-// as on the run's own card; git.changes lists every file between them.
 type Card struct {
 	Files   []store.ChangedFile `json:"files"`
 	More    int                 `json:"more,omitzero"`
@@ -130,9 +93,6 @@ type Card struct {
 	After   string              `json:"after,omitzero"`
 }
 
-// clip cuts text so that, written as a JSON string, it takes at most limit
-// bytes, on a character boundary. whole is its length in bytes when it was
-// cut, and 0 when it wasn't.
 func clip(text string, limit int) (cut string, whole int) {
 	written := 0
 
@@ -152,7 +112,6 @@ func clip(text string, limit int) (cut string, whole int) {
 	return text, 0
 }
 
-// jsonSize is how many bytes text takes as a JSON string, quotes aside.
 func jsonSize(text string) int {
 	size := 0
 
@@ -167,7 +126,6 @@ func jsonSize(text string) int {
 	return size
 }
 
-// encoded is how many bytes a character takes in a JSON string.
 func encoded(r rune, size int) int {
 	switch {
 	case r == '"' || r == '\\' || r == '\n' || r == '\r' || r == '\t' || r == '\b' || r == '\f':
@@ -179,8 +137,6 @@ func encoded(r rune, size int) int {
 	return size
 }
 
-// tail is where the end of text starts that, written as a JSON string,
-// takes at most limit bytes, on a character boundary.
 func tail(text []byte, limit int) int {
 	sizes := 0
 
@@ -203,7 +159,6 @@ func tail(text []byte, limit int) int {
 	return 0
 }
 
-// label says in a line what a tool call does.
 func label(name string, input []byte) string {
 	var fields map[string]jsontext.Value
 
@@ -240,7 +195,6 @@ func label(name string, input []byte) string {
 	return line
 }
 
-// lastCall is the latest tool call of an assistant message, if it has one.
 func lastCall(message Message) (Part, bool) {
 	for _, part := range slices.Backward(message.Parts) {
 		if part.Type == PartToolCall {
@@ -263,9 +217,6 @@ func spoken(message Message) string {
 	return strings.Join(said, "\n\n")
 }
 
-// fold is a turn being put together from its entries in path order. Bodies
-// a turn needs: its message, its last entry, and its last assistant message
-// when it is the chat's latest turn. Tool results need only their outcome.
 type fold struct {
 	turn Turn
 	last store.Outlined
@@ -313,9 +264,6 @@ func (f *fold) add(entry store.Outlined, message *Message, outcome *Outcome) {
 	}
 }
 
-// segments splits a path into its turns: each starts at a user message. What
-// comes before the first one, in a chat whose first entry isn't the owner's,
-// is a turn of its own with no message.
 func segments(path []store.Outlined) [][]store.Outlined {
 	var turns [][]store.Outlined
 
@@ -330,9 +278,6 @@ func segments(path []store.Outlined) [][]store.Outlined {
 	return turns
 }
 
-// bodies reads what folding the given turns needs: the message and the last
-// entry of each, the latest turn's last assistant message, for its last
-// call, and only the outcome of each tool result.
 func bodies(ctx context.Context, from store.Reader, chat id.Chat, turns [][]store.Outlined, open []store.Outlined) (map[id.Entry]Message, map[id.Entry]Outcome, error) {
 	var messages, results []id.Entry
 
@@ -405,8 +350,6 @@ func folded(turn []store.Outlined, messages map[id.Entry]Message, outcomes map[i
 	return f
 }
 
-// page folds the turns of path that end before end, newest last, until they
-// fill a page. earlier names the oldest turn sent when older ones are left.
 func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Outlined, end int) (turns []Turn, latest *fold, earlier *id.Entry, err error) {
 	all := segments(path[:end])
 	if len(all) == 0 {
@@ -426,7 +369,6 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 	used := 0
 	at := len(all)
 
-	// Turns are read a few at a time, newest first, until the page is full.
 	for at > 0 && len(turns) < pageTurns {
 		batch := all[max(0, at-5):at]
 
@@ -476,7 +418,6 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 	return turns, latest, earlier, nil
 }
 
-// branches places every message of the owner's that has siblings.
 func branches(ctx context.Context, from store.Reader, chat id.Chat) (map[id.Entry]*Branch, error) {
 	users, err := store.UserOutline(ctx, from, chat)
 	if err != nil {
@@ -509,8 +450,6 @@ func branches(ctx context.Context, from store.Reader, chat id.Chat) (map[id.Entr
 	return placed, nil
 }
 
-// views makes the views of runs whose entries end on path at the given
-// numbers: a run with entries past that is partial.
 func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id.Run]int) ([]RunView, error) {
 	if len(runs) == 0 {
 		return []RunView{}, nil
@@ -541,13 +480,11 @@ func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id
 		view.Status = run.Status
 
 		view.Error, _ = clip(run.Error, errorLimit)
-		view.EndedAt, view.Before, view.After = run.EndedAt, run.Before, run.After
+		view.EndedAt, view.Before, view.After, view.Usage = run.EndedAt, run.Before, run.After, run.Usage
 
 		if run.Changes != nil {
 			card := Card{Before: run.Changes.Before, After: run.Changes.After, Files: []store.ChangedFile{}}
 
-			// A card's paths take at most cardBytes, the same in every view
-			// that shows the run.
 			paths := cardBytes
 
 			for _, file := range run.Changes.Files[:min(len(run.Changes.Files), cardFiles)] {

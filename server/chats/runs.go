@@ -20,6 +20,7 @@ type appendParams struct {
 	Run   id.Run   `json:"run"`
 	ID    id.Entry `json:"id"`
 	Parts []Part   `json:"parts"`
+	Usage *Usage   `json:"usage,omitzero"`
 }
 
 type compactParams struct {
@@ -66,14 +67,12 @@ type claimed struct {
 	Chat    store.Chat `json:"chat"`
 	History []Entry    `json:"history"`
 
-	// Model and Thinking are what the run is answered with: the chat's own,
-	// or the server's default for what the chat leaves out.
 	Model    *store.Model   `json:"model,omitzero"`
 	Thinking store.Thinking `json:"thinking,omitzero"`
 
-	// Instructions are what the chat's folder adds to the system prompt,
-	// read when the run is claimed.
 	Instructions resources.Instructions `json:"instructions,omitzero"`
+
+	Compact *store.Compaction `json:"compact,omitzero"`
 }
 
 type claimResult struct {
@@ -102,34 +101,19 @@ type stopParams struct {
 	Run  id.Run  `json:"run"`
 }
 
-// working is a claimed run for as long as it hasn't ended. Everything about
-// a run that isn't saved is here: who holds it, the tools the server is
-// running for it, and the reply it is writing. Its fields are guarded by
-// Chats.mu.
 type working struct {
-	// connection is the engine connection whose runs.claim holds the run.
 	connection uint64
 
-	// chat, folder and head mirror the claimed run's chat so runs.progress
-	// updates live output without hitting SQLite.
 	chat   id.Chat
 	folder string
 	head   id.Entry
 
-	// ended ends when the run is asked to end. From then the engine's writes
-	// are refused, and whatever works for the run has to stop.
 	ended  context.Context
 	end    context.CancelFunc
 	ending bool
 
-	// calls are the tool calls the server is running, and tools is done when
-	// each has saved its result.
 	calls map[string]struct{}
 	tools sync.WaitGroup
-
-	// asked has, for each question the run is waiting on, where its answer
-	// goes.
-	asked map[id.Question]chan Answer
 
 	draft draft
 }
@@ -150,18 +134,12 @@ func (c *Chats) setHead(run id.Run, head id.Entry) {
 	c.mu.Unlock()
 }
 
-// Recover ends the runs a server left unfinished when it went down. Nothing
-// is working on them any more: one that was being stopped is stopped, and
-// the others fail as interrupted. It runs before anything else can write, so
-// the runs it reads first are still the unfinished ones when it writes.
 func (c *Chats) Recover(ctx context.Context) error {
 	unfinished, err := store.UnfinishedRuns(ctx, c.store)
 	if err != nil {
 		return err
 	}
 
-	// Each run's folder is as it was left, which is the closest there is to
-	// how the run left it.
 	after, net := make([]string, len(unfinished)), make([]trees, len(unfinished))
 
 	for i, run := range unfinished {
@@ -189,9 +167,6 @@ func (c *Chats) Recover(ctx context.Context) error {
 	})
 }
 
-// claimRun is the engine's lease on a run: the run is the engine's for as long
-// as this call stays open. That needs no timer, which a sleeping laptop would
-// expire, and the engine learns of a Stop the moment the call answers.
 func (c *Chats) claimRun(ctx context.Context, engine api.Engine, p claimParams, emit func(claimed) error) (claimResult, error) {
 	taken, work, err := c.claimQueued(ctx, engine)
 	if err != nil {
@@ -224,12 +199,8 @@ func (c *Chats) claimRun(ctx context.Context, engine api.Engine, p claimParams, 
 		}
 	}
 
-	// The engine learns of the run only from the event, so nothing it does can
-	// be in the folder yet.
 	taken.Run.Before = c.snapshot(ctx, work.folder)
 
-	// Without a snapshot the run stays as the claim wrote it: a write that
-	// changes nothing would still move every watcher's cursor.
 	if taken.Run.Before != "" {
 		if beforeErr := c.store.Write(ctx, func(tx *store.Tx) error { return store.SetRunBefore(ctx, tx, taken.Run, taken.Run.Before) }); beforeErr != nil {
 			return claimResult{}, c.dropped(ctx, taken.Run.ID, beforeErr)
@@ -257,8 +228,6 @@ func (c *Chats) claimRun(ctx context.Context, engine api.Engine, p claimParams, 
 	return claimResult{Run: &run}, err
 }
 
-// claimQueued takes the oldest queued run for the engine's connection, or
-// returns nil when none waits.
 func (c *Chats) claimQueued(ctx context.Context, engine api.Engine) (*claimed, *working, error) {
 	var taken *claimed
 
@@ -289,15 +258,13 @@ func (c *Chats) claimQueued(ctx context.Context, engine api.Engine) (*claimed, *
 			return err
 		}
 
-		// The run is working from inside the write that makes it running, so
-		// whatever reads it as running finds it here to end it.
 		asked, end := context.WithCancel(context.Background())
 		var head id.Entry
 		if chat.Head != nil {
 			head = *chat.Head
 		}
 
-		work = &working{connection: engine.Connection, chat: run.Chat, folder: chat.Folder, head: head, ended: asked, end: end, calls: map[string]struct{}{}, asked: map[id.Question]chan Answer{}}
+		work = &working{connection: engine.Connection, chat: run.Chat, folder: chat.Folder, head: head, ended: asked, end: end, calls: map[string]struct{}{}}
 
 		c.mu.Lock()
 		c.working[run.ID] = work
@@ -309,12 +276,11 @@ func (c *Chats) claimQueued(ctx context.Context, engine api.Engine) (*claimed, *
 		}
 
 		path, err := store.Path[Message](ctx, tx, run.Chat, *chat.Head)
-		taken = &claimed{Run: run, Chat: chat, History: entriesFrom(path), Model: cmp.Or(chat.Model, chosen.Model), Thinking: cmp.Or(chat.Thinking, chosen.Thinking)}
+		taken = &claimed{Run: run, Chat: chat, History: entriesFrom(path), Model: cmp.Or(chat.Model, chosen.Model), Thinking: cmp.Or(chat.Thinking, chosen.Thinking), Compact: run.Compact}
 
 		return err
 	})
 	if err != nil {
-		// The write didn't happen, so neither did the claim.
 		if work != nil {
 			work.end()
 		}
@@ -329,10 +295,6 @@ func (c *Chats) claimQueued(ctx context.Context, engine api.Engine) (*claimed, *
 	return taken, work, nil
 }
 
-// dropped handles a claim that ended before its run was asked to end, and
-// returns why it ended. An engine that let go fails the run. A server that is
-// stopping leaves it alone: the engine did nothing wrong, and Recover gives
-// the run the right reason at the next start.
 func (c *Chats) dropped(ctx context.Context, run id.Run, cause error) error {
 	if errors.Is(context.Cause(ctx), api.ErrStopping) {
 		return cause
@@ -343,8 +305,6 @@ func (c *Chats) dropped(ctx context.Context, run id.Run, cause error) error {
 	return errors.Join(cause, err)
 }
 
-// compactRun saves the engine's summary of the chat so far as an entry of
-// its own.
 func (c *Chats) compactRun(ctx context.Context, engine api.Engine, p compactParams) (entryResult, error) {
 	if p.Text == "" {
 		return entryResult{}, &api.Error{Code: api.CodeBadRequest, Message: "runs.compact: text is empty"}
@@ -414,7 +374,6 @@ func (c *Chats) appendRun(ctx context.Context, engine api.Engine, p appendParams
 			return err
 		}
 
-		// A resend of a message this run already saved answers with it.
 		if again {
 			result.Entry = entryFrom(appended)
 			if appended.Run != run.ID || appended.Body.Role != RoleAssistant {
@@ -443,12 +402,18 @@ func (c *Chats) appendRun(ctx context.Context, engine api.Engine, p appendParams
 			}
 		}
 
-		result.Entry, err = appendToRun(ctx, tx, run, p.ID, Message{Role: RoleAssistant, Parts: p.Parts}, "")
-		if err == nil {
-			c.setHead(run.ID, result.Entry.ID)
+		result.Entry, err = appendToRun(ctx, tx, run, p.ID, Message{Role: RoleAssistant, Parts: p.Parts, Usage: p.Usage}, "")
+		if err != nil {
+			return err
 		}
 
-		return err
+		c.setHead(run.ID, result.Entry.ID)
+
+		if p.Usage == nil {
+			return nil
+		}
+
+		return store.AddRunUsage(ctx, tx, run, *p.Usage)
 	})
 
 	return result, err
@@ -463,9 +428,6 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 
 	var folder string
 
-	// The folder is read before the write, which mustn't wait on files, so the
-	// call's result is looked for first: a resend takes no snapshot, because
-	// the folder may have changed since the first.
 	if err := c.store.Read(ctx, func(from *store.Snapshot) error {
 		run, err := requireRun(ctx, from, p.Run)
 		if err != nil {
@@ -484,7 +446,6 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 		return entryResult{}, err
 	}
 
-	// Each call takes one result, so a second answers with the first.
 	if first != nil {
 		return entryResult{Entry: *first}, nil
 	}
@@ -507,7 +468,6 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 			return err
 		}
 
-		// A resend that raced the first result answers with it, too.
 		if answer != nil {
 			result.Entry = *answer
 
@@ -600,9 +560,6 @@ func (c *Chats) takeRun(ctx context.Context, engine api.Engine, p takeParams) (t
 			return claimErr
 		}
 
-		// A message that landed between a tool call and its result would split
-		// them, and model providers refuse such a history. Steered messages
-		// wait until every call has its result.
 		_, open, err := toolCalls(ctx, tx, run.ID)
 		if err != nil {
 			return err
@@ -654,8 +611,6 @@ func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (api.Non
 			return err
 		}
 
-		// A run that is no longer the live one has ended. A Stop that arrives
-		// late, or is sent twice, must not stop the run after it.
 		if !found || run.ID != p.Run {
 			named, err := requireRun(ctx, tx, p.Run)
 			if err != nil {
@@ -682,18 +637,7 @@ func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (api.Non
 	return api.None{}, c.stop(ctx, *live)
 }
 
-// stop ends a live run as stopped. A run no
-// engine has claimed is stopped in one write. A running one is first made
-// stopping, which everyone sees at once and a restart would remember, and
-// then takes the same end every run takes.
-//
-// The inbox is held from the moment the stop is asked, not from when the run
-// has stopped. A message sent in between lifts the hold like any other, so
-// the chat goes on with it once the run is out of the way.
 func (c *Chats) stop(ctx context.Context, run store.Run) error {
-	// A stop runs to the end once begun, whatever happens to the request that
-	// asked: one that hung up halfway would leave some of what the run
-	// delegated still running.
 	ctx = context.WithoutCancel(ctx)
 
 	err := c.store.Write(ctx, func(tx *store.Tx) error {
@@ -716,9 +660,6 @@ func (c *Chats) stop(ctx context.Context, run store.Run) error {
 		return err
 	}
 
-	// A stop reaches what the run delegated, too, and before the run itself
-	// has stopped: a report that a stopped child then gives lands in an inbox
-	// that is already held, so it can't start the parent again.
 	delegated, err := store.ChildrenOfRun(ctx, c.store, run.ID)
 	if err != nil {
 		return err
@@ -742,12 +683,6 @@ func (c *Chats) stop(ctx context.Context, run store.Run) error {
 	return c.end(ctx, run.ID, store.RunStopped, "")
 }
 
-// end is the one way a run ends. The engine's writes stop at once and what
-// works for the run is told to stop; the tools the server was running are
-// waited for, so the run doesn't read as ended while they still work; then
-// one write records the outcome, with the folder as the run left it and the
-// trees of its own net change, and moves the chat on. Once begun it runs to
-// the end, whatever happens to the request that asked.
 func (c *Chats) end(ctx context.Context, run id.Run, outcome store.RunStatus, reason string) error {
 	ctx = context.WithoutCancel(ctx)
 
@@ -767,13 +702,9 @@ func (c *Chats) end(ctx context.Context, run id.Run, outcome store.RunStatus, re
 
 	var net trees
 
-	// Only a run this server claimed is working. Any other was never claimed,
-	// or has already ended, so it takes no snapshot.
 	if work != nil {
 		work.tools.Wait()
 
-		// The server's tools have exited, so the folder is as the run left it,
-		// and the run takes no more results, so its records are all in.
 		after, net = c.snapshot(ctx, work.folder), c.writeTrees(ctx, work.folder, run)
 
 		c.mu.Lock()
@@ -804,13 +735,7 @@ func (c *Chats) end(ctx context.Context, run id.Run, outcome store.RunStatus, re
 	return nil
 }
 
-// conclude records how a run ended, the state of its folder after, and its
-// change card with the trees of its net change, and moves the chat on: the
-// next waiting message starts, unless the inbox is held, as a stop leaves
-// it.
 func conclude(ctx context.Context, tx *store.Tx, run store.Run, end conclusion) error {
-	// A run that was being stopped is stopped, whatever else then asked it to
-	// end: a Stop is what holds the inbox.
 	if run.Status == store.RunStopping {
 		end.outcome, end.reason = store.RunStopped, ""
 	}
@@ -825,9 +750,6 @@ func conclude(ctx context.Context, tx *store.Tx, run store.Run, end conclusion) 
 		return err
 	}
 
-	// Every tool call still open gets a result, so the history stays one a
-	// model provider accepts. Nothing saved whether those tools ran, which is
-	// what the unknown outcome says.
 	for _, call := range open {
 		unknown := resultMessage(call, "No result was saved for this call before its run ended. The tool may or may not have run.", OutcomeUnknown, nil)
 
@@ -836,9 +758,6 @@ func conclude(ctx context.Context, tx *store.Tx, run store.Run, end conclusion) 
 		}
 	}
 
-	// What the owner has read of a reply stays in the chat, though the engine
-	// never got to save it. It can't follow a call that was left open, and a
-	// run that completed chose what to save.
 	if len(open) == 0 && end.outcome != store.RunCompleted && chat.Head != nil && end.read.after == *chat.Head && len(end.read.text) > 0 {
 		if _, err = appendToRun(ctx, tx, run, id.NewEntry(), Message{Role: RoleAssistant, Parts: end.read.text}, ""); err != nil {
 			return err
@@ -857,11 +776,6 @@ func conclude(ctx context.Context, tx *store.Tx, run store.Run, end conclusion) 
 		return cardErr
 	}
 
-	// Nobody is left to hear an answer to what the run had asked.
-	if closeErr := store.CloseRunQuestions(ctx, tx, run); closeErr != nil {
-		return closeErr
-	}
-
 	run.Status, run.Error = end.outcome, end.reason
 
 	if reportErr := reportToParent(ctx, tx, chat, run); reportErr != nil {
@@ -873,7 +787,6 @@ func conclude(ctx context.Context, tx *store.Tx, run store.Run, end conclusion) 
 		return err
 	}
 
-	// A hold with nothing to hold is over.
 	if chat.Held && len(waiting) == 0 {
 		return store.SetHeld(ctx, tx, run.Chat, false)
 	}
@@ -881,8 +794,11 @@ func conclude(ctx context.Context, tx *store.Tx, run store.Run, end conclusion) 
 	return dispatch(ctx, tx, run.Chat)
 }
 
-// landSteers lands the messages steered into the run.
 func landSteers(ctx context.Context, tx *store.Tx, run store.Run) error {
+	if run.Compact != nil {
+		return nil
+	}
+
 	waiting, err := store.Inbox(ctx, tx, run.Chat)
 	if err != nil {
 		return err
@@ -903,9 +819,6 @@ func landSteers(ctx context.Context, tx *store.Tx, run store.Run) error {
 	return err
 }
 
-// appendToRun adds an entry of the run's after the chat's head and moves the
-// head to it. snapshot is the folder's state after a tool, for its result. A
-// result with edit records brings the run's change card up to date.
 func appendToRun(ctx context.Context, tx *store.Tx, run store.Run, entry id.Entry, message Message, snapshot string) (Entry, error) {
 	chat, err := requireChat(ctx, tx, run.Chat)
 	if err != nil {
@@ -926,8 +839,6 @@ func appendToRun(ctx context.Context, tx *store.Tx, run store.Run, entry id.Entr
 	return entryFrom(node), store.MoveHead(ctx, tx, run.Chat, node.ID)
 }
 
-// requireClaim is the fence on an engine's writes: the run has to be running,
-// not asked to end, and claimed by the connection that is asking.
 func (c *Chats) requireClaim(run store.Run, engine api.Engine) (*working, error) {
 	if run.Status == store.RunQueued {
 		return nil, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("run %s hasn't been claimed yet", run.ID)}

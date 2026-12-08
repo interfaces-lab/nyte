@@ -30,10 +30,14 @@ func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
 		{"accounts.remove", "owner", false},
 		{"accounts.rename", "owner", false},
 		{"accounts.select", "owner", false},
+		{"activity.act", "owner", false},
+		{"activity.notify", "engine", true},
+		{"activity.watch", "owner", true},
 		{"blobs.read", "engine", false},
 		{"blobs.write", "engine", false},
 		{"catalog.read", "owner", false},
 		{"catalog.watch", "owner", true},
+		{"chats.compact", "owner", false},
 		{"chats.create", "owner", false},
 		{"chats.edit", "owner", false},
 		{"chats.list", "owner", false},
@@ -92,9 +96,7 @@ func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
 		{"ports.forward", "owner", false},
 		{"ports.list", "owner", false},
 		{"ports.watch", "owner", true},
-		{"questions.answer", "owner", false},
 		{"runs.append", "engine", false},
-		{"runs.ask", "engine", false},
 		{"runs.attachment", "engine", false},
 		{"runs.claim", "engine", true},
 		{"runs.compact", "engine", false},
@@ -230,27 +232,22 @@ func TestAStreamOpensAgainAfterADropOnlyWhenItStartsFromTheWholeState(t *testing
 		}
 	}
 
-	want := []string{"catalog.watch", "chats.watch", "documents.open", "files.follow", "files.watch", "git.watch", "language.diagnostics", "models.watch", "ports.watch", "server.pairing.watch", "server.tailscale.watch", "terminals.watch", "turns.watch", "work.watch"}
+	want := []string{"accounts.login", "activity.watch", "catalog.watch", "chats.watch", "documents.open", "files.follow", "files.watch", "git.watch", "language.diagnostics", "models.watch", "ports.watch", "server.pairing.watch", "server.tailscale.watch", "terminals.watch", "turns.watch", "work.watch"}
 	if !slices.Equal(reopened, want) {
 		t.Errorf("the streams a client opens again after a dropped connection are %v, want %v", reopened, want)
 	}
 }
 
-// TestTheChatsWritesSayWhetherTheyCanBeResent pins which chat writes a
-// client may send again after a dropped connection. move and update set
-// state, so a late copy would set it again over newer work: they wait their
-// turn but aren't repeatable.
 func TestTheChatsWritesSayWhetherTheyCanBeResent(t *testing.T) {
 	t.Parallel()
 
 	want := map[string][2]bool{
-		"chats.create":     {true, true},
-		"chats.send":       {true, true},
-		"chats.edit":       {true, true},
-		"chats.update":     {false, true},
-		"chats.move":       {false, true},
-		"runs.stop":        {true, false},
-		"questions.answer": {false, false},
+		"chats.create": {true, true},
+		"chats.send":   {true, true},
+		"chats.edit":   {true, true},
+		"chats.update": {false, true},
+		"chats.move":   {false, true},
+		"runs.stop":    {true, false},
 	}
 
 	for _, described := range app.Manifest().Methods {

@@ -1,9 +1,3 @@
-// Package broker runs the tools the server offers to engines.
-//
-// A tool call is saved in the chat before the broker will run it, and its
-// result is saved when it ends, so the chat always shows what was asked for
-// and what came of it. The broker ends a tool's processes as soon as its run
-// is told to end, and chats holds the run as stopping until the result is in.
 package broker
 
 import (
@@ -11,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -19,24 +14,20 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"github.com/interfaces-lab/nyte/server/activity"
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/chats"
 	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/terminals"
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
 const (
-	// showEvery is how often a running tool's new output is passed on, so a
-	// command that prints a lot doesn't wake its watchers for every line.
 	showEvery = 50 * time.Millisecond
 
-	// showLimit is how much of a running tool's output is passed on. Past it
-	// the watchers wait for the result, which keeps the end of the output.
 	showLimit = 64 << 10
 )
 
-// Tool is what an engine tells the model about a tool: its name, what it does,
-// and the JSON Schema of the input it takes.
 type Tool struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
@@ -46,14 +37,9 @@ type Tool struct {
 type tool struct {
 	Tool
 
-	// run checks the input against the tool's schema and runs the tool. Input
-	// that doesn't fit is an error result, never a refusal, so the model
-	// reads what was wrong and can call again.
 	run func(ctx context.Context, where place, input api.JSONObject) (string, chats.Outcome)
 }
 
-// place is where a tool call runs: the call itself, the chat's folder, and
-// somewhere to show output while the tool is still running.
 type place struct {
 	call   *chats.ToolCall
 	folder string
@@ -61,9 +47,14 @@ type place struct {
 }
 
 type Broker struct {
-	chats *chats.Chats
-	files *workspace.Workspace
-	tools []tool
+	chats     *chats.Chats
+	files     *workspace.Workspace
+	terminals *terminals.Terminals
+	activity  *activity.Activity
+	tools     []tool
+
+	mu   sync.Mutex
+	jobs map[id.Terminal]id.Chat
 }
 
 type listResult struct {
@@ -85,13 +76,18 @@ type callResult struct {
 	Entry chats.Entry `json:"entry"`
 }
 
-func New(conversations *chats.Chats, files *workspace.Workspace) *Broker {
-	b := &Broker{chats: conversations, files: files}
+func New(conversations *chats.Chats, files *workspace.Workspace, shells *terminals.Terminals, doing *activity.Activity) *Broker {
+	b := &Broker{chats: conversations, files: files, terminals: shells, activity: doing, jobs: map[id.Terminal]id.Chat{}}
 
 	b.tools = []tool{
 		define("delegate", "Hand a task to another agent, which works on it in a chat of its own with the same folder. task is everything that agent is told. The result is the last thing it wrote, and an error if it failed. With background, the call returns at once and the agent's report arrives later as a message; without it, the call waits for the report. With isolated, the agent works in a copy of the folder, a git work tree that starts from the files as they are now, so it can write while you and others keep working here; when a call that waited ends, the copy's changes are applied to this folder, and a file changed here in the meantime is left as it is and named in the result. Stopping this run stops the agents it delegated to.", b.delegate),
+		define("send", "Send a message to a subagent this chat started, by the ID delegate answered with. It joins the subagent's run if it is working, or starts one. Its report arrives here as a message, unless await takes it. Stopping this run stops the subagent.", b.send),
+		define("await", "Wait for a subagent this chat started to finish, and answer with its report: the last thing it wrote. timeout is in seconds; when it passes, the answer says it is still working, and its report arrives as a message later. A report await took doesn't also arrive as a message.", b.await),
+		define("read_agent", "Read a subagent's transcript, newest last, keeping the last 64 KB: what it was asked, what it wrote and the tools it called.", b.readAgent),
+		define("stop", "Stop a subagent this chat started, and answer once it has stopped. A stopped subagent sends no report; send gives it work again.", b.stop),
 		define("edit", "Change a file's text: replace old with new, where old is text the file has exactly once, or everywhere with all. Leave old out to make a new file whose text is new, with the folders above it. The file is written as the call runs, and the change is recorded as this chat's. Prefer it to shell for changing files: the owner sees what it changed.", b.edit),
-		define("shell", "Run a command line with /bin/sh in the chat's folder and return what it printed, stdout and stderr together, keeping the last 64 KB. A command that exits with anything but 0 is an error. Processes it leaves in the background end when it returns.", b.shell),
+		define("shell", "Run a command line with /bin/sh in the chat's folder and return what it printed, stdout and stderr together, keeping the last 64 KB. A command that exits with anything but 0 is an error. Processes it leaves in the background end when it returns. With background, the command runs as a job in a terminal of this chat: if it is still running after a second, the call returns with the job's ID and its output so far, and the job goes on after this run ends, until it exits or is stopped. Read it or stop it with job; the owner sees it and can stop it too.", b.shell),
+		define("job", "Read a job that shell started in the background: whether it is running or exited with its code, and the last 64 KB of its terminal's text. With stop, end it first and answer once it has exited.", b.job),
 	}
 
 	return b
@@ -120,8 +116,6 @@ func (b *Broker) call(ctx context.Context, engine api.Engine, p callParams) (cal
 		return callResult{}, err
 	}
 
-	// A call that was started and never finished, as after a panic in a tool,
-	// would keep its run from ending.
 	defer call.Release()
 
 	var (
@@ -142,10 +136,8 @@ func (b *Broker) call(ctx context.Context, engine api.Engine, p callParams) (cal
 	return callResult{Entry: entry}, err
 }
 
-// define makes a tool from a function and the type of its input. It panics on
-// an input type that has no schema, which is a mistake in the tool.
 func define[I any](name, description string, run func(context.Context, place, I) (string, chats.Outcome)) tool {
-	schema, err := jsonschema.For[I](nil)
+	schema, err := jsonschema.For[I](&jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{reflect.TypeFor[id.Chat](): id.Chat{}.JSONSchema(), reflect.TypeFor[id.Terminal](): id.Terminal{}.JSONSchema()}})
 	if err != nil {
 		panic(fmt.Sprintf("broker: tool %s: %v", name, err))
 	}
@@ -180,8 +172,6 @@ func define[I any](name, description string, run func(context.Context, place, I)
 				return "The input doesn't fit " + name + ": " + err.Error(), chats.OutcomeError
 			}
 
-			// Validate required properties only when schema requires fields;
-			// json.Unmarshal accepts omitted required fields as zero values.
 			if len(schema.Required) > 0 {
 				var instance any
 				if err := json.Unmarshal(raw, &instance); err != nil {
@@ -198,7 +188,6 @@ func define[I any](name, description string, run func(context.Context, place, I)
 	}
 }
 
-// streamed passes a running command's output on in batches, as text.
 type streamed struct {
 	show func(output string)
 
@@ -226,8 +215,6 @@ func (s *streamed) Write(output []byte) (int, error) {
 	return len(output), nil
 }
 
-// flush shows what has gathered, up to the last whole character: a write can
-// end in the middle of one, and the rest of it comes with the next.
 func (s *streamed) flush() {
 	s.mu.Lock()
 

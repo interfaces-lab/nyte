@@ -36,9 +36,7 @@ type serverInfo struct {
 	Build   string `json:"build"`
 }
 
-// runOptions are what a server is started with, beyond its home.
 type runOptions struct {
-	// engine says whether the server starts the engine itself.
 	engine bool
 }
 
@@ -117,7 +115,6 @@ func (e *env) run(opts *runOptions) error {
 		return err
 	}
 
-	// Without a home, the owner's own skills and context files are left out.
 	home, _ := os.UserHomeDir()
 
 	server, err := app.New(ctx, app.Options{Version: e.version, Build: build, Database: p.database, Workspace: p.workspace, Tailscale: p.tailscale, Attachments: filepath.Join(p.server, "attachments"), Home: home, Log: log, Stop: stop})
@@ -125,8 +122,6 @@ func (e *env) run(opts *runOptions) error {
 		return err
 	}
 
-	// The tailnet serves what the owner's socket serves, to the devices it
-	// finds are the owner's.
 	remote := connections.NewHandler(ctx, server.API, log, tailscale.Admit, server.Routes)
 
 	if err = server.Tailscale.Serve(ctx, remote); err != nil {
@@ -155,17 +150,11 @@ func (e *env) run(opts *runOptions) error {
 	return errors.Join(err, server.Close())
 }
 
-// stopOnSignal is a context that ends with the first SIGINT or SIGTERM, or
-// when stop is called. The server then drains its calls, and a second
-// signal meanwhile ends the process at once, as the signal would without a
-// handler.
 func stopOnSignal() (ctx context.Context, stop context.CancelFunc) {
 	ctx, stop = context.WithCancel(context.Background())
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 
-	// The handler is let go before ctx ends, so a second signal is never
-	// caught by it once anything has seen the stop.
 	go func() {
 		select {
 		case <-signals:
@@ -179,19 +168,11 @@ func stopOnSignal() (ctx context.Context, stop context.CancelFunc) {
 	return ctx, stop
 }
 
-// The worker is the TypeScript engine, packages/agent, which Node runs. It
-// ships beside the server as one file; a server built in a checkout runs the
-// sources from there.
 const (
 	workerFile   = "nyte-agent.cjs"
 	workerSource = "../packages/agent/src/main.ts"
 )
 
-// superviseEngine keeps the worker running beside the server, under the
-// supervisor so it can't outlive the server. Node, from the PATH, runs the
-// worker found from where this program is, with the engine socket to connect
-// to. A worker that exits, or can't be started, is started again after a
-// pause that grows while it keeps failing.
 func superviseEngine(ctx context.Context, log *slog.Logger, p paths) {
 	pause := time.Second
 
@@ -232,7 +213,7 @@ func superviseEngine(ctx context.Context, log *slog.Logger, p paths) {
 			log.Error("the engine can't be started; trying again", "error", err, "after", pause)
 		} else {
 			lines := &logLines{log: log}
-			exit, runErr := supervisor.Run(ctx, supervisor.Command{Path: node, Args: []string{worker, p.engine}, Dir: p.home, Output: lines})
+			exit, runErr := supervisor.Run(ctx, supervisor.Command{Path: node, Args: []string{worker, p.engine}, Dir: p.home, Env: []string{"NYTE_HOME=" + p.home}, Output: lines})
 			lines.flush()
 
 			if ctx.Err() != nil {
@@ -255,7 +236,6 @@ func superviseEngine(ctx context.Context, log *slog.Logger, p paths) {
 	}
 }
 
-// logLines buffers engine output and writes complete lines to the server log.
 type logLines struct {
 	log *slog.Logger
 	buf []byte
@@ -392,8 +372,6 @@ func (e *env) status() error {
 
 	state := "running"
 
-	// A server that is there but doesn't answer is reported, not failed on:
-	// saying so is what status is for.
 	running, err := probe(p)
 
 	switch {
@@ -449,7 +427,6 @@ func (e *env) status() error {
 	return nil
 }
 
-// probe asks the server which build it is, and gives it a moment to answer.
 func probe(p paths) (serverInfo, error) {
 	var running serverInfo
 
@@ -463,8 +440,6 @@ func probe(p paths) (serverInfo, error) {
 	return running, err
 }
 
-// startServer starts this build's server in the background and returns once
-// it answers.
 func startServer(p paths, opts *runOptions) error {
 	if err := os.MkdirAll(p.server, 0o700); err != nil {
 		return err
@@ -485,7 +460,6 @@ func startServer(p paths, opts *runOptions) error {
 	child := exec.CommandContext(context.Background(), executable, "server", "run", "--home", p.home, "--engine="+strconv.FormatBool(opts.engine))
 	child.Stdout = logFile
 	child.Stderr = logFile
-	// A session of its own, so the server outlives the terminal that started it.
 	child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 
 	if err := child.Start(); err != nil {
@@ -508,8 +482,6 @@ func startServer(p paths, opts *runOptions) error {
 	for {
 		select {
 		case <-exited:
-			// Another nyte server start can win the home between the probe and
-			// here. Its server holds the store, so wait for that one to answer.
 			if !store.InUse(p.database) {
 				return &failure{
 					reason:   "failed",
@@ -537,10 +509,6 @@ func startServer(p paths, opts *runOptions) error {
 	}
 }
 
-// stopServer asks the server to stop and returns once it has. The server
-// closes its sockets first and lets go of its store last, after its calls
-// have finished. Only then has it stopped, and only then can another server
-// start on this home.
 func stopServer(p paths) error {
 	_, err := call(context.Background(), p, "server.stop", nil, answerWithin, nil)
 	if refused, ok := errors.AsType[*api.Error](err); ok {
@@ -569,9 +537,6 @@ func stopServer(p paths) error {
 	}
 }
 
-// thisBuild identifies this binary by its contents. A version can't do that:
-// every build from source carries the same one, so a rebuilt nyte would look
-// like the server that is already running.
 func thisBuild() (string, error) {
 	executable, err := os.Executable()
 	if err != nil {

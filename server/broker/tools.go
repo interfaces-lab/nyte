@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/chats"
+	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/supervisor"
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
@@ -24,9 +26,6 @@ type delegateInput struct {
 	Isolated   bool         `json:"isolated,omitzero" jsonschema:"have the other agent work in a copy of this folder, so its writes stay apart from yours until it is done"`
 }
 
-// delegate hands a task to another agent in a chat of its own. A subagent is
-// a tool the server runs: the call's context ends it as it ends a command,
-// and its result is the agent's report.
 func (b *Broker) delegate(ctx context.Context, where place, input delegateInput) (string, chats.Outcome) {
 	if input.Task == "" {
 		return "task is empty; say what the other agent should do", chats.OutcomeError
@@ -68,8 +67,6 @@ func (b *Broker) delegate(ctx context.Context, where place, input delegateInput)
 		return report, outcome
 	}
 
-	// The other agent has ended, however this call ends, so its work is
-	// brought back even when the run that asked for it is being stopped.
 	applied, err := b.files.Apply(context.WithoutCancel(ctx), copied)
 	if err != nil {
 		return fmt.Sprintf("%s\n\nIts changes couldn't be applied to this folder: %v. They are in %s.", report, err, copied.Folder), outcome
@@ -98,10 +95,6 @@ type editInput struct {
 	All  bool   `json:"all,omitzero" jsonschema:"replace every place old appears; without it old has to appear once"`
 }
 
-// edit changes a file's text. The server writes it, so it knows exactly what
-// the file held before and after, and saves that as the call's edit record:
-// the change belongs to this chat and this run, whoever else is writing in
-// the folder.
 func (b *Broker) edit(_ context.Context, where place, input editInput) (string, chats.Outcome) {
 	path := input.Path
 
@@ -162,8 +155,9 @@ func (b *Broker) edit(_ context.Context, where place, input editInput) (string, 
 }
 
 type shellInput struct {
-	Command string `json:"command" jsonschema:"the command line to run"`
-	Dir     string `json:"cwd,omitzero" jsonschema:"the folder to run in, as an absolute path; the chat's folder when left out"`
+	Command    string `json:"command" jsonschema:"the command line to run"`
+	Dir        string `json:"cwd,omitzero" jsonschema:"the folder to run in, as an absolute path; the chat's folder when left out"`
+	Background bool   `json:"background,omitzero" jsonschema:"run it as a job that goes on after a second, and after this run"`
 }
 
 func (b *Broker) shell(ctx context.Context, where place, input shellInput) (string, chats.Outcome) {
@@ -180,6 +174,10 @@ func (b *Broker) shell(ctx context.Context, where place, input shellInput) (stri
 
 	if !filepath.IsAbs(dir) {
 		return fmt.Sprintf("cwd is %q; give an absolute path", dir), chats.OutcomeError
+	}
+
+	if input.Background {
+		return b.startJob(ctx, where, dir, input.Command)
 	}
 
 	exit, err := supervisor.Run(ctx, supervisor.Command{Path: "/bin/sh", Args: []string{"-c", input.Command}, Dir: dir, Output: where.output})
@@ -215,4 +213,109 @@ func (b *Broker) shell(ctx context.Context, where place, input shellInput) (stri
 	output.WriteString(note)
 
 	return output.String(), outcome
+}
+
+type sendInput struct {
+	Chat id.Chat `json:"chat" jsonschema:"the subagent, by the ID delegate answered with"`
+	Text string  `json:"text" jsonschema:"the message"`
+}
+
+func (b *Broker) send(ctx context.Context, where place, input sendInput) (string, chats.Outcome) {
+	if err := b.chats.SendTo(ctx, where.call, input.Chat, input.Text); err != nil {
+		return "Couldn't send: " + err.Error(), chats.OutcomeError
+	}
+
+	return fmt.Sprintf("Sent to %s. Its report will arrive as a message, or take it with await.", input.Chat), chats.OutcomeOK
+}
+
+type awaitInput struct {
+	Chat    id.Chat `json:"chat" jsonschema:"the subagent, by the ID delegate answered with"`
+	Timeout int     `json:"timeout,omitzero" jsonschema:"seconds to wait; without it, until the subagent is done"`
+}
+
+func (b *Broker) await(ctx context.Context, where place, input awaitInput) (string, chats.Outcome) {
+	awaited, err := b.chats.AwaitSubagent(ctx, where.call, input.Chat, time.Duration(input.Timeout)*time.Second)
+	if err != nil {
+		return "Couldn't wait for it: " + err.Error(), chats.OutcomeError
+	}
+
+	if awaited.Working {
+		return fmt.Sprintf("%s is still working. Its report will arrive as a message.", input.Chat), chats.OutcomeOK
+	}
+
+	return awaited.Report, awaited.Outcome
+}
+
+type agentInput struct {
+	Chat id.Chat `json:"chat" jsonschema:"the subagent, by the ID delegate answered with"`
+}
+
+const (
+	transcriptLimit = 64 << 10
+	transcriptPart  = 2 << 10
+)
+
+func (b *Broker) readAgent(ctx context.Context, where place, input agentInput) (string, chats.Outcome) {
+	path, err := b.chats.SubagentPath(ctx, where.call, input.Chat)
+	if err != nil {
+		return "Couldn't read it: " + err.Error(), chats.OutcomeError
+	}
+
+	var transcript strings.Builder
+
+	for _, said := range path {
+		for _, part := range said.Parts {
+			switch {
+			case said.Role == chats.RoleTool:
+				fmt.Fprintf(&transcript, "← %s (%s): %s\n", said.Name, cmp.Or(said.Outcome, chats.OutcomeOK), clipped(part.Text))
+			case part.Type == chats.PartToolCall:
+				fmt.Fprintf(&transcript, "→ %s %s\n", part.Name, clipped(string(part.Input)))
+			case part.Type == chats.PartFile:
+				fmt.Fprintf(&transcript, "%s: [file %s]\n", said.Role, part.Path)
+			case part.Type == chats.PartText:
+				fmt.Fprintf(&transcript, "%s: %s\n", said.Role, part.Text)
+			}
+		}
+	}
+
+	return keepLast(transcript.String()), chats.OutcomeOK
+}
+
+func keepLast(whole string) string {
+	if len(whole) <= transcriptLimit {
+		return whole
+	}
+
+	kept := whole[len(whole)-transcriptLimit:]
+	if line := strings.IndexByte(kept, '\n'); line >= 0 {
+		kept = kept[line+1:]
+	}
+
+	return "[earlier output dropped]\n" + kept
+}
+
+func clipped(text string) string {
+	if len(text) <= transcriptPart {
+		return text
+	}
+
+	cut := text[:transcriptPart]
+	for !utf8.ValidString(cut) {
+		cut = cut[:len(cut)-1]
+	}
+
+	return cut + "…"
+}
+
+func (b *Broker) stop(ctx context.Context, where place, input agentInput) (string, chats.Outcome) {
+	stopped, err := b.chats.StopSubagent(ctx, where.call, input.Chat)
+	if err != nil {
+		return "Couldn't stop it: " + err.Error(), chats.OutcomeError
+	}
+
+	if !stopped {
+		return fmt.Sprintf("%s wasn't working.", input.Chat), chats.OutcomeOK
+	}
+
+	return fmt.Sprintf("Stopped %s.", input.Chat), chats.OutcomeOK
 }

@@ -58,16 +58,6 @@ type Inbox struct {
 	Files    string
 }
 
-type Question struct {
-	Position int64
-	ID       id.Question
-	Chat     id.Chat
-	Run      id.Run
-	Call     string
-	Text     string
-	Options  string
-}
-
 type Run struct {
 	ID        id.Run
 	Chat      id.Chat
@@ -80,6 +70,8 @@ type Run struct {
 	After     string
 	Changes   string
 	Sequence  int64
+	Usage     string
+	Compact   string
 }
 
 type Server struct {

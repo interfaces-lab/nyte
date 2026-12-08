@@ -172,7 +172,7 @@ func New(opts Options) *Node {
 
 func (t *Node) Methods() []api.Method {
 	return append([]api.Method{
-		api.Define("server.tailscale.status", "Read the server's Tailscale device status once.", t.read),
+		api.Define("server.tailscale.status", "Read the server's Tailscale device status once.", t.read, api.Repeatable),
 		api.Stream("server.tailscale.watch", "Follow the server's Tailscale device status, emitting whenever it changes.", t.watch, api.Repeatable),
 		api.Define("server.tailscale.enable", "Put the server on the owner's tailnet across restarts (hostname defaults to nyte). HTTPS requires MagicDNS and HTTPS certificates.", t.enable, api.Local),
 		api.Define("server.tailscale.disable", "Take the server off the tailnet while keeping its signed-in device identity.", t.disable, api.Local),
