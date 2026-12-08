@@ -6,7 +6,7 @@ import { writeDocument } from "../data/documents.ts";
 import { filesFor } from "../data/files.ts";
 import { carryLight, shine } from "../light/light.ts";
 import type { Lights, Subject } from "../light/light.ts";
-import { useChatChanges } from "../editor/chat-changes.ts";
+import { useChatChanges } from "../chats/index.ts";
 import { shareDocument } from "../editor/document-channel.ts";
 import { createFileDocument } from "../editor/file-document.ts";
 import type { FileBuffer, FileDocumentSnapshot } from "../editor/file-document.ts";

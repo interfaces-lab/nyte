@@ -3,7 +3,7 @@ import { props } from "@stylexjs/stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import type { ReactElement } from "react";
 import { Type } from "typebox";
-import { modifierKeyLabel } from "../chat/composer/composer-keys.ts";
+import { modifierKeyLabel } from "../lib/format.ts";
 import { DESKTOP_SETTING_SCHEMAS } from "../contract/desktop-settings.ts";
 import { preferences, useSetting } from "../preferences/index.ts";
 import { pluginSetting } from "../preferences/plugin.ts";

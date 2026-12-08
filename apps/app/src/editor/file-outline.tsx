@@ -105,17 +105,17 @@ function OutlineRows({
             aria-posinset={item.index + 1}
             {...props(styles.item, styles.offset(item.start))}
           >
-            <Row
-              variant="nav"
-              aria-label={`${symbol.name}, ${symbol.kind}, line ${String(symbol.line)}`}
-              xstyle={styles.row(symbol.depth)}
-              onClick={() => onOpen(symbol.line)}
-            >
-              <Row.Leading>
-                <SymbolKindGlyph kind={symbol.kind} />
-              </Row.Leading>
-              <Row.Label>{symbol.name}</Row.Label>
-              <Row.Meta>{symbol.line}</Row.Meta>
+            <Row interactive xstyle={styles.row(symbol.depth)}>
+              <Row.Primary
+                aria-label={`${symbol.name}, ${symbol.kind}, line ${String(symbol.line)}`}
+                onClick={() => onOpen(symbol.line)}
+              >
+                <Row.Leading>
+                  <SymbolKindGlyph kind={symbol.kind} />
+                </Row.Leading>
+                <Row.Label>{symbol.name}</Row.Label>
+                <Row.Meta>{symbol.line}</Row.Meta>
+              </Row.Primary>
             </Row>
           </li>,
         ];

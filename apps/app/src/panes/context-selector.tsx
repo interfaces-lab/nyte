@@ -37,7 +37,7 @@ export function ContextHint({
         {keys.length > 0 && (
           <span {...props(contextStyles.keys)}>
             {keys.map((key) => (
-              <Kbd key={key} keys={[key]} keycap />
+              <Kbd key={key} keys={[key]} variant="keycap" />
             ))}
           </span>
         )}

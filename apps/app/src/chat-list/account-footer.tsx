@@ -116,34 +116,32 @@ export function AccountFooterMenu({
 
   return (
     <Menu highlightItemOnHover={false}>
-      <MenuTrigger
-        render={
-          <Row
-            variant="nav"
-            aria-busy={github.busy || undefined}
-            xstyle={[styles.navRow, styles.accountButton]}
-          >
-            <Row.Leading xstyle={styles.avatarSlot}>
-              {signedIn?.avatarUrl !== undefined ? (
-                <img alt="" src={signedIn.avatarUrl} {...props(styles.avatar)} />
-              ) : (
-                <Icon name={signedIn === undefined ? "laptop" : "user"} size="sm" />
-              )}
-            </Row.Leading>
-            <Row.Label xstyle={styles.accountLabel}>
-              <span {...props(styles.accountName)}>
-                {signedIn?.login ?? nyte.machineName ?? "Profile"}
-              </span>
-              {attention && (
-                <span
-                  {...props(styles.updateDot, update.kind === "failed" && intent.danger)}
-                  aria-hidden="true"
-                />
-              )}
-            </Row.Label>
-          </Row>
-        }
-      />
+      <Row interactive xstyle={[styles.navRow, styles.accountButton]}>
+        <MenuTrigger
+          render={
+            <Row.Primary aria-busy={github.busy || undefined}>
+              <Row.Leading xstyle={styles.avatarSlot}>
+                {signedIn?.avatarUrl !== undefined ? (
+                  <img alt="" src={signedIn.avatarUrl} {...props(styles.avatar)} />
+                ) : (
+                  <Icon name={signedIn === undefined ? "laptop" : "user"} size="sm" />
+                )}
+              </Row.Leading>
+              <Row.Label xstyle={styles.accountLabel}>
+                <span {...props(styles.accountName)}>
+                  {signedIn?.login ?? nyte.machineName ?? "Profile"}
+                </span>
+                {attention && (
+                  <span
+                    {...props(styles.updateDot, update.kind === "failed" && intent.danger)}
+                    aria-hidden="true"
+                  />
+                )}
+              </Row.Label>
+            </Row.Primary>
+          }
+        />
+      </Row>
       <MenuContent side="top" align="start" anchor={anchor} sideOffset={4} matchAnchorWidth>
         {nyte.host.updates !== undefined && (
           <>

@@ -2,7 +2,7 @@ import type { FileTree } from "@nyte-ai/ui/trees";
 import { useLayoutEffect, useRef } from "react";
 import type { MentionFile } from "../data/files.ts";
 import { fuzzyScore } from "../lib/fuzzy-match.ts";
-import { syncTreePaths } from "./tree-paths.ts";
+import { syncTreePaths } from "../workbench/tree-paths.ts";
 import type { WorktreeFile } from "./worktree-files.ts";
 
 /** Which files the explorer lists: all of them, or only the changed ones. */

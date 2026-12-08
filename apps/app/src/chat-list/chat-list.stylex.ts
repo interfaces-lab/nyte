@@ -18,7 +18,7 @@ export const chatListStyles = create({
     "--_shortcut-opacity": {
       default: "0",
       ":hover": { [media.hover]: "1" },
-      ":focus-visible": "1",
+      ":has(:focus-visible)": "1",
     },
     fontSize: type.fontBase,
     lineHeight: type.leadingBase,
@@ -165,7 +165,6 @@ export const chatListStyles = create({
   sessionRenameInput: { width: "100%" },
   sessionSelection: {
     backgroundColor: role.fillSecondary,
-    boxShadow: `inset 0 0 0 1px ${role.strokeQuaternary}`,
   },
   rowSelected: {
     "--_row-fill": "transparent",
@@ -297,13 +296,8 @@ export const chatListStyles = create({
     paddingInlineStart: `calc(${sidebar.rowPaddingInline} + ${sidebar.iconSlot} + ${sidebar.rowGap})`,
   },
   showMore: {
-    "--_row-fill": {
-      default: "transparent",
-      ":hover:not(:disabled)": { [media.hover]: role.fillTertiary },
-    },
     "--_row-padding-inline": `calc(${sidebar.rowPaddingInline} + ${sidebar.iconSlot} + ${sidebar.rowGap})`,
     borderRadius: radius.control,
-    color: { default: role.contentSecondary, ":disabled": role.contentDisabled },
     fontSize: type.fontBase,
     lineHeight: type.leadingBase,
   },

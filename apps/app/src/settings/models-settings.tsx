@@ -19,7 +19,7 @@ import {
 } from "@nyte-ai/ui/menu";
 import { Input } from "@nyte-ai/ui/input";
 import { Switch } from "@nyte-ai/ui/switch";
-import { providerIcon } from "../chat/composer/model-picker-state.ts";
+import { providerIcon } from "../models/model-picker-state.ts";
 import { nyte } from "../contract/nyte.ts";
 import type { DesktopModelOption, ProviderStatus } from "../data/catalog.ts";
 import {

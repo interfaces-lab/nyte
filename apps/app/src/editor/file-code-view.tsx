@@ -19,7 +19,7 @@ import { editorWidgetSheet } from "./editor-view-options.ts";
 import { flatLength } from "./file-document.ts";
 import type { DocumentEditor, FileBuffer } from "./file-document.ts";
 import type { FileTab } from "./file-store.ts";
-import { viewerStyles } from "./file-viewers.tsx";
+import { viewerStyles } from "../components/file-viewers.tsx";
 import { indentUnit } from "./indentation.ts";
 import { changeEdits, replaceContents } from "./outside-edits.ts";
 import { tokenHooks } from "./pierre-language.ts";

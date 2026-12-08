@@ -139,7 +139,7 @@ function SecretCard({
         <Tray.Status id={`${id}-reason`}>{request.reason}</Tray.Status>
         {target.origin !== undefined && <Tray.Status>Asked by {target.origin.title}</Tray.Status>}
       </div>
-      <InputGroup aria-invalid={missing}>
+      <InputGroup state={missing ? "invalid" : undefined}>
         <Input
           ref={input}
           autoFocus

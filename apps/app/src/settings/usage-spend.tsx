@@ -75,7 +75,11 @@ const styles = create({
     boxShadow: `0 0 0 1.5px ${role.contentSecondary}`,
     pointerEvents: "none",
   },
-  markerForecast: { boxShadow: `0 0 0 1.5px ${role.contentTertiary}` },
+  markerForecast: {
+    // oxlint-disable-next-line nyte-design/logical-properties -- the chart's x axis is physical, like the svg and the other markers' left
+    left: "100%",
+    boxShadow: `0 0 0 1.5px ${role.contentTertiary}`,
+  },
   cursor: {
     position: "absolute",
     insetBlock: 0,
@@ -194,7 +198,7 @@ export function SpendCard({
         {pace.forecast !== undefined && (
           <span
             {...props(styles.marker, styles.markerForecast)}
-            style={{ left: "100%", bottom: `${String((pace.forecast.value / top) * 100)}%` }}
+            style={{ bottom: `${String((pace.forecast.value / top) * 100)}%` }}
           />
         )}
         {pointed !== undefined && cursor !== undefined && (

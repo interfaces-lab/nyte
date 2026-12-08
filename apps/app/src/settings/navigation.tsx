@@ -86,34 +86,34 @@ export function SettingsNavigation({ section }: { readonly section: OpenSection 
   ): ReactElement => (
     <Row
       key={to}
-      variant="nav"
+      interactive
       selected={section === to}
-      render={<Link to="/settings/$section" params={{ section: to }} preload="render" replace />}
-      aria-current={section === to ? "page" : undefined}
-      onClick={() => setSearch("")}
-      onPointerEnter={prefetch}
-      onFocus={prefetch}
       xstyle={[rail.navRow, highlighted && section !== to && styles.navItemHighlighted]}
     >
-      <Row.Leading xstyle={rail.navLeading}>
-        <Icon name={icon} size="sm" />
-      </Row.Leading>
-      <Row.Label>{title}</Row.Label>
+      <Row.Primary
+        render={<Link to="/settings/$section" params={{ section: to }} preload="render" replace />}
+        aria-current={section === to ? "page" : undefined}
+        onClick={() => setSearch("")}
+        onPointerEnter={prefetch}
+        onFocus={prefetch}
+      >
+        <Row.Leading xstyle={rail.navLeading}>
+          <Icon name={icon} size="sm" />
+        </Row.Leading>
+        <Row.Label>{title}</Row.Label>
+      </Row.Primary>
     </Row>
   );
 
   return (
     <div {...props(styles.navigation)}>
-      <Row
-        variant="nav"
-        data-sidebar-return
-        xstyle={[rail.navRow, styles.back]}
-        onClick={() => closeSettings(router)}
-      >
-        <Row.Leading xstyle={rail.navLeading}>
-          <Icon name="arrow-left" size="sm" />
-        </Row.Leading>
-        <Row.Label>Back</Row.Label>
+      <Row interactive xstyle={[rail.navRow, styles.back]}>
+        <Row.Primary data-sidebar-return onClick={() => closeSettings(router)}>
+          <Row.Leading xstyle={rail.navLeading}>
+            <Icon name="arrow-left" size="sm" />
+          </Row.Leading>
+          <Row.Label>Back</Row.Label>
+        </Row.Primary>
       </Row>
       <InputGroup variant="quiet" xstyle={styles.search}>
         <span {...props(styles.searchIcon)}>

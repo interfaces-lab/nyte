@@ -131,10 +131,6 @@ const cards = create({
   },
   item: { display: "flex", minWidth: 0 },
   card: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "stretch",
-    gap: space.s1_5,
     width: "100%",
     minWidth: 0,
     paddingBlock: space.s2_5,
@@ -146,6 +142,7 @@ const cards = create({
       ":hover": { [media.hover]: role.fillTertiary },
     },
   },
+  cardBody: { flexDirection: "column", alignItems: "stretch", gap: space.s1_5 },
   cardPinned: { "--_row-fill": role.fillSecondary },
   watermark: {
     position: "absolute",
@@ -414,43 +411,47 @@ function TopModel({
   return (
     <div role="listitem" {...props(cards.item)}>
       <Row
-        variant="nav"
+        interactive
         selected={pinned}
-        aria-pressed={pinned}
-        aria-label={`${model.model} by ${model.vendor}, ${amount}, ${formatPercent(model.share)} of the total, ${meta}`}
         onPointerEnter={() => focus.hover(model.key)}
         onPointerLeave={() => focus.hover(undefined)}
-        onFocus={() => focus.hover(model.key)}
-        onBlur={() => focus.hover(undefined)}
-        onClick={() => focus.toggle(model.key)}
         xstyle={[cards.card, pinned && cards.cardPinned]}
       >
-        <span
-          aria-hidden="true"
-          {...props(tintScope(tint), cards.watermark, tint !== undefined && cards.watermarkLit)}
+        <Row.Primary
+          aria-pressed={pinned}
+          aria-label={`${model.model} by ${model.vendor}, ${amount}, ${formatPercent(model.share)} of the total, ${meta}`}
+          onFocus={() => focus.hover(model.key)}
+          onBlur={() => focus.hover(undefined)}
+          onClick={() => focus.toggle(model.key)}
+          xstyle={cards.cardBody}
         >
-          <Icon name={model.icon} size="lg" />
-        </span>
-        <span {...props(text.sm, cards.top)}>
-          <span {...props(cards.rank)}>{String(rank + 1).padStart(2, "0")}</span>
-          <Icon name={model.icon} size="sm" {...props(cards.icon)} />
-          <span {...props(cards.model)}>{model.model}</span>
-          {pinned && <Icon name="pin" size="xs" {...props(cards.pin)} />}
-        </span>
-        <span {...props(cards.figures)}>
-          <span {...props(text.lg, cards.amount)}>{amount}</span>
-          <span {...props(text.sm, cards.share)}>{formatPercent(model.share)}</span>
-        </span>
-        <span {...props(text.xs, cards.meta)}>{meta}</span>
-        <span aria-hidden="true" {...props(cards.spark)}>
-          {recent.map((value, index) => (
-            <span
-              key={index}
-              {...props(tintScope(tint), cards.sparkBar, tint !== undefined && cards.sparkLit)}
-              style={{ height: `${String(peak === 0 ? 0 : (value / peak) * 100)}%` }}
-            />
-          ))}
-        </span>
+          <span
+            aria-hidden="true"
+            {...props(tintScope(tint), cards.watermark, tint !== undefined && cards.watermarkLit)}
+          >
+            <Icon name={model.icon} size="lg" />
+          </span>
+          <span {...props(text.sm, cards.top)}>
+            <span {...props(cards.rank)}>{String(rank + 1).padStart(2, "0")}</span>
+            <Icon name={model.icon} size="sm" {...props(cards.icon)} />
+            <span {...props(cards.model)}>{model.model}</span>
+            {pinned && <Icon name="pin" size="xs" {...props(cards.pin)} />}
+          </span>
+          <span {...props(cards.figures)}>
+            <span {...props(text.lg, cards.amount)}>{amount}</span>
+            <span {...props(text.sm, cards.share)}>{formatPercent(model.share)}</span>
+          </span>
+          <span {...props(text.xs, cards.meta)}>{meta}</span>
+          <span aria-hidden="true" {...props(cards.spark)}>
+            {recent.map((value, index) => (
+              <span
+                key={index}
+                {...props(tintScope(tint), cards.sparkBar, tint !== undefined && cards.sparkLit)}
+                style={{ height: `${String(peak === 0 ? 0 : (value / peak) * 100)}%` }}
+              />
+            ))}
+          </span>
+        </Row.Primary>
       </Row>
     </div>
   );

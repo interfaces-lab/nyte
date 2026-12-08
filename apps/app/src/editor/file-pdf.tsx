@@ -6,8 +6,8 @@ import { documentsApi } from "../data/documents.ts";
 import { loadDeferred, useDeferred } from "../lib/deferred.tsx";
 import type { DeferredRuntimes } from "../lib/deferred-entries.ts";
 import { formatBytes } from "../lib/format.ts";
-import { FileMessage, RevealButton, viewerRoot, viewerStyles } from "./file-viewers.tsx";
-import type { SizedFile } from "./file-viewers.tsx";
+import { FileMessage, RevealButton, viewerRoot, viewerStyles } from "../components/file-viewers.tsx";
+import type { SizedFile } from "../components/file-viewers.tsx";
 import { pdfQuery } from "./pdf-query.ts";
 
 export function FilePdf(input: {

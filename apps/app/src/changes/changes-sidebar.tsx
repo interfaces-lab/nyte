@@ -27,7 +27,7 @@ import type { ChangeStatus } from "../diff/change-tree.ts";
 import type { ViewedState } from "../diff/changes-viewed.ts";
 import type { LineStat } from "@nyte-ai/sdk";
 import { PIERRE_TREE_CSS } from "@nyte-ai/ui/worker-pool";
-import { syncTreePaths } from "../editor/tree-paths.ts";
+import { syncTreePaths } from "../workbench/tree-paths.ts";
 import { treeItemHeight, treeStatus, useTreeStatusTheme } from "../editor/tree-theme.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 import { SidePanel } from "../workbench/side-panel.tsx";

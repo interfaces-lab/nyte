@@ -38,6 +38,10 @@ export type { ChildTask, JobTask, Task, TaskKey } from "./tasks.ts";
 
 export { childTitle, delegateKey, findTask, trayTasks } from "./tasks.ts";
 
+export type { ChatEdit } from "./chat-changes.ts";
+
+export { useChatChanges } from "./chat-changes.ts";
+
 export { editPatch } from "./edit-patch.ts";
 
 export type { TurnMessages } from "./turns.ts";

@@ -60,22 +60,21 @@ export function DesignList(input: {
         const error = errors.get(row.path);
 
         return (
-          <Row
-            key={row.path}
-            variant="nav"
-            selected={row.path === lit}
-            aria-current={row.path === lit}
-            onClick={() => input.onReveal(row.path)}
-          >
-            <Row.Leading>
-              <Icon name={row.icon} size="sm" />
-            </Row.Leading>
-            <DesignName path={row.path} text={input.designs.texts.get(row.path)} />
-            {error !== undefined && (
-              <Row.Meta title={describeError(error)}>
-                <Icon name="warning" size="sm" label={describeError(error)} />
-              </Row.Meta>
-            )}
+          <Row key={row.path} interactive selected={row.path === lit}>
+            <Row.Primary
+              aria-current={row.path === lit}
+              onClick={() => input.onReveal(row.path)}
+            >
+              <Row.Leading>
+                <Icon name={row.icon} size="sm" />
+              </Row.Leading>
+              <DesignName path={row.path} text={input.designs.texts.get(row.path)} />
+              {error !== undefined && (
+                <Row.Meta title={describeError(error)}>
+                  <Icon name="warning" size="sm" label={describeError(error)} />
+                </Row.Meta>
+              )}
+            </Row.Primary>
           </Row>
         );
       })}

@@ -275,7 +275,7 @@ export function ComposerReadOnly({ text }: { readonly text: string }): ReactElem
                 data-composer-reference={part.reference.kind}
                 {...props(composerStyles.reference)}
               >
-                <span data-node-view-wrapper="" style={{ whiteSpace: "normal" }}>
+                <span data-node-view-wrapper="" {...props(composerStyles.referenceWrapper)}>
                   <ComposerChipView reference={part.reference} />
                 </span>
               </span>

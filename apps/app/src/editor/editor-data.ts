@@ -5,7 +5,7 @@ import { useMentionFiles } from "../data/files.ts";
 import { useVcsSnapshot } from "../data/vcs.ts";
 import { workspaceFile } from "../workbench/paths.ts";
 import { useWorkbenchWorkspace } from "../workbench/workbench-workspace.tsx";
-import { useChatChanges } from "./chat-changes.ts";
+import { useChatChanges } from "../chats/index.ts";
 import { worktreeFiles } from "./worktree-files.ts";
 import type { WorktreeFile } from "./worktree-files.ts";
 

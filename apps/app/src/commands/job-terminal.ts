@@ -2,7 +2,7 @@ import type { JobView, WorkspaceId } from "@nyte-ai/sdk";
 import { matchingTab } from "../workbench/model.ts";
 import type { WorkbenchTabId, WorkbenchViewKey } from "../workbench/model.ts";
 import { workbench } from "../workbench/store.ts";
-import { terminalActions } from "./terminal-store.ts";
+import { terminalActions } from "../terminal/terminal-store.ts";
 
 export function openJobTerminal(
   view: WorkbenchViewKey,

@@ -14,7 +14,7 @@ import type { Message as ViewMessage, UserContent } from "@nyte-ai/sdk";
 import { failureNotice, showsThinking, showsTool } from "@nyte-ai/plugin/client/presentation";
 import type { UserMessage } from "@nyte-ai/plugin/client/presentation";
 import { drawPart } from "../../canvas/client-plugins.tsx";
-import { disclosureStyles } from "../../canvas/disclosure.stylex.ts";
+import { disclosureStyles } from "../../components/disclosure.stylex.ts";
 import { useTranscriptControls, useTranscriptScope } from "./transcript.tsx";
 import type { ModelMode, ModelThinkingLevel } from "@nyte-ai/schema/model";
 import { isPart, branchSummary, compaction } from "@nyte-ai/plugin/client";
@@ -40,8 +40,8 @@ import { uploadComposerContent } from "../composer/composer-send.ts";
 import { composerSource } from "../composer/composer-suggestions.tsx";
 import { BlobImage, UserMessageText, messageImages } from "./message-content.tsx";
 import { contentDraftText } from "../../references/message-references.ts";
-import { ModelPicker } from "../composer/model-picker.tsx";
-import type { ModelPickerChange } from "../composer/model-picker.tsx";
+import { ModelPicker } from "../../models/model-picker.tsx";
+import type { ModelPickerChange } from "../../models/model-picker.tsx";
 import {
   USER_MESSAGE_PREVIEW_LINES,
   bubbleStyles,

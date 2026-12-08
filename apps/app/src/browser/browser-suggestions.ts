@@ -1,5 +1,5 @@
 import type { BrowserHistoryEntry } from "../contract/bridge.ts";
-import { parseWebUrl, resolveBrowserAddress, searchAddress } from "./browser-address.ts";
+import { parseWebUrl, resolveBrowserAddress, searchAddress } from "../lib/browser-address.ts";
 
 export interface BrowserSuggestion {
   readonly kind: "go" | "search" | "history" | "bookmark";

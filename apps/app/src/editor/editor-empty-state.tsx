@@ -104,18 +104,17 @@ export function EditorEmptyState({
           ) : (
             <div id={`${id}-matches`} role="listbox" aria-label="Files">
               {matches.map((file, index) => (
-                <Row
-                  key={file.path}
-                  id={`${id}-match-${index}`}
-                  role="option"
-                  aria-selected={index === active}
-                  tabIndex={-1}
-                  variant="nav"
-                  selected={index === active}
-                  onClick={() => onOpen(file)}
-                  onPointerMove={() => setHighlight(index)}
-                >
-                  <FileLabel path={file.displayPath} />
+                <Row key={file.path} interactive selected={index === active}>
+                  <Row.Primary
+                    id={`${id}-match-${index}`}
+                    role="option"
+                    aria-selected={index === active}
+                    tabIndex={-1}
+                    onClick={() => onOpen(file)}
+                    onPointerMove={() => setHighlight(index)}
+                  >
+                    <FileLabel path={file.displayPath} />
+                  </Row.Primary>
                 </Row>
               ))}
             </div>
@@ -127,32 +126,38 @@ export function EditorEmptyState({
                 Start
               </h2>
               {onNewFile !== undefined && (
-                <Row variant="nav" onClick={onNewFile}>
-                  <Row.Leading>
-                    <Icon name="file-add" size="md" />
-                  </Row.Leading>
-                  <Row.Label>New File</Row.Label>
-                  <Row.Meta>
-                    <Kbd keys={[mod, "N"]} plain />
-                  </Row.Meta>
+                <Row interactive>
+                  <Row.Primary onClick={onNewFile}>
+                    <Row.Leading>
+                      <Icon name="file-add" size="md" />
+                    </Row.Leading>
+                    <Row.Label>New File</Row.Label>
+                    <Row.Meta>
+                      <Kbd keys={[mod, "N"]} variant="plain" />
+                    </Row.Meta>
+                  </Row.Primary>
                 </Row>
               )}
               {!explorerVisible && (
-                <Row variant="nav" onClick={onShowExplorer}>
-                  <Row.Leading>
-                    <Icon name="folder-open" size="md" />
-                  </Row.Leading>
-                  <Row.Label>Show Explorer</Row.Label>
+                <Row interactive>
+                  <Row.Primary onClick={onShowExplorer}>
+                    <Row.Leading>
+                      <Icon name="folder-open" size="md" />
+                    </Row.Leading>
+                    <Row.Label>Show Explorer</Row.Label>
+                  </Row.Primary>
                 </Row>
               )}
-              <Row variant="nav" onClick={onSearch}>
-                <Row.Leading>
-                  <Icon name="search" size="md" />
-                </Row.Leading>
-                <Row.Label>Search in Files</Row.Label>
-                <Row.Meta>
-                  <Kbd keys={searchKeys} plain />
-                </Row.Meta>
+              <Row interactive>
+                <Row.Primary onClick={onSearch}>
+                  <Row.Leading>
+                    <Icon name="search" size="md" />
+                  </Row.Leading>
+                  <Row.Label>Search in Files</Row.Label>
+                  <Row.Meta>
+                    <Kbd keys={searchKeys} variant="plain" />
+                  </Row.Meta>
+                </Row.Primary>
               </Row>
             </section>
             <ChangedFiles id={`${id}-changes`} changes={changes} byPath={byPath} onOpen={onOpen} />
@@ -188,8 +193,10 @@ function ChangedFiles({
         Changes
       </h2>
       {changed.map(({ file, status }) => (
-        <Row key={file.path} variant="nav" onClick={() => onOpen(file)}>
-          <FileLabel path={file.displayPath} xstyle={statusColor[status]} />
+        <Row key={file.path} interactive>
+          <Row.Primary onClick={() => onOpen(file)}>
+            <FileLabel path={file.displayPath} xstyle={statusColor[status]} />
+          </Row.Primary>
         </Row>
       ))}
     </section>

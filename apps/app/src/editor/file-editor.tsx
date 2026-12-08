@@ -39,8 +39,8 @@ import {
 } from "./file-code-view.tsx";
 import type { ItemEditor } from "./file-code-view.tsx";
 import { FileBlame } from "./file-blame.tsx";
-import { changeBarCss, revertEdit } from "./line-changes.ts";
-import type { LineChange } from "./line-changes.ts";
+import { changeBarCss, revertEdit } from "../diff/line-changes.ts";
+import type { LineChange } from "../diff/line-changes.ts";
 import { keys } from "../data/query-client.ts";
 import { useDocument } from "../data/documents.ts";
 import { formatBytes } from "../lib/format.ts";
@@ -66,7 +66,7 @@ import {
   RevealButton,
   viewerRoot,
   viewerStyles,
-} from "./file-viewers.tsx";
+} from "../components/file-viewers.tsx";
 import { fileActions } from "./file-store.ts";
 import { MarkdownDocument } from "./markdown-document.tsx";
 import { FilePdf } from "./file-pdf.tsx";

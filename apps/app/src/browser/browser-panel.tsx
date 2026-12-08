@@ -20,7 +20,7 @@ import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { nyte } from "../contract/nyte.ts";
 import { openExternal } from "../lib/open-external.ts";
-import { displayAddress, parseWebUrl } from "./browser-address.ts";
+import { displayAddress, parseWebUrl } from "../lib/browser-address.ts";
 import { AddressField } from "./browser-address-field.tsx";
 import type { AddressFieldHandle } from "./browser-address-field.tsx";
 import { useBrowserHistory } from "./browser-history.ts";

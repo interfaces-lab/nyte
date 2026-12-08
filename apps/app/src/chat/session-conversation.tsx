@@ -40,7 +40,7 @@ import { transcriptProjector } from "./transcript/transcript-rows.ts";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { listAgents, SubagentTray } from "./trays/agents.tsx";
 import type { SubagentTrayView } from "./trays/agents.tsx";
-import { modelRefFor, sessionModel } from "./composer/model-picker-state.ts";
+import { modelRefFor, sessionModel } from "../models/model-picker-state.ts";
 import { StartupReadsHold } from "../data/startup.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useCommitCount } from "../lib/work-counts.ts";

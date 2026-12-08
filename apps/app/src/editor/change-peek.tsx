@@ -15,9 +15,9 @@ import { nyte } from "../contract/nyte.ts";
 import { gitFor } from "../data/vcs.ts";
 import { useWatch } from "../data/watch-store.ts";
 import { gitStatusWatch } from "../data/watches.ts";
-import { useChatChanges } from "./chat-changes.ts";
-import { lineChanges, textBefore } from "./line-changes.ts";
-import type { LineChange } from "./line-changes.ts";
+import { useChatChanges } from "../chats/index.ts";
+import { lineChanges, textBefore } from "../diff/line-changes.ts";
+import type { LineChange } from "../diff/line-changes.ts";
 
 export function useLineChanges(input: {
   readonly workspace: WorkspaceId | undefined;

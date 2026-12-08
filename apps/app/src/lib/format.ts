@@ -81,3 +81,7 @@ export function formatTimeAgo(timestamp: number, now: number): string {
 
   return MONTH_DAY.format(timestamp);
 }
+
+export function modifierKeyLabel(mac: boolean): string {
+  return mac ? "⌘" : "Ctrl+";
+}

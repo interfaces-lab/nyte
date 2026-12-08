@@ -250,6 +250,7 @@ export const composerStyles = create({
     verticalAlign: "baseline",
     whiteSpace: "nowrap",
   },
+  referenceWrapper: { whiteSpace: "normal" },
   composerUrlPill: {
     color: role.contentSecondary,
     backgroundColor: role.bgMutedTranslucent,

@@ -85,20 +85,19 @@ function NewChatRow(): ReactElement {
   const current = activeDraftId !== undefined && !listed && !paletteOpen;
 
   return (
-    <Row
-      variant="nav"
-      selected={current}
-      aria-current={current ? "page" : undefined}
-      xstyle={styles.navRow}
-      onClick={() => windowTabs.newChat()}
-    >
-      <Row.Leading xstyle={styles.navLeading}>
-        <Icon name={actionIcons[clientActions.newChat.id]} size="sm" />
-      </Row.Leading>
-      <Row.Label>New Chat</Row.Label>
-      <span {...props(styles.shortcutSlot)}>
-        <Kbd keys={clientActionKeys(clientActions.newChat, mac)} />
-      </span>
+    <Row interactive selected={current} xstyle={styles.navRow}>
+      <Row.Primary
+        aria-current={current ? "page" : undefined}
+        onClick={() => windowTabs.newChat()}
+      >
+        <Row.Leading xstyle={styles.navLeading}>
+          <Icon name={actionIcons[clientActions.newChat.id]} size="sm" />
+        </Row.Leading>
+        <Row.Label>New Chat</Row.Label>
+        <span {...props(styles.shortcutSlot)}>
+          <Kbd keys={clientActionKeys(clientActions.newChat, mac)} />
+        </span>
+      </Row.Primary>
     </Row>
   );
 }
@@ -110,24 +109,26 @@ function SearchRow(): ReactElement {
   const mac = nyte.platform === "darwin";
 
   return (
-    <SearchPalette
-      open={open}
-      recentSessions={listed?.map(({ session }) => session)}
-      onOpenChange={shellActions.setSearchOpen}
-      onOpenSession={(sessionId) => windowTabs.openChat(sessionId, "permanent")}
-      home={workspace !== undefined}
-      trigger={
-        <Row variant="nav" xstyle={styles.navRow}>
-          <Row.Leading xstyle={styles.navLeading}>
-            <Icon name={actionIcons[clientActions.search.id]} size="sm" />
-          </Row.Leading>
-          <Row.Label>Search</Row.Label>
-          <span {...props(styles.shortcutSlot)}>
-            <Kbd keys={clientActionKeys(clientActions.search, mac)} />
-          </span>
-        </Row>
-      }
-    />
+    <Row interactive xstyle={styles.navRow}>
+      <SearchPalette
+        open={open}
+        recentSessions={listed?.map(({ session }) => session)}
+        onOpenChange={shellActions.setSearchOpen}
+        onOpenSession={(sessionId) => windowTabs.openChat(sessionId, "permanent")}
+        home={workspace !== undefined}
+        trigger={
+          <Row.Primary>
+            <Row.Leading xstyle={styles.navLeading}>
+              <Icon name={actionIcons[clientActions.search.id]} size="sm" />
+            </Row.Leading>
+            <Row.Label>Search</Row.Label>
+            <span {...props(styles.shortcutSlot)}>
+              <Kbd keys={clientActionKeys(clientActions.search, mac)} />
+            </span>
+          </Row.Primary>
+        }
+      />
+    </Row>
   );
 }
 
@@ -137,18 +138,17 @@ function CustomizeRow(): ReactElement {
   const current = page?.kind === "customize";
 
   return (
-    <Row
-      variant="nav"
-      selected={current}
-      aria-haspopup="dialog"
-      aria-current={current ? "page" : undefined}
-      xstyle={styles.navRow}
-      onClick={() => shellActions.openCustomize(paneChatId)}
-    >
-      <Row.Leading xstyle={styles.navLeading}>
-        <Icon name={actionIcons[clientActions.customize.id]} size="sm" />
-      </Row.Leading>
-      <Row.Label>Customize</Row.Label>
+    <Row interactive selected={current} xstyle={styles.navRow}>
+      <Row.Primary
+        aria-haspopup="dialog"
+        aria-current={current ? "page" : undefined}
+        onClick={() => shellActions.openCustomize(paneChatId)}
+      >
+        <Row.Leading xstyle={styles.navLeading}>
+          <Icon name={actionIcons[clientActions.customize.id]} size="sm" />
+        </Row.Leading>
+        <Row.Label>Customize</Row.Label>
+      </Row.Primary>
     </Row>
   );
 }
@@ -157,24 +157,24 @@ function SettingsRow(): ReactElement {
   const mac = nyte.platform === "darwin";
 
   return (
-    <Row
-      variant="nav"
-      data-sidebar-return
-      aria-keyshortcuts={clientActionAriaShortcut(clientActions.settings, mac)}
-      render={
-        <Link
-          to="/settings/$section"
-          params={{ section: firstSettingsSection() }}
-          preload="render"
-        />
-      }
-      xstyle={styles.navRow}
-    >
-      <Row.Leading xstyle={styles.navLeading}>
-        <Icon name={actionIcons[clientActions.settings.id]} size="sm" />
-      </Row.Leading>
-      <Row.Label>Settings</Row.Label>
-      <Icon name="chevron-right" size="sm" />
+    <Row interactive xstyle={styles.navRow}>
+      <Row.Primary
+        data-sidebar-return
+        aria-keyshortcuts={clientActionAriaShortcut(clientActions.settings, mac)}
+        render={
+          <Link
+            to="/settings/$section"
+            params={{ section: firstSettingsSection() }}
+            preload="render"
+          />
+        }
+      >
+        <Row.Leading xstyle={styles.navLeading}>
+          <Icon name={actionIcons[clientActions.settings.id]} size="sm" />
+        </Row.Leading>
+        <Row.Label>Settings</Row.Label>
+        <Icon name="chevron-right" size="sm" />
+      </Row.Primary>
     </Row>
   );
 }

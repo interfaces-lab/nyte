@@ -80,12 +80,10 @@ function EmptyList({ filtered }: { readonly filtered: boolean }): ReactElement {
         {filtered ? "No chats match these filters" : "No chats yet"}
       </div>
       {filtered && (
-        <Row
-          variant="nav"
-          xstyle={styles.showMore}
-          onClick={() => preferences.sidebarView.set(clearSessionFilters(view))}
-        >
-          Clear Filters
+        <Row interactive xstyle={styles.showMore}>
+          <Row.Primary onClick={() => preferences.sidebarView.set(clearSessionFilters(view))}>
+            Clear Filters
+          </Row.Primary>
         </Row>
       )}
     </>
@@ -102,14 +100,10 @@ function ShowMore({
   readonly onClick: () => void;
 }): ReactElement {
   return (
-    <Row
-      variant="nav"
-      aria-expanded={false}
-      aria-controls={listId}
-      xstyle={styles.showMore}
-      onClick={onClick}
-    >
-      Show {count} More
+    <Row interactive xstyle={styles.showMore}>
+      <Row.Primary aria-expanded={false} aria-controls={listId} onClick={onClick}>
+        Show {count} More
+      </Row.Primary>
     </Row>
   );
 }
@@ -441,11 +435,13 @@ export function ProjectsSection(): ReactElement | null {
           </Row.Actions>
         </Row>
       ))}
-      <Row variant="nav" xstyle={styles.navRow} onClick={() => openProjectDialog(null)}>
-        <Row.Leading xstyle={styles.navLeading}>
-          <Icon name="plus" size="sm" />
-        </Row.Leading>
-        <Row.Label>New Project</Row.Label>
+      <Row interactive xstyle={styles.navRow}>
+        <Row.Primary onClick={() => openProjectDialog(null)}>
+          <Row.Leading xstyle={styles.navLeading}>
+            <Icon name="plus" size="sm" />
+          </Row.Leading>
+          <Row.Label>New Project</Row.Label>
+        </Row.Primary>
       </Row>
     </section>
   );

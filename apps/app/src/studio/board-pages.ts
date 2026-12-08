@@ -6,7 +6,7 @@ import type { BrowserBridge, BrowserSurfaceState } from "../contract/bridge.ts";
 import { errorMessage } from "../contract/errors.ts";
 import { connected } from "../data/connection.ts";
 import { workspacePath } from "../data/workspaces.ts";
-import { parseWebUrl } from "../browser/browser-address.ts";
+import { parseWebUrl } from "../lib/browser-address.ts";
 import { focusGuest, guestGeneration, placeGuest, sizeGuest } from "../browser/browser-guests.tsx";
 import type { GuestRect, GuestSlot } from "../browser/browser-guests.tsx";
 import { addPickToChat } from "../browser/browser-pick.ts";

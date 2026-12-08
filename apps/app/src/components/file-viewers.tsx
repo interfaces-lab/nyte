@@ -7,7 +7,7 @@ import { Button } from "@nyte-ai/ui/button";
 import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { revealLabel } from "../components/context-menu.ts";
+import { revealLabel } from "./context-menu.ts";
 import { nyte } from "../contract/nyte.ts";
 import { mediaUrl } from "../data/connection.ts";
 import { documentsApi } from "../data/documents.ts";

@@ -14,17 +14,21 @@ export function WindowPreview(): ReactElement {
   return (
     <div {...props(styles.window)}>
       <div {...props(styles.sidebar)}>
-        <Row variant="nav" xstyle={chatListStyles.navRow}>
-          <Row.Leading xstyle={chatListStyles.navLeading}>
-            <Icon name="new-chat" size="sm" />
-          </Row.Leading>
-          <Row.Label>New Chat</Row.Label>
+        <Row interactive xstyle={chatListStyles.navRow}>
+          <Row.Primary>
+            <Row.Leading xstyle={chatListStyles.navLeading}>
+              <Icon name="new-chat" size="sm" />
+            </Row.Leading>
+            <Row.Label>New Chat</Row.Label>
+          </Row.Primary>
         </Row>
-        <Row variant="nav" xstyle={chatListStyles.navRow}>
-          <Row.Leading xstyle={chatListStyles.navLeading}>
-            <Icon name="search" size="sm" />
-          </Row.Leading>
-          <Row.Label>Search</Row.Label>
+        <Row interactive xstyle={chatListStyles.navRow}>
+          <Row.Primary>
+            <Row.Leading xstyle={chatListStyles.navLeading}>
+              <Icon name="search" size="sm" />
+            </Row.Leading>
+            <Row.Label>Search</Row.Label>
+          </Row.Primary>
         </Row>
         <PreviewWorkspace
           selected="active"

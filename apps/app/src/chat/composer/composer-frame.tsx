@@ -32,7 +32,7 @@ import type { KeyAction, KeySituation, SubmitAction } from "./composer-keys.ts";
 import type { RecallDirection } from "./composer-history.ts";
 import type { MessageReference } from "../../references/message-references.ts";
 import { composerStyles } from "./composer.stylex.ts";
-import { ComposerPicker } from "./model-picker.tsx";
+import { ComposerPicker } from "../../models/model-picker.tsx";
 import { cycleModes, modeControl, modeTriggers, runModeTrigger } from "./composer-modes.tsx";
 import type { ComposerModes } from "./composer-modes.tsx";
 import type { ComposerFile } from "../../references/composer-file-drop.ts";

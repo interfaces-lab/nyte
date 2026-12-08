@@ -7,7 +7,7 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import { providerIcon } from "../chat/composer/model-picker-state.ts";
+import { providerIcon } from "../models/model-picker-state.ts";
 import { useAccountLimits } from "../data/usage.ts";
 import { Bone, focusRing } from "./usage-parts.tsx";
 import { usageStyles } from "./usage-settings.stylex.ts";

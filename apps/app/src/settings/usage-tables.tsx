@@ -355,71 +355,74 @@ function ModelRow({
   return (
     <div role="listitem">
       <Row
-        variant="nav"
+        interactive
         selected={pinned}
-        aria-pressed={pinned}
-        aria-label={`${model.model}, ${spoken}${warn ? ", low" : ""}`}
-        aria-describedby={describedBy}
         onPointerEnter={() => point(model.key)}
         onPointerLeave={() => point(undefined)}
-        onFocus={() => point(model.key)}
-        onBlur={() => point(undefined)}
-        onClick={() => focus.toggle(model.key)}
         xstyle={styles.row}
       >
-        <span {...props(styles.grid, single && styles.single, styles.inner)}>
-          <span
-            {...props(
-              text.base,
-              styles.rowValue,
-              warn && intent.warning,
-              warn && usageStyles.accent,
-              !warn && tintScope(tint),
-              !warn && lit && usageStyles.accent,
-              absent && styles.absent,
-            )}
-          >
-            {value}
-          </span>
-          <span {...props(styles.nameCell)}>
-            {pinned && <Icon name="pin" size="xs" {...props(styles.pin)} />}
-            <span {...props(text.base, styles.rowName, lit && styles.rowNameLit)}>
-              {model.model}
-            </span>
-            {warn && (
-              <span {...props(text.xs, intent.warning, styles.flag)}>
-                <Icon name="warning" size="xs" />
-                Low
-              </span>
-            )}
-          </span>
-          {cells.map((cell, index) => (
-            <span key={index} {...props(styles.cell, index === 1 && styles.second)}>
-              {"share" in cell ? (
-                <>
-                  <ShareBar share={cell.share} tint={tint} />
-                  {cell.mark !== undefined && (
-                    <span
-                      aria-hidden="true"
-                      {...props(styles.listTick)}
-                      style={{ left: `${String(Math.min(cell.mark, 1) * 100)}%` }}
-                    />
-                  )}
-                </>
-              ) : (
-                <CacheTrack
-                  ratio={cell.cache}
-                  tint={cell.warn ? undefined : tint}
-                  warn={cell.warn}
-                />
+        <Row.Primary
+          aria-pressed={pinned}
+          aria-label={`${model.model}, ${spoken}${warn ? ", low" : ""}`}
+          aria-describedby={describedBy}
+          onFocus={() => point(model.key)}
+          onBlur={() => point(undefined)}
+          onClick={() => focus.toggle(model.key)}
+        >
+          <span {...props(styles.grid, single && styles.single, styles.inner)}>
+            <span
+              {...props(
+                text.base,
+                styles.rowValue,
+                warn && intent.warning,
+                warn && usageStyles.accent,
+                !warn && tintScope(tint),
+                !warn && lit && usageStyles.accent,
+                absent && styles.absent,
               )}
-              {index === 0 && shown && <RowTip rows={details} at={anchor} />}
+            >
+              {value}
             </span>
-          ))}
-        </span>
-        <span id={describedBy} {...props(srOnly)}>
-          {details.map(([label, detail]) => `${label} ${detail}`).join(", ")}
-        </span>
+            <span {...props(styles.nameCell)}>
+              {pinned && <Icon name="pin" size="xs" {...props(styles.pin)} />}
+              <span {...props(text.base, styles.rowName, lit && styles.rowNameLit)}>
+                {model.model}
+              </span>
+              {warn && (
+                <span {...props(text.xs, intent.warning, styles.flag)}>
+                  <Icon name="warning" size="xs" />
+                  Low
+                </span>
+              )}
+            </span>
+            {cells.map((cell, index) => (
+              <span key={index} {...props(styles.cell, index === 1 && styles.second)}>
+                {"share" in cell ? (
+                  <>
+                    <ShareBar share={cell.share} tint={tint} />
+                    {cell.mark !== undefined && (
+                      <span
+                        aria-hidden="true"
+                        {...props(styles.listTick)}
+                        style={{ left: `${String(Math.min(cell.mark, 1) * 100)}%` }}
+                      />
+                    )}
+                  </>
+                ) : (
+                  <CacheTrack
+                    ratio={cell.cache}
+                    tint={cell.warn ? undefined : tint}
+                    warn={cell.warn}
+                  />
+                )}
+                {index === 0 && shown && <RowTip rows={details} at={anchor} />}
+              </span>
+            ))}
+          </span>
+          <span id={describedBy} {...props(srOnly)}>
+            {details.map(([label, detail]) => `${label} ${detail}`).join(", ")}
+          </span>
+        </Row.Primary>
       </Row>
     </div>
   );

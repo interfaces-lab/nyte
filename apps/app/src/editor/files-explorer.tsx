@@ -30,7 +30,7 @@ import { workspaceFile } from "../workbench/paths.ts";
 import { useWorkbenchWorkspace } from "../workbench/workbench-workspace.tsx";
 import { ExplorerFolderMenu, ExplorerFolderState } from "./explorer-folder.tsx";
 import { FileOutline } from "./file-outline.tsx";
-import { fileRow } from "./tree-paths.ts";
+import { fileRow } from "../workbench/tree-paths.ts";
 import { treeStatus } from "./tree-theme.ts";
 import type { OutlineSymbol } from "./outline.ts";
 import type { WorktreeFile } from "./worktree-files.ts";

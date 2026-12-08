@@ -17,7 +17,7 @@ import type { ComposerEditorHandle } from "./composer-editor.tsx";
 import { composerSendPlan } from "./composer-plan.ts";
 import { omittedMessage } from "../../panes/composer-draft.ts";
 import { startDraft } from "./draft-start.ts";
-import { ModelPicker } from "./model-picker.tsx";
+import { ModelPicker } from "../../models/model-picker.tsx";
 import { readModes } from "./composer-modes.tsx";
 import { WorkspaceContext } from "../../panes/workspace-context.tsx";
 import {
@@ -35,7 +35,7 @@ import { useProjects } from "../../data/projects.ts";
 import { useHomeWorkspace } from "../../data/workspaces.ts";
 import { preferences } from "../../preferences/index.ts";
 import { useWorkspaceCatalog } from "../../data/plugins.ts";
-import { draftModel, modelRefFor, selectedModelOption } from "./model-picker-state.ts";
+import { draftModel, modelRefFor, selectedModelOption } from "../../models/model-picker-state.ts";
 import { useChatFolder } from "../../chats/index.ts";
 import { ChatScope } from "../chat-scope.tsx";
 

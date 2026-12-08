@@ -27,7 +27,7 @@ import type { ComposerDocumentState, ComposerSubmission } from "../../panes/comp
 import type { ComposerEditorHandle } from "./composer-editor.tsx";
 import { ComposerFrame } from "./composer-frame.tsx";
 import type { ComposerSurface } from "./composer-frame.tsx";
-import { sessionModel } from "./model-picker-state.ts";
+import { sessionModel } from "../../models/model-picker-state.ts";
 import { SessionModelChip } from "./composer-model-chip.tsx";
 import { useSessionModes } from "./composer-modes.tsx";
 import { ComposerQueue, stopReceipt, usePendingRows } from "./composer-queue.tsx";

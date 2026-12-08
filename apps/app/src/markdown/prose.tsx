@@ -224,7 +224,7 @@ export function Prose({
   };
 
   return (
-    // oxlint-disable-next-line nyte-interactions/no-clickable-non-control -- delegates clicks from the native links and file paths that Words renders inside
+    // oxlint-disable-next-line nyte-primitives/no-clickable-non-control -- delegates clicks from the native links and file paths that Words renders inside
     <div
       ref={(element) => (element === null ? undefined : watcher.attach(element))}
       {...props(proseStyles.root)}

@@ -3,8 +3,8 @@ import type { SessionId } from "@nyte-ai/sdk";
 import { Button } from "@nyte-ai/ui/button";
 import { useCatalog } from "../../data/catalog.ts";
 import { useConfigureSession, useSessionChoice } from "../../data/sessions.ts";
-import { ModelPicker } from "./model-picker.tsx";
-import { modelRefFor, sessionModel } from "./model-picker-state.ts";
+import { ModelPicker } from "../../models/model-picker.tsx";
+import { modelRefFor, sessionModel } from "../../models/model-picker-state.ts";
 
 export function SessionModelChip({ sessionId }: { sessionId: SessionId }): ReactElement {
   const catalog = useCatalog();

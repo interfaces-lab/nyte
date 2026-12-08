@@ -1,4 +1,5 @@
 import type { Delivery } from "@nyte-ai/sdk";
+import { modifierKeyLabel } from "../../lib/format.ts";
 import type { RunningMessagePreference } from "../../preferences/index.ts";
 import type { RecallDirection } from "./composer-history.ts";
 
@@ -180,8 +181,4 @@ export function enterBehavior(situation: ComposerSituation, mac: boolean): Enter
 
 export function submissionDelivery(action: SubmitAction, primary: Delivery): Delivery {
   return action === "submit" ? primary : primary === "steer" ? "queue" : "steer";
-}
-
-export function modifierKeyLabel(mac: boolean): string {
-  return mac ? "⌘" : "Ctrl+";
 }

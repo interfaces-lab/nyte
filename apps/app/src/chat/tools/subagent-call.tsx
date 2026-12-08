@@ -38,7 +38,7 @@ import {
 import type { Chat, ChildTask, Task } from "../../chats/index.ts";
 import { windowTabs } from "../../tabs/window-tabs.ts";
 import { useChatWindow } from "../../window/index.ts";
-import { modelDisplayName, modelIcon, THINKING_LABELS } from "../composer/model-picker-state.ts";
+import { modelDisplayName, modelIcon, THINKING_LABELS } from "../../models/model-picker-state.ts";
 import { activityStyles } from "../transcript/activity.stylex.ts";
 import { useTranscriptScope } from "../transcript/transcript.tsx";
 import { proseStyles } from "../../markdown/prose.stylex.ts";

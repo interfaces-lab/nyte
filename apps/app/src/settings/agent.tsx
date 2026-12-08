@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
-import { ModelPicker } from "../chat/composer/model-picker.tsx";
-import { modelRefFor, selectedModelOption } from "../chat/composer/model-picker-state.ts";
+import { ModelPicker } from "../models/model-picker.tsx";
+import { modelRefFor, selectedModelOption } from "../models/model-picker-state.ts";
 import { preferences, useSetting } from "../preferences/index.ts";
 import { useCatalog, useSetPreference } from "../data/catalog.ts";
 import { SettingsRow, SettingsSection } from "../settings-rows/rows.tsx";

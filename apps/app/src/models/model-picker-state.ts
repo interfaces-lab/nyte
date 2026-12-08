@@ -2,7 +2,7 @@ import type { ModelRef, ProviderUsage, Thinking } from "@nyte-ai/sdk";
 import { availableModes, modelWithModes, selectedModes } from "@nyte-ai/schema";
 import type { ModelMode, ModelThinkingLevel } from "@nyte-ai/schema/model";
 import { MODEL_MODES, MODEL_THINKING_LEVELS } from "@nyte-ai/schema/model";
-import type { DesktopCatalog, DesktopModelOption, ProviderStatus } from "../../data/catalog.ts";
+import type { DesktopCatalog, DesktopModelOption, ProviderStatus } from "../data/catalog.ts";
 import type { IconName } from "@nyte-ai/ui/icon";
 
 export function selectedModelOption(

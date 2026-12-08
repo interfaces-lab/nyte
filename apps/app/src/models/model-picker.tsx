@@ -29,12 +29,12 @@ import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { glyph, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { appActions } from "../../data/app-actions.ts";
-import { useSetListing } from "../../data/catalog.ts";
-import type { DesktopCatalog, DesktopModelOption } from "../../data/catalog.ts";
-import { useAccountLimits } from "../../data/usage.ts";
-import { preferences, useSetting } from "../../preferences/index.ts";
-import { showsSettingsSection } from "../../settings-sections/sections.ts";
+import { appActions } from "../data/app-actions.ts";
+import { useSetListing } from "../data/catalog.ts";
+import type { DesktopCatalog, DesktopModelOption } from "../data/catalog.ts";
+import { useAccountLimits } from "../data/usage.ts";
+import { preferences, useSetting } from "../preferences/index.ts";
+import { showsSettingsSection } from "../settings-sections/sections.ts";
 import {
   MODE_LABELS,
   modelIcon,

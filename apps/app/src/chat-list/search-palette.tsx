@@ -240,7 +240,7 @@ export function SearchPalette({
         <Command.Input
           aria-label="Search"
           placeholder="Search chats and actions…"
-          trailing={<Kbd keys={clientActionKeys(clientActions.search, mac)} plain />}
+          trailing={<Kbd keys={clientActionKeys(clientActions.search, mac)} variant="plain" />}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.nativeEvent.isComposing || !clearable) return;
             event.preventDefault();

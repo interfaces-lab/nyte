@@ -84,7 +84,6 @@ const styles = create({
     alignItems: "center",
     gap: space.px,
     minWidth: 0,
-    WebkitAppRegion: "initial",
   },
   slot: { display: "flex" },
   kept: { flexShrink: 0 },

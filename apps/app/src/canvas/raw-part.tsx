@@ -3,7 +3,7 @@ import { readRawPart } from "@nyte-ai/plugin/client/presentation";
 import type { PartMessage } from "@nyte-ai/plugin/client/presentation";
 import type { ReactElement } from "react";
 import { Prose } from "../markdown/prose.tsx";
-import { disclosureStyles } from "./disclosure.stylex.ts";
+import { disclosureStyles } from "../components/disclosure.stylex.ts";
 
 export function RawPartView({ message }: { readonly message: PartMessage }): ReactElement {
   const raw = readRawPart(message);

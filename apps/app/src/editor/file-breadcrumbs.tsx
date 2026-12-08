@@ -11,7 +11,7 @@ import { glyph, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import type { MentionFile } from "../data/files.ts";
 import { PIERRE_TREE_CSS } from "@nyte-ai/ui/worker-pool";
-import { fileRow, syncTreePaths } from "./tree-paths.ts";
+import { fileRow, syncTreePaths } from "../workbench/tree-paths.ts";
 import { treeItemHeight } from "./tree-theme.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 

@@ -8,7 +8,7 @@ import { findProject } from "../../data/projects.ts";
 import { selectedWorkspaceId } from "../../data/workspaces.ts";
 import { connected } from "../../data/connection.ts";
 import { chatStore, warmSession } from "../../data/chat-store.ts";
-import { draftModel, selectedModelOption } from "./model-picker-state.ts";
+import { draftModel, selectedModelOption } from "../../models/model-picker-state.ts";
 import { startComposerChat } from "./composer-send.ts";
 import type { MessagePlan } from "./composer-plan.ts";
 

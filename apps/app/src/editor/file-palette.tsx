@@ -150,7 +150,9 @@ export function FilePalette({
         <Command.Input
           aria-label={commands === undefined ? "Go to file" : tab.placeholder.replace("…", "")}
           placeholder={commands === undefined ? "Go to file, :line or @symbol" : tab.placeholder}
-          trailing={shortcut === undefined ? undefined : <Kbd keys={[...shortcut]} plain />}
+          trailing={
+            shortcut === undefined ? undefined : <Kbd keys={[...shortcut]} variant="plain" />
+          }
           onKeyDown={(event) => {
             const input = event.currentTarget;
 

@@ -2,7 +2,7 @@ import type { UserContent } from "@nyte-ai/sdk";
 import type { ComposerDocumentState } from "../../panes/composer-document.ts";
 import { composerContentEmpty } from "../composer/composer-plan.ts";
 import type { ComposerContent } from "../composer/composer-plan.ts";
-import type { ModelPickerChange } from "../composer/model-picker.tsx";
+import type { ModelPickerChange } from "../../models/model-picker.tsx";
 import type { ComposerImageAttachment } from "../../panes/session-view-state.ts";
 import { contentDraftText } from "../../references/message-references.ts";
 import { messageFiles } from "./message-content.tsx";

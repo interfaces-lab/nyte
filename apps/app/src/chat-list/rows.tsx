@@ -299,22 +299,27 @@ export function SessionRowView({
       ]}
     >
       {selected && <Row.Backdrop xstyle={styles.sessionSelection} />}
-      <Row.Primary
-        ref={returnFocus}
-        xstyle={unreachable && styles.sessionUnreachable}
-        aria-current={selected ? "page" : undefined}
-        onClick={(event) => onOpen(openIntent(event))}
-        onDoubleClick={() => setDraftName(title)}
-        onPointerEnter={() => {
-          cancelWarm();
-          warming.current = setTimeout(warm, 50);
-        }}
-        onPointerLeave={cancelWarm}
-        onPointerDownCapture={warm}
-        onAuxClick={(event) => {
-          if (event.button === 1 && windowTabs.strip) onOpen("background");
-        }}
-        {...listeners}
+      <ChatCardTrigger
+        card={{ label: title, sessions: [session.id] }}
+        render={
+          <Row.Primary
+            ref={returnFocus}
+            xstyle={unreachable && styles.sessionUnreachable}
+            aria-current={selected ? "page" : undefined}
+            onClick={(event) => onOpen(openIntent(event))}
+            onDoubleClick={() => setDraftName(title)}
+            onPointerEnter={() => {
+              cancelWarm();
+              warming.current = setTimeout(warm, 50);
+            }}
+            onPointerLeave={cancelWarm}
+            onPointerDownCapture={warm}
+            onAuxClick={(event) => {
+              if (event.button === 1 && windowTabs.strip) onOpen("background");
+            }}
+            {...listeners}
+          />
+        }
       >
         <Row.Leading xstyle={[styles.rowIcon, ask !== undefined && styles.rowIconAsk]}>
           <TaskMark state={mark} unread={unread} />
@@ -331,7 +336,7 @@ export function SessionRowView({
             </Row.Description>
           </Row.Body>
         )}
-      </Row.Primary>
+      </ChatCardTrigger>
       <Row.Actions
         placement="overlay"
         data-nyte-session-row-actions=""
@@ -345,12 +350,14 @@ export function SessionRowView({
           iconOnly
           icon={session.pinned ? "unpin" : "pin"}
           aria-label={`${session.pinned ? "Unpin" : "Pin"} ${title}`}
+          title={session.pinned ? "Unpin" : "Pin"}
           onClick={onPin}
         />
         <Button
           size="sm"
           iconOnly
           aria-label={`${session.archived ? "Restore" : "Archive"} ${title}`}
+          title={session.archived ? "Restore" : "Archive"}
           onClick={onArchive}
         >
           <span {...props(styles.actionGlyphArchive)}>
@@ -365,7 +372,7 @@ export function SessionRowView({
     <>
       <ContextMenu>
         <ContextMenuTrigger
-          render={<ChatCardTrigger card={{ label: title, sessions: [session.id] }} render={row} />}
+          render={row}
         />
         <ContextMenuContent aria-label={`Options for ${title}`}>{menuItems}</ContextMenuContent>
       </ContextMenu>

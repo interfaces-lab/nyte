@@ -11,7 +11,7 @@ import { diffView } from "../../theme/schema.stylex.ts";
 import { createEditor } from "../../editor/file-code-view.tsx";
 import { editorViewOptions } from "../../editor/editor-view-options.ts";
 import { styles as editorStyles } from "../../editor/file-editor.tsx";
-import { viewerStyles } from "../../editor/file-viewers.tsx";
+import { viewerStyles } from "../../components/file-viewers.tsx";
 
 const PATH = "src/format-bytes.ts";
 
