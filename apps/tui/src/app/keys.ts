@@ -34,7 +34,7 @@ export function createKeymap(renderer: CliRenderer): AppKeymap {
  */
 export function installKeys(renderer: CliRenderer, keymap: AppKeymap, store: Store): () => void {
   const dialog = () => store.screen().dialog;
-  const mention = (): boolean => dialog() === null && store.screen().mention !== null;
+  const mention = (): boolean => dialog() === null && store.screen().completion !== null;
 
   const layers: readonly Layer[] = [
     {

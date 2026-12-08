@@ -2,11 +2,16 @@ import type { JSX } from "@opentui/solid";
 import { Show } from "solid-js";
 import type { Accessor } from "solid-js";
 import { useApp } from "../app/context.tsx";
-import type { DialogModel } from "../model/screen.ts";
-import type { Notice } from "../model/state.ts";
-import { Composer } from "./composer.tsx";
+import type { CompletionModel, DialogModel, ScreenModel } from "../model/screen.ts";
+import { Hints } from "./chrome/hints.tsx";
+import { NoticeLine } from "./chrome/notice.tsx";
+import { Welcome } from "./chrome/welcome.tsx";
+import { CompletionMenu } from "./composer/completion.tsx";
+import { Composer } from "./composer/composer.tsx";
+import { QueueRows } from "./composer/queue.tsx";
 import { DialogPanel } from "./dialog.tsx";
-import { Transcript } from "./transcript.tsx";
+import { QuestionPanel } from "./question.tsx";
+import { Transcript } from "./transcript/transcript.tsx";
 
 export function Screen(): JSX.Element {
   const { theme, screen } = useApp();
@@ -19,40 +24,38 @@ export function Screen(): JSX.Element {
       flexDirection="column"
       backgroundColor={theme().backdrop}
     >
-      <Transcript />
-      <Show when={screen().dialog}>
-        {(model: Accessor<DialogModel>) => <DialogPanel model={model()} />}
-      </Show>
-      <box flexDirection="column" flexShrink={0} visible={screen().dialog === null}>
-        <Composer />
+      <box id="conversation" flexGrow={1} flexBasis={0} minHeight={0}>
+        <Transcript />
+        <Show when={screen().welcome}>
+          <Welcome opening={false} />
+        </Show>
       </box>
-      <Show when={screen().notice}>
-        {(notice: Accessor<Notice>) => (
-          <box paddingLeft={2} paddingRight={2} flexShrink={0}>
-            <text fg={theme()[notice().tone]}>{notice().text}</text>
-          </box>
-        )}
-      </Show>
       <box
-        flexDirection="row"
+        id="live"
+        width="100%"
         flexShrink={0}
-        paddingLeft={2}
-        paddingRight={2}
-        justifyContent="space-between"
+        flexDirection="column"
+        backgroundColor={theme().backdrop}
       >
-        <text fg={theme().dim} wrapMode="none" selectable={false}>
-          {screen().footer.left}
-        </text>
-        <text fg={theme()[screen().footer.rightTone]} wrapMode="none" selectable={false}>
-          {screen().footer.right}
-        </text>
-      </box>
-      <Show when={screen().dialog === null}>
-        <box paddingLeft={2} paddingRight={2} flexShrink={0}>
-          <text fg={theme().muted} wrapMode="none" selectable={false}>
-            {screen().hints}
-          </text>
+        <box flexDirection="column" flexShrink={0} visible={screen().dialog === null}>
+          <QueueRows />
+          <Composer />
         </box>
+        <NoticeLine />
+        <Show when={screen().dialog === null ? screen().completion : null}>
+          {(model: Accessor<CompletionModel>) => <CompletionMenu model={model()} />}
+        </Show>
+        <Show when={screen().dialog === null ? screen().question : null}>
+          {(model: Accessor<NonNullable<ScreenModel["question"]>>) => (
+            <QuestionPanel model={model()} />
+          )}
+        </Show>
+        <Show when={screen().dialog}>
+          {(model: Accessor<DialogModel>) => <DialogPanel model={model()} />}
+        </Show>
+      </box>
+      <Show when={screen().dialog === null && screen().question === null}>
+        <Hints />
       </Show>
     </box>
   );

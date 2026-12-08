@@ -5,9 +5,10 @@ import {
   applyWorkEvent,
   choices,
   liveRun,
-  transcript,
 } from "../../src/model/chat.ts";
 import type { ChatView } from "../../src/model/chat.ts";
+import { deriveTranscript } from "../../src/model/transcript.ts";
+import type { TurnModel } from "../../src/model/transcript.ts";
 import type { ChatsRunView, ChatsTurn } from "@nyte-ai/sdk/server";
 import { answered, change, entryId, progress, RUN, run, step, turn } from "./fixture.ts";
 
@@ -17,19 +18,25 @@ function liveText(offset: number, text: string, fresh = false) {
   return progress({ run: RUN, items: [{ id: "a", kind: "text", offset, text, fresh }] });
 }
 
-function snapshotRows(turns: readonly ChatsTurn[], shown: ChatsRunView) {
-  return transcript(
-    applyChatEvent(null, change({ snapshot: true, head: 1, turns: [...turns], runs: [shown] })),
-    false,
+function opened(turns: readonly ChatsTurn[], shownRun: ChatsRunView = run("running")): ChatView {
+  return applyChatEvent(
+    null,
+    change({ snapshot: true, head: 1, turns: [...turns], runs: [shownRun] }),
   );
 }
 
-function opened(turns: readonly ChatsTurn[]): ChatView {
-  return applyChatEvent(
-    null,
-    change({ snapshot: true, head: 1, turns: [...turns], runs: [run("running")] }),
-  );
+function shown(view: ChatView) {
+  return deriveTranscript({
+    view,
+    unsent: [],
+    inputs: new Map(),
+    expanded: false,
+    whole: new Map(),
+    cwd: "/work",
+  });
 }
+
+const kinds = (model: TurnModel | undefined) => model?.blocks.map((block) => block.kind);
 
 test("a turn sent again keeps the text, origin and length held, and takes everything else", () => {
   const first = opened([turn(1, "fix it", { clipped: 9000 })]);
@@ -131,11 +138,12 @@ test("live text is appended after its offset and replaced when it comes fresh", 
   view = applyChatEvent(view, liveText(0, "Again", true));
 
   expect(view.live?.items[0]?.text).toBe("Again");
-  expect(transcript(view, false).at(-1)).toEqual({
+  expect(shown(view).turns[0]?.blocks.at(-1)).toEqual({
     kind: "text",
-    key: "a",
+    key: `${entryId(1)}:live:a`,
     text: "Again",
     live: true,
+    cut: false,
   });
 });
 
@@ -171,25 +179,18 @@ test("live that isn't whole lists only what grew; whole live drops the rest", ()
   expect(view.live?.items).toEqual([{ id: "x", kind: "tool", text: "" }]);
 });
 
-test("a turn folds to the message, one line of work, the answer, and the run's card", () => {
+test("a turn shows its message and its answer, then how the run ended", () => {
   const view = applyChatEvent(
     null,
     change({
       snapshot: true,
       head: 9,
       turns: [
-        answered(
-          1,
-          "fix it",
-          { entry: 9, text: "done" },
-          {
-            branch: { index: 2, count: 3 },
-            work: { steps: 12, calls: 25, failed: 2 },
-          },
-        ),
+        answered(1, "fix it", { entry: 9, text: "done" }, { work: { steps: 12, calls: 25 } }),
       ],
       runs: [
         run("completed", {
+          ended_at: "2026-12-05T00:00:04.500Z",
           changes: {
             files: [{ path: "/work/a.txt", added: 1, removed: 1 }],
             more: 4,
@@ -202,90 +203,76 @@ test("a turn folds to the message, one line of work, the answer, and the run's c
       ],
     }),
   );
-  const rows = transcript(view, false);
+  const [only] = shown(view).turns;
 
-  expect(rows.map((row) => row.kind)).toEqual(["user", "work", "text", "changes"]);
-  expect(rows[0]).toMatchObject({ text: "fix it", branch: { index: 2, count: 3 }, cut: false });
-  expect(rows[1]).toEqual({
-    kind: "work",
-    key: `${entryId(1)}:work`,
-    text: "Worked · 12 steps · 25 tools · 2 failed",
-    going: false,
+  expect(kinds(only)).toEqual(["user", "text"]);
+  expect(only?.blocks[0]).toMatchObject({ text: "fix it", pending: false, cut: false });
+  expect(only?.blocks[1]).toMatchObject({ text: "done", live: false });
+  expect(only?.status).toEqual({
+    kind: "settled",
+    durationMs: 4500,
+    failure: null,
+    stopped: false,
   });
-  expect(rows[2]).toMatchObject({ kind: "text", text: "done", live: false });
-  expect(rows[3]).toMatchObject({ kind: "changes", changes: { more: 4 } });
 });
 
-test("a plain answer has no work line, and a delegated report keeps where it came from", () => {
-  const view = opened([
-    answered(1, "hi", { entry: 2, text: "hello" }),
-    turn(3, "report", { from: "chat_child", run: OTHER_RUN }),
-  ]);
-
-  expect(transcript(view, false).map((row) => row.kind)).toEqual(["user", "text", "user"]);
-  expect(transcript(view, false)[2]).toMatchObject({ from: "chat_child" });
-});
-
-test("the card and ending show after the run's last turn, and a partial run shows neither", () => {
+test("how a run ended shows after its last turn, and a partial run shows nothing", () => {
   const card = { changes: { files: [], added: 0, removed: 0 } };
   const steered = [turn(1, "go"), turn(3, "and steer")];
+  const ended = shown(opened(steered, run("stopped", card))).turns;
 
-  expect(snapshotRows(steered, run("stopped", card)).map((row) => row.kind)).toEqual([
-    "user",
-    "user",
-    "changes",
-    "ended",
-  ]);
-  expect(
-    snapshotRows(steered, run(undefined, { ...card, partial: true })).map((row) => row.kind),
-  ).toEqual(["user", "user"]);
+  expect(ended.map(kinds)).toEqual([["user"], ["user"]]);
+  expect(ended.map((one) => one.status?.kind ?? null)).toEqual([null, "settled"]);
+
+  const partial = shown(opened(steered, run(undefined, { ...card, partial: true }))).turns;
+
+  expect(partial.map(kinds)).toEqual([["user"], ["user"]]);
+  expect(partial.map((one) => one.status)).toEqual([null, null]);
 });
 
 test("a failed run ends with its reason and a stopped one says so", () => {
   const go = [turn(1, "go")];
 
-  expect(snapshotRows(go, run("failed", { error: "no model" })).at(-1)).toMatchObject({
-    kind: "ended",
-    tone: "error",
-    text: "no model",
+  expect(shown(opened(go, run("failed", { error: "no model" }))).turns[0]?.status).toMatchObject({
+    failure: "no model",
+    stopped: false,
   });
-  expect(snapshotRows(go, run("stopped")).at(-1)).toMatchObject({
-    kind: "ended",
-    tone: "dim",
-    text: "Stopped",
+  expect(shown(opened(go, run("stopped"))).turns[0]?.status).toMatchObject({
+    failure: "Run stopped.",
+    stopped: true,
   });
 });
 
-test("the going turn's work line shows the latest call, and live work shows as one line of activity", () => {
+test("a going turn says it is thinking while the latest live item is thinking, and working otherwise", () => {
   let view = opened([turn(1, "build it", { work: { steps: 1, calls: 1, last: "$ make" } })]);
+
+  expect(shown(view).turns[0]?.status).toMatchObject({ kind: "working", activity: null });
 
   view = applyChatEvent(
     view,
     progress({
       run: RUN,
       whole: true,
-      items: [{ id: "t", kind: "thinking", offset: 0, text: "" }],
+      items: [{ id: "t", kind: "thinking", offset: 0, text: "hm" }],
     }),
   );
 
-  expect(transcript(view, false).slice(1)).toEqual([
-    { kind: "work", key: `${entryId(1)}:work`, text: "$ make", going: true },
-    { kind: "activity", key: "activity", text: "thinking…" },
-  ]);
+  expect(shown(view).turns[0]?.status).toMatchObject({ kind: "thinking" });
+  expect(shown(view).turns[0]?.blocks.at(-1)).toMatchObject({
+    kind: "thinking",
+    text: "hm",
+    live: true,
+  });
 
   view = applyChatEvent(
     view,
     progress({ run: RUN, items: [{ id: "call_1", kind: "tool", offset: 0, text: "" }] }),
   );
 
-  expect(transcript(view, false).at(-1)).toEqual({
-    kind: "activity",
-    key: "activity",
-    text: "running…",
-  });
+  expect(shown(view).turns[0]?.status).toMatchObject({ kind: "working" });
 });
 
-test("open work shows the steps but not the answer twice, with a running tool's output so far", () => {
+test("a turn's work shows every step once, the answer last, and a running tool's output so far", () => {
   const base = opened([
     answered(1, "fix it", { entry: 4, text: "done" }, { work: { steps: 2, calls: 2 } }),
   ]);
@@ -301,8 +288,6 @@ test("open work shows the steps but not the answer twice, with a running tool's 
         result: entryId(3),
         outcome: "error",
         text: "boom",
-        edits: [{ path: "/work/a", status: "modified", added: 1, removed: 0 }],
-        more_edits: 3,
       }),
       step("call:c2", 2, { kind: "tool", name: "shell", label: "$ make" }),
       step(`${entryId(4)}:0`, 4, { kind: "text", text: "done" }),
@@ -314,20 +299,13 @@ test("open work shows the steps but not the answer twice, with a running tool's 
     },
   });
   const view: ChatView = { ...base, work: new Map([[entryId(1), work]]) };
-  const rows = transcript(view, true);
+  const [only] = shown(view).turns;
+  const headings = only?.blocks.flatMap((block) =>
+    block.kind === "tool" ? [block.card.heading.map((chunk) => chunk.text).join("")] : [],
+  );
 
-  expect(rows.map((row) => row.kind)).toEqual([
-    "user",
-    "work",
-    "hint",
-    "thinking",
-    "tool",
-    "tool",
-    "text",
-  ]);
-  expect(rows[4]).toMatchObject({ summary: "$ ls", output: "boom", state: "error", moreEdits: 3 });
-  expect(rows[5]).toMatchObject({ summary: "$ make", output: "compiling", state: "running" });
-  expect(transcript(view, false).map((row) => row.kind)).toEqual(["user", "work", "text"]);
+  expect(kinds(only)).toEqual(["user", "note", "thinking", "tool", "tool", "text"]);
+  expect(headings).toEqual(["✗ ran ls  boom · failed", "● running make  compiling"]);
 });
 
 test("work events replace steps by key and add the others; a snapshot replaces them all", () => {
@@ -369,7 +347,7 @@ test("a page of older turns goes before the ones held and leaves the runs the wa
   expect(paged.runs.get(RUN)?.status).toBe("running");
   expect(paged.runs.get(OTHER_RUN)?.status).toBe("completed");
   expect(paged.earlier).toBeNull();
-  expect(transcript(view, false)[0]).toMatchObject({ kind: "hint", key: "earlier" });
+  expect(shown(view).earlier).toBe(true);
 });
 
 test("a question with no options, or an empty list of them, wants free text", () => {

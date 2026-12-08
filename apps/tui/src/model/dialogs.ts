@@ -46,6 +46,12 @@ const COMMANDS: readonly (Item & { readonly when?: (state: State) => boolean })[
     when: (state) => (state.chat.view?.earlier ?? null) !== null,
   },
   {
+    id: "question",
+    label: "Answer the question",
+    detail: "the run is waiting",
+    when: (state) => state.later !== null && state.chat.view?.questions[0]?.id === state.later,
+  },
+  {
     id: "stop",
     label: "Stop the run",
     detail: "esc",
@@ -70,12 +76,19 @@ const COMMANDS: readonly (Item & { readonly when?: (state: State) => boolean })[
   { id: "git", label: "Git: status, stage, commit, push" },
   { id: "search", label: "Search the folder's files" },
   { id: "remote", label: "Remote access over Tailscale" },
-  { id: "tools", label: "Show or hide the work", detail: "ctrl+o" },
+  { id: "tools", label: "Expand or collapse tool output", detail: "ctrl+o" },
   { id: "copy", label: "Copy the last reply" },
   { id: "editor", label: "Write the message in your editor", detail: "ctrl+g" },
   { id: "help", label: "Keys" },
   { id: "quit", label: "Quit", detail: "ctrl+c" },
 ];
+
+/** Whether the command palette offers `id` now. */
+export function offered(state: State, id: string): boolean {
+  const command = COMMANDS.find((candidate) => candidate.id === id);
+
+  return command !== undefined && (command.when?.(state) ?? true);
+}
 
 /** The newest run on the transcript that has a change card. */
 export function changedRun(view: ChatView | null) {

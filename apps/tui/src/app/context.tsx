@@ -11,11 +11,17 @@ export interface App {
   readonly screen: Accessor<ScreenModel>;
   dispatch(msg: Msg): void;
   readonly theme: Accessor<CliTheme>;
-  readonly syntax: Accessor<SyntaxStyle>;
+  /** How code is coloured: `normal` for replies and tool output, `subtle` for thinking. */
+  readonly syntax: Accessor<Syntax>;
   readonly attach: {
     composer(run: (op: ComposerOp) => void): () => void;
     scroll(run: (to: "page-up" | "page-down" | "latest") => void): () => void;
   };
+}
+
+export interface Syntax {
+  readonly normal: SyntaxStyle;
+  readonly subtle: SyntaxStyle;
 }
 
 const AppContext = createContext<App>();
@@ -30,14 +36,22 @@ export function useApp(): App {
   return app;
 }
 
-const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-
-/** A spinner's current frame, ticking while the component that reads it is mounted. */
-export function useSpinner(): Accessor<string> {
-  const [frame, setFrame] = createSignal(0);
-  const timer = setInterval(() => setFrame((count) => (count + 1) % SPINNER.length), 80);
+/** The time, read again every `ms` while the component that reads it is mounted. */
+export function useClock(ms: number): Accessor<number> {
+  const [now, setNow] = createSignal(Date.now());
+  const timer = setInterval(() => setNow(Date.now()), ms);
 
   onCleanup(() => clearInterval(timer));
 
-  return () => SPINNER[frame()] ?? "";
+  return now;
+}
+
+/** Counts up every `ms` while the component that reads it is mounted. */
+export function useTicker(ms: number): Accessor<number> {
+  const [tick, setTick] = createSignal(0);
+  const timer = setInterval(() => setTick((count) => count + 1), ms);
+
+  onCleanup(() => clearInterval(timer));
+
+  return tick;
 }

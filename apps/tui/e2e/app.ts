@@ -5,6 +5,7 @@ import { localSocket } from "@nyte-ai/sdk/server/node";
 import { createTestRenderer } from "@opentui/core/testing";
 import type { TestRendererSetup } from "@opentui/core/testing";
 import { mountApp } from "../src/app/mount.ts";
+import { registerSyntaxParsers } from "../src/services/syntax-parsers.ts";
 import type { MountedApp } from "../src/app/mount.ts";
 import { createHandle, uuidIds } from "../src/effects/ports.ts";
 import type { TerminalPort } from "../src/effects/ports.ts";
@@ -65,6 +66,7 @@ export async function mountTui(
   stack: Stack,
   options: { readonly chat?: IdChat; readonly width?: number; readonly height?: number } = {},
 ): Promise<Tui> {
+  registerSyntaxParsers();
   const setup = await createTestRenderer({
     width: options.width ?? 100,
     height: options.height ?? 40,
@@ -106,7 +108,7 @@ export async function mountTui(
       until(setup, `the text ${JSON.stringify(text)}`, (frame) => frame.includes(text)),
     showsLine: (line) =>
       until(setup, `a row of only ${JSON.stringify(line)}`, (frame) =>
-        frame.split("\n").some((row) => row.trim() === line),
+        frame.split("\n").some((row) => row.replace(/[█▐▌]\s*$/u, "").trim() === line),
       ),
     type: (text) => setup.mockInput.typeText(text),
     async close() {

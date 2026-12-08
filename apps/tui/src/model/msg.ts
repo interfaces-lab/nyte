@@ -10,6 +10,7 @@ import type {
   IdEntry,
   IdRun,
   ModelsGlance,
+  ResourcesSkill,
   ModelsStep,
   ModelsView,
   Result,
@@ -68,8 +69,22 @@ export type Fact =
   | { readonly kind: "tree-read"; readonly chat: IdChat; readonly tree: ChatsTree }
   | { readonly kind: "chat-missing"; readonly chat: IdChat; readonly message: string }
   | { readonly kind: "files"; readonly folder: string; readonly paths: readonly string[] }
+  | { readonly kind: "skills"; readonly folder: string; readonly list: readonly ResourcesSkill[] }
   | { readonly kind: "git-event"; readonly folder: string; readonly event: WorkspaceChange }
   | { readonly kind: "remote"; readonly status: TailscaleStatus }
+  | {
+      readonly kind: "whole-read";
+      readonly chat: IdChat;
+      readonly texts: readonly { readonly entry: IdEntry; readonly text: string }[];
+    }
+  | {
+      readonly kind: "calls-read";
+      readonly chat: IdChat;
+      readonly calls: readonly {
+        readonly id: string;
+        readonly input: Readonly<Record<string, unknown>>;
+      }[];
+    }
   | { readonly kind: "pair-opened"; readonly qr: readonly string[] }
   | { readonly kind: "pairing"; readonly pairing: TailscalePairing }
   | { readonly kind: "pair-failed"; readonly text: string }

@@ -43,6 +43,8 @@ export type Effect =
       readonly purpose: EntryPurpose;
     }
   | { readonly kind: "read-tree"; readonly chat: IdChat }
+  | { readonly kind: "read-calls"; readonly chat: IdChat; readonly entries: readonly IdEntry[] }
+  | { readonly kind: "read-whole"; readonly chat: IdChat; readonly entries: readonly IdEntry[] }
   | { readonly kind: "list-models" }
   | { readonly kind: "new-chat" }
   | {
@@ -82,6 +84,7 @@ export type Effect =
       readonly browser: "host" | "elsewhere";
     }
   | { readonly kind: "list-files"; readonly folder: string }
+  | { readonly kind: "read-skills"; readonly folder: string }
   | { readonly kind: "watch-git"; readonly folder: string }
   | { readonly kind: "watch-remote"; readonly open: boolean }
   | { readonly kind: "pair"; readonly open: boolean }

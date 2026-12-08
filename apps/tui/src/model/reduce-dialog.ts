@@ -10,7 +10,7 @@ import {
 } from "./dialogs.ts";
 import type { Effect } from "./effect.ts";
 import type { DialogName } from "./msg.ts";
-import { chatFolder } from "./state.ts";
+import { chatFolder, openQuestion } from "./state.ts";
 import type { Dialog, PromptPurpose, State } from "./state.ts";
 import {
   beginEdit,
@@ -21,10 +21,10 @@ import {
   FOCUS,
   HELP,
   interrupt,
-  mentionPaths,
+  completionItems,
   readEarlier,
   stay,
-  toggleWork,
+  toggleExpanded,
 } from "./steps.ts";
 import type { List, Step } from "./steps.ts";
 
@@ -36,7 +36,7 @@ const LIST_MODELS: Effect = { kind: "list-models" };
 
 export function open(state: State, name: DialogName): Step {
   const show = (dialog: Dialog, ...effects: Effect[]): Step =>
-    stay({ ...state, dialog, mention: null }, ...effects);
+    stay({ ...state, dialog, completion: null }, ...effects);
 
   switch (name) {
     case "commands":
@@ -46,12 +46,12 @@ export function open(state: State, name: DialogName): Step {
     case "models":
     case "accounts":
       return stay(
-        { ...state, dialog: listDialog({ kind: name }, true), mention: null, catalog: null },
+        { ...state, dialog: listDialog({ kind: name }, true), completion: null, catalog: null },
         LIST_MODELS,
       );
     case "thinking":
       return stay(
-        { ...state, dialog: listDialog({ kind: name }, false), mention: null, catalog: null },
+        { ...state, dialog: listDialog({ kind: name }, false), completion: null, catalog: null },
         LIST_MODELS,
       );
     case "tree":
@@ -127,15 +127,15 @@ export function move(state: State, by: number): Step {
 
   if (state.dialog !== null) return stay(state);
 
-  if (state.mention !== null) {
-    const count = mentionPaths(state).length;
+  if (state.completion !== null) {
+    const count = completionItems(state).length;
 
     return stay({
       ...state,
-      mention: { ...state.mention, selected: wrap(state.mention.selected, count) },
+      completion: { ...state.completion, selected: wrap(state.completion.selected, count) },
     });
   }
-  const options = choices(state.chat.view?.questions[0]);
+  const options = choices(openQuestion(state));
 
   return options === null
     ? stay(state)
@@ -192,7 +192,7 @@ export function close(state: State): Step {
 export function accept(state: State): Step {
   const { dialog } = state;
 
-  if (dialog === null) return acceptMention(state);
+  if (dialog === null) return acceptCompletion(state);
 
   if (dialog.kind === "text") return close(state);
 
@@ -229,16 +229,24 @@ function acceptLogin(state: State, dialog: Extract<Dialog, { readonly kind: "log
       );
 }
 
-function acceptMention(state: State): Step {
-  const { mention } = state;
-  const path = mentionPaths(state)[mention?.selected ?? 0];
+function acceptCompletion(state: State): Step {
+  const { completion } = state;
+  const item = completionItems(state)[completion?.selected ?? 0];
 
-  if (mention === null || path === undefined) return stay({ ...state, mention: null });
-  const text = `${state.draft.slice(0, mention.from)}@${path} ${state.draft.slice(state.cursor)}`;
-  const cursor = mention.from + path.length + 2;
+  if (completion === null || item === undefined) return stay({ ...state, completion: null });
+
+  if (item.action !== null) {
+    const ran = runCommand(emptied(state), item.action);
+
+    return stay(ran.state, CLEAR, ...ran.effects);
+  }
+
+  const inserted = `${item.insert} `;
+  const text = `${state.draft.slice(0, completion.from)}${inserted}${state.draft.slice(state.cursor)}`;
+  const cursor = completion.from + inserted.length;
 
   return stay(
-    { ...state, draft: text, cursor, mention: null },
+    { ...state, draft: text, cursor, completion: null },
     {
       kind: "composer",
       op: { kind: "set", text, cursor },
@@ -401,20 +409,14 @@ function chosenChat(state: State, closed: State, id: string): Step {
       editing: null,
       unseen: null,
       chat: { id, created: true, view: null },
+      inputs: new Map(),
+      asked: new Set(),
+      whole: new Map(),
     },
     ...discardSent(state),
     CLEAR,
     { kind: "follow", chat: id },
-    ...(state.toolsOpen
-      ? [
-          {
-            kind: "watch-work",
-            chat: state.chat.id,
-            turn: null,
-            generation: view?.generation ?? 0,
-          } as const,
-        ]
-      : []),
+    { kind: "watch-work", chat: state.chat.id, turn: null, generation: view?.generation ?? 0 },
     FOCUS,
   );
 }
@@ -516,10 +518,12 @@ function runCommand(state: State, id: string): Step {
       return prompt(state, { kind: "search", folder: chatFolder(state) });
     case "stop":
       return interrupt(state);
+    case "question":
+      return stay({ ...state, later: null, option: 0 }, FOCUS);
     case "deliver":
       return stay(state, call("inbox.deliver", { chat: state.chat.id }), FOCUS);
     case "tools": {
-      const toggled = toggleWork(state);
+      const toggled = toggleExpanded(state);
 
       return stay(toggled.state, ...toggled.effects, FOCUS);
     }

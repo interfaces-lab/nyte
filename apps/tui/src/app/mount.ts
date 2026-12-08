@@ -11,6 +11,7 @@ import type { CliTheme } from "../lib/theme.ts";
 import { initialState } from "../model/state.ts";
 import { Screen } from "../ui/screen.tsx";
 import { AppProvider } from "./context.tsx";
+import type { Syntax } from "./context.tsx";
 import { createKeymap, installKeys } from "./keys.ts";
 import { createStore } from "./store.ts";
 import type { Store } from "./store.ts";
@@ -33,28 +34,31 @@ export interface MountedApp {
   close(): void;
 }
 
-function syntaxStyle(theme: CliTheme, renderer: CliRenderer): SyntaxStyle {
-  return SyntaxStyle.fromStyles(
-    {
-      default: { fg: theme.foreground },
-      keyword: { fg: theme.code },
-      string: { fg: theme.string },
-      number: { fg: theme.number },
-      comment: { fg: theme.dim, italic: true },
-      function: { fg: theme.user },
-      type: { fg: theme.type },
-      operator: { fg: theme.operator },
-      punctuation: { fg: theme.dim },
-      "markup.heading": { fg: theme.foreground, bold: true },
-      "markup.strong": { fg: theme.foreground, bold: true },
-      "markup.italic": { italic: true },
-      "markup.raw": { fg: theme.code },
-      "markup.link": { fg: theme.link, underline: true },
-      "markup.list": { fg: theme.dim },
-      "markup.quote": { fg: theme.dim, italic: true },
-    },
-    renderer.nativeScene,
-  );
+function syntaxStyles(theme: CliTheme, renderer: CliRenderer): Syntax {
+  const style = (subtle: boolean): SyntaxStyle =>
+    SyntaxStyle.fromStyles(
+      {
+        default: { fg: subtle ? theme.dim : theme.foreground },
+        keyword: { fg: subtle ? theme.dim : theme.code },
+        string: { fg: subtle ? theme.dim : theme.string },
+        number: { fg: subtle ? theme.dim : theme.number },
+        comment: { fg: theme.dim, italic: true },
+        function: { fg: subtle ? theme.dim : theme.user },
+        type: { fg: subtle ? theme.dim : theme.type },
+        operator: { fg: subtle ? theme.dim : theme.operator },
+        punctuation: { fg: theme.dim },
+        "markup.heading": { fg: subtle ? theme.dim : theme.foreground, bold: true },
+        "markup.strong": { fg: subtle ? theme.dim : theme.foreground, bold: true },
+        "markup.italic": { italic: true },
+        "markup.raw": { fg: subtle ? theme.dim : theme.code },
+        "markup.link": { fg: theme.link, underline: true },
+        "markup.list": { fg: theme.dim },
+        "markup.quote": { fg: theme.dim, italic: true },
+      },
+      renderer.nativeScene,
+    );
+
+  return { normal: style(false), subtle: style(true) };
 }
 
 /** Mounts the chat on a renderer, the terminal's or a test's, and starts following the server. */
@@ -77,7 +81,7 @@ export function mountApp(renderer: CliRenderer, ports: Ports, start: AppStart): 
 
     const [mode, setMode] = createSignal(renderer.themeMode);
     const theme = createMemo(() => themeFor("auto", mode()));
-    const syntax = createMemo(() => syntaxStyle(theme(), renderer));
+    const syntax = createMemo(() => syntaxStyles(theme(), renderer));
     const onTheme = (): void => void setMode(renderer.themeMode);
 
     renderer.on(CliRenderEvents.THEME_MODE, onTheme);

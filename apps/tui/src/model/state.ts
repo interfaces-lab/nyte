@@ -4,6 +4,7 @@ import type {
   ModelsGlance,
   ModelsStep,
   ModelsView,
+  ResourcesSkill,
   StoreModel,
   StoreThinking,
   IdChat,
@@ -14,9 +15,12 @@ import type {
   WorkspaceChange,
   WorkspaceChanged,
   WorkspaceFile,
+  IdQuestion,
+  StoreQuestion,
 } from "@nyte-ai/sdk/server";
 import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
 import type { ChatView } from "./chat.ts";
+import type { CallInputs } from "./transcript.ts";
 
 export type Tone = "foreground" | "dim" | "ok" | "warning" | "error" | "accent" | "running";
 
@@ -125,8 +129,10 @@ export type Dialog =
       readonly back: Dialog | null;
     };
 
-export interface Mention {
-  /** Where the `@` is in the draft. */
+export interface Completion {
+  /** `@` offers the chat folder's files, folders and skills; `/` offers its skills, and at the start of the draft the built-in commands. */
+  readonly trigger: "@" | "/";
+  /** Where the trigger is in the draft. */
   readonly from: number;
   readonly query: string;
   readonly selected: number;
@@ -150,8 +156,10 @@ export interface State {
   readonly unsent: readonly Unsent[];
   readonly dialog: Dialog | null;
   readonly notice: Notice | null;
-  readonly mention: Mention | null;
+  readonly completion: Completion | null;
   readonly files: { readonly folder: string; readonly paths: readonly string[] } | null;
+  /** The skills the chat's folder offers, as `catalog.read` answered. */
+  readonly skills: { readonly folder: string; readonly list: readonly ResourcesSkill[] } | null;
   readonly git: GitFacts | null;
   readonly remote: TailscaleStatus | null;
   /** The owner's defaults and the providers that can answer, as `models.watch` last sent them. */
@@ -164,8 +172,16 @@ export interface State {
   /** Where a sign-in's browser is: on the server's machine, or elsewhere, which makes a provider give a code to copy. */
   readonly browser: "host" | "elsewhere";
   readonly option: number;
-  /** The work of every turn is shown, read with `work.list` and followed for the latest turn. */
-  readonly toolsOpen: boolean;
+  /** Tool output and diffs are shown whole, not as previews. */
+  readonly expanded: boolean;
+  /** The input of each tool call read so far, by call ID, for the calls whose card draws it. */
+  readonly inputs: CallInputs;
+  /** The entries asked for, for their calls or their whole text, so each is read once. */
+  readonly asked: ReadonlySet<string>;
+  /** Tool output read whole while expanded, by the entry of the call's result. */
+  readonly whole: ReadonlyMap<string, string>;
+  /** The question put off with Esc, which stays hidden until it is brought back or another comes. */
+  readonly later: IdQuestion | null;
   /** The run whose end the user hasn't looked at yet, for the `done` status. */
   readonly unseen: IdRun | null;
 }
@@ -193,8 +209,9 @@ export function initialState(options: {
     unsent: [],
     dialog: null,
     notice: null,
-    mention: null,
+    completion: null,
     files: null,
+    skills: null,
     git: null,
     remote: null,
     models: null,
@@ -203,11 +220,24 @@ export function initialState(options: {
     thinking: options.thinking,
     browser: options.browser,
     option: 0,
-    toolsOpen: false,
+    expanded: false,
+    inputs: new Map(),
+    asked: new Set(),
+    whole: new Map(),
+    later: null,
     unseen: null,
   };
 }
 
 export function chatFolder(state: State): string {
   return state.chat.view?.info.folder ?? state.cwd;
+}
+
+/** The question the run is waiting on, as the screen asks it: none while a message is rewritten or after Esc put it off. */
+export function openQuestion(state: State): StoreQuestion | null {
+  const question = state.chat.view?.questions[0];
+
+  return state.editing === null && question !== undefined && question.id !== state.later
+    ? question
+    : null;
 }

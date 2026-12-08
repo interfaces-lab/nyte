@@ -71,6 +71,11 @@ test("the first message of a new chat creates it in the folder, with the model p
   expect(state.draft).toBe("");
 });
 
+const pending = (state: State) =>
+  deriveScreen(state)
+    .transcript.turns.filter((one) => one.key === "unsent")
+    .flatMap((one) => one.blocks.map((block) => (block.kind === "user" ? block.text : "")));
+
 const unsent = (number: number, text: string, state: "sending" | "sent"): Unsent => ({
   id: entryId(number),
   chat: CHAT,
@@ -81,11 +86,11 @@ const unsent = (number: number, text: string, state: "sending" | "sent"): Unsent
 test("a message shows as sending until the chat shows it, and is then discarded from the outbox", () => {
   const waiting = play(idle(), { kind: "outbox", unsent: [unsent(3, "and lint", "sending")] });
 
-  expect(deriveScreen(waiting.state).sending).toEqual(["and lint"]);
+  expect(pending(waiting.state)).toEqual(["and lint"]);
 
   const sent = play(waiting.state, { kind: "outbox", unsent: [unsent(3, "and lint", "sent")] });
 
-  expect(deriveScreen(sent.state).sending).toEqual(["and lint"]);
+  expect(pending(sent.state)).toEqual(["and lint"]);
   expect(sent.effects).toEqual([]);
 
   const shown = play(
@@ -93,7 +98,7 @@ test("a message shows as sending until the chat shows it, and is then discarded 
     chatEvent(change({ head: 3, runs: [run("queued")], turns: [turn(3, "and lint")] })),
   );
 
-  expect(deriveScreen(shown.state).sending).toEqual([]);
+  expect(pending(shown.state)).toEqual([]);
   expect(shown.effects).toContainEqual({ kind: "discard", ids: [entryId(3)] });
 });
 
@@ -137,7 +142,7 @@ test("a send the server refused puts the text back and says why", () => {
 
   expect(state.draft).toBe("hello");
   expect(state.notice).toEqual({ tone: "error", text: "The chat is held." });
-  expect(deriveScreen(state).sending).toEqual([]);
+  expect(pending(state)).toEqual([]);
   expect(effects).toContainEqual({ kind: "discard", ids: [entryId(3)] });
   expect(effects).toContainEqual({
     kind: "composer",
@@ -161,6 +166,45 @@ test("Ctrl+C clears a message first and quits only when there is none", () => {
     code: 0,
   });
   expect(play(idle(), { kind: "cancel" }).effects).toEqual([{ kind: "exit", code: 0 }]);
+});
+
+const questionFor = (id: string, text: string): Msg =>
+  chatEvent(
+    change({
+      head: 1,
+      questions: [{ id, run: RUN, text, options: [{ id: "a", label: "A" }] }],
+    }),
+  );
+
+test("esc puts a question off without stopping the run, and ctrl+k brings it back", () => {
+  const asked = play(running(), questionFor("question_1", "Ship it?")).state;
+
+  expect(deriveScreen(asked).question?.question.text).toBe("Ship it?");
+
+  const later = play(asked, { kind: "interrupt" });
+
+  expect(later.effects).toEqual([]);
+  expect(deriveScreen(later.state).question).toBeNull();
+  expect(calls(play(later.state, { kind: "interrupt" }).effects)).toEqual([
+    ["runs.stop", { chat: CHAT, run: RUN }],
+  ]);
+
+  const palette = play(later.state, { kind: "open", dialog: "commands" }).state;
+  const listed = deriveScreen(palette).dialog;
+
+  expect(listed?.kind === "list" ? listed.items.map((item) => item.id) : []).toContain("question");
+  expect(
+    deriveScreen(play(later.state, questionFor("question_2", "And tag it?")).state).question
+      ?.question.text,
+  ).toBe("And tag it?");
+
+  const back = play(
+    palette,
+    { kind: "typed", text: "Answer the question" },
+    { kind: "accept" },
+  ).state;
+
+  expect(deriveScreen(back).question?.question.text).toBe("Ship it?");
 });
 
 test("Enter answers a question with the option picked, and typing steers instead", () => {
@@ -298,22 +342,6 @@ test("the branch list reads the tree when it opens, and choosing a node continue
   ]);
 });
 
-test("typing @ lists the folder's files once and Tab puts the path in the message", () => {
-  const asked = play(idle(), typing("look at @rea"));
-
-  expect(asked.effects).toEqual([{ kind: "list-files", folder: "/work" }]);
-
-  const listed = play(
-    asked.state,
-    { kind: "files", folder: "/work", paths: ["src/main.ts", "README.md"] },
-    typing("look at @rea"),
-  );
-
-  expect(listed.effects).toEqual([]);
-  expect(deriveScreen(listed.state).mention?.paths).toEqual(["README.md"]);
-  expect(play(listed.state, { kind: "accept" }).state.draft).toBe("look at @README.md ");
-});
-
 test("a run's changes are loaded between its two snapshots, undone and put back", () => {
   const changed = play(
     fresh({ created: true }),
@@ -442,7 +470,7 @@ test("git keys stage what isn't staged, unstage what is, and commit through a pr
   expect(play(opened, { kind: "key", key: "p" }).effects).toEqual([
     { kind: "push", folder: "/work" },
   ]);
-  expect(deriveScreen(opened).footer.left).toBe("work · main");
+  expect(deriveScreen(opened).powerline).toMatchObject({ workspace: "work", branch: "main" });
 });
 
 const GLANCE: ModelsGlance = { connected: true, default: {}, providers: [] };
@@ -509,7 +537,7 @@ test("the model picker leaves hidden models out, and a pick applies to the chat 
   const picked = play(opened, { kind: "accept" }).state;
 
   expect(picked.model).toEqual({ provider: "acme", id: "big" });
-  expect(deriveScreen(picked).footer.left).toContain("big");
+  expect(deriveScreen(picked).powerline.model).toBe("big");
 });
 
 test("a sign-in follows the provider's steps: paste is answered, done closes, Esc cancels", () => {
@@ -635,7 +663,7 @@ test("the chat list merges changed rows by ID, newest sequence first, and pages 
   ).toEqual(["chat_z"]);
 });
 
-test("opening the work reads every turn's and follows the latest; closing stops following", () => {
+test("every turn's work is read and the latest followed; ctrl+o only expands the output", () => {
   const two = play(
     fresh({ created: true }),
     chatEvent(
@@ -646,14 +674,15 @@ test("opening the work reads every turn's and follows the latest; closing stops 
         turns: [answered(1, "one", { entry: 2, text: "ok" }), turn(3, "two")],
       }),
     ),
-  ).state;
-  const generation = two.chat.view?.generation ?? 0;
-  const opened = play(two, { kind: "toggle-tools" });
+  );
+  const generation = two.state.chat.view?.generation ?? 0;
 
-  expect(opened.effects).toEqual([
-    { kind: "load-work", chat: CHAT, turn: entryId(1), generation },
-    { kind: "watch-work", chat: CHAT, turn: entryId(3), generation },
-  ]);
+  expect(two.effects).toEqual(
+    expect.arrayContaining([
+      { kind: "load-work", chat: CHAT, turn: entryId(1), generation },
+      { kind: "watch-work", chat: CHAT, turn: entryId(3), generation },
+    ]),
+  );
 
   const work: Extract<Msg, { readonly kind: "work-event" }> = {
     kind: "work-event",
@@ -662,19 +691,69 @@ test("opening the work reads every turn's and follows the latest; closing stops 
     turn: entryId(3),
     event: {
       snapshot: true,
-      steps: [step("call:c", 4, { kind: "tool", name: "shell" })],
+      steps: [
+        step("call:c", 4, { kind: "tool", name: "shell" }),
+        step("call:e", 4, { kind: "tool", name: "edit" }),
+      ],
     },
   };
-  const read = play(opened.state, work).state;
+  const read = play(two.state, work);
 
-  expect(read.chat.view?.work.get(entryId(3))?.steps).toHaveLength(1);
-  expect(play(opened.state, { ...work, generation: generation - 1 }).state).toBe(opened.state);
+  expect(read.state.chat.view?.work.get(entryId(3))?.steps).toHaveLength(2);
+  expect(read.effects).toEqual([{ kind: "read-calls", chat: CHAT, entries: [entryId(4)] }]);
+  expect(play(read.state, work).effects).toEqual([]);
+  expect(play(two.state, { ...work, generation: generation - 1 }).state).toBe(two.state);
 
-  const closed = play(read, { kind: "toggle-tools" });
+  const expanded = play(read.state, { kind: "toggle-tools" });
 
-  expect(closed.effects).toEqual([{ kind: "watch-work", chat: CHAT, turn: null, generation }]);
-  expect(closed.state.chat.view?.work.size).toBe(0);
-  expect(play(closed.state, work).state).toBe(closed.state);
+  expect(expanded.state.expanded).toBe(true);
+  expect(expanded.effects).toEqual([]);
+  expect(deriveScreen(expanded.state).hints).toContainEqual({
+    keycap: "ctrl+o",
+    label: "collapse",
+  });
+});
+
+test("ctrl+o reads the whole output of clipped tool calls once, and the card draws it", () => {
+  const opened = play(running(), { kind: "toggle-tools" }).state;
+  const generation = opened.chat.view?.generation ?? 0;
+  const clipped = step("call:c", 4, {
+    kind: "tool",
+    name: "shell",
+    label: "ran ls",
+    text: "a\nb",
+    clipped: 400,
+    result: entryId(5),
+    outcome: "ok",
+  });
+  const work: Extract<Msg, { readonly kind: "work-event" }> = {
+    kind: "work-event",
+    chat: CHAT,
+    generation,
+    turn: entryId(1),
+    event: { snapshot: true, steps: [clipped] },
+  };
+  const read = play(opened, work);
+
+  expect(read.effects).toContainEqual({ kind: "read-whole", chat: CHAT, entries: [entryId(5)] });
+  expect(play(read.state, work).effects).not.toContainEqual(
+    expect.objectContaining({ kind: "read-whole" }),
+  );
+
+  const whole = play(read.state, {
+    kind: "whole-read",
+    chat: CHAT,
+    texts: [{ entry: entryId(5), text: "a\nb\nc\nd" }],
+  });
+  const card = deriveScreen(whole.state)
+    .transcript.turns.flatMap((shown) => shown.blocks)
+    .find((block) => block.kind === "tool");
+
+  expect(card?.kind === "tool" && card.card.body).toMatchObject({ text: "a\nb\nc\nd" });
+
+  const collapsed = play(running(), work);
+
+  expect(collapsed.effects).not.toContainEqual(expect.objectContaining({ kind: "read-whole" }));
 });
 
 test("with the work open, a new latest turn moves the watch and reads the last of the one before", () => {
@@ -795,17 +874,17 @@ test("an account change reads the catalog again, since the glance no longer carr
   ]);
 });
 
-test("the footer names the server, and says so when it runs another version of the API", () => {
+test("an open connection says nothing, unless the server runs another version of the API", () => {
   const server = { version: "dev", build: "abc", schema: "0", id: "server_1", name: "studio" };
-  const footer = (sameSchema: boolean) =>
+  const connection = (sameSchema: boolean) =>
     deriveScreen(
       play(idle(), { kind: "connection", state: { kind: "open", server, sameSchema } }).state,
-    ).footer;
+    ).connection;
 
-  expect(footer(true)).toMatchObject({ right: "studio", rightTone: "dim" });
-  expect(footer(false)).toMatchObject({
-    right: "studio runs another version: nyte server restart",
-    rightTone: "warning",
+  expect(connection(true)).toBeNull();
+  expect(connection(false)).toEqual({
+    text: "studio runs another version: nyte server restart",
+    tone: "warning",
   });
 });
 

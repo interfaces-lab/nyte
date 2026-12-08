@@ -1,8 +1,13 @@
 import type { Method, Params } from "@nyte-ai/sdk/server";
 import fuzzysort from "fuzzysort";
+import { shownMentions } from "../lib/mentions.ts";
+import type { Mentionable } from "../lib/mentions.ts";
+import { basename } from "../lib/paths.ts";
 import { liveRun, userTurns } from "./chat.ts";
 import type { ChatView } from "./chat.ts";
+import { offered } from "./dialogs.ts";
 import type { Effect } from "./effect.ts";
+import { chatFolder } from "./state.ts";
 import type { Dialog, State } from "./state.ts";
 
 export interface Step {
@@ -19,6 +24,7 @@ export const HELP = [
   "esc              stop the run, or close what is open",
   "ctrl+c           clear the message, or quit when it is empty",
   "@                mention a file from the chat's folder",
+  "/                a command, or a skill of the chat's folder",
   "ctrl+k           every command",
   "ctrl+r           switch chat",
   "ctrl+q           waiting messages",
@@ -30,7 +36,28 @@ export const HELP = [
 
 export const MENTION = /(?:^|\s)@([^\s@]*)$/u;
 
-const MENTION_ROWS = 8;
+export const SLASH = /(?:^|\s)\/([^\s]*)$/u;
+
+const MENU_ROWS = 8;
+
+export interface CompletionItem {
+  readonly label: string;
+  readonly detail: string;
+  /** What picking it puts in the draft. */
+  readonly insert: string;
+  /** The palette command a built-in runs. A folder's command has none: it is completed, and runs when sent. */
+  readonly action: string | null;
+}
+
+const BUILTINS = [
+  { name: "help", description: "Show the keys", action: "help" },
+  { name: "new", description: "Start a new chat", action: "new" },
+  { name: "resume", description: "Resume a chat", action: "chats" },
+  { name: "login", description: "Sign in to a provider", action: "accounts" },
+  { name: "edit", description: "Edit a message you sent", action: "messages" },
+  { name: "tree", description: "Move to a chat branch", action: "tree" },
+  { name: "quit", description: "Quit Nyte", action: "quit" },
+] as const;
 
 export const stay = (state: State, ...effects: Effect[]): Step => ({ state, effects });
 
@@ -49,24 +76,55 @@ export const call = <M extends Method>(
 
 export const FOCUS: Effect = { kind: "composer", op: { kind: "focus" } };
 
-export const emptied = (state: State): State => ({ ...state, draft: "", cursor: 0, mention: null });
+export const emptied = (state: State): State => ({
+  ...state,
+  draft: "",
+  cursor: 0,
+  completion: null,
+});
 
 export const CLEAR: Effect = { kind: "composer", op: { kind: "set", text: "", cursor: 0 } };
 
-export function mentionPaths(state: State): readonly string[] {
-  const { mention, files } = state;
+export function completionItems(state: State): readonly CompletionItem[] {
+  const { completion } = state;
 
-  if (mention === null || files === null) return [];
+  if (completion === null) return [];
 
-  if (mention.query === "") return files.paths.slice(0, MENTION_ROWS);
+  const skills = (state.skills?.list ?? []).map((skill) => ({
+    label: `/${skill.name}`,
+    detail: skill.description,
+    insert: `/${skill.name}`,
+    action: null,
+  }));
+
+  const items: CompletionItem[] =
+    completion.trigger === "@"
+      ? (state.files?.paths ?? []).map((path) => ({
+          label: path.endsWith("/") ? `${basename(path)}/` : basename(path),
+          detail: path,
+          insert: `@${path}`,
+          action: null,
+        }))
+      : BUILTINS.filter((builtin) => completion.from === 0 && offered(state, builtin.action)).map(
+          (builtin) => ({
+            label: `/${builtin.name}`,
+            detail: builtin.description,
+            insert: `/${builtin.name}`,
+            action: builtin.action,
+          }),
+        );
+
+  if (completion.query === "") {
+    return completion.trigger === "@" ? items.slice(0, MENU_ROWS) : [...items, ...skills];
+  }
 
   return fuzzysort
-    .go(mention.query, [...files.paths], { limit: MENTION_ROWS })
-    .map((result) => result.target);
+    .go(completion.query, [...items, ...skills], { key: "insert", limit: MENU_ROWS * 4 })
+    .map((hit) => hit.obj);
 }
 
 export function interrupt(state: State): Step {
-  if (state.mention !== null) return stay({ ...state, mention: null });
+  if (state.completion !== null) return stay({ ...state, completion: null });
 
   if (state.editing !== null) return stay({ ...emptied(state), editing: null }, CLEAR);
   const run = liveRun(state.chat.view);
@@ -92,9 +150,20 @@ export function beginEdit(state: State, turn: string): Step {
   return editWith(state, found.id, found.text ?? "");
 }
 
-export function editWith(state: State, turn: string, text: string): Step {
+/** What the draft's mentions can name, as far as the chat folder's skills and files are read. */
+export function mentionable(state: State): Mentionable {
+  return {
+    folder: chatFolder(state),
+    skills: new Map((state.skills?.list ?? []).map((skill) => [skill.name, skill.path])),
+    paths: new Set(state.files?.paths ?? []),
+  };
+}
+
+export function editWith(state: State, turn: string, sent: string): Step {
+  const { text } = shownMentions(sent, chatFolder(state));
+
   return stay(
-    { ...state, dialog: null, editing: turn, draft: text, cursor: text.length, mention: null },
+    { ...state, dialog: null, editing: turn, draft: text, cursor: text.length, completion: null },
     { kind: "composer", op: { kind: "set", text, cursor: text.length } },
     FOCUS,
   );
@@ -113,25 +182,45 @@ export function followWork(chat: string, view: ChatView): readonly Effect[] {
   ];
 }
 
-/** Opens the work of every turn, or closes it and stops following the latest turn's. */
-export function toggleWork(state: State): Step {
+/** Shows tool output and diffs whole, or as previews again. */
+export function toggleExpanded(state: State): Step {
+  const expanded = !state.expanded;
+
+  return readWhole({
+    ...state,
+    expanded,
+    notice: { tone: "dim", text: expanded ? "Output expanded" : "Output collapsed" },
+  });
+}
+
+/** While expanded, reads the whole output of each clipped tool call held that isn't read yet. */
+export function readWhole(state: State, ...effects: Effect[]): Step {
   const view = state.chat.view;
 
-  if (!state.toolsOpen) {
-    return stay(
-      { ...state, toolsOpen: true },
-      ...(view === null ? [] : followWork(state.chat.id, view)),
-    );
-  }
+  if (!state.expanded || view === null) return stay(state, ...effects);
 
-  return stay(
-    {
-      ...state,
-      toolsOpen: false,
-      chat: view === null ? state.chat : { ...state.chat, view: { ...view, work: new Map() } },
-    },
-    { kind: "watch-work", chat: state.chat.id, turn: null, generation: view?.generation ?? 0 },
-  );
+  const unread = [
+    ...new Set(
+      [...view.work.values()]
+        .flatMap((work) => work.steps)
+        .flatMap((step) =>
+          step.kind === "tool" &&
+          step.clipped !== undefined &&
+          step.result !== undefined &&
+          !state.asked.has(step.result)
+            ? [step.result]
+            : [],
+        ),
+    ),
+  ];
+
+  return unread.length === 0
+    ? stay(state, ...effects)
+    : stay({ ...state, asked: new Set([...state.asked, ...unread]) }, ...effects, {
+        kind: "read-whole",
+        chat: state.chat.id,
+        entries: unread,
+      });
 }
 
 /** Reads the page of turns before the oldest one held. */

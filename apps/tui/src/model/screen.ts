@@ -3,13 +3,39 @@ import { drawQR } from "../lib/qr.ts";
 import { basename, relativeTo } from "../lib/paths.ts";
 import { readProgramStatus } from "../lib/program-status.ts";
 import type { ProgramStatus } from "../lib/program-status.ts";
-import { choices, headRun, liveRun, transcript } from "./chat.ts";
-import type { Row } from "./chat.ts";
+import type { PowerlineState } from "../lib/format.ts";
+import { choices, headRun, liveRun } from "./chat.ts";
 import { dialogFrame, dialogItems, modelInEffect } from "./dialogs.ts";
 import type { DialogFrame, Item } from "./dialogs.ts";
-import { mentionPaths } from "./reduce.ts";
-import { chatFolder } from "./state.ts";
+import { draftMentions, shownMentions } from "../lib/mentions.ts";
+import type { Span } from "../lib/mentions.ts";
+import { completionItems } from "./reduce.ts";
+import { mentionable } from "./steps.ts";
+import type { CompletionItem } from "./steps.ts";
+import { chatFolder, openQuestion } from "./state.ts";
 import type { Notice, State, Tone } from "./state.ts";
+import { deriveTranscript } from "./transcript.ts";
+import type { TranscriptModel } from "./transcript.ts";
+
+/** A key and what it does, as the line under the composer shows it. */
+export interface Hint {
+  readonly keycap: string;
+  readonly label: string;
+}
+
+/** A message waiting for the next turn, or attached to the run that is going. */
+export interface QueueRow {
+  readonly text: string;
+  readonly place: "queued" | "attached" | "held";
+}
+
+/** The menu under the composer while an `@`, or a `/` that starts the draft, is typed. */
+export interface CompletionModel {
+  readonly trigger: "@" | "/";
+  readonly items: readonly CompletionItem[];
+  readonly highlighted: number;
+  readonly loading: boolean;
+}
 
 export type DialogModel =
   | (DialogFrame & {
@@ -24,23 +50,27 @@ export type DialogModel =
   | (DialogFrame & { readonly kind: "text"; readonly text: string; readonly diff: boolean });
 
 export interface ScreenModel {
-  readonly rows: readonly Row[];
-  readonly sending: readonly string[];
-  readonly inbox: readonly StoreItem[];
-  /** Waiting messages past the ones `inbox` holds. */
+  readonly transcript: TranscriptModel;
+  /** Tool output and diffs are shown whole. */
+  readonly expanded: boolean;
+  readonly queue: readonly QueueRow[];
+  /** Waiting messages past the ones `queue` holds. */
   readonly moreWaiting: number;
-  readonly held: boolean;
   readonly question: { readonly question: StoreQuestion; readonly selected: number } | null;
-  readonly mention: { readonly paths: readonly string[]; readonly selected: number } | null;
+  readonly completion: CompletionModel | null;
+  /** The draft's mentions the composer marks, as offsets into the draft. */
+  readonly mentions: readonly Span[];
   readonly dialog: DialogModel | null;
   readonly placeholder: string;
   readonly editing: boolean;
   readonly working: "queued" | "running" | "stopping" | null;
   readonly notice: Notice | null;
-  readonly footer: { readonly left: string; readonly right: string; readonly rightTone: Tone };
-  readonly hints: string;
+  /** What the composer's bottom edge names: the folder and branch, the model and the thinking level. */
+  readonly powerline: Partial<PowerlineState>;
+  /** The connection to the server, when it isn't simply open. */
+  readonly connection: { readonly text: string; readonly tone: Tone } | null;
+  readonly hints: readonly Hint[];
   readonly welcome: boolean;
-  readonly toolsOpen: boolean;
   readonly folder: string;
   readonly title: string;
   readonly program: ProgramStatus;
@@ -55,10 +85,15 @@ export interface ScreenModel {
 export function deriveScreen(state: State): ScreenModel {
   const view = state.chat.view;
   const run = liveRun(view);
-  const question = state.editing === null ? (view?.questions[0] ?? null) : null;
-  const rows = transcript(view, state.toolsOpen);
-  const paths = mentionPaths(state);
-  const sending = state.unsent.filter((one) => one.chat === state.chat.id).map((one) => one.text);
+  const question = openQuestion(state);
+  const transcript = deriveTranscript({
+    view,
+    unsent: state.unsent.filter((one) => one.chat === state.chat.id),
+    inputs: state.inputs,
+    expanded: state.expanded,
+    whole: state.whole,
+    cwd: chatFolder(state),
+  });
 
   const working =
     run === null
@@ -68,22 +103,24 @@ export function deriveScreen(state: State): ScreenModel {
         : "running";
 
   return {
-    rows,
-    sending,
-    inbox: view?.inbox ?? [],
+    transcript,
+    expanded: state.expanded,
+    queue: (view?.inbox ?? []).map((item) =>
+      queueRow(item, view?.info.held === true, chatFolder(state)),
+    ),
     moreWaiting: Math.max(0, (view?.waiting ?? 0) - (view?.inbox.length ?? 0)),
-    held: view?.info.held === true,
     question: question === null ? null : { question, selected: state.option },
-    mention: state.mention === null ? null : { paths, selected: state.mention.selected },
+    completion: completion(state),
+    mentions: draftMentions(state.draft, mentionable(state)),
     dialog: dialogModel(state),
     placeholder: placeholder(state, question, working !== null),
     editing: state.editing !== null,
     working,
     notice: state.notice,
-    footer: footer(state),
+    powerline: powerline(state),
+    connection: connection(state),
     hints: hints(state, working !== null, question),
-    welcome: rows.length === 0 && sending.length === 0 && !(state.chat.created && view === null),
-    toolsOpen: state.toolsOpen,
+    welcome: transcript.turns.length === 0 && !(state.chat.created && view === null),
     folder: chatFolder(state),
     title: view?.info.title ?? "",
     program: programStatus(state),
@@ -94,7 +131,29 @@ export function deriveScreen(state: State): ScreenModel {
       state.dialog?.kind === "pair",
     choosing:
       state.dialog === null &&
-      (state.mention !== null || (choices(question) !== null && state.draft === "")),
+      (state.completion !== null || (choices(question) !== null && state.draft === "")),
+  };
+}
+
+function queueRow(item: StoreItem, held: boolean, folder: string): QueueRow {
+  return {
+    text: shownMentions(item.text, folder).text.split("\n")[0] ?? "",
+    place: held ? "held" : item.delivery === "steer" ? "attached" : "queued",
+  };
+}
+
+function completion(state: State): CompletionModel | null {
+  if (state.completion === null) return null;
+  const items = completionItems(state);
+  const { trigger, from } = state.completion;
+
+  if (trigger === "/" && from > 0 && items.length === 0) return null;
+
+  return {
+    trigger,
+    items,
+    highlighted: state.completion.selected,
+    loading: (trigger === "@" && state.files === null) || state.skills === null,
   };
 }
 
@@ -158,40 +217,46 @@ function placeholder(state: State, question: StoreQuestion | null, working: bool
   return working ? "Steer the run" : "Ask anything";
 }
 
-function footer(state: State): ScreenModel["footer"] {
+function powerline(state: State): Partial<PowerlineState> {
   const view = state.chat.view;
   const folder = chatFolder(state);
-  const repository = state.git?.folder === folder ? state.git.repository : null;
+  const git = state.git?.folder === folder ? state.git : null;
   const fresh = !state.chat.created;
-  const model = fresh ? modelInEffect(state) : (view?.info.model ?? null);
+  const model = fresh
+    ? modelInEffect(state)
+    : (view?.info.model ?? state.models?.default.model ?? null);
+  const thinking = fresh
+    ? (state.thinking ?? state.models?.default.thinking)
+    : (view?.info.thinking ?? state.models?.default.thinking);
+  const branch = git?.repository?.branch;
 
-  const thinking = fresh ? (state.thinking ?? state.models?.default.thinking) : view?.info.thinking;
+  return {
+    workspace: basename(folder),
+    ...(branch === undefined || branch === null
+      ? {}
+      : { branch, dirty: (git?.files.size ?? 0) > 0 }),
+    ...(model === null ? {} : { model: model.id }),
+    ...(thinking === undefined ? {} : { effort: thinking }),
+    queued: view?.waiting ?? 0,
+  };
+}
 
-  const left = [
-    basename(folder),
-    repository?.branch ?? null,
-    state.chat.created ? null : "new chat",
-    model === null ? null : `${model.id}${thinking === undefined ? "" : ` ${thinking}`}`,
-  ]
-    .filter((part) => part !== null && part !== "")
-    .join(" · ");
-
+function connection(state: State): ScreenModel["connection"] {
   switch (state.connection.kind) {
     case "connecting":
-      return { left, right: "connecting to the Nyte server…", rightTone: "dim" };
+      return { text: "Connecting to the Nyte server…", tone: "dim" };
     case "away":
-      return { left, right: `no Nyte server: ${state.connection.reason}`, rightTone: "error" };
+      return { text: `No Nyte server: ${state.connection.reason}`, tone: "error" };
     case "refused":
-      return { left, right: state.connection.message, rightTone: "error" };
+      return { text: state.connection.message, tone: "error" };
     case "closed":
-      return { left, right: "disconnected", rightTone: "dim" };
+      return { text: "Disconnected from the Nyte server", tone: "dim" };
     case "open":
       return state.connection.sameSchema
-        ? { left, right: state.connection.server.name, rightTone: "dim" }
+        ? null
         : {
-            left,
-            right: `${state.connection.server.name} runs another version: nyte server restart`,
-            rightTone: "warning",
+            text: `${state.connection.server.name} runs another version: nyte server restart`,
+            tone: "warning",
           };
     default: {
       const _exhaustive: never = state.connection;
@@ -201,18 +266,47 @@ function footer(state: State): ScreenModel["footer"] {
   }
 }
 
-function hints(state: State, working: boolean, question: StoreQuestion | null): string {
-  if (state.mention !== null) return "↑↓ choose · tab insert · esc close";
+function hints(state: State, working: boolean, question: StoreQuestion | null): readonly Hint[] {
+  if (state.completion !== null) {
+    return [
+      { keycap: "↑↓", label: "choose" },
+      { keycap: "tab", label: "insert" },
+      { keycap: "esc", label: "close" },
+    ];
+  }
 
-  if (state.editing !== null) return "enter send the edit · esc keep the message as it was";
+  if (state.editing !== null) {
+    return [
+      { keycap: "enter", label: "send the edit" },
+      { keycap: "esc", label: "keep the message as it was" },
+    ];
+  }
 
-  if (choices(question) !== null && state.draft === "") return "↑↓ choose · enter answer";
+  if (choices(question) !== null && state.draft === "") {
+    return [
+      { keycap: "↑↓", label: "choose" },
+      { keycap: "enter", label: "answer" },
+    ];
+  }
 
-  if (question !== null && choices(question) === null) return "enter answer";
+  if (question !== null && choices(question) === null) {
+    return [{ keycap: "enter", label: "answer" }];
+  }
 
-  if (working) return "enter steer · ctrl+enter queue · esc stop · ctrl+k commands";
+  const common = [
+    { keycap: "ctrl+o", label: state.expanded ? "collapse" : "expand" },
+    { keycap: "ctrl+k", label: "commands" },
+  ];
 
-  return "enter send · @ files · ctrl+k commands · ctrl+r chats";
+  if (working) {
+    return [
+      { keycap: "esc", label: "interrupt" },
+      { keycap: "ctrl+enter", label: "queue" },
+      ...common,
+    ];
+  }
+
+  return [{ keycap: "@", label: "files" }, ...common, { keycap: "ctrl+r", label: "chats" }];
 }
 
 /** What the terminal is told this program is doing, in the Program Status Protocol's states. */

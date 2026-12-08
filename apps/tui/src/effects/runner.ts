@@ -1,5 +1,6 @@
 import type { IdChat, IdEntry, Result } from "@nyte-ai/sdk/server";
 import { ServerError } from "@nyte-ai/sdk/server";
+import { entryText } from "../model/chat.ts";
 import type { Effect } from "../model/effect.ts";
 import type { Msg } from "../model/msg.ts";
 import type { Ports } from "./ports.ts";
@@ -131,6 +132,40 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       dispatch({ kind: "entry-read", chat, entry: read.entry, purpose });
     },
 
+    async "read-calls"({ chat, entries }) {
+      const read = await Promise.all(
+        entries.map((entry) =>
+          connection.call("entries.read", { chat, entry }).then(
+            (answer) => answer.entry.message.parts,
+            () => [],
+          ),
+        ),
+      );
+
+      const calls = read
+        .flat()
+        .flatMap((part) =>
+          part.type === "tool_call" && part.id !== undefined && part.input !== undefined
+            ? [{ id: part.id, input: part.input }]
+            : [],
+        );
+
+      dispatch({ kind: "calls-read", chat, calls });
+    },
+
+    async "read-whole"({ chat, entries }) {
+      const texts = await Promise.all(
+        entries.map((entry) =>
+          connection.call("entries.read", { chat, entry }).then(
+            (answer) => [{ entry, text: entryText(answer.entry) }],
+            () => [],
+          ),
+        ),
+      );
+
+      dispatch({ kind: "whole-read", chat, texts: texts.flat() });
+    },
+
     async "read-tree"({ chat }) {
       const tree = await connection.call("entries.list", { chat });
 
@@ -212,14 +247,16 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       for await (const step of steps) dispatch({ kind: "login-step", id, step });
     },
 
+    async "read-skills"(effect) {
+      const catalog = await connection.call("catalog.read", { folder: effect.folder });
+
+      dispatch({ kind: "skills", folder: effect.folder, list: catalog.skills });
+    },
+
     async "list-files"(effect) {
       const listed = await connection.call("files.list", { folder: effect.folder });
 
-      dispatch({
-        kind: "files",
-        folder: effect.folder,
-        paths: listed.files.filter((path) => !path.endsWith("/")),
-      });
+      dispatch({ kind: "files", folder: effect.folder, paths: listed.files });
     },
 
     async "watch-git"(effect) {

@@ -10,12 +10,14 @@ import {
   userTurns,
 } from "./chat.ts";
 import type { ChatView } from "./chat.ts";
+import { callId } from "./transcript.ts";
 import { dialogItems, readsCatalog } from "./dialogs.ts";
+import { expandMentions } from "../lib/mentions.ts";
 import type { Effect } from "./effect.ts";
 import type { Fact, Intent, Msg } from "./msg.ts";
 import { accept, answerPairing, close, listKey, move, open, typed } from "./reduce-dialog.ts";
-import { chatFolder } from "./state.ts";
-import type { Dialog, Mention, State } from "./state.ts";
+import { chatFolder, openQuestion } from "./state.ts";
+import type { Dialog, Completion, State } from "./state.ts";
 import {
   beginEdit,
   call,
@@ -27,14 +29,17 @@ import {
   followWork,
   interrupt,
   MENTION,
+  mentionable,
+  SLASH,
   readEarlier,
+  readWhole,
   stay,
-  toggleWork,
+  toggleExpanded,
 } from "./steps.ts";
 import type { List, Step } from "./steps.ts";
 
 export type { Step } from "./steps.ts";
-export { mentionPaths } from "./steps.ts";
+export { completionItems } from "./steps.ts";
 
 export function reduce(state: State, msg: Msg): Step {
   switch (msg.kind) {
@@ -49,8 +54,11 @@ export function reduce(state: State, msg: Msg): Step {
     case "tree-read":
     case "chat-missing":
     case "files":
+    case "skills":
     case "git-event":
     case "remote":
+    case "calls-read":
+    case "whole-read":
     case "pair-opened":
     case "pairing":
     case "pair-failed":
@@ -105,8 +113,14 @@ function fact(state: State, msg: Fact): Step {
         : stay(state);
     case "files":
       return stay({ ...state, files: { folder: msg.folder, paths: msg.paths } });
+    case "skills":
+      return stay({ ...state, skills: { folder: msg.folder, list: msg.list } });
     case "git-event":
       return stay({ ...state, git: gitAfter(state, msg) });
+    case "calls-read":
+      return callsArrived(state, msg);
+    case "whole-read":
+      return wholeArrived(state, msg);
     case "pair-opened":
       return state.dialog?.kind === "pair"
         ? stay({ ...state, dialog: { ...state.dialog, qr: msg.qr } })
@@ -156,21 +170,20 @@ function fact(state: State, msg: Fact): Step {
           editing: null,
           dialog: null,
           unseen: null,
+          inputs: new Map(),
+          asked: new Set(),
+          whole: new Map(),
         },
         ...discardSent(state),
         CLEAR,
         FOCUS,
         { kind: "watch-git", folder: state.cwd },
-        ...(state.toolsOpen
-          ? [
-              {
-                kind: "watch-work",
-                chat: state.chat.id,
-                turn: null,
-                generation: state.chat.view?.generation ?? 0,
-              } as const,
-            ]
-          : []),
+        {
+          kind: "watch-work",
+          chat: state.chat.id,
+          turn: null,
+          generation: state.chat.view?.generation ?? 0,
+        },
       );
     case "outbox":
       return outboxChanged(state, msg.unsent);
@@ -430,7 +443,7 @@ function chatArrived(state: State, msg: Extract<Fact, { readonly kind: "chat-eve
     });
   }
 
-  if (state.toolsOpen) effects.push(...workToFollow(state.chat.id, before, view));
+  effects.push(...workToFollow(state.chat.id, before, view));
 
   return stay(
     {
@@ -476,16 +489,14 @@ function turnsArrived(state: State, msg: Extract<Fact, { readonly kind: "turns-l
   const next = applyTurnsPage(view, msg.page);
   const held = new Set(view.turns.map((turn) => turn.id));
 
-  const reads = state.toolsOpen
-    ? msg.page.turns
-        .filter((turn) => !held.has(turn.id))
-        .map((turn): Effect => ({
-          kind: "load-work",
-          chat: msg.chat,
-          turn: turn.id,
-          generation: msg.generation,
-        }))
-    : [];
+  const reads = msg.page.turns
+    .filter((turn) => !held.has(turn.id))
+    .map((turn): Effect => ({
+      kind: "load-work",
+      chat: msg.chat,
+      turn: turn.id,
+      generation: msg.generation,
+    }));
 
   return stay(withView(state, next), ...reads);
 }
@@ -493,13 +504,52 @@ function turnsArrived(state: State, msg: Extract<Fact, { readonly kind: "turns-l
 function workArrived(state: State, msg: Extract<Fact, { readonly kind: "work-event" }>): Step {
   const view = viewFor(state, msg.chat, msg.generation);
 
-  if (!state.toolsOpen || view === null || !view.turns.some((turn) => turn.id === msg.turn)) {
-    return stay(state);
-  }
+  if (view === null || !view.turns.some((turn) => turn.id === msg.turn)) return stay(state);
   const work = new Map(view.work);
-  work.set(msg.turn, applyWorkEvent(view.work.get(msg.turn), msg.event));
+  const turnWork = applyWorkEvent(view.work.get(msg.turn), msg.event);
+  work.set(msg.turn, turnWork);
 
-  return stay(withView(state, { ...view, work }));
+  const unread = [
+    ...new Set(
+      turnWork.steps
+        .filter(
+          (step) =>
+            step.kind === "tool" &&
+            DRAWS_INPUT.has(step.name ?? "") &&
+            !state.inputs.has(callId(step)) &&
+            !state.asked.has(step.entry),
+        )
+        .map((step) => step.entry),
+    ),
+  ];
+  const next = withView(state, { ...view, work });
+
+  return unread.length === 0
+    ? readWhole(next)
+    : readWhole(
+        { ...next, asked: new Set([...state.asked, ...unread]) },
+        { kind: "read-calls", chat: msg.chat, entries: unread },
+      );
+}
+
+const DRAWS_INPUT: ReadonlySet<string> = new Set(["edit", "write"]);
+
+function wholeArrived(state: State, msg: Extract<Fact, { readonly kind: "whole-read" }>): Step {
+  if (msg.chat !== state.chat.id || msg.texts.length === 0) return stay(state);
+  const whole = new Map(state.whole);
+
+  for (const read of msg.texts) whole.set(read.entry, read.text);
+
+  return stay({ ...state, whole });
+}
+
+function callsArrived(state: State, msg: Extract<Fact, { readonly kind: "calls-read" }>): Step {
+  if (msg.chat !== state.chat.id || msg.calls.length === 0) return stay(state);
+  const inputs = new Map(state.inputs);
+
+  for (const read of msg.calls) inputs.set(read.id, read.input);
+
+  return stay({ ...state, inputs });
 }
 
 function entryArrived(state: State, msg: Extract<Fact, { readonly kind: "entry-read" }>): Step {
@@ -533,8 +583,13 @@ function intent(state: State, msg: Intent): Step {
       return drafted(state, msg.text, msg.cursor);
     case "submit":
       return submit(state, msg.delivery);
-    case "interrupt":
-      return interrupt(state);
+    case "interrupt": {
+      const question = openQuestion(state);
+
+      return question === null
+        ? interrupt(state)
+        : stay({ ...state, later: question.id, option: 0 });
+    }
     case "cancel":
       return state.draft === ""
         ? stay(state, { kind: "exit", code: 0 })
@@ -567,7 +622,7 @@ function intent(state: State, msg: Intent): Step {
 
       return state.dialog?.kind === "list" ? listKey(state, state.dialog, msg.key) : stay(state);
     case "toggle-tools":
-      return toggleWork(state);
+      return toggleExpanded(state);
     case "read-earlier":
       return readEarlier(state);
     case "edit-last": {
@@ -593,32 +648,44 @@ function intent(state: State, msg: Intent): Step {
 }
 
 function drafted(state: State, text: string, cursor: number): Step {
-  const found = MENTION.exec(text.slice(0, cursor));
+  const before = text.slice(0, cursor);
+  const mention = MENTION.exec(before);
+  const slash = mention === null ? SLASH.exec(before) : null;
+  const found = mention ?? slash;
 
-  if (found === null) return stay({ ...state, draft: text, cursor, mention: null });
+  if (found === null) return stay({ ...state, draft: text, cursor, completion: null });
+  const trigger = mention === null ? "/" : "@";
   const query = found[1] ?? "";
   const from = cursor - query.length - 1;
+  const same =
+    state.completion?.trigger === trigger &&
+    state.completion.from === from &&
+    state.completion.query === query;
 
-  const mention: Mention = {
+  const completion: Completion = {
+    trigger,
     from,
     query,
-    selected:
-      state.mention?.from === from && state.mention.query === query ? state.mention.selected : 0,
+    selected: same ? (state.completion?.selected ?? 0) : 0,
   };
 
   const folder = chatFolder(state);
+  const next = { ...state, draft: text, cursor, completion };
 
   return stay(
-    { ...state, draft: text, cursor, mention },
-    ...(state.files?.folder === folder ? [] : [{ kind: "list-files", folder } as const]),
+    next,
+    ...(state.skills?.folder === folder ? [] : [{ kind: "read-skills", folder } as const]),
+    ...(trigger === "/" || state.files?.folder === folder
+      ? []
+      : [{ kind: "list-files", folder } as const]),
   );
 }
 
 function submit(state: State, delivery: "steer" | "queue"): Step {
   const text = state.draft.trim();
-  const question = state.editing === null ? state.chat.view?.questions[0] : undefined;
+  const question = openQuestion(state);
 
-  if (question !== undefined && delivery === "steer") {
+  if (question !== null && delivery === "steer") {
     const answer = { chat: state.chat.id, question: question.id };
     const options = choices(question);
 
@@ -637,13 +704,14 @@ function submit(state: State, delivery: "steer" | "queue"): Step {
 
   if (text === "") return stay(state);
 
+  const sent = expandMentions(text, mentionable(state));
   const next: State = { ...emptied(state), editing: null, notice: null };
 
   if (state.editing !== null) {
     return stay(
       next,
       CLEAR,
-      { kind: "edit", chat: state.chat.id, entry: state.editing, text },
+      { kind: "edit", chat: state.chat.id, entry: state.editing, text: sent },
       {
         kind: "scroll",
         to: "latest",
@@ -660,7 +728,7 @@ function submit(state: State, delivery: "steer" | "queue"): Step {
       create: state.chat.created
         ? null
         : { folder: state.cwd, model: state.model, thinking: state.thinking },
-      text,
+      text: sent,
       delivery,
     },
     { kind: "scroll", to: "latest" },

@@ -1,17 +1,30 @@
-import type { InputRenderable } from "@opentui/core";
+import { TextAttributes } from "@opentui/core";
+import type { InputRenderable, ScrollBoxRenderable } from "@opentui/core";
 import { useTerminalDimensions } from "@opentui/solid";
 import type { JSX } from "@opentui/solid";
-import { createEffect, createMemo, For, Match, on, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from "solid-js";
+import type { Accessor } from "solid-js";
 import { useApp } from "../app/context.tsx";
+import { GLYPHS } from "../lib/constants.ts";
+import { displayWidth, padDisplay } from "../lib/width.ts";
+import type { Item } from "../model/dialogs.ts";
 import type { DialogModel } from "../model/screen.ts";
-import type { Tone } from "../model/state.ts";
+import { cut, Note, Panel, revealRow, useBodyWidth } from "./dialogs/panel.tsx";
 
 type Of<K extends DialogModel["kind"]> = Extract<DialogModel, { readonly kind: K }>;
+
+const PREFIX_WIDTH = 2;
+
+const LABEL_GAP = 4;
+
+const DETAIL_MIN_WIDTH = 43;
 
 function Field(props: {
   readonly value: string;
   readonly placeholder: string;
   readonly secret?: boolean;
+  readonly marker?: boolean;
+  readonly trailing?: string;
 }): JSX.Element {
   const app = useApp();
   const { theme } = app;
@@ -37,11 +50,19 @@ function Field(props: {
     ),
   );
 
+  const background = (): string =>
+    props.marker === true ? theme().selectionBackground : theme().transparent;
+
+  const foreground = (): string =>
+    props.marker === true ? theme().selectionForeground : theme().foreground;
+
   return (
-    <box flexDirection="row" flexShrink={0}>
-      <text fg={theme().accent} flexShrink={0} selectable={false}>
-        {"› "}
-      </text>
+    <box flexDirection="row" flexShrink={0} height={1} backgroundColor={background()}>
+      <Show when={props.marker}>
+        <text fg={foreground()} flexShrink={0} selectable={false}>
+          {`${GLYPHS.prompt} `}
+        </text>
+      </Show>
       <input
         ref={(node) => {
           input = node;
@@ -51,107 +72,176 @@ function Field(props: {
         flexGrow={1}
         placeholder={props.placeholder}
         placeholderColor={theme().dim}
-        backgroundColor={theme().transparent}
-        focusedBackgroundColor={theme().transparent}
-        textColor={theme().foreground}
-        focusedTextColor={theme().foreground}
-        cursorColor={theme().accent}
+        backgroundColor={background()}
+        focusedBackgroundColor={background()}
+        textColor={foreground()}
+        focusedTextColor={foreground()}
+        cursorColor={foreground()}
         onInput={(value) => {
           const text = readBackFromDots(value);
 
           if (text !== props.value) app.dispatch({ kind: "typed", text });
         }}
       />
+      <Show when={props.trailing}>
+        {(trailing: Accessor<string>) => (
+          <text fg={theme().dim} flexShrink={0} selectable={false}>
+            {trailing()}
+          </text>
+        )}
+      </Show>
     </box>
   );
 }
 
-function ListBody(props: { readonly model: Of<"list">; readonly room: number }): JSX.Element {
-  const { theme } = useApp();
+function ListRow(props: {
+  readonly item: Item;
+  readonly index: number;
+  readonly selected: number;
+  readonly labelColumn: number;
+  readonly width: number;
+}): JSX.Element {
+  const app = useApp();
+  const { theme } = app;
+  const [hovered, setHovered] = createSignal(false);
+  const chosen = (): boolean => props.index === props.selected;
+  const foreground = (): string =>
+    chosen() ? theme().selectionForeground : theme()[props.item.tone ?? "foreground"];
 
-  const window = createMemo(() => {
-    const count = props.model.items.length;
-    const start = Math.max(
-      0,
-      Math.min(props.model.selected - Math.floor(props.room / 2), count - props.room),
-    );
+  const detail = (): string | null => {
+    const room = props.width - PREFIX_WIDTH - props.labelColumn - LABEL_GAP;
+    const text = props.item.detail ?? "";
 
-    return { start, items: props.model.items.slice(start, start + props.room) };
-  });
-
-  const color = (tone: Tone | undefined): string => theme()[tone ?? "foreground"];
+    return props.width < DETAIL_MIN_WIDTH || text === "" || room <= 0 ? null : cut(text, room);
+  };
 
   return (
-    <box flexDirection="column" flexShrink={0}>
-      <Show when={props.model.filter !== null}>
-        <Field value={props.model.filter ?? ""} placeholder="Type to filter" />
-      </Show>
-      <Show when={props.model.items.length === 0 && props.model.status === null}>
-        <text fg={theme().dim}>Nothing here.</text>
-      </Show>
-      <For each={window().items}>
-        {(item, index) => {
-          const chosen = (): boolean => window().start + index() === props.model.selected;
-
-          return (
-            <box
-              flexDirection="row"
-              backgroundColor={chosen() ? theme().hover : theme().transparent}
-            >
-              <text
-                fg={chosen() ? theme().accent : theme().muted}
-                flexShrink={0}
-                selectable={false}
-              >
-                {chosen() ? "› " : "  "}
-              </text>
-              <text fg={color(item.tone)} wrapMode="none" flexShrink={0}>
-                {item.label}
-              </text>
-              <Show when={item.detail}>
-                <text fg={theme().dim} wrapMode="none">{`  ${item.detail ?? ""}`}</text>
-              </Show>
-            </box>
-          );
+    <text
+      height={1}
+      width="100%"
+      wrapMode="none"
+      selectable={false}
+      flexShrink={0}
+      bg={chosen() ? theme().selectionBackground : hovered() ? theme().hover : undefined}
+      onMouseOver={() => setHovered(true)}
+      onMouseOut={() => setHovered(false)}
+      onMouseUp={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        app.dispatch({ kind: "move", by: props.index - props.selected });
+        app.dispatch({ kind: "accept" });
+      }}
+    >
+      <span style={{ fg: foreground() }}>{chosen() ? `${GLYPHS.prompt} ` : "  "}</span>
+      <span
+        style={{
+          fg: foreground(),
+          attributes: chosen() ? TextAttributes.BOLD : TextAttributes.NONE,
         }}
-      </For>
-    </box>
+      >
+        {padDisplay(cut(props.item.label, props.labelColumn), props.labelColumn)}
+      </span>
+      <Show when={detail()}>
+        {(shown: Accessor<string>) => (
+          <span style={{ fg: chosen() ? theme().selectionForeground : theme().dim }}>
+            {`${" ".repeat(LABEL_GAP)}${shown()}`}
+          </span>
+        )}
+      </Show>
+    </text>
   );
 }
 
-/** The one panel every dialog draws in: a title, what the model says about it, its body and its keys. */
+function ListBody(props: { readonly model: Of<"list"> }): JSX.Element {
+  const width = useBodyWidth();
+  const dimensions = useTerminalDimensions();
+  const cap = (): number => Math.max(1, Math.floor(dimensions().height / 2) - 6);
+  let scroll: ScrollBoxRenderable | undefined;
+
+  const labelColumn = createMemo(() => {
+    const widest = props.model.items.reduce(
+      (max, item) => Math.max(max, displayWidth(item.label)),
+      0,
+    );
+
+    return Math.max(1, Math.min(widest, width() - PREFIX_WIDTH));
+  });
+
+  const empty = (): string | null => {
+    if (props.model.items.length > 0 || props.model.status !== null) return null;
+
+    return (props.model.filter ?? "") === "" ? "Nothing here" : "No matches";
+  };
+
+  createEffect(
+    on(
+      () => props.model.selected,
+      (selected) => revealRow(scroll, selected),
+    ),
+  );
+
+  return (
+    <>
+      <Show when={props.model.filter !== null}>
+        <Field
+          value={props.model.filter ?? ""}
+          placeholder="type to filter"
+          trailing={width() < DETAIL_MIN_WIDTH ? "" : ` ${String(props.model.items.length)}`}
+        />
+      </Show>
+      <Show when={empty()}>{(text: Accessor<string>) => <Note text={text()} />}</Show>
+      <Show when={props.model.items.length > 0}>
+        <scrollbox
+          ref={(box) => {
+            scroll = box;
+            box.viewport.on("resize", () => revealRow(box, props.model.selected));
+          }}
+          height={Math.min(props.model.items.length, cap())}
+          flexShrink={0}
+          scrollX={false}
+          scrollY
+          scrollbarOptions={{ visible: false }}
+        >
+          <For each={props.model.items}>
+            {(item, index) => (
+              <ListRow
+                item={item}
+                index={index()}
+                selected={props.model.selected}
+                labelColumn={labelColumn()}
+                width={width()}
+              />
+            )}
+          </For>
+        </scrollbox>
+      </Show>
+    </>
+  );
+}
+
+/** Every dialog, in 0.3.3's panel: a bold title, what the model says about it, its body and its keys. */
 export function DialogPanel(props: { readonly model: DialogModel }): JSX.Element {
   const { theme, syntax } = useApp();
   const dimensions = useTerminalDimensions();
-  const room = (): number => Math.max(3, Math.min(14, dimensions().height - 12));
   const tall = (): number => Math.max(5, dimensions().height - 8);
 
   return (
-    <box
-      id="dialog"
-      flexDirection="column"
-      flexShrink={0}
-      border
-      borderStyle="rounded"
-      borderColor={theme().promptBorderFocused}
-      paddingLeft={1}
-      paddingRight={1}
-      marginLeft={1}
-      marginRight={1}
-    >
-      <text fg={theme().foreground}>{props.model.title}</text>
+    <Panel id="dialog" title={props.model.title} hints={props.model.hint}>
       <Show when={props.model.status}>
-        <text fg={theme().dim}>{props.model.status}</text>
+        {(status: Accessor<string>) => <Note text={status()} />}
       </Show>
       <Switch>
         <Match when={props.model.kind === "list" && props.model}>
-          {(model: () => Of<"list">) => <ListBody model={model()} room={room()} />}
+          {(model: () => Of<"list">) => <ListBody model={model()} />}
         </Match>
         <Match when={props.model.kind === "prompt" && props.model}>
           {(model: () => Of<"prompt">) => (
-            <>
-              <Field value={model().value} placeholder="" secret={model().secret} />
-            </>
+            <Field
+              marker
+              value={model().value}
+              placeholder={model().secret ? "paste here" : "type here"}
+              secret={model().secret}
+            />
           )}
         </Match>
         <Match when={props.model.kind === "pair" && props.model}>
@@ -169,16 +259,32 @@ export function DialogPanel(props: { readonly model: DialogModel }): JSX.Element
         </Match>
         <Match when={props.model.kind === "text" && props.model}>
           {(model: () => Of<"text">) => (
-            <scrollbox id="dialog-text" focused scrollY scrollX={false} height={tall()}>
+            <scrollbox
+              id="dialog-text"
+              focused
+              scrollY
+              scrollX={false}
+              height={tall()}
+              verticalScrollbarOptions={{
+                trackOptions: {
+                  backgroundColor: theme().scrollbarTrack,
+                  foregroundColor: theme().scrollbarThumb,
+                },
+              }}
+            >
               <Show
                 when={model().diff}
-                fallback={<text fg={theme().foreground}>{model().text}</text>}
+                fallback={
+                  <text fg={theme().foreground} wrapMode="word">
+                    {model().text}
+                  </text>
+                }
               >
                 <diff
                   diff={model().text}
                   view="unified"
                   showLineNumbers
-                  syntaxStyle={syntax()}
+                  syntaxStyle={syntax().normal}
                   wrapMode="none"
                   fg={theme().foreground}
                   addedBg={theme().diffAddedBackground}
@@ -195,9 +301,6 @@ export function DialogPanel(props: { readonly model: DialogModel }): JSX.Element
           )}
         </Match>
       </Switch>
-      <text fg={theme().muted} selectable={false} wrapMode="none">
-        {props.model.hint}
-      </text>
-    </box>
+    </Panel>
   );
 }
