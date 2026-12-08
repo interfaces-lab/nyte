@@ -42,7 +42,6 @@ func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
 		{"chats.send", "owner", false},
 		{"chats.update", "owner", false},
 		{"chats.watch", "owner", true},
-		{"commands.run", "owner", false},
 		{"documents.change", "owner", false},
 		{"documents.open", "owner", true},
 		{"documents.read", "owner", false},

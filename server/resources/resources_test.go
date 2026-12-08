@@ -36,16 +36,10 @@ type skill struct {
 	Path        string `json:"path"`
 }
 
-type command struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-}
-
 type catalog struct {
 	Trusted      bool          `json:"trusted"`
 	ContextFiles []contextFile `json:"context_files"`
 	Skills       []skill       `json:"skills"`
-	Commands     []command     `json:"commands"`
 }
 
 type section struct {
@@ -140,7 +134,7 @@ type world struct {
 func seed(t *testing.T) world {
 	t.Helper()
 
-	real := func(dir string) string {
+	resolve := func(dir string) string {
 		resolved, err := filepath.EvalSymlinks(dir)
 		if err != nil {
 			t.Fatal(err)
@@ -149,7 +143,7 @@ func seed(t *testing.T) world {
 		return resolved
 	}
 
-	w := world{home: real(t.TempDir()), work: real(t.TempDir())}
+	w := world{home: resolve(t.TempDir()), work: resolve(t.TempDir())}
 	w.project = w.work + "/project"
 
 	put(t, w.home+"/.nyte/AGENTS.md", "User rules.\n")
@@ -179,7 +173,7 @@ func put(t *testing.T, path, content string) {
 	}
 }
 
-func TestTheCatalogHoldsContextFilesAndSkillsByScopeAndTheFoldersSkillsOnlyOnceTrusted(t *testing.T) {
+func TestTheCatalogHoldsEverySkillAndTheFoldersContextFilesOnlyOnceTrusted(t *testing.T) {
 	t.Parallel()
 
 	w := seed(t)
@@ -193,11 +187,13 @@ func TestTheCatalogHoldsContextFilesAndSkillsByScopeAndTheFoldersSkillsOnlyOnceT
 
 	review := skill{Name: "review", Description: "Reviews diffs.", Scope: "user", Path: w.home + "/.nyte/skills/review/SKILL.md"}
 
-	untrusted := catalog{
-		ContextFiles: contexts,
-		Skills:       []skill{review, {Name: "shared", Description: "The home's, folded.", Scope: "user", Path: w.home + "/.agents/skills/shared/SKILL.md"}},
-		Commands:     []command{{Name: "review", Description: "Reviews diffs."}, {Name: "shared", Description: "The home's, folded."}},
+	skills := []skill{
+		{Name: "lint", Scope: "project", Path: w.project + "/.nyte/skills/lint/SKILL.md"},
+		review,
+		{Name: "shared", Description: "The project's.", Scope: "project", Path: w.project + "/.agents/skills/shared/SKILL.md"},
 	}
+
+	untrusted := catalog{ContextFiles: contexts[:1], Skills: skills}
 
 	var got catalog
 
@@ -207,16 +203,7 @@ func TestTheCatalogHoldsContextFilesAndSkillsByScopeAndTheFoldersSkillsOnlyOnceT
 		t.Errorf("an untrusted folder's catalog is\n%+v\nwant\n%+v", got, untrusted)
 	}
 
-	trusted := catalog{
-		Trusted:      true,
-		ContextFiles: contexts,
-		Skills: []skill{
-			{Name: "lint", Scope: "project", Path: w.project + "/.nyte/skills/lint/SKILL.md"},
-			review,
-			{Name: "shared", Description: "The project's.", Scope: "project", Path: w.project + "/.agents/skills/shared/SKILL.md"},
-		},
-		Commands: []command{{Name: "lint"}, {Name: "review", Description: "Reviews diffs."}, {Name: "shared", Description: "The project's."}},
-	}
+	trusted := catalog{Trusted: true, ContextFiles: contexts, Skills: skills}
 
 	r.call(t, "workspace.trust", params{"folder": w.work, "trusted": true}, nil)
 	r.call(t, "catalog.read", params{"folder": w.project}, &got)
@@ -277,19 +264,19 @@ func TestTheCatalogWatchSendsAgainWhenTrustOrASkillChanges(t *testing.T) {
 		return named
 	}
 
-	if first := <-events; first.Trusted || !reflect.DeepEqual(names(first), []string{"user review", "user shared"}) {
+	if first := <-events; first.Trusted || len(first.ContextFiles) != 1 || !reflect.DeepEqual(names(first), []string{"project lint", "user review", "project shared"}) {
 		t.Fatalf("the first event is %+v, want the untrusted catalog", first)
 	}
 
 	r.call(t, "workspace.trust", params{"folder": w.project, "trusted": true}, nil)
 
-	if got := <-events; !got.Trusted || !reflect.DeepEqual(names(got), []string{"project lint", "user review", "project shared"}) {
+	if got := <-events; !got.Trusted || len(got.ContextFiles) != 3 {
 		t.Fatalf("after workspace.trust the watch sent %+v, want the trusted catalog", got)
 	}
 
 	put(t, w.project+"/.nyte/skills/lint/SKILL.md", "---\ndescription: Lints the diff.\n---\n")
 
-	if got := <-events; got.Skills[0].Description != "Lints the diff." || got.Commands[0] != (command{Name: "lint", Description: "Lints the diff."}) {
+	if got := <-events; got.Skills[0].Description != "Lints the diff." {
 		t.Fatalf("after a skill's description changed the watch sent %+v", got)
 	}
 
@@ -306,29 +293,50 @@ func TestAClaimCarriesTheFoldersSectionsInOrder(t *testing.T) {
 	w := seed(t)
 	r := start(t, w.home)
 
-	r.call(t, "workspace.trust", params{"folder": w.project, "trusted": true}, nil)
-
 	chat := "chat_" + uuid.NewV7().String()
 	r.call(t, "chats.create", params{"id": chat, "folder": w.project}, nil)
-	r.call(t, "chats.send", params{"chat": chat, "id": "entry_" + uuid.NewV7().String(), "text": "hello"}, nil)
 
-	var claimed struct {
-		Run struct {
-			ID string `json:"id"`
-		} `json:"run"`
-		Instructions instructions `json:"instructions"`
-	}
+	claim := func() instructions {
+		t.Helper()
+		r.call(t, "chats.send", params{"chat": chat, "id": "entry_" + uuid.NewV7().String(), "text": "hello"}, nil)
 
-	err := r.engine.Stream(t.Context(), "runs.claim", params{"wait": true}, func(event jsontext.Value) error {
-		if err := json.Unmarshal(event, &claimed); err != nil {
-			return err
+		var claimed struct {
+			Run struct {
+				ID string `json:"id"`
+			} `json:"run"`
+			Instructions instructions `json:"instructions"`
 		}
 
-		return r.engine.Call(t.Context(), "runs.finish", params{"run": claimed.Run.ID}, nil)
-	}, nil)
-	if err != nil {
-		t.Fatalf("claiming the run: %v", err)
+		err := r.engine.Stream(t.Context(), "runs.claim", params{"wait": true}, func(event jsontext.Value) error {
+			if err := json.Unmarshal(event, &claimed); err != nil {
+				return err
+			}
+
+			return r.engine.Call(t.Context(), "runs.finish", params{"run": claimed.Run.ID}, nil)
+		}, nil)
+		if err != nil {
+			t.Fatalf("claiming the run: %v", err)
+		}
+
+		return claimed.Instructions
 	}
+
+	untrusted := instructions{
+		Sections: []section{
+			{ID: "project-context", Order: 10, Text: "Instructions from the user and the project, in order; later files are more specific:\n\n" +
+				"# " + w.home + "/.nyte/AGENTS.md" + "\n\nUser rules."},
+			{ID: "skills", Order: 90, Text: "Skills: read a skill's file when its description matches the task.\n" +
+				"- review: Reviews diffs. (" + w.home + "/.nyte/skills/review/SKILL.md" + ")\n" +
+				"- shared: The home's, folded. (" + w.home + "/.agents/skills/shared/SKILL.md" + ")"},
+		},
+		System: "User system.\n",
+	}
+
+	if got := claim(); !reflect.DeepEqual(got, untrusted) {
+		t.Errorf("an untrusted folder's claim has the instructions\n%+v\nwant\n%+v", got, untrusted)
+	}
+
+	r.call(t, "workspace.trust", params{"folder": w.project, "trusted": true}, nil)
 
 	want := instructions{
 		Sections: []section{
@@ -345,31 +353,36 @@ func TestAClaimCarriesTheFoldersSectionsInOrder(t *testing.T) {
 		Append: "Project append.\n",
 	}
 
-	if !reflect.DeepEqual(claimed.Instructions, want) {
-		t.Errorf("the claim's instructions are\n%+v\nwant\n%+v", claimed.Instructions, want)
+	if got := claim(); !reflect.DeepEqual(got, want) {
+		t.Errorf("a trusted folder's claim has the instructions\n%+v\nwant\n%+v", got, want)
 	}
 }
 
-func TestASkillRunsAsACommandThatAsksTheModelToFollowIt(t *testing.T) {
+func TestASkillsFolderHoldsSubSkillsNamedByTheirPath(t *testing.T) {
 	t.Parallel()
 
 	w := seed(t)
 	r := start(t, w.home)
 
-	var ran struct {
-		Text string `json:"text"`
+	put(t, w.home+"/.nyte/skills/review/references/strict/SKILL.md", "---\nname: strict\ndescription: Reviews strictly.\n---\n")
+	put(t, w.home+"/.nyte/skills/review/.cache/old/SKILL.md", "Hidden.\n")
+	put(t, w.home+"/.nyte/skills/review/node_modules/dep/SKILL.md", "A dependency's.\n")
+	put(t, w.home+"/.agents/skills/tools/format/SKILL.md", "Formats.\n")
+
+	var got catalog
+
+	r.call(t, "catalog.read", params{"folder": w.project}, &got)
+
+	want := []skill{
+		{Name: "lint", Scope: "project", Path: w.project + "/.nyte/skills/lint/SKILL.md"},
+		{Name: "review", Description: "Reviews diffs.", Scope: "user", Path: w.home + "/.nyte/skills/review/SKILL.md"},
+		{Name: "review/references/strict", Description: "Reviews strictly.", Scope: "user", Path: w.home + "/.nyte/skills/review/references/strict/SKILL.md"},
+		{Name: "shared", Description: "The project's.", Scope: "project", Path: w.project + "/.agents/skills/shared/SKILL.md"},
+		{Name: "tools/format", Scope: "user", Path: w.home + "/.agents/skills/tools/format/SKILL.md"},
 	}
 
-	r.call(t, "commands.run", params{"folder": w.project, "name": "review", "text": " the last commit "}, &ran)
-
-	want := `<skill name="review" location="` + w.home + "/.nyte/skills/review/SKILL.md" + "\">\nRead the skill's file at its location and follow it.\n</skill>\n\nthe last commit"
-	if ran.Text != want {
-		t.Errorf("commands.run answered %q, want %q", ran.Text, want)
-	}
-
-	err := r.owner.Call(t.Context(), "commands.run", params{"folder": w.project, "name": "lint"}, nil)
-	if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeNotFound {
-		t.Errorf("running an untrusted folder's skill answered %v, want not_found", err)
+	if !reflect.DeepEqual(got.Skills, want) {
+		t.Errorf("the skills are\n%+v\nwant\n%+v", got.Skills, want)
 	}
 }
 
@@ -383,6 +396,8 @@ func TestAWorktreeInsideItsCheckoutLoadsOnlyItsOwnCopyOfTheContextFile(t *testin
 
 	r := start(t, "")
 	worktree := main.Dir + "/.worktrees/side"
+
+	r.call(t, "workspace.trust", params{"folder": main.Dir, "trusted": true}, nil)
 
 	var got catalog
 

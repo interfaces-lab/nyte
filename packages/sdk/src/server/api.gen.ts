@@ -321,11 +321,6 @@ export interface ResourcesCatalog {
   trusted: boolean;
   context_files: ResourcesContextFile[];
   skills: ResourcesSkill[];
-  commands: ResourcesCommand[];
-}
-export interface ResourcesCommand {
-  name: string;
-  description: string;
 }
 export interface ResourcesContextFile {
   id: string;
@@ -763,16 +758,6 @@ export interface Methods {
     params: {};
     events: ChatsListChange;
     result: {};
-  };
-  "commands.run": {
-    params: {
-      folder?: string;
-      name: string;
-      text?: string;
-    };
-    result: {
-      text: string;
-    };
   };
   "documents.change": {
     params: {
@@ -1583,7 +1568,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
-  "commands.run": {},
   "documents.change": {},
   "documents.open": {
     "stream": true
@@ -1748,4 +1732,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "d5b0343d8e04";
+export const schemaHash = "20b0a72be96e";

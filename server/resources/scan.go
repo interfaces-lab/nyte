@@ -44,35 +44,34 @@ type scanned struct {
 
 	// system and appended are the texts of SYSTEM.md and APPEND_SYSTEM.md,
 	// the folder's when it is trusted and has one, else the home's.
+	preloaded []Skill
+
 	system, appended string
 }
 
-// scan reads what folder and home hold. An untrusted folder's skills and
-// prompt files are left out; its context files count either way. Either
-// may be "" for none. What can't be read is left out.
+// scan reads what folder and home hold. An untrusted folder's context files
+// and prompt files are left out, and so are its skills from the ones a run is
+// given; skills holds them either way. Either may be "" for none. What can't
+// be read is left out.
 func scan(folder, home string, trusted bool) scanned {
-	found := scanned{trusted: trusted, contexts: contextFiles(folder, home)}
+	found := scanned{trusted: trusted, contexts: contextFiles(folder, home, trusted)}
 
-	var skills []Skill
-
-	if trusted {
-		skills = skillsIn(folder, ScopeProject)
-	}
+	var own, all []Skill
 
 	if home != "" {
-		skills = append(skills, skillsIn(home, ScopeUser)...)
+		own = skillsIn(home, ScopeUser)
 	}
 
-	seen := map[string]bool{}
-
-	for _, skill := range skills {
-		if !seen[skill.Name] {
-			seen[skill.Name] = true
-			found.skills = append(found.skills, skill)
-		}
+	if folder != "" && folder != home {
+		all = skillsIn(folder, ScopeProject)
 	}
 
-	slices.SortFunc(found.skills, func(a, b Skill) int { return strings.Compare(a.Name, b.Name) })
+	found.skills = byName(append(all, own...))
+	found.preloaded = found.skills
+
+	if !trusted {
+		found.preloaded = byName(own)
+	}
 
 	promptFile := func(name string) string {
 		if trusted {
@@ -98,7 +97,24 @@ func scan(folder, home string, trusted bool) scanned {
 // contextFiles finds the home's context file in its .nyte folder, then each
 // folder's above folder from the root down, then folder's own. A file seen
 // once, under any name, is not loaded again.
-func contextFiles(folder, home string) []loaded {
+func byName(skills []Skill) []Skill {
+	seen := map[string]bool{}
+
+	var kept []Skill
+
+	for _, skill := range skills {
+		if !seen[skill.Name] {
+			seen[skill.Name] = true
+			kept = append(kept, skill)
+		}
+	}
+
+	slices.SortFunc(kept, func(a, b Skill) int { return strings.Compare(a.Name, b.Name) })
+
+	return kept
+}
+
+func contextFiles(folder, home string, trusted bool) []loaded {
 	var candidates []loaded
 
 	if home != "" {
@@ -107,7 +123,7 @@ func contextFiles(folder, home string) []loaded {
 		}
 	}
 
-	if folder != "" {
+	if trusted && folder != "" {
 		shadowed := shadowedContext(folder)
 
 		var above []string
@@ -232,8 +248,11 @@ func gitPaths(folder string) (worktree, common string) {
 }
 
 // skillsIn finds the skills in root's skill folders: each folder in one of
-// them, or link to a folder, that holds a SKILL.md. Folders come before
-// links, so a link to a skill already found is skipped.
+// them, or link to a folder, that holds a SKILL.md, and the sub-skills inside
+// it. Folders come before links, so a link to a skill already found is
+// skipped.
+const subSkillDepth = 5
+
 func skillsIn(root string, scope Scope) []Skill {
 	type candidate struct {
 		name, dir string
@@ -282,13 +301,39 @@ func skillsIn(root string, scope Scope) []Skill {
 		seen[target] = true
 		path := filepath.Join(found.dir, "SKILL.md")
 
-		content, ok := readText(path)
-		if !ok {
+		if content, ok := readText(path); ok {
+			fields := frontmatter(content)
+			skills = append(skills, Skill{Name: cmp.Or(fields["name"], found.name), Description: fields["description"], Scope: scope, Path: path})
+		}
+
+		skills = append(skills, subSkills(found.dir, found.name, scope, subSkillDepth)...)
+	}
+
+	return skills
+}
+
+func subSkills(dir, name string, scope Scope, depth int) []Skill {
+	if depth == 0 {
+		return nil
+	}
+
+	entries, _ := os.ReadDir(dir)
+
+	var skills []Skill
+
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || entry.Name() == "node_modules" {
 			continue
 		}
 
-		fields := frontmatter(content)
-		skills = append(skills, Skill{Name: cmp.Or(fields["name"], found.name), Description: fields["description"], Scope: scope, Path: path})
+		at, named := filepath.Join(dir, entry.Name()), name+"/"+entry.Name()
+		path := filepath.Join(at, "SKILL.md")
+
+		if content, ok := readText(path); ok {
+			skills = append(skills, Skill{Name: named, Description: frontmatter(content)["description"], Scope: scope, Path: path})
+		}
+
+		skills = append(skills, subSkills(at, named, scope, depth-1)...)
 	}
 
 	return skills
@@ -387,8 +432,8 @@ func readText(path string) (string, bool) {
 }
 
 func realPath(path string) string {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		return real
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
 	}
 
 	return path
