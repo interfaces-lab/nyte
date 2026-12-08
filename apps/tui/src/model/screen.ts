@@ -1,8 +1,9 @@
-import type { IdChat, StoreItem, StoreQuestion } from "@nyte-ai/sdk/server";
+import type { ActivityRecord, IdChat, StoreItem } from "@nyte-ai/sdk/server";
 import { drawQR } from "../lib/qr.ts";
 import { basename, relativeTo } from "../lib/paths.ts";
 import { readProgramStatus } from "../lib/program-status.ts";
 import type { ProgramStatus } from "../lib/program-status.ts";
+import { tokenCount } from "../lib/format.ts";
 import type { PowerlineState } from "../lib/format.ts";
 import { choices, headRun, liveRun } from "./chat.ts";
 import { dialogFrame, dialogItems, modelInEffect } from "./dialogs.ts";
@@ -12,7 +13,7 @@ import type { Span } from "../lib/mentions.ts";
 import { completionItems } from "./reduce.ts";
 import { mentionable } from "./steps.ts";
 import type { CompletionItem } from "./steps.ts";
-import { chatFolder, openQuestion } from "./state.ts";
+import { chatFolder, openQuestion, waitingOn } from "./state.ts";
 import type { Notice, State, Tone } from "./state.ts";
 import { deriveTranscript } from "./transcript.ts";
 import type { TranscriptModel } from "./transcript.ts";
@@ -56,7 +57,7 @@ export interface ScreenModel {
   readonly queue: readonly QueueRow[];
   /** Waiting messages past the ones `queue` holds. */
   readonly moreWaiting: number;
-  readonly question: { readonly question: StoreQuestion; readonly selected: number } | null;
+  readonly question: { readonly question: ActivityRecord; readonly selected: number } | null;
   readonly completion: CompletionModel | null;
   /** The draft's mentions the composer marks, as offsets into the draft. */
   readonly mentions: readonly Span[];
@@ -88,6 +89,7 @@ export function deriveScreen(state: State): ScreenModel {
   const question = openQuestion(state);
   const transcript = deriveTranscript({
     view,
+    asking: waitingOn(state) !== null,
     unsent: state.unsent.filter((one) => one.chat === state.chat.id),
     inputs: state.inputs,
     expanded: state.expanded,
@@ -205,7 +207,7 @@ function dialogModel(state: State): DialogModel | null {
   };
 }
 
-function placeholder(state: State, question: StoreQuestion | null, working: boolean): string {
+function placeholder(state: State, question: ActivityRecord | null, working: boolean): string {
   if (state.editing !== null) return "Rewrite the message; the chat continues from it";
 
   if (question !== null) {
@@ -229,6 +231,19 @@ function powerline(state: State): Partial<PowerlineState> {
     ? (state.thinking ?? state.models?.default.thinking)
     : (view?.info.thinking ?? state.models?.default.thinking);
   const branch = git?.repository?.branch;
+  const used = fresh ? undefined : view?.info.context;
+  const window =
+    model === null
+      ? undefined
+      : state.catalog?.providers
+          .find((provider) => provider.id === model.provider)
+          ?.models.find((known) => known.id === model.id)?.context_window;
+  const context =
+    used === undefined
+      ? undefined
+      : window === undefined || window <= 0
+        ? tokenCount(used)
+        : `${tokenCount(used)}/${tokenCount(window)} ${String(Math.round((used / window) * 100))}%`;
 
   return {
     workspace: basename(folder),
@@ -237,6 +252,7 @@ function powerline(state: State): Partial<PowerlineState> {
       : { branch, dirty: (git?.files.size ?? 0) > 0 }),
     ...(model === null ? {} : { model: model.id }),
     ...(thinking === undefined ? {} : { effort: thinking }),
+    ...(context === undefined ? {} : { context }),
     queued: view?.waiting ?? 0,
   };
 }
@@ -266,7 +282,7 @@ function connection(state: State): ScreenModel["connection"] {
   }
 }
 
-function hints(state: State, working: boolean, question: StoreQuestion | null): readonly Hint[] {
+function hints(state: State, working: boolean, question: ActivityRecord | null): readonly Hint[] {
   if (state.completion !== null) {
     return [
       { keycap: "↑↓", label: "choose" },
@@ -313,7 +329,7 @@ function hints(state: State, working: boolean, question: StoreQuestion | null): 
 export function programStatus(state: State): ProgramStatus {
   const view = state.chat.view;
   const title = view === null || view.info.title === "" ? null : view.info.title;
-  const question = view?.questions[0];
+  const question = waitingOn(state);
 
   if (
     state.remote?.auth_url !== undefined &&
@@ -327,8 +343,13 @@ export function programStatus(state: State): ProgramStatus {
     return { state: "blocked", kind: "auth", title, msg: `Sign in to ${state.dialog.provider}` };
   }
 
-  if (question !== undefined) {
-    return { state: "blocked", kind: "question", title, msg: question.text };
+  if (question !== null) {
+    return {
+      state: "blocked",
+      kind: question.kind ?? "question",
+      title,
+      msg: question.msg ?? "Needs an answer",
+    };
   }
 
   const last = headRun(view);

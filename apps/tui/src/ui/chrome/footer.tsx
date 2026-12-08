@@ -17,6 +17,8 @@ function segmentColor(theme: CliTheme, segment: PowerlineSegment): string {
       return theme.accent;
     case "effort":
       return theme.thinking;
+    case "context":
+      return theme.dim;
     case "queue":
       return theme.warning;
     default: {

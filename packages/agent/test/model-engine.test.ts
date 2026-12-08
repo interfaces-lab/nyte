@@ -118,6 +118,17 @@ test("the model's tool call runs on the server, and a later run replays the chat
     "assistant: The tool said: hi",
   ]);
 
+  const { chat: header, runs } = await rig.server.call("chats.read", { chat });
+
+  expect((runs ?? []).find((run) => run.id === first.run.id)?.usage).toEqual({
+    input: 240,
+    output: 60,
+    cache_read: 80,
+    cache_write: 20,
+    cost: 0.004,
+  });
+  expect(header?.context).toBe(200);
+
   await sendTo(rig.server, chat, "thanks");
 
   const second = await settle(rig.server, chat, events);

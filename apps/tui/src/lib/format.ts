@@ -88,14 +88,25 @@ export interface PowerlineState {
   readonly dirty: boolean;
   readonly model: string;
   readonly effort?: StoreThinking;
+  /** How full the chat's context is, such as 12k/200k 6%. */
+  readonly context?: string;
   readonly queued: number;
 }
 
-type PowerlineTone = "workspace" | "model" | "effort" | "queue";
+type PowerlineTone = "workspace" | "model" | "effort" | "context" | "queue";
 
 export interface PowerlineSegment {
   readonly text: string;
   readonly tone: PowerlineTone;
+}
+
+/** A token count the way a footer shows it: 950, 12k, 1.2M. */
+export function tokenCount(tokens: number): string {
+  if (tokens < 1000) return String(tokens);
+
+  if (tokens < 1_000_000) return `${String(Math.round(tokens / 1000))}k`;
+
+  return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/u, "")}M`;
 }
 
 export function powerlineSegments(state: Partial<PowerlineState>): PowerlineSegment[] {
@@ -112,6 +123,8 @@ export function powerlineSegments(state: Partial<PowerlineState>): PowerlineSegm
   ];
 
   if (state.effort !== undefined) segments.push({ text: state.effort, tone: "effort" });
+
+  if (state.context !== undefined) segments.push({ text: state.context, tone: "context" });
 
   if (state.queued !== undefined && state.queued > 0) {
     segments.push({ text: `${String(state.queued)} queued`, tone: "queue" });

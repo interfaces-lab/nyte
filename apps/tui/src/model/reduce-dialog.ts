@@ -520,6 +520,8 @@ function runCommand(state: State, id: string): Step {
       return interrupt(state);
     case "question":
       return stay({ ...state, later: null, option: 0 }, FOCUS);
+    case "compact":
+      return stay(state, { kind: "compact", chat: state.chat.id }, FOCUS);
     case "deliver":
       return stay(state, call("inbox.deliver", { chat: state.chat.id }), FOCUS);
     case "tools": {

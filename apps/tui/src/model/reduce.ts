@@ -63,6 +63,7 @@ export function reduce(state: State, msg: Msg): Step {
     case "pairing":
     case "pair-failed":
     case "models":
+    case "activity":
     case "models-listed":
     case "login-started":
     case "login-step":
@@ -143,9 +144,30 @@ function fact(state: State, msg: Fact): Step {
     case "remote":
       return stay({ ...state, remote: msg.status });
     case "models":
-      return readsCatalog(state.dialog)
+      return readsCatalog(state.dialog) || state.catalog === null
         ? stay({ ...state, models: msg.glance }, { kind: "list-models" })
         : stay({ ...state, models: msg.glance });
+    case "activity": {
+      const seen = new Set(state.activity.map((record) => record.id));
+      const asked = msg.records.find(
+        (record) =>
+          record.chat === state.chat.id && record.state === "blocked" && !seen.has(record.id),
+      );
+      const next = {
+        ...state,
+        activity: msg.records,
+        option: asked === undefined ? state.option : 0,
+      };
+      const title = state.chat.view?.info.title ?? "";
+
+      return state.focused || asked === undefined
+        ? stay(next)
+        : stay(next, {
+            kind: "notify",
+            title: title === "" ? "Nyte" : title,
+            body: asked.msg ?? "Needs an answer",
+          });
+    }
     case "models-listed":
       return stay({ ...state, catalog: msg.catalog });
     case "login-started":
@@ -427,7 +449,6 @@ function chatArrived(state: State, msg: Extract<Fact, { readonly kind: "chat-eve
   const view = applyChatEvent(before, msg.event);
   const was = liveRun(before);
   const ended = was !== null && liveRun(view) === null;
-  const asked = view.questions.length > (before?.questions.length ?? 0);
   const folder = view.info.folder;
   const effects: Effect[] = [];
 
@@ -435,11 +456,11 @@ function chatArrived(state: State, msg: Extract<Fact, { readonly kind: "chat-eve
     effects.push({ kind: "watch-git", folder });
   }
 
-  if (!state.focused && (ended || asked)) {
+  if (!state.focused && ended) {
     effects.push({
       kind: "notify",
       title: view.info.title === "" ? "Nyte" : view.info.title,
-      body: asked ? (view.questions.at(-1)?.text ?? "Needs an answer") : "Finished",
+      body: "Finished",
     });
   }
 
@@ -449,7 +470,6 @@ function chatArrived(state: State, msg: Extract<Fact, { readonly kind: "chat-eve
     {
       ...state,
       chat: { id: state.chat.id, created: true, view },
-      option: asked ? 0 : state.option,
       unseen: ended && !state.focused ? was.id : state.unseen,
     },
     ...effects,
@@ -686,7 +706,6 @@ function submit(state: State, delivery: "steer" | "queue"): Step {
   const question = openQuestion(state);
 
   if (question !== null && delivery === "steer") {
-    const answer = { chat: state.chat.id, question: question.id };
     const options = choices(question);
 
     if (options !== null && text === "") {
@@ -694,11 +713,11 @@ function submit(state: State, delivery: "steer" | "queue"): Step {
 
       return option === undefined
         ? stay(state)
-        : stay(state, call("questions.answer", { ...answer, option: option.id }));
+        : stay(state, call("activity.act", { id: question.id, action: option.id }));
     }
 
     if (options === null && text !== "") {
-      return stay(emptied(state), CLEAR, call("questions.answer", { ...answer, text }));
+      return stay(emptied(state), CLEAR, call("activity.act", { id: question.id, text }));
     }
   }
 

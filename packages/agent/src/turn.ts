@@ -1,6 +1,7 @@
 import { randomUUIDv7 } from "node:crypto";
 import type {
-  ChatsAnswer,
+  ActivityAct,
+  ActivityAction,
   ChatsEntry,
   ChatsLiveKind,
   ChatsMessage,
@@ -16,9 +17,10 @@ import type {
   Result,
   Server,
   StoreChat,
+  StoreCompaction,
   StoreModel,
-  StoreOption,
   StoreThinking,
+  StoreUsage,
 } from "@nyte-ai/sdk/server";
 
 const PROGRESS_EVERY_MS = 40;
@@ -55,6 +57,11 @@ export interface Turn {
    * order among the engine's own, or `system` to replace them, and `append` to follow them.
    */
   readonly instructions?: ResourcesInstructions;
+  /**
+   * Present when the owner asked this run to compact the chat: summarize the history with
+   * `compact`, minding `instructions`, and do nothing else. The summary is saved under its `id`.
+   */
+  readonly compaction?: StoreCompaction;
   /** Lists the tools the server runs, to offer them to a model. `callTool` runs one. */
   tools(): Promise<BrokerTool[]>;
   /**
@@ -64,8 +71,11 @@ export interface Turn {
    * follows carries the text anyway.
    */
   progress(item: string, kind: ChatsLiveKind, text: string): void;
-  /** Saves the assistant's message. Progress not yet sent is dropped: the message is what it was showing. */
-  append(parts: ChatsPart[]): Promise<ChatsEntry>;
+  /**
+   * Saves the assistant's message, with the tokens and cost the response took when they are known.
+   * Progress not yet sent is dropped: the message is what it was showing.
+   */
+  append(parts: ChatsPart[], usage?: StoreUsage): Promise<ChatsEntry>;
   /**
    * Saves a summary of the chat so far, which a model is given in place of everything before it.
    * Refused while a tool call is open.
@@ -78,8 +88,11 @@ export interface Turn {
    * ended. Watchers see the tool's output meanwhile.
    */
   callTool(call: string): Promise<ChatsMessage>;
-  /** Puts a question to the owner and waits for the answer. Without options, the owner answers in text. */
-  ask(text: string, options?: StoreOption[]): Promise<ChatsAnswer>;
+  /**
+   * Puts a question to the owner, as a blocked activity record of the chat, and waits for the act
+   * that answers it: one of `actions`, or text when there are none. Ending the run withdraws it.
+   */
+  ask(text: string, actions?: ActivityAction[]): Promise<ActivityAct>;
   /**
    * Lands the messages the owner steered into the run and resolves with the entries after the
    * latest one the turn had seen. Nothing lands while a tool call is open.
@@ -151,6 +164,7 @@ export function openTurn(
       model: claimed.model,
       thinking: claimed.thinking,
       instructions: claimed.instructions,
+      compaction: claimed.compact,
 
       tools() {
         let listed = cachedTools.get(server);
@@ -180,16 +194,18 @@ export function openTurn(
         timer ??= setTimeout(flush, PROGRESS_EVERY_MS);
       },
 
-      async append(parts) {
+      async append(parts, usage) {
         await drop();
         const id: IdEntry = `entry_${randomUUIDv7()}`;
 
-        return seen((await server.call("runs.append", { run, id, parts }, { signal })).entry);
+        return seen(
+          (await server.call("runs.append", { run, id, parts, usage }, { signal })).entry,
+        );
       },
 
       async compact(text) {
         await drop();
-        const id: IdEntry = `entry_${randomUUIDv7()}`;
+        const id: IdEntry = claimed.compact?.id ?? `entry_${randomUUIDv7()}`;
 
         return seen((await server.call("runs.compact", { run, id, text }, { signal })).entry);
       },
@@ -204,10 +220,21 @@ export function openTurn(
         return seen((await server.call("tools.call", { run, call }, { signal })).entry).message;
       },
 
-      async ask(text, options) {
-        const id: Params<"runs.ask">["id"] = `question_${randomUUIDv7()}`;
+      async ask(text, actions) {
+        const record = {
+          id: `${run}/question_${randomUUIDv7()}`,
+          app: "agent",
+          state: "blocked",
+          kind: "question",
+          msg: text,
+          chat: claimed.chat.id,
+          run,
+          actions,
+        } satisfies Params<"activity.notify">;
 
-        return server.call("runs.ask", { run, id, text, options }, { signal });
+        for await (const act of server.watch("activity.notify", record, { signal })) return act;
+
+        throw new Error("The question was withdrawn before the owner answered it.");
       },
 
       async take() {

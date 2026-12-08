@@ -10,7 +10,7 @@ export function QuestionPanel(props: {
 }): JSX.Element {
   const { theme } = useApp();
   const options = (): readonly { readonly id: string; readonly label: string }[] =>
-    props.model.question.options ?? [];
+    props.model.question.actions ?? [];
 
   return (
     <Panel
@@ -21,7 +21,7 @@ export function QuestionPanel(props: {
       }
     >
       <text fg={theme().foreground} wrapMode="word" flexShrink={0}>
-        {props.model.question.text}
+        {props.model.question.msg}
       </text>
       <Show
         when={options().length > 0}

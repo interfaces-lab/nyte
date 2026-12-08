@@ -1,4 +1,5 @@
 import type {
+  ActivityRecord,
   ChatsChange,
   ChatsEntry,
   ChatsListChange,
@@ -89,6 +90,7 @@ export type Fact =
   | { readonly kind: "pairing"; readonly pairing: TailscalePairing }
   | { readonly kind: "pair-failed"; readonly text: string }
   | { readonly kind: "models"; readonly glance: ModelsGlance }
+  | { readonly kind: "activity"; readonly records: readonly ActivityRecord[] }
   | { readonly kind: "models-listed"; readonly catalog: ModelsView }
   | { readonly kind: "login-started"; readonly id: string; readonly provider: string }
   | { readonly kind: "login-step"; readonly id: string; readonly step: ModelsStep }

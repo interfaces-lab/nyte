@@ -28,6 +28,7 @@ function opened(turns: readonly ChatsTurn[], shownRun: ChatsRunView = run("runni
 function shown(view: ChatView) {
   return deriveTranscript({
     view,
+    asking: false,
     unsent: [],
     inputs: new Map(),
     expanded: false,
@@ -105,20 +106,19 @@ test("a snapshot replaces what was held, drops the work read, and starts a new g
   expect(next.generation).toBe(old.generation + 1);
 });
 
-test("an event progress caused keeps the chat, head, inbox and questions, and live left out means none", () => {
+test("an event progress caused keeps the chat, head and inbox, and live left out means none", () => {
   const held = applyChatEvent(
     null,
     change({
       snapshot: true,
       head: 1,
       turns: [turn(1, "go")],
-      questions: [{ id: "question_1", run: RUN, text: "Which?" }],
       live: { run: RUN, whole: true, items: [{ id: "r", kind: "text", offset: 0, text: "Hi" }] },
     }),
   );
   const next = applyChatEvent(held, progress());
 
-  expect(next.questions).toEqual(held.questions);
+  expect(next.inbox).toEqual(held.inbox);
   expect(next.head).toBe(held.head);
   expect(next.live).toBeNull();
 });
@@ -351,11 +351,11 @@ test("a page of older turns goes before the ones held and leaves the runs the wa
 });
 
 test("a question with no options, or an empty list of them, wants free text", () => {
-  const question = { id: "question_1" as const, run: RUN, text: "Name?" };
+  const question = { id: "question_1", app: "agent", state: "blocked" as const, msg: "Name?" };
 
   expect(choices(question)).toBeNull();
-  expect(choices({ ...question, options: [] })).toBeNull();
-  expect(choices({ ...question, options: [{ id: "a", label: "A" }] })).toEqual([
+  expect(choices({ ...question, actions: [] })).toBeNull();
+  expect(choices({ ...question, actions: [{ id: "a", label: "A" }] })).toEqual([
     { id: "a", label: "A" },
   ]);
 });

@@ -209,13 +209,27 @@ async function settled(server: Server, chat: IdChat, entry: IdEntry): Promise<vo
   const timer = setTimeout(() => stop.abort(), READY_MS);
   let run: string | undefined;
 
-  try {
-    for await (const event of server.watch("turns.watch", { chat }, { signal: stop.signal })) {
-      run ??= event.turns?.find((turn) => turn.id === entry)?.run;
-      const status = event.runs?.find((candidate) => candidate.id === run)?.status;
-
-      if (run !== undefined && (ENDED.has(status) || (event.asking ?? 0) > 0)) return;
+  const asked = (async () => {
+    for await (const { records } of server.watch("activity.watch", {}, { signal: stop.signal })) {
+      if (records.some((record) => record.chat === chat && record.state === "blocked")) return true;
     }
+
+    return false;
+  })();
+
+  try {
+    const ended = (async () => {
+      for await (const event of server.watch("turns.watch", { chat }, { signal: stop.signal })) {
+        run ??= event.turns?.find((turn) => turn.id === entry)?.run;
+        const status = event.runs?.find((candidate) => candidate.id === run)?.status;
+
+        if (run !== undefined && ENDED.has(status)) return true;
+      }
+
+      return false;
+    })();
+
+    if (await Promise.race([asked, ended])) return;
   } finally {
     clearTimeout(timer);
     stop.abort();

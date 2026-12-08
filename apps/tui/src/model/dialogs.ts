@@ -9,7 +9,7 @@ import { basename } from "../lib/paths.ts";
 import { liveRun, userTurns } from "./chat.ts";
 import type { ChatView } from "./chat.ts";
 import type { Dialog, ListPurpose, PromptPurpose, State, Tone } from "./state.ts";
-import { chatFolder } from "./state.ts";
+import { chatFolder, waitingOn } from "./state.ts";
 
 export interface Item {
   readonly id: string;
@@ -40,6 +40,12 @@ const COMMANDS: readonly (Item & { readonly when?: (state: State) => boolean })[
   { id: "messages", label: "Edit a message", when: (state) => state.chat.created },
   { id: "tree", label: "Switch branch", when: (state) => state.chat.created },
   {
+    id: "compact",
+    label: "Compact the chat",
+    detail: "summarize it to free up context",
+    when: (state) => state.chat.created && liveRun(state.chat.view) === null,
+  },
+  {
     id: "earlier",
     label: "Read the earlier turns",
     detail: "ctrl+home",
@@ -49,7 +55,7 @@ const COMMANDS: readonly (Item & { readonly when?: (state: State) => boolean })[
     id: "question",
     label: "Answer the question",
     detail: "the run is waiting",
-    when: (state) => state.later !== null && state.chat.view?.questions[0]?.id === state.later,
+    when: (state) => state.later !== null && waitingOn(state)?.id === state.later,
   },
   {
     id: "stop",
@@ -110,7 +116,9 @@ function firstLine(text: string): string {
 
 function chatItem(row: ChatsRow, state: State): Item {
   const status = row.status;
-  const asking = (row.asking ?? 0) > 0;
+  const asking = state.activity.some(
+    (record) => record.chat === row.id && record.state === "blocked",
+  );
   const waiting = row.waiting ?? 0;
 
   const detail = [

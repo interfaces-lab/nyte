@@ -1,4 +1,5 @@
 import type {
+  ActivityRecord,
   ChatsRow,
   ChatsTree,
   ModelsGlance,
@@ -15,8 +16,6 @@ import type {
   WorkspaceChange,
   WorkspaceChanged,
   WorkspaceFile,
-  IdQuestion,
-  StoreQuestion,
 } from "@nyte-ai/sdk/server";
 import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
 import type { ChatView } from "./chat.ts";
@@ -164,6 +163,8 @@ export interface State {
   readonly remote: TailscaleStatus | null;
   /** The owner's defaults and the providers that can answer, as `models.watch` last sent them. */
   readonly models: ModelsGlance | null;
+  /** What is being done and waits on the owner, as `activity.watch` last sent it. */
+  readonly activity: readonly ActivityRecord[];
   /** Every provider with its models and the owner's listings, read with `models.list` when a picker opens. */
   readonly catalog: ModelsView | null;
   /** The model and thinking level a new chat starts with. Null follows the server's default. */
@@ -180,8 +181,8 @@ export interface State {
   readonly asked: ReadonlySet<string>;
   /** Tool output read whole while expanded, by the entry of the call's result. */
   readonly whole: ReadonlyMap<string, string>;
-  /** The question put off with Esc, which stays hidden until it is brought back or another comes. */
-  readonly later: IdQuestion | null;
+  /** The question put off with Esc, by its record's ID, which stays hidden until it is brought back or another comes. */
+  readonly later: string | null;
   /** The run whose end the user hasn't looked at yet, for the `done` status. */
   readonly unseen: IdRun | null;
 }
@@ -215,6 +216,7 @@ export function initialState(options: {
     git: null,
     remote: null,
     models: null,
+    activity: [],
     catalog: null,
     model: options.model,
     thinking: options.thinking,
@@ -233,11 +235,19 @@ export function chatFolder(state: State): string {
   return state.chat.view?.info.folder ?? state.cwd;
 }
 
-/** The question the run is waiting on, as the screen asks it: none while a message is rewritten or after Esc put it off. */
-export function openQuestion(state: State): StoreQuestion | null {
-  const question = state.chat.view?.questions[0];
+/** What the open chat waits on the owner for: its first blocked record, put off with Esc or not. */
+export function waitingOn(state: State): ActivityRecord | null {
+  return (
+    state.activity.find((record) => record.chat === state.chat.id && record.state === "blocked") ??
+    null
+  );
+}
 
-  return state.editing === null && question !== undefined && question.id !== state.later
+/** The question the run is waiting on, as the screen asks it: none while a message is rewritten or after Esc put it off. */
+export function openQuestion(state: State): ActivityRecord | null {
+  const question = waitingOn(state);
+
+  return state.editing === null && question !== null && question.id !== state.later
     ? question
     : null;
 }

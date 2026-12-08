@@ -58,6 +58,12 @@ export function scriptedEngine(options: ScriptedOptions = {}): Engine {
     answers: (model) => model.provider === SCRIPTED_PROVIDER.id,
 
     async run(turn, signal) {
+      if (turn.compaction !== undefined) {
+        await turn.compact(`The chat so far, ${turn.history.length} entries, summarized.`);
+
+        return;
+      }
+
       const script: Script = {
         turn,
         signal,
@@ -155,10 +161,10 @@ async function edit(script: Script, line: string): Promise<void> {
 
 async function ask(script: Script, line: string): Promise<void> {
   const [question = "", ...labels] = line.split("|").map((field) => field.trim());
-  const options = labels.map((label) => ({ id: label, label }));
-  const answer = await script.turn.ask(question, options.length > 0 ? options : undefined);
+  const actions = labels.map((label) => ({ id: label, label }));
+  const answer = await script.turn.ask(question, actions.length > 0 ? actions : undefined);
 
-  await say(script, `You answered: ${answer.option || answer.text || ""}`);
+  await say(script, `You answered: ${answer.action ?? answer.text ?? ""}`);
 }
 
 async function pause(script: Script, seconds: string): Promise<void> {

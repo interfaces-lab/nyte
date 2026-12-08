@@ -1,4 +1,5 @@
 import type {
+  ActivityRecord,
   ChatsReply,
   ChatsRunView,
   ChatsStep,
@@ -7,7 +8,6 @@ import type {
   IdEntry,
   IdRun,
   Server,
-  StoreQuestion,
 } from "@nyte-ai/sdk/server";
 import process from "node:process";
 import { createInterface } from "node:readline/promises";
@@ -94,13 +94,13 @@ async function targetChat(server: Server, options: PrintOptions): Promise<IdChat
 }
 
 async function ask(
-  question: StoreQuestion,
-): Promise<{ readonly option: string } | { readonly text: string }> {
+  question: ActivityRecord,
+): Promise<{ readonly action: string } | { readonly text: string }> {
   const options = choices(question);
   const prompt = createInterface({ input: process.stdin, output: process.stderr });
 
   try {
-    process.stderr.write(`? ${printable(question.text)}\n`);
+    process.stderr.write(`? ${printable(question.msg ?? "")}\n`);
 
     for (const [index, option] of (options ?? []).entries()) {
       process.stderr.write(`  ${String(index + 1)}. ${printable(option.label)}\n`);
@@ -112,7 +112,7 @@ async function ask(
 
       if (options === null && typed !== "") return { text: typed };
 
-      if (picked !== undefined) return { option: picked.id };
+      if (picked !== undefined) return { action: picked.id };
     }
   } finally {
     prompt.close();
@@ -192,6 +192,55 @@ export async function printRun(options: PrintOptions): Promise<number> {
 
     options.signal.addEventListener("abort", stop, { once: true });
 
+    const watching = new AbortController();
+    const answered = new Set<string>();
+    let records: readonly ActivityRecord[] = [];
+    const blocked: CliError[] = [];
+    let answering = Promise.resolve();
+
+    const consider = (): void => {
+      const question = records.find(
+        (record) =>
+          record.chat === chat &&
+          record.run === followed &&
+          record.state === "blocked" &&
+          !answered.has(record.id),
+      );
+
+      if (question === undefined) return;
+      answered.add(question.id);
+
+      if (!mode.interactive) {
+        report({ state: "blocked", kind: "question", msg: question.msg ?? "Needs an answer" });
+
+        if (flags.json) {
+          out({ type: "result", outcome: "asked", chat, run: followed, next: nextJson([open]) });
+        }
+
+        blocked.push(
+          new CliError("input_required", `The run asked: ${printable(question.msg ?? "")}`, {
+            next: [{ label: "Answer in the chat", argv: open.argv }],
+          }),
+        );
+        watching.abort();
+
+        return;
+      }
+
+      answering = answering
+        .then(async () => {
+          await server.call("activity.act", { id: question.id, ...(await ask(question)) });
+        })
+        .catch(() => undefined);
+    };
+
+    void (async () => {
+      for await (const event of server.watch("activity.watch", {}, { signal: watching.signal })) {
+        records = event.records;
+        consider();
+      }
+    })().catch(() => undefined);
+
     await server
       .call("chats.send", {
         chat,
@@ -204,7 +253,7 @@ export async function printRun(options: PrintOptions): Promise<number> {
       });
     report({ state: "working", msg: "Working" });
 
-    for await (const event of server.watch("turns.watch", { chat })) {
+    for await (const event of server.watch("turns.watch", { chat }, { signal: watching.signal })) {
       view = applyChatEvent(view, event);
       mine = view.turns.find((turn) => turn.id === sent) ?? mine;
 
@@ -213,32 +262,12 @@ export async function printRun(options: PrintOptions): Promise<number> {
       const arrived = followed === null;
       followed = turnRun;
       if (arrived && stopAsked) stopFollowed();
+      if (arrived) consider();
       const last = mine.work.last ?? "";
 
       if (!flags.json && last !== "" && last !== progress) {
         process.stderr.write(`  ${printable(last)}\n`);
         progress = last;
-      }
-      const question = view.questions.find((candidate) => candidate.run === turnRun);
-
-      if (question !== undefined) {
-        if (!mode.interactive) {
-          report({ state: "blocked", kind: "question", msg: question.text });
-
-          if (flags.json) {
-            out({ type: "result", outcome: "asked", chat, run: turnRun, next: nextJson([open]) });
-          }
-
-          throw new CliError("input_required", `The run asked: ${printable(question.text)}`, {
-            next: [{ label: "Answer in the chat", argv: open.argv }],
-          });
-        }
-
-        await server.call("questions.answer", {
-          chat,
-          question: question.id,
-          ...(await ask(question)),
-        });
       }
       const run = view.runs.get(turnRun);
 
@@ -249,6 +278,11 @@ export async function printRun(options: PrintOptions): Promise<number> {
     }
 
     options.signal.removeEventListener("abort", stop);
+    watching.abort();
+
+    const [asked] = blocked;
+
+    if (asked !== undefined) throw asked;
 
     if (ended === null || ended.status === undefined || mine === null) {
       throw new CliError(

@@ -1,4 +1,6 @@
 import type {
+  ActivityAction,
+  ActivityRecord,
   ChatsChange,
   ChatsChatHeader,
   ChatsEntry,
@@ -12,8 +14,6 @@ import type {
   IdEntry,
   IdRun,
   StoreItem,
-  StoreOption,
-  StoreQuestion,
 } from "@nyte-ai/sdk/server";
 
 export interface LiveItem {
@@ -48,8 +48,6 @@ export interface ChatView {
   readonly inbox: readonly StoreItem[];
   readonly waiting: number;
   readonly waitingIds: readonly IdEntry[];
-  readonly questions: readonly StoreQuestion[];
-  readonly asking: number;
   readonly live: Live | null;
   /** The work read for each turn, while the work is open. */
   readonly work: ReadonlyMap<IdEntry, TurnWork>;
@@ -57,14 +55,11 @@ export interface ChatView {
   readonly generation: number;
 }
 
-type Standing = Pick<
-  ChatView,
-  "head" | "inbox" | "waiting" | "waitingIds" | "questions" | "asking"
->;
+type Standing = Pick<ChatView, "head" | "inbox" | "waiting" | "waitingIds">;
 
 /**
  * Applies one `turns.watch` event: a snapshot replaces everything; an event a write caused replaces
- * the chat, head, inbox and questions, and merges the turns and runs it names; any event's live
+ * the chat, head and inbox, and merges the turns and runs it names; any event's live
  * replaces or extends the live work, and its absence means none is left.
  */
 export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatView {
@@ -81,8 +76,6 @@ export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatV
           inbox: event.inbox ?? [],
           waiting: event.waiting ?? 0,
           waitingIds: event.waiting_ids ?? [],
-          questions: event.questions ?? [],
-          asking: event.asking ?? 0,
         };
 
   return {
@@ -227,9 +220,11 @@ export function userTurns(view: ChatView | null): readonly ChatsTurn[] {
   return (view?.turns ?? []).filter((turn) => turn.from === undefined);
 }
 
-/** The options a question offers, or null when it wants free text. The server sends an empty list for that. */
-export function choices(question: StoreQuestion | null | undefined): readonly StoreOption[] | null {
-  const options = question?.options ?? [];
+/** The options a question offers, or null when it wants free text: a record without actions takes text. */
+export function choices(
+  question: ActivityRecord | null | undefined,
+): readonly ActivityAction[] | null {
+  const options = question?.actions ?? [];
 
   return options.length === 0 ? null : options;
 }

@@ -56,6 +56,7 @@ const BUILTINS = [
   { name: "login", description: "Sign in to a provider", action: "accounts" },
   { name: "edit", description: "Edit a message you sent", action: "messages" },
   { name: "tree", description: "Move to a chat branch", action: "tree" },
+  { name: "compact", description: "Summarize the chat to free up context", action: "compact" },
   { name: "quit", description: "Quit Nyte", action: "quit" },
 ] as const;
 

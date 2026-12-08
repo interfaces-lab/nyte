@@ -8,6 +8,7 @@ import { deriveScreen } from "../../src/model/screen.ts";
 import type { State } from "../../src/model/state.ts";
 import {
   answered,
+  asks,
   change,
   CHAT,
   chatEvent,
@@ -168,18 +169,12 @@ test("Ctrl+C clears a message first and quits only when there is none", () => {
   expect(play(idle(), { kind: "cancel" }).effects).toEqual([{ kind: "exit", code: 0 }]);
 });
 
-const questionFor = (id: string, text: string): Msg =>
-  chatEvent(
-    change({
-      head: 1,
-      questions: [{ id, run: RUN, text, options: [{ id: "a", label: "A" }] }],
-    }),
-  );
+const questionFor = (id: string, text: string): Msg => asks(id, text, [{ id: "a", label: "A" }]);
 
 test("esc puts a question off without stopping the run, and ctrl+k brings it back", () => {
   const asked = play(running(), questionFor("question_1", "Ship it?")).state;
 
-  expect(deriveScreen(asked).question?.question.text).toBe("Ship it?");
+  expect(deriveScreen(asked).question?.question.msg).toBe("Ship it?");
 
   const later = play(asked, { kind: "interrupt" });
 
@@ -195,7 +190,7 @@ test("esc puts a question off without stopping the run, and ctrl+k brings it bac
   expect(listed?.kind === "list" ? listed.items.map((item) => item.id) : []).toContain("question");
   expect(
     deriveScreen(play(later.state, questionFor("question_2", "And tag it?")).state).question
-      ?.question.text,
+      ?.question.msg,
   ).toBe("And tag it?");
 
   const back = play(
@@ -204,34 +199,22 @@ test("esc puts a question off without stopping the run, and ctrl+k brings it bac
     { kind: "accept" },
   ).state;
 
-  expect(deriveScreen(back).question?.question.text).toBe("Ship it?");
+  expect(deriveScreen(back).question?.question.msg).toBe("Ship it?");
 });
 
 test("Enter answers a question with the option picked, and typing steers instead", () => {
   const asked = play(
     running(),
-    chatEvent(
-      change({
-        head: 1,
-        questions: [
-          {
-            id: "question_1",
-            run: RUN,
-            text: "Which?",
-            options: [
-              { id: "a", label: "A" },
-              { id: "b", label: "B" },
-            ],
-          },
-        ],
-      }),
-    ),
+    asks("question_1", "Which?", [
+      { id: "a", label: "A" },
+      { id: "b", label: "B" },
+    ]),
   ).state;
 
   expect(deriveScreen(asked).choosing).toBe(true);
   expect(
     calls(play(asked, { kind: "move", by: 1 }, { kind: "submit", delivery: "steer" }).effects),
-  ).toEqual([["questions.answer", { chat: CHAT, question: "question_1", option: "b" }]]);
+  ).toEqual([["activity.act", { id: "question_1", action: "b" }]]);
 
   const steered = play(asked, typing("neither"), { kind: "submit", delivery: "steer" }).effects;
 
@@ -240,18 +223,10 @@ test("Enter answers a question with the option picked, and typing steers instead
 });
 
 test("a question without options is answered with what was typed", () => {
-  const asked = play(
-    running(),
-    chatEvent(
-      change({
-        head: 1,
-        questions: [{ id: "question_1", run: RUN, text: "Name?", options: [] }],
-      }),
-    ),
-  ).state;
+  const asked = play(running(), asks("question_1", "Name?")).state;
 
   expect(calls(play(asked, typing("Ada"), { kind: "submit", delivery: "steer" }).effects)).toEqual([
-    ["questions.answer", { chat: CHAT, question: "question_1", text: "Ada" }],
+    ["activity.act", { id: "question_1", text: "Ada" }],
   ]);
 });
 
@@ -494,19 +469,28 @@ const MODELS: ModelsView = {
   ],
 };
 
-test("the model picker reads the catalog when it opens, and again when the glance changes under it", () => {
-  const opening = play(
+test("the catalog is read with the first glance, for the footer, and again when the picker opens or the glance changes under it", () => {
+  expect(play(fresh(), { kind: "models", glance: GLANCE }).effects).toEqual([
+    { kind: "list-models" },
+  ]);
+
+  const read = play(
     fresh(),
     { kind: "models", glance: GLANCE },
-    { kind: "open", dialog: "models" },
-  );
+    { kind: "models-listed", catalog: MODELS },
+  ).state;
+
+  expect(play(read, { kind: "models", glance: GLANCE }).effects).toEqual([]);
+
+  const opening = play(read, { kind: "open", dialog: "models" });
 
   expect(opening.effects).toEqual([{ kind: "list-models" }]);
-  expect(deriveScreen(opening.state).dialog?.status).toBe("Reading the models…");
+  expect(deriveScreen(play(fresh(), { kind: "open", dialog: "models" }).state).dialog?.status).toBe(
+    "Reading the models…",
+  );
   expect(play(opening.state, { kind: "models", glance: GLANCE }).effects).toEqual([
     { kind: "list-models" },
   ]);
-  expect(play(fresh(), { kind: "models", glance: GLANCE }).effects).toEqual([]);
 });
 
 test("the model picker leaves hidden models out, and a pick applies to the chat not yet created", () => {
@@ -625,10 +609,14 @@ test("the chat list merges changed rows by ID, newest sequence first, and pages 
       chats: [chatRow("b", "10"), chatRow("a", "9", { status: "running", waiting: 2 })],
     },
   }).state;
-  const changed = play(listed, {
-    kind: "chats-event",
-    event: { chats: [chatRow("a", "11", { asking: 1 })] },
-  }).state;
+  const changed = play(
+    listed,
+    { kind: "chats-event", event: { chats: [chatRow("a", "11")] } },
+    {
+      kind: "activity",
+      records: [{ id: "chat_a/question_1", app: "agent", state: "blocked", chat: "chat_a" }],
+    },
+  ).state;
 
   expect(changed.chats.map((row) => row.id)).toEqual(["chat_a", "chat_b"]);
   expect(changed.chatsMore).toBe(true);
@@ -831,6 +819,21 @@ test("a run that ends while the terminal is unfocused notifies and reads as done
     msg: "Finished",
   });
   expect(deriveScreen(play(ended.state, { kind: "seen" }).state).program.state).toBe("idle");
+});
+
+test("a question that comes while the terminal is unfocused notifies once and reads as blocked", () => {
+  const away = play(running(), { kind: "focus", focused: false }).state;
+  const asked = play(away, asks("question_1", "Ship it?"));
+
+  expect(asked.effects).toEqual([{ kind: "notify", title: "Fix the build", body: "Ship it?" }]);
+  expect(deriveScreen(asked.state).program).toEqual({
+    state: "blocked",
+    kind: "question",
+    title: "Fix the build",
+    msg: "Ship it?",
+  });
+  expect(play(asked.state, asks("question_1", "Ship it?")).effects).toEqual([]);
+  expect(play(running(), asks("question_1", "Ship it?")).effects).toEqual([]);
 });
 
 test("the status the terminal is told follows the run, and resume names the chat only once the server has it", () => {

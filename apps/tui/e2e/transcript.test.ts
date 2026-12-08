@@ -175,3 +175,22 @@ test(
   },
   START_MS,
 );
+
+test(
+  "a question the run asks shows under the transcript, and Enter answers it",
+  async () => {
+    const chat = await seed(stack, "Ship it", [FAKE_QUESTION]);
+    const tui = await mountTui(stack, { chat });
+
+    try {
+      await tui.showsLine("Ship it today?");
+      tui.setup.mockInput.pressArrow("down");
+      tui.setup.mockInput.pressEnter();
+
+      await tui.showsLine("You answered: No");
+    } finally {
+      await tui.close();
+    }
+  },
+  START_MS,
+);

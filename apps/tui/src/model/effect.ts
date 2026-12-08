@@ -77,6 +77,7 @@ export type Effect =
     }
   | { readonly kind: "discard"; readonly ids: readonly IdEntry[] }
   | { readonly kind: "push"; readonly folder: string }
+  | { readonly kind: "compact"; readonly chat: IdChat }
   | {
       readonly kind: "login";
       readonly provider: string;

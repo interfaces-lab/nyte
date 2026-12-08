@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from "node:crypto";
 import { Type } from "typebox";
 import type { Models } from "@nyte-ai/ai";
-import type { Tool } from "@nyte-ai/ai/types";
+import type { Message, Tool } from "@nyte-ai/ai/types";
 import type { ResourcesSection } from "@nyte-ai/sdk/server";
 import { runLoop } from "./loop.ts";
 import type { Engine } from "./manager.ts";
@@ -56,6 +56,55 @@ export function modelEngine(options: ModelEngineOptions): Engine {
 
       const reasoning = turn.thinking === "off" ? undefined : turn.thinking;
 
+      const summarize = async (
+        transcript: readonly Message[],
+        aborting: AbortSignal,
+        asked = "",
+      ) => {
+        const written = await models.completeSimple(
+          model,
+          {
+            systemPrompt:
+              asked === ""
+                ? SUMMARY_INSTRUCTIONS
+                : `${SUMMARY_INSTRUCTIONS}\n\nThe user asked the summary to: ${asked}`,
+            messages: [
+              {
+                role: "user",
+                content: transcriptText(transcript, model.contextWindow * CHARACTERS_A_TOKEN),
+                timestamp: Date.now(),
+              },
+            ],
+          },
+          { signal: aborting, sessionId: turn.chat.id },
+        );
+
+        const summary = written.content
+          .map((part) => (part.type === "text" ? part.text : ""))
+          .join("")
+          .trim();
+
+        if (written.stopReason === "error" || summary === "") {
+          throw new Error(
+            `The chat couldn't be summarized: ${written.errorMessage ?? "the model wrote no summary"}`,
+          );
+        }
+
+        await turn.compact(summary);
+
+        return summary;
+      };
+
+      if (turn.compaction !== undefined) {
+        await summarize(
+          await transcriptFrom(turn.history, turn),
+          signal,
+          turn.compaction.instructions,
+        );
+
+        return;
+      }
+
       const systemPrompt = (options.instructions ?? defaultInstructions)(turn);
       const tools = (await turn.tools()).map((tool): Tool => ({
         name: tool.name,
@@ -87,7 +136,15 @@ export function modelEngine(options: ModelEngineOptions): Engine {
               const parts = partsFrom(message);
 
               liveItems = new Map();
-              if (parts.length > 0) await turn.append(parts);
+              if (parts.length > 0) {
+                await turn.append(parts, {
+                  input: message.usage.input,
+                  output: message.usage.output,
+                  cache_read: message.usage.cacheRead,
+                  cache_write: message.usage.cacheWrite,
+                  cost: message.usage.cost.total,
+                });
+              }
             },
 
             async callTool(call) {
@@ -105,35 +162,7 @@ export function modelEngine(options: ModelEngineOptions): Engine {
             },
 
             async compact(transcript, aborting) {
-              const written = await models.completeSimple(
-                model,
-                {
-                  systemPrompt: SUMMARY_INSTRUCTIONS,
-                  messages: [
-                    {
-                      role: "user",
-                      content: transcriptText(transcript, model.contextWindow * CHARACTERS_A_TOKEN),
-                      timestamp: Date.now(),
-                    },
-                  ],
-                },
-                { signal: aborting, sessionId: turn.chat.id },
-              );
-
-              const summary = written.content
-                .map((part) => (part.type === "text" ? part.text : ""))
-                .join("")
-                .trim();
-
-              if (written.stopReason === "error" || summary === "") {
-                throw new Error(
-                  `The chat has outgrown the model's context window and couldn't be summarized: ${written.errorMessage ?? "the model wrote no summary"}`,
-                );
-              }
-
-              await turn.compact(summary);
-
-              return [summaryMessage(summary)];
+              return [summaryMessage(await summarize(transcript, aborting))];
             },
           },
           signal,

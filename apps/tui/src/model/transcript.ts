@@ -60,6 +60,8 @@ export type CallInputs = ReadonlyMap<string, Readonly<Record<string, unknown>>>;
 
 export interface TranscriptInput {
   readonly view: ChatView | null;
+  /** The chat waits on the owner: an activity record of it is blocked. */
+  readonly asking: boolean;
   readonly unsent: readonly { readonly id: string; readonly text: string }[];
   readonly inputs: CallInputs;
   readonly expanded: boolean;
@@ -99,7 +101,7 @@ export function deriveTranscript(input: TranscriptInput): TranscriptModel {
       turns.push({
         key: turn.id,
         blocks: turnBlocks(turn, work, live, input),
-        status: ends ? turnStatus(run, turn === latest && view.asking > 0, live) : null,
+        status: ends ? turnStatus(run, turn === latest && input.asking, live) : null,
       });
     }
   }

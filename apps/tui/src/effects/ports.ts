@@ -1,5 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { IdChat, IdPush } from "@nyte-ai/sdk/server";
+import type { IdChat, IdEntry, IdPush } from "@nyte-ai/sdk/server";
 import type { ProgramStatus } from "../lib/program-status.ts";
 import type { ComposerOp } from "../model/effect.ts";
 
@@ -16,6 +16,7 @@ export interface Ports {
 export interface Ids {
   chat(): IdChat;
   push(): IdPush;
+  entry(): IdEntry;
   login(): string;
 }
 
@@ -56,6 +57,7 @@ export function uuidIds(): Ids {
   return {
     chat: () => `chat_${crypto.randomUUID()}`,
     push: () => `push_${crypto.randomUUID()}`,
+    entry: () => `entry_${crypto.randomUUID()}`,
     login: () => `login_${crypto.randomUUID()}`,
   };
 }

@@ -9,7 +9,7 @@ import type { TestServer } from "@nyte-ai/sdk/server/testing";
 import { runManager, scriptedEngine } from "../src/index.ts";
 import { VERSION } from "../src/version.ts";
 import type { Engine } from "../src/index.ts";
-import type { ChatsRunView, IdChat, IdQuestion, IdRun, Params } from "@nyte-ai/sdk/server";
+import type { ChatsRunView, IdChat, IdRun, Params } from "@nyte-ai/sdk/server";
 import { ended, followNewChat, sendTo, settle, transcript } from "./chats.ts";
 import type { Events } from "./chats.ts";
 
@@ -168,18 +168,44 @@ test("a chat on a provider no engine answers fails", async () => {
 
 test("an ask line waits for the owner's answer and says it", async () => {
   const { chat, events } = await newChat();
-  let question: IdQuestion | undefined;
+  const watching = new AbortController();
 
   await send(chat, "ask Ship it? | yes | no");
 
-  while (question === undefined) question = (await events.next()).questions?.[0]?.id;
+  let question: string | undefined;
 
-  await rig.server.call("questions.answer", { chat, question, option: "yes" });
+  for await (const { records } of rig.server.watch(
+    "activity.watch",
+    {},
+    { signal: watching.signal },
+  )) {
+    question = records.find((record) => record.chat === chat && record.state === "blocked")?.id;
+
+    if (question !== undefined) break;
+  }
+
+  watching.abort();
+
+  if (question === undefined) throw new Error("activity.watch ended before the question showed");
+
+  await rig.server.call("activity.act", { id: question, action: "yes" });
 
   const { landed, run } = await settle(rig.server, chat, events);
 
   expect(run.status).toBe("completed");
   expect(landed).toContain("assistant: You answered: yes");
+});
+
+test("a compaction the owner asks for lands under the ID they gave", async () => {
+  const { chat, events } = await newChat();
+
+  await send(chat, "say hello");
+  await settle(rig.server, chat, events);
+
+  const id = `entry_${crypto.randomUUID()}` satisfies Params<"chats.compact">["id"];
+  const { entry } = await rig.server.call("chats.compact", { chat, id });
+
+  expect(entry).toMatchObject({ id, message: { role: "compaction" } });
 });
 
 test("a delegate line hands its lines to another chat and says its report", async () => {

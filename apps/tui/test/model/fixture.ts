@@ -1,4 +1,5 @@
 import type {
+  ActivityAction,
   ChatsChange,
   ChatsRow,
   ChatsRunView,
@@ -58,7 +59,6 @@ export function change(
     chat: { id: CHAT, title: "Fix the build", folder: "/work", held: false },
     head: entryId(head),
     inbox: [],
-    questions: [],
     ...rest,
   };
 }
@@ -107,3 +107,20 @@ export function play(
 }
 
 export const chatEvent = (event: ChatsChange): Msg => ({ kind: "chat-event", chat: CHAT, event });
+
+/** `activity.watch` sending one question of the chat's run, blocked on the owner. */
+export const asks = (id: string, msg: string, actions: readonly ActivityAction[] = []): Msg => ({
+  kind: "activity",
+  records: [
+    {
+      id,
+      app: "agent",
+      state: "blocked",
+      kind: "question",
+      msg,
+      chat: CHAT,
+      run: RUN,
+      actions: [...actions],
+    },
+  ],
+});

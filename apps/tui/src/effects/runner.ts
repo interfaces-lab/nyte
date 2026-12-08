@@ -211,6 +211,12 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       if (effect.next !== null) run(effect.next);
     },
 
+    async compact(effect) {
+      dispatch({ kind: "notice", tone: "dim", text: "Compacting the chat…" });
+      await connection.call("chats.compact", { chat: effect.chat, id: ports.ids.entry() });
+      dispatch({ kind: "notice", tone: "ok", text: "Compacted the chat." });
+    },
+
     async push(effect) {
       const pushed = await connection.call("git.push", {
         folder: effect.folder,
@@ -423,6 +429,16 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     for await (const event of events) dispatch({ kind: "chats-event", event });
   };
 
+  const watchActivity = async (): Promise<void> => {
+    for await (const { records } of connection.watch(
+      "activity.watch",
+      {},
+      { signal: life.signal },
+    )) {
+      dispatch({ kind: "activity", records });
+    }
+  };
+
   const watchModels = async (): Promise<void> => {
     for await (const glance of connection.watch("models.watch", {}, { signal: life.signal })) {
       dispatch({ kind: "models", glance });
@@ -451,6 +467,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       );
       watchChats().catch(failed);
       watchModels().catch(failed);
+      watchActivity().catch(failed);
 
       if (chat !== null) void follow(chat);
     },
