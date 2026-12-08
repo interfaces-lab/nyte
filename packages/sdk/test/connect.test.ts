@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { open } from "../src/connect/index.ts";
 import type { Connection, Live } from "../src/connect/index.ts";
 import { ServerError } from "../src/server/client.ts";
@@ -222,6 +222,7 @@ interface FakeServer {
   readonly asked: string[];
   readonly bothAsked: Promise<void>;
   drop(): void;
+  die(): void;
 }
 
 function holdingServer(): FakeServer {
@@ -229,16 +230,19 @@ function holdingServer(): FakeServer {
   const bothAsked = Promise.withResolvers<void>();
   let sockets = 0;
   let dropCurrent = (): void => undefined;
+  let killCurrent = (): void => undefined;
 
   return {
     asked,
     bothAsked: bothAsked.promise,
     drop: () => dropCurrent(),
+    die: () => killCurrent(),
     dial() {
       const answersHeldCalls = sockets > 0;
       sockets += 1;
       const listeners: Listeners = { open: [], close: [], message: [] };
       let readyState = 0;
+      let dead = false;
       const reply = (id: unknown, result: object): void => {
         for (const listener of listeners.message) {
           listener({ data: JSON.stringify({ type: "response", id, result }) });
@@ -249,6 +253,7 @@ function holdingServer(): FakeServer {
           return readyState;
         },
         send(data) {
+          if (dead) return;
           const frame: unknown = JSON.parse(String(data));
 
           if (typeof frame !== "object" || frame === null) return;
@@ -268,7 +273,7 @@ function holdingServer(): FakeServer {
           if (answersHeldCalls) queueMicrotask(() => reply(frame.id, {}));
         },
         close() {
-          if (readyState === 3) return;
+          if (readyState === 3 || dead) return;
           readyState = 3;
 
           for (const listener of listeners.close) listener({ data: null });
@@ -279,6 +284,9 @@ function holdingServer(): FakeServer {
       };
 
       dropCurrent = () => socket.close();
+      killCurrent = () => {
+        dead = true;
+      };
       queueMicrotask(() => {
         readyState = 1;
 
@@ -335,4 +343,48 @@ test("a stream the connection drops under opens again only when the schema says 
   await expect(nextGlance).resolves.toMatchObject({ done: true });
   expect(fake.asked.toSorted()).toEqual(["accounts.login", "models.watch", "models.watch"]);
   connection.close();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const PROBE_MS = 3000;
+
+test("a stream opens again when wake finds a server that stopped answering and never said it closed", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const fake = holdingServer();
+  const connection = open(fake.dial);
+
+  await opened(connection);
+  const glances = connection.watch("models.watch", {})[Symbol.asyncIterator]();
+  const nextGlance = glances.next();
+
+  await vi.waitUntil(() => fake.asked.length === 1);
+  fake.die();
+  connection.wake();
+  await vi.advanceTimersByTimeAsync(PROBE_MS);
+
+  await expect(nextGlance).resolves.toMatchObject({ done: true });
+  expect(fake.asked).toEqual(["models.watch", "models.watch"]);
+  connection.close();
+});
+
+test("closing leaves no timer behind to keep the process running", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const away = open(() => {
+    throw new Error("no network");
+  });
+  const fake = holdingServer();
+  const probing = open(fake.dial);
+
+  await until(away.state, (state) => state.kind === "away");
+  await opened(probing);
+  fake.die();
+  probing.wake();
+  away.close();
+  probing.close();
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(vi.getTimerCount()).toBe(0);
 });

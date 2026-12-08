@@ -60,6 +60,7 @@ export interface Server {
     params: Params<M>,
     options?: CallOptions,
   ): AsyncIterable<Events<M>>;
+  /** Ends every call still running with `unavailable`, then closes the socket. */
   close(): void;
 }
 
@@ -160,14 +161,18 @@ export function connect(socket: ServerSocket): Server {
   if (socket.readyState === OPEN) opened.resolve();
   socket.addEventListener("open", () => opened.resolve());
 
-  socket.addEventListener("close", () => {
-    const lost = new ServerError("unavailable", "The connection to the server closed.");
+  const lost = new ServerError("unavailable", "The connection to the server closed.");
+
+  const shut = (): void => {
+    if (closed) return;
     closed = true;
     opened.reject(lost);
 
     for (const call of pending.values()) call.failed(lost);
     pending.clear();
-  });
+  };
+
+  socket.addEventListener("close", shut);
 
   const handleBinary = (bytes: Uint8Array): void => {
     if (bytes.length < 2) return;
@@ -209,11 +214,14 @@ export function connect(socket: ServerSocket): Server {
     }
 
     if (tag === TAG_ERROR && pos < bytes.length) {
-      const code = wireErrorCode(bytes[pos] ?? 7);
-      const message = decoder.decode(bytes.subarray(pos + 1));
+      call.failed(
+        new ServerError(wireErrorCode(bytes[pos] ?? 0), decoder.decode(bytes.subarray(pos + 1))),
+      );
 
-      call.failed(new ServerError(code, message));
+      return;
     }
+
+    call.failed(new ServerError("internal", `The server sent a frame this client can't read.`));
   };
 
   const handleText = (raw: string): void => {
@@ -326,6 +334,12 @@ export function connect(socket: ServerSocket): Server {
   };
 
   const start = (method: string, params: object, call: Pending): (() => void) => {
+    if (closed) {
+      call.failed(lost);
+
+      return () => undefined;
+    }
+
     next += 1;
     const id = next;
     pending.set(id, call);
@@ -439,6 +453,7 @@ export function connect(socket: ServerSocket): Server {
     },
 
     close() {
+      shut();
       socket.close();
     },
   };

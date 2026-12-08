@@ -48,7 +48,6 @@ export interface Connection {
 
 interface Attempt {
   readonly server: Server;
-  readonly lost: Promise<never>;
   drop(reason: string): void;
 }
 
@@ -79,7 +78,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
   let closed = false;
   let current: Attempt | null = null;
   let connecting: Promise<Attempt> | null = null;
-  let nudge = Promise.withResolvers<void>();
+  let retryNow = (): void => undefined;
 
   const stopped = (): ServerError =>
     new ServerError(
@@ -92,18 +91,14 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
   const attempt = async (): Promise<Attempt> => {
     const socket = dial();
     const server = connect(socket);
-    const gone = Promise.withResolvers<never>();
-    gone.promise.catch(() => undefined);
     let dropped = false;
 
     const made: Attempt = {
       server,
-      lost: gone.promise,
       drop(reason) {
         if (dropped) return;
         dropped = true;
         server.close();
-        gone.reject(new ServerError("unavailable", reason));
 
         if (current !== made) return;
         current = null;
@@ -119,7 +114,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     let info: ServerInfo;
 
     try {
-      info = await Promise.race([server.call("server.version", {}), gone.promise]);
+      info = await server.call("server.version", {});
     } catch (cause) {
       made.drop(message(cause));
 
@@ -158,10 +153,14 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
             const pause = jittered(wait);
 
             state.set({ kind: "away", reason: message(cause), retryAt: Date.now() + pause });
-            await Promise.race([
-              new Promise((resolve) => setTimeout(resolve, pause)),
-              nudge.promise,
-            ]);
+            await new Promise<void>((resolve) => {
+              const timer = setTimeout(resolve, pause);
+
+              retryNow = () => {
+                clearTimeout(timer);
+                resolve();
+              };
+            });
           }
         }
       } finally {
@@ -181,7 +180,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
       const live = await connected();
 
       try {
-        return await Promise.race([live.server.call(method, params, callOptions), live.lost]);
+        return await live.server.call(method, params, callOptions);
       } catch (cause) {
         if (!connectionLost(cause, callOptions?.signal)) throw cause;
         live.drop(cause.message);
@@ -233,26 +232,26 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     call,
     watch,
     wake() {
-      const waiting = nudge;
-      nudge = Promise.withResolvers<void>();
-      waiting.resolve();
+      retryNow();
 
       const live = current;
 
       if (live === null) return;
 
-      const late = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("The server didn't answer.")), PROBE_MS),
-      );
+      const late = new AbortController();
+      const timer = setTimeout(() => late.abort(), PROBE_MS);
 
-      Promise.race([live.server.call("server.version", {}), live.lost, late]).catch(
-        (cause: unknown) => live.drop(message(cause)),
-      );
+      live.server
+        .call("server.version", {}, { signal: late.signal })
+        .catch((cause: unknown) =>
+          live.drop(late.signal.aborted ? "The server didn't answer." : message(cause)),
+        )
+        .finally(() => clearTimeout(timer));
     },
     close() {
       closed = true;
       current?.drop("The connection was closed.");
-      nudge.resolve();
+      retryNow();
       state.set({ kind: "closed" });
     },
   };
