@@ -1538,6 +1538,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "blobs.write": {},
   "catalog.read": {},
   "catalog.watch": {
+    "repeatable": true,
     "stream": true
   },
   "chats.create": {
@@ -1570,6 +1571,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "documents.change": {},
   "documents.open": {
+    "repeatable": true,
     "stream": true
   },
   "documents.read": {},
@@ -1589,6 +1591,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "files.follow": {
+    "repeatable": true,
     "stream": true
   },
   "files.list": {},
@@ -1600,6 +1603,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "stream": true
   },
   "files.watch": {
+    "repeatable": true,
     "stream": true
   },
   "files.write": {},
@@ -1625,6 +1629,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "inbox.deliver": {},
   "inbox.remove": {},
   "language.diagnostics": {
+    "repeatable": true,
     "stream": true
   },
   "language.request": {},
@@ -1640,6 +1645,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "ports.forward": {},
   "ports.list": {},
   "ports.watch": {
+    "repeatable": true,
     "stream": true
   },
   "questions.answer": {},
@@ -1708,6 +1714,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "terminals.start": {},
   "terminals.stop": {},
   "terminals.watch": {
+    "repeatable": true,
     "stream": true
   },
   "terminals.write": {},
@@ -1732,4 +1739,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "20b0a72be96e";
+export const schemaHash = "138cb15b2124";

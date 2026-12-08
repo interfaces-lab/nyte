@@ -219,6 +219,23 @@ func TestOnlyTheServersOwnMachineStopsItOrChangesHowItIsReached(t *testing.T) {
 	}
 }
 
+func TestAStreamOpensAgainAfterADropOnlyWhenItStartsFromTheWholeState(t *testing.T) {
+	t.Parallel()
+
+	var reopened []string
+
+	for _, described := range app.Manifest().Methods {
+		if described.Events != nil && described.Repeatable {
+			reopened = append(reopened, described.Name)
+		}
+	}
+
+	want := []string{"catalog.watch", "chats.watch", "documents.open", "files.follow", "files.watch", "git.watch", "language.diagnostics", "models.watch", "ports.watch", "server.pairing.watch", "server.tailscale.watch", "terminals.watch", "turns.watch", "work.watch"}
+	if !slices.Equal(reopened, want) {
+		t.Errorf("the streams a client opens again after a dropped connection are %v, want %v", reopened, want)
+	}
+}
+
 // TestTheChatsWritesSayWhetherTheyCanBeResent pins which chat writes a
 // client may send again after a dropped connection. move and update set
 // state, so a late copy would set it again over newer work: they wait their
