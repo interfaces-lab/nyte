@@ -15,7 +15,8 @@ import (
 
 type claimEvent struct {
 	Run struct {
-		ID string `json:"id"`
+		ID     string `json:"id"`
+		Before string `json:"before"`
 	} `json:"run"`
 	History []struct {
 		ID string `json:"id"`

@@ -1532,7 +1532,7 @@
         },
         "result": { "type": "object", "properties": { "run": { "$ref": "#/$defs/store.Run" } } }
       },
-      "description": "Take the oldest queued run and hold it. Messages steered while it waited land first, so the history is complete. The call sends one event with the run, its chat and its history, and with the model and thinking level to answer with: the chat's own, or the server's default for what the chat leaves out, and absent when neither names one. instructions are what the chat's folder and the owner's home add to the system prompt, as catalog.watch says where they are found: sections, each placed by its order among the engine's own and wrapped in a tag of its order and ID such as <0010-project-context>; system, the text of .nyte/SYSTEM.md, which replaces every section; and append, the text of .nyte/APPEND_SYSTEM.md, which goes after them. It then stays open and answers with the run once it has been asked to end, so a Stop reaches the engine at once. Only the connection holding the claim can write to the run. If the call is canceled or its connection closes first, the run fails as interrupted and the chat's next waiting message starts. With wait, the call waits for a run to be queued; without it, it answers with no run when none is waiting.",
+      "description": "Take the oldest queued run and hold it. Messages steered while it waited land first, so the history is complete. The call sends one event with the run, its chat and its history, and with the model and thinking level to answer with: the chat's own, or the server's default for what the chat leaves out, and absent when neither names one. instructions are what the chat's folder and the owner's home add to the system prompt, as catalog.watch says where they are found: sections, each placed by its order among the engine's own and wrapped in a tag of its order and ID such as <0010-project-context>; system, the text of .nyte/SYSTEM.md, which replaces every section; and append, the text of .nyte/APPEND_SYSTEM.md, which goes after them. It then stays open and answers with the run once it has been asked to end, so a Stop reaches the engine at once. Only the connection holding the claim can write to the run. If the call is canceled or its connection closes first, the run fails as interrupted and the chat's next waiting message starts. When the server stops under a running run that has no tool call open, the run goes back in the queue and is claimed again from the entries it saved, with the before its first claim took; one with a call open fails as interrupted, and the call's outcome is unknown. With wait, the call waits for a run to be queued; without it, it answers with no run when none is waiting.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -3410,5 +3410,5 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "d54b3a502a4b"
+  "hash": "ccddae7741e8"
 }

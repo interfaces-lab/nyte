@@ -1805,7 +1805,7 @@ func TestTheChatListComesAPageAtATime(t *testing.T) {
 	}
 }
 
-func TestRestartEndsTheRunsTheServerLeft(t *testing.T) {
+func TestRestartQueuesOrEndsTheRunsTheServerLeft(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
@@ -1817,7 +1817,7 @@ func TestRestartEndsTheRunsTheServerLeft(t *testing.T) {
 		held    bool
 	}{
 		{
-			name: "a running run fails as interrupted and the next message starts",
+			name: "a running run with no call open goes back in the queue, and the next message waits for it",
 			leave: func(s *scene) {
 				s.held.abort(api.ErrStopping)
 
@@ -1825,6 +1825,17 @@ func TestRestartEndsTheRunsTheServerLeft(t *testing.T) {
 					s.t.Fatalf("the claim of a stopping server answered %v, want canceled", refused)
 				}
 
+				s.close()
+			},
+			turns:   []string{"queued: first"},
+			waiting: []string{"later"},
+		},
+		{
+			name: "a running run with a call open fails as interrupted and the next message starts",
+			leave: func(s *scene) {
+				s.call("c1")
+				s.held.abort(api.ErrStopping)
+				_, _ = s.held.end(s.t)
 				s.close()
 			},
 			turns:  []string{"failed: first", "queued: later"},
@@ -1969,6 +1980,7 @@ func TestAChatRemembersItsFolderAtEachPointToReturnTo(t *testing.T) {
 			snapshot: true,
 			end: func(s *scene, tool *chats.ToolCall, restart func() *server) *server {
 				ran(s, tool)
+				s.call("left open")
 				s.held.abort(api.ErrStopping)
 				_, _ = s.held.end(s.t)
 				s.close()

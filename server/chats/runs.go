@@ -140,9 +140,24 @@ func (c *Chats) Recover(ctx context.Context) error {
 		return err
 	}
 
-	after, net := make([]string, len(unfinished)), make([]trees, len(unfinished))
+	var requeued, failed []store.Run
 
-	for i, run := range unfinished {
+	for _, run := range unfinished {
+		_, open, err := toolCalls(ctx, c.store, run.ID)
+		if err != nil {
+			return err
+		}
+
+		if run.Status == store.RunRunning && len(open) == 0 {
+			requeued = append(requeued, run)
+		} else {
+			failed = append(failed, run)
+		}
+	}
+
+	after, net := make([]string, len(failed)), make([]trees, len(failed))
+
+	for i, run := range failed {
 		chat, err := requireChat(ctx, c.store, run.Chat)
 		if err != nil {
 			return err
@@ -152,7 +167,13 @@ func (c *Chats) Recover(ctx context.Context) error {
 	}
 
 	return c.store.Write(ctx, func(tx *store.Tx) error {
-		for i, run := range unfinished {
+		for _, run := range requeued {
+			if err := store.SetRunStatus(ctx, tx, run, store.RunQueued, ""); err != nil {
+				return err
+			}
+		}
+
+		for i, run := range failed {
 			if err := conclude(ctx, tx, run, conclusion{
 				outcome: store.RunFailed,
 				reason:  "interrupted: the server stopped while the run was running",
@@ -199,11 +220,13 @@ func (c *Chats) claimRun(ctx context.Context, engine api.Engine, p claimParams, 
 		}
 	}
 
-	taken.Run.Before = c.snapshot(ctx, work.folder)
+	if taken.Run.Before == "" {
+		taken.Run.Before = c.snapshot(ctx, work.folder)
 
-	if taken.Run.Before != "" {
-		if beforeErr := c.store.Write(ctx, func(tx *store.Tx) error { return store.SetRunBefore(ctx, tx, taken.Run, taken.Run.Before) }); beforeErr != nil {
-			return claimResult{}, c.dropped(ctx, taken.Run.ID, beforeErr)
+		if taken.Run.Before != "" {
+			if beforeErr := c.store.Write(ctx, func(tx *store.Tx) error { return store.SetRunBefore(ctx, tx, taken.Run, taken.Run.Before) }); beforeErr != nil {
+				return claimResult{}, c.dropped(ctx, taken.Run.ID, beforeErr)
+			}
 		}
 	}
 
