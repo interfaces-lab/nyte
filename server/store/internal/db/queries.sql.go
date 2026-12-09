@@ -78,7 +78,7 @@ func (q *Queries) BusyChildRows(ctx context.Context) ([]BusyChildRowsRow, error)
 }
 
 const changedChats = `-- name: ChangedChats :many
-SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence FROM chats WHERE sequence > ?1 ORDER BY id DESC
+SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork FROM chats WHERE sequence > ?1 ORDER BY id DESC
 `
 
 func (q *Queries) ChangedChats(ctx context.Context, after int64) ([]Chat, error) {
@@ -107,6 +107,7 @@ func (q *Queries) ChangedChats(ctx context.Context, after int64) ([]Chat, error)
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Sequence,
+			&i.Fork,
 		); err != nil {
 			return nil, err
 		}
@@ -326,7 +327,7 @@ func (q *Queries) ChildRows(ctx context.Context, arg ChildRowsParams) ([]ChildRo
 }
 
 const childrenOfRun = `-- name: ChildrenOfRun :many
-SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence FROM chats WHERE parent_run = ?1 ORDER BY id
+SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork FROM chats WHERE parent_run = ?1 ORDER BY id
 `
 
 func (q *Queries) ChildrenOfRun(ctx context.Context, run *id.Run) ([]Chat, error) {
@@ -355,6 +356,7 @@ func (q *Queries) ChildrenOfRun(ctx context.Context, run *id.Run) ([]Chat, error
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Sequence,
+			&i.Fork,
 		); err != nil {
 			return nil, err
 		}
@@ -392,6 +394,34 @@ func (q *Queries) CompactionRun(ctx context.Context, entry string) (Run, error) 
 		&i.Compact,
 	)
 	return i, err
+}
+
+const copyRun = `-- name: CopyRun :exec
+INSERT INTO runs (id, chat, input, status, error, created_at, ended_at, before, after, changes, usage, compact, sequence)
+SELECT
+	?1, ?2, ?3, runs.status, runs.error, runs.created_at, runs.ended_at,
+	runs.before, runs.after, runs.changes, runs.usage, '', ?4
+FROM runs
+WHERE runs.id = ?5
+`
+
+type CopyRunParams struct {
+	ID       id.Run
+	Chat     id.Chat
+	Input    id.Entry
+	Sequence int64
+	Original id.Run
+}
+
+func (q *Queries) CopyRun(ctx context.Context, arg CopyRunParams) error {
+	_, err := q.db.ExecContext(ctx, copyRun,
+		arg.ID,
+		arg.Chat,
+		arg.Input,
+		arg.Sequence,
+		arg.Original,
+	)
+	return err
 }
 
 const deleteBlob = `-- name: DeleteBlob :exec
@@ -583,7 +613,7 @@ func (q *Queries) GetBlob(ctx context.Context, name string) (GetBlobRow, error) 
 }
 
 const getChat = `-- name: GetChat :one
-SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence FROM chats WHERE id = ?1
+SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork FROM chats WHERE id = ?1
 `
 
 func (q *Queries) GetChat(ctx context.Context, argID id.Chat) (Chat, error) {
@@ -606,6 +636,7 @@ func (q *Queries) GetChat(ctx context.Context, argID id.Chat) (Chat, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Sequence,
+		&i.Fork,
 	)
 	return i, err
 }
@@ -682,12 +713,12 @@ func (q *Queries) Inbox(ctx context.Context, chat id.Chat) ([]Inbox, error) {
 }
 
 const insertChat = `-- name: InsertChat :exec
-INSERT INTO chats (id, title, folder, provider, model, thinking, parent, parent_run, parent_call, background, created_at, updated_at)
+INSERT INTO chats (id, title, folder, provider, model, thinking, parent, parent_run, parent_call, background, fork, created_at, updated_at)
 VALUES (
 	?1, ?2, ?3,
 	?4, ?5, ?6,
 	?7, ?8, ?9, ?10,
-	?11, ?11
+	?11, ?12, ?12
 )
 `
 
@@ -702,6 +733,7 @@ type InsertChatParams struct {
 	ParentRun  *id.Run
 	ParentCall string
 	Background bool
+	Fork       string
 	CreatedAt  string
 }
 
@@ -717,6 +749,7 @@ func (q *Queries) InsertChat(ctx context.Context, arg InsertChatParams) error {
 		arg.ParentRun,
 		arg.ParentCall,
 		arg.Background,
+		arg.Fork,
 		arg.CreatedAt,
 	)
 	return err

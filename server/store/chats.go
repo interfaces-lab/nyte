@@ -46,6 +46,13 @@ type Chat struct {
 	Parent    *Parent   `json:"parent,omitzero"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	Fork *Fork `json:"-"`
+}
+
+type Fork struct {
+	Chat  id.Chat   `json:"chat"`
+	Entry *id.Entry `json:"entry,omitzero"`
 }
 
 type Parent struct {
@@ -65,6 +72,15 @@ func InsertChat(ctx context.Context, tx *Tx, chat Chat) error {
 
 	if chat.Parent != nil {
 		insert.Parent, insert.ParentRun, insert.ParentCall, insert.Background = &chat.Parent.Chat, &chat.Parent.Run, chat.Parent.Call, chat.Parent.Background
+	}
+
+	if chat.Fork != nil {
+		encoded, err := json.Marshal(chat.Fork)
+		if err != nil {
+			return err
+		}
+
+		insert.Fork = string(encoded)
 	}
 
 	err := tx.write.InsertChat(ctx, insert)
@@ -239,6 +255,14 @@ func chatFrom(row db.Chat) (Chat, error) {
 
 	if row.Parent != nil && row.ParentRun != nil {
 		chat.Parent = &Parent{Chat: *row.Parent, Run: *row.ParentRun, Call: row.ParentCall, Background: row.Background, Reported: row.Reported}
+	}
+
+	if row.Fork != "" {
+		chat.Fork = &Fork{}
+
+		if err := json.Unmarshal([]byte(row.Fork), chat.Fork); err != nil {
+			return Chat{}, fmt.Errorf("chat %s: %w", row.ID, err)
+		}
 	}
 
 	return chat, nil

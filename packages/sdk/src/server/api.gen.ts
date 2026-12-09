@@ -768,6 +768,14 @@ export interface Methods {
     };
     result: {};
   };
+  "chats.fork": {
+    params: {
+      chat: IdChat;
+      id: IdChat;
+      entry?: IdEntry;
+    };
+    result: {};
+  };
   "chats.list": {
     params: {
       before?: ChatsMark;
@@ -1599,6 +1607,10 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "ordered": true
   },
+  "chats.fork": {
+    "repeatable": true,
+    "ordered": true
+  },
   "chats.list": {
     "repeatable": true
   },
@@ -1827,4 +1839,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "ccddae7741e8";
+export const schemaHash = "9774558bc989";

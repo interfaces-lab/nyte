@@ -40,6 +40,7 @@ func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
 		{"chats.compact", "owner", false},
 		{"chats.create", "owner", false},
 		{"chats.edit", "owner", false},
+		{"chats.fork", "owner", false},
 		{"chats.list", "owner", false},
 		{"chats.move", "owner", false},
 		{"chats.read", "owner", false},

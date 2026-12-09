@@ -299,6 +299,28 @@
       "ordered": true,
       "repeatable": true
     },
+    "chats.fork": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "id": { "$ref": "#/$defs/id.Chat" },
+            "entry": { "$ref": "#/$defs/id.Entry" }
+          },
+          "required": ["chat", "id"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Start a chat with the ID given as a copy of another chat's path: its entries from the first message to entry, or to its head without one, with the runs they belong to, in the same folder with the same title, model and thinking level. The copy is a chat of its own, its tree only the path copied: what happens in one doesn't reach the other, and messages waiting in the inbox stay with the chat. An entry that is part of a run still going is refused, and so is one that would leave a tool call without its result. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "ordered": true,
+      "repeatable": true
+    },
     "chats.list": {
       "type": "object",
       "properties": {
@@ -3273,6 +3295,7 @@
     "chats.compact",
     "chats.create",
     "chats.edit",
+    "chats.fork",
     "chats.list",
     "chats.move",
     "chats.read",
@@ -3410,5 +3433,5 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "ccddae7741e8"
+  "hash": "9774558bc989"
 }

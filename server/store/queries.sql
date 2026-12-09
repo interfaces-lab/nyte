@@ -11,12 +11,12 @@ UPDATE server SET sequence = sequence + 1 RETURNING sequence;
 SELECT sequence FROM server;
 
 -- name: InsertChat :exec
-INSERT INTO chats (id, title, folder, provider, model, thinking, parent, parent_run, parent_call, background, created_at, updated_at)
+INSERT INTO chats (id, title, folder, provider, model, thinking, parent, parent_run, parent_call, background, fork, created_at, updated_at)
 VALUES (
 	sqlc.arg(id), sqlc.arg(title), sqlc.arg(folder),
 	sqlc.arg(provider), sqlc.arg(model), sqlc.arg(thinking),
 	sqlc.narg(parent), sqlc.narg(parent_run), sqlc.arg(parent_call), sqlc.arg(background),
-	sqlc.arg(created_at), sqlc.arg(created_at)
+	sqlc.arg(fork), sqlc.arg(created_at), sqlc.arg(created_at)
 );
 
 -- name: ChildrenOfRun :many
@@ -112,6 +112,14 @@ SELECT * FROM entries WHERE run = sqlc.arg(run) ORDER BY number;
 -- name: InsertRun :exec
 INSERT INTO runs (id, chat, input, status, created_at, sequence, compact)
 VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), 'queued', sqlc.arg(created_at), sqlc.arg(sequence), sqlc.arg(compact));
+
+-- name: CopyRun :exec
+INSERT INTO runs (id, chat, input, status, error, created_at, ended_at, before, after, changes, usage, compact, sequence)
+SELECT
+	sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), runs.status, runs.error, runs.created_at, runs.ended_at,
+	runs.before, runs.after, runs.changes, runs.usage, '', sqlc.arg(sequence)
+FROM runs
+WHERE runs.id = sqlc.arg(original);
 
 -- name: CompactionRun :one
 SELECT * FROM runs WHERE compact != '' AND json_extract(compact, '$.id') = CAST(sqlc.arg(entry) AS TEXT) ORDER BY id DESC LIMIT 1;

@@ -33,6 +33,7 @@ type Chat struct {
 	CreatedAt  string
 	UpdatedAt  string
 	Sequence   int64
+	Fork       string
 }
 
 type Entry struct {
