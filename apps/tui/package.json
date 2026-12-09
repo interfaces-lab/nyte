@@ -10,6 +10,7 @@
     "test": "bun test ./test",
     "e2e": "bun test ./e2e",
     "fake": "bun scripts/fake.ts",
+    "qa:show": "bun --preload ./test/preload.ts --preload @opentui/solid/preload scripts/qa-show.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

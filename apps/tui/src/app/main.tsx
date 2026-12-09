@@ -1,7 +1,7 @@
 import { open } from "@nyte-ai/sdk/connect";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import process from "node:process";
-import { CliRenderer, CliRenderEvents, NativeSession } from "@opentui/core";
+import { CliRenderEvents, NativeSession } from "@opentui/core";
 import { createHandle, uuidIds } from "../effects/ports.ts";
 import type { Ports } from "../effects/ports.ts";
 import { terminalPort } from "../effects/terminal-port.ts";
@@ -12,7 +12,7 @@ import { createProgramReports } from "../lib/program-reports.ts";
 import { takeResumeToken } from "../lib/program-resume.ts";
 import { dialer, reachServer } from "../server/endpoint.ts";
 import type { Endpoint } from "../server/endpoint.ts";
-import { TUI_RENDERER_CONFIG } from "../services/rendering.ts";
+import { openTuiRenderer } from "../services/rendering.ts";
 import { registerSyntaxParsers } from "../services/syntax-parsers.ts";
 import { mountApp } from "./mount.ts";
 
@@ -33,28 +33,7 @@ export async function runTui(flags: Flags, endpoint: Endpoint): Promise<number> 
   registerSyntaxParsers();
   const native = new NativeSession(process.stdout);
 
-  const renderer = new CliRenderer(
-    process.stdin,
-    process.stdout,
-    process.stdout.columns || 80,
-    process.stdout.rows || 24,
-    {
-      ...TUI_RENDERER_CONFIG,
-      nativeSession: native,
-      exitOnCtrlC: false,
-      autoFocus: false,
-      enableMouseMovement: true,
-      clearOnShutdown: true,
-      openConsoleOnError: false,
-    },
-  );
-
-  await renderer.setupTerminal().catch(async (cause: unknown) => {
-    renderer.destroy();
-    await renderer.closed.catch(() => undefined);
-
-    throw cause;
-  });
+  const renderer = await openTuiRenderer(process.stdin, process.stdout, native);
 
   const encoder = new TextEncoder();
 
