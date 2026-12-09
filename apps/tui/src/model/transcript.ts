@@ -15,6 +15,8 @@ export type Block =
       readonly mentions: readonly Span[];
       readonly pending: boolean;
       readonly cut: boolean;
+      /** Which of the versions an edit made this message is, such as `2/3`, when there are others. */
+      readonly branch: string | null;
     }
   | {
       readonly kind: "thinking";
@@ -115,6 +117,7 @@ export function deriveTranscript(input: TranscriptInput): TranscriptModel {
         ...shownMentions(message.text, input.cwd),
         pending: true,
         cut: false,
+        branch: null,
       })),
       status: null,
     });
@@ -136,6 +139,10 @@ function turnBlocks(
       ...shownMentions(turn.text ?? "", input.cwd),
       pending: false,
       cut: turn.clipped !== undefined,
+      branch:
+        turn.branch === undefined
+          ? null
+          : `${String(turn.branch.index)}/${String(turn.branch.count)}`,
     },
   ];
 

@@ -90,7 +90,20 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
   const handlers: { readonly [K in Effect["kind"]]: (effect: Of<K>) => Promise<void> | void } = {
     follow: (effect) => follow(effect.chat),
 
-    "new-chat": () => dispatch({ kind: "blank", chat: ports.ids.chat() }),
+    "new-chat"({ draft }) {
+      dispatch({ kind: "blank", chat: ports.ids.chat() });
+
+      if (draft !== "") dispatch({ kind: "edited", text: draft });
+    },
+
+    async fork({ chat, entry, draft }) {
+      const id = ports.ids.chat();
+
+      await connection.call("chats.fork", entry === null ? { chat, id } : { chat, id, entry });
+      dispatch({ kind: "forked", chat: id });
+
+      if (draft !== "") dispatch({ kind: "edited", text: draft });
+    },
 
     async "load-chats"(effect) {
       const page = await connection.call("chats.list", { before: effect.before });
@@ -386,16 +399,6 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       } finally {
         if (!signal.aborted) dispatch({ kind: "search-done", query });
       }
-    },
-
-    async restore(effect) {
-      const result = await connection.call("git.restore", {
-        folder: effect.folder,
-        to: effect.to,
-        ...(effect.from === null ? {} : { from: effect.from }),
-      });
-
-      dispatch({ kind: "restored", run: effect.run, result, undo: effect.undo });
     },
 
     composer: (effect) => ports.composer.current()?.(effect.op),

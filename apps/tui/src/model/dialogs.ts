@@ -38,7 +38,19 @@ const COMMANDS: readonly (Item & { readonly when?: (state: State) => boolean })[
   { id: "accounts", label: "Sign in to a provider, or switch account" },
   { id: "refresh-models", label: "Download the model catalog again" },
   { id: "messages", label: "Edit a message", when: (state) => state.chat.created },
-  { id: "tree", label: "Switch branch", when: (state) => state.chat.created },
+  { id: "tree", label: "Switch branch", detail: "esc esc", when: (state) => state.chat.created },
+  {
+    id: "fork",
+    label: "Fork from a message",
+    detail: "a new chat from before it",
+    when: (state) => state.chat.created,
+  },
+  {
+    id: "clone",
+    label: "Clone this chat",
+    detail: "a new chat with the same messages",
+    when: (state) => state.chat.created,
+  },
   {
     id: "compact",
     label: "Compact the chat",
@@ -147,15 +159,26 @@ function chatItem(row: ChatsRow, state: State): Item {
   };
 }
 
-function treeItems(tree: ChatsTree | null): readonly Item[] {
+type Tree = Extract<ListPurpose, { readonly kind: "tree" }>;
+
+function treeItems({ tree, mine, folded }: Tree): readonly Item[] {
   if (tree === null) return [];
-  const known = new Set(tree.nodes.map((node) => node.id));
+  const byId = new Map(tree.nodes.map((node) => [node.id, node]));
+  const shown = new Set(
+    tree.nodes.filter((node) => !mine || node.role === "user").map((node) => node.id),
+  );
   const children = new Map<string, ChatsTree["nodes"][number][]>();
 
   for (const node of tree.nodes) {
-    const parent = node.parent !== undefined && known.has(node.parent) ? node.parent : "";
-    children.set(parent, [...(children.get(parent) ?? []), node]);
+    if (!shown.has(node.id)) continue;
+    let parent = node.parent;
+
+    while (parent !== undefined && !shown.has(parent)) parent = byId.get(parent)?.parent;
+    children.set(parent ?? "", [...(children.get(parent ?? "") ?? []), node]);
   }
+
+  const below = (id: string): number =>
+    (children.get(id) ?? []).reduce((count, child) => count + 1 + below(child.id), 0);
   const items: Item[] = [];
 
   const walk = (parent: string, depth: number): void => {
@@ -164,13 +187,16 @@ function treeItems(tree: ChatsTree | null): readonly Item[] {
 
     for (const node of branches) {
       const onPath = node.on_path === true;
+      const hidden = folded.has(node.id) ? below(node.id) : 0;
 
       items.push({
         id: node.id,
         label: `${"  ".repeat(indent)}${onPath ? "●" : "○"} ${node.role === "user" ? "you" : "agent"}: ${firstLine(node.label)}`,
+        ...(hidden === 0 ? {} : { detail: `${String(hidden)} folded` }),
         tone: node.id === tree.head ? "accent" : onPath ? "foreground" : "dim",
       });
-      walk(node.id, indent);
+
+      if (hidden === 0) walk(node.id, indent);
     }
   };
 
@@ -336,7 +362,7 @@ function purposeItems(state: State, purpose: ListPurpose): readonly Item[] {
     case "chats":
       return state.chats.map((row) => chatItem(row, state));
     case "tree":
-      return treeItems(purpose.tree);
+      return treeItems(purpose);
     case "messages":
       return userTurns(view).map((turn) => ({ id: turn.id, label: firstLine(turn.text ?? "") }));
     case "inbox":
@@ -498,15 +524,22 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
       return { title: "Chats", status: null, hint: "type to filter · enter open · esc close" };
     case "tree":
       return {
-        title: "Branches",
+        title: purpose.mine ? "Branches: your messages" : "Branches",
         status:
           purpose.tree === null
             ? "Reading the branches…"
-            : "● is the transcript. Enter continues the chat from an entry.",
-        hint: "enter continue from here · esc close",
+            : "● is the transcript. Your message goes back in the composer to rewrite; a reply continues the chat from there.",
+        hint: `enter go there · ctrl+u ${purpose.mine ? "every entry" : "only your messages"} · ← fold · → unfold · esc close`,
       };
     case "messages":
-      return { title: "Edit a message", status: null, hint: "enter edit · esc close" };
+      return purpose.action === "edit"
+        ? { title: "Edit a message", status: null, hint: "enter edit · esc close" }
+        : {
+            title: "Fork from a message",
+            status:
+              "A new chat starts from the chat as it was before the message, with the message to send again.",
+            hint: "enter fork · esc close",
+          };
     case "inbox":
       return {
         title: "Waiting messages",
@@ -574,12 +607,10 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
         status:
           purpose.files === null
             ? "Reading the changes…"
-            : purpose.undone
-              ? "Undone. The files are as they were before the run."
-              : purpose.files.length === 0
-                ? "The run left nothing changed."
-                : null,
-        hint: `enter diff · ${purpose.undone ? "r put the changes back" : "u undo the run's changes"} · esc close`,
+            : purpose.files.length === 0
+              ? "The run left nothing changed."
+              : null,
+        hint: "enter diff · esc close",
       };
     default: {
       const _exhaustive: never = purpose;
@@ -661,7 +692,6 @@ export function changesDialog(state: State): List | null {
       old: changes.before,
       new: changes.after,
       files: null,
-      undone: false,
     },
     false,
   );

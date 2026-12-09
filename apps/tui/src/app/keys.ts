@@ -43,7 +43,10 @@ export function installKeys(renderer: CliRenderer, keymap: AppKeymap, store: Sto
       messageByKey: {
         "ctrl+d": { kind: "key", key: "^d" },
         "ctrl+s": { kind: "key", key: "^s" },
+        "ctrl+u": { kind: "key", key: "^u" },
         "ctrl+x": { kind: "key", key: "^x" },
+        left: { kind: "key", key: "left" },
+        right: { kind: "key", key: "right" },
       },
     },
     {

@@ -46,7 +46,14 @@ export type Effect =
   | { readonly kind: "read-calls"; readonly chat: IdChat; readonly entries: readonly IdEntry[] }
   | { readonly kind: "read-whole"; readonly chat: IdChat; readonly entries: readonly IdEntry[] }
   | { readonly kind: "list-models" }
-  | { readonly kind: "new-chat" }
+  | { readonly kind: "new-chat"; readonly draft: string }
+  | {
+      /** Starts a chat as a copy of this one's path up to `entry`, or its head when null, and opens it with `draft`. */
+      readonly kind: "fork";
+      readonly chat: IdChat;
+      readonly entry: IdEntry | null;
+      readonly draft: string;
+    }
   | {
       readonly kind: "send";
       readonly chat: IdChat;
@@ -105,14 +112,6 @@ export type Effect =
     }
   | { readonly kind: "load-refs"; readonly folder: string }
   | { readonly kind: "search"; readonly folder: string; readonly query: string }
-  | {
-      readonly kind: "restore";
-      readonly run: IdRun;
-      readonly folder: string;
-      readonly to: string;
-      readonly from: string | null;
-      readonly undo: boolean;
-    }
   | { readonly kind: "composer"; readonly op: ComposerOp }
   | { readonly kind: "scroll"; readonly to: "page-up" | "page-down" | "latest" }
   | { readonly kind: "copy"; readonly text: string }

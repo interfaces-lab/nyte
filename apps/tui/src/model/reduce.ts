@@ -12,10 +12,19 @@ import {
 import type { ChatView } from "./chat.ts";
 import { callId } from "./transcript.ts";
 import { dialogItems, readsCatalog } from "./dialogs.ts";
-import { expandMentions } from "../lib/mentions.ts";
+import { expandMentions, shownMentions } from "../lib/mentions.ts";
 import type { Effect } from "./effect.ts";
 import type { Fact, Intent, Msg } from "./msg.ts";
-import { accept, answerPairing, close, listKey, move, open, typed } from "./reduce-dialog.ts";
+import {
+  accept,
+  answerPairing,
+  close,
+  listKey,
+  move,
+  open,
+  openChat,
+  typed,
+} from "./reduce-dialog.ts";
 import { chatFolder, openQuestion } from "./state.ts";
 import type { Dialog, Completion, State } from "./state.ts";
 import {
@@ -68,6 +77,7 @@ export function reduce(state: State, msg: Msg): Step {
     case "login-started":
     case "login-step":
     case "blank":
+    case "forked":
     case "outbox":
     case "notice":
     case "changes-loaded":
@@ -75,11 +85,13 @@ export function reduce(state: State, msg: Msg): Step {
     case "refs-loaded":
     case "search-matches":
     case "search-done":
-    case "restored":
     case "edited":
       return fact(state, msg);
-    default:
+    case "interrupt":
+    case "seen":
       return intent(state, msg);
+    default:
+      return intent(state.escaped ? { ...state, escaped: false } : state, msg);
   }
 }
 
@@ -184,6 +196,9 @@ function fact(state: State, msg: Fact): Step {
       });
     case "login-step":
       return loginStepped(state, msg.id, msg.step);
+    case "forked":
+      return openChat({ ...state, dialog: null, notice: null }, msg.chat);
+
     case "blank":
       return stay(
         {
@@ -270,27 +285,6 @@ function fact(state: State, msg: Fact): Step {
             : dialog;
         }),
       );
-    case "restored": {
-      const count = msg.result.restored.length;
-      const kept = msg.result.kept.length;
-
-      const text = `${msg.undo ? "Put back" : "Undid"} ${String(count)} ${count === 1 ? "file" : "files"}${
-        kept === 0
-          ? ""
-          : `; left ${String(kept)} alone because ${kept === 1 ? "it has" : "they have"} changed since`
-      }.`;
-
-      const next = withList(state, (dialog) => {
-        const { purpose } = dialog;
-
-        return purpose.kind === "changes" && purpose.run === msg.run
-          ? { ...dialog, purpose: { ...purpose, undone: !msg.undo } }
-          : dialog;
-      });
-
-      return stay({ ...next, notice: { tone: kept === 0 ? "ok" : "warning", text } });
-    }
-
     case "edited":
       return stay(
         { ...state, draft: msg.text, cursor: msg.text.length },
@@ -582,16 +576,24 @@ function entryArrived(state: State, msg: Extract<Fact, { readonly kind: "entry-r
       { kind: "copy", text },
     );
   }
-  const onPath = userTurns(state.chat.view).some((turn) => turn.id === msg.entry.id);
+  if (msg.purpose === "edit") return editWith({ ...state, notice: null }, msg.entry.id, text);
 
-  return onPath ? editWith({ ...state, notice: null }, msg.entry.id, text) : stay(state);
+  const draft = shownMentions(text, chatFolder(state)).text;
+  const parent = msg.entry.parent;
+
+  return stay(
+    state,
+    parent === undefined
+      ? { kind: "new-chat", draft }
+      : { kind: "fork", chat: state.chat.id, entry: parent, draft },
+  );
 }
 
 function treeArrived(state: State, tree: ChatsTree): Step {
   const dialog = state.dialog;
 
   if (dialog?.kind !== "list" || dialog.purpose.kind !== "tree") return stay(state);
-  const filled: List = { ...dialog, purpose: { kind: "tree", tree } };
+  const filled: List = { ...dialog, purpose: { ...dialog.purpose, tree } };
   const selected = dialogItems(state, filled).findIndex((item) => item.id === tree.head);
 
   return stay({ ...state, dialog: { ...filled, selected: Math.max(0, selected) } });

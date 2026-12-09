@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ChatsChange, IdChat } from "@nyte-ai/sdk/server";
 import type { Interaction, Qa } from "./qa.ts";
@@ -303,14 +302,14 @@ export const INTERACTIONS: readonly Interaction[] = [
     },
   },
   {
-    name: "Review what the run changed, and undo it",
+    name: "Review what the run changed",
     seed: [{ lines: ["edit NOTES.md | | a new note"] }],
     async play(qa) {
       await qa.command("Review what the run changed");
       await qa.sees("What the run changed");
       await qa.sees("NOTES.md");
-      await qa.press("u");
-      await qa.expect("NOTES.md is gone again", () => !existsSync(join(qa.folder, "NOTES.md")));
+      await qa.press("enter");
+      await qa.sees("+ a new note");
     },
   },
   {
@@ -404,7 +403,7 @@ export const INTERACTIONS: readonly Interaction[] = [
     },
   },
   {
-    name: "Switch branch goes back to the message before an edit",
+    name: "Switch branch goes back to a reply before an edit",
     seed: [{ lines: ["say one"] }],
     async play(qa) {
       await qa.seesLine("one");
@@ -414,14 +413,139 @@ export const INTERACTIONS: readonly Interaction[] = [
       await qa.type("two");
       await qa.press("enter");
       await qa.seesLine("two");
+      await qa.expect("the edit's run has ended", async () => (await lastRun(qa)) === "completed");
       await qa.command("Switch branch");
       await qa.sees("Branches");
-      await qa.type("say one");
+      await qa.type("agent: one");
       await qa.press("enter");
       await qa.expect(
         "the transcript ends at say one, with two gone",
         () => shows(qa, "say one") && !shows(qa, "two") && !shows(qa, "say two"),
       );
+    },
+  },
+  {
+    name: "Esc twice opens the branches, and picking your message rewrites it as a new version",
+    seed: [{ lines: ["say alpha"] }, { lines: ["say beta"] }],
+    async play(qa) {
+      await qa.seesLine("beta");
+      await qa.press("escape");
+      await qa.sees("Esc again to go back to an earlier message");
+      await qa.press("escape");
+      await qa.sees("● you: say alpha");
+      await qa.type("you: say alpha");
+      await qa.press("enter");
+      await qa.sees("✎ say alpha");
+      await clear(qa, "say alpha".length);
+      await qa.type("say gamma");
+      await qa.press("enter");
+      await qa.seesLine("gamma");
+      await qa.lacks("beta");
+      await qa.sees("edited · version 2/2");
+    },
+  },
+  {
+    name: "Ctrl+U lists only your messages among the branches, and ← folds one",
+    seed: [{ lines: ["say one"] }, { lines: ["say two"] }],
+    async play(qa) {
+      await qa.seesLine("two");
+      await qa.command("Switch branch");
+      await qa.sees("agent: one");
+      await qa.press("ctrl+u");
+      await qa.sees("Branches: your messages");
+      await qa.lacks("agent: one");
+      await qa.press("ctrl+u");
+      await qa.sees("agent: one");
+      await qa.type("you: say one");
+      await qa.press("left");
+      await qa.sees("3 folded");
+      await qa.press("right");
+      await qa.lacks("folded");
+    },
+  },
+  {
+    name: "Fork from a message starts a new chat from before it, with the message to send",
+    seed: [{ lines: ["say alpha"] }, { lines: ["say beta"] }],
+    async play(qa) {
+      await qa.seesLine("beta");
+      await qa.command("Fork from a message");
+      await qa.sees("Fork from a message");
+      await qa.type("say beta");
+      await qa.press("enter");
+      await qa.sees("❯ say beta");
+      await qa.expect("the transcript stops before beta", () => !shows(qa, "beta"));
+      await qa.expect(
+        "the screen is on another chat",
+        () => qa.tui.app.store.state().chat.id !== qa.chat,
+      );
+      await qa.seesLine("alpha");
+      await clear(qa, "beta".length);
+      await qa.type("delta");
+      await qa.press("enter");
+      await qa.seesLine("delta");
+      await qa.expect("the chat it came from still ends at beta", async () => {
+        const turns = (await read(qa)).turns ?? [];
+
+        return turns.at(-1)?.text === "say beta";
+      });
+    },
+  },
+  {
+    name: "Fork from the first message starts an empty chat with it to send",
+    seed: [{ lines: ["say alpha"] }],
+    async play(qa) {
+      await qa.seesLine("alpha");
+      await qa.type("/fork");
+      await qa.sees("Start a new chat from a message you sent");
+      await qa.press("enter");
+      await qa.sees("Fork from a message");
+      await qa.press("enter");
+      await qa.sees("❯ say alpha");
+      await qa.expect("the screen is on a new chat", () => {
+        const chat = qa.tui.app.store.state().chat;
+
+        return chat.id !== qa.chat && !chat.created;
+      });
+      await qa.press("enter");
+      await qa.seesLine("alpha");
+      await qa.expect(
+        "the new chat was made with that message",
+        () => qa.tui.app.store.state().chat.created,
+      );
+    },
+  },
+  {
+    name: "/clone copies the chat into a new one",
+    seed: [{ lines: ["say alpha"] }],
+    async play(qa) {
+      await qa.seesLine("alpha");
+      await qa.type("/clone");
+      await qa.sees("Copy this chat into a new one");
+      await qa.press("enter");
+      await qa.expect(
+        "the screen is on another chat",
+        () => qa.tui.app.store.state().chat.id !== qa.chat,
+      );
+      await qa.seesLine("alpha");
+      await qa.type("say omega");
+      await qa.press("enter");
+      await qa.seesLine("omega");
+      await qa.expect(
+        "the chat it came from has one turn",
+        async () => (await read(qa)).turns?.length === 1,
+      );
+    },
+  },
+  {
+    name: "Editing waits until the message being written is sent or cleared",
+    seed: [{ lines: ["say alpha"] }],
+    async play(qa) {
+      await qa.seesLine("alpha");
+      await qa.type("half a thought");
+      await qa.command("Edit a message");
+      await qa.press("enter");
+      await qa.sees("Send or clear the message you're writing first");
+      await qa.sees("❯ half a thought");
     },
   },
   {
@@ -464,19 +588,6 @@ export const INTERACTIONS: readonly Interaction[] = [
       await qa.sees("say written in the editor");
       await qa.press("enter");
       await qa.seesLine("written in the editor");
-    },
-  },
-  {
-    name: "Undoing a run's changes can be put back",
-    seed: [{ lines: ["edit NOTES.md | | a new note"] }],
-    async play(qa) {
-      await qa.command("Review what the run changed");
-      await qa.sees("NOTES.md");
-      await qa.press("u");
-      await qa.expect("NOTES.md is gone", () => !existsSync(join(qa.folder, "NOTES.md")));
-      await qa.sees("r put the changes back");
-      await qa.press("r");
-      await qa.expect("NOTES.md is back", () => existsSync(join(qa.folder, "NOTES.md")));
     },
   },
   {

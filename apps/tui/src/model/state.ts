@@ -50,8 +50,19 @@ export interface SearchMatch {
 export type ListPurpose =
   | { readonly kind: "commands" }
   | { readonly kind: "chats" }
-  | { readonly kind: "tree"; readonly tree: ChatsTree | null }
-  | { readonly kind: "messages" }
+  | {
+      readonly kind: "tree";
+      readonly tree: ChatsTree | null;
+      /** Only the owner's messages are listed. */
+      readonly mine: boolean;
+      /** The entries whose branches are folded away. */
+      readonly folded: ReadonlySet<string>;
+    }
+  | {
+      /** The owner's messages, to rewrite one or to fork the chat from it. */
+      readonly kind: "messages";
+      readonly action: "edit" | "fork";
+    }
   | { readonly kind: "inbox" }
   | { readonly kind: "remote" }
   | { readonly kind: "models" }
@@ -79,7 +90,6 @@ export type ListPurpose =
       readonly old: string;
       readonly new: string;
       readonly files: readonly WorkspaceChanged[] | null;
-      readonly undone: boolean;
     };
 
 export type PromptPurpose =
@@ -185,6 +195,8 @@ export interface State {
   readonly later: string | null;
   /** The run whose end the user hasn't looked at yet, for the `done` status. */
   readonly unseen: IdRun | null;
+  /** Esc was pressed on an empty composer with nothing running, so the next Esc opens the branches. */
+  readonly escaped: boolean;
 }
 
 export function initialState(options: {
@@ -228,6 +240,7 @@ export function initialState(options: {
     whole: new Map(),
     later: null,
     unseen: null,
+    escaped: false,
   };
 }
 

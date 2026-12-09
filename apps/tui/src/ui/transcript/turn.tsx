@@ -78,6 +78,13 @@ function UserMessage(props: { readonly block: Of<"user"> }): JSX.Element {
           }
         </For>
       </text>
+      <Show when={props.block.branch}>
+        {(branch: Accessor<string>) => (
+          <text fg={theme().dim} wrapMode="none" selectable={false}>
+            {`edited · version ${branch()} · esc esc for the others`}
+          </text>
+        )}
+      </Show>
       <Show when={folded() || props.block.cut}>
         <box flexDirection="row">
           <text

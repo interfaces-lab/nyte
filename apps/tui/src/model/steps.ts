@@ -5,10 +5,10 @@ import type { Mentionable } from "../lib/mentions.ts";
 import { basename } from "../lib/paths.ts";
 import { liveRun, userTurns } from "./chat.ts";
 import type { ChatView } from "./chat.ts";
-import { offered } from "./dialogs.ts";
+import { listDialog, offered } from "./dialogs.ts";
 import type { Effect } from "./effect.ts";
 import { chatFolder } from "./state.ts";
-import type { Dialog, State } from "./state.ts";
+import type { Dialog, Notice, State } from "./state.ts";
 
 export interface Step {
   readonly state: State;
@@ -22,6 +22,7 @@ export const HELP = [
   "ctrl+enter       queue the message until the run ends",
   "shift+enter      new line",
   "esc              stop the run, or close what is open",
+  "esc esc          go back to an earlier message: the chat's branches",
   "ctrl+c           clear the message, or quit when it is empty",
   "@                mention a file from the chat's folder",
   "/                a command, or a skill of the chat's folder",
@@ -56,6 +57,8 @@ const BUILTINS = [
   { name: "login", description: "Sign in to a provider", action: "accounts" },
   { name: "edit", description: "Edit a message you sent", action: "messages" },
   { name: "tree", description: "Move to a chat branch", action: "tree" },
+  { name: "fork", description: "Start a new chat from a message you sent", action: "fork" },
+  { name: "clone", description: "Copy this chat into a new one", action: "clone" },
   { name: "compact", description: "Summarize the chat to free up context", action: "compact" },
   { name: "quit", description: "Quit Nyte", action: "quit" },
 ] as const;
@@ -130,25 +133,64 @@ export function interrupt(state: State): Step {
   if (state.editing !== null) return stay({ ...emptied(state), editing: null }, CLEAR);
   const run = liveRun(state.chat.view);
 
-  return run === null
-    ? stay(state)
-    : stay(state, call("runs.stop", { chat: state.chat.id, run: run.id }));
+  if (run !== null) return stay(state, call("runs.stop", { chat: state.chat.id, run: run.id }));
+
+  if (state.draft !== "" || !state.chat.created) return stay(state);
+
+  return state.escaped
+    ? openTree({ ...state, escaped: false })
+    : stay({
+        ...state,
+        escaped: true,
+        notice: { tone: "dim", text: "Esc again to go back to an earlier message." },
+      });
 }
 
-/** Puts one of the owner's messages in the composer to rewrite, reading it whole first when it was cut. */
+export function openTree(state: State): Step {
+  return stay(
+    {
+      ...state,
+      dialog: listDialog({ kind: "tree", tree: null, mine: false, folded: new Set() }, true),
+      completion: null,
+    },
+    { kind: "read-tree", chat: state.chat.id },
+  );
+}
+
+const DRAFT_IN_THE_WAY: Notice = {
+  tone: "warning",
+  text: "Send or clear the message you're writing first.",
+};
+
+/**
+ * Puts one of the owner's messages in the composer to rewrite, reading it whole first when it was cut
+ * or isn't on the transcript.
+ */
 export function beginEdit(state: State, turn: string): Step {
+  if (state.draft !== "" && state.editing === null) {
+    return stay({ ...state, dialog: null, notice: DRAFT_IN_THE_WAY }, FOCUS);
+  }
+
   const found = userTurns(state.chat.view).find((candidate) => candidate.id === turn);
 
-  if (found === undefined) return stay(state);
-
-  if (found.clipped !== undefined) {
+  if (found === undefined || found.clipped !== undefined) {
     return stay(
       { ...state, dialog: null, notice: { tone: "dim", text: "Reading the whole message…" } },
-      { kind: "read-entry", chat: state.chat.id, entry: found.id, purpose: "edit" },
+      { kind: "read-entry", chat: state.chat.id, entry: turn, purpose: "edit" },
     );
   }
 
   return editWith(state, found.id, found.text ?? "");
+}
+
+/** Starts a new chat from the chat as it was before one of the owner's messages, with the message in its composer. */
+export function beginFork(state: State, turn: string): Step {
+  if (state.draft !== "") return stay({ ...state, dialog: null, notice: DRAFT_IN_THE_WAY }, FOCUS);
+
+  return stay(
+    { ...state, dialog: null, notice: { tone: "dim", text: "Forking the chat…" } },
+    { kind: "read-entry", chat: state.chat.id, entry: turn, purpose: "fork" },
+  );
 }
 
 /** What the draft's mentions can name, as far as the chat folder's skills and files are read. */

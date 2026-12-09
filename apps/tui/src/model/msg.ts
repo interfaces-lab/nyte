@@ -24,13 +24,14 @@ import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
 import type { SearchMatch, Tone } from "./state.ts";
 
 /** What a whole entry was read for, once `turns.watch` sent only the start of its text. */
-export type EntryPurpose = "edit" | "copy";
+export type EntryPurpose = "edit" | "copy" | "fork";
 
 export type DialogName =
   | "commands"
   | "chats"
   | "tree"
   | "messages"
+  | "fork"
   | "inbox"
   | "remote"
   | "models"
@@ -95,6 +96,7 @@ export type Fact =
   | { readonly kind: "login-started"; readonly id: string; readonly provider: string }
   | { readonly kind: "login-step"; readonly id: string; readonly step: ModelsStep }
   | { readonly kind: "blank"; readonly chat: IdChat }
+  | { readonly kind: "forked"; readonly chat: IdChat }
   | { readonly kind: "outbox"; readonly unsent: readonly Unsent[] }
   | { readonly kind: "notice"; readonly tone: Tone; readonly text: string }
   | {
@@ -115,12 +117,6 @@ export type Fact =
       readonly matches: readonly SearchMatch[];
     }
   | { readonly kind: "search-done"; readonly query: string }
-  | {
-      readonly kind: "restored";
-      readonly run: IdRun;
-      readonly result: Result<"git.restore">;
-      readonly undo: boolean;
-    }
   | { readonly kind: "edited"; readonly text: string };
 
 /** What the user asked for. */

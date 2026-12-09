@@ -317,7 +317,7 @@ test("the branch list reads the tree when it opens, and choosing a node continue
   ]);
 });
 
-test("a run's changes are loaded between its two snapshots, undone and put back", () => {
+test("a run's changes are loaded between its two snapshots", () => {
   const changed = play(
     fresh({ created: true }),
     chatEvent(
@@ -354,42 +354,6 @@ test("a run's changes are loaded between its two snapshots, undone and put back"
 
   expect(play(loaded.state, { kind: "accept" }).effects).toEqual([
     { kind: "load-patch", folder: "/work", old: "tree-before", new: "tree-after", path: "a.txt" },
-  ]);
-
-  const undo = play(loaded.state, { kind: "key", key: "u" });
-
-  expect(undo.effects).toEqual([
-    {
-      kind: "restore",
-      run: RUN,
-      folder: "/work",
-      to: "tree-before",
-      from: "tree-after",
-      undo: false,
-    },
-  ]);
-
-  const undone = play(undo.state, {
-    kind: "restored",
-    run: RUN,
-    undo: false,
-    result: { cursor: "9", before: "snap", restored: ["a.txt"], kept: ["b.txt"] },
-  });
-
-  expect(undone.state.notice).toEqual({
-    tone: "warning",
-    text: "Undid 1 file; left 1 alone because it has changed since.",
-  });
-  expect(play(undone.state, { kind: "key", key: "u" }).effects).toEqual([]);
-  expect(play(undone.state, { kind: "key", key: "r" }).effects).toEqual([
-    {
-      kind: "restore",
-      run: RUN,
-      folder: "/work",
-      to: "tree-after",
-      from: "tree-before",
-      undo: true,
-    },
   ]);
 });
 

@@ -20,6 +20,8 @@ const KEYS = {
   backspace: (tui: Tui) => tui.keys.pressBackspace(),
   up: (tui: Tui) => tui.keys.pressArrow("up"),
   down: (tui: Tui) => tui.keys.pressArrow("down"),
+  left: (tui: Tui) => tui.keys.pressArrow("left"),
+  right: (tui: Tui) => tui.keys.pressArrow("right"),
   space: (tui: Tui) => tui.keys.pressKey(" "),
   pageup: (tui: Tui) => tui.keys.pressKey("\u001B[5~"),
   pagedown: (tui: Tui) => tui.keys.pressKey("\u001B[6~"),
@@ -34,6 +36,7 @@ const KEYS = {
   "ctrl+q": (tui: Tui) => tui.keys.pressKey("q", { ctrl: true }),
   "ctrl+r": (tui: Tui) => tui.keys.pressKey("r", { ctrl: true }),
   "ctrl+s": (tui: Tui) => tui.keys.pressKey("s", { ctrl: true }),
+  "ctrl+u": (tui: Tui) => tui.keys.pressKey("u", { ctrl: true }),
   "ctrl+x": (tui: Tui) => tui.keys.pressKey("x", { ctrl: true }),
 } as const;
 

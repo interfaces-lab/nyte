@@ -14,6 +14,7 @@ import { chatFolder, openQuestion } from "./state.ts";
 import type { Dialog, PromptPurpose, State } from "./state.ts";
 import {
   beginEdit,
+  beginFork,
   call,
   CLEAR,
   discardSent,
@@ -22,6 +23,7 @@ import {
   HELP,
   interrupt,
   completionItems,
+  openTree,
   readEarlier,
   stay,
   toggleExpanded,
@@ -41,8 +43,11 @@ export function open(state: State, name: DialogName): Step {
   switch (name) {
     case "commands":
     case "chats":
-    case "messages":
       return show(listDialog({ kind: name }, true));
+    case "messages":
+      return show(listDialog({ kind: "messages", action: "edit" }, true));
+    case "fork":
+      return show(listDialog({ kind: "messages", action: "fork" }, true));
     case "models":
     case "accounts":
       return stay(
@@ -55,10 +60,7 @@ export function open(state: State, name: DialogName): Step {
         LIST_MODELS,
       );
     case "tree":
-      return show(listDialog({ kind: "tree", tree: null }, true), {
-        kind: "read-tree",
-        chat: state.chat.id,
-      });
+      return openTree(state);
 
     case "inbox":
       return show(listDialog({ kind: "inbox" }, false));
@@ -347,10 +349,16 @@ function acceptItem(state: State, dialog: List, id: string): Step {
       return stay({ ...state, dialog: listDialog({ kind: "provider", provider: id }, false) });
     case "provider":
       return providerAction(state, purpose.provider, id);
-    case "tree":
-      return stay(closed, call("chats.move", { chat: state.chat.id, entry: id }), FOCUS);
+    case "tree": {
+      const node = purpose.tree?.nodes.find((candidate) => candidate.id === id);
+
+      return node?.role === "user"
+        ? beginEdit(state, id)
+        : stay(closed, call("chats.move", { chat: state.chat.id, entry: id }), FOCUS);
+    }
+
     case "messages":
-      return beginEdit(state, id);
+      return purpose.action === "edit" ? beginEdit(state, id) : beginFork(state, id);
     case "inbox":
       return stay(state, call("inbox.remove", { chat: state.chat.id, item: id }));
     case "remote":
@@ -379,8 +387,8 @@ function acceptItem(state: State, dialog: List, id: string): Step {
       return stay(state, {
         kind: "load-patch",
         folder: purpose.folder,
-        old: purpose.undone ? purpose.new : purpose.old,
-        new: purpose.undone ? purpose.old : purpose.new,
+        old: purpose.old,
+        new: purpose.new,
         path: id,
       });
     default: {
@@ -400,12 +408,16 @@ function chosenChat(state: State, closed: State, id: string): Step {
       : stay(state, { kind: "load-chats", before: { sequence: last.sequence, chat: last.id } });
   }
 
-  if (id === state.chat.id) return stay(closed, FOCUS);
+  return id === state.chat.id ? stay(closed, FOCUS) : openChat(closed, id);
+}
+
+/** Puts the chat `id`, which the server has, on screen in place of the open one. */
+export function openChat(state: State, id: string): Step {
   const view = state.chat.view;
 
   return stay(
     {
-      ...emptied(closed),
+      ...emptied(state),
       editing: null,
       unseen: null,
       chat: { id, created: true, view: null },
@@ -511,7 +523,12 @@ function runCommand(state: State, id: string): Step {
 
   switch (id) {
     case "new":
-      return stay(state, { kind: "new-chat" });
+      return stay(state, { kind: "new-chat", draft: "" });
+    case "clone":
+      return stay(
+        { ...state, dialog: null, notice: { tone: "dim", text: "Cloning the chat…" } },
+        { kind: "fork", chat: state.chat.id, entry: null, draft: "" },
+      );
     case "rename":
       return prompt(state, { kind: "rename" }, view?.info.title ?? "");
     case "search":
@@ -570,6 +587,7 @@ function runCommand(state: State, id: string): Step {
     case "thinking":
     case "accounts":
     case "messages":
+    case "fork":
     case "tree":
     case "inbox":
     case "changes":
@@ -626,6 +644,28 @@ export function listKey(state: State, dialog: List, key: string): Step {
     );
   }
 
+  if (purpose.kind === "tree" && key === "^u") {
+    const toggled: List = { ...dialog, purpose: { ...purpose, mine: !purpose.mine } };
+    const items = dialogItems(state, toggled);
+    const still = items.findIndex((item) => item.id === selected);
+
+    return stay({
+      ...state,
+      dialog: { ...toggled, selected: still >= 0 ? still : Math.max(0, items.length - 1) },
+    });
+  }
+
+  if (purpose.kind === "tree" && selected !== undefined) {
+    if (key === "left" || key === "right") {
+      const folded = new Set(purpose.folded);
+
+      if (key === "left") folded.add(selected);
+      else folded.delete(selected);
+
+      return stay({ ...state, dialog: { ...dialog, purpose: { ...purpose, folded } } });
+    }
+  }
+
   if (purpose.kind === "inbox") {
     if (key === "x" && selected !== undefined) {
       return stay(state, call("inbox.remove", { chat: state.chat.id, item: selected }));
@@ -634,22 +674,6 @@ export function listKey(state: State, dialog: List, key: string): Step {
     return key === "d"
       ? stay({ ...state, dialog: null }, call("inbox.deliver", { chat: state.chat.id }), FOCUS)
       : stay(state);
-  }
-
-  if (purpose.kind === "changes") {
-    const restore = (undo: boolean): Step =>
-      stay(state, {
-        kind: "restore",
-        run: purpose.run,
-        folder: purpose.folder,
-        to: undo ? purpose.new : purpose.old,
-        from: undo ? purpose.old : purpose.new,
-        undo,
-      });
-
-    if (key === "u" && !purpose.undone) return restore(false);
-
-    return key === "r" && purpose.undone ? restore(true) : stay(state);
   }
 
   if (purpose.kind !== "git") return stay(state);
