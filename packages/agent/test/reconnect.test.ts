@@ -62,7 +62,7 @@ async function readRun(chat: IdChat): Promise<ChatsRunView | undefined> {
   return (await rig.server.call("chats.read", { chat })).runs?.[0];
 }
 
-test("a server that goes away aborts the engine, and the manager claims from the next one", async () => {
+test("a server that goes away aborts the engine, and the manager claims the run again from the next one", async () => {
   const sleeping = await sendToNewChat("sleep 60");
 
   await expect.poll(() => readRun(sleeping)).toMatchObject({ status: "running" });
@@ -71,7 +71,9 @@ test("a server that goes away aborts the engine, and the manager claims from the
   await rig.restart();
 
   await expect.poll(() => runsAbortedUnderTheEngine).toContain(interrupted?.id);
-  expect(await readRun(sleeping)).toMatchObject({ status: "failed" });
+  await expect
+    .poll(() => readRun(sleeping), { timeout: 10_000 })
+    .toMatchObject({ id: interrupted?.id, status: "running" });
 
   const answered = await sendToNewChat("say back");
 

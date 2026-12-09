@@ -59,7 +59,7 @@ Load the cli-design skill for how output, options, help, errors and exit codes s
 - Every interaction is a row of `INTERACTIONS` in `e2e/interactions.ts`: what a person does, step by step through `Qa` (`type`, `press`, `command`, `sees`, `seesLine`, `lacks`, `expect`), and what the screen and the server then hold. A new key, command or dialog gets a row. Wait for what a person would see before the next key, never for time.
 - `pnpm e2e` plays every row: it builds this checkout's server, runs it with the engine on a home under `/tmp` (`e2e/stack.ts`), gives each row a git repository of its own, and mounts the real app, the tree `mountApp` gives `runTui`, on opentui's test renderer at 100×40 (`e2e/qa.ts`, `e2e/app.ts`). A step that never holds fails with the screen. `NYTE_BIN` skips the build.
 - `pnpm qa:show [--step] [--delay <ms>] [<name>...]` plays the same rows on the real TUI, full screen in your terminal, through the renderer `runTui` opens (`openTuiRenderer`), so the theme and size are the terminal's. The window title names the row and step. Your keys don't reach the app: Ctrl+C stops the show, and with `--step` Enter or Space moves on. It is how a person watches what the test checks.
-- `pnpm fake` opens the TUI in your terminal against such a server, on a chat with thinking, a shell call, an edit, a failed run and an open question. Quitting stops the server and deletes its home.
+- `pnpm fake` opens the TUI in your terminal against such a server, on a chat whose third message was edited, so it has two branches, with another chat waiting on a question and one with long output. The scripted model plays along with anything written to it (see `packages/agent/src/scripted.ts`). Quitting stops the server and deletes its home.
 
 ## Verification
 

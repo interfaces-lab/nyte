@@ -204,7 +204,8 @@ export async function seed(
 
 const ENDED: ReadonlySet<string | undefined> = new Set(["completed", "failed", "stopped"]);
 
-async function settled(server: Server, chat: IdChat, entry: IdEntry): Promise<void> {
+/** Waits until the run `entry` started has ended, or waits on the owner. */
+export async function settled(server: Server, chat: IdChat, entry: IdEntry): Promise<void> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), READY_MS);
   let run: string | undefined;

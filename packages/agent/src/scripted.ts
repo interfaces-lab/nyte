@@ -34,8 +34,9 @@ interface Script {
 }
 
 /**
- * A deterministic engine that needs no model. It acts out the lines of the latest user message and
- * echoes any line it doesn't know. Lines steered in meanwhile go ahead of the lines left, and a
+ * A deterministic engine that needs no model. It acts out the lines of the latest user message, or,
+ * when its first line is no command below, plays a model answering it: it thinks, looks around, runs
+ * the tests, writes a note, asks, or fails, as the message's words ask, and then replies. Lines steered in meanwhile go ahead of the lines left, and a
  * report from a delegated chat is said, not acted out. Tests and offline demos use it.
  *
  *     say TEXT             write TEXT, word by word
@@ -125,8 +126,65 @@ async function act(script: Script, line: string): Promise<void> {
     case "fail":
       throw new Error(rest);
     default:
-      return say(script, `You said: ${line}`);
+      return improvise(script, line);
   }
+}
+
+const VERBS = new Set([
+  "say",
+  "think",
+  "run",
+  "edit",
+  "ask",
+  "delegate",
+  "background",
+  "isolate",
+  "sleep",
+  "fail",
+]);
+
+async function improvise(script: Script, text: string): Promise<void> {
+  const words = text.toLowerCase();
+  const gist = text.split(/\s+/).slice(0, 12).join(" ").replaceAll("|", "/");
+
+  await act(
+    script,
+    `think The message: "${gist}" Work out what it needs, do it, and keep the answer short.`,
+  );
+
+  if (/\b(fail|break|crash)\b/.test(words)) {
+    throw new Error("It broke on purpose, as the message asked.");
+  }
+
+  if (/\b(status|diff|changed)\b/.test(words)) await act(script, "run git status --short");
+  else if (/\b(look|list|show|files|check)\b/.test(words)) await act(script, "run ls -a");
+
+  if (/\b(tests?|build)\b/.test(words)) {
+    await act(script, String.raw`run printf 'ok  12 tests passed\n'`);
+  }
+
+  if (/\b(write|note|notes|save|create)\b/.test(words)) {
+    await act(
+      script,
+      String.raw`edit notes-${String(script.turn.history.length)}.md |  | # Notes\n\n- ` + gist,
+    );
+  }
+
+  if (text.trim().endsWith("?") && /\b(should|which|ship|ok)\b/.test(words)) {
+    await act(script, "ask Go ahead with it? | Yes | Not yet");
+  }
+
+  await say(
+    script,
+    [
+      `You said: ${text}`,
+      "",
+      "Done, as far as a scripted model can:",
+      "",
+      "- nothing else in the folder needed to change",
+      "- edit this message, or press `esc` twice, to try it another way",
+    ].join("\n"),
+  );
 }
 
 async function say(script: Script, text: string): Promise<void> {
@@ -221,9 +279,12 @@ function userLines(entries: readonly ChatsEntry[]): string[] {
       return [`say Report received: ${text.trim().replaceAll("\n", " ")}`];
     }
 
-    return text
+    const lines = text
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line !== "");
+    const verb = lines[0]?.split(" ")[0] ?? "";
+
+    return VERBS.has(verb) || lines.length === 0 ? lines : [lines.join(" ")];
   });
 }
