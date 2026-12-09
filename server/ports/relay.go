@@ -9,11 +9,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/data"
 )
 
-// Relay copies bytes both ways between a TCP connection and a stream until
-// both directions have ended, and closes both. The end of one direction is
-// passed on as a half-close. A failure either way resets both: the stream
-// with the reason, and the connection with a TCP reset. It returns the
-// failure, or nil when both directions ended cleanly.
 func Relay(conn *net.TCPConn, stream *data.Stream) error {
 	var (
 		once   sync.Once

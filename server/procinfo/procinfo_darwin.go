@@ -11,10 +11,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// The layouts of two structs in <sys/proc_info.h>. proc_bsdinfo is 136 bytes,
-// with the start time's seconds and microseconds at 120 and 128.
-// proc_vnodepathinfo has the working directory's vnode_info_path first, its
-// path after the 152 bytes of vnode_info, MAXPATHLEN long.
 const (
 	procUIDOnly          = 4
 	pidSize              = 4
@@ -50,8 +46,6 @@ func Own() ([]int, error) {
 
 	uid := uint32(os.Getuid()) //nolint:gosec // G115: a uid is 32 bits.
 
-	// The count can grow between asking for it and reading the list, so
-	// there is room for twice as many.
 	size := procListPIDs(procUIDOnly, uid, nil, 0)
 	if size <= 0 {
 		return nil, errUnreadable
@@ -81,9 +75,6 @@ func Argv(pid int) ([]string, error) {
 	return argv, err
 }
 
-// Environ reads the process's environment. macOS shows it for the owner's
-// processes other than its own platform programs, such as /bin/sleep, whose
-// environment reads empty.
 func Environ(pid int) ([]string, error) {
 	_, env, err := procargs(pid)
 
@@ -107,8 +98,6 @@ func Started(pid int) (time.Time, error) {
 	return time.Unix(int64(seconds), int64(micros)*int64(time.Microsecond)), nil //nolint:gosec // G115: a start time fits.
 }
 
-// procargs reads kern.procargs2: the count, the executable's path, padding,
-// the arguments, then the environment, each entry ending in a NUL.
 func procargs(pid int) (argv, env []string, err error) {
 	raw, err := unix.SysctlRaw("kern.procargs2", pid)
 	if err != nil {

@@ -10,27 +10,20 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// Binary control frame tags sent inside websocket.MessageBinary messages.
-// Small requests, cancels and empty responses travel in 2–4 bytes with no
-// JSON envelope wrapping or re-marshaling.
 const (
-	TagRequest       byte = 1 // [1][id:uvarint][methodLen:uvarint][method][params?]
-	TagCancel        byte = 2 // [2][id:uvarint]
-	TagEvent         byte = 3 // [3][id:uvarint][event]
-	TagResponse      byte = 4 // [4][id:uvarint][result]
-	TagError         byte = 5 // [5][id:uvarint][code:u8][message]
-	TagResponseEmpty byte = 6 // [6][id:uvarint]
-	TagRequestDef    byte = 7 // [7][id:uvarint][slot:uvarint][methodLen:uvarint][method][params?]
-	TagRequestRef    byte = 8 // [8][id:uvarint][slot:uvarint][params?]
+	TagRequest       byte = 1
+	TagCancel        byte = 2
+	TagEvent         byte = 3
+	TagResponse      byte = 4
+	TagError         byte = 5
+	TagResponseEmpty byte = 6
+	TagRequestDef    byte = 7
+	TagRequestRef    byte = 8
 )
 
 const (
-	// maxMethodName is the longest method name a request may carry. The
-	// longest name the server has is a fifth of it.
 	maxMethodName = 128
 
-	// maxSlots is how many method slots a connection may define. The server
-	// has fewer methods than that.
 	maxSlots = 256
 )
 
@@ -49,7 +42,6 @@ var (
 	}}
 )
 
-// BinaryFrame is a decoded server-to-client binary control frame.
 type BinaryFrame struct {
 	Tag     byte
 	ID      uint64
@@ -57,8 +49,6 @@ type BinaryFrame struct {
 	Error   *api.Error
 }
 
-// EncodeBinaryRequest encodes a request frame. When define is true and slot > 0,
-// the server remembers slot -> method for later TagRequestRef frames.
 func EncodeBinaryRequest(id, slot uint64, method string, params jsontext.Value, define bool) []byte {
 	if isEmptyParams(params) {
 		params = nil
@@ -90,7 +80,6 @@ func EncodeBinaryRequest(id, slot uint64, method string, params jsontext.Value, 
 	return append(buf, params...)
 }
 
-// EncodeBinaryCancel encodes a cancel frame in 2–3 bytes.
 func EncodeBinaryCancel(id uint64) []byte {
 	var out [1 + binary.MaxVarintLen64]byte
 
@@ -100,7 +89,6 @@ func EncodeBinaryCancel(id uint64) []byte {
 	return out[:1+n]
 }
 
-// DecodeBinaryFrame decodes a server-to-client binary frame.
 func DecodeBinaryFrame(raw []byte) (BinaryFrame, error) {
 	if len(raw) < 2 {
 		return BinaryFrame{}, errShortFrame

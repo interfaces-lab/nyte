@@ -14,7 +14,6 @@ import (
 	"syscall"
 )
 
-// tcpListen is TCP_LISTEN in the st column of /proc/net/tcp.
 const tcpListen = "0A"
 
 type socket struct {
@@ -22,10 +21,6 @@ type socket struct {
 	address netip.Addr
 }
 
-// scan finds the owner's listening sockets in /proc/net/tcp and tcp6, then
-// the owner's processes that hold them by their inodes. A process that exits
-// while it is read is passed over; one that is still there but can't be read
-// makes the list partial.
 func scan() (Listening, error) {
 	uid := strconv.Itoa(os.Getuid())
 	sockets := map[string]socket{}
@@ -97,10 +92,6 @@ func scan() (Listening, error) {
 	return found, nil
 }
 
-// readTable adds the listening sockets uid owns in one of the kernel's TCP
-// tables, by inode. A line is: sl local_address rem_address st queues timer
-// retransmits uid timeout inode. An address is hex: IPv4 is one 32-bit word
-// and IPv6 four, each in the machine's byte order, then the port.
 func readTable(path, uid string, sockets map[string]socket) error {
 	file, err := os.Open(path) //nolint:gosec // G304: one of the kernel's TCP tables.
 	if err != nil {

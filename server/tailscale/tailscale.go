@@ -1,14 +1,3 @@
-// Package tailscale puts the server on the owner's Tailscale network, so
-// their other devices reach it by name from anywhere.
-//
-// The server joins the tailnet as a device of its own, with Tailscale's
-// tsnet inside this process. Nothing listens on the machine's network: a
-// connection arrives through WireGuard, from a device Tailscale has already
-// identified by its node key. A device the owner paired is the owner; any
-// other is a stranger, which may only ask to pair. Pairing shows a one-time
-// link on the server's own machine, and the owner confirms the device that
-// asks once both show the same code. The device sends Tailscale no logs and
-// no metrics about itself.
 package tailscale
 
 import (
@@ -37,24 +26,15 @@ import (
 )
 
 const (
-	// defaultName is the device's name on the tailnet unless the owner
-	// picks one: the server is then at nyte.<tailnet>.ts.net.
 	defaultName = "nyte"
 
-	// certWithin is how long a certificate may take to arrive. The first
-	// one for a name is issued while the node waits.
 	certWithin = time.Minute
 
-	// retryCert is how long the node waits before it asks for a
-	// certificate again, after the tailnet had none to give.
 	retryCert = 30 * time.Second
 )
 
-// whoisWithin is how long the tailnet may take to say which device is at
-// the other end of a connection.
 var whoisWithin = 5 * time.Second
 
-// State is the lifecycle state of the server's tailnet device.
 type State string
 
 const (
@@ -69,7 +49,6 @@ func (State) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{StateDisabled, StateStarting, StateNeedsLogin, StateRunning, StateStopped}}
 }
 
-// HTTPS is whether the tailnet device has a certificate and serves HTTPS.
 type HTTPS string
 
 const (
@@ -83,27 +62,19 @@ func (HTTPS) JSONSchema() *jsonschema.Schema {
 }
 
 type Options struct {
-	// Dir is where the node keeps its identity and the server its setting.
 	Dir string
 
-	// ControlURL is the coordination server, for a tailnet that isn't
-	// Tailscale's own, such as Headscale. Empty is Tailscale's.
 	ControlURL string
 
-	// ServerID is the server's ID, which a pairing link carries so the
-	// device knows which server it paired with.
 	ServerID string
 
 	Log *slog.Logger
 }
 
-// Node is the server's device on the owner's tailnet, running or not.
 type Node struct {
 	opts  Options
 	pairs *pairs
 
-	// ctx ends when the server stops, and handler is what a caller that
-	// was let in is served. Both are set by Serve.
 	ctx     context.Context
 	handler http.Handler
 
@@ -112,26 +83,17 @@ type Node struct {
 	status Status
 	woken  chan struct{}
 
-	// stop ends the running node. secured says it has its certificate and
-	// serves HTTPS.
 	stop    context.CancelFunc
 	secured bool
 
-	// settled closes once the last node to start has ended and its state
-	// was forgotten if it was signed out. The next node waits for it before
-	// it joins, and Close waits for it. No method waits for it: the call may
-	// have come through the node, whose connections end only once their
-	// calls are answered.
 	settled <-chan struct{}
 }
 
-// setting is what the owner chose, kept across restarts.
 type setting struct {
 	Enabled  bool   `json:"enabled"`
 	Hostname string `json:"hostname"`
 }
 
-// Status is the server's device on the tailnet.
 type Status struct {
 	api.Object
 
@@ -184,8 +146,6 @@ func (t *Node) settingPath() string {
 	return filepath.Join(t.opts.Dir, "setting.json")
 }
 
-// Serve gives the tailnet what to serve to a caller it lets in, and starts
-// the node if the owner left it enabled. The node runs until ctx ends.
 func (t *Node) Serve(ctx context.Context, handler http.Handler) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -218,7 +178,6 @@ func (t *Node) Serve(ctx context.Context, handler http.Handler) error {
 	return nil
 }
 
-// Close stops the node and waits until it has left the tailnet.
 func (t *Node) Close() error {
 	t.mu.Lock()
 	t.halt()
@@ -298,8 +257,6 @@ func (t *Node) logout(context.Context, api.Owner, api.None) (Status, error) {
 		return Status{}, err
 	}
 
-	// The node's identity is its state, so signing out is forgetting it,
-	// once the node has stopped using it and before another starts.
 	halted, forgotten := t.settled, make(chan struct{})
 	t.settled = forgotten
 
@@ -328,7 +285,6 @@ func (t *Node) logout(context.Context, api.Owner, api.None) (Status, error) {
 	return t.status, nil
 }
 
-// save keeps the owner's setting. The caller holds mu.
 func (t *Node) save(next setting) error {
 	encoded, err := json.Marshal(next)
 	if err != nil {
@@ -344,8 +300,6 @@ func (t *Node) save(next setting) error {
 	return os.WriteFile(t.settingPath(), encoded, 0o600)
 }
 
-// start runs a node under the saved name, once the node before it has
-// ended. The caller holds mu.
 func (t *Node) start() {
 	parent := t.ctx
 	if parent == nil {
@@ -360,8 +314,6 @@ func (t *Node) start() {
 	go t.run(ctx, t.saved.Hostname, before, stopped)
 }
 
-// halt tells the running node, if there is one, to close its connections
-// and leave the tailnet, without waiting for it. The caller holds mu.
 func (t *Node) halt() {
 	if t.stop == nil {
 		return
@@ -373,8 +325,6 @@ func (t *Node) halt() {
 	t.show(Status{State: StateDisabled, Hostname: t.saved.Hostname, HTTPS: HTTPSUnavailable})
 }
 
-// show makes a status the current one and wakes its watchers. The caller
-// holds mu.
 func (t *Node) show(status Status) {
 	if status == t.status {
 		return
@@ -386,26 +336,19 @@ func (t *Node) show(status Status) {
 	t.woken = make(chan struct{})
 }
 
-// leftTailnet is why a call through the tailnet ends when the node leaves.
-const leftTailnet api.ListenerClosed = "the server left the tailnet"
+const errLeftTailnet api.ListenerClosedError = "the server left the tailnet"
 
 var disableLogsOnce sync.Once
 
-// run is one node's life: it waits for the node before it to end, joins the
-// tailnet, follows what Tailscale says of it, serves once it is running, and
-// leaves when ctx ends. Once ctx has ended, the node no longer speaks for the
-// device: the status is its successor's.
 func (t *Node) run(ctx context.Context, name string, before <-chan struct{}, stopped chan<- struct{}) {
 	defer close(stopped)
 
-	// Two nodes can't share the identity in the folder.
 	<-before
 
 	if ctx.Err() != nil {
 		return
 	}
 
-	// The device sends Tailscale no logs and no metrics about itself.
 	disableLogsOnce.Do(envknob.SetNoLogsNoSupport)
 
 	node := &tsnet.Server{
@@ -431,8 +374,6 @@ func (t *Node) run(ctx context.Context, name string, before <-chan struct{}, sto
 	t.show(Status{Enabled: true, State: StateStopped, Hostname: name, HTTPS: HTTPSUnavailable, Error: err.Error()})
 }
 
-// follow starts the node and reads Tailscale's notices about it until ctx
-// ends or one can't be read.
 func (t *Node) follow(ctx context.Context, node *tsnet.Server, name string) error {
 	if err := node.Start(); err != nil {
 		return err
@@ -452,26 +393,21 @@ func (t *Node) follow(ctx context.Context, node *tsnet.Server, name string) erro
 
 	admit := &gate{whois: client.WhoIs, next: t.handler, log: t.opts.Log, pairs: t.pairs}
 
-	// The connections end with the node, and say the server left the
-	// tailnet: it goes on serving its own sockets.
 	joined, leave := context.WithCancelCause(context.WithoutCancel(ctx))
-	context.AfterFunc(ctx, func() { leave(leftTailnet) })
+	context.AfterFunc(ctx, func() { leave(errLeftTailnet) })
 
 	server := &http.Server{
 		Handler:           admit,
 		BaseContext:       func(net.Listener) context.Context { return joined },
 		ConnContext:       admit.identify,
 		ReadHeaderTimeout: 5 * time.Second,
-		// A device keeps a connection for its next request only so long.
-		IdleTimeout: 2 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
 	}
 
 	var serving sync.WaitGroup
 
-	// A connection closes itself when ctx ends, and its goodbye has to
-	// reach the other device before the node leaves the tailnet.
 	defer func() {
-		leave(leftTailnet)
+		leave(errLeftTailnet)
 
 		_ = server.Close()
 		serving.Wait()
@@ -532,8 +468,6 @@ func (t *Node) follow(ctx context.Context, node *tsnet.Server, name string) erro
 	}
 }
 
-// secure serves HTTPS once the tailnet gives the node a certificate, which
-// it does only with MagicDNS and HTTPS certificates turned on.
 func (t *Node) secure(ctx context.Context, node *tsnet.Server, client *local.Client, server *http.Server, name string) {
 	for {
 		var (
@@ -581,9 +515,6 @@ func (t *Node) secure(ctx context.Context, node *tsnet.Server, client *local.Cli
 	}
 }
 
-// gate lets in the devices the owner paired, as the owner, and every other
-// device on the tailnet as a stranger, which may only ask to pair. A device
-// is named by its node key, which the tailnet has already proved.
 type gate struct {
 	whois func(ctx context.Context, address string) (*apitype.WhoIsResponse, error)
 	next  http.Handler
@@ -594,8 +525,6 @@ type gate struct {
 	open sync.WaitGroup
 }
 
-// peer is the device at the other end of one connection, which the tailnet
-// is asked about once, by the connection's first request.
 type peer struct {
 	address string
 
@@ -607,13 +536,10 @@ type peer struct {
 
 type peerKey struct{}
 
-// identify notes where a connection comes from. It runs on the accept loop,
-// so it doesn't wait on the tailnet: every new connection would wait too.
 func (g *gate) identify(ctx context.Context, conn net.Conn) context.Context {
 	return context.WithValue(ctx, peerKey{}, &peer{address: conn.RemoteAddr().String()})
 }
 
-// lookup asks the tailnet which device sent r, once per connection.
 func (g *gate) lookup(r *http.Request) (*apitype.WhoIsResponse, error) {
 	p, ok := r.Context().Value(peerKey{}).(*peer)
 	if !ok {
@@ -636,9 +562,6 @@ func (g *gate) lookup(r *http.Request) (*apitype.WhoIsResponse, error) {
 
 type callerKey struct{}
 
-// Admit lets in a request the tailnet's gate let through, as the caller the
-// gate found: the owner on a paired device, or a stranger. It refuses one
-// the gate didn't see.
 func Admit(r *http.Request, _ uint64) (api.Caller, error) {
 	caller, ok := r.Context().Value(callerKey{}).(api.Caller)
 	if !ok {
@@ -667,8 +590,6 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case who == nil || who.Node == nil:
 		refuse(w, "The server can't tell which device on the tailnet is calling, so it refused the connection.")
-	// A page on another site can point a name of its own at this address;
-	// the browser then sends that name here.
 	case host != *g.host.Load():
 		refuse(w, "The server isn't called "+host+" on its tailnet.")
 	default:

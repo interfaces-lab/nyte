@@ -23,18 +23,11 @@ const (
 	ready    = "ready"
 	failed   = "failed"
 
-	// saidLimit is how much of what a server writes to stderr is kept for
-	// the message when it fails. The end is where the reason is.
 	saidLimit = 4 << 10
 
-	// methodNotFound is the JSON-RPC code for a request nobody here answers.
 	methodNotFound = -32601
 )
 
-// capabilities are what the server says it can do as a client of a
-// language server: enough for the features an editor or an agent asks for,
-// with nothing it would have to answer itself. Text is always sent whole,
-// which a server that syncs by increments takes too.
 var capabilities = jsontext.Value(`{
 	"workspace": {"configuration": true, "workspaceFolders": true},
 	"textDocument": {
@@ -53,25 +46,16 @@ var capabilities = jsontext.Value(`{
 	}
 }`)
 
-// instance is one running language server: a process for one server and
-// one project root.
 type instance struct {
 	server *server
 	root   string
 	cmd    *exec.Cmd
 
-	// ready closes when the server has answered initialize or failed to;
-	// done closes when its process has exited.
 	ready, done chan struct{}
 
-	// writing lets one message onto stdin at a time.
 	writing sync.Mutex
 	stdin   io.WriteCloser
 
-	// syncing lets one file be shown at a time, from reading its text to
-	// sending it, so an older text never follows a newer one. shown has the
-	// workspace's version of each file the server was last sent, and the
-	// LSP version it was sent as.
 	syncing sync.Mutex
 	shown   map[string]shown
 
@@ -90,19 +74,14 @@ type shown struct {
 	version string
 	number  int
 
-	// unsaved says the text came from an open document, so it is looked at
-	// again even when nobody asks about the file.
 	unsaved bool
 }
 
-// pushed is what the server last published for one file. woken closes at
-// the next publish.
 type pushed struct {
 	diagnostics []api.JSONObject
 	woken       chan struct{}
 }
 
-// message is any JSON-RPC message, in either direction.
 type message struct {
 	JSONRPC string         `json:"jsonrpc"`
 	ID      jsontext.Value `json:"id,omitzero"`
@@ -122,8 +101,6 @@ type folder struct {
 	Name string `json:"name"`
 }
 
-// launch starts a server for a root and introduces the server to it. The
-// process lives until ctx ends, or until it exits on its own.
 func launch(ctx context.Context, s *server, argv []string, root string) *instance {
 	in := &instance{
 		server:  s,
@@ -219,7 +196,6 @@ func (in *instance) initialize(ctx context.Context) {
 	in.pulling = answer.Capabilities.DiagnosticProvider != nil && string(answer.Capabilities.DiagnosticProvider) != "null"
 }
 
-// shutdown asks the server to stop, and waits until it has or ctx ends.
 func (in *instance) shutdown(ctx context.Context) {
 	if _, err := in.call(ctx, "shutdown", nil); err == nil {
 		_ = in.notify("exit", nil)
@@ -231,8 +207,6 @@ func (in *instance) shutdown(ctx context.Context) {
 	}
 }
 
-// read takes every message the server sends until it exits, and then
-// fails it.
 func (in *instance) read(stdout io.Reader) {
 	err := in.receive(bufio.NewReader(stdout))
 	exited := in.cmd.Wait()
@@ -267,8 +241,6 @@ func (in *instance) receive(r *bufio.Reader) error {
 		case m.Method == "":
 			in.answered(m)
 		case m.ID != nil:
-			// Answered aside, so a server that writes while it waits to be
-			// read can't stop the reading.
 			go in.answer(m)
 		case m.Method == "textDocument/publishDiagnostics":
 			in.publish(m.Params)
@@ -276,7 +248,6 @@ func (in *instance) receive(r *bufio.Reader) error {
 	}
 }
 
-// frame reads one message's body, framed by its Content-Length header.
 func frame(r *bufio.Reader) ([]byte, error) {
 	var length string
 
@@ -328,8 +299,6 @@ func (in *instance) answered(m message) {
 	}
 }
 
-// answer replies to a request the server makes of the client, the smallest
-// way the server takes.
 func (in *instance) answer(request message) {
 	reply := message{ID: request.ID, Result: jsontext.Value("null")}
 
@@ -348,7 +317,6 @@ func (in *instance) answer(request message) {
 		reply.Result, reply.Error = nil, &rpcError{Code: methodNotFound, Message: request.Method + " is not supported"}
 	}
 
-	// A server that can't be written to has exited, and read says so.
 	_ = in.send(reply)
 }
 
@@ -370,8 +338,6 @@ func (in *instance) publish(params jsontext.Value) {
 	close(was.woken)
 }
 
-// published is what the server last published for a file, and a channel
-// that closes when it publishes again.
 func (in *instance) published(uri string) ([]api.JSONObject, <-chan struct{}) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -381,7 +347,6 @@ func (in *instance) published(uri string) ([]api.JSONObject, <-chan struct{}) {
 	return p.diagnostics, p.woken
 }
 
-// pushedFor finds what was published for a file. The caller holds in.mu.
 func (in *instance) pushedFor(uri string) *pushed {
 	p, ok := in.pushed[uri]
 	if !ok {
@@ -392,7 +357,6 @@ func (in *instance) pushedFor(uri string) *pushed {
 	return p
 }
 
-// pull asks a server that has diagnostics to give for them.
 func (in *instance) pull(ctx context.Context, uri string) ([]api.JSONObject, error) {
 	result, err := in.call(ctx, "textDocument/diagnostic", map[string]any{"textDocument": map[string]string{"uri": uri}})
 	if err != nil {
@@ -408,17 +372,10 @@ func (in *instance) pull(ctx context.Context, uri string) ([]api.JSONObject, err
 	return report.Items, err
 }
 
-// sync shows the server a file's text as its editors share it, and with it
-// every other file of its project that has a document open or had one when
-// it was last shown: a request about one file is answered from the others
-// too, and their unsaved text is part of the answer. A file shown already
-// as it is now is not sent again. The channel closes when the file's text
-// may be another.
 func (in *instance) sync(files *workspace.Workspace, t target) (<-chan struct{}, error) {
 	in.syncing.Lock()
 	defer in.syncing.Unlock()
 
-	// The root is the file's folder or one above it.
 	asked, _ := filepath.Rel(in.root, t.file())
 
 	changed, err := in.show(files, asked)
@@ -447,8 +404,6 @@ func (in *instance) sync(files *workspace.Workspace, t target) (<-chan struct{},
 	return changed, nil
 }
 
-// show sends the server one file's text unless it has that text. path is
-// in the server's root. The caller holds syncing.
 func (in *instance) show(files *workspace.Workspace, path string) (<-chan struct{}, error) {
 	text, version, changed, err := files.Text(in.root, path)
 	if err != nil {
@@ -480,8 +435,6 @@ func (in *instance) show(files *workspace.Workspace, path string) (<-chan struct
 	return changed, err
 }
 
-// call sends a request and waits for its answer. A canceled call cancels
-// the request.
 func (in *instance) call(ctx context.Context, method string, params any) (jsontext.Value, error) {
 	in.mu.Lock()
 	in.next++
@@ -550,7 +503,6 @@ func (in *instance) notify(method string, params any) error {
 	return in.send(m)
 }
 
-// send writes one message, framed.
 func (in *instance) send(m message) error {
 	m.JSONRPC = "2.0"
 
@@ -567,7 +519,6 @@ func (in *instance) send(m message) error {
 	return err
 }
 
-// fail marks the server failed, keeping the first reason it was given.
 func (in *instance) fail(reason string) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -584,7 +535,6 @@ func (in *instance) status() (state, message string) {
 	return in.state, in.message
 }
 
-// tail keeps the last bytes a server wrote to stderr.
 type tail struct {
 	mu   sync.Mutex
 	kept []byte

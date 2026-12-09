@@ -1,8 +1,3 @@
-// Package store saves the server's state in one SQLite file.
-//
-// Every write goes through a single connection and is on disk before Write
-// returns. Each write that changes a chat takes the next number in one
-// sequence, which is what a client's cursor counts.
 package store
 
 import (
@@ -33,10 +28,6 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// applicationID marks a file as this server's store. Until the first release
-// the schema is rewritten in place, in its one migration, and this number
-// changes with it, so a store from an earlier rewrite is refused by name and
-// not read as if it had today's tables.
 const applicationID = 0x4e595441
 
 type Store struct {
@@ -62,8 +53,6 @@ type Snapshot struct {
 	read *db.Queries
 }
 
-// Sequence is a position in the order of writes. It travels as a decimal
-// string, because a JSON number loses precision above 2^53.
 type Sequence int64
 
 type waiters[K comparable] struct {
@@ -81,8 +70,6 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 
-	// SQLite would create the file readable by every user. Made here first,
-	// it stays the owner's, and so do the journal files SQLite puts beside it.
 	created, err := os.OpenFile(filepath.Clean(path), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, errors.Join(err, held.Close())
@@ -92,13 +79,8 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, errors.Join(closeErr, held.Close())
 	}
 
-	// SQLite reads the path as a URI, so a "?" or "#" in a folder name would
-	// otherwise cut it short and open a different file than the one locked.
 	file := "file:" + (&url.URL{Path: path}).EscapedPath()
 
-	// fullfsync is what puts a commit on the disk on macOS, where a plain
-	// fsync only hands it to the drive. It costs about 4 ms a commit there
-	// and changes nothing elsewhere.
 	writer, err := sql.Open("sqlite", file+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=fullfsync(1)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate")
 	if err != nil {
 		return nil, errors.Join(err, held.Close())
@@ -141,20 +123,14 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	return s, nil
 }
 
-// ID names the server this store belongs to. It is made once, when the store
-// is created, so clients can tell two servers at one address apart.
 func (s *Store) ID() string {
 	return s.id
 }
 
-// Seq returns the latest committed sequence number without touching SQLite.
 func (s *Store) Seq() Sequence {
 	return Sequence(s.seq.Load())
 }
 
-// InUse reports whether a server holds the store at path. A stopping server
-// closes its sockets first and its store last, so this is how to tell it has
-// finished. A store that can't be reached at all is held by no one.
 func InUse(path string) bool {
 	held, err := lock(path)
 	if err == nil {
@@ -164,8 +140,6 @@ func InUse(path string) bool {
 	return errors.Is(err, unix.EWOULDBLOCK)
 }
 
-// lock takes the lock that lets one server at a time use the store at path.
-// The kernel drops it when the process exits, however it exits.
 func lock(path string) (*os.File, error) {
 	file, err := os.OpenFile(filepath.Clean(path)+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -179,8 +153,6 @@ func lock(path string) (*os.File, error) {
 	return file, nil
 }
 
-// Close closes the writer first, so nothing can be written once closing has
-// begun, then the reader, and lets go of the lock last.
 func (s *Store) Close() error {
 	return errors.Join(s.writer.Close(), s.reader.Close(), s.lock.Close())
 }
@@ -228,8 +200,6 @@ func (s *Store) Write(ctx context.Context, write func(*Tx) error) error {
 	return nil
 }
 
-// Read runs read against one moment of the store, so several queries agree
-// with each other even while writes go on.
 func (s *Store) Read(ctx context.Context, read func(*Snapshot) error) error {
 	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -241,33 +211,22 @@ func (s *Store) Read(ctx context.Context, read func(*Snapshot) error) error {
 	return read(&Snapshot{read: db.New(tx)})
 }
 
-// WatchChat returns a channel that is signalled after every write that changes
-// the chat, and a function to stop listening. Signals don't queue: several
-// writes may arrive as one, so read the chat's state after each.
 func (s *Store) WatchChat(chat id.Chat) (<-chan struct{}, func()) {
 	return s.chatWatchers.add(chat)
 }
 
-// WatchList is WatchChat for the list of chats: it is signalled after a write
-// that changes any chat.
 func (s *Store) WatchList() (<-chan struct{}, func()) {
 	return s.listWatchers.add(struct{}{})
 }
 
-// Wake signals the chat's watchers without a write, for a change that isn't
-// saved, such as a reply still being written.
 func (s *Store) Wake(chat id.Chat) {
 	s.chatWatchers.wake(chat)
 }
 
-// WatchQueue is WatchChat for the set of queued runs: it is signalled after a write
-// that queues one.
 func (s *Store) WatchQueue() (<-chan struct{}, func()) {
 	return s.queueWatchers.add(struct{}{})
 }
 
-// Position is the sequence number of this write if it has changed a chat, or
-// of the latest write otherwise.
 func (t *Tx) Position(ctx context.Context) (Sequence, error) {
 	if t.sequence != 0 {
 		return t.sequence, nil
@@ -278,7 +237,6 @@ func (t *Tx) Position(ctx context.Context) (Sequence, error) {
 	return Sequence(latest), err
 }
 
-// Position is the sequence number of the latest write the snapshot sees.
 func (s *Snapshot) Position(ctx context.Context) (Sequence, error) {
 	latest, err := s.read.LatestSequence(ctx)
 
@@ -316,15 +274,12 @@ func (s *Snapshot) queries() *db.Queries {
 	return s.read
 }
 
-// touch notes that the write changes the chat.
 func (t *Tx) touch(ctx context.Context, chat id.Chat) error {
 	_, err := t.stamp(ctx, chat)
 
 	return err
 }
 
-// stamp gives the write its sequence number, the first time it is asked, and
-// notes that the write changes the chat so its watchers are woken on commit.
 func (t *Tx) stamp(ctx context.Context, chat id.Chat) (int64, error) {
 	t.touched[chat] = struct{}{}
 

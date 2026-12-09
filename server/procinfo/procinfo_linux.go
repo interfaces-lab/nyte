@@ -15,7 +15,6 @@ func Argv(pid int) ([]string, error) {
 		return nil, err
 	}
 
-	// A process that hasn't finished starting, or has exited, shows none.
 	if len(raw) == 0 {
 		return nil, errors.New("the process shows no arguments")
 	}
@@ -59,12 +58,8 @@ func Environ(pid int) ([]string, error) {
 	return strings.Split(strings.TrimSuffix(string(raw), "\x00"), "\x00"), nil
 }
 
-// userHz is the tick /proc counts start times in, fixed by the kernel's ABI.
 const userHz = 100
 
-// Started adds the process's start, in ticks since boot, to the boot time in
-// /proc/stat. Its command name, the second field, is in parentheses and can
-// hold spaces, so fields are counted from its closing parenthesis.
 func Started(pid int) (time.Time, error) {
 	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 	if err != nil {
@@ -74,7 +69,6 @@ func Started(pid int) (time.Time, error) {
 	end := strings.LastIndexByte(string(stat), ')')
 	fields := strings.Fields(string(stat[end+1:]))
 
-	// The start time is field 22; the fields after the name start at 3.
 	if end < 0 || len(fields) < 20 {
 		return time.Time{}, errUnreadable
 	}

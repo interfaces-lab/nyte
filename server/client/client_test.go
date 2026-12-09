@@ -23,8 +23,6 @@ type text struct {
 	Text string `json:"text"`
 }
 
-// serve starts a server whose test.hold streams its text back and then waits
-// to be canceled, reporting each cancel on canceled.
 func serve(t *testing.T) (string, <-chan string) {
 	t.Helper()
 
@@ -99,8 +97,6 @@ func dial(t *testing.T, socket string) *client.Client {
 	}
 }
 
-// hold opens test.hold and returns once its events have arrived; the call's
-// error comes on the channel once it ends.
 func hold(t *testing.T, ctx context.Context, c *client.Client, say string) <-chan error {
 	t.Helper()
 
@@ -158,7 +154,6 @@ func TestClient(t *testing.T) {
 			t.Fatalf("a canceled stream returned %v, want context.Canceled", err)
 		}
 
-		// The server learns of the cancel, so the request doesn't outlive it.
 		if said := <-canceled; said != "open" {
 			t.Fatalf("the server canceled %q", said)
 		}
@@ -203,7 +198,6 @@ func TestClient(t *testing.T) {
 			t.Fatalf("a call after Close returned %v, want ErrClosed", err)
 		}
 
-		// Closing the connection cancels its requests on the server.
 		for range 2 {
 			<-canceled
 		}

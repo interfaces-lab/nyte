@@ -11,46 +11,20 @@ import (
 	"strings"
 )
 
-// snapshotFileLimit is the largest untracked file a snapshot holds. Larger
-// ones are left out, and a restore leaves them alone: every agent tool that
-// snapshotted without such a cap has a bug report about filling a disk with
-// copies of logs, dumps and build outputs nobody meant to keep.
 const snapshotFileLimit = 8 << 20
 
-// snapshotConfig keeps git from writing anything for a snapshot index but
-// the index: no fsmonitor daemon, no shared index file beside the user's,
-// no untracked cache, and no advice about the ignored paths it is named.
 var snapshotConfig = []string{"-c", "core.fsmonitor=false", "-c", "core.splitIndex=false", "-c", "core.untrackedCache=false", "-c", "advice.addIgnoredFile=false"}
 
-// restoredTree is what a restore did with each path that differs between its
-// two trees.
 type restoredTree struct {
-	// Restored are the paths that now have what to has, whether the restore
-	// changed them or they had it already.
 	Restored []string
 
-	// Kept are the paths left alone: the folder had neither what from has
-	// nor what to has.
 	Kept []string
 }
 
-// blob is what a tree, an index or the disk has at a path. An empty mode or
-// 000000 is no file.
 type blob struct {
 	mode, hash string
 }
 
-// snapshot writes the work tree down as a tree and returns its name: every
-// file that isn't ignored, as git add stores it, leaving out untracked files
-// over 8 MiB and repositories inside the tree. It is written through an
-// index and an object directory of the workspace's own, which borrow the
-// repository's objects, so the repository is never written to and a clean
-// tree adds no object.
-//
-// The index keeps git's stat cache from one snapshot to the next, so only
-// the paths changed since the last one are added again. The first snapshot
-// starts from a copy of the user's index, whose stat cache is warm, and
-// adds everything, as one does after a rescan or a change to ignore rules.
 func (r *repository) snapshot(ctx context.Context) (string, error) {
 	r.stream.Flush()
 
@@ -85,8 +59,6 @@ func (r *repository) snapshot(ctx context.Context) (string, error) {
 	return taken, nil
 }
 
-// writeTree brings the snapshot index up to date with the touched paths, or
-// with everything when touched is nil, and writes it as a tree.
 func (r *repository) writeTree(ctx context.Context, touched map[string]struct{}) (string, error) {
 	if touched == nil {
 		if err := r.seed(); err != nil {
@@ -113,14 +85,12 @@ func (r *repository) writeTree(ctx context.Context, touched map[string]struct{})
 		case file.stamp.size > snapshotFileLimit:
 			left = append(left, ":(exclude,literal)"+file.Path)
 
-			// It may be in the index from when it was smaller.
 			if named {
 				drop = append(drop, ":(literal)"+file.Path)
 			}
 		}
 	}
 
-	// git add refuses a path that is in neither the folder nor the index.
 	for changed := range touched {
 		if _, missing := os.Lstat(filepath.Join(r.root, changed)); missing != nil {
 			drop = append(drop, ":(literal)"+changed)
@@ -138,8 +108,7 @@ func (r *repository) writeTree(ctx context.Context, touched map[string]struct{})
 	if touched == nil || len(add) > 0 {
 		_, err = ask(ctx, r.root, env, nil, slices.Concat(snapshotConfig, []string{"add", "-A", "--"}, add, left)...)
 
-		// 1 says some paths it was named are ignored; it added the rest.
-		if exit, ok := errors.AsType[*gitFailed](err); ok && exit.code == 1 {
+		if exit, ok := errors.AsType[*gitError](err); ok && exit.code == 1 {
 			err = nil
 		}
 
@@ -153,8 +122,6 @@ func (r *repository) writeTree(ctx context.Context, touched map[string]struct{})
 	return strings.TrimSpace(string(out)), err
 }
 
-// seed starts the snapshot index again from a copy of the user's, so git
-// finds every file it has hashed before and drops what is now ignored.
 func (r *repository) seed() error {
 	indexes, err := os.OpenRoot(filepath.Dir(r.index))
 	if err != nil {
@@ -179,11 +146,6 @@ func (r *repository) seed() error {
 	return indexes.WriteFile(filepath.Base(r.index), data, 0o600)
 }
 
-// restore changes the files that differ between the trees from and to into
-// what to has, where the folder still has what from has. Files are written
-// by git from a temporary index, so filters, modes and links apply as a
-// checkout applies them, and the user's index, HEAD and refs are never
-// touched. Repositories inside the tree are left as they are.
 func (r *repository) restore(ctx context.Context, from, to string) (restoredTree, error) {
 	out, err := ask(ctx, r.root, r.env, nil, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", from, to, "--")
 	if err != nil {
@@ -226,7 +188,6 @@ func (r *repository) restore(ctx context.Context, from, to string) (restoredTree
 		}
 	}
 
-	// git says what each file in the folder is, as it would store it.
 	if len(present) > 0 {
 		env := append(slices.Clone(r.env), "GIT_INDEX_FILE="+filepath.Join(temporary, "now"))
 
@@ -262,7 +223,6 @@ func (r *repository) restore(ctx context.Context, from, to string) (restoredTree
 				return done, err
 			}
 
-			// The folders the file leaves empty go with it.
 			for folder := path.Dir(changed); folder != "." && root.Remove(folder) == nil; folder = path.Dir(folder) {
 			}
 

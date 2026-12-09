@@ -8,7 +8,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// absent is what a writer expects of a blob that must not be there yet.
 const absent = "absent"
 
 type readBlobParams struct {

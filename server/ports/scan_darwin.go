@@ -14,18 +14,15 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// libproc's calls and the layout of what they fill in, from
-// <sys/proc_info.h>. The offsets are into struct socket_fdinfo, the same on
-// arm64 and x86_64.
 const (
-	procUIDOnly          = 4 // PROC_UID_ONLY
-	procPIDListFDs       = 1 // PROC_PIDLISTFDS
-	procPIDFDSocketInfo  = 3 // PROC_PIDFDSOCKETINFO
-	fdTypeSocket         = 2 // PROX_FDTYPE_SOCKET
-	sockInfoTCP          = 2 // SOCKINFO_TCP
-	tcpListen            = 1 // TSI_S_LISTEN
-	fdInfoSize           = 8 // struct proc_fdinfo
-	pidSize              = 4 // pid_t
+	procUIDOnly          = 4
+	procPIDListFDs       = 1
+	procPIDFDSocketInfo  = 3
+	fdTypeSocket         = 2
+	sockInfoTCP          = 2
+	tcpListen            = 1
+	fdInfoSize           = 8
+	pidSize              = 4
 	socketInfoSize       = 792
 	offsetFamily         = 184
 	offsetKind           = 256
@@ -36,7 +33,6 @@ const (
 	familyInet, familyV6 = 2, 30
 )
 
-// fdInfo is struct proc_fdinfo.
 type fdInfo struct {
 	fd   int32
 	kind uint32
@@ -63,9 +59,6 @@ var libproc = sync.OnceValue(func() error {
 
 var errNoProcesses = errors.New("couldn't list the owner's processes")
 
-// scan reads the sockets of every process the owner runs. A process that
-// exits while it is read is passed over; one that is still there but can't
-// be read makes the list partial.
 func scan() (Listening, error) {
 	if err := libproc(); err != nil {
 		return Listening{}, err
@@ -90,7 +83,6 @@ func scan() (Listening, error) {
 		var command string
 
 		for _, fd := range fds {
-			// A socket closed since the list was made has nothing to say.
 			if fd.kind != fdTypeSocket || procPIDFDInfo(pid, fd.fd, procPIDFDSocketInfo, &socket[0], socketInfoSize) != socketInfoSize {
 				continue
 			}
@@ -129,8 +121,6 @@ func scan() (Listening, error) {
 func ownProcesses() ([]int32, error) {
 	uid := uint32(os.Getuid()) //nolint:gosec // G115: a uid is 32 bits.
 
-	// The count can grow between asking for it and reading the list, so
-	// there is room for twice as many.
 	size := procListPIDs(procUIDOnly, uid, nil, 0)
 	if size <= 0 {
 		return nil, errNoProcesses
@@ -146,7 +136,6 @@ func ownProcesses() ([]int32, error) {
 	return slices.DeleteFunc(pids[:size/pidSize], func(pid int32) bool { return pid <= 0 }), nil
 }
 
-// listFDs reads a process's open files, or nil when it can't.
 func listFDs(pid int32) []fdInfo {
 	size := procPIDInfo(pid, procPIDListFDs, 0, nil, 0)
 	if size <= 0 {
@@ -170,8 +159,6 @@ func running(pid int32) bool {
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
-// commandOf reads a process's arguments: kern.procargs2 is the count, the
-// executable's path, padding, then the arguments, each ending in a NUL.
 func commandOf(pid int32) string {
 	raw, err := unix.SysctlRaw("kern.procargs2", int(pid))
 	if err != nil || len(raw) < 4 {

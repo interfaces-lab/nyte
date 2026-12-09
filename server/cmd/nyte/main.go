@@ -1,4 +1,3 @@
-// Command nyte is the Nyte server and the commands that manage and call it.
 package main
 
 import (

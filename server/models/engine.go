@@ -14,11 +14,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// keepUnfollowed is how long a sign-in nobody follows is kept: long enough
-// for a phone to come back from the browser it was sent to.
 const keepUnfollowed = 10 * time.Minute
 
-// Action is what a request asks of the engine.
 type Action string
 
 const (
@@ -35,8 +32,6 @@ func (Action) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ActionRefresh, ActionSelect, ActionRename, ActionRemove, ActionLogin, ActionAnswer, ActionCancel}}
 }
 
-// Request is one of the owner's requests on its way to the engine. Login
-// names the sign-in an answer or a cancel is for.
 type Request struct {
 	api.Object
 
@@ -51,7 +46,6 @@ type Request struct {
 	Value    string `json:"value,omitzero"`
 }
 
-// StepType is the kind of one step of a sign-in.
 type StepType string
 
 const (
@@ -67,9 +61,6 @@ func (StepType) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{StepOpen, StepPaste, StepChoose, StepWaiting, StepDone, StepFailed}}
 }
 
-// Step is one step of a sign-in. An open step has a URL, and a Code to enter
-// there when the provider gave one. A paste step is Secret when what is
-// pasted must not show. A choose step has Options.
 type Step struct {
 	api.Object
 
@@ -82,25 +73,19 @@ type Step struct {
 	Options     []store.Option `json:"options,omitzero"`
 }
 
-// serving is one engine's open call.
 type serving struct {
 	connection uint64
 	requests   chan Request
 }
 
-// attempt is a request the engine hasn't answered, or a sign-in: its steps
-// so far, and whether it has ended.
 type attempt struct {
 	signIn  bool
 	steps   []Step
 	ended   bool
 	failure string
 
-	// changed is closed, and made again, with every step and at the end.
 	changed chan struct{}
 
-	// followers counts the accounts.login calls open on a sign-in, and
-	// forget is the timer that drops one nobody follows.
 	followers int
 	forget    *time.Timer
 }
@@ -162,12 +147,10 @@ func (m *Models) serve(ctx context.Context, engine api.Engine, _ api.None, emit 
 	}
 }
 
-// startRequest hands the engine a one-shot request. The caller holds m.mu.
 func (m *Models) startRequest(request Request) (*attempt, error) {
 	return m.enqueue(request, &attempt{changed: make(chan struct{})})
 }
 
-// startSignIn hands the engine a multi-step sign-in request. The caller holds m.mu.
 func (m *Models) startSignIn(request Request) (*attempt, error) {
 	return m.enqueue(request, &attempt{signIn: true, changed: make(chan struct{})})
 }
@@ -188,7 +171,6 @@ func (m *Models) enqueue(request Request, started *attempt) (*attempt, error) {
 	return started, nil
 }
 
-// ask hands the engine a request and waits for its reply.
 func (m *Models) ask(ctx context.Context, request Request) (api.None, error) {
 	request.ID = uuid.NewV7().String()
 
@@ -223,9 +205,6 @@ func (m *Models) ask(ctx context.Context, request Request) (api.None, error) {
 	return api.None{}, nil
 }
 
-// end ends an attempt, as failed when a failure is given. A request is
-// forgotten at once, and a sign-in once nobody has followed it for a while.
-// The caller holds m.mu.
 func (m *Models) end(id string, ending *attempt, failure string) {
 	if ending.ended {
 		return
@@ -253,9 +232,6 @@ func (m *Models) end(id string, ending *attempt, failure string) {
 	ending.changed = make(chan struct{})
 }
 
-// forgetLater drops a sign-in nobody follows once it has been kept long
-// enough, ending it at the engine if it is still going. The caller holds
-// m.mu.
 func (m *Models) forgetLater(id string, unfollowed *attempt) {
 	unfollowed.forget = time.AfterFunc(keepUnfollowed, func() {
 		m.mu.Lock()
@@ -276,9 +252,6 @@ func (m *Models) forgetLater(id string, unfollowed *attempt) {
 	})
 }
 
-// held finds an attempt the engine may write to: one its open call brought,
-// or nothing when the attempt has ended or been forgotten. The caller holds
-// m.mu.
 func (m *Models) held(engine api.Engine, id string) (*attempt, error) {
 	if m.serving == nil || m.serving.connection != engine.Connection {
 		return nil, &api.Error{Code: api.CodeDenied, Message: "only the connection whose engine.serve is open answers the owner's requests"}
@@ -296,8 +269,6 @@ func (m *Models) reply(_ context.Context, engine api.Engine, p replyParams) (api
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	// A cancel sent for a sign-in that was forgotten has nothing waiting on
-	// its reply, so a reply to nothing is dropped, not refused.
 	answered, err := m.held(engine, p.ID)
 	if answered != nil {
 		m.end(p.ID, answered, p.Error)

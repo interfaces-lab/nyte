@@ -10,24 +10,16 @@ import (
 	"strings"
 )
 
-// status is a repository's status as the user's git reported it: the
-// repository as a watch event describes it, and the files that differ
-// somewhere, sorted by path.
 type status struct {
 	repository Repository
 	files      []File
 }
 
-// stamp is what a file's entry in a status was read from, so two entries are
-// equal only when nothing about the file changed: the objects git named for
-// HEAD and the index, and for a file with a work tree state the size and
-// time of its last change.
 type stamp struct {
 	objects        string
 	size, modified int64
 }
 
-// readAll reads the whole status.
 func (r *repository) readAll(ctx context.Context) (*status, error) {
 	out, err := ask(ctx, r.root, r.env, nil, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all")
 	if err != nil {
@@ -40,12 +32,6 @@ func (r *repository) readAll(ctx context.Context) (*status, error) {
 	return read, nil
 }
 
-// readPaths reads the status of some paths and merges it into held. A
-// change in the work tree changes only the work tree side of a file: an
-// entry at or under a path takes its work tree state from what git printed
-// and keeps its index state, where it came from and its conflict. It returns
-// nil when git printed what that can't explain, an index state on a file
-// held has none for, and then the whole status has to be read.
 func (r *repository) readPaths(ctx context.Context, held *status, paths map[string]struct{}) (*status, error) {
 	args := append([]string{"status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames", "--"}, slices.Collect(maps.Keys(paths))...)
 
@@ -97,7 +83,6 @@ func (r *repository) readPaths(ctx context.Context, held *status, paths map[stri
 	return &status{repository: held.repository, files: merged}, nil
 }
 
-// under reports whether path is one of paths or under one of them.
 func under(path string, paths map[string]struct{}) bool {
 	for {
 		if _, ok := paths[path]; ok {
@@ -113,8 +98,6 @@ func under(path string, paths map[string]struct{}) bool {
 	}
 }
 
-// parseStatus reads what git status --porcelain=v2 -z printed: the branch
-// headers into described, and the files sorted by path, each stamped.
 func (r *repository) parseStatus(out string, described *Repository) []File {
 	var files []File
 
@@ -158,8 +141,6 @@ func (r *repository) parseStatus(out string, described *Repository) []File {
 		files = append(files, file)
 	}
 
-	// git lists a path that is deleted from the index and back in the folder
-	// twice, tracked first. It is one file, deleted and untracked.
 	slices.SortStableFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 
 	merged := files[:0]
@@ -181,10 +162,6 @@ func (r *repository) parseStatus(out string, described *Repository) []File {
 	return merged
 }
 
-// fold says in one word how a file differs from HEAD, for a client that
-// shows one mark per file. What is in the folder wins over what is staged: a
-// file staged as new and then removed reads deleted, and one deleted from
-// the index and still in the folder reads modified.
 func (f *File) fold() string {
 	switch {
 	case f.Conflict != "":
@@ -206,7 +183,6 @@ func (f *File) fold() string {
 	return "modified"
 }
 
-// readBranch reads one of the branch headers of a status.
 func readBranch(header string, described *Repository) {
 	name, value, _ := strings.Cut(header, " ")
 
@@ -228,7 +204,6 @@ func readBranch(header string, described *Repository) {
 	}
 }
 
-// The states git status prints as X and Y, and the conflicts as XY.
 var (
 	indexStates    = map[byte]string{'M': "modified", 'T': "type_changed", 'A': "added", 'D': "deleted", 'R': "renamed", 'C': "renamed"}
 	worktreeStates = map[byte]string{'M': "modified", 'T': "type_changed", 'A': "added", 'D': "deleted"}
@@ -238,7 +213,6 @@ var (
 	}
 )
 
-// operation is what the git directory says is in progress.
 func (r *repository) operation() string {
 	for _, marker := range []struct{ file, operation string }{
 		{"MERGE_HEAD", "merge"},

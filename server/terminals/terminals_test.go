@@ -34,7 +34,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/terminals"
 )
 
-// within is how long a test waits for a state it expects to see.
 const within = 10 * time.Second
 
 type params = map[string]any
@@ -43,10 +42,6 @@ type written struct {
 	Cursor terminals.Cursor `json:"cursor"`
 }
 
-// TestMain makes the login shell plain sh with a home of its own, so a
-// terminal started without a command doesn't run the user's profile.
-// daemon and hold name the modes this test binary runs in to leave a
-// process behind in a session of its own, holding a pipe open while it lives.
 const (
 	daemon = "NYTE_TEST_DAEMON"
 	hold   = "NYTE_TEST_HOLD"
@@ -114,8 +109,6 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
-	// A shell started in a folder holding .eat-input reads a line as it
-	// starts, as a profile that asks something would.
 	startup := filepath.Join(home, "startup.sh")
 	if err = os.WriteFile(startup, []byte("[ -f .eat-input ] && read -t 1 line\ntrue\n"), 0o600); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -137,7 +130,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// rig is the terminals served on a real socket, and a client on it.
 type rig struct {
 	socket string
 	owner  *client.Client
@@ -157,7 +149,6 @@ func records(t *testing.T) *store.Store {
 	return recordsAt(t, filepath.Join(t.TempDir(), "nyte.db"))
 }
 
-// recordsAt opens a store at path holding the chat the tests use.
 func recordsAt(t *testing.T, path string) *store.Store {
 	t.Helper()
 
@@ -244,7 +235,6 @@ func call[R any](t *testing.T, r *rig, method string, input params) R {
 	return got
 }
 
-// refused makes a call that must be refused, and returns the refusal.
 func refused(t *testing.T, r *rig, method string, input params) *api.Error {
 	t.Helper()
 
@@ -258,8 +248,6 @@ func refused(t *testing.T, r *rig, method string, input params) *api.Error {
 	return refusal
 }
 
-// follow opens a stream under ctx. Its events come on the channel, which
-// closes when the call ends.
 func follow[E any](t *testing.T, ctx context.Context, r *rig, method string, input params) <-chan E {
 	t.Helper()
 
@@ -291,8 +279,6 @@ func follow[E any](t *testing.T, ctx context.Context, r *rig, method string, inp
 	return events
 }
 
-// list holds what a watcher of the list holds after the events so far, and
-// the cursor of the event that last changed each terminal.
 type list struct {
 	events <-chan terminals.Listed
 	held   map[string]terminals.Terminal
@@ -306,10 +292,6 @@ func watch(t *testing.T, r *rig) *list {
 	return &list{events: follow[terminals.Listed](t, t.Context(), r, "terminals.watch", params{}), held: map[string]terminals.Terminal{}, at: map[string]terminals.Cursor{}}
 }
 
-// seen reads events until the terminal is as wanted, unless it already is,
-// and checks that the event that showed it had a cursor no later than the
-// one the change answered. wanted is given false when the terminal isn't
-// listed.
 func (l *list) seen(t *testing.T, what, term string, cursor terminals.Cursor, wanted func(terminals.Terminal, bool) bool) terminals.Terminal {
 	t.Helper()
 
@@ -351,7 +333,6 @@ func (l *list) seen(t *testing.T, what, term string, cursor terminals.Cursor, wa
 	}
 }
 
-// output is what a viewer has read of a terminal's output.
 type output struct {
 	events <-chan terminals.Output
 	text   string
@@ -365,9 +346,6 @@ func attach(t *testing.T, ctx context.Context, r *rig, input params) *output {
 	return &output{events: follow[terminals.Output](t, ctx, r, "terminals.attach", input), at: -1}
 }
 
-// until reads events until the text holds want. Each event must start where
-// the one before ended; the text here is ASCII, so its length is its bytes.
-// at is -1 until the first event.
 func (o *output) until(t *testing.T, want string) {
 	t.Helper()
 
@@ -391,8 +369,6 @@ func (o *output) until(t *testing.T, want string) {
 	}
 }
 
-// TestATerminalsLife starts a terminal, types into it, resizes it, comes
-// back to it, stops it and removes it.
 func TestATerminalsLife(t *testing.T) {
 	t.Parallel()
 
@@ -400,8 +376,6 @@ func TestATerminalsLife(t *testing.T) {
 	list := watch(t, r)
 	term := newID()
 
-	// stty size runs between the two cats, on the same PTY, and says the
-	// size the PTY has.
 	begin := params{"id": term, "folder": t.TempDir(), "command": "cat; stty size; cat", "columns": 80, "rows": 24}
 	started := call[written](t, r, "terminals.start", begin)
 
@@ -429,7 +403,6 @@ func TestATerminalsLife(t *testing.T) {
 		return listed.Columns == 100 && listed.Rows == 30
 	})
 
-	// Ctrl+D ends the first cat.
 	call[api.None](t, r, "terminals.write", params{"id": term, "data": "\x04"})
 	first.until(t, "30 100\r\n")
 	leave()
@@ -477,8 +450,6 @@ func TestAResetSendsTheScreenAsItIs(t *testing.T) {
 	t.Parallel()
 
 	const (
-		// head counts 3,000,000 bytes of eleven-byte lines, and the PTY
-		// prints each newline as a carriage return and a newline.
 		line  = len("0123456789\r\n")
 		flood = 3_000_000/11*line + 3
 	)
@@ -536,8 +507,6 @@ func TestAResetSendsTheScreenAsItIs(t *testing.T) {
 	}
 }
 
-// TestBusySaysAProgramHasTheForeground starts the login shell and runs a
-// command in it.
 func TestBusySaysAProgramHasTheForeground(t *testing.T) {
 	t.Parallel()
 
@@ -555,12 +524,7 @@ func TestBusySaysAProgramHasTheForeground(t *testing.T) {
 	list.seen(t, "the exit", term, stopped.Cursor, func(listed terminals.Terminal, _ bool) bool { return listed.Exit != nil && !listed.Busy })
 }
 
-// TestAFloodGoesAtTheFastestViewersPace is the experiment in the workspace
-// plan: yes in a terminal, one viewer that reads as fast as it can and one
-// that reads an event a second. The fast viewer must keep moving and the
-// server's memory must stay put. It doesn't run in parallel, so the heap is
-// this test's alone.
-func TestAFloodGoesAtTheFastestViewersPace(t *testing.T) {
+func TestAFloodGoesAtTheFastestViewersPace(t *testing.T) { //nolint:paralleltest // It measures the heap, which other tests would grow.
 	const (
 		seconds = 5
 		growth  = 64 << 20
@@ -582,9 +546,6 @@ func TestAFloodGoesAtTheFastestViewersPace(t *testing.T) {
 
 	call[written](t, r, "terminals.start", params{"id": term, "folder": t.TempDir(), "command": "yes", "columns": 80, "rows": 24})
 
-	// Both viewers read frames off their own connection, so a slow one
-	// leaves its frames on the socket for the server to wait on, as a slow
-	// client would. The client package would read them into memory.
 	fast, slow := dialRaw(t, r, term), dialRaw(t, r, term)
 
 	var reached atomic.Int64
@@ -799,8 +760,6 @@ func TestALostAgentResumesInANewShell(t *testing.T) {
 	resumed.at = 0
 	resumed.until(t, "agent in "+folder+": claude --resume "+session)
 
-	// Offset 1 is a place in the output of both processes, so only the epoch
-	// tells them apart.
 	if stale := call[terminals.Output](t, second, "terminals.read", params{"id": agent, "after": 1, "epoch": held.Epoch}); held.Offset < 2 || !stale.Reset || stale.Snapshot == "" || stale.Epoch == held.Epoch {
 		t.Errorf("an offset from the agent's earlier process read %+v after the relaunch, want a reset with the new process's screen", stale)
 	}
@@ -819,9 +778,6 @@ func open(t *testing.T, path string) *store.Store {
 	return opened
 }
 
-// crash is what a server started after a crash finds: the records at path as
-// they are on disk. The server that went down keeps running in the test and
-// would go on writing to them, so the next server gets a copy.
 func crash(t *testing.T, path string) *store.Store {
 	t.Helper()
 
@@ -841,8 +797,6 @@ func crash(t *testing.T, path string) *store.Store {
 	return open(t, copied)
 }
 
-// recovered lists, by ID, what a server started again on the same records
-// finds.
 func recovered(t *testing.T, recorded *store.Store) map[string]terminals.Terminal {
 	t.Helper()
 
@@ -978,8 +932,6 @@ func TestAnAgentIsFollowedWhetherItPrintsOrNot(t *testing.T) {
 	}
 }
 
-// screenOf decodes a snapshot, applies data after it, and reads the screen
-// as text.
 func screenOf(t *testing.T, snapshot, data string) string {
 	t.Helper()
 
@@ -1017,8 +969,6 @@ func screenOf(t *testing.T, snapshot, data string) string {
 	return shown
 }
 
-// printedUpTo reads a terminal's output from its first byte until it has
-// printed at least end bytes, and returns the epoch.
 func printedUpTo(t *testing.T, r *rig, term string, end int64) int64 {
 	t.Helper()
 
@@ -1119,8 +1069,6 @@ func TestALongUnfinishedSequenceStillGivesAScreen(t *testing.T) {
 	}
 }
 
-// holding makes a pipe and returns its read end once a process has opened
-// the write end.
 func holding(t *testing.T, pipe string) *os.File {
 	t.Helper()
 
@@ -1143,7 +1091,6 @@ func holding(t *testing.T, pipe string) *os.File {
 	}
 }
 
-// released waits for every process holding a pipe's write end to be gone.
 func released(t *testing.T, held *os.File, what string) {
 	t.Helper()
 
@@ -1220,8 +1167,6 @@ func TestALostTerminalLeavesNothingRunning(t *testing.T) {
 	released(t, left, "a process the lost terminal left in a session of its own")
 }
 
-// dialRaw attaches to a terminal on a connection of its own, whose frames
-// are read only when asked for.
 func dialRaw(t *testing.T, r *rig, term string) *websocket.Conn {
 	t.Helper()
 
@@ -1244,7 +1189,6 @@ func dialRaw(t *testing.T, r *rig, term string) *websocket.Conn {
 	return conn
 }
 
-// nextOffset reads one event from a raw connection and returns its offset.
 func nextOffset(ctx context.Context, conn *websocket.Conn) (int64, error) {
 	_, data, err := conn.Read(ctx)
 	if err != nil {

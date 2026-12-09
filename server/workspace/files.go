@@ -19,18 +19,11 @@ import (
 )
 
 const (
-	// listLimit is how many files and folders a listing holds. A folder with
-	// more is listed from the top down as far as this goes, and says so.
 	listLimit = 200_000
 
-	// restFor is how many times as long as a whole listing took the tree
-	// waits before it makes another, so a folder that changes faster than it
-	// can be read costs a fraction of a processor and not a whole one.
 	restFor = 4
 )
 
-// Listed brings a watcher of a folder up to date through its cursor. A path
-// is relative to Root and uses slashes, and a folder's ends in one.
 type Listed struct {
 	api.Object
 
@@ -38,26 +31,17 @@ type Listed struct {
 	Snapshot bool   `json:"snapshot,omitzero"`
 	Root     string `json:"root"`
 
-	// Files are the files and folders that are new since the watcher's last
-	// event, Ignored the new ones that git ignores, which are listed and
-	// not looked into, and Removed the ones that are gone.
 	Files   []string `json:"files"`
 	Ignored []string `json:"ignored"`
 	Removed []string `json:"removed"`
 
-	// Truncated says the folder holds more than was listed.
 	Truncated bool `json:"truncated,omitzero"`
 }
 
-// tree is one folder the workspace lists: the stream of file events that
-// says what changed in it, the latest listing with the cursor that counts
-// its changes, and what is pending for the next one.
 type tree struct {
 	root   string
 	stream *fsevents.Stream
 
-	// reading lets one listing be made at a time. rested is when the next
-	// whole one may start.
 	reading sync.Mutex
 	rested  time.Time
 
@@ -66,21 +50,15 @@ type tree struct {
 	cursor  Cursor
 	woken   chan struct{}
 
-	// full says the next listing reads everything; pending are the paths it
-	// reads otherwise.
 	full    bool
 	pending map[string]struct{}
 }
 
-// listing is what a folder holds: the files and folders in it that git
-// doesn't ignore, and the ignored ones, which are not looked into. Both are
-// sorted. A folder in no repository has nothing ignored.
 type listing struct {
 	files, ignored []string
 	truncated      bool
 }
 
-// tree finds the tree of a folder and starts watching it the first time.
 func (w *Workspace) tree(folder string) (*tree, error) {
 	if !filepath.IsAbs(folder) {
 		return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("folder is %q; give an absolute path", folder)}
@@ -99,8 +77,6 @@ func (w *Workspace) tree(folder string) (*tree, error) {
 		return nil, &api.Error{Code: api.CodeNotFound, Message: folder + " is not a folder"}
 	}
 
-	// The cursor starts from the clock, as a repository's does, so it is
-	// ahead of any this folder gave out before.
 	t := &tree{root: folder, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{}), full: true, pending: map[string]struct{}{}}
 
 	var err error
@@ -119,7 +95,6 @@ func (w *Workspace) tree(folder string) (*tree, error) {
 	return t, nil
 }
 
-// drop stops watching a folder that is gone.
 func (w *Workspace) drop(t *tree) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -136,7 +111,6 @@ func (w *Workspace) list(ctx context.Context, _ api.Owner, p folderParams) (List
 		return Listed{}, err
 	}
 
-	// A caller that made a file and then asks must see it; see status.
 	t.stream.Flush()
 
 	now, cursor, _, err := w.latest(ctx, t)
@@ -153,9 +127,6 @@ func (w *Workspace) watchFiles(ctx context.Context, _ api.Owner, p watchParams, 
 		return api.None{}, err
 	}
 
-	// sent is the listing the watcher holds, which its next event is the
-	// difference from. The server keeps no older ones, so a watcher that
-	// comes back with anything but the latest cursor starts over.
 	var sent *listing
 
 	for first := true; ; first = false {
@@ -196,11 +167,7 @@ func (w *Workspace) watchFiles(ctx context.Context, _ api.Owner, p watchParams, 
 	}
 }
 
-// latest reads a tree's listing. wake closes when it may have changed. A
-// folder that is gone is not_found, and is watched no longer.
 func (w *Workspace) latest(ctx context.Context, t *tree) (now *listing, cursor Cursor, wake <-chan struct{}, err error) {
-	// The channel is taken before the listing is read, so a change between
-	// the two still wakes the watcher.
 	wake = t.wait()
 
 	now, cursor, err = t.current(ctx)
@@ -213,10 +180,6 @@ func (w *Workspace) latest(ctx context.Context, t *tree) (now *listing, cursor C
 	return now, cursor, wake, err
 }
 
-// changed takes a batch of file events. A path under an ignored folder, or
-// inside a git directory, changes nothing that is listed. A change to an
-// ignore file or to the index changes what is ignored anywhere, so the next
-// listing reads everything, as it does when too many paths are pending.
 func (t *tree) changed(events []fsevents.Event) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -241,14 +204,10 @@ func (t *tree) changed(events []fsevents.Event) {
 		}
 	}
 
-	// Every batch wakes whoever waits: a file's follower cares about a
-	// write that changes nothing in the listing.
 	close(t.woken)
 	t.woken = make(chan struct{})
 }
 
-// stir wakes whoever waits on the folder, for a change that is no file
-// event: unsaved text.
 func (t *tree) stir() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -257,8 +216,6 @@ func (t *tree) stir() {
 	t.woken = make(chan struct{})
 }
 
-// wait returns a channel that closes the next time something in the folder
-// has changed.
 func (t *tree) wait() <-chan struct{} {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -266,9 +223,6 @@ func (t *tree) wait() <-chan struct{} {
 	return t.woken
 }
 
-// current returns the listing as it is now, with the cursor that counts how
-// often it has changed. Only what changed since the last listing is read
-// again, and one caller at a time reads it for all.
 func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 	t.reading.Lock()
 	defer t.reading.Unlock()
@@ -286,8 +240,6 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 	if full {
 		read, err = t.readAll(ctx)
 	} else {
-		// Most events are a write to a file that is already listed, which
-		// changes nothing here.
 		maps.DeleteFunc(paths, func(changed string, _ struct{}) bool { return held.has(t.root, changed) })
 
 		if len(paths) == 0 {
@@ -314,8 +266,6 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 	return t.listing, t.cursor, nil
 }
 
-// settle waits until the file events for everything written so far have
-// been taken in, and returns the cursor after them.
 func (t *tree) settle(ctx context.Context) (Cursor, error) {
 	t.stream.Flush()
 
@@ -324,8 +274,6 @@ func (t *tree) settle(ctx context.Context) (Cursor, error) {
 	return cursor, err
 }
 
-// readAll lists the whole folder: git says what is ignored, and the folders
-// that aren't are read from the top down.
 func (t *tree) readAll(ctx context.Context) (*listing, error) {
 	select {
 	case <-time.After(time.Until(t.rested)):
@@ -353,8 +301,6 @@ func (t *tree) readAll(ctx context.Context) (*listing, error) {
 	return read, nil
 }
 
-// readPaths lists some paths again and merges them into held: what held has
-// at or under a path is replaced by what is there now.
 func (t *tree) readPaths(ctx context.Context, held *listing, paths map[string]struct{}) (*listing, error) {
 	ignored, err := ignoredIn(ctx, t.root, slices.Collect(maps.Keys(paths)))
 	if err != nil {
@@ -388,7 +334,6 @@ func (t *tree) readPaths(ctx context.Context, held *listing, paths map[string]st
 			continue
 		}
 
-		// A path can arrive before the folder it is in, or without it.
 		for dir := path.Dir(changed); dir != "."; dir = path.Dir(dir) {
 			read.files = append(read.files, dir+"/")
 		}
@@ -410,14 +355,9 @@ func (t *tree) readPaths(ctx context.Context, held *listing, paths map[string]st
 	return read, nil
 }
 
-// ignoredIn asks git which files and folders under root match its ignore
-// rules, at, under or above some paths when any are given. An ignored
-// folder is named once, with a slash, and not looked into. A folder in no repository has
-// nothing ignored. For a root that is itself ignored git answers "./", and
-// then everything in it is: see whole.
 func ignoredIn(ctx context.Context, root string, paths []string) (map[string]struct{}, error) {
 	out, err := ask(ctx, root, []string{"GIT_LITERAL_PATHSPECS=1"}, nil, append([]string{"ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--"}, paths...)...)
-	if _, ok := errors.AsType[*gitFailed](err); ok {
+	if _, ok := errors.AsType[*gitError](err); ok {
 		return nil, nil
 	}
 
@@ -430,9 +370,6 @@ func ignoredIn(ctx context.Context, root string, paths []string) (map[string]str
 
 	ignored := map[string]struct{}{}
 
-	// git also names each folder that holds nothing but ignored files, and
-	// then what is in it. Such a folder isn't ignored itself: a new file in
-	// it wouldn't be. What is under it sorts right after it.
 	for i, path := range listed {
 		if path != "" && (i+1 == len(listed) || !strings.HasSuffix(path, "/") || path == "./" || !strings.HasPrefix(listed[i+1], path)) {
 			ignored[path] = struct{}{}
@@ -442,13 +379,8 @@ func ignoredIn(ctx context.Context, root string, paths []string) (map[string]str
 	return ignored, nil
 }
 
-// walk lists what is under a folder, level by level, so a listing cut short
-// has the top of the tree whole. An ignored folder and a git directory are
-// not entered, and a symbolic link is a file wherever it points.
 func (l *listing) walk(root, start string, ignored map[string]struct{}) {
 	for queue := []string{start}; len(queue) > 0; queue = queue[1:] {
-		// A folder that can't be read, or went while its turn came, has
-		// nothing to list.
 		entries, _ := os.ReadDir(filepath.Join(root, queue[0]))
 
 		for _, entry := range entries {
@@ -473,8 +405,6 @@ func (l *listing) walk(root, start string, ignored map[string]struct{}) {
 	}
 }
 
-// list adds one path: a folder with a slash, a file or a link as it is, and
-// anything else, such as a socket, not at all.
 func (l *listing) list(listed string, mode fs.FileMode, ignored map[string]struct{}) {
 	switch {
 	case mode.IsDir():
@@ -501,9 +431,6 @@ func (l *listing) equal(other *listing) bool {
 	return l.truncated == other.truncated && slices.Equal(l.files, other.files) && slices.Equal(l.ignored, other.ignored)
 }
 
-// has reports whether a path is listed as what the folder has there now: a
-// file that is still a file, or an ignored folder that is still a folder.
-// Such a path's event changes nothing in the listing.
 func (l *listing) has(root, changed string) bool {
 	info, err := os.Lstat(filepath.Join(root, changed))
 	if err != nil {
@@ -522,7 +449,6 @@ func (l *listing) has(root, changed string) bool {
 	return listed || ignored
 }
 
-// inIgnored reports whether a path is inside a folder listed as ignored.
 func (l *listing) inIgnored(changed string) bool {
 	for dir := path.Dir(changed); dir != "."; dir = path.Dir(dir) {
 		if _, ok := slices.BinarySearch(l.ignored, dir+"/"); ok {
@@ -533,16 +459,12 @@ func (l *listing) inIgnored(changed string) bool {
 	return false
 }
 
-// whole reports whether git ignores the root itself. Each thing in it is
-// then listed as ignored and none is looked into, so listing an ignored
-// folder shows one level of it, however much is below.
 func whole(ignored map[string]struct{}) bool {
 	_, ok := ignored["./"]
 
 	return ok
 }
 
-// beneath reports whether a path is inside one of some ignored folders.
 func beneath(changed string, ignored map[string]struct{}) bool {
 	for dir := path.Dir(changed); dir != "."; dir = path.Dir(dir) {
 		if _, ok := ignored[dir+"/"]; ok {
@@ -553,9 +475,6 @@ func beneath(changed string, ignored map[string]struct{}) bool {
 	return false
 }
 
-// since lists what a watcher holding another listing needs to hold this
-// one: the paths that are new on each side, and the ones on neither now. A
-// path that went from one side to the other is new on that side only.
 func (l *listing) since(held *listing) (files, ignored, removed []string) {
 	files, left := apart(held.files, l.files)
 	ignored, lifted := apart(held.ignored, l.ignored)
@@ -577,8 +496,6 @@ func (l *listing) since(held *listing) (files, ignored, removed []string) {
 	return files, ignored, removed
 }
 
-// apart compares two sorted lists: what only now has, and what only held
-// has.
 func apart(held, now []string) (added, gone []string) {
 	for _, listed := range now {
 		for len(held) > 0 && held[0] < listed {

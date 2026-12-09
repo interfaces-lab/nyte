@@ -1,6 +1,3 @@
-// Package client calls a Nyte server's API over one control WebSocket. Many
-// calls share the connection at once, each told apart by its own request id,
-// using the server's compact binary control framing.
 package client
 
 import (
@@ -17,12 +14,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/connections"
 )
 
-// ErrClosed is why a call failed when the connection ended under it, by Close
-// or because the server went away. Whether the call took effect is unknown.
 var ErrClosed = errors.New("the connection to the Nyte server closed")
 
-// Client is one open control connection. Its methods may be called from many
-// goroutines.
 type Client struct {
 	conn *websocket.Conn
 	done chan struct{}
@@ -36,16 +29,12 @@ type Client struct {
 	err     error
 }
 
-// call is one request waiting for its response. The reader appends frames to
-// queue and never blocks on the caller, so one slow stream can't hold up the
-// others on the connection.
 type call struct {
 	mu      sync.Mutex
 	queue   []connections.BinaryFrame
 	arrived chan struct{}
 }
 
-// Dial connects to the server's socket at path.
 func Dial(ctx context.Context, socket string) (*Client, error) {
 	conn, err := connections.Dial(ctx, socket)
 	if err != nil {
@@ -64,7 +53,6 @@ func Dial(ctx context.Context, socket string) (*Client, error) {
 	return c, nil
 }
 
-// Close ends the connection. Every call still waiting returns ErrClosed.
 func (c *Client) Close() error {
 	select {
 	case <-c.done:
@@ -78,16 +66,10 @@ func (c *Client) Close() error {
 	return err
 }
 
-// Call sends one request and decodes its result into result, which may be nil
-// to drop it. A refusal comes back as *api.Error.
 func (c *Client) Call(ctx context.Context, method string, params, result any) error {
 	return c.Stream(ctx, method, params, nil, result)
 }
 
-// Stream sends one request and passes each event to onEvent, in order and on
-// the caller's goroutine, before decoding the result. If onEvent returns an
-// error, or ctx ends first, the request is canceled on the server and Stream
-// returns at once without waiting for its answer.
 func (c *Client) Stream(ctx context.Context, method string, params any, onEvent func(jsontext.Value) error, result any) error {
 	var encoded jsontext.Value
 
@@ -110,8 +92,6 @@ func (c *Client) Stream(ctx context.Context, method string, params any, onEvent 
 		return err
 	}
 
-	// Ids are never reused, so a late answer to a canceled request can't be
-	// mistaken for the answer to a new one.
 	c.next++
 	id := c.next
 	waiting := &call{arrived: make(chan struct{}, 1)}
@@ -124,8 +104,6 @@ func (c *Client) Stream(ctx context.Context, method string, params any, onEvent 
 		c.mu.Unlock()
 	}()
 
-	// Hold writeMu across slot lookup and Write so TagRequestDef always hits
-	// the wire before any concurrent TagRequestRef for the same method.
 	c.writeMu.Lock()
 	slot, known := c.slots[method]
 	if !known {
@@ -170,7 +148,6 @@ func (c *Client) Stream(ctx context.Context, method string, params any, onEvent 
 			select {
 			case <-waiting.arrived:
 			case <-c.done:
-				// The reader may have queued the last frames just before it ended.
 				waiting.mu.Lock()
 				empty := len(waiting.queue) == 0
 				waiting.mu.Unlock()
@@ -236,8 +213,6 @@ func (c *Client) closedErr() error {
 	return c.err
 }
 
-// cancel tells the server to end a request. A connection that is already
-// gone has ended the request anyway.
 func (c *Client) cancel(id uint64) {
 	ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stop()
@@ -245,8 +220,6 @@ func (c *Client) cancel(id uint64) {
 	_ = c.conn.Write(ctx, websocket.MessageBinary, connections.EncodeBinaryCancel(id))
 }
 
-// lost explains a call that ended without an answer: the caller's ctx wins
-// over the connection's state, since ending the ctx is what ended the call.
 func (c *Client) lost(ctx context.Context, method string, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -289,7 +262,6 @@ func (c *Client) read() {
 		waiting := c.pending[frame.ID]
 		c.mu.Unlock()
 
-		// A call that gave up has nobody left to read its frames.
 		if waiting == nil {
 			continue
 		}

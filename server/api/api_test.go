@@ -169,8 +169,6 @@ func TestManifestKeepsParamsClosedAndResultsOpen(t *testing.T) {
 	}
 }
 
-// Label and Note are exported, which is what gives each a definition of its
-// own in the manifest. Titled is only ever embedded, so its field is Note's.
 type Label struct {
 	Name string `json:"name"`
 }
@@ -255,8 +253,6 @@ func TestManifestDefinesANamedTypeOnce(t *testing.T) {
 	}
 }
 
-// A definition is listed open, because results share it. A request is still
-// checked against the closed shape.
 func TestAFieldNobodyDeclaredIsRefusedInsideANamedType(t *testing.T) {
 	t.Parallel()
 

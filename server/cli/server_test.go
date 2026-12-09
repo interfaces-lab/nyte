@@ -15,9 +15,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/cli"
 )
 
-// stopping is set in the process TestASecondSignalWhileStoppingExitsAtOnce
-// starts: it takes the server's signals, and once the first arrives it says
-// so and drains forever, as a server whose calls won't end does.
 const stopping = "NYTE_TEST_STOPPING"
 
 func stopForever() {
@@ -30,9 +27,6 @@ func stopForever() {
 	time.Sleep(time.Hour)
 }
 
-// TestASecondSignalWhileStoppingExitsAtOnce signals a server that is
-// stopping and can't finish, then signals it again. The second signal ends
-// it at once, as the owner pressing Ctrl+C twice expects.
 func TestASecondSignalWhileStoppingExitsAtOnce(t *testing.T) {
 	t.Parallel()
 
@@ -129,8 +123,7 @@ func TestPairingNeedsATerminalAndDevicesAreListedAndRemovedByKey(t *testing.T) {
 
 		err := cmd.Run()
 
-		var exited *exec.ExitError
-		if errors.As(err, &exited) {
+		if exited, ok := errors.AsType[*exec.ExitError](err); ok {
 			return stdout.String(), stderr.String(), exited.ExitCode()
 		}
 

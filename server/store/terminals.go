@@ -22,8 +22,6 @@ type Terminal struct {
 	Resume    *Resume
 }
 
-// Resume is the command line that continues an agent's session, and the
-// folder it runs in.
 type Resume struct {
 	Argv []string
 	Dir  string

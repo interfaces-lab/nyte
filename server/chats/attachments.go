@@ -18,12 +18,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// attachmentLimit is the most runs.attachment reads of one file. It is base64
-// on the control socket, and more than a model takes as one image.
 const attachmentLimit = 20 << 20
 
-// Attachment is a file sent with a message, named by its path on the
-// server's host: absolute, or relative to the chat's folder.
 type Attachment struct {
 	Path string `json:"path"`
 }
@@ -42,8 +38,6 @@ type attachmentResult struct {
 	Mime   string `json:"mime"`
 }
 
-// userMessage is one of the owner's messages: its text, then a part for each
-// of its files.
 func userMessage(text string, files []store.File) Message {
 	message := textMessage(RoleUser, text)
 
@@ -54,8 +48,6 @@ func userMessage(text string, files []store.File) Message {
 	return message
 }
 
-// resolve turns the files a message names into absolute paths, finding a
-// relative one in the chat's folder.
 func resolve(folder string, files []Attachment) ([]string, error) {
 	paths := make([]string, len(files))
 
@@ -75,8 +67,6 @@ func resolve(folder string, files []Attachment) ([]string, error) {
 	return paths, nil
 }
 
-// describe reads what each file part will say of its file, and refuses the
-// message when any can't be read.
 func describe(paths []string) ([]store.File, error) {
 	files := make([]store.File, len(paths))
 
@@ -91,11 +81,7 @@ func describe(paths []string) ([]store.File, error) {
 	return files, nil
 }
 
-// Describe reads what a file part says of the file at path: its leaf name,
-// its media type and its size. It refuses a path that isn't a regular file it
-// can read.
 func Describe(path string) (store.File, error) {
-	// Stat comes first because opening a named pipe would wait for a writer.
 	info, err := os.Stat(path)
 	if err != nil {
 		return store.File{}, unreadable(path, err)
@@ -135,10 +121,6 @@ func unreadable(path string, err error) error {
 	return &api.Error{Code: code, Message: fmt.Sprintf("%s can't be read: %v", path, err)}
 }
 
-// mediaType says what a file holds. Its content decides, because a model is
-// given an image as the type it says; the name refines content that is only
-// known to be text or bytes, unless the name claims an image, a video or a
-// sound that the content isn't.
 func mediaType(path string, head []byte) string {
 	sniffed, _, _ := mime.ParseMediaType(http.DetectContentType(head))
 	named, _, _ := mime.ParseMediaType(mime.TypeByExtension(filepath.Ext(path)))
@@ -156,9 +138,6 @@ func mediaType(path string, head []byte) string {
 	return named
 }
 
-// Attached returns the file at path that was sent to the chat: a file part of
-// one of its entries, on any branch, or a file of a message waiting in its
-// inbox. Any other path is refused, so a caller reads only what was sent.
 func (c *Chats) Attached(ctx context.Context, chat id.Chat, path string) (store.File, error) {
 	var sent *store.File
 
@@ -206,8 +185,6 @@ func (c *Chats) Attached(ctx context.Context, chat id.Chat, path string) (store.
 	return *sent, nil
 }
 
-// readAttachment gives the engine the bytes of a file sent to its run's chat,
-// which it can't read itself.
 func (c *Chats) readAttachment(ctx context.Context, engine api.Engine, p attachmentParams) (attachmentResult, error) {
 	run, err := requireRun(ctx, c.store, p.Run)
 	if err != nil {
@@ -235,8 +212,6 @@ func (c *Chats) readAttachment(ctx context.Context, engine api.Engine, p attachm
 
 		defer file.Close()
 
-		// The file can grow after it was described, so the limit holds on what
-		// is read.
 		content, err := io.ReadAll(io.LimitReader(file, attachmentLimit+1))
 		if err != nil {
 			return attachmentResult{}, unreadable(p.Path, err)

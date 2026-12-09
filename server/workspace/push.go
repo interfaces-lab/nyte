@@ -19,8 +19,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/id"
 )
 
-// Outcome is how a push ended. A push whose record has none was cut short,
-// and nothing here knows whether the remote took it.
 type Outcome string
 
 const (
@@ -42,9 +40,6 @@ type pushParams struct {
 	ID     id.Push `json:"id"`
 }
 
-// Push is one push as the journal records it: first what it meant to do,
-// then how it ended. Old is what the remote was believed to hold, and New
-// the commit sent.
 type Push struct {
 	api.Object
 
@@ -59,16 +54,11 @@ type Push struct {
 	Detail  string  `json:"detail,omitzero"`
 }
 
-// journal is the file of pushes: one JSON line when a push is about to
-// start and one when it has ended, each on disk before the next step. It is
-// what lets a push be answered after a crash without being sent again.
 type journal struct {
 	mu      sync.Mutex
 	file    *os.File
 	records map[id.Push]Push
 
-	// running has the pushes git is working on now, so a second call with
-	// the same ID can't reach the remote too.
 	running map[id.Push]struct{}
 }
 
@@ -120,8 +110,6 @@ func (w *Workspace) push(ctx context.Context, _ api.Owner, p pushParams) (Push, 
 		return Push{}, err
 	}
 
-	// A push that was cut off keeps its record open: the remote may or may
-	// not have it, and the same ID asks the remote next time.
 	if exit.Killed {
 		return Push{}, ctx.Err()
 	}
@@ -132,8 +120,6 @@ func (w *Workspace) push(ctx context.Context, _ api.Owner, p pushParams) (Push, 
 		return Push{}, saveErr
 	}
 
-	// A branch that followed nothing follows the ref it was pushed to. A
-	// failure leaves it without an upstream, which the next status shows.
 	if (record.Outcome == OutcomePushed || record.Outcome == OutcomeUpToDate) && held.repository.Upstream == nil {
 		_, _ = runGit(ctx, repo, "branch", "-q", "--set-upstream-to="+record.Remote+"/"+strings.TrimPrefix(record.Ref, "refs/heads/"), record.Branch)
 	}
@@ -143,8 +129,6 @@ func (w *Workspace) push(ctx context.Context, _ api.Owner, p pushParams) (Push, 
 	return record, err
 }
 
-// intend works out what a push would do: which branch, to which ref of
-// which remote, sending which commit over which.
 func intend(ctx context.Context, repo *repository, held *status, p pushParams) (Push, error) {
 	head := held.repository
 
@@ -161,12 +145,9 @@ func intend(ctx context.Context, repo *repository, held *status, p pushParams) (
 
 	upstream := strings.SplitN(strings.TrimSuffix(string(out), "\n"), "\x00", 3)
 
-	// A branch that follows a branch of a remote pushes there. One that
-	// follows nothing, or a local branch, goes to a remote under its own name.
 	if len(upstream) == 3 && upstream[0] != "" && upstream[0] != "." {
 		record.Remote, record.Ref = upstream[0], upstream[1]
 
-		// The remote-tracking ref says what the remote had when last asked.
 		if old, unknown := ask(ctx, repo.root, repo.env, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", upstream[2]); unknown == nil {
 			record.Old = strings.TrimSpace(string(old))
 		}
@@ -188,8 +169,6 @@ func intend(ctx context.Context, repo *repository, held *status, p pushParams) (
 	return record, nil
 }
 
-// readPush reads what git push --porcelain printed for the one ref pushed:
-// a line of flag, from:to and summary, separated by tabs.
 func readPush(output, ref string) (Outcome, string) {
 	for line := range strings.Lines(output) {
 		flag, rest, found := strings.Cut(strings.TrimRight(line, "\n"), "\t")
@@ -216,8 +195,6 @@ func readPush(output, ref string) (Outcome, string) {
 	return OutcomeFailed, strings.TrimSpace(output)
 }
 
-// reconcile settles a push whose record has no outcome, by asking the
-// remote what it holds. It never pushes.
 func reconcile(ctx context.Context, pushes *journal, record Push) (Push, error) {
 	exit, err := startGit(ctx, record.Root, "ls-remote", record.Remote, record.Ref)
 	if err != nil {
@@ -259,7 +236,6 @@ func reconcile(ctx context.Context, pushes *journal, record Push) (Push, error) 
 	return record, pushes.append(record)
 }
 
-// journal opens the journal the first time a push needs it.
 func (w *Workspace) journal() (*journal, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -284,8 +260,6 @@ func (w *Workspace) journal() (*journal, error) {
 	for lines.Scan() {
 		var record Push
 
-		// A line cut short by a crash is the last one, and the push it began
-		// never started: its intent wasn't on disk.
 		if err := json.Unmarshal(bytes.TrimSpace(lines.Bytes()), &record); err != nil {
 			continue
 		}
@@ -302,8 +276,6 @@ func (w *Workspace) journal() (*journal, error) {
 	return opened, nil
 }
 
-// begin takes a push's ID for one call and returns what the journal has for
-// it. While git is working on a push, a second call with its ID is refused.
 func (j *journal) begin(push id.Push) (Push, bool, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -326,7 +298,6 @@ func (j *journal) end(push id.Push) {
 	delete(j.running, push)
 }
 
-// append records a push and returns once the record is on the disk.
 func (j *journal) append(record Push) error {
 	line, err := json.Marshal(record)
 	if err != nil {

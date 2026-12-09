@@ -73,17 +73,13 @@ type chatRead struct {
 	} `json:"inbox"`
 }
 
-// png is enough of an image for its type to be read from its content.
 var png = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01")
 
-// rig is a server on real sockets with the owner's routes, a client as the
-// owner, two connections as the engine, and HTTP on the owner's socket.
 type rig struct {
 	owner, engine, otherEngine *client.Client
 
 	http *http.Client
 
-	// attachments is where the server keeps uploads.
 	attachments string
 }
 
@@ -157,7 +153,6 @@ func (r rig) call(t *testing.T, method string, input params) {
 	}
 }
 
-// refused calls a method that must be refused and returns why.
 func refused(t *testing.T, caller *client.Client, method string, input params) *api.Error {
 	t.Helper()
 
@@ -198,7 +193,6 @@ func (r rig) read(t *testing.T, chat string) chatRead {
 	return read
 }
 
-// claim claims the queued run, hands it to work, and finishes it.
 func (r rig) claim(t *testing.T, work func(claimed)) {
 	t.Helper()
 
@@ -303,8 +297,6 @@ func TestAMessageLandsAsItsTextThenItsFiles(t *testing.T) {
 		}
 	})
 
-	// A message can be its files alone, and a chat without a title takes the
-	// first one's name.
 	alone := r.chat(t, "")
 	r.call(t, "chats.send", params{"chat": alone, "id": newEntry(), "files": []params{{"path": filepath.Join(elsewhere, "shot.png")}}})
 
@@ -422,7 +414,6 @@ func TestResendingAMessageWithFilesAnswersAsTheFirstDid(t *testing.T) {
 
 	r.call(t, "chats.send", message)
 
-	// The file is gone, but the message was taken, so its resend still is.
 	if err := os.Remove(notes); err != nil {
 		t.Fatal(err)
 	}
@@ -471,7 +462,6 @@ func TestAnUploadLandsWholeUnderItsID(t *testing.T) {
 		t.Errorf("the ID used again for another name answered %d %s, want 409", status, answer)
 	}
 
-	// What was uploaded is sent by the path the upload answered.
 	r.call(t, "chats.send", params{"chat": chat, "id": newEntry(), "files": []params{{"path": landed.Path}}})
 }
 
@@ -481,8 +471,6 @@ func TestAnUploadOverTheCapIsRefusedAndLeavesNothing(t *testing.T) {
 	r := start(t)
 	chat, upload := r.chat(t, ""), uuid.NewV7().String()
 
-	// A reader of unknown length is sent in chunks, so the server finds out
-	// only by reading past the cap.
 	over := struct{ io.Reader }{io.LimitReader(zeros{}, 100<<20+1)}
 
 	status, answer := r.request(t, http.MethodPut, url.Values{"chat": {chat}, "id": {upload}, "name": {"big.bin"}}, over, nil)

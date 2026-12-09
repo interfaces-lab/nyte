@@ -61,7 +61,6 @@ func (m *Models) removeAccount(ctx context.Context, _ api.Owner, p accountParams
 	return m.ask(ctx, Request{Action: ActionRemove, Provider: p.Provider, Account: p.Account})
 }
 
-// requireSignIn checks that a sign-in is still going. The caller holds m.mu.
 func (m *Models) requireSignIn(id string) error {
 	found := m.attempts[id]
 	if found == nil || !found.signIn || found.ended {
@@ -95,9 +94,6 @@ func (m *Models) cancel(ctx context.Context, _ api.Owner, p cancelParams) (api.N
 	return m.ask(ctx, Request{Action: ActionCancel, Login: p.ID})
 }
 
-// login follows a sign-in, starting it when the ID is new. The sign-in
-// outlives the call: a caller that comes back with the ID gets every step so
-// far.
 func (m *Models) login(ctx context.Context, _ api.Owner, p loginParams, emit func(Step) error) (api.None, error) {
 	if p.ID == "" || p.Provider == "" || p.Method == "" {
 		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "accounts.login takes an id, a provider and a method"}

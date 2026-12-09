@@ -47,10 +47,6 @@ func wait(ctx context.Context, _ api.Owner, p text, emit func(text) error) (text
 	return text{}, ctx.Err()
 }
 
-// serve starts a server for the methods and returns its socket and a function
-// that stops it and reports how it ended. The socket goes in a short folder
-// because a Unix socket path can't be much longer than 100 bytes, which
-// t.TempDir exceeds under a long test name.
 func serve(t *testing.T, methods ...api.Method) (string, func() error) {
 	t.Helper()
 
@@ -288,7 +284,6 @@ func closeReason(err error) string {
 	return err.Error()
 }
 
-// Tone is exported, so the manifest defines it and a method only refers to it.
 type Tone struct {
 	Loud bool `json:"loud"`
 }
@@ -419,7 +414,6 @@ func BenchmarkControlFraming(b *testing.B) {
 	})
 
 	b.Run("binary_noop", func(b *testing.B) {
-		// Prime slot 1 once via TagRequestDef; steady-state calls use TagRequestRef.
 		def := connections.EncodeBinaryRequest(1, 1, "test.noop", nil, true)
 		if err := conn.Write(b.Context(), websocket.MessageBinary, def); err != nil {
 			b.Fatal(err)
@@ -449,8 +443,6 @@ func BenchmarkControlFraming(b *testing.B) {
 	})
 }
 
-// serveAdmitting serves registry on a socket of its own whose callers admit
-// lets in, logging to log, and answers the socket.
 func serveAdmitting(t *testing.T, admit connections.Admit, log *slog.Logger, methods ...api.Method) string {
 	t.Helper()
 
@@ -477,8 +469,6 @@ func serveAdmitting(t *testing.T, admit connections.Admit, log *slog.Logger, met
 		}
 	})
 
-	// The socket's file is there from bind, a moment before it listens, so
-	// only a connection that goes through says it is serving.
 	for deadline := time.Now().Add(within); ; time.Sleep(time.Millisecond) {
 		if conn, err := (&net.Dialer{}).DialContext(t.Context(), "unix", socket); err == nil {
 			_ = conn.Close()
@@ -492,8 +482,6 @@ func serveAdmitting(t *testing.T, admit connections.Admit, log *slog.Logger, met
 	}
 }
 
-// get asks for path over plain HTTP on the socket and answers the status
-// and the body.
 func get(t *testing.T, client *http.Client, path string) (int, string) {
 	t.Helper()
 
@@ -517,8 +505,6 @@ func get(t *testing.T, client *http.Client, path string) (int, string) {
 	return answer.StatusCode, string(body)
 }
 
-// TestAConnectionItsAdmissionRefusesIsNotServed has an admission that can't
-// say who is calling. Nothing is served, not the API and not its manifest.
 func TestAConnectionItsAdmissionRefusesIsNotServed(t *testing.T) {
 	t.Parallel()
 
@@ -539,9 +525,6 @@ func TestAConnectionItsAdmissionRefusesIsNotServed(t *testing.T) {
 	}
 }
 
-// TestTheOwnerIsAdmittedOnlyOnTheirOwnSocket serves Owner's admission on a
-// socket anyone could open. Owner can't tell who is calling there, so it
-// lets nobody in.
 func TestTheOwnerIsAdmittedOnlyOnTheirOwnSocket(t *testing.T) {
 	t.Parallel()
 
@@ -577,8 +560,6 @@ func TestTheOwnerIsAdmittedOnlyOnTheirOwnSocket(t *testing.T) {
 	}
 }
 
-// TestACallFromADeviceIsLoggedWithIt admits the owner from a device on
-// their tailnet and has a call fail. The log names the device and its login.
 func TestACallFromADeviceIsLoggedWithIt(t *testing.T) {
 	t.Parallel()
 
@@ -617,10 +598,6 @@ func TestACallFromADeviceIsLoggedWithIt(t *testing.T) {
 	}
 }
 
-// TestACallSentWhileTheServerStopsIsRefusedUnrun keeps the server stopping
-// with a call that takes its time to end, and sends another call meanwhile.
-// It is answered canceled and never runs, so a client that keeps sending
-// can't hold the server open.
 func TestACallSentWhileTheServerStopsIsRefusedUnrun(t *testing.T) {
 	t.Parallel()
 
@@ -712,9 +689,6 @@ func TestACallSentWhileTheServerStopsIsRefusedUnrun(t *testing.T) {
 	}
 }
 
-// TestTheServerStopsWhenACallIgnoresTheStop has a call that never looks at
-// its context. The server waits for it only so long, then closes its
-// connection and returns.
 func TestTheServerStopsWhenACallIgnoresTheStop(t *testing.T) {
 	t.Parallel()
 
@@ -755,12 +729,8 @@ func TestTheServerStopsWhenACallIgnoresTheStop(t *testing.T) {
 	}
 }
 
-// within is how long a test waits for something it expects to happen.
 const within = 10 * time.Second
 
-// phone is a client's end of a connection that can go silent, as a phone
-// does when it sleeps or walks out of Wi-Fi: from then on nothing the server
-// sends reaches it, and nothing it writes arrives.
 type phone struct {
 	net.Conn
 
@@ -788,8 +758,6 @@ func (p *phone) Write(b []byte) (int, error) {
 	return p.Conn.Write(b)
 }
 
-// dialPhone opens the control WebSocket through a phone, which pings is
-// told of each ping the server sends.
 func dialPhone(t *testing.T, socket string, pings chan<- struct{}) (*websocket.Conn, *phone) {
 	t.Helper()
 
@@ -830,9 +798,6 @@ func dialPhone(t *testing.T, socket string, pings chan<- struct{}) (*websocket.C
 	return conn, end
 }
 
-// TestASilentClientIsDroppedAndItsCallsCanceled has a client go silent with
-// a call in progress. The server pings it, hears nothing back, and cancels
-// the call, instead of waiting for TCP to give up.
 func TestASilentClientIsDroppedAndItsCallsCanceled(t *testing.T) {
 	t.Parallel()
 
@@ -868,9 +833,6 @@ func TestASilentClientIsDroppedAndItsCallsCanceled(t *testing.T) {
 	}
 }
 
-// TestAQuietClientThatAnswersPingsStaysConnected has a client say nothing
-// for several pings. It answers each, so its call keeps running and the
-// connection still serves.
 func TestAQuietClientThatAnswersPingsStaysConnected(t *testing.T) {
 	t.Parallel()
 
@@ -952,8 +914,6 @@ func TestAQuietClientThatAnswersPingsStaysConnected(t *testing.T) {
 	}
 }
 
-// next reads the next frame from the server and describes it, or says how
-// the connection ended.
 func next(t *testing.T, conn *websocket.Conn) string {
 	t.Helper()
 
@@ -976,9 +936,6 @@ func send(t *testing.T, conn *websocket.Conn, kind websocket.MessageType, frame 
 	}
 }
 
-// TestACallPastTheLimitInFlightIsRefused fills a connection with calls that
-// wait, then sends one more. It is refused, and the connection still serves
-// the calls it holds.
 func TestACallPastTheLimitInFlightIsRefused(t *testing.T) {
 	t.Parallel()
 
@@ -1005,9 +962,6 @@ func TestACallPastTheLimitInFlightIsRefused(t *testing.T) {
 	}
 }
 
-// TestMethodSlotsAndNamesAreBounded defines every method slot a connection
-// may have and one more, and names a method longer than any can be. Each
-// is refused as malformed, and the slots defined still work.
 func TestMethodSlotsAndNamesAreBounded(t *testing.T) {
 	t.Parallel()
 
@@ -1046,10 +1000,6 @@ func TestMethodSlotsAndNamesAreBounded(t *testing.T) {
 	}
 }
 
-// TestACallEndedByItsListenerSaysSo serves the API through a listener of its
-// own, as the tailnet does, and stops listening while a call runs. The
-// server goes on, so neither the call's answer nor the connection's goodbye
-// may say it is stopping.
 func TestACallEndedByItsListenerSaysSo(t *testing.T) {
 	t.Parallel()
 
@@ -1110,10 +1060,6 @@ func TestACallEndedByItsListenerSaysSo(t *testing.T) {
 	}
 }
 
-// TestAMalformedFrameNeverAnswersARunningCall sends a frame that can't be
-// read under the id of a call still running. Answering it would end that
-// call for its client while the server still runs it and answers again, so
-// the connection closes instead. Under a free id, it is answered.
 func TestAMalformedFrameNeverAnswersARunningCall(t *testing.T) {
 	t.Parallel()
 
@@ -1194,9 +1140,6 @@ func TestAMalformedFrameNeverAnswersARunningCall(t *testing.T) {
 	}
 }
 
-// TestTextAndBinaryIDsAreTheirOwn runs a text call whose id reads like a
-// binary one, then a binary call with that number. Neither is a reuse of
-// the other's id.
 func TestTextAndBinaryIDsAreTheirOwn(t *testing.T) {
 	t.Parallel()
 
@@ -1229,7 +1172,6 @@ func TestTextAndBinaryIDsAreTheirOwn(t *testing.T) {
 	}
 }
 
-// describe writes a frame from the server as a line a test can compare.
 func describe(t *testing.T, kind websocket.MessageType, raw []byte) string {
 	t.Helper()
 
@@ -1270,7 +1212,6 @@ func closeCode(err error) string {
 	return strconv.Itoa(int(websocket.CloseStatus(err)))
 }
 
-// records keeps what a server logs.
 type records struct {
 	kept  *kept
 	attrs []slog.Attr
@@ -1310,9 +1251,6 @@ func (r *records) errors() []slog.Record {
 	return slices.DeleteFunc(slices.Clone(r.kept.records), func(record slog.Record) bool { return record.Level < slog.LevelError })
 }
 
-// TestAnInternalErrorIsLoggedOnce has one call fail inside the server and
-// others be refused or canceled. Only the failure is logged, once, with the
-// method and how long it ran: the caller's message is the only other trace.
 func TestAnInternalErrorIsLoggedOnce(t *testing.T) {
 	t.Parallel()
 
@@ -1383,9 +1321,6 @@ func TestAnInternalErrorIsLoggedOnce(t *testing.T) {
 	}
 }
 
-// TestAnIdleHTTPConnectionIsClosed makes one plain HTTP request and keeps
-// the connection open after it. The server closes it once it has idled,
-// instead of holding it for as long as the client likes.
 func TestAnIdleHTTPConnectionIsClosed(t *testing.T) {
 	t.Parallel()
 
@@ -1425,8 +1360,6 @@ func TestAnIdleHTTPConnectionIsClosed(t *testing.T) {
 	}
 }
 
-// dialThrough opens the control WebSocket over a connection wrap makes of
-// the socket's, compressed as every client's is.
 func dialThrough(t *testing.T, socket string, wrap func(net.Conn) net.Conn) *websocket.Conn {
 	t.Helper()
 
@@ -1458,8 +1391,6 @@ func dialThrough(t *testing.T, socket string, wrap func(net.Conn) net.Conn) *web
 	return conn
 }
 
-// slowLink reads at most 16 KiB every 10 ms, about 1.6 MB/s, as a phone on
-// a poor link does.
 type slowLink struct {
 	net.Conn
 
@@ -1472,8 +1403,6 @@ func (l *slowLink) Read(b []byte) (int, error) {
 	return l.Conn.Read(b[:min(len(b), 16<<10)])
 }
 
-// deaf stops reading once deafened, as a client whose reader is wedged does,
-// until it is closed.
 type deaf struct {
 	net.Conn
 
@@ -1498,7 +1427,6 @@ func (d *deaf) Close() error {
 	return d.Conn.Close()
 }
 
-// big is an event of 2 MiB that compression barely shrinks.
 var big = func() text {
 	random := make([]byte, 3<<19)
 	_, _ = rand.NewChaCha8([32]byte{}).Read(random)
@@ -1506,9 +1434,6 @@ var big = func() text {
 	return text{Text: base64.StdEncoding.EncodeToString(random)}
 }()
 
-// TestALargeEventOnASlowLinkArrivesWhole sends an event that takes longer
-// to cross a slow link than a write may go without progress. Bytes keep
-// moving, so the connection stays up and the event arrives whole.
 func TestALargeEventOnASlowLinkArrivesWhole(t *testing.T) {
 	t.Parallel()
 
@@ -1536,9 +1461,6 @@ func TestALargeEventOnASlowLinkArrivesWhole(t *testing.T) {
 	t.Logf("the event took %v", time.Since(started))
 }
 
-// TestAClientThatStopsReadingIsDropped sends a large event to a client that
-// reads nothing. The write stalls, and the server drops the client instead
-// of waiting on it.
 func TestAClientThatStopsReadingIsDropped(t *testing.T) {
 	t.Parallel()
 
@@ -1572,9 +1494,6 @@ func TestAClientThatStopsReadingIsDropped(t *testing.T) {
 	}
 }
 
-// TestOrderedCallsAreAnsweredInTheOrderSent holds the first of two ordered
-// calls. The second waits for it to be answered, while a call that isn't
-// ordered is answered at once.
 func TestOrderedCallsAreAnsweredInTheOrderSent(t *testing.T) {
 	t.Parallel()
 

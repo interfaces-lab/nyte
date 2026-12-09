@@ -6,9 +6,6 @@ import (
 	"time"
 )
 
-// tickets are the streams issued and not yet opened. Every ticket lives as
-// long as every other, so the order they were issued in is the order they
-// expire in, and issuing one drops the ones that have expired from the front.
 type tickets struct {
 	ttl time.Duration
 
@@ -46,8 +43,6 @@ func (t *tickets) issue(owner context.Context, handle Handler) (Ticket, time.Tim
 	return ticket, expires
 }
 
-// redeem hands out a ticket's stream and its owner once, and only before it
-// expires and while its owner lasts.
 func (t *tickets) redeem(ticket Ticket) (Handler, context.Context, bool) {
 	t.mu.Lock()
 	found, ok := t.open[ticket]

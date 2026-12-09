@@ -1,9 +1,3 @@
-// Package connections serves the API on the server's Unix sockets.
-//
-// A client opens a WebSocket on /api/control and sends request and cancel
-// frames (either compact binary frames or JSON text frames). Each request
-// gets event frames, if its method streams, and then exactly one response
-// frame. Only the user who runs the server may connect.
 package connections
 
 import (
@@ -34,35 +28,20 @@ const (
 	FrameResponse = "response"
 )
 
-// liveness is how long a client may stay silent. A phone that sleeps answers
-// no ping, and its calls are canceled once it hasn't answered in time.
-// A write to a client that moves no bytes for as long drops it too.
 var liveness = keepalive.Limits{Quiet: 30 * time.Second, Answer: 15 * time.Second, Stall: 10 * time.Second}
 
-// drainWithin is how long a stopping server waits for the calls in progress
-// to answer before it closes their connections anyway. nyte server stop
-// waits 15 seconds for the server to let go of its store.
 var drainWithin = 10 * time.Second
 
-// idleTimeout is how long a plain HTTP connection is kept open for its next
-// request.
 var idleTimeout = 2 * time.Minute
 
-// Socket is one Unix socket and who its callers are. Admit is asked once per
-// connection. Routes are what the socket serves over plain HTTP beside the
-// API, by net/http pattern.
 type Socket struct {
 	Path   string
 	Admit  Admit
 	Routes map[string]http.Handler
 }
 
-// Admit lets a request in and says who is calling, from the request and a
-// number no other request to the handler has. An error refuses it: nothing
-// is served to a caller the server can't name.
 type Admit func(r *http.Request, connection uint64) (api.Caller, error)
 
-// Owner admits the server's owner, on a socket only they can open.
 func Owner(r *http.Request, _ uint64) (api.Caller, error) {
 	if err := ownSocket(r); err != nil {
 		return nil, err
@@ -71,8 +50,6 @@ func Owner(r *http.Request, _ uint64) (api.Caller, error) {
 	return api.Owner{}, nil
 }
 
-// Engine admits the agent engine, which runs as the owner, on a socket only
-// the owner can open.
 func Engine(r *http.Request, connection uint64) (api.Caller, error) {
 	if err := ownSocket(r); err != nil {
 		return nil, err
@@ -81,8 +58,6 @@ func Engine(r *http.Request, connection uint64) (api.Caller, error) {
 	return api.Engine{Connection: connection}, nil
 }
 
-// ownersKey marks a connection that came in on a socket of Serve's, whose
-// peer the kernel says is the owner.
 type ownersKey struct{}
 
 func ownSocket(r *http.Request) error {
@@ -93,7 +68,6 @@ func ownSocket(r *http.Request) error {
 	return nil
 }
 
-// owners is a connection whose peer the kernel says is the owner.
 type owners struct {
 	*net.UnixConn
 }
@@ -120,8 +94,6 @@ type ownerOnly struct {
 	log *slog.Logger
 }
 
-// callID tells a call apart from the others on its connection. Text and
-// binary frames number their calls each on their own.
 type callID struct {
 	text   string
 	number uint64
@@ -137,22 +109,13 @@ type session struct {
 	mu      sync.Mutex
 	cancels map[callID]context.CancelFunc
 
-	// answering counts the requests that haven't sent their response yet. It
-	// outlasts a request's entry in cancels, which is dropped just before the
-	// response goes out.
 	answering int
 
-	// ending is why the session is ending, once it is: no call starts after.
-	// drained closes once it is ending and nothing is answering, and cutoff
-	// once it has been ending for drainWithin, when the calls still running
-	// are given up on.
 	ending  error
 	drained chan struct{}
 	cutoff  chan struct{}
 	cut     *time.Timer
 
-	// lastOrdered closes once the ordered call that arrived last has been
-	// answered; the next ordered call waits for it.
 	lastOrdered chan struct{}
 }
 
@@ -181,8 +144,6 @@ func Serve(ctx context.Context, registry *api.Registry, log *slog.Logger, socket
 
 	for i, socket := range sockets {
 		handlers[i] = NewHandler(ctx, registry, log, socket.Admit, socket.Routes)
-		// Refuse browsers: a page from any site can open a WebSocket to a local
-		// socket's port, and none has a reason to.
 		local := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Origin") != "" {
 				http.Error(w, "browsers can't connect to the server's local socket", http.StatusForbidden)
@@ -217,8 +178,6 @@ func Serve(ctx context.Context, registry *api.Registry, log *slog.Logger, socket
 
 	stop()
 
-	// The WebSockets drain on their own, within drainWithin of the stop, and
-	// the plain HTTP requests get as long.
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainWithin)
 	defer cancel()
 
@@ -246,24 +205,15 @@ func Serve(ctx context.Context, registry *api.Registry, log *slog.Logger, socket
 	return err
 }
 
-// Handler serves the API over HTTP: the manifest, the control WebSocket and
-// whatever routes it is given, each to callers its admission names. Serve
-// puts one on each of its sockets; a network listener puts its own gate in
-// front of one.
 type Handler struct {
 	mux   *http.ServeMux
 	admit Admit
 
 	connected atomic.Uint64
 
-	// open counts the WebSockets being served. The HTTP server stops
-	// waiting for a connection once it is one.
 	open sync.WaitGroup
 }
 
-// NewHandler makes a handler whose connections end when ctx does, or when
-// the context of the HTTP server that took them does. admit is asked once
-// per connection, before it is taken.
 func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, admit Admit, routes map[string]http.Handler) *Handler {
 	h := &Handler{mux: http.NewServeMux(), admit: admit}
 
@@ -271,8 +221,6 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 		h.mux.Handle(pattern, ownersOnly(handler))
 	}
 
-	// GET /api/help is the whole manifest. With ?method= it is that one method
-	// and the types its schemas name, which is all a caller of it needs.
 	h.mux.HandleFunc("GET /api/help", func(w http.ResponseWriter, r *http.Request) {
 		var help any = registry.Manifest()
 
@@ -324,8 +272,6 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 			cutoff:   make(chan struct{}),
 		}
 
-		// The connection also ends with its listener's own context, which
-		// is how a listener that goes away takes its connections with it.
 		serving, stop := context.WithCancelCause(ctx)
 		defer stop(nil)
 		defer context.AfterFunc(r.Context(), func() { stop(listenerClosed(r.Context())) })()
@@ -338,8 +284,6 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 
 type callerKey struct{}
 
-// ownersOnly serves a route to the owner. A route reads and writes the
-// owner's files and terminals, so a device that only asked to pair gets none.
 func ownersOnly(route http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, owner := r.Context().Value(callerKey{}).(api.Owner); !owner {
@@ -369,45 +313,26 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, caller)))
 }
 
-// listenerClosed is why a listener whose context is listening stopped.
-func listenerClosed(listening context.Context) api.ListenerClosed {
-	if why, ok := errors.AsType[api.ListenerClosed](context.Cause(listening)); ok {
+func listenerClosed(listening context.Context) api.ListenerClosedError {
+	if why, ok := errors.AsType[api.ListenerClosedError](context.Cause(listening)); ok {
 		return why
 	}
 
 	return api.ErrListenerClosed
 }
 
-// Wait returns once every WebSocket the handler was serving has ended. Once
-// the handler's context has ended, that is within drainWithin, however long
-// a call takes to see it.
 func (h *Handler) Wait() {
 	h.open.Wait()
 }
 
-// serve reads frames until the connection ends. The deferred calls run in
-// reverse: the requests in progress are canceled, then waited for, and only
-// then is the connection dropped, so no request outlives its connection,
-// unless it is still running drainWithin after it was canceled.
-//
-// The session ends with serving, which ends with server or with the listener
-// the connection came in on, and its calls are told which.
 func (s *session) serve(server, serving context.Context) {
 	defer func() { _ = s.conn.CloseNow() }()
 
-	// The largest frame a caller sends is a file for files.write: 8 MiB,
-	// which is 11 MiB as base64.
 	s.conn.SetReadLimit(16 << 20)
 
-	// Requests run under a context of their own, so that it can say why it
-	// ended: a method may treat the server stopping differently from its
-	// caller going away.
 	ctx, hangUp := context.WithCancelCause(context.WithoutCancel(serving))
 	defer hangUp(nil)
 
-	// When the server stops, or the listener does, no more calls start, and
-	// the ones in progress are canceled and get to answer before the
-	// connection closes.
 	stopWatching := context.AfterFunc(serving, func() {
 		why := context.Cause(serving)
 		if server.Err() != nil {
@@ -515,13 +440,8 @@ func (s *session) serve(server, serving context.Context) {
 
 var errReused = errors.New("a request id was reused while its request was still running")
 
-// maxInFlight is how many calls a connection may have waiting for their
-// answer at once. Each runs on a goroutine of its own.
 const maxInFlight = 1024
 
-// answer runs a call. An ordered one waits until the ordered call that
-// arrived before it on this connection has been answered, so writes land in
-// the order sent; any other runs at once.
 func (s *session) answer(method string, run func()) {
 	if !s.registry.Ordered(method) {
 		go run()
@@ -546,10 +466,6 @@ func (s *session) answer(method string, run func()) {
 	}()
 }
 
-// malformed says whether a frame that couldn't be read may be answered
-// under the id it names. A call still running under that id can't be: its
-// client would take the refusal for the call's answer and then get a
-// second. The connection is closed instead.
 func (s *session) malformed(id callID) bool {
 	s.mu.Lock()
 	_, running := s.cancels[id]
@@ -562,9 +478,6 @@ func (s *session) malformed(id callID) bool {
 	return !running
 }
 
-// start makes a call of method under id. It answers why it can't: an
-// *api.Error to send the caller, or errReused, after which the connection
-// can't go on.
 func (s *session) start(parent context.Context, id callID, method string) (context.Context, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -573,8 +486,6 @@ func (s *session) start(parent context.Context, id callID, method string) (conte
 		return nil, &api.Error{Code: api.CodeCanceled, Message: fmt.Sprintf("%s wasn't started because %v", method, s.ending)}
 	}
 
-	// A second request under an id that is still running can't be answered:
-	// the client couldn't tell which of the two a response belongs to.
 	if _, active := s.cancels[id]; active {
 		return nil, errReused
 	}
@@ -594,8 +505,6 @@ func (s *session) start(parent context.Context, id callID, method string) (conte
 	return running, nil
 }
 
-// end stops calls from starting, for why, and starts the clock on the ones
-// in progress. Only the first call counts.
 func (s *session) end(why error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -617,8 +526,6 @@ func (s *session) end(why error) {
 	})
 }
 
-// settle returns once the session has ended and every call has answered,
-// or it has been ending for drainWithin and the connection is closed.
 func (s *session) settle() {
 	select {
 	case <-s.drained:
@@ -656,8 +563,6 @@ func (s *session) doneAnswering() {
 	s.mu.Unlock()
 }
 
-// invoke runs a call. A failure inside the server is logged here, once:
-// its caller is told only what the error says, and nothing else records it.
 func (s *session) invoke(ctx context.Context, method string, params jsontext.Value, emit func(jsontext.Value) error) (result jsontext.Value, refused *api.Error) {
 	began := time.Now()
 
@@ -687,8 +592,6 @@ func (s *session) answerBinary(ctx context.Context, key callID, id uint64, metho
 		return s.writeBinary(TagEvent, id, event, nil)
 	})
 
-	// The id is free again before the response goes out, so a client may reuse
-	// it as soon as it has read the response.
 	s.finish(key)
 	s.sendBinary(TagResponse, id, result, refused)
 	s.doneAnswering()
@@ -716,8 +619,6 @@ func (s *session) writeBinary(tag byte, id uint64, payload jsontext.Value, refus
 	bp := wirePool.Get().(*[]byte)
 	buf := appendBinaryReply((*bp)[:0], tag, id, payload, refused)
 
-	// A write ends when it stops moving bytes, as liveness.Stall says, not
-	// after a time that a large message on a slow link would outlast.
 	err := keepalive.Write(context.Background(), s.conn, websocket.MessageBinary, buf)
 
 	if cap(buf) <= 64<<10 {
@@ -748,9 +649,6 @@ func (s *session) writeText(message Frame) error {
 }
 
 func listen(path string, log *slog.Logger) (net.Listener, error) {
-	// The store's lock keeps a second server off this home, but not a
-	// different program that listens here, such as an older Nyte. Removing a
-	// socket that still answers would cut that program off from its clients.
 	probe, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 
@@ -803,20 +701,15 @@ func (l ownerOnly) Accept() (net.Conn, error) {
 	}
 }
 
-// Client returns an HTTP client whose requests all go to the socket at path,
-// whatever host their URL names.
 func Client(path string) *http.Client {
 	return &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", path)
 		},
-		// Each client is used for one request, so a connection kept for the
-		// next would only leak.
 		DisableKeepAlives: true,
 	}}
 }
 
-// Dial opens the control WebSocket on the socket at path.
 func Dial(ctx context.Context, path string) (*websocket.Conn, error) {
 	conn, _, err := websocket.Dial(ctx, "ws://nyte/api/control", &websocket.DialOptions{
 		HTTPClient:           Client(path),
@@ -827,8 +720,6 @@ func Dial(ctx context.Context, path string) (*websocket.Conn, error) {
 		return nil, err
 	}
 
-	// The library stops reading at 32 KB unless told otherwise, and a chat's
-	// history is larger than that. The server is this machine's own.
 	conn.SetReadLimit(-1)
 
 	return conn, nil

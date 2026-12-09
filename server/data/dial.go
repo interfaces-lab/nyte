@@ -10,9 +10,6 @@ import (
 
 var errNoWelcome = errors.New("the server answered the data handshake with neither WELCOME nor REJECT")
 
-// Dial opens the stream a ticket names, at address, the /api/data URL of a
-// server, through client. A refused ticket comes back as a Reject. The
-// stream lives until it is closed or reset, whatever becomes of ctx.
 func Dial(ctx context.Context, client *http.Client, address, ticket string) (*Stream, error) {
 	parsed, err := ParseTicket(ticket)
 	if err != nil {
@@ -42,7 +39,7 @@ func Dial(ctx context.Context, client *http.Client, address, ticket string) (*St
 	case kind == websocket.MessageBinary && len(answer) == 2 && answer[0] == frameReject:
 		_ = ws.CloseNow()
 
-		return nil, Reject(answer[1])
+		return nil, RejectError(answer[1])
 	default:
 		_ = ws.CloseNow()
 

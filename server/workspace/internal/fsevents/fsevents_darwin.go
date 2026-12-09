@@ -17,14 +17,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Flags for FSEventStreamCreate.
 const (
 	createNoDefer    = 0x02
 	createWatchRoot  = 0x04
 	createFileEvents = 0x10
 )
 
-// Flags the system sets on an event.
 const (
 	eventMustScanSubDirs = 0x01
 	eventUserDropped     = 0x02
@@ -35,13 +33,10 @@ const (
 )
 
 const (
-	sinceNow     = math.MaxUint64 // kFSEventStreamEventIdSinceNow
-	utf8Encoding = 0x08000100     // kCFStringEncodingUTF8
+	sinceNow     = math.MaxUint64
+	utf8Encoding = 0x08000100
 	maxExclude   = 8
 
-	// maxQueued is how many changes may wait for the handler. Past it the
-	// stream trades them for one Rescan of each root, so a slow handler costs
-	// a rescan instead of memory.
 	maxQueued = 1 << 16
 )
 
@@ -61,14 +56,11 @@ var (
 	dispatchSyncF                  func(queue, context, work uintptr)
 	dispatchRelease                func(object uintptr)
 
-	typeArrayCallBacks uintptr // &kCFTypeArrayCallBacks
+	typeArrayCallBacks uintptr
 	free               uintptr
 	callback           uintptr
 )
 
-// load binds the system's functions once. The callback is made here too:
-// purego has a fixed number of them per process, so every stream shares one
-// and the context's info routes each call to its stream.
 var load = sync.OnceValue(func() error {
 	foundation, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
@@ -114,8 +106,6 @@ var load = sync.OnceValue(func() error {
 	return nil
 })
 
-// streamContext is FSEventStreamContext: version 0, and no retain, release or
-// description callbacks.
 type streamContext struct {
 	_    int
 	info uintptr
@@ -128,50 +118,38 @@ var (
 	streams   = map[uintptr]*Stream{}
 )
 
-// change is one path as the system reported it.
 type change struct {
 	path  string
 	flags uint32
 }
 
 type root struct {
-	path     string // as the caller gave it, made absolute
-	resolved string // with symbolic links resolved, as the system reports it
+	path     string
+	resolved string
 }
 
-// Stream is a running watch. It must be closed.
-//
-// Flush can't rely on FSEventStreamFlushSync alone: fseventsd learns of a
-// write up to tens of milliseconds after it, and flushes only what it knows.
-// So the stream also watches a private folder, and Flush writes a cookie
-// there. The system reports events in order, so once the cookie's event is
-// handled, so is every write made before it.
 type Stream struct {
 	roots   []root
-	cookies string // the private folder, as the system reports it
+	cookies string
 	handle  func([]Event)
 	id      uintptr
 	wake    chan struct{}
 	quit    chan struct{}
 	done    chan struct{}
-	issued  atomic.Uint64 // the last cookie Flush wrote
+	issued  atomic.Uint64
 
-	// system guards ref and queue, which Flush uses and Close releases.
 	system sync.Mutex
 	ref    uintptr
 	queue  uintptr
 
 	mu      sync.Mutex
-	moved   sync.Cond // reached grew or the handler ended
+	moved   sync.Cond
 	batches [][]change
-	size    int    // changes in batches
-	reached uint64 // the last cookie handled
+	size    int
+	reached uint64
 	ended   bool
 }
 
-// Watch starts a stream and calls handle with each batch, in order, from one
-// goroutine, until the stream is closed. handle must not block for long, and
-// must not call Flush or Close, which wait for it.
 func Watch(opts Options, handle func([]Event)) (*Stream, error) {
 	if len(opts.Paths) == 0 {
 		return nil, errors.New("fsevents: no folder to watch")
@@ -292,15 +270,10 @@ func (s *Stream) start(cookies string, excluded []string, latency time.Duration)
 	return nil
 }
 
-// Flush returns once every change made before it has been handled, so a
-// caller that just wrote files can be sure the watcher has seen them. It waits
-// for its cookie, which can take up to Options.Latency.
 func (s *Stream) Flush() {
 	cookie := s.issued.Add(1)
 	path := filepath.Join(s.cookies, strconv.FormatUint(cookie, 10))
 
-	// The folder is gone only after Close, or if someone removed it. Either
-	// way no cookie can arrive to wait for.
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		return
 	}
@@ -323,8 +296,6 @@ func (s *Stream) Flush() {
 	}
 }
 
-// Close stops the stream, waits for the handler to return and removes the
-// private folder. Events still queued are dropped.
 func (s *Stream) Close() {
 	s.system.Lock()
 	defer s.system.Unlock()
@@ -340,12 +311,8 @@ func (s *Stream) Close() {
 	_ = os.RemoveAll(s.cookies)
 }
 
-// release gives the stream and its queue back to the system, and forgets the
-// stream once no callback for it can run.
 func (s *Stream) release() {
 	fsEventStreamInvalidate(s.ref)
-	// free(NULL) does nothing, so it serves as an empty work item that
-	// returns once the callbacks queued before it have run.
 	dispatchSyncF(s.queue, 0, free)
 	fsEventStreamRelease(s.ref)
 	dispatchRelease(s.queue)
@@ -356,16 +323,12 @@ func (s *Stream) release() {
 	streamsMu.Unlock()
 }
 
-// receive is the system's callback, on the stream's dispatch queue. It only
-// copies what it is given: the system drops events while a callback is slow.
 func receive(_, info, count uintptr, paths **byte, flags *uint32, _ uintptr) {
 	streamsMu.Lock()
 	s := streams[info]
 	streamsMu.Unlock()
 
 	changes := make([]change, count)
-	// The system hands over C arrays of count items; unsafe.Slice is the one
-	// way to read them, and nothing keeps them past this call.
 	eventFlags := unsafe.Slice(flags, count) //nolint:gosec // G103: reads the system's array of count flags.
 
 	for i, path := range unsafe.Slice(paths, count) { //nolint:gosec // G103: reads the system's array of count C strings.
@@ -432,9 +395,6 @@ func (s *Stream) run() {
 	}
 }
 
-// events turns a batch into what the caller sees, and finds the last cookie
-// the batch proves handled. A rescan proves every cookie written before the
-// handler reads the folders again.
 func (s *Stream) events(batch []change) (events []Event, reached uint64) {
 	issued := s.issued.Load()
 	events = make([]Event, 0, len(batch))
@@ -469,8 +429,6 @@ func (s *Stream) events(batch []change) (events []Event, reached uint64) {
 	return events, reached
 }
 
-// local turns a path the system reported into one under the root the caller
-// gave.
 func (s *Stream) local(path string) string {
 	if len(path) > 1 {
 		path = strings.TrimSuffix(path, "/")
@@ -485,8 +443,6 @@ func (s *Stream) local(path string) string {
 	return path
 }
 
-// resolve turns a path under a root the caller gave into one the system
-// knows, without needing the path to exist.
 func (s *Stream) resolve(path string) string {
 	for _, r := range s.roots {
 		if moved, ok := rebase(path, r.path, r.resolved); ok {
@@ -497,7 +453,6 @@ func (s *Stream) resolve(path string) string {
 	return path
 }
 
-// rebase moves path from under one folder to under another.
 func rebase(path, from, to string) (string, bool) {
 	rest, ok := strings.CutPrefix(path, from)
 	if !ok || rest != "" && rest[0] != '/' {
@@ -507,7 +462,6 @@ func rebase(path, from, to string) (string, bool) {
 	return to + rest, true
 }
 
-// cfArray makes a CFArray of CFStrings, for the caller to release.
 func cfArray(paths []string) (uintptr, error) {
 	refs := make([]uintptr, 0, len(paths))
 

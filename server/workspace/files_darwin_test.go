@@ -32,9 +32,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-// onDisk is what a folder holds, read with no memory of what it held
-// before: git status says what matches an ignore rule, and the rest is
-// walked.
 func onDisk(t *testing.T, dir string, r *gittest.Repo) (files, ignored []string) {
 	t.Helper()
 
@@ -76,9 +73,6 @@ func onDisk(t *testing.T, dir string, r *gittest.Repo) (files, ignored []string)
 	return files, ignored
 }
 
-// TestTheListingFollowsRandomChanges makes random changes to a folder, in a
-// repository and in none, and after each batch compares the listing the
-// server kept up to date with one read from the disk.
 func TestTheListingFollowsRandomChanges(t *testing.T) {
 	t.Parallel()
 
@@ -192,17 +186,19 @@ func TestTheListingFollowsRandomChanges(t *testing.T) {
 	}
 
 	t.Run("in a repository", func(t *testing.T) {
+		t.Parallel()
+
 		r := gittest.New(t)
 		walk(t, r.Dir, r)
 	})
 
 	t.Run("in no repository", func(t *testing.T) {
+		t.Parallel()
+
 		walk(t, realTempDir(t), nil)
 	})
 }
 
-// follow opens a stream. Its events come on the channel, which closes when
-// the call ends.
 func follow[E any](t *testing.T, r *rig, method string, input params) <-chan E {
 	t.Helper()
 
@@ -234,11 +230,7 @@ func follow[E any](t *testing.T, r *rig, method string, input params) <-chan E {
 	return events
 }
 
-// TestFilesAreWrittenOnlyOverWhatWasRead writes, moves and removes files
-// through the API, and follows them with files.watch.
 func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
-	// The Trash is the user's own, and a test has no business in it: this
-	// trash moves what it is given into a folder of the test's.
 	bin, trashed := t.TempDir(), t.TempDir()
 
 	if err := os.WriteFile(filepath.Join(bin, "trash"), []byte("#!/bin/sh\nexec mv \"$@\" "+trashed+"\n"), 0o755); err != nil {
@@ -254,7 +246,6 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 	server := start(t, newPlace(t))
 	events := follow[workspace.Listed](t, server, "files.watch", params{"folder": r.Dir})
 
-	// held is what a watcher holds after the events so far.
 	var held []string
 
 	seen := func(what string, cursor workspace.Cursor, want ...string) {
@@ -323,7 +314,6 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 		}
 	}
 
-	// A file touched without a change is still the file that was read.
 	if err := os.Chtimes(filepath.Join(r.Dir, "src", "new.txt"), time.Now(), time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -367,9 +357,6 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 	}
 }
 
-// TestSearchFindsTheSameWithEitherTool searches one folder with ripgrep and
-// with git grep, which the server falls back to on a machine without
-// ripgrep.
 func TestSearchFindsTheSameWithEitherTool(t *testing.T) {
 	r := gittest.New(t)
 	r.Write(".gitignore", "ignored.txt\n")
@@ -427,7 +414,7 @@ func TestSearchFindsTheSameWithEitherTool(t *testing.T) {
 		}
 	}
 
-	t.Run("ripgrep", func(t *testing.T) {
+	t.Run("ripgrep", func(t *testing.T) { //nolint:paralleltest // The git grep subtest takes ripgrep off PATH with t.Setenv.
 		if _, err := exec.LookPath("rg"); err != nil {
 			t.Skip("this machine has no ripgrep")
 		}
@@ -436,8 +423,6 @@ func TestSearchFindsTheSameWithEitherTool(t *testing.T) {
 	})
 
 	t.Run("git grep", func(t *testing.T) {
-		// git is found before the PATH is emptied, and is then started
-		// directly.
 		call[workspace.Change](t, server, "git.status", params{"folder": r.Dir})
 		t.Setenv("PATH", t.TempDir())
 
@@ -445,8 +430,6 @@ func TestSearchFindsTheSameWithEitherTool(t *testing.T) {
 	})
 }
 
-// TestAFollowedFileIsSentWhenItHoldsSomethingElse follows one file through
-// an edit, a rewrite with the same bytes, a removal and a return.
 func TestAFollowedFileIsSentWhenItHoldsSomethingElse(t *testing.T) {
 	t.Parallel()
 
@@ -465,9 +448,6 @@ func TestAFollowedFileIsSentWhenItHoldsSomethingElse(t *testing.T) {
 
 	server := start(t, newPlace(t))
 
-	// until reads events up to the one wanted. A file caught halfway
-	// through a write is an event too, so others may come first, but never
-	// one of unwanted.
 	until := func(events <-chan workspace.Content, what string, wanted func(workspace.Content) bool, unwanted ...string) workspace.Content {
 		t.Helper()
 
@@ -496,7 +476,6 @@ func TestAFollowedFileIsSentWhenItHoldsSomethingElse(t *testing.T) {
 	events := follow[workspace.Content](t, server, "files.follow", params{"folder": dir, "path": "a.txt"})
 	until(events, "the file as it is", holds("one\n"))
 
-	// The same bytes at a later time are no change.
 	write("one\n")
 
 	if err := os.Chtimes(file, time.Now(), time.Now().Add(time.Hour)); err != nil {
@@ -515,16 +494,12 @@ func TestAFollowedFileIsSentWhenItHoldsSomethingElse(t *testing.T) {
 	write("three\n")
 	back := until(events, "the file back", holds("three\n"))
 
-	// A follower that comes with the version it holds is sent nothing until
-	// the file differs from it.
 	resumed := follow[workspace.Content](t, server, "files.follow", params{"folder": dir, "path": "a.txt", "version": back.Version})
 
 	write("four\n")
 	until(resumed, "the file after the version held", holds("four\n"), "three\n")
 }
 
-// TestFileBytesAreServedOverHTTP puts a file larger than a frame may be and
-// gets a range of it back.
 func TestFileBytesAreServedOverHTTP(t *testing.T) {
 	t.Parallel()
 
@@ -562,7 +537,6 @@ func TestFileBytesAreServedOverHTTP(t *testing.T) {
 		return res.StatusCode, got
 	}
 
-	// More than files.write takes, with every byte value in it.
 	data := make([]byte, 9<<20)
 	for i := range data {
 		data[i] = byte(i * 7)
@@ -593,8 +567,6 @@ func TestFileBytesAreServedOverHTTP(t *testing.T) {
 	}
 }
 
-// TestADocumentIsOneTextToEveryoneWhoHasItOpen changes one document from
-// two followers, saves it, and changes its file under it.
 func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 	t.Parallel()
 
@@ -615,8 +587,6 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 
 	server := start(t, newPlace(t))
 
-	// text is a follower's copy of the document: it applies what it is
-	// sent, as a client would.
 	type copied struct {
 		workspace.Revision
 
@@ -666,8 +636,6 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 		t.Fatalf("a document opens as %+v, want the file's text, saved", opened)
 	}
 
-	// A change after the emoji lands where an editor that counts UTF-16
-	// units put it.
 	changed := call[workspace.Revision](t, server, "documents.change", with(params{
 		"version": opened.Version, "origin": "first",
 		"changes": []params{{"range": params{"start": params{"line": 1, "character": 7}, "end": params{"line": 1, "character": 12}}, "text": "grin"}},
@@ -692,7 +660,6 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 		t.Errorf("after a save the file holds %q (%v), want %q", saved, err, edited)
 	}
 
-	// The file changes under a document with nothing unsaved: it follows.
 	if err := os.WriteFile(file, []byte("one\ntwo 😀 grin\nthree\nfour\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -702,8 +669,6 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 		t.Errorf("after the file changed under a saved document, a follower holds %+v, want the file's text from disk", followed)
 	}
 
-	// The file changes under unsaved text: a conflict, which a merge
-	// settles keeping both.
 	call[workspace.Revision](t, server, "documents.change", with(params{
 		"version": followed.Version,
 		"changes": []params{{"range": params{"start": params{"line": 0, "character": 0}, "end": params{"line": 0, "character": 3}}, "text": "ONE"}},
@@ -734,8 +699,6 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 	}
 }
 
-// spliced applies an edit to a text the way a JavaScript client would:
-// by UTF-16 units.
 func spliced(text string, edit workspace.Edit) string {
 	if edit.Range == nil {
 		return edit.Text
@@ -752,9 +715,6 @@ func spliced(text string, edit workspace.Edit) string {
 	return string(utf16.Decode(units[:at(edit.Range.Start)])) + edit.Text + string(utf16.Decode(units[at(edit.Range.End):]))
 }
 
-// uploading sends the head of a PUT of a.txt's bytes in dir on a
-// connection of its own, so a test can send the body as slowly, as brokenly
-// or as largely as it likes, and read the answer itself.
 func uploading(t *testing.T, server *rig, dir, head string) (net.Conn, *bufio.Reader) {
 	t.Helper()
 
@@ -778,8 +738,6 @@ func uploading(t *testing.T, server *rig, dir, head string) (net.Conn, *bufio.Re
 	return conn, bufio.NewReader(conn)
 }
 
-// unchanged fails the test unless dir holds a.txt as it was and nothing
-// else.
 func unchanged(t *testing.T, dir string, was []byte, after string) {
 	t.Helper()
 
@@ -793,8 +751,6 @@ func unchanged(t *testing.T, dir string, was []byte, after string) {
 	}
 }
 
-// TestABrokenUploadLeavesTheFileAsItWas sends part of a file's new bytes
-// and then something that isn't the rest of them.
 func TestABrokenUploadLeavesTheFileAsItWas(t *testing.T) {
 	t.Parallel()
 
@@ -826,8 +782,6 @@ func TestABrokenUploadLeavesTheFileAsItWas(t *testing.T) {
 	unchanged(t, dir, was, "a broken upload")
 }
 
-// TestAStalledUploadHoldsUpNoOtherWrite starts an upload that stops
-// sending partway, and writes another file meanwhile.
 func TestAStalledUploadHoldsUpNoOtherWrite(t *testing.T) {
 	t.Parallel()
 
@@ -841,7 +795,6 @@ func TestAStalledUploadHoldsUpNoOtherWrite(t *testing.T) {
 	server := start(t, newPlace(t))
 	conn, answers := uploading(t, server, dir, "Content-Length: 100000\r\nExpect: 100-continue\r\n")
 
-	// The server asks for the body once it starts reading it.
 	asked, err := http.ReadResponse(answers, nil)
 	if err != nil || asked.StatusCode != http.StatusContinue {
 		t.Fatalf("the upload was answered %v (%v), want 100 Continue", asked, err)
@@ -867,12 +820,9 @@ func TestAStalledUploadHoldsUpNoOtherWrite(t *testing.T) {
 	}
 }
 
-// TestAnOversizedUploadIsRefused sends more than a file may be over HTTP,
-// once saying so up front and once without saying.
 func TestAnOversizedUploadIsRefused(t *testing.T) {
 	t.Parallel()
 
-	// limit is the most a file sent over HTTP may hold.
 	const limit = 100 << 20
 
 	dir := realTempDir(t)
@@ -897,8 +847,6 @@ func TestAnOversizedUploadIsRefused(t *testing.T) {
 
 	conn, answers := uploading(t, server, dir, "Transfer-Encoding: chunked\r\n")
 
-	// The body stops a little past the limit, so a server without one
-	// answers too.
 	go func() {
 		chunk := make([]byte, 1<<20)
 

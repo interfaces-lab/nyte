@@ -14,13 +14,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/supervisor"
 )
 
-// playServer names the command this test binary runs when it is started to
-// stand in for a server.
 const playServer = "NYTE_TEST_SERVER_RUNS"
 
-// daemon and hold name the modes this test binary runs in to leave a
-// process behind in a session of its own, holding a pipe open while it lives.
-// record names the mode it runs in to write its pid to a file and wait.
 const (
 	daemon = "NYTE_TEST_DAEMON"
 	hold   = "NYTE_TEST_HOLD"
@@ -89,9 +84,6 @@ func TestACommandEndsWhenItsServerIsKilled(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Opening the pipe returns once the background process has opened
-			// its end. It then holds the pipe open for as long as it lives, so
-			// reading to the end is waiting for it to be gone.
 			child, err := os.Open(hold)
 			if err != nil {
 				t.Fatal(err)
@@ -166,7 +158,6 @@ func TestEverythingACommandStartedEndsWithIt(t *testing.T) {
 
 			defer func() { _ = held.Close() }()
 
-			// The command ends once what it left behind holds the pipe.
 			if err := os.WriteFile(release, []byte("\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -201,15 +192,11 @@ func TestAProcessOnItsWayIntoASessionOfItsOwnEndsWithItsCommand(t *testing.T) {
 	folder := t.TempDir()
 	written := filepath.Join(folder, "pid")
 
-	// perl is a platform program on macOS, which shows no environment. The
-	// command exits while the process that left is still perl, as it is
-	// while a version manager's shim finds the program to run.
 	leave := "perl -MPOSIX -e 'fork and exit; POSIX::setsid(); select(undef, undef, undef, 0.3); exec @ARGV' '" + os.Args[0] + "'"
 	if _, err := supervisor.Run(t.Context(), supervisor.Command{Path: "/bin/sh", Args: []string{"-c", leave}, Dir: folder, Env: []string{record + "=" + written}}); err != nil {
 		t.Fatal(err)
 	}
 
-	// What escaped writes its pid as soon as it runs.
 	time.Sleep(time.Second)
 
 	raw, err := os.ReadFile(written)

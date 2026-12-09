@@ -18,8 +18,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/data"
 )
 
-// serve puts a data server on a Unix socket of its own and returns the
-// client that reaches it.
 func serve(t *testing.T, ttl time.Duration) (*data.Server, *http.Client) {
 	t.Helper()
 
@@ -80,8 +78,8 @@ func TestATicketOpensOneStreamOnceAndOnlyBeforeItExpires(t *testing.T) {
 
 		defer func() { _ = first.Close() }()
 
-		if _, err := data.Dial(t.Context(), client, address, ticket.String()); !errors.Is(err, data.RejectTicket) {
-			t.Errorf("the second redeem answered %v, want %v", err, data.RejectTicket)
+		if _, err := data.Dial(t.Context(), client, address, ticket.String()); !errors.Is(err, data.ErrRejectedTicket) {
+			t.Errorf("the second redeem answered %v, want %v", err, data.ErrRejectedTicket)
 		}
 
 		<-opened
@@ -94,19 +92,15 @@ func TestATicketOpensOneStreamOnceAndOnlyBeforeItExpires(t *testing.T) {
 	t.Run("an expired ticket", func(t *testing.T) {
 		t.Parallel()
 
-		// A nanosecond has passed by the time the handshake is read.
 		server, client := serve(t, time.Nanosecond)
 		ticket, _ := server.Issue(context.Background(), func(context.Context, *data.Stream) { t.Error("an expired ticket opened its stream") })
 
-		if _, err := data.Dial(t.Context(), client, address, ticket.String()); !errors.Is(err, data.RejectTicket) {
-			t.Errorf("redeeming an expired ticket answered %v, want %v", err, data.RejectTicket)
+		if _, err := data.Dial(t.Context(), client, address, ticket.String()); !errors.Is(err, data.ErrRejectedTicket) {
+			t.Errorf("redeeming an expired ticket answered %v, want %v", err, data.ErrRejectedTicket)
 		}
 	})
 }
 
-// Each side ends its writing on its own, and reads what the other sent until
-// that side ends its own, as a TCP half-close does. More than a window goes
-// each way, so each side's writing waits on the other's reading.
 func TestEachSideEndsItsWritingAndReadsOn(t *testing.T) {
 	t.Parallel()
 
@@ -164,7 +158,6 @@ func TestASideThatSendsPastTheWindowIsReset(t *testing.T) {
 	server, client := serve(t, data.TicketTTL)
 	reset := make(chan error, 1)
 
-	// The server doesn't read, so nothing it was sent is acknowledged.
 	ticket, _ := server.Issue(context.Background(), func(ctx context.Context, stream *data.Stream) {
 		<-ctx.Done()
 
@@ -208,12 +201,8 @@ func TestASideThatSendsPastTheWindowIsReset(t *testing.T) {
 	}
 }
 
-// within is how long a test waits for something it expects to happen.
 const within = 10 * time.Second
 
-// phone is a client's end of a connection that can go silent, as a phone
-// does when it sleeps or walks out of Wi-Fi: from then on nothing the server
-// sends reaches it, and nothing it writes arrives.
 type phone struct {
 	net.Conn
 
@@ -241,9 +230,6 @@ func (p *phone) Write(b []byte) (int, error) {
 	return p.Conn.Write(b)
 }
 
-// TestASilentPeerResetsItsStream opens a stream from a client that then
-// goes silent. The server pings it, hears nothing back, and resets the
-// stream, so the handler serving it ends.
 func TestASilentPeerResetsItsStream(t *testing.T) {
 	t.Parallel()
 
@@ -291,10 +277,6 @@ func TestASilentPeerResetsItsStream(t *testing.T) {
 	}
 }
 
-// TestAStreamEndsWithItsListener serves a stream through a listener of its
-// own, as the tailnet does, and stops listening while the stream is open.
-// The stream ends, so whoever waits for the listener's handlers isn't held
-// up by it.
 func TestAStreamEndsWithItsListener(t *testing.T) {
 	t.Parallel()
 

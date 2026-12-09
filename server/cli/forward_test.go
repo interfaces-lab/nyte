@@ -19,7 +19,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/client"
 )
 
-// nyte is this checkout's nyte, built once for the tests.
 var nyte string
 
 func TestMain(m *testing.M) {
@@ -48,8 +47,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// serve runs a server with a home of its own, without an engine, and returns
-// the home once the server answers.
 func serve(t *testing.T) string {
 	t.Helper()
 
@@ -91,8 +88,6 @@ func serve(t *testing.T) string {
 	}
 }
 
-// forwarding is a running nyte forward: what it is told, and the address it
-// printed.
 type forwarding struct {
 	cmd     *exec.Cmd
 	stdout  io.Reader
@@ -139,8 +134,6 @@ func target(t *testing.T) string {
 	return port
 }
 
-// A built nyte forwards a port on its server's machine until it is
-// interrupted, and the interrupt is how it ends: it stops and exits 0.
 func TestForwardCarriesARequestUntilInterrupted(t *testing.T) {
 	t.Parallel()
 
@@ -183,8 +176,6 @@ func TestForwardCarriesARequestUntilInterrupted(t *testing.T) {
 	}
 }
 
-// A forward whose server stops can carry nothing more, so it ends, and says
-// the connection to the server was lost.
 func TestForwardEndsWhenItsServerStops(t *testing.T) {
 	t.Parallel()
 

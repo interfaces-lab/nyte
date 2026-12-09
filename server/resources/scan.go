@@ -12,11 +12,8 @@ import (
 	"unicode/utf8"
 )
 
-// contextNames are the files a folder gives its instructions in, the first
-// one found winning.
 var contextNames = []string{"AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"}
 
-// skillFolders hold one folder per skill, in a project or in the home.
 var skillFolders = []string{".nyte/skills", ".agents/skills", ".gemini/skills"}
 
 var (
@@ -24,35 +21,24 @@ var (
 	frontmatterField = regexp.MustCompile(`^([A-Za-z][\w-]*):(?:[ \t]+(.*))?$`)
 )
 
-// loaded is a context file with what it says.
 type loaded struct {
 	file    ContextFile
 	content string
 
-	// real is the file's path with every link resolved, which tells two
-	// names for one file apart. entry is its folder's real path with the
-	// name it was found by, which is how a worktree's copy is matched.
 	real  string
 	entry string
 }
 
-// scanned is what one look at a folder and the owner's home finds.
 type scanned struct {
 	trusted  bool
 	contexts []loaded
 	skills   []Skill
 
-	// system and appended are the texts of SYSTEM.md and APPEND_SYSTEM.md,
-	// the folder's when it is trusted and has one, else the home's.
 	preloaded []Skill
 
 	system, appended string
 }
 
-// scan reads what folder and home hold. An untrusted folder's context files
-// and prompt files are left out, and so are its skills from the ones a run is
-// given; skills holds them either way. Either may be "" for none. What can't
-// be read is left out.
 func scan(folder, home string, trusted bool) scanned {
 	found := scanned{trusted: trusted, contexts: contextFiles(folder, home, trusted)}
 
@@ -94,9 +80,6 @@ func scan(folder, home string, trusted bool) scanned {
 	return found
 }
 
-// contextFiles finds the home's context file in its .nyte folder, then each
-// folder's above folder from the root down, then folder's own. A file seen
-// once, under any name, is not loaded again.
 func byName(skills []Skill) []Skill {
 	seen := map[string]bool{}
 
@@ -159,9 +142,6 @@ func contextFiles(folder, home string, trusted bool) []loaded {
 	return files
 }
 
-// contextIn reads the first context file in dir. An ancestor's ID holds its
-// path, a user's or a project's only its name, so a project's is the same in
-// every worktree of it.
 func contextIn(dir string, scope Scope) (loaded, bool) {
 	for _, name := range contextNames {
 		path := filepath.Join(dir, name)
@@ -187,10 +167,6 @@ func contextIn(dir string, scope Scope) (loaded, bool) {
 	return loaded{}, false
 }
 
-// shadowedContext names the main checkout's context file when folder is in
-// a git worktree inside that checkout. The worktree has its own copy, so the
-// main one, seen as an ancestor's, would be the same file twice, one of them
-// out of date.
 func shadowedContext(folder string) string {
 	worktree, common := gitPaths(folder)
 	if common == "" {
@@ -212,9 +188,6 @@ func shadowedContext(folder string) string {
 	return filepath.Join(main, own.file.Name)
 }
 
-// gitPaths finds the repository folder is in: the folder at its top, and its
-// common git folder, which a worktree shares with its main checkout. Both
-// are "" outside a repository.
 func gitPaths(folder string) (worktree, common string) {
 	for at := folder; ; at = filepath.Dir(at) {
 		dotGit := filepath.Join(at, ".git")
@@ -247,10 +220,6 @@ func gitPaths(folder string) (worktree, common string) {
 	}
 }
 
-// skillsIn finds the skills in root's skill folders: each folder in one of
-// them, or link to a folder, that holds a SKILL.md, and the sub-skills inside
-// it. Folders come before links, so a link to a skill already found is
-// skipped.
 const subSkillDepth = 5
 
 func skillsIn(root string, scope Scope) []Skill {
@@ -339,9 +308,6 @@ func subSkills(dir, name string, scope Scope, depth int) []Skill {
 	return skills
 }
 
-// frontmatter reads the top-level fields of the YAML block a file starts
-// with that hold text: plain, quoted, or a block scalar (| or >). A field
-// that holds a map or a list is left out, and so is an empty one.
 func frontmatter(content string) map[string]string {
 	block := frontmatterBlock.FindStringSubmatch(content)
 	if block == nil {
@@ -377,8 +343,6 @@ func frontmatter(content string) map[string]string {
 	return fields
 }
 
-// scalar reads one field's value from its first line and the indented lines
-// after it, trimmed.
 func scalar(first string, more []string) string {
 	text := fold(first, more)
 
@@ -400,8 +364,6 @@ func scalar(first string, more []string) string {
 	}
 }
 
-// fold joins lines as YAML folds them: with a space, and an empty line
-// becomes a line break.
 func fold(first string, lines []string) string {
 	var text strings.Builder
 
@@ -421,7 +383,6 @@ func fold(first string, lines []string) string {
 	return text.String()
 }
 
-// readText reads a file that holds UTF-8 text.
 func readText(path string) (string, bool) {
 	content, err := os.ReadFile(path)
 	if err != nil || !utf8.Valid(content) {

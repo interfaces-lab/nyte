@@ -16,8 +16,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// documentLog is how many changes a document keeps for the followers that
-// haven't been sent them yet. One further behind is sent the whole text.
 const documentLog = 256
 
 type changeParams struct {
@@ -46,33 +44,21 @@ type reloadParams struct {
 	Merge  bool   `json:"merge,omitzero"`
 }
 
-// Position is a place in a document as an editor and a language server
-// count it: lines from 0, and UTF-16 units into the line.
 type Position struct {
 	Line      int `json:"line"`
 	Character int `json:"character"`
 }
 
-// Span is the text between two positions.
 type Span struct {
 	Start Position `json:"start"`
 	End   Position `json:"end"`
 }
 
-// Edit replaces a span of a document with text, or the whole document when
-// it names no span. It is the change the Language Server Protocol sends, so
-// one goes to a language server as it came.
 type Edit struct {
 	Range *Span  `json:"range,omitzero"`
 	Text  string `json:"text"`
 }
 
-// Revision brings a follower of a document up to date. A snapshot has the
-// whole text; any other has the changes that make its version from the one
-// before, and who made them. Disk is the version of the file the document
-// was read from or last saved as, absent when there is no file. Dirty says
-// the text differs from that file, and Conflict that the file has changed
-// under unsaved text.
 type Revision struct {
 	api.Object
 
@@ -92,33 +78,21 @@ type revised struct {
 	Version int `json:"version"`
 }
 
-// document is the text of one file as its editors share it. The server is
-// the only writer: a change is taken only at the latest version, so every
-// follower applies the same changes in the same order.
 type document struct {
 	folder, path string
 
-	// tree is the folder's, told of every change so that whoever waits on
-	// the folder hears of unsaved text too.
 	tree *tree
 
 	mu      sync.Mutex
 	text    string
 	version int
 
-	// changes are the latest, oldest first; the first made version
-	// version-len(changes)+1.
 	changes []change
 
-	// base is the file's text as the document last read or saved it, disk
-	// its version, and seen the file then, so a look at an unchanged file
-	// costs a stat.
 	base, disk string
 	seen       fs.FileInfo
 	conflict   bool
 
-	// followers counts the open documents.open calls, guarded by the
-	// workspace's lock. woken closes when the document changes.
 	followers int
 	woken     chan struct{}
 }
@@ -128,8 +102,6 @@ type change struct {
 	origin string
 }
 
-// document finds the document of a file, reading the file the first time.
-// The caller follows it until release.
 func (w *Workspace) document(folder, path string) (*document, *tree, error) {
 	t, root, err := w.opened(folder)
 	if err != nil {
@@ -159,16 +131,12 @@ func (w *Workspace) document(folder, path string) (*document, *tree, error) {
 	return doc, t, nil
 }
 
-// release ends a follower's hold. A document nobody follows is kept only
-// while it holds unsaved text.
 func (w *Workspace) release(doc *document) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
 	doc.followers--
 
-	// Nobody can change a document they don't follow, so this is the last
-	// word on whether it is unsaved.
 	if doc.followers == 0 && !doc.unsaved() {
 		delete(w.documents, filepath.Join(doc.folder, doc.path))
 	}
@@ -209,7 +177,6 @@ func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams,
 
 	defer root.Close()
 
-	// sent is the last revision the follower was sent.
 	var sent Revision
 
 	for {
@@ -308,8 +275,6 @@ func (w *Workspace) saveDocument(ctx context.Context, _ api.Owner, p saveParams)
 		return wrote{}, err
 	}
 
-	// seen is dropped, so the next look reads the file once and finds it
-	// is the one just written.
 	doc.base, doc.disk, doc.seen, doc.conflict = doc.text, saved.Version, nil, false
 	doc.wake()
 
@@ -358,10 +323,6 @@ func (w *Workspace) reloadDocument(ctx context.Context, _ api.Owner, p reloadPar
 	return revised{Version: doc.version}, nil
 }
 
-// look reads the file again if it changed since the document last saw it.
-// A document with no unsaved text takes the file's, as a change from disk.
-// One with unsaved text keeps it and says there is a conflict. A document
-// whose file is gone keeps its text.
 func (d *document) look(root *os.Root) error {
 	if info, err := root.Stat(d.path); err == nil && d.seen != nil && info.Size() == d.seen.Size() && info.ModTime().Equal(d.seen.ModTime()) {
 		return nil
@@ -380,7 +341,6 @@ func (d *document) look(root *os.Root) error {
 
 	switch {
 	case version == absent:
-		// The file is gone and its text is still here, unsaved now.
 		d.base, d.disk = "", absent
 		d.wake()
 
@@ -397,9 +357,6 @@ func (d *document) look(root *os.Root) error {
 	return d.apply([]Edit{{Text: text}}, "disk")
 }
 
-// onDisk reads a file as a document's text. No file is an empty text with
-// the version absent. A file that isn't text, or is too large to edit, is
-// refused.
 func onDisk(root *os.Root, path string) (text, version string, info fs.FileInfo, err error) {
 	info, err = root.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -422,7 +379,6 @@ func onDisk(root *os.Root, path string) (text, version string, info fs.FileInfo,
 	return read.Text, read.Version, info, nil
 }
 
-// apply makes the next version with some edits and tells the followers.
 func (d *document) apply(edits []Edit, origin string) error {
 	text := d.text
 
@@ -461,9 +417,6 @@ func (d *document) wake() {
 	d.tree.stir()
 }
 
-// Open lists the files in a folder that have a document open, by their
-// paths in it. A language server is shown each of them, because any may
-// hold text its file doesn't.
 func (w *Workspace) Open(folder string) []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -479,10 +432,6 @@ func (w *Workspace) Open(folder string) []string {
 	return open
 }
 
-// Text is a file's text as its editors share it: the open document's, with
-// its unsaved changes, or else the file's. version names that text, and is
-// another whenever the text is. changed closes when the text may be
-// another. It is what a language server is shown.
 func (w *Workspace) Text(folder, path string) (text, version string, changed <-chan struct{}, err error) {
 	t, root, err := w.opened(folder)
 	if err != nil {
@@ -491,8 +440,6 @@ func (w *Workspace) Text(folder, path string) (text, version string, changed <-c
 
 	defer root.Close()
 
-	// The channel is taken before the text is read, so a change between the
-	// two still closes it.
 	changed = t.wait()
 
 	w.mu.Lock()
@@ -511,10 +458,37 @@ func (w *Workspace) Text(folder, path string) (text, version string, changed <-c
 	return text, version, changed, err
 }
 
-// since lists what a follower that was sent a version needs to be at the
-// latest: the changes after it, or the whole text when the document no
-// longer keeps them, or one revision with the state alone. The channel
-// closes when there is more.
+func (w *Workspace) ReadText(folder, path string) (string, error) {
+	t, root, err := w.opened(folder)
+	if err != nil {
+		return "", err
+	}
+
+	defer root.Close()
+
+	w.mu.Lock()
+	doc := w.documents[filepath.Join(t.root, path)]
+	w.mu.Unlock()
+
+	if doc != nil {
+		doc.mu.Lock()
+		defer doc.mu.Unlock()
+
+		return doc.text, nil
+	}
+
+	read, err := readContent(root, path, readText)
+	if err != nil {
+		return "", err
+	}
+
+	if read.Binary || read.Limit > 0 {
+		return "", &api.Error{Code: api.CodeBadRequest, Message: path + " is not text a document can hold: it is binary, or over the limit"}
+	}
+
+	return read.Text, nil
+}
+
 func (d *document) since(version int) ([]Revision, <-chan struct{}) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -543,9 +517,6 @@ func (d *document) since(version int) ([]Revision, <-chan struct{}) {
 	return revisions, d.woken
 }
 
-// offset finds a position in text, in bytes, or -1 when the text has no
-// such line. A character past the end of its line is the end of the line,
-// as the Language Server Protocol reads it.
 func offset(text string, at Position) int {
 	i := 0
 
@@ -572,9 +543,6 @@ func offset(text string, at Position) int {
 	return i
 }
 
-// merge puts the changes two texts made to a third into one text, as git
-// merge-file does: where both changed the same lines, both are kept between
-// conflict markers.
 func merge(ctx context.Context, ours, base, theirs string) (string, error) {
 	dir, err := os.MkdirTemp("", "nyte-merge-")
 	if err != nil {
@@ -590,9 +558,8 @@ func merge(ctx context.Context, ours, base, theirs string) (string, error) {
 		}
 	}
 
-	// git exits with the number of conflicts it left in the text.
 	merged, err := ask(ctx, dir, nil, nil, "merge-file", "--stdout", "unsaved", "base", "disk")
-	if failed, ok := errors.AsType[*gitFailed](err); ok && failed.code < 127 {
+	if failed, ok := errors.AsType[*gitError](err); ok && failed.code < 127 {
 		err = nil
 	}
 

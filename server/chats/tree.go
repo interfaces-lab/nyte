@@ -12,16 +12,9 @@ import (
 const (
 	nodeLabel = 120
 
-	// readBatch is how many entries one read names, well under SQLite's
-	// limit on a statement's variables.
 	readBatch = 500
 )
 
-// Node is an entry of a chat's tree that says something and can be moved to:
-// one of the owner's messages, or one of the assistant's with text and no
-// tool calls. Parent is the nearest
-// earlier one that says something, so the tree branches where the chat was
-// edited or moved. OnPath says it is on the chat's path.
 type Node struct {
 	ID     id.Entry  `json:"id"`
 	Parent *id.Entry `json:"parent,omitzero"`
@@ -30,7 +23,6 @@ type Node struct {
 	OnPath bool      `json:"on_path,omitzero"`
 }
 
-// Tree is a chat's tree, oldest first.
 type Tree struct {
 	api.Object
 
@@ -88,8 +80,6 @@ func (c *Chats) tree(ctx context.Context, _ api.Owner, p treeParams) (Tree, erro
 			}
 
 			for _, node := range read {
-				// A message that made calls can't be moved to: its calls
-				// would be left without their results.
 				if _, calls := lastCall(node.Body); calls {
 					continue
 				}
@@ -101,8 +91,6 @@ func (c *Chats) tree(ctx context.Context, _ api.Owner, p treeParams) (Tree, erro
 			}
 		}
 
-		// nearest maps each entry to the nearest one at or before it that
-		// says something, or to nothing.
 		nearest := map[id.Entry]*id.Entry{}
 		answer = Tree{Head: chat.Head, Nodes: []Node{}}
 

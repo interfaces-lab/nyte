@@ -29,7 +29,6 @@ const (
 
 var errSilent = errors.New("the server sent nothing in time")
 
-// paths are where a home keeps its server's files.
 type paths struct {
 	home      string
 	server    string
@@ -83,10 +82,6 @@ func notRunning(err error) bool {
 	return ok && failed.reason == reasonNotRunning
 }
 
-// unreachable explains a connection that couldn't be opened. Only a socket
-// that is missing, or that nothing listens on, means the server isn't
-// running. Any other failure is a server in trouble, and a command that took
-// it for a stopped one would report a stop that never happened.
 func unreachable(p paths, err error) *failure {
 	_, statErr := os.Stat(p.owner)
 
@@ -105,10 +100,6 @@ func unreachable(p paths, err error) *failure {
 
 var errNoSuchMethod = errors.New("the server has no such method")
 
-// fetchHelp reads the running server's manifest into found, or one method of
-// it, with the types its schemas name, when method isn't empty. What the
-// server sent is kept as it is, because decoding a schema loses the order of
-// its properties.
 func fetchHelp(ctx context.Context, p paths, method string, found any) error {
 	ctx, cancel := context.WithTimeout(ctx, probeWithin)
 	defer cancel()
@@ -142,10 +133,6 @@ func fetchHelp(ctx context.Context, p paths, method string, found any) error {
 	return nil
 }
 
-// call sends one request and returns its result, passing events to onEvent on
-// the way. A refusal comes back as the server's *api.Error. It gives up if the
-// server sends nothing for within; once a first frame has arrived a stream may
-// run for as long as it likes.
 func call(ctx context.Context, p paths, method string, params jsontext.Value, within time.Duration, onEvent func(jsontext.Value) error) (jsontext.Value, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)

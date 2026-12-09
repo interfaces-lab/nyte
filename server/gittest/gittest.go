@@ -1,8 +1,3 @@
-// Package gittest runs the real git for tests that compare this server's
-// answers with git's.
-//
-// Every command runs with the user's and the system's configuration turned
-// off, so a test sees the same git on every machine.
 package gittest
 
 import (
@@ -15,7 +10,6 @@ import (
 	"testing"
 )
 
-// Repo is a repository a test may run git in.
 type Repo struct {
 	Dir string
 
@@ -24,8 +18,6 @@ type Repo struct {
 	env  []string
 }
 
-// New makes an empty repository in a temporary folder, with main as its
-// first branch.
 func New(tb testing.TB) *Repo {
 	tb.Helper()
 
@@ -40,17 +32,12 @@ func New(tb testing.TB) *Repo {
 	return r
 }
 
-// At runs git in a folder that already holds a repository, such as a clone
-// or a linked work tree a test made.
 func At(tb testing.TB, dir string) *Repo {
 	tb.Helper()
 
 	return &Repo{Dir: dir, tb: tb, home: tb.TempDir()}
 }
 
-// With returns the repository with variables added to every command's
-// environment, such as a fixed GIT_COMMITTER_DATE. They win over the ones
-// this package sets.
 func (r *Repo) With(env ...string) *Repo {
 	with := *r
 	with.env = append(slices.Clone(r.env), env...)
@@ -58,8 +45,6 @@ func (r *Repo) With(env ...string) *Repo {
 	return &with
 }
 
-// Git runs git in the repository and returns what it printed. The test
-// fails when git does.
 func (r *Repo) Git(args ...string) []byte {
 	r.tb.Helper()
 
@@ -71,13 +56,10 @@ func (r *Repo) Git(args ...string) []byte {
 	return out
 }
 
-// Try runs git and returns what it printed to stdout, with the error when it
-// failed. What it printed to stderr is in the error's output then.
 func (r *Repo) Try(args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(r.tb.Context(), "git", args...)
 	cmd.Dir = r.Dir
 
-	// These two change what git diff prints even with configuration off.
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
 		return strings.HasPrefix(v, "GIT_DIFF_OPTS=") || strings.HasPrefix(v, "GIT_EXTERNAL_DIFF=")
 	})
@@ -106,7 +88,6 @@ func (r *Repo) Try(args ...string) ([]byte, error) {
 	return stdout.Bytes(), nil
 }
 
-// Write puts a file in the work tree, making its folders.
 func (r *Repo) Write(path, content string) {
 	r.tb.Helper()
 
@@ -121,7 +102,6 @@ func (r *Repo) Write(path, content string) {
 	}
 }
 
-// Commit stages everything and commits it.
 func (r *Repo) Commit(message string) {
 	r.tb.Helper()
 

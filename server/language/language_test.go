@@ -20,13 +20,10 @@ import (
 	"github.com/interfaces-lab/nyte/server/connections"
 )
 
-// within is how long a test waits for a state it expects to see. A language
-// server reads a whole module before its first answer.
 const within = 60 * time.Second
 
 type params = map[string]any
 
-// start runs a server on a real socket and returns a client on it.
 func start(t *testing.T) *client.Client {
 	t.Helper()
 
@@ -85,7 +82,6 @@ func call[R any](t *testing.T, owner *client.Client, method string, input params
 	return got
 }
 
-// follow opens a stream. Its events come on the channel.
 func follow[E any](t *testing.T, owner *client.Client, method string, input params) <-chan E {
 	t.Helper()
 
@@ -128,10 +124,9 @@ type location struct {
 	} `json:"range"`
 }
 
-// TestALanguageServerAnswersForFilesAsTheirEditorsShareThem asks the real
-// gopls about a small module: where a function is defined, on disk and in
-// unsaved text, and what is wrong with a file before and after it is fixed.
 func TestALanguageServerAnswersForFilesAsTheirEditorsShareThem(t *testing.T) {
+	t.Parallel()
+
 	if _, err := exec.LookPath("gopls"); err != nil {
 		t.Skip("this machine has no gopls")
 	}
@@ -178,8 +173,6 @@ func TestALanguageServerAnswersForFilesAsTheirEditorsShareThem(t *testing.T) {
 		t.Errorf("greet is defined at %+v, want line 3 of greet.go", found)
 	}
 
-	// The function moves up a line in text that is never saved, and the
-	// server answers from that text.
 	opened := follow[struct {
 		Version int `json:"version"`
 	}](t, owner, "documents.open", params{"folder": dir, "path": "greet.go"})

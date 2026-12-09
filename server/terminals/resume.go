@@ -7,10 +7,6 @@ import (
 	"uuid"
 )
 
-// resumable returns the command line that continues the agent session argv
-// runs, or nil when argv runs no agent the server knows or doesn't name its
-// session. A session that is only found by guessing, such as the latest one
-// in a folder, is never named.
 func resumable(argv []string) []string {
 	if len(argv) > 1 && slices.Contains([]string{"node", "bun", "deno"}, program(argv[0])) {
 		argv = argv[1:]
@@ -52,10 +48,6 @@ func resumable(argv []string) []string {
 	return nil
 }
 
-// codexSession finds the session codex resume names: the word right after
-// resume, or else the one UUID among its arguments that isn't an option's
-// value. Options differ between versions and some take several values, so
-// any other shape names no session.
 func codexSession(args []string) string {
 	if len(args) < 2 || args[0] != "resume" {
 		return ""
@@ -85,16 +77,12 @@ func codexSession(args []string) string {
 	return found[0]
 }
 
-// program is the name a path runs as, without its folder or extension:
-// codex for .../bin/codex.js.
 func program(path string) string {
 	name := filepath.Base(path)
 
 	return strings.TrimSuffix(name, filepath.Ext(name))
 }
 
-// flagValue finds the value of the first of flags in args, given as the
-// next argument or after =, and returns "" when none has one.
 func flagValue(args []string, flags ...string) string {
 	for i, arg := range args {
 		for _, flag := range flags {
@@ -111,7 +99,6 @@ func flagValue(args []string, flags ...string) string {
 	return ""
 }
 
-// commandLine is argv as a line a shell runs as it is.
 func commandLine(argv []string) string {
 	quoted := make([]string, len(argv))
 

@@ -51,8 +51,6 @@ func forwardCommand(e *env) *cobra.Command {
 	return cmd
 }
 
-// forwarding is the connections being carried, and whether a reset has been
-// reported since one last got through.
 type forwarding struct {
 	control *client.Client
 	paths   paths
@@ -84,9 +82,6 @@ func (e *env) forward(target string, localPort int) error {
 		return usage(fmt.Sprintf("--local-port is %d; a TCP port is from 1 to 65535, or 0 for a free one", localPort), "nyte", "forward", "--help")
 	}
 
-	// The server nyte reaches is on this machine, so its localhost is this
-	// one, and the same port there is the listener itself: every connection
-	// would come back to be forwarded again.
 	if ip, _ := netip.ParseAddr(host); localPort == port && (host == "" || host == "localhost" || ip.IsLoopback()) {
 		return usage(fmt.Sprintf("Can't listen on port %d too: the Nyte server is on this machine, so it would reach this listener", port), "nyte", "forward", "--help")
 	}
@@ -139,8 +134,6 @@ func (e *env) forward(target string, localPort int) error {
 		return err
 	}
 
-	// What listens on the port can only be known for the server's own
-	// machine, and a missing port only from a list that is complete.
 	at := slices.IndexFunc(listed.Ports, func(found ports.Port) bool { return found.Port == port })
 
 	switch {
@@ -164,8 +157,6 @@ func (e *env) forward(target string, localPort int) error {
 
 	e.note("Ctrl+C stops forwarding.")
 
-	// The watch runs until the server stops or the connection to it ends,
-	// which is how a server that goes away ends the forwarding.
 	go func() {
 		err := control.Stream(ctx, "ports.watch", nil, nil, nil)
 		if ctx.Err() == nil {
@@ -200,8 +191,6 @@ func (e *env) forward(target string, localPort int) error {
 		})
 	}
 
-	// The connections still open are reset, as a closed TCP listener's
-	// would be.
 	carried.mu.Lock()
 	for conn := range carried.open {
 		_ = conn.SetLinger(0)
@@ -222,8 +211,6 @@ func (e *env) forward(target string, localPort int) error {
 	return nil
 }
 
-// carry asks the server for a stream to the port and relays the connection
-// over it. A server that can't be asked ends the forwarding.
 func (e *env) carry(ctx context.Context, stop context.CancelCauseFunc, carried *forwarding, conn *net.TCPConn) {
 	var forward ports.Forward
 
@@ -271,9 +258,6 @@ func (e *env) carry(ctx context.Context, stop context.CancelCauseFunc, carried *
 	}
 }
 
-// lostServer explains a call to the server that ended without its answer. A
-// refusal is the server's own, unless the call was canceled because the
-// server is stopping; anything else is the connection to it ending.
 func lostServer(p paths, method string, err error) *failure {
 	if refused, ok := errors.AsType[*api.Error](err); ok && refused.Code != api.CodeCanceled {
 		return refusal(method, refused)

@@ -14,7 +14,6 @@ import (
 
 const deadline = 10 * time.Second
 
-// seen keeps every event a stream handled.
 type seen struct {
 	mu      sync.Mutex
 	paths   map[string]bool
@@ -45,7 +44,6 @@ func (s *seen) handle(events []fsevents.Event) {
 	}
 }
 
-// has says whether path arrived, or a rescan of a folder holding it.
 func (s *seen) has(path string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -101,6 +99,8 @@ func write(t *testing.T, path, text string) {
 }
 
 func TestBurstArrivesByFlush(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	got := newSeen()
 	stream := watch(t, fsevents.Options{Paths: []string{dir}, Latency: 50 * time.Millisecond}, got.handle)
@@ -121,6 +121,8 @@ func TestBurstArrivesByFlush(t *testing.T) {
 }
 
 func TestExcludedFolderIsQuiet(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	excluded := filepath.Join(dir, "excluded")
 
@@ -153,11 +155,9 @@ func TestExcludedFolderIsQuiet(t *testing.T) {
 	}
 }
 
-func TestFlushWaitsForTheHandler(t *testing.T) {
+func TestFlushWaitsForTheHandler(t *testing.T) { //nolint:paralleltest // Beside the other tests, Flush returned before a write was handled once in 10 runs.
 	dir := t.TempDir()
 	got := newSeen()
-	// The slow handler fails the test if Flush returns once the events are
-	// delivered rather than handled.
 	stream := watch(t, fsevents.Options{Paths: []string{dir}, Latency: 50 * time.Millisecond}, func(events []fsevents.Event) {
 		time.Sleep(5 * time.Millisecond)
 		got.handle(events)
@@ -175,6 +175,8 @@ func TestFlushWaitsForTheHandler(t *testing.T) {
 }
 
 func TestCloseDuringBurst(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	got := newSeen()
 

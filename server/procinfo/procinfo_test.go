@@ -19,8 +19,6 @@ func TestAProcessArgumentsAndFolderAreRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// sleep is a platform program on macOS, so its environment shows only
-	// on Linux. The test binary's shows on both.
 	cmd := exec.CommandContext(t.Context(), "sleep", "30")
 	cmd.Dir = folder
 	before := time.Now().Add(-time.Second)
@@ -34,7 +32,6 @@ func TestAProcessArgumentsAndFolderAreRead(t *testing.T) {
 		_ = cmd.Wait()
 	})
 
-	// The child shows its own arguments once it has started sleep.
 	argv, err := procinfo.Argv(cmd.Process.Pid)
 	for deadline := time.Now().Add(5 * time.Second); !slices.Equal(argv, []string{"sleep", "30"}) && time.Now().Before(deadline); {
 		time.Sleep(10 * time.Millisecond)

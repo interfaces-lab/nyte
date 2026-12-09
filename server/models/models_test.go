@@ -28,7 +28,6 @@ type model struct {
 	ID       string `json:"id"`
 }
 
-// answeredWith is what a claimed run says to answer with.
 type answeredWith struct {
 	Run struct {
 		ID string `json:"id"`
@@ -37,14 +36,10 @@ type answeredWith struct {
 	Thinking string `json:"thinking"`
 }
 
-// rig is a server on real sockets, with a client as the owner and one as the
-// engine.
 type rig struct {
 	owner  *client.Client
 	engine *client.Client
 
-	// another opens one more connection as the owner, as a second device
-	// would.
 	another func() *client.Client
 }
 
@@ -112,8 +107,6 @@ func (r rig) call(t *testing.T, method string, input params) {
 	}
 }
 
-// answer sends a message to the chat, plays the engine for the run it
-// starts, and returns what the claim said to answer with.
 func (r rig) answer(t *testing.T, chat string) answeredWith {
 	t.Helper()
 
@@ -302,9 +295,6 @@ type step struct {
 	Secret bool   `json:"secret"`
 }
 
-// signsInWithACode plays an engine whose one provider signs in by a device
-// code: it shows the code, waits, asks for what the page gave, and is
-// configured once that is answered.
 func signsInWithACode(t *testing.T, r rig) {
 	t.Helper()
 
@@ -360,7 +350,6 @@ func signsInWithACode(t *testing.T, r rig) {
 	}()
 }
 
-// connected waits until models.watch says an engine is there.
 func connected(t *testing.T, r rig) {
 	t.Helper()
 
@@ -409,8 +398,6 @@ func TestASignInOutlivesTheConnectionThatStartedIt(t *testing.T) {
 
 		before = append(before, shown)
 
-		// The phone opens its browser on the code, and the app is suspended
-		// behind it: its connection is gone.
 		if shown.Type == "waiting" {
 			return phone.Close()
 		}
@@ -502,9 +489,6 @@ func TestTheOwnersChoicesShowOnModelsWatch(t *testing.T) {
 		t.Errorf("after models.set_default models.watch sent %+v, want the default %+v", chosen, wide)
 	}
 
-	// A listing is the picker's, so models.list shows it and models.watch,
-	// which a client keeps open outside a picker, sends nothing for it: the
-	// event after one is the next default.
 	r.call(t, "models.set_listing", params{"model": wide, "starred": true})
 
 	var listed view

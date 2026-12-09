@@ -42,17 +42,11 @@ import (
 	"tailscale.com/types/logger"
 )
 
-// within is how long a test waits for a state it expects to see. Two nodes
-// have to find the control server, each other and a path between them.
 const within = 60 * time.Second
 
-// control runs a tailnet of the test's own: Tailscale's coordination server
-// and a relay, on this machine. Whether its devices all belong to one user
-// is the control server's to say.
 func control(t *testing.T, oneUser bool) string {
 	t.Helper()
 
-	// A test's sockets aren't bound to the machine's default route.
 	netns.SetEnabled(false)
 	t.Cleanup(func() { netns.SetEnabled(true) })
 
@@ -71,13 +65,8 @@ func control(t *testing.T, oneUser bool) string {
 	return server.HTTPTestServer.URL
 }
 
-// name is the test server's on the test's tailnet.
 const name = "nyte-test.tail-scale.ts.net"
 
-// certificate puts a certificate for the server's name where its node
-// keeps the ones it was issued, and answers a pool that trusts it. The node
-// takes a cached certificate no known authority signed only when it is
-// pointed away from Let's Encrypt, so the test points it at nothing.
 func certificate(t *testing.T, dir string) *x509.CertPool {
 	t.Helper()
 	t.Setenv("TS_DEBUG_ACME_DIRECTORY_URL", "https://acme.invalid/directory")
@@ -124,10 +113,6 @@ func certificate(t *testing.T, dir string) *x509.CertPool {
 	return trusted
 }
 
-// serve runs the server's side: the tailnet methods on a local socket, as
-// the owner's app reaches them, and the same API handed to the tailnet.
-// It enables the tailnet and answers the status once the node has an
-// address, with what a device needs to trust it.
 func serve(t *testing.T, controlURL string) (*client.Client, *tailscale.Node, tailscale.Status, *x509.CertPool) {
 	t.Helper()
 
@@ -209,7 +194,6 @@ func who(_ context.Context, owner api.Owner, _ api.None) (caller, error) {
 	return caller{Name: owner.Device.Name, Login: owner.Device.Login}, nil
 }
 
-// until follows server.tailscale.watch up to the status wanted.
 func until(t *testing.T, local *client.Client, what string, wanted func(tailscale.Status) bool) tailscale.Status {
 	t.Helper()
 
@@ -219,7 +203,6 @@ func until(t *testing.T, local *client.Client, what string, wanted func(tailscal
 	var found tailscale.Status
 
 	err := local.Stream(ctx, "server.tailscale.watch", map[string]any{}, func(event jsontext.Value) error {
-		// A field the event leaves out must not keep the last event's.
 		found = tailscale.Status{}
 
 		if err := json.Unmarshal(event, &found); err != nil {
@@ -240,8 +223,6 @@ func until(t *testing.T, local *client.Client, what string, wanted func(tailscal
 	return found
 }
 
-// device joins the test's tailnet as another device, as a phone would, and
-// answers an HTTP client that goes through it.
 func device(t *testing.T, controlURL string, trusted *x509.CertPool) *http.Client {
 	t.Helper()
 
@@ -258,7 +239,6 @@ func device(t *testing.T, controlURL string, trusted *x509.CertPool) *http.Clien
 	return &http.Client{Transport: &http.Transport{DialContext: phone.Dial, TLSClientConfig: &tls.Config{RootCAs: trusted, MinVersion: tls.VersionTLS12}}}
 }
 
-// apiSession is a device's connection to the API through the tailnet.
 type apiSession struct {
 	t    *testing.T
 	conn *websocket.Conn
@@ -285,7 +265,6 @@ func connect(t *testing.T, through *http.Client, status tailscale.Status) *apiSe
 	return &apiSession{t: t, conn: conn}
 }
 
-// send starts a call and answers its ID.
 func (s *apiSession) send(method, params string) {
 	s.t.Helper()
 	s.ids++
@@ -296,7 +275,6 @@ func (s *apiSession) send(method, params string) {
 	}
 }
 
-// read answers the next frame, or the error that ended the connection.
 func (s *apiSession) read() (frame, error) {
 	ctx, cancel := context.WithTimeout(s.t.Context(), within)
 	defer cancel()
@@ -325,7 +303,6 @@ func (s *apiSession) call(method, params string) (jsontext.Value, *api.Error) {
 	return got.Result, got.Error
 }
 
-// event reads the next event of the stream that is open.
 func (s *apiSession) event(into any) {
 	s.t.Helper()
 
@@ -339,7 +316,6 @@ func (s *apiSession) event(into any) {
 	}
 }
 
-// ended reads the response that ends the stream that is open.
 func (s *apiSession) ended() {
 	s.t.Helper()
 
@@ -354,7 +330,6 @@ type requested struct {
 	Code  string `json:"code"`
 }
 
-// openLink opens a pairing window and answers the link's token.
 func openLink(t *testing.T, local *client.Client) string {
 	t.Helper()
 
@@ -379,7 +354,6 @@ func openLink(t *testing.T, local *client.Client) string {
 	return parsed.Query().Get("token")
 }
 
-// pairingAsOwner follows server.pairing.watch until wanted holds.
 func pairingAsOwner(t *testing.T, local *client.Client, wanted func(tailscale.Pairing) bool) tailscale.Pairing {
 	t.Helper()
 
@@ -408,8 +382,6 @@ func pairingAsOwner(t *testing.T, local *client.Client, wanted func(tailscale.Pa
 	return seen
 }
 
-// pair has a device ask to pair through a new link and the owner confirm
-// it, as the person with both in hand would.
 func pair(t *testing.T, local *client.Client, through *http.Client, status tailscale.Status) {
 	t.Helper()
 
@@ -437,10 +409,7 @@ func pair(t *testing.T, local *client.Client, through *http.Client, status tails
 	device.ended()
 }
 
-// TestTheOwnersDevicesReachTheServerThroughTheTailnet enables the tailnet
-// against a real control server and calls the API from a second device
-// signed in as the same user, over the WebSocket every client uses.
-func TestTheOwnersDevicesReachTheServerThroughTheTailnet(t *testing.T) {
+func TestTheOwnersDevicesReachTheServerThroughTheTailnet(t *testing.T) { //nolint:paralleltest // serve sets TS_DEBUG_ACME_DIRECTORY_URL with t.Setenv.
 	controlURL := control(t, true)
 	local, _, status, trusted := serve(t, controlURL)
 
@@ -451,7 +420,6 @@ func TestTheOwnersDevicesReachTheServerThroughTheTailnet(t *testing.T) {
 	phone := device(t, controlURL, trusted)
 	pair(t, local, phone, status)
 
-	// The server is reached over HTTPS only: nothing answers plain HTTP.
 	plain, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+name+"/api/help", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
@@ -489,7 +457,6 @@ func TestTheOwnersDevicesReachTheServerThroughTheTailnet(t *testing.T) {
 		t.Errorf("server.tailscale.status through the tailnet answered %s (%v), want the status the owner's socket gave", answer, err)
 	}
 
-	// The call came from the phone, as the owner, and says so.
 	err = conn.Write(t.Context(), websocket.MessageText, []byte(`{"type":"request","id":"2","method":"test.who","params":{}}`))
 	if err != nil {
 		t.Fatal(err)
@@ -509,8 +476,6 @@ func TestTheOwnersDevicesReachTheServerThroughTheTailnet(t *testing.T) {
 		t.Errorf("test.who through the tailnet answered %s (%v), want the phone signed in as %s", answer, err, status.LoginName)
 	}
 
-	// Off the tailnet, the connection through it ends. The device is
-	// reading, as a client always is, so it hears the server's goodbye.
 	ended := make(chan error, 1)
 
 	go func() {
@@ -528,11 +493,7 @@ func TestTheOwnersDevicesReachTheServerThroughTheTailnet(t *testing.T) {
 	}
 }
 
-// TestADeviceOnlyGetsInOnceTheOwnerPairsIt has two devices of other users
-// on the tailnet. Unpaired, each may only ask to pair. The owner turns the
-// first away and pairs the second, which then gets in as the owner until
-// the owner removes it.
-func TestADeviceOnlyGetsInOnceTheOwnerPairsIt(t *testing.T) {
+func TestADeviceOnlyGetsInOnceTheOwnerPairsIt(t *testing.T) { //nolint:paralleltest // serve sets TS_DEBUG_ACME_DIRECTORY_URL with t.Setenv.
 	controlURL := control(t, false)
 	local, _, status, trusted := serve(t, controlURL)
 	laptop, phone := device(t, controlURL, trusted), device(t, controlURL, trusted)
@@ -611,13 +572,8 @@ func TestADeviceOnlyGetsInOnceTheOwnerPairsIt(t *testing.T) {
 	}
 }
 
-// TestADeviceOnTheTailnetCantTakeTheServerOffIt has one of the owner's
-// devices try to take the server off the tailnet, sign it out, or rename it,
-// through the tailnet itself. Each is refused as denied: only the server's
-// own machine changes how it is reached. The device's connection still
-// works, and the server still shuts down.
-func TestADeviceOnTheTailnetCantTakeTheServerOffIt(t *testing.T) {
-	for _, call := range []struct{ method, params string }{
+func TestADeviceOnTheTailnetCantTakeTheServerOffIt(t *testing.T) { //nolint:paralleltest // serve sets TS_DEBUG_ACME_DIRECTORY_URL with t.Setenv.
+	for _, call := range []struct{ method, params string }{ //nolint:paralleltest // serve sets TS_DEBUG_ACME_DIRECTORY_URL with t.Setenv.
 		{"server.tailscale.disable", `{}`},
 		{"server.tailscale.logout", `{}`},
 		{"server.tailscale.enable", `{"hostname":"nyte-renamed"}`},
@@ -687,10 +643,6 @@ func TestADeviceOnTheTailnetCantTakeTheServerOffIt(t *testing.T) {
 	}
 }
 
-// gated serves the tailnet's gate on a TCP socket of its own, for a tailnet
-// whose owner is user 1 and whose server is nyte.test, with whois saying who
-// is calling. What it lets through is answered with the device Admit makes
-// of the caller. It answers the address to call.
 func gated(t *testing.T, whois func(context.Context, string) (*apitype.WhoIsResponse, error)) string {
 	t.Helper()
 
@@ -721,10 +673,8 @@ func gated(t *testing.T, whois func(context.Context, string) (*apitype.WhoIsResp
 	return listener.Addr().String()
 }
 
-// phoneKey is the node key of the owner's phone, which is paired.
 var phoneKey = key.NewNode().Public()
 
-// phone is what the tailnet says of the owner's phone.
 var phone = &apitype.WhoIsResponse{
 	Node:        &tailcfg.Node{User: 1, Key: phoneKey, Name: "phone.tail-scale.ts.net.", ComputedName: "phone"},
 	UserProfile: &tailcfg.UserProfile{LoginName: "ada@example.com"},
@@ -752,10 +702,9 @@ func ask(t *testing.T, client *http.Client, address string) (int, string, error)
 	return answer.StatusCode, string(body), err
 }
 
-// TestASlowLookupHoldsUpNoOtherDevice has the tailnet take its time to say
-// who one device is. Another device is let in meanwhile, as its owner's
-// phone, and the tailnet is asked about it once for all its requests.
 func TestASlowLookupHoldsUpNoOtherDevice(t *testing.T) {
+	t.Parallel()
+
 	looking, release := make(chan struct{}), make(chan struct{})
 
 	var (
@@ -779,7 +728,6 @@ func TestASlowLookupHoldsUpNoOtherDevice(t *testing.T) {
 		return phone, nil
 	})
 
-	// Before the server closes, which waits for its accept loop.
 	t.Cleanup(func() { close(release) })
 
 	go func() {
@@ -803,9 +751,9 @@ func TestASlowLookupHoldsUpNoOtherDevice(t *testing.T) {
 	}
 }
 
-// TestALookupThatNeverAnswersRefusesTheDevice has the tailnet never say who
-// a device is. The device is refused once the lookup has had its time.
 func TestALookupThatNeverAnswersRefusesTheDevice(t *testing.T) {
+	t.Parallel()
+
 	giveUp := make(chan struct{})
 
 	address := gated(t, func(ctx context.Context, _ string) (*apitype.WhoIsResponse, error) {
@@ -817,7 +765,6 @@ func TestALookupThatNeverAnswersRefusesTheDevice(t *testing.T) {
 		}
 	})
 
-	// Before the server closes, which waits for its accept loop.
 	t.Cleanup(func() { close(giveUp) })
 
 	client := &http.Client{Transport: &http.Transport{}, Timeout: 10 * time.Second}

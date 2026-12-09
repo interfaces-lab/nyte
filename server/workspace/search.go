@@ -17,12 +17,8 @@ import (
 )
 
 const (
-	// searchDefault is how many matches files.search finds when the caller
-	// gives no limit: more than anyone reads, few enough to send at once.
 	searchDefault = 2000
 
-	// lineLimit is the most bytes of a matching line that are sent. A
-	// longer one is a minified file, and nobody reads it in a result list.
 	lineLimit = 1000
 )
 
@@ -39,7 +35,6 @@ type searchParams struct {
 	Limit         uint     `json:"limit,omitzero"`
 }
 
-// Found is one file's matches.
 type Found struct {
 	api.Object
 
@@ -47,10 +42,6 @@ type Found struct {
 	Matches []Match `json:"matches"`
 }
 
-// Match is one place a line matches. Line and Column count from 1, and
-// Column and Length count UTF-16 units, as a JavaScript string does. Text
-// is the line, cut when it is very long. Length is 0 when the engine didn't
-// say where the match ends.
 type Match struct {
 	Line   int    `json:"line"`
 	Column int    `json:"column"`
@@ -61,13 +52,9 @@ type Match struct {
 type searched struct {
 	api.Object
 
-	// Truncated says there were more matches than the limit.
 	Truncated bool `json:"truncated,omitzero"`
 }
 
-// engine is a search tool on the user's machine: how to start it for a
-// search, and how to read a line it prints. A line gives a match, or says
-// which file the matches after it are in, or neither.
 type engine struct {
 	args func(searchParams) []string
 	read func(line []byte, query searchParams) (path string, found *Match)
@@ -83,8 +70,6 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 		return searched{}, &api.Error{Code: api.CodeBadRequest, Message: "query is empty"}
 	}
 
-	// ripgrep is the fast one and most machines that write code have it.
-	// git is on every one, and searches the same files a little slower.
 	tool, with := "rg", ripgrep
 
 	_, err = exec.LookPath(tool)
@@ -172,8 +157,6 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 		return searched{}, err
 	}
 
-	// Both tools exit with 1 when nothing matched and with 2 or more when
-	// they couldn't search, which is nearly always a pattern they can't read.
 	err = cmd.Wait()
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() > 1 && !result.Truncated && ctx.Err() == nil {
 		return searched{}, &api.Error{Code: api.CodeBadRequest, Message: strings.TrimSpace(said.String())}
@@ -182,9 +165,6 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 	return result, flush()
 }
 
-// ripgrep searches hidden files too, as an editor does, and leaves out what
-// git ignores and the git directory. It takes no configuration of the
-// user's, which could change what it prints.
 var ripgrep = engine{
 	args: func(p searchParams) []string {
 		args := []string{"--json", "--no-config", "--hidden", "--glob=!.git"}
@@ -211,7 +191,6 @@ var ripgrep = engine{
 			args = append(args, "--glob=!"+glob)
 		}
 
-		// Without a path ripgrep searches its standard input.
 		return append(args, "--regexp="+p.Query, "./")
 	},
 	read: func(line []byte, _ searchParams) (string, *Match) {
@@ -225,8 +204,6 @@ var ripgrep = engine{
 			} `json:"data"`
 		}
 
-		// A path or a line that isn't UTF-8 is printed as bytes, and has no
-		// text here: it is left out.
 		if err := json.Unmarshal(line, &printed, json.MatchCaseInsensitiveNames(true)); err != nil || printed.Type != "match" || len(printed.Data.Submatches) == 0 || printed.Data.Lines.Text == "" {
 			return printed.Data.Path.Text, nil
 		}
@@ -242,10 +219,6 @@ var ripgrep = engine{
 	},
 }
 
-// gitGrep searches the same files with git: everything in the folder that
-// git doesn't ignore, whether or not the folder is in a repository. It reads
-// extended regular expressions, which are not quite ripgrep's, and says only
-// where a match starts.
 var gitGrep = engine{
 	args: func(p searchParams) []string {
 		args := []string{"-c", "grep.fallbackToNoIndex=true", "grep", "--no-index", "--exclude-standard", "--no-color", "-I", "-z", "--line-number", "--column"}
@@ -266,8 +239,6 @@ var gitGrep = engine{
 
 		args = append(args, "-e", p.Query, "--")
 
-		// A pattern without a slash matches a name in any folder, as it
-		// does for ripgrep.
 		anywhere := func(glob string) string {
 			if strings.Contains(glob, "/") {
 				return glob
@@ -309,7 +280,6 @@ var gitGrep = engine{
 	},
 }
 
-// units counts the UTF-16 units of text.
 func units(text string) int {
 	count := 0
 
@@ -324,8 +294,6 @@ func units(text string) int {
 	return count
 }
 
-// shown is a matching line as a result list shows it: without its line
-// ending, and cut at a whole character when it is very long.
 func shown(line string) string {
 	line = strings.TrimRight(line, "\r\n")
 

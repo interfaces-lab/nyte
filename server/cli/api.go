@@ -66,7 +66,6 @@ func (e *env) apiList() error {
 		return err
 	}
 
-	// The manifest is a JSON Schema whose properties are the methods.
 	var found struct {
 		Methods map[string]struct {
 			Callers     []string `json:"callers"`
@@ -192,9 +191,6 @@ func (e *env) apiCall(args []string) error {
 	return e.printJSON(result)
 }
 
-// refusal reports an error the API answered with. The server's own words go
-// in a row, never in the headline, and only a call the server found malformed
-// is pointed at the method's description.
 func refusal(method string, refused *api.Error) *failure {
 	failed := &failure{
 		reason:   string(refused.Code),

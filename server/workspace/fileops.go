@@ -24,23 +24,14 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// contentLimit is the most bytes files.read answers with and files.write
-// takes. It is the size past which a snapshot leaves an untracked file out,
-// so what a client can write, an undo can bring back.
 const contentLimit = snapshotFileLimit
 
 const (
-	// putLimit is the most bytes a file sent over HTTP may hold.
 	putLimit = 100 << 20
 
-	// putIdle is how long a file sent over HTTP may go without a byte of
-	// it arriving before it is given up on, however long the whole takes.
 	putIdle = 30 * time.Second
 )
 
-// absent is the version of a file that isn't there: what files.write
-// expects of one that must not be there yet, and what files.follow says of
-// one that is gone.
 const absent = "absent"
 
 type readParams struct {
@@ -51,10 +42,6 @@ type readParams struct {
 	Base64 bool   `json:"base64,omitzero"`
 }
 
-// Content is a file as it is on disk. A file read as text has Text, or
-// says Binary when it isn't UTF-8; one read as bytes has Base64. A file over
-// the limit has neither, and no version, and Limit says how large that is.
-// Only a follower is told a file is Absent, with absent as its version.
 type Content struct {
 	api.Object
 
@@ -131,9 +118,6 @@ func (w *Workspace) read(_ context.Context, _ api.Owner, p readParams) (Content,
 	return readContent(root, p.Path, mode)
 }
 
-// follow is read that stays open: it answers what read answers, and again
-// whenever the file holds something else. A file that isn't there is an
-// answer too, so a follower sees a file go and come back.
 func (w *Workspace) follow(ctx context.Context, _ api.Owner, p followParams, emit func(Content) error) (api.None, error) {
 	t, root, err := w.opened(p.Folder)
 	if err != nil {
@@ -142,10 +126,6 @@ func (w *Workspace) follow(ctx context.Context, _ api.Owner, p followParams, emi
 
 	defer root.Close()
 
-	// held is the version the caller holds: the one it came with, then the
-	// last one sent. A file too large to have a version is told apart by
-	// its size. last is the file as it was last read, so an event for some
-	// other file in the folder costs one stat here.
 	held, size := p.Version, int64(-1)
 
 	var last fs.FileInfo
@@ -196,7 +176,6 @@ func (w *Workspace) follow(ctx context.Context, _ api.Owner, p followParams, emi
 	}
 }
 
-// rooted opens a folder so that no path given with it leads out of it.
 func rooted(folder string) (*os.Root, error) {
 	if !filepath.IsAbs(folder) {
 		return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("folder is %q; give an absolute path", folder)}
@@ -210,7 +189,6 @@ func rooted(folder string) (*os.Root, error) {
 	return root, nil
 }
 
-// readContent reads a file as files.read answers it.
 func readContent(root *os.Root, path string, mode readMode) (Content, error) {
 	info, err := root.Stat(path)
 	if err != nil {
@@ -241,8 +219,6 @@ func readContent(root *os.Root, path string, mode readMode) (Content, error) {
 	return read, nil
 }
 
-// version names a file's content from its SHA-256, so two reads of the same
-// bytes agree whatever happened to the file's times in between.
 func version(sum []byte) string {
 	return hex.EncodeToString(sum[:16])
 }
@@ -265,9 +241,6 @@ func (w *Workspace) write(ctx context.Context, _ api.Owner, p writeParams) (wrot
 	return w.put(ctx, p.Folder, p.Path, p.Expect, bytes.NewReader(data))
 }
 
-// put writes a file from a stream, which is how a body of any size arrives
-// over HTTP. expect is the version the file must still have, absent for a
-// file that must not be there, or nothing to replace whatever is there.
 func (w *Workspace) put(ctx context.Context, folder, path, expect string, body io.Reader) (wrote, error) {
 	t, root, err := w.opened(folder)
 	if err != nil {
@@ -279,13 +252,6 @@ func (w *Workspace) put(ctx context.Context, folder, path, expect string, body i
 	return w.store(ctx, t, root, path, expect, body)
 }
 
-// store is put in a folder that is already open. The body goes to a file
-// beside path first, outside the lock every write takes, so one that is
-// slow to arrive holds up no other write, and one that never arrives whole
-// leaves the file as it was. The new file then takes the old one's place
-// and its mode in one rename, unless the old one is reached through a
-// symlink or by other names: those keep pointing at it, so it takes the
-// new content in place.
 func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, expect string, body io.Reader) (wrote, error) {
 	err := root.MkdirAll(filepath.Dir(path), 0o755)
 	if err != nil {
@@ -299,7 +265,6 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 		return wrote{}, refusal(err, path)
 	}
 
-	// Once the file has taken its place, there is nothing here to remove.
 	defer func() { _ = root.Remove(spool) }()
 
 	sum := sha256.New()
@@ -310,7 +275,6 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 		return wrote{}, err
 	}
 
-	// One write at a time, so nothing lands between the check and the write.
 	w.writing.Lock()
 	defer w.writing.Unlock()
 
@@ -371,7 +335,6 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 	return wrote{Cursor: cursor, Version: version(sum.Sum(nil))}, err
 }
 
-// linked says whether path is a symlink or a file with other names.
 func linked(root *os.Root, path string) bool {
 	info, err := root.Lstat(path)
 	if err != nil {
@@ -383,7 +346,6 @@ func linked(root *os.Root, path string) bool {
 	return info.Mode()&fs.ModeSymlink != 0 || ok && held.Nlink > 1
 }
 
-// copyOver writes the whole of from over what to holds, through any link.
 func copyOver(root *os.Root, from, to string) error {
 	source, err := root.Open(from)
 	if err != nil {
@@ -436,8 +398,6 @@ func (w *Workspace) move(ctx context.Context, _ api.Owner, p moveParams) (writte
 		return written{}, refusal(err, p.From)
 	}
 
-	// On a disk that ignores case, a file's own name in another case is
-	// already there, and it is still the file to move.
 	if to, taken := root.Lstat(p.To); taken == nil && !os.SameFile(from, to) {
 		return written{}, &api.Error{Code: api.CodeConflict, Message: p.To + " is already there"}
 	}
@@ -483,8 +443,6 @@ func (w *Workspace) remove(ctx context.Context, _ api.Owner, p pathsParams) (rem
 
 	before := w.Snapshot(ctx, t.root)
 
-	// The system's own command moves them, so they are in the user's Trash
-	// as if Finder had put them there.
 	out, failed := exec.CommandContext(ctx, trash, gone...).CombinedOutput() //nolint:gosec // G204: the paths were each found inside the folder.
 	if failed != nil {
 		return removed{}, &api.Error{Code: api.CodeConflict, Message: strings.TrimSpace(string(out))}
@@ -495,8 +453,6 @@ func (w *Workspace) remove(ctx context.Context, _ api.Owner, p pathsParams) (rem
 	return removed{Cursor: cursor, Before: before}, err
 }
 
-// opened finds a folder's tree and opens the folder so that no path given
-// with it leads out of it.
 func (w *Workspace) opened(folder string) (*tree, *os.Root, error) {
 	t, err := w.tree(folder)
 	if err != nil {
@@ -511,8 +467,6 @@ func (w *Workspace) opened(folder string) (*tree, *os.Root, error) {
 	return t, root, nil
 }
 
-// refusal turns what the system said about a path into the caller's
-// mistake: a path that isn't there, or one that leads out of its folder.
 func refusal(err error, path string) error {
 	switch failed, _ := errors.AsType[*fs.PathError](err); {
 	case errors.Is(err, fs.ErrNotExist):
@@ -524,16 +478,6 @@ func refusal(err error, path string) error {
 	return err
 }
 
-// ServeFile serves a file's bytes over HTTP, for what a JSON frame is the
-// wrong size or shape for: a video a player seeks in, a large paste. The
-// folder and the path come as query parameters, and mean what they mean to
-// files.read.
-//
-// GET answers the bytes, with ranges and Last-Modified as net/http serves
-// any file. PUT writes the body as files.write does, with expect as a query
-// parameter, and answers what files.write answers. A body past putLimit is
-// refused with 413, and one that stops arriving for putIdle is given up on;
-// either way the file stays as it was.
 func (w *Workspace) ServeFile(rw http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	folder, path := query.Get("folder"), query.Get("path")
@@ -587,8 +531,6 @@ func (w *Workspace) ServeFile(rw http.ResponseWriter, r *http.Request) {
 	http.ServeContent(rw, r, path, info.ModTime(), file)
 }
 
-// arriving is a request body that is given up on once putIdle passes
-// without a byte of it.
 type arriving struct {
 	io.ReadCloser
 
@@ -602,8 +544,6 @@ func (a arriving) Read(p []byte) (int, error) {
 
 	n, err := a.ReadCloser.Read(p)
 
-	// The connection reads on while the request is answered, and a write
-	// that settles slowly mustn't take it for one that stalled.
 	if errors.Is(err, io.EOF) {
 		_ = a.conn.SetReadDeadline(time.Time{})
 	}

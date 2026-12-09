@@ -54,8 +54,6 @@ type instructions struct {
 	Append   string    `json:"append"`
 }
 
-// rig is a server on real sockets with a home of its own, a client as the
-// owner and one as the engine.
 type rig struct {
 	owner  *client.Client
 	engine *client.Client
@@ -125,8 +123,6 @@ func (r rig) call(t *testing.T, method string, input params, result any) {
 	}
 }
 
-// world is a home and a project inside a work folder, each with the files
-// the old server's tests seeded.
 type world struct {
 	home, work, project string
 }

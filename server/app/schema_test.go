@@ -9,10 +9,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/app"
 )
 
-// The SDK's types are generated from server/schema.json, so that making them
-// needs no Go. This is what keeps the file true: it fails when a change to the
-// API hasn't been printed into it. The SDK's own test then fails until its
-// types are generated from the file again.
 func TestSchemaFileIsCurrent(t *testing.T) {
 	t.Parallel()
 

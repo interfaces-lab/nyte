@@ -33,7 +33,6 @@ import (
 
 type params = map[string]any
 
-// rig is a server on a real socket with the owner connected to it.
 type rig struct {
 	owner  *client.Client
 	socket string
@@ -89,7 +88,6 @@ func start(t *testing.T) rig {
 	}
 }
 
-// open asks the server for a stream to a port on its machine and opens it.
 func (r rig) open(t *testing.T, port int) *data.Stream {
 	t.Helper()
 
@@ -137,8 +135,6 @@ func TestTheListShowsAListenerUntilItCloses(t *testing.T) {
 		t.Errorf("ports.list answered complete %t and %d ports, want it complete and holding %+v", listed.Complete, len(listed.Ports), want)
 	}
 
-	// The first event is the list as it is; the listener closes once the
-	// watch has seen it, and the watch ends when a whole list leaves it out.
 	seen := false
 
 	err = r.owner.Stream(t.Context(), "ports.watch", nil, func(event jsontext.Value) error {
@@ -188,7 +184,6 @@ func TestAForwardCarriesBytesBothWays(t *testing.T) {
 		}))
 		t.Cleanup(target.Close)
 
-		// Several windows each way, while the other side is busy elsewhere.
 		body := bytes.Repeat([]byte("0123456789abcdef"), 5*data.Window/16)
 		stream := r.open(t, portOf(t, target.Listener.Addr()))
 		request := fmt.Sprintf("POST / HTTP/1.1\r\nHost: test\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", len(body))
@@ -224,8 +219,6 @@ func TestAForwardCarriesBytesBothWays(t *testing.T) {
 
 		t.Cleanup(func() { _ = target.Close() })
 
-		// The target reads until the other side has ended its writing, then
-		// answers with how much it got and ends its own.
 		go func() {
 			conn, acceptErr := target.Accept()
 			if acceptErr != nil {
@@ -288,9 +281,6 @@ func TestAForwardCarriesBytesBothWays(t *testing.T) {
 	})
 }
 
-// TestAForwardBelongsToTheConnectionThatAskedForIt has a client ask for two
-// forwards, open one, and hang up. The ticket it never used can't be
-// redeemed by anyone after, and the stream it opened ends with it.
 func TestAForwardBelongsToTheConnectionThatAskedForIt(t *testing.T) {
 	t.Parallel()
 
@@ -365,13 +355,11 @@ func TestAForwardBelongsToTheConnectionThatAskedForIt(t *testing.T) {
 		t.Fatal("the stream was still open 10s after the connection that asked for it closed")
 	}
 
-	// The reset says the server has seen the connection go, so the ticket it
-	// left unused is gone too.
-	if late, err := data.Dial(t.Context(), connections.Client(r.socket), "ws://nyte"+data.Path, unused.Ticket); !errors.Is(err, data.RejectTicket) {
+	if late, err := data.Dial(t.Context(), connections.Client(r.socket), "ws://nyte"+data.Path, unused.Ticket); !errors.Is(err, data.ErrRejectedTicket) {
 		if late != nil {
 			late.Reset("the test ended")
 		}
 
-		t.Errorf("redeeming a ticket after the connection that asked for it closed answered %v, want %v", err, data.RejectTicket)
+		t.Errorf("redeeming a ticket after the connection that asked for it closed answered %v, want %v", err, data.ErrRejectedTicket)
 	}
 }

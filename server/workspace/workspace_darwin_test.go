@@ -28,15 +28,10 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-// within is how long a test waits for a state it expects to see.
 const within = 10 * time.Second
 
 type params = map[string]any
 
-// TestMain gives the user's git that the server runs what gittest gives its
-// own: no configuration of the user's or the system's, a HOME of its own and
-// a fixed identity. The shell tool's watcher is this binary started again,
-// and the supervisor answers that start before TestMain runs.
 func TestMain(m *testing.M) {
 	home, err := os.MkdirTemp("", "nyte-workspace-home-")
 	if err != nil {
@@ -67,8 +62,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// place is where a server keeps its store and its workspace files, so a
-// second server can start on what the first left.
 type place struct {
 	database  string
 	workspace string
@@ -80,15 +73,11 @@ func newPlace(t *testing.T) place {
 	return place{database: filepath.Join(t.TempDir(), "nyte.db"), workspace: realTempDir(t)}
 }
 
-// rig is a server on real sockets and a client on the owner's socket. No
-// engine works its runs: a test that needs one answered plays the engine.
 type rig struct {
 	owner *client.Client
 
-	// socket is the owner's socket, for what is served over plain HTTP.
 	socket string
 
-	// engine is the socket an engine connects to.
 	engine string
 
 	close func()
@@ -154,10 +143,6 @@ func start(t *testing.T, at place) *rig {
 	}
 }
 
-// open builds a server's modules. A server started where another stopped
-// may find the store still locked for a moment: a process forked anywhere in
-// this test binary holds a copy of the lock until it has started its
-// program.
 func open(t *testing.T, at place) *app.App {
 	t.Helper()
 
@@ -189,7 +174,6 @@ func call[R any](t *testing.T, r *rig, method string, input params) R {
 	return got
 }
 
-// refused makes a call that must be refused, and returns the refusal.
 func refused(t *testing.T, r *rig, method string, input params) *api.Error {
 	t.Helper()
 
@@ -203,7 +187,6 @@ func refused(t *testing.T, r *rig, method string, input params) *api.Error {
 	return refusal
 }
 
-// await reads events until one is as wanted.
 func await(t *testing.T, events <-chan workspace.Change, what string, wanted func(workspace.Change) bool) workspace.Change {
 	t.Helper()
 
@@ -250,14 +233,10 @@ func head(r *gittest.Repo, rev string) string {
 	return strings.TrimSpace(string(r.Git("rev-parse", rev)))
 }
 
-// porcelain is git's short status of a repository.
 func porcelain(r *gittest.Repo) string {
 	return string(r.Git("status", "--porcelain", "--untracked-files=all"))
 }
 
-// answers makes a call and checks that its answer holds want: the same
-// values under the same names, with lists in the same order. want leaves out
-// what may be anything, and has nil for what must be absent.
 func answers(t *testing.T, r *rig, method string, input params, want any) {
 	t.Helper()
 
@@ -312,15 +291,9 @@ func holds(got, want any) bool {
 	return got == want
 }
 
-// TestReadsAnswerAsGitReports asks each read about one repository, and asks
-// for each kind of state name the comparison it names.
 func TestReadsAnswerAsGitReports(t *testing.T) {
 	t.Parallel()
 
-	// The repository is on topic, a commit ahead of its upstream and apart
-	// from main. In its work tree a.txt has a staged change and another not
-	// staged, old.txt is staged as renamed to new.txt, d.txt is deleted and
-	// n.txt is untracked.
 	r := gittest.New(t)
 	remote := filepath.Join(realTempDir(t), "remote.git")
 
@@ -413,8 +386,6 @@ func TestReadsAnswerAsGitReports(t *testing.T) {
 		"commits": []params{secondCommit, firstCommit},
 	})
 
-	// A file that becomes a link is one change that git prints as two
-	// patches, a deletion and an addition.
 	if err := errors.Join(os.Remove(filepath.Join(r.Dir, "t.txt")), os.Symlink("a.txt", filepath.Join(r.Dir, "t.txt"))); err != nil {
 		t.Fatal(err)
 	}
@@ -424,12 +395,6 @@ func TestReadsAnswerAsGitReports(t *testing.T) {
 	}})
 }
 
-// TestTheStatusFollowsRandomChanges makes random changes in batches and,
-// after each, compares git.status with what git status says. Most batches
-// change only the work tree, so the server reads the status of just the
-// paths that changed and merges it into the status it held; the rest change
-// the index, HEAD or the ignore rules, so it reads the whole status. A
-// failure names its seed; NYTE_WALK_SEED replays it.
 func TestTheStatusFollowsRandomChanges(t *testing.T) {
 	t.Parallel()
 
@@ -551,8 +516,6 @@ func TestTheStatusFollowsRandomChanges(t *testing.T) {
 		got := call[workspace.Change](t, server, "git.status", params{"folder": r.Dir}).Files
 		want := gitStatus(r)
 
-		// The one word is folded from the states, and the states are what
-		// git is compared on.
 		for i := range got {
 			got[i].Status = ""
 		}
@@ -563,7 +526,6 @@ func TestTheStatusFollowsRandomChanges(t *testing.T) {
 	}
 }
 
-// gitStatus is git status --porcelain=v2 in git.status's words.
 func gitStatus(r *gittest.Repo) []workspace.File {
 	states := map[byte]string{'M': "modified", 'T': "type_changed", 'A': "added", 'D': "deleted", 'R': "renamed"}
 	records := strings.Split(string(r.Git("status", "--porcelain=v2", "-z", "--untracked-files=all")), "\x00")
@@ -580,8 +542,6 @@ func gitStatus(r *gittest.Repo) []workspace.File {
 			files = append(files, workspace.File{Path: fields[9], Index: states[fields[1][0]], Worktree: states[fields[1][1]], From: records[i+1]})
 			i++
 		case len(fields) == 2 && fields[0] == "?":
-			// A path deleted from the index and back in the folder is listed
-			// twice, and git.status makes it one file.
 			if at := slices.IndexFunc(files, func(file workspace.File) bool { return file.Path == fields[1] }); at >= 0 {
 				files[at].Worktree = "untracked"
 
@@ -597,8 +557,6 @@ func gitStatus(r *gittest.Repo) []workspace.File {
 	return files
 }
 
-// TestTheWatchFollowsTheRepository makes one change at a time and waits for
-// the event each one causes.
 func TestTheWatchFollowsTheRepository(t *testing.T) {
 	t.Parallel()
 
@@ -662,8 +620,6 @@ func TestTheWatchFollowsTheRepository(t *testing.T) {
 	latest := call[workspace.Change](t, server, "git.status", params{"folder": r.Dir}).Cursor
 	resumed := follow[workspace.Change](t, server, "git.watch", params{"folder": r.Dir, "after": latest})
 
-	// The watch with an old cursor is opened after the one with the latest,
-	// so once it has answered the other is surely open before the change.
 	stale := follow[workspace.Change](t, server, "git.watch", params{"folder": r.Dir, "after": first.Cursor})
 
 	if again := await(t, stale, "the first event of a watch with an old cursor", func(workspace.Change) bool { return true }); !again.Snapshot || again.Cursor != latest {
@@ -687,8 +643,6 @@ type restoredFiles struct {
 	Kept     []string `json:"kept"`
 }
 
-// TestWritesRunTheUsersGit runs each write and reads the repository with git
-// after it.
 func TestWritesRunTheUsersGit(t *testing.T) {
 	t.Parallel()
 
@@ -766,8 +720,6 @@ type chatRun struct {
 	After  string `json:"after"`
 }
 
-// answerWithShell plays the engine for the next queued run: it claims the run,
-// has the server run one shell command for it, and completes it.
 func answerWithShell(t *testing.T, r *rig, command string) {
 	t.Helper()
 
@@ -807,8 +759,6 @@ func answerWithShell(t *testing.T, r *rig, command string) {
 	}
 }
 
-// TestARunCanBeUndone has a run change two files, then undoes the run around
-// an edit the owner made to one of them since.
 func TestARunCanBeUndone(t *testing.T) {
 	t.Parallel()
 
@@ -871,8 +821,6 @@ func TestARunCanBeUndone(t *testing.T) {
 	}
 }
 
-// remote is a bare repository that counts the pushes that reach it, and a
-// clone of it whose main follows origin/main.
 func remote(t *testing.T) (local, bare *gittest.Repo, count string) {
 	t.Helper()
 
@@ -892,7 +840,6 @@ func remote(t *testing.T) (local, bare *gittest.Repo, count string) {
 	return local, bare, count
 }
 
-// hook installs a hook at a path.
 func hook(t *testing.T, path, script string) {
 	t.Helper()
 
@@ -920,8 +867,6 @@ func newPush() string {
 	return "push_" + uuid.NewV7().String()
 }
 
-// TestAPushHappensOnce pushes to a bare repository and asks again with the
-// same IDs.
 func TestAPushHappensOnce(t *testing.T) {
 	t.Parallel()
 
@@ -964,16 +909,12 @@ func TestAPushHappensOnce(t *testing.T) {
 	}
 }
 
-// TestAPushCutShortIsSettledAfterARestart stops the server while the remote
-// runs a hook, then asks a new server on the same folders with the same ID.
 func TestAPushCutShortIsSettledAfterARestart(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
 		name string
 
-		// blocked is the hook that waits; the push lands before
-		// post-receive runs and never lands while pre-receive waits.
 		blocked string
 		outcome workspace.Outcome
 		lands   bool
@@ -999,8 +940,6 @@ func TestAPushCutShortIsSettledAfterARestart(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// The hook waits only the first time, so a second push fails the
-			// test instead of hanging it.
 			script := "mkdir '" + gate + ".held' 2> /dev/null || exit 0\ncat '" + gate + "' > /dev/null\nexit 1\n"
 
 			if c.blocked == "pre-receive" {
@@ -1018,7 +957,6 @@ func TestAPushCutShortIsSettledAfterARestart(t *testing.T) {
 				answered <- before.owner.Call(context.Background(), "git.push", params{"folder": local.Dir, "id": once}, nil)
 			}()
 
-			// Opening the pipe returns once the hook has opened its end.
 			opened := make(chan *os.File, 1)
 
 			go func() {

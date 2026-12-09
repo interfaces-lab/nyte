@@ -21,9 +21,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/gittest"
 )
 
-// The broker's shell tool starts this test binary again to watch each
-// command; the supervisor's init answers that start.
-
 var (
 	owner  = api.Owner{}
 	engine = api.Engine{}
@@ -61,7 +58,6 @@ type chatInfo struct {
 	Parent *link      `json:"parent"`
 }
 
-// link is where a delegated chat came from.
 type link struct {
 	Chat       string `json:"chat"`
 	Run        string `json:"run"`
@@ -69,7 +65,6 @@ type link struct {
 	Background bool   `json:"background"`
 }
 
-// chatRead is what chats.read and each turns.watch event say of a chat.
 type chatRead struct {
 	Chat  chatInfo `json:"chat"`
 	Turns []struct {
@@ -107,7 +102,6 @@ type liveItem struct {
 	Text string `json:"text"`
 }
 
-// turn is a run an engine has claimed, in its chat.
 type turn struct {
 	t       *testing.T
 	api     *api.Registry
@@ -159,8 +153,6 @@ func must[R any](t *turn, caller api.Caller, method string, input params) R {
 	return answer
 }
 
-// follow opens a streaming call. Its events come on the channel, which closes
-// when the call has answered.
 func follow[E any](t *turn, caller api.Caller, method string, input params) (<-chan E, context.CancelFunc) {
 	t.t.Helper()
 
@@ -205,8 +197,6 @@ func newID(kind string) string {
 	return kind + "_" + uuid.NewV7().String()
 }
 
-// begin starts a server, makes a chat with the fields of create, sends it a
-// message and claims its run.
 func begin(t *testing.T, create params) *turn {
 	t.Helper()
 
@@ -228,7 +218,6 @@ func begin(t *testing.T, create params) *turn {
 	return host.next()
 }
 
-// next claims the next run to be queued, in any chat of the server.
 func (t *turn) next() *turn {
 	t.t.Helper()
 
@@ -239,8 +228,6 @@ func (t *turn) next() *turn {
 
 	got := <-claimed
 
-	// The claim's channel closes once the claim has answered, which it does
-	// when the run has been asked to end.
 	answered := make(chan struct{})
 
 	go func() {
@@ -253,8 +240,6 @@ func (t *turn) next() *turn {
 	return &turn{t: t.t, api: t.api, chat: got.Chat.ID, at: got.Chat, run: got.Run, letGo: letGo, claimed: answered}
 }
 
-// calling starts a server, makes a chat in folder, and has its run make the
-// tool call c1 to tool with input.
 func calling(t *testing.T, folder, tool string, input params) *turn {
 	t.Helper()
 
@@ -274,7 +259,6 @@ func toolCall(id, tool string, input params) params {
 	return params{"type": "tool_call", "id": id, "name": tool, "input": input}
 }
 
-// makes writes an assistant message with the tool calls given.
 func (t *turn) makes(calls ...params) {
 	t.t.Helper()
 
@@ -309,8 +293,6 @@ func (t *turn) call() <-chan result {
 	return t.callTool("c1")
 }
 
-// callTool has the server run one of the run's calls, and answers with its
-// result on the channel.
 func (t *turn) callTool(call string) <-chan result {
 	called := make(chan result, 1)
 
@@ -393,8 +375,6 @@ func TestAToolsOutputShowsWhileItRuns(t *testing.T) {
 
 	made := calling(t, "", "shell", params{"command": "echo partial; read line < '" + hold + "'; echo done"})
 
-	// A running tool's output is the turn's work, which a client follows
-	// while it shows that work.
 	turn := made.read().Turns[0].ID
 	frames, _ := follow[watched](made, owner, "work.watch", params{"chat": made.chat, "turn": turn})
 	called := made.call()
@@ -421,7 +401,6 @@ func TestAToolsOutputShowsWhileItRuns(t *testing.T) {
 		shown += showing(frame)
 	}
 
-	// Opening the pipe returns once the command waits to read it.
 	writer, err := os.OpenFile(hold, os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -486,9 +465,6 @@ func TestEndingARunEndsItsToolsProcesses(t *testing.T) {
 			end: func(made *turn) {
 				go fail(made)
 
-				// The claim answers once the failure has been asked for. The
-				// command ignores SIGTERM, so it is killed only after the
-				// supervisor's grace, and the stop comes well before that.
 				<-made.claimed
 				stop(made)
 			},
@@ -515,9 +491,6 @@ func TestEndingARunEndsItsToolsProcesses(t *testing.T) {
 			frames, _ := follow[watched](made, owner, "turns.watch", params{"chat": made.chat})
 			called := made.call()
 
-			// Opening the pipe returns once the background process has opened
-			// its end, which is the command having started. That process then
-			// holds the pipe open for as long as it lives.
 			child, err := os.Open(hold)
 			if err != nil {
 				t.Fatal(err)
@@ -571,8 +544,6 @@ func TestEndingARunEndsItsToolsProcesses(t *testing.T) {
 	}
 }
 
-// held reports whether any process still has the pipe open for writing,
-// without waiting for one to close it.
 func held(pipe *os.File) (bool, error) {
 	fd := int(pipe.Fd())
 
@@ -596,8 +567,6 @@ func held(pipe *os.File) (bool, error) {
 
 const stoppedNote = "Stopped before it finished."
 
-// delegating has a new chat's run delegate with input, and returns the run,
-// the call's result to come, and the delegated chat's claimed run.
 func delegating(t *testing.T, create, input params) (*turn, <-chan result, *turn) {
 	t.Helper()
 
@@ -609,8 +578,6 @@ func delegating(t *testing.T, create, input params) (*turn, <-chan result, *turn
 	return parent, called, first
 }
 
-// reports counts what a chat holds from another: its turns and its inbox
-// items that say they come from it.
 func reports(seen chatRead, from string) int {
 	count := 0
 
@@ -768,7 +735,6 @@ func TestStoppingAParentStopsWhatItDelegatedFirst(t *testing.T) {
 		}
 	}
 
-	// The parent reads stopped only once what it delegated has stopped.
 	for _, child := range []*turn{front, behind} {
 		if status := child.read().Runs[0].Status; status != "stopped" {
 			t.Errorf("when the parent read stopped, the delegated chat %s was %s", child.chat, status)
@@ -962,8 +928,6 @@ func TestAnIsolatedDelegateBringsItsChangesBack(t *testing.T) {
 	cases := []struct {
 		name string
 
-		// meanwhile is what the parent's folder writes to shared.txt while
-		// the delegated chat works, if anything.
 		meanwhile string
 		says      string
 	}{

@@ -10,13 +10,6 @@ import (
 	"strings"
 )
 
-// Edit changes the file at an absolute path through change, which is given
-// what the file holds, nil when there is none, and returns what it should
-// hold. It runs under the lock every write of the server's takes, so none
-// lands between the read and the write. The file is written in place, or
-// made with the folders above it. The path can be anywhere, as a command
-// the shell tool runs can write anywhere. Edit returns what the file held,
-// nil for none, and what it holds now.
 func (w *Workspace) Edit(path string, change func(held []byte) ([]byte, error)) (before, after []byte, err error) {
 	w.writing.Lock()
 	defer w.writing.Unlock()
@@ -69,11 +62,6 @@ func (w *Workspace) Edit(path string, change func(held []byte) ([]byte, error)) 
 	return before, after, nil
 }
 
-// Keep stores what the file at an absolute path held, for an edit record, as
-// git add would store it in the folder's repository, and names the blob. It
-// is written to the workspace's own objects, beside the snapshots, so the
-// repository is never written to. It names nothing when the folder is in no
-// repository or the path is outside its work tree.
 func (w *Workspace) Keep(ctx context.Context, folder, path string, content []byte) string {
 	within, cancel := context.WithTimeout(ctx, snapshotWithin)
 	defer cancel()
@@ -96,12 +84,6 @@ func (w *Workspace) Keep(ctx context.Context, folder, path string, content []byt
 	return strings.TrimSpace(string(out))
 }
 
-// Tree writes a tree of the folder's repository that holds just the files
-// given, each an absolute path with the blob Keep named for it, and names
-// it. Each file takes the mode it has on disk now, so the tree's two sides
-// of a change agree on it and a restore finds the file as the tree has it.
-// A path outside the work tree is left out. It names nothing when the
-// folder is in no repository.
 func (w *Workspace) Tree(ctx context.Context, folder string, files map[string]string) string {
 	within, cancel := context.WithTimeout(ctx, snapshotWithin)
 	defer cancel()
@@ -151,15 +133,10 @@ func (w *Workspace) Tree(ctx context.Context, folder string, files map[string]st
 	return strings.TrimSpace(string(out))
 }
 
-// ownObjects is the environment that has git write objects to the
-// workspace's own object directory, reading the repository's beside them.
 func (r *repository) ownObjects() []string {
 	return []string{"GIT_OBJECT_DIRECTORY=" + r.snapshots, "GIT_ALTERNATE_OBJECT_DIRECTORIES=" + r.objects}
 }
 
-// relative names an absolute path as git names it in the work tree, with
-// the links in its folder resolved, as git resolves the root. It reports
-// whether the path is inside the work tree.
 func (r *repository) relative(path string) (string, bool) {
 	if folder, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
 		path = filepath.Join(folder, filepath.Base(path))

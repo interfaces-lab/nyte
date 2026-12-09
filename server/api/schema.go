@@ -15,14 +15,10 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
-// A type that implements scalar writes its own schema, because the generated
-// one would describe its Go fields and not how it looks on the wire.
 type scalar interface {
 	JSONSchema() *jsonschema.Schema
 }
 
-// Cursor is a monotonic position issued by a watcher. It travels as decimal
-// digits so JavaScript clients never lose precision past 2^53.
 type Cursor uint64
 
 func (c Cursor) MarshalText() ([]byte, error) {
@@ -44,9 +40,6 @@ func (Cursor) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Pattern: "^[0-9]+$"}
 }
 
-// JSONObject is a JSON object kept exactly as it was sent, such as a tool
-// call's input. The server stores and returns it without reading it, so key
-// order and large numbers survive.
 type JSONObject jsontext.Value
 
 func (o JSONObject) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -60,15 +53,10 @@ func (o *JSONObject) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return err
 }
 
-// The schema says outright that any field is allowed. Left unsaid it means
-// the same, but a generated client would type the object as having none.
 func (JSONObject) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "object", AdditionalProperties: &jsonschema.Schema{}}
 }
 
-// structCheck validates a decoded Go struct against its JSON Schema without
-// allocating a map[string]any tree. Returning false asks the caller to fall
-// back to the full jsonschema validator.
 type structCheck struct {
 	fields []fieldCheck
 }
@@ -352,19 +340,12 @@ func (c *structCheck) ok(v reflect.Value) bool {
 	return true
 }
 
-// shape is one type two ways. whole has every type written out where it is
-// used, which is what a request is checked against. listed is what the
-// manifest prints: a type with a name of its own is a $ref to defs, so a
-// client generated from the manifest gets one type per Go type and not one per
-// place it is used.
 type shape struct {
 	whole  *jsonschema.Schema
 	listed *jsonschema.Schema
 	defs   map[string]*jsonschema.Schema
 }
 
-// shapeFor describes T as it travels, letting each type that writes its own
-// schema do so.
 func shapeFor[T any]() (shape, error) {
 	scalars := map[reflect.Type]*jsonschema.Schema{}
 	refs := map[reflect.Type]*jsonschema.Schema{}
@@ -375,9 +356,6 @@ func shapeFor[T any]() (shape, error) {
 
 	var visit func(reflect.Type)
 
-	// visitFields reports whether t sends a field of its own. The fields of a
-	// struct t embeds are t's own in JSON, so the embedded struct is passed
-	// through, and gets no definition from being embedded.
 	var visitFields func(reflect.Type) bool
 
 	visitFields = func(t reflect.Type) bool {
@@ -394,9 +372,6 @@ func shapeFor[T any]() (shape, error) {
 				continue
 			}
 
-			// A nil pointer would travel as null, which the API never
-			// sends: an absent value is left out. Refusing the field here
-			// means the mistake can't be defined, let alone shipped.
 			if field.Type.Kind() == reflect.Pointer && !slices.Contains(strings.Split(field.Tag.Get("json"), ","), "omitzero") {
 				problems = append(problems, fmt.Errorf("%s.%s is a pointer without omitzero, so it could be sent as null", t.Name(), field.Name))
 			}
@@ -446,8 +421,6 @@ func shapeFor[T any]() (shape, error) {
 		case reflect.Slice, reflect.Array, reflect.Map:
 			visit(t.Elem())
 		case reflect.Struct:
-			// A struct with nothing to send, such as time.Time, travels as
-			// something other than its fields, and the generator knows what.
 			if visitFields(t) && named {
 				names[t], refs[t] = name, &jsonschema.Schema{Ref: "#/$defs/" + name}
 			}
@@ -468,7 +441,6 @@ func shapeFor[T any]() (shape, error) {
 
 	withoutNull(whole)
 
-	// listedAs describes t itself with every other named type as a $ref.
 	listedAs := func(t reflect.Type) (*jsonschema.Schema, error) {
 		if s, ok := scalars[t]; ok {
 			return s, nil
@@ -501,9 +473,6 @@ func shapeFor[T any]() (shape, error) {
 			return shape{}, failed
 		}
 
-		// A definition is shared by the params and the results that use it,
-		// and a result must stay open to fields added later. So it is listed
-		// open, and it is whole that refuses a param nobody declared.
 		allowMoreFields(s)
 
 		described.defs[name] = s
@@ -512,8 +481,6 @@ func shapeFor[T any]() (shape, error) {
 	return described, nil
 }
 
-// withoutNull drops "null" from the types the generator gives a pointer or an
-// optional field. The API never sends null: an absent value is left out.
 func withoutNull(schema *jsonschema.Schema) {
 	eachSchema(schema, func(s *jsonschema.Schema) {
 		if !slices.Contains(s.Types, "null") {
@@ -531,10 +498,6 @@ func withoutNull(schema *jsonschema.Schema) {
 	})
 }
 
-// allowMoreFields drops the rule that an object has no fields but those
-// listed. Results and events get it, so a client built against today's
-// manifest keeps working when a field is added. Params keep the rule, so a
-// param the method doesn't know is refused.
 func allowMoreFields(schema *jsonschema.Schema) {
 	eachSchema(schema, func(s *jsonschema.Schema) {
 		if s.AdditionalProperties != nil && s.AdditionalProperties.Not != nil {

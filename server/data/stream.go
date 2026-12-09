@@ -12,12 +12,8 @@ import (
 	"github.com/coder/websocket"
 )
 
-// writeLimit is how long one frame may take to go out. The other side reads
-// all the time, whatever its own reader is doing, so a write that takes
-// longer than this is a connection that has stopped.
 const writeLimit = 10 * time.Second
 
-// ResetError is why a stream ended before both sides finished it.
 type ResetError struct {
 	Reason string
 }
@@ -28,41 +24,30 @@ func (e *ResetError) Error() string {
 
 var errWriteAfterEnd = errors.New("the data stream's writing side was already ended")
 
-// Stream is one byte stream in each direction over /api/data. One goroutine
-// may read while another writes.
 type Stream struct {
 	ws *websocket.Conn
 
-	// ctx ends with the stream, however it ends.
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	// received closes when the stream stops reading frames.
 	received chan struct{}
 
-	// writing keeps DATA and END in the order they were written.
 	writing sync.Mutex
 	chunk   []byte
 
 	mu      sync.Mutex
 	changed *sync.Cond
 
-	// What came in: chunks not read yet, how many bytes came and were read,
-	// and the last count acknowledged.
 	chunks   [][]byte
 	got      int
 	read     int
 	reported int
 	ended    bool
 
-	// What went out: how many bytes were sent, and the other side's count
-	// of the ones it has read.
 	sent      int
 	theyRead  int
 	endedSent bool
 
-	// closed is a WebSocket closed after both sides finished; err is why the
-	// stream was reset.
 	closed bool
 	err    error
 }
@@ -79,14 +64,10 @@ func newStream(ctx context.Context, ws *websocket.Conn) *Stream {
 	return s
 }
 
-// Context ends when the stream does.
 func (s *Stream) Context() context.Context {
 	return s.ctx
 }
 
-// Read reads what the other side wrote, and io.EOF once it has ended its
-// writing and all of it has been read. After a reset it returns a
-// *ResetError, and what hadn't been read is dropped, as TCP drops it.
 func (s *Stream) Read(p []byte) (int, error) {
 	s.mu.Lock()
 
@@ -115,9 +96,6 @@ func (s *Stream) Read(p []byte) (int, error) {
 
 	s.read += n
 
-	// A sender that has ended needs no more room. Otherwise it hears about
-	// every quarter of the window read, so it is never left waiting on a
-	// window that has room.
 	position, report := s.read, !s.ended && s.read-s.reported >= Window/4
 	if report {
 		s.reported = position
@@ -125,7 +103,6 @@ func (s *Stream) Read(p []byte) (int, error) {
 
 	s.mu.Unlock()
 
-	// A failed send resets the stream, which the next call reports.
 	if report {
 		_ = s.send(encodeAck(position))
 	}
@@ -133,8 +110,6 @@ func (s *Stream) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// Write sends p, waiting while the other side has Window bytes it hasn't
-// read yet.
 func (s *Stream) Write(p []byte) (int, error) {
 	s.writing.Lock()
 	defer s.writing.Unlock()
@@ -167,7 +142,6 @@ func (s *Stream) Write(p []byte) (int, error) {
 
 		n := min(len(p), MaxChunk, Window-(s.sent-s.theyRead))
 
-		// Counted before it goes out, so an ACK for it is never ahead of it.
 		s.sent += n
 		s.mu.Unlock()
 
@@ -185,8 +159,6 @@ func (s *Stream) Write(p []byte) (int, error) {
 	return written, nil
 }
 
-// CloseWrite tells the other side nothing more is coming, as a TCP
-// half-close does. Reading goes on.
 func (s *Stream) CloseWrite() error {
 	s.writing.Lock()
 	defer s.writing.Unlock()
@@ -203,9 +175,6 @@ func (s *Stream) CloseWrite() error {
 	return s.send([]byte{frameEnd})
 }
 
-// Reset ends the stream at once and tells the other side why. Reading and
-// writing on both sides fail with a *ResetError. A stream that has already
-// ended stays as it ended.
 func (s *Stream) Reset(reason string) {
 	s.mu.Lock()
 
@@ -224,9 +193,6 @@ func (s *Stream) Reset(reason string) {
 	_ = s.ws.Close(CloseReset, strings.ToValidUTF8(reason[:min(len(reason), maxReason)], ""))
 }
 
-// Close ends the stream. Once both sides have ended their writing and
-// everything sent here has been read, it closes the connection cleanly;
-// otherwise it resets the stream. It returns the reset, if the stream was.
 func (s *Stream) Close() error {
 	s.mu.Lock()
 	finished := s.endedSent && s.ended && len(s.chunks) == 0 && s.err == nil
@@ -263,7 +229,6 @@ func (s *Stream) send(frame []byte) error {
 	return nil
 }
 
-// receive reads frames until the connection ends.
 func (s *Stream) receive() {
 	defer close(s.received)
 
@@ -283,7 +248,6 @@ func (s *Stream) receive() {
 	}
 }
 
-// take applies one frame from the other side, or says what was wrong with it.
 func (s *Stream) take(kind websocket.MessageType, frame []byte) string {
 	if kind != websocket.MessageBinary || len(frame) == 0 {
 		return "a data frame is a binary message that starts with its type"
@@ -320,8 +284,6 @@ func (s *Stream) take(kind websocket.MessageType, frame []byte) string {
 	return ""
 }
 
-// lost records why the connection ended. A clean close is only clean once
-// both sides have ended their writing.
 func (s *Stream) lost(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

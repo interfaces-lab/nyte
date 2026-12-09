@@ -1,5 +1,3 @@
-// Package cli is the nyte command: the server itself, the commands that start
-// and stop it, and the ones that call its API.
 package cli
 
 import (
@@ -69,8 +67,6 @@ func Main(version string, args []string, stdin io.Reader, stdout, stderr *os.Fil
 		return 0
 	}
 
-	// Bad input always arrives as a failure built by usage. Any other error is
-	// something that went wrong while the command worked.
 	failed, ok := errors.AsType[*failure](err)
 	if !ok {
 		failed = &failure{reason: "failed", exit: exitFailed, headline: "nyte failed before it could finish", rows: []row{{"Reason", printable(err.Error())}}}
@@ -137,8 +133,6 @@ func newRoot(e *env) *cobra.Command {
 	return root
 }
 
-// executableVariable tells nyte-tui which nyte opened it, so the server it
-// starts when none answers is this build and not whichever nyte is on PATH.
 const executableVariable = "NYTE_EXECUTABLE"
 
 func openChat(e *env, args []string) error {

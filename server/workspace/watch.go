@@ -9,13 +9,8 @@ import (
 )
 
 const (
-	// settleFor is how long a watcher waits after it is woken before it
-	// reads the status, so one burst of writes becomes one event. It doesn't
-	// wait for quiet: under steady edits an event still goes out this often.
 	settleFor = 40 * time.Millisecond
 
-	// lookEvery is how often a watcher of a folder in no repository looks
-	// for one. Nothing tells the server that a repository was made.
 	lookEvery = 2 * time.Second
 )
 
@@ -26,18 +21,14 @@ type watchParams struct {
 	After  *Cursor `json:"after,omitzero"`
 }
 
-// Change brings a watcher of a repository up to date through its cursor.
 type Change struct {
 	api.Object
 
 	Cursor   Cursor `json:"cursor"`
 	Snapshot bool   `json:"snapshot,omitzero"`
 
-	// Repository is absent while the folder is in no repository.
 	Repository *Repository `json:"repository,omitzero"`
 
-	// Files are the files whose status is new or changed since the watcher's
-	// last event, and Removed the ones that no longer differ from HEAD.
 	Files   []File   `json:"files"`
 	Removed []string `json:"removed"`
 }
@@ -56,8 +47,6 @@ type Upstream struct {
 	Behind int    `json:"behind"`
 }
 
-// File is one file that differs from HEAD. Status folds the rest into one
-// word: added, deleted, modified, renamed, untracked or conflicted.
 type File struct {
 	Path     string `json:"path"`
 	Status   string `json:"status"`
@@ -69,22 +58,15 @@ type File struct {
 	stamp stamp
 }
 
-// follower is what one watcher has been sent: the status its next event is
-// the difference from. The server keeps no older statuses, so a watcher that
-// comes back with anything but the latest cursor starts over.
 type follower struct {
 	folder string
 	after  *Cursor
 	sent   *status
 
-	// none says the watcher was last told the folder is in no repository.
 	none bool
 }
 
 func (w *Workspace) status(ctx context.Context, _ api.Owner, p folderParams) (Change, error) {
-	// A caller that wrote a file and then asks must see it, and the system
-	// reports a write a few milliseconds late. A watch needs no such wait:
-	// its next event brings what its first one missed.
 	if repo, err := w.repository(ctx, p.Folder); err == nil {
 		repo.stream.Flush()
 	}
@@ -133,9 +115,6 @@ func (w *Workspace) watch(ctx context.Context, _ api.Owner, p watchParams, emit 
 	}
 }
 
-// next reads the repository's status and works out what to tell the watcher
-// about it. moved is false when the watcher already has it. wake closes when
-// there may be more to tell.
 func (w *Workspace) next(ctx context.Context, following *follower) (change Change, moved bool, wake <-chan struct{}, err error) {
 	repo, err := w.repository(ctx, following.folder)
 	if refused, ok := errors.AsType[*api.Error](err); ok && refused.Code == api.CodeNotFound {
@@ -146,8 +125,6 @@ func (w *Workspace) next(ctx context.Context, following *follower) (change Chang
 		return Change{}, false, nil, err
 	}
 
-	// The channel is taken before the status is read, so a change between
-	// the two still wakes the watcher.
 	wake = repo.wait()
 
 	status, cursor, err := repo.current(ctx)
@@ -179,9 +156,6 @@ func (w *Workspace) next(ctx context.Context, following *follower) (change Chang
 	return change, true, wake, nil
 }
 
-// absent tells a watcher, once, that its folder is in no repository. Returning
-// a nil wake channel asks watch to sleep lookEvery without allocating a timer
-// for one-shot git.status calls.
 func (f *follower) absent() (Change, bool, <-chan struct{}, error) {
 	told := f.none
 	f.sent, f.after, f.none = nil, nil, true
@@ -189,9 +163,6 @@ func (f *follower) absent() (Change, bool, <-chan struct{}, error) {
 	return Change{Snapshot: true}, !told, nil, nil
 }
 
-// difference lists what a watcher holding one list of files needs to hold
-// another: the files that are new or no longer equal, and the paths that are
-// gone. Both lists are sorted by path.
 func difference(held, files []File) (changed []File, removed []string) {
 	for _, file := range files {
 		for len(held) > 0 && held[0].Path < file.Path {

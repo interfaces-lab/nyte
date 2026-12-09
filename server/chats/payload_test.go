@@ -16,8 +16,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/id"
 )
 
-// corpus is text shaped like what a chat carries: source files for tool
-// output and edits, and prose for thinking and replies.
 type corpus struct {
 	code  []string
 	prose []string
@@ -76,7 +74,6 @@ func (c *corpus) between(lo, hi int) int { return lo + c.rng.IntN(hi-lo+1) }
 func (c *corpus) someCode(lo, hi int) string  { return c.slice(c.code, c.between(lo, hi)) }
 func (c *corpus) someProse(lo, hi int) string { return c.slice(c.prose, c.between(lo, hi)) }
 
-// signature is opaque provider state, as incompressible as the real thing.
 func (c *corpus) signature(lo, hi int) string {
 	raw := make([]byte, c.between(lo, hi)*3/4)
 	for i := range raw {
@@ -98,8 +95,6 @@ func deflated(b []byte) int {
 
 var tools = []string{"read", "bash", "grep", "edit", "write", "find"}
 
-// heavyTurn plays one run the way a coding agent does: steps of thinking,
-// some text and tool calls, each call answered, then a final reply.
 func heavyTurn(s *server, c *corpus, chat string, steps int, folder string) {
 	s.send(chat, c.someProse(120, 900), "")
 
@@ -170,10 +165,6 @@ func heavyTurn(s *server, c *corpus, chat string, steps int, folder string) {
 	s.finish(held, "")
 }
 
-// TestOpeningTheAppAndAChatStaysSmall holds what a client loads to open the
-// app and a long chat within 300 KB, with no compression: the chat list and
-// the chat's view. The view must also be at least 80% smaller than the
-// chat's whole tree, which is what opening a chat used to send.
 func TestOpeningTheAppAndAChatStaysSmall(t *testing.T) {
 	t.Parallel()
 

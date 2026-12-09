@@ -20,20 +20,12 @@ import (
 )
 
 const (
-	// logDefault is how many commits git.log lists when the caller gives no
-	// limit: a screenful of history with room to scroll.
 	logDefault = 50
 
-	// patchLimit is the most bytes a patch, or a side of git.file, may have.
-	// Past it a client can't draw the file usefully anyway.
 	patchLimit = 4 << 20
 
-	// binaryWithin is how far into a file git looks for a NUL byte to call
-	// it binary.
 	binaryWithin = 8000
 
-	// untrackedPatches is how many patches of untracked files are made at
-	// once, each by its own git.
 	untrackedPatches = 4
 )
 
@@ -65,11 +57,6 @@ type fileParams struct {
 	Path   string `json:"path"`
 }
 
-// Changed is one file that differs between two states. Patch is set only by
-// git.patches. Limit is set when the patch, or an untracked file, was too
-// large, and then there is no patch; an untracked file has no count then
-// either. A conflicted file has no patch and no counts: it is drawn from its
-// content, which holds the conflict markers.
 type Changed struct {
 	Path      string `json:"path"`
 	From      string `json:"from,omitzero"`
@@ -95,8 +82,6 @@ type patchesResult struct {
 	Patches []Changed `json:"patches"`
 }
 
-// Side is one side of a file. Text is cut at the limit when Truncated says
-// so, and absent for a binary file.
 type Side struct {
 	Text      string `json:"text,omitzero"`
 	Binary    bool   `json:"binary,omitzero"`
@@ -140,8 +125,6 @@ type logParams struct {
 	Limit  uint   `json:"limit,omitzero"`
 }
 
-// Commit is a commit as a list shows it. Time is when it was committed, in
-// seconds since 1970.
 type Commit struct {
 	ID      string   `json:"id"`
 	Parents []string `json:"parents"`
@@ -158,7 +141,6 @@ type logResult struct {
 	More    bool     `json:"more"`
 }
 
-// pathParams names one path in a folder.
 type pathParams struct {
 	api.Object
 
@@ -166,8 +148,6 @@ type pathParams struct {
 	Path   string `json:"path"`
 }
 
-// Range is a run of lines one commit last changed. Start counts from 1. A
-// range without a commit is lines not committed yet.
 type Range struct {
 	Start  int    `json:"start"`
 	Count  int    `json:"count"`
@@ -181,7 +161,6 @@ type blameResult struct {
 	Commits []Commit `json:"commits"`
 }
 
-// place is where one side of a comparison is read from.
 type place uint8
 
 const (
@@ -190,24 +169,18 @@ const (
 	index
 )
 
-// state is one side of a comparison, as a caller named it.
 type state struct {
 	place place
 	rev   string
 }
 
-// comparison is two states of a repository's files and how to compare them.
-// It is also the key a list of changes is kept under.
 type comparison struct {
 	old, new         state
 	ignoreWhitespace bool
 }
 
-// commitFormat is how git log prints a commit for describeCommits.
 const commitFormat = "--format=%H%x00%P%x00%an%x00%ae%x00%ct%x00%s"
 
-// changeStates are the statuses git diff --raw prints. U is an unmerged
-// path, which git lists again as modified.
 var changeStates = map[byte]string{'A': "added", 'C': "added", 'D': "deleted", 'M': "modified", 'R': "renamed", 'T': "type_changed", 'U': "unmerged"}
 
 func (w *Workspace) changes(ctx context.Context, _ api.Owner, p compareParams) (changesResult, error) {
@@ -254,7 +227,6 @@ func (w *Workspace) file(ctx context.Context, _ api.Owner, p fileParams) (fileRe
 		return fileResult{}, err
 	}
 
-	// A renamed file's old side is where it came from.
 	from := p.Path
 
 	if at := slices.IndexFunc(listed, func(file Changed) bool { return file.Path == p.Path && file.From != "" }); at >= 0 {
@@ -276,10 +248,6 @@ func (w *Workspace) file(ctx context.Context, _ api.Owner, p fileParams) (fileRe
 	return result, err
 }
 
-// compared reads what a caller asked to compare in a folder's repository.
-// worktree is only ever new, and index is new against a revision or old
-// against worktree: git diff compares nothing else. A name that git would
-// read as an option is refused.
 func (w *Workspace) compared(ctx context.Context, p compareParams) (*repository, comparison, error) {
 	c := comparison{old: parseState(p.Old), new: parseState(p.New), ignoreWhitespace: p.IgnoreWhitespace}
 
@@ -306,8 +274,6 @@ func parseState(name string) state {
 	return state{place: revision, rev: name}
 }
 
-// base reads A...B, which names the merge base of A and B, HEAD where a side
-// is empty. Any other state is the revision it names.
 func (r *repository) base(ctx context.Context, s state) (string, error) {
 	a, b, ok := strings.Cut(s.rev, "...")
 	if !ok {
@@ -322,8 +288,6 @@ func (r *repository) base(ctx context.Context, s state) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// diffArgs are what git diff is given to compare two states, ending in the
-// -- that keeps revisions from being read as paths.
 func (r *repository) diffArgs(ctx context.Context, c comparison) ([]string, error) {
 	old, err := r.base(ctx, c.old)
 	if err != nil {
@@ -349,11 +313,6 @@ func (r *repository) diffArgs(ctx context.Context, c comparison) ([]string, erro
 	return append(args, "--"), nil
 }
 
-// changes lists what differs between two states, as git diff --raw and
-// --numstat say, with the untracked files when the new side is the work
-// tree. A list is kept until the next file event that matters. The events
-// for what was written before the call are taken in first, so a list kept
-// from before a write isn't given for after it.
 func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, error) {
 	r.stream.Flush()
 
@@ -412,8 +371,6 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 	return listed, nil
 }
 
-// parseChanges reads what git diff --raw --numstat -z printed: a record for
-// each file, then the counts of each file with a change to count, by path.
 func parseChanges(out string, c comparison, held *status) []Changed {
 	if out == "" {
 		return nil
@@ -449,7 +406,6 @@ func parseChanges(out string, c comparison, held *status) []Changed {
 		added, rest, _ := strings.Cut(tokens[i], "\t")
 		removed, path, _ := strings.Cut(rest, "\t")
 
-		// A rename's or a copy's counts name both of its paths after them.
 		if i++; path == "" && i+1 < len(tokens) {
 			path = tokens[i+1]
 			i += 2
@@ -458,11 +414,6 @@ func parseChanges(out string, c comparison, held *status) []Changed {
 		counts[path] = [2]string{added, removed}
 	}
 
-	// git lists an unmerged path as unmerged, and again as modified when it
-	// has a side to compare. The caller lists it once, as conflicted, from
-	// the status. A file whose stat changed and not its content is listed
-	// as modified, because git doesn't refresh the user's index, and has no
-	// counts; it hasn't changed.
 	listed = slices.DeleteFunc(listed, func(file Changed) bool {
 		at, ok := slices.BinarySearchFunc(held.files, file.Path, func(held File, path string) int { return strings.Compare(held.Path, path) })
 		_, counted := counts[file.Path]
@@ -486,10 +437,6 @@ func parseChanges(out string, c comparison, held *status) []Changed {
 	return listed
 }
 
-// changeID names what a change holds, so it changes whenever its patch
-// would: the record git printed and the file's stamp in held, the status
-// when the new side is the work tree, because git names no object for a
-// work tree file it didn't read.
 func changeID(c comparison, record string, held *status, path string) string {
 	sum := sha256.New()
 
@@ -502,8 +449,6 @@ func changeID(c comparison, record string, held *status, path string) string {
 	return hex.EncodeToString(sum.Sum(nil)[:8])
 }
 
-// describeUntracked counts an untracked file as git diff counts a new
-// file. One too large, or that can't be read, has no count.
 func describeUntracked(root string, file File, id string) Changed {
 	described := Changed{Path: file.Path, Status: "added", Untracked: true, ID: id}
 
@@ -530,9 +475,6 @@ func describeUntracked(root string, file File, id string) Changed {
 	return described
 }
 
-// patch fills in the patch of each change as git diff prints it: one git
-// for the tracked files, with both paths of a rename, and one for each
-// untracked file, which git diff knows only against nothing.
 func (r *repository) patch(ctx context.Context, c comparison, wanted []Changed) error {
 	var (
 		paths   []string
@@ -562,8 +504,6 @@ func (r *repository) patch(ctx context.Context, c comparison, wanted []Changed) 
 			return unresolved(err)
 		}
 
-		// git prints the files in the order it lists them, which is the
-		// order of the list.
 		texts := splitPatches(string(out))
 		if len(texts) != len(tracked) {
 			return fmt.Errorf("git diff printed %d patches for %d files", len(texts), len(tracked))
@@ -596,8 +536,7 @@ func (r *repository) patch(ctx context.Context, c comparison, wanted []Changed) 
 
 			out, err := ask(ctx, r.root, r.env, nil, slices.Concat(flags, []string{"--no-index", "--", "/dev/null", file.Path})...)
 
-			// With --no-index, 1 says the files differ.
-			if exit, ok := errors.AsType[*gitFailed](err); ok && exit.code == 1 {
+			if exit, ok := errors.AsType[*gitError](err); ok && exit.code == 1 {
 				err = nil
 			}
 
@@ -611,10 +550,6 @@ func (r *repository) patch(ctx context.Context, c comparison, wanted []Changed) 
 	return errors.Join(failed...)
 }
 
-// splitPatches cuts what git diff printed into the patch of each file, at
-// each line that begins one. No line of a patch's body begins with "diff ".
-// A file that changed its type is printed as a deletion and an addition
-// under the same first line, and those two stay one patch.
 func splitPatches(out string) []string {
 	var texts []string
 
@@ -649,8 +584,6 @@ func (c *Changed) setPatch(text string) {
 	c.Patch = strings.ToValidUTF8(text, string(utf8.RuneError))
 }
 
-// read reads one side of a file: a revision's or the index's through git,
-// the work tree's from the disk. It is nil when that side has no such file.
 func (r *repository) read(ctx context.Context, s state, path string) (*Side, error) {
 	var (
 		data []byte
@@ -660,11 +593,10 @@ func (r *repository) read(ctx context.Context, s state, path string) (*Side, err
 	if s.place == worktree {
 		data, err = readWorktree(r.root, path)
 	} else {
-		// The index is the empty revision before the colon.
 		data, err = ask(ctx, r.root, r.env, nil, "cat-file", "blob", s.rev+":"+path)
 	}
 
-	if _, ok := errors.AsType[*gitFailed](err); ok || errors.Is(err, fs.ErrNotExist) {
+	if _, ok := errors.AsType[*gitError](err); ok || errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 
@@ -679,8 +611,6 @@ func (r *repository) read(ctx context.Context, s state, path string) (*Side, err
 	return &Side{Text: strings.ToValidUTF8(string(data[:min(len(data), patchLimit)]), string(utf8.RuneError)), Truncated: len(data) > patchLimit}, nil
 }
 
-// readWorktree reads a file in the work tree as git sees it: a symbolic link
-// is its target. Anything but a file or a link isn't there.
 func readWorktree(dir, path string) ([]byte, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -705,8 +635,6 @@ func readWorktree(dir, path string) ([]byte, error) {
 	return nil, fs.ErrNotExist
 }
 
-// binary says whether git would call content binary: a NUL byte near its
-// start.
 func binary(data []byte) bool {
 	return bytes.IndexByte(data[:min(len(data), binaryWithin)], 0) >= 0
 }
@@ -757,11 +685,9 @@ func (w *Workspace) log(ctx context.Context, _ api.Owner, p logParams) (logResul
 
 	limit := int(cmp.Or(p.Limit, logDefault))
 
-	// One more than asked for says whether there are older ones.
 	out, err := ask(ctx, repo.root, repo.env, nil, "log", "-z", commitFormat, "--skip="+strconv.Itoa(int(p.Skip)), "--max-count="+strconv.Itoa(limit+1), cmp.Or(p.Rev, "HEAD"), "--")
 
-	// A branch with no commit yet has no history, which is not an error.
-	if _, ok := errors.AsType[*gitFailed](err); ok && p.Rev == "" {
+	if _, ok := errors.AsType[*gitError](err); ok && p.Rev == "" {
 		return logResult{}, nil
 	}
 
@@ -781,7 +707,7 @@ func (w *Workspace) blame(ctx context.Context, _ api.Owner, p pathParams) (blame
 	}
 
 	out, err := ask(ctx, repo.root, repo.env, nil, "blame", "--porcelain", "--", p.Path)
-	if _, ok := errors.AsType[*gitFailed](err); ok {
+	if _, ok := errors.AsType[*gitError](err); ok {
 		return blameResult{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("%s has no file %q to blame", repo.root, p.Path)}
 	}
 
@@ -794,8 +720,6 @@ func (w *Workspace) blame(ctx context.Context, _ api.Owner, p pathParams) (blame
 		named  []string
 	)
 
-	// The first line of each group of lines from one commit is the commit,
-	// the line's number in it and in the file, and how many lines follow.
 	for line := range strings.Lines(string(out)) {
 		fields := strings.Fields(line)
 		if strings.HasPrefix(line, "\t") || len(fields) != 4 || len(fields[0]) < 40 || strings.Trim(fields[0], "0123456789abcdef") != "" {
@@ -832,7 +756,6 @@ func (w *Workspace) blame(ctx context.Context, _ api.Owner, p pathParams) (blame
 	return result, err
 }
 
-// describeCommits reads what git log -z printed in commitFormat.
 func describeCommits(out []byte) []Commit {
 	if len(out) == 0 {
 		return nil

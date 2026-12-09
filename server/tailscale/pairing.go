@@ -25,13 +25,10 @@ import (
 	"rsc.io/qr"
 )
 
-// openFor is how long a pairing link can be used to ask to pair.
 var openFor = 5 * time.Minute
 
-// unpaired ends the connections of a device the owner removed.
-const unpaired api.ListenerClosed = "the device was unpaired from the server"
+const unpaired api.ListenerClosedError = "the device was unpaired from the server"
 
-// Answer is how a request to pair ended, or that it is still waiting.
 type Answer string
 
 const (
@@ -45,8 +42,6 @@ func (Answer) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{AnswerWaiting, AnswerPaired, AnswerRejected, AnswerClosed}}
 }
 
-// PairedDevice is a device the owner paired, and how many connections it
-// has open now.
 type PairedDevice struct {
 	api.Object
 
@@ -57,8 +52,6 @@ type PairedDevice struct {
 	Connected int       `json:"connected"`
 }
 
-// Request is a device that asked to pair through the open link. Code is
-// what the device shows: the owner confirms it only when the two match.
 type Request struct {
 	api.Object
 
@@ -68,8 +61,6 @@ type Request struct {
 	Code   string `json:"code"`
 }
 
-// Window is the open pairing link: until when it can be used, and the
-// devices waiting for an answer.
 type Window struct {
 	api.Object
 
@@ -77,8 +68,6 @@ type Window struct {
 	Requests []Request `json:"requests"`
 }
 
-// Pairing is what the owner sees of pairing: the open window, if any, and
-// the devices paired.
 type Pairing struct {
 	api.Object
 
@@ -120,8 +109,6 @@ type requested struct {
 	Code  string `json:"code,omitzero"`
 }
 
-// pairs keeps the paired devices and the open window. It is the only
-// writer of the device list; the gate reads it.
 type pairs struct {
 	path string
 
@@ -154,7 +141,6 @@ func newPairs(dir string) *pairs {
 	}
 }
 
-// load reads the devices paired before the server started.
 func (p *pairs) load() error {
 	saved, err := os.ReadFile(p.path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -180,7 +166,6 @@ func (p *pairs) load() error {
 	return nil
 }
 
-// paired says whether the device with this node key may use the server.
 func (p *pairs) paired(key string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -190,8 +175,6 @@ func (p *pairs) paired(key string) bool {
 	return ok
 }
 
-// track holds a connection's request open under its device, so removing
-// the device ends it. The function returned lets it go.
 func (p *pairs) track(key string, cancel context.CancelCauseFunc) func() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -218,13 +201,11 @@ func (p *pairs) track(key string, cancel context.CancelCauseFunc) func() {
 	}
 }
 
-// wake tells the watchers something changed. The caller holds mu.
 func (p *pairs) wake() {
 	close(p.woken)
 	p.woken = make(chan struct{})
 }
 
-// view is what the owner sees. The caller holds mu.
 func (p *pairs) view() Pairing {
 	seen := Pairing{Devices: make([]PairedDevice, 0, len(p.devices))}
 
@@ -248,8 +229,6 @@ func (p *pairs) view() Pairing {
 	return seen
 }
 
-// shut ends the window, telling each device still waiting why. The caller
-// holds mu.
 func (p *pairs) shut(why Answer) {
 	if p.window == nil {
 		return
@@ -265,8 +244,6 @@ func (p *pairs) shut(why Answer) {
 	p.wake()
 }
 
-// save writes the device list whole, so a crash leaves the old list or the
-// new one. The caller holds mu.
 func (p *pairs) save(devices map[string]PairedDevice) error {
 	listed := slices.Collect(func(yield func(PairedDevice) bool) {
 		for _, device := range devices {
@@ -353,8 +330,6 @@ func (t *Node) openPairing(_ context.Context, _ api.Owner, params openParams) (o
 	return opened{Link: link.String(), QR: modules(link.String()), Until: until}, nil
 }
 
-// modules is the link as a QR code, a row of 0s and 1s per line, 1 dark,
-// with no margin around it.
 func modules(link string) []string {
 	code, err := qr.Encode(link, qr.M)
 	if err != nil {
@@ -538,8 +513,6 @@ func (t *Node) requestPairing(ctx context.Context, stranger api.Stranger, params
 	}
 }
 
-// waiting finds the request of the device with this key. The caller holds
-// mu.
 func (p *pairs) waiting(key string) *asking {
 	if p.window == nil {
 		return nil
@@ -548,7 +521,6 @@ func (p *pairs) waiting(key string) *asking {
 	return p.window.asking[key]
 }
 
-// code is six digits for a device to show and its owner to compare.
 func code() string {
 	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
 	if err != nil {
@@ -558,8 +530,6 @@ func code() string {
 	return fmt.Sprintf("%06d", n.Int64())
 }
 
-// cleanName drops control characters and cuts a name to 64 bytes, on a
-// character's boundary.
 func cleanName(name string) string {
 	name = strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {

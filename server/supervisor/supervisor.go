@@ -1,16 +1,3 @@
-// Package supervisor runs commands as child processes and makes sure they
-// end.
-//
-// A command never runs as a direct child of the server. Between them sits a
-// watcher: a second copy of this program that starts the command in its own
-// process group and holds one end of a pipe to the server. When that pipe
-// closes, the watcher ends the whole group. The server closes it to stop a
-// command, and the kernel closes it when the server dies, however it dies, so
-// a command can't outlive the server that started it.
-//
-// A process the command started is ended with it wherever it moved: one in
-// another process group is still in the watcher's session, and one that
-// starts a session of its own is still tagged, as package tree says.
 package supervisor
 
 import (
@@ -35,21 +22,13 @@ const (
 	killAfter   = 2 * time.Second
 	drainFor    = 250 * time.Millisecond
 
-	// watchFlag is the first argument of a process started to be a watcher.
 	watchFlag = "__watch-command"
 
-	// exitNotStarted is the watcher's exit code when the command couldn't be
-	// started, as a shell reports a command it can't find.
 	exitNotStarted = 127
 
-	// aliveFD is where a watcher finds the pipe from its server: the first
-	// file after stdin, stdout and stderr.
 	aliveFD = 3
 )
 
-// Command is what to run. Env is added to the server's own environment, and
-// wins where both set a variable. Output, when set, is given everything the
-// command prints as it prints it, besides the end of it that Exit keeps.
 type Command struct {
 	Path   string
 	Args   []string
@@ -58,10 +37,6 @@ type Command struct {
 	Output io.Writer
 }
 
-// Exit is how a command ended. Output holds the end of what it printed;
-// Dropped says an earlier part was cut. Killed says Run ended it because its
-// context was canceled. Code is the command's exit code, or 128 plus the
-// signal's number when a signal ended it, as a shell reports it.
 type Exit struct {
 	Code    int
 	Output  string
@@ -69,8 +44,6 @@ type Exit struct {
 	Killed  bool
 }
 
-// Run runs the command under a watcher and waits for it. Canceling ctx ends
-// the command and everything in its process group.
 func Run(ctx context.Context, command Command) (Exit, error) {
 	if ctx.Err() != nil {
 		return Exit{Killed: true}, nil
@@ -91,8 +64,6 @@ func Run(ctx context.Context, command Command) (Exit, error) {
 
 	output := &tail{}
 
-	// The watcher isn't tied to ctx: exec would only kill the watcher itself,
-	// which is the one process that must outlive a cancel to clean up.
 	watcher := exec.CommandContext(context.WithoutCancel(ctx), self, append([]string{watchFlag, command.Dir, command.Path}, command.Args...)...)
 	var printed io.Writer = output
 
@@ -102,14 +73,9 @@ func Run(ctx context.Context, command Command) (Exit, error) {
 
 	watcher.Stdout = printed
 	watcher.Stderr = printed
-	// The watcher hands its own environment on to the command.
 	watcher.Env = append(os.Environ(), command.Env...)
 	watcher.ExtraFiles = []*os.File{alive}
-	// A session of its own keeps a Ctrl+C in the server's terminal from
-	// reaching the watcher or the command.
 	watcher.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	// Wait stops reading output drainFor after the watcher exits, so a process
-	// that escaped the group can't keep Run waiting on the pipe.
 	watcher.WaitDelay = drainFor
 
 	err = watcher.Start()
@@ -159,20 +125,13 @@ func Run(ctx context.Context, command Command) (Exit, error) {
 	return exit, nil
 }
 
-// A program that imports this package becomes a watcher, before its main
-// runs, when it is started to be one. Run starts the program again to watch,
-// so a program that didn't answer here would run itself as the command.
 func init() {
 	if len(os.Args) > 3 && os.Args[1] == watchFlag {
 		os.Exit(watch(os.Args[2], os.Args[3], os.Args[4:]))
 	}
 }
 
-// watch runs the command and ends its process group when the server lets go
-// of the pipe, when the watcher is signalled, or when the command exits.
 func watch(dir, path string, args []string) int {
-	// The watcher leads a session of its own, which everything the command
-	// starts stays in unless it starts another.
 	started := tree.Tree{Session: os.Getpid(), Tag: uuid.NewV7().String()}
 
 	command := exec.CommandContext(context.Background(), path, args...)
@@ -182,8 +141,6 @@ func watch(dir, path string, args []string) int {
 	command.Stderr = os.Stderr
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
-	// The command doesn't inherit the pipe, and no signal can arrive between
-	// the command starting and the watcher listening for it.
 	syscall.CloseOnExec(aliveFD)
 
 	signalled := make(chan os.Signal, 1)
@@ -204,8 +161,6 @@ func watch(dir, path string, args []string) int {
 		close(exited)
 	}()
 
-	// The pipe carries no data. Reading it returns when every holder of the
-	// other end has closed it, and the server is the only holder.
 	released := make(chan struct{})
 
 	go func() {
@@ -222,8 +177,6 @@ func watch(dir, path string, args []string) int {
 		endGently(group, exited)
 	}
 
-	// The group is killed even after a clean exit: anything the command left
-	// in the background would otherwise outlive the call that started it.
 	_ = syscall.Kill(group, syscall.SIGKILL)
 
 	<-exited
@@ -239,7 +192,6 @@ func watch(dir, path string, args []string) int {
 	return command.ProcessState.ExitCode()
 }
 
-// endGently asks the group to exit and gives it killAfter to do so.
 func endGently(group int, exited <-chan struct{}) {
 	_ = syscall.Kill(group, syscall.SIGTERM)
 

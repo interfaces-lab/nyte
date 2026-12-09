@@ -16,7 +16,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// pairing is what server.pairing.watch says.
 type pairing struct {
 	Window *struct {
 		Until    time.Time `json:"until"`
@@ -84,7 +83,6 @@ func devicesCommand(e *env) *cobra.Command {
 	return cmd
 }
 
-// interactive says whether a person is there to answer a question.
 func (e *env) interactive() bool {
 	in, ok := e.stdin.(*os.File)
 	ci := os.Getenv("CI")
@@ -144,7 +142,6 @@ func (e *env) pair(name string) error {
 
 	paired, err := e.confirmOne(ctx, p)
 
-	// The link goes with this command, however it ends.
 	_, _ = call(context.WithoutCancel(ctx), p, "server.pairing.close", nil, answerWithin, nil)
 
 	if err != nil {
@@ -161,8 +158,6 @@ type confirmed struct {
 	Name   string
 }
 
-// confirmOne asks about each device that asks to pair until one is
-// confirmed, the window closes, or ctx ends.
 func (e *env) confirmOne(ctx context.Context, p paths) (confirmed, error) {
 	events := make(chan pairing)
 	watching, stopWatching := context.WithCancel(ctx)
@@ -367,10 +362,6 @@ func (e *env) removeDevice(key string) error {
 	return nil
 }
 
-// drawQR draws a QR code's modules two rows to a line, with the margin of
-// four light modules a scanner needs. Light modules are drawn as blocks, so
-// on a dark terminal the code reads dark on light. With colour, the code is
-// painted white on black so it reads on a light terminal too.
 func drawQR(rows []string, colored bool) string {
 	const margin = 4
 
