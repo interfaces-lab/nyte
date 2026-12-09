@@ -350,10 +350,10 @@ func folded(turn []store.Outlined, messages map[id.Entry]Message, outcomes map[i
 	return f
 }
 
-func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Outlined, end int) (turns []Turn, latest *fold, earlier *id.Entry, err error) {
+func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Outlined, end int) (turns []Turn, named []id.Run, latest *fold, earlier *id.Entry, err error) {
 	all := segments(path[:end])
 	if len(all) == 0 {
-		return []Turn{}, nil, nil, nil
+		return []Turn{}, nil, nil, nil, nil
 	}
 
 	var open []store.Outlined
@@ -363,7 +363,7 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 
 	siblings, err := branches(ctx, from, chat)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 
 	used := 0
@@ -374,7 +374,7 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 
 		messages, outcomes, err := bodies(ctx, from, chat, batch, open)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 
 		full := false
@@ -386,7 +386,7 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 
 			encoded, err := json.Marshal(f.turn)
 			if err != nil {
-				return nil, nil, nil, err
+				return nil, nil, nil, nil, err
 			}
 
 			if len(turns) > 0 && (used+len(encoded) > turnBytes || len(turns) == pageTurns) {
@@ -411,11 +411,17 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 
 	slices.Reverse(turns)
 
+	for _, turn := range all[at:] {
+		for _, entry := range turn {
+			named = append(named, entry.Run)
+		}
+	}
+
 	if at > 0 {
 		earlier = &turns[0].ID
 	}
 
-	return turns, latest, earlier, nil
+	return turns, named, latest, earlier, nil
 }
 
 func branches(ctx context.Context, from store.Reader, chat id.Chat) (map[id.Entry]*Branch, error) {

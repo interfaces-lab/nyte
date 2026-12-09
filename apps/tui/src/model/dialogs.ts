@@ -315,16 +315,20 @@ function providerItems(state: State, id: string): readonly Item[] {
       label: `Sign in with ${method.name}`,
       detail: method.subscription === true ? "uses your subscription" : "",
     })),
-    ...provider.accounts.flatMap((account): Item[] => [
-      {
-        id: `select:${account.id}`,
-        label: `Use ${account.label}`,
-        detail: account.active === true ? "in use" : "",
-        tone: account.active === true ? "accent" : "foreground",
-      },
-      { id: `rename:${account.id}`, label: `Rename ${account.label}` },
-      { id: `remove:${account.id}`, label: `Sign out of ${account.label}` },
-    ]),
+    ...provider.accounts.flatMap((account): Item[] =>
+      provider.agent === true
+        ? [{ id: `remove:${account.id}`, label: `Sign out of ${account.label}` }]
+        : [
+            {
+              id: `select:${account.id}`,
+              label: `Use ${account.label}`,
+              detail: account.active === true ? "in use" : "",
+              tone: account.active === true ? "accent" : "foreground",
+            },
+            { id: `rename:${account.id}`, label: `Rename ${account.label}` },
+            { id: `remove:${account.id}`, label: `Sign out of ${account.label}` },
+          ],
+    ),
   ];
 }
 
@@ -660,8 +664,21 @@ function loginFrame(dialog: Extract<Dialog, { readonly kind: "login" }>): Dialog
           .join("\n"),
         hint: "enter open the page · c copy the link · esc cancel the sign-in",
       };
-    case "paste":
-      return { title, status: step.message ?? null, hint: "enter send · esc cancel the sign-in" };
+    case "paste": {
+      const status = [
+        dialog.url ?? null,
+        dialog.code === undefined ? null : `Code: ${dialog.code}`,
+        step.message ?? null,
+      ]
+        .filter((part) => part !== null)
+        .join("\n");
+
+      return {
+        title,
+        status: status === "" ? null : status,
+        hint: "enter send · esc cancel the sign-in",
+      };
+    }
     case "choose":
       return { title, status: step.message ?? null, hint: "enter choose · esc cancel the sign-in" };
     default:

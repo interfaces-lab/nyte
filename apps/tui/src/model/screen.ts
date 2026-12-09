@@ -47,7 +47,12 @@ export type DialogModel =
     })
   | (DialogFrame & { readonly kind: "wait" })
   | (DialogFrame & { readonly kind: "pair"; readonly qr: readonly string[] })
-  | (DialogFrame & { readonly kind: "prompt"; readonly value: string; readonly secret: boolean })
+  | (DialogFrame & {
+      readonly kind: "prompt";
+      readonly value: string;
+      readonly secret: boolean;
+      readonly placeholder?: string;
+    })
   | (DialogFrame & { readonly kind: "text"; readonly text: string; readonly diff: boolean });
 
 export interface ScreenModel {
@@ -173,7 +178,13 @@ function dialogModel(state: State): DialogModel | null {
     const step = dialog.step;
 
     if (step?.type === "paste") {
-      return { ...frame, kind: "prompt", value: dialog.value, secret: step.secret === true };
+      return {
+        ...frame,
+        kind: "prompt",
+        value: dialog.value,
+        secret: step.secret === true,
+        placeholder: step.placeholder,
+      };
     }
 
     return step?.type === "choose"

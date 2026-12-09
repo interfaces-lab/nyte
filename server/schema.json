@@ -1583,6 +1583,38 @@
       "additionalProperties": false,
       "callers": ["engine"]
     },
+    "runs.continue": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "after": { "$ref": "#/$defs/id.Entry" }
+          },
+          "required": ["chat", "after"],
+          "additionalProperties": false
+        },
+        "events": {
+          "type": "object",
+          "properties": {
+            "run": { "$ref": "#/$defs/store.Run" },
+            "chat": { "$ref": "#/$defs/store.Chat" },
+            "history": { "type": "array", "items": { "$ref": "#/$defs/chats.Entry" } },
+            "model": { "$ref": "#/$defs/store.Model" },
+            "thinking": { "$ref": "#/$defs/store.Thinking" },
+            "instructions": { "$ref": "#/$defs/resources.Instructions" },
+            "compact": { "$ref": "#/$defs/store.Compaction" }
+          },
+          "required": ["run", "chat", "history"]
+        },
+        "result": { "type": "object", "properties": { "run": { "$ref": "#/$defs/store.Run" } } }
+      },
+      "description": "Start and hold a continuation run on an idle chat whose head is still after, so an external engine can record detached work without inventing a user message. Refused as a conflict if the chat moved past after, is held, or already has a live run. Continuation runs are marked external and never requeued after a restart.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
     "runs.finish": {
       "type": "object",
       "properties": {
@@ -1600,6 +1632,27 @@
       },
       "description": "End a claimed run: completed, or failed when an error is given, then start the chat's next waiting message. Completing with a tool call still open is refused. The call answers once the tools the server was running for the run have exited. A run that is stopping or has ended is returned as it is.",
       "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "runs.hold": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "run": { "$ref": "#/$defs/id.Run" }, "tree": { "type": "string" } },
+          "required": ["run"],
+          "additionalProperties": false
+        },
+        "events": {
+          "type": "object",
+          "properties": { "state": { "type": "string" } },
+          "required": ["state"]
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Hold an external work lease on a claimed run before starting side-effecting external work. Marks the run external so server recovery never requeues it, emits ready, and on runs.stop emits stopping and waits for the engine to release before taking the after snapshot and ending the run. If tree is given, that NYTE_TREE tag is reaped on stop or disconnect.",
+      "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
     },
@@ -1623,6 +1676,32 @@
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
+    },
+    "runs.read": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "run": { "$ref": "#/$defs/id.Run" },
+            "path": { "type": "string" },
+            "line": { "type": "integer" },
+            "limit": { "type": "integer" }
+          },
+          "required": ["run", "path"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "text": { "type": "string" } },
+          "required": ["text"]
+        }
+      },
+      "description": "Read a text file in the claimed run's folder, serving unsaved open document text when present and refusing paths outside the folder, binary files, or missing files. line is 1-based and limit caps the number of lines returned.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"],
+      "repeatable": true
     },
     "runs.result": {
       "type": "object",
@@ -1677,7 +1756,8 @@
           "type": "object",
           "properties": {
             "run": { "$ref": "#/$defs/id.Run" },
-            "after": { "$ref": "#/$defs/id.Entry" }
+            "after": { "$ref": "#/$defs/id.Entry" },
+            "wait": { "type": "boolean" }
           },
           "required": ["run", "after"],
           "additionalProperties": false
@@ -1690,7 +1770,7 @@
           "required": ["entries"]
         }
       },
-      "description": "Between steps, take the messages steered into the run: they land after the chat's latest entry. While a tool call is open nothing lands, so a call and its result stay together. Returns the entries after the given one on the run's branch, so a retry misses nothing.",
+      "description": "Between steps, take the messages steered into the run: they land after the chat's latest entry. While a tool call is open nothing lands, so a call and its result stay together. Returns the entries after the given one on the run's branch, so a retry misses nothing. With wait, waits until steered messages land or the run ends.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -2137,6 +2217,35 @@
         }
       },
       "description": "List the tools the server runs, each with a description and the JSON Schema of its input, to offer them to the model.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "tools.run": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "run": { "$ref": "#/$defs/id.Run" },
+            "call": { "type": "string" },
+            "name": { "type": "string" },
+            "input": { "$ref": "#/$defs/api.JSONObject" }
+          },
+          "required": ["run", "name", "input"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "output": { "type": "string" },
+            "outcome": { "$ref": "#/$defs/chats.Outcome" },
+            "edits": { "type": "array", "items": { "$ref": "#/$defs/chats.Write" } }
+          },
+          "required": ["output", "outcome"]
+        }
+      },
+      "description": "Run a server broker tool directly for a claimed run without requiring a pre-saved runs.append tool call, returning output, outcome, and raw edits. Used by external engines bridging broker tools over MCP. Streams live output under call when provided and cancels on runs.stop.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -3356,8 +3465,11 @@
     "runs.attachment",
     "runs.claim",
     "runs.compact",
+    "runs.continue",
     "runs.finish",
+    "runs.hold",
     "runs.progress",
+    "runs.read",
     "runs.result",
     "runs.stop",
     "runs.take",
@@ -3386,6 +3498,7 @@
     "terminals.write",
     "tools.call",
     "tools.list",
+    "tools.run",
     "turns.list",
     "turns.watch",
     "work.list",
@@ -3433,5 +3546,5 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "9774558bc989"
+  "hash": "bdda884c7262"
 }

@@ -7,6 +7,12 @@ import type {
   Server,
   StoreThinking,
 } from "@nyte-ai/sdk/server";
+import { ANTIGRAVITY_PROVIDER_ID } from "./acp/antigravity-auth.ts";
+import type { AntigravityAuthController } from "./acp/antigravity-auth.ts";
+
+export interface ServeAccountsOptions {
+  readonly antigravity?: AntigravityAuthController;
+}
 
 interface SignIn {
   readonly stopping: AbortController;
@@ -27,11 +33,14 @@ export async function serveAccounts(
   models: Models,
   signal: AbortSignal,
   whenAccountsChange?: (publish: () => void) => () => void,
+  options?: ServeAccountsOptions,
 ): Promise<void> {
   const signIns = new Map<string, SignIn>();
+  const antigravity = options?.antigravity;
 
   const publish = async (): Promise<void> => {
-    await server.call("engine.publish", { providers: await describeProviders(models) }, { signal });
+    const providers = await describeProviders(models, antigravity, signal);
+    await server.call("engine.publish", { providers }, { signal });
   };
 
   const signIn = async (request: ModelsRequest): Promise<void> => {
@@ -52,29 +61,49 @@ export async function serveAccounts(
     signIns.set(request.id, going);
 
     try {
-      await models.login(
-        request.provider ?? "",
-        request.method === "oauth" ? "oauth" : ("api_key" satisfies AuthType),
-        {
+      if (request.provider === ANTIGRAVITY_PROVIDER_ID && antigravity !== undefined) {
+        await antigravity.login({
           signal: aborting,
-          browser: request.browser === "host" ? "host" : "elsewhere",
-          notify: (event) => show(noticeStep(event)),
-          prompt(prompt) {
+          show,
+          prompt(step) {
             const answered = Promise.withResolvers<string>();
-            const withdrawn = (): void => answered.reject(prompt.signal?.reason ?? aborting.reason);
+            const withdrawn = (): void => answered.reject(aborting.reason);
 
             going.answerWaitingStep = answered.resolve;
-            prompt.signal?.addEventListener("abort", withdrawn, { once: true });
             aborting.addEventListener("abort", withdrawn, { once: true });
-            show(promptStep(prompt));
+            show(step);
 
             return answered.promise.finally(() => {
               going.answerWaitingStep = undefined;
             });
           },
-        },
-        request.label,
-      );
+        });
+      } else {
+        await models.login(
+          request.provider ?? "",
+          request.method === "oauth" ? "oauth" : ("api_key" satisfies AuthType),
+          {
+            signal: aborting,
+            browser: request.browser === "host" ? "host" : "elsewhere",
+            notify: (event) => show(noticeStep(event)),
+            prompt(prompt) {
+              const answered = Promise.withResolvers<string>();
+              const withdrawn = (): void =>
+                answered.reject(prompt.signal?.reason ?? aborting.reason);
+
+              going.answerWaitingStep = answered.resolve;
+              prompt.signal?.addEventListener("abort", withdrawn, { once: true });
+              aborting.addEventListener("abort", withdrawn, { once: true });
+              show(promptStep(prompt));
+
+              return answered.promise.finally(() => {
+                going.answerWaitingStep = undefined;
+              });
+            },
+          },
+          request.label,
+        );
+      }
     } finally {
       signIns.delete(request.id);
       await shown;
@@ -87,23 +116,34 @@ export async function serveAccounts(
 
     switch (request.action) {
       case "models.refresh": {
-        const refreshed = await models.refresh({ signal });
+        const [refreshed] = await Promise.all([
+          models.refresh({ signal }),
+          antigravity?.refresh(signal).catch(() => undefined),
+        ]);
 
         if (refreshed.error !== undefined) throw refreshed.error;
 
         return publish();
       }
       case "accounts.select":
-        await models.selectAccount(provider, account, { signal });
+        if (provider !== ANTIGRAVITY_PROVIDER_ID) {
+          await models.selectAccount(provider, account, { signal });
+        }
 
         return publish();
       case "accounts.rename":
-        await models.renameAccount(provider, account, request.label ?? "", { signal });
+        if (provider !== ANTIGRAVITY_PROVIDER_ID) {
+          await models.renameAccount(provider, account, request.label ?? "", { signal });
+        }
 
         return publish();
       case "accounts.remove":
-        await models.selectAccount(provider, account, { signal });
-        await models.logout(provider, { signal });
+        if (provider === ANTIGRAVITY_PROVIDER_ID && antigravity !== undefined) {
+          await antigravity.logout(signal);
+        } else {
+          await models.selectAccount(provider, account, { signal });
+          await models.logout(provider, { signal });
+        }
 
         return publish();
       case "accounts.login":
@@ -183,70 +223,82 @@ function promptStep(prompt: AuthPrompt): ModelsStep {
   };
 }
 
-async function describeProviders(models: Models): Promise<ModelsProvider[]> {
+async function describeProviders(
+  models: Models,
+  antigravity?: AntigravityAuthController,
+  signal?: AbortSignal,
+): Promise<ModelsProvider[]> {
   const accounts = await models.listAccounts();
+  const [described, agyProvider] = await Promise.all([
+    Promise.all(
+      models.getProviders().map(async (row): Promise<ModelsProvider> => {
+        const flow = row.signIn.flatMap((method) =>
+          method.method === "oauth" ? [models.getSignIn(method.flow)] : [],
+        )[0];
+        const subscribed = accounts.some(
+          (account) => account.providerId === row.id && account.active && account.type === "oauth",
+        );
+        const read = subscribed
+          ? await models.fetchAccountLimits(row.id).catch(() => undefined)
+          : undefined;
+        const limits = read?.kind === "ready" ? read.limits : undefined;
 
-  return Promise.all(
-    models.getProviders().map(async (row): Promise<ModelsProvider> => {
-      const flow = row.signIn.flatMap((method) =>
-        method.method === "oauth" ? [models.getSignIn(method.flow)] : [],
-      )[0];
-      const subscribed = accounts.some(
-        (account) => account.providerId === row.id && account.active && account.type === "oauth",
-      );
-      const read = subscribed
-        ? await models.fetchAccountLimits(row.id).catch(() => undefined)
-        : undefined;
-      const limits = read?.kind === "ready" ? read.limits : undefined;
-
-      return {
-        id: row.id,
-        name: row.name,
-        agent: row.api === undefined ? true : undefined,
-        configured: row.signIn.length === 0 || (await models.checkAuth(row.id)) !== undefined,
-        sign_in: row.signIn.map((method) =>
-          method.method === "oauth"
-            ? {
-                method: "oauth",
-                name: flow?.name ?? row.name,
-                subscription: flow?.isSubscription === true ? true : undefined,
-              }
-            : { method: "api_key", name: "API key" },
-        ),
-        accounts: accounts
-          .filter((account) => account.providerId === row.id)
-          .map(({ id, label, type, active }) => ({
-            id,
-            label,
-            method: type,
-            active: active ? true : undefined,
+        return {
+          id: row.id,
+          name: row.name,
+          agent: row.api === undefined ? true : undefined,
+          configured: row.signIn.length === 0 || (await models.checkAuth(row.id)) !== undefined,
+          sign_in: row.signIn.map((method) =>
+            method.method === "oauth"
+              ? {
+                  method: "oauth",
+                  name: flow?.name ?? row.name,
+                  subscription: flow?.isSubscription === true ? true : undefined,
+                }
+              : { method: "api_key", name: "API key" },
+          ),
+          accounts: accounts
+            .filter((account) => account.providerId === row.id)
+            .map(({ id, label, type, active }) => ({
+              id,
+              label,
+              method: type,
+              active: active ? true : undefined,
+            })),
+          limits:
+            limits === undefined
+              ? undefined
+              : {
+                  plan: limits.plan,
+                  observed_at: limits.observedAt,
+                  windows: limits.windows.map((window) => ({
+                    id: window.id,
+                    label: window.label,
+                    used_percent: window.usedPercent,
+                    resets_at: window.resetsAt,
+                    window_minutes: window.windowMinutes,
+                  })),
+                },
+          models: models.getModels(row.id).map((model) => ({
+            id: model.id,
+            name: model.name,
+            context_window: model.contextWindow,
+            max_tokens: model.maxTokens,
+            images: model.input.includes("image") ? true : undefined,
+            thinking: model.reasoning
+              ? getSupportedThinkingLevels(model).map((level): StoreThinking => level)
+              : undefined,
+            status: model.status,
           })),
-        limits:
-          limits === undefined
-            ? undefined
-            : {
-                plan: limits.plan,
-                observed_at: limits.observedAt,
-                windows: limits.windows.map((window) => ({
-                  id: window.id,
-                  label: window.label,
-                  used_percent: window.usedPercent,
-                  resets_at: window.resetsAt,
-                  window_minutes: window.windowMinutes,
-                })),
-              },
-        models: models.getModels(row.id).map((model) => ({
-          id: model.id,
-          name: model.name,
-          context_window: model.contextWindow,
-          max_tokens: model.maxTokens,
-          images: model.input.includes("image") ? true : undefined,
-          thinking: model.reasoning
-            ? getSupportedThinkingLevels(model).map((level): StoreThinking => level)
-            : undefined,
-          status: model.status,
-        })),
-      };
-    }),
-  );
+        };
+      }),
+    ),
+    antigravity?.describe(signal).catch(() => undefined),
+  ]);
+
+  if (agyProvider !== undefined && !described.some((p) => p.id === agyProvider.id)) {
+    described.push(agyProvider);
+  }
+
+  return described;
 }

@@ -1,8 +1,3 @@
-// Package api is the server's method registry.
-//
-// A module defines its methods with Define or Stream. The registry checks who
-// is calling and what they sent, runs the method, and describes every method
-// in a manifest that clients and engines can read.
 package api
 
 import (
@@ -31,10 +26,8 @@ const (
 	control = `GET /api/control on a caller's socket opens a WebSocket. Send {"type":"request","id":"…","method":"…","params":{…}}; the id is yours to choose and must not be in use by a request still running on the connection. A method with events answers with any number of {"type":"event","id":"…","event":{…}} frames first. Every request ends with one {"type":"response","id":"…"} frame carrying either "result" or "error":{"code":"…","message":"…"}. Send {"type":"cancel","id":"…"} to end a running request; it answers with the error canceled. Closing the connection cancels its requests.`
 )
 
-// emptyObject is returned directly for api.None results without marshaling.
 var emptyObject = jsontext.Value("{}")
 
-// Caller is who opened a socket to the server.
 type Caller interface {
 	schema() CallerSchema
 }
@@ -45,28 +38,20 @@ type CallerSchema struct {
 	Description string `json:"description"`
 }
 
-// Owner is the server's owner. Device is the paired device they called from
-// over the tailnet, or nil when they called on the owner's socket.
 type Owner struct {
 	Device *Device
 }
 
-// Stranger is a device on the tailnet that isn't paired with the server. It
-// may only ask to pair.
 type Stranger struct {
 	Device *Device
 }
 
-// Device is a device on the tailnet: its node key, which names it to the
-// server, its name there, and the Tailscale login it is signed in as, if any.
 type Device struct {
 	Key   string
 	Name  string
 	Login string
 }
 
-// Engine is the agent engine. Connection tells its connections apart: the one
-// that holds a run's claim is the only one that may write to the run.
 type Engine struct {
 	Connection uint64
 }
@@ -83,9 +68,6 @@ func (Stranger) schema() CallerSchema {
 	return CallerSchema{Name: "stranger", Socket: "the tailnet", Description: "a device on the tailnet that isn't paired with the server"}
 }
 
-// callersFor lists who may call a method whose handler takes C. A handler
-// that takes any Caller is for the owner and the engine: a stranger only
-// ever gets the methods made for it.
 func callersFor[C Caller]() []CallerSchema {
 	var only C
 
@@ -96,9 +78,6 @@ func callersFor[C Caller]() []CallerSchema {
 	return []CallerSchema{only.schema()}
 }
 
-// Code says what kind of refusal an Error is, so a client can react without
-// reading the message. Ended means the run a call was for has stopped or
-// finished; Canceled means the caller ended the call itself.
 type Code string
 
 const (
@@ -129,35 +108,22 @@ func CodeFromWire(b uint8) Code {
 	return codes[b-1].Code
 }
 
-// ErrStopping is why a call's context was canceled when the server is
-// stopping, as opposed to its caller canceling it or hanging up.
 var ErrStopping = errors.New("the server is stopping")
 
-// ListenerClosed is why a call's context was canceled when the server
-// stopped listening where the call's connection came in, as it does when it
-// leaves the tailnet, while the server itself goes on. It says so in words
-// the caller reads.
-type ListenerClosed string
+type ListenerClosedError string
 
-func (e ListenerClosed) Error() string {
+func (e ListenerClosedError) Error() string {
 	return string(e)
 }
 
-// ErrListenerClosed is the ListenerClosed of a listener that gives no
-// reason of its own.
-const ErrListenerClosed ListenerClosed = "the server stopped listening where this connection came in"
+const ErrListenerClosed ListenerClosedError = "the server stopped listening where this connection came in"
 
 type connectionKey struct{}
 
-// WithConnection is a call's context that knows connection, a context that
-// ends with the connection the call came on.
 func WithConnection(ctx, connection context.Context) context.Context {
 	return context.WithValue(ctx, connectionKey{}, connection)
 }
 
-// Connection is a context that ends when the connection a call came on
-// does, for what the call leaves behind it for that connection, such as a
-// ticket. A call that came on no connection has only its own context.
 func Connection(ctx context.Context) context.Context {
 	if connection, ok := ctx.Value(connectionKey{}).(context.Context); ok {
 		return connection
@@ -166,7 +132,6 @@ func Connection(ctx context.Context) context.Context {
 	return ctx
 }
 
-// ErrorSchema describes one error code in the manifest.
 type ErrorSchema struct {
 	Code        Code   `json:"code"`
 	Description string `json:"description"`
@@ -191,9 +156,6 @@ func (e *Error) Error() string {
 	return e.Message
 }
 
-// Object marks a struct as a method's params, events or result. Every such
-// struct embeds it, which is how Define refuses anything that wouldn't travel
-// as a JSON object.
 type Object struct{}
 
 func (Object) object() {}
@@ -209,39 +171,94 @@ type None struct {
 type MethodSchema struct {
 	Name        string             `json:"name"`
 	Description string             `json:"description"`
+	Notes       []string           `json:"validation_notes,omitzero"`
 	Callers     []string           `json:"callers"`
 	Params      *jsonschema.Schema `json:"params"`
 	Events      *jsonschema.Schema `json:"events,omitzero"`
 	Result      *jsonschema.Schema `json:"result"`
 
-	// Repeatable says a call can be sent again after its connection dropped
-	// before the answer came: the second has the effect the first had, or
-	// none. A method that doesn't say so may have run, so a client asks.
+	RequestExample  jsontext.Value   `json:"request_example,omitzero"`
+	EventExamples   []jsontext.Value `json:"event_examples,omitzero"`
+	ResponseExample jsontext.Value   `json:"response_example,omitzero"`
+
 	Repeatable bool `json:"repeatable,omitzero"`
 
-	// Ordered says a call waits for the ordered calls sent before it on the
-	// same connection to be answered, so two writes land in the order sent.
 	Ordered bool `json:"ordered,omitzero"`
 
-	// Local says only the server's own machine may call it: an owner on one
-	// of their other devices is refused, as for stopping the server or
-	// changing how it is reached.
 	Local bool `json:"local,omitzero"`
 }
 
-// An Option says more about a method than its handler does.
 type Option func(*MethodSchema)
 
 var (
-	// Repeatable is MethodSchema.Repeatable.
 	Repeatable Option = func(m *MethodSchema) { m.Repeatable = true }
 
-	// Ordered is MethodSchema.Ordered.
 	Ordered Option = func(m *MethodSchema) { m.Ordered = true }
 
-	// Local is MethodSchema.Local.
 	Local Option = func(m *MethodSchema) { m.Local = true }
 )
+
+func (m *MethodSchema) checkExamples(params, result *jsonschema.Schema, events *shape) error {
+	if len(m.EventExamples) > 0 && events == nil {
+		return errors.New("event_examples given, but the method doesn't stream")
+	}
+
+	type part struct {
+		name   string
+		schema *jsonschema.Schema
+		values []jsontext.Value
+	}
+
+	parts := []part{{"request_example", params, []jsontext.Value{m.RequestExample}}, {"response_example", result, []jsontext.Value{m.ResponseExample}}}
+
+	if events != nil {
+		parts = append(parts, part{"event_examples", events.whole, m.EventExamples})
+	}
+
+	for _, part := range parts {
+		resolved, err := part.schema.Resolve(nil)
+		if err != nil {
+			return fmt.Errorf("%s: %w", part.name, err)
+		}
+
+		for _, value := range part.values {
+			var instance any
+
+			if err := json.Unmarshal(value, &instance); err != nil {
+				return fmt.Errorf("%s: %w", part.name, err)
+			}
+
+			if err := resolved.Validate(instance); err != nil {
+				return fmt.Errorf("%s %s doesn't fit the schema: %w", part.name, value, err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func Notes(notes ...string) Option {
+	return func(m *MethodSchema) { m.Notes = append(m.Notes, notes...) }
+}
+
+func Example(params, result any, events ...any) Option {
+	return func(m *MethodSchema) {
+		encode := func(part string, value any) jsontext.Value {
+			encoded, err := json.Marshal(value, json.Deterministic(true))
+			if err != nil {
+				panic(fmt.Sprintf("api: method %q: %s example: %v", m.Name, part, err))
+			}
+
+			return encoded
+		}
+
+		m.RequestExample, m.ResponseExample = encode("request", params), encode("response", result)
+
+		for _, event := range events {
+			m.EventExamples = append(m.EventExamples, encode("event", event))
+		}
+	}
+}
 
 type Method struct {
 	schema MethodSchema
@@ -249,22 +266,12 @@ type Method struct {
 	call   func(context.Context, Caller, jsontext.Value, func(jsontext.Value) error) (jsontext.Value, error)
 }
 
-// Define makes a method that answers once. C says who may call it: Owner,
-// Engine, or Caller for either.
-//
-// Define and Stream panic on a definition that is wrong: a bad name, an empty
-// description, or params, events or a result that can't be described. Those
-// are mistakes in the server's own code, found the first time it starts.
 func Define[C Caller, P, R object](name, description string, handle func(context.Context, C, P) (R, error), options ...Option) Method {
 	return define(name, description, nil, func(ctx context.Context, caller C, params P, _ func(None) error) (R, error) {
 		return handle(ctx, caller, params)
 	}, options)
 }
 
-// Stream makes a method that sends events before it answers. It stays open
-// for as long as its handler runs, and ends when the handler returns or its
-// context is canceled. A stream can't be Ordered: it would hold every
-// ordered call after it until it ended.
 func Stream[C Caller, P, E, R object](name, description string, handle func(context.Context, C, P, func(E) error) (R, error), options ...Option) Method {
 	events, err := shapeFor[E]()
 	if err != nil {
@@ -319,6 +326,13 @@ func define[C Caller, P, E, R object](name, description string, events *shape, h
 	if schema.Ordered && events != nil {
 		panic(fmt.Sprintf("api: method %q: a stream can't be ordered: it would hold every ordered call after it until it ended", name))
 	}
+
+	if schema.RequestExample != nil {
+		if err := schema.checkExamples(params, result.whole, events); err != nil {
+			panic(fmt.Sprintf("api: method %q: %v", name, err))
+		}
+	}
+
 	defs := maps.Clone(given.defs)
 	maps.Copy(defs, result.defs)
 
@@ -338,8 +352,6 @@ func define[C Caller, P, E, R object](name, description string, events *shape, h
 	fast := compileCheck(reflect.TypeFor[P](), params)
 
 	call := func(ctx context.Context, caller Caller, raw jsontext.Value, emit func(jsontext.Value) error) (jsontext.Value, error) {
-		// Only a method for a single kind of caller can refuse one, so there is
-		// exactly one socket to point at.
 		typed, ok := caller.(C)
 		if !ok || !slices.ContainsFunc(allowed, func(may CallerSchema) bool { return may.Name == caller.schema().Name }) {
 			return nil, &Error{Code: CodeDenied, Message: fmt.Sprintf("%s is only for %s: call it on %s, not %s", name, allowed[0].Description, allowed[0].Socket, caller.schema().Socket)}
@@ -385,9 +397,6 @@ func define[C Caller, P, E, R object](name, description string, events *shape, h
 	return Method{schema: schema, defs: defs, call: call}
 }
 
-// decodeParams decodes raw directly into dst in one pass on the happy path.
-// Any error or zero-valued required field falls back to the full JSON Schema
-// validator so every refusal carries the exact same message.
 func decodeParams[P any](name string, params *jsonschema.Schema, accepts *jsonschema.Resolved, fast *structCheck, raw jsontext.Value, dst *P) error {
 	if isJSONObject(raw) {
 		if err := json.Unmarshal(raw, dst, json.RejectUnknownMembers(true)); err == nil {
@@ -395,8 +404,6 @@ func decodeParams[P any](name string, params *jsonschema.Schema, accepts *jsonsc
 				return nil
 			}
 
-			// Decoded cleanly, but a required field is zero (may have been
-			// explicitly sent as "" or 0) or a schema rule needs full checking.
 			return validateSlow(name, params, accepts, raw)
 		}
 	}
@@ -423,9 +430,6 @@ func validateSlow(name string, params *jsonschema.Schema, accepts *jsonschema.Re
 		return &Error{Code: CodeBadRequest, Message: fmt.Sprintf("%s: params aren't JSON: %v", name, err)}
 	}
 
-	// The schema would refuse an unknown param too, but only by saying the
-	// object is invalid. A misspelled name is the common mistake, so it
-	// gets a message that names it and lists what the method takes.
 	if given, ok := instance.(map[string]any); ok {
 		unknown := slices.DeleteFunc(slices.Collect(maps.Keys(given)), func(field string) bool {
 			_, known := params.Properties[field]
@@ -495,16 +499,6 @@ func isSpace(b byte) bool {
 	return b == ' ' || b == '\t' || b == '\r' || b == '\n'
 }
 
-// Manifest describes the API to whoever has to call it: how a call travels,
-// who the callers are, what the error codes mean, and every method.
-//
-// It travels as one JSON Schema, so a tool that turns JSON Schema into types
-// can be run on it as it is, with nothing in between. The schema is of an
-// object named Methods with a property for each method, holding its params,
-// its result and, for a stream, its events. A type with a name of its own is
-// written once in $defs, and each use of it is a $ref to #/$defs/ and that
-// name. control, callers and errors sit beside the schema's own keywords, as
-// a method's callers do, where a schema tool passes over them.
 type Manifest struct {
 	Control string
 	Callers []CallerSchema
@@ -513,8 +507,6 @@ type Manifest struct {
 	Defs    map[string]*jsonschema.Schema
 }
 
-// Hash names this API: a short hash of the manifest without the hash itself.
-// A client generated from the same manifest carries the same one.
 func (m Manifest) Hash() string {
 	unhashed, err := m.schema().MarshalJSON()
 	if err != nil {
@@ -586,8 +578,6 @@ type Registry struct {
 	manifest Manifest
 }
 
-// NewRegistry gathers the methods into one API. It panics when two of them
-// share a name, or when two of their types would share one in the manifest.
 func NewRegistry(methods ...Method) *Registry {
 	r := &Registry{
 		methods:  make(map[string]Method, len(methods)),
@@ -615,21 +605,16 @@ func (r *Registry) Manifest() Manifest {
 	return r.manifest
 }
 
-// Ordered says whether calls of the method named wait their turn on their
-// connection, as MethodSchema.Ordered says.
 func (r *Registry) Ordered(name string) bool {
 	return r.methods[name].schema.Ordered
 }
 
-// Described is one method and the definitions its schemas refer to, so it
-// can be read without the rest of the manifest.
 type Described struct {
 	MethodSchema
 
 	Defs map[string]*jsonschema.Schema `json:"$defs,omitzero"`
 }
 
-// Describe finds a method by its name.
 func (m Manifest) Describe(name string) (Described, bool) {
 	at := slices.IndexFunc(m.Methods, func(method MethodSchema) bool { return method.Name == name })
 	if at < 0 {
@@ -661,8 +646,6 @@ func (m Manifest) Describe(name string) (Described, bool) {
 	return described, true
 }
 
-// Call runs a method for a caller and passes its events to emit. Whatever
-// goes wrong comes back as the error a client is sent.
 func (r *Registry) Call(ctx context.Context, caller Caller, name string, params jsontext.Value, emit func(jsontext.Value) error) (jsontext.Value, *Error) {
 	m, ok := r.methods[name]
 	if !ok {
@@ -683,7 +666,7 @@ func (r *Registry) Call(ctx context.Context, caller Caller, name string, params 
 	}
 
 	cause := context.Cause(ctx)
-	if _, closed := errors.AsType[ListenerClosed](cause); closed || errors.Is(cause, ErrStopping) {
+	if _, closed := errors.AsType[ListenerClosedError](cause); closed || errors.Is(cause, ErrStopping) {
 		return nil, &Error{Code: CodeCanceled, Message: name + " ended early because " + cause.Error()}
 	}
 

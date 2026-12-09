@@ -1913,6 +1913,8 @@ func (*listing) Keep(context.Context, string, string, []byte) string { return ""
 
 func (*listing) Tree(context.Context, string, map[string]string) string { return "" }
 
+func (*listing) ReadText(string, string) (string, error) { return "", nil }
+
 func TestAChatRemembersItsFolderAtEachPointToReturnTo(t *testing.T) {
 	t.Parallel()
 

@@ -211,7 +211,7 @@ func (c *Chats) whole(ctx context.Context, from store.Reader, chat store.Chat, f
 		return change, err
 	}
 
-	turns, latest, earlier, err := page(ctx, from, chat.ID, path, len(path))
+	turns, named, latest, earlier, err := page(ctx, from, chat.ID, path, len(path))
 	if err != nil {
 		return change, err
 	}
@@ -221,11 +221,6 @@ func (c *Chats) whole(ctx context.Context, from store.Reader, chat store.Chat, f
 	live, going, err := store.LiveRun(ctx, from, chat.ID)
 	if err != nil {
 		return change, err
-	}
-
-	named := make([]id.Run, 0, len(turns)+1)
-	for _, turn := range turns {
-		named = append(named, turn.Run)
 	}
 
 	if going {

@@ -46,7 +46,8 @@ type Run struct {
 	Changes   *Changes   `json:"changes,omitzero"`
 	Usage     *Usage     `json:"usage,omitzero"`
 
-	Compact *Compaction `json:"-"`
+	Compact  *Compaction `json:"-"`
+	External bool        `json:"-"`
 }
 
 type Compaction struct {
@@ -97,6 +98,25 @@ func admit(ctx context.Context, tx *Tx, insert db.InsertRunParams) error {
 	insert.CreatedAt, insert.Sequence = timestamp(time.Now()), sequence
 
 	return tx.write.InsertRun(ctx, insert)
+}
+
+func StartContinuation(ctx context.Context, tx *Tx, run id.Run, chat id.Chat, input id.Entry) (Run, error) {
+	sequence, err := tx.stamp(ctx, chat)
+	if err != nil {
+		return Run{}, err
+	}
+
+	now := time.Now().UTC()
+
+	if err := tx.write.InsertRunningRun(ctx, db.InsertRunningRunParams{ID: run, Chat: chat, Input: input, CreatedAt: timestamp(now), Sequence: sequence}); err != nil {
+		return Run{}, err
+	}
+
+	return Run{ID: run, Chat: chat, Input: input, Status: RunRunning, External: true, CreatedAt: now}, nil
+}
+
+func SetRunExternal(ctx context.Context, tx *Tx, run id.Run) error {
+	return tx.write.SetRunExternal(ctx, run)
 }
 
 func CompactionRun(ctx context.Context, from Reader, entry id.Entry) (Run, bool, error) {
@@ -223,7 +243,7 @@ func runFrom(row db.Run, err error) (Run, bool, error) {
 		return Run{}, false, err
 	}
 
-	run := Run{ID: row.ID, Chat: row.Chat, Input: row.Input, Status: RunStatus(row.Status), Error: row.Error, Before: row.Before, After: row.After}
+	run := Run{ID: row.ID, Chat: row.Chat, Input: row.Input, Status: RunStatus(row.Status), Error: row.Error, Before: row.Before, After: row.After, External: row.External}
 
 	if row.Changes != "" {
 		run.Changes = &Changes{}

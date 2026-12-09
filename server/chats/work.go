@@ -28,15 +28,6 @@ func (StepKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{StepText, StepThinking, StepTool, StepCompaction}}
 }
 
-// Step is one piece of a turn's work. Key names it: the entry and the part's
-// place in it, or "call:" and a tool call's ID. Entry is the message it is
-// part of; the turn's answer is its last step. Text
-// is the text, thinking or summary, or a tool's output, at most 2 KB of it;
-// Clipped is its whole length when it was cut, and entries.read reads entry,
-// or a tool's result, whole. A tool step has Name and Label, a line saying
-// what the call does, and once its result has landed Result, Outcome and
-// the files it wrote: up to 20, and 2 KB of their paths, with More saying
-// how many more there are.
 type Step struct {
 	Key     string     `json:"key"`
 	Entry   id.Entry   `json:"entry"`
@@ -51,7 +42,6 @@ type Step struct {
 	More    int        `json:"more_edits,omitzero"`
 }
 
-// EditView is an edit record as a step shows it.
 type EditView struct {
 	Path    string     `json:"path"`
 	Status  EditStatus `json:"status"`
@@ -66,7 +56,6 @@ type turnsParams struct {
 	Before id.Entry `json:"before"`
 }
 
-// Turns is a page of a chat's turns.
 type Turns struct {
 	api.Object
 
@@ -91,11 +80,6 @@ type workParams struct {
 	Before string   `json:"before,omitzero"`
 }
 
-// WorkChange brings a watcher of one turn's work up to date. A snapshot is
-// the turn's latest page of steps: replace what you hold. A later event
-// carries the steps that changed: replace those you hold with the same key
-// and add the others in order. Live is as turns.watch has it, with all its
-// text, and only while the turn is the chat's latest.
 type WorkChange struct {
 	api.Object
 
@@ -106,7 +90,6 @@ type WorkChange struct {
 	Live     *Live     `json:"live,omitzero"`
 }
 
-// turns reads the page of turns before one on the chat's path.
 func (c *Chats) turns(ctx context.Context, _ api.Owner, p turnsParams) (Turns, error) {
 	var answer Turns
 
@@ -120,14 +103,9 @@ func (c *Chats) turns(ctx context.Context, _ api.Owner, p turnsParams) (Turns, e
 			return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("turns.list: %s doesn't start a turn; pass a turn's id", p.Before)}
 		}
 
-		turns, _, earlier, err := page(ctx, from, chat.ID, path, at)
+		turns, named, _, earlier, err := page(ctx, from, chat.ID, path, at)
 		if err != nil {
 			return err
-		}
-
-		named := make([]id.Run, len(turns))
-		for i, turn := range turns {
-			named[i] = turn.Run
 		}
 
 		runs, err := runsOn(ctx, from, path, named)
@@ -139,8 +117,6 @@ func (c *Chats) turns(ctx context.Context, _ api.Owner, p turnsParams) (Turns, e
 	return answer, err
 }
 
-// onPath reads the chat's path and where on it entry is. An entry that isn't
-// on it, as after the chat was edited or moved, is refused as a conflict.
 func onPath(ctx context.Context, from store.Reader, chat id.Chat, entry id.Entry, method string) (store.Chat, []store.Outlined, int, error) {
 	found, err := requireChat(ctx, from, chat)
 	if err != nil {
@@ -163,7 +139,6 @@ func onPath(ctx context.Context, from store.Reader, chat id.Chat, entry id.Entry
 	return found, path, at, nil
 }
 
-// entry reads one entry whole, without what only a provider reads back.
 func (c *Chats) entry(ctx context.Context, _ api.Owner, p entryParams) (entryResult, error) {
 	node, found, err := store.Lookup[Message](ctx, c.store, p.Entry)
 	if err != nil {
@@ -184,7 +159,6 @@ func (c *Chats) entry(ctx context.Context, _ api.Owner, p entryParams) (entryRes
 	return entryResult{Entry: read}, nil
 }
 
-// segment is a turn's entries on the path: from its message up to the next.
 func segment(path []store.Outlined, at int) []store.Outlined {
 	end := at + 1
 	for end < len(path) && Role(path[end].Role) != RoleUser {
@@ -194,8 +168,6 @@ func segment(path []store.Outlined, at int) []store.Outlined {
 	return path[at:end]
 }
 
-// groups splits a turn's work into what each of the assistant's messages
-// and compactions brought: the message and the results of its calls.
 func groups(turn []store.Outlined) [][]store.Outlined {
 	var grouped [][]store.Outlined
 
@@ -214,8 +186,6 @@ func groups(turn []store.Outlined) [][]store.Outlined {
 	return grouped
 }
 
-// step makes the steps one entry brings. A tool result fills in the step of
-// its call, which calls holds by the call's ID.
 func step(entry id.Entry, message Message, calls map[string]Step) []Step {
 	switch message.Role {
 	case RoleAssistant:
@@ -279,8 +249,6 @@ func step(entry id.Entry, message Message, calls map[string]Step) []Step {
 	return nil
 }
 
-// merge folds the steps a tool result filled in into the step of its call,
-// so each key shows once.
 func merge(steps []Step) []Step {
 	at := map[string]int{}
 
@@ -300,9 +268,6 @@ func merge(steps []Step) []Step {
 	return merged
 }
 
-// workPage reads the steps of a turn's work before the one keyed before, or
-// its latest ones, until they fill a page. earlier is the key of the first
-// step sent when older ones are left.
 func workPage(ctx context.Context, from store.Reader, chat id.Chat, turn []store.Outlined, before string) (steps []Step, earlier string, err error) {
 	grouped := groups(turn)
 
@@ -312,8 +277,6 @@ func workPage(ctx context.Context, from store.Reader, chat id.Chat, turn []store
 
 	var taken []Step
 
-	// Steps are made a few messages at a time, newest first; a message and
-	// its calls' results always come in one batch.
 	for start > 0 {
 		batch := grouped[max(0, start-8):start]
 		start -= len(batch)
@@ -416,7 +379,6 @@ func (c *Chats) watchWork(ctx context.Context, _ api.Owner, p workParams, emit f
 	}
 }
 
-// workFollower is what one watcher of a turn's work has been sent.
 type workFollower struct {
 	chat   id.Chat
 	turn   id.Entry
@@ -427,13 +389,8 @@ type workFollower struct {
 	head     *id.Entry
 	calls    map[string]Step
 
-	// shown holds the keys of the steps the watcher was sent. A result for
-	// a call it wasn't sent, on a page it didn't read, isn't sent: it is on
-	// that page when the watcher reads it.
 	shown map[string]bool
 
-	// closed says a message has started the next turn, so nothing more
-	// lands in this one.
 	closed bool
 
 	hasLive  bool
@@ -537,9 +494,6 @@ func (c *Chats) workWhole(ctx context.Context, from store.Reader, chat store.Cha
 	return WorkChange{Snapshot: true, Steps: steps, Earlier: earlier}, nil
 }
 
-// workChanges reads the steps that landed in the turn since the watcher's
-// last event. When the chat's path no longer continues the one the watcher
-// holds, the turn is read again, or refused once it is off the path.
 func (c *Chats) workChanges(ctx context.Context, from store.Reader, chat store.Chat, following *workFollower) (WorkChange, error) {
 	landed, err := store.EntriesAfter[Message](ctx, from, chat.ID, following.since)
 	if err != nil {
@@ -608,8 +562,6 @@ func (c *Chats) workChanges(ctx context.Context, from store.Reader, chat store.C
 	return change, nil
 }
 
-// recall finds the step of a call the watcher wasn't sent, as on a page it
-// didn't read, so its result fills in the call's own step.
 func (c *Chats) recall(ctx context.Context, from store.Reader, chat store.Chat, following *workFollower, call string) error {
 	if _, ok := following.calls[call]; ok {
 		return nil

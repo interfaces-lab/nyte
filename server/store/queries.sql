@@ -114,12 +114,16 @@ INSERT INTO runs (id, chat, input, status, created_at, sequence, compact)
 VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), 'queued', sqlc.arg(created_at), sqlc.arg(sequence), sqlc.arg(compact));
 
 -- name: CopyRun :exec
-INSERT INTO runs (id, chat, input, status, error, created_at, ended_at, before, after, changes, usage, compact, sequence)
+INSERT INTO runs (id, chat, input, status, error, created_at, ended_at, before, after, changes, usage, compact, external, sequence)
 SELECT
 	sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), runs.status, runs.error, runs.created_at, runs.ended_at,
-	runs.before, runs.after, runs.changes, runs.usage, '', sqlc.arg(sequence)
+	runs.before, runs.after, runs.changes, runs.usage, '', runs.external, sqlc.arg(sequence)
 FROM runs
 WHERE runs.id = sqlc.arg(original);
+
+-- name: InsertRunningRun :exec
+INSERT INTO runs (id, chat, input, status, created_at, sequence, compact, external)
+VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), 'running', sqlc.arg(created_at), sqlc.arg(sequence), '', 1);
 
 -- name: CompactionRun :one
 SELECT * FROM runs WHERE compact != '' AND json_extract(compact, '$.id') = CAST(sqlc.arg(entry) AS TEXT) ORDER BY id DESC LIMIT 1;
@@ -157,6 +161,9 @@ UPDATE runs SET changes = sqlc.arg(changes), sequence = sqlc.arg(sequence) WHERE
 
 -- name: SetRunUsage :exec
 UPDATE runs SET usage = sqlc.arg(usage), sequence = sqlc.arg(sequence) WHERE id = sqlc.arg(id);
+
+-- name: SetRunExternal :exec
+UPDATE runs SET external = 1 WHERE id = sqlc.arg(id);
 
 -- name: Enqueue :exec
 INSERT INTO inbox (id, chat, delivery, text, source, files)

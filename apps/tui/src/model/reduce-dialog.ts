@@ -581,7 +581,11 @@ function runCommand(state: State, id: string): Step {
     case "quit":
       return stay(state, { kind: "exit", code: 0 });
     case "refresh-models":
-      return stay(state, call("models.refresh", {}, "Downloaded the model catalog."), FOCUS);
+      return stay(
+        state,
+        call("models.refresh", {}, "Downloaded the model catalog.", LIST_MODELS),
+        FOCUS,
+      );
     case "chats":
     case "models":
     case "thinking":

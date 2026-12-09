@@ -1,4 +1,9 @@
 export { serveAccounts } from "./accounts.ts";
+export type { ServeAccountsOptions } from "./accounts.ts";
+export { ANTIGRAVITY_PROVIDER_ID, createAntigravityController } from "./acp/antigravity-auth.ts";
+export type { AntigravityAuthController } from "./acp/antigravity-auth.ts";
+export { antigravityEngine } from "./acp/engine.ts";
+export type { AntigravityEngine, AntigravityEngineOptions } from "./acp/engine.ts";
 export { createLink } from "./link.ts";
 export type { Link } from "./link.ts";
 export { runLoop } from "./loop.ts";
@@ -9,6 +14,6 @@ export { modelEngine } from "./model-engine.ts";
 export type { ModelEngineOptions } from "./model-engine.ts";
 export { SCRIPTED_PROVIDER, scriptedEngine } from "./scripted.ts";
 export type { ScriptedOptions } from "./scripted.ts";
-export { asked, joinText } from "./turn.ts";
-export type { ToolResult, Turn } from "./turn.ts";
+export { asked, continueTurn, joinText } from "./turn.ts";
+export type { ContinuedTurn, ExternalHold, ToolResult, Turn } from "./turn.ts";
 export { serverCredentialStore, serverModelsStore } from "./stores.ts";

@@ -58,6 +58,8 @@ sql:
             go_type: github.com/interfaces-lab/nyte/server/id.Chat
           - column: runs.input
             go_type: github.com/interfaces-lab/nyte/server/id.Entry
+          - column: runs.external
+            go_type: bool
           - column: inbox.id
             go_type: github.com/interfaces-lab/nyte/server/id.Entry
           - column: inbox.chat

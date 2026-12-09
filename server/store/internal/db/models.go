@@ -73,6 +73,7 @@ type Run struct {
 	Sequence  int64
 	Usage     string
 	Compact   string
+	External  bool
 }
 
 type Server struct {

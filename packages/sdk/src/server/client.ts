@@ -10,7 +10,8 @@ export interface ServerSocket {
   binaryType?: string;
   send(data: string | Uint8Array): void;
   close(): void;
-  addEventListener(type: "open" | "close", listener: () => void): void;
+  addEventListener(type: "open", listener: () => void): void;
+  addEventListener(type: "close", listener: () => void): void;
   addEventListener(type: "message", listener: (event: { readonly data: unknown }) => void): void;
 }
 

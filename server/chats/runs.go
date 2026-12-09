@@ -7,11 +7,18 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/resources"
 	"github.com/interfaces-lab/nyte/server/store"
+	"github.com/interfaces-lab/nyte/server/tree"
+)
+
+const (
+	holdStopGrace = 5 * time.Second
+	holdReapGrace = time.Second
 )
 
 type appendParams struct {
@@ -81,11 +88,32 @@ type claimResult struct {
 	Run *store.Run `json:"run,omitzero"`
 }
 
+type continueParams struct {
+	api.Object
+
+	Chat  id.Chat  `json:"chat"`
+	After id.Entry `json:"after"`
+}
+
+type holdParams struct {
+	api.Object
+
+	Run  id.Run `json:"run"`
+	Tree string `json:"tree,omitzero"`
+}
+
+type holdEvent struct {
+	api.Object
+
+	State string `json:"state"`
+}
+
 type takeParams struct {
 	api.Object
 
 	Run   id.Run   `json:"run"`
 	After id.Entry `json:"after"`
+	Wait  bool     `json:"wait,omitzero"`
 }
 
 type takeResult struct {
@@ -148,7 +176,7 @@ func (c *Chats) Recover(ctx context.Context) error {
 			return err
 		}
 
-		if run.Status == store.RunRunning && len(open) == 0 {
+		if run.Status == store.RunRunning && !run.External && len(open) == 0 {
 			requeued = append(requeued, run)
 		} else {
 			failed = append(failed, run)
@@ -220,6 +248,76 @@ func (c *Chats) claimRun(ctx context.Context, engine api.Engine, p claimParams, 
 		}
 	}
 
+	return c.serveClaim(ctx, taken, work, emit)
+}
+
+func (c *Chats) continueRun(ctx context.Context, engine api.Engine, p continueParams, emit func(claimed) error) (claimResult, error) {
+	var taken *claimed
+
+	var work *working
+
+	var running id.Run
+
+	err := c.store.Write(ctx, func(tx *store.Tx) error {
+		chat, err := requireChat(ctx, tx, p.Chat)
+		if err != nil {
+			return err
+		}
+
+		if chat.Head == nil || *chat.Head != p.After {
+			return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("chat %s moved past %s; can't continue from it", p.Chat, p.After)}
+		}
+
+		if chat.Held {
+			return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("chat %s is held; can't continue while its inbox is held", p.Chat)}
+		}
+
+		if _, live, err := store.LiveRun(ctx, tx, p.Chat); err != nil {
+			return err
+		} else if live {
+			return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("chat %s already has a live run", p.Chat)}
+		}
+
+		run, err := store.StartContinuation(ctx, tx, id.NewRun(), p.Chat, *chat.Head)
+		if err != nil {
+			return err
+		}
+
+		running = run.ID
+
+		asked, end := context.WithCancel(context.Background())
+		work = &working{connection: engine.Connection, chat: run.Chat, folder: chat.Folder, head: *chat.Head, ended: asked, end: end, calls: map[string]struct{}{}}
+
+		c.mu.Lock()
+		c.working[run.ID] = work
+		c.mu.Unlock()
+
+		chosen, err := store.GetDefault(ctx, tx)
+		if err != nil {
+			return err
+		}
+
+		path, err := store.Path[Message](ctx, tx, run.Chat, *chat.Head)
+		taken = &claimed{Run: run, Chat: chat, History: entriesFrom(path), Model: cmp.Or(chat.Model, chosen.Model), Thinking: cmp.Or(chat.Thinking, chosen.Thinking)}
+
+		return err
+	})
+	if err != nil {
+		if work != nil {
+			work.end()
+		}
+
+		c.mu.Lock()
+		delete(c.working, running)
+		c.mu.Unlock()
+
+		return claimResult{}, err
+	}
+
+	return c.serveClaim(ctx, taken, work, emit)
+}
+
+func (c *Chats) serveClaim(ctx context.Context, taken *claimed, work *working, emit func(claimed) error) (claimResult, error) {
 	if taken.Run.Before == "" {
 		taken.Run.Before = c.snapshot(ctx, work.folder)
 
@@ -231,6 +329,7 @@ func (c *Chats) claimRun(ctx context.Context, engine api.Engine, p claimParams, 
 	}
 
 	if c.resources != nil {
+		var err error
 		if taken.Instructions, err = c.resources.Instructions(ctx, work.folder); err != nil {
 			return claimResult{}, c.dropped(ctx, taken.Run.ID, err)
 		}
@@ -249,6 +348,74 @@ func (c *Chats) claimRun(ctx context.Context, engine api.Engine, p claimParams, 
 	run, err := requireRun(context.WithoutCancel(ctx), c.store, taken.Run.ID)
 
 	return claimResult{Run: &run}, err
+}
+
+func (c *Chats) holdRun(ctx context.Context, engine api.Engine, p holdParams, emit func(holdEvent) error) (api.None, error) {
+	var work *working
+
+	err := c.store.Write(ctx, func(tx *store.Tx) error {
+		run, err := requireRun(ctx, tx, p.Run)
+		if err != nil {
+			return err
+		}
+
+		if work, err = c.requireClaim(run, engine); err != nil {
+			return err
+		}
+
+		return store.SetRunExternal(ctx, tx, run.ID)
+	})
+	if err != nil {
+		return api.None{}, err
+	}
+
+	c.mu.Lock()
+	if c.working[p.Run] != work || work.ending {
+		c.mu.Unlock()
+
+		return api.None{}, ended(p.Run, "ending")
+	}
+
+	work.tools.Add(1)
+	c.mu.Unlock()
+
+	reap := false
+
+	defer func() {
+		if reap && p.Tree != "" {
+			_ = tree.Tree{Tag: p.Tree}.End(holdReapGrace)
+		}
+
+		work.tools.Done()
+	}()
+
+	if emitErr := emit(holdEvent{State: "ready"}); emitErr != nil {
+		if api.Connection(ctx).Err() != nil || work.ended.Err() != nil {
+			reap = true
+		}
+
+		return api.None{}, emitErr
+	}
+
+	select {
+	case <-work.ended.Done():
+		reap = true
+
+		if emit(holdEvent{State: "stopping"}) == nil {
+			select {
+			case <-ctx.Done():
+			case <-time.After(holdStopGrace):
+			}
+		}
+
+		return api.None{}, nil
+	case <-ctx.Done():
+		if api.Connection(ctx).Err() != nil || work.ended.Err() != nil {
+			reap = true
+		}
+
+		return api.None{}, ctx.Err()
+	}
 }
 
 func (c *Chats) claimQueued(ctx context.Context, engine api.Engine) (*claimed, *working, error) {
@@ -571,7 +738,34 @@ func (c *Chats) finishRun(ctx context.Context, engine api.Engine, p finishParams
 }
 
 func (c *Chats) takeRun(ctx context.Context, engine api.Engine, p takeParams) (takeResult, error) {
+	result, work, err := c.tryTake(ctx, engine, p)
+	if err != nil || len(result.Entries) > 0 || !p.Wait {
+		return result, err
+	}
+
+	changed, forget := c.store.WatchChat(work.chat)
+	defer forget()
+
+	for {
+		result, _, err = c.tryTake(ctx, engine, p)
+		if err != nil || len(result.Entries) > 0 {
+			return result, err
+		}
+
+		select {
+		case <-changed:
+		case <-work.ended.Done():
+			return takeResult{}, ended(p.Run, "ending")
+		case <-ctx.Done():
+			return takeResult{}, ctx.Err()
+		}
+	}
+}
+
+func (c *Chats) tryTake(ctx context.Context, engine api.Engine, p takeParams) (takeResult, *working, error) {
 	var result takeResult
+
+	var work *working
 
 	err := c.store.Write(ctx, func(tx *store.Tx) error {
 		run, err := requireRun(ctx, tx, p.Run)
@@ -579,8 +773,8 @@ func (c *Chats) takeRun(ctx context.Context, engine api.Engine, p takeParams) (t
 			return err
 		}
 
-		if _, claimErr := c.requireClaim(run, engine); claimErr != nil {
-			return claimErr
+		if work, err = c.requireClaim(run, engine); err != nil {
+			return err
 		}
 
 		_, open, err := toolCalls(ctx, tx, run.ID)
@@ -618,7 +812,7 @@ func (c *Chats) takeRun(ctx context.Context, engine api.Engine, p takeParams) (t
 		return nil
 	})
 
-	return result, err
+	return result, work, err
 }
 
 func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (api.None, error) {

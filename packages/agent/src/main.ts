@@ -1,6 +1,8 @@
 import process from "node:process";
 import { createModels } from "@nyte-ai/ai";
 import { serveAccounts } from "./accounts.ts";
+import { createAntigravityController } from "./acp/antigravity-auth.ts";
+import { antigravityEngine } from "./acp/engine.ts";
 import { createLink } from "./link.ts";
 import { runManager } from "./manager.ts";
 import { modelEngine } from "./model-engine.ts";
@@ -32,6 +34,20 @@ async function main(): Promise<void> {
   models.addProvider(SCRIPTED_PROVIDER);
 
   const publishers = new Set<() => void>();
+  const notifyPublishers = (): void => {
+    for (const publish of publishers) publish();
+  };
+
+  const antigravity = createAntigravityController({
+    link,
+    onChange: notifyPublishers,
+  });
+  const antigravityEng = antigravityEngine({
+    auth: antigravity,
+    link,
+    onRunEnd: notifyPublishers,
+  });
+
   let catalog: Promise<unknown> | undefined;
 
   const loadCatalog = (): Promise<unknown> => {
@@ -46,30 +62,39 @@ async function main(): Promise<void> {
 
   void loadCatalog();
 
-  await runManager({
-    socket,
-    engines: [
-      scriptedEngine({ wordDelayMs: SCRIPTED_WORD_DELAY_MS }),
-      modelEngine({
-        models,
-        ready: loadCatalog,
-        onRunEnd() {
-          for (const publish of publishers) publish();
-        },
-      }),
-    ],
-    version: VERSION,
-    signal: stopping.signal,
-    link,
-    async serve(server, signal) {
-      await loadCatalog();
-      await serveAccounts(server, models, signal, (publish) => {
-        publishers.add(publish);
+  try {
+    await runManager({
+      socket,
+      engines: [
+        scriptedEngine({ wordDelayMs: SCRIPTED_WORD_DELAY_MS }),
+        antigravityEng,
+        modelEngine({
+          models,
+          ready: loadCatalog,
+          onRunEnd: notifyPublishers,
+        }),
+      ],
+      version: VERSION,
+      signal: stopping.signal,
+      link,
+      async serve(server, signal) {
+        await loadCatalog();
+        await serveAccounts(
+          server,
+          models,
+          signal,
+          (publish) => {
+            publishers.add(publish);
 
-        return () => publishers.delete(publish);
-      });
-    },
-  });
+            return () => publishers.delete(publish);
+          },
+          { antigravity },
+        );
+      },
+    });
+  } finally {
+    await antigravityEng.closeAll();
+  }
 }
 
 main().catch((error: unknown) => {

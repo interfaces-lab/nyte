@@ -76,6 +76,23 @@ type callResult struct {
 	Entry chats.Entry `json:"entry"`
 }
 
+type runToolParams struct {
+	api.Object
+
+	Run   id.Run         `json:"run"`
+	Call  string         `json:"call,omitzero"`
+	Name  string         `json:"name"`
+	Input api.JSONObject `json:"input"`
+}
+
+type runToolResult struct {
+	api.Object
+
+	Output  string        `json:"output"`
+	Outcome chats.Outcome `json:"outcome"`
+	Edits   []chats.Write `json:"edits,omitzero"`
+}
+
 func New(conversations *chats.Chats, files *workspace.Workspace, shells *terminals.Terminals, doing *activity.Activity) *Broker {
 	b := &Broker{chats: conversations, files: files, terminals: shells, activity: doing, jobs: map[id.Terminal]id.Chat{}}
 
@@ -97,6 +114,7 @@ func (b *Broker) Methods() []api.Method {
 	return []api.Method{
 		api.Define("tools.list", "List the tools the server runs, each with a description and the JSON Schema of its input, to offer them to the model.", b.list),
 		api.Define("tools.call", "Run one of the run's open tool calls and record its result. The call must already be saved by runs.append; its part names the tool and carries the input. Only the connection holding the run's claim can call it, and each call runs once: calling it again is refused. The request stays open while the tool runs and answers with the result's entry. A tool the server doesn't run, or input the tool doesn't accept, is recorded as an error result, so the model can correct it; tools.list names the tools, and runs.result records a tool the engine ran itself. The tool's processes are ended when the request is canceled, or when the run is stopped, fails or is let go; what the tool printed until then is the result.", b.call),
+		api.Define("tools.run", "Run a server broker tool directly for a claimed run without requiring a pre-saved runs.append tool call, returning output, outcome, and raw edits. Used by external engines bridging broker tools over MCP. Streams live output under call when provided and cancels on runs.stop.", b.runTool),
 	}
 }
 
@@ -118,22 +136,37 @@ func (b *Broker) call(ctx context.Context, engine api.Engine, p callParams) (cal
 
 	defer call.Release()
 
-	var (
-		output  string
-		outcome chats.Outcome
-	)
-
-	if at := slices.IndexFunc(b.tools, func(known tool) bool { return known.Name == call.Name }); at < 0 {
-		output, outcome = fmt.Sprintf("The server runs no tool named %q.", call.Name), chats.OutcomeError
-	} else {
-		shown := &streamed{show: call.Progress}
-		output, outcome = b.tools[at].run(call.Context, place{call: call, folder: call.Folder, output: shown}, call.Input)
-		shown.stop()
-	}
+	output, outcome := b.execute(call, call.Name, call.Input)
 
 	entry, err := call.Finish(output, outcome)
 
 	return callResult{Entry: entry}, err
+}
+
+func (b *Broker) runTool(ctx context.Context, engine api.Engine, p runToolParams) (runToolResult, error) {
+	call, err := b.chats.StartTool(ctx, engine, p.Run, p.Call, p.Name)
+	if err != nil {
+		return runToolResult{}, err
+	}
+
+	defer call.Release()
+
+	output, outcome := b.execute(call, p.Name, p.Input)
+
+	return runToolResult{Output: output, Outcome: outcome, Edits: call.Writes()}, nil
+}
+
+func (b *Broker) execute(call *chats.ToolCall, name string, input api.JSONObject) (string, chats.Outcome) {
+	at := slices.IndexFunc(b.tools, func(known tool) bool { return known.Name == name })
+	if at < 0 {
+		return fmt.Sprintf("The server runs no tool named %q.", name), chats.OutcomeError
+	}
+
+	shown := &streamed{show: call.Progress}
+	output, outcome := b.tools[at].run(call.Context, place{call: call, folder: call.Folder, output: shown}, input)
+	shown.stop()
+
+	return output, outcome
 }
 
 func define[I any](name, description string, run func(context.Context, place, I) (string, chats.Outcome)) tool {

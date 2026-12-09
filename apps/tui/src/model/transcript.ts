@@ -4,6 +4,7 @@ import { codeMentions, shownMentions } from "../lib/mentions.ts";
 import type { Span } from "../lib/mentions.ts";
 import { toolCard } from "../lib/tool-card.ts";
 import type { ToolCall, ToolCardModel } from "../lib/tool-card.ts";
+import { liveRun } from "./chat.ts";
 import type { ChatView, LiveItem, TurnWork } from "./chat.ts";
 
 export type Block =
@@ -86,17 +87,19 @@ export function deriveTranscript(input: TranscriptInput): TranscriptModel {
 
   if (view !== null) {
     const latest = view.turns.at(-1);
+    const active = liveRun(view);
 
     for (const [index, turn] of view.turns.entries()) {
-      const run = view.runs.get(turn.run);
+      const run = turn === latest && active !== null ? active : view.runs.get(turn.run);
+      const activeRunId = run?.id ?? turn.run;
       const ends = view.turns[index + 1]?.run !== turn.run;
       const work = view.work.get(turn.id) ?? null;
       const live =
         turn !== latest
           ? []
-          : work?.live?.run === turn.run
+          : work?.live?.run === activeRunId
             ? work.live.items
-            : view.live?.run === turn.run
+            : view.live?.run === activeRunId
               ? view.live.items
               : [];
 

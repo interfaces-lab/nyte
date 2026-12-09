@@ -21,7 +21,9 @@ type ToolCall struct {
 	run     store.Run
 	release func()
 
-	edits []Edit
+	edits  []Edit
+	writes []Write
+	direct bool
 }
 
 func (c *Chats) StartCall(ctx context.Context, engine api.Engine, run id.Run, call string) (*ToolCall, error) {
@@ -94,16 +96,91 @@ func (c *Chats) StartCall(ctx context.Context, engine api.Engine, run id.Run, ca
 	return started, nil
 }
 
+func (c *Chats) StartTool(ctx context.Context, engine api.Engine, run id.Run, call, name string) (*ToolCall, error) {
+	started := &ToolCall{
+		Part:   Part{Type: PartToolCall, ID: call, Name: name},
+		chats:  c,
+		direct: true,
+	}
+
+	var work *working
+
+	err := c.store.Read(ctx, func(from *store.Snapshot) error {
+		saved, err := requireRun(ctx, from, run)
+		if err != nil {
+			return err
+		}
+
+		started.run = saved
+
+		if work, err = c.requireClaim(saved, engine); err != nil {
+			return err
+		}
+
+		chat, err := requireChat(ctx, from, saved.Chat)
+		started.Folder = chat.Folder
+
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if work.ending {
+		return nil, ended(run, "ending")
+	}
+
+	work.tools.Add(1)
+
+	running, cancel := context.WithCancel(ctx)
+	unhook := context.AfterFunc(work.ended, cancel)
+
+	started.Context = running
+	started.release = sync.OnceFunc(func() {
+		unhook()
+		cancel()
+
+		if call != "" {
+			c.mu.Lock()
+			work.draft.forget(call)
+			c.mu.Unlock()
+
+			c.store.Wake(started.run.Chat)
+		}
+
+		work.tools.Done()
+	})
+
+	return started, nil
+}
+
 func (t *ToolCall) Chat() id.Chat { return t.run.Chat }
 
 func (t *ToolCall) Run() id.Run { return t.run.ID }
 
 func (t *ToolCall) Progress(output string) {
+	if t.ID == "" {
+		return
+	}
+
 	t.chats.extendDraft(t.run, t.ID, LiveTool, output)
 }
 
 func (t *ToolCall) Wrote(write Write) {
+	if t.direct {
+		t.writes = append(t.writes, write)
+
+		return
+	}
+
 	t.edits = append(t.edits, t.chats.record(context.WithoutCancel(t.Context), t.Folder, []Write{write})...)
+}
+
+func (t *ToolCall) Writes() []Write {
+	return t.writes
 }
 
 func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {

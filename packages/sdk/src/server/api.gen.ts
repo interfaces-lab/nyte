@@ -1299,6 +1299,24 @@ export interface Methods {
       entry: ChatsEntry;
     };
   };
+  "runs.continue": {
+    params: {
+      chat: IdChat;
+      after: IdEntry;
+    };
+    events: {
+      run: StoreRun;
+      chat: StoreChat;
+      history: ChatsEntry[];
+      model?: StoreModel;
+      thinking?: StoreThinking;
+      instructions?: ResourcesInstructions;
+      compact?: StoreCompaction;
+    };
+    result: {
+      run?: StoreRun;
+    };
+  };
   "runs.finish": {
     params: {
       run: IdRun;
@@ -1308,6 +1326,16 @@ export interface Methods {
       run: StoreRun;
     };
   };
+  "runs.hold": {
+    params: {
+      run: IdRun;
+      tree?: string;
+    };
+    events: {
+      state: string;
+    };
+    result: {};
+  };
   "runs.progress": {
     params: {
       run: IdRun;
@@ -1316,6 +1344,17 @@ export interface Methods {
       text: string;
     };
     result: {};
+  };
+  "runs.read": {
+    params: {
+      run: IdRun;
+      path: string;
+      line?: number;
+      limit?: number;
+    };
+    result: {
+      text: string;
+    };
   };
   "runs.result": {
     params: {
@@ -1340,6 +1379,7 @@ export interface Methods {
     params: {
       run: IdRun;
       after: IdEntry;
+      wait?: boolean;
     };
     result: {
       entries: ChatsEntry[];
@@ -1520,6 +1560,19 @@ export interface Methods {
     params: {};
     result: {
       tools: BrokerTool[];
+    };
+  };
+  "tools.run": {
+    params: {
+      run: IdRun;
+      call?: string;
+      name: string;
+      input: ApiJSONObject;
+    };
+    result: {
+      output: string;
+      outcome: ChatsOutcome;
+      edits?: ChatsWrite[];
     };
   };
   "turns.list": {
@@ -1748,8 +1801,17 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "stream": true
   },
   "runs.compact": {},
+  "runs.continue": {
+    "stream": true
+  },
   "runs.finish": {},
+  "runs.hold": {
+    "stream": true
+  },
   "runs.progress": {},
+  "runs.read": {
+    "repeatable": true
+  },
   "runs.result": {},
   "runs.stop": {
     "repeatable": true
@@ -1820,6 +1882,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "terminals.write": {},
   "tools.call": {},
   "tools.list": {},
+  "tools.run": {},
   "turns.list": {
     "repeatable": true
   },
@@ -1839,4 +1902,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "9774558bc989";
+export const schemaHash = "bdda884c7262";

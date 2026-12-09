@@ -120,6 +120,8 @@ export type Dialog =
       readonly id: string;
       readonly provider: string;
       readonly step: ModelsStep | null;
+      readonly url?: string;
+      readonly code?: string;
       readonly value: string;
       readonly selected: number;
     }

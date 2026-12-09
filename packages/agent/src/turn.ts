@@ -2,6 +2,7 @@ import { randomUUIDv7 } from "node:crypto";
 import type {
   ActivityAct,
   ActivityAction,
+  ApiJSONObject,
   ChatsEntry,
   ChatsLiveKind,
   ChatsMessage,
@@ -10,6 +11,7 @@ import type {
   ChatsWrite,
   BrokerTool,
   Events,
+  IdChat,
   IdEntry,
   IdRun,
   Params,
@@ -33,6 +35,33 @@ export interface ToolResult {
   readonly edits?: ChatsWrite[];
 }
 
+/** Active external-work lease on a claimed run. */
+export interface ExternalHold {
+  /** Aborts when the server asks the run to stop. */
+  readonly stopping: AbortSignal;
+  /** Releases the lease so the server can take the after snapshot and finish stopping. */
+  release(): Promise<void>;
+}
+
+/** Options for reading a text file in the claimed run's folder. */
+export interface ReadFileOptions {
+  readonly line?: number;
+  readonly limit?: number;
+}
+
+/** Options for taking steered messages during a run. */
+export interface TakeOptions {
+  readonly wait?: boolean;
+  readonly signal?: AbortSignal;
+}
+
+/** A continuation run opened by a live external session on an idle chat. */
+export interface ContinuedTurn {
+  readonly turn: Turn;
+  readonly signal: AbortSignal;
+  finish(error?: string): Promise<void>;
+  close(): Promise<void>;
+}
 /**
  * One claimed run as an engine sees it. Its methods write to the run for as long as the claim is
  * held: once the claim ends, the signal `Engine.run` was given aborts and every method rejects with
@@ -62,6 +91,8 @@ export interface Turn {
    * `compact`, minding `instructions`, and do nothing else. The summary is saved under its `id`.
    */
   readonly compaction?: StoreCompaction;
+  /** Latest entry ID observed or written by this turn. */
+  lastEntry(): IdEntry;
   /** Lists the tools the server runs, to offer them to a model. `callTool` runs one. */
   tools(): Promise<BrokerTool[]>;
   /**
@@ -89,6 +120,11 @@ export interface Turn {
    */
   callTool(call: string): Promise<ChatsMessage>;
   /**
+   * Runs a server broker tool directly for this run without a pre-saved `runs.append` tool call,
+   * returning output, outcome, and raw edits.
+   */
+  runTool(name: string, input: ApiJSONObject, call?: string): Promise<Result<"tools.run">>;
+  /**
    * Puts a question to the owner, as a blocked activity record of the chat, and waits for the act
    * that answers it: one of `actions`, or text when there are none. Ending the run withdraws it.
    */
@@ -97,12 +133,22 @@ export interface Turn {
    * Lands the messages the owner steered into the run and resolves with the entries after the
    * latest one the turn had seen. Nothing lands while a tool call is open.
    */
-  take(): Promise<ChatsEntry[]>;
+  take(options?: TakeOptions): Promise<ChatsEntry[]>;
   /**
    * Reads a file sent to the chat, by the path its file part names: its bytes as base64 and its
    * media type as they are now. Refused for any other path, and for a file larger than 20 MB.
    */
   attachment(path: string): Promise<Result<"runs.attachment">>;
+  /**
+   * Reads a text file in the chat's folder, serving unsaved open document text when present.
+   */
+  readFile(path: string, options?: ReadFileOptions): Promise<string>;
+  /**
+   * Holds an external work lease on the run so recovery never requeues it and `runs.stop` waits
+   * for release before snapshotting and ending. Pass `tree` to reap a `NYTE_TREE` subtree on stop
+   * or disconnect.
+   */
+  hold(tree?: string): Promise<ExternalHold>;
 }
 
 type Progress = Params<"runs.progress">;
@@ -166,6 +212,10 @@ export function openTurn(
       instructions: claimed.instructions,
       compaction: claimed.compact,
 
+      lastEntry() {
+        return last?.id ?? claimed.run.input;
+      },
+
       tools() {
         let listed = cachedTools.get(server);
 
@@ -220,6 +270,10 @@ export function openTurn(
         return seen((await server.call("tools.call", { run, call }, { signal })).entry).message;
       },
 
+      async runTool(name, input, call) {
+        return server.call("tools.run", { run, name, input, call }, { signal });
+      },
+
       async ask(text, actions) {
         const record = {
           id: `${run}/question_${randomUUIDv7()}`,
@@ -237,9 +291,15 @@ export function openTurn(
         throw new Error("The question was withdrawn before the owner answered it.");
       },
 
-      async take() {
+      async take(options) {
         const after = last?.id ?? claimed.run.input;
-        const { entries } = await server.call("runs.take", { run, after }, { signal });
+        const callSignal =
+          options?.signal === undefined ? signal : AbortSignal.any([signal, options.signal]);
+        const { entries } = await server.call(
+          "runs.take",
+          { run, after, wait: options?.wait },
+          { signal: callSignal },
+        );
 
         last = entries.at(-1) ?? last;
 
@@ -249,6 +309,126 @@ export function openTurn(
       async attachment(path) {
         return server.call("runs.attachment", { run, path }, { signal });
       },
+
+      async readFile(path, options) {
+        const { text } = await server.call(
+          "runs.read",
+          { run, path, line: options?.line, limit: options?.limit },
+          { signal },
+        );
+
+        return text;
+      },
+
+      async hold(tree) {
+        const lease = new AbortController();
+        const stopping = new AbortController();
+        const ready = Promise.withResolvers<void>();
+        let settled = false;
+
+        const watch = (async () => {
+          try {
+            for await (const event of server.watch(
+              "runs.hold",
+              { run, tree },
+              { signal: lease.signal },
+            )) {
+              if (event.state === "ready" && !settled) {
+                settled = true;
+                ready.resolve();
+              } else if (event.state === "stopping") {
+                stopping.abort(new Error("The run is stopping."));
+              }
+            }
+          } catch (error) {
+            if (!settled) {
+              settled = true;
+              ready.reject(error);
+            } else if (!lease.signal.aborted) {
+              stopping.abort(error);
+            }
+          } finally {
+            if (!settled) {
+              settled = true;
+              ready.reject(new Error("runs.hold ended before ready."));
+            }
+          }
+        })();
+
+        await ready.promise;
+
+        return {
+          stopping: stopping.signal,
+          async release() {
+            lease.abort();
+            await watch.catch(() => undefined);
+          },
+        };
+      },
+    },
+  };
+}
+
+/**
+ * Opens a continuation run on an idle chat whose head is still `after`, returning a `Turn` and
+ * lifecycle controls. Rejects with `ServerError("conflict")` if the chat moved, is held, or
+ * already has a live run.
+ */
+export async function continueTurn(
+  server: Server,
+  params: { readonly chat: IdChat; readonly after: IdEntry },
+  signal: AbortSignal,
+): Promise<ContinuedTurn> {
+  const streamAbort = new AbortController();
+  const claimAbort = new AbortController();
+  const linked = AbortSignal.any([signal, streamAbort.signal]);
+  const opened = Promise.withResolvers<OpenTurn>();
+  let gotEvent = false;
+  let runId: IdRun | undefined;
+
+  const watch = (async () => {
+    try {
+      for await (const event of server.watch("runs.continue", params, { signal: linked })) {
+        if (gotEvent) continue;
+        gotEvent = true;
+        runId = event.run.id;
+        opened.resolve(openTurn(server, event, claimAbort.signal));
+      }
+    } catch (error) {
+      if (!gotEvent) opened.reject(error);
+    } finally {
+      claimAbort.abort();
+      if (!gotEvent) opened.reject(new Error("runs.continue ended without a run."));
+    }
+  })();
+
+  const open = await opened.promise;
+  let closed = false;
+
+  return {
+    turn: open.turn,
+    signal: claimAbort.signal,
+    async finish(failure) {
+      if (closed) return;
+      closed = true;
+      await open.settled();
+
+      if (!claimAbort.signal.aborted && runId !== undefined) {
+        await server.call(
+          "runs.finish",
+          { run: runId, error: failure },
+          { signal: claimAbort.signal },
+        );
+      }
+
+      await watch.catch(() => undefined);
+    },
+    async close() {
+      if (closed) return;
+      closed = true;
+      await open.settled();
+      streamAbort.abort();
+      await watch.catch(() => undefined);
     },
   };
 }

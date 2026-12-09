@@ -309,6 +309,7 @@ function loginStepped(state: State, id: string, step: ModelsStep): Step {
   if (step.type === "done") {
     return stay(
       { ...state, dialog: null, notice: { tone: "ok", text: `Signed in to ${dialog.provider}.` } },
+      { kind: "list-models" },
       FOCUS,
     );
   }
@@ -326,7 +327,17 @@ function loginStepped(state: State, id: string, step: ModelsStep): Step {
       FOCUS,
     );
   }
-  const next: State = { ...state, dialog: { ...dialog, step, value: "", selected: 0 } };
+  const next: State = {
+    ...state,
+    dialog: {
+      ...dialog,
+      step,
+      url: step.type === "open" ? step.url : step.type === "paste" ? dialog.url : undefined,
+      code: step.type === "open" ? step.code : step.type === "paste" ? dialog.code : undefined,
+      value: "",
+      selected: 0,
+    },
+  };
 
   return step.type === "open" && step.url !== undefined && state.browser === "host"
     ? stay(next, { kind: "open-url", url: step.url })

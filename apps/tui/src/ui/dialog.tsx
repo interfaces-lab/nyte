@@ -239,7 +239,7 @@ export function DialogPanel(props: { readonly model: DialogModel }): JSX.Element
             <Field
               marker
               value={model().value}
-              placeholder={model().secret ? "paste here" : "type here"}
+              placeholder={model().placeholder ?? (model().secret ? "paste here" : "type here")}
               secret={model().secret}
             />
           )}
