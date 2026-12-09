@@ -1,5 +1,3 @@
-import type { OpenWireSocket, WireSocket } from "@nyte-ai/sdk/client";
-
 export const HOST_PORT_ORIGIN = "http://127.0.0.1";
 
 export type PortMessage =
@@ -21,17 +19,31 @@ export interface PortEnd {
 
 type Post = (message: PortMessage) => void;
 
-export type SocketLike = WireSocket;
-
 type SocketData = string | Uint8Array<ArrayBuffer>;
-
-export type DialSocket = (path: string, protocol: string) => SocketLike;
 
 type SocketListener = (event: {
   readonly data: unknown;
   readonly code: number;
   readonly reason: string;
 }) => void;
+
+/** A WebSocket as both ends of the relay use it: a browser one, `ws`, or the relay's own. */
+export interface SocketLike {
+  binaryType: string;
+  readonly readyState: number;
+  send(data: SocketData): void;
+  close(code?: number, reason?: string): void;
+  addEventListener(type: "open" | "error", listener: () => void): void;
+  addEventListener(type: "message", listener: (event: { readonly data: unknown }) => void): void;
+  addEventListener(
+    type: "close",
+    listener: (event: { readonly code: number; readonly reason: string }) => void,
+  ): void;
+}
+
+export type OpenWireSocket = (url: string, protocol: string) => SocketLike;
+
+export type DialSocket = (path: string, protocol: string) => SocketLike;
 
 export function messagePortEnd(port: MessagePort): PortEnd {
   return {
@@ -79,6 +91,7 @@ function portSocket(client: () => Promise<Client>, path: string, protocol: strin
   const listeners = new Map<string, Set<SocketListener>>();
   let opened: OpenedSocket | null = null;
   let shut = false;
+  let readyState = 0;
 
   const emit = (type: string, data: unknown, code = 0, reason = ""): void => {
     const known = listeners.get(type);
@@ -92,6 +105,7 @@ function portSocket(client: () => Promise<Client>, path: string, protocol: strin
   const close = (code: number, reason: string): void => {
     if (shut) return;
     shut = true;
+    readyState = 3;
     emit("close", undefined, code, reason);
   };
 
@@ -99,7 +113,10 @@ function portSocket(client: () => Promise<Client>, path: string, protocol: strin
     (connected) => {
       if (shut) return;
       opened = connected.dial(path, protocol, {
-        opened: () => emit("open", undefined),
+        opened: () => {
+          readyState = 1;
+          emit("open", undefined);
+        },
         frame: (data) => emit("message", typeof data === "string" ? data : data.buffer),
         shut: (code, reason) => {
           if (code === 1006) emit("error", undefined);
@@ -115,6 +132,9 @@ function portSocket(client: () => Promise<Client>, path: string, protocol: strin
 
   return {
     binaryType: "arraybuffer",
+    get readyState() {
+      return readyState;
+    },
     send(data) {
       if (opened === null || shut) throw new TypeError("The Nyte host's socket is not open.");
       opened.send(data);

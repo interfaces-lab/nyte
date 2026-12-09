@@ -1,4 +1,4 @@
-import { typed } from "@nyte-ai/schema/model";
+import { typed } from "./typed.ts";
 import { Type } from "typebox";
 
 export const GROUPINGS = [

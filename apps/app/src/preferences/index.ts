@@ -1,4 +1,4 @@
-import { MODEL_THINKING_LEVELS, typed } from "@nyte-ai/schema/model";
+import { typed } from "./typed.ts";
 import { Type } from "typebox";
 import type { ThemePreference } from "../contract/bridge.ts";
 import { DEFAULT_SESSION_VIEW, SessionViewSchema } from "./session-view.ts";
@@ -43,7 +43,7 @@ export const preferences = {
     Type.Record(
       Type.String(),
       Type.Object({
-        thinking: Type.Enum([...MODEL_THINKING_LEVELS]),
+        thinking: Type.Enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
         fast: Type.Boolean(),
         daybreak: Type.Optional(Type.Boolean()),
       }),

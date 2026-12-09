@@ -4,6 +4,7 @@ import { nyte } from "../contract/nyte.ts";
 export type Capability = "desktop" | "mac" | "browser" | "providers" | "account";
 
 export function available(needs: readonly Capability[]): boolean {
+  if (needs.length === 0) return true;
   const desktop = nyte.clientSurface === "desktop";
 
   const context: Record<Capability, boolean> = {

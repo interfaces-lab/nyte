@@ -4,9 +4,52 @@ import { button, glyph, radius, space, target } from "@nyte-ai/ui/styles/schema.
 import { appearance, motion, role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { PIERRE_EDITOR_HIGHLIGHTER_OPTIONS, PIERRE_TOKEN_CSS } from "@nyte-ai/ui/worker-pool";
 import type { ThemePreference } from "../contract/bridge.ts";
+
+const SELECTION_ACTION_CSS = `
+[data-add-selection] {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: ${space.s1_5};
+  margin: 0;
+  padding-block: ${space.s0_5};
+  padding-inline: ${space.s2};
+  border: 0;
+  border-radius: ${button.radius2xs};
+  background-color: transparent;
+  color: ${role.contentPrimary};
+  font-family: ${type.fontSans};
+  font-size: ${type.fontSm};
+  line-height: ${type.leadingSm};
+  cursor: ${appearance.cursorInteractive};
+  transition-property: background-color;
+  transition-duration: ${motion.durationFast};
+  transition-timing-function: ${motion.easeOut};
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-add-selection]:hover {
+    background-color: ${role.fillTertiary};
+  }
+}
+[data-add-selection]:active {
+  background-color: ${role.fillSecondary};
+}
+[data-add-selection] kbd {
+  font: inherit;
+  color: ${role.contentTertiary};
+}
+`;
+
+const DECLARATION_LINK_CSS = `
+[data-line] [data-declaration-link] {
+  color: ${role.contentAccent};
+  text-decoration-line: underline;
+  text-decoration-thickness: from-font;
+  text-underline-position: from-font;
+  cursor: pointer;
+}
+`;
 import { applyDiffScopes } from "../diff/diff-view.tsx";
-import { SELECTION_ACTION_CSS } from "./editor-selection.ts";
-import { DECLARATION_LINK_CSS } from "./use-declarations.ts";
 
 const EDITOR_CSS = `
 ${PIERRE_TOKEN_CSS}

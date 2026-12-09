@@ -3,7 +3,6 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import type { CodeAction, CodeActionKind, WorkspaceEdit } from "@nyte-ai/schema";
 import type { LanguageApi, TextPosition, TextRange, WorkspaceId } from "@nyte-ai/sdk";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { errorMessage } from "../contract/errors.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { workspaceFile } from "../workbench/paths.ts";
@@ -21,17 +20,6 @@ const RESOLVING_MS = 300;
 const HOVER_MS = 500;
 
 const HOVER_LEAVE_MS = 300;
-
-/** The modifier-hover link, as the IntelliJ platform's `CTRL_CLICKABLE` draws it: the accent ink, underlined. */
-export const DECLARATION_LINK_CSS = `
-[data-line] [data-declaration-link] {
-  color: ${role.contentAccent};
-  text-decoration-line: underline;
-  text-decoration-thickness: from-font;
-  text-underline-position: from-font;
-  cursor: pointer;
-}
-`;
 
 interface Hovered {
   readonly element: HTMLElement;

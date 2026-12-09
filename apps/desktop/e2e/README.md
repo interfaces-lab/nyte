@@ -2,7 +2,15 @@
 
 These are Playwright tests for the Electron e2e build in `out-e2e`, configured in `playwright.config.ts`. Each spec file is a chapter.
 
-No chapters exist right now. The old chapters seeded their homes through the in-process TypeScript host, which is gone. New chapters launch against the Go `nyte server`.
+The old chapters seeded their homes through the in-process TypeScript host, which is gone. New chapters launch against the Go `nyte server`.
+
+`code.spec.ts` and `code-settings.spec.ts` cover Nyte Code, the standalone Code window in `out-code`. Their fixture, `code.ts`, gives each test a fresh project folder, its own device settings file through `NYTE_SETTINGS`, and a light, opaque, still window at 1280×800, and fails the test on any page or console error. `layout.ts` holds the geometry checks: regions that tile their parent, regions that take or keep out of a resize, icons whose symbol is missing, and overflow. Run only this chapter with:
+
+```sh
+pnpm --dir apps/desktop e2e:code
+```
+
+Screenshot baselines live in `code.spec.ts-snapshots/`. After an intended visual change, look at the new screenshots, then pass `--update-snapshots`.
 
 ## Run it
 
