@@ -57,7 +57,7 @@ export function Component() {
             closeOnClick={false}
             onCheckedChange={setPinnedOnly}
           >
-            Pinned only
+            Pinned Only
           </MenuCheckboxItem>
         </MenuGroup>
       </MenuContent>

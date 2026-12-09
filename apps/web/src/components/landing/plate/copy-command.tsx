@@ -1,7 +1,5 @@
-import { glyphs } from "~/lib/glyphs";
+import { Button } from "@nyte-ai/ui/button";
 import { useRef, useState } from "react";
-
-const { IconCheckmark1Small, IconClipboard } = glyphs;
 
 export function CopyCommand({ command }: { command: string }) {
   const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
@@ -35,14 +33,12 @@ export function CopyCommand({ command }: { command: string }) {
       >
         {status === "copied" ? "Copied" : status === "failed" ? "Copy manually" : null}
       </span>
-      <button
-        type="button"
+      <Button
+        iconOnly
+        icon={status === "copied" ? "checkmark" : "copy"}
         aria-label="Copy command"
-        className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-fill-hover hover:text-foreground"
         onClick={() => void copy()}
-      >
-        {status === "copied" ? <IconCheckmark1Small size={14} /> : <IconClipboard size={14} />}
-      </button>
+      />
     </div>
   );
 }

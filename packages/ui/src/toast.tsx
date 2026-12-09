@@ -1,11 +1,12 @@
 import { Toast } from "@base-ui/react/toast";
 import type { ToastManager, ToastManagerAddOptions, ToastObject } from "@base-ui/react/toast";
-import { create, props } from "@stylexjs/stylex";
+import { create, keyframes, props } from "@stylexjs/stylex";
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { hairline } from "./styles/hairline.stylex.ts";
 import {
+  button,
   control,
   glyph,
   layer,
@@ -44,6 +45,10 @@ const COLLAPSED =
 
 const EXPANDED =
   "translateX(var(--toast-swipe-movement-x)) translateY(calc(var(--toast-swipe-movement-y) + var(--toast-offset-y) + var(--toast-index) * var(--_gap)))";
+
+const bumpOdd = keyframes({ "0%": { scale: 1 }, "50%": { scale: 1.02 }, "100%": { scale: 1 } });
+
+const bumpEven = keyframes({ from: { scale: 1 }, "50%": { scale: 1.02 }, to: { scale: 1 } });
 
 const styles = create({
   viewport: {
@@ -118,6 +123,14 @@ const styles = create({
     },
     transitionTimingFunction: motion.easeOutQuint,
   },
+  bump: (odd: boolean) => ({
+    animationName: {
+      default: odd ? bumpOdd : bumpEven,
+      "@media (prefers-reduced-motion: reduce)": "none",
+    },
+    animationDuration: "300ms",
+    animationTimingFunction: motion.easeOut,
+  }),
   bridge: {
     "::before": {
       content: '""',
@@ -129,13 +142,14 @@ const styles = create({
   },
   content: {
     display: "flex",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: space.s2,
     boxSizing: "border-box",
     minHeight: control.heightMd,
     paddingBlock: space.s1_5,
     paddingInlineStart: space.s3,
     paddingInlineEnd: space.s1_5,
+    "--_first-line": `calc((${type.leadingBase} - ${control.heightSm}) / 2)`,
     opacity: { default: 1, "[data-behind]:not([data-expanded])": 0 },
     transitionProperty: "opacity",
     transitionDuration: {
@@ -143,25 +157,31 @@ const styles = create({
       "@media (prefers-reduced-motion: reduce)": "0s",
     },
   },
+  stacked: { paddingBlock: space.s2_5 },
   glyph: {
     display: "grid",
     placeItems: "center",
     flexShrink: 0,
     width: glyph.md,
+    height: type.leadingBase,
     color: role.contentAccent,
   },
   plainGlyph: { color: role.contentSecondary },
   loadingGlyph: { color: role.contentPrimary },
   words: { display: "flex", flexDirection: "column", flex: 1, minWidth: 0 },
-  headline: { display: "flex", alignItems: "baseline", gap: space.s1_5 },
+  headline: { textWrap: "pretty", overflowWrap: "anywhere" },
   title: {
+    display: "inline",
     margin: 0,
     fontWeight: type.weightMedium,
     fontVariantNumeric: "tabular-nums",
-    textWrap: "pretty",
-    overflowWrap: "anywhere",
   },
-  count: { flexShrink: 0, color: role.contentTertiary, fontVariantNumeric: "tabular-nums" },
+  count: {
+    marginInlineStart: space.s1_5,
+    color: role.contentTertiary,
+    fontVariantNumeric: "tabular-nums",
+    whiteSpace: "nowrap",
+  },
   description: {
     margin: 0,
     color: role.contentSecondary,
@@ -171,9 +191,15 @@ const styles = create({
   actions: {
     display: "flex",
     alignItems: "center",
-    gap: space.s3,
+    gap: space.s1,
     flexShrink: 0,
+    marginBlock: "var(--_first-line)",
     marginInlineStart: space.s2,
+  },
+  actionsBelow: {
+    marginBlock: 0,
+    marginBlockStart: space.s1_5,
+    marginInlineStart: `calc(-1 * ${button.paddingInlineSm})`,
   },
   copy: { display: "inline-grid" },
   copyLabel: {
@@ -183,7 +209,7 @@ const styles = create({
     gap: space.s1,
   },
   copyHidden: { visibility: "hidden" },
-  close: { flexShrink: 0 },
+  close: { flexShrink: 0, marginBlock: "var(--_first-line)" },
 });
 
 const STATUS_ICON = new Map(
@@ -258,6 +284,14 @@ function ToastCards({ anchor }: { readonly anchor: string | undefined }): ReactE
   return useToasts().map((item) => {
     const copy = item.type === "error" ? copyText(item.title, item.description) : undefined;
     const count = item.data?.count ?? 1;
+    const stacked =
+      item.description !== undefined && item.description !== null && item.description !== "";
+    const actions = (item.actionProps !== undefined || copy !== undefined) && (
+      <div {...props(styles.actions, stacked && styles.actionsBelow)}>
+        {copy !== undefined && <CopyButton value={copy} />}
+        <Toast.Action {...buttonStyle("ghost", "sm", {})} />
+      </div>
+    );
 
     return (
       <Toast.Root
@@ -269,25 +303,22 @@ function ToastCards({ anchor }: { readonly anchor: string | undefined }): ReactE
           styles.root,
           styles.placed,
           anchor !== undefined && styles.anchored(anchor),
+          count > 1 && styles.bump(count % 2 === 1),
           styles.bridge,
           hairline.ringAfter,
         )}
       >
-        <Toast.Content {...props(styles.content)}>
+        <Toast.Content {...props(styles.content, stacked && styles.stacked)}>
           <ToastGlyph type={item.type} />
           <div {...props(styles.words)}>
-            <span {...props(styles.headline)}>
+            <div {...props(text.base, styles.headline)}>
               <Toast.Title {...props(text.base, styles.title)} />
               {count > 1 && <span {...props(text.xs, styles.count)}>×{count}</span>}
-            </span>
-            <Toast.Description {...props(text.sm, styles.description)} />
-          </div>
-          {(item.actionProps !== undefined || copy !== undefined) && (
-            <div {...props(styles.actions)}>
-              {copy !== undefined && <CopyButton value={copy} />}
-              <Toast.Action {...buttonStyle("ghost", "sm", {})} />
             </div>
-          )}
+            <Toast.Description {...props(text.sm, styles.description)} />
+            {stacked && actions}
+          </div>
+          {!stacked && actions}
           <Toast.Close
             render={
               <Button
@@ -312,6 +343,10 @@ let held: readonly HeldToast[] = [];
 const heldListeners = new Set<() => void>();
 
 let closingOnPurpose = false;
+
+let resurfacing = false;
+
+let front: readonly string[] = [];
 
 function setHeld(next: readonly HeldToast[]): void {
   held = next;
@@ -340,24 +375,30 @@ function add(options: ToastOptions): string {
 }
 
 function repeatLive(id: string, options: ToastOptions, at: number): boolean {
-  let live = false;
+  let count: number | undefined;
+  const buried = front[0] !== id;
 
   manager.update(id, (previous) => {
-    live = true;
+    count = (previous.data?.count ?? 1) + 1;
 
-    return stamped(
-      id,
-      { ...options, timeout: options.timeout },
-      at,
-      (previous.data?.count ?? 1) + 1,
-    );
+    return buried ? {} : stamped(id, { ...options, timeout: options.timeout }, at, count);
   });
 
-  return live;
+  if (count === undefined) return false;
+
+  if (buried) {
+    resurfacing = true;
+    manager.close(id);
+    resurfacing = false;
+    open(id, options, at, count);
+  }
+
+  return true;
 }
 
 function open(id: string, options: ToastOptions, at: number, count: number): string {
   release(id);
+  if (!front.includes(id)) front = [id, ...front];
 
   return manager.add({ ...stamped(id, options, at, count), id });
 }
@@ -369,6 +410,9 @@ function stamped(id: string, options: ToastOptions, at: number, count: number): 
     ...options,
     data,
     onClose: () => {
+      front = front.filter((item) => item !== id);
+
+      if (resurfacing) return;
       options.onClose?.();
 
       if (closingOnPurpose || !toastHolds(options)) return;

@@ -5,7 +5,7 @@ export function Component() {
     <>
       <Kbd keys={["⌘", "K"]} />
       <Kbd keys={["⇧", "⌘", "D"]} />
-      <Kbd keys={["⌘", "N"]} plain />
+      <Kbd keys={["⌘", "N"]} variant="plain" />
     </>
   );
 }

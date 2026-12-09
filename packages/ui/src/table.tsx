@@ -63,6 +63,24 @@ const styles = create({
   rowSelected: {
     backgroundColor: role.fillSecondary,
   },
+  rule: {
+    "--_table-rule": {
+      default: W,
+      ":is(tbody > tr:last-child > *)": "0px",
+      ":is(tr[data-selected] > *, tr:has(+ tr[data-selected]) > *, tr[data-interactive]:focus-within > *, tr:has(+ tr[data-interactive]:focus-within) > *)":
+        "0px",
+      ":is(tr[data-interactive]:hover > *, tr:has(+ tr[data-interactive]:hover) > *)": {
+        default: null,
+        [media.hover]: "0px",
+      },
+    },
+    boxShadow: `inset 0 calc(-1 * var(--_table-rule)) 0 ${role.strokeQuaternary}`,
+    borderImage: {
+      default: null,
+      [media.forcedColors]:
+        "linear-gradient(CanvasText, CanvasText) 0 0 1 0 / 0 0 var(--_table-rule) 0 / 0 stretch",
+    },
+  },
   cell: {
     boxSizing: "border-box",
     position: "relative",
@@ -80,16 +98,8 @@ const styles = create({
     fontWeight: type.weightMedium,
   },
   footerCell: {
-    "--_hairline-dir": { default: "1", ":dir(rtl)": "-1" },
-    "--_hairline-inline-end": { default: W, ":last-child": "0px" },
     backgroundColor: role.bgMutedTranslucent,
     fontWeight: type.weightMedium,
-    boxShadow: `inset 0 ${W} 0 ${role.strokeQuaternary}, inset calc(-1 * var(--_hairline-dir) * var(--_hairline-inline-end)) 0 0 ${role.strokeQuaternary}`,
-    borderImage: {
-      default: null,
-      [media.forcedColors]:
-        "linear-gradient(CanvasText, CanvasText) 1 / 1px calc(var(--_hairline-inline-end) * max(0, var(--_hairline-dir))) 0 calc(var(--_hairline-inline-end) * max(0, -1 * var(--_hairline-dir))) / 0 stretch",
-    },
   },
   center: { textAlign: "center" },
   end: { textAlign: "end" },
@@ -203,6 +213,7 @@ export function TableRow({
   return (
     <tr
       data-slot="table-row"
+      data-interactive={interactive ? "" : undefined}
       data-selected={selected ? "" : undefined}
       {...mergeStyleProps(
         props(interactive && styles.rowInteractive, selected && styles.rowSelected),
@@ -237,7 +248,7 @@ export function TableHead({
       {...rest}
       {...props(
         styles.cell,
-        hairline.tableCell,
+        styles.rule,
         styles.head,
         alignment(align),
         fixed && width !== undefined && styles.width(width),
@@ -272,7 +283,7 @@ export function TableCell({
       {...rest}
       {...props(
         styles.cell,
-        inFooter ? styles.footerCell : hairline.tableCell,
+        inFooter ? [hairline.blockStart, styles.footerCell] : styles.rule,
         tone === "secondary" && styles.cellSecondary,
         alignment(align),
       )}

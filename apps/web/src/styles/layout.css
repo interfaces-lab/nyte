@@ -261,30 +261,14 @@
     position: absolute;
     top: 5px;
     right: 5px;
-    display: inline-grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    @apply text-muted-foreground;
-    cursor: pointer;
+    display: flex;
     opacity: 0;
-    transition:
-      opacity 120ms ease-out,
-      background-color 120ms ease-out,
-      color 120ms ease-out;
+    transition: opacity 120ms ease-out;
   }
 
   .doc-code:hover .doc-code-copy,
-  .doc-code-copy:focus-visible {
+  .doc-code-copy:has(:focus-visible) {
     opacity: 1;
-  }
-
-  .doc-code-copy:hover {
-    @apply bg-border-subtle;
-    @apply text-foreground;
   }
 
   .doc-code pre {

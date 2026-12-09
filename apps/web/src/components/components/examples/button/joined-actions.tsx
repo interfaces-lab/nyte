@@ -5,7 +5,7 @@ export function Component() {
   return (
     <SplitButton.Root>
       <SplitButton.Main variant="solid" tone="primary">
-        Commit and push
+        Commit and Push
       </SplitButton.Main>
       <Menu>
         <MenuTrigger

@@ -29,7 +29,7 @@ import { Row } from "@nyte-ai/ui/row";
 import { Slider } from "@nyte-ai/ui/slider";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { toast } from "@nyte-ai/ui/toast";
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
@@ -46,8 +46,7 @@ import { Component as PreviewCardDemo } from "~/components/components/examples/p
 import { Component as SelectDemo } from "~/components/components/examples/select/default";
 import { Component as SpinnerDemo } from "~/components/components/examples/spinner/default";
 import { Component as SwitchDemo } from "~/components/components/examples/switch/default";
-import { Component as ToggleGroupDemo } from "~/components/components/examples/toggle-group/default";
-import { Component as ToggleDemo } from "~/components/components/examples/toggle/default";
+import { Component as ToggleGroupDemo } from "~/components/components/examples/toggle/group";
 import { Component as ToolbarDemo } from "~/components/components/examples/toolbar/default";
 import { Component as TooltipDemo } from "~/components/components/examples/tooltip/default";
 
@@ -69,17 +68,17 @@ const styles = create({
   collapsible: { display: "flex", flexDirection: "column", width: "100%", maxWidth: 240 },
   collapsiblePanel: {
     marginBlockStart: space.s1,
-    paddingInlineStart: 15,
+    paddingInlineStart: `calc(${glyph["2xs"]} + ${space.s1})`,
     color: role.contentSecondary,
     fontSize: type.fontBase,
     lineHeight: type.leadingBase,
   },
-  icons: { display: "grid", gridTemplateColumns: "repeat(4, 32px)", gap: space.s2 },
+  icons: { display: "grid", gridTemplateColumns: `repeat(4, ${control.heightLg})`, gap: space.s2 },
   iconCell: {
     display: "grid",
     placeItems: "center",
-    width: 32,
-    height: 32,
+    width: control.heightLg,
+    height: control.heightLg,
     borderRadius: radius.control,
     color: role.contentSecondary,
     backgroundColor: role.bgMutedTranslucent,
@@ -87,7 +86,7 @@ const styles = create({
   rows: {
     display: "flex",
     flexDirection: "column",
-    gap: 1,
+    gap: space.px,
     width: "100%",
     maxWidth: 240,
     padding: space.s1,
@@ -231,7 +230,7 @@ function CommandSpecimen() {
       <Command.Trigger
         render={
           <Button variant="outline" icon="command">
-            Run a command
+            Run a Command
           </Button>
         }
       />
@@ -523,10 +522,6 @@ function ToastSpecimen() {
 }
 
 function ToggleSpecimen() {
-  return <ToggleDemo />;
-}
-
-function ToggleGroupSpecimen() {
   return <ToggleGroupDemo />;
 }
 
@@ -570,7 +565,6 @@ export const componentSpecimens = {
   textarea: TextareaSpecimen,
   toast: ToastSpecimen,
   toggle: ToggleSpecimen,
-  "toggle-group": ToggleGroupSpecimen,
   toolbar: ToolbarSpecimen,
   tooltip: TooltipSpecimen,
 } satisfies Readonly<Record<string, () => ReactElement>>;

@@ -8,7 +8,7 @@ export function Component() {
         variant="outline"
         onClick={() => toast.add({ type: "warning", title: "Context limit almost reached" })}
       >
-        Trigger toast
+        Trigger Toast
       </Button>
       <ToastStack />
     </ToastProvider>

@@ -34,9 +34,9 @@ export function Component() {
         if (!next) setQuery("");
       }}
     >
-      <Command.Trigger render={<Button variant="outline">Search commands</Button>} />
+      <Command.Trigger render={<Button variant="outline">Search Commands</Button>} />
       <Command.Popup
-        title="Search commands"
+        title="Search Commands"
         items={matches.map((command) => command.id)}
         value={query}
         onValueChange={setQuery}
@@ -44,7 +44,7 @@ export function Component() {
         <Command.Input
           aria-label="Search commands"
           placeholder="Search commands"
-          trailing={<Kbd keys={["⌘", "K"]} plain />}
+          trailing={<Kbd keys={["⌘", "K"]} variant="plain" />}
         />
         <Command.List>
           <Command.Empty>{`No commands match "${query}". Try another search.`}</Command.Empty>

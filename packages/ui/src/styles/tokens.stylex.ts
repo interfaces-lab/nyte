@@ -197,24 +197,18 @@ export const components = defineVars({
   "--nyte-btn-padding-inline-tight": "4px",
   "--nyte-input-inset-md": "4px",
   "--nyte-input-padding-end-md": "calc(4px + 2px)",
-  "--nyte-input-textarea-min-height-md": {
-    default: "48px",
-    "@media (pointer: coarse)": "calc(72px - 2px)",
-  },
+  "--nyte-input-textarea-min-height-md": "80px",
   "--nyte-input-textarea-padding-block-md": {
     default: "4px",
     "@media (pointer: coarse)": "9px",
   },
   "--nyte-input-radius-md": {
-    default: "6px",
+    default: "8px",
     "@media (pointer: coarse)": "12px",
   },
   "--nyte-input-inset-lg": "6px",
   "--nyte-input-padding-end-lg": "calc(6px + 2px)",
-  "--nyte-input-textarea-min-height-lg": {
-    default: "52px",
-    "@media (pointer: coarse)": "72px",
-  },
+  "--nyte-input-textarea-min-height-lg": "96px",
   "--nyte-input-textarea-padding-block-lg": {
     default: "6px",
     "@media (pointer: coarse)": "10px",
@@ -225,16 +219,13 @@ export const components = defineVars({
   },
   "--nyte-input-inset-xl": "8px",
   "--nyte-input-padding-end-xl": "calc(8px + 2px)",
-  "--nyte-input-textarea-min-height-xl": {
-    default: "56px",
-    "@media (pointer: coarse)": "calc(72px + 4px)",
-  },
+  "--nyte-input-textarea-min-height-xl": "112px",
   "--nyte-input-textarea-padding-block-xl": {
     default: "8px",
     "@media (pointer: coarse)": "12px",
   },
   "--nyte-input-radius-xl": {
-    default: "10px",
+    default: "8px",
     "@media (pointer: coarse)": "16px",
   },
   "--nyte-switch-width-md": {

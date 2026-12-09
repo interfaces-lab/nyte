@@ -20,7 +20,7 @@ export function Component() {
           });
         }}
       >
-        Trigger toast
+        Trigger Toast
       </Button>
       <ToastStack />
     </ToastProvider>

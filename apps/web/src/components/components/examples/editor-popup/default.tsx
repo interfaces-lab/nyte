@@ -9,7 +9,7 @@ export function Component() {
   return (
     <>
       <Button variant="outline" onClick={(event) => setAnchor(event.currentTarget)}>
-        Show documentation
+        Show Documentation
       </Button>
       {anchor && (
         <EditorPopup anchor={anchor} label="Documentation" onClose={() => setAnchor(null)}>

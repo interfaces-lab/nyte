@@ -7,6 +7,7 @@ import {
   MessageGroup,
   MessageHeader,
 } from "@nyte-ai/ui/message";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 
@@ -31,8 +32,8 @@ export function Component() {
 
 const styles = create({
   group: { display: "flex", flexDirection: "column", width: 320 },
-  row: { display: "flex", alignItems: "flex-start", gap: 10 },
-  content: { display: "flex", flexDirection: "column", gap: 2 },
+  row: { display: "flex", alignItems: "flex-start", gap: space.s2_5 },
+  content: { display: "flex", flexDirection: "column", gap: space.s0_5 },
   header: { fontWeight: type.weightMedium },
   meta: { color: role.contentTertiary, fontSize: type.fontSm, lineHeight: type.leadingSm },
 });

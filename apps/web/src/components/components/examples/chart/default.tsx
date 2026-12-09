@@ -1,5 +1,6 @@
 import { BarChart, Sparkline } from "@nyte-ai/ui/chart";
 import type { ChartBucket, ChartSeries } from "@nyte-ai/ui/chart";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 
@@ -38,7 +39,7 @@ const styles = create({
   root: {
     display: "flex",
     flexDirection: "column",
-    gap: 16,
+    gap: space.s4,
     width: "100%",
     maxWidth: 320,
     minWidth: 0,
@@ -47,7 +48,7 @@ const styles = create({
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 12,
+    gap: space.s3,
     color: role.contentSecondary,
     fontSize: type.fontSm,
     lineHeight: type.leadingSm,

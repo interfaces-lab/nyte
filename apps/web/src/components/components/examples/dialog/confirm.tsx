@@ -8,12 +8,12 @@ export function Component() {
   return (
     <>
       <Button variant="solid" tone="danger" onClick={() => setOpen(true)}>
-        Delete chat
+        Delete Chat
       </Button>
       <ConfirmDialog
         open={open}
-        title="Delete chat"
-        confirmLabel="Delete chat"
+        title="Delete Chat"
+        confirmLabel="Delete Chat"
         description="This permanently deletes the chat and its entire history. You can't undo this."
         onOpenChange={setOpen}
         onConfirm={() => setOpen(false)}

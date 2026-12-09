@@ -6,6 +6,7 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@nyte-ai/ui/message-scroller";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 
@@ -43,15 +44,15 @@ const styles = create({
   viewport: {
     height: 180,
     overflowY: "auto",
-    padding: 12,
+    padding: space.s3,
     borderRadius: 10,
     backgroundColor: role.bgBase,
     boxShadow: `inset 0 0 0 1px ${role.strokeQuaternary}`,
   },
-  content: { display: "flex", flexDirection: "column", gap: 8 },
+  content: { display: "flex", flexDirection: "column", gap: space.s2 },
   item: {
-    paddingBlock: 6,
-    paddingInline: 10,
+    paddingBlock: space.s1_5,
+    paddingInline: space.s2_5,
     borderRadius: 8,
     backgroundColor: role.fillTertiary,
   },

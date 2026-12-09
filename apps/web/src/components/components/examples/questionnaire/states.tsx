@@ -34,7 +34,9 @@ export function Component() {
           <QuestionnaireChoices>
             <QuestionnaireChoice value="main" disabled defaultChecked>
               <span>main</span>
-              <QuestionnaireChoiceDescription>Protected. Needs a pull request.</QuestionnaireChoiceDescription>
+              <QuestionnaireChoiceDescription>
+                Protected. Needs a pull request.
+              </QuestionnaireChoiceDescription>
             </QuestionnaireChoice>
             <QuestionnaireChoice value="feature" disabled>
               feature/auth

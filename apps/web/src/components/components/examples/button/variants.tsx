@@ -15,7 +15,7 @@ export function Component() {
       <span>
         Asked by{" "}
         <Button variant="link" onClick={() => {}}>
-          Design review
+          Design Review
         </Button>
       </span>
     </>

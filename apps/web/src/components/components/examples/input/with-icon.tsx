@@ -7,14 +7,11 @@ import { create, props } from "@stylexjs/stylex";
 export function Component() {
   return (
     <div {...props(styles.stack)}>
-      <InputGroup>
-        <Icon name="search" size="xs" />
-        <Input placeholder="Search files..." aria-label="Search files" />
-      </InputGroup>
+      <Input icon="search" placeholder="Search files..." aria-label="Search files" />
       <InputGroup variant="quiet">
-        <Icon name="search" size="xs" />
+        <Icon name="search" size="sm" />
         <Input placeholder="Jump to session..." aria-label="Jump to session" />
-        <Kbd keys={["⌘", "K"]} plain />
+        <Kbd keys={["⌘", "K"]} variant="plain" />
       </InputGroup>
     </div>
   );

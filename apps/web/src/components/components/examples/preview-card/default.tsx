@@ -1,16 +1,16 @@
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from "@nyte-ai/ui/preview-card";
-import { glyph } from "@nyte-ai/ui/styles/schema.stylex";
+import { glyph, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 
 export function Component() {
   return (
     <PreviewCard>
-      <PreviewCardTrigger render={<Button variant="outline">Fix flaky tests</Button>} />
-      <PreviewCardContent side="right" align="start" aria-label="Details for Fix flaky tests">
-        <span {...props(styles.title)}>Fix flaky tests</span>
+      <PreviewCardTrigger render={<Button variant="outline">Fix Flaky Tests</Button>} />
+      <PreviewCardContent side="right" align="start" aria-label="Details for Fix Flaky Tests">
+        <span {...props(styles.title)}>Fix Flaky Tests</span>
         <span {...props(styles.detail)}>
           <span {...props(styles.detailIcon)}>
             <Icon name="git-branch" size="sm" />
@@ -29,13 +29,13 @@ export function Component() {
 }
 
 const styles = create({
-  title: { fontWeight: 500 },
+  title: { fontWeight: type.weightMedium },
   detail: {
     display: "grid",
     gridTemplateColumns: `${glyph.sm} minmax(0, 1fr)`,
     alignItems: "center",
-    gap: 6,
-    marginBlockStart: 6,
+    gap: space.s1_5,
+    marginBlockStart: space.s1_5,
     color: role.contentSecondary,
     fontSize: type.fontSm,
     lineHeight: type.leadingSm,

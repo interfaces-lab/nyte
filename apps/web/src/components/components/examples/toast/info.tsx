@@ -8,7 +8,7 @@ export function Component() {
         variant="outline"
         onClick={() => toast.add({ type: "info", title: "Transcript export is ready" })}
       >
-        Trigger toast
+        Trigger Toast
       </Button>
       <ToastStack />
     </ToastProvider>

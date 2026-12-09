@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 import { focus } from "./styles/a11y.stylex.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
+import { floatingMotion } from "./styles/floating-motion.stylex.ts";
 import { control, glyph, media, menu, radius, row, space } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import { styled } from "./styled.tsx";
@@ -216,12 +217,7 @@ export function AutocompleteContent({
         <Combobox.Popup
           data-slot="autocomplete-content"
           {...mergeStyleProps(
-            props(
-              floatingSurfaceStyles.popup,
-              styles.popup,
-              floatingSurfaceStyles.sideMotion,
-              xstyle,
-            ),
+            props(floatingSurfaceStyles.popup, styles.popup, floatingMotion.side, xstyle),
             className,
             style,
           )}

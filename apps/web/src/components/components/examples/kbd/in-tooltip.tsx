@@ -5,9 +5,9 @@ export function Component() {
   return (
     <TooltipProvider>
       <Tooltip>
-        <TooltipTrigger render={<Button variant="outline">Search commands</Button>} />
+        <TooltipTrigger render={<Button variant="outline">Search Commands</Button>} />
         <TooltipContent side="bottom" shortcut={["⌘", "K"]}>
-          Search commands
+          Search Commands
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>

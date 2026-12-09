@@ -5,9 +5,8 @@ import { useRender } from "@base-ui/react/use-render";
 import { create, props } from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 
-import { focus } from "./styles/a11y.stylex.ts";
 import { controlRoot } from "./styles/control.stylex.ts";
-import { glyph, media, row, space, target } from "./styles/schema.stylex.ts";
+import { control, glyph, media, row, space, target } from "./styles/schema.stylex.ts";
 import { selectionWithin } from "./selection.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps, XStyle } from "./style.ts";
@@ -43,46 +42,28 @@ const styles = create({
   bare: { position: "relative", isolation: "isolate" },
   lg: {
     minHeight: row.heightLg,
-    "--_row-padding-inline": row.paddingInlineLg,
+    "--_row-padding-inline": `calc((max(${row.heightLg}, ${type.leadingBase} + ${type.leadingSm} + 2 * ${space.s1_5}) - ${control.heightMd}) / 2)`,
     paddingBlock: space.s1_5,
   },
   interactive: {
     "--_ghost-layer": "none",
     "--_row-fill": {
       default: "transparent",
-      ":hover": { [media.hover]: role.fillTertiary },
-      ":focus-within": role.fillTertiary,
-    },
-  },
-  nav: {
-    "--_ghost-layer": "none",
-    "--_row-fill": {
-      default: "transparent",
-      ":hover:not(:disabled, [data-disabled])": { [media.hover]: role.fillTertiary },
+      ':hover:not(:has([data-slot="row-primary"]:disabled))': { [media.hover]: role.fillTertiary },
+      ":has(:focus-visible)": role.fillTertiary,
     },
     flexShrink: 0,
-    margin: 0,
-    paddingBlock: 0,
-    borderRadius: row.radius,
     color: {
       default: role.contentSecondary,
-      ":hover:not(:disabled, [data-disabled])": { [media.hover]: role.contentPrimary },
-      ":focus-visible": role.contentPrimary,
-      ":disabled": role.contentDisabled,
-      "[data-disabled]": role.contentDisabled,
-    },
-    font: "inherit",
-    textDecoration: "none",
-    appearance: "none",
-    cursor: {
-      default: appearance.cursorInteractive,
-      ":disabled": "default",
-      "[data-disabled]": "default",
+      ':hover:not(:has([data-slot="row-primary"]:disabled))': {
+        [media.hover]: role.contentPrimary,
+      },
+      ":has(:focus-visible)": role.contentPrimary,
+      ':has([data-slot="row-primary"]:disabled)': role.contentDisabled,
     },
   },
   selected: {
     "--_row-fill": role.fillSecondary,
-    boxShadow: `inset 0 0 0 1px ${role.strokeQuaternary}`,
     color: role.contentPrimary,
   },
   primaryFocus: {
@@ -165,6 +146,7 @@ const styles = create({
     fontVariantNumeric: "tabular-nums",
   },
   actions: {
+    "--_ghost-layer": "none",
     position: "relative",
     zIndex: 1,
     display: "var(--_row-actions-display, inline-flex)",
@@ -197,10 +179,6 @@ interface RowOwnProps {
 type RowProps =
   | (StyledProps<useRender.ComponentProps<"div">, Restyle<"Row">> &
       RowOwnProps & { readonly variant?: "list" })
-  | (StyledProps<useRender.ComponentProps<"button">, Restyle<"Row">> &
-      RowOwnProps & {
-        readonly variant: "nav";
-      })
   | (StyledProps<useRender.ComponentProps<"div">> &
       RowOwnProps & {
         readonly variant: "bare";
@@ -216,8 +194,7 @@ function rowClickTarget(event: RowClickEvent) {
 
   if (target.closest('[data-slot="row-actions"]')) return;
 
-  const primary =
-    root.dataset.variant === "nav" ? root : root.querySelector('[data-slot="row-primary"]');
+  const primary = root.querySelector('[data-slot="row-primary"]');
 
   if (!(primary instanceof HTMLElement)) return;
 
@@ -243,7 +220,7 @@ function activateRow(event: RowClickEvent) {
   if (event.defaultPrevented) return;
   const primary = rowClickTarget(event);
 
-  if (!primary || primary === event.currentTarget) return;
+  if (!primary) return;
 
   if (event.target instanceof Node && primary.contains(event.target)) return;
 
@@ -268,14 +245,11 @@ export function Row({
   xstyle,
   ...rest
 }: RowProps) {
-  const nav = variant === "nav";
-
   return useRender({
-    defaultTagName: nav ? "button" : "div",
+    defaultTagName: "div",
     render,
     props: {
-      type: nav && render === undefined ? "button" : undefined,
-      ...mergeProps<"button" | "div">(rest, {
+      ...mergeProps<"div">(rest, {
         onClickCapture: preserveRowSelection,
         onClick: activateRow,
       }),
@@ -289,9 +263,9 @@ export function Row({
                 styles.root,
                 interactive && styles.interactive,
                 revealActions && styles.revealActions,
-                nav ? [styles.nav, focus.ringInset] : styles.primaryFocus,
+                styles.primaryFocus,
                 size === "lg" && styles.lg,
-                (interactive || nav) && selected && styles.selected,
+                interactive && selected && styles.selected,
               ],
           xstyle,
         ),

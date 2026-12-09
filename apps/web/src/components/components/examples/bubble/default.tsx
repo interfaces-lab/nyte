@@ -1,4 +1,5 @@
 import { Bubble, BubbleContent, BubbleGroup } from "@nyte-ai/ui/bubble";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 
@@ -18,18 +19,18 @@ export function Component() {
 }
 
 const styles = create({
-  group: { display: "flex", flexDirection: "column", gap: 8, width: 320 },
+  group: { display: "flex", flexDirection: "column", gap: space.s2, width: 320 },
   start: { alignSelf: "flex-start" },
   end: { alignSelf: "flex-end" },
   prompt: {
-    paddingBlock: 8,
-    paddingInline: 12,
+    paddingBlock: space.s2,
+    paddingInline: space.s3,
     borderRadius: 12,
     backgroundColor: role.fillTertiary,
   },
   reply: {
-    paddingBlock: 8,
-    paddingInline: 12,
+    paddingBlock: space.s2,
+    paddingInline: space.s3,
     borderRadius: 12,
     backgroundColor: role.bgBase,
     boxShadow: `inset 0 0 0 1px ${role.strokeQuaternary}`,

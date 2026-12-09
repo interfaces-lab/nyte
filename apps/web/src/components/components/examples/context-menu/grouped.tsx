@@ -21,10 +21,10 @@ export function Component() {
         <ContextMenuGroup>
           <ContextMenuGroupLabel>Session</ContextMenuGroupLabel>
           <ContextMenuItem icon="copy" onClick={() => {}}>
-            Copy link
+            Copy Link
           </ContextMenuItem>
           <ContextMenuItem icon="window-app" onClick={() => {}}>
-            Open in new window
+            Open in New Window
           </ContextMenuItem>
         </ContextMenuGroup>
         <ContextMenuSeparator />

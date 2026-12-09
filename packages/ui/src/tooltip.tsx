@@ -3,7 +3,7 @@ import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 
 import { Kbd } from "./kbd.tsx";
-import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
+import { floatingMotion } from "./styles/floating-motion.stylex.ts";
 import { layer, radius, space } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
@@ -99,7 +99,7 @@ export function TooltipContent({
           {...mergeStyleProps(
             props(
               text.sm,
-              floatingSurfaceStyles.sideMotion,
+              floatingMotion.side,
               styles.popup,
               shortcut.length > 0 && styles.shortcut,
               xstyle,

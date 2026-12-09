@@ -7,6 +7,7 @@ import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { focus } from "./styles/a11y.stylex.ts";
 
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
+import { floatingMotion } from "./styles/floating-motion.stylex.ts";
 import {
   glyph,
   layer,
@@ -160,15 +161,15 @@ const styles = create({
   },
   separatorInset: { marginBlock: space.s1, marginInline: space.s2 },
   groupLabel: {
-    display: "flex",
-    alignItems: "center",
-    minHeight: row.heightMd,
-    paddingInline: space.s1_5,
-    paddingBlock: space.s0_5,
-    color: role.contentSecondary,
-    fontSize: type.fontXs,
-    fontWeight: type.weightMedium,
-    lineHeight: type.leadingXs,
+    display: "block",
+    paddingInline: menu.itemPaddingInline,
+    paddingBlockStart: space.s1,
+    paddingBlockEnd: space.s0_5,
+    color: role.contentTertiary,
+    fontSize: type.fontSm,
+    fontWeight: type.weightSemibold,
+    lineHeight: type.leadingSm,
+    letterSpacing: type.letterBase,
     userSelect: "none",
   },
   groupLabelInset: {
@@ -400,8 +401,8 @@ export function MenuLayer({
               submenu
                 ? styles.submenuPopupMotion
                 : motion === "scale"
-                  ? floatingSurfaceStyles.scaleMotion
-                  : floatingSurfaceStyles.sideMotion,
+                  ? floatingMotion.scale
+                  : floatingMotion.side,
               xstyle,
             ),
             className,

@@ -1,5 +1,6 @@
 import { Icon } from "@nyte-ai/ui/icon";
 import { Marker, MarkerContent, MarkerIcon } from "@nyte-ai/ui/marker";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 
@@ -18,7 +19,7 @@ const styles = create({
   root: {
     display: "inline-flex",
     alignItems: "center",
-    gap: 6,
+    gap: space.s1_5,
     color: role.contentSecondary,
   },
   icon: { display: "inline-flex" },

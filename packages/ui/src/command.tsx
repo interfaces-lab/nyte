@@ -160,6 +160,7 @@ const styles = create({
     cursor: "default",
     userSelect: "none",
   },
+  itemBare: { gridTemplateColumns: "minmax(0, 1fr) auto" },
   itemLeading: {
     display: "inline-flex",
     alignItems: "center",
@@ -405,16 +406,28 @@ function CommandItem({
       data-slot="command-item"
       value={value}
       {...rest}
-      {...mergeStyleProps(props(text.base, styles.item, defaultMarker(), xstyle), className, style)}
+      {...mergeStyleProps(
+        props(
+          text.base,
+          styles.item,
+          leading === undefined && styles.itemBare,
+          defaultMarker(),
+          xstyle,
+        ),
+        className,
+        style,
+      )}
     >
-      <span aria-hidden="true" {...props(styles.itemLeading)}>
-        {leading}
-      </span>
+      {leading !== undefined && (
+        <span aria-hidden="true" {...props(styles.itemLeading)}>
+          {leading}
+        </span>
+      )}
       <span {...props(truncate, styles.itemLabel)}>{children}</span>
       {(meta !== undefined || shortcutShown) && (
         <span {...props(text.base, styles.itemMeta)}>
           {meta}
-          {shortcutShown && <Kbd keys={shortcut} keycap />}
+          {shortcutShown && <Kbd keys={shortcut} variant="keycap" />}
         </span>
       )}
     </Autocomplete.Item>
@@ -430,7 +443,7 @@ function CommandHint({
 }): ReactElement {
   return (
     <span {...props(styles.hint)}>
-      <Kbd keys={keys} keycap />
+      <Kbd keys={keys} variant="keycap" />
       {children}
     </span>
   );

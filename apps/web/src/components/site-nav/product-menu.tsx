@@ -1,5 +1,5 @@
 import { Popover } from "@nyte-ai/ui/popover";
-import { radius } from "@nyte-ai/ui/styles/schema.stylex";
+import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { HrefLink } from "~/components/site/href-link";
@@ -10,33 +10,33 @@ const styles = create({
   popup: {
     display: "flex",
     flexDirection: "column",
-    gap: 2,
+    gap: space.s0_5,
     width: 300,
-    padding: 8,
+    padding: space.s2,
   },
   item: {
     display: "flex",
     flexDirection: "column",
-    gap: 2,
-    paddingInline: 12,
-    paddingBlock: 10,
+    gap: space.s0_5,
+    paddingInline: space.s3,
+    paddingBlock: space.s2_5,
     borderRadius: radius.card,
     color: role.contentPrimary,
     textDecoration: "none",
     outline: "none",
     backgroundColor: {
       default: "transparent",
-      ":hover": role.fillTertiary,
+      ":hover": { [media.hover]: role.fillTertiary },
       ":focus-visible": role.fillTertiary,
     },
   },
   title: {
     display: "flex",
     alignItems: "center",
-    gap: 6,
+    gap: space.s1_5,
     fontSize: type.fontBase,
     lineHeight: type.leadingBase,
-    fontWeight: 500,
+    fontWeight: type.weightMedium,
   },
   description: {
     fontSize: type.fontSm,
@@ -44,14 +44,14 @@ const styles = create({
     color: role.contentSecondary,
   },
   soon: {
-    paddingInline: 6,
-    paddingBlock: 1,
+    paddingInline: space.s1_5,
+    paddingBlock: space.px,
     borderRadius: radius.pill,
     backgroundColor: role.bgMuted,
     color: role.contentTertiary,
     fontSize: type.fontXs,
     lineHeight: type.leadingXs,
-    fontWeight: 400,
+    fontWeight: type.weightRegular,
   },
 });
 

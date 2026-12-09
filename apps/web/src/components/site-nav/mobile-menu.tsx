@@ -1,3 +1,5 @@
+import { Button } from "@nyte-ai/ui/button";
+import type { ButtonVariant } from "@nyte-ai/ui/button";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode, RefObject } from "react";
@@ -29,7 +31,11 @@ export function SiteMobileNav({
   const toc = findPage(pathname)?.toc.filter((entry) => entry.depth === 2) ?? [];
 
   return (
-    <MobileMenu buttonClassName="group hidden size-(--site-nav-control) cursor-pointer items-center justify-center rounded-full bg-fill-selected text-foreground hover:bg-foreground/10 max-lg:inline-flex hero:text-white">
+    <MobileMenu
+      buttonVariant="outline"
+      buttonClassName="hidden size-(--site-nav-control) max-lg:inline-flex"
+      pill
+    >
       {(close) => (
         <div className="mx-auto flex w-full max-w-xl flex-col gap-8">
           <DocNav
@@ -78,11 +84,15 @@ export function SiteMobileNav({
 }
 
 export function MobileMenu({
+  buttonVariant = "ghost",
   buttonClassName,
+  pill = false,
   panelClassName,
   children,
 }: {
-  buttonClassName: string;
+  buttonVariant?: ButtonVariant;
+  buttonClassName?: string;
+  pill?: boolean;
   panelClassName?: string;
   children: (close: () => void) => ReactNode;
 }) {
@@ -102,9 +112,12 @@ export function MobileMenu({
 
   return (
     <>
-      <button
+      <Button
         ref={toggle}
-        type="button"
+        variant={buttonVariant}
+        size="lg"
+        iconOnly
+        pill={pill}
         aria-label={open ? "Close navigation" : "Open navigation"}
         aria-expanded={open}
         aria-controls="site-menu"
@@ -113,7 +126,7 @@ export function MobileMenu({
         onClick={() => setOpenedOn(open ? null : pathname)}
       >
         {open ? <IconCrossSmall size={16} /> : <IconBarsTwo size={16} />}
-      </button>
+      </Button>
       {open ? <OpenMenu panel={panel} toggle={toggle} onClose={close} /> : null}
       {onClient
         ? createPortal(

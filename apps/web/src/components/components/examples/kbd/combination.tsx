@@ -3,8 +3,8 @@ import { Kbd } from "@nyte-ai/ui/kbd";
 export function Component() {
   return (
     <>
-      <Kbd keys={["⌘", "K"]} keycap size="md" />
-      <Kbd keys={["⇧", "⌘", "P"]} keycap size="md" />
+      <Kbd keys={["⌘", "K"]} variant="keycap" size="md" />
+      <Kbd keys={["⇧", "⌘", "P"]} variant="keycap" size="md" />
     </>
   );
 }

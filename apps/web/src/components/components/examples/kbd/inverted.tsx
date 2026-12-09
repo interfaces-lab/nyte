@@ -6,8 +6,8 @@ import { create, props } from "@stylexjs/stylex";
 export function Component() {
   return (
     <div {...props(styles.bar)}>
-      <Kbd keys={["K"]} keycap size="sm" inverted />
-      <Kbd keys={["K"]} keycap size="md" inverted />
+      <Kbd keys={["K"]} variant="keycap" size="sm" inverted />
+      <Kbd keys={["K"]} variant="keycap" size="md" inverted />
       <Kbd keys={["⌘", "K"]} inverted />
     </div>
   );

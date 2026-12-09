@@ -1,12 +1,10 @@
+import { Button } from "@nyte-ai/ui/button";
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create } from "@stylexjs/stylex";
-import { glyphs } from "~/lib/glyphs";
 import { createContext, use, useRef, useState, useSyncExternalStore } from "react";
 import type { ComponentProps, ReactNode } from "react";
-
-const { IconCheckmark1Small, IconClipboard } = glyphs;
 
 export type CodeFrameProps = ComponentProps<"pre"> & {
   title?: string;
@@ -83,14 +81,15 @@ export function CodeFrame({ title, icon: _icon, children, className, ...props }:
       <pre ref={body} className={className} {...props}>
         {children}
       </pre>
-      <button
-        type="button"
-        className="doc-code-copy"
-        aria-label={copyStatus === "copied" ? "Copied" : "Copy code"}
-        onClick={() => void copy()}
-      >
-        {copyStatus === "copied" ? <IconCheckmark1Small size={14} /> : <IconClipboard size={14} />}
-      </button>
+      <span className="doc-code-copy">
+        <Button
+          iconOnly
+          pill
+          icon={copyStatus === "copied" ? "checkmark" : "copy"}
+          aria-label={copyStatus === "copied" ? "Copied" : "Copy code"}
+          onClick={() => void copy()}
+        />
+      </span>
       <p
         role="status"
         className={copyStatus === "error" ? "px-4 py-3 text-sm text-muted-foreground" : "sr-only"}

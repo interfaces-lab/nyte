@@ -1,4 +1,5 @@
 import { Slider } from "@nyte-ai/ui/slider";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create, props } from "@stylexjs/stylex";
 
 export function Component() {
@@ -19,6 +20,6 @@ export function Component() {
 }
 
 const styles = create({
-  root: { display: "flex", flexDirection: "column", gap: 4, width: 240 },
+  root: { display: "flex", flexDirection: "column", gap: space.s1, width: 240 },
   header: { display: "flex", alignItems: "baseline", justifyContent: "space-between" },
 });

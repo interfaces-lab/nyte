@@ -3,13 +3,14 @@ import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
+import { floatingMotion } from "./styles/floating-motion.stylex.ts";
 import { radius, space } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { text } from "./styles/text.stylex.ts";
-import { motion, role, type } from "./styles/vars.stylex.ts";
+import { role, type } from "./styles/vars.stylex.ts";
 
 const styles = create({
   popup: {
@@ -21,19 +22,6 @@ const styles = create({
     overflowX: "hidden",
     overflowY: "auto",
     overscrollBehavior: "contain",
-  },
-  motion: {
-    transformOrigin: "var(--transform-origin)",
-    opacity: { default: 1, "[data-starting-style]": 0, "[data-ending-style]": 0 },
-    scale: {
-      default: 1,
-      "[data-starting-style]": 0.95,
-      "[data-ending-style]": 0.95,
-      "@media (prefers-reduced-motion: reduce)": 1,
-    },
-    transitionProperty: "opacity, scale",
-    transitionDuration: motion.durationSlow,
-    transitionTimingFunction: motion.easeStandard,
   },
   anchorWidth: { width: "var(--anchor-width)", minWidth: 0 },
   title: {
@@ -83,7 +71,7 @@ function PopoverPopup({
           text.base,
           floatingSurfaceStyles.popup,
           styles.popup,
-          styles.motion,
+          floatingMotion.scale,
           matchAnchorWidth && styles.anchorWidth,
           xstyle,
         ),

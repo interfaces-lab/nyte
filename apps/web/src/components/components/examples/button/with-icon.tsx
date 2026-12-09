@@ -4,7 +4,7 @@ export function Component() {
   return (
     <>
       <Button variant="solid" icon="plus">
-        New chat
+        New Chat
       </Button>
       <Button variant="solid" iconEnd="arrow-right">
         Continue
@@ -16,7 +16,7 @@ export function Component() {
         Primary
       </Button>
       <Button variant="outline" iconEnd="chevron-down">
-        Narrow icon
+        Narrow Icon
       </Button>
     </>
   );

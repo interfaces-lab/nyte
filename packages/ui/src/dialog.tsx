@@ -3,6 +3,7 @@ import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
+import { floatingMotion } from "./styles/floating-motion.stylex.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
 import { dialog, layer, space } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
@@ -22,11 +23,8 @@ const styles = create({
     backgroundColor: role.bgScrim,
     opacity: { default: 1, "[data-starting-style]": 0, "[data-ending-style]": 0 },
     transitionProperty: "opacity",
-    transitionDuration: {
-      default: motion.durationFast,
-      "@media (prefers-reduced-motion: reduce)": "0s",
-    },
-    transitionTimingFunction: motion.easeOutQuint,
+    transitionDuration: motion.durationSlow,
+    transitionTimingFunction: motion.easeStandard,
   },
   popup: {
     boxSizing: "border-box",
@@ -48,10 +46,6 @@ const styles = create({
     color: role.contentPrimary,
     transform: "translate(-50%, -50%)",
     transformOrigin: "center",
-    transitionDuration: {
-      default: motion.durationFast,
-      "@media (prefers-reduced-motion: reduce)": "0s",
-    },
   },
   header: { display: "flex", flexDirection: "column", gap: space.s1 },
   title: {
@@ -90,7 +84,7 @@ function DialogPopup({
         {...mergeStyleProps(
           props(
             tint !== undefined && surfaceTheme[tint],
-            floatingSurfaceStyles.scaleMotion,
+            floatingMotion.scale,
             styles.popup,
             floatingSurfaceStyles.material,
             floatingSurfaceStyles.modalPopup,

@@ -1,4 +1,5 @@
 import { Meter } from "@nyte-ai/ui/meter";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create, props } from "@stylexjs/stylex";
 
 export function Component() {
@@ -17,5 +18,5 @@ export function Component() {
 
 const styles = create({
   root: { width: 240 },
-  head: { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 },
+  head: { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: space.s3 },
 });

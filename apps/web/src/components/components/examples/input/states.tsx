@@ -21,7 +21,7 @@ export function Component() {
         <Input
           placeholder="https://api.nyte.sh"
           aria-label="Endpoint URL"
-          aria-invalid
+          state="invalid"
           aria-describedby={errorId}
           defaultValue="not-a-url"
         />

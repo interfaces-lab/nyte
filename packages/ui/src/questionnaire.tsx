@@ -136,8 +136,7 @@ const styles = create({
       default: role.strokePrimary,
       [when.siblingBefore(":checked", choiceInput)]: role.bgControlSelected,
       [when.siblingBefore(":not(:checked):disabled", choiceInput)]: role.strokeTertiary,
-      [when.siblingBefore(":not(:checked):enabled[aria-invalid=true]", choiceInput)]:
-        danger.border,
+      [when.siblingBefore(":not(:checked):enabled[aria-invalid=true]", choiceInput)]: danger.border,
     },
     borderRadius: "var(--_question-control-radius)",
     backgroundColor: {

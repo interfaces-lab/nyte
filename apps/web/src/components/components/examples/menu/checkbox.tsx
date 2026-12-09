@@ -41,7 +41,7 @@ export function Component() {
           closeOnClick={false}
           onCheckedChange={setPinned}
         >
-          Keep pinned
+          Keep Pinned
         </MenuSwitchItem>
       </MenuContent>
     </Menu>

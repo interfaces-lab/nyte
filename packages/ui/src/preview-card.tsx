@@ -3,6 +3,7 @@ import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
+import { floatingMotion } from "./styles/floating-motion.stylex.ts";
 import { radius, space } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
@@ -67,7 +68,7 @@ export function PreviewCardContent({
               text.base,
               floatingSurfaceStyles.popup,
               styles.popup,
-              floatingSurfaceStyles.scaleMotion,
+              floatingMotion.scale,
               xstyle,
             ),
             className,

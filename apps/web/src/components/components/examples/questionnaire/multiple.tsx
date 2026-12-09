@@ -30,7 +30,9 @@ export function Component() {
           </QuestionnaireChoice>
           <QuestionnaireChoice value="tests">
             <span>Tests</span>
-            <QuestionnaireChoiceDescription>Takes about four minutes.</QuestionnaireChoiceDescription>
+            <QuestionnaireChoiceDescription>
+              Takes about four minutes.
+            </QuestionnaireChoiceDescription>
           </QuestionnaireChoice>
         </QuestionnaireChoices>
       </QuestionnaireItem>

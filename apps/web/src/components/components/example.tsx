@@ -1,8 +1,8 @@
+import { Button } from "@nyte-ai/ui/button";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
-import { IconSwap } from "@nyte-ai/ui/icon";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
@@ -78,14 +78,13 @@ function CopyButton({ text }: { text: string }) {
   };
 
   return (
-    <button
-      type="button"
-      className="design-example-copy"
+    <Button
+      iconOnly
+      pill
+      icon={copied ? "checkmark" : "copy"}
       aria-label={copied ? "Copied" : "Copy code"}
       onClick={() => void copy()}
-    >
-      <IconSwap name={copied ? "checkmark" : "copy"} size="sm" />
-    </button>
+    />
   );
 }
 
@@ -110,7 +109,10 @@ const styles = create({
     paddingInlineStart: space.s4,
     paddingInlineEnd: space.s2,
     borderRadius: radius.control,
-    color: { default: role.contentSecondary, ":hover": role.contentPrimary },
+    color: {
+      default: role.contentSecondary,
+      ":hover": { [media.hover]: role.contentPrimary },
+    },
     fontSize: type.fontSm,
     lineHeight: type.leadingSm,
     cursor: "pointer",

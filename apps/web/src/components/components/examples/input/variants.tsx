@@ -8,6 +8,7 @@ export function Component() {
       <Input variant="raised" placeholder="Release notes" aria-label="Raised input" />
       <Input variant="quiet" placeholder="Filter sessions" aria-label="Quiet input" />
       <Input variant="code" placeholder="sk-ant-api03-..." aria-label="Code input" />
+      <Input variant="ghost" placeholder="Rename branch" aria-label="Ghost input" />
       <Input variant="bare" placeholder="Untitled session" aria-label="Bare input" />
     </div>
   );

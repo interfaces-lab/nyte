@@ -51,7 +51,7 @@ export const roles = defineVars({
   "--nyte-bg-muted": step(10, 140),
   "--nyte-bg-elevated": step(0, 140),
   "--nyte-bg-muted-translucent": glass(10, 140),
-  "--nyte-bg-scrim": "light-dark(#00000026, #000000bf)",
+  "--nyte-bg-scrim": "light-dark(#00000066, #00000099)",
   "--nyte-bg-scrim-translucent": glass(40, 100),
 
   "--nyte-bg-interactive-strong": step(130, 100),

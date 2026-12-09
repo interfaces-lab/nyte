@@ -73,11 +73,13 @@ const styles = create({
 
 export type KbdSize = "sm" | "md";
 
+/** How a {@linkcode Kbd} draws its keys: one pill around them all, a cap per key, or bare text. */
+export type KbdVariant = "pill" | "keycap" | "plain";
+
 export type KbdProps = Omit<StyledProps<ComponentProps<"kbd">, Restyle<"Kbd">>, "children"> & {
   readonly keys: readonly string[];
   readonly size?: KbdSize;
-  readonly plain?: boolean;
-  readonly keycap?: boolean;
+  readonly variant?: KbdVariant;
   readonly held?: boolean;
   readonly inverted?: boolean;
   readonly disabled?: boolean;
@@ -86,8 +88,7 @@ export type KbdProps = Omit<StyledProps<ComponentProps<"kbd">, Restyle<"Kbd">>, 
 export function Kbd({
   keys,
   size = "sm",
-  plain = false,
-  keycap = false,
+  variant = "pill",
   held = false,
   inverted = false,
   disabled = false,
@@ -96,6 +97,9 @@ export function Kbd({
   xstyle,
   ...rest
 }: KbdProps): ReactElement {
+  const plain = variant === "plain";
+  const keycap = variant === "keycap";
+
   return (
     <kbd
       data-slot="kbd"

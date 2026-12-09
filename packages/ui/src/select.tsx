@@ -3,14 +3,15 @@ import { create, props, when } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
 
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
-import { media, menu, row, space } from "./styles/schema.stylex.ts";
+import { floatingMotion } from "./styles/floating-motion.stylex.ts";
+import { glyph, media, menu, row, space } from "./styles/schema.stylex.ts";
 import { selectItem, selectTrigger } from "./styles/select.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { text, truncate } from "./styles/text.stylex.ts";
 import { intent } from "./surface-theme.ts";
-import { motion, role, type } from "./styles/vars.stylex.ts";
+import { motion, role, strokeWidth, type } from "./styles/vars.stylex.ts";
 import { buttonStyle } from "./button.tsx";
 import type { PickerTriggerProps } from "./button.tsx";
 import { Icon } from "./icon.tsx";
@@ -105,33 +106,33 @@ const styles = create({
   },
   scrollUpIcon: { transform: "rotate(180deg)" },
   groupLabel: {
-    display: "flex",
-    alignItems: "center",
-    minHeight: row.heightMd,
-    paddingInline: space.s1_5,
-    paddingBlock: space.s0_5,
-    color: role.contentSecondary,
-    fontSize: type.fontXs,
-    lineHeight: type.leadingXs,
+    display: "block",
+    paddingInline: menu.itemPaddingInline,
+    paddingBlockStart: space.s1,
+    paddingBlockEnd: space.s0_5,
+    color: role.contentTertiary,
+    fontWeight: type.weightSemibold,
     userSelect: "none",
   },
   separator: {
     flexShrink: 0,
-    height: 1,
+    height: strokeWidth.hairline,
     marginBlock: space.s1,
-    marginInline: `calc(${menu.padding} * -1)`,
     backgroundColor: role.strokeQuaternary,
   },
-  separatorInset: { marginInline: space.s2 },
+  separatorInset: {
+    marginInline: `calc(${menu.itemPaddingInline} + ${glyph.sm} + ${menu.itemGap})`,
+  },
   item: {
     fontWeight: type.weightSemimedium,
     display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) auto",
-    alignItems: "center",
+    gridTemplateColumns: `${glyph.sm} minmax(0, 1fr)`,
+    alignItems: "start",
     columnGap: menu.itemGap,
     minHeight: row.heightMd,
     paddingBlock: menu.itemPaddingBlock,
-    paddingInline: menu.itemPaddingInline,
+    paddingInlineStart: menu.itemPaddingInline,
+    paddingInlineEnd: space.s2,
     borderRadius: menu.itemRadius,
     outlineStyle: {
       default: "none",
@@ -147,9 +148,6 @@ const styles = create({
     color: { default: role.contentPrimary, "[data-disabled]": role.contentDisabled },
     cursor: "default",
     userSelect: "none",
-  },
-  itemWithDescription: {
-    alignItems: "start",
   },
   itemDanger: {
     color: { default: role.contentSecondary, "[data-disabled]": role.contentDisabled },
@@ -168,13 +166,14 @@ const styles = create({
     },
     fontWeight: type.weightRegular,
   },
-  itemIndicator: {
+  itemIndicatorSlot: {
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
-    width: 12,
+    width: glyph.sm,
     height: type.leadingBase,
   },
+  itemIndicator: { display: "flex" },
 });
 
 export type SelectTriggerSize = "sm" | "md" | "lg" | "xl";
@@ -261,7 +260,7 @@ export function SelectContent({
               floatingSurfaceStyles.popup,
               styles.popup,
               matchAnchorWidth && styles.anchorWidth,
-              floatingSurfaceStyles.sideMotion,
+              floatingMotion.side,
               xstyle,
             ),
             className,
@@ -299,7 +298,7 @@ export function SelectGroupLabel({
   return (
     <SelectPrimitive.GroupLabel
       data-slot="select-group-label"
-      {...mergeStyleProps(props(styles.groupLabel, xstyle), className, style)}
+      {...mergeStyleProps(props(text.sm, styles.groupLabel, xstyle), className, style)}
       {...rest}
     />
   );
@@ -348,7 +347,6 @@ export function SelectItem({
           text.base,
           styles.item,
           selectItem,
-          description !== undefined && styles.itemWithDescription,
           variant === "danger" && styles.itemDanger,
           xstyle,
         ),
@@ -357,6 +355,11 @@ export function SelectItem({
       )}
       {...rest}
     >
+      <span {...props(styles.itemIndicatorSlot)}>
+        <SelectPrimitive.ItemIndicator {...props(styles.itemIndicator)}>
+          <Icon name="checkmark" size="sm" />
+        </SelectPrimitive.ItemIndicator>
+      </span>
       {description === undefined ? (
         <SelectPrimitive.ItemText {...props(truncate, styles.itemText)}>
           {children}
@@ -369,9 +372,6 @@ export function SelectItem({
           <span {...props(text.sm, styles.itemDescription)}>{description}</span>
         </span>
       )}
-      <SelectPrimitive.ItemIndicator {...props(styles.itemIndicator)}>
-        <Icon name="checkmark" size="2xs" />
-      </SelectPrimitive.ItemIndicator>
     </SelectPrimitive.Item>
   );
 }

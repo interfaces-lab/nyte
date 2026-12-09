@@ -89,6 +89,8 @@ function hitArea(control: Element) {
 
     if (target.closest("button, a, input, textarea, [role=button]")) return false;
 
+    if (control.closest('[data-slot="input-group"]')?.contains(target)) return true;
+
     return [...(control.labels ?? [])].some((label) => label.contains(target));
   };
 

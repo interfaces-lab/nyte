@@ -1,4 +1,5 @@
 import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
+import { create } from "@stylexjs/stylex";
 import { use } from "react";
 import type { ReactElement } from "react";
 
@@ -8,6 +9,10 @@ import { ControlGlyphs, Icon } from "./icon.tsx";
 import type { StyledProps } from "./style.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
 import { ToggleGroupContext } from "./toggle-group.tsx";
+
+const styles = create({
+  sliding: { backgroundColor: "transparent" },
+});
 
 export function Toggle<Value extends string>({
   indicator = "fill",
@@ -26,7 +31,7 @@ export function Toggle<Value extends string>({
   ButtonAppearance & {
     readonly indicator?: "fill" | "glyph";
   }): ReactElement {
-  const grouped = use(ToggleGroupContext);
+  const group = use(ToggleGroupContext);
 
   return (
     <TogglePrimitive
@@ -39,8 +44,8 @@ export function Toggle<Value extends string>({
           iconOnly,
           pill,
           tone,
-          grouped,
-          xstyle: [hairline.pressedRing, xstyle],
+          grouped: group !== null,
+          xstyle: [hairline.pressedRing, group === "single" && styles.sliding, xstyle],
           className,
           style,
         },

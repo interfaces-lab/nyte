@@ -8,7 +8,7 @@ export function Component() {
         variant="outline"
         onClick={() => toast.add({ type: "success", title: "Session settings saved" })}
       >
-        Trigger toast
+        Trigger Toast
       </Button>
       <ToastStack />
     </ToastProvider>

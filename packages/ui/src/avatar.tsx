@@ -185,6 +185,9 @@ export type AvatarCorners = "circle" | "rounded";
 
 export type AvatarTone = keyof typeof toneScopes;
 
+/** Whether an {@linkcode Avatar} draws a hairline ring around its image (`outline`) or none (`plain`). */
+export type AvatarVariant = "outline" | "plain";
+
 interface AvatarGroupValue {
   readonly corners?: AvatarCorners;
   readonly size?: AvatarSize;
@@ -195,7 +198,7 @@ const AvatarGroupContext = createContext<AvatarGroupValue>({});
 export function Avatar({
   className,
   corners,
-  outline = true,
+  variant = "outline",
   size,
   tone = "neutral",
   style,
@@ -203,7 +206,7 @@ export function Avatar({
   ...rest
 }: StyledProps<AvatarPrimitive.Root.Props, Restyle<"Avatar">> & {
   readonly corners?: AvatarCorners;
-  readonly outline?: boolean;
+  readonly variant?: AvatarVariant;
   readonly size?: AvatarSize;
   readonly tone?: AvatarTone;
 }) {
@@ -223,7 +226,7 @@ export function Avatar({
           sizeStyles[resolvedSize],
           resolvedCorners === "circle" ? circleRadius.base : roundedRadius[resolvedSize],
           toneFill.base,
-          outline && hairline.ringAfter,
+          variant === "outline" && hairline.ringAfter,
           xstyle,
         ),
         className,

@@ -5,7 +5,7 @@ export function Component() {
   return (
     <ToastProvider>
       <Button variant="outline" onClick={() => toast.add({ title: "Workspace saved" })}>
-        Trigger toast
+        Trigger Toast
       </Button>
       <ToastStack />
     </ToastProvider>

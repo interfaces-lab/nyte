@@ -15,7 +15,7 @@ export function Component() {
           setTimeout(() => toast.close(id), 3000);
         }}
       >
-        Trigger toast
+        Trigger Toast
       </Button>
       <ToastStack />
     </ToastProvider>

@@ -1,6 +1,6 @@
 import { Icon } from "@nyte-ai/ui/icon";
 import { Row } from "@nyte-ai/ui/row";
-import { radius } from "@nyte-ai/ui/styles/schema.stylex";
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
@@ -38,9 +38,9 @@ const styles = create({
   list: {
     display: "flex",
     flexDirection: "column",
-    gap: 1,
+    gap: space.px,
     width: 300,
-    padding: 4,
+    padding: space.s1,
     borderRadius: radius.control,
     backgroundColor: role.sidebarMaterial,
     boxShadow: `inset 0 0 0 1px ${role.strokeQuaternary}`,

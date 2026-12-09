@@ -610,8 +610,20 @@ export const pink = createTheme(theme, ramp("pink"));
 
 export const red = createTheme(theme, ramp("red"));
 
+const dangerBase = opaque.red[steps.indexOf(80)];
+
+const dangerInk = `light-dark(${opaque.red[steps.indexOf(100)]}, ${opaque.red[steps.indexOf(50)]})`;
+
+const dangerAlpha = (light: string, dark: string) =>
+  `light-dark(color-mix(in oklab, ${dangerBase} ${light}, transparent), color-mix(in oklab, ${dangerBase} ${dark}, transparent))`;
+
 export const danger = defineConsts({
-  border: opaque.red[steps.indexOf(80)],
+  border: dangerBase,
+  fill: dangerAlpha("3%", "6%"),
+  strokeSubtle: dangerAlpha("17%", "26%"),
+  strokeStrong: dangerAlpha("31%", "39%"),
+  content: dangerInk,
+  placeholder: `color-mix(in oklab, ${dangerInk} 60%, transparent)`,
 });
 
 export const teal = createTheme(theme, ramp("teal"));

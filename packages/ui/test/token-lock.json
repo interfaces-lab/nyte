@@ -126,7 +126,14 @@
       "--nyte-theme-translucent-80",
       "--nyte-theme-translucent-90"
     ],
-    "ui/src/styles/theme.stylex.ts danger": ["border"],
+    "ui/src/styles/theme.stylex.ts danger": [
+      "border",
+      "content",
+      "fill",
+      "placeholder",
+      "strokeStrong",
+      "strokeSubtle"
+    ],
     "ui/src/styles/theme.stylex.ts gray": [
       "--nyte-theme-0",
       "--nyte-theme-10",

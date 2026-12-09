@@ -3,14 +3,12 @@ import { useId, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create } from "@stylexjs/stylex";
+import { Button } from "@nyte-ai/ui/button";
 import { Dialog } from "@nyte-ai/ui/dialog";
 import { Input } from "@nyte-ai/ui/input";
 import { liteClient } from "algoliasearch/lite";
-import { glyphs } from "~/lib/glyphs";
 import { algoliaClient } from "fumadocs-core/search/client/algolia";
 import { splitHref } from "~/lib/href";
-
-const { IconMagnifyingGlass } = glyphs;
 
 const styles = create({
   popup: {
@@ -93,22 +91,25 @@ export function SiteSearch() {
 
   return (
     <>
-      <button
-        type="button"
-        className="inline-flex h-(--site-nav-control) cursor-pointer items-center justify-center rounded-full bg-fill-selected px-3.5 text-body font-medium text-foreground max-lg:hidden hero:bg-white/12 hero:text-white hero:hover:bg-white/20"
+      <Button
+        variant="outline"
+        size="lg"
+        pill
+        className="h-(--site-nav-control) max-lg:hidden"
+        onClick={() => setOpen(true)}
+      >
+        Search
+      </Button>
+      <Button
+        variant="outline"
+        size="lg"
+        iconOnly
+        pill
+        icon="search"
+        className="hidden size-(--site-nav-control) max-lg:inline-flex"
         onClick={() => setOpen(true)}
         aria-label="Search"
-      >
-        <span>Search</span>
-      </button>
-      <button
-        type="button"
-        className="hidden size-(--site-nav-control) cursor-pointer items-center justify-center rounded-full bg-fill-selected text-foreground hover:bg-foreground/10 max-lg:inline-flex hero:text-white"
-        onClick={() => setOpen(true)}
-        aria-label="Search"
-      >
-        <IconMagnifyingGlass size={16} />
-      </button>
+      />
       <SearchDialog open={open} onOpenChange={setOpen} />
     </>
   );
@@ -264,13 +265,9 @@ function SearchContent({ onClose }: { readonly onClose: () => void }) {
       >
         <p role="status">{message}</p>
         {response.status === "error" ? (
-          <button
-            type="button"
-            className="mt-3 cursor-pointer font-medium text-foreground underline underline-offset-4"
-            onClick={() => search(query)}
-          >
-            Retry search
-          </button>
+          <Button variant="outline" size="sm" className="mt-3" onClick={() => search(query)}>
+            Retry Search
+          </Button>
         ) : null}
       </div>
       {algolia ? (

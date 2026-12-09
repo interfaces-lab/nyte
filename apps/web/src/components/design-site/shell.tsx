@@ -1,16 +1,15 @@
+import { Button } from "@nyte-ai/ui/button";
 import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { Kbd } from "@nyte-ai/ui/kbd";
 import { Link } from "@tanstack/react-router";
-import { glyphs } from "~/lib/glyphs";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { MobileMenu } from "~/components/site-nav/mobile-menu";
-import { SearchDialog, useSearchShortcut } from "~/components/site-nav/search";
+import { useSearchShortcut } from "~/components/site-nav/search";
 import { designRoute } from "~/lib/shared";
 import { DesignWordmark } from "./mark";
 import { DesignNav } from "./nav";
-
-const { IconMagnifyingGlass } = glyphs;
+import { DesignSearch } from "./search";
 
 export function DesignShell({ children }: { children: ReactNode }) {
   const [searching, setSearching] = useState(false);
@@ -25,15 +24,14 @@ export function DesignShell({ children }: { children: ReactNode }) {
           <DesignWordmark />
         </Link>
         <div className="design-bar-actions">
-          <button
-            type="button"
+          <Button
+            size="lg"
+            iconOnly
+            icon="search"
             aria-label="Search"
-            className="design-bar-button"
             onClick={() => setSearching(true)}
-          >
-            <IconMagnifyingGlass size={16} />
-          </button>
-          <MobileMenu buttonClassName="design-bar-button" panelClassName="design-menu">
+          />
+          <MobileMenu panelClassName="design-menu">
             {(close) => <DesignNav onNavigate={close} />}
           </MobileMenu>
         </div>
@@ -43,18 +41,22 @@ export function DesignShell({ children }: { children: ReactNode }) {
           <Link to={designRoute} aria-label="Nyte Design, home" className="design-home">
             <DesignWordmark />
           </Link>
-          <button type="button" className="design-search" onClick={() => setSearching(true)}>
-            <IconMagnifyingGlass size={14} />
-            <span>Search</span>
+          <Button
+            variant="outline"
+            icon="search"
+            className="*:flex-1"
+            onClick={() => setSearching(true)}
+          >
+            <span className="flex-1 text-start">Search</span>
             <Kbd keys={["⌘", "K"]} />
-          </button>
+          </Button>
           <div className="design-rail-scroll">
             <DesignNav />
           </div>
         </aside>
         {children}
       </div>
-      <SearchDialog open={searching} onOpenChange={setSearching} />
+      <DesignSearch open={searching} onOpenChange={setSearching} />
     </div>
   );
 }

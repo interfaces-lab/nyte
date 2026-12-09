@@ -4,7 +4,7 @@ export function Component() {
   return (
     <>
       <Button variant="outline" size="xs">
-        Extra small
+        Extra Small
       </Button>
       <Button variant="outline" size="sm">
         Small
@@ -14,7 +14,7 @@ export function Component() {
         Large
       </Button>
       <Button variant="outline" size="xl">
-        Extra large
+        Extra Large
       </Button>
     </>
   );

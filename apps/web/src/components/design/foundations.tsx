@@ -580,7 +580,7 @@ const durations = [
     handle: "durationSlow",
     token: "--nyte-duration-slow",
     value: motion.durationSlow,
-    use: "Popovers, switches, the sidebar",
+    use: "Popovers, dialogs, switches, the sidebar",
   },
 ] as const;
 
@@ -601,7 +601,7 @@ const easings = [
     handle: "easeStandard",
     token: "--nyte-easing-standard",
     value: motion.easeStandard,
-    use: "Popovers",
+    use: "Popovers, dialogs, preview cards",
   },
   {
     handle: "easeInOutStrong",

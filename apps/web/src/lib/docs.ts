@@ -36,6 +36,7 @@ type Source = typeof docsSource;
 export interface NavItem {
   title: string;
   href: string;
+  overview?: boolean;
 }
 
 export interface NavSection {
@@ -101,7 +102,15 @@ function build(source: Source): Site {
       if (!page) throw new Error(`The page tree lists ${url}, which has no page`);
       byUrl.delete(url);
 
-      return { page, section, item: { title: page.data.title, href: page.url } };
+      return {
+        page,
+        section,
+        item: {
+          title: page.data.title,
+          href: page.url,
+          overview: /(?:^|\/)index\.mdx$/.test(page.path),
+        },
+      };
     }),
   );
 
@@ -111,7 +120,7 @@ function build(source: Source): Site {
     );
   }
 
-  const pages = placed.map(({ page, section }, index): DocPage => ({
+  const pages = placed.map(({ page, section, item }, index): DocPage => ({
     slugs: page.slugs,
     url: page.url,
     title: page.data.title,
@@ -119,7 +128,7 @@ function build(source: Source): Site {
     Body: page.data.body,
     toc: page.data.toc,
     section: section.label,
-    overview: /(?:^|\/)index\.mdx$/.test(page.path),
+    overview: item.overview,
     previous: placed[index - 1]?.item,
     next: placed[index + 1]?.item,
     imageUrl: `/og${page.url}/image.png`,
