@@ -6,7 +6,7 @@ const root = join(import.meta.dirname, "../../..");
 
 const packages = join(root, "packages");
 
-const outputPath = join(root, "apps/app/lint/design-scale.tokens.json");
+const outputPath = join(root, "scripts/oxlint/design/design-scale.tokens.json");
 
 const tokenFiles = ["ui/src/styles/theme.stylex.ts", "ui/src/styles/tokens.stylex.ts"];
 

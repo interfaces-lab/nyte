@@ -5,63 +5,9 @@ import { ScriptKind, SyntaxKind } from "typescript/ast";
 import { isExportDeclaration, isImportDeclaration } from "typescript/ast/is";
 import { API } from "typescript/sync";
 
+import { LAYER_ENTRIES, LAYER_TEST_FILES } from "./oxlint/code/shared/app-layers.ts";
+
 const root = resolve(import.meta.dirname, "..");
-
-const ENTRIES = [
-  {
-    source: "apps/app/src",
-    layers: [
-      ["contract"],
-      ["lib"],
-      ["data"],
-      ["chats"],
-      ["light"],
-      ["references"],
-      ["theme"],
-      ["components"],
-      ["account"],
-      ["images"],
-      ["panes"],
-      ["drafts"],
-      ["preferences"],
-      ["diff"],
-      ["markdown"],
-      ["tabs"],
-      ["settings-sections"],
-      ["settings-rows"],
-      ["environments"],
-      ["workbench"],
-      ["sidebar"],
-      ["browser"],
-      ["editor"],
-      ["changes"],
-      ["terminal"],
-      ["commands"],
-      ["window"],
-      ["canvas"],
-      ["chat"],
-      ["projects"],
-      ["chat-list"],
-      ["settings"],
-      ["customize"],
-      ["studio"],
-      ["shell"],
-      ["app.tsx"],
-      ["boot"],
-      ["index.ts"],
-      ["web"],
-    ],
-    typeReach: new Map([
-      [
-        "lib/deferred-entries.ts",
-        "The deferred-chunk manifest names each entry's runtime type; the entries load later by URL.",
-      ],
-    ]),
-    unplaced: new Set(["vite-env.d.ts"]),
-  },
-];
-
-const TEST = /\.(?:test|browser-test)\.tsx?$|\.fixtures?\.ts$|\/fixtures\//;
 
 const report = process.argv.includes("--report");
 
@@ -69,7 +15,7 @@ const api = new API();
 
 let failed = false;
 
-for (const entry of ENTRIES) {
+for (const entry of LAYER_ENTRIES) {
   const source = join(root, entry.source);
 
   const layers = new Map(
@@ -81,20 +27,27 @@ for (const entry of ENTRIES) {
     encoding: "utf8",
   })
     .split("\n")
-    .filter((path) => /\.tsx?$/.test(path) && !TEST.test(path) && !entry.unplaced.has(path))
+    .filter(
+      (path) => /\.tsx?$/.test(path) && !LAYER_TEST_FILES.test(path) && !entry.unplaced.has(path),
+    )
     .map((path) => join(source, path))
     .filter((path) => existsSync(path));
 
   const readFolder = (file) => relative(source, file).split("/")[0];
 
-  const problems = [];
+  const problems = [...entry.surfaces]
+    .filter((surface) => !layers.has(surface))
+    .map(
+      (surface) =>
+        `${entry.source}: surface ${surface} has no layer; add it to the layers of ${entry.source} in scripts/oxlint/code/shared/app-layers.ts`,
+    );
 
   for (const file of files) {
     const folder = readFolder(file);
 
     if (!layers.has(folder)) {
       problems.push(
-        `${relative(root, file)}: ${folder} has no layer; add it to the layers of ${entry.source} in scripts/check-layers.mjs`,
+        `${relative(root, file)}: ${folder} has no layer; add it to the layers of ${entry.source} in scripts/oxlint/code/shared/app-layers.ts`,
       );
       continue;
     }
@@ -151,7 +104,7 @@ for (const entry of ENTRIES) {
   if (problems.length === 0) continue;
 
   process.stdout.write(
-    `A folder imports its own layer or a lower one. Move the code to the folder that owns it, or have the higher folder pass it in. The order is the layers of ${entry.source} in scripts/check-layers.mjs, lowest first.\n`,
+    `A folder imports its own layer or a lower one. Move the code to the folder that owns it, or have the higher folder pass it in. The order is the layers of ${entry.source} in scripts/oxlint/code/shared/app-layers.ts, lowest first.\n`,
   );
 
   failed = true;

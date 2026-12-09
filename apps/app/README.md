@@ -70,6 +70,6 @@ pnpm --dir apps/app typecheck
 
 Some tests run in an Electron renderer for real layout and styles. `test/renderer.ts` builds their fixture with Vite and opens it there. That is the only reason Electron is a dev dependency. The package doesn't use Electron at run time. The web end-to-end suite is in [e2e/README.md](e2e/README.md).
 
-`lint/design-scale.js` is the Oxlint plugin that keeps geometry on the design scale and colors on tokens. The root `oxlint.config.ts` loads it.
+`scripts/oxlint/design/` at the repository root is the Oxlint plugin that keeps geometry on the design scale and colors on tokens. The root `oxlint.config.ts` loads it.
 
 Read [AGENTS.md](AGENTS.md) before changing the app.

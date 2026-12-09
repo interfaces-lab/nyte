@@ -442,9 +442,9 @@ const tests = {
 } satisfies DummyRuleMap;
 
 const nyte = {
-  "landmines-style/no-comments": "error",
-  "landmines-testing/no-fixed-sleep": "error",
-  "landmines-testing/no-unsignaled-poll": "error",
+  "nyte-code/no-comments": "error",
+  "nyte-testing/no-fixed-sleep": "error",
+  "nyte-testing/no-unsignaled-poll": "error",
   "nyte-code/no-app-identity": "error",
   "nyte-code/no-cross-package-relative-imports": "error",
   "nyte-code/no-direct-effect": "error",

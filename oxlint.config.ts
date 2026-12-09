@@ -93,7 +93,7 @@ const fixedPageWait = {
 };
 
 export default defineConfig({
-  ignorePatterns: [".agents/**", "scripts/oxlint/landmines/**", "**/*.gen.*", "**/.local/**"],
+  ignorePatterns: [".agents/**", "scripts/oxlint/*/fixtures/**", "**/*.gen.*", "**/.local/**"],
   plugins: [
     "react",
     "eslint",
@@ -106,13 +106,11 @@ export default defineConfig({
     "vitest",
   ],
   jsPlugins: [
-    "./apps/app/lint/composition.js",
-    "./apps/app/lint/design-scale.js",
-    "./apps/app/lint/interactions.js",
-    "./apps/app/lint/restyle.js",
-    "./scripts/oxlint/landmines/style.ts",
-    "./scripts/oxlint/landmines/testing.ts",
-    "./scripts/oxlint/nyte-code/index.ts",
+    "./scripts/oxlint/code/index.ts",
+    "./scripts/oxlint/copy/index.js",
+    "./scripts/oxlint/design/index.js",
+    "./scripts/oxlint/primitives/index.js",
+    "./scripts/oxlint/testing/index.ts",
   ],
   categories: {
     correctness: "off",
@@ -149,7 +147,7 @@ export default defineConfig({
         ],
         "shadcn/no-arbitrary-values": ["error", { allow: ["layout"] }],
         "shadcn/no-raw-colors": "error",
-        "nyte-composition/complete-composition": "error",
+        "nyte-primitives/complete-composition": "error",
         "shadcn/no-inline-styles": "error",
         "shadcn/require-static-classes": "error",
         "shadcn/no-restyle": [
@@ -189,7 +187,6 @@ export default defineConfig({
     {
       files: [
         "**/*.config.{ts,mts,js,mjs}",
-        "**/lint/*.js",
         "**/fixtures/**",
         "scripts/oxlint/**",
         "apps/app/src/lib/deferred-urls.ts",
@@ -253,7 +250,6 @@ export default defineConfig({
         "packages/ai/src/auth/oauth/anthropic.ts",
       ],
       rules: {
-        "eslint/no-constant-binary-expression": "off",
         "unicorn/no-useless-fallback-in-spread": "off",
         "typescript/restrict-template-expressions": "off",
         "typescript/no-base-to-string": "off",
@@ -291,8 +287,12 @@ export default defineConfig({
       },
     },
     {
-      files: uiSource,
-      excludeFiles: ["packages/ui/src/styles/**"],
+      files: [...uiSource, "apps/web/src/**"],
+      excludeFiles: [
+        "packages/ui/src/styles/**",
+        "apps/web/src/routes/opengraph-image*",
+        "apps/web/src/routes/og/**",
+      ],
       rules: {
         "nyte-design/control-size": "error",
         "nyte-design/touch-in-tokens": "error",
@@ -305,36 +305,45 @@ export default defineConfig({
         "nyte-design/no-light-dark-outside-tokens": "error",
         "nyte-design/no-faded-ink": "error",
         "nyte-design/disabled-ink": "error",
-        "nyte-interactions/no-clickable-non-control": "error",
-        "nyte-interactions/drag-only-touch-action": "error",
-        "nyte-interactions/restore-popup-focus": "error",
-        "nyte-interactions/specific-confirm-label": "error",
-        "nyte-interactions/no-disabled-caption": "error",
-        "nyte-interactions/title-case-control-label": "error",
-        "nyte-composition/complete-composition": "error",
+        "nyte-primitives/no-clickable-non-control": "error",
+        "nyte-primitives/drag-only-touch-action": "error",
+        "nyte-primitives/restore-popup-focus": "error",
+        "nyte-copy/specific-confirm-label": "error",
+        "nyte-copy/no-disabled-caption": "error",
+        "nyte-copy/title-case-control-label": "error",
+        "nyte-primitives/complete-composition": "error",
+        "nyte-primitives/no-boolean-variants": "error",
+      },
+    },
+    {
+      files: uiSource,
+      excludeFiles: testFiles,
+      rules: { "nyte-design/no-inline-style": "error" },
+    },
+    {
+      files: ["apps/app/src/**/*.{ts,tsx}"],
+      rules: { "nyte-code/no-cross-surface-imports": "warn" },
+    },
+    {
+      files: ["apps/web/src/**/*.{ts,tsx}"],
+      excludeFiles: ["apps/web/src/components/landing/hero-5/core-mosaic.tsx"],
+      rules: {
+        "react/forbid-elements": [
+          "error",
+          { forbid: [{ element: "button", message: buttonLibraryMessage }] },
+        ],
       },
     },
     {
       files: uiSource,
       excludeFiles: ["packages/ui/**"],
-      rules: { "nyte-restyle/no-restyle": "error" },
-    },
-    {
-      files: [
-        "apps/app/**/*.{ts,tsx}",
-        "packages/ui/**/*.{ts,tsx}",
-        "packages/lab/**/*.{ts,tsx}",
-        "packages/canvas/**/*.{ts,tsx}",
-        "apps/desktop/src/renderer/**/*.{ts,tsx}",
-        "apps/ios/**/*.{ts,tsx}",
-      ],
-      rules: { "nyte-interactions/named-stylex-imports": "error" },
+      rules: { "nyte-primitives/no-restyle": "error" },
     },
     {
       files: ["apps/ios/src/**/*.{ts,tsx}"],
       rules: {
-        "nyte-interactions/accessible-pressable": "error",
-        "nyte-interactions/specific-confirm-label": "error",
+        "nyte-primitives/accessible-pressable": "error",
+        "nyte-copy/specific-confirm-label": "error",
       },
     },
     {

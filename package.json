@@ -21,7 +21,7 @@
     "format:ts": "oxfmt --check",
     "format:fix": "oxfmt .",
     "lint": "turbo run //#lint:ts lint",
-    "lint:ts": "oxlint --type-check . && node scripts/check-layers.mjs && node scripts/check-cycles.mjs",
+    "lint:ts": "oxlint --type-check . && node scripts/check-layers.mjs && node scripts/check-cycles.mjs && node --test 'scripts/oxlint/**/*.test.mjs'",
     "lint:fix": "oxlint --type-check --fix .",
     "knip": "pnpm dlx knip@6.41.0",
     "cycles": "node scripts/check-cycles.mjs",
