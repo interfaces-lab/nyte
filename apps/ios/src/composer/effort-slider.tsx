@@ -32,6 +32,7 @@ export function EffortSlider({
   count,
   index,
   label,
+  disabled = false,
   onPreview,
   onChange,
 }: {
@@ -39,6 +40,7 @@ export function EffortSlider({
   index: number;
   /** What VoiceOver reads for the chosen level. */
   label: string;
+  disabled?: boolean;
   onPreview: (index: number) => void;
   onChange: (index: number) => void;
 }) {
@@ -55,7 +57,7 @@ export function EffortSlider({
   };
 
   const pan = usePanGesture({
-    enabled: width > 0 && count > 1,
+    enabled: !disabled && width > 0 && count > 1,
     minDistance: 0,
     onActivate: (event) => {
       "worklet";
@@ -89,13 +91,18 @@ export function EffortSlider({
   const fill = useAnimatedStyle(() => {
     const x = dragX.get();
     const resting = (index + 1) * segment;
+    const targetWidth = x !== NOT_DRAGGING ? Math.min(Math.max(x, segment), width) : resting;
+    const shift = targetWidth - width;
 
-    if (x !== NOT_DRAGGING) return { width: Math.min(Math.max(x, segment), width) };
-
-    return { width: reduced ? resting : withTiming(resting, SETTLE) };
+    return {
+      transform: [
+        { translateX: x !== NOT_DRAGGING || reduced ? shift : withTiming(shift, SETTLE) },
+      ],
+    };
   });
 
   const step = (by: number) => {
+    if (disabled) return;
     const next = Math.min(Math.max(index + by, 0), count - 1);
 
     if (next === index) return;
@@ -109,15 +116,16 @@ export function EffortSlider({
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel="Effort"
+        accessibilityState={{ disabled }}
         accessibilityValue={{ text: label }}
-        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+        accessibilityActions={disabled ? undefined : [{ name: "increment" }, { name: "decrement" }]}
         onAccessibilityAction={(event) =>
           step(event.nativeEvent.actionName === "increment" ? 1 : -1)
         }
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         style={[track.frame, { backgroundColor: theme.buttonFill }]}
       >
-        <Animated.View style={[track.fill, { backgroundColor: theme.strongAction }, fill]}>
+        <Animated.View style={[track.fill, { width, backgroundColor: theme.strongAction }, fill]}>
           <View style={[track.thumb, { backgroundColor: theme.inkOnStrong }]} />
         </Animated.View>
         <View style={track.dots} pointerEvents="none">

@@ -44,7 +44,10 @@ enum TextViewPasteHook {
     let paste = #selector(UIResponderStandardEditActions.paste(_:))
 
     let canPerform: @convention(block) (UIView, Selector, Any?) -> Bool = { view, action, sender in
-      if action == paste, let zone = view.enclosingDropZone, zone.takesPaste,
+      if action == paste,
+        (view as? UITextView)?.isEditable ?? true,
+        let zone = view.enclosingDropZone,
+        zone.takesPaste,
         UIPasteboard.general.holdsAttachments
       {
         return true

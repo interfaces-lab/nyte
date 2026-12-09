@@ -6,8 +6,8 @@ import {
   queuedSendCopy,
   queuedStartCopy,
 } from "../computers/host-status.ts";
-import { MAX_ATTACHMENTS } from "../media/attachment-limits.ts";
 import { useDelivery } from "../settings/preferences.ts";
+import { useDrawer } from "../ui/drawer.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { acceptSuggestion, useCompletions } from "./completions.ts";
 import type { CompletionSource, Suggestion } from "./completions.ts";
@@ -33,6 +33,7 @@ import { useAttachments, errorText } from "./use-attachments.ts";
 export function useComposer(target: ComposerTarget, card: CardGeometry, shortcutsEnabled = true) {
   const { client, host } = useHost();
   const status = useHostStatus().status;
+  const drawer = useDrawer();
   const sessionId = target.kind === "session" ? target.sessionId : undefined;
   const [draft, setDraft] = useChatDraft(sessionId);
   const staged = useStagedPhotos(sessionId);
@@ -41,45 +42,39 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
   const [caret, setCaret] = useState(draft.length);
   const [focused, setFocused] = useState(false);
   const delivery = useDelivery().value;
-  const screenFocused = useIsFocused() && shortcutsEnabled;
+  const routeFocused = useIsFocused();
+  const screenFocused = routeFocused && shortcutsEnabled && drawer?.open !== true;
   const [placedCaret, setPlacedCaret] = useState<{ draft: string; caret: number }>();
   const previousSession = useRef(sessionId);
+  const dictatingRequest = useRef(false);
   const photos = staged.photos;
   const files = stagedFiles.files;
   const running = target.kind === "session" && target.running;
   const stopping = target.kind === "session" && target.stopping;
   const phase = state.phase;
 
+  const activeFocus = focused && routeFocused;
+
   const { completion, commands } = useCompletions(
     client,
     completionSource(target),
     draft,
     caret,
-    focused,
+    activeFocus && screenFocused,
   );
 
   const dictation = useDictation({
     onTranscript: (transcript) => {
       const base = phase.kind === "dictating" ? phase.base : "";
-      setDraft(base === "" || transcript === "" ? base + transcript : `${base} ${transcript}`);
+      const next = base === "" || transcript === "" ? base + transcript : `${base} ${transcript}`;
+      setDraft(next);
+      setCaret(next.length);
     },
-    onEnd: (failure) =>
-      dispatch(failure === undefined ? { kind: "settle" } : { kind: "fail", text: failure }),
+    onEnd: (failure) => {
+      dictatingRequest.current = false;
+      dispatch(failure === undefined ? { kind: "settle" } : { kind: "fail", text: failure });
+    },
   });
-
-  const resetForSession = useEffectEvent(() => {
-    dictation.abort();
-    dispatch({ kind: "settle" });
-    setPlacedCaret(undefined);
-    setCaret(draft.length);
-  });
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- resets transient composer state when an iPad split view switches chats
-  useEffect(() => {
-    if (previousSession.current === sessionId) return;
-    previousSession.current = sessionId;
-    resetForSession();
-  }, [sessionId]);
 
   const attachments = useAttachments({
     sessionId,
@@ -91,6 +86,32 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     dispatch,
     card,
   });
+
+  const resetForSession = useEffectEvent(() => {
+    dictatingRequest.current = false;
+    dictation.abort();
+    attachments.reset();
+    dispatch({ kind: "reset" });
+    setFocused(false);
+    setPlacedCaret(undefined);
+    setCaret(draft.length);
+  });
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- resets transient composer state when an iPad split view switches chats
+  useEffect(() => {
+    if (previousSession.current === sessionId) return;
+    previousSession.current = sessionId;
+    resetForSession();
+  }, [sessionId]);
+
+  const dismissOnLeave = useEffectEvent(() => {
+    attachments.dismiss();
+  });
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- dismisses overlays when a tab or pushed screen loses focus
+  useEffect(() => {
+    if (!routeFocused) dismissOnLeave();
+  }, [routeFocused]);
 
   const send = useSubmit({
     target,
@@ -114,7 +135,9 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
   const attached = photos.length + files.length;
   const preparing = attachments.preparing;
   const hasContent = draft.trim() !== "" || attached > 0 || preparing;
-  const blocked = hasContent ? sendBlock(target, attached > 0, away, host.name) : undefined;
+  const blocked = hasContent
+    ? sendBlock(target, attached > 0 || preparing, away, host.name)
+    : undefined;
   const queued = hasContent && blocked === undefined && away !== undefined;
   const trailing = trailingAction({
     phase,
@@ -153,16 +176,17 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
       sessionError: target.kind === "session" ? target.error : undefined,
       blocked,
       queued: queued ? queuedCopy(target, host.name) : undefined,
-      atLimit: attached + attachments.exporting.length >= MAX_ATTACHMENTS,
+      atLimit: attachments.remaining <= 0,
     }),
     steering: running && hasContent,
-    expanded: focused || hasContent || phase.kind !== "idle",
+    expanded: activeFocus || hasContent || phase.kind !== "idle",
     choosesHead:
-      (focused || phase.kind === "dictating") &&
+      (activeFocus || phase.kind === "dictating") &&
       target.kind === "session" &&
       target.heads.length > 1,
     field: {
       value: draft,
+      screenFocused: routeFocused,
       placedCaret,
       onPlacedCaret: () => setPlacedCaret(undefined),
       // WARNING: a field that stops being editable resigns, which drops the keyboard; keep it editable while a send is in flight.
@@ -190,15 +214,24 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     submit,
     stop,
     dictate: () => {
-      if (phase.kind !== "idle") return;
-      dispatch({ kind: "dictate", base: draft.trimEnd() });
+      if (phase.kind !== "idle" || dictatingRequest.current) return;
+      dictatingRequest.current = true;
+      attachments.dismiss();
+      const base = draft.trimEnd();
       void dictation.start().then(
         (started) => {
-          if (started.kind === "skipped") dispatch({ kind: "settle" });
+          if (started.kind === "started") {
+            dispatch({ kind: "dictate", base });
+
+            return;
+          }
+
+          dictatingRequest.current = false;
 
           if (started.kind === "refused") dispatch({ kind: "fail", text: started.reason });
         },
         (cause: unknown) => {
+          dictatingRequest.current = false;
           dispatch({
             kind: "fail",
             text: errorText(cause, "Couldn't start dictation. Try again."),

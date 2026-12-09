@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Pressable, useWindowDimensions } from "react-native";
+import { Keyboard, Pressable, useWindowDimensions } from "react-native";
 import { Link } from "expo-router";
 import type { Href } from "expo-router";
 import { css, html } from "react-strict-dom";
@@ -86,7 +86,13 @@ export function Row(props: RowProps & RowTarget) {
     );
 
     const blockWhileUnusable = (event: { preventDefault(): void }) => {
-      if (disabled || busy) event.preventDefault();
+      if (disabled || busy) {
+        event.preventDefault();
+
+        return;
+      }
+
+      Keyboard.dismiss();
     };
 
     if (props.menu === undefined) {

@@ -9,6 +9,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import type { TextInputInstance } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { router } from "expo-router";
@@ -30,7 +31,7 @@ import { css, html } from "react-strict-dom";
 import type { SessionInfo } from "@nyte-ai/sdk";
 import { useHost } from "../computers/host-context.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
-import { ViewportBottomOffset, Inset } from "../ui/layout.tsx";
+import { Inset, LayoutModalBoundary } from "../ui/layout.tsx";
 import { rowHeights } from "../ui/row.tsx";
 import { runStateTones } from "../ui/run-state.ts";
 import type { RunState } from "../ui/run-state.ts";
@@ -89,6 +90,7 @@ export function CommandPalette({
   onClose: () => void;
 }) {
   const [closing, setClosing] = useState(false);
+  const searchInput = useRef<TextInputInstance>(null);
   const closingIntent = useRef(false);
   const afterClose = useRef<() => void>(undefined);
 
@@ -115,27 +117,34 @@ export function CommandPalette({
       visible={open}
       transparent
       animationType="fade"
+      onShow={() => {
+        if (open && !closingIntent.current) searchInput.current?.focus();
+      }}
       onRequestClose={close}
       onDismiss={complete}
     >
-      <ViewportBottomOffset value={0}>
+      <LayoutModalBoundary>
         <SafeAreaProvider>
-          <PaletteContent
-            open={open}
-            closing={closing}
-            sessions={sessions}
-            commands={commands}
-            staleSince={staleSince}
-            onClose={close}
-            onChoose={choose}
-          />
+          {open || closing ? (
+            <PaletteContent
+              searchInput={searchInput}
+              open={open}
+              closing={closing}
+              sessions={sessions}
+              commands={commands}
+              staleSince={staleSince}
+              onClose={close}
+              onChoose={choose}
+            />
+          ) : null}
         </SafeAreaProvider>
-      </ViewportBottomOffset>
+      </LayoutModalBoundary>
     </Modal>
   );
 }
 
 function PaletteContent({
+  searchInput,
   open,
   closing,
   sessions,
@@ -144,6 +153,7 @@ function PaletteContent({
   onClose,
   onChoose,
 }: {
+  searchInput: RefObject<TextInputInstance | null>;
   open: boolean;
   closing: boolean;
   sessions: readonly SessionInfo[];
@@ -268,7 +278,7 @@ function PaletteContent({
 
   return (
     <GestureHandlerRootView style={layout.fill}>
-      <Host style={StyleSheet.absoluteFill} pointerEvents="none">
+      <Host style={StyleSheet.absoluteFill} pointerEvents="none" ignoreSafeArea="all">
         <Rectangle modifiers={[foregroundStyle({ type: "material", material: "regular" })]} />
       </Host>
       <Pressable
@@ -307,6 +317,7 @@ function PaletteContent({
                           <html.div style={styles.grabber} />
                         </html.div>
                         <PaletteSearch
+                          searchInput={searchInput}
                           query={query}
                           onChange={typeQuery}
                           onSubmit={chooseSelected}
@@ -342,12 +353,14 @@ function PaletteContent({
 }
 
 function PaletteSearch({
+  searchInput,
   query,
   onChange,
   onSubmit,
   onCancel,
   closing,
 }: {
+  searchInput: RefObject<TextInputInstance | null>;
   query: string;
   onChange: (query: string) => void;
   onSubmit: () => void;
@@ -367,7 +380,7 @@ function PaletteSearch({
           weight="semibold"
         />
         <TextInput
-          autoFocus
+          ref={searchInput}
           editable={!closing}
           value={query}
           onChangeText={onChange}

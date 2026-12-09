@@ -46,11 +46,14 @@ import type {
 } from "./attachment-selection.ts";
 import type { ComposerAction } from "./composer-state.ts";
 import { SURFACE_SPRINGS } from "./attachment-morph.ts";
+import type { PanelMode } from "./attachment-surface-state.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
 import type { FilesUpdate, PhotosUpdate } from "./drafts.ts";
 import { useHoldTray } from "./use-hold-tray.ts";
 
 const RECENT_PHOTOS = 24;
+
+const CLOSE_FALLBACK_MS = 450;
 
 type SurfacePhase = "closed" | "open" | "closing";
 
@@ -104,6 +107,7 @@ export function useAttachments({
 }) {
   const reduced = useReducedMotion();
   const [phase, setPhase] = useState<SurfacePhase>("closed");
+  const [initialMode, setInitialMode] = useState<PanelMode>();
   const [recent, setRecent] = useState<PhotoAccess>();
   const [pending, setPending] = useState<readonly PendingPhoto[]>([]);
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
@@ -113,9 +117,18 @@ export function useAttachments({
   const progress = useSharedValue(0);
   const extend = useSharedValue(0);
   const closings = useRef(0);
+  const closeFallback = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const afterClose = useRef<() => void>(undefined);
   const dropped = useRef(new Set<string>());
+  const activeExports = useRef(new Set<string>());
   const counts = useRef({ photos: photos.length, files: files.length });
+
+  const clearCloseFallback = () => {
+    if (closeFallback.current !== undefined) {
+      clearTimeout(closeFallback.current);
+      closeFallback.current = undefined;
+    }
+  };
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps latest attachment counts readable inside async preparation callbacks
   useEffect(() => {
@@ -137,6 +150,15 @@ export function useAttachments({
   useMountEffect(() => {
     void loadRecent();
     checkPasteboard();
+
+    return () => {
+      clearCloseFallback();
+      for (const id of activeExports.current) {
+        dropped.current.add(id);
+        cancelVideoExport(id);
+      }
+      activeExports.current.clear();
+    };
   });
 
   const fail = (cause: unknown, fallback: string) =>
@@ -183,6 +205,7 @@ export function useAttachments({
     const id = randomUUID();
     const kept = video.source === undefined ? video.uri : undefined;
     const entry: ExportingVideo = { ...video, id, progress: 0 };
+    activeExports.current.add(id);
     setExporting((current) => [...current, entry]);
 
     const progressed = (progress: number) =>
@@ -193,6 +216,7 @@ export function useAttachments({
     void exportVideo(id, video.uri, progressed)
       .then(
         (exported) => {
+          activeExports.current.delete(id);
           leaveExport(id);
 
           if (dropped.current.delete(id)) {
@@ -220,6 +244,7 @@ export function useAttachments({
           });
         },
         (cause: unknown) => {
+          activeExports.current.delete(id);
           leaveExport(id);
           dropped.current.delete(id);
           const failure = exportFailure(cause);
@@ -276,7 +301,13 @@ export function useAttachments({
       dispatch({ kind: "fail", text: refusal });
     }
 
-    if (kept.length > 0) updateFiles((current) => [...current, ...kept]);
+    if (kept.length > 0) {
+      updateFiles((current) => {
+        const cap = Math.max(0, MAX_ATTACHMENTS - counts.current.photos);
+
+        return [...current, ...kept].slice(0, cap);
+      });
+    }
   };
 
   const receive = (intake: Intake) => {
@@ -296,6 +327,7 @@ export function useAttachments({
   const removeFile = (id: string) => {
     if (exporting.some((video) => video.id === id)) {
       dropped.current.add(id);
+      activeExports.current.delete(id);
       cancelVideoExport(id);
       leaveExport(id);
 
@@ -310,6 +342,9 @@ export function useAttachments({
 
   const markClosed = (closing: number) => {
     if (closings.current !== closing) return;
+    clearCloseFallback();
+    extend.set(0);
+    setInitialMode(undefined);
     setPhase((current) => (current === "closing" ? "closed" : current));
     const then = afterClose.current;
     afterClose.current = undefined;
@@ -331,7 +366,8 @@ export function useAttachments({
     const closing = closings.current;
     afterClose.current = then;
     setPhase("closing");
-    extend.set(springTo(0, SURFACE_SPRINGS.close));
+    clearCloseFallback();
+    closeFallback.current = setTimeout(() => markClosed(closing), CLOSE_FALLBACK_MS);
     progress.set(
       springTo(0, SURFACE_SPRINGS.close, () => {
         "worklet";
@@ -339,6 +375,27 @@ export function useAttachments({
         scheduleOnRN(markClosed, closing);
       }),
     );
+  };
+
+  const reset = () => {
+    clearCloseFallback();
+    closings.current += 1;
+    afterClose.current = undefined;
+    progress.set(0);
+    extend.set(0);
+    setInitialMode(undefined);
+    setPhase("closed");
+    tray.close();
+    for (const item of pending) dropped.current.add(item.key);
+    for (const id of activeExports.current) {
+      dropped.current.add(id);
+      cancelVideoExport(id);
+    }
+    activeExports.current.clear();
+    setPending([]);
+    setExporting([]);
+    setLeaving(new Set());
+    setDropHover(false);
   };
 
   const removePhoto = (id: string) => {
@@ -367,15 +424,17 @@ export function useAttachments({
     surface: {
       progress,
       extend,
+      initialMode,
       shown: phase !== "closed",
       open: phase === "open",
       morphTo,
-      show: () => {
+      show: (mode?: PanelMode) => {
         if (disabled || phase !== "closed") return;
         checkPasteboard();
         tray.close();
         progress.set(0);
-        extend.set(0);
+        extend.set(mode !== undefined ? 1 : 0);
+        setInitialMode(mode);
         setPhase("open");
       },
       reveal: () => {
@@ -387,6 +446,7 @@ export function useAttachments({
       close();
       tray.close();
     },
+    reset,
     loadRecent,
     requestRecent: async () => setRecent(await requestPhotoAccess(RECENT_PHOTOS)),
     manageRecent: async () => {

@@ -18,6 +18,7 @@ import type { ActiveHostState, HostRuntime } from "../computers/host-runtime.ts"
 import type { SavedHost } from "../computers/connection.ts";
 import { network } from "../computers/network.ts";
 import { useAppliedAppearance } from "../settings/preferences.ts";
+import { KeyboardMetricsProvider } from "../ui/keyboard.tsx";
 import { stackScreenOptions } from "../ui/stack-options.ts";
 import { themes, tokens, useTheme } from "../ui/theme.ts";
 import type { Theme } from "../ui/theme.ts";
@@ -73,16 +74,18 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <GestureHandlerRootView style={layoutRoot.fill}>
         <KeyboardProvider>
-          <ThemeProvider value={navigationTheme}>
-            {__DEV__ ? (
-              <DevelopmentMenu
-                client={active.kind === "ready" ? active.runtime.client : undefined}
-              />
-            ) : null}
-            <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
-            <Gate active={active} />
-            <Toaster />
-          </ThemeProvider>
+          <KeyboardMetricsProvider>
+            <ThemeProvider value={navigationTheme}>
+              {__DEV__ ? (
+                <DevelopmentMenu
+                  client={active.kind === "ready" ? active.runtime.client : undefined}
+                />
+              ) : null}
+              <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
+              <Gate active={active} />
+              <Toaster />
+            </ThemeProvider>
+          </KeyboardMetricsProvider>
         </KeyboardProvider>
       </GestureHandlerRootView>
     </SafeAreaProvider>

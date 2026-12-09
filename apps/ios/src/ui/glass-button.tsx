@@ -106,7 +106,7 @@ export function GlassButton(
     <View
       accessible
       accessibilityRole="button"
-      accessibilityLabel={props.label}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
       accessibilityState={{ disabled: inactive }}
       onAccessibilityTap={activate}
     >

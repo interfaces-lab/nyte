@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { Image, Linking, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import type { LayoutChangeEvent, ViewInstance } from "react-native";
+import { SymbolView } from "expo-symbols";
 import type { SFSymbol } from "expo-symbols";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { OverKeyboardView } from "react-native-keyboard-controller";
@@ -9,14 +10,24 @@ import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { DarkScheme } from "../ui/dark-scheme.tsx";
-import { GlassSurface, useReduceTransparency } from "../ui/glass.tsx";
+import { GlassSurface } from "../ui/glass.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { Row } from "../ui/row.tsx";
-import { useTheme, space, iconSizes, radii, tokens } from "../ui/theme.ts";
+import {
+  iconSizes,
+  radii,
+  sizes,
+  space,
+  textStyles,
+  textTones,
+  tokens,
+  useTheme,
+} from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
+import { AddCircle, PlusGlyph } from "./add-circle.tsx";
 import {
   ATTACHMENT_SURFACE,
   menuWidthBounds,
@@ -29,6 +40,7 @@ import { busyHandoff } from "./attachment-surface-state.ts";
 import type { Handoff } from "./attachment-surface-state.ts";
 import { CameraPanel } from "./camera-panel.tsx";
 import { useComposerContext } from "./composer-context.ts";
+import { CAPSULE } from "./composer-geometry.ts";
 import { useAttachmentSurface } from "./use-attachment-surface.ts";
 import type { AttachmentSurfaceModel } from "./use-attachment-surface.ts";
 
@@ -49,21 +61,14 @@ const CHOICES: readonly Choice[] = [
 const PASTE: Choice = { label: "Paste", symbol: "doc.on.clipboard", handoff: "paste" };
 
 /**
- * The attachment surface: one glass shape over the composer and the keyboard, in the keyboard's
- * own window, that opens out of the + into a menu and grows from the menu into the camera or the
- * photo grid, while the composer stays where it is underneath. Its geometry and springs are in
- * `useSurfaceMorph`. A touch outside it closes it, and VoiceOver's escape steps back from a panel
- * to the menu and from the menu to the composer. While it is up it covers the strip, so a photo
- * picked in the grid flies into the Done button, which counts what the message carries.
- * The menu takes the width of its widest row, within `menuWidthBounds`, and the height of its rows
- * at the current text size, so it opens once its first layout says how big it is.
- * React Native measures views in this window as if they sat where the surface is mounted, inside
- * the composer, so the flying photo is drawn shifted back by where it says this window's top-left
- * corner is.
+ * The all-in-one morphed composer surface: a single glass shape that takes over the composer
+ * capsule's exact frame and morphs it directly into the attachment choices, then into the camera
+ * or photo grid, covering the keyboard cleanly when extended. The resting capsule hides while this
+ * surface is mounted so there is never a second glass pill underneath.
  */
-export function AttachmentSurface() {
-  const opaque = useReduceTransparency();
-  const { attachments, card } = useComposerContext();
+export function AttachmentSurface({ placeholder }: { placeholder: string }) {
+  const composer = useComposerContext();
+  const { attachments, card } = composer;
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const surface = attachments.surface;
@@ -97,10 +102,22 @@ export function AttachmentSurface() {
     card,
     menu: menu ?? { width: bounds.max, height: 0 },
     panel,
-    opaque,
   });
 
   useMountEffect(() => () => attachments.flight.landOn(undefined));
+
+  const measureRoot = useEffectEvent(() => {
+    root.current?.measureInWindow((x, y) =>
+      setRootOrigin((current) => (current.x === x && current.y === y ? current : { x, y })),
+    );
+  });
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- updates keyboard-window origin after rotation or split-view resize
+  useEffect(() => {
+    const frameId = requestAnimationFrame(() => measureRoot());
+
+    return () => cancelAnimationFrame(frameId);
+  }, [window.width, window.height]);
 
   const measureMenu = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
     if (menu === undefined) surface.reveal();
@@ -125,6 +142,7 @@ export function AttachmentSurface() {
           accessibilityRole="button"
           accessibilityLabel="Close attachments"
           disabled={!surface.open}
+          pointerEvents={surface.open ? "auto" : "none"}
           onPress={() => surface.close()}
           style={StyleSheet.absoluteFill}
         />
@@ -134,13 +152,16 @@ export function AttachmentSurface() {
           pointerEvents={surface.open ? "box-none" : "none"}
           style={morph.shapeStyle}
         >
+          <Animated.View pointerEvents="none" style={[frame.composerEcho, morph.composerStyle]}>
+            <ComposerEcho placeholder={placeholder} draft={composer.draft} />
+          </Animated.View>
           <View
             pointerEvents="box-none"
             style={[frame.layer, frame.menuRoom, { width: bounds.max }]}
           >
             <Animated.View
               onLayout={measureMenu}
-              style={[frame.menu, { minWidth: bounds.min, maxWidth: bounds.max }, morph.menuStyle]}
+              style={[frame.menu, { width: bounds.max }, morph.menuStyle]}
               pointerEvents={extended ? "none" : "auto"}
               accessibilityElementsHidden={extended}
               importantForAccessibility={extended ? "no-hide-descendants" : "auto"}
@@ -153,6 +174,7 @@ export function AttachmentSurface() {
                   onPress={() => model.choose(choice.handoff)}
                 />
               ))}
+              <MenuCloseRow onPress={() => surface.close()} />
             </Animated.View>
           </View>
           {model.state.panel === undefined ? null : (
@@ -192,6 +214,60 @@ export function AttachmentSurface() {
   );
 }
 
+function ComposerEcho({ placeholder, draft }: { placeholder: string; draft: string }) {
+  const theme = useTheme();
+  const text = draft.trim() === "" ? placeholder : draft;
+  const muted = draft.trim() === "";
+
+  return (
+    <View style={frame.echoRow}>
+      <View style={frame.echoSlot}>
+        <AddCircle>
+          <PlusGlyph muted={false} />
+        </AddCircle>
+      </View>
+      <View style={frame.echoField}>
+        <html.span style={[textStyles.body, muted && textTones.secondaryLabel, echoStyles.line]}>
+          {text}
+        </html.span>
+      </View>
+      <View style={frame.echoSlot}>
+        <SymbolView
+          name="mic"
+          size={iconSizes.navigation}
+          weight="regular"
+          tintColor={theme.label}
+        />
+      </View>
+    </View>
+  );
+}
+
+function MenuCloseRow({ onPress }: { onPress: () => void }) {
+  const theme = useTheme();
+
+  return (
+    <View style={[frame.closeRow, { borderTopColor: theme.divider }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close attachments"
+        onPress={onPress}
+        style={frame.closeButton}
+      >
+        <View style={[frame.closeCircle, { backgroundColor: theme.buttonFill }]}>
+          <SymbolView
+            name="xmark"
+            size={iconSizes.chip}
+            weight="semibold"
+            tintColor={theme.label}
+          />
+        </View>
+        <html.span style={[textStyles.cardButton, textTones.secondaryLabel]}>Close</html.span>
+      </Pressable>
+    </View>
+  );
+}
+
 function PanelBody({ model, width }: { model: AttachmentSurfaceModel; width: number }) {
   const attachments = useComposerContext().attachments;
   const { notice } = model.state;
@@ -215,6 +291,18 @@ function PanelBody({ model, width }: { model: AttachmentSurfaceModel; width: num
           onCapturing={model.capturing}
         />
       </DarkScheme>
+    );
+  }
+
+  if (attachments.recent?.kind === "undetermined") {
+    return (
+      <View style={frame.centered}>
+        <Unavailable
+          title="Allow photo access"
+          description="Choose photos right from your composer without leaving the chat."
+          actions={[{ label: "Allow Photos", prominent: true, onPress: model.requestPhotos }]}
+        />
+      </View>
     );
   }
 
@@ -290,18 +378,12 @@ function PanelControls({
             onPress={() => model.choose("manage")}
           />
         ) : null}
-        <View
-          ref={done}
-          collapsable={false}
-          accessible
-          accessibilityRole="button"
-          accessibilityLabel={
-            staged === 0 ? "Done" : `Done, ${String(staged)} attached to the message`
-          }
-          onAccessibilityTap={() => attachments.surface.close()}
-        >
+        <View ref={done} collapsable={false}>
           <GlassButton
             label={staged === 0 ? "Done" : `Done · ${String(staged)}`}
+            accessibilityLabel={
+              staged === 0 ? "Done" : `Done, ${String(staged)} attached to the message`
+            }
             size="target"
             disabled={model.busy}
             onPress={() => attachments.surface.close()}
@@ -368,8 +450,41 @@ export function FlyingPhoto() {
 const frame = StyleSheet.create({
   fill: { flex: 1 },
   layer: { position: "absolute", top: 0, left: 0 },
+  composerEcho: { position: "absolute", bottom: 0, left: 0, right: 0 },
+  echoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: sizes.target,
+    padding: CAPSULE.padding,
+  },
+  echoSlot: {
+    width: sizes.target,
+    height: sizes.target,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  echoField: { flex: 1, minWidth: 0, justifyContent: "center" },
   menuRoom: { alignItems: "flex-start" },
-  menu: { paddingVertical: ATTACHMENT_SURFACE.menuPadding },
+  menu: { paddingTop: ATTACHMENT_SURFACE.menuPadding, paddingBottom: space.tight },
+  closeRow: {
+    marginTop: space.tight,
+    marginHorizontal: space.slot,
+    paddingTop: space.tight,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  closeButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.control,
+    minHeight: sizes.target,
+  },
+  closeCircle: {
+    width: sizes.target - space.control * 2,
+    height: sizes.target - space.control * 2,
+    borderRadius: radii.capsule,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   centered: { flex: 1, justifyContent: "center" },
   controls: {
     ...StyleSheet.absoluteFill,
@@ -380,6 +495,14 @@ const frame = StyleSheet.create({
   trailing: { flexDirection: "row", alignItems: "center", gap: space.control },
   flying: { position: "absolute", overflow: "hidden", borderCurve: "continuous" },
   image: { width: "100%", height: "100%" },
+});
+
+const echoStyles = css.create({
+  line: {
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+    textOverflow: "ellipsis",
+  },
 });
 
 const circle = css.create({

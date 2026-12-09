@@ -20,6 +20,7 @@ function completionTrigger(value: string, cursor: number): CompletionTrigger | u
   const kind = value[start];
 
   if (start === caret || (kind !== "@" && kind !== "/")) return undefined;
+  if (kind === "/" && start !== 0) return undefined;
   let end = caret;
 
   while (end < value.length && (value[end] ?? "").trim() !== "") end += 1;
@@ -68,11 +69,15 @@ const FILE_DEBOUNCE_MS = 180;
 
 function delay(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => {
+    const onAbort = () => {
       clearTimeout(timer);
       reject(new Error("file search aborted", { cause: signal.reason }));
-    });
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -176,13 +181,15 @@ export function useCompletions(
 
   if (trigger.kind === "@") return { commands, completion: { trigger, list: files } };
 
+  if (catalog === undefined) return { completion: undefined, commands };
+
   return {
     commands,
     completion: {
       trigger,
       list: {
         kind: "ready",
-        value: matching(slashChoices(catalog ?? { commands: [], skills: [] }), trigger.query),
+        value: matching(slashChoices(catalog), trigger.query),
       },
     },
   };
@@ -246,7 +253,8 @@ export function acceptSuggestion(
 
   if (suggestion.kind === "skill") {
     const instruction = skillInstruction(suggestion.name);
-    const body = `${before}${after}`;
+    const trimmedAfter = before.endsWith(" ") && after.startsWith(" ") ? after.slice(1) : after;
+    const body = `${before}${trimmedAfter}`;
 
     if (body.trimStart().startsWith(instruction)) {
       return { draft: body, caret: Math.min(before.length, body.length) };

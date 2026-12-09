@@ -43,7 +43,8 @@ Connect a host from the welcome screen. For a connected iPhone, see
   Chats dock the new-agent composer above it. Home shows Nyte's mark, a greeting,
   live counts, and chats that need attention. Chats groups sessions by project,
   with pinned sessions first. Projects lists host workspaces by name, path, and
-  availability. Opening a project scopes its chats and new-agent action to that
+  availability, excluding isolated worktrees. Worktree chats appear under their source
+  project. Opening a project scopes its chats and new-agent action to that
   workspace.
   Search opens the command panel from the top toolbar, beside Settings. The host
   chip switches hosts. On a primary screen, a rightward swipe from the leading edge
@@ -597,7 +598,9 @@ The shared `Drawer` uses `nyte-native`'s `SidebarBackdropView`, backed by UIKit
 UI-thread drawer progress through `fractionComplete`, while the blur view and its
 ancestors stay at alpha 1. A separate horizontal tint gradient uses progress-driven
 opacity. Both layers stay fixed across the window. Only the sidebar content
-translates over the current page in its existing position. Its shade stops and
+translates over the current page in its existing position. The closing gesture stays
+on a stationary full-window view, so a touch anywhere, including the screen edge,
+can catch and reverse a settling sidebar. Its shade stops and
 navigation layout are Nyte values. Reduce Transparency uses a solid elevated fill.
 Reduce Motion keeps selection and state feedback while removing travel, stretch,
 and overshoot.
@@ -769,6 +772,7 @@ a target until comparable measurements establish it.
 | [Reacticx](https://github.com/rit3zh/reacticx) at `58479704f1f831913970aa5e78e3691bcb9fa3f7` | Toast and shimmer patterns, reimplemented on Reanimated and Gesture Handler |
 | [T3's composer layout](https://github.com/pingdotgg/t3code/blob/68c2277f500bbbb299396bcdcd0aec60dcb5db9d/apps/web/src/components/chat/ChatComposer.tsx#L5925) and [mobile thread feed](https://github.com/pingdotgg/t3code/blob/0c5771d60a8ef2db34dfbbc142f7524badc829e0/apps/mobile/src/features/threads/ThreadFeed.tsx) | The 768pt chat width, compact gutters, and `chat/conversation-layout.ts` measuring one content column and handing rows explicit widths |
 | [T3's native header items](https://github.com/pingdotgg/t3code/blob/8657eecb28bc8c767510cc6b9d852b628047c604/apps/mobile/src/features/layout/native-glass-header-items.ts) and [native layout metrics](https://github.com/pingdotgg/t3code/blob/8657eecb28bc8c767510cc6b9d852b628047c604/apps/mobile/src/native/native-layout-metrics.tsx), MIT | Native controls own their glass and screen geometry. Nyte uses Expo Router's measured header and sheet-local safe areas. No T3 source is copied. |
+| [T3's native sidebar host](https://github.com/pingdotgg/t3code/blob/5860bfcc94085d5f1496f85ad251960f8606aa6e/apps/mobile/src/features/layout/createWorkspaceStackNavigator.ios.tsx#L337-L395), MIT | A stationary host owns the sidebar gesture while its panel moves. Nyte keeps its custom material and UI-thread motion, with the recognizer on a stationary full-window view. No T3 source is copied. |
 | [Margelo React Native skills](https://github.com/margelo/react-native-skills), [Vercel React Native skills](https://github.com/vercel-labs/agent-skills/tree/main/skills/react-native-skills), [Expo skills](https://github.com/expo/skills) | MMKV, VisionCamera v5, list item types, native UI, routing, and animation guidance |
 | [Bluesky's source organization](https://github.com/bluesky-social/social-app/tree/main/src) | Separating startup, screens, and feature components. None of its code or styling is copied. |
 

@@ -28,11 +28,13 @@ export function Composer({
 }) {
   const geometry = useCapsuleGeometry();
   const composer = useComposer(target, geometry.card, shortcutsEnabled);
-  const completion = composer.attachments.surface.shown ? undefined : composer.completion;
+  const overlayOpen =
+    composer.attachments.surface.shown || composer.attachments.tray.phase !== "hidden";
+  const completion = overlayOpen ? undefined : composer.completion;
 
   return (
     <ComposerContext value={composer}>
-      <View pointerEvents="box-none" style={geometry.homeIndicatorPadding}>
+      <View pointerEvents="box-none">
         {completion === undefined ? null : (
           <View style={frame.anchor}>
             <View style={frame.above}>

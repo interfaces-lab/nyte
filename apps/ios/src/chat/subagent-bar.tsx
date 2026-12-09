@@ -1,5 +1,4 @@
 import { View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { sessionMark } from "@nyte-ai/plugin/client/presentation";
 import { useSecondClock } from "../computers/second-clock.ts";
@@ -27,7 +26,6 @@ export function SubagentBar({
   onOpenParent: () => void;
   onStop: () => void;
 }) {
-  const insets = useSafeAreaInsets();
   const active = useActiveChat();
   const row = active.row;
   const known: RunState =
@@ -37,28 +35,26 @@ export function SubagentBar({
   const status = agentStatus({ child: row, state, now });
 
   return (
-    <View style={{ paddingBottom: insets.bottom }}>
-      <Bar>
-        <View accessible accessibilityLabel={spokenStatus(status)} style={{ flex: 1, minWidth: 0 }}>
-          <html.div style={styles.status}>
-            <StatusGlyph status={state} size="status" />
-            <html.span style={[textStyles.content, textTones.secondaryLabel, styles.words]}>
-              <html.span style={textTones[runStateTones[state]]}>{status.word}</html.span>
-              {status.rest}
-            </html.span>
-          </html.div>
-        </View>
-        {running ? (
-          <GlassButton
-            label={stopping ? "Stopping…" : "Stop"}
-            systemImage="stop.fill"
-            disabled={stopping}
-            onPress={onStop}
-          />
-        ) : null}
-        <GlassButton label="Open Parent" systemImage="arrow.up.backward" onPress={onOpenParent} />
-      </Bar>
-    </View>
+    <Bar>
+      <View accessible accessibilityLabel={spokenStatus(status)} style={{ flex: 1, minWidth: 0 }}>
+        <html.div style={styles.status}>
+          <StatusGlyph status={state} size="status" />
+          <html.span style={[textStyles.content, textTones.secondaryLabel, styles.words]}>
+            <html.span style={textTones[runStateTones[state]]}>{status.word}</html.span>
+            {status.rest}
+          </html.span>
+        </html.div>
+      </View>
+      {running ? (
+        <GlassButton
+          label={stopping ? "Stopping…" : "Stop"}
+          systemImage="stop.fill"
+          disabled={stopping}
+          onPress={onStop}
+        />
+      ) : null}
+      <GlassButton label="Open Parent" systemImage="arrow.up.backward" onPress={onOpenParent} />
+    </Bar>
   );
 }
 

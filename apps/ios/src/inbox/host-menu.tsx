@@ -1,5 +1,6 @@
+import { use } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { StyleSheet } from "react-native";
+import { StyleSheet, useWindowDimensions } from "react-native";
 import { css, html } from "react-strict-dom";
 import { Host } from "@expo/ui";
 import { Button, HStack, Menu, Section, Spacer } from "@expo/ui/swift-ui";
@@ -17,6 +18,7 @@ import { useHost } from "../computers/host-context.tsx";
 import type { SavedHost } from "../computers/connection.ts";
 import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
 import { Glyph } from "../ui/glyph.tsx";
+import { PaneWidth } from "../ui/layout.tsx";
 import { HostStatusBadge } from "../ui/status-line.tsx";
 import { sizes, space, textStyles } from "../ui/theme.ts";
 import type { InboxActions } from "./inbox-actions.ts";
@@ -24,6 +26,18 @@ import type { InboxActions } from "./inbox-actions.ts";
 const FALLBACK_MACHINE: SFSymbol = "desktopcomputer";
 
 const BADGE_CORNER = -5;
+
+const BAR_EDGES_AND_CLEARANCE = space.sheet * 2 + space.section + space.tight;
+
+const SHARED_TRAILING_GROUP = sizes.target * 2 + space.sheet;
+
+const SEPARATED_TRAILING_BUTTON = space.slot + sizes.target;
+
+const TRAILING_RESERVE_WITH_SEARCH =
+  BAR_EDGES_AND_CLEARANCE + SHARED_TRAILING_GROUP + SEPARATED_TRAILING_BUTTON;
+
+const TRAILING_RESERVE_WITHOUT_SEARCH =
+  BAR_EDGES_AND_CLEARANCE + sizes.target + SEPARATED_TRAILING_BUTTON;
 
 const MAC_MODELS = [
   ["macbook", "laptopcomputer"],
@@ -43,12 +57,18 @@ export function HostMenu({
   status,
   copy,
   actions,
+  hasSearchButton = true,
 }: {
   status: HostStatus;
   copy: StatusCopy;
   actions: InboxActions;
+  hasSearchButton?: boolean;
 }) {
   const { client, host, hosts } = useHost();
+  const windowWidth = useWindowDimensions().width;
+  const pane = use(PaneWidth) ?? windowWidth;
+  const reserve = hasSearchButton ? TRAILING_RESERVE_WITH_SEARCH : TRAILING_RESERVE_WITHOUT_SEARCH;
+  const maxWidth = Math.max(sizes.target, Math.min(sizes.chipMaxWidth, pane - reserve));
   const machine = useMachineSymbol(host, client);
   const live = status.kind === "live" || status.kind === "syncing";
   const badgeAfterName = copy.shown && copy.badge === "progress";
@@ -56,7 +76,7 @@ export function HostMenu({
   const spoken = copy.shown ? `, ${copy.label}` : "";
 
   return (
-    <html.div style={styles.chip}>
+    <html.div style={[styles.chip, styles.maxWidth(maxWidth)]}>
       <html.div style={styles.glyph} aria-hidden>
         <Glyph name={machine} size="status" tone={badgeOnGlyph ? "tertiaryLabel" : "label"} />
         {badgeOnGlyph ? (
@@ -175,10 +195,10 @@ const styles = css.create({
     alignItems: "center",
     gap: space.control,
     height: sizes.target,
-    maxWidth: sizes.chipMaxWidth,
     paddingInlineStart: sizes.chipPadding,
     paddingInlineEnd: space.slot,
   },
+  maxWidth: (width: number) => ({ maxWidth: width }),
   glyph: { position: "relative", flexShrink: 0 },
   corner: { position: "absolute", top: BADGE_CORNER, right: BADGE_CORNER },
   name: { flexShrink: 1, minWidth: 0, lineClamp: 1 },

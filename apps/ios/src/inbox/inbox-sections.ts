@@ -66,14 +66,20 @@ interface Placed {
  */
 export function groupByWorkspace<T extends Placed>(
   items: readonly T[],
+  {
+    resolveWorkspace = (item: T) => item.workspace,
+  }: {
+    resolveWorkspace?: (item: T) => T["workspace"];
+  } = {},
 ): readonly { readonly workspace: T["workspace"]; readonly items: readonly T[] }[] {
   const newest = [...items].sort((left, right) => right.lastActivityAt - left.lastActivityAt);
   const sections = new Map<T["workspace"], T[]>();
 
   for (const item of newest) {
-    const section = sections.get(item.workspace);
+    const workspace = resolveWorkspace(item);
+    const section = sections.get(workspace);
 
-    if (section === undefined) sections.set(item.workspace, [item]);
+    if (section === undefined) sections.set(workspace, [item]);
     else section.push(item);
   }
 
@@ -86,6 +92,7 @@ export function groupByWorkspace<T extends Placed>(
  */
 export function groupWithPinned<T extends Placed & Dated>(
   items: readonly T[],
+  options: { resolveWorkspace?: (item: T) => T["workspace"] } = {},
 ): {
   readonly pinned: readonly T[];
   readonly workspaces: readonly {
@@ -97,6 +104,9 @@ export function groupWithPinned<T extends Placed & Dated>(
     pinned: items
       .filter((item) => item.pinned)
       .sort((left, right) => right.lastActivityAt - left.lastActivityAt),
-    workspaces: groupByWorkspace(items.filter((item) => !item.pinned)),
+    workspaces: groupByWorkspace(
+      items.filter((item) => !item.pinned),
+      options,
+    ),
   };
 }

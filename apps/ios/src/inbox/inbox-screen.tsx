@@ -60,7 +60,12 @@ export function InboxScreen({
   const page = (
     <>
       <Stack.Screen options={{ contentStyle: { backgroundColor: theme.paper } }} />
-      <InboxToolbar inbox={inbox} actions={actions} search={searchable ? search : undefined} />
+      <InboxToolbar
+        inbox={inbox}
+        actions={actions}
+        search={searchable ? search : undefined}
+        workspace={project}
+      />
       <SessionRowContext
         value={{ now: inbox.now, staleSince: inbox.staleSince, actions: sessionActions }}
       >

@@ -1,7 +1,6 @@
 import { router } from "expo-router";
 import { Stack } from "expo-router/stack";
 import { LegendList } from "@legendapp/list/react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import type { HeadName, SessionId } from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
@@ -10,7 +9,7 @@ import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
 import { useSessions } from "../computers/live.ts";
 import { Button } from "../ui/button.tsx";
-import { Inset } from "../ui/layout.tsx";
+import { Inset, Screen } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { iconSizes, space, useTheme } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
@@ -68,9 +67,39 @@ export function RunSheetScreen({
         )
       : "Work";
 
+  const stopFooter =
+    load.kind === "content" && load.row.state.kind === "live" && !frozen ? (
+      <Inset>
+        <html.div style={styles.footer}>
+          <Button
+            label="Stop agent"
+            systemImage="stop.fill"
+            variant="secondary"
+            destructive
+            busy={chat.stopping}
+            onPress={() =>
+              stopRun({
+                client: host.client,
+                session,
+                head,
+                away,
+                newerHost: host.newerHost,
+              })
+            }
+          />
+        </html.div>
+      </Inset>
+    ) : undefined;
+
   return (
     <ChatFolder value={folder}>
-      <SafeAreaView edges={["bottom"]} style={{ flex: 1 }}>
+      <Screen
+        top={load.kind === "content" ? "under-header" : "inset"}
+        centered={load.kind !== "content"}
+        background="transparent"
+        dock={stopFooter}
+        dockMode="flow"
+      >
         <Stack.Screen options={{ title }} />
         <Stack.Toolbar placement="left">
           <Stack.Toolbar.Button
@@ -80,55 +109,27 @@ export function RunSheetScreen({
           />
         </Stack.Toolbar>
         {load.kind === "content" ? (
-          <>
-            <LegendList
-              data={load.row.steps}
-              keyExtractor={(step) => step.id}
-              getItemType={(step) => step.kind}
-              extraData={[subagents, frozen]}
-              estimatedItemSize={STEP_ESTIMATE}
-              recycleItems={false}
-              contentInsetAdjustmentBehavior="automatic"
-              style={{ flex: 1 }}
-              contentContainerStyle={{ paddingBottom: space.turn }}
-              renderItem={({ item }) => (
-                <Inset start="sheet" end="sheet">
-                  <RunSheetRow
-                    step={item}
-                    session={session}
-                    subagents={subagents}
-                    frozen={frozen}
-                  />
-                </Inset>
-              )}
-            />
-            {load.row.state.kind === "live" && !frozen ? (
-              <Inset>
-                <html.div style={styles.footer}>
-                  <Button
-                    label="Stop agent"
-                    systemImage="stop.fill"
-                    variant="secondary"
-                    destructive
-                    busy={chat.stopping}
-                    onPress={() =>
-                      stopRun({
-                        client: host.client,
-                        session,
-                        head,
-                        away,
-                        newerHost: host.newerHost,
-                      })
-                    }
-                  />
-                </html.div>
+          <LegendList
+            data={load.row.steps}
+            keyExtractor={(step) => step.id}
+            getItemType={(step) => step.kind}
+            extraData={[subagents, frozen]}
+            estimatedItemSize={STEP_ESTIMATE}
+            recycleItems={false}
+            contentInsetAdjustmentBehavior="automatic"
+            keyboardShouldPersistTaps="handled"
+            style={{ flex: 1 }}
+            contentContainerStyle={{ paddingBottom: space.turn }}
+            renderItem={({ item }) => (
+              <Inset start="sheet" end="sheet">
+                <RunSheetRow step={item} session={session} subagents={subagents} frozen={frozen} />
               </Inset>
-            ) : null}
-          </>
+            )}
+          />
         ) : (
           <RunSheetPlaceholder load={load} />
         )}
-      </SafeAreaView>
+      </Screen>
     </ChatFolder>
   );
 }

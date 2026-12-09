@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ModelInfo } from "@nyte-ai/sdk";
 import { useQuery } from "@tanstack/react-query";
 import { describeHostError } from "../computers/connection.ts";
@@ -18,7 +19,7 @@ type ModelCatalogState =
 /** The host's models: the saved catalog at once, then the host's own once it answers, which is saved in turn. */
 export function useModelCatalog() {
   const { client, newerHost, store } = useHost();
-  const saved = modelsRecord.read(store.records);
+  const [saved] = useState(() => modelsRecord.read(store.records));
 
   const query = useQuery({
     queryKey: ["models"],

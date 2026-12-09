@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useWindowDimensions } from "react-native";
-import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { Easing, useDerivedValue, useSharedValue } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useWindowBottomInset } from "../ui/layout.tsx";
+import { dockBottomFromWindow } from "../ui/keyboard-math.ts";
+import { useKeyboardHeight } from "../ui/keyboard.tsx";
+import { useScreenInsets } from "../ui/layout.tsx";
 import { space, sizes, typeScale } from "../ui/theme.ts";
 
 /** The capsule keeps one 44pt input row and grows upward while composing. */
@@ -13,6 +13,9 @@ export const CAPSULE = {
   gap: space.tight,
   maxLines: 6,
 } as const;
+
+/** The resting height of the single-row composer dock (`44pt` capsule + `8pt` top/bottom Bar). */
+export const INITIAL_DOCK_HEIGHT = sizes.target + space.control * 2;
 
 /** The + inside the capsule: a plain circle in a 44pt slot, and its glyph. */
 export const ADD = { circle: 34, glyph: 24, turn: 45 } as const;
@@ -94,27 +97,21 @@ export function addCenter(card: CardGeometry): { x: number; y: number } {
 /**
  * The capsule's place in the window as the keyboard moves, measured from its layout, for what
  * docks onto it: the attachment surface that opens from its +, the flying photo, the
- * hold tray and the suggestions. The composer always keeps clear of the home indicator, and its
- * dock stops that far short of the keyboard, so the composer's height doesn't change as the
- * keyboard moves. `placeCapsule` records where the capsule sits across the window, which a split
- * view or a wide screen changes.
+ * hold tray and the suggestions. Driven by the shared clamped keyboard height so overlay geometry
+ * matches `KeyboardDock` identically across software, hardware, floating, and interactive states.
  */
 export function useCapsuleGeometry() {
-  const keyboard = useReanimatedKeyboardAnimation();
-  const insets = useSafeAreaInsets();
-  const windowBottomInset = useWindowBottomInset();
+  const keyboardHeight = useKeyboardHeight();
+  const insets = useScreenInsets();
+  const windowBottomInset = insets.keyboardOffset;
   const screen = useWindowDimensions();
   const [measured, setMeasured] = useState<{ left: number; width: number }>();
   const strip = useSharedValue(0);
-  const body = useSharedValue(0);
+  const body = useSharedValue<number>(sizes.target);
   const notes = useSharedValue(0);
 
-  const dock = useDerivedValue(
-    () =>
-      Math.max(
-        windowBottomInset,
-        -keyboard.height.get() + windowBottomInset * (1 - keyboard.progress.get()),
-      ) + space.control,
+  const dock = useDerivedValue(() =>
+    dockBottomFromWindow(keyboardHeight.get(), windowBottomInset, space.control),
   );
 
   const card: CardGeometry = {
@@ -134,7 +131,6 @@ export function useCapsuleGeometry() {
     card,
     notes,
     composerHeight,
-    homeIndicatorPadding: { paddingBottom: insets.bottom },
     placeCapsule: (left: number, width: number) =>
       setMeasured((current) =>
         current?.left === left && current.width === width ? current : { left, width },

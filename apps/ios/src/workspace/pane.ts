@@ -20,14 +20,26 @@ export type Pane =
 export const PaneContext = createContext<Pane | undefined>(undefined);
 
 /**
- * Whether the screen is in front of the user: focused, or the Inbox in the sidebar with nothing
- * over the window. The sidebar is never the focused route while a chat is open beside it.
+ * The active screen route key inside the Inbox tabs, so kept-mounted hidden tabs on an iPad
+ * sidebar know they are not the visible tab even while the sidebar pane is uncovered.
+ */
+export const SidebarActiveKey = createContext<string | undefined>(undefined);
+
+/**
+ * Whether the screen is in front of the user: focused, or the visible route inside the sidebar
+ * with nothing over the window. The sidebar is never the focused route while a chat is open
+ * beside it, while hidden tabs inside `TabSlot` stay mounted and must return `false`.
  */
 export function useShown(): boolean {
   const focused = useIsFocused();
   const pane = use(PaneContext);
+  const activeKey = use(SidebarActiveKey);
+  const route = useRoute();
 
-  return focused || (pane?.kind === "sidebar" && !pane.covered);
+  if (focused) return true;
+  if (pane?.kind !== "sidebar" || pane.covered) return false;
+
+  return activeKey === undefined || activeKey === route.key;
 }
 
 /** The session selected beside the Inbox, or `undefined` in a compact window. */

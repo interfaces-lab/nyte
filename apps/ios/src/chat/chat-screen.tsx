@@ -7,7 +7,7 @@ import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { EMPTY_TRANSCRIPT } from "../store/transcripts.ts";
 import { useKeyCommand } from "../ui/key-commands.ts";
-import { ReadingColumn } from "../ui/layout.tsx";
+import { ReadingColumn, Screen } from "../ui/layout.tsx";
 import { tokens } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { useIsDetailRoot } from "../workspace/pane.ts";
@@ -61,7 +61,7 @@ function ChatBody() {
       return <ChatContent view={body.view} />;
     case "refused":
       return (
-        <html.div style={[styles.screen, styles.centered]}>
+        <Screen centered readingColumn>
           <Unavailable
             title="Couldn't start this agent"
             description={`${body.message} Your message is back on Home.`}
@@ -77,27 +77,27 @@ function ChatBody() {
               },
             ]}
           />
-        </html.div>
+        </Screen>
       );
     case "unsaved":
       return (
-        <html.div style={[styles.screen, styles.centered]}>
+        <Screen centered readingColumn>
           <Unavailable
             title={`Not saved on this ${DEVICE}`}
             description={body.reason}
             systemImage="icloud.slash"
           />
-        </html.div>
+        </Screen>
       );
     case "failed":
       return (
-        <html.div style={[styles.screen, styles.centered]}>
+        <Screen centered readingColumn>
           <Unavailable
             title="Couldn't load this chat"
             description={body.message}
             systemImage="exclamationmark.bubble"
           />
-        </html.div>
+        </Screen>
       );
     default: {
       const exhaustive: never = body;
@@ -146,5 +146,4 @@ const styles = css.create({
     height: "100%",
     backgroundColor: tokens.paper,
   },
-  centered: { justifyContent: "center" },
 });

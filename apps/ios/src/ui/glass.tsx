@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import { AccessibilityInfo, StyleSheet } from "react-native";
+import { AccessibilityInfo, StyleSheet, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 import { GlassView } from "expo-glass-effect";
 import type { GlassViewProps } from "expo-glass-effect";
@@ -190,16 +190,32 @@ function StaticGlass({
       ? "clear"
       : "regular";
 
+  if (menu) {
+    return (
+      <GlassView
+        glassEffectStyle={opaque ? "none" : glass}
+        isInteractive={false}
+        colorScheme={forcedScheme ?? "auto"}
+        onLayout={laidOut ? undefined : () => setLaidOut(true)}
+        style={[surface.menu, fill]}
+      >
+        {laidOut ? children : null}
+      </GlassView>
+    );
+  }
+
+  // WARNING: keep GlassView as a non-interactive sibling backdrop so UIKit never reparents RCTUITextView when glassEffectStyle changes on focus.
   return (
-    <GlassView
-      glassEffectStyle={opaque ? "none" : glass}
-      isInteractive={!menu}
-      colorScheme={forcedScheme ?? "auto"}
-      onLayout={laidOut ? undefined : () => setLaidOut(true)}
-      style={[menu ? surface.menu : surface.capsule, fill]}
-    >
-      {laidOut ? children : null}
-    </GlassView>
+    <View style={[surface.capsule, fill]}>
+      <GlassView
+        glassEffectStyle={opaque ? "none" : glass}
+        isInteractive={false}
+        colorScheme={forcedScheme ?? "auto"}
+        pointerEvents="none"
+        style={surface.capsuleBackdrop}
+      />
+      {children}
+    </View>
   );
 }
 
@@ -210,6 +226,11 @@ const surface = StyleSheet.create({
     borderRadius: radii.group,
     borderCurve: "continuous",
     justifyContent: "center",
+  },
+  capsuleBackdrop: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: radii.group,
+    borderCurve: "continuous",
   },
   menu: { flex: 1, borderRadius: radii.group, borderCurve: "continuous" },
   title: {

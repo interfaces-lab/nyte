@@ -1,9 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { I18nManager, Pressable, StyleSheet, View } from "react-native";
 import type { LayoutRectangle } from "react-native";
 import { router } from "expo-router";
-import { useHeaderHeight } from "expo-router/react-navigation";
 import { Stack } from "expo-router/stack";
 import Animated, {
   Easing,
@@ -32,7 +31,8 @@ import { hostUnavailableReason } from "../computers/host-status.ts";
 import { useChat } from "../computers/live.ts";
 import { useDefaultModel } from "../settings/agent-defaults.ts";
 import { Glyph } from "../ui/glyph.tsx";
-import { Inset } from "../ui/layout.tsx";
+import { haptic } from "../ui/haptics.ts";
+import { Inset, useScreenInsets } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { SearchField } from "../ui/search-field.tsx";
 import {
@@ -79,6 +79,10 @@ const WHEEL_FADE = {
   scale: [1, 1, 0.82],
 } as const;
 
+function modelKey(ref: ModelRef): string {
+  return `${ref.provider}:${ref.id}`;
+}
+
 /**
  * The model sheet, in two pages that slide within it. Models lists the host's models in one run,
  * the chosen one held in the middle on a highlight and the rest shrinking and fading toward the
@@ -89,16 +93,23 @@ const WHEEL_FADE = {
  */
 export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
   const reduced = useReducedMotion();
-  const headerHeight = useHeaderHeight();
+  const insets = useScreenInsets();
   const { catalog, refresh } = useModelCatalog();
   const current = useCurrentChoice(target);
   const choose = useChooseModel(target);
   const [page, setPage] = useState<Page>("models");
   const [width, setWidth] = useState(0);
   const [pinnedOnPick, setPinnedOnPick] = useState<ModelRef>();
+  const pageProgress = useSharedValue(0);
   const models = catalog.kind === "ready" ? catalog.models : [];
   const providers = catalog.kind === "ready" ? catalog.providers : [];
   const effort = page === "effort";
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- drives page slide independently of container width so rotation/resizing snaps instead of sliding
+  useEffect(() => {
+    const goal = effort ? 1 : 0;
+    pageProgress.set(reduced ? goal : withTiming(goal, PAGE_SLIDE));
+  }, [effort, reduced, pageProgress]);
 
   const selected =
     choose.picked ??
@@ -112,9 +123,9 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
   const thinking = supportedThinkingLevel(model, choose.thinking ?? current.thinking);
 
   const pages = useAnimatedStyle(() => {
-    const x = effort ? -width : 0;
+    const direction = I18nManager.isRTL ? 1 : -1;
 
-    return { transform: [{ translateX: reduced ? x : withTiming(x, PAGE_SLIDE) }] };
+    return { transform: [{ translateX: direction * pageProgress.get() * width }] };
   });
 
   const notice =
@@ -122,7 +133,7 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
 
   return (
     <View
-      style={[sheet.window, { paddingTop: headerHeight }]}
+      style={[sheet.window, { paddingTop: insets.top }]}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       onAccessibilityEscape={effort ? () => setPage("models") : () => router.back()}
     >
@@ -151,22 +162,27 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
             levels={levels}
             saving={choose.state.kind === "saving" ? choose.state.model : undefined}
             inactive={choose.state.kind === "saving" || choose.refusal !== undefined}
+            bottomInset={insets.bottom}
             onRetry={() => void refresh()}
             onPick={(next) => {
+              haptic("selection");
               setPinnedOnPick(pinned);
               choose.pickModel(next, selected);
             }}
-            onOpenEffort={() => setPage("effort")}
+            onOpenEffort={() => {
+              haptic("selection");
+              setPage("effort");
+            }}
           />
         </View>
         <View
-          style={[sheet.page, { width }]}
+          style={[sheet.page, { width, paddingBottom: insets.bottom }]}
           accessibilityElementsHidden={!effort}
           importantForAccessibility={effort ? "auto" : "no-hide-descendants"}
         >
           {model === undefined || levels.length < 2 ? null : (
             <EffortPage
-              key={JSON.stringify(model.ref)}
+              key={modelKey(model.ref)}
               levels={levels}
               level={thinking}
               disabled={choose.refusal !== undefined}
@@ -199,6 +215,7 @@ function ModelsPage({
   levels,
   saving,
   inactive,
+  bottomInset,
   onRetry,
   onPick,
   onOpenEffort,
@@ -212,6 +229,7 @@ function ModelsPage({
   levels: readonly ThinkingLevel[];
   saving: ModelRef | undefined;
   inactive: boolean;
+  bottomInset: number;
   onRetry: () => void;
   onPick: (model: ModelInfo) => void;
   onOpenEffort: () => void;
@@ -275,6 +293,7 @@ function ModelsPage({
           models={wheel}
           chosen={selected}
           holdsChosen={search.trim() === ""}
+          bottomInset={bottomInset}
           renderRow={(model) =>
             sameModel(model.ref, selected) ? (
               <ChosenModelRow
@@ -302,11 +321,13 @@ function ModelWheel({
   models,
   chosen,
   holdsChosen,
+  bottomInset,
   renderRow,
 }: {
   models: readonly ModelInfo[];
   chosen: ModelRef | undefined;
   holdsChosen: boolean;
+  bottomInset: number;
   renderRow: (model: ModelInfo) => ReactNode;
 }) {
   const reduced = useReducedMotion();
@@ -316,7 +337,7 @@ function ModelWheel({
   const [height, setHeight] = useState(0);
   const rows = useRef(new Map<string, LayoutRectangle>());
   const centred = useRef(false);
-  const chosenKey = chosen === undefined ? undefined : JSON.stringify(chosen);
+  const chosenKey = chosen === undefined ? undefined : modelKey(chosen);
   const rest = Math.max(0, (height - sizes.wheelChoice) / 2);
 
   const onScroll = useAnimatedScrollHandler((event) => {
@@ -336,6 +357,13 @@ function ModelWheel({
     centred.current = true;
   };
 
+  const centreOnLayoutChange = useEffectEvent(() => centre());
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- re-centres the chosen model once the viewport height or selection settles
+  useEffect(() => {
+    if (height > 0 && holdsChosen) centreOnLayoutChange();
+  }, [height, chosenKey, holdsChosen]);
+
   return (
     <Animated.ScrollView
       ref={scroller}
@@ -343,6 +371,7 @@ function ModelWheel({
       onScroll={onScroll}
       scrollEventThrottle={16}
       contentInsetAdjustmentBehavior="never"
+      scrollIndicatorInsets={{ bottom: bottomInset }}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       onLayout={(event) => {
@@ -356,11 +385,11 @@ function ModelWheel({
         <html.div style={styles.wheel}>
           <View style={{ height: rest }} />
           {models.map((model) => {
-            const key = JSON.stringify(model.ref);
+            const key = modelKey(model.ref);
 
             return (
               <WheelItem
-                key={key === chosenKey ? `${key} chosen` : key}
+                key={key}
                 scroll={scroll}
                 viewport={viewport}
                 onLayout={(layout) => {
@@ -373,7 +402,7 @@ function ModelWheel({
               </WheelItem>
             );
           })}
-          <View style={{ height: rest }} />
+          <View style={{ height: rest + bottomInset }} />
         </html.div>
       </Inset>
     </Animated.ScrollView>
@@ -532,6 +561,7 @@ function EffortPage({
             count={levels.length}
             index={levels.indexOf(shown)}
             label={THINKING_LABELS[shown]}
+            disabled={disabled}
             onPreview={(index) => setPreview(levels[index])}
             onChange={(index) => {
               setPreview(undefined);

@@ -75,7 +75,11 @@ export function PointChips({
   dispatch: (action: MarkupAction) => void;
 }) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+    >
       <Bar>
         <Button
           label="Add Point"

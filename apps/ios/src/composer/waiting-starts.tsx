@@ -1,4 +1,4 @@
-import { Keyboard } from "react-native";
+import { KeyboardController } from "react-native-keyboard-controller";
 import { router } from "expo-router";
 import { useMMKVString } from "react-native-mmkv";
 import { css, html } from "react-strict-dom";
@@ -23,13 +23,23 @@ export function useWaitingStart(session: SessionId): WaitingStart | undefined {
   return useWaitingStarts().find((start) => start.session === session);
 }
 
+const DISMISS_RACE_MS = 280;
+
 /**
  * Opens the chat New Agent just queued, without a transition: in New Agent's place when it is a
- * page, or over the Home tab. The chat shows the message it saved at once, and follows the host
- * once the start lands.
+ * page, or over the Home tab. Waits briefly for the keyboard to finish dismissing when open so
+ * `ChatScreen` does not mount mid-dismissal with stale `KeyboardController.state().height`.
  */
-export function openStartingChat(session: SessionId, opens: "replace" | "push"): void {
-  Keyboard.dismiss();
+export async function openStartingChat(
+  session: SessionId,
+  opens: "replace" | "push",
+): Promise<void> {
+  if (KeyboardController.isVisible()) {
+    await Promise.race([
+      KeyboardController.dismiss({ animated: false }).catch(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, DISMISS_RACE_MS)),
+    ]);
+  }
   const href = { pathname: "/chat/[id]", params: { id: session, from: "new" } } as const;
 
   if (opens === "replace") router.replace(href);

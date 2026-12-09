@@ -66,7 +66,12 @@ export function parseStagedPhotos(text: string | undefined): readonly StagedPhot
   if (text === undefined) return [];
 
   if (lastParse?.text === text) return lastParse.photos;
-  const value: unknown = JSON.parse(text);
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return [];
+  }
   const photos = Value.Check(StagedPhotosSchema, value) ? value : [];
   lastParse = { text, photos };
 

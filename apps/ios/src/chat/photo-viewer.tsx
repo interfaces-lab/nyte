@@ -26,7 +26,7 @@ import { DarkScheme } from "../ui/dark-scheme.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
-import { ViewportBottomOffset, Bar, WholeWindow } from "../ui/layout.tsx";
+import { LayoutModalBoundary, Bar, WholeWindow } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { crossfadeTiming } from "../ui/motion.ts";
 import { iconSizes, space, useTheme } from "../ui/theme.ts";
@@ -148,7 +148,7 @@ export function PhotoViewer(props: {
       presentationStyle="overFullScreen"
       supportedOrientations={ORIENTATIONS}
     >
-      <ViewportBottomOffset value={0}>
+      <LayoutModalBoundary>
         <SafeAreaProvider>
           <GestureHandlerRootView style={StyleSheet.absoluteFill}>
             <DarkScheme>
@@ -160,7 +160,7 @@ export function PhotoViewer(props: {
             </DarkScheme>
           </GestureHandlerRootView>
         </SafeAreaProvider>
-      </ViewportBottomOffset>
+      </LayoutModalBoundary>
     </Modal>
   );
 }

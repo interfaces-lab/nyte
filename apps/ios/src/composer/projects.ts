@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { useMMKVString } from "react-native-mmkv";
 import type { SessionInfo, WorkspaceInfo } from "@nyte-ai/sdk";
 import { useQuery } from "@tanstack/react-query";
 import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { inboxRecord, workspacesRecord } from "../store/records.ts";
+import { workspaceProject } from "./project-workspaces.ts";
 
 /** The host store key of the project New Agent starts in. */
 export const PROJECT_KEY = "project";
@@ -12,12 +14,14 @@ export const PROJECT_KEY = "project";
  * The host's projects: the saved list at once, then the host's own once it answers, which is
  * saved in turn. `available` holds the ones a chat can start in, and `chosen` the one New Agent
  * starts in: the person's choice, else the project of the newest chat, else the first one.
+ * Worktrees remain in `workspaces` for chat ownership, but never in `all` or `available`.
  */
 export type Projects =
   | { readonly kind: "loading" }
   | { readonly kind: "failed"; readonly message: string; readonly retry: () => void }
   | {
       readonly kind: "ready";
+      readonly workspaces: readonly WorkspaceInfo[];
       readonly all: readonly WorkspaceInfo[];
       readonly available: readonly WorkspaceInfo[];
       readonly chosen: WorkspaceInfo | undefined;
@@ -27,7 +31,8 @@ export type Projects =
 export function useProjects(): Projects {
   const { client, store, newerHost } = useHost();
   const [chosenId, setChosenId] = useMMKVString(PROJECT_KEY, store.data);
-  const saved = workspacesRecord.read(store.records);
+  const [saved] = useState(() => workspacesRecord.read(store.records));
+  const [cachedSessions] = useState(() => inboxRecord.read(store.records)?.value.sessions ?? []);
 
   const query = useQuery({
     queryKey: ["projects"],
@@ -41,9 +46,9 @@ export function useProjects(): Projects {
     initialDataUpdatedAt: saved?.savedAt,
   });
 
-  const projects = query.data;
+  const workspaces = query.data;
 
-  if (projects === undefined && query.isError) {
+  if (workspaces === undefined && query.isError) {
     return {
       kind: "failed",
       message: describeHostError(query.error, newerHost),
@@ -51,29 +56,43 @@ export function useProjects(): Projects {
     };
   }
 
-  if (projects === undefined) return { kind: "loading" };
+  if (workspaces === undefined) return { kind: "loading" };
+  const projects = workspaces.filter((workspace) => workspace.isolation === null);
   const available = projects.filter((project) => project.availability.kind === "available");
+  const selected = workspaces.find((workspace) => workspace.id === chosenId);
+  const selectedProject = selected?.isolation?.source ?? selected?.id;
 
   return {
     kind: "ready",
+    workspaces,
     all: projects,
     available,
     chosen:
-      available.find((project) => project.id === chosenId) ??
-      newestChatProject(available, inboxRecord.read(store.records)?.value.sessions ?? []) ??
+      available.find((project) => project.id === selectedProject) ??
+      newestChatProject({
+        available,
+        workspaces,
+        sessions: cachedSessions,
+      }) ??
       available[0],
     choose: setChosenId,
   };
 }
 
-function newestChatProject(
-  available: readonly WorkspaceInfo[],
-  sessions: readonly SessionInfo[],
-): WorkspaceInfo | undefined {
+function newestChatProject({
+  available,
+  workspaces,
+  sessions,
+}: {
+  available: readonly WorkspaceInfo[];
+  workspaces: readonly WorkspaceInfo[];
+  sessions: readonly SessionInfo[];
+}): WorkspaceInfo | undefined {
   let newest: { project: WorkspaceInfo; at: number } | undefined;
 
   for (const session of sessions) {
-    const project = available.find((candidate) => candidate.id === session.workspace);
+    const owner = workspaceProject(session.workspace, workspaces);
+    const project = available.find((candidate) => candidate.id === owner);
 
     if (project !== undefined && (newest === undefined || session.lastActivityAt > newest.at)) {
       newest = { project, at: session.lastActivityAt };

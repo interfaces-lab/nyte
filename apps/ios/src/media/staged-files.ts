@@ -23,12 +23,23 @@ const StagedFilesSchema = Type.Array(StagedFileSchema);
  */
 export type StagedFile = Static<typeof StagedFileSchema>;
 
+let lastParse: { readonly text: string; readonly files: readonly StagedFile[] } | undefined;
+
 /** The staged files `text` holds, or none when it is missing or unreadable. */
 export function parseStagedFiles(text: string | undefined): readonly StagedFile[] {
   if (text === undefined) return [];
-  const value: unknown = JSON.parse(text);
 
-  return Value.Check(StagedFilesSchema, value) ? value : [];
+  if (lastParse?.text === text) return lastParse.files;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  const files = Value.Check(StagedFilesSchema, value) ? value : [];
+  lastParse = { text, files };
+
+  return files;
 }
 
 /** The parts a message's files add, in the strip's order. */

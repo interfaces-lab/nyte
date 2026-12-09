@@ -61,7 +61,9 @@ function HomeSidebar() {
   const [shown, setShown] = useState<ReadonlyMap<string, number>>(new Map());
   const names = new Map(inbox.projects.map((project) => [project.workspace, project.name]));
 
-  const { pinned, workspaces } = groupWithPinned(inbox.sessions);
+  const { pinned, workspaces } = groupWithPinned(inbox.sessions, {
+    resolveWorkspace: (session) => inbox.projectWorkspace(session.workspace),
+  });
 
   const fold = (workspace: string) => {
     const next = new Set(folded);

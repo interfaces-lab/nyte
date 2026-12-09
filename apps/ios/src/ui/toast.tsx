@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
-import { AccessibilityInfo, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Glyph } from "./glyph.tsx";
+import { KeyboardDock } from "./keyboard.tsx";
 import { NoticeCard } from "./notice-card.tsx";
 import { sizes, space } from "./theme.ts";
 
@@ -17,7 +18,8 @@ const SHOWN_MS = 4000;
 
 const STACK_GAP = 10;
 
-const COMPOSER_CLEARANCE = sizes.target + space.control * 3;
+const TRAY_AND_COMPOSER_CLEARANCE = sizes.target + space.control + sizes.target + space.control * 3;
+const TRAY_OFFSET = sizes.target + space.control;
 
 let toasts: Toast[] = [];
 
@@ -50,7 +52,7 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-/** Draws the toasts. Mount it once, above the navigation stack. */
+/** Draws the toasts. Mount it once, above the navigation stack, riding above tray, composer, and keyboard. */
 export function Toaster() {
   const insets = useSafeAreaInsets();
   const shown = useSyncExternalStore(subscribe, () => toasts);
@@ -58,9 +60,16 @@ export function Toaster() {
   if (shown.length === 0) return null;
 
   return (
-    <View
-      pointerEvents="box-none"
-      style={[stack.host, { bottom: insets.bottom + COMPOSER_CLEARANCE }]}
+    <KeyboardDock
+      bottomInset={insets.bottom + TRAY_OFFSET}
+      style={[
+        stack.host,
+        {
+          bottom: insets.bottom + TRAY_AND_COMPOSER_CLEARANCE,
+          left: space.gutter + insets.left,
+          right: space.gutter + insets.right,
+        },
+      ]}
     >
       {shown.map((item) => (
         <NoticeCard
@@ -73,15 +82,13 @@ export function Toaster() {
           onDismissed={() => remove(item.id)}
         />
       ))}
-    </View>
+    </KeyboardDock>
   );
 }
 
 const stack = StyleSheet.create({
   host: {
     position: "absolute",
-    left: space.gutter,
-    right: space.gutter,
     gap: STACK_GAP,
     flexDirection: "column",
     zIndex: 10,

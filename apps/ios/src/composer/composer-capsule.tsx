@@ -1,18 +1,35 @@
-import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { StyleSheet, TextInput, View, useColorScheme, useWindowDimensions } from "react-native";
+import {
+  I18nManager,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+  useColorScheme,
+  useWindowDimensions,
+} from "react-native";
 import type { TextInputInstance, ViewInstance } from "react-native";
 import Animated, { useAnimatedStyle, withTiming } from "react-native-reanimated";
+import type { SharedValue } from "react-native-reanimated";
 import { html, css } from "react-strict-dom";
 import { GlassSurface } from "../ui/glass.tsx";
 import { ACCESSIBILITY_FONT_SCALE } from "../ui/row.tsx";
-import { useTheme, iconSizes, space, typeScale, textStyles, textTones } from "../ui/theme.ts";
+import {
+  useTheme,
+  iconSizes,
+  sizes,
+  space,
+  typeScale,
+  textStyles,
+  textTones,
+} from "../ui/theme.ts";
 import { sentImage } from "../media/staged-photos.ts";
 import { AddButton } from "./add-button.tsx";
 import { AttachmentSurface, FlyingPhoto } from "./attachment-surface.tsx";
 import { useComposerContext } from "./composer-context.ts";
 import { CAPSULE, FIELD, STRIP, cardTop } from "./composer-geometry.ts";
-import { formatElapsed, waveHeight } from "./dictation.ts";
+import { WAVEFORM_LEVELS, formatElapsed, waveHeight } from "./dictation.ts";
 import { HoldTray } from "./hold-tray.tsx";
 import { StagedFileChip } from "./staged-file.tsx";
 import { StagedThumb } from "./staged-thumb.tsx";
@@ -20,7 +37,11 @@ import { TrailingAction } from "./trailing-action.tsx";
 
 const WAVE = { bar: 2, gap: 2 } as const;
 
+const WAVE_INDICES = Array.from({ length: WAVEFORM_LEVELS }, (_, index) => index);
+
 const REMEASURE_NUDGE = 0.01;
+
+const MAX_INPUT_VIEWPORT_SHARE = 0.28;
 
 /** A stable input row with model controls above it while composing. */
 export function ComposerCapsule({
@@ -33,13 +54,31 @@ export function ComposerCapsule({
   onPlace: (left: number, width: number) => void;
 }) {
   const composer = useComposerContext();
-  const largeText = useWindowDimensions().fontScale >= ACCESSIBILITY_FONT_SCALE;
+  const window = useWindowDimensions();
+  const largeText = window.fontScale >= ACCESSIBILITY_FONT_SCALE;
   const card = composer.card;
   const body = card.body;
   const surface = composer.attachments.surface;
+  const screenFocused = composer.field.screenFocused;
   const capsule = useRef<ViewInstance>(null);
 
-  const windowStyle = useAnimatedStyle(() => ({ top: -cardTop(card) }));
+  const measureCapsule = useEffectEvent(() => {
+    capsule.current?.measureInWindow((left, _top, width) => {
+      if (width > 0) onPlace(left, width);
+    });
+  });
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- re-measures window coordinates after push transitions, rotations, or iPad split-view resizes
+  useEffect(() => {
+    if (!screenFocused) return;
+    const frameId = requestAnimationFrame(() => measureCapsule());
+
+    return () => cancelAnimationFrame(frameId);
+  }, [window.width, window.height, screenFocused]);
+
+  const windowStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -cardTop(card) }],
+  }));
   const windowFrame = { left: -card.left, width: card.windowWidth, height: card.windowHeight };
 
   return (
@@ -53,29 +92,36 @@ export function ComposerCapsule({
         })
       }
     >
-      <GlassSurface variant={composer.expanded ? "capsule" : "compact"}>
-        <View style={frame.inside}>
-          <AttachmentStrip />
-          <View
-            onLayout={(event) => body.set(event.nativeEvent.layout.height + CAPSULE.padding * 2)}
-          >
-            {composer.dictation.recording ? <DictationLine /> : null}
-            {composer.expanded && options !== undefined ? (
-              <View style={[frame.options, largeText && frame.optionsColumn]}>{options}</View>
-            ) : null}
-            <View style={frame.controls}>
-              <AddButton />
-              <Field placeholder={placeholder} />
-              <TrailingAction />
+      <View
+        pointerEvents={surface.shown ? "none" : "auto"}
+        accessibilityElementsHidden={surface.shown}
+        importantForAccessibility={surface.shown ? "no-hide-descendants" : "auto"}
+        style={surface.shown ? frame.hiddenCapsule : undefined}
+      >
+        <GlassSurface variant={composer.expanded ? "capsule" : "compact"}>
+          <View style={frame.inside}>
+            <AttachmentStrip />
+            <View
+              onLayout={(event) => body.set(event.nativeEvent.layout.height + CAPSULE.padding * 2)}
+            >
+              {composer.dictation.recording ? <DictationLine /> : null}
+              {composer.expanded && options !== undefined ? (
+                <View style={[frame.options, largeText && frame.optionsColumn]}>{options}</View>
+              ) : null}
+              <View style={frame.controls}>
+                <AddButton />
+                <Field placeholder={placeholder} />
+                <TrailingAction />
+              </View>
             </View>
           </View>
-        </View>
-      </GlassSurface>
+        </GlassSurface>
+      </View>
       <Animated.View pointerEvents="box-none" style={[frame.window, windowFrame, windowStyle]}>
         <HoldTray />
         {surface.shown ? null : <FlyingPhoto />}
       </Animated.View>
-      {surface.shown ? <AttachmentSurface /> : null}
+      {surface.shown ? <AttachmentSurface placeholder={placeholder} /> : null}
     </View>
   );
 }
@@ -136,30 +182,59 @@ function DictationLine() {
   const dictation = useComposerContext().dictation;
 
   return (
-    <View style={frame.dictation} role="status">
+    <View
+      style={frame.dictation}
+      accessibilityLabel={`Dictating, ${formatElapsed(dictation.elapsed)}`}
+    >
       <html.span style={[textStyles.code, textTones.secondaryLabel, styles.elapsed]}>
         {formatElapsed(dictation.elapsed)}
       </html.span>
       <View style={frame.waveform} pointerEvents="none">
-        {dictation.levels.map((level, index) => (
-          <View
-            key={index}
-            style={[frame.waveBar, { height: waveHeight(level), backgroundColor: theme.link }]}
-          />
+        {WAVE_INDICES.map((index) => (
+          <WaveBar key={index} index={index} levels={dictation.levels} color={theme.link} />
         ))}
       </View>
     </View>
   );
 }
 
+function WaveBar({
+  index,
+  levels,
+  color,
+}: {
+  index: number;
+  levels: SharedValue<readonly number[]>;
+  color: string;
+}) {
+  const barStyle = useAnimatedStyle(() => {
+    const sample = levels.get()[index];
+
+    return {
+      height: sample === undefined ? 2 : waveHeight(sample),
+      opacity: sample === undefined ? 0 : 1,
+    };
+  });
+
+  return <Animated.View style={[frame.waveBar, { backgroundColor: color }, barStyle]} />;
+}
+
 function Field({ placeholder }: { placeholder: string }) {
   const theme = useTheme();
   const dark = useColorScheme() === "dark";
-  const fontScale = useWindowDimensions().fontScale;
+  const window = useWindowDimensions();
+  const fontScale = window.fontScale;
   const composer = useComposerContext();
   const field = composer.field;
   const dictating = composer.phase.kind === "dictating";
   const lineHeight = typeScale.body.lineHeight * fontScale;
+  const verticalPad = FIELD.textBlock;
+  const minHeight = Math.max(sizes.target, lineHeight + verticalPad * 2);
+  const maxTextHeight = Math.min(
+    lineHeight * CAPSULE.maxLines,
+    Math.max(lineHeight * 2, window.height * MAX_INPUT_VIEWPORT_SHARE),
+  );
+  const maxHeight = maxTextHeight + verticalPad * 2;
   const input = useRef<TextInputInstance>(null);
   const placed = field.placedCaret;
   const typed = useRef(field.value);
@@ -167,11 +242,30 @@ function Field({ placeholder }: { placeholder: string }) {
 
   const clearPlacedCaret = useEffectEvent(() => field.onPlacedCaret());
 
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- blurs any detached/unfocused tab's TextInput so hidden tabs never retain iOS First Responder
+  useEffect(() => {
+    if (!field.screenFocused) {
+      input.current?.blur();
+    }
+  }, [field.screenFocused]);
+
   // oxlint-disable-next-line nyte-code/no-direct-effect -- places the TextInput caret and fixes its height before paint
   useLayoutEffect(() => {
+    if (!field.screenFocused) return;
+
     if (placed !== undefined && field.value === placed.draft) {
-      input.current?.setSelection(placed.caret, placed.caret);
+      const targetCaret = placed.caret;
+      const frameId = requestAnimationFrame(() => {
+        input.current?.setSelection(targetCaret, targetCaret);
+      });
       clearPlacedCaret();
+
+      if (field.value !== typed.current) {
+        typed.current = field.value;
+        setRemeasure((current) => !current);
+      }
+
+      return () => cancelAnimationFrame(frameId);
     }
 
     // WARNING: React Native sizes a value set from JS by the field's last typed text, so nudge minHeight to lay it out again.
@@ -179,17 +273,26 @@ function Field({ placeholder }: { placeholder: string }) {
       typed.current = field.value;
       setRemeasure((current) => !current);
     }
-  }, [placed, field.value]);
+
+    return undefined;
+  }, [placed, field.value, field.screenFocused]);
+
+  const focusField = () => {
+    if (field.editable) input.current?.focus();
+  };
 
   return (
-    <View style={frame.field}>
+    <Pressable accessible={false} style={frame.field} onPress={focusField}>
       <TextInput
         ref={input}
         style={[
           frame.input,
           {
-            minHeight: lineHeight + (remeasure ? REMEASURE_NUDGE : 0),
-            maxHeight: lineHeight * CAPSULE.maxLines,
+            paddingTop: verticalPad,
+            paddingBottom: verticalPad,
+            minHeight: minHeight + (remeasure ? REMEASURE_NUDGE : 0),
+            maxHeight,
+            textAlign: I18nManager.isRTL ? "right" : "left",
             color: dictating ? theme.link : theme.label,
           },
         ]}
@@ -211,13 +314,14 @@ function Field({ placeholder }: { placeholder: string }) {
         keyboardAppearance={dark ? "dark" : "light"}
         accessibilityLabel={placeholder}
       />
-    </View>
+    </Pressable>
   );
 }
 
 const frame = StyleSheet.create({
   capsule: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
-  window: { position: "absolute" },
+  hiddenCapsule: { opacity: 0 },
+  window: { position: "absolute", top: 0 },
   inside: { padding: CAPSULE.padding },
   strip: { overflow: "hidden" },
   thumbs: {
@@ -259,14 +363,12 @@ const frame = StyleSheet.create({
     gap: space.control,
     paddingVertical: space.control,
   },
-  field: { flex: 1, minWidth: 0, paddingVertical: FIELD.textBlock },
+  field: { flex: 1, minWidth: 0, minHeight: sizes.target, justifyContent: "center" },
   input: {
     minWidth: 0,
     fontSize: typeScale.body.fontSize,
     lineHeight: typeScale.body.lineHeight,
-    padding: 0,
-    textAlign: "left",
-    writingDirection: "ltr",
+    paddingHorizontal: 0,
     textAlignVertical: "top",
     alignSelf: "stretch",
   },

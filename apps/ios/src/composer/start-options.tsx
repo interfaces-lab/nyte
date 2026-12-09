@@ -2,13 +2,13 @@ import { AccessibilityInfo, Keyboard } from "react-native";
 import { router } from "expo-router";
 import { Button, HStack, Host, Image, Menu, Text } from "@expo/ui/swift-ui";
 import {
+  accessibilityLabel,
   buttonStyle,
   disabled,
   font,
   foregroundStyle,
   frame,
   lineLimit,
-  padding,
   truncationMode,
 } from "@expo/ui/swift-ui/modifiers";
 import { useDefaultModel } from "../settings/agent-defaults.ts";
@@ -68,7 +68,7 @@ function ProjectChip({ projects }: { projects: Projects }) {
     <Host matchContents style={projectHost}>
       <Menu
         label={
-          <HStack spacing={PROJECT_GAP}>
+          <HStack spacing={space.glyphLabel}>
             <Image
               systemName="folder"
               size={iconSizes.chip}
@@ -94,6 +94,7 @@ function ProjectChip({ projects }: { projects: Projects }) {
         modifiers={[
           buttonStyle("plain"),
           frame({ minHeight: sizes.target, maxWidth: sizes.projectChipMaxWidth }),
+          accessibilityLabel(`Project, ${label}`),
           disabled(choices.length === 0),
         ]}
       >
@@ -130,5 +131,3 @@ function projectLabel(projects: Projects): string {
 }
 
 const projectHost = { flexShrink: 1, minWidth: 0 } as const;
-
-const PROJECT_GAP = 5;

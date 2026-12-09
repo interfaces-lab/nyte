@@ -1,9 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import { useFocusEffect } from "expo-router";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { AppState } from "react-native";
+import { useIsFocused } from "expo-router";
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from "expo-speech-recognition";
 import type { ExpoSpeechRecognitionErrorCode } from "expo-speech-recognition";
+import { useSharedValue } from "react-native-reanimated";
+import type { SharedValue } from "react-native-reanimated";
 
-const WAVEFORM_LEVELS = 8;
+export const WAVEFORM_LEVELS = 8;
+
+const STOP_WATCHDOG_MS = 1500;
 
 const PERMISSION_OFF = "Microphone or speech recognition permission is off. Enable it in Settings.";
 
@@ -17,8 +22,8 @@ const SKIPPED: DictationStart = { kind: "skipped" };
 
 /**
  * Speech to text into the composer. Only the composer that started the recognizer listens to it,
- * and leaving the screen stops it. `onTranscript` gets the whole transcript so far; `onEnd` gets
- * why it ended, or undefined when it ended normally.
+ * and leaving the screen or backgrounding the app stops it. Waveform volume levels stay on a
+ * Reanimated shared value so 120ms audio ticks never re-render the composer tree.
  */
 export function useDictation({
   onTranscript,
@@ -27,47 +32,72 @@ export function useDictation({
   onTranscript: (transcript: string) => void;
   onEnd: (failure: string | undefined) => void;
 }) {
+  const screenFocused = useIsFocused();
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
-  const [levels, setLevels] = useState<readonly number[]>([]);
-  const focused = useRef(false);
+  const levels: SharedValue<readonly number[]> = useSharedValue<readonly number[]>([]);
+  const focused = useRef(screenFocused);
   const listening = useRef(false);
+  const stopWatchdog = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const clearWatchdog = () => {
+    if (stopWatchdog.current !== undefined) {
+      clearTimeout(stopWatchdog.current);
+      stopWatchdog.current = undefined;
+    }
+  };
 
   const finish = (failure: string | undefined) => {
+    clearWatchdog();
     if (!listening.current) return;
     listening.current = false;
     setRecording(false);
+    levels.set([]);
     onEnd(failure);
   };
+
+  const abortIfListening = useEffectEvent(() => {
+    if (!listening.current) return;
+    ExpoSpeechRecognitionModule.abort();
+    finish(undefined);
+  });
 
   useSpeechRecognitionEvent("result", (event) => {
     if (listening.current) onTranscript(event.results[0]?.transcript ?? "");
   });
   useSpeechRecognitionEvent("volumechange", (event) => {
     if (!listening.current) return;
-    setLevels((current) => [...current.slice(1 - WAVEFORM_LEVELS), event.value]);
+    const current = levels.get();
+    levels.set([...current.slice(1 - WAVEFORM_LEVELS), event.value]);
   });
   useSpeechRecognitionEvent("end", () => finish(undefined));
   useSpeechRecognitionEvent("error", (event) => finish(dictationFailure(event.error)));
 
-  useFocusEffect(() => {
-    focused.current = true;
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- tracks route focus and aborts active dictation on blur or unmount
+  useEffect(() => {
+    focused.current = screenFocused;
+    if (!screenFocused) abortIfListening();
 
     return () => {
+      if (!screenFocused) return;
       focused.current = false;
-
-      if (!listening.current) return;
-      ExpoSpeechRecognitionModule.abort();
-      finish(undefined);
+      abortIfListening();
     };
-  });
+  }, [screenFocused]);
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- elapsed-time interval while recording; recognizer events stop it
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- elapsed-time timer and background abort while recording
   useEffect(() => {
     if (!recording) return;
     const timer = setInterval(() => setElapsed((seconds) => seconds + 1), 1000);
+    const appState = AppState.addEventListener("change", (state) => {
+      if (state !== "active") abortIfListening();
+    });
 
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      appState.remove();
+      clearWatchdog();
+    };
   }, [recording]);
 
   const start = async (): Promise<DictationStart> => {
@@ -81,9 +111,9 @@ export function useDictation({
 
     if (!permission.granted) return { kind: "refused", reason: PERMISSION_OFF };
 
-    if (!focused.current) return SKIPPED;
+    if (!focused.current || listening.current) return SKIPPED;
     listening.current = true;
-    setLevels([]);
+    levels.set([]);
     setElapsed(0);
     setRecording(true);
 
@@ -105,10 +135,19 @@ export function useDictation({
   };
 
   const stop = () => {
-    if (listening.current) ExpoSpeechRecognitionModule.stop();
+    if (!listening.current) return;
+    ExpoSpeechRecognitionModule.stop();
+    clearWatchdog();
+    // WARNING: SFSpeechRecognizer can stall without emitting "end", which would leave TextInput stuck non-editable.
+    stopWatchdog.current = setTimeout(() => {
+      if (!listening.current) return;
+      ExpoSpeechRecognitionModule.abort();
+      finish(undefined);
+    }, STOP_WATCHDOG_MS);
   };
 
   const abort = () => {
+    clearWatchdog();
     if (!listening.current) return;
     ExpoSpeechRecognitionModule.abort();
     finish(undefined);
@@ -158,5 +197,7 @@ export function formatElapsed(seconds: number): string {
 
 /** A waveform bar's height in points for a recognizer volume level, which runs from -2 to 10. */
 export function waveHeight(level: number): number {
+  "worklet";
+
   return 2 + Math.min(1, Math.max(0, (level + 2) / 12)) * 12;
 }

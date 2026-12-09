@@ -95,8 +95,8 @@ export function DrawerEdge({
     onActivate: (event) => {
       "worklet";
       const token = motion?.begin();
+      owner.set(token ?? -1);
       if (token === undefined) GestureStateManager.fail(event.handlerTag);
-      else owner.set(token);
     },
     onUpdate: (event) => {
       "worklet";
@@ -203,10 +203,7 @@ export function Drawer({
   };
   const begin = () => {
     "worklet";
-    if (tracking.get()) {
-      transition(origin.get(), 0, false, commandOwner.get());
-      return undefined;
-    }
+    if (tracking.get()) return undefined;
     const generation = revision.get() + 1;
     revision.set(generation);
     start.set(progress.get());
@@ -246,6 +243,7 @@ export function Drawer({
     scheduleOnUI(transition, true, 0, false, commands.current);
   };
   const hide = (instant = false) => {
+    if (view.kind === "hidden" && !tracking.get()) return;
     Keyboard.dismiss();
     if (instant) setView({ kind: "hidden" });
     else {
@@ -280,12 +278,13 @@ export function Drawer({
     maxPointers: 1,
     activeOffsetX: [-HORIZONTAL_INTENT, HORIZONTAL_INTENT],
     failOffsetY: [-VERTICAL_TOLERANCE, VERTICAL_TOLERANCE],
+    shouldCancelWhenOutside: false,
     onTouchesDown: singlePointer,
     onActivate: (event) => {
       "worklet";
       const token = begin();
+      backOwner.set(token ?? -1);
       if (token === undefined) GestureStateManager.fail(event.handlerTag);
-      else backOwner.set(token);
     },
     onUpdate: (event) => {
       "worklet";
@@ -327,59 +326,63 @@ export function Drawer({
               style={StyleSheet.absoluteFill}
               pointerEvents={presented ? "auto" : "none"}
             >
-              {opaque ? null : (
-                <AnimatedSidebarBackdrop
-                  progress={0}
-                  appearance={scheme ?? "auto"}
-                  animatedProps={backdropProps}
-                  style={StyleSheet.absoluteFill}
-                  pointerEvents="none"
-                  accessibilityElementsHidden
-                  importantForAccessibility="no-hide-descendants"
-                />
-              )}
-              <Animated.View
-                pointerEvents="none"
-                style={[StyleSheet.absoluteFill, backdrop]}
-                accessibilityElementsHidden
-                importantForAccessibility="no-hide-descendants"
-              >
-                {opaque ? (
-                  <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.elevated }]} />
-                ) : (
-                  <Host
-                    style={StyleSheet.absoluteFill}
-                    colorScheme={scheme}
-                    ignoreSafeArea="all"
-                    pointerEvents="none"
-                  >
-                    <Rectangle
-                      modifiers={[
-                        foregroundStyle({
-                          type: "linearGradient",
-                          colors: [
-                            theme.sidebarShadeLeading,
-                            theme.sidebarShadeMiddle,
-                            theme.sidebarShadeTrailing,
-                          ],
-                          startPoint: { x: 0, y: 0.5 },
-                          endPoint: { x: 1, y: 0.5 },
-                        }),
-                      ]}
-                    />
-                  </Host>
-                )}
-              </Animated.View>
               <GestureDetector gesture={back}>
-                <Animated.View
-                  accessibilityElementsHidden={!presented}
-                  importantForAccessibility={presented ? "yes" : "no-hide-descendants"}
-                  accessibilityViewIsModal={presented}
-                  onAccessibilityEscape={() => hide()}
-                  style={[StyleSheet.absoluteFill, content]}
-                >
-                  {panel}
-                </Animated.View>
+                <View style={StyleSheet.absoluteFill}>
+                  {opaque ? null : (
+                    <AnimatedSidebarBackdrop
+                      progress={0}
+                      appearance={scheme ?? "auto"}
+                      animatedProps={backdropProps}
+                      style={StyleSheet.absoluteFill}
+                      pointerEvents="none"
+                      accessibilityElementsHidden
+                      importantForAccessibility="no-hide-descendants"
+                    />
+                  )}
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[StyleSheet.absoluteFill, backdrop]}
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
+                  >
+                    {opaque ? (
+                      <View
+                        style={[StyleSheet.absoluteFill, { backgroundColor: theme.elevated }]}
+                      />
+                    ) : (
+                      <Host
+                        style={StyleSheet.absoluteFill}
+                        colorScheme={scheme}
+                        ignoreSafeArea="all"
+                        pointerEvents="none"
+                      >
+                        <Rectangle
+                          modifiers={[
+                            foregroundStyle({
+                              type: "linearGradient",
+                              colors: [
+                                theme.sidebarShadeLeading,
+                                theme.sidebarShadeMiddle,
+                                theme.sidebarShadeTrailing,
+                              ],
+                              startPoint: { x: 0, y: 0.5 },
+                              endPoint: { x: 1, y: 0.5 },
+                            }),
+                          ]}
+                        />
+                      </Host>
+                    )}
+                  </Animated.View>
+                  <Animated.View
+                    accessibilityElementsHidden={!presented}
+                    importantForAccessibility={presented ? "yes" : "no-hide-descendants"}
+                    accessibilityViewIsModal={presented}
+                    onAccessibilityEscape={() => hide()}
+                    style={[StyleSheet.absoluteFill, content]}
+                  >
+                    {panel}
+                  </Animated.View>
+                </View>
               </GestureDetector>
             </GestureHandlerRootView>
           </FullWindowOverlay>

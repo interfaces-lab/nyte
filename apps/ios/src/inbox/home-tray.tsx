@@ -2,7 +2,9 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "re
 import { AppState, StyleSheet, View } from "react-native";
 import {
   GestureDetector,
+  useCompetingGestures,
   useExclusiveGestures,
+  useLongPressGesture,
   usePanGesture,
   useTapGesture,
 } from "react-native-gesture-handler";
@@ -31,8 +33,10 @@ export interface HomeSection {
 
 export const TRAY_HEIGHT = sizes.target + space.control;
 
+export const TRAY_SLOT = 86;
+
 const LENS = { width: 66, height: 40, pressed: 1.22 } as const;
-const SLOT = 86;
+const SLOT = TRAY_SLOT;
 const SETTLE = { stiffness: 650, damping: 42, mass: 1 } as const;
 const PRESS = { stiffness: 420, damping: 26, mass: 1 } as const;
 const STRETCH = { perSpeed: 1 / 2400, max: 0.45, follow: 0.25 } as const;
@@ -45,6 +49,7 @@ const REST = {
   pressPerSecond: 0.1,
 } as const;
 const DRAG_FROM = 4;
+const LONG_PRESS_MS = 320;
 const ANY_TAP_MS = 60_000;
 const GAP_KEPT_PER_DRAG_SAMPLE = 0.6;
 const FRAME_MS = 1000 / 60;
@@ -62,16 +67,19 @@ function slotCenter(index: number) {
 export function HomeTray({
   sections,
   selected,
-  active = true,
+  active: activeProp,
   onOpenSidebar,
+  onLongPress,
   onRequest,
 }: {
   sections: readonly HomeSection[];
   selected: number;
   active?: boolean;
   onOpenSidebar?: () => void;
+  onLongPress?: (index: number) => void;
   onRequest: (index: number) => void;
 }) {
+  const active = activeProp ?? true;
   const reduced = useReducedMotion();
   const count = sections.length;
   const width = SLOT * count;
@@ -307,6 +315,28 @@ export function HomeTray({
     },
   });
 
+  const triggerLongPress = (index: number, origin: number) => {
+    if (!enabled.current || AppState.currentState !== "active" || origin !== owner.current) return;
+    haptic("medium");
+    onLongPress?.(index);
+  };
+
+  const longPress = useLongPressGesture({
+    enabled: active && onLongPress !== undefined,
+    minDuration: LONG_PRESS_MS,
+    maxDistance: DRAG_FROM,
+    onActivate: (event) => {
+      "worklet";
+      const under = slotAt(event.x);
+      touching.set(false);
+      material.set(false);
+      pressed.set(reduced ? 0 : withSpring(0, PRESS));
+      shown.set(accepted.get());
+      settleOn(accepted.get());
+      scheduleOnRN(triggerLongPress, under, uiOwner.get());
+    },
+  });
+
   const tap = useTapGesture({
     enabled: active && count > 1,
     maxDistance: DRAG_FROM,
@@ -321,7 +351,8 @@ export function HomeTray({
     },
   });
 
-  const gesture = useExclusiveGestures(pan, tap);
+  const dragOrHold = useCompetingGestures(pan, longPress);
+  const gesture = useExclusiveGestures(dragOrHold, tap);
 
   const lens = useAnimatedStyle(() => {
     const grow = 1 + (LENS.pressed - 1) * pressed.get();
@@ -356,11 +387,13 @@ export function HomeTray({
         accessibilityActions={[
           { name: "increment" },
           { name: "decrement" },
+          ...(onLongPress === undefined ? [] : [{ name: "quickMenu", label: "Show recent items" }]),
           ...(onOpenSidebar === undefined ? [] : [{ name: "openSidebar", label: "Open sidebar" }]),
         ]}
         onAccessibilityAction={(event) => {
           if (event.nativeEvent.actionName === "increment") step(1);
           else if (event.nativeEvent.actionName === "decrement") step(-1);
+          else if (event.nativeEvent.actionName === "quickMenu") onLongPress?.(chosen);
           else if (event.nativeEvent.actionName === "openSidebar") onOpenSidebar?.();
         }}
         style={[frame.row, { width }]}

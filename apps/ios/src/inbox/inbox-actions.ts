@@ -7,12 +7,14 @@ import { openHost } from "../computers/host-actions.ts";
 import { workspaceLayout } from "../workspace/workspace-layout.ts";
 import type { Projects } from "../composer/projects.ts";
 import type { WorkspaceId } from "./inbox-data.ts";
+import { INBOX_TABS } from "./inbox-navigation.ts";
 import { INBOX_TAB_PATHS } from "./inbox-show.ts";
 import type { InboxShow } from "./inbox-show.ts";
+import { useInboxTabNavigation } from "./inbox-tab-navigation.ts";
 
 /** Everything the Inbox's toolbar, list, empty states and palette can do. */
 export interface InboxActions {
-  /** Opens New Agent, in `workspace` when given: the Home tab, or beside the Inbox on a wide window. */
+  /** Opens New Agent, in `workspace` when given: in the active tab, or beside the Inbox on a wide window. */
   readonly startAgent: (workspace?: WorkspaceId) => void;
   readonly openSettings: () => void;
   /** Opens the Connection sheet, which the status line explains. */
@@ -40,13 +42,17 @@ export function useInboxActions({
   chooseProject: (project: WorkspaceId | undefined) => void;
 }): InboxActions {
   const { client, host } = useHost();
+  const navigation = useInboxTabNavigation();
 
   const push = (href: Href) => {
     Keyboard.dismiss();
     router.push(href);
   };
 
-  const show = (next: InboxShow) => router.navigate(INBOX_TAB_PATHS[next]);
+  const show = (next: InboxShow) => {
+    Keyboard.dismiss();
+    router.navigate(INBOX_TAB_PATHS[next]);
+  };
 
   return {
     startAgent: (workspace) => {
@@ -54,7 +60,7 @@ export function useInboxActions({
       const wide = workspaceLayout(Dimensions.get("window").width).kind === "regular";
 
       if (wide) push("/new");
-      else router.navigate("/");
+      else push(INBOX_TABS[navigation.current]?.newHref ?? "/(home)/new");
     },
     openSettings: () => push("/settings"),
     openConnection: () => push("/connection"),

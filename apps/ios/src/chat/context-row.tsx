@@ -1,7 +1,13 @@
 import { HStack, Host, Image, Menu, Text, Button } from "@expo/ui/swift-ui";
-import { buttonStyle, frame, font, foregroundStyle } from "@expo/ui/swift-ui/modifiers";
+import {
+  accessibilityLabel,
+  buttonStyle,
+  frame,
+  font,
+  foregroundStyle,
+} from "@expo/ui/swift-ui/modifiers";
 import type { HeadName } from "@nyte-ai/sdk";
-import { useTheme, space, sizes, iconSizes, typeScale } from "../ui/theme.ts";
+import { useTheme, space, sizes, iconSizes } from "../ui/theme.ts";
 
 export function ContextRow({
   head,
@@ -29,7 +35,11 @@ export function ContextRow({
             />
           </HStack>
         }
-        modifiers={[buttonStyle("plain"), frame({ minHeight: sizes.target })]}
+        modifiers={[
+          buttonStyle("plain"),
+          frame({ minHeight: sizes.target }),
+          accessibilityLabel(`Branch, ${head}`),
+        ]}
       >
         {heads.map((name) => (
           <Button
@@ -44,6 +54,6 @@ export function ContextRow({
   );
 }
 
-const chipFont = { size: typeScale.meta.fontSize, weight: "medium" } as const;
+const chipFont = { textStyle: "footnote", weight: "medium" } as const;
 
-const headHost = { height: sizes.target } as const;
+const headHost = { minHeight: sizes.target } as const;

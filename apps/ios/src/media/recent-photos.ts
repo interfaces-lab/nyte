@@ -2,6 +2,7 @@ import {
   AssetField,
   getPermissionsAsync,
   MediaType,
+  PermissionStatus,
   Query,
   requestPermissionsAsync,
 } from "expo-media-library";
@@ -18,13 +19,18 @@ export type RecentPhoto =
 export type PhotoAccess =
   | { readonly kind: "granted"; readonly photos: readonly RecentPhoto[] }
   | { readonly kind: "limited"; readonly photos: readonly RecentPhoto[] }
+  | { readonly kind: "undetermined" }
   | { readonly kind: "denied" };
 
-/** The newest `limit` photos and videos the library shares with the app, or `denied` without access. */
+/** The newest `limit` photos and videos the library shares with the app, or its access state. */
 export async function readRecentPhotos(limit: number): Promise<PhotoAccess> {
   const permission = await getPermissionsAsync(false, ["photo"]);
 
-  if (!permission.granted) return { kind: "denied" };
+  if (!permission.granted) {
+    return permission.status === PermissionStatus.UNDETERMINED
+      ? { kind: "undetermined" }
+      : { kind: "denied" };
+  }
 
   const assets = await new Query()
     .within(AssetField.MEDIA_TYPE, [MediaType.IMAGE, MediaType.VIDEO])

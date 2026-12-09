@@ -8,6 +8,7 @@ import { useSessions, warmChat } from "../computers/live.ts";
 import type { ListSnapshot } from "../computers/live.ts";
 import { projectName, useProjects } from "../composer/projects.ts";
 import type { Projects } from "../composer/projects.ts";
+import { workspaceProject } from "../composer/project-workspaces.ts";
 import { useSaveWhenQuiet } from "../store/quiet.ts";
 import { INBOX_ROWS, inboxRecord } from "../store/records.ts";
 import { useShown } from "../workspace/pane.ts";
@@ -69,6 +70,8 @@ export interface Inbox {
   readonly paging: Paging;
   /** Every project with a chat, archived ones included, for the filter menu. */
   readonly projects: readonly Project[];
+  /** The project that owns a workspace, including a chat's isolated worktree. */
+  readonly projectWorkspace: (workspace: WorkspaceId) => WorkspaceId;
   /** The loaded chats, archived ones left out. */
   readonly sessions: readonly SessionInfo[];
   readonly folders: Projects;
@@ -94,15 +97,18 @@ interface SessionList {
 /** The Inbox's chats and connection status, read from the host while it answers and from what this iPhone saved while it doesn't. */
 export function useInbox(filter: InboxFilter): Inbox {
   const folders = useProjects();
-  const workspaces = folders.kind === "ready" ? folders.all : undefined;
+  const workspaces = folders.kind === "ready" ? folders.workspaces : undefined;
   const list = useSessionList(filter.search, workspaces);
   const { status, copy } = useHostStatus(list.fresh);
   const now = useInboxClock();
   const names = projectNames(workspaces, list.savedNames);
-  const nameProject = (workspace: WorkspaceId) => names.get(workspace) ?? OTHER_PROJECT;
+  const projectWorkspace = (workspace: WorkspaceId) =>
+    workspaceProject(workspace, workspaces ?? []);
+  const nameProject = (workspace: WorkspaceId) =>
+    names.get(projectWorkspace(workspace)) ?? names.get(workspace) ?? OTHER_PROJECT;
   const all = list.rows ?? [];
   const sessions = all.filter((session) => !session.archived);
-  const visible = all.filter((session) => passesFilter(session, filter));
+  const visible = all.filter((session) => passesFilter(session, filter, projectWorkspace));
   const live = status.kind === "live" || status.kind === "syncing";
   const view = JSON.stringify(filter);
   const [pressed, setPressed] = useState<ShowMorePress>();
@@ -129,10 +135,11 @@ export function useInbox(filter: InboxFilter): Inbox {
       now,
       nameProject,
     }),
-    projects: groupByProject(all).map((group) => ({
+    projects: groupByProject(all, projectWorkspace).map((group) => ({
       workspace: group.workspace,
       name: nameProject(group.workspace),
     })),
+    projectWorkspace,
     sessions,
     folders,
     status,
@@ -214,7 +221,7 @@ function useSessionList(
         names:
           workspaces === undefined
             ? (saved?.value.names ?? {})
-            : Object.fromEntries(workspaces.map((row) => [row.id, projectName(row)])),
+            : Object.fromEntries(projectNames(workspaces, saved?.value.names)),
       },
     });
   });
@@ -341,20 +348,31 @@ function wantsPerson(session: SessionInfo): boolean {
   return state === "needsYou" || state === "failed";
 }
 
-function groupByProject(sessions: readonly SessionInfo[]) {
+function groupByProject(
+  sessions: readonly SessionInfo[],
+  projectWorkspace: Inbox["projectWorkspace"],
+) {
   const newest = [...sessions].sort(
     (left, right) =>
       Number(right.pinned) - Number(left.pinned) || right.lastActivityAt - left.lastActivityAt,
   );
 
-  return [...new Set(newest.map((session) => session.workspace))].map((workspace) => ({
-    workspace,
-    sessions: newest.filter((session) => session.workspace === workspace),
-  }));
+  return [...new Set(newest.map((session) => projectWorkspace(session.workspace)))].map(
+    (workspace) => ({
+      workspace,
+      sessions: newest.filter((session) => projectWorkspace(session.workspace) === workspace),
+    }),
+  );
 }
 
-function passesFilter(session: SessionInfo, filter: InboxFilter): boolean {
-  if (filter.project !== undefined && session.workspace !== filter.project) return false;
+function passesFilter(
+  session: SessionInfo,
+  filter: InboxFilter,
+  projectWorkspace: Inbox["projectWorkspace"],
+): boolean {
+  if (filter.project !== undefined && projectWorkspace(session.workspace) !== filter.project) {
+    return false;
+  }
 
   switch (filter.show) {
     case "all":
@@ -375,11 +393,21 @@ function projectNames(
   workspaces: readonly WorkspaceInfo[] | undefined,
   savedNames: Readonly<Record<string, string>> | undefined,
 ): ReadonlyMap<string, string> {
+  const names = new Map(Object.entries(savedNames ?? {}));
+
   if (workspaces !== undefined) {
-    return new Map(workspaces.map((row) => [row.id, projectName(row)]));
+    for (const row of workspaces) {
+      const owner = workspaceProject(row.id, workspaces);
+      const project = workspaces.find((candidate) => candidate.id === owner);
+      const name =
+        project === undefined ? (names.get(owner) ?? projectName(row)) : projectName(project);
+
+      names.set(row.id, name);
+      names.set(owner, name);
+    }
   }
 
-  return new Map(Object.entries(savedNames ?? {}));
+  return names;
 }
 
 function pagingState(requestedRows: readonly SessionInfo[] | undefined, limit: number): Paging {

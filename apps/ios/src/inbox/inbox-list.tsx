@@ -1,14 +1,11 @@
-import { use, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { AccessibilityInfo, Pressable } from "react-native";
-import type { NativeScrollEvent } from "react-native";
-import { LegendList } from "@legendapp/list/react-native";
-import { useHeaderHeight } from "expo-router/react-navigation";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AccessibilityInfo, Pressable, View } from "react-native";
+import { useIsFocused } from "expo-router";
+import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import Animated, {
-  Extrapolation,
-  interpolate,
   useAnimatedReaction,
+  useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
 } from "react-native-reanimated";
@@ -22,7 +19,7 @@ import type { StatusCopy } from "../computers/host-status.ts";
 import { Card } from "../ui/card.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
-import { DockHeight, Inset } from "../ui/layout.tsx";
+import { Inset, ReadingColumn, useScrollLayout } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { Disclosure, rowHeights } from "../ui/row.tsx";
 import { StatusLine } from "../ui/status-line.tsx";
@@ -39,13 +36,9 @@ import {
 import type { InboxActions } from "./inbox-actions.ts";
 import type { Inbox, InboxFilter, InboxItem, Project } from "./inbox-data.ts";
 import { InboxEmpty } from "./inbox-empty.tsx";
-import { TRAY_HEIGHT } from "./home-tray.tsx";
+import { commandPullDistance, commandPullFeedback, commandPullLayout } from "./command-pull.ts";
 import { groupWithPinned } from "./inbox-sections.ts";
 import { SessionRow } from "./session-row.tsx";
-
-const PALETTE_PULL = 80;
-
-const HINT_FADE_FROM = PALETTE_PULL / 4;
 
 const FOLDER_GAP = 5;
 
@@ -77,90 +70,136 @@ export function InboxList({
   actions: InboxActions;
   header?: ReactNode;
 }) {
-  const restingInset = useHeaderHeight();
-  const bottom = useSafeAreaInsets().bottom;
-  const dock = use(DockHeight);
-  const underTray = dock > 0 ? dock - bottom + TRAY_HEIGHT : TRAY_HEIGHT;
+  const scrollLayout = useScrollLayout({ extraBottom: space.turn });
+  const { top: headerHeight, bottom, dock, contentBottom: bottomClearance } = scrollLayout.insets;
+  const [viewportHeight, setViewportHeight] = useState(0);
+  const pullLayout = commandPullLayout({
+    viewportHeight,
+    headerHeight,
+    bottomInset: bottom,
+    dockHeight: dock,
+    indicatorHeight: sizes.target,
+    gap: space.control,
+  });
   const pull = useSharedValue(0);
+  const openPalette = actions.openPalette;
+  const scroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      pull.set(commandPullDistance(event));
+    },
+    onEndDrag: (event) => {
+      if (commandPullFeedback({ distance: commandPullDistance(event), layout: pullLayout }).armed) {
+        scheduleOnRN(openPalette);
+      }
+    },
+  });
   const content = inbox.content;
-  const sections = content.kind === "rows" ? chatSections(content.items, inbox.projects) : [];
+  const sections =
+    content.kind === "rows"
+      ? chatSections(content.items, inbox.projects, inbox.projectWorkspace)
+      : [];
   const archivedLink = content.kind === "rows" && filter.show === "all";
 
   useStatusAnnouncement(inbox.copy);
 
   return (
-    <LegendList
-      data={sections}
-      keyExtractor={(section) => section.key}
-      estimatedItemSize={rowHeights.chat * 2}
-      renderItem={({ item, index }) => <WorkspaceSection section={item} first={index === 0} />}
-      ListHeaderComponent={
-        <>
-          <PaletteHint pull={pull} />
-          <StatusLine copy={inbox.copy} updated={inbox.updated} onPress={actions.openConnection} />
-          {header}
-        </>
-      }
-      ListEmptyComponent={
-        content.kind === "rows" ? undefined : (
-          <InboxEmpty content={content} status={inbox.status} copy={inbox.copy} actions={actions} />
-        )
-      }
-      ListFooterComponent={
-        content.kind === "rows" ? (
-          <Inset>
-            <html.div style={styles.utilities}>
-              {content.paging === "complete" ? null : (
-                <UtilityRow
-                  label={content.paging === "loading" ? "Loading more chats" : "Show more"}
-                  icon="ellipsis.circle"
-                  busy={content.paging === "loading"}
-                  onPress={inbox.showMore}
-                />
-              )}
-              {archivedLink ? (
-                <UtilityRow
-                  label="Archived"
-                  icon="archivebox"
-                  disclosure
-                  onPress={() => actions.show("archived")}
-                />
-              ) : null}
-            </html.div>
-          </Inset>
-        ) : undefined
-      }
-      style={layout.fill}
-      contentContainerStyle={[
-        sections.length === 0 ? layout.grow : layout.content,
-        { paddingBottom: space.turn + underTray },
-      ]}
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-      scrollEventThrottle={16}
-      onScroll={(event) => pull.set(pullDistance(event.nativeEvent, restingInset))}
-      onScrollEndDrag={(event) => {
-        if (pullDistance(event.nativeEvent, restingInset) > PALETTE_PULL) actions.openPalette();
-      }}
-    />
+    <ReadingColumn>
+      <View
+        style={layout.fill}
+        onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
+      >
+        <AnimatedLegendList
+          data={sections}
+          keyExtractor={(section) => section.key}
+          estimatedItemSize={rowHeights.chat * 2}
+          renderItem={({ item, index }) => <WorkspaceSection section={item} first={index === 0} />}
+          ListHeaderComponent={
+            <>
+              <StatusLine
+                copy={inbox.copy}
+                updated={inbox.updated}
+                onPress={actions.openConnection}
+              />
+              {header}
+            </>
+          }
+          ListEmptyComponent={
+            content.kind === "rows" ? undefined : (
+              <InboxEmpty
+                content={content}
+                status={inbox.status}
+                copy={inbox.copy}
+                actions={actions}
+              />
+            )
+          }
+          ListFooterComponent={
+            content.kind === "rows" ? (
+              <Inset>
+                <html.div style={styles.utilities}>
+                  {content.paging === "complete" ? null : (
+                    <UtilityRow
+                      label={content.paging === "loading" ? "Loading more chats" : "Show more"}
+                      icon="ellipsis.circle"
+                      busy={content.paging === "loading"}
+                      onPress={inbox.showMore}
+                    />
+                  )}
+                  {archivedLink ? (
+                    <UtilityRow
+                      label="Archived"
+                      icon="archivebox"
+                      disclosure
+                      onPress={() => actions.show("archived")}
+                    />
+                  ) : null}
+                </html.div>
+              </Inset>
+            ) : undefined
+          }
+          style={layout.fill}
+          contentContainerStyle={scrollLayout.contentContainerStyle}
+          contentInsetAdjustmentBehavior={scrollLayout.contentInsetAdjustmentBehavior}
+          scrollIndicatorInsets={scrollLayout.scrollIndicatorInsets}
+          alwaysBounceVertical
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          scrollEventThrottle={16}
+          onScroll={scroll}
+        />
+        <View
+          pointerEvents="none"
+          style={[layout.pullArea, { top: headerHeight, bottom: bottomClearance }]}
+        >
+          <CommandPullIndicator pull={pull} geometry={pullLayout} />
+        </View>
+      </View>
+    </ReadingColumn>
   );
 }
 
 function chatSections(
   items: readonly InboxItem[],
   projects: readonly Project[],
+  projectWorkspace: Inbox["projectWorkspace"],
 ): readonly ChatSection[] {
   const sessions = items.flatMap((item) => (item.kind === "session" ? [item.session] : []));
   const names = new Map(projects.map((project) => [project.workspace, project.name]));
-  const { pinned, workspaces } = groupWithPinned(sessions);
+  const { pinned, workspaces } = groupWithPinned(sessions, {
+    resolveWorkspace: (session) => projectWorkspace(session.workspace),
+  });
 
   const pinnedSection: ChatSection = {
     key: "pinned",
     name: PINNED,
     symbol: "pin.fill",
     sessions: pinned,
-    rowWorkspaceNames: names,
+    rowWorkspaceNames: new Map(
+      sessions.map((session) => [
+        session.workspace,
+        names.get(projectWorkspace(session.workspace)) ?? NO_PROJECT,
+      ]),
+    ),
   };
 
   return [
@@ -248,11 +287,17 @@ function UtilityRow({
   );
 }
 
-function PaletteHint({ pull }: { pull: SharedValue<number> }) {
+function CommandPullIndicator({
+  pull,
+  geometry,
+}: {
+  pull: SharedValue<number>;
+  geometry: ReturnType<typeof commandPullLayout>;
+}) {
   const [armed, setArmed] = useState(false);
 
   useAnimatedReaction(
-    () => pull.get() > PALETTE_PULL,
+    () => commandPullFeedback({ distance: pull.get(), layout: geometry }).armed,
     (next, previous) => {
       if (next === previous) return;
       scheduleOnRN(setArmed, next);
@@ -261,26 +306,28 @@ function PaletteHint({ pull }: { pull: SharedValue<number> }) {
     },
   );
 
-  const fade = useAnimatedStyle(() => ({
-    opacity: interpolate(pull.get(), [HINT_FADE_FROM, PALETTE_PULL], [0, 1], Extrapolation.CLAMP),
-  }));
+  const feedback = useAnimatedStyle(() => {
+    const frame = commandPullFeedback({ distance: pull.get(), layout: geometry });
+
+    return { opacity: frame.opacity, transform: [{ translateY: frame.top }] };
+  });
 
   return (
     <Animated.View
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[layout.hint, fade]}
+      style={[layout.hint, feedback]}
     >
-      <Glyph name="command" size="status" tone={armed ? "label" : "secondaryLabel"} />
-      <html.span style={[textStyles.meta, armed ? textTones.label : null]}>
-        {armed ? "Release for commands" : "Pull for commands"}
-      </html.span>
+      <html.div style={[styles.commandPull, armed && styles.commandReady]}>
+        <Glyph name="command" size="navigation" tone={armed ? "inkOnSolid" : "secondaryLabel"} />
+      </html.div>
     </Animated.View>
   );
 }
 
 function useStatusAnnouncement(copy: StatusCopy) {
+  const focused = useIsFocused();
   const hostName = useHost().host.name;
   const title = copy.shown ? copy.title : undefined;
   const announced = useRef(title);
@@ -290,38 +337,40 @@ function useStatusAnnouncement(copy: StatusCopy) {
     const before = announced.current;
     announced.current = title;
 
-    if (title === before) return;
+    if (!focused || title === before) return;
     AccessibilityInfo.announceForAccessibilityWithOptions(title ?? `Connected to ${hostName}`, {
       queue: true,
     });
-  }, [title, hostName]);
-}
-
-function pullDistance(
-  { contentOffset, contentInset }: Pick<NativeScrollEvent, "contentOffset" | "contentInset">,
-  restingInset: number,
-): number {
-  return -(contentOffset.y + contentInset.top) - restingInset;
+  }, [focused, title, hostName]);
 }
 
 const layout = {
   fill: { flex: 1 },
-  grow: { flexGrow: 1, paddingBottom: space.turn },
-  content: { paddingBottom: space.turn },
-  hint: {
+  pullArea: {
     position: "absolute",
-    top: -sizes.target,
     left: 0,
     right: 0,
-    height: sizes.target,
-    flexDirection: "row",
+    overflow: "hidden",
     alignItems: "center",
-    justifyContent: "center",
-    gap: space.glyphLabel,
+  },
+  hint: {
+    position: "absolute",
+    top: 0,
+    height: sizes.target,
   },
 } as const;
 
 const styles = css.create({
+  commandPull: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    height: sizes.target,
+    minWidth: sizes.target * 2,
+    borderRadius: radii.capsule,
+    backgroundColor: tokens.buttonFill,
+  },
+  commandReady: { backgroundColor: tokens.selectedAccent },
   section: { paddingTop: space.turn },
   firstSection: { paddingTop: space.control },
   sectionBody: { display: "flex", flexDirection: "column", gap: space.glyphLabel },

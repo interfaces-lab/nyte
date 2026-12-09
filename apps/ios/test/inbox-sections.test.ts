@@ -88,6 +88,28 @@ describe("groupByWorkspace", () => {
 });
 
 describe("groupWithPinned", () => {
+  it("groups worktree chats under their project without changing their workspace", () => {
+    const main = placed("main", "nyte", 30);
+    const worktree = placed("worktree", "nyte-copy", 1);
+    const pin = placed("pin", "nyte-copy", 10, true);
+    const other = placed("other", "other", 20);
+    const { pinned, workspaces } = groupWithPinned([main, worktree, pin, other], {
+      resolveWorkspace: (session) =>
+        session.workspace === "nyte-copy" ? "nyte" : session.workspace,
+    });
+
+    expect(pinned).toEqual([pin]);
+    expect(
+      workspaces.map((group) => [group.workspace, group.items.map((item) => item.id)]),
+    ).toEqual([
+      ["nyte", ["worktree", "main"]],
+      ["other", ["other"]],
+    ]);
+    expect(workspaces[0]?.items[0]).toBe(worktree);
+    expect(worktree.workspace).toBe("nyte-copy");
+    expect(pin.workspace).toBe("nyte-copy");
+  });
+
   it("lists pinned chats newest first and leaves them out of their workspaces", () => {
     const { pinned, workspaces } = groupWithPinned([
       placed("server-new", "server", 1),

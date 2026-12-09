@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { View, useWindowDimensions } from "react-native";
+import { Keyboard, View, useWindowDimensions } from "react-native";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { css, html } from "react-strict-dom";
 import { CANVAS_RUNTIME, canvasStartHeight } from "@nyte-ai/plugin/canvas/protocol";
@@ -27,6 +27,7 @@ export function CanvasCard({ row }: { row: Extract<TranscriptRow, { kind: "canva
   useFocusEffect(() => setExpanded(false));
 
   const openFullScreen = () => {
+    Keyboard.dismiss();
     setExpanded(true);
     router.push({
       pathname: "/canvas/[id]",

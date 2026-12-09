@@ -1,8 +1,9 @@
+import type { ReactNode } from "react";
 import { View } from "react-native";
-import { router } from "expo-router";
-import { KeyboardStickyView } from "react-native-keyboard-controller";
+import { router, useIsFocused } from "expo-router";
 import { css, html } from "react-strict-dom";
 import { sessionMark, taskEnded } from "@nyte-ai/plugin/client/presentation";
+import type { SessionCatalogView } from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
 import { Composer } from "../composer/composer.tsx";
 import { useHost } from "../computers/host-context.tsx";
@@ -10,7 +11,8 @@ import { useJobs } from "../computers/live.ts";
 import { useSecondClock } from "../computers/second-clock.ts";
 import { updatedLabel } from "../inbox/sessions.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
-import { Bar, DockColumn, useWindowBottomInset } from "../ui/layout.tsx";
+import { KeyboardDock } from "../ui/keyboard.tsx";
+import { Bar, DockColumn, useScreenInsets } from "../ui/layout.tsx";
 import { StatusLine } from "../ui/status-line.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { useActiveChat } from "./active-chat.tsx";
@@ -25,15 +27,13 @@ const DOCK = { position: "absolute", width: "100%", bottom: 0, zIndex: 1 } as co
 
 /**
  * What floats at the bottom of a chat and rides the keyboard: the agents and terminals pills and
- * jump to latest, the host's status while it isn't live, and the composer, or a subagent's bar. The
- * measured part is the transcript's bottom inset. The pills' row counts while it shows; jump to
- * latest alone floats over the transcript, so it never moves the end.
- *
- * The chat sits inside a section, so its safe area already ends above the tray, and the dock rides
- * the keyboard from there.
+ * jump to latest, the host's status while it isn't live, and the composer, or a subagent's bar.
+ * The measured part is the transcript's bottom inset. The pills' row counts while it shows; jump
+ * to latest alone floats over the transcript, so it never moves the end.
  */
 export function ChatDock({ view }: { view: HeadView }) {
-  const bottomInset = useWindowBottomInset();
+  const focused = useIsFocused();
+  const insets = useScreenInsets();
   const { dockRef, onDockLayout, away } = useScrollerContext();
   const active = useActiveChat();
   const parent = active.parent;
@@ -41,6 +41,10 @@ export function ChatDock({ view }: { view: HeadView }) {
   const terminals = runningTerminals(jobs, active.session);
   const pills =
     terminals.length > 0 || active.children.some((child) => !taskEnded(sessionMark(child)));
+
+  const execution = view.execution;
+  const running = execution.kind !== "idle";
+  const failed = execution.kind === "idle" && execution.lastRun?.end.kind === "failed";
 
   const controls =
     pills || away ? (
@@ -53,17 +57,27 @@ export function ChatDock({ view }: { view: HeadView }) {
     ) : null;
 
   return (
-    <KeyboardStickyView style={DOCK} offset={{ opened: bottomInset }}>
+    <KeyboardDock style={DOCK} bottomInset={insets.keyboardOffset} enabled={focused}>
       <DockColumn>
         {pills ? null : controls}
-        <View ref={dockRef} onLayout={onDockLayout}>
+        <View
+          ref={dockRef}
+          pointerEvents="box-none"
+          style={{ paddingBottom: insets.bottom }}
+          onLayout={onDockLayout}
+        >
           {pills ? controls : null}
           <ChatStatusLine />
           {parent === undefined ? (
-            <ChatComposer view={view} />
+            <ChatComposer
+              running={running}
+              failed={failed}
+              catalog={view.catalog}
+              options={<ChatModelChip view={view} />}
+            />
           ) : (
             <SubagentBar
-              running={view.execution.kind !== "idle"}
+              running={running}
               stopping={active.chat.stopping}
               onStop={active.actions.stop}
               onOpenParent={() => router.dismissTo(`/chat/${parent.id}`)}
@@ -71,7 +85,7 @@ export function ChatDock({ view }: { view: HeadView }) {
           )}
         </View>
       </DockColumn>
-    </KeyboardStickyView>
+    </KeyboardDock>
   );
 }
 
@@ -117,12 +131,19 @@ function ChatStatusLine() {
   );
 }
 
-function ChatComposer({ view }: { view: HeadView }) {
+function ChatComposer({
+  running,
+  failed,
+  catalog,
+  options,
+}: {
+  running: boolean;
+  failed: boolean;
+  catalog: SessionCatalogView;
+  options: ReactNode;
+}) {
   const active = useActiveChat();
   const scroller = useScrollerContext();
-  const execution = view.execution;
-  const running = execution.kind !== "idle";
-  const failed = execution.kind === "idle" && execution.lastRun?.end.kind === "failed";
 
   return (
     <Composer
@@ -132,7 +153,7 @@ function ChatComposer({ view }: { view: HeadView }) {
         head: active.head ?? MAIN_HEAD,
         heads: active.row?.heads.map((head) => head.name) ?? [],
         workspace: active.row?.workspace,
-        catalog: view.catalog,
+        catalog,
         running,
         stopping: active.chat.stopping,
         error: active.send.error,
@@ -147,7 +168,7 @@ function ChatComposer({ view }: { view: HeadView }) {
         onChooseHead: active.chooseHead,
       }}
       placeholder={composerPlaceholder({ asking: active.question !== undefined, failed })}
-      options={<ChatModelChip view={view} />}
+      options={options}
     />
   );
 }

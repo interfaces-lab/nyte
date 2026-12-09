@@ -1,12 +1,13 @@
-import { useReducer } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import { getPermissionsAsync } from "expo-media-library";
 import { scheduleOnRN } from "react-native-worklets";
 import { useCameraPermission } from "react-native-vision-camera";
 import type { PreparedImage } from "../media/attachments.ts";
 import { pickFiles } from "../media/files-picker.ts";
 import { haptic } from "../ui/haptics.ts";
+import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { INITIAL_SURFACE, surfaceReducer } from "./attachment-surface-state.ts";
-import type { Handoff, PanelMode } from "./attachment-surface-state.ts";
+import type { Handoff, PanelMode, SurfaceState } from "./attachment-surface-state.ts";
 import type { Attachments } from "./use-attachments.ts";
 
 const FAILURES: Record<Handoff, string> = {
@@ -28,12 +29,35 @@ const FAILURES: Record<Handoff, string> = {
  * `onExtended` runs once a panel has finished growing.
  */
 export function useAttachmentSurface(attachments: Attachments, onExtended: () => void) {
-  const [state, dispatch] = useReducer(surfaceReducer, INITIAL_SURFACE);
+  const initialMode = attachments.surface.initialMode;
+  const initialState: SurfaceState =
+    initialMode === undefined
+      ? INITIAL_SURFACE
+      : { panel: { mode: initialMode, extended: true }, task: undefined, notice: undefined };
+  const [state, dispatch] = useReducer(surfaceReducer, initialState);
   const camera = useCameraPermission();
   const { surface, recent } = attachments;
-  const photos = recent === undefined || recent.kind === "denied" ? [] : recent.photos;
+  const photos =
+    recent === undefined || recent.kind === "denied" || recent.kind === "undetermined"
+      ? []
+      : recent.photos;
   const busy = state.task !== undefined;
   const blocked = attachments.disabled || busy || !surface.open;
+  const openRef = useRef(surface.open);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps latest surface open flag readable after async permission prompts
+  useEffect(() => {
+    openRef.current = surface.open;
+  }, [surface.open]);
+
+  useMountEffect(() => {
+    if (initialMode === "photos") void attachments.loadRecent();
+    if (initialMode !== undefined) onExtended();
+
+    return () => {
+      openRef.current = false;
+    };
+  });
 
   const extend = (mode: PanelMode, notice: string | undefined) => {
     dispatch({ kind: "extend", mode, notice });
@@ -59,6 +83,7 @@ export function useAttachmentSurface(attachments: Attachments, onExtended: () =>
     dispatch({ kind: "ask", handoff: mode });
     const access = await panelAccess(mode, camera, attachments);
 
+    if (!openRef.current) return;
     extend(mode, access === "failed" ? FAILURES[mode] : undefined);
   };
 
@@ -123,6 +148,9 @@ export function useAttachmentSurface(attachments: Attachments, onExtended: () =>
       haptic("light");
       attachments.addPrepared(prepared);
       surface.close();
+    },
+    requestPhotos: () => {
+      void attachments.requestRecent();
     },
   };
 }

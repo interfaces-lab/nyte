@@ -4,7 +4,6 @@ import type { ViewInstance } from "react-native";
 import { router } from "expo-router";
 import { Stack } from "expo-router/stack";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { captureRef } from "react-native-view-shot";
 import type { SessionId } from "@nyte-ai/sdk";
@@ -12,6 +11,7 @@ import { useStagedPhotos } from "../composer/drafts.ts";
 import { prepareImage } from "../media/attachments.ts";
 import type { StagedPhoto } from "../media/staged-photos.ts";
 import { DarkScheme } from "../ui/dark-scheme.tsx";
+import { KeyboardDock } from "../ui/keyboard.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { NotFound } from "../ui/not-found.tsx";
 import { useTheme, space, iconSizes } from "../ui/theme.ts";
@@ -178,7 +178,7 @@ function MarkupEditor({
           />
         )}
       </View>
-      <KeyboardStickyView offset={{ opened: insets.bottom }}>
+      <KeyboardDock bottomInset={insets.bottom}>
         <View style={[frame.controls, { paddingBottom: insets.bottom + space.gutter }]}>
           <InkSwatches ink={ink} disabled={saving} onChoose={setInk} />
           <PointChips
@@ -195,7 +195,7 @@ function MarkupEditor({
             <MarkupHint saving={saving} error={error} />
           ) : null}
         </View>
-      </KeyboardStickyView>
+      </KeyboardDock>
     </View>
   );
 }

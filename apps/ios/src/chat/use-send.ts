@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Delivery, HeadName, SessionId, UserContent, WorkspaceId } from "@nyte-ai/sdk";
 import type { HostClient } from "@nyte-ai/sdk/client";
 import { describeError } from "../computers/connection.ts";
@@ -40,31 +40,39 @@ export function useSend({
 }): ChatSend {
   const { client, host, newerHost } = useHost();
   const name = head ?? MAIN_HEAD;
-  const [sending, setSending] = useState(false);
-  const [failure, setFailure] = useState<{ readonly head: HeadName; readonly message: string }>();
+  const sending = useRef(false);
+  const [failure, setFailure] = useState<{
+    readonly session: SessionId;
+    readonly head: HeadName;
+    readonly message: string;
+  }>();
   const describe = (cause: unknown) => describeError(cause, newerHost);
 
   const fail = (message: string): SendOutcome => {
-    setFailure({ head: name, message });
+    setFailure({ session, head: name, message });
 
     return { kind: "failed", error: message };
   };
 
   const send = async (content: DraftContent, delivery?: Delivery): Promise<SendOutcome> => {
-    if (blank(content) || sending) return { kind: "ignored" };
+    if (blank(content) || sending.current) return { kind: "ignored" };
 
     if (hasAttachments(content) && away !== undefined) {
       return fail(`Attachments need ${host.name}. ${away}`);
     }
 
-    setSending(true);
+    sending.current = true;
     setFailure(undefined);
+
     const upload = await uploadMessage(client, { session, workspace, content }).catch(
       (cause: unknown) => ({ kind: "failed" as const, error: describe(cause) }),
     );
-    setSending(false);
 
-    if (upload.kind === "failed") return fail(upload.error);
+    if (upload.kind === "failed") {
+      sending.current = false;
+
+      return fail(upload.error);
+    }
 
     const journaled = await chatFor(client, session, name)
       .send(upload.message, delivery === undefined ? undefined : { delivery })
@@ -73,13 +81,17 @@ export function useSend({
         (cause: unknown) => ({ kind: "failed" as const, error: describe(cause) }),
       );
 
+    sending.current = false;
+
     if (journaled.kind === "failed") return fail(journaled.error);
 
     if (!chat.live) chat.queue(journaled.receipt.id, upload.message, delivery);
     const answer = sendAnswer(journaled.receipt.delivered, describe);
 
     void answer.then((outcome) => {
-      if (outcome.kind === "refused") setFailure({ head: name, message: outcome.error });
+      if (outcome.kind === "refused") {
+        setFailure({ session, head: name, message: outcome.error });
+      }
     });
 
     return { kind: "taken", answer };
@@ -87,7 +99,10 @@ export function useSend({
 
   return {
     send,
-    error: failure !== undefined && failure.head === name ? failure.message : undefined,
+    error:
+      failure !== undefined && failure.session === session && failure.head === name
+        ? failure.message
+        : undefined,
   };
 }
 

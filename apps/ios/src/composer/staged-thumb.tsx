@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { SymbolView } from "expo-symbols";
 import Animated, {
@@ -13,13 +13,13 @@ import { scheduleOnRN } from "react-native-worklets";
 import { css, html } from "react-strict-dom";
 import { Loader } from "../ui/loader.tsx";
 import { crossfadeTiming } from "../ui/motion.ts";
-import { useTheme, sizes, iconSizes, radii } from "../ui/theme.ts";
+import { useTheme, iconSizes, radii } from "../ui/theme.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { STRIP } from "./composer-geometry.ts";
 
 const REMOVE = { size: 22, ring: 2, offset: -6, mark: 9 } as const;
 
-const REMOVE_SLOP = (sizes.target - REMOVE.size) / 2;
+const REMOVE_SLOP = { top: 6, right: 6, bottom: 4, left: 4 } as const;
 
 const PREPARING_OPACITY = 0.55;
 
@@ -68,18 +68,19 @@ export function StagedThumb({
     enter.set(reduced ? withTiming(1, crossfadeTiming) : withSpring(1, ENTER));
   });
 
+  const notifyRemoved = useEffectEvent(() => onRemoved());
+
   // oxlint-disable-next-line nyte-code/no-direct-effect -- folds the thumbnail away when the strip marks it leaving, whoever asked: its own remove button, a tray tile or a grid cell
   useEffect(() => {
     if (!leaving) return;
     const removed = (finished?: boolean) => {
       "worklet";
 
-      if (finished === true) scheduleOnRN(onRemoved);
+      if (finished === true) scheduleOnRN(notifyRemoved);
     };
 
     collapse.set(withTiming(0, reduced ? crossfadeTiming : COLLAPSE, removed));
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- runs once per removal; `onRemoved` is a fresh closure every render
-  }, [leaving]);
+  }, [leaving, reduced, collapse]);
 
   const style = useAnimatedStyle(() => {
     const shown = enter.get() * collapse.get();
@@ -115,29 +116,26 @@ export function StagedThumb({
           >
             <Loader size={iconSizes.status} color={theme.inkOnSolid} />
           </View>
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Remove photo ${String(number)}`}
-            disabled={disabled || leaving}
-            hitSlop={REMOVE_SLOP}
-            onPress={onRemove}
-            style={[
-              frame.remove,
-              {
-                backgroundColor: theme.mediaControl,
-                boxShadow: `0 0 0 ${String(REMOVE.ring)}px ${theme.groupedCard}`,
-              },
-            ]}
-          >
-            <SymbolView
-              name="xmark"
-              size={REMOVE.mark}
-              weight="bold"
-              tintColor={theme.inkOnSolid}
-            />
-          </Pressable>
-        )}
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            pending ? `Cancel photo ${String(number)}` : `Remove photo ${String(number)}`
+          }
+          disabled={disabled || leaving}
+          hitSlop={REMOVE_SLOP}
+          onPress={onRemove}
+          style={({ pressed }) => [
+            frame.remove,
+            {
+              backgroundColor: theme.mediaControl,
+              boxShadow: `0 0 0 ${String(REMOVE.ring)}px ${theme.groupedCard}`,
+              opacity: pressed ? 0.72 : 1,
+            },
+          ]}
+        >
+          <SymbolView name="xmark" size={REMOVE.mark} weight="bold" tintColor={theme.inkOnSolid} />
+        </Pressable>
       </View>
     </Animated.View>
   );

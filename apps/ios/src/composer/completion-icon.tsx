@@ -1,8 +1,6 @@
-import { useColorScheme } from "react-native";
 import { SvgXml } from "react-native-svg";
-import { platformColors } from "@nyte-ai/ui/platform-colors";
 import completionIcons from "../../build/completion-icons.json";
-import { sizes } from "../ui/theme.ts";
+import { sizes, useTheme } from "../ui/theme.ts";
 
 type CompletionIconProps =
   | { readonly kind: "file"; readonly path: string }
@@ -13,13 +11,13 @@ type CompletionIconProps =
  * margin inside its square, so it fills the row's whole glyph slot.
  */
 export function CompletionIcon(props: CompletionIconProps) {
-  const scheme = useColorScheme() === "dark" ? "dark" : "light";
+  const theme = useTheme();
   const kind = props.kind === "file" && props.path.endsWith("/") ? "folder" : props.kind;
 
   return (
     <SvgXml
       xml={completionIcons[kind]}
-      color={platformColors[scheme].contentSecondary}
+      color={theme.secondaryLabel}
       width={sizes.glyphSlot}
       height={sizes.glyphSlot}
       accessible={false}

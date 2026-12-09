@@ -10,7 +10,7 @@ export function stackScreenOptions(theme: Theme) {
     title: "",
     gestureEnabled: true,
     headerTransparent: true,
-    scrollEdgeEffects: { top: "soft", bottom: "soft" },
+    scrollEdgeEffects: { top: "soft", bottom: "hidden" },
     headerShadowVisible: false,
     headerLargeTitle: false,
     headerLargeTitleShadowVisible: false,

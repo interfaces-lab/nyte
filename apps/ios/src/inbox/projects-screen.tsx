@@ -1,10 +1,8 @@
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Keyboard, StyleSheet, View } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { router } from "expo-router";
 import { Stack } from "expo-router/stack";
-import { useHeaderHeight } from "expo-router/react-navigation";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import type { WorkspaceId, WorkspaceInfo } from "@nyte-ai/sdk";
 import { projectName, projectPath } from "../composer/projects.ts";
@@ -14,7 +12,7 @@ import { Button } from "../ui/button.tsx";
 import { Card } from "../ui/card.tsx";
 import { useDrawer } from "../ui/drawer.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
-import { Inset, ReadingColumn } from "../ui/layout.tsx";
+import { Inset, ReadingColumn, Screen, useScrollLayout } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { Disclosure, Row, rowHeights } from "../ui/row.tsx";
 import { iconSizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
@@ -32,6 +30,7 @@ import { SessionRowContext } from "./session-row.tsx";
 const EVERY_PROJECT = { search: "", project: undefined, show: "all" } as const;
 
 function openProject(workspace: WorkspaceId | undefined) {
+  Keyboard.dismiss();
   if (workspace === undefined) {
     router.navigate("/(projects)/projects");
     return;
@@ -72,8 +71,7 @@ function useProjectPage(workspace?: WorkspaceId) {
 
 export function ProjectsScreen() {
   const page = useProjectPage();
-  const header = useHeaderHeight();
-  const bottom = useSafeAreaInsets().bottom;
+  const scroll = useScrollLayout({ extraTop: space.section, extraBottom: space.turn });
   const projects = page.inbox.folders;
   const rows = projects.kind === "ready" ? projects.all : [];
 
@@ -93,12 +91,11 @@ export function ProjectsScreen() {
           }
           ListEmptyComponent={<ProjectListState projects={projects} />}
           style={frame.fill}
-          contentContainerStyle={{
-            paddingTop: header + space.section,
-            paddingBottom: bottom + space.turn,
-          }}
-          contentInsetAdjustmentBehavior="never"
-          scrollIndicatorInsets={{ top: header, bottom }}
+          contentContainerStyle={scroll.contentContainerStyle}
+          contentInsetAdjustmentBehavior={scroll.contentInsetAdjustmentBehavior}
+          scrollIndicatorInsets={scroll.scrollIndicatorInsets}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
         />
       </ReadingColumn>
       <CommandPalette
@@ -190,8 +187,6 @@ function ProjectListState({ projects }: { projects: Projects }) {
 
 export function ProjectScreen({ workspace }: { workspace: WorkspaceId }) {
   const page = useProjectPage(workspace);
-  const header = useHeaderHeight();
-  const bottom = useSafeAreaInsets().bottom;
   const projects = page.inbox.folders;
   const project =
     projects.kind === "ready" ? projects.all.find((item) => item.id === workspace) : undefined;
@@ -200,9 +195,15 @@ export function ProjectScreen({ workspace }: { workspace: WorkspaceId }) {
   return (
     <>
       <Stack.Screen options={{ title: project === undefined ? "Project" : projectName(project) }} />
-      <InboxToolbar inbox={page.inbox} actions={page.actions} search={undefined} hostMenu={false} />
+      <InboxToolbar
+        inbox={page.inbox}
+        actions={page.actions}
+        search={undefined}
+        hostMenu={false}
+        workspace={workspace}
+      />
       {projects.kind !== "ready" || project === undefined ? (
-        <View style={[frame.state, { paddingTop: header, paddingBottom: bottom }]}>
+        <Screen centered readingColumn background="transparent">
           {projects.kind !== "ready" ? (
             <ProjectListState projects={projects} />
           ) : (
@@ -212,7 +213,7 @@ export function ProjectScreen({ workspace }: { workspace: WorkspaceId }) {
               systemImage="square.stack.3d.up"
             />
           )}
-        </View>
+        </Screen>
       ) : (
         <SessionRowContext
           value={{
@@ -268,7 +269,6 @@ export function ProjectScreen({ workspace }: { workspace: WorkspaceId }) {
 
 const frame = StyleSheet.create({
   fill: { flex: 1 },
-  state: { flex: 1, justifyContent: "center" },
   loading: { minHeight: space.empty * 2, alignItems: "center", justifyContent: "center" },
 });
 

@@ -35,7 +35,10 @@ export function AddButton() {
   const tray = attachments.tray;
   const hold = tray.hold;
   const recent = attachments.recent;
-  const photos = recent === undefined || recent.kind === "denied" ? [] : recent.photos;
+  const photos =
+    recent === undefined || recent.kind === "denied" || recent.kind === "undetermined"
+      ? []
+      : recent.photos;
   const tiles = photos.slice(0, HOLD_TRAY.maxTiles);
   const count = tiles.length;
   const surfaceShown = attachments.surface.shown;
@@ -43,7 +46,7 @@ export function AddButton() {
   const trayOpen = tray.phase === "open";
   const expanded = surfaceShown || trayOpen;
   const disabled = attachments.disabled && !expanded;
-  const holdable = !attachments.disabled && !surfaceShown && count > 0;
+  const holdable = !attachments.disabled && !surfaceShown;
   const offersTray = holdable && !expanded;
 
   const press = () => {
@@ -83,6 +86,7 @@ export function AddButton() {
     onActivate: () => {
       "worklet";
 
+      if (hold.isOpen.get()) return;
       tray.fan();
       scheduleOnRN(tray.activate);
       scheduleOnRN(haptic, "medium");
@@ -90,6 +94,7 @@ export function AddButton() {
     onUpdate: (event) => {
       "worklet";
 
+      if (count === 0) return;
       const hovered = findTile(event.absoluteX, event.absoluteY, count, trayAbove(count, card));
 
       if (hovered !== hold.hovered.get()) hold.hovered.set(hovered);

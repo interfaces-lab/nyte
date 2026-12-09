@@ -1,7 +1,6 @@
-import { use, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { ScrollView, StyleSheet } from "react-native";
-import { useHeaderHeight } from "expo-router/react-navigation";
 import { css, html } from "react-strict-dom";
 import type { SessionInfo } from "@nyte-ai/sdk";
 import { ComposerTab, NewAgentState } from "../composer/new-agent-screen.tsx";
@@ -10,7 +9,7 @@ import { useHost } from "../computers/host-context.tsx";
 import { CardSection } from "../ui/card.tsx";
 import { useDrawer } from "../ui/drawer.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
-import { DockHeight, Inset } from "../ui/layout.tsx";
+import { Inset, ReadingColumn, useScrollLayout } from "../ui/layout.tsx";
 import { radii, space, textStyles, textTones, tokens } from "../ui/theme.ts";
 import { useShown } from "../workspace/pane.ts";
 import { CommandPalette } from "./command-palette.tsx";
@@ -101,19 +100,21 @@ export function HomeScreen() {
 }
 
 function HomeScroll({ children }: { children: ReactNode }) {
-  const headerHeight = useHeaderHeight();
-  const dock = use(DockHeight);
+  const scroll = useScrollLayout();
 
   return (
-    <ScrollView
-      style={frame.fill}
-      contentContainerStyle={[frame.content, { paddingTop: headerHeight, paddingBottom: dock }]}
-      contentInsetAdjustmentBehavior="never"
-      keyboardDismissMode="on-drag"
-      keyboardShouldPersistTaps="handled"
-    >
-      {children}
-    </ScrollView>
+    <ReadingColumn>
+      <ScrollView
+        style={frame.fill}
+        contentContainerStyle={scroll.contentContainerStyle}
+        contentInsetAdjustmentBehavior={scroll.contentInsetAdjustmentBehavior}
+        scrollIndicatorInsets={scroll.scrollIndicatorInsets}
+        keyboardDismissMode="interactive"
+        keyboardShouldPersistTaps="handled"
+      >
+        {children}
+      </ScrollView>
+    </ReadingColumn>
   );
 }
 
@@ -130,7 +131,9 @@ function wantsPerson(session: SessionInfo): boolean {
 }
 
 function findProjectName(inbox: Inbox, session: SessionInfo): string | undefined {
-  return inbox.projects.find((project) => project.workspace === session.workspace)?.name;
+  const workspace = inbox.projectWorkspace(session.workspace);
+
+  return inbox.projects.find((project) => project.workspace === workspace)?.name;
 }
 
 function Greeting({ live }: { live: readonly SessionInfo[] }) {
@@ -179,7 +182,6 @@ function Count({ text, needsYou = false }: { text: string; needsYou?: boolean })
 
 const frame = StyleSheet.create({
   fill: { flex: 1 },
-  content: { flexGrow: 1 },
 });
 
 const styles = css.create({
