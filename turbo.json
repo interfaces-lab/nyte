@@ -59,7 +59,7 @@
       "cache": false
     },
     "@nyte-ai/desktop#package": {
-      "dependsOn": ["build", "server#build", "@nyte-ai/tui#build"],
+      "dependsOn": ["build", "server#build", "@nyte-ai/tui#build", "@nyte-ai/agent#build"],
       "env": ["NYTE_RELEASE_VERSION"],
       "cache": false
     },

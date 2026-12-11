@@ -32,6 +32,14 @@ minimumReleaseAge: 0
 # pdf.js draws with it only under Node; the renderer uses the DOM canvas.
 ignoredOptionalDependencies:
   - "@napi-rs/canvas"
+# These import lodash without declaring it.
+packageExtensions:
+  "@nivo/funnel@0.99.0":
+    dependencies:
+      lodash: ^4.17.21
+  "@nivo/line@0.99.0":
+    dependencies:
+      lodash: ^4.17.21
 patchedDependencies:
   "@pierre/diffs@1.7.0-beta.3": patches/@pierre__diffs@1.7.0-beta.3.patch
   "@pierre/trees@1.1.1": patches/@pierre__trees@1.1.1.patch

@@ -56,3 +56,8 @@ __pycache__/
 /apps/web/src/styles/good-nyte.css
 
 /design/
+
+# Embedded web UI bundle copied at build time
+!/server/webui/dist/
+/server/webui/dist/*
+!/server/webui/dist/.gitkeep
