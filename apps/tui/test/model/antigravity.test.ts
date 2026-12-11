@@ -9,7 +9,6 @@ test("a continuation run streams live text and status on the latest turn before 
     fresh({ created: true }),
     chatEvent(
       change({
-        snapshot: true,
         head: 2,
         turns: [answered(1, "schedule it", { entry: 2, text: "scheduled" })],
         runs: [
@@ -18,8 +17,7 @@ test("a continuation run streams live text and status on the latest turn before 
         ],
         live: {
           run: contRunId,
-          whole: true,
-          items: [{ id: "reply-2", kind: "text", offset: 0, text: "woke up", fresh: true }],
+          items: [{ id: "reply-2", kind: "text", offset: 0, text: "woke up" }],
         },
       }),
     ),

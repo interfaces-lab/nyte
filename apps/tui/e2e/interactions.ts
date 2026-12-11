@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import type { ChatsChange, IdChat } from "@nyte-ai/sdk/server";
+import { dial } from "@nyte-ai/sdk/server/node";
+import { hasLine } from "./qa.ts";
 import type { Interaction, Qa } from "./qa.ts";
 import { FAKE_QUESTION, FAKE_TRANSCRIPT, seed } from "./stack.ts";
-
-const QUESTION = FAKE_QUESTION;
 
 const SKILL = "---\nname: review\ndescription: Review a branch\n---\nRead the diff.\n";
 
@@ -19,10 +19,7 @@ async function lastRun(qa: Qa): Promise<string | undefined> {
 }
 
 function shows(qa: Qa, line: string): boolean {
-  return qa.tui
-    .frame()
-    .split("\n")
-    .some((row) => row.replace(/[█▐▌▄▀]\s*$/u, "").trim() === line);
+  return hasLine(qa.tui.frame(), line);
 }
 
 function quits(qa: Qa): () => boolean {
@@ -75,7 +72,7 @@ export const INTERACTIONS: readonly Interaction[] = [
   },
   {
     name: "Tab queues a message behind a run that waits for an answer",
-    seed: [QUESTION],
+    seed: [FAKE_QUESTION],
     async play(qa) {
       await qa.sees("Ship it today?");
       await qa.type("and then deploy");
@@ -120,7 +117,7 @@ export const INTERACTIONS: readonly Interaction[] = [
   },
   {
     name: "Enter answers a question with the option picked",
-    seed: [QUESTION],
+    seed: [FAKE_QUESTION],
     async play(qa) {
       await qa.sees("Ship it today?");
       await qa.press("down");
@@ -139,8 +136,60 @@ export const INTERACTIONS: readonly Interaction[] = [
     },
   },
   {
+    name: "A secret is typed masked in its own prompt and reaches activity.act",
+    seed: [{ lines: ["say I need a token to open the pull request."] }],
+    async play(qa) {
+      const value = "ghp_s3cret";
+      const acts: string[] = [];
+      const holding = new AbortController();
+      const engine = dial(join(qa.stack.home, "server", "engine.sock"));
+
+      void (async () => {
+        for await (const act of engine.watch(
+          "activity.notify",
+          {
+            id: `secret_${crypto.randomUUID()}`,
+            app: "secrets",
+            state: "blocked",
+            kind: "secret",
+            title: "GitHub token",
+            msg: "To open the pull request.\nhttps://github.com/settings/tokens",
+            chat: qa.chat,
+          },
+          { signal: holding.signal },
+        )) {
+          if (act.text !== undefined) acts.push(act.text);
+        }
+      })().catch(() => undefined);
+
+      try {
+        await qa.sees("GitHub token");
+        await qa.sees("To open the pull request.");
+        await qa.sees("https://github.com/settings/tokens");
+        await qa.sees("esc later");
+        await qa.press("escape");
+        await qa.lacks("GitHub token");
+        await qa.command("Answer the question");
+        await qa.sees("GitHub token");
+        await qa.type(value);
+        await qa.sees("•".repeat(value.length));
+        await qa.expect("the value is nowhere on screen", () => !qa.tui.frame().includes(value));
+        await qa.press("enter");
+        await qa.expect("activity.act carries the value as text", () => acts.includes(value));
+        await qa.lacks("GitHub token");
+        await qa.expect(
+          "the composer never held the value",
+          () => !qa.tui.app.store.state().draft.includes(value) && !qa.tui.frame().includes(value),
+        );
+      } finally {
+        holding.abort();
+        engine.close();
+      }
+    },
+  },
+  {
     name: "Esc puts a question off, and the palette brings it back",
-    seed: [QUESTION],
+    seed: [FAKE_QUESTION],
     async play(qa) {
       await qa.sees("esc later");
       await qa.press("escape");
@@ -355,7 +404,7 @@ export const INTERACTIONS: readonly Interaction[] = [
   },
   {
     name: "Ctrl+Q opens the waiting messages, and x takes one out",
-    seed: [QUESTION],
+    seed: [FAKE_QUESTION],
     async play(qa) {
       await qa.sees("Ship it today?");
       await qa.type("and then deploy");
@@ -379,10 +428,11 @@ export const INTERACTIONS: readonly Interaction[] = [
       await qa.type("say steered in");
       await qa.press("enter");
       await qa.seesLine("steered in");
-      await qa.expect(
-        "one run answered both",
-        async () => (await read(qa)).runs?.length === 1 && (await lastRun(qa)) === "completed",
-      );
+      await qa.expect("one run answered both", async () => {
+        const runs = (await read(qa)).runs;
+
+        return runs?.length === 1 && runs[0]?.status === "completed";
+      });
     },
   },
   {
@@ -394,10 +444,7 @@ export const INTERACTIONS: readonly Interaction[] = [
       await qa.type("say delivered afterwards");
       await qa.press("tab");
       await qa.press("escape");
-      await qa.expect(
-        "the stopped chat holds its inbox",
-        async () => (await read(qa)).chat?.held === true,
-      );
+      await qa.expect("the stopped chat holds its inbox", async () => (await read(qa)).chat.held);
       await qa.command("Deliver the waiting messages");
       await qa.seesLine("delivered afterwards");
     },

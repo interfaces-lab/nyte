@@ -38,8 +38,7 @@ export function Note(props: {
 
   return (
     <text
-      height={1}
-      wrapMode="none"
+      wrapMode="word"
       selectable={false}
       flexShrink={0}
       fg={props.tone === "error" ? theme().error : theme().dim}

@@ -23,6 +23,7 @@ import {
   move,
   open,
   openChat,
+  promptSecret,
   typed,
 } from "./reduce-dialog.ts";
 import { chatFolder, openQuestion } from "./state.ts";
@@ -51,6 +52,10 @@ export type { Step } from "./steps.ts";
 export { completionItems } from "./steps.ts";
 
 export function reduce(state: State, msg: Msg): Step {
+  return promptSecret(reduceMsg(state, msg));
+}
+
+function reduceMsg(state: State, msg: Msg): Step {
   switch (msg.kind) {
     case "connection":
     case "focus":
@@ -102,12 +107,7 @@ function fact(state: State, msg: Fact): Step {
     case "focus":
       return stay({ ...state, focused: msg.focused, unseen: msg.focused ? null : state.unseen });
     case "chats-event":
-      return chatsArrived(
-        state,
-        msg.event.snapshot === true ? [] : state.chats,
-        msg.event.chats,
-        msg.event.snapshot === true ? msg.event.more === true : state.chatsMore,
-      );
+      return chatsArrived(state, [], msg.event.chats, msg.event.more === true);
     case "chats-listed":
       return chatsArrived(state, msg.page.chats, state.chats, msg.page.more === true);
     case "chat-event":
@@ -531,7 +531,7 @@ function workArrived(state: State, msg: Extract<Fact, { readonly kind: "work-eve
 
   if (view === null || !view.turns.some((turn) => turn.id === msg.turn)) return stay(state);
   const work = new Map(view.work);
-  const turnWork = applyWorkEvent(view.work.get(msg.turn), msg.event);
+  const turnWork = applyWorkEvent(msg.event);
   work.set(msg.turn, turnWork);
 
   const unread = [
@@ -718,7 +718,7 @@ function submit(state: State, delivery: "steer" | "queue"): Step {
   const text = state.draft.trim();
   const question = openQuestion(state);
 
-  if (question !== null && delivery === "steer") {
+  if (question !== null && question.kind !== "secret" && delivery === "steer") {
     const options = choices(question);
 
     if (options !== null && text === "") {

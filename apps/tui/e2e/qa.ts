@@ -143,11 +143,13 @@ async function until(
       );
     }
 
-    await sleep(20);
+    await sleep(20, undefined, { signal });
   }
 }
 
-const bare = (row: string): string => row.replace(/[█▐▌]\s*$/u, "").trim();
+export function hasLine(frame: string, line: string): boolean {
+  return frame.split("\n").some((row) => row.replace(/[█▐▌▄▀]\s*$/u, "").trim() === line);
+}
 
 /** Plays one interaction on a fresh repository and screen, telling `watch` about each step. */
 export async function play(
@@ -155,6 +157,7 @@ export async function play(
   interaction: Interaction,
   { screen = OFFSCREEN, watch = async () => undefined, signal }: Playing = {},
 ): Promise<void> {
+  signal?.throwIfAborted();
   const folder = repository(stack, interaction);
   const seeded =
     interaction.seed === undefined
@@ -201,11 +204,7 @@ export async function play(
         until(
           tui,
           `A row of only ${JSON.stringify(line)}`,
-          () =>
-            tui
-              .frame()
-              .split("\n")
-              .some((row) => bare(row) === line),
+          () => hasLine(tui.frame(), line),
           signal,
         ),
       ),

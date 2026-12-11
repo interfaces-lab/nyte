@@ -7,16 +7,24 @@ import type { Stack } from "./stack.ts";
 const START_MS = 180_000;
 const PLAY_MS = 60_000;
 
-let stack: Stack;
+let stack: Stack | undefined;
 
 beforeAll(async () => {
   stack = await startStack();
 }, START_MS);
 
 afterAll(async () => {
-  await stack.stop();
+  await stack?.stop();
 });
 
 for (const interaction of INTERACTIONS) {
-  test(interaction.name, () => play(stack, interaction), PLAY_MS);
+  test(
+    interaction.name,
+    () => {
+      if (stack === undefined) throw new Error("The e2e stack did not start.");
+
+      return play(stack, interaction);
+    },
+    PLAY_MS,
+  );
 }

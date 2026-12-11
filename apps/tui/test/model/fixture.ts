@@ -49,7 +49,7 @@ export function run(
   return { id: RUN, created_at: AT, ...(status === undefined ? {} : { status }), ...extra };
 }
 
-/** A `turns.watch` event a write caused, with the chat, head and controls it always carries. */
+/** A `turns.watch` snapshot, with the chat, head, turns, runs and inbox it always carries. */
 export function change(
   part: Omit<Partial<ChatsChange>, "head"> & { readonly head: number },
 ): ChatsChange {
@@ -58,14 +58,11 @@ export function change(
   return {
     chat: { id: CHAT, title: "Fix the build", folder: "/work", held: false },
     head: entryId(head),
+    turns: [],
+    runs: [],
     inbox: [],
     ...rest,
   };
-}
-
-/** A `turns.watch` event progress caused: live work and nothing else. */
-export function progress(live?: ChatsChange["live"]): ChatsChange {
-  return live === undefined ? {} : { live };
 }
 
 export function step(key: string, entry: number, extra: Partial<ChatsStep> = {}): ChatsStep {

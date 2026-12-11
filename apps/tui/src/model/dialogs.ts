@@ -492,7 +492,7 @@ function remoteStatus(state: State): string {
     .join(" · ");
 }
 
-const PROMPTS: Readonly<Record<PromptPurpose["kind"], DialogFrame>> = {
+const PROMPTS: Readonly<Record<Exclude<PromptPurpose["kind"], "secret">, DialogFrame>> = {
   rename: { title: "Rename this chat", status: null, hint: "enter rename · esc cancel" },
   search: { title: "Search the folder's files", status: null, hint: "enter search · esc cancel" },
   commit: { title: "Commit what is staged", status: null, hint: "enter commit · esc back" },
@@ -514,7 +514,20 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
     return { title: dialog.title, status: null, hint: "↑↓ scroll · esc back" };
   }
 
-  if (dialog.kind === "prompt") return PROMPTS[dialog.purpose.kind];
+  if (dialog.kind === "prompt") {
+    const { purpose } = dialog;
+
+    if (purpose.kind !== "secret") return PROMPTS[purpose.kind];
+    const record = state.activity.find((candidate) => candidate.id === purpose.record);
+    const title = record?.title ?? "";
+    const msg = record?.msg ?? "";
+
+    return {
+      title: title === "" ? "A secret" : title,
+      status: msg === "" ? null : msg,
+      hint: "enter send · esc later",
+    };
+  }
 
   if (dialog.kind === "login") return loginFrame(dialog);
 

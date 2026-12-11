@@ -158,6 +158,43 @@ export function typed(state: State, text: string): Step {
   return stay(state);
 }
 
+/**
+ * Keeps the masked prompt up while the open question asks for a secret, and only then, so its
+ * answer is never typed in the composer. Another dialog goes first; the prompt comes once it closes.
+ */
+export function promptSecret({ state, effects }: Step): Step {
+  const question = openQuestion(state);
+  const asking = question?.kind === "secret" ? question.id : null;
+  const { dialog } = state;
+  const shown =
+    dialog?.kind === "prompt" && dialog.purpose.kind === "secret" ? dialog.purpose.record : null;
+
+  if (shown === asking) return { state, effects };
+  const gone: Step =
+    shown === null
+      ? { state, effects }
+      : {
+          state: { ...state, dialog: null },
+          effects: asking === null ? [...effects, FOCUS] : effects,
+        };
+
+  if (asking === null || gone.state.dialog !== null) return gone;
+
+  return {
+    state: {
+      ...gone.state,
+      completion: null,
+      dialog: {
+        kind: "prompt",
+        purpose: { kind: "secret", record: asking },
+        value: "",
+        back: null,
+      },
+    },
+    effects: gone.effects,
+  };
+}
+
 export function close(state: State): Step {
   const { dialog } = state;
 
@@ -165,6 +202,10 @@ export function close(state: State): Step {
 
   if (dialog.kind === "login") {
     return stay({ ...state, dialog: null }, call("accounts.cancel", { id: dialog.id }), FOCUS);
+  }
+
+  if (dialog.kind === "prompt" && dialog.purpose.kind === "secret") {
+    return stay({ ...state, dialog: null, later: dialog.purpose.record, option: 0 }, FOCUS);
   }
 
   if (dialog.kind === "pair") {
@@ -264,6 +305,12 @@ function acceptPrompt(state: State, dialog: Extract<Dialog, { readonly kind: "pr
   const back: State = { ...state, dialog: dialog.back };
 
   switch (purpose.kind) {
+    case "secret":
+      return stay(
+        { ...state, dialog: null, later: purpose.record, option: 0 },
+        call("activity.act", { id: purpose.record, text: dialog.value }),
+        FOCUS,
+      );
     case "rename":
       return stay(
         { ...state, dialog: null },

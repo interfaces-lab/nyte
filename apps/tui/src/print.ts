@@ -93,6 +93,64 @@ async function targetChat(server: Server, options: PrintOptions): Promise<IdChat
   return chat;
 }
 
+function secretName(question: ActivityRecord): string {
+  const title = question.title ?? "";
+
+  return title === "" ? "a secret" : printable(title);
+}
+
+async function readHidden(prompt: string): Promise<string | null> {
+  const input = process.stdin;
+
+  process.stderr.write(prompt);
+  input.setRawMode(true);
+  input.setEncoding("utf8");
+  input.resume();
+
+  try {
+    return await new Promise<string | null>((resolve) => {
+      const characters: string[] = [];
+      const typed = (chunk: string): void => {
+        if (chunk.startsWith("\u001B")) return;
+
+        for (const character of chunk) {
+          const value = characters.join("");
+
+          if (
+            character === "\u0003" ||
+            ((character === "\r" || character === "\n") && value.trim() !== "")
+          ) {
+            input.off("data", typed);
+
+            if (character === "\u0003") process.kill(process.pid, "SIGINT");
+            resolve(character === "\u0003" ? null : value);
+            break;
+          }
+
+          if (character === "\u007F" || character === "\b") characters.pop();
+          else if (character === "\u0015") characters.length = 0;
+          else if (character >= " ") characters.push(character);
+        }
+      };
+
+      input.on("data", typed);
+    });
+  } finally {
+    input.setRawMode(false);
+    input.pause();
+    process.stderr.write("\n");
+  }
+}
+
+async function askSecret(question: ActivityRecord): Promise<{ readonly text: string } | null> {
+  process.stderr.write(`? The run asks for ${secretName(question)}.\n`);
+
+  if ((question.msg ?? "") !== "") process.stderr.write(`  ${printable(question.msg ?? "")}\n`);
+  const value = await readHidden("  Value (hidden): ");
+
+  return value === null ? null : { text: value };
+}
+
 async function ask(
   question: ActivityRecord,
 ): Promise<{ readonly action: string } | { readonly text: string }> {
@@ -210,15 +268,26 @@ export async function printRun(options: PrintOptions): Promise<number> {
       if (question === undefined) return;
       answered.add(question.id);
 
-      if (!mode.interactive) {
-        report({ state: "blocked", kind: "question", msg: question.msg ?? "Needs an answer" });
+      const secret = question.kind === "secret";
+      const unmasked = secret && mode.interactive && typeof process.stdin.setRawMode !== "function";
+
+      if (!mode.interactive || unmasked) {
+        report({
+          state: "blocked",
+          kind: secret ? "auth" : "question",
+          msg: question.msg ?? "Needs an answer",
+        });
 
         if (flags.json) {
           out({ type: "result", outcome: "asked", chat, run: followed, next: nextJson([open]) });
         }
 
+        const asked = secret
+          ? `The run asks for ${secretName(question)}${unmasked ? ", which can't be typed here without showing it" : ""}.`
+          : `The run asked: ${printable(question.msg ?? "")}`;
+
         blocked.push(
-          new CliError("input_required", `The run asked: ${printable(question.msg ?? "")}`, {
+          new CliError("input_required", asked, {
             next: [{ label: "Answer in the chat", argv: open.argv }],
           }),
         );
@@ -229,7 +298,9 @@ export async function printRun(options: PrintOptions): Promise<number> {
 
       answering = answering
         .then(async () => {
-          await server.call("activity.act", { id: question.id, ...(await ask(question)) });
+          const answer = secret ? await askSecret(question) : await ask(question);
+
+          if (answer !== null) await server.call("activity.act", { id: question.id, ...answer });
         })
         .catch(() => undefined);
     };

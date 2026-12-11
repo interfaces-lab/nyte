@@ -51,42 +51,52 @@ export interface ChatView {
   readonly live: Live | null;
   /** The work read for each turn, while the work is open. */
   readonly work: ReadonlyMap<IdEntry, TurnWork>;
-  /** Counts snapshots. A page or work read for an older one no longer fits and is dropped. */
+  /** Counts branch resets. A page or work read for an older one no longer fits and is dropped. */
   readonly generation: number;
 }
 
-type Standing = Pick<ChatView, "head" | "inbox" | "waiting" | "waitingIds">;
-
 /**
- * Applies one `turns.watch` event: a snapshot replaces everything; an event a write caused replaces
- * the chat, head and inbox, and merges the turns and runs it names; any event's live
- * replaces or extends the live work, and its absence means none is left.
+ * Applies one `turns.watch` snapshot. When the snapshot continues the branch held, paged older
+ * turns and read turn work stay; when the branch changes, everything resets and starts a new
+ * generation so stale page or work reads are dropped.
  */
 export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatView {
-  const kept = event.snapshot === true ? null : view;
-  const info = event.chat ?? view?.info;
+  const info = event.chat;
 
-  if (info === undefined) throw new Error("The first chat event must carry the chat.");
+  if (info === undefined) throw new Error("Each chat snapshot must carry the chat.");
 
-  const standing: Standing =
-    event.chat === undefined && view !== null
-      ? view
-      : {
-          head: event.head ?? null,
-          inbox: event.inbox ?? [],
-          waiting: event.waiting ?? 0,
-          waitingIds: event.waiting_ids ?? [],
-        };
+  const sent = event.turns ?? [];
+  const sentRuns = event.runs ?? [];
+  const base = {
+    info,
+    head: event.head ?? null,
+    inbox: event.inbox ?? [],
+    waiting: event.waiting ?? 0,
+    waitingIds: event.waiting_ids ?? [],
+    live: liveFrom(event.live),
+  };
+  const anchor = view === null ? null : continuationPrefix(view.turns, sent, event.earlier);
+
+  if (view === null || anchor === null) {
+    return {
+      ...base,
+      turns: sent,
+      runs: new Map(sentRuns.map((run) => [run.id, run])),
+      earlier: event.earlier ?? null,
+      work: new Map(),
+      generation: (view?.generation ?? 0) + 1,
+    };
+  }
+
+  const prefix = anchor === 0 ? [] : view.turns.slice(0, anchor);
 
   return {
-    ...standing,
-    info,
-    turns: mergeTurns(kept?.turns ?? [], event.turns ?? []),
-    runs: mergeRuns(kept?.runs ?? new Map(), event.runs ?? []),
-    earlier: event.earlier ?? kept?.earlier ?? null,
-    live: liveAfter(kept?.live ?? null, event.live),
-    work: kept?.work ?? new Map(),
-    generation: kept === null ? (view?.generation ?? 0) + 1 : kept.generation,
+    ...base,
+    turns: prefix.length === 0 ? sent : [...prefix, ...sent],
+    runs: runsFor(prefix, view.runs, sentRuns),
+    earlier: anchor === 0 ? (event.earlier ?? null) : view.earlier,
+    work: view.work,
+    generation: view.generation,
   };
 }
 
@@ -105,82 +115,66 @@ export function applyTurnsPage(view: ChatView, page: ChatsTurns): ChatView {
   };
 }
 
-/** Applies one `work.list` result or `work.watch` event to what is held of a turn's work. */
-export function applyWorkEvent(work: TurnWork | undefined, event: ChatsWorkChange): TurnWork {
-  const kept = event.snapshot === true ? undefined : work;
-  const steps = [...(kept?.steps ?? [])];
-
-  for (const step of event.steps ?? []) {
-    const at = steps.findIndex((held) => held.key === step.key);
-
-    if (at < 0) steps.push(step);
-    else steps[at] = step;
-  }
-
+/** Turns one `work.list` result or `work.watch` snapshot into what is held of a turn's work. */
+export function applyWorkEvent(event: ChatsWorkChange): TurnWork {
   return {
-    steps,
-    earlier: event.earlier ?? kept?.earlier ?? null,
-    live: liveAfter(kept?.live ?? null, event.live),
+    steps: event.steps ?? [],
+    earlier: event.earlier ?? null,
+    live: liveFrom(event.live),
   };
 }
 
-function mergeTurns(held: readonly ChatsTurn[], sent: readonly ChatsTurn[]): readonly ChatsTurn[] {
-  const turns = [...held];
+function continuationPrefix(
+  held: readonly ChatsTurn[],
+  sent: readonly ChatsTurn[],
+  earlier: IdEntry | undefined,
+): number | null {
+  if (held.length === 0) return 0;
 
-  for (const turn of sent) {
-    const at = turns.findIndex((candidate) => candidate.id === turn.id);
-    const known = turns[at];
+  const first = sent[0];
 
-    if (known === undefined) turns.push(turn);
-    else turns[at] = { ...pickMessage(known), ...turn };
+  if (first === undefined) return null;
+
+  const anchor = held.findIndex((turn) => turn.id === first.id);
+
+  if (anchor < 0 || (anchor > 0 && earlier === undefined)) return null;
+
+  const overlap = held.length - anchor;
+
+  if (overlap > sent.length) return null;
+
+  for (let index = 0; index < overlap; index += 1) {
+    if (held[anchor + index]?.id !== sent[index]?.id) return null;
   }
 
-  return turns;
+  return anchor;
 }
 
-function pickMessage(turn: ChatsTurn): Pick<ChatsTurn, "text" | "from" | "clipped"> {
-  return {
-    ...(turn.text === undefined ? {} : { text: turn.text }),
-    ...(turn.from === undefined ? {} : { from: turn.from }),
-    ...(turn.clipped === undefined ? {} : { clipped: turn.clipped }),
-  };
-}
-
-function mergeRuns(
+function runsFor(
+  prefix: readonly ChatsTurn[],
   held: ReadonlyMap<IdRun, ChatsRunView>,
   sent: readonly ChatsRunView[],
 ): ReadonlyMap<IdRun, ChatsRunView> {
-  if (sent.length === 0) return held;
-  const runs = new Map(held);
+  const runs = new Map<IdRun, ChatsRunView>();
+
+  for (const turn of prefix) {
+    const run = held.get(turn.run);
+
+    if (run !== undefined) runs.set(run.id, run);
+  }
 
   for (const run of sent) runs.set(run.id, run);
 
   return runs;
 }
 
-function sameItem(a: { readonly id: string; readonly kind: ChatsLiveKind }, b: typeof a): boolean {
-  return a.id === b.id && (a.kind === "tool") === (b.kind === "tool");
-}
-
-function liveAfter(held: Live | null, next: ChatsLive | undefined): Live | null {
+function liveFrom(next: ChatsLive | undefined): Live | null {
   if (next === undefined) return null;
-  const before = held?.run === next.run ? held.items : [];
 
-  const grown = next.items.map((item): LiveItem => {
-    const known = before.find((candidate) => sameItem(candidate, item));
-
-    return {
-      id: item.id,
-      kind: item.kind,
-      text: item.fresh === true || known === undefined ? item.text : known.text + item.text,
-    };
-  });
-
-  if (next.whole === true) return { run: next.run, items: grown };
-  const kept = before.map((item) => grown.find((candidate) => sameItem(candidate, item)) ?? item);
-  const added = grown.filter((item) => !before.some((candidate) => sameItem(candidate, item)));
-
-  return { run: next.run, items: [...kept, ...added] };
+  return {
+    run: next.run,
+    items: next.items.map((item): LiveItem => ({ id: item.id, kind: item.kind, text: item.text })),
+  };
 }
 
 const GOING: ReadonlySet<string | undefined> = new Set(["queued", "running", "stopping"]);

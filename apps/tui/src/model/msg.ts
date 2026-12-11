@@ -3,7 +3,6 @@ import type {
   ChatsChange,
   ChatsEntry,
   ChatsListChange,
-  ChatsListPage,
   ChatsTree,
   ChatsTurns,
   ChatsWorkChange,
@@ -46,7 +45,7 @@ export type Fact =
   | { readonly kind: "connection"; readonly state: ConnectionState }
   | { readonly kind: "focus"; readonly focused: boolean }
   | { readonly kind: "chats-event"; readonly event: ChatsListChange }
-  | { readonly kind: "chats-listed"; readonly page: ChatsListPage }
+  | { readonly kind: "chats-listed"; readonly page: ChatsListChange }
   | { readonly kind: "chat-event"; readonly chat: IdChat; readonly event: ChatsChange }
   | {
       readonly kind: "turns-loaded";

@@ -116,7 +116,8 @@ export function deriveScreen(state: State): ScreenModel {
       queueRow(item, view?.info.held === true, chatFolder(state)),
     ),
     moreWaiting: Math.max(0, (view?.waiting ?? 0) - (view?.inbox.length ?? 0)),
-    question: question === null ? null : { question, selected: state.option },
+    question:
+      question === null || question.kind === "secret" ? null : { question, selected: state.option },
     completion: completion(state),
     mentions: draftMentions(state.draft, mentionable(state)),
     dialog: dialogModel(state),
@@ -171,7 +172,13 @@ function dialogModel(state: State): DialogModel | null {
   const frame = dialogFrame(state, dialog);
 
   if (dialog.kind === "prompt") {
-    return { ...frame, kind: "prompt", value: dialog.value, secret: false };
+    return {
+      ...frame,
+      kind: "prompt",
+      value: dialog.value,
+      secret: dialog.purpose.kind === "secret",
+      ...(dialog.purpose.kind === "secret" ? { placeholder: "type or paste it here" } : {}),
+    };
   }
 
   if (dialog.kind === "login") {
@@ -357,7 +364,7 @@ export function programStatus(state: State): ProgramStatus {
   if (question !== null) {
     return {
       state: "blocked",
-      kind: question.kind ?? "question",
+      kind: question.kind === "secret" ? "auth" : (question.kind ?? "question"),
       title,
       msg: question.msg ?? "Needs an answer",
     };

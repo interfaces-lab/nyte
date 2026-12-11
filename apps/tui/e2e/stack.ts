@@ -9,6 +9,7 @@ import { dial } from "@nyte-ai/sdk/server/node";
 const ROOT = resolve(import.meta.dirname, "../../..");
 
 const READY_MS = 60_000;
+const KILL_MS = 5000;
 
 /** A Nyte server of this checkout on a home of its own, with the engine, which answers chats on `scripted/scripted`. */
 export interface Stack {
@@ -35,16 +36,45 @@ export async function startStack(): Promise<Stack> {
   const log = join(dir, "stack.log");
   const nyte = process.env["NYTE_BIN"] ?? join(dir, "nyte");
 
-  if (process.env["NYTE_BIN"] === undefined) {
-    execFileSync(
-      "sh",
-      ["scripts/vt.sh", "go", "build", "-tags", "ts_omit_peerapiserver", "-o", nyte, "./cmd/nyte"],
-      { cwd: join(ROOT, "server"), stdio: ["ignore", "ignore", "inherit"] },
-    );
-  }
-
-  const output = openSync(log, "a");
+  let output: number | undefined;
+  let server: Server | undefined;
   const children: ChildProcess[] = [];
+
+  const closeOutput = (): void => {
+    if (output === undefined) return;
+    closeSync(output);
+    output = undefined;
+  };
+
+  const stop = async (): Promise<void> => {
+    closeOutput();
+    server?.close();
+
+    await Promise.all(
+      children.toReversed().map(
+        (child) =>
+          new Promise<void>((exited) => {
+            if (child.exitCode !== null || child.signalCode !== null) {
+              exited();
+
+              return;
+            }
+
+            const killer = setTimeout(() => {
+              child.kill("SIGKILL");
+            }, KILL_MS);
+
+            child.once("exit", () => {
+              clearTimeout(killer);
+              exited();
+            });
+            child.kill("SIGTERM");
+          }),
+      ),
+    );
+    rmSync(dir, { recursive: true, force: true });
+  };
+
   const env = {
     ...process.env,
     NYTE_HOME: home,
@@ -52,81 +82,87 @@ export async function startStack(): Promise<Stack> {
     GIT_CONFIG_GLOBAL: "/dev/null",
   };
 
-  children.push(
-    spawn(nyte, ["server", "run", "--home", home, "--engine=false"], {
-      env,
-      stdio: ["ignore", output, output],
-    }),
-  );
-
-  const server = await answering(socket);
-
-  children.push(
-    spawn("node", [join(ROOT, "packages/agent/src/main.ts"), join(home, "server", "engine.sock")], {
-      cwd: home,
-      env,
-      stdio: ["ignore", output, output],
-    }),
-  );
-  closeSync(output);
-
-  await engineConnected(server);
-  await server.call("models.set_default", { model: { provider: "scripted", id: "scripted" } });
-
-  const folder = join(dir, "repo");
-
-  execFileSync("git", ["init", "-q", "-b", "main", folder], { env });
-  writeFileSync(join(folder, "README.md"), "# A project for Nyte to look at\n");
-  execFileSync(
-    "git",
-    [
-      "-c",
-      "user.name=Nyte",
-      "-c",
-      "user.email=e2e@nyte.invalid",
-      "commit",
-      "-q",
-      "--allow-empty",
-      "-m",
-      "start",
-    ],
-    { cwd: folder, env },
-  );
-
-  return {
-    home,
-    socket,
-    nyte,
-    folder,
-    log,
-    server,
-    async stop() {
-      server.close();
-
-      await Promise.all(
-        children.toReversed().map(
-          (child) =>
-            new Promise<void>((exited) => {
-              if (child.exitCode !== null || child.signalCode !== null) {
-                exited();
-
-                return;
-              }
-
-              child.once("exit", () => exited());
-              child.kill("SIGTERM");
-            }),
-        ),
+  try {
+    if (process.env["NYTE_BIN"] === undefined) {
+      execFileSync(
+        "sh",
+        [
+          "scripts/vt.sh",
+          "go",
+          "build",
+          "-tags",
+          "ts_omit_peerapiserver",
+          "-o",
+          nyte,
+          "./cmd/nyte",
+        ],
+        { cwd: join(ROOT, "server"), stdio: ["ignore", "ignore", "inherit"] },
       );
-      rmSync(dir, { recursive: true, force: true });
-    },
-  };
+    }
+
+    output = openSync(log, "a");
+
+    const daemon = spawn(nyte, ["server", "run", "--home", home, "--engine=false"], {
+      env,
+      stdio: ["ignore", output, output],
+    });
+
+    children.push(daemon);
+    server = await answering(socket, daemon, log);
+
+    children.push(
+      spawn(
+        "node",
+        [join(ROOT, "packages/agent/src/main.ts"), join(home, "server", "engine.sock")],
+        {
+          cwd: home,
+          env,
+          stdio: ["ignore", output, output],
+        },
+      ),
+    );
+    closeOutput();
+
+    await engineConnected(server);
+    await server.call("models.set_default", { model: { provider: "scripted", id: "scripted" } });
+
+    const folder = join(dir, "repo");
+
+    execFileSync("git", ["init", "-q", "-b", "main", folder], { env });
+    writeFileSync(join(folder, "README.md"), "# A project for Nyte to look at\n");
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Nyte",
+        "-c",
+        "user.email=e2e@nyte.invalid",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "start",
+      ],
+      { cwd: folder, env },
+    );
+
+    return { home, socket, nyte, folder, log, server, stop };
+  } catch (cause) {
+    await stop();
+    throw cause;
+  }
 }
 
-async function answering(socket: string): Promise<Server> {
+async function answering(socket: string, daemon: ChildProcess, log: string): Promise<Server> {
   const deadline = Date.now() + READY_MS;
 
   for (;;) {
+    if (daemon.exitCode !== null || daemon.signalCode !== null) {
+      throw new Error(
+        `The server exited before answering on ${socket} (code=${String(daemon.exitCode)}, signal=${String(daemon.signalCode)}; log: ${log}).`,
+      );
+    }
+
     if (existsSync(socket)) {
       const server = dial(socket);
       const answered = await server.call("server.version", {}).then(
@@ -218,22 +254,23 @@ export async function settled(server: Server, chat: IdChat, entry: IdEntry): Pro
     return false;
   })();
 
+  const ended = (async () => {
+    for await (const event of server.watch("turns.watch", { chat }, { signal: stop.signal })) {
+      run ??= event.turns?.find((turn) => turn.id === entry)?.run;
+      const status = event.runs?.find((candidate) => candidate.id === run)?.status;
+
+      if (run !== undefined && ENDED.has(status)) return true;
+    }
+
+    return false;
+  })();
+
   try {
-    const ended = (async () => {
-      for await (const event of server.watch("turns.watch", { chat }, { signal: stop.signal })) {
-        run ??= event.turns?.find((turn) => turn.id === entry)?.run;
-        const status = event.runs?.find((candidate) => candidate.id === run)?.status;
-
-        if (run !== undefined && ENDED.has(status)) return true;
-      }
-
-      return false;
-    })();
-
     if (await Promise.race([asked, ended])) return;
   } finally {
     clearTimeout(timer);
     stop.abort();
+    await Promise.allSettled([asked, ended]);
   }
 
   throw new Error(`The run for ${entry} never ended.`);

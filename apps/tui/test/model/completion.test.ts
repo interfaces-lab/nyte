@@ -11,7 +11,6 @@ function idle(): State {
     fresh({ created: true }),
     chatEvent(
       change({
-        snapshot: true,
         head: 2,
         runs: [run("completed")],
         turns: [answered(1, "hi", { entry: 2, text: "hello" })],

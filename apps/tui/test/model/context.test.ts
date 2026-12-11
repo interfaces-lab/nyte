@@ -25,7 +25,6 @@ function chat(status: "running" | "completed"): State {
     fresh({ created: true }),
     chatEvent(
       change({
-        snapshot: true,
         head: status === "running" ? 1 : 2,
         chat: {
           id: CHAT,

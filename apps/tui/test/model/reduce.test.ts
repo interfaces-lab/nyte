@@ -32,7 +32,6 @@ function idle(): State {
     fresh({ created: true }),
     chatEvent(
       change({
-        snapshot: true,
         head: 2,
         runs: [run("completed")],
         turns: [answered(1, "hi", { entry: 2, text: "hello" })],
@@ -46,7 +45,6 @@ function running(): State {
     fresh({ created: true }),
     chatEvent(
       change({
-        snapshot: true,
         head: 1,
         runs: [run("running")],
         turns: [turn(1, "go")],
@@ -96,7 +94,13 @@ test("a message shows as sending until the chat shows it, and is then discarded 
 
   const shown = play(
     sent.state,
-    chatEvent(change({ head: 3, runs: [run("queued")], turns: [turn(3, "and lint")] })),
+    chatEvent(
+      change({
+        head: 3,
+        runs: [run("completed"), run("queued")],
+        turns: [answered(1, "hi", { entry: 2, text: "hello" }), turn(3, "and lint")],
+      }),
+    ),
   );
 
   expect(pending(shown.state)).toEqual([]);
@@ -254,7 +258,6 @@ test("a message the watch sent only the start of is read whole before it goes in
     fresh({ created: true }),
     chatEvent(
       change({
-        snapshot: true,
         head: 1,
         runs: [run("completed")],
         turns: [turn(1, "the start", { clipped: 9000 })],
@@ -322,7 +325,6 @@ test("a run's changes are loaded between its two snapshots", () => {
     fresh({ created: true }),
     chatEvent(
       change({
-        snapshot: true,
         head: 2,
         turns: [answered(1, "edit", { entry: 2, text: "done" })],
         runs: [
@@ -362,7 +364,6 @@ test("a run with a change card that hasn't ended can't be reviewed yet", () => {
     fresh({ created: true }),
     chatEvent(
       change({
-        snapshot: true,
         head: 1,
         turns: [turn(1, "edit")],
         runs: [run("running", { changes: { files: [], added: 0, removed: 0 } })],
@@ -551,7 +552,6 @@ test("--resume opens the newest chat that isn't a delegated one, once the list a
   const { state, effects } = play(fresh({ resumeLatest: true }), {
     kind: "chats-event",
     event: {
-      snapshot: true,
       chats: [
         chatRow("older", "9"),
         chatRow("child", "30", { parent: CHAT }),
@@ -564,18 +564,17 @@ test("--resume opens the newest chat that isn't a delegated one, once the list a
   expect(effects).toEqual([{ kind: "follow", chat: "chat_newer" }]);
 });
 
-test("the chat list merges changed rows by ID, newest sequence first, and pages older chats", () => {
+test("the chat list replaces with each watch snapshot, newest sequence first, and pages older chats", () => {
   const listed = play(fresh(), {
     kind: "chats-event",
     event: {
-      snapshot: true,
       more: true,
       chats: [chatRow("b", "10"), chatRow("a", "9", { status: "running", waiting: 2 })],
     },
   }).state;
   const changed = play(
     listed,
-    { kind: "chats-event", event: { chats: [chatRow("a", "11")] } },
+    { kind: "chats-event", event: { more: true, chats: [chatRow("b", "10"), chatRow("a", "11")] } },
     {
       kind: "activity",
       records: [{ id: "chat_a/question_1", app: "agent", state: "blocked", chat: "chat_a" }],
@@ -610,9 +609,60 @@ test("the chat list merges changed rows by ID, newest sequence first, and pages 
   expect(
     play(paged, {
       kind: "chats-event",
-      event: { snapshot: true, chats: [chatRow("z", "100")] },
+      event: { chats: [chatRow("z", "100")] },
     }).state.chats.map((row) => row.id),
   ).toEqual(["chat_z"]);
+});
+
+test("chats.watch snapshots handle archive, unarchive, delete, and busy subagents by whole replacement", () => {
+  const withSub = play(fresh(), {
+    kind: "chats-event",
+    event: {
+      more: true,
+      chats: [
+        chatRow("a", "10"),
+        chatRow("b", "20"),
+        chatRow("sub", "25", { parent: "chat_b", status: "running" }),
+      ],
+    },
+  }).state;
+  const dialog = deriveScreen(play(withSub, { kind: "open", dialog: "chats" }).state).dialog;
+
+  expect(withSub.chats.map((row) => row.id)).toEqual(["chat_sub", "chat_b", "chat_a"]);
+  expect(dialog?.kind === "list" ? dialog.items[0] : null).toEqual({
+    id: "chat_sub",
+    label: "↳ sub",
+    detail: "running",
+    tone: "running",
+  });
+
+  const archived = play(withSub, {
+    kind: "chats-event",
+    event: { chats: [chatRow("a", "10")] },
+  }).state;
+  const unarchived = play(archived, {
+    kind: "chats-event",
+    event: { chats: [chatRow("a", "10"), chatRow("b", "30")] },
+  }).state;
+  const deleted = play(unarchived, {
+    kind: "chats-event",
+    event: { chats: [chatRow("b", "30")] },
+  }).state;
+  const paged = play(deleted, {
+    kind: "chats-listed",
+    page: { chats: [chatRow("old", "5")] },
+  }).state;
+  const replaced = play(paged, {
+    kind: "chats-event",
+    event: { more: true, chats: [chatRow("b", "30"), chatRow("c", "35")] },
+  }).state;
+
+  expect(archived.chats.map((row) => row.id)).toEqual(["chat_a"]);
+  expect(unarchived.chats.map((row) => row.id)).toEqual(["chat_b", "chat_a"]);
+  expect(deleted.chats.map((row) => row.id)).toEqual(["chat_b"]);
+  expect(paged.chats.map((row) => row.id)).toEqual(["chat_b", "chat_old"]);
+  expect(replaced.chats.map((row) => row.id)).toEqual(["chat_c", "chat_b"]);
+  expect(replaced.chatsMore).toBe(true);
 });
 
 test("every turn's work is read and the latest followed; ctrl+o only expands the output", () => {
@@ -620,7 +670,6 @@ test("every turn's work is read and the latest followed; ctrl+o only expands the
     fresh({ created: true }),
     chatEvent(
       change({
-        snapshot: true,
         head: 3,
         runs: [run("running")],
         turns: [answered(1, "one", { entry: 2, text: "ok" }), turn(3, "two")],
@@ -642,7 +691,6 @@ test("every turn's work is read and the latest followed; ctrl+o only expands the
     generation,
     turn: entryId(3),
     event: {
-      snapshot: true,
       steps: [
         step("call:c", 4, { kind: "tool", name: "shell" }),
         step("call:e", 4, { kind: "tool", name: "edit" }),
@@ -683,7 +731,7 @@ test("ctrl+o reads the whole output of clipped tool calls once, and the card dra
     chat: CHAT,
     generation,
     turn: entryId(1),
-    event: { snapshot: true, steps: [clipped] },
+    event: { steps: [clipped] },
   };
   const read = play(opened, work);
 
@@ -711,7 +759,12 @@ test("ctrl+o reads the whole output of clipped tool calls once, and the card dra
 test("with the work open, a new latest turn moves the watch and reads the last of the one before", () => {
   const opened = play(running(), { kind: "toggle-tools" }).state;
   const generation = opened.chat.view?.generation ?? 0;
-  const steered = play(opened, chatEvent(change({ head: 2, turns: [turn(2, "and lint")] })));
+  const steered = play(
+    opened,
+    chatEvent(
+      change({ head: 2, runs: [run("running")], turns: [turn(1, "go"), turn(2, "and lint")] }),
+    ),
+  );
 
   expect(steered.effects).toEqual([
     { kind: "load-work", chat: CHAT, turn: entryId(1), generation },
@@ -720,7 +773,7 @@ test("with the work open, a new latest turn moves the watch and reads the last o
 
   const again = play(
     steered.state,
-    chatEvent(change({ snapshot: true, head: 2, turns: [turn(2, "and lint")] })),
+    chatEvent(change({ head: 2, runs: [run("running")], turns: [turn(2, "and lint")] })),
   );
 
   expect(again.effects).toEqual([
@@ -733,7 +786,6 @@ test("ctrl+home reads the turns before the oldest held, and a page for an older 
     fresh({ created: true }),
     chatEvent(
       change({
-        snapshot: true,
         head: 5,
         runs: [run("completed")],
         turns: [turn(5, "latest")],
@@ -808,7 +860,9 @@ test("the status the terminal is told follows the run, and resume names the chat
 
   const failed = play(
     running(),
-    chatEvent(change({ head: 1, runs: [run("failed", { error: "No model." })] })),
+    chatEvent(
+      change({ head: 1, turns: [turn(1, "go")], runs: [run("failed", { error: "No model." })] }),
+    ),
   ).state;
 
   expect(deriveScreen(failed).program).toMatchObject({ state: "error", msg: "No model." });

@@ -98,7 +98,8 @@ export type PromptPurpose =
   | { readonly kind: "commit"; readonly folder: string }
   | { readonly kind: "branch"; readonly folder: string }
   | { readonly kind: "hostname" }
-  | { readonly kind: "account-label"; readonly provider: string; readonly account: string };
+  | { readonly kind: "account-label"; readonly provider: string; readonly account: string }
+  | { readonly kind: "secret"; readonly record: string };
 
 export type Dialog =
   | {
