@@ -253,17 +253,19 @@ export async function syncSessionConfig(
   }
 }
 
+/**
+ * Sends a prompt and resolves with the agent's answer, or rejects once the agent has been silent
+ * for `inactivityLimitMs`. Stopping it is the caller's: cancel the session, or kill the agent.
+ */
 export async function runPromptWithWatchdog(options: {
   readonly client: AcpClient;
   readonly sessionId: string;
   readonly state: TurnStreamState;
   readonly blocks: readonly AcpContentBlock[];
-  readonly signal: AbortSignal;
   readonly inactivityLimitMs: number;
   readonly tickMs: number;
 }): Promise<AcpPromptResult> {
   const watchdogAbort = new AbortController();
-  const combinedSignal = AbortSignal.any([options.signal, watchdogAbort.signal]);
   let idleMs = 0;
 
   const interval = setInterval(() => {
@@ -294,7 +296,7 @@ export async function runPromptWithWatchdog(options: {
   try {
     return await options.client.prompt(
       { sessionId: options.sessionId, prompt: options.blocks },
-      { signal: combinedSignal },
+      { signal: watchdogAbort.signal },
     );
   } finally {
     clearInterval(interval);

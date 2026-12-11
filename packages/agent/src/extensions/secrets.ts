@@ -57,7 +57,8 @@ export const secretsExtension = (): Extension => ({
         state: "blocked",
         kind: "secret",
         title: label,
-        msg: url === undefined ? reason : `${reason}\n${url}`,
+        msg: reason,
+        url,
         chat,
         run,
         actions: [{ id: "decline", label: "Decline" }],
@@ -68,7 +69,11 @@ export const secretsExtension = (): Extension => ({
         return err(`The owner declined to share ${label}.`);
       }
       if (act.text === undefined || act.text === "") return err("The owner gave no value.");
-      const { path } = await server.call("secrets.put", { name, value: act.text }, { signal });
+      const { path } = await server.call(
+        "secrets.put",
+        { name, value: act.text, ...(act.days === undefined ? {} : { days: act.days }) },
+        { signal },
+      );
       return { output: `The owner gave ${label}. It is in ${path}.` };
     }
     return err("The request was withdrawn before the owner answered.");

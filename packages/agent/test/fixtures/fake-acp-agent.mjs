@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import readline from "node:readline";
 
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -177,14 +178,20 @@ async function handleRequest(msg) {
       send({
         jsonrpc: "2.0",
         method: "session/update",
-        params: { sessionId, update: { sessionUpdate: "usage_update", inputTokens: 10, outputTokens: 5 } },
+        params: {
+          sessionId,
+          update: { sessionUpdate: "usage_update", inputTokens: 10, outputTokens: 5 },
+        },
       });
       send({
         jsonrpc: "2.0",
         method: "session/update",
         params: {
           sessionId,
-          update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `STEERED:${text}` } },
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: `STEERED:${text}` },
+          },
         },
       });
       resolveSteer();
@@ -270,7 +277,10 @@ async function handleRequest(msg) {
         method: "session/update",
         params: {
           sessionId,
-          update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "WAITING_FOR_STEER" } },
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "WAITING_FOR_STEER" },
+          },
         },
       });
       await new Promise((resolve) => {
@@ -280,19 +290,57 @@ async function handleRequest(msg) {
       return;
     }
 
-    if (text === "stop-wait") {
+    if (text === "stop-wait" || text === "stop-ignore") {
+      const grandchild = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], {
+        stdio: "ignore",
+      });
       send({
         jsonrpc: "2.0",
         method: "session/update",
         params: {
           sessionId,
-          update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "STOPPABLE_TURN" } },
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: {
+              type: "text",
+              text: `STOPPABLE_TURN pids=${process.pid},${grandchild.pid} `,
+            },
+          },
         },
       });
       await new Promise((resolve) => {
-        pendingCancels.set(sessionId, resolve);
+        if (text === "stop-wait") pendingCancels.set(sessionId, resolve);
       });
       send({ jsonrpc: "2.0", id, result: { stopReason: "cancelled" } });
+      return;
+    }
+
+    if (text === "detached-ask") {
+      send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+      setTimeout(() => {
+        const grandchild = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], {
+          stdio: "ignore",
+        });
+        send({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: {
+            sessionId,
+            update: {
+              sessionUpdate: "agent_message_chunk",
+              content: {
+                type: "text",
+                text: `DETACHED_ASK pids=${process.pid},${grandchild.pid} `,
+              },
+            },
+          },
+        });
+        void callClient("session/request_permission", {
+          sessionId,
+          toolCall: { toolCallId: "bg-1", title: "Run background", kind: "execute" },
+          options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+        });
+      }, 100);
       return;
     }
 
@@ -345,7 +393,10 @@ async function handleRequest(msg) {
       method: "session/update",
       params: {
         sessionId,
-        update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking..." } },
+        update: {
+          sessionUpdate: "agent_thought_chunk",
+          content: { type: "text", text: "thinking..." },
+        },
       },
     });
     send({

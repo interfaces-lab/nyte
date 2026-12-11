@@ -58,7 +58,7 @@ async function toolNames(): Promise<string[]> {
 }
 
 async function whileAnsweringSecret<T>(
-  act: { readonly action: string } | { readonly text: string },
+  act: { readonly action: string } | { readonly text: string; readonly days?: number },
   run: () => Promise<T>,
 ): Promise<{ readonly record: ActivityRecord; readonly value: T }> {
   const { rig } = active();
@@ -221,22 +221,28 @@ test("canvas_render rejects a non-integer height and draws with an integer heigh
 test("an agent's request for a secret is answered by the owner and kept where only a path shows", async () => {
   await expect.poll(toolNames).toContain("request_secret");
 
-  const { record, value } = await whileAnsweringSecret({ text: "hunter2" }, () =>
+  const { record, value } = await whileAnsweringSecret({ text: "hunter2", days: 1 }, () =>
     callTool("request_secret", {
       name: "API_KEY",
       label: "API key",
       reason: "To call the API.",
+      url: "https://example.com/keys",
     }),
   );
   const text = value.result.parts[0]?.text ?? "";
   const path = /It is in (.+)\.$/u.exec(text)?.[1];
 
   expect(record.title).toBe("API key");
+  expect(record.url).toBe("https://example.com/keys");
+  expect(record.msg).toBe("To call the API.");
   expect(record.actions).toEqual(expect.arrayContaining([{ id: "decline", label: "Decline" }]));
   expect(value.result.outcome ?? "ok").toBe("ok");
   expect(text).not.toContain("hunter2");
   expect(path).toBeDefined();
   expect(readFileSync(path ?? "", "utf8")).toBe("hunter2");
+  const { secrets } = await active().rig.server.call("secrets.list", {});
+  const key = secrets.find((secret) => secret.name === "API_KEY");
+  expect(Date.parse(key?.expires_at ?? "") - Date.parse(key?.updated_at ?? "")).toBe(86_400_000);
 });
 
 test("declining a secret request ends the tool call in error without saving a secret", async () => {

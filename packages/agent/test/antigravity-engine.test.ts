@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import type { ChatsChange, IdRun } from "@nyte-ai/sdk/server";
 import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
 import type { TestServer } from "@nyte-ai/sdk/server/testing";
 import {
@@ -84,7 +85,7 @@ test("reuses warm ACP session across turns and switches model in-session", async
   expect(reply2).toContain("hello turn two");
 });
 
-test("serves unsaved open document text via fs/read_text_file and repairs client_view_file", async () => {
+test("fs/read_text_file reads the file on disk, never an editor's unsaved text", async () => {
   const filePath = path.join(folder, "draft.ts");
   writeFileSync(filePath, "export const disk = true;\n", "utf8");
 
@@ -113,7 +114,7 @@ test("serves unsaved open document text via fs/read_text_file and repairs client
     await sendTo(rig.server, chat, `read ${filePath}`);
     const { run, landed } = await settle(rig.server, chat, events);
     expect(run.status).toBe("completed");
-    expect(landed.some((line) => line.includes("CONTENT:export const unsaved = 42;"))).toBe(true);
+    expect(landed.some((line) => line.includes("CONTENT:export const disk = true;"))).toBe(true);
   } finally {
     docAbort.abort();
     await docWatch;
@@ -150,23 +151,123 @@ test("delivers mid-turn steers live via runs.take(wait: true) and splits replies
   expect(landed.some((line) => line.includes("STEERED:change direction"))).toBe(true);
 });
 
-test("stops cleanly through runs.hold and session/cancel", async () => {
-  const { chat, events } = await followNewChat(rig.server, stopping.signal, { folder });
-  await sendTo(rig.server, chat, "stop-wait");
+const UNRESPONSIVE_AFTER_MS = 10_000;
 
-  let liveRunId: string | undefined;
-  while (liveRunId === undefined) {
-    const ev = await events.next();
-    if (ev.live?.items.some((item) => item.text.includes("STOPPABLE_TURN"))) {
-      liveRunId = ev.live.run;
-    }
+const STOP_TEST_MS = 20_000;
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function survivors(pids: readonly number[]): Promise<number[]> {
+  const reaped = performance.now() + 2000;
+  while (pids.some(alive) && performance.now() < reaped) {
+    await new Promise((resolve) => setImmediate(resolve));
   }
 
-  await rig.server.call("runs.stop", { chat, run: liveRunId });
-  const afterStop = await rig.server.call("chats.read", { chat });
-  const stoppedRun = afterStop.runs?.find((r) => r.id === liveRunId);
-  expect(stoppedRun?.status).toBe("stopped");
-});
+  return pids.filter(alive);
+}
+
+async function liveWith(
+  events: { next(): Promise<ChatsChange> },
+  marker: string,
+): Promise<{ readonly run: IdRun; readonly pids: number[] }> {
+  for (;;) {
+    const ev = await events.next();
+    const text = ev.live?.items.find((item) => item.text.includes(marker))?.text;
+    const pids = /pids=(\d+),(\d+)/u.exec(text ?? "");
+    if (ev.live !== undefined && pids !== null) {
+      return { run: ev.live.run, pids: [Number(pids[1]), Number(pids[2])] };
+    }
+  }
+}
+
+test.each([
+  ["confirms the cancel", "stop-wait"],
+  ["ignores the cancel", "stop-ignore"],
+])(
+  "Stop ends an agent that %s with every process it started, and its session is never resumed",
+  async (_how, prompt) => {
+    const { chat, events } = await followNewChat(rig.server, stopping.signal, { folder });
+    await sendTo(rig.server, chat, prompt);
+
+    const live = await liveWith(events, "STOPPABLE_TURN");
+
+    const asked = performance.now();
+    await rig.server.call("runs.stop", { chat, run: live.run });
+    expect(performance.now() - asked).toBeLessThan(UNRESPONSIVE_AFTER_MS);
+
+    const afterStop = await rig.server.call("chats.read", { chat });
+    expect(afterStop.runs?.find((r) => r.id === live.run)?.status).toBe("stopped");
+
+    expect(await survivors(live.pids)).toEqual([]);
+
+    const engineSide = await link.server();
+    const checkpoint = await engineSide.call("blobs.read", {
+      name: `antigravity/sessions/${chat}`,
+    });
+    expect(JSON.parse(checkpoint.value ?? "{}")).toMatchObject({ broken: true });
+
+    await sendTo(rig.server, chat, "after stop");
+    let next = await events.next();
+    while (next.runs.at(-1)?.id === live.run || next.runs.at(-1)?.status !== "completed") {
+      next = await events.next();
+    }
+    expect((await transcript(rig.server, chat)).at(-1)).toContain("Previous conversation context");
+  },
+  STOP_TEST_MS,
+);
+
+test(
+  "Stop ends an agent working after its prompt, with every process it started",
+  async () => {
+    const { chat, events } = await followNewChat(rig.server, stopping.signal, { folder });
+    await sendTo(rig.server, chat, "detached-ask");
+
+    const live = await liveWith(events, "DETACHED_ASK");
+    await rig.server.call("runs.stop", { chat, run: live.run });
+
+    expect(await survivors(live.pids)).toEqual([]);
+    const engineSide = await link.server();
+    const checkpoint = await engineSide.call("blobs.read", {
+      name: `antigravity/sessions/${chat}`,
+    });
+    expect(JSON.parse(checkpoint.value ?? "{}")).toMatchObject({ broken: true });
+  },
+  STOP_TEST_MS,
+);
+
+test(
+  "a force stop kills the agent from the server, and its session is never reused",
+  async () => {
+    const { chat, events } = await followNewChat(rig.server, stopping.signal, { folder });
+    await sendTo(rig.server, chat, "stop-ignore");
+
+    const live = await liveWith(events, "STOPPABLE_TURN");
+    await rig.server.call("runs.stop", { chat, run: live.run, force: true });
+
+    expect(await survivors(live.pids)).toEqual([]);
+    const afterStop = await rig.server.call("chats.read", { chat });
+    expect(afterStop.runs?.find((r) => r.id === live.run)).toMatchObject({
+      status: "stopped",
+      error: expect.stringMatching(/^Force stopped/u),
+    });
+
+    await sendTo(rig.server, chat, "after force");
+    let next = await events.next();
+    while (next.runs.at(-1)?.id === live.run || next.runs.at(-1)?.status !== "completed") {
+      next = await events.next();
+    }
+    expect((await transcript(rig.server, chat)).at(-1)).toContain("Previous conversation context");
+  },
+  STOP_TEST_MS,
+);
 
 test("records detached post-settle wakes via runs.continue under the same turn", async () => {
   const { chat, events } = await followNewChat(rig.server, stopping.signal, { folder });

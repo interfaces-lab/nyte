@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { once } from "node:events";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
-import { promisify } from "node:util";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { CallToolResultSchema, JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
@@ -13,17 +14,13 @@ type Kept = Events<"mcp.watch">["servers"][number];
 type ContentBlock = ReturnType<typeof CallToolResultSchema.parse>["content"][number];
 type Sdk = Awaited<ReturnType<typeof loadSdk>>;
 
-const BROKEN_PIPE =
-  /^(?:EPIPE|ECONNRESET|ERR_STREAM_(?:DESTROYED|WRITE_AFTER_END|PREMATURE_CLOSE))$/u;
-const execFileAsync = promisify(execFile);
 const postId = new AsyncLocalStorage<string | number | undefined>();
 let sdkPromise: Promise<Sdk> | undefined;
-let cachedEnv: Record<string, string> | undefined;
 
 async function loadSdk() {
   const [c, s, h, t, a] = await Promise.all([
     import("@modelcontextprotocol/sdk/client/index.js"),
-    import("@modelcontextprotocol/sdk/client/stdio.js"),
+    import("@modelcontextprotocol/sdk/shared/stdio.js"),
     import("@modelcontextprotocol/sdk/client/streamableHttp.js"),
     import("@modelcontextprotocol/sdk/types.js"),
     import("@modelcontextprotocol/sdk/validation/ajv"),
@@ -35,7 +32,8 @@ async function loadSdk() {
   };
   return {
     Client: c.Client,
-    StdioClientTransport: s.StdioClientTransport,
+    ReadBuffer: s.ReadBuffer,
+    serializeMessage: s.serializeMessage,
     StreamableHTTPClientTransport: h.StreamableHTTPClientTransport,
     CallToolResultSchema: t.CallToolResultSchema,
     McpError: t.McpError,
@@ -66,7 +64,20 @@ export async function followMcp(
       for (const [name, kept] of wanted) {
         if (running.has(name)) continue;
         const stop = new AbortController();
-        const done = serveMcp(server, host, kept, version, AbortSignal.any([signal, stop.signal]));
+        const lifetime = AbortSignal.any([signal, stop.signal]);
+        const done = (async () => {
+          while (!lifetime.aborted) {
+            const attempt = new AbortController();
+            const stopAttempt = () => attempt.abort(lifetime.reason);
+            lifetime.addEventListener("abort", stopAttempt, { once: true });
+            try {
+              if (!(await serveMcp(server, host, kept, version, attempt.signal))) break;
+            } finally {
+              lifetime.removeEventListener("abort", stopAttempt);
+              attempt.abort();
+            }
+          }
+        })();
         running.set(name, { config: launchConfig(kept), stop, done });
       }
     }
@@ -97,7 +108,8 @@ async function serveMcp(
   kept: Kept,
   version: string,
   signal: AbortSignal,
-): Promise<void> {
+): Promise<boolean> {
+  let restart = false;
   const report = (state: "starting" | "failed", error?: string) =>
     server.call("mcp.report", { name: kept.name, state, error }, { signal }).catch(() => undefined);
   await report("starting");
@@ -163,7 +175,13 @@ async function serveMcp(
           );
           return { output: spoken(res.content), outcome: res.isError === true ? "error" : "ok" };
         } catch (error) {
-          if (answering.signal.aborted) throw error;
+          if (answering.signal.aborted) {
+            if (kept.url === undefined) {
+              restart = true;
+              await transport.close();
+            }
+            throw error;
+          }
           if (error instanceof sdk.McpError && !sdk.transportErrors.has(error.code)) {
             return { output: error.message, outcome: "error" };
           }
@@ -180,7 +198,7 @@ async function serveMcp(
         closed.promise,
         new Promise<string>((r) => signal.addEventListener("abort", () => r(""), { once: true })),
       ]);
-      if (!signal.aborted) await report("failed", why);
+      if (!signal.aborted && !restart) await report("failed", why);
     }
   } catch (error) {
     if (!signal.aborted) await report("failed", fmt(lastError || errorText(error)));
@@ -188,6 +206,7 @@ async function serveMcp(
     remove?.();
     await transport.close().catch(() => undefined);
   }
+  return restart;
 }
 
 function stdioTransport(
@@ -195,115 +214,91 @@ function stdioTransport(
   kept: Kept,
   onFatal: (reason: string) => void,
 ): { transport: Transport; stderr: () => string } {
-  cachedEnv ??= Object.fromEntries(
-    Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined),
-  );
-  const stdio = new sdk.StdioClientTransport({
-    command: kept.command ?? "",
-    args: kept.args,
-    env: kept.env === undefined ? cachedEnv : { ...cachedEnv, ...kept.env },
-    cwd: kept.cwd,
-    stderr: "pipe",
-  });
+  const buffer = new sdk.ReadBuffer();
+  let child: ChildProcessWithoutNullStreams | undefined;
   let stderr = "";
-  let broken: Error | undefined;
   let closing: Promise<void> | undefined;
-  const waiters = new Set<(error: Error) => void>();
-  const failWaiters = (error: Error) => {
-    for (const reject of waiters) reject(error);
-    waiters.clear();
+  const failed = (error: Error): void => {
+    if (closing) return;
+    onFatal(error.message);
+    transport.onerror?.(error);
+    void transport.close();
   };
-  const origSend = stdio.send.bind(stdio);
-  const origClose = stdio.close.bind(stdio);
-  stdio.stderr?.on("data", (chunk: unknown) => {
-    stderr = (stderr + String(chunk)).slice(-2000);
-  });
-  Object.assign(stdio, {
-    onclose: () => failWaiters(broken ?? new Error("Connection closed")),
-    onerror: (error) => {
-      if (
-        broken ||
-        !("code" in error && typeof error.code === "string" && BROKEN_PIPE.test(error.code))
-      ) {
-        return;
-      }
-      broken = error;
-      onFatal(error.message);
-      failWaiters(error);
-      const fire = stdio.onclose;
-      Object.assign(stdio, { onclose: undefined });
-      fire?.();
-      void stdio.close();
+  const transport: Transport = {
+    async start() {
+      const proc = spawn(kept.command ?? "", kept.args ?? [], {
+        env: { ...process.env, ...kept.env },
+        cwd: kept.cwd,
+        detached: process.platform !== "win32",
+        windowsHide: true,
+      });
+      child = proc;
+      proc.on("error", failed);
+      proc.once("exit", () => void transport.close());
+      proc.stderr.on("data", (chunk: Buffer) => {
+        stderr = (stderr + chunk.toString()).slice(-2000);
+      });
+      proc.stdin.on("error", failed);
+      proc.stdout.on("error", failed);
+      proc.stdout.on("data", (chunk: Buffer) => {
+        try {
+          buffer.append(chunk);
+        } catch (error) {
+          failed(new Error(errorText(error)));
+          return;
+        }
+        for (;;) {
+          try {
+            const message = buffer.readMessage();
+            if (message === null) break;
+            transport.onmessage?.(message);
+          } catch (error) {
+            transport.onerror?.(new Error(errorText(error)));
+          }
+        }
+      });
+      await once(proc, "spawn");
     },
-  } satisfies Pick<Transport, "onclose" | "onerror">);
-  stdio.send = (msg) =>
-    broken
-      ? Promise.reject(broken)
-      : new Promise<void>((resolve, reject) => {
-          waiters.add(reject);
-          void origSend(msg)
-            .then(resolve, reject)
-            .finally(() => waiters.delete(reject));
-        });
-  stdio.close = () =>
-    (closing ??= (async () => {
-      failWaiters(broken ?? new Error("Connection closed"));
-      const pid = stdio.pid;
-      const before = pid ? await descendants(pid) : [];
-      if (broken && pid) killPid(pid, "SIGTERM");
-      const done = origClose().catch(() => undefined);
-      if (pid) {
-        const grace = new AbortController();
-        await Promise.race([
-          done,
-          delay(150, undefined, { signal: grace.signal }).catch(() => undefined),
-        ]);
-        grace.abort();
-        await killTree(pid, before);
-      }
-      await done;
-    })());
-  return { transport: stdio, stderr: () => stderr.trim() };
+    send(message) {
+      const stdin = child?.stdin;
+      if (!stdin || closing) return Promise.reject(new Error("Connection closed"));
+      return new Promise((resolve, reject) => {
+        stdin.write(sdk.serializeMessage(message), (error) => (error ? reject(error) : resolve()));
+      });
+    },
+    close() {
+      return (closing ??= (async () => {
+        const proc = child;
+        if (proc?.pid) {
+          proc.stdin.end();
+          if (process.platform === "win32") {
+            if (proc.exitCode === null && proc.signalCode === null) {
+              const exited = once(proc, "exit");
+              proc.kill();
+              await exited;
+            }
+          } else {
+            await stopGroup(proc.pid);
+          }
+        }
+        buffer.clear();
+        transport.onclose?.();
+      })());
+    },
+  };
+  return { transport, stderr: () => stderr.trim() };
 }
 
-function killPid(pid: number, sig: NodeJS.Signals | 0): boolean {
+async function stopGroup(pid: number): Promise<void> {
+  const grace = Date.now() + 500;
   try {
-    process.kill(pid, sig);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function descendants(root: number): Promise<number[]> {
-  if (process.platform === "win32") return [];
-  const { stdout } = await execFileAsync("ps", ["-ax", "-o", "pid=,ppid="]).catch(() => ({
-    stdout: "",
-  }));
-  const pairs = stdout
-    .trim()
-    .split("\n")
-    .map((l) => l.trim().split(/\s+/u).map(Number));
-  const seen = new Set([root]);
-  for (const parent of seen) {
-    for (const [pid, ppid] of pairs) {
-      if (ppid === parent && pid && pid > 1 && pid !== process.pid) seen.add(pid);
+    process.kill(-pid, "SIGTERM");
+    for (;;) {
+      await delay(20);
+      process.kill(-pid, Date.now() < grace ? 0 : "SIGKILL");
     }
-  }
-  seen.delete(root);
-  return [...seen];
-}
-
-async function killTree(root: number, before: readonly number[]): Promise<void> {
-  const pids = [
-    ...new Set([...before, ...(killPid(root, 0) ? await descendants(root) : []), root]),
-  ];
-  const live = () => pids.filter((p) => p > 1 && p !== process.pid && killPid(p, 0));
-  for (const sig of ["SIGTERM", "SIGKILL"] as const) {
-    const targets = live();
-    if (targets.length === 0) return;
-    for (const pid of targets) killPid(pid, sig);
-    for (const end = Date.now() + 500; live().length > 0 && Date.now() < end;) await delay(25);
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
   }
 }
 

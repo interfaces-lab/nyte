@@ -37,7 +37,10 @@ export interface ToolResult {
 
 /** Active external-work lease on a claimed run. */
 export interface ExternalHold {
-  /** Aborts when the server asks the run to stop. */
+  /**
+   * Aborts when the server asks the run to stop, and when it ends the lease itself because the run
+   * was force stopped and the harness's processes were killed.
+   */
   readonly stopping: AbortSignal;
   /** Releases the lease so the server can take the after snapshot and finish stopping. */
   release(): Promise<void>;
@@ -143,13 +146,14 @@ export interface Turn {
    */
   attachment(path: string): Promise<Result<"runs.attachment">>;
   /**
-   * Reads a text file in the chat's folder, serving unsaved open document text when present.
+   * Reads a text file in the chat's folder as it is on disk.
    */
   readFile(path: string, options?: ReadFileOptions): Promise<string>;
   /**
    * Holds an external work lease on the run so recovery never requeues it and `runs.stop` waits
    * for release before snapshotting and ending. Pass `tree` to reap a `NYTE_TREE` subtree on stop
-   * or disconnect.
+   * or disconnect. Once `stopping` aborts, interrupt the harness once and release within 10 s,
+   * after its turn has ended and its processes have exited, or the run shows as unresponsive.
    */
   hold(tree?: string): Promise<ExternalHold>;
 }
@@ -337,6 +341,8 @@ export function openTurn(
                 stopping.abort(new Error("The run is stopping."));
               }
             }
+
+            if (!lease.signal.aborted) stopping.abort(new Error("The run was force stopped."));
           } catch (error) {
             if (!settled) {
               settled = true;

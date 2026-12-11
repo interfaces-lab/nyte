@@ -418,10 +418,12 @@ export class AcpClient {
 
   constructor(options: AcpSpawnOptions) {
     this.handlers = options.handlers ?? {};
+    // WARNING: Detached so the agent leads its own process group, and Stop can end everything it started with one signal.
     this.child = spawn(options.command, [...options.args], {
       cwd: options.cwd,
       env: options.env,
       stdio: ["pipe", "pipe", "pipe"],
+      detached: true,
     });
 
     const exitDeferred = Promise.withResolvers<{
@@ -559,24 +561,38 @@ export class AcpClient {
     }
 
     this.closed = true;
-    try {
-      this.child.stdin.end();
-    } catch {
-      return;
-    }
-
-    if (this.child.exitCode === null && this.child.signalCode === null) {
-      this.child.kill("SIGTERM");
-    }
+    this.child.stdin.destroy();
+    this.signalGroup("SIGTERM");
 
     const settled = await Promise.race([
       this.exited.then(() => true),
       sleep(3000).then(() => false),
     ]);
 
-    if (!settled && this.child.exitCode === null && this.child.signalCode === null) {
-      this.child.kill("SIGKILL");
-      await this.exited;
+    this.kill();
+    if (!settled) await this.exited;
+  }
+
+  /**
+   * Ends the agent and every process in its group at once, without asking, and lets go of its
+   * pipes, so its pending requests fail even when a process outside the group still holds them.
+   */
+  kill(): void {
+    this.signalGroup("SIGKILL");
+    this.child.stdin.destroy();
+    this.child.stdout.destroy();
+    this.child.stderr.destroy();
+  }
+
+  private signalGroup(signal: NodeJS.Signals): void {
+    const pid = this.child.pid;
+
+    if (pid === undefined) return;
+
+    try {
+      process.kill(-pid, signal);
+    } catch {
+      this.child.kill(signal);
     }
   }
 

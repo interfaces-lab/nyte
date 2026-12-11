@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { AssistantMessage, Message, ToolCall, UserMessage } from "@nyte-ai/ai/types";
 import { runLoop } from "../src/loop.ts";
-import type { LoopDelta, LoopHost } from "../src/loop.ts";
+import type { AwakeClock, LoopDelta, LoopHost } from "../src/loop.ts";
 import { assistantMessage, streamMessage } from "./fake-model.ts";
 
 const hello: UserMessage = { role: "user", content: "hello", timestamp: 0 };
@@ -32,6 +32,9 @@ function hostAnswering(
       },
       show(delta: LoopDelta) {
         steps.push(`show ${delta.kind} ${delta.contentIndex}: ${delta.text}`);
+      },
+      retrying(attempt, delayMs, error) {
+        steps.push(`retry ${attempt} in ${delayMs} ms: ${error}`);
       },
       async save(message) {
         steps.push(`save ${message.content.length}`);
@@ -131,33 +134,126 @@ test("an aborted signal rejects with its reason", async () => {
   await expect(runLoop([hello], host, stopping.signal)).rejects.toThrow("stopped");
 });
 
+function failing(errorMessage: string): AssistantMessage {
+  return { ...assistantMessage([], "error"), errorMessage };
+}
+
+function fakeClock(): AwakeClock & { readonly slept: number[] } {
+  let now = 0;
+  const slept: number[] = [];
+
+  return {
+    slept,
+    now: () => now,
+    async sleep(ms, signal) {
+      signal.throwIfAborted();
+      slept.push(ms);
+      now += ms;
+    },
+  };
+}
+
 test("a response that failed for a passing reason is asked for again", async () => {
-  const overloaded = { ...assistantMessage([], "error"), errorMessage: "529 overloaded" };
+  const clock = fakeClock();
   const { host, steps } = hostAnswering([
-    overloaded,
-    overloaded,
+    failing("529 overloaded"),
+    failing("529 overloaded"),
     assistantMessage([{ type: "text", text: "Here now." }]),
   ]);
 
-  const added = await runLoop([hello], host, new AbortController().signal, {
-    retry: { enabled: true, maxRetries: 3, baseDelayMs: 1 },
-  });
+  const added = await runLoop([hello], host, new AbortController().signal, { clock });
 
-  expect(steps.filter((step) => step.startsWith("respond"))).toHaveLength(3);
+  expect(steps.filter((step) => step.startsWith("retry"))).toEqual([
+    "retry 1 in 2000 ms: 529 overloaded",
+    "retry 2 in 4000 ms: 529 overloaded",
+  ]);
   expect(added).toHaveLength(1);
 });
 
-test("a response that keeps failing rejects once the retries are spent", async () => {
-  const overloaded = { ...assistantMessage([], "error"), errorMessage: "529 overloaded" };
-  const { host, steps } = hostAnswering([overloaded, overloaded, overloaded]);
+test.each([
+  ["network", "fetch failed"],
+  ["overloaded", "529 overloaded"],
+  ["rate_limit", "429 rate limit reached"],
+])(
+  "a response that keeps failing for %s is retried with backoff for five awake minutes",
+  async (_class, error) => {
+    const clock = fakeClock();
+    const { host, steps } = hostAnswering(Array.from({ length: 20 }, () => failing(error)));
 
-  await expect(
-    runLoop([hello], host, new AbortController().signal, {
-      retry: { enabled: true, maxRetries: 2, baseDelayMs: 1 },
-    }),
-  ).rejects.toThrow("529 overloaded");
+    await expect(runLoop([hello], host, new AbortController().signal, { clock })).rejects.toThrow(
+      error,
+    );
 
-  expect(steps).toEqual(["respond to 1", "respond to 1", "respond to 1"]);
+    expect(clock.slept).toEqual([2000, 4000, 8000, 16_000, 32_000, 60_000, 60_000, 60_000]);
+    expect(steps.filter((step) => step.startsWith("respond"))).toHaveLength(9);
+  },
+);
+
+test("the time failed responses take counts against the retry budget", async () => {
+  const clock = fakeClock();
+  const { host } = hostAnswering(Array.from({ length: 20 }, () => failing("fetch failed")));
+
+  const slow: LoopHost = {
+    ...host,
+    respond(transcript, signal) {
+      void clock.sleep(100_000, signal);
+
+      return host.respond(transcript, signal);
+    },
+  };
+
+  await expect(runLoop([hello], slow, new AbortController().signal, { clock })).rejects.toThrow(
+    "fetch failed",
+  );
+
+  expect(clock.slept.filter((ms) => ms !== 100_000)).toEqual([2000, 4000]);
+});
+
+test("a failed token refresh is retried once", async () => {
+  const clock = fakeClock();
+  const refresh = failing("OAuth refresh failed for anthropic");
+  const { host, steps } = hostAnswering([refresh, refresh, refresh]);
+
+  await expect(runLoop([hello], host, new AbortController().signal, { clock })).rejects.toThrow(
+    "OAuth refresh failed for anthropic",
+  );
+
+  expect(steps).toEqual([
+    "respond to 1",
+    "retry 1 in 2000 ms: OAuth refresh failed for anthropic",
+    "respond to 1",
+  ]);
+});
+
+test.each([
+  ["auth", "401 Unauthorized"],
+  ["quota", "insufficient_quota: You exceeded your current quota"],
+  ["context_window", "prompt is too long: 250000 tokens > 200000 maximum"],
+])("a response that failed for %s is not retried", async (_class, error) => {
+  const clock = fakeClock();
+  const { host, steps } = hostAnswering([failing(error), assistantMessage([])]);
+
+  await expect(runLoop([hello], host, new AbortController().signal, { clock })).rejects.toThrow();
+
+  expect(steps).toEqual(["respond to 1"]);
+  expect(clock.slept).toEqual([]);
+});
+
+test("stopping during a retry's backoff ends the loop at once", async () => {
+  const stopping = new AbortController();
+  const { host, steps } = hostAnswering([failing("529 overloaded")]);
+
+  const stopped: LoopHost = {
+    ...host,
+    retrying(attempt, delayMs, error) {
+      host.retrying(attempt, delayMs, error);
+      stopping.abort(new Error("stopped"));
+    },
+  };
+
+  await expect(runLoop([hello], stopped, stopping.signal)).rejects.toThrow("stopped");
+
+  expect(steps).toEqual(["respond to 1", "retry 1 in 2000 ms: 529 overloaded"]);
 });
 
 test("a response cut off at its output limit has its calls refused, and the model is told", async () => {

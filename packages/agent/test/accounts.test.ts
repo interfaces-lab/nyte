@@ -58,7 +58,16 @@ models.addProvider({
   api: "openai-responses",
   address: "https://acme.test/v1",
   signIn: [{ method: "oauth", flow: "acme-device" }],
-  models: [{ id: "wide-1", name: "Wide", contextWindow: 10_000, maxTokens: 1000 }],
+  models: [
+    {
+      id: "wide-1",
+      name: "Wide",
+      contextWindow: 10_000,
+      maxTokens: 1000,
+      modes: ["fast"],
+      cost: { input: 2, output: 7, cacheRead: 0.5, cacheWrite: 3 },
+    },
+  ],
 });
 
 let rig: TestServer;
@@ -100,7 +109,15 @@ test("a sign-in started on one connection is finished from another, and the secr
   await expect.poll(readAcme).toMatchObject({
     configured: false,
     sign_in: [{ method: "oauth", name: "Acme account" }],
-    models: [{ id: "wide-1" }],
+    models: [
+      {
+        id: "wide-1",
+        steer: true,
+        modes: ["fast"],
+        cost: { input: 2, output: 7, cache_read: 0.5, cache_write: 3 },
+      },
+      { id: "wide-1-fast", variant: { base: "wide-1", modes: ["fast"] } },
+    ],
   });
 
   const login = { id: "login-1", provider: "acme", method: "oauth", browser: "elsewhere" };

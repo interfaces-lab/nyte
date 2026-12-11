@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
+import { extractAntigravityModels } from "../src/acp/antigravity-auth.ts";
 import {
   buildAntigravityAcpArgs,
   buildAntigravityEnv,
@@ -286,4 +287,19 @@ describe("antigravity protocol normalizations", () => {
     expect(fields?.[1]?.multiSelect).toBe(true);
     expect(fields?.[1]?.otherFieldId).toBe("q2_other");
   });
+});
+
+test("the catalog uses the session's thinking level and the installed agent's steering support", () => {
+  const opened = {
+    sessionId: "session",
+    configOptions: [
+      { id: "thought_level", currentValue: "High", options: [{ value: "low" }, { value: "high" }] },
+    ],
+    models: { availableModels: [{ modelId: "model", name: "Model" }] },
+  };
+  const catalog = (version: string) =>
+    extractAntigravityModels(opened, { protocolVersion: 1, agentInfo: { version } });
+
+  expect(catalog("1.4.0")).toMatchObject([{ default_thinking: "high", steer: false }]);
+  expect(catalog("1.5.0")).toMatchObject([{ steer: true }]);
 });

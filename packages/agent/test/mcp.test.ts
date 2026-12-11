@@ -254,6 +254,7 @@ async function removeMcp(name: string): Promise<void> {
 async function callTool(
   tool: string,
   input: Record<string, unknown>,
+  started?: (chat: IdChat, run: IdRun) => void,
 ): Promise<{ readonly chat: IdChat; readonly run: IdRun; readonly result: ChatsMessage }> {
   const { rig, engine } = active();
   const chat: IdChat = `chat_${randomUUIDv7()}`;
@@ -278,7 +279,9 @@ async function callTool(
           parts: [{ type: "tool_call", id: "c1", name: tool, input }],
         });
 
-        const { entry } = await engine.call("tools.call", { run, call: "c1" });
+        const answer = engine.call("tools.call", { run, call: "c1" });
+        started?.(chat, run);
+        const { entry } = await answer;
 
         return { chat, run, result: entry.message };
       } finally {
@@ -574,20 +577,59 @@ test("HTTP MCP transport settles with unknown instead of hanging when an SSE str
   }
 }, 10_000);
 
-test("stdio MCP server exiting mid-call answers unknown", async () => {
+test("Stop waits for stdio work to exit and marks interrupted sibling calls unknown", async () => {
+  const { rig, tempDir } = active();
+  const pidFile = join(tempDir, "stop.pid");
+  const pids = () =>
+    existsSync(pidFile) ? readFileSync(pidFile, "utf8").trim().split("\n").map(Number) : [];
+  const started = Promise.withResolvers<{ chat: IdChat; run: IdRun }>();
+  trackedPidFiles.push(pidFile);
+  try {
+    await rig.server.call("mcp.add", {
+      name: "stop_stdio",
+      command: process.execPath,
+      args: [EDGE_FIXTURE, "ignore-cancel"],
+      env: { PID_FILE: pidFile },
+    });
+    await expect.poll(() => mcpState("stop_stdio"), POLL).toBe("connected");
+    const first = callTool("mcp_stop_stdio_do_work", {}, (chat, run) =>
+      started.resolve({ chat, run }),
+    );
+    await expect.poll(pids, POLL).toHaveLength(1);
+    const sibling = callTool("mcp_stop_stdio_do_work", {});
+    await expect.poll(pids, POLL).toHaveLength(2);
+    await rig.server.call("runs.stop", await started.promise);
+    const atStop = pids().map(pidErrorCode);
+    const [stopped, interrupted] = await Promise.all([first, sibling]);
+    expect(atStop).toEqual(["ESRCH", "ESRCH"]);
+    expect(stopped.result.outcome).toBe("stopped");
+    expect(interrupted.result.outcome).toBe("unknown");
+    await expect.poll(() => mcpState("stop_stdio"), POLL).toBe("connected");
+  } finally {
+    await removeMcp("stop_stdio");
+    for (const pid of pids()) forceKillPid(pid);
+  }
+}, 20_000);
+
+test("stdio MCP server exiting mid-call answers unknown and reaps its child", async () => {
+  const pidFile = join(active().tempDir, "crash.pid");
+  trackedPidFiles.push(pidFile);
   try {
     await active().rig.server.call("mcp.add", {
       name: "crash_stdio",
       command: process.execPath,
       args: [EDGE_FIXTURE, "crash-on-call"],
+      env: { PID_FILE: pidFile },
     });
     await expect.poll(() => mcpState("crash_stdio"), POLL).toBe("connected");
 
     const { result } = await callTool("mcp_crash_stdio_do_work", {});
 
     expect(result.outcome).toBe("unknown");
+    expect(pidErrorCode(Number(readFileSync(pidFile, "utf8")))).toBe("ESRCH");
   } finally {
     await removeMcp("crash_stdio");
+    if (existsSync(pidFile)) forceKillPid(Number(readFileSync(pidFile, "utf8")));
   }
 }, 15_000);
 

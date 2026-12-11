@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import os from "node:os";
 import path from "node:path";
 import type { ChatsEntry, ChatsPart, IdChat, IdEntry, StoreUsage } from "@nyte-ai/sdk/server";
@@ -84,6 +85,7 @@ const OUTLIVING_IDLE_TTL_MS = 30 * 60 * 1000;
 const INACTIVITY_LIMIT_MS = 15 * 60 * 1000;
 const INACTIVITY_TICK_MS = 30_000;
 const DETACHED_SETTLE_MS = 1500;
+const CANCEL_GRACE_MS = 2000;
 
 interface WarmSession {
   readonly chatId: IdChat;
@@ -308,6 +310,19 @@ export function antigravityEngine(options: AntigravityEngineOptions): Antigravit
         session.active = makeTurnStreamState(continued.turn, continued.signal);
         session.mcpBridge.setActiveTurn(continued.turn);
         scheduleDetachedFinish(session);
+        continued.signal.addEventListener(
+          "abort",
+          () => {
+            if (session.closed || session.detachedTurn !== continued) return;
+            void writeCheckpoint(session.chatId, {
+              sessionId: session.sessionId,
+              cwd: session.cwd,
+              lastEntry: session.lastEntry,
+              broken: true,
+            }).then(() => closeSession(session.chatId));
+          },
+          { once: true },
+        );
       } catch (error) {
         log(
           `could not open detached continuation for ${session.chatId}: ${
@@ -755,6 +770,16 @@ export function antigravityEngine(options: AntigravityEngineOptions): Antigravit
       const onStop = (): void => {
         runAbort.abort(new Error("Run stopped."));
       };
+      const stopped = {
+        sessionId: session.sessionId,
+        cwd,
+        broken: true,
+      };
+      runAbort.signal.addEventListener(
+        "abort",
+        () => void writeCheckpoint(turn.chat.id, { ...stopped, lastEntry: turn.lastEntry() }),
+        { once: true },
+      );
       signal.addEventListener("abort", onStop, { once: true });
       hold.stopping.addEventListener("abort", onStop, { once: true });
 
@@ -832,32 +857,49 @@ export function antigravityEngine(options: AntigravityEngineOptions): Antigravit
               })()
             : Promise.resolve();
 
+        if (runAbort.signal.aborted) return;
+
+        const prompting = runPromptWithWatchdog({
+          client: session.client,
+          sessionId: session.sessionId,
+          state,
+          blocks,
+          inactivityLimitMs,
+          tickMs: INACTIVITY_TICK_MS,
+        });
+        const answered = new AbortController();
+        const { client, sessionId } = session;
+
+        // WARNING: agy drops a cancel that reaches it before the prompt, so the prompt is written first; one that ignores the cancel is killed with everything it started.
+        runAbort.signal.addEventListener(
+          "abort",
+          () => {
+            void client
+              .cancel(sessionId)
+              .then(() => sleep(CANCEL_GRACE_MS, undefined, { signal: answered.signal }))
+              .then(() => client.kill())
+              .catch(() => undefined);
+          },
+          { once: true },
+        );
+
         let promptResult;
         try {
-          promptResult = await runPromptWithWatchdog({
-            client: session.client,
-            sessionId: session.sessionId,
-            state,
-            blocks,
-            signal: runAbort.signal,
-            inactivityLimitMs,
-            tickMs: INACTIVITY_TICK_MS,
-          });
+          promptResult = await prompting;
         } catch (error) {
-          if (runAbort.signal.aborted) {
-            shouldRetire = true;
-            await session.client.cancel(session.sessionId).catch(() => undefined);
-            return;
-          }
           shouldRetire = true;
+          if (runAbort.signal.aborted) return;
           throw error;
         } finally {
+          answered.abort();
           steerAbort.abort();
           await steerLoop.catch(() => undefined);
           if (steerPromises.length > 0) {
             await Promise.allSettled(steerPromises);
           }
         }
+
+        if (runAbort.signal.aborted) return;
 
         const resultUsage = extractUsageFromPromptResult(promptResult);
         const totalUsage =
@@ -918,6 +960,11 @@ export function antigravityEngine(options: AntigravityEngineOptions): Antigravit
         hold.stopping.removeEventListener("abort", onStop);
         session.active = undefined;
         session.mcpBridge.setActiveTurn(undefined);
+
+        if (runAbort.signal.aborted) {
+          shouldRetire = true;
+          await writeCheckpoint(turn.chat.id, { ...stopped, lastEntry: turn.lastEntry() });
+        }
 
         if (shouldRetire) {
           await closeSession(turn.chat.id);

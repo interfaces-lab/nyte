@@ -4,6 +4,7 @@ import type { Models } from "@nyte-ai/ai";
 import type { Message, Tool } from "@nyte-ai/ai/types";
 import type { ResourcesSection } from "@nyte-ai/sdk/server";
 import { runLoop } from "./loop.ts";
+import type { AwakeClock } from "./loop.ts";
 import type { Engine } from "./manager.ts";
 import {
   partsFrom,
@@ -27,6 +28,8 @@ export interface ModelEngineOptions {
    * claim's instructions by order, each in a tag of its order and ID, as the old server wrote them.
    */
   readonly instructions?: (turn: Turn) => string;
+  /** What retries are timed by, for a test that mustn't wait. */
+  readonly clock?: AwakeClock;
 }
 
 /**
@@ -132,6 +135,15 @@ export function modelEngine(options: ModelEngineOptions): Engine {
               turn.progress(item, kind, text);
             },
 
+            retrying(attempt, delayMs, error) {
+              liveItems.clear();
+              turn.progress(
+                `retry_${attempt}`,
+                "retry",
+                `Trying again in ${Math.ceil(delayMs / 1000)} s: ${error}`,
+              );
+            },
+
             async save(message) {
               const parts = partsFrom(message);
 
@@ -166,7 +178,7 @@ export function modelEngine(options: ModelEngineOptions): Engine {
             },
           },
           signal,
-          { contextWindow: model.contextWindow },
+          { contextWindow: model.contextWindow, clock: options.clock },
         );
       } finally {
         options.onRunEnd?.();

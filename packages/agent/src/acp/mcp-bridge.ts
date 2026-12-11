@@ -235,9 +235,11 @@ export async function createMcpBridge(options: {
     },
     async close() {
       activeTurn = undefined;
-      await new Promise<void>((resolve) => {
+      const closed = new Promise<void>((resolve) => {
         httpServer.close(() => resolve());
       });
+      httpServer.closeAllConnections();
+      await closed;
     },
   };
 }

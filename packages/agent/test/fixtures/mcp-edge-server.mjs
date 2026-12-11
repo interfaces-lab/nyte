@@ -45,6 +45,7 @@ function serveReadline(name, tools, onCall) {
 
 switch (mode) {
   case "stable": {
+    process.stdout.write("starting the example server\n");
     if (process.env.BOOT_LOG) {
       appendFileSync(process.env.BOOT_LOG, `${process.pid}\n`);
     }
@@ -141,6 +142,7 @@ switch (mode) {
     break;
   }
 
+  case "ignore-cancel":
   case "crash-on-call": {
     serveReadline(
       "edge-crash-on-call",
@@ -152,7 +154,11 @@ switch (mode) {
         },
       ],
       () => {
-        process.exit(1);
+        const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 60000)"], {
+          stdio: "ignore",
+        });
+        appendFileSync(process.env.PID_FILE, `${child.pid}\n`);
+        if (mode === "crash-on-call") process.exit(1);
       },
     );
     break;

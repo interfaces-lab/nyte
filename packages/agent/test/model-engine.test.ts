@@ -7,6 +7,7 @@ import type { Message } from "@nyte-ai/ai/types";
 import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
 import type { TestServer } from "@nyte-ai/sdk/server/testing";
 import { modelEngine, runManager } from "../src/index.ts";
+import type { AwakeClock } from "../src/loop.ts";
 import { VERSION } from "../src/version.ts";
 import { followNewChat, sendTo, settle } from "./chats.ts";
 import { assistantMessage, fakeModel } from "./fake-model.ts";
@@ -36,6 +37,10 @@ const fake = fakeModel((transcript) => {
 
   if (latest?.role === "toolResult") {
     return assistantMessage([{ type: "text", text: `The tool said: ${said.trim()}` }]);
+  }
+
+  if (said === "overloaded") {
+    return { ...assistantMessage([], "error"), errorMessage: "529 overloaded" };
   }
 
   if (said === "break") {
@@ -73,6 +78,22 @@ const fake = fakeModel((transcript) => {
   );
 });
 
+const slept: number[] = [];
+const clock = { now: 0, holding: false, slept };
+
+const fakeClock: AwakeClock = {
+  now: () => clock.now,
+  async sleep(ms, signal) {
+    if (clock.holding) {
+      await new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    }
+    clock.slept.push(ms);
+    clock.now += ms;
+  },
+};
+
 const stopping = new AbortController();
 
 let rig: TestServer;
@@ -88,6 +109,7 @@ beforeAll(async () => {
     engines: [
       modelEngine({
         models: fake.models,
+        clock: fakeClock,
       }),
     ],
     version: VERSION,
@@ -173,6 +195,44 @@ test("a response that fails ends the run failed with the provider's reason", asy
   const { run } = await settle(rig.server, chat, events);
 
   expect(run).toMatchObject({ status: "failed", error: "The model refused the request." });
+});
+
+test("a provider that stays overloaded is retried for five awake minutes, then the run fails", async () => {
+  const { chat, events } = await followNewChat(rig.server, stopping.signal);
+
+  clock.slept.length = 0;
+  await sendTo(rig.server, chat, "overloaded");
+
+  const { run } = await settle(rig.server, chat, events);
+
+  expect(run).toMatchObject({ status: "failed", error: "529 overloaded" });
+  expect(clock.slept).toEqual([2000, 4000, 8000, 16_000, 32_000, 60_000, 60_000, 60_000]);
+});
+
+test("a retry shows on the chat while it waits, and Stop ends the wait at once", async () => {
+  const { chat, events } = await followNewChat(rig.server, stopping.signal);
+
+  clock.holding = true;
+
+  try {
+    await sendTo(rig.server, chat, "overloaded");
+
+    let change = await events.next();
+
+    while (!(change.live?.items ?? []).some((item) => item.kind === "retry")) {
+      change = await events.next();
+    }
+
+    expect(change.live?.items.find((item) => item.kind === "retry")?.text).toBe(
+      "Trying again in 2 s: 529 overloaded",
+    );
+
+    await rig.server.call("runs.stop", { chat, run: change.live?.run ?? "run_" });
+
+    while (change.runs.at(-1)?.status !== "stopped") change = await events.next();
+  } finally {
+    clock.holding = false;
+  }
 });
 
 test("a response's tool calls run side by side on the server", async () => {

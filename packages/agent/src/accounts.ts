@@ -1,7 +1,9 @@
 import { once } from "node:events";
 import { getSupportedThinkingLevels } from "@nyte-ai/ai";
 import type { AuthEvent, AuthPrompt, AuthType, Models } from "@nyte-ai/ai";
+import type { ModelCost, ModelCostRates } from "@nyte-ai/ai/types";
 import type {
+  ModelsCost,
   ModelsProvider,
   ModelsStep,
   Server,
@@ -257,6 +259,10 @@ async function describeProviders(
             thinking: model.reasoning
               ? getSupportedThinkingLevels(model).map((level): StoreThinking => level)
               : undefined,
+            modes: model.variant === undefined ? model.modes : undefined,
+            variant: model.variant,
+            steer: row.api === undefined ? undefined : true,
+            cost: modelCost(model.cost),
             status: model.status,
           })),
         };
@@ -270,4 +276,25 @@ async function describeProviders(
   }
 
   return described;
+}
+
+function modelCost(cost: ModelCost): ModelsCost | undefined {
+  if (!cost.input && !cost.output && !cost.cacheRead && !cost.cacheWrite && !cost.tiers?.length) {
+    return undefined;
+  }
+
+  const rates = ({ input, output, cacheRead, cacheWrite }: ModelCostRates) => ({
+    input,
+    output,
+    cache_read: cacheRead,
+    cache_write: cacheWrite,
+  });
+
+  return {
+    ...rates(cost),
+    tiers: cost.tiers?.map((tier) => ({
+      ...rates(tier),
+      input_tokens_above: tier.inputTokensAbove,
+    })),
+  };
 }

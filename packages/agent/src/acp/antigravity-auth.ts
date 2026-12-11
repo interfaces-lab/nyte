@@ -10,6 +10,7 @@ import {
   probeAntigravityInstall,
 } from "./antigravity-install.ts";
 import type { AntigravityInstallProbe } from "./antigravity-install.ts";
+import { antigravitySteersWithPrompt } from "./antigravity-protocol.ts";
 import { createAntigravityUsageReader } from "./antigravity-usage.ts";
 import type { AntigravityUsageReader } from "./antigravity-usage.ts";
 import {
@@ -95,6 +96,13 @@ export function extractAntigravityModels(
   const thinking = extractThinkingLevels(thoughtOption);
   const supportsImages = init?.agentCapabilities?.promptCapabilities?.image !== false;
 
+  const capabilities = {
+    images: supportsImages ? true : undefined,
+    thinking: thinking.length > 0 ? thinking : undefined,
+    default_thinking: parseStoreThinking(thoughtOption?.currentValue),
+    steer: init === undefined ? undefined : antigravitySteersWithPrompt(init),
+  };
+
   const modelOption = opened.configOptions?.find(
     (opt) => opt.id === "model" || opt.category === "model",
   );
@@ -110,8 +118,7 @@ export function extractAntigravityModels(
         name: option.name?.trim() || option.value,
         context_window: 200_000,
         max_tokens: 65_536,
-        images: supportsImages ? true : undefined,
-        thinking: thinking.length > 0 ? thinking : undefined,
+        ...capabilities,
       });
     }
   }
@@ -125,8 +132,7 @@ export function extractAntigravityModels(
         name: model.name?.trim() || model.modelId,
         context_window: 200_000,
         max_tokens: 65_536,
-        images: supportsImages ? true : undefined,
-        thinking: thinking.length > 0 ? thinking : undefined,
+        ...capabilities,
       });
     }
   }
@@ -211,6 +217,8 @@ export function createAntigravityController(options?: {
           name,
           context_window: readNumber(entry.context_window) ?? 200_000,
           max_tokens: readNumber(entry.max_tokens) ?? 65_536,
+          default_thinking: parseStoreThinking(entry.default_thinking),
+          steer: typeof entry.steer === "boolean" ? entry.steer : undefined,
           images: entry.images === true ? true : undefined,
           thinking: thinking.length > 0 ? thinking : undefined,
         });
