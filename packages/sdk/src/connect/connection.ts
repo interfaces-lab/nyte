@@ -1,20 +1,12 @@
 import { connect, methods, schemaHash, ServerError } from "../server/client.ts";
-import type {
-  Events,
-  Method,
-  Params,
-  Result,
-  Server,
-  ServerSocket,
-  Stream,
-} from "../server/client.ts";
+import type { Method, Result, Server, ServerSocket, Serving } from "../server/client.ts";
 import { cell } from "./live.ts";
 import type { Live } from "./live.ts";
 import { createOutbox } from "./outbox.ts";
 import type { Outbox, OutboxStore } from "./outbox.ts";
 
-export type Dial = () => ServerSocket;
-
+export type { CallOptions, Serving } from "../server/client.ts";
+export type Dial = (serve?: readonly string[]) => ServerSocket;
 export type ServerInfo = Result<"server.version">;
 
 export type ConnectionState =
@@ -27,59 +19,31 @@ export type ConnectionState =
 export interface OpenOptions {
   readonly outbox?: OutboxStore;
   readonly server?: string;
+  readonly serving?: Serving;
 }
 
-export interface CallOptions {
-  readonly signal?: AbortSignal;
-}
-
-export interface Connection {
+export interface Connection extends Pick<Server, "call" | "watch" | "close"> {
   readonly state: Live<ConnectionState>;
   readonly outbox: Outbox;
-  call<M extends Method>(method: M, params: Params<M>, options?: CallOptions): Promise<Result<M>>;
-  watch<M extends Stream>(
-    method: M,
-    params: Params<M>,
-    options?: CallOptions,
-  ): AsyncIterable<Events<M>>;
   wake(): void;
-  close(): void;
-}
-
-interface Attempt {
-  readonly server: Server;
-  drop(reason: string): void;
 }
 
 const FIRST_RETRY_MS = 250;
 const LONGEST_RETRY_MS = 5000;
 const PROBE_MS = 3000;
 
-function message(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
-function aborted(signal: AbortSignal | undefined): boolean {
-  return signal?.aborted === true;
-}
-
-function connectionLost(cause: unknown, signal: AbortSignal | undefined): cause is ServerError {
-  if (!(cause instanceof ServerError) || aborted(signal)) return false;
-
-  return cause.code === "unavailable" || cause.code === "canceled";
-}
-
-function jittered(ms: number): number {
-  return Math.round(ms * (0.8 + Math.random() * 0.4));
-}
+const msg = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
+const aborted = (signal?: AbortSignal): boolean => signal?.aborted === true;
 
 export function open(dial: Dial, options: OpenOptions = {}): Connection {
   const state = cell<ConnectionState>({ kind: "connecting" });
+  const serve = Object.entries(options.serving ?? {}).flatMap(([name, h]) => (h ? [name] : []));
   let closed = false;
-  let current: Attempt | null = null;
-  let connecting: Promise<Attempt> | null = null;
+  let current: Server | null = null;
+  let connecting: Promise<Server> | null = null;
   let retryNow = (): void => undefined;
 
+  const halted = (): boolean => closed || state.get().kind === "refused";
   const stopped = (): ServerError =>
     new ServerError(
       "unavailable",
@@ -88,74 +52,53 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
         : "The connection was closed.",
     );
 
-  const attempt = async (): Promise<Attempt> => {
-    const socket = dial();
-    const server = connect(socket);
-    let dropped = false;
-
-    const made: Attempt = {
-      server,
-      drop(reason) {
-        if (dropped) return;
-        dropped = true;
-        server.close();
-
-        if (current !== made) return;
-        current = null;
-
-        if (closed || state.get().kind === "refused") return;
-        state.set({ kind: "away", reason, retryAt: Date.now() });
-        void connected().catch(() => undefined);
-      },
-    };
-
-    socket.addEventListener("close", () => made.drop("The connection to the server closed."));
-
-    let info: ServerInfo;
-
-    try {
-      info = await server.call("server.version", {});
-    } catch (cause) {
-      made.drop(message(cause));
-
-      throw cause;
-    }
-
-    if (options.server !== undefined && info.id !== options.server) {
-      state.set({
-        kind: "refused",
-        reason: "other-server",
-        message: `Server ${info.id} answered, not ${options.server}.`,
-      });
-      made.drop("Another server answered.");
-
-      throw stopped();
-    }
-
-    current = made;
-    state.set({ kind: "open", server: info, sameSchema: info.schema === schemaHash });
-
-    return made;
+  const drop = (server: Server, reason: string): void => {
+    const active = current === server;
+    if (active) current = null;
+    server.close();
+    if (!active || halted()) return;
+    state.set({ kind: "away", reason, retryAt: Date.now() });
+    void connected().catch(() => undefined);
   };
 
-  const connected = (): Promise<Attempt> => {
-    if (current !== null) return Promise.resolve(current);
+  const attempt = async (): Promise<Server> => {
+    const socket = serve.length > 0 ? dial(serve) : dial();
+    const server = connect(socket, serve.length > 0 ? options.serving : undefined);
+    socket.addEventListener("close", () => drop(server, "The connection to the server closed."));
+    try {
+      const info = await server.call("server.version", {});
+      if (closed) throw stopped();
+      if (options.server !== undefined && info.id !== options.server) {
+        state.set({
+          kind: "refused",
+          reason: "other-server",
+          message: `Server ${info.id} answered, not ${options.server}.`,
+        });
+        throw stopped();
+      }
+      current = server;
+      state.set({ kind: "open", server: info, sameSchema: info.schema === schemaHash });
+      return server;
+    } catch (cause) {
+      server.close();
+      throw cause;
+    }
+  };
 
-    connecting ??= (async () => {
+  const connected = (): Promise<Server> => {
+    if (current !== null) return Promise.resolve(current);
+    return (connecting ??= (async () => {
       try {
         for (let wait = FIRST_RETRY_MS; ; wait = Math.min(wait * 2, LONGEST_RETRY_MS)) {
-          if (closed || state.get().kind === "refused") throw stopped();
-
+          if (halted()) throw stopped();
           try {
             return await attempt();
           } catch (cause) {
-            if (closed || state.get().kind === "refused") throw stopped();
-            const pause = jittered(wait);
-
-            state.set({ kind: "away", reason: message(cause), retryAt: Date.now() + pause });
+            if (halted()) throw stopped();
+            const pause = Math.round(wait * (0.8 + Math.random() * 0.4));
+            state.set({ kind: "away", reason: msg(cause), retryAt: Date.now() + pause });
             await new Promise<void>((resolve) => {
               const timer = setTimeout(resolve, pause);
-
               retryNow = () => {
                 clearTimeout(timer);
                 resolve();
@@ -166,63 +109,49 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
       } finally {
         connecting = null;
       }
-    })();
-
-    return connecting;
+    })());
   };
 
-  const call = async <M extends Method>(
-    method: M,
-    params: Params<M>,
-    callOptions?: CallOptions,
-  ): Promise<Result<M>> => {
+  const onLost = (live: Server, method: Method, cause: unknown, signal?: AbortSignal): void => {
+    if (
+      !(cause instanceof ServerError) ||
+      aborted(signal) ||
+      (cause.code !== "unavailable" && cause.code !== "canceled")
+    ) {
+      throw cause;
+    }
+    drop(live, cause.message);
+    if (methods[method].repeatable !== true) {
+      const detail = methods[method].stream
+        ? "ended when the connection dropped, and isn't safe to open again."
+        : "may have run: the connection dropped before the server answered.";
+      throw new ServerError("unknown", `${method} ${detail}`);
+    }
+  };
+
+  const call: Server["call"] = async (method, params, opts) => {
     for (;;) {
       const live = await connected();
-
       try {
-        return await live.server.call(method, params, callOptions);
+        return await live.call(method, params, opts);
       } catch (cause) {
-        if (!connectionLost(cause, callOptions?.signal)) throw cause;
-        live.drop(cause.message);
-
-        if (methods[method].repeatable !== true) {
-          throw new ServerError(
-            "unknown",
-            `${method} may have run: the connection dropped before the server answered.`,
-          );
-        }
+        onLost(live, method, cause, opts?.signal);
       }
     }
   };
 
-  async function* watch<M extends Stream>(
-    method: M,
-    params: Params<M>,
-    callOptions?: CallOptions,
-  ): AsyncGenerator<Events<M>> {
-    const signal = callOptions?.signal;
-
-    while (!aborted(signal)) {
+  const watch: Server["watch"] = async function* (method, params, opts) {
+    while (!aborted(opts?.signal)) {
       const live = await connected();
-
       try {
-        for await (const event of live.server.watch(method, params, callOptions)) yield event;
-
-        return;
+        return yield* live.watch(method, params, opts);
       } catch (cause) {
-        if (aborted(signal)) return;
-        if (!connectionLost(cause, signal)) throw cause;
-        live.drop(cause.message);
-
-        if (methods[method].repeatable !== true) {
-          throw new ServerError(
-            "unknown",
-            `${method} ended when the connection dropped, and isn't safe to open again.`,
-          );
-        }
+        if (aborted(opts?.signal)) return undefined;
+        onLost(live, method, cause, opts?.signal);
       }
     }
-  }
+    return undefined;
+  };
 
   void connected().catch(() => undefined);
 
@@ -233,24 +162,20 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     watch,
     wake() {
       retryNow();
-
       const live = current;
-
       if (live === null) return;
-
       const late = new AbortController();
       const timer = setTimeout(() => late.abort(), PROBE_MS);
-
-      live.server
+      live
         .call("server.version", {}, { signal: late.signal })
         .catch((cause: unknown) =>
-          live.drop(late.signal.aborted ? "The server didn't answer." : message(cause)),
+          drop(live, late.signal.aborted ? "The server didn't answer." : msg(cause)),
         )
         .finally(() => clearTimeout(timer));
     },
     close() {
       closed = true;
-      current?.drop("The connection was closed.");
+      if (current !== null) drop(current, "The connection was closed.");
       retryNow();
       state.set({ kind: "closed" });
     },

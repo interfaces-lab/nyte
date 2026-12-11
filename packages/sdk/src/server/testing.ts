@@ -5,16 +5,12 @@ import { dirname, join, resolve } from "node:path";
 import type { Server } from "./client.ts";
 import { dial } from "./node.ts";
 
-/** How long the first `go build` of the server may take. Later ones come from Go's cache. */
 export const SERVER_START_MS = 180_000;
 
 export interface TestServer {
-  /** A connection on the owner's socket, to the server as it runs now. */
   readonly server: Server;
   readonly socket: string;
-  /** The socket an engine connects to. */
   readonly engineSocket: string;
-  /** Ends the server and runs it again on the same home. `server` is then a new connection. */
   restart(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -26,7 +22,6 @@ export interface TestRepo {
 }
 
 const home = mkdtempSync(join(tmpdir(), "nyte-test-home-"));
-
 const GIT_ENV = {
   ...process.env,
   HOME: home,
@@ -40,58 +35,45 @@ const GIT_ENV = {
   LC_ALL: "C",
 };
 
-/**
- * Builds this checkout's server and runs it on a home of its own until `stop`, with no engine.
- * `NYTE_BIN` names a binary to run instead of building one. The server and the repositories of
- * `makeRepo` run git with the user's and the system's configuration turned off. The home sits in
- * `/tmp` because a Unix socket path holds 104 bytes.
- */
+/** Runs this checkout's server (or `NYTE_BIN`) on an isolated `/tmp` home until `stop`. */
 export async function startServer(): Promise<TestServer> {
   const dir = mkdtempSync("/tmp/nyte-t-");
   const binary = process.env.NYTE_BIN ?? join(dir, "nyte");
-
   if (process.env.NYTE_BIN === undefined) {
-    execFileSync("sh", ["scripts/vt.sh", "go", "build", "-o", binary, "./cmd/nyte"], {
-      cwd: resolve(import.meta.dirname, "../../../../server"),
-      stdio: "inherit",
-    });
+    execFileSync(
+      "sh",
+      ["scripts/vt.sh", "go", "build", "-tags=ts_omit_peerapiserver", `-o=${binary}`, "./cmd/nyte"],
+      { cwd: resolve(import.meta.dirname, "../../../../server"), stdio: "inherit" },
+    );
   }
 
   const env = { ...GIT_ENV, NYTE_HOME: join(dir, "home") };
   const socket = join(dir, "home", "server", "nyte.sock");
 
-  const run = async (): Promise<{ readonly server: Server; end(): Promise<void> }> => {
-    const running = spawn(binary, ["server", "run", "--engine=false"], { env, stdio: "inherit" });
-    const exited = new Promise<void>((done) => running.once("exit", () => done()));
-
-    for (;;) {
-      if (running.exitCode !== null) throw new Error(`nyte server run exited ${running.exitCode}`);
-
-      if (existsSync(socket)) {
-        const server = dial(socket);
-
-        try {
-          await server.call("server.version", {});
-
-          return {
-            server,
-            async end() {
-              server.close();
-              running.kill("SIGTERM");
-              await exited;
-            },
-          };
-        } catch {
-          server.close();
-        }
+  const run = async () => {
+    const child = spawn(binary, ["server", "run", "--engine=false"], { env, stdio: "inherit" });
+    const exited = new Promise<void>((done) => child.once("exit", () => done()));
+    for (; child.exitCode === null; await new Promise((r) => setTimeout(r, 10))) {
+      if (!existsSync(socket)) continue;
+      const server = dial(socket);
+      try {
+        await server.call("server.version", {});
+        return {
+          server,
+          end: async () => {
+            server.close();
+            child.kill("SIGTERM");
+            await exited;
+          },
+        };
+      } catch {
+        server.close();
       }
-
-      await new Promise((wait) => setTimeout(wait, 10));
     }
+    throw new Error(`nyte server run exited ${child.exitCode}`);
   };
 
   let current = await run();
-
   return {
     get server() {
       return current.server;
@@ -109,15 +91,11 @@ export async function startServer(): Promise<TestServer> {
   };
 }
 
-/** Makes an empty repository in a temporary folder, with `main` as its first branch. `dir` is its real path, which is the one the server reports. */
 export function makeRepo(): TestRepo {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "nyte-test-")));
-
   const git = (...args: readonly string[]): string =>
     execFileSync("git", args, { cwd: dir, env: GIT_ENV, encoding: "utf8" });
-
   git("init", "-q", "-b", "main");
-
   return {
     dir,
     git,

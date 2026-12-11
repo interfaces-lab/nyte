@@ -119,6 +119,8 @@ out.push(
   "",
   `export interface Methods ${emitType(root, "")}`,
   "",
+  `export interface Services ${emitType(root.services, "")}`,
+  "",
   "export interface MethodFacts {",
   "  readonly repeatable?: true;",
   "  readonly ordered?: true;",

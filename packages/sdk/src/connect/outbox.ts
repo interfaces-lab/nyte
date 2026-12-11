@@ -1,28 +1,20 @@
 import { ServerError } from "../server/client.ts";
-import type { IdChat, IdEntry, Method, Params, Result } from "../server/client.ts";
+import type { IdChat, IdEntry, Params, Server } from "../server/client.ts";
 import { cell } from "./live.ts";
 import type { Live } from "./live.ts";
 
 export type Delivery = NonNullable<Params<"chats.send">["delivery"]>;
-
 export type CreateParams = Omit<Params<"chats.create">, "id">;
 
+interface Base {
+  readonly id: IdEntry;
+  readonly chat: IdChat;
+  readonly text: string;
+}
+
 export type Saved =
-  | {
-      readonly kind: "send";
-      readonly id: IdEntry;
-      readonly chat: IdChat;
-      readonly text: string;
-      readonly delivery?: Delivery;
-      readonly create?: CreateParams;
-    }
-  | {
-      readonly kind: "edit";
-      readonly id: IdEntry;
-      readonly chat: IdChat;
-      readonly entry: IdEntry;
-      readonly text: string;
-    };
+  | (Base & { readonly kind: "send"; readonly delivery?: Delivery; readonly create?: CreateParams })
+  | (Base & { readonly kind: "edit"; readonly entry: IdEntry });
 
 export interface OutboxStore {
   load(): readonly Saved[];
@@ -31,36 +23,17 @@ export interface OutboxStore {
 }
 
 export type Unsent =
-  | {
-      readonly id: IdEntry;
-      readonly chat: IdChat;
-      readonly text: string;
-      readonly state: "sending" | "sent";
-    }
-  | {
-      readonly id: IdEntry;
-      readonly chat: IdChat;
-      readonly text: string;
-      readonly state: "refused";
-      readonly error: ServerError;
-    };
+  | (Base & { readonly state: "sending" | "sent" })
+  | (Base & { readonly state: "refused"; readonly error: ServerError });
 
 export interface Outbox extends Live<readonly Unsent[]> {
-  send(input: {
-    readonly chat: IdChat;
-    readonly text: string;
-    readonly delivery?: Delivery;
-    readonly create?: CreateParams;
-  }): IdEntry;
-  edit(input: { readonly chat: IdChat; readonly entry: IdEntry; readonly text: string }): IdEntry;
+  send(input: Omit<Extract<Saved, { readonly kind: "send" }>, "kind" | "id">): IdEntry;
+  edit(input: Omit<Extract<Saved, { readonly kind: "edit" }>, "kind" | "id">): IdEntry;
   discard(id: IdEntry): void;
 }
 
-type Call = <M extends Method>(method: M, params: Params<M>) => Promise<Result<M>>;
-
 export function memoryOutbox(): OutboxStore {
   const kept = new Map<IdEntry, Saved>();
-
   return {
     load: () => [...kept.values()],
     save: (saved) => kept.set(saved.id, saved),
@@ -68,78 +41,43 @@ export function memoryOutbox(): OutboxStore {
   };
 }
 
-interface Held {
-  readonly saved: Saved;
-  readonly unsent: Unsent;
-}
-
-function newEntry(): IdEntry {
-  return `entry_${crypto.randomUUID()}`;
-}
-
-function waiting(saved: Saved): Held {
-  return { saved, unsent: { id: saved.id, chat: saved.chat, text: saved.text, state: "sending" } };
-}
-
-export function createOutbox(call: Call, store: OutboxStore = memoryOutbox()): Outbox {
-  let held: readonly Held[] = store.load().map(waiting);
-  const list = cell<readonly Unsent[]>(held.map((one) => one.unsent));
+export function createOutbox(call: Server["call"], store: OutboxStore = memoryOutbox()): Outbox {
+  const item = (saved: Saved): { readonly saved: Saved; unsent: Unsent } => ({
+    saved,
+    unsent: { id: saved.id, chat: saved.chat, text: saved.text, state: "sending" },
+  });
+  const queue = new Map(store.load().map((saved) => [saved.id, item(saved)]));
+  const list = cell<readonly Unsent[]>([]);
+  const sync = (): void => list.set([...queue.values()].map((e) => e.unsent));
   let sending = false;
-
-  const publish = (next: readonly Held[]): void => {
-    held = next;
-    list.set(next.map((one) => one.unsent));
-  };
-
-  const settle = (id: IdEntry, unsent: (before: Unsent) => Unsent): void =>
-    publish(
-      held.map((one) => (one.saved.id === id ? { ...one, unsent: unsent(one.unsent) } : one)),
-    );
-
-  const deliver = async (saved: Saved): Promise<void> => {
-    if (saved.kind === "edit") {
-      await call("chats.edit", {
-        chat: saved.chat,
-        id: saved.id,
-        entry: saved.entry,
-        text: saved.text,
-      });
-
-      return;
-    }
-
-    if (saved.create !== undefined) await call("chats.create", { id: saved.chat, ...saved.create });
-
-    await call("chats.send", {
-      chat: saved.chat,
-      id: saved.id,
-      text: saved.text,
-      ...(saved.delivery === undefined ? {} : { delivery: saved.delivery }),
-    });
-  };
 
   const pump = async (): Promise<void> => {
     if (sending) return;
     sending = true;
-
     try {
       for (;;) {
-        const next = held.find((one) => one.unsent.state === "sending");
-
-        if (next === undefined) return;
+        const next = [...queue.values()].find((e) => e.unsent.state === "sending");
+        if (!next) return;
         const { saved } = next;
-
+        const base = { id: saved.id, chat: saved.chat, text: saved.text };
         try {
-          await deliver(saved);
-          store.remove(saved.id);
-          settle(saved.id, (before) => ({ ...before, state: "sent" }));
+          if (saved.kind === "edit") {
+            await call("chats.edit", { ...base, entry: saved.entry });
+          } else {
+            if (saved.create) {
+              await call("chats.create", { id: base.chat, ...saved.create });
+            }
+            await call("chats.send", { ...base, delivery: saved.delivery });
+          }
+          store.remove(base.id);
+          next.unsent = { ...base, state: "sent" };
         } catch (cause) {
           if (cause instanceof ServerError && cause.code === "unavailable") return;
           const error =
             cause instanceof ServerError ? cause : new ServerError("internal", String(cause));
-
-          settle(saved.id, (before) => ({ ...before, state: "refused", error }));
+          next.unsent = { ...base, state: "refused", error };
         }
+        sync();
       }
     } finally {
       sending = false;
@@ -148,22 +86,24 @@ export function createOutbox(call: Call, store: OutboxStore = memoryOutbox()): O
 
   const add = (saved: Saved): IdEntry => {
     store.save(saved);
-    publish([...held, waiting(saved)]);
+    queue.set(saved.id, item(saved));
+    sync();
     void pump();
-
     return saved.id;
   };
 
+  sync();
   void pump();
 
   return {
     get: list.get,
     subscribe: list.subscribe,
-    send: (input) => add({ kind: "send", id: newEntry(), ...input }),
-    edit: (input) => add({ kind: "edit", id: newEntry(), ...input }),
+    send: (input) => add({ kind: "send", id: `entry_${crypto.randomUUID()}`, ...input }),
+    edit: (input) => add({ kind: "edit", id: `entry_${crypto.randomUUID()}`, ...input }),
     discard(id) {
       store.remove(id);
-      publish(held.filter((one) => one.saved.id !== id));
+      queue.delete(id);
+      sync();
     },
   };
 }

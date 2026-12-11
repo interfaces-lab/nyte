@@ -1,20 +1,59 @@
 import { expect, it } from "vitest";
-import { connect, ServerError } from "../src/server/client.ts";
+import { connect, errorCodes, ServerError } from "../src/server/client.ts";
 import type { ServerSocket } from "../src/server/client.ts";
 
-it("yields the events that arrive with the response while the consumer is busy with an earlier one", async () => {
-  let deliver: (event: { readonly data: unknown }) => void = () => undefined;
+const encode = new TextEncoder();
 
+function mockSocket(binary = false): {
+  readonly socket: ServerSocket;
+  readonly deliver: (data: unknown) => void;
+  readonly close: () => void;
+} {
+  let onMessage: (event: { readonly data: unknown }) => void = () => undefined;
+  let onClose: () => void = () => undefined;
   const socket: ServerSocket = {
     readyState: 1,
+    ...(binary ? { binaryType: "blob" } : {}),
     send: () => undefined,
     close: () => undefined,
     addEventListener(type: string, listener: (event: { readonly data: unknown }) => void) {
-      if (type === "message") deliver = listener;
+      if (type === "message") onMessage = listener;
+      if (type === "close") onClose = () => listener({ data: undefined });
     },
   };
+  return {
+    socket,
+    deliver: (data) => onMessage({ data }),
+    close: () => onClose(),
+  };
+}
 
-  const frame = (body: object): void => deliver({ data: JSON.stringify({ id: "1", ...body }) });
+function binaryFrame(tag: number, id: number, payload?: Uint8Array): ArrayBuffer {
+  const body = payload ?? new Uint8Array(0);
+  const out = new Uint8Array(2 + body.length);
+  out[0] = tag;
+  out[1] = id;
+  out.set(body, 2);
+  return out.buffer;
+}
+
+function binaryJSON(tag: number, id: number, value: object): ArrayBuffer {
+  return binaryFrame(tag, id, encode.encode(JSON.stringify(value)));
+}
+
+async function collect<T, R>(stream: AsyncIterable<T, R>): Promise<{ events: T[]; result: R }> {
+  const events: T[] = [];
+  const iterator = stream[Symbol.asyncIterator]();
+  for (;;) {
+    const next = await iterator.next();
+    if (next.done) return { events, result: next.value };
+    events.push(next.value);
+  }
+}
+
+it("yields the events that arrive with the response while the consumer is busy with an earlier one", async () => {
+  const { socket, deliver } = mockSocket();
+  const frame = (body: object): void => deliver(JSON.stringify({ id: "1", ...body }));
   const seen: unknown[] = [];
 
   const watching = (async () => {
@@ -36,17 +75,127 @@ it("yields the events that arrive with the response while the consumer is busy w
   expect(seen).toEqual(["first", "last"]);
 });
 
+it("returns the final streaming result from a JSON response frame", async () => {
+  const { socket, deliver } = mockSocket();
+  const server = connect(socket);
+  const search = collect(server.watch("files.search", { folder: "/repo", query: "hi", limit: 1 }));
+
+  await Promise.resolve();
+  deliver(JSON.stringify({ id: "1", type: "event", event: { path: "a.ts", matches: [] } }));
+  deliver(JSON.stringify({ id: "1", type: "response", result: { truncated: true } }));
+
+  await expect(search).resolves.toEqual({
+    events: [{ path: "a.ts", matches: [] }],
+    result: { truncated: true },
+  });
+});
+
+it("returns the final streaming result from binary response and empty-response frames", async () => {
+  const { socket, deliver } = mockSocket(true);
+  const server = connect(socket);
+
+  const truncated = collect(
+    server.watch("files.search", { folder: "/repo", query: "hi", limit: 1 }),
+  );
+  const complete = collect(
+    server.watch("files.search", { folder: "/repo", query: "hi", limit: 10 }),
+  );
+
+  await Promise.resolve();
+  deliver(binaryJSON(3, 1, { path: "a.ts", matches: [] }));
+  deliver(binaryJSON(4, 1, { truncated: true }));
+  deliver(binaryFrame(6, 2));
+
+  await expect(truncated).resolves.toEqual({
+    events: [{ path: "a.ts", matches: [] }],
+    result: { truncated: true },
+  });
+  await expect(complete).resolves.toEqual({
+    events: [],
+    result: {},
+  });
+});
+
+it("returns undefined when a watch stream is aborted via AbortSignal", async () => {
+  const { socket, deliver } = mockSocket();
+  const server = connect(socket);
+
+  const already = new AbortController();
+  already.abort();
+  await expect(
+    collect(
+      server.watch("files.search", { folder: "/repo", query: "hi" }, { signal: already.signal }),
+    ),
+  ).resolves.toEqual({ events: [], result: undefined });
+
+  const stop = new AbortController();
+  const iter = server
+    .watch("files.search", { folder: "/repo", query: "hi" }, { signal: stop.signal })
+    [Symbol.asyncIterator]();
+
+  const first = iter.next();
+  await Promise.resolve();
+  deliver(JSON.stringify({ id: "1", type: "event", event: { path: "a.ts", matches: [] } }));
+  await expect(first).resolves.toEqual({ done: false, value: { path: "a.ts", matches: [] } });
+
+  const ending = iter.next();
+  stop.abort();
+  await expect(ending).resolves.toEqual({ done: true, value: undefined });
+});
+
+it("yields earlier events before throwing ServerError when a stream fails", async () => {
+  const text = mockSocket();
+  const textIter = connect(text.socket)
+    .watch("files.search", { folder: "/missing", query: "hi" })
+    [Symbol.asyncIterator]();
+
+  const textFirst = textIter.next();
+  await Promise.resolve();
+  text.deliver(JSON.stringify({ id: "1", type: "event", event: { path: "a.ts", matches: [] } }));
+  text.deliver(
+    JSON.stringify({
+      id: "1",
+      type: "response",
+      error: { code: "not_found", message: "folder missing" },
+    }),
+  );
+
+  await expect(textFirst).resolves.toEqual({ done: false, value: { path: "a.ts", matches: [] } });
+  await expect(textIter.next()).rejects.toSatisfy(
+    (cause) =>
+      cause instanceof ServerError &&
+      cause.code === "not_found" &&
+      cause.message === "folder missing",
+  );
+
+  const bin = mockSocket(true);
+  const binIter = connect(bin.socket)
+    .watch("files.search", { folder: "/missing", query: "hi" })
+    [Symbol.asyncIterator]();
+
+  const binFirst = binIter.next();
+  await Promise.resolve();
+  bin.deliver(binaryJSON(3, 1, { path: "b.ts", matches: [] }));
+  const codeByte = errorCodes.indexOf("denied") + 1;
+  const msg = encode.encode("no access");
+  const errPayload = new Uint8Array(1 + msg.length);
+  errPayload[0] = codeByte;
+  errPayload.set(msg, 1);
+  bin.deliver(binaryFrame(5, 1, errPayload));
+
+  await expect(binFirst).resolves.toEqual({ done: false, value: { path: "b.ts", matches: [] } });
+  await expect(binIter.next()).rejects.toSatisfy(
+    (cause) =>
+      cause instanceof ServerError && cause.code === "denied" && cause.message === "no access",
+  );
+});
+
 function unavailable(cause: unknown): boolean {
   return cause instanceof ServerError && cause.code === "unavailable";
 }
 
 it("closing fails every call at once, without waiting for the socket to report that it closed", async () => {
-  const socket: ServerSocket = {
-    readyState: 1,
-    send: () => undefined,
-    close: () => undefined,
-    addEventListener: () => undefined,
-  };
+  const { socket } = mockSocket();
   const server = connect(socket);
   const running = server.call("server.version", {});
 
@@ -60,22 +209,36 @@ it.each([
   { kind: "an error frame without its code", frame: [5, 1] },
   { kind: "a frame of a kind it doesn't know", frame: [9, 1, 0] },
 ])("fails the call it was sent for when the server sends $kind", async ({ frame }) => {
-  let deliver: (event: { readonly data: unknown }) => void = () => undefined;
-
-  const socket: ServerSocket = {
-    readyState: 1,
-    binaryType: "blob",
-    send: () => undefined,
-    close: () => undefined,
-    addEventListener(type: string, listener: (event: { readonly data: unknown }) => void) {
-      if (type === "message") deliver = listener;
-    },
-  };
+  const { socket, deliver } = mockSocket(true);
   const asked = connect(socket).call("server.version", {});
 
-  deliver({ data: new Uint8Array(frame).buffer });
+  deliver(new Uint8Array(frame).buffer);
 
   await expect(asked).rejects.toSatisfy(
     (cause) => cause instanceof ServerError && cause.code === "internal",
   );
+});
+
+it("resolves server.closed on close(), socket close, and an already-closed socket", async () => {
+  const { socket, close } = mockSocket();
+
+  const byEvent = connect(socket);
+  let resolved = false;
+  void byEvent.closed.then(() => {
+    resolved = true;
+  });
+  await Promise.resolve();
+  expect(resolved).toBe(false);
+
+  close();
+  await byEvent.closed;
+  expect(resolved).toBe(true);
+
+  const alreadyClosed = connect({
+    readyState: 3,
+    send: () => undefined,
+    close: () => undefined,
+    addEventListener: () => undefined,
+  });
+  await alreadyClosed.closed;
 });

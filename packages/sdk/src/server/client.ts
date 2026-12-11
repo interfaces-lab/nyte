@@ -1,10 +1,11 @@
 import { errorCodes } from "./api.gen.ts";
-import type { Methods } from "./api.gen.ts";
+import type { Methods, Services } from "./api.gen.ts";
 
 export type * from "./api.gen.ts";
+export type * from "./extensions.ts";
 export { errorCodes, methods, schemaHash } from "./api.gen.ts";
+export { extensionHost } from "./extensions.ts";
 
-/** The socket a client talks through: a browser `WebSocket`, or `ws` on a Unix socket. */
 export interface ServerSocket {
   readonly readyState: number;
   binaryType?: string;
@@ -19,7 +20,6 @@ export type ServerErrorCode = (typeof errorCodes)[number] | "unavailable" | "unk
 
 export class ServerError extends Error {
   readonly code: ServerErrorCode;
-
   constructor(code: ServerErrorCode, message: string) {
     super(message);
     this.name = "ServerError";
@@ -28,434 +28,368 @@ export class ServerError extends Error {
 }
 
 export interface CallOptions {
-  /** Aborting cancels the call on the server. A call rejects with the signal's reason, and a stream ends. */
   readonly signal?: AbortSignal;
 }
 
-/** The name of a method the server has, such as `chats.read`. */
 export type Method = keyof Methods;
-
-/** A method that sends events before it answers, such as `turns.watch`. */
 export type Stream = {
   [M in Method]: Methods[M] extends { readonly events: unknown } ? M : never;
 }[Method];
-
 export type Params<M extends Method> = Methods[M]["params"];
-
 export type Result<M extends Method> = Methods[M]["result"];
-
 export type Events<M extends Stream> = Methods[M]["events"];
 
-/**
- * A connection to a server. What a method takes and answers is typed from the server's own schema,
- * and a reply isn't checked against it here: the server made the reply from the Go types the schema
- * describes, so a check could only fail a client for being older or newer than its server. A newer
- * server may send fields these types don't name, and they are left alone.
- */
 export interface Server {
-  /** Calls a method and resolves with its result. */
   call<M extends Method>(method: M, params: Params<M>, options?: CallOptions): Promise<Result<M>>;
-  /** Calls a stream and yields its events. Leaving the loop cancels the call. */
   watch<M extends Stream>(
     method: M,
     params: Params<M>,
     options?: CallOptions,
-  ): AsyncIterable<Events<M>>;
-  /** Ends every call still running with `unavailable`, then closes the socket. */
+  ): AsyncIterable<Events<M>, Result<M> | undefined>;
+  readonly closed: Promise<void>;
   close(): void;
 }
 
+export interface Answering<E> {
+  readonly signal: AbortSignal;
+  readonly server: Server;
+  readonly emit: (event: E) => void;
+}
+
+export type Service = keyof Services;
+type Callback<C> = C extends { readonly params: infer P; readonly result: infer R }
+  ? (
+      params: P,
+      answering: Answering<C extends { readonly events: infer E } ? E : never>,
+    ) => Promise<R>
+  : never;
+export type ServiceHandlers<S extends Service> = {
+  readonly [C in keyof Services[S]]: Callback<Services[S][C]>;
+};
+export type Serving = { readonly [S in Service]?: ServiceHandlers<S> };
+
 interface Pending {
-  readonly event: (event: unknown) => void;
+  readonly event?: (event: unknown) => void;
   readonly done: (result: unknown) => void;
   readonly failed: (error: unknown) => void;
 }
 
-const OPEN = 1;
-const TAG_CANCEL = 2;
-const TAG_EVENT = 3;
-const TAG_RESPONSE = 4;
-const TAG_ERROR = 5;
-const TAG_RESPONSE_EMPTY = 6;
-const TAG_REQUEST_DEF = 7;
-const TAG_REQUEST_REF = 8;
+type End =
+  | { readonly kind: "done"; readonly result: unknown }
+  | { readonly kind: "error"; readonly error: unknown }
+  | { readonly kind: "aborted" };
 
+const OPEN = 1;
+const CLOSED = 3;
+const TAG = { cancel: 2, event: 3, response: 4, error: 5, empty: 6, def: 7, ref: 8 } as const;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const WRITE_BUF_SIZE = 65_536;
+const scratch = new Uint8Array(4096);
 
 function trustServerType<T>(_witness: T | undefined, _value: unknown): asserts _value is T {}
 
-function writeVarint(buf: Uint8Array, offset: number, value: number): number {
-  let v = value;
-
+function writeVarint(buf: Uint8Array, off: number, v: number): number {
   while (v >= 0x80) {
-    buf[offset] = (v & 0x7f) | 0x80;
-    offset += 1;
+    buf[off++] = (v & 0x7f) | 0x80;
     v = Math.floor(v / 128);
   }
-
-  buf[offset] = v;
-
-  return offset + 1;
-}
-
-function readVarint(buf: Uint8Array, offset: number): readonly [number, number] | undefined {
-  let value = 0;
-  let mult = 1;
-
-  for (let i = offset; i < buf.length && i < offset + 10; i += 1) {
-    const byte = buf[i];
-
-    if (byte === undefined) return undefined;
-    value += (byte & 0x7f) * mult;
-    if ((byte & 0x80) === 0) return [value, i + 1];
-    mult *= 128;
-  }
-
-  return undefined;
+  buf[off++] = v;
+  return off;
 }
 
 function asBytes(data: unknown): Uint8Array | undefined {
   if (data instanceof Uint8Array) return data;
   if (data instanceof ArrayBuffer) return new Uint8Array(data);
-  if (ArrayBuffer.isView(data)) {
-    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-  }
-
-  return undefined;
+  if (!ArrayBuffer.isView(data)) return undefined;
+  return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 }
 
-function wireErrorCode(byte: number): ServerErrorCode {
-  return errorCodes[byte - 1] ?? "internal";
+function jsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseErrorCode(value: unknown): ServerErrorCode {
-  for (const code of errorCodes) {
-    if (value === code) return code;
-  }
-
-  return "internal";
-}
-
-function prop(obj: object, key: string): unknown {
-  return key in obj ? Object.getOwnPropertyDescriptor(obj, key)?.value : undefined;
-}
-
-/**
- * Speaks `/api/control` over a socket using compact binary control frames with dynamic method slot
- * interning on real WebSockets, falling back to JSON text frames for string-only mock sockets.
- */
-export function connect(socket: ServerSocket): Server {
+export function connect(socket: ServerSocket, serving?: Serving): Server {
   const pending = new Map<number, Pending>();
+  const answering = new Map<string, AbortController>();
   const methodSlots = new Map<string, number>();
-  const writeBuf = new Uint8Array(WRITE_BUF_SIZE);
   const opened = Promise.withResolvers<void>();
+  const done = Promise.withResolvers<void>();
   const useBinary = "binaryType" in socket;
+  const lost = new ServerError("unavailable", "The connection to the server closed.");
   let next = 0;
   let closed = false;
 
   if (useBinary) socket.binaryType = "arraybuffer";
-
   opened.promise.catch(() => undefined);
-
-  if (socket.readyState === OPEN) opened.resolve();
-  socket.addEventListener("open", () => opened.resolve());
-
-  const lost = new ServerError("unavailable", "The connection to the server closed.");
 
   const shut = (): void => {
     if (closed) return;
     closed = true;
+    done.resolve();
     opened.reject(lost);
-
     for (const call of pending.values()) call.failed(lost);
     pending.clear();
+    for (const call of answering.values()) call.abort(lost);
+    answering.clear();
   };
 
+  if (socket.readyState === OPEN) opened.resolve();
+  else if (socket.readyState === CLOSED) shut();
+  socket.addEventListener("open", () => opened.resolve());
   socket.addEventListener("close", shut);
 
+  const sendJSON = (frame: object): void => socket.send(JSON.stringify(frame));
+
+  const parseJSON = (
+    slice: Uint8Array,
+    onOk: (value: unknown) => void,
+    onErr?: (error: unknown) => void,
+  ): void => {
+    try {
+      onOk(JSON.parse(decoder.decode(slice)));
+    } catch (error) {
+      onErr?.(error);
+    }
+  };
+
   const handleBinary = (bytes: Uint8Array): void => {
-    if (bytes.length < 2) return;
-    const tag = bytes[0];
-    const parsed = readVarint(bytes, 1);
-
-    if (parsed === undefined) return;
-    const [id, pos] = parsed;
+    const len = bytes.length;
+    if (len < 2) return;
+    let id = 0;
+    let pos = 1;
+    const end = Math.min(len, 11);
+    for (let mult = 1; ; mult *= 128) {
+      if (pos >= end) return;
+      const byte = bytes[pos++];
+      if (byte === undefined) return;
+      id += (byte & 0x7f) * mult;
+      if ((byte & 0x80) === 0) break;
+    }
     const call = pending.get(id);
-
     if (call === undefined) return;
-
-    if (tag === TAG_EVENT) {
-      try {
-        call.event(JSON.parse(decoder.decode(bytes.subarray(pos))));
-      } catch {
-        return;
-      }
-
+    const tag = bytes[0];
+    if (tag === TAG.event) {
+      if (call.event) parseJSON(bytes.subarray(pos), call.event);
       return;
     }
-
     pending.delete(id);
+    if (tag === TAG.empty) return call.done({});
+    if (tag === TAG.response) return parseJSON(bytes.subarray(pos), call.done, call.failed);
+    if (tag === TAG.error && pos < len) {
+      const code = errorCodes[(bytes[pos] ?? 0) - 1] ?? "internal";
+      return call.failed(new ServerError(code, decoder.decode(bytes.subarray(pos + 1))));
+    }
+    call.failed(new ServerError("internal", "The server sent a frame this client can't read."));
+  };
 
-    if (tag === TAG_RESPONSE_EMPTY) {
-      call.done({});
-
+  const called = async (frame: Record<string, unknown>): Promise<void> => {
+    const id = frame["id"];
+    if (typeof id !== "string") return;
+    if (frame["type"] === "cancel") {
+      answering.get(id)?.abort(new ServerError("canceled", "The server canceled the call."));
       return;
     }
+    const method = String(frame["method"]);
+    const group = Object.values(serving ?? {}).find(
+      (e) => e !== undefined && Object.hasOwn(e, method),
+    );
+    const handler: unknown = group
+      ? Object.getOwnPropertyDescriptor(group, method)?.value
+      : undefined;
+    const stop = new AbortController();
 
-    if (tag === TAG_RESPONSE) {
-      try {
-        call.done(JSON.parse(decoder.decode(bytes.subarray(pos))));
-      } catch (error) {
-        call.failed(error);
-      }
-
-      return;
+    answering.set(id, stop);
+    try {
+      if (typeof handler !== "function") throw new Error(`This connection answers no ${method}.`);
+      const result: unknown = await handler(frame["params"] ?? {}, {
+        signal: stop.signal,
+        server,
+        emit: (event: unknown) => sendJSON({ id, type: "event", event }),
+      });
+      sendJSON({ id, type: "response", result: result ?? {} });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      sendJSON({ id, type: "response", error: { code: "internal", message } });
+    } finally {
+      answering.delete(id);
     }
-
-    if (tag === TAG_ERROR && pos < bytes.length) {
-      call.failed(
-        new ServerError(wireErrorCode(bytes[pos] ?? 0), decoder.decode(bytes.subarray(pos + 1))),
-      );
-
-      return;
-    }
-
-    call.failed(new ServerError("internal", `The server sent a frame this client can't read.`));
   };
 
   const handleText = (raw: string): void => {
     let frame: unknown;
-
     try {
       frame = JSON.parse(raw);
     } catch {
       return;
     }
-
-    if (typeof frame !== "object" || frame === null) return;
-    const id = Number(prop(frame, "id"));
-
-    if (!Number.isInteger(id)) return;
-    const call = pending.get(id);
-
-    if (call === undefined) return;
-
-    const kind = prop(frame, "type");
-
-    if (kind === "event") {
-      call.event(prop(frame, "event"));
-
-      return;
-    }
-
+    if (!jsonObject(frame)) return;
+    const kind = frame["type"];
+    if (kind === "request" || kind === "cancel") return void called(frame);
+    const id = Number(frame["id"]);
+    const call = Number.isInteger(id) ? pending.get(id) : undefined;
+    if (!call) return;
+    if (kind === "event") return call.event?.(frame["event"]);
     if (kind !== "response") return;
     pending.delete(id);
-
-    const err = prop(frame, "error");
-
-    if (typeof err === "object" && err !== null) {
-      const code = parseErrorCode(prop(err, "code"));
-      const rawMessage = prop(err, "message");
-      const message = typeof rawMessage === "string" ? rawMessage : "";
-
-      call.failed(new ServerError(code, message));
-
-      return;
+    const err = frame["error"];
+    if (jsonObject(err)) {
+      const code = errorCodes.find((c) => c === err["code"]) ?? "internal";
+      const message = err["message"];
+      return call.failed(new ServerError(code, typeof message === "string" ? message : ""));
     }
-
-    call.done(prop(frame, "result"));
+    call.done(frame["result"]);
   };
 
-  socket.addEventListener("message", (message) => {
-    if (typeof message.data === "string") {
-      handleText(message.data);
-
-      return;
-    }
-
-    const bytes = asBytes(message.data);
-
-    if (bytes !== undefined) handleBinary(bytes);
+  socket.addEventListener("message", ({ data }) => {
+    if (typeof data === "string") return handleText(data);
+    const bytes = asBytes(data);
+    if (bytes) handleBinary(bytes);
   });
 
   const sendRequest = (id: number, method: string, params: object): void => {
-    if (!useBinary) {
-      socket.send(JSON.stringify({ type: "request", id: String(id), method, params }));
-
-      return;
-    }
-
+    if (!useBinary) return sendJSON({ type: "request", id: String(id), method, params });
+    const existing = methodSlots.get(method);
+    const slot = existing ?? methodSlots.size + 1;
+    if (existing === undefined) methodSlots.set(method, slot);
     const json = JSON.stringify(params);
     const hasParams = json !== "{}";
-    const existing = methodSlots.get(method);
-    const define = existing === undefined;
-    const slot = existing ?? methodSlots.size + 1;
-
-    if (define) methodSlots.set(method, slot);
-
-    const methodBytes = define ? encoder.encode(method) : undefined;
-    const paramsBytes = hasParams ? encoder.encode(json) : undefined;
-    const headerMax = 1 + 10 + 10 + (methodBytes ? 10 + methodBytes.length : 0);
-    const totalMax = headerMax + (paramsBytes ? paramsBytes.length : 0);
-    const out = totalMax <= WRITE_BUF_SIZE ? writeBuf : new Uint8Array(totalMax);
-
-    let off = 0;
-
-    out[off] = define ? TAG_REQUEST_DEF : TAG_REQUEST_REF;
-    off = writeVarint(out, off + 1, id);
-    off = writeVarint(out, off, slot);
-
-    if (methodBytes !== undefined) {
-      off = writeVarint(out, off, methodBytes.length);
-      out.set(methodBytes, off);
-      off += methodBytes.length;
+    const maxBytes =
+      21 +
+      (existing === undefined ? 10 + method.length * 3 : 0) +
+      (hasParams ? json.length * 3 : 0);
+    const buf = maxBytes <= scratch.length ? scratch : new Uint8Array(maxBytes);
+    buf[0] = existing === undefined ? TAG.def : TAG.ref;
+    let off = writeVarint(buf, writeVarint(buf, 1, id), slot);
+    if (existing === undefined) {
+      const mBytes = encoder.encode(method);
+      off = writeVarint(buf, off, mBytes.length);
+      buf.set(mBytes, off);
+      off += mBytes.length;
     }
-
-    if (paramsBytes !== undefined) {
-      out.set(paramsBytes, off);
-      off += paramsBytes.length;
-    }
-
-    socket.send(out === writeBuf ? out.slice(0, off) : out.subarray(0, off));
+    if (hasParams) off += encoder.encodeInto(json, buf.subarray(off)).written;
+    socket.send(buf === scratch ? buf.slice(0, off) : buf.subarray(0, off));
   };
 
-  const sendCancel = (id: number): void => {
-    if (!useBinary) {
-      socket.send(JSON.stringify({ type: "cancel", id: String(id) }));
-
-      return;
-    }
-
-    writeBuf[0] = TAG_CANCEL;
-    const off = writeVarint(writeBuf, 1, id);
-
-    socket.send(writeBuf.slice(0, off));
+  const whenOpen = (send: () => void): void => {
+    void opened.promise.then(
+      () => !closed && send(),
+      () => undefined,
+    );
   };
 
-  const start = (method: string, params: object, call: Pending): (() => void) => {
+  const cancel = (id: number): void => {
+    if (id === 0 || !pending.delete(id) || closed) return;
+    const sendCancel = (): void => {
+      if (!useBinary) return sendJSON({ type: "cancel", id: String(id) });
+      scratch[0] = TAG.cancel;
+      socket.send(scratch.slice(0, writeVarint(scratch, 1, id)));
+    };
+    if (socket.readyState === OPEN) sendCancel();
+    else whenOpen(sendCancel);
+  };
+
+  const start = (method: string, params: object, call: Pending): number => {
     if (closed) {
       call.failed(lost);
-
-      return () => undefined;
+      return 0;
     }
-
-    next += 1;
-    const id = next;
+    const id = (next += 1);
     pending.set(id, call);
-
-    if (socket.readyState === OPEN) {
-      sendRequest(id, method, params);
-    } else {
-      opened.promise.then(
-        () => {
-          if (pending.has(id)) sendRequest(id, method, params);
-        },
-        () => undefined,
-      );
-    }
-
-    return () => {
-      if (!pending.delete(id) || closed) return;
-      if (socket.readyState === OPEN) {
-        sendCancel(id);
-      } else {
-        opened.promise.then(
-          () => {
-            if (!closed) sendCancel(id);
-          },
-          () => undefined,
-        );
-      }
-    };
+    if (socket.readyState === OPEN) sendRequest(id, method, params);
+    else whenOpen(() => pending.has(id) && sendRequest(id, method, params));
+    return id;
   };
 
-  const ask = (method: string, params: object, options?: CallOptions): Promise<unknown> => {
-    const signal = options?.signal;
-
-    if (signal?.aborted === true) return Promise.reject(signal.reason);
-    const answered = Promise.withResolvers<unknown>();
-
-    const cancel = start(method, params, {
-      event: () => undefined,
-      done: answered.resolve,
-      failed: answered.reject,
-    });
-
-    const abort = (): void => {
-      cancel();
-      answered.reject(signal?.reason);
-    };
-
-    signal?.addEventListener("abort", abort, { once: true });
-
-    return answered.promise.finally(() => signal?.removeEventListener("abort", abort));
-  };
-
-  async function* follow(method: string, params: object, options?: CallOptions): AsyncGenerator {
-    const events: unknown[] = [];
-    let ended: { readonly error?: unknown } | undefined;
-    let wake = Promise.withResolvers<void>();
-
-    const settle = (end?: { readonly error?: unknown }): void => {
-      ended ??= end;
-      wake.resolve();
-    };
-
-    const cancel = start(method, params, {
-      event(event) {
-        events.push(event);
-        settle();
-      },
-      done: () => settle({}),
-      failed: (error) => settle({ error }),
-    });
-
-    const abort = (): void => settle({});
-
-    if (options?.signal?.aborted === true) abort();
-    options?.signal?.addEventListener("abort", abort, { once: true });
-
-    try {
-      for (;;) {
-        await wake.promise;
-        wake = Promise.withResolvers<void>();
-
-        while (events.length > 0) yield* events.splice(0);
-
-        if (ended === undefined) continue;
-
-        if ("error" in ended) throw ended.error;
-
-        return;
-      }
-    } finally {
-      options?.signal?.removeEventListener("abort", abort);
-      cancel();
-    }
-  }
-
-  return {
+  const server: Server = {
     async call<M extends Method>(method: M, params: Params<M>, options?: CallOptions) {
-      const result = await ask(method, params, options);
-
-      trustServerType<Result<M>>(undefined, result);
-
-      return result;
+      const signal = options?.signal;
+      if (signal?.aborted) throw signal.reason;
+      const answered = Promise.withResolvers<unknown>();
+      const id = start(method, params, { done: answered.resolve, failed: answered.reject });
+      const abort = signal
+        ? (): void => {
+            cancel(id);
+            answered.reject(signal.reason);
+          }
+        : undefined;
+      if (abort) signal?.addEventListener("abort", abort, { once: true });
+      try {
+        const result = await answered.promise;
+        trustServerType<Result<M>>(undefined, result);
+        return result;
+      } finally {
+        if (abort) signal?.removeEventListener("abort", abort);
+      }
     },
 
     async *watch<M extends Stream>(method: M, params: Params<M>, options?: CallOptions) {
-      for await (const event of follow(method, params, options)) {
-        trustServerType<Events<M>>(undefined, event);
+      const signal = options?.signal;
+      if (signal?.aborted) return undefined;
+      const events: unknown[] = [];
+      let head = 0;
+      let ended: End | undefined;
+      let wake: (() => void) | undefined;
+      const notify = (): void => {
+        const resume = wake;
+        if (resume === undefined) return;
+        wake = undefined;
+        resume();
+      };
+      const settle = (end: End): void => {
+        ended ??= end;
+        notify();
+      };
+      const id = start(method, params, {
+        event: (e) => {
+          events.push(e);
+          notify();
+        },
+        done: (result) => settle({ kind: "done", result }),
+        failed: (error) => settle({ kind: "error", error }),
+      });
+      const abort = signal ? (): void => settle({ kind: "aborted" }) : undefined;
+      if (abort) signal?.addEventListener("abort", abort, { once: true });
 
-        yield event;
+      try {
+        for (;;) {
+          if (ended?.kind === "aborted") return undefined;
+          if (head === events.length) {
+            if (head > 0) {
+              events.length = 0;
+              head = 0;
+            }
+            if (ended !== undefined) {
+              if (ended.kind === "error") throw ended.error;
+              trustServerType<Result<M>>(undefined, ended.result);
+              return ended.result;
+            }
+            await new Promise<void>((resolve) => {
+              wake = resolve;
+            });
+            continue;
+          }
+          const event = events[head];
+          events[head++] = undefined;
+          if (head >= 4096 && head * 2 >= events.length) {
+            events.copyWithin(0, head);
+            events.length -= head;
+            head = 0;
+          }
+          trustServerType<Events<M>>(undefined, event);
+          yield event;
+        }
+      } finally {
+        if (abort) signal?.removeEventListener("abort", abort);
+        cancel(id);
       }
     },
 
+    closed: done.promise,
     close() {
       shut();
       socket.close();
     },
   };
+
+  return server;
 }

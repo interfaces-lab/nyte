@@ -8,7 +8,7 @@ export interface ActivityAction {
   id: string;
   label: string;
 }
-export type ActivityKind = "permission" | "question" | "auth";
+export type ActivityKind = "permission" | "question" | "auth" | "secret";
 export interface ActivityListed {
   records: ActivityRecord[];
 }
@@ -26,12 +26,50 @@ export interface ActivityRecord {
 }
 export type ActivityState = "idle" | "working" | "done" | "blocked" | "error";
 export type ApiCursor = string;
+export type ApiJSON = unknown;
 export type ApiJSONObject = { [k: string]: unknown };
-export interface BrokerTool {
-  name: string;
-  description: string;
-  input: ApiJSONObject;
+export interface CanvasClientRenderParams {
+  chat: IdChat;
+  run: IdRun;
+  call: string;
+  title: string;
+  code: string;
+  runtime: number;
+  hash: string;
+  height?: number;
+  canvas?: string;
 }
+export interface CanvasCompileError {
+  file?: string;
+  line?: number;
+  column?: number;
+  text: string;
+}
+export interface CanvasCompileParams {
+  source: string;
+  files?: { [k: string]: string };
+}
+export interface CanvasCompileResult {
+  code?: string;
+  runtime?: number;
+  hash?: string;
+  errors?: CanvasCompileError[];
+}
+export interface CanvasRenderParams {
+  chat: IdChat;
+  run: IdRun;
+  call: string;
+  title: string;
+  source: string;
+  files?: { [k: string]: string };
+  height?: number;
+  canvas?: string;
+}
+export interface CanvasRenderResult {
+  canvas: string;
+  errors?: string[];
+}
+export type CapabilitiesAction = "open" | "snapshot" | "click" | "type" | "press" | "scroll" | "wait" | "console" | "capture" | "evaluate";
 export interface ChatsAttachment {
   path: string;
 }
@@ -48,13 +86,12 @@ export interface ChatsCard {
   after?: string;
 }
 export interface ChatsChange {
-  snapshot?: boolean;
-  chat?: ChatsChatHeader;
+  chat: ChatsChatHeader;
   head?: IdEntry;
-  turns?: ChatsTurn[];
-  runs?: ChatsRunView[];
+  turns: ChatsTurn[];
+  runs: ChatsRunView[];
   earlier?: IdEntry;
-  inbox?: StoreItem[];
+  inbox: StoreItem[];
   waiting?: number;
   waiting_ids?: IdEntry[];
   live?: ChatsLive;
@@ -66,8 +103,15 @@ export interface ChatsChatHeader {
   model?: StoreModel;
   thinking?: StoreThinking;
   held: boolean;
+  archived?: boolean;
   parent?: StoreParent;
   context?: number;
+}
+export interface ChatsDayUsage {
+  day: string;
+  model?: StoreModel;
+  runs: number;
+  usage: StoreUsage;
 }
 export interface ChatsEdit {
   path: string;
@@ -91,28 +135,20 @@ export interface ChatsEntry {
   run: IdRun;
   created_at: string;
   message: ChatsMessage;
-  after?: string;
 }
 export interface ChatsListChange {
-  snapshot?: boolean;
-  chats: ChatsRow[];
-  more?: boolean;
-}
-export interface ChatsListPage {
   chats: ChatsRow[];
   more?: boolean;
 }
 export interface ChatsLive {
   run: IdRun;
-  whole?: boolean;
   items: ChatsLiveItem[];
 }
 export interface ChatsLiveItem {
   id: string;
   kind: ChatsLiveKind;
-  offset: number;
+  offset?: number;
   text: string;
-  fresh?: boolean;
 }
 export type ChatsLiveKind = "text" | "thinking" | "tool";
 export interface ChatsMark {
@@ -164,6 +200,8 @@ export interface ChatsRow {
   sequence: StoreSequence;
   status?: StoreRunStatus;
   waiting?: number;
+  archived?: boolean;
+  unread?: boolean;
 }
 export interface ChatsRunView {
   id: IdRun;
@@ -185,12 +223,19 @@ export interface ChatsStep {
   clipped?: number;
   name?: string;
   label?: string;
+  tool?: ChatsToolView;
   result?: IdEntry;
   outcome?: ChatsOutcome;
   edits?: ChatsEditView[];
   more_edits?: number;
 }
 export type ChatsStepKind = "text" | "thinking" | "tool" | "compaction";
+export type ChatsToolKind = "read" | "list" | "search" | "edit" | "shell" | "fetch" | "browse" | "render" | "ask" | "delegate" | "other";
+export interface ChatsToolView {
+  kind: ChatsToolKind;
+  title?: string;
+  extension?: string;
+}
 export interface ChatsTree {
   head?: IdEntry;
   nodes: ChatsNode[];
@@ -219,9 +264,8 @@ export interface ChatsWork {
   compacted?: boolean;
 }
 export interface ChatsWorkChange {
-  snapshot?: boolean;
   head?: IdEntry;
-  steps?: ChatsStep[];
+  steps: ChatsStep[];
   earlier?: string;
   live?: ChatsLive;
 }
@@ -230,11 +274,86 @@ export interface ChatsWrite {
   old_text?: string;
   new_text?: string;
 }
+export interface ExtensionsCommand {
+  name: string;
+  description: string;
+  hint?: string;
+}
+export interface ExtensionsExtension {
+  name: string;
+  title?: string;
+  version?: string;
+  description?: string;
+  tools: ExtensionsTool[];
+  commands: ExtensionsCommand[];
+  settings: string[];
+  prompts: string[];
+  skills: string[];
+}
+export interface ExtensionsListed {
+  name: string;
+  description: string;
+  hint?: string;
+  source: string;
+}
+export interface ExtensionsMCPServer {
+  name: string;
+  command?: string;
+  args?: string[];
+  env?: { [k: string]: string };
+  cwd?: string;
+  url?: string;
+  headers?: { [k: string]: string };
+  disabled?: boolean;
+}
+export type ExtensionsMCPState = "starting" | "connected" | "failed" | "off";
+export interface ExtensionsMCPView {
+  name: string;
+  command?: string;
+  args?: string[];
+  env?: { [k: string]: string };
+  cwd?: string;
+  url?: string;
+  headers?: { [k: string]: string };
+  disabled?: boolean;
+  state: ExtensionsMCPState;
+  error?: string;
+  tools: string[];
+}
+export interface ExtensionsManifest {
+  name: string;
+  title?: string;
+  version?: string;
+  description?: string;
+  tools?: ExtensionsTool[];
+  commands?: ExtensionsCommand[];
+  settings?: SettingsDeclaration[];
+  prompts?: ExtensionsPrompt[];
+  skills?: string[];
+}
+export interface ExtensionsPrompt {
+  id: string;
+  order: number;
+  text: string;
+}
+export interface ExtensionsRegistered {
+  settings: { [k: string]: ApiJSON };
+}
+export interface ExtensionsTool {
+  name: string;
+  title?: string;
+  description: string;
+  input: ApiJSONObject;
+  kind?: ChatsToolKind;
+  subject?: string;
+  extension?: string;
+}
 export type IdChat = string;
 export type IdEntry = string;
 export type IdPush = string;
 export type IdRun = string;
 export type IdTerminal = string;
+export type IdWorkspace = string;
 export type LanguageState = "starting" | "ready" | "failed" | "missing";
 export interface LanguageStatus {
   name: string;
@@ -248,7 +367,6 @@ export interface ModelsAccount {
   method: string;
   active?: boolean;
 }
-export type ModelsAction = "models.refresh" | "accounts.select" | "accounts.rename" | "accounts.remove" | "accounts.login" | "accounts.answer" | "accounts.cancel";
 export interface ModelsGlance {
   connected: boolean;
   default: StoreDefault;
@@ -277,17 +395,6 @@ export interface ModelsProvider {
   accounts: ModelsAccount[];
   limits?: ModelsLimits;
   models: ModelsModel[];
-}
-export interface ModelsRequest {
-  id: string;
-  action: ModelsAction;
-  provider?: string;
-  account?: string;
-  label?: string;
-  method?: string;
-  browser?: string;
-  login?: string;
-  value?: string;
 }
 export interface ModelsSignIn {
   method: string;
@@ -353,7 +460,7 @@ export interface ResourcesInstructions {
   system?: string;
   append?: string;
 }
-export type ResourcesScope = "user" | "ancestor" | "project";
+export type ResourcesScope = "user" | "ancestor" | "project" | "extension";
 export interface ResourcesSection {
   id: string;
   order: number;
@@ -365,6 +472,84 @@ export interface ResourcesSkill {
   scope: ResourcesScope;
   path: string;
 }
+export interface SecretsSecret {
+  name: string;
+  path: string;
+  updated_at: string;
+}
+export interface SettingsChoice {
+  value: string;
+  title: string;
+}
+export interface SettingsDeclaration {
+  id: string;
+  title: string;
+  description?: string;
+  section?: string;
+  type: SettingsType;
+  default?: ApiJSON;
+  choices?: SettingsChoice[];
+  min?: number;
+  max?: number;
+  step?: number;
+  min_length?: number;
+  max_length?: number;
+  pattern?: string;
+  placeholder?: string;
+}
+export type SettingsFieldKind = "toggle" | "text" | "number" | "integer" | "select" | "secret";
+export interface SettingsFieldValidation {
+  required?: boolean;
+  integer?: boolean;
+  min?: number;
+  max?: number;
+  step?: number;
+  min_length?: number;
+  max_length?: number;
+  pattern?: string;
+}
+export interface SettingsForm {
+  sections: SettingsFormSection[];
+}
+export interface SettingsFormField {
+  id: string;
+  title: string;
+  description?: string;
+  kind: SettingsFieldKind;
+  options?: SettingsChoice[];
+  value?: ApiJSON;
+  default?: ApiJSON;
+  set?: boolean;
+  resettable?: boolean;
+  placeholder?: string;
+  validation: SettingsFieldValidation;
+}
+export interface SettingsFormSection {
+  id: string;
+  title: string;
+  source: string;
+  fields: SettingsFormField[];
+}
+export interface SettingsSetting {
+  id: string;
+  title: string;
+  description?: string;
+  section?: string;
+  type: SettingsType;
+  default?: ApiJSON;
+  choices?: SettingsChoice[];
+  min?: number;
+  max?: number;
+  step?: number;
+  min_length?: number;
+  max_length?: number;
+  pattern?: string;
+  placeholder?: string;
+  source: string;
+  value?: ApiJSON;
+  set?: boolean;
+}
+export type SettingsType = "switch" | "text" | "number" | "integer" | "choice" | "secret";
 export interface StoreChangedFile {
   path: string;
   added: number;
@@ -383,6 +568,7 @@ export interface StoreChat {
   thinking?: StoreThinking;
   head?: IdEntry;
   held: boolean;
+  archived?: boolean;
   parent?: StoreParent;
   created_at: string;
   updated_at: string;
@@ -408,6 +594,7 @@ export interface StoreItem {
   text: string;
   from?: IdChat;
   files?: StoreFile[];
+  held?: boolean;
 }
 export interface StoreListing {
   model: StoreModel;
@@ -486,6 +673,25 @@ export interface TailscaleWindow {
   until: string;
   requests: TailscaleRequest[];
 }
+export interface TerminalsCellColor {
+  palette?: number;
+  rgb?: string;
+}
+export interface TerminalsCellStyle {
+  fg?: TerminalsCellColor;
+  bg?: TerminalsCellColor;
+  underline_color?: TerminalsCellColor;
+  bold?: boolean;
+  italic?: boolean;
+  faint?: boolean;
+  blink?: boolean;
+  inverse?: boolean;
+  invisible?: boolean;
+  strikethrough?: boolean;
+  overline?: boolean;
+  underline?: TerminalsUnderlineStyle;
+}
+export type TerminalsCursorShape = "block" | "bar" | "underline" | "block-hollow";
 export interface TerminalsExit {
   code?: number;
 }
@@ -495,6 +701,8 @@ export interface TerminalsListed {
   terminals: TerminalsTerminal[];
   removed: IdTerminal[];
 }
+export type TerminalsMouseFormat = "utf8" | "sgr" | "urxvt" | "sgr-pixels";
+export type TerminalsMouseTracking = "x10" | "normal" | "button" | "any";
 export interface TerminalsOutput {
   offset: number;
   epoch?: number;
@@ -502,6 +710,64 @@ export interface TerminalsOutput {
   reset?: boolean;
   snapshot?: string;
 }
+export interface TerminalsScreen {
+  id: IdTerminal;
+  epoch?: number;
+  offset: number;
+  columns: number;
+  rows: number;
+  alt_screen?: boolean;
+  title?: string;
+  cursor: TerminalsScreenCursor;
+  colors: TerminalsScreenColors;
+  modes?: TerminalsScreenModes;
+  styles: TerminalsCellStyle[];
+  lines: TerminalsScreenRow[];
+  scrollback: TerminalsScrollback;
+}
+export interface TerminalsScreenCell {
+  text?: string;
+  width?: number;
+  spacer?: TerminalsSpacerKind;
+  style?: number;
+  hyperlink?: string;
+}
+export interface TerminalsScreenColors {
+  foreground?: string;
+  background?: string;
+  cursor?: string;
+  palette?: { [k: string]: string };
+}
+export interface TerminalsScreenCursor {
+  x: number;
+  y: number;
+  visible: boolean;
+  blinking?: boolean;
+  style: TerminalsCursorShape;
+  wide_tail?: boolean;
+}
+export interface TerminalsScreenModes {
+  application_cursor_keys?: boolean;
+  application_keypad?: boolean;
+  bracketed_paste?: boolean;
+  focus_events?: boolean;
+  alternate_scroll?: boolean;
+  color_scheme_report?: boolean;
+  synchronized_output?: boolean;
+  mouse_tracking?: TerminalsMouseTracking;
+  mouse_format?: TerminalsMouseFormat;
+  kitty_keyboard?: number;
+}
+export interface TerminalsScreenRow {
+  cells: TerminalsScreenCell[];
+  wrapped?: boolean;
+}
+export interface TerminalsScrollback {
+  total: number;
+  offset: number;
+  rows: TerminalsScreenRow[];
+}
+export type TerminalsSpacerKind = "tail" | "head";
 export interface TerminalsTerminal {
   id: IdTerminal;
   folder: string;
@@ -516,6 +782,7 @@ export interface TerminalsTerminal {
   started_at: number;
   exit?: TerminalsExit;
 }
+export type TerminalsUnderlineStyle = "single" | "double" | "curly" | "dotted" | "dashed";
 export interface WorkspaceBranch {
   name: string;
   commit: string;
@@ -557,6 +824,46 @@ export interface WorkspaceContent {
   version?: string;
   limit?: number;
 }
+export type WorkspaceDiffChangeType = "change" | "rename-pure" | "rename-changed" | "new" | "deleted";
+export interface WorkspaceDiffHunk {
+  collapsedBefore: number;
+  additionStart: number;
+  additionCount: number;
+  additionLines: number;
+  additionLineIndex: number;
+  deletionStart: number;
+  deletionCount: number;
+  deletionLines: number;
+  deletionLineIndex: number;
+  hunkContent: WorkspaceHunkContent[];
+  hunkContext?: string;
+  hunkSpecs?: string;
+  splitLineStart: number;
+  splitLineCount: number;
+  unifiedLineStart: number;
+  unifiedLineCount: number;
+  noEOFCRDeletions: boolean;
+  noEOFCRAdditions: boolean;
+}
+export interface WorkspaceDiffMetadata {
+  name: string;
+  prevName?: string;
+  newObjectId?: string;
+  prevObjectId?: string;
+  mode?: string;
+  prevMode?: string;
+  type: WorkspaceDiffChangeType;
+  hunks: WorkspaceDiffHunk[];
+  splitLineCount: number;
+  unifiedLineCount: number;
+  isPartial: boolean;
+  deletionLines: string[];
+  additionLines: string[];
+  deletionCharacterCount: number;
+  additionCharacterCount: number;
+  cacheKey?: string;
+}
+export type WorkspaceDiffMode = "patch" | "full";
 export interface WorkspaceEdit {
   range?: WorkspaceSpan;
   text: string;
@@ -569,10 +876,31 @@ export interface WorkspaceFile {
   conflict?: string;
   from?: string;
 }
+export interface WorkspaceFileDiff {
+  path: string;
+  from?: string;
+  status: string;
+  untracked?: boolean;
+  id: string;
+  binary?: boolean;
+  added: number;
+  removed: number;
+  limit?: number;
+  diff?: WorkspaceDiffMetadata;
+}
 export interface WorkspaceFound {
   path: string;
   matches: WorkspaceMatch[];
 }
+export interface WorkspaceHunkContent {
+  type: WorkspaceHunkContentType;
+  lines?: number;
+  deletions?: number;
+  additions?: number;
+  additionLineIndex: number;
+  deletionLineIndex: number;
+}
+export type WorkspaceHunkContentType = "context" | "change";
 export interface WorkspaceListed {
   cursor: ApiCursor;
   snapshot?: boolean;
@@ -639,6 +967,20 @@ export interface WorkspaceUpstream {
   name: string;
   ahead: number;
   behind: number;
+}
+export interface WorkspacesWorkspace {
+  id: IdWorkspace;
+  path: string;
+  name: string;
+  pinned?: boolean;
+  exists: boolean;
+  git: boolean;
+  main?: string;
+  trusted: boolean;
+  chats: number;
+}
+export interface WorkspacesWorkspaceList {
+  workspaces: WorkspacesWorkspace[];
 }
 
 export interface Methods {
@@ -725,6 +1067,27 @@ export interface Methods {
       version?: string;
     };
   };
+  "browser.act": {
+    params: {
+      chat: IdChat;
+      run: IdRun;
+      action: CapabilitiesAction;
+      args: ApiJSONObject;
+    };
+    result: {
+      text: string;
+      page?: string;
+      image?: string;
+    };
+  };
+  "canvas.compile": {
+    params: CanvasCompileParams;
+    result: CanvasCompileResult;
+  };
+  "canvas.render": {
+    params: CanvasRenderParams;
+    result: CanvasRenderResult;
+  };
   "catalog.read": {
     params: {
       folder?: string;
@@ -736,6 +1099,13 @@ export interface Methods {
       folder?: string;
     };
     events: ResourcesCatalog;
+    result: {};
+  };
+  "chats.archive": {
+    params: {
+      chat: IdChat;
+      archived: boolean;
+    };
     result: {};
   };
   "chats.compact": {
@@ -755,6 +1125,12 @@ export interface Methods {
       folder?: string;
       model?: StoreModel;
       thinking?: StoreThinking;
+    };
+    result: {};
+  };
+  "chats.delete": {
+    params: {
+      chat: IdChat;
     };
     result: {};
   };
@@ -780,8 +1156,16 @@ export interface Methods {
     params: {
       before?: ChatsMark;
       parent?: IdChat;
+      archived?: boolean;
     };
-    result: ChatsListPage;
+    result: ChatsListChange;
+  };
+  "chats.mark_read": {
+    params: {
+      chat: IdChat;
+      sequence?: StoreSequence;
+    };
+    result: {};
   };
   "chats.move": {
     params: {
@@ -819,6 +1203,26 @@ export interface Methods {
     params: {};
     events: ChatsListChange;
     result: {};
+  };
+  "commands.list": {
+    params: {};
+    result: {
+      commands: ExtensionsListed[];
+    };
+  };
+  "commands.run": {
+    params: {
+      name: string;
+      text?: string;
+      chat?: IdChat;
+      folder?: string;
+      id: IdEntry;
+    };
+    result: {
+      sent?: boolean;
+      entry?: ChatsEntry;
+      notice?: string;
+    };
   };
   "documents.change": {
     params: {
@@ -880,25 +1284,6 @@ export interface Methods {
     };
     result: {};
   };
-  "engine.reply": {
-    params: {
-      id: string;
-      error?: string;
-    };
-    result: {};
-  };
-  "engine.serve": {
-    params: {};
-    events: ModelsRequest;
-    result: {};
-  };
-  "engine.step": {
-    params: {
-      id: string;
-      step: ModelsStep;
-    };
-    result: {};
-  };
   "entries.list": {
     params: {
       chat: IdChat;
@@ -913,6 +1298,24 @@ export interface Methods {
     result: {
       entry: ChatsEntry;
     };
+  };
+  "extensions.list": {
+    params: {};
+    result: {
+      extensions: ExtensionsExtension[];
+    };
+  };
+  "extensions.register": {
+    params: ExtensionsManifest;
+    events: ExtensionsRegistered;
+    result: {};
+  };
+  "extensions.watch": {
+    params: {};
+    events: {
+      extensions: ExtensionsExtension[];
+    };
+    result: {};
   };
   "files.follow": {
     params: {
@@ -964,7 +1367,6 @@ export interface Methods {
     };
     result: {
       cursor: ApiCursor;
-      before?: string;
     };
   };
   "files.search": {
@@ -1052,6 +1454,19 @@ export interface Methods {
       cursor: ApiCursor;
     };
   };
+  "git.diffs": {
+    params: {
+      folder: string;
+      old: string;
+      new: string;
+      paths?: string[];
+      ignore_whitespace?: boolean;
+      mode?: WorkspaceDiffMode;
+    };
+    result: {
+      files: WorkspaceFileDiff[];
+    };
+  };
   "git.discard": {
     params: {
       folder: string;
@@ -1059,7 +1474,6 @@ export interface Methods {
     };
     result: {
       cursor: ApiCursor;
-      before: string;
     };
   };
   "git.file": {
@@ -1116,19 +1530,6 @@ export interface Methods {
       remotes: string[];
     };
   };
-  "git.restore": {
-    params: {
-      folder: string;
-      to: string;
-      from?: string;
-    };
-    result: {
-      cursor: ApiCursor;
-      before: string;
-      restored: string[];
-      kept: string[];
-    };
-  };
   "git.stage": {
     params: {
       folder: string;
@@ -1164,6 +1565,32 @@ export interface Methods {
   "inbox.deliver": {
     params: {
       chat: IdChat;
+    };
+    result: {};
+  };
+  "inbox.edit": {
+    params: {
+      chat: IdChat;
+      item: IdEntry;
+      text?: string;
+      files?: ChatsAttachment[];
+      delivery?: StoreDelivery;
+    };
+    result: {};
+  };
+  "inbox.hold": {
+    params: {
+      chat: IdChat;
+      item: IdEntry;
+      held: boolean;
+    };
+    result: {};
+  };
+  "inbox.move": {
+    params: {
+      chat: IdChat;
+      item: IdEntry;
+      before?: IdEntry;
     };
     result: {};
   };
@@ -1203,6 +1630,48 @@ export interface Methods {
     result: {
       servers: LanguageStatus[];
     };
+  };
+  "language.tokens": {
+    params: {
+      folder: string;
+      path: string;
+    };
+    result: {
+      types: string[];
+      modifiers: string[];
+      data: number[];
+    };
+  };
+  "mcp.add": {
+    params: ExtensionsMCPServer;
+    result: {};
+  };
+  "mcp.list": {
+    params: {};
+    result: {
+      servers: ExtensionsMCPView[];
+    };
+  };
+  "mcp.remove": {
+    params: {
+      name: string;
+    };
+    result: {};
+  };
+  "mcp.report": {
+    params: {
+      name: string;
+      state: ExtensionsMCPState;
+      error?: string;
+    };
+    result: {};
+  };
+  "mcp.watch": {
+    params: {};
+    events: {
+      servers: ExtensionsMCPView[];
+    };
+    result: {};
   };
   "models.list": {
     params: {};
@@ -1385,6 +1854,27 @@ export interface Methods {
       entries: ChatsEntry[];
     };
   };
+  "secrets.list": {
+    params: {};
+    result: {
+      secrets: SecretsSecret[];
+    };
+  };
+  "secrets.put": {
+    params: {
+      name: string;
+      value: string;
+    };
+    result: {
+      path: string;
+    };
+  };
+  "secrets.remove": {
+    params: {
+      name: string;
+    };
+    result: {};
+  };
   "server.pairing.close": {
     params: {};
     result: {};
@@ -1470,6 +1960,34 @@ export interface Methods {
       name: string;
     };
   };
+  "settings.list": {
+    params: {};
+    result: {
+      settings: SettingsSetting[];
+      form: SettingsForm;
+    };
+  };
+  "settings.reset": {
+    params: {
+      id: string;
+    };
+    result: {};
+  };
+  "settings.set": {
+    params: {
+      id: string;
+      value: ApiJSON;
+    };
+    result: {};
+  };
+  "settings.watch": {
+    params: {};
+    events: {
+      settings: SettingsSetting[];
+      form: SettingsForm;
+    };
+    result: {};
+  };
   "terminals.attach": {
     params: {
       id: IdTerminal;
@@ -1510,6 +2028,14 @@ export interface Methods {
     result: {
       cursor: ApiCursor;
     };
+  };
+  "terminals.screen": {
+    params: {
+      id: IdTerminal;
+      scrollback_offset?: number;
+      scrollback_limit?: number;
+    };
+    result: TerminalsScreen;
   };
   "terminals.start": {
     params: {
@@ -1559,7 +2085,7 @@ export interface Methods {
   "tools.list": {
     params: {};
     result: {
-      tools: BrokerTool[];
+      tools: ExtensionsTool[];
     };
   };
   "tools.run": {
@@ -1589,6 +2115,18 @@ export interface Methods {
     events: ChatsChange;
     result: {};
   };
+  "usage.list": {
+    params: {
+      from: string;
+      to: string;
+      offset?: number;
+      chat?: IdChat;
+      folder?: string;
+    };
+    result: {
+      days: ChatsDayUsage[];
+    };
+  };
   "work.list": {
     params: {
       chat: IdChat;
@@ -1612,6 +2150,152 @@ export interface Methods {
       trusted?: boolean;
     };
     result: {};
+  };
+  "workspaces.add": {
+    params: {
+      id: IdWorkspace;
+      path: string;
+      name?: string;
+    };
+    result: {
+      id: IdWorkspace;
+      path: string;
+      name: string;
+      pinned?: boolean;
+      exists: boolean;
+      git: boolean;
+      main?: string;
+      trusted: boolean;
+      chats: number;
+    };
+  };
+  "workspaces.list": {
+    params: {};
+    result: WorkspacesWorkspaceList;
+  };
+  "workspaces.remove": {
+    params: {
+      workspace: IdWorkspace;
+    };
+    result: {};
+  };
+  "workspaces.update": {
+    params: {
+      workspace: IdWorkspace;
+      name?: string;
+      pinned?: boolean;
+      position?: number;
+    };
+    result: {};
+  };
+  "workspaces.watch": {
+    params: {};
+    events: WorkspacesWorkspaceList;
+    result: {};
+  };
+}
+
+export interface Services {
+  browser: {
+    "browser.act": {
+      params: {
+        chat: IdChat;
+        run: IdRun;
+        action: CapabilitiesAction;
+        args: ApiJSONObject;
+      };
+      result: {
+        text: string;
+        page?: string;
+        image?: string;
+      };
+    };
+  };
+  canvas: {
+    "canvas.render": {
+      params: CanvasClientRenderParams;
+      result: CanvasRenderResult;
+    };
+  };
+  extension: {
+    "extension.tool": {
+      params: {
+        extension: string;
+        tool: string;
+        input: ApiJSONObject;
+        chat: IdChat;
+        run: IdRun;
+        call: string;
+        folder?: string;
+      };
+      events: {
+        output: string;
+      };
+      result: {
+        output: string;
+        outcome?: ChatsOutcome;
+        edits?: ChatsWrite[];
+      };
+    };
+    "extension.command": {
+      params: {
+        extension: string;
+        command: string;
+        text?: string;
+        chat?: IdChat;
+        folder?: string;
+      };
+      result: {
+        send?: string;
+        notice?: string;
+      };
+    };
+  };
+  models: {
+    "models.refresh": {
+      params: {};
+      result: {};
+    };
+    "accounts.select": {
+      params: {
+        provider: string;
+        account: string;
+      };
+      result: {};
+    };
+    "accounts.rename": {
+      params: {
+        provider: string;
+        account: string;
+        label: string;
+      };
+      result: {};
+    };
+    "accounts.remove": {
+      params: {
+        provider: string;
+        account: string;
+      };
+      result: {};
+    };
+    "accounts.login": {
+      params: {
+        id: string;
+        provider: string;
+        method: string;
+        label?: string;
+        browser?: string;
+      };
+      events: ModelsStep;
+      result: {};
+    };
+    "accounts.answer": {
+      params: {
+        id: string;
+        value: string;
+      };
+      result: {};
+    };
   };
 }
 
@@ -1642,6 +2326,11 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "blobs.read": {},
   "blobs.write": {},
+  "browser.act": {},
+  "canvas.compile": {
+    "repeatable": true
+  },
+  "canvas.render": {},
   "catalog.read": {
     "repeatable": true
   },
@@ -1649,10 +2338,18 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
+  "chats.archive": {
+    "repeatable": true,
+    "ordered": true
+  },
   "chats.compact": {
     "repeatable": true
   },
   "chats.create": {
+    "repeatable": true,
+    "ordered": true
+  },
+  "chats.delete": {
     "repeatable": true,
     "ordered": true
   },
@@ -1665,6 +2362,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "ordered": true
   },
   "chats.list": {
+    "repeatable": true
+  },
+  "chats.mark_read": {
     "repeatable": true
   },
   "chats.move": {
@@ -1684,6 +2384,10 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
+  "commands.list": {
+    "repeatable": true
+  },
+  "commands.run": {},
   "documents.change": {},
   "documents.open": {
     "repeatable": true,
@@ -1696,16 +2400,21 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "documents.save": {},
   "engine.hello": {},
   "engine.publish": {},
-  "engine.reply": {},
-  "engine.serve": {
-    "stream": true
-  },
-  "engine.step": {},
   "entries.list": {
     "repeatable": true
   },
   "entries.read": {
     "repeatable": true
+  },
+  "extensions.list": {
+    "repeatable": true
+  },
+  "extensions.register": {
+    "stream": true
+  },
+  "extensions.watch": {
+    "repeatable": true,
+    "stream": true
   },
   "files.follow": {
     "repeatable": true,
@@ -1737,6 +2446,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "git.checkout": {},
   "git.commit": {},
+  "git.diffs": {
+    "repeatable": true
+  },
   "git.discard": {},
   "git.file": {
     "repeatable": true
@@ -1753,7 +2465,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "git.refs": {
     "repeatable": true
   },
-  "git.restore": {},
   "git.stage": {},
   "git.status": {
     "repeatable": true
@@ -1766,6 +2477,18 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "inbox.deliver": {
     "repeatable": true
   },
+  "inbox.edit": {
+    "repeatable": true,
+    "ordered": true
+  },
+  "inbox.hold": {
+    "repeatable": true,
+    "ordered": true
+  },
+  "inbox.move": {
+    "repeatable": true,
+    "ordered": true
+  },
   "inbox.remove": {
     "repeatable": true
   },
@@ -1776,6 +2499,19 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "language.request": {},
   "language.status": {
     "repeatable": true
+  },
+  "language.tokens": {
+    "repeatable": true
+  },
+  "mcp.add": {},
+  "mcp.list": {
+    "repeatable": true
+  },
+  "mcp.remove": {},
+  "mcp.report": {},
+  "mcp.watch": {
+    "repeatable": true,
+    "stream": true
   },
   "models.list": {
     "repeatable": true
@@ -1817,6 +2553,11 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "runs.take": {},
+  "secrets.list": {
+    "repeatable": true
+  },
+  "secrets.put": {},
+  "secrets.remove": {},
   "server.pairing.close": {
     "local": true
   },
@@ -1862,6 +2603,15 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "server.version": {
     "repeatable": true
   },
+  "settings.list": {
+    "repeatable": true
+  },
+  "settings.reset": {},
+  "settings.set": {},
+  "settings.watch": {
+    "repeatable": true,
+    "stream": true
+  },
   "terminals.attach": {
     "stream": true
   },
@@ -1873,6 +2623,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "terminals.remove": {},
   "terminals.resize": {},
+  "terminals.screen": {
+    "repeatable": true
+  },
   "terminals.start": {},
   "terminals.stop": {},
   "terminals.watch": {
@@ -1881,7 +2634,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "terminals.write": {},
   "tools.call": {},
-  "tools.list": {},
+  "tools.list": {
+    "repeatable": true
+  },
   "tools.run": {},
   "turns.list": {
     "repeatable": true
@@ -1890,6 +2645,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
+  "usage.list": {
+    "repeatable": true
+  },
   "work.list": {
     "repeatable": true
   },
@@ -1897,9 +2655,25 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
-  "workspace.trust": {}
+  "workspace.trust": {},
+  "workspaces.add": {
+    "repeatable": true
+  },
+  "workspaces.list": {
+    "repeatable": true
+  },
+  "workspaces.remove": {
+    "repeatable": true
+  },
+  "workspaces.update": {
+    "repeatable": true
+  },
+  "workspaces.watch": {
+    "repeatable": true,
+    "stream": true
+  }
 };
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "bdda884c7262";
+export const schemaHash = "fc2ce4109520";
