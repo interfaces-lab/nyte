@@ -93,6 +93,7 @@ function settledStylesheet(plugin) {
 
   return {
     name: "nyte-stylex-settled-stylesheet",
+    enforce: "pre",
     apply: "serve",
     configureServer(server) {
       server.middlewares.use((request, response, next) => {

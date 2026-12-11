@@ -44,14 +44,15 @@ const styles = create({
     borderRadius: dialog.radius,
     outline: "none",
     color: role.contentPrimary,
-    transform: "translate(-50%, -50%)",
+    // WARNING: centering with `transform` makes the entrance `scale` drift the popup off-center.
+    translate: "-50% -50%",
     transformOrigin: "center",
   },
   header: { display: "flex", flexDirection: "column", gap: space.s1 },
   title: {
     margin: 0,
     color: role.contentPrimary,
-    fontWeight: type.weightSemibold,
+    fontWeight: type.weightMedium,
   },
   description: {
     margin: 0,

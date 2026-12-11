@@ -47,8 +47,11 @@ const styles = create({
     borderRadius: checkbox.radius,
     borderColor: {
       default: role.bgControlSelected,
-      "[data-unchecked]:not([data-indeterminate])": role.strokePrimary,
-      "[data-disabled][data-unchecked]:not([data-indeterminate])": role.strokeTertiary,
+      "[data-unchecked]:not([data-indeterminate])": role.strokeTertiary,
+      "[data-disabled][data-unchecked]:not([data-indeterminate])": {
+        default: "transparent",
+        [media.forcedColors]: "GrayText",
+      },
     },
     backgroundColor: {
       default: role.bgControlSelected,
@@ -67,7 +70,7 @@ const styles = create({
     color: role.contentOnControl,
     scale: {
       default: 1,
-      ":active:not([data-disabled])": 0.96,
+      ":active:not([data-disabled])": 0.97,
       "@media (prefers-reduced-motion: reduce)": 1,
     },
     opacity: {
@@ -89,7 +92,7 @@ const styles = create({
   indicator: { display: "contents" },
   dash: {
     width: 8,
-    height: 2,
+    height: 1,
     borderRadius: radius.pill,
     backgroundColor: "currentColor",
   },
@@ -142,7 +145,7 @@ export function Checkbox({
               {state.indeterminate ? (
                 <span {...props(styles.dash)} />
               ) : (
-                <Icon name="checkmark" size="2xs" />
+                <Icon name="checkmark" size="xs" />
               )}
             </span>
           )}

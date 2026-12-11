@@ -129,7 +129,7 @@ const sizes = create({
     "--_input-scale": "0.75",
     "--_input-font": type.fontSm,
     "--_input-leading": type.leadingSm,
-    "--_textarea-min-height": "64px",
+    "--_textarea-min-height": "56px",
     "--_textarea-padding-block": space.s1,
     "--_textarea-padding-inline": space.s2,
     "--_textarea-radius": button.radiusSm,

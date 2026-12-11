@@ -1,9 +1,6 @@
-import { BarItem, ResponsiveBar } from "@nivo/bar";
-import type { BarItemProps, BarTooltipProps } from "@nivo/bar";
-import type { AxisTickProps } from "@nivo/axes";
-import { Line } from "@nivo/line";
 import { create, props } from "@stylexjs/stylex";
-import { createContext, useContext, useMemo } from "react";
+import { Bar, BarChart as Bars, Tooltip, XAxis, YAxis } from "recharts";
+import type { TooltipContentProps, XAxisTickContentProps } from "recharts";
 import type { CSSProperties, ReactElement } from "react";
 
 import { radius, space } from "./styles/schema.stylex.ts";
@@ -16,6 +13,7 @@ import { role, shadow, type } from "./styles/vars.stylex.ts";
 
 const styles = create({
   root: { minWidth: 0 },
+  frame: { width: "100%", height: "100%" },
   tip: {
     display: "flex",
     flexDirection: "column",
@@ -43,18 +41,21 @@ const styles = create({
   },
   spark: { display: "block", flexShrink: 0, color: role.contentSecondary },
   sparkTinted: { color: role.chartSeries },
+  sparkSvg: { display: "block", overflow: "visible" },
 });
 
-const BAR_THEME = {
-  text: {
-    fontFamily: type.fontSans,
-    fontSize: type.fontXs,
-    fill: role.contentSecondary,
-    fontVariantNumeric: "tabular-nums",
-  },
+const BAR_TEXT = {
+  fontFamily: type.fontSans,
+  fontSize: type.fontXs,
+  fill: role.contentSecondary,
+  fontVariantNumeric: "tabular-nums",
 } as const;
 
+const BAR_GAP_EACH_SIDE = "13.5%";
+
 const AXIS_HEIGHT = 20;
+
+const NO_MARGIN = { top: 0, right: 0, bottom: 0, left: 0 };
 
 export interface ChartSeries {
   readonly key: string;
@@ -88,40 +89,13 @@ function tickIndexes(count: number, ticks: number): readonly number[] {
   );
 }
 
-const seriesKey = (index: number): string => `s${String(index)}`;
-
-interface BarChartContextValue {
+interface ReadoutProps {
+  readonly bucket: ChartBucket | undefined;
   readonly series: readonly ChartSeries[];
-  readonly buckets: readonly ChartBucket[];
   readonly format: (value: number) => string;
 }
 
-const BarChartContext = createContext<BarChartContextValue>({
-  series: [],
-  buckets: [],
-  format: String,
-});
-
-type Datum = Record<string, string | number>;
-
-function Segment(item: BarItemProps<Datum>): ReactElement {
-  const { series } = useContext(BarChartContext);
-  const layer = series[Number(String(item.bar.data.id).slice(1))];
-
-  return (
-    <g {...props(layer !== undefined && surfaceTheme[layer.tint])}>
-      <BarItem
-        {...item}
-        bar={{ ...item.bar, data: { ...item.bar.data, fill: role.chartSeries } }}
-      />
-    </g>
-  );
-}
-
-function Readout({ indexValue }: BarTooltipProps<Datum>): ReactElement | null {
-  const { series, buckets, format } = useContext(BarChartContext);
-  const bucket = buckets[Number(indexValue)];
-
+function Readout({ bucket, series, format }: ReadoutProps): ReactElement | null {
   if (bucket === undefined) return null;
 
   return (
@@ -150,25 +124,6 @@ function Readout({ indexValue }: BarTooltipProps<Datum>): ReactElement | null {
   );
 }
 
-function Tick({ value, x, y, textY }: AxisTickProps<string | number>): ReactElement {
-  const { buckets } = useContext(BarChartContext);
-  const index = Number(value);
-  const anchor = index === 0 ? "start" : index === buckets.length - 1 ? "end" : "middle";
-
-  return (
-    <g transform={`translate(${String(x)},${String(y)})`}>
-      <text
-        y={textY}
-        dominantBaseline="text-before-edge"
-        textAnchor={anchor}
-        style={BAR_THEME.text}
-      >
-        {buckets[index]?.label}
-      </text>
-    </g>
-  );
-}
-
 export function BarChart({
   label,
   series,
@@ -180,53 +135,70 @@ export function BarChart({
   style,
   xstyle,
 }: BarChartProps): ReactElement {
-  const keys = series.map((_layer, index) => seriesKey(index));
-
-  const data = buckets.map((bucket, index) =>
-    Object.fromEntries([
-      ["bucket", String(index)],
-      ...series.map((_layer, layerIndex) => [
-        seriesKey(layerIndex),
-        bucket.values[layerIndex] ?? 0,
-      ]),
-    ]),
+  const renderTick = ({
+    x,
+    y,
+    payload,
+    index,
+    visibleTicksCount,
+  }: XAxisTickContentProps): ReactElement => (
+    <text
+      x={x}
+      y={y}
+      dominantBaseline="text-before-edge"
+      textAnchor={index === 0 ? "start" : index === visibleTicksCount - 1 ? "end" : "middle"}
+      style={BAR_TEXT}
+    >
+      {buckets.find((bucket) => bucket.key === payload.value)?.label}
+    </text>
   );
 
-  const context = useMemo(() => ({ series, buckets, format }), [series, buckets, format]);
+  const renderReadout = ({ active, activeIndex }: TooltipContentProps): ReactElement | null =>
+    active ? (
+      <Readout bucket={buckets[Number(activeIndex)]} series={series} format={format} />
+    ) : null;
 
   return (
     <div
+      role="img"
+      aria-label={label}
       {...mergeStyleProps(props(styles.root, xstyle), className, {
         height: height + AXIS_HEIGHT,
         ...style,
       })}
     >
-      <BarChartContext value={context}>
-        <ResponsiveBar
-          data={data}
-          keys={keys}
-          indexBy="bucket"
-          groupMode="stacked"
-          margin={{ top: 0, right: 0, bottom: AXIS_HEIGHT, left: 0 }}
-          padding={0.27}
-          valueScale={{ type: "linear", nice: false }}
-          barComponent={Segment}
-          enableLabel={false}
-          enableGridY={false}
-          axisLeft={null}
-          axisBottom={{
-            tickSize: 0,
-            tickPadding: 6,
-            tickValues: tickIndexes(buckets.length, ticks).map(String),
-            renderTick: Tick,
-          }}
-          theme={BAR_THEME}
-          tooltip={Readout}
-          animate={false}
-          role="img"
-          ariaLabel={label}
+      <Bars
+        data={buckets}
+        responsive
+        {...props(styles.frame)}
+        margin={NO_MARGIN}
+        barCategoryGap={BAR_GAP_EACH_SIDE}
+        accessibilityLayer={false}
+      >
+        <XAxis
+          dataKey="key"
+          height={AXIS_HEIGHT}
+          ticks={tickIndexes(buckets.length, ticks).map((index) => buckets[index]?.key ?? "")}
+          interval={0}
+          tick={renderTick}
+          tickLine={false}
+          tickSize={0}
+          tickMargin={6}
+          axisLine={false}
         />
-      </BarChartContext>
+        <YAxis hide domain={[0, "dataMax"]} />
+        <Tooltip content={renderReadout} cursor={false} isAnimationActive={false} />
+        {series.map((layer, index) => (
+          <Bar
+            key={layer.key}
+            dataKey={(bucket: ChartBucket) => bucket.values[index] ?? 0}
+            stackId="stack"
+            isAnimationActive={false}
+            className={props(surfaceTheme[layer.tint]).className}
+            fill={role.chartSeries}
+          />
+        ))}
+      </Bars>
     </div>
   );
 }
@@ -242,6 +214,8 @@ export interface SparklineProps {
   readonly xstyle?: Restyle<"Sparkline">;
 }
 
+const SPARK_INSET = 1;
+
 export function Sparkline({
   values,
   tint,
@@ -252,6 +226,19 @@ export function Sparkline({
   style,
   xstyle,
 }: SparklineProps): ReactElement {
+  const xMax = Math.max(values.length - 1, 1);
+  const yMax = Math.max(...values, Number.EPSILON);
+  const innerWidth = width - SPARK_INSET * 2;
+  const innerHeight = height - SPARK_INSET * 2;
+
+  const path = values
+    .map((value, index) => {
+      const x = SPARK_INSET + (index / xMax) * innerWidth;
+      const y = SPARK_INSET + innerHeight - (value / yMax) * innerHeight;
+      return `${index === 0 ? "M" : "L"}${x.toFixed(2)},${y.toFixed(2)}`;
+    })
+    .join("");
+
   return (
     <span
       role={label === undefined ? undefined : "img"}
@@ -268,24 +255,16 @@ export function Sparkline({
         { width, height, ...style },
       )}
     >
-      <Line
-        data={[{ id: "trend", data: values.map((value, index) => ({ x: index, y: value })) }]}
-        width={width}
-        height={height}
-        margin={{ top: 1, right: 1, bottom: 1, left: 1 }}
-        xScale={{ type: "linear", min: 0, max: Math.max(values.length - 1, 1) }}
-        yScale={{ type: "linear", min: 0, max: Math.max(...values, Number.EPSILON) }}
-        colors={() => "currentColor"}
-        lineWidth={1.25}
-        layers={["lines"]}
-        enablePoints={false}
-        enableGridX={false}
-        enableGridY={false}
-        axisLeft={null}
-        axisBottom={null}
-        isInteractive={false}
-        animate={false}
-      />
+      <svg width={width} height={height} {...props(styles.sparkSvg)}>
+        <path
+          d={path}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.25}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      </svg>
     </span>
   );
 }

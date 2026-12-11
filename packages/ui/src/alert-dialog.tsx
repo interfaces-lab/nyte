@@ -17,80 +17,88 @@ const styles = create({
   },
 });
 
-export function ConfirmDialog({
-  open,
-  title,
-  description,
-  confirmLabel,
-  pendingLabel,
-  pending = false,
-  error,
-  finalFocus,
-  tint,
-  onOpenChange,
-  onConfirm,
-}: Required<Pick<AlertDialog.Root.Props, "open" | "onOpenChange">> &
-  Pick<AlertDialog.Popup.Props, "finalFocus"> & {
-    readonly title: string;
-    readonly description: ReactNode;
-    readonly confirmLabel: string;
-    readonly pendingLabel?: string;
+export const createConfirmHandle = AlertDialog.createHandle;
+
+export type ConfirmHandle<Payload> = AlertDialog.Handle<Payload>;
+
+interface ConfirmContent {
+  readonly title: string;
+  readonly description: ReactNode;
+  readonly confirmLabel: string;
+  readonly onConfirm: () => void;
+}
+
+/**
+ * Asks before a destructive action. Open it with `open`, or for content that depends on what is
+ * being confirmed, through a handle's `openWithPayload`: Base UI keeps the payload through the
+ * exit animation, so the text never blanks while the dialog closes.
+ */
+export function ConfirmDialog<Payload>(
+  input: Pick<AlertDialog.Popup.Props, "finalFocus"> & {
     readonly pending?: boolean;
     readonly error?: string;
     readonly tint?: Tint;
-    readonly onConfirm: () => void;
-  }): ReactElement {
+  } & (
+      | (ConfirmContent & { readonly open: boolean; readonly onClose: () => void })
+      | {
+          readonly handle: ConfirmHandle<Payload>;
+          readonly onClose?: () => void;
+          readonly children: (payload: Payload) => ConfirmContent;
+        }
+    ),
+): ReactElement {
+  const { pending = false, error, tint, finalFocus, onClose } = input;
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   return (
     <AlertDialog.Root
-      open={open}
+      open={"open" in input ? input.open : undefined}
+      handle={"handle" in input ? input.handle : undefined}
       onOpenChange={(nextOpen, eventDetails) => {
         if (nextOpen) return;
 
-        if (pending) {
-          eventDetails.cancel();
-
-          return;
-        }
-
-        onOpenChange(false, eventDetails);
+        if (pending && eventDetails.reason !== "imperative-action") eventDetails.cancel();
+        else onClose?.();
       }}
     >
-      <Dialog.Popup
-        tint={tint}
-        initialFocus={cancelRef}
-        finalFocus={finalFocus}
-        aria-busy={pending}
-      >
-        <Dialog.Header>
-          <Dialog.Title>{title}</Dialog.Title>
-          <Dialog.Description>{description}</Dialog.Description>
-        </Dialog.Header>
-        {error !== undefined && (
-          <p role="alert" {...props(text.base, intent.danger, styles.text)}>
-            {error}
-          </p>
-        )}
-        {pending && pendingLabel !== undefined && (
-          <p role="status" {...props(text.base, styles.text)}>
-            {pendingLabel}
-          </p>
-        )}
-        <Dialog.Footer>
-          <Dialog.Close
-            ref={cancelRef}
-            render={
-              <Button variant="outline" loading={pending}>
-                Cancel
-              </Button>
-            }
-          />
-          <Button variant="solid" tone="danger" loading={pending} onClick={onConfirm}>
-            {confirmLabel}
-          </Button>
-        </Dialog.Footer>
-      </Dialog.Popup>
+      {({ payload }) => {
+        const content =
+          "children" in input ? payload !== undefined && input.children(payload) : input;
+
+        return (
+          content && (
+            <Dialog.Popup
+              tint={tint}
+              initialFocus={cancelRef}
+              finalFocus={finalFocus}
+              aria-busy={pending}
+            >
+              <Dialog.Header>
+                <Dialog.Title>{content.title}</Dialog.Title>
+                <Dialog.Description>{content.description}</Dialog.Description>
+              </Dialog.Header>
+              {error !== undefined && (
+                <p role="alert" {...props(text.base, intent.danger, styles.text)}>
+                  {error}
+                </p>
+              )}
+              <Dialog.Footer>
+                <Dialog.Close
+                  ref={cancelRef}
+                  render={
+                    <Button variant="outline" disabled={pending} focusableWhenDisabled>
+                      Cancel
+                    </Button>
+                  }
+                />
+                <Button variant="solid" tone="danger" loading={pending} onClick={content.onConfirm}>
+                  {content.confirmLabel}
+                </Button>
+              </Dialog.Footer>
+            </Dialog.Popup>
+          )
+        );
+      }}
     </AlertDialog.Root>
   );
 }

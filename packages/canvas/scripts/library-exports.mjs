@@ -16,6 +16,7 @@ const LIBRARIES = [
   "d3-shape",
   "d3-hierarchy",
   "d3-force",
+  "recharts",
   ...Object.keys(dependencies).filter((name) => name.startsWith("@nivo/")),
 ];
 

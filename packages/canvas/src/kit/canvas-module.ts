@@ -29,6 +29,7 @@ export const {
   BarChart,
   PieChart,
   useNivoTheme,
+  useChartTheme,
   Button,
   Tabs,
   Select,

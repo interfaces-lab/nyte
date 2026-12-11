@@ -84,6 +84,7 @@ export function EditorPopup({
       <Popover.Portal>
         <Popover.Positioner anchor={anchor} side={side} align="start" sideOffset={4}>
           <Popover.Popup
+            data-nyte-scrollport=""
             initialFocus={false}
             aria-label={label}
             role={popupRole}

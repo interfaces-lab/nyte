@@ -10,7 +10,12 @@ import type {
 import PierreDiffWorkerUrl from "@pierre/diffs/worker/worker-portable.js?url";
 import { useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { codeThemes, editorThemes } from "./code-themes.ts";
+import {
+  codeThemes,
+  editorThemes,
+  textmateCodeThemes,
+  textmateEditorThemes,
+} from "./code-themes.ts";
 
 const POOL_SIZE = Math.max(2, Math.min(6, Math.floor((navigator.hardwareConcurrency || 4) / 2)));
 
@@ -122,23 +127,135 @@ const poolOptions = {
 } satisfies WorkerPoolOptions;
 
 registerCustomTheme("nyte-light", async () => codeThemes.light, "zed");
+registerCustomTheme("nyte-light", async () => textmateCodeThemes.light, "textmate");
 
 registerCustomTheme("nyte-dark", async () => codeThemes.dark, "zed");
+registerCustomTheme("nyte-dark", async () => textmateCodeThemes.dark, "textmate");
 
 registerCustomTheme("nyte-editor-light", async () => editorThemes.light, "zed");
+registerCustomTheme("nyte-editor-light", async () => textmateEditorThemes.light, "textmate");
 
 registerCustomTheme("nyte-editor-dark", async () => editorThemes.dark, "zed");
+registerCustomTheme("nyte-editor-dark", async () => textmateEditorThemes.dark, "textmate");
 
 export const PIERRE_HIGHLIGHTER_OPTIONS = {
   theme: { light: "nyte-light", dark: "nyte-dark" },
-  preferredHighlighter: "highlights",
+  preferredHighlighter: "shiki-js",
 } as const;
 
 /** For surfaces outside the worker pool that never draw diff tints: the editor and its peeks. */
 export const PIERRE_EDITOR_HIGHLIGHTER_OPTIONS = {
   theme: { light: "nyte-editor-light", dark: "nyte-editor-dark" },
-  preferredHighlighter: "highlights",
+  preferredHighlighter: "shiki-js",
 } as const;
+
+/** A theme for code other than Nyte's: one Shiki bundles, by name, or a TextMate theme. */
+export type SyntaxTheme =
+  | { readonly kind: "bundled"; readonly name: string }
+  | {
+      readonly kind: "textmate";
+      readonly theme: {
+        readonly name: string;
+        readonly type: "light" | "dark";
+        readonly colors: Record<string, string>;
+        readonly tokenColors: {
+          name?: string;
+          scope?: string | string[];
+          settings: { foreground?: string; background?: string; fontStyle?: string };
+        }[];
+      };
+    };
+
+/** The highlighter and the light and dark themes a surface colors code with. */
+export interface HighlighterOptions {
+  readonly theme: { readonly light: string; readonly dark: string };
+  readonly preferredHighlighter: typeof PIERRE_HIGHLIGHTER_OPTIONS.preferredHighlighter;
+}
+
+const syntaxThemeNames = new Map<string, string>();
+
+const syntaxListeners = new Set<() => void>();
+
+let codeOptions: HighlighterOptions = PIERRE_HIGHLIGHTER_OPTIONS;
+
+let editorOptions: HighlighterOptions = PIERRE_EDITOR_HIGHLIGHTER_OPTIONS;
+
+/**
+ * Colors code with the picked themes, or Nyte's where none is picked, in the surfaces that render on the main
+ * thread and read the current options: the worker pool keeps Nyte's.
+ */
+export function setSyntaxThemes(themes: {
+  readonly light: SyntaxTheme | null;
+  readonly dark: SyntaxTheme | null;
+}): void {
+  const light = syntaxThemeName(themes.light);
+  const dark = syntaxThemeName(themes.dark);
+
+  const code = {
+    light: light ?? PIERRE_HIGHLIGHTER_OPTIONS.theme.light,
+    dark: dark ?? PIERRE_HIGHLIGHTER_OPTIONS.theme.dark,
+  };
+
+  if (code.light === codeOptions.theme.light && code.dark === codeOptions.theme.dark) return;
+
+  codeOptions = { ...PIERRE_HIGHLIGHTER_OPTIONS, theme: code };
+  editorOptions = {
+    ...PIERRE_EDITOR_HIGHLIGHTER_OPTIONS,
+    theme: {
+      light: light ?? PIERRE_EDITOR_HIGHLIGHTER_OPTIONS.theme.light,
+      dark: dark ?? PIERRE_EDITOR_HIGHLIGHTER_OPTIONS.theme.dark,
+    },
+  };
+  for (const listener of syntaxListeners) listener();
+}
+
+/** The options for diffs and chat, with the picked themes. */
+export function codeHighlighterOptions(): HighlighterOptions {
+  return codeOptions;
+}
+
+/** The options for the editor and its peeks, with the picked themes. */
+export function editorHighlighterOptions(): HighlighterOptions {
+  return editorOptions;
+}
+
+function subscribeSyntaxThemes(listener: () => void): () => void {
+  syntaxListeners.add(listener);
+
+  return () => syntaxListeners.delete(listener);
+}
+
+export function useCodeHighlighterOptions(): HighlighterOptions {
+  return useSyncExternalStore(
+    subscribeSyntaxThemes,
+    codeHighlighterOptions,
+    codeHighlighterOptions,
+  );
+}
+
+export function useEditorHighlighterOptions(): HighlighterOptions {
+  return useSyncExternalStore(
+    subscribeSyntaxThemes,
+    editorHighlighterOptions,
+    editorHighlighterOptions,
+  );
+}
+
+function syntaxThemeName(theme: SyntaxTheme | null): string | null {
+  if (theme === null) return null;
+
+  if (theme.kind === "bundled") return theme.name;
+  const key = JSON.stringify(theme.theme);
+  const known = syntaxThemeNames.get(key);
+
+  if (known !== undefined) return known;
+  const name = `nyte-user-${String(syntaxThemeNames.size)}`;
+
+  syntaxThemeNames.set(key, name);
+  registerCustomTheme(name, async () => ({ ...theme.theme, name }));
+
+  return name;
+}
 
 export const PIERRE_TREE_CSS = `
 :host {

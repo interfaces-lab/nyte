@@ -16,6 +16,7 @@ Each ui module sits on one engine. Find it before changing the module.
 | Pierre `@pierre/highlights` | Syntax tokens (`codeToTokens`), themes (`codeThemes`)                                                                                 |
 | Base UI                     | The controls: buttons, menus, dialogs, popovers, selects, tabs, tooltips and the rest                                                 |
 | TanStack Table              | Table (`Table`, `TableHead`, `TableResizer` and the other parts), column sizing and resizing                                          |
+| Recharts                    | Bar chart (`BarChart`). `Sparkline` is a plain SVG path with no engine                                                                |
 | StyleX                      | Every style, through the tokens and roles the nyte-styles skill describes                                                             |
 
 ## Importing Pierre

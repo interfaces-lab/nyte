@@ -19,6 +19,28 @@ const TERTIARY_TOKENS = new Set([
   "predictive",
 ]);
 
+const COMMENT_SCOPE = /^(?:comment(?:[. ]|$)|punctuation\.definition\.comment(?:\.|$))/u;
+
+interface TextmateTokenRule {
+  readonly name?: string;
+  readonly scope?: string | string[];
+  readonly settings: {
+    readonly foreground?: string;
+    readonly background?: string;
+    readonly fontStyle?: string;
+  };
+}
+
+export interface TextmateTheme {
+  readonly name: string;
+  readonly displayName: string;
+  readonly type: Mode;
+  readonly colors: Record<string, string>;
+  readonly tokenColors: TextmateTokenRule[];
+  /** Colors for names by what a language server says they are, keyed `type` or `type.modifier`. */
+  readonly semanticTokenColors: Record<string, string>;
+}
+
 const CAPTURE_SCOPES = {
   keyword: "keyword.control",
   "keyword.import": "keyword.control.import",
@@ -71,12 +93,27 @@ export const editorThemes = {
   dark: pierreTheme(pierreDark, vscodeDark, "dark", editorSurfaces(vscodeDark, "dark")),
 } satisfies Record<Mode, Theme>;
 
-function pierreTheme(
-  zed: Theme,
-  vscode: VSCodeTheme,
+/** TextMate themes for diffs and chat, raised to the contrast floor on diff tints. */
+export const textmateCodeThemes = {
+  light: textmateTheme("nyte-light", vscodeLight, "light", diffSurfaces("light")),
+  dark: textmateTheme("nyte-dark", vscodeDark, "dark", diffSurfaces("dark")),
+} satisfies Record<Mode, TextmateTheme>;
+
+/** TextMate themes for the editor, raised to the contrast floor on its surface. */
+export const textmateEditorThemes = {
+  light: textmateTheme(
+    "nyte-editor-light",
+    vscodeLight,
+    "light",
+    editorSurfaces(vscodeLight, "light"),
+  ),
+  dark: textmateTheme("nyte-editor-dark", vscodeDark, "dark", editorSurfaces(vscodeDark, "dark")),
+} satisfies Record<Mode, TextmateTheme>;
+
+function luminanceFloors(
   mode: Mode,
   surfaces: readonly (readonly number[])[],
-): Theme {
+): { readonly light: boolean; readonly floor: number; readonly tertiaryFloor: number } {
   const light = mode === "light";
   const luminances = surfaces.map(luminance);
 
@@ -86,6 +123,99 @@ function pierreTheme(
 
   const tertiary = luminance(toChannels(platformColors[mode].contentTertiary));
   const tertiaryFloor = light ? Math.min(floor, tertiary) : Math.max(floor, tertiary);
+
+  return { light, floor, tertiaryFloor };
+}
+
+function ruleSelectors(scope: string | readonly string[] | undefined): string[] {
+  return [scope ?? []]
+    .flat()
+    .flatMap((entry) => entry.split(","))
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
+
+function ruleFloor(
+  scope: string | readonly string[] | undefined,
+  floor: number,
+  tertiaryFloor: number,
+): number {
+  const selectors = ruleSelectors(scope);
+
+  return selectors.length > 0 && selectors.every((selector) => COMMENT_SCOPE.test(selector))
+    ? tertiaryFloor
+    : floor;
+}
+
+function textmateTheme(
+  name: string,
+  vscode: VSCodeTheme,
+  mode: Mode,
+  surfaces: readonly (readonly number[])[],
+): TextmateTheme {
+  const { light, floor, tertiaryFloor } = luminanceFloors(mode, surfaces);
+
+  const tokenColors: TextmateTokenRule[] = vscode.tokenColors.map((rule) => {
+    const { foreground } = rule.settings;
+    const scope = Array.isArray(rule.scope) ? [...rule.scope] : rule.scope;
+    const settings = { ...rule.settings };
+
+    if (foreground !== undefined) {
+      settings.foreground = meetLuminance(
+        foreground,
+        ruleFloor(rule.scope, floor, tertiaryFloor),
+        light,
+      );
+    }
+
+    return {
+      ...(rule.name === undefined ? {} : { name: rule.name }),
+      ...(scope === undefined ? {} : { scope }),
+      settings,
+    };
+  });
+
+  const goPackageColor = scopeColor(vscode, "entity.name.package.go");
+
+  if (goPackageColor !== undefined) {
+    tokenColors.push({
+      scope: ["entity.name.type.package.go"],
+      settings: { foreground: meetLuminance(goPackageColor, floor, light) },
+    });
+  }
+
+  const colors: Record<string, string> = { ...vscode.colors };
+  const editorForeground = colors["editor.foreground"];
+
+  if (editorForeground !== undefined) {
+    colors["editor.foreground"] = meetLuminance(editorForeground, floor, light);
+  }
+
+  const semanticTokenColors = Object.fromEntries(
+    Object.entries(vscode.semanticTokenColors).flatMap(([selector, value]) => {
+      const color = typeof value === "string" ? value : value["foreground"];
+
+      return color === undefined ? [] : [[selector, meetLuminance(color, floor, light)]];
+    }),
+  );
+
+  return {
+    name,
+    displayName: vscode.displayName,
+    type: mode,
+    colors,
+    tokenColors,
+    semanticTokenColors,
+  };
+}
+
+function pierreTheme(
+  zed: Theme,
+  vscode: VSCodeTheme,
+  mode: Mode,
+  surfaces: readonly (readonly number[])[],
+): Theme {
+  const { light, floor, tertiaryFloor } = luminanceFloors(mode, surfaces);
 
   const standard = Object.entries(CAPTURE_SCOPES).flatMap(([capture, scope]) => {
     const color = scopeColor(vscode, scope);
@@ -146,10 +276,7 @@ function scopeColor(vscode: VSCodeTheme, scope: string): string | undefined {
 
     if (color === undefined) return [];
 
-    return [rule.scope ?? []]
-      .flat()
-      .flatMap((selector) => selector.split(","))
-      .map((selector) => selector.trim())
+    return ruleSelectors(rule.scope)
       .filter((selector) => scope === selector || scope.startsWith(`${selector}.`))
       .map((selector) => ({ depth: selector.split(".").length, order, color }));
   });

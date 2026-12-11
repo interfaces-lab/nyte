@@ -1,8 +1,10 @@
 export {
   DEFAULT_CODE_VIEW_LAYOUT,
   getFiletypeFromFileName,
+  getHighlighterIfLoaded,
   parseDiffFromFile,
   parsePatchFiles,
+  preloadHighlighter,
   registerCustomTheme,
 } from "@pierre/diffs";
 

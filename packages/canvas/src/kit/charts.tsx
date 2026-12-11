@@ -1,34 +1,59 @@
-import { ResponsiveBar } from "@nivo/bar";
-import type { BarDatum, BarTooltipProps } from "@nivo/bar";
-import { ResponsiveLine } from "@nivo/line";
-import type { LineSeries, SliceTooltipProps } from "@nivo/line";
-import { ResponsivePie } from "@nivo/pie";
-import type { PieTooltipProps } from "@nivo/pie";
 import { create, props } from "@stylexjs/stylex";
-import { createContext, useContext, useState, useSyncExternalStore } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
+import {
+  Area,
+  Bar,
+  BarChart as Bars,
+  CartesianGrid,
+  ComposedChart,
+  Line,
+  Pie,
+  PieChart as Pies,
+  RechartsThemeProvider,
+  ReferenceLine,
+  Sector,
+  Text,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import type {
+  PieSectorShapeProps,
+  RechartsTheme,
+  TooltipContentProps,
+  YAxisTickContentProps,
+} from "recharts";
 import { platformScopes } from "@nyte-ai/ui/platform-colors";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import type { Tint } from "@nyte-ai/ui/surface-theme";
 import { role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { TINTS } from "@nyte-ai/plugin/canvas/protocol";
 import { useColorScheme } from "./scheme.ts";
 
-const HUES: readonly Tint[] = TINTS.slice(0, 8);
+type Scheme = ReturnType<typeof useColorScheme>;
 
-const MAX_BOTTOM_TICKS = 8;
+const HUES: readonly Tint[] = [
+  "blue",
+  "pink",
+  "orange",
+  "teal",
+  "red",
+  "yellow",
+  "purple",
+  "green",
+];
 
-const TICK_GAP = 16;
+const ACTIVE_SLICE_OFFSET = 3;
 
-const TICK_PADDING = 8;
+const PIE_INSET = 10 + ACTIVE_SLICE_OFFSET;
 
-const LABEL_SHARE = 0.4;
+const PIE_MARGIN = { top: PIE_INSET, right: PIE_INSET, bottom: PIE_INSET, left: PIE_INSET };
 
 const styles = create({
   chart: { display: "flex", flexDirection: "column", gap: space.s2, minWidth: 0 },
   plot: (height: number) => ({ height: `${String(height)}px`, minWidth: 0 }),
+  frame: { width: "100%", height: "100%" },
   empty: (height: number) => ({
     display: "flex",
     alignItems: "center",
@@ -89,20 +114,32 @@ interface Keyed {
   readonly value?: string;
 }
 
-interface ReadoutContextValue {
-  readonly format: Format<number>;
-  readonly layers: readonly { readonly key: string; readonly label: string; readonly tint: Tint }[];
-}
+const paint = (scheme: Scheme, tint: Tint): string =>
+  platformScopes[scheme][tint === "custom" ? "blue" : tint].chartSeries;
 
-const ReadoutContext = createContext<ReadoutContextValue>({
-  format: (value) => value.toLocaleString(),
-  layers: [],
+const tintAt = (index: number): Tint => HUES[index % HUES.length] ?? "blue";
+
+const chartTheme = (scheme: Scheme): RechartsTheme => ({
+  typography: {
+    fontFamily: type.fontSans,
+    fontSize: type.fontXs,
+    fontVariantNumeric: "tabular-nums",
+  },
+  axis: { stroke: role.contentSecondary },
+  grid: { stroke: role.strokeTertiary },
+  reference: { stroke: role.strokeSecondary },
+  cursor: { stroke: role.strokeSecondary, strokeDasharray: "6 6" },
+  graphicalItems: HUES.map((tint) => ({ stroke: paint(scheme, tint), fill: paint(scheme, tint) })),
 });
 
-const findTint = (layers: ReadoutContextValue["layers"], key: string): Tint =>
-  layers.find((layer) => layer.key === key)?.tint ?? "blue";
+const THEMES = { light: chartTheme("light"), dark: chartTheme("dark") };
 
-const theme = {
+/** The kit's chart styling for a hand-built Recharts chart: `<RechartsThemeProvider value={useChartTheme()}>`. */
+export function useChartTheme(): RechartsTheme {
+  return THEMES[useColorScheme()];
+}
+
+const nivoTheme = {
   text: {
     fontFamily: type.fontSans,
     fontSize: type.fontXs,
@@ -128,146 +165,23 @@ const theme = {
   },
 };
 
-const MARGIN = { top: 10, right: 12, bottom: 28, left: 48 };
-
-function usePaint(): (tint: Tint) => string {
+/** @deprecated Charts draw with Recharts now. Use {@link useChartTheme}. */
+export function useNivoTheme(): { readonly theme: typeof nivoTheme; readonly colors: string[] } {
   const scheme = useColorScheme();
 
-  return (tint) =>
-    (tint === "custom" ? platformScopes[scheme].blue : platformScopes[scheme][tint]).chartSeries;
+  return { theme: nivoTheme, colors: HUES.map((tint) => paint(scheme, tint)) };
 }
 
-const tintAt = (index: number): Tint => HUES[index % HUES.length] ?? "blue";
+const MARGIN = { top: 10, right: 12, bottom: 0, left: 0 };
 
-export function useNivoTheme(): { readonly theme: typeof theme; readonly colors: string[] } {
-  const paint = usePaint();
-
-  return { theme, colors: HUES.map(paint) };
-}
-
-type Measure = (label: string) => number;
-
-const SVG = "http://www.w3.org/2000/svg";
-
-const probing = create({
-  frame: {
-    position: "fixed",
-    insetBlockStart: 0,
-    insetInlineStart: 0,
-    width: 0,
-    height: 0,
-    overflow: "hidden",
-    visibility: "hidden",
-    pointerEvents: "none",
-  },
-  label: { fontFamily: type.fontSans, fontSize: type.fontXs, fontVariantNumeric: "tabular-nums" },
-});
-
-const probes = new Map<Document, SVGTextElement>();
-
-function labelProbe(): SVGTextElement {
-  const found = probes.get(document);
-
-  if (found?.isConnected === true) return found;
-  const frame = document.createElementNS(SVG, "svg");
-  const label = document.createElementNS(SVG, "text");
-  frame.setAttribute("aria-hidden", "true");
-  frame.setAttribute("class", props(probing.frame).className ?? "");
-  label.setAttribute("class", props(probing.label).className ?? "");
-  frame.append(label);
-  document.body.append(frame);
-  probes.set(document, label);
-
-  return label;
-}
-
-function labelMeasure(): Measure {
-  const label = labelProbe();
-
-  return (text) => {
-    label.textContent = text;
-
-    return label.getComputedTextLength();
-  };
-}
-
-function subscribeFonts(change: () => void): () => void {
-  document.fonts.addEventListener("loadingdone", change);
-
-  return () => document.fonts.removeEventListener("loadingdone", change);
-}
-
-function useFontsSettled(): void {
-  useSyncExternalStore(subscribeFonts, () => document.fonts.status);
-}
-
-function widest(measure: Measure, labels: readonly string[]): number {
-  return Math.max(0, ...labels.map(measure));
-}
-
-function fitLabel(measure: Measure, label: string, width: number): string {
-  if (measure(label) <= width) return label;
-  const cut = (length: number): string => `${label.slice(0, length).trimEnd()}…`;
-  let fits = 1;
-  let overflows = label.length;
-
-  while (overflows - fits > 1) {
-    const middle = Math.floor((fits + overflows) / 2);
-
-    if (measure(cut(middle)) <= width) fits = middle;
-    else overflows = middle;
-  }
-
-  return fits > 1 ? cut(fits) : "…";
-}
-
-function tickRoom(width: number, widest: number, most: number): number {
-  if (width <= 0) return most;
-
-  return Math.max(2, Math.min(most, Math.floor(width / (widest + TICK_GAP))));
-}
-
-function fitTicks<Value>(values: readonly Value[], width: number, widest: number): Value[] {
-  const step = Math.ceil(values.length / tickRoom(width, widest, MAX_BOTTOM_TICKS));
-
-  return values.filter((_, index) => index % step === 0);
-}
-
-function valueTicks(low: number, high: number, most: number): number[] {
-  if (high <= low) return [low];
-  let step = 10 ** Math.floor(Math.log10((high - low) / most));
-
-  for (const factor of [1, 2, 5, 10, 20, 50]) {
-    const candidate = step * factor;
-
-    if (Math.floor(high / candidate) - Math.ceil(low / candidate) + 1 <= most) {
-      step = candidate;
-      break;
-    }
-  }
-
-  return Array.from(
-    { length: Math.floor(high / step) - Math.ceil(low / step) + 1 },
-    (_, index) => (Math.ceil(low / step) + index) * step,
-  );
-}
-
-function valueAxisWidth(
-  measure: Measure,
-  values: readonly number[],
-  format: Format<number>,
-): number {
-  const extremes = [Math.min(0, ...values), Math.max(0, ...values)];
-
-  const rounded = extremes.map((value) => {
-    if (value === 0) return 0;
-    const step = 10 ** Math.floor(Math.log10(Math.abs(value)));
-
-    return Math.sign(value) * Math.ceil(Math.abs(value) / step) * step;
-  });
-
-  return Math.ceil(widest(measure, [...extremes, ...rounded].map(format))) + TICK_PADDING;
-}
+const AXIS = {
+  axisLine: false,
+  tickLine: false,
+  tickSize: 0,
+  tickMargin: 8,
+  interval: "preserveStartEnd",
+  minTickGap: 16,
+} as const;
 
 function Legend({ entries }: { readonly entries: readonly Keyed[] }): ReactElement {
   return (
@@ -296,11 +210,11 @@ function Plot({
 }: {
   readonly height: number;
   readonly label: string;
-  readonly children: ReactNode;
+  readonly children: ReactElement;
 }): ReactElement {
   return (
     <div role="img" aria-label={label} {...props(styles.plot(height))}>
-      {children}
+      <RechartsThemeProvider value={THEMES[useColorScheme()]}>{children}</RechartsThemeProvider>
     </div>
   );
 }
@@ -336,57 +250,19 @@ function Readout({
   );
 }
 
-const number = (value: unknown): number => (typeof value === "number" ? value : Number(value));
+const CURVES = { linear: "linear", monotone: "monotone", step: "stepAfter" } as const;
 
-const CURVES = { linear: "linear", monotone: "monotoneX", step: "stepAfter" } as const;
-
-function SliceTip({ slice }: SliceTooltipProps<LineSeries>): ReactElement {
-  const { layers } = useContext(ReadoutContext);
-
+function rowLabel({ payload, ...tick }: YAxisTickContentProps): ReactElement {
   return (
-    <Readout
-      title={slice.points[0]?.data.xFormatted ?? ""}
-      rows={slice.points.map((point) => ({
-        id: String(point.seriesId),
-        tint: findTint(layers, String(point.seriesId)),
-        value: point.data.yFormatted,
-      }))}
-    />
+    <Text {...tick} width={160} maxLines={1}>
+      {String(payload.value)}
+    </Text>
   );
 }
 
-function BarTip({ indexValue, data: datum }: BarTooltipProps<BarDatum>): ReactElement {
-  const { format, layers } = useContext(ReadoutContext);
-
-  const rows = layers.map((layer) => ({
-    id: layer.label,
-    tint: layer.tint,
-    value: number(datum[layer.key] ?? 0),
-  }));
-
+function pieSlice({ isActive, outerRadius, ...slice }: PieSectorShapeProps): ReactElement {
   return (
-    <Readout
-      title={String(indexValue)}
-      rows={rows.toReversed().map((row) => ({ ...row, value: format(row.value) }))}
-      total={layers.length > 1 ? format(rows.reduce((sum, row) => sum + row.value, 0)) : undefined}
-    />
-  );
-}
-
-function PieTip({ datum }: PieTooltipProps<PieDatum>): ReactElement {
-  const { format, layers } = useContext(ReadoutContext);
-
-  return (
-    <Readout
-      title={String(datum.label)}
-      rows={[
-        {
-          id: String(datum.id),
-          tint: findTint(layers, String(datum.id)),
-          value: format(datum.value),
-        },
-      ]}
-    />
+    <Sector {...slice} outerRadius={isActive ? outerRadius + ACTIVE_SLICE_OFFSET : outerRadius} />
   );
 }
 
@@ -413,120 +289,79 @@ export function LineChart({
   readonly area?: boolean;
   readonly legend?: boolean;
 }): ReactElement {
-  const paint = usePaint();
-  const [width, setWidth] = useState(0);
-  useFontsSettled();
-  const ys = series.flatMap((serie) => serie.data.map((point) => point.y));
+  const scheme = useColorScheme();
 
-  if (ys.length === 0) return <Empty height={height} />;
+  if (series.every((serie) => serie.data.length === 0)) return <Empty height={height} />;
 
   const categorical = series.some((serie) =>
     serie.data.some((point) => typeof point.x === "string"),
   );
 
-  const longest = series.reduce((most, serie) => Math.max(most, serie.data.length), 0);
-  const formatX = (x: number | string): string => (xFormat === undefined ? String(x) : xFormat(x));
-  const formatY = (y: number): string => (yFormat === undefined ? y.toLocaleString() : yFormat(y));
+  const formatX = (x: unknown): string =>
+    xFormat !== undefined && (typeof x === "number" || typeof x === "string")
+      ? xFormat(x)
+      : String(x);
+  const formatY = (y: unknown): string =>
+    yFormat === undefined ? Number(y).toLocaleString() : yFormat(Number(y));
 
   const entries = series.map((serie, index) => ({
     id: serie.id,
     tint: serie.tint ?? tintAt(index),
   }));
+  const dots = series.every((serie) => serie.data.length <= 24);
+  const Series = area ? Area : Line;
 
-  const xs = [...new Set(series.flatMap((serie) => serie.data.map((point) => point.x)))];
-  const measure = labelMeasure();
-  const widestX = widest(measure, xs.map(formatX));
+  const renderReadout = ({ active, payload, label }: TooltipContentProps): ReactElement | null =>
+    active && payload.length > 0 ? (
+      <Readout
+        title={formatX(label)}
+        rows={entries.flatMap((entry) => {
+          const item = payload.find((point) => point.name === entry.id);
 
-  const margin = {
-    ...MARGIN,
-    left: Math.max(MARGIN.left, valueAxisWidth(measure, ys, formatY)),
-    right: Math.max(MARGIN.right, Math.ceil(widestX / 2)),
-  };
-
-  const plotWidth = width - margin.left - margin.right;
-  const lowest = Math.min(...ys);
+          return item === undefined ? [] : [{ ...entry, value: formatY(item.value) }];
+        })}
+      />
+    ) : null;
 
   return (
     <div {...props(styles.chart)}>
-      <ReadoutContext.Provider
-        value={{
-          format: formatY,
-          layers: entries.map((entry) => ({ key: entry.id, label: entry.id, tint: entry.tint })),
-        }}
-      >
-        <Plot
-          height={height}
-          label={`Line chart of ${entries.map((entry) => entry.id).join(", ")}`}
+      <Plot height={height} label={`Line chart of ${entries.map((entry) => entry.id).join(", ")}`}>
+        <ComposedChart
+          responsive
+          {...props(styles.frame)}
+          margin={MARGIN}
+          accessibilityLayer={false}
         >
-          <ResponsiveLine
-            onResize={(size) => setWidth(size.width)}
-            data={series.map((serie) => ({
-              id: serie.id,
-              data: serie.data.map((point) => ({ x: point.x, y: point.y })),
-            }))}
-            margin={margin}
-            xScale={categorical ? { type: "point" } : { type: "linear", min: "auto", max: "auto" }}
-            yScale={{ type: "linear", min: lowest >= 0 ? 0 : "auto", max: "auto", nice: true }}
-            xFormat={(value) => formatX(typeof value === "string" ? value : number(value))}
-            yFormat={(value) => formatY(number(value))}
-            curve={CURVES[curve]}
-            colors={entries.map((entry) => paint(entry.tint))}
-            lineWidth={2}
-            enablePoints={longest <= 24}
-            pointSize={8}
-            pointBorderWidth={2}
-            pointColor={role.bgBase}
-            pointBorderColor={{ from: "seriesColor" }}
-            enableArea={area}
-            areaOpacity={0.14}
-            enableGridX={false}
-            gridYValues={4}
-            axisLeft={{
-              tickSize: 0,
-              tickPadding: TICK_PADDING,
-              tickValues: 4,
-              format: (value) => formatY(number(value)),
-            }}
-            axisBottom={{
-              tickSize: 0,
-              tickPadding: TICK_PADDING,
-              tickValues: categorical
-                ? fitTicks(xs.map(String), plotWidth, widestX)
-                : Math.min(longest, tickRoom(plotWidth, widestX, MAX_BOTTOM_TICKS)),
-              format: (value) => formatX(typeof value === "string" ? value : number(value)),
-            }}
-            markers={
-              lowest >= 0
-                ? [
-                    {
-                      axis: "y",
-                      value: 0,
-                      lineStyle: { stroke: role.strokeSecondary, strokeWidth: 1 },
-                    },
-                  ]
-                : []
-            }
-            layers={[
-              "grid",
-              "markers",
-              "axes",
-              "areas",
-              "crosshair",
-              "lines",
-              "points",
-              "slices",
-              "mesh",
-              "legends",
-            ]}
-            enableSlices="x"
-            enableCrosshair
-            crosshairType="x"
-            sliceTooltip={SliceTip}
-            animate={false}
-            theme={theme}
+          <CartesianGrid vertical={false} syncWithTicks />
+          <XAxis
+            {...AXIS}
+            dataKey="x"
+            type={categorical ? "category" : "number"}
+            domain={categorical ? undefined : ["dataMin", "dataMax"]}
+            allowDuplicatedCategory={false}
+            tickFormatter={formatX}
           />
-        </Plot>
-      </ReadoutContext.Provider>
+          <YAxis {...AXIS} width="auto" tickFormatter={formatY} />
+          <ReferenceLine y={0} />
+          <Tooltip content={renderReadout} isAnimationActive={false} />
+          {entries.map((entry, index) => (
+            <Series
+              key={entry.id}
+              data={series[index]?.data}
+              dataKey="y"
+              name={entry.id}
+              type={CURVES[curve]}
+              stroke={paint(scheme, entry.tint)}
+              strokeWidth={2}
+              fill={area ? paint(scheme, entry.tint) : "none"}
+              fillOpacity={0.14}
+              dot={dots ? { r: 4, strokeWidth: 2, fill: role.bgBase } : false}
+              activeDot={{ r: 4, strokeWidth: 2, stroke: role.bgBase }}
+              isAnimationActive={false}
+            />
+          ))}
+        </ComposedChart>
+      </Plot>
       {(legend ?? series.length > 1) ? <Legend entries={entries} /> : null}
     </div>
   );
@@ -553,117 +388,76 @@ export function BarChart({
   readonly valueFormat?: Format<number>;
   readonly legend?: boolean;
 }): ReactElement {
-  const paint = usePaint();
-  const [width, setWidth] = useState(0);
-  useFontsSettled();
+  const scheme = useColorScheme();
 
   if (data.length === 0 || keys.length === 0) return <Empty height={height} />;
 
-  const format = (value: number): string =>
-    valueFormat === undefined ? value.toLocaleString() : valueFormat(value);
+  const format = (value: unknown): string =>
+    valueFormat === undefined ? Number(value).toLocaleString() : valueFormat(Number(value));
 
   const layers = keys.map((key, index) =>
     typeof key === "string"
-      ? { key, label: key, tint: tintAt(index) }
-      : { key: key.key, label: key.label ?? key.key, tint: key.tint ?? tintAt(index) },
+      ? { key, id: key, tint: tintAt(index) }
+      : { key: key.key, id: key.label ?? key.key, tint: key.tint ?? tintAt(index) },
   );
 
-  const entries = layers.map((layer) => ({ id: layer.label, tint: layer.tint }));
   const horizontal = layout === "horizontal";
-  const indices = data.map((datum) => String(datum[indexBy]));
-  const measure = labelMeasure();
+  const valueAxis = { type: "number", tickFormatter: format } as const;
+  const categoryAxis = { type: "category", dataKey: indexBy } as const;
 
-  const totals = data.map((datum) =>
-    mode === "stacked"
-      ? layers.reduce((sum, layer) => sum + number(datum[layer.key] ?? 0), 0)
-      : Math.max(...layers.map((layer) => number(datum[layer.key] ?? 0))),
-  );
+  const renderReadout = ({ active, activeIndex }: TooltipContentProps): ReactElement | null => {
+    const datum = data[Number(activeIndex)];
 
-  const labelRoom = Math.min(
-    Math.ceil(widest(measure, indices)) + TICK_PADDING,
-    width <= 0 ? Number.POSITIVE_INFINITY : Math.floor(width * LABEL_SHARE),
-  );
+    if (!active || datum === undefined) return null;
+    const values = layers.map((layer) => ({ ...layer, value: Number(datum[layer.key] ?? 0) }));
 
-  const margin = horizontal
-    ? {
-        ...MARGIN,
-        left: Math.max(MARGIN.left, labelRoom),
-        right: Math.max(MARGIN.right, Math.ceil(widest(measure, totals.map(format)) / 2)),
-      }
-    : { ...MARGIN, left: Math.max(MARGIN.left, valueAxisWidth(measure, totals, format)) };
-
-  const plotWidth = width - margin.left - margin.right;
-
-  const valueAxisTicks = horizontal
-    ? valueTicks(
-        Math.min(0, ...totals),
-        Math.max(0, ...totals),
-        tickRoom(plotWidth, widest(measure, totals.map(format)), 5),
-      )
-    : 4;
-
-  const valueAxis = {
-    tickSize: 0,
-    tickPadding: TICK_PADDING,
-    tickValues: valueAxisTicks,
-    format: (value: unknown) => format(number(value)),
+    return (
+      <Readout
+        title={String(datum[indexBy])}
+        rows={values.toReversed().map((row) => ({ ...row, value: format(row.value) }))}
+        total={
+          layers.length > 1 ? format(values.reduce((sum, row) => sum + row.value, 0)) : undefined
+        }
+      />
+    );
   };
 
   return (
     <div {...props(styles.chart)}>
-      <ReadoutContext.Provider value={{ format, layers }}>
-        <Plot height={height} label={`Bar chart of ${entries.map((entry) => entry.id).join(", ")}`}>
-          <ResponsiveBar
-            onResize={(size) => setWidth(size.width)}
-            data={data.map((datum) => ({ ...datum }))}
-            keys={layers.map((layer) => layer.key)}
-            indexBy={indexBy}
-            layout={layout}
-            groupMode={mode}
-            margin={margin}
-            padding={0.26}
-            innerPadding={2}
-            colors={layers.map((layer) => paint(layer.tint))}
-            enableLabel={false}
-            enableGridX={horizontal}
-            enableGridY={!horizontal}
-            gridYValues={horizontal ? undefined : 4}
-            gridXValues={horizontal ? valueAxisTicks : undefined}
-            axisLeft={
-              horizontal
-                ? {
-                    tickSize: 0,
-                    tickPadding: TICK_PADDING,
-                    format: (value: unknown) =>
-                      fitLabel(measure, String(value), labelRoom - TICK_PADDING),
-                  }
-                : valueAxis
-            }
-            axisBottom={
-              horizontal
-                ? valueAxis
-                : {
-                    tickSize: 0,
-                    tickPadding: TICK_PADDING,
-                    tickValues: fitTicks(indices, plotWidth, widest(measure, indices)),
-                  }
-            }
-            markers={[
-              {
-                axis: horizontal ? "x" : "y",
-                value: 0,
-                lineStyle: { stroke: role.strokeSecondary, strokeWidth: 1 },
-              },
-            ]}
-            layers={["grid", "markers", "axes", "bars", "legends", "annotations"]}
-            valueFormat={format}
-            tooltip={BarTip}
-            animate={false}
-            theme={theme}
+      <Plot height={height} label={`Bar chart of ${layers.map((layer) => layer.id).join(", ")}`}>
+        <Bars
+          data={data}
+          layout={horizontal ? "vertical" : "horizontal"}
+          responsive
+          {...props(styles.frame)}
+          margin={MARGIN}
+          barCategoryGap="13%"
+          barGap={2}
+          stackOffset="sign"
+          accessibilityLayer={false}
+        >
+          <CartesianGrid vertical={horizontal} horizontal={!horizontal} syncWithTicks />
+          <XAxis {...AXIS} {...(horizontal ? valueAxis : categoryAxis)} />
+          <YAxis
+            {...AXIS}
+            width="auto"
+            {...(horizontal ? { ...categoryAxis, reversed: true, tick: rowLabel } : valueAxis)}
           />
-        </Plot>
-      </ReadoutContext.Provider>
-      {(legend ?? keys.length > 1) ? <Legend entries={entries} /> : null}
+          {horizontal ? <ReferenceLine x={0} /> : <ReferenceLine y={0} />}
+          <Tooltip content={renderReadout} cursor={false} isAnimationActive={false} />
+          {layers.map((layer) => (
+            <Bar
+              key={layer.key}
+              dataKey={layer.key}
+              name={layer.id}
+              stackId={mode === "stacked" ? "stack" : undefined}
+              fill={paint(scheme, layer.tint)}
+              isAnimationActive={false}
+            />
+          ))}
+        </Bars>
+      </Plot>
+      {(legend ?? keys.length > 1) ? <Legend entries={layers} /> : null}
     </div>
   );
 }
@@ -688,19 +482,18 @@ export function PieChart({
   readonly valueFormat?: Format<number>;
   readonly legend?: boolean;
 }): ReactElement {
-  const paint = usePaint();
+  const scheme = useColorScheme();
 
   if (data.every((datum) => datum.value <= 0)) return <Empty height={height} />;
 
   const format = (value: number): string =>
     valueFormat === undefined ? value.toLocaleString() : valueFormat(value);
 
-  const slices = data.map((datum, index) => ({
-    id: datum.id,
-    label: datum.label ?? datum.id,
-    tint: datum.tint ?? tintAt(index),
-    value: datum.value,
-  }));
+  const slices = data.map((datum, index) => {
+    const tint = datum.tint ?? tintAt(index);
+
+    return { ...datum, label: datum.label ?? datum.id, tint, fill: paint(scheme, tint) };
+  });
 
   const entries = slices.map((slice) => ({
     id: slice.label,
@@ -708,39 +501,38 @@ export function PieChart({
     value: format(slice.value),
   }));
 
+  const renderReadout = ({ active, activeIndex }: TooltipContentProps): ReactElement | null => {
+    const slice = slices[Number(activeIndex)];
+
+    return active && slice !== undefined ? (
+      <Readout title={slice.label} rows={[{ ...slice, value: format(slice.value) }]} />
+    ) : null;
+  };
+
   return (
     <div {...props(styles.chart)}>
-      <ReadoutContext.Provider
-        value={{
-          format,
-          layers: slices.map((slice) => ({ key: slice.id, label: slice.label, tint: slice.tint })),
-        }}
+      <Plot
+        height={height}
+        label={`Pie chart: ${entries.map((entry) => `${entry.id} ${entry.value}`).join(", ")}`}
       >
-        <Plot
-          height={height}
-          label={`Pie chart: ${entries.map((entry) => `${entry.id} ${entry.value}`).join(", ")}`}
-        >
-          <ResponsivePie
-            data={data.map((datum) => ({
-              id: datum.id,
-              label: datum.label ?? datum.id,
-              value: datum.value,
-            }))}
-            margin={{ top: 10, right: 12, bottom: 10, left: 12 }}
-            innerRadius={donut ? 0.62 : 0}
-            padAngle={1}
+        <Pies responsive {...props(styles.frame)} margin={PIE_MARGIN} accessibilityLayer={false}>
+          <Tooltip content={renderReadout} isAnimationActive={false} />
+          <Pie
+            data={slices}
+            dataKey="value"
+            nameKey="label"
+            innerRadius={donut ? "62%" : 0}
+            outerRadius="100%"
+            startAngle={90}
+            endAngle={-270}
+            paddingAngle={1}
             cornerRadius={2}
-            activeOuterRadiusOffset={3}
-            colors={slices.map((slice) => paint(slice.tint))}
-            enableArcLinkLabels={false}
-            enableArcLabels={false}
-            valueFormat={format}
-            tooltip={PieTip}
-            animate={false}
-            theme={theme}
+            stroke="none"
+            shape={pieSlice}
+            isAnimationActive={false}
           />
-        </Plot>
-      </ReadoutContext.Provider>
+        </Pies>
+      </Plot>
       {legend ? <Legend entries={entries} /> : null}
     </div>
   );

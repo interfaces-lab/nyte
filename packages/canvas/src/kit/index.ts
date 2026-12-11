@@ -8,7 +8,7 @@ import { Spinner } from "@nyte-ai/ui/spinner";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
-import { BarChart, LineChart, PieChart, useNivoTheme } from "./charts.tsx";
+import { BarChart, LineChart, PieChart, useChartTheme, useNivoTheme } from "./charts.tsx";
 import { Spark, StackedBars } from "./compact.tsx";
 import { BarList, Badge, Delta, DiffStat, KeyValue, Meter, Stat, Table } from "./data.tsx";
 import { FileLink, Steps, Tabs, Tracker } from "./flow.tsx";
@@ -48,6 +48,7 @@ export const kit = {
   BarChart,
   PieChart,
   useNivoTheme,
+  useChartTheme,
   Button,
   Tabs,
   Select,
