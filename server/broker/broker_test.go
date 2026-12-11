@@ -2,9 +2,6 @@ package broker_test
 
 import (
 	"cmp"
-	"context"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"maps"
 	"os"
@@ -14,23 +11,18 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/app"
 	"github.com/interfaces-lab/nyte/server/gittest"
+	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
 )
 
-var (
-	owner  = api.Owner{}
-	engine = api.Engine{}
-)
-
-type params = map[string]any
+type params = nytetest.Params
 
 type run struct {
-	ID     string `json:"id"`
-	Input  string `json:"input"`
+	ID string `json:"id"`
+
 	Status string `json:"status"`
 }
 
@@ -87,12 +79,6 @@ type chatRead struct {
 	} `json:"inbox"`
 }
 
-type result struct {
-	Entry struct {
-		Message message `json:"message"`
-	} `json:"entry"`
-}
-
 type entriesResult struct {
 	Entries []struct {
 		Message message `json:"message"`
@@ -100,10 +86,7 @@ type entriesResult struct {
 }
 
 type watched struct {
-	Runs    []run `json:"runs"`
-	Entries []struct {
-		Message message `json:"message"`
-	} `json:"entries"`
+	Runs []run `json:"runs"`
 	Live *struct {
 		Items []liveItem `json:"items"`
 	} `json:"live"`
@@ -115,77 +98,39 @@ type liveItem struct {
 	Text string `json:"text"`
 }
 
+type session struct {
+	t      *testing.T
+	owner  *nytetest.Client
+	engine *enginetest.Engine
+}
+
 type turn struct {
-	t       *testing.T
-	api     *api.Registry
-	chat    string
-	at      chatInfo
-	run     run
-	letGo   context.CancelFunc
-	claimed <-chan struct{}
+	*session
+	*enginetest.Run
+	at chatInfo
 }
 
-func ask[R any](t *turn, caller api.Caller, method string, input params) (R, *api.Error) {
-	t.t.Helper()
-	var decoded R
-	encoded, err := json.Marshal(input)
-	if err != nil {
-		t.t.Fatal(err)
-	}
-	answer, refused := t.api.Call(context.Background(), caller, method, encoded, func(jsontext.Value) error { return nil })
-	if refused != nil {
-		return decoded, refused
-	}
-	if err := json.Unmarshal(answer, &decoded); err != nil {
-		t.t.Fatalf("%s answered %s: %v", method, answer, err)
-	}
-	return decoded, nil
+func connect(t *testing.T) *session {
+	t.Helper()
+	app := nytetest.New(t)
+	return &session{t: t, owner: app.Owner(), engine: enginetest.New(app)}
 }
 
-func must[R any](t *turn, caller api.Caller, method string, input params) R {
-	t.t.Helper()
-	answer, refused := ask[R](t, caller, method, input)
-	if refused != nil {
-		t.t.Fatalf("%s was refused: %s", method, refused.Message)
-	}
-	return answer
+func (s *session) next() *turn {
+	s.t.Helper()
+	claimed := s.engine.Claim()
+	return &turn{session: s, Run: claimed, at: claimed.Decode[chatInfo]("chat")}
 }
 
-func follow[E any](t *turn, caller api.Caller, method string, input params) (<-chan E, context.CancelFunc) {
-	t.t.Helper()
-	encoded, err := json.Marshal(input)
-	if err != nil {
-		t.t.Fatal(err)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	events := make(chan E)
-	ended := make(chan struct{})
-	go func() {
-		defer close(ended)
-		defer close(events)
-		_, _ = t.api.Call(ctx, caller, method, encoded, func(event jsontext.Value) error {
-			var decoded E
-			if err := json.Unmarshal(event, &decoded); err != nil {
-				return err
-			}
-			select {
-			case events <- decoded:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		})
-	}()
-
-	t.t.Cleanup(func() {
-		cancel()
-		<-ended
-	})
-	return events, cancel
+func (s *session) start(text string, create params) *turn {
+	s.t.Helper()
+	made := nytetest.NewID("chat")
+	input := params{"id": made}
+	maps.Copy(input, create)
+	s.owner.Call("chats.create", input).AssertOK()
+	s.owner.Call("chats.send", params{"chat": made, "id": nytetest.NewID("entry"), "text": text}).AssertOK()
+	return s.next()
 }
-
-func newID(kind string) string { return kind + "_" + uuid.NewV7().String() }
 
 func mkfifo(t *testing.T) string {
 	t.Helper()
@@ -196,87 +141,31 @@ func mkfifo(t *testing.T) string {
 	return path
 }
 
-func begin(t *testing.T, create params) *turn {
-	t.Helper()
-	server, err := app.New(t.Context(), app.Options{Version: "test", Build: "test", Database: filepath.Join(t.TempDir(), "nyte.db"), Workspace: t.TempDir(), Stop: func() {}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Close() })
-
-	host := &turn{t: t, api: server.API}
-	made := newID("chat")
-	input := params{"id": made}
-	maps.Copy(input, create)
-	must[struct{}](host, owner, "chats.create", input)
-	must[struct{}](host, owner, "chats.send", params{"chat": made, "id": newID("entry"), "text": "go"})
-	return host.next()
-}
-
-func (t *turn) next() *turn {
-	t.t.Helper()
-	claimed, letGo := follow[struct {
-		Run  run      `json:"run"`
-		Chat chatInfo `json:"chat"`
-	}](t, engine, "runs.claim", params{"wait": true})
-	got := <-claimed
-	answered := make(chan struct{})
-	go func() {
-		for range claimed {
-		}
-		close(answered)
-	}()
-	return &turn{t: t.t, api: t.api, chat: got.Chat.ID, at: got.Chat, run: got.Run, letGo: letGo, claimed: answered}
-}
-
 func calling(t *testing.T, folder, tool string, input params) *turn {
 	t.Helper()
 	create := params{}
 	if folder != "" {
 		create["folder"] = folder
 	}
-	made := begin(t, create)
-	made.makes(toolCall("c1", tool, input))
+	made := connect(t).start("go", create)
+	made.makes(enginetest.ToolCall("c1", tool, input))
 	return made
-}
-
-func toolCall(id, tool string, input params) params {
-	return params{"type": "tool_call", "id": id, "name": tool, "input": input}
 }
 
 func (t *turn) makes(calls ...params) {
 	t.t.Helper()
-	must[struct{}](t, engine, "runs.append", params{"run": t.run.ID, "id": newID("entry"), "parts": calls})
-}
-
-func (t *turn) say(text string) {
-	t.t.Helper()
-	must[struct{}](t, engine, "runs.append", params{"run": t.run.ID, "id": newID("entry"), "parts": []params{{"type": "text", "text": text}}})
-}
-
-func (t *turn) finish(failure string) {
-	t.t.Helper()
-	input := params{"run": t.run.ID}
-	if failure != "" {
-		input["error"] = failure
-	}
-	must[struct{}](t, engine, "runs.finish", input)
+	t.Append(calls...).AssertOK()
 }
 
 func (t *turn) read() chatRead {
 	t.t.Helper()
-	return must[chatRead](t, owner, "chats.read", params{"chat": t.chat})
+	return t.owner.Call("chats.read", params{"chat": t.Chat}).Decode[chatRead]("")
 }
 
-func (t *turn) call() <-chan result { return t.callTool("c1") }
+func (t *turn) call() *nytetest.Stream { return t.callTool("c1") }
 
-func (t *turn) callTool(call string) <-chan result {
-	called := make(chan result, 1)
-	go func() {
-		got, _ := ask[result](t, engine, "tools.call", params{"run": t.run.ID, "call": call})
-		called <- got
-	}()
-	return called
+func (t *turn) callTool(call string) *nytetest.Stream {
+	return t.Watch("tools.call", params{"call": call})
 }
 
 func realTempDir(t *testing.T) string {
@@ -317,19 +206,13 @@ func TestToolsCall(t *testing.T) {
 			t.Parallel()
 			made := calling(t, c.folder, c.tool, c.input)
 
-			if _, other := ask[result](made, api.Engine{Connection: 7}, "tools.call", params{"run": made.run.ID, "call": "c1"}); other == nil || other.Code != api.CodeDenied {
-				t.Errorf("tools.call from a connection that doesn't hold the run answered %v, want denied", other)
+			made.engine.Dial().Call("tools.call", params{"run": made.ID, "call": "c1"}).AssertCode(api.CodeDenied)
+			saved := made.call().End().Decode[message]("entry.message")
+			if saved.Call != "c1" || saved.Name != c.tool || saved.Outcome != c.outcome || !strings.Contains(saved.text(), c.says) || (c.says == "" && len(saved.Parts) != 0) {
+				t.Errorf("tools.call answered %+v (%q); want %s saying %q", saved, saved.text(), c.outcome, c.says)
 			}
 
-			got, refused := ask[result](made, engine, "tools.call", params{"run": made.run.ID, "call": "c1"})
-			saved := got.Entry.Message
-			if refused != nil || saved.Call != "c1" || saved.Name != c.tool || saved.Outcome != c.outcome || !strings.Contains(saved.text(), c.says) || (c.says == "" && len(saved.Parts) != 0) {
-				t.Errorf("tools.call answered %+v (%q), %v; want %s saying %q", saved, saved.text(), refused, c.outcome, c.says)
-			}
-
-			if _, again := ask[result](made, engine, "tools.call", params{"run": made.run.ID, "call": "c1"}); again == nil || again.Code != api.CodeConflict {
-				t.Errorf("running the same call again answered %v, want conflict", again)
-			}
+			made.call().End().AssertCode(api.CodeConflict)
 		})
 	}
 }
@@ -340,7 +223,7 @@ func TestAToolsOutputShowsWhileItRuns(t *testing.T) {
 	hold := mkfifo(t)
 	made := calling(t, "", "shell", params{"command": "echo partial; read line < '" + hold + "'; echo done"})
 	turnID := made.read().Turns[0].ID
-	frames, _ := follow[watched](made, owner, "work.watch", params{"chat": made.chat, "turn": turnID})
+	frames := made.owner.Watch("work.watch", params{"chat": made.Chat, "turn": turnID})
 	called := made.call()
 
 	showing := func(frame watched) string {
@@ -353,13 +236,7 @@ func TestAToolsOutputShowsWhileItRuns(t *testing.T) {
 		return ""
 	}
 
-	for shown := ""; shown != "partial\n"; {
-		frame, open := <-frames
-		if !open {
-			t.Fatal("the watch ended before the tool's output showed")
-		}
-		shown += showing(frame)
-	}
+	frames.Until(func(j *nytetest.JSON) bool { return showing(j.Decode[watched]("")) == "partial\n" })
 
 	writer, err := os.OpenFile(hold, os.O_WRONLY, 0)
 	if err != nil {
@@ -372,10 +249,10 @@ func TestAToolsOutputShowsWhileItRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := (<-called).Entry.Message; got.Outcome != "ok" || got.text() != "partial\ndone\n" {
+	if got := called.End().Decode[message]("entry.message"); got.Outcome != "ok" || got.text() != "partial\ndone\n" {
 		t.Errorf("tools.call answered %+v, want the whole output", got)
 	}
-	after, _ := ask[watched](made, owner, "work.list", params{"chat": made.chat, "turn": turnID})
+	after := made.owner.Call("work.list", params{"chat": made.Chat, "turn": turnID}).Decode[watched]("")
 	if shown := showing(after); shown != "" {
 		t.Errorf("once its result landed the tool still shows %q", shown)
 	}
@@ -385,10 +262,10 @@ func TestEndingARunEndsItsToolsProcesses(t *testing.T) {
 	t.Parallel()
 
 	stop := func(made *turn) {
-		_, _ = ask[struct{}](made, owner, "runs.stop", params{"chat": made.chat, "run": made.run.ID})
+		made.owner.Watch("runs.stop", params{"chat": made.Chat, "run": made.ID})
 	}
 	fail := func(made *turn) {
-		_, _ = ask[struct{}](made, engine, "runs.finish", params{"run": made.run.ID, "error": "the model refused"})
+		made.Watch("runs.finish", params{"error": "the model refused"})
 	}
 
 	cases := []struct {
@@ -405,13 +282,13 @@ func TestEndingARunEndsItsToolsProcesses(t *testing.T) {
 			name:    "runs.stop after the run failed, while its command is still being killed",
 			prepare: "trap '' TERM; ",
 			end: func(made *turn) {
-				go fail(made)
-				<-made.claimed
+				fail(made)
+				made.End()
 				stop(made)
 			},
 			final: "stopped",
 		},
-		{name: "the engine letting go of its claim", end: func(made *turn) { made.letGo() }, final: "failed"},
+		{name: "the engine letting go of its claim", end: func(made *turn) { made.Drop() }, final: "failed"},
 	}
 
 	for _, c := range cases {
@@ -419,7 +296,7 @@ func TestEndingARunEndsItsToolsProcesses(t *testing.T) {
 			t.Parallel()
 			hold := mkfifo(t)
 			made := calling(t, "", "shell", params{"command": c.prepare + "sleep 600 > '" + hold + "' & wait"})
-			frames, _ := follow[watched](made, owner, "turns.watch", params{"chat": made.chat})
+			frames := made.owner.Watch("turns.watch", params{"chat": made.Chat})
 			called := made.call()
 
 			child, err := os.Open(hold)
@@ -428,18 +305,13 @@ func TestEndingARunEndsItsToolsProcesses(t *testing.T) {
 			}
 			defer func() { _ = child.Close() }()
 
-			if _, own := ask[result](made, engine, "runs.result", params{"run": made.run.ID, "call": "c1", "text": "mine"}); own == nil || own.Code != api.CodeConflict {
-				t.Errorf("the engine's own result for a call the server is running answered %v, want conflict", own)
-			}
+			made.Call("runs.result", params{"call": "c1", "text": "mine"}).AssertCode(api.CodeConflict)
 
-			go c.end(made)
+			c.end(made)
 
 			sawStopping := false
 			for status := ""; status != c.final; {
-				frame, open := <-frames
-				if !open {
-					t.Fatalf("the watch ended before the run read %s", c.final)
-				}
+				frame := frames.Next().Decode[watched]("")
 				if len(frame.Runs) == 0 || frame.Runs[0].Status == status {
 					continue
 				}
@@ -448,9 +320,7 @@ func TestEndingARunEndsItsToolsProcesses(t *testing.T) {
 					continue
 				}
 				sawStopping = true
-				if _, late := ask[result](made, engine, "runs.append", params{"run": made.run.ID, "id": newID("entry"), "parts": []params{{"type": "text", "text": "late"}}}); late == nil || late.Code != api.CodeEnded {
-					t.Errorf("runs.append while stopping answered %v, want ended", late)
-				}
+				made.Call("runs.append", params{"id": nytetest.NewID("entry"), "parts": []params{{"type": "text", "text": "late"}}}).AssertCode(api.CodeEnded)
 			}
 
 			if c.fenced && !sawStopping {
@@ -459,7 +329,7 @@ func TestEndingARunEndsItsToolsProcesses(t *testing.T) {
 			if alive, err := held(child); alive || err != nil {
 				t.Errorf("when the run read %s, the background process still held its output open (%v)", c.final, err)
 			}
-			if got := (<-called).Entry.Message; got.Outcome != "stopped" || !strings.HasSuffix(got.text(), "Stopped before it finished.") {
+			if got := called.End().Decode[message]("entry.message"); got.Outcome != "stopped" || !strings.HasSuffix(got.text(), "Stopped before it finished.") {
 				t.Errorf("tools.call answered %+v (%q), want the outcome stopped, saying so", got, got.text())
 			}
 		})
@@ -486,10 +356,10 @@ func held(pipe *os.File) (bool, error) {
 
 const stoppedNote = "Stopped before it finished."
 
-func delegating(t *testing.T, create, input params) (*turn, <-chan result, *turn) {
+func delegating(t *testing.T, create, input params) (*turn, *nytetest.Stream, *turn) {
 	t.Helper()
-	parent := begin(t, create)
-	parent.makes(toolCall("c1", "delegate", input))
+	parent := connect(t).start("go", create)
+	parent.makes(enginetest.ToolCall("c1", "delegate", input))
 	called := parent.call()
 	child := parent.next()
 	return parent, called, child
@@ -530,7 +400,7 @@ func TestADelegatedChatComesFromTheCallThatStartedIt(t *testing.T) {
 			folder := realTempDir(t)
 			parent, called, child := delegating(t, params{"folder": folder, "model": params{"provider": "acme", "id": "first"}}, c.input)
 
-			want := link{Chat: parent.chat, Run: parent.run.ID, Call: "c1", Background: c.background}
+			want := link{Chat: parent.Chat, Run: parent.ID, Call: "c1", Background: c.background}
 			if child.at.Parent == nil || *child.at.Parent != want || child.at.Folder != folder || child.at.Model == nil || *child.at.Model != c.model {
 				t.Errorf("the delegated chat is %+v from %+v, want it from %+v in %s with the model %+v", child.at, child.at.Parent, want, folder, c.model)
 			}
@@ -538,9 +408,9 @@ func TestADelegatedChatComesFromTheCallThatStartedIt(t *testing.T) {
 				t.Errorf("the delegated chat starts with %+v, want the task as the owner's message", task)
 			}
 
-			child.say("found it")
-			child.finish("")
-			if got := (<-called).Entry.Message; got.Outcome != "ok" || (!c.background && got.text() != "found it") || (c.background && !strings.HasPrefix(got.text(), "Started in "+child.chat)) {
+			child.Reply("found it")
+			child.Finish()
+			if got := called.End().Decode[message]("entry.message"); got.Outcome != "ok" || (!c.background && got.text() != "found it") || (c.background && !strings.HasPrefix(got.text(), "Started in "+child.Chat)) {
 				t.Errorf("the delegate call answered %+v (%q)", got, got.text())
 			}
 		})
@@ -556,10 +426,10 @@ func TestAForegroundDelegateAnswersWithTheChildsReport(t *testing.T) {
 		outcome string
 		says    string
 	}{
-		{name: "a completed run's last text", end: func(child *turn) { child.say("the report"); child.finish("") }, outcome: "ok", says: "the report"},
-		{name: "a failed run's last text and its error", end: func(child *turn) { child.finish("the model refused") }, outcome: "error", says: "partial\nFailed: the model refused"},
+		{name: "a completed run's last text", end: func(child *turn) { child.Reply("the report"); child.Finish() }, outcome: "ok", says: "the report"},
+		{name: "a failed run's last text and its error", end: func(child *turn) { child.Fail("the model refused") }, outcome: "error", says: "partial\nFailed: the model refused"},
 		{name: "a run the owner stopped in the delegated chat", end: func(child *turn) {
-			must[struct{}](child, owner, "runs.stop", params{"chat": child.chat, "run": child.run.ID})
+			child.owner.Call("runs.stop", params{"chat": child.Chat, "run": child.ID}).AssertOK()
 		}, outcome: "stopped", says: "partial\n" + stoppedNote},
 	}
 
@@ -567,20 +437,16 @@ func TestAForegroundDelegateAnswersWithTheChildsReport(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			parent, called, child := delegating(t, nil, params{"task": "work it out"})
-			child.say("partial")
+			child.Reply("partial")
 
-			select {
-			case got := <-called:
-				t.Fatalf("the delegate call answered %+v while the delegated run worked", got.Entry.Message)
-			default:
+			if called.Answered() {
+				t.Fatal("the delegate call answered while the delegated run worked")
 			}
 
-			if _, refused := ask[struct{}](parent, engine, "runs.finish", params{"run": parent.run.ID}); refused == nil || refused.Code != api.CodeConflict {
-				t.Errorf("completing the parent while its delegate works answered %v, want conflict", refused)
-			}
+			parent.Call("runs.finish", params{}).AssertCode(api.CodeConflict)
 
 			c.end(child)
-			if got := (<-called).Entry.Message; got.Outcome != c.outcome || got.text() != c.says {
+			if got := called.End().Decode[message]("entry.message"); got.Outcome != c.outcome || got.text() != c.says {
 				t.Errorf("the delegate call answered %s %q, want %s %q", got.Outcome, got.text(), c.outcome, c.says)
 			}
 			if status := parent.read().Runs[0].Status; status != "running" {
@@ -593,30 +459,22 @@ func TestAForegroundDelegateAnswersWithTheChildsReport(t *testing.T) {
 func TestStoppingAParentStopsWhatItDelegatedFirst(t *testing.T) {
 	t.Parallel()
 
-	parent := begin(t, nil)
-	parent.makes(toolCall("c1", "delegate", params{"task": "in front"}), toolCall("c2", "delegate", params{"task": "behind", "background": true}))
+	parent := connect(t).start("go", nil)
+	parent.makes(enginetest.ToolCall("c1", "delegate", params{"task": "in front"}), enginetest.ToolCall("c2", "delegate", params{"task": "behind", "background": true}))
 	waited := parent.callTool("c1")
 	front := parent.next()
 
-	if got := (<-parent.callTool("c2")).Entry.Message; got.Outcome != "ok" {
+	if got := parent.callTool("c2").End().Decode[message]("entry.message"); got.Outcome != "ok" {
 		t.Fatalf("the background delegate answered %+v", got)
 	}
 	behind := parent.next()
-	front.say("partial in front")
-	behind.say("partial behind")
+	front.Reply("partial in front")
+	behind.Reply("partial behind")
 
-	frames, _ := follow[chatRead](parent, owner, "turns.watch", params{"chat": parent.chat})
-	stopped := make(chan struct{})
-	go func() {
-		_, _ = ask[struct{}](parent, owner, "runs.stop", params{"chat": parent.chat, "run": parent.run.ID})
-		close(stopped)
-	}()
-
+	frames := parent.owner.Watch("turns.watch", params{"chat": parent.Chat})
+	stopped := parent.owner.Watch("runs.stop", params{"chat": parent.Chat, "run": parent.ID})
 	for status := ""; status != "stopped"; {
-		frame, open := <-frames
-		if !open {
-			t.Fatal("the watch ended before the parent stopped")
-		}
+		frame := frames.Next().Decode[watched]("")
 		if len(frame.Runs) > 0 {
 			status = frame.Runs[0].Status
 		}
@@ -624,16 +482,16 @@ func TestStoppingAParentStopsWhatItDelegatedFirst(t *testing.T) {
 
 	for _, child := range []*turn{front, behind} {
 		if status := child.read().Runs[0].Status; status != "stopped" {
-			t.Errorf("when the parent read stopped, the delegated chat %s was %s", child.chat, status)
+			t.Errorf("when the parent read stopped, the delegated chat %s was %s", child.Chat, status)
 		}
 	}
-	<-stopped
+	stopped.End().AssertOK()
 
-	if got := (<-waited).Entry.Message; got.Outcome != "stopped" || got.text() != "partial in front\n"+stoppedNote {
+	if got := waited.End().Decode[message]("entry.message"); got.Outcome != "stopped" || got.text() != "partial in front\n"+stoppedNote {
 		t.Errorf("the foreground delegate answered %s %q, want the stopped report", got.Outcome, got.text())
 	}
 	seen := parent.read()
-	if len(seen.Runs) != 1 || !seen.Chat.Held || len(seen.Inbox) != 1 || seen.Inbox[0].From != behind.chat || seen.Inbox[0].Text != "partial behind\n"+stoppedNote {
+	if len(seen.Runs) != 1 || !seen.Chat.Held || len(seen.Inbox) != 1 || seen.Inbox[0].From != behind.Chat || seen.Inbox[0].Text != "partial behind\n"+stoppedNote {
 		t.Errorf("after the stop the parent has runs %+v, held %t and inbox %+v; want the one stopped run, and the background report held", seen.Runs, seen.Chat.Held, seen.Inbox)
 	}
 }
@@ -651,7 +509,7 @@ func TestABackgroundReportReachesItsParent(t *testing.T) {
 			name: "it joins the parent's running run at its next take",
 			check: func(t *testing.T, parent *turn, from string) {
 				t.Helper()
-				taken := must[entriesResult](parent, engine, "runs.take", params{"run": parent.run.ID, "after": parent.run.Input}).Entries
+				taken := parent.Call("runs.take", params{"after": parent.String("run.input")}).Decode[entriesResult]("").Entries
 				if last := taken[len(taken)-1].Message; last.Role != "user" || last.From != from || last.text() != said {
 					t.Errorf("runs.take ended with %+v, want the report from %s", last, from)
 				}
@@ -659,7 +517,7 @@ func TestABackgroundReportReachesItsParent(t *testing.T) {
 		},
 		{
 			name:   "it starts a run on an idle parent",
-			before: func(parent *turn) { parent.say("carry on"); parent.finish("") },
+			before: func(parent *turn) { parent.Reply("carry on"); parent.Finish() },
 			check: func(t *testing.T, parent *turn, from string) {
 				t.Helper()
 				seen := parent.read()
@@ -672,11 +530,11 @@ func TestABackgroundReportReachesItsParent(t *testing.T) {
 		{
 			name: "it waits in a parent the owner stopped, starting nothing",
 			before: func(parent *turn) {
-				parent.finish("")
-				must[struct{}](parent, owner, "chats.send", params{"chat": parent.chat, "id": newID("entry"), "text": "again"})
-				must[struct{}](parent, owner, "chats.send", params{"chat": parent.chat, "id": newID("entry"), "text": "later", "delivery": "queue"})
+				parent.Finish()
+				parent.owner.Call("chats.send", params{"chat": parent.Chat, "id": nytetest.NewID("entry"), "text": "again"}).AssertOK()
+				parent.owner.Call("chats.send", params{"chat": parent.Chat, "id": nytetest.NewID("entry"), "text": "later", "delivery": "queue"}).AssertOK()
 				runs := parent.read().Runs
-				must[struct{}](parent, owner, "runs.stop", params{"chat": parent.chat, "run": runs[len(runs)-1].ID})
+				parent.owner.Call("runs.stop", params{"chat": parent.Chat, "run": runs[len(runs)-1].ID}).AssertOK()
 			},
 			check: func(t *testing.T, parent *turn, from string) {
 				t.Helper()
@@ -692,37 +550,50 @@ func TestABackgroundReportReachesItsParent(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			parent, called, child := delegating(t, nil, params{"task": "go on alone", "background": true})
-			if got := (<-called).Entry.Message; got.Outcome != "ok" {
+			if got := called.End().Decode[message]("entry.message"); got.Outcome != "ok" {
 				t.Fatalf("the background delegate answered %+v", got)
 			}
 			if c.before != nil {
 				c.before(parent)
 			}
-			child.say(said)
-			child.finish("")
-			c.check(t, parent, child.chat)
-			if count := reports(parent.read(), child.chat); count != 1 {
+			child.Reply(said)
+			child.Finish()
+			c.check(t, parent, child.Chat)
+			if count := reports(parent.read(), child.Chat); count != 1 {
 				t.Errorf("the parent holds %d reports from the delegated chat, want 1", count)
 			}
 		})
 	}
 }
 
-func TestABackgroundChildTheOwnerStoppedDoesntWakeItsParent(t *testing.T) {
+func TestABackgroundChildTheOwnerStoppedSendsItsParentNothing(t *testing.T) {
 	t.Parallel()
 
-	parent, called, child := delegating(t, nil, params{"task": "go on alone", "background": true})
-	if got := (<-called).Entry.Message; got.Outcome != "ok" {
-		t.Fatalf("the background delegate answered %+v", got)
+	cases := []struct {
+		name   string
+		parent func(parent *turn)
+	}{
+		{name: "a running parent isn't steered"},
+		{name: "an idle parent isn't woken", parent: func(parent *turn) { parent.Reply("carry on"); parent.Finish() }},
 	}
-	parent.say("carry on")
-	parent.finish("")
-	child.say("partial")
-	must[struct{}](child, owner, "runs.stop", params{"chat": child.chat, "run": child.run.ID})
 
-	seen := parent.read()
-	if len(seen.Runs) != 1 || len(seen.Inbox) != 1 || seen.Inbox[0].From != child.chat || seen.Inbox[0].Text != "partial\n"+stoppedNote {
-		t.Errorf("the parent has runs %+v and inbox %+v; want its one run, and the stopped report waiting", seen.Runs, seen.Inbox)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			parent, called, child := delegating(t, nil, params{"task": "go on alone", "background": true})
+			if got := called.End().Decode[message]("entry.message"); got.Outcome != "ok" {
+				t.Fatalf("the background delegate answered %+v", got)
+			}
+			if c.parent != nil {
+				c.parent(parent)
+			}
+			child.Reply("partial")
+			child.owner.Call("runs.stop", params{"chat": child.Chat, "run": child.ID}).AssertOK()
+
+			if seen := parent.read(); len(seen.Runs) != 1 || reports(seen, child.Chat) != 0 {
+				t.Errorf("the parent has runs %+v and inbox %+v; want its one run, and no report from the child the owner stopped", seen.Runs, seen.Inbox)
+			}
+		})
 	}
 }
 
@@ -730,19 +601,19 @@ func TestADelegatedChatReportsOnce(t *testing.T) {
 	t.Parallel()
 
 	parent, called, child := delegating(t, nil, params{"task": "go on alone", "background": true})
-	<-called
-	child.say("first")
-	child.finish("")
+	called.End().AssertOK()
+	child.Reply("first")
+	child.Finish()
 
-	must[struct{}](child, owner, "chats.send", params{"chat": child.chat, "id": newID("entry"), "text": "and more"})
+	child.owner.Call("chats.send", params{"chat": child.Chat, "id": nytetest.NewID("entry"), "text": "and more"}).AssertOK()
 	again := parent.next()
-	if again.chat != child.chat {
-		t.Fatalf("claimed a run in %s, want the delegated chat's second run", again.chat)
+	if again.Chat != child.Chat {
+		t.Fatalf("claimed a run in %s, want the delegated chat's second run", again.Chat)
 	}
-	again.say("second")
-	again.finish("")
+	again.Reply("second")
+	again.Finish()
 
-	if count := reports(parent.read(), child.chat); count != 1 {
+	if count := reports(parent.read(), child.Chat); count != 1 {
 		t.Errorf("after the delegated chat's second run the parent holds %d reports from it, want 1", count)
 	}
 }
@@ -751,20 +622,20 @@ func TestAStopAtTheTopReachesEveryLevel(t *testing.T) {
 	t.Parallel()
 
 	top, waited, middle := delegating(t, nil, params{"task": "middle"})
-	middle.makes(toolCall("c1", "delegate", params{"task": "bottom"}))
+	middle.makes(enginetest.ToolCall("c1", "delegate", params{"task": "bottom"}))
 	middleWaited := middle.call()
 	bottom := middle.next()
 
-	bottom.say("deep down")
-	must[struct{}](top, owner, "runs.stop", params{"chat": top.chat, "run": top.run.ID})
+	bottom.Reply("deep down")
+	top.owner.Call("runs.stop", params{"chat": top.Chat, "run": top.ID}).AssertOK()
 
 	for _, level := range []*turn{top, middle, bottom} {
 		if status := level.read().Runs[0].Status; status != "stopped" {
-			t.Errorf("chat %s is %s after a stop at the top, want stopped", level.chat, status)
+			t.Errorf("chat %s is %s after a stop at the top, want stopped", level.Chat, status)
 		}
 	}
-	for _, answered := range []<-chan result{waited, middleWaited} {
-		if got := (<-answered).Entry.Message; got.Outcome != "stopped" {
+	for _, answered := range []*nytetest.Stream{waited, middleWaited} {
+		if got := answered.End().Decode[message]("entry.message"); got.Outcome != "stopped" {
 			t.Errorf("a delegate call answered %+v, want stopped", got)
 		}
 	}
@@ -774,16 +645,16 @@ func TestTheOwnerCanSteerADelegatedChat(t *testing.T) {
 	t.Parallel()
 
 	_, called, child := delegating(t, nil, params{"task": "work it out"})
-	must[struct{}](child, owner, "chats.send", params{"chat": child.chat, "id": newID("entry"), "text": "also this"})
+	child.owner.Call("chats.send", params{"chat": child.Chat, "id": nytetest.NewID("entry"), "text": "also this"}).AssertOK()
 
-	taken := must[entriesResult](child, engine, "runs.take", params{"run": child.run.ID, "after": child.run.Input}).Entries
+	taken := child.Call("runs.take", params{"after": child.String("run.input")}).Decode[entriesResult]("").Entries
 	if len(taken) != 1 || taken[0].Message.text() != "also this" || taken[0].Message.From != "" {
 		t.Errorf("runs.take in the delegated chat answered %+v, want the owner's steer", taken)
 	}
 
-	child.say("done")
-	child.finish("")
-	if got := (<-called).Entry.Message; got.Outcome != "ok" || got.text() != "done" {
+	child.Reply("done")
+	child.Finish()
+	if got := called.End().Decode[message]("entry.message"); got.Outcome != "ok" || got.text() != "done" {
 		t.Errorf("the delegate call answered %+v", got)
 	}
 }
@@ -799,16 +670,16 @@ func TestAnIsolatedDelegateThatWasStoppedLeavesItsChangesInTheCopy(t *testing.T)
 	repo.Commit("base")
 
 	_, called, child := delegating(t, params{"folder": repo.Dir}, params{"task": "change things", "isolated": true})
-	child.makes(toolCall("c1", "shell", params{"command": "printf 'child\\n' > shared.txt"}))
-	if got := (<-child.call()).Entry.Message; got.Outcome != "ok" {
+	child.makes(enginetest.ToolCall("c1", "shell", params{"command": "printf 'child\\n' > shared.txt"}))
+	if got := child.call().End().Decode[message]("entry.message"); got.Outcome != "ok" {
 		t.Fatalf("the delegated chat's write answered %+v", got)
 	}
 
-	child.say("partial")
-	must[struct{}](child, owner, "runs.stop", params{"chat": child.chat, "run": child.run.ID})
+	child.Reply("partial")
+	child.owner.Call("runs.stop", params{"chat": child.Chat, "run": child.ID}).AssertOK()
 
 	says := "partial\n" + stoppedNote + "\n\nIts changes weren't applied here. They are in " + child.at.Folder + "."
-	if got := (<-called).Entry.Message; got.Outcome != "stopped" || got.text() != says {
+	if got := called.End().Decode[message]("entry.message"); got.Outcome != "stopped" || got.text() != says {
 		t.Errorf("the delegate call answered %s %q, want stopped saying %q", got.Outcome, got.text(), says)
 	}
 	if got := readFile(t, filepath.Join(repo.Dir, "shared.txt")); got != "base\n" {
@@ -845,8 +716,8 @@ func TestAnIsolatedDelegateBringsItsChangesBack(t *testing.T) {
 				t.Fatalf("the delegated chat works in %s, want a copy of %s with the parent's uncommitted edit", child.at.Folder, repo.Dir)
 			}
 
-			child.makes(toolCall("c1", "shell", params{"command": "printf 'child\\n' > shared.txt; printf 'new\\n' > made.txt"}))
-			if got := (<-child.call()).Entry.Message; got.Outcome != "ok" {
+			child.makes(enginetest.ToolCall("c1", "shell", params{"command": "printf 'child\\n' > shared.txt; printf 'new\\n' > made.txt"}))
+			if got := child.call().End().Decode[message]("entry.message"); got.Outcome != "ok" {
 				t.Fatalf("the delegated chat's writes answered %+v", got)
 			}
 
@@ -854,14 +725,14 @@ func TestAnIsolatedDelegateBringsItsChangesBack(t *testing.T) {
 			if kept {
 				repo.Write("shared.txt", c.meanwhile)
 			}
-			child.say("done")
-			child.finish("")
+			child.Reply("done")
+			child.Finish()
 
 			says := c.says
 			if kept {
 				says += child.at.Folder + "."
 			}
-			if got := (<-called).Entry.Message; got.Outcome != "ok" || got.text() != says {
+			if got := called.End().Decode[message]("entry.message"); got.Outcome != "ok" || got.text() != says {
 				t.Errorf("the delegate call answered %s %q, want ok saying %q", got.Outcome, got.text(), says)
 			}
 			for path, want := range map[string]string{"mine.txt": "parent\n", "made.txt": "new\n", "shared.txt": cmp.Or(c.meanwhile, "child\n")} {

@@ -58,6 +58,9 @@ ON CONFLICT (name) DO UPDATE SET value = excluded.value, version = excluded.vers
 -- name: DeleteBlob :exec
 DELETE FROM blobs WHERE name = sqlc.arg(name);
 
+-- name: PinChat :exec
+UPDATE chats SET pinned = sqlc.arg(pinned) WHERE id = sqlc.arg(id);
+
 -- name: RenameChat :exec
 UPDATE chats SET title = sqlc.arg(title) WHERE id = sqlc.arg(id);
 
@@ -297,12 +300,14 @@ SELECT * FROM entry_outlines WHERE chat = sqlc.arg(chat) AND role = 'user' ORDER
 -- name: RootRows :many
 SELECT * FROM chat_rows
 WHERE parent IS NULL AND archived = sqlc.arg(archived) AND (sequence < sqlc.arg(before) OR (sequence = sqlc.arg(before) AND id < CAST(sqlc.arg(before_id) AS TEXT)))
+  AND (CAST(sqlc.arg(search) AS TEXT) = '' OR instr(lower(title), lower(CAST(sqlc.arg(search) AS TEXT))) > 0)
 ORDER BY sequence DESC, id DESC
 LIMIT sqlc.arg(count);
 
 -- name: ChildRows :many
 SELECT * FROM chat_rows
 WHERE parent = sqlc.arg(parent) AND (sequence < sqlc.arg(before) OR (sequence = sqlc.arg(before) AND id < CAST(sqlc.arg(before_id) AS TEXT)))
+  AND (CAST(sqlc.arg(search) AS TEXT) = '' OR instr(lower(title), lower(CAST(sqlc.arg(search) AS TEXT))) > 0)
 ORDER BY sequence DESC, id DESC
 LIMIT sqlc.arg(count);
 
@@ -352,17 +357,28 @@ UPDATE terminals SET status = 'lost' WHERE status = 'running';
 SELECT * FROM terminals ORDER BY id;
 
 -- name: SnapshotRoots :many
-SELECT runs.before AS root FROM runs WHERE runs.before != ''
-UNION SELECT runs.after FROM runs WHERE runs.after != ''
-UNION SELECT runs.changes ->> '$.before' FROM runs WHERE runs.changes != '' AND runs.changes ->> '$.before' IS NOT NULL
-UNION SELECT runs.changes ->> '$.after' FROM runs WHERE runs.changes != '' AND runs.changes ->> '$.after' IS NOT NULL
-UNION SELECT edit.value ->> '$.old' FROM entries, json_each(entries.body, '$.edits') AS edit WHERE edit.value ->> '$.old' IS NOT NULL
-UNION SELECT edit.value ->> '$.new' FROM entries, json_each(entries.body, '$.edits') AS edit WHERE edit.value ->> '$.new' IS NOT NULL;
+SELECT runs.before AS root FROM runs WHERE runs.before != '' AND (runs.ended_at = '' OR runs.ended_at >= sqlc.arg(since))
+UNION SELECT runs.after FROM runs WHERE runs.after != '' AND (runs.ended_at = '' OR runs.ended_at >= sqlc.arg(since))
+UNION SELECT runs.changes ->> '$.before' FROM runs WHERE runs.changes != '' AND runs.changes ->> '$.before' IS NOT NULL AND (runs.ended_at = '' OR runs.ended_at >= sqlc.arg(since))
+UNION SELECT runs.changes ->> '$.after' FROM runs WHERE runs.changes != '' AND runs.changes ->> '$.after' IS NOT NULL AND (runs.ended_at = '' OR runs.ended_at >= sqlc.arg(since))
+UNION SELECT edit.value ->> '$.old' FROM entries, json_each(entries.body, '$.edits') AS edit WHERE json_type(entries.body, '$.edits') IS NOT NULL AND entries.at >= sqlc.arg(since) AND edit.value ->> '$.old' IS NOT NULL
+UNION SELECT edit.value ->> '$.new' FROM entries, json_each(entries.body, '$.edits') AS edit WHERE json_type(entries.body, '$.edits') IS NOT NULL AND entries.at >= sqlc.arg(since) AND edit.value ->> '$.new' IS NOT NULL;
 
 -- name: SentFiles :many
-SELECT CAST(part.value ->> '$.path' AS TEXT) AS path FROM entries, json_each(entries.body, '$.parts') AS part WHERE part.value ->> '$.type' = 'file'
+SELECT CAST(part.value ->> '$.path' AS TEXT) AS path FROM entries, json_each(entries.body, '$.parts') AS part WHERE entries.role = 'user' AND part.value ->> '$.type' = 'file'
+UNION SELECT entries.body ->> '$.parts[1].path' FROM entries WHERE entries.role = 'tool' AND entries.body ->> '$.parts[1].type' = 'file'
 UNION SELECT file.value ->> '$.path' FROM inbox, json_each(inbox.files) AS file WHERE file.value ->> '$.path' IS NOT NULL
 UNION SELECT file.value ->> '$.path' FROM withdrawn, json_each(withdrawn.files) AS file WHERE file.value ->> '$.path' IS NOT NULL;
 
 -- name: ChatsByFolder :many
 SELECT folder, count(*) AS chats FROM chats WHERE parent IS NULL AND folder != '' GROUP BY folder;
+
+-- name: BusyFolders :many
+SELECT DISTINCT chats.folder FROM runs JOIN chats ON chats.id = runs.chat
+WHERE runs.status IN ('queued', 'running', 'stopping') AND chats.folder != '';
+
+-- name: PinnedRows :many
+SELECT * FROM chat_rows
+WHERE parent IS NULL AND archived = 0 AND pinned = 1
+ORDER BY sequence DESC, id DESC
+LIMIT sqlc.arg(count);

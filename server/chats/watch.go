@@ -10,7 +10,14 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
+type readChatParams struct {
+	api.Object
+	Chat      id.Chat `json:"chat"`
+	FullInbox bool    `json:"full_inbox,omitzero"`
+}
+
 type Change struct {
+	ReadThrough store.Sequence `json:"read_through"`
 	api.Object
 	Chat       ChatHeader   `json:"chat"`
 	Head       *id.Entry    `json:"head,omitzero"`
@@ -47,8 +54,20 @@ type ChatHeader struct {
 	Context  int64          `json:"context,omitzero"`
 }
 
-func (c *Chats) read(ctx context.Context, _ api.Owner, p chatParams) (Change, error) {
-	raw, err := c.turnsSnapshot(ctx, p.Chat)
+func (c *Chats) read(ctx context.Context, _ api.Owner, p readChatParams) (Change, error) {
+	if p.FullInbox {
+		entry, err := c.buildTurnsBase(ctx, p, id.Entry{})
+		if err != nil {
+			return Change{}, err
+		}
+		raw := entry.baseRaw
+		if entry.liveRun != nil {
+			live := c.snapshotLive(*entry.liveRun, entry.liveHead, liveBrief)
+			raw, err = spliceLive(raw, live)
+		}
+		return Change{raw: raw}, err
+	}
+	raw, _, err := c.turnsSnapshot(ctx, turnsKey{chat: p.Chat})
 	if err != nil {
 		return Change{}, err
 	}
@@ -59,12 +78,14 @@ func (c *Chats) watch(ctx context.Context, _ api.Owner, p chatParams, emit func(
 	changed, forget := c.store.WatchChat(p.Chat)
 	defer forget()
 
+	key := turnsKey{chat: p.Chat}
 	var last jsontext.Value
 	for {
-		raw, err := c.turnsSnapshot(ctx, p.Chat)
+		raw, start, err := c.turnsSnapshot(ctx, key)
 		if err != nil {
 			return api.None{}, err
 		}
+		key.keep = start
 		if !sameBytes(raw, last) {
 			last = raw
 			if err := emit(Change{raw: raw}); err != nil {
@@ -79,19 +100,23 @@ func (c *Chats) watch(ctx context.Context, _ api.Owner, p chatParams, emit func(
 	}
 }
 
-func (c *Chats) turnsSnapshot(ctx context.Context, chat id.Chat) (jsontext.Value, error) {
-	return c.snapshots.turns.get(ctx, c, chat, func(ctx context.Context) (*liveEntry, error) {
-		return c.buildTurnsBase(ctx, chat)
+func (c *Chats) turnsSnapshot(ctx context.Context, key turnsKey) (jsontext.Value, id.Entry, error) {
+	raw, entry, err := c.snapshots.turns.get(ctx, c, key, func(ctx context.Context) (*liveEntry, error) {
+		return c.buildTurnsBase(ctx, readChatParams{Chat: key.chat}, key.keep)
 	})
+	if err != nil {
+		return nil, id.Entry{}, err
+	}
+	return raw, entry.start, nil
 }
 
-func (c *Chats) buildTurnsBase(ctx context.Context, chatID id.Chat) (*liveEntry, error) {
+func (c *Chats) buildTurnsBase(ctx context.Context, p readChatParams, keep id.Entry) (*liveEntry, error) {
 	var cursor store.Sequence
 	var change Change
 	var liveID *id.Run
 	var liveHead *id.Entry
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
-		chat, err := requireChat(ctx, from, chatID)
+		chat, err := requireChat(ctx, from, p.Chat)
 		if err != nil {
 			return err
 		}
@@ -109,10 +134,11 @@ func (c *Chats) buildTurnsBase(ctx context.Context, chatID id.Chat) (*liveEntry,
 
 		title, _ := clip(chat.Title, titleSize)
 		change = Change{
-			Chat:  ChatHeader{ID: chat.ID, Title: title, Folder: chat.Folder, Model: chat.Model, Thinking: chat.Thinking, Held: chat.Held, Archived: chat.Archived, Parent: chat.Parent},
-			Head:  chat.Head,
-			Turns: []Turn{},
-			Runs:  []RunView{},
+			ReadThrough: chat.ReadThrough,
+			Chat:        ChatHeader{ID: chat.ID, Title: title, Folder: chat.Folder, Model: chat.Model, Thinking: chat.Thinking, Held: chat.Held, Archived: chat.Archived, Parent: chat.Parent},
+			Head:        chat.Head,
+			Turns:       []Turn{},
+			Runs:        []RunView{},
 		}
 
 		if chat.Head != nil {
@@ -121,7 +147,7 @@ func (c *Chats) buildTurnsBase(ctx context.Context, chatID id.Chat) (*liveEntry,
 				return err
 			}
 			var named []id.Run
-			if change.Turns, named, change.Earlier, err = page(ctx, from, chat.ID, path, len(path)); err != nil {
+			if change.Turns, named, change.Earlier, err = page(ctx, from, chat.ID, path, len(path), keep); err != nil {
 				return err
 			}
 			if liveID != nil {
@@ -156,7 +182,9 @@ func (c *Chats) buildTurnsBase(ctx context.Context, chatID id.Chat) (*liveEntry,
 		change.Inbox = make([]store.Item, min(len(inbox), inboxItems))
 		for i := range change.Inbox {
 			change.Inbox[i] = inbox[i]
-			change.Inbox[i].Text, _ = clip(change.Inbox[i].Text, inboxLimit)
+			if !p.FullInbox {
+				change.Inbox[i].Text, change.Inbox[i].Clipped = clip(change.Inbox[i].Text, inboxLimit)
+			}
 		}
 		if len(inbox) > 0 {
 			change.WaitingIDs = make([]id.Entry, len(inbox))
@@ -175,7 +203,11 @@ func (c *Chats) buildTurnsBase(ctx context.Context, chatID id.Chat) (*liveEntry,
 	if err != nil {
 		return nil, err
 	}
-	return &liveEntry{seq: cursor, baseRaw: raw, liveRun: liveID, liveHead: liveHead}, nil
+	entry := &liveEntry{seq: cursor, baseRaw: raw, liveRun: liveID, liveHead: liveHead}
+	if len(change.Turns) > 0 {
+		entry.start = change.Turns[0].ID
+	}
+	return entry, nil
 }
 
 func runsOn(ctx context.Context, from store.Reader, path []store.Outlined, named []id.Run) ([]RunView, error) {

@@ -62,3 +62,63 @@ func TestWriteFragmentsLargeMessagesAndIdleReadDoesNotStall(t *testing.T) {
 		t.Fatalf("got kind=%v len=%d, want binary len=%d", kind, len(echoed), len(payload))
 	}
 }
+
+func TestAPeerSilentAcrossASleepGetsAnotherWindowToAnswer(t *testing.T) {
+	t.Parallel()
+
+	slept := make(chan struct{}, 1)
+	dropped := make(chan struct{})
+	limits := keepalive.Dozing(keepalive.Limits{Quiet: 10 * time.Millisecond, Answer: 20 * time.Millisecond, Stall: 5 * time.Second}, slept)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := keepalive.Accept(w, r, nil, limits)
+		if err != nil {
+			t.Errorf("Accept: %v", err)
+			return
+		}
+		defer func() { _ = ws.CloseNow() }()
+
+		for {
+			kind, msg, err := ws.Read(r.Context())
+			if err != nil {
+				close(dropped)
+				return
+			}
+			if err := ws.Write(r.Context(), kind, msg); err != nil {
+				return
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	ws, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(srv.URL, "http"), nil) //nolint:bodyclose // The connection owns the response of an upgrade.
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ws.CloseNow() })
+
+	// The client reads nothing yet, so it answers no ping: it is asleep too.
+	for range 3 {
+		select {
+		case <-slept:
+		case <-dropped:
+			t.Fatal("the server dropped a connection whose ping went unanswered while the machine slept")
+		}
+	}
+
+	echoed := make(chan string, 1)
+	go func() {
+		_, msg, readErr := ws.Read(t.Context())
+		if readErr == nil {
+			echoed <- string(msg)
+		}
+		close(echoed)
+	}()
+
+	if err := ws.Write(t.Context(), websocket.MessageText, []byte("awake")); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-echoed; got != "awake" {
+		t.Errorf("after waking the connection answered %q, want it to echo awake", got)
+	}
+}

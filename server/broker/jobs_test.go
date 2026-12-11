@@ -1,13 +1,12 @@
 package broker_test
 
 import (
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/interfaces-lab/nyte/server/nytetest"
 )
 
 type record struct {
@@ -22,45 +21,18 @@ type record struct {
 	} `json:"actions"`
 }
 
-func (r *rig) activity() func(what string, holds func([]record) bool) []record {
-	seen, gone := make(chan []record, 64), make(chan error, 1)
-	go func() {
-		gone <- r.owner.Stream(r.t.Context(), "activity.watch", params{}, func(event jsontext.Value) error {
-			var listed struct {
-				Records []record `json:"records"`
-			}
-			if err := json.Unmarshal(event, &listed); err != nil {
-				return err
-			}
-			seen <- listed.Records
-			return nil
-		}, nil)
-	}()
-
-	return func(what string, holds func([]record) bool) []record {
-		r.t.Helper()
-		for {
-			select {
-			case records := <-seen:
-				if holds(records) {
-					return records
-				}
-			case err := <-gone:
-				r.t.Fatalf("activity.watch ended with %v before it showed %s", err, what)
-			case <-time.After(30 * time.Second):
-				r.t.Fatalf("activity.watch didn't show %s within 30s", what)
+func waitForJob(stream *nytetest.Stream, job string, matches func(record) bool) record {
+	var found record
+	stream.Until(func(j *nytetest.JSON) bool {
+		for _, r := range j.Decode[[]record]("records") {
+			if r.ID == job && matches(r) {
+				found = r
+				return true
 			}
 		}
-	}
-}
-
-func recordOf(job string) func([]record) *record {
-	return func(records []record) *record {
-		if at := slices.IndexFunc(records, func(r record) bool { return r.ID == job }); at >= 0 {
-			return &records[at]
-		}
-		return nil
-	}
+		return false
+	})
+	return found
 }
 
 type terminal struct {
@@ -69,12 +41,12 @@ type terminal struct {
 
 var jobID = regexp.MustCompile(`term_[0-9a-f-]{36}`)
 
-func (c claim) backgrounds(command string) string {
-	c.r.t.Helper()
+func (c *turn) backgrounds(command string) string {
+	c.t.Helper()
 	started := c.used("shell", params{"command": command, "background": true})
 	job := jobID.FindString(started.text())
 	if started.Outcome != "ok" || job == "" || !strings.Contains(started.text(), "background") {
-		c.r.t.Fatalf("shell in the background answered %q (%s), want ok naming the job", started.text(), started.Outcome)
+		c.t.Fatalf("shell in the background answered %q (%s), want ok naming the job", started.text(), started.Outcome)
 	}
 	return job
 }
@@ -83,31 +55,24 @@ func TestABackgroundCommandIsAJobTheOwnerSeesAndCanStop(t *testing.T) {
 	t.Parallel()
 
 	r := connect(t)
-	until := r.activity()
-	parent := r.start("go")
+	activity := r.owner.Watch("activity.watch", params{})
+	parent := r.start("go", nil)
 	job := parent.backgrounds("echo started; sleep 600")
-	find := recordOf(job)
 
-	shown := find(until("the job working", func(records []record) bool { return find(records) != nil }))
-	if shown.App != "job" || shown.State != "working" || shown.Chat != parent.chat || len(shown.Actions) != 1 || shown.Actions[0].ID != "stop" {
-		t.Errorf("the owner sees the job as %+v, want a working job of the chat that can be stopped", *shown)
+	shown := waitForJob(activity, job, func(record) bool { return true })
+	if shown.App != "job" || shown.State != "working" || shown.Chat != parent.Chat || len(shown.Actions) != 1 || shown.Actions[0].ID != "stop" {
+		t.Errorf("the owner sees the job as %+v, want a working job of the chat that can be stopped", shown)
 	}
 
-	var listed struct {
-		Terminals []terminal `json:"terminals"`
-	}
-	r.call(r.owner, "terminals.list", params{"chat": parent.chat}, &listed)
-	if !slices.ContainsFunc(listed.Terminals, func(term terminal) bool { return term.ID == job }) {
-		t.Errorf("the chat's terminals are %+v, want the job among them", listed.Terminals)
+	listed := r.owner.Call("terminals.list", params{"chat": parent.Chat}).Decode[[]terminal]("terminals")
+	if !slices.ContainsFunc(listed, func(term terminal) bool { return term.ID == job }) {
+		t.Errorf("the chat's terminals are %+v, want the job among them", listed)
 	}
 
-	r.call(r.owner, "activity.act", params{"id": job, "action": "stop"}, nil)
-	ended := find(until("the job ended", func(records []record) bool {
-		got := find(records)
-		return got != nil && got.State != "working"
-	}))
+	r.owner.Call("activity.act", params{"id": job, "action": "stop"}).AssertOK()
+	ended := waitForJob(activity, job, func(r record) bool { return r.State != "working" })
 	if ended.State != "error" || len(ended.Actions) != 0 {
-		t.Errorf("the job the owner stopped shows %+v, want an error record with nothing left to do", *ended)
+		t.Errorf("the job the owner stopped shows %+v, want an error record with nothing left to do", ended)
 	}
 }
 
@@ -115,13 +80,13 @@ func TestAJobOutlivesItsRunAndTheJobToolReadsAndStopsIt(t *testing.T) {
 	t.Parallel()
 
 	r := connect(t)
-	until := r.activity()
-	first := r.start("go")
+	activity := r.owner.Watch("activity.watch", params{})
+	first := r.start("go", nil)
 	job := first.backgrounds("echo ready; sleep 600")
-	first.finishes()
+	first.Finish()
 
-	r.call(r.owner, "chats.send", params{"chat": first.chat, "id": newID("entry"), "text": "how is it going?"}, nil)
-	later := r.claimed()
+	r.owner.Call("chats.send", params{"chat": first.Chat, "id": nytetest.NewID("entry"), "text": "how is it going?"}).AssertOK()
+	later := r.next()
 
 	read := later.used("job", params{"id": job})
 	if read.Outcome != "ok" || !strings.Contains(read.text(), "is running") || !strings.Contains(read.text(), "ready") {
@@ -133,13 +98,9 @@ func TestAJobOutlivesItsRunAndTheJobToolReadsAndStopsIt(t *testing.T) {
 		t.Errorf("job with stop answered %q (%s), want it to say the job exited", stopped.text(), stopped.Outcome)
 	}
 
-	find := recordOf(job)
-	until("the job no longer working", func(records []record) bool {
-		got := find(records)
-		return got != nil && got.State != "working"
-	})
+	waitForJob(activity, job, func(r record) bool { return r.State != "working" })
 
-	stranger := r.start("someone else")
+	stranger := r.start("someone else", nil)
 	if got := stranger.used("job", params{"id": job}); got.Outcome != "error" || !strings.Contains(got.text(), "has no job") {
 		t.Errorf("another chat reading the job answered %q (%s), want an error saying it has no such job", got.text(), got.Outcome)
 	}
@@ -149,7 +110,7 @@ func TestABackgroundCommandThatEndsAtOnceAnswersLikeShell(t *testing.T) {
 	t.Parallel()
 
 	r := connect(t)
-	parent := r.start("go")
+	parent := r.start("go", nil)
 	got := parent.used("shell", params{"command": "echo quick; exit 3", "background": true})
 	if got.Outcome != "error" || !strings.Contains(got.text(), "quick") || !strings.Contains(got.text(), "Exit code 3.") {
 		t.Errorf("a background command that ended at once answered %q (%s), want its output and exit code as shell gives them", got.text(), got.Outcome)

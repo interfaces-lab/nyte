@@ -1,29 +1,39 @@
 package chats_test
 
 import (
-	"context"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"errors"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/chats"
-	"github.com/interfaces-lab/nyte/server/id"
-	"github.com/interfaces-lab/nyte/server/store"
+	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
+	"github.com/interfaces-lab/nyte/server/nytetest/extensiontest"
 )
 
+// The benchmarks call the registry in-process as these callers.
 var (
-	owner   = api.Owner{}
-	engine  = api.Engine{}
-	another = api.Engine{Connection: 7}
+	owner  = api.Owner{}
+	engine = api.Engine{}
 )
 
-type params = map[string]any
+type params = nytetest.Params
+
+type claimed struct {
+	Run struct {
+		ID string `json:"id"`
+	} `json:"run"`
+}
+
+func newID(kind string) string { return nytetest.NewID(kind) }
+
+func said(text string) []params { return []params{enginetest.Text(text)} }
+
+func called(id, name string) params {
+	return enginetest.ToolCall(id, name, params{"path": "a.txt"})
+}
+
+const unknown = "No result was saved for this call before its run ended. The tool may or may not have run."
 
 type part struct {
 	Type string `json:"type"`
@@ -38,7 +48,6 @@ type message struct {
 	Call    string `json:"call"`
 	Name    string `json:"name"`
 	Outcome string `json:"outcome"`
-	From    string `json:"from"`
 }
 
 type entry struct {
@@ -51,31 +60,12 @@ type entry struct {
 
 type run struct {
 	ID      string `json:"id"`
-	Chat    string `json:"chat"`
-	Input   string `json:"input"`
 	Status  string `json:"status"`
 	Error   string `json:"error"`
 	EndedAt string `json:"ended_at"`
 	Before  string `json:"before"`
 	After   string `json:"after"`
 	Partial bool   `json:"partial"`
-}
-
-type chat struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	Folder   string `json:"folder"`
-	Head     string `json:"head"`
-	Held     bool   `json:"held"`
-	Archived bool   `json:"archived"`
-	Parent   *link  `json:"parent"`
-}
-
-type link struct {
-	Chat       string `json:"chat"`
-	Run        string `json:"run"`
-	Call       string `json:"call"`
-	Background bool   `json:"background"`
 }
 
 type item struct {
@@ -87,23 +77,42 @@ type item struct {
 }
 
 type change struct {
-	Chat       chat     `json:"chat"`
+	Chat struct {
+		ID       string `json:"id"`
+		Title    string `json:"title"`
+		Folder   string `json:"folder"`
+		Held     bool   `json:"held"`
+		Archived bool   `json:"archived"`
+	} `json:"chat"`
 	Head       string   `json:"head"`
 	Turns      []turn   `json:"turns"`
 	Earlier    string   `json:"earlier"`
 	Waiting    int      `json:"waiting"`
 	WaitingIDs []string `json:"waiting_ids"`
-	Entries    []entry  `json:"entries"`
 	Runs       []run    `json:"runs"`
 	Inbox      []item   `json:"inbox"`
 	Live       *live    `json:"live"`
 }
 
+type turn struct {
+	ID   string `json:"id"`
+	Run  string `json:"run"`
+	Text string `json:"text"`
+	Work struct {
+		Steps  int    `json:"steps"`
+		Calls  int    `json:"calls"`
+		Failed int    `json:"failed"`
+		Last   string `json:"last"`
+	} `json:"work"`
+	Answer *struct {
+		ID   string `json:"id"`
+		Text string `json:"text"`
+	} `json:"answer"`
+}
+
 type workChange struct {
-	Head    string `json:"head"`
-	Steps   []step `json:"steps"`
-	Earlier string `json:"earlier"`
-	Live    *live  `json:"live"`
+	Steps []step `json:"steps"`
+	Live  *live  `json:"live"`
 }
 
 type step struct {
@@ -112,34 +121,8 @@ type step struct {
 	Kind    string `json:"kind"`
 	Text    string `json:"text"`
 	Clipped int    `json:"clipped"`
-	Name    string `json:"name"`
-	Label   string `json:"label"`
 	Result  string `json:"result"`
 	Outcome string `json:"outcome"`
-}
-
-type turn struct {
-	ID      string `json:"id"`
-	Run     string `json:"run"`
-	From    string `json:"from"`
-	Text    string `json:"text"`
-	Clipped int    `json:"clipped"`
-	Branch  *struct {
-		Index int `json:"index"`
-		Count int `json:"count"`
-	} `json:"branch"`
-	Work struct {
-		Steps     int    `json:"steps"`
-		Calls     int    `json:"calls"`
-		Failed    int    `json:"failed"`
-		Last      string `json:"last"`
-		Compacted bool   `json:"compacted"`
-	} `json:"work"`
-	Answer *struct {
-		ID      string `json:"id"`
-		Text    string `json:"text"`
-		Clipped int    `json:"clipped"`
-	} `json:"answer"`
 }
 
 type live struct {
@@ -154,337 +137,254 @@ type liveItem struct {
 	Text   string `json:"text"`
 }
 
-type listChange struct {
-	Chats []row `json:"chats"`
-	More  bool  `json:"more"`
-}
-
 type row struct {
 	ID       string `json:"id"`
 	Title    string `json:"title"`
-	Folder   string `json:"folder"`
-	Parent   string `json:"parent"`
 	Sequence string `json:"sequence"`
 	Status   string `json:"status"`
 	Waiting  int    `json:"waiting"`
-	Archived bool   `json:"archived"`
 	Unread   bool   `json:"unread"`
 }
 
-type claimed struct {
-	Run     run     `json:"run"`
-	Chat    chat    `json:"chat"`
-	History []entry `json:"history"`
+// A scene is a server, an engine to claim its runs and, for most tests, a chat
+// to play them in.
+type scene struct {
+	*nytetest.App
+
+	t      *testing.T
+	engine *enginetest.Engine
+	chat   string
+	held   *enginetest.Run
+	slow   *extensiontest.Extension
 }
 
-type ended struct {
-	Run *run `json:"run"`
-}
-
-type written struct{}
-
-type server struct {
-	t     *testing.T
-	api   *api.Registry
-	chats *chats.Chats
-	close func()
-}
-
-type outcome[R any] struct {
-	result  R
-	refused *api.Error
-}
-
-type stream[E, R any] struct {
-	events chan E
-	done   chan outcome[R]
-	cancel context.CancelFunc
-	abort  context.CancelCauseFunc
-}
-
-type claim struct {
-	*stream[claimed, ended]
-	claimed
-}
-
-func serve(t *testing.T, database string, folders chats.Folders) *server {
+func start(t *testing.T) *scene {
 	t.Helper()
 
-	records, err := store.Open(t.Context(), database)
-	if err != nil {
-		t.Fatal(err)
-	}
+	app := nytetest.New(t)
 
-	conversations := chats.New(records, folders, "test", nil, nil)
+	return &scene{App: app, t: t, engine: enginetest.New(app)}
+}
 
-	if err = conversations.Recover(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+func play(t *testing.T) *scene {
+	t.Helper()
 
-	s := &server{t: t, api: api.NewRegistry(conversations.Methods()...), chats: conversations, close: func() { _ = records.Close() }}
-
-	t.Cleanup(func() { s.close() })
+	s := start(t)
+	s.chat = s.create()
 
 	return s
 }
 
-func start(t *testing.T) *server {
-	t.Helper()
-
-	return serve(t, filepath.Join(t.TempDir(), "nyte.db"), nil)
-}
-
-func raw(s *server, caller api.Caller, method string, input params) (jsontext.Value, *api.Error) {
-	s.t.Helper()
-
-	encoded, err := json.Marshal(input)
-	if err != nil {
-		s.t.Fatal(err)
-	}
-
-	return s.api.Call(context.Background(), caller, method, encoded, func(jsontext.Value) error { return nil })
-}
-
-func ask[R any](s *server, caller api.Caller, method string, input params) R {
-	s.t.Helper()
-
-	result, refused := raw(s, caller, method, input)
-	if refused != nil {
-		s.t.Fatalf("%s was refused: %s: %s", method, refused.Code, refused.Message)
-	}
-
-	var decoded R
-
-	if err := json.Unmarshal(result, &decoded); err != nil {
-		s.t.Fatalf("%s answered %s: %v", method, result, err)
-	}
-
-	return decoded
-}
-
-func refusal(s *server, caller api.Caller, method string, input params) *api.Error {
-	s.t.Helper()
-
-	result, refused := raw(s, caller, method, input)
-	if refused == nil {
-		s.t.Fatalf("%s wasn't refused; it answered %s", method, result)
-	}
-
-	return refused
-}
-
-func open[E, R any](s *server, caller api.Caller, method string, input params) *stream[E, R] {
-	s.t.Helper()
-
-	encoded, err := json.Marshal(input)
-	if err != nil {
-		s.t.Fatal(err)
-	}
-
-	ctx, abort := context.WithCancelCause(context.Background())
-	cancel := func() { abort(nil) }
-	opened := &stream[E, R]{events: make(chan E), done: make(chan outcome[R], 1), cancel: cancel, abort: abort}
-
-	go func() {
-		var answer outcome[R]
-
-		result, refused := s.api.Call(ctx, caller, method, encoded, func(event jsontext.Value) error {
-			var decoded E
-
-			if err := json.Unmarshal(event, &decoded); err != nil {
-				return err
-			}
-
-			select {
-			case opened.events <- decoded:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		})
-		if refused == nil {
-			if err := json.Unmarshal(result, &answer.result); err != nil {
-				s.t.Errorf("%s answered %s: %v", method, result, err)
-			}
-		}
-
-		answer.refused = refused
-		opened.done <- answer
-	}()
-
-	s.t.Cleanup(func() {
-		cancel()
-		<-opened.done
-	})
-
-	return opened
-}
-
-func (o *stream[E, R]) next(t *testing.T) E {
-	t.Helper()
-
-	select {
-	case event := <-o.events:
-		return event
-	case answer := <-o.done:
-		o.done <- answer
-		t.Fatalf("the call ended before its next event: %+v, %v", answer.result, answer.refused)
-
-		var none E
-
-		return none
-	}
-}
-
-func (o *stream[E, R]) until(t *testing.T, want func(E) bool) E {
-	t.Helper()
-
-	for {
-		if event := o.next(t); want(event) {
-			return event
-		}
-	}
-}
-
-func (o *stream[E, R]) end(t *testing.T) (R, *api.Error) {
-	t.Helper()
-
-	answer := <-o.done
-	o.done <- answer
-
-	return answer.result, answer.refused
-}
-
-func newID(kind string) string {
-	return kind + "_" + uuid.NewV7().String()
-}
-
-func (s *server) create() string {
+func (s *scene) create() string {
 	s.t.Helper()
 
 	made := newID("chat")
-	ask[written](s, owner, "chats.create", params{"id": made})
+	s.Owner().Call("chats.create", params{"id": made}).AssertOK()
 
 	return made
 }
 
-type sent struct {
-	ID string
-}
-
-func (s *server) send(chat, text, delivery string) sent {
+func (s *scene) send(chat, text, delivery string) string {
 	s.t.Helper()
 
 	message := newID("entry")
 	input := params{"chat": chat, "id": message, "text": text}
+
 	if delivery != "" {
 		input["delivery"] = delivery
 	}
-	ask[written](s, owner, "chats.send", input)
 
-	return sent{ID: message}
+	s.Owner().Call("chats.send", input).AssertOK()
+
+	return message
 }
 
-func (s *server) read(chat string) change {
+func (s *scene) say(text, delivery string) string {
 	s.t.Helper()
 
-	var named id.Chat
-
-	if err := named.UnmarshalText([]byte(chat)); err != nil {
-		s.t.Fatal(err)
-	}
-
-	whole, err := s.chats.History(context.Background(), named)
-	if err != nil {
-		s.t.Fatalf("chat %s: %v", chat, err)
-	}
-
-	var read change
-
-	if err := json.Unmarshal(whole, &read); err != nil {
-		s.t.Fatal(err)
-	}
-
-	return read
+	return s.send(s.chat, text, delivery)
 }
 
-func (s *server) watch(chat string) *stream[change, struct{}] {
+func (s *scene) claims() {
 	s.t.Helper()
 
-	return open[change, struct{}](s, owner, "turns.watch", params{"chat": chat})
+	s.held = s.engine.Claim()
 }
 
-func (s *server) claim() *claim {
+func (s *scene) read(chat string) change {
 	s.t.Helper()
 
-	holding := open[claimed, ended](s, engine, "runs.claim", params{})
-
-	return &claim{stream: holding, claimed: holding.next(s.t)}
+	return s.Owner().Call("chats.read", params{"chat": chat}).Decode[change]("")
 }
 
-func (s *server) reply(held *claim, text string) entry {
+func (s *scene) live() string {
 	s.t.Helper()
 
-	return ask[struct {
-		Entry entry `json:"entry"`
-	}](s, engine, "runs.append", params{"run": held.Run.ID, "id": newID("entry"), "parts": said(text)}).Entry
+	runs := s.read(s.chat).Runs
+	for _, r := range runs {
+		if r.EndedAt == "" && !r.Partial {
+			return r.ID
+		}
+	}
+
+	return runs[len(runs)-1].ID
 }
 
-func (s *server) progress(held *claim, item, kind, text string) {
+func (s *scene) stop() {
 	s.t.Helper()
 
-	ask[struct{}](s, engine, "runs.progress", params{"run": held.Run.ID, "item": item, "kind": kind, "text": text})
+	s.Owner().Call("runs.stop", params{"chat": s.chat, "run": s.live()}).AssertOK()
 }
 
-func (s *server) finish(held *claim, failure string) run {
+func (s *scene) deliver() {
 	s.t.Helper()
 
-	input := params{"run": held.Run.ID}
-
-	if failure != "" {
-		input["error"] = failure
-	}
-
-	finished := ask[struct {
-		Run run `json:"run"`
-	}](s, engine, "runs.finish", input).Run
-
-	answer, refused := held.end(s.t)
-	if refused != nil || answer.Run == nil || answer.Run.ID != held.Run.ID {
-		s.t.Fatalf("the claim didn't answer with its run: %+v, %v", answer, refused)
-	}
-
-	return finished
+	s.Owner().Call("inbox.deliver", params{"chat": s.chat}).AssertOK()
 }
 
-func (s *server) starts(held *claim, call string) (*chats.ToolCall, *api.Error) {
+func (s *scene) remove(text string) {
 	s.t.Helper()
 
-	var running id.Run
+	inbox := s.read(s.chat).Inbox
+	at := slices.IndexFunc(inbox, func(waiting item) bool { return waiting.Text == text })
 
-	if err := running.UnmarshalText([]byte(held.Run.ID)); err != nil {
-		s.t.Fatal(err)
-	}
-
-	started, err := s.chats.StartCall(context.Background(), engine, running, call)
-	if err == nil {
-		return started, nil
-	}
-
-	refused, ok := errors.AsType[*api.Error](err)
-	if !ok {
-		s.t.Fatalf("StartCall failed: %v", err)
-	}
-
-	return nil, refused
+	s.Owner().Call("inbox.remove", params{"chat": s.chat, "item": inbox[at].ID}).AssertOK()
 }
 
-func said(text string) []params {
-	return []params{{"type": "text", "text": text}}
+func (s *scene) takes() []string {
+	s.t.Helper()
+
+	var steered []string
+
+	for _, e := range s.held.Call("runs.take", params{"after": s.held.String("run.input")}).Decode[[]entry]("entries") {
+		if e.Message.Role == "user" {
+			steered = append(steered, e.Message.text())
+		}
+	}
+
+	return steered
 }
 
-func called(id, name string) params {
-	return params{"type": "tool_call", "id": id, "name": name, "input": params{"path": "a.txt"}}
+// path reads the chat's path whole, from its first entry to its head.
+func (s *scene) path(chat string) []entry {
+	s.t.Helper()
+
+	var path []entry
+
+	for at := s.read(chat).Head; at != ""; {
+		e := s.Owner().Call("entries.read", params{"chat": chat, "entry": at}).Decode[entry]("entry")
+		path = append(path, e)
+		at = e.Parent
+	}
+
+	slices.Reverse(path)
+
+	return path
+}
+
+func (s *scene) transcript(chat string) []string {
+	s.t.Helper()
+
+	path := s.path(chat)
+	lines := make([]string, len(path))
+
+	for i, e := range path {
+		lines[i] = e.line()
+	}
+
+	return lines
+}
+
+// entries reads every entry a client can reach: the path, and the branches
+// the tree offers beside it.
+func (s *scene) entries(chat string) []entry {
+	s.t.Helper()
+
+	reached := s.path(chat)
+
+	for _, node := range s.Owner().Call("entries.list", params{"chat": chat}).Decode[[]struct {
+		ID string `json:"id"`
+	}]("nodes") {
+		if !slices.ContainsFunc(reached, func(e entry) bool { return e.ID == node.ID }) {
+			reached = append(reached, s.Owner().Call("entries.read", params{"chat": chat, "entry": node.ID}).Decode[entry]("entry"))
+		}
+	}
+
+	return reached
+}
+
+func (s *scene) entry(text string) entry {
+	s.t.Helper()
+
+	return find(s.t, s.entries(s.chat), text)
+}
+
+func (s *scene) edit(old, text string) string {
+	s.t.Helper()
+
+	edited := newID("entry")
+	s.Owner().Call("chats.edit", params{"chat": s.chat, "id": edited, "entry": s.entry(old).ID, "text": text}).AssertOK()
+
+	return edited
+}
+
+func (s *scene) move(to string) *nytetest.Result {
+	s.t.Helper()
+
+	return s.Owner().Call("chats.move", params{"chat": s.chat, "entry": s.entry(to).ID})
+}
+
+func (s *scene) call(ids ...string) {
+	s.t.Helper()
+
+	parts := make([]params, len(ids))
+
+	for i, id := range ids {
+		parts[i] = called(id, "read")
+	}
+
+	s.held.Append(parts...).AssertOK()
+}
+
+// runs has the server run call, which the run made as a call of wait, a tool
+// of an extension that runs until the test answers it.
+func (s *scene) runs(call string) (*extensiontest.Call, *nytetest.Stream) {
+	s.t.Helper()
+
+	if s.slow == nil {
+		s.slow = extensiontest.Register(s.App, params{"name": "slow", "tools": []params{{"name": "wait", "description": "Wait until told.", "input": params{"type": "object"}}}})
+	}
+
+	running := s.held.Watch("tools.call", params{"call": call})
+
+	return s.slow.Await("wait"), running
+}
+
+func (s *scene) stopsWhileRunning(call string) (*extensiontest.Call, *nytetest.Stream) {
+	s.t.Helper()
+
+	s.held.Append(called(call, "wait")).AssertOK()
+
+	tool, _ := s.runs(call)
+	watching := s.Owner().Watch("turns.watch", params{"chat": s.chat})
+	stopped := s.Owner().Watch("runs.stop", params{"chat": s.chat, "run": s.live()})
+
+	watching.Until(func(j *nytetest.JSON) bool {
+		runs := j.Decode[[]run]("runs")
+
+		return len(runs) > 0 && runs[len(runs)-1].Status == "stopping"
+	})
+	watching.Cancel()
+
+	return tool, stopped
+}
+
+func (s *scene) ends(tool *extensiontest.Call, stopped *nytetest.Stream) {
+	s.t.Helper()
+
+	tool.AwaitCancel()
+	tool.Answer(params{"output": "partial", "outcome": "stopped"})
+	stopped.End().AssertOK()
 }
 
 func (m message) text() string {
@@ -522,43 +422,50 @@ func find(t *testing.T, entries []entry, text string) entry {
 	return entries[at]
 }
 
-func transcript(t *testing.T, seen change) []string {
+// delegated reads the subagent's chat from what the delegate tool answered.
+func delegated(t *testing.T, answered *nytetest.Result) string {
 	t.Helper()
 
-	byID := map[string]entry{}
+	text := answered.String("entry.message.parts.0.text")
+	child, _, _ := strings.Cut(strings.TrimPrefix(text, "Started in "), ". ")
 
-	for _, e := range seen.Entries {
-		byID[e.ID] = e
+	if !strings.HasPrefix(child, "chat_") {
+		t.Fatalf("delegate answered %q, want the subagent's chat", text)
 	}
 
+	return child
+}
+
+func history(held *enginetest.Run) []string {
 	var lines []string
 
-	for at := seen.Chat.Head; at != ""; at = byID[at].Parent {
-		if _, ok := byID[at]; !ok {
-			t.Fatalf("entry %s is on the transcript but wasn't sent", at)
-		}
-
-		lines = append(lines, byID[at].line())
+	for _, e := range held.Decode[[]entry]("history") {
+		lines = append(lines, e.line())
 	}
-
-	slices.Reverse(lines)
 
 	return lines
 }
 
+// turns describes each run on the chat's path by its status, or partial when
+// the path was moved back into it, and the messages it answered.
 func turns(seen change) []string {
 	described := make([]string, len(seen.Runs))
 
 	for i, r := range seen.Runs {
 		var said []string
 
-		for _, e := range seen.Entries {
-			if e.Run == r.ID && e.Message.Role == "user" {
-				said = append(said, e.Message.text())
+		for _, t := range seen.Turns {
+			if t.Run == r.ID {
+				said = append(said, t.Text)
 			}
 		}
 
-		described[i] = r.Status + ": " + strings.Join(said, ", ")
+		status := r.Status
+		if r.Partial {
+			status = "partial"
+		}
+
+		described[i] = status + ": " + strings.Join(said, ", ")
 	}
 
 	return described

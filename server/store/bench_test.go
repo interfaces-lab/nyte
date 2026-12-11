@@ -596,7 +596,18 @@ func TestGroupCommitFailedCommitRollsBackWholeBatch(t *testing.T) {
 
 	queued.Wait()
 	s.WaitQueued(3)
+
+	// A file deletion can't roll back with the transaction that requested it.
+	pruneDone := make(chan error, 1)
+	go func() {
+		pruneDone <- s.WithSentFiles(ctx, func([]string) error { return nil })
+	}()
+	s.WaitQueued(4)
 	close(releaseLeader)
+
+	if err := <-pruneDone; err != nil {
+		t.Errorf("pruning joined a failed commit: %v", err)
+	}
 
 	leaderErr := <-leaderDone
 	ownErrGot := <-ownErrCh

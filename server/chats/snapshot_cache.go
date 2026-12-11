@@ -34,19 +34,13 @@ type snapshotFlight[T any] struct {
 	err  error
 }
 
-type listEntry struct {
-	valid bool
-	seq   store.Sequence
-	raw   jsontext.Value
-}
-
-type listCache struct {
-	mu     sync.Mutex
-	entry  listEntry
-	flight *snapshotFlight[listEntry]
+type turnsKey struct {
+	chat id.Chat
+	keep id.Entry
 }
 
 type liveEntry struct {
+	start     id.Entry
 	seq       store.Sequence
 	used      uint64
 	baseRaw   jsontext.Value
@@ -75,8 +69,8 @@ type liveCache[K comparable] struct {
 }
 
 type snapshotCache struct {
-	list  listCache
-	turns liveCache[id.Chat]
+	list  liveCache[int]
+	turns liveCache[turnsKey]
 	work  liveCache[workKey]
 }
 
@@ -87,8 +81,10 @@ func (sc *snapshotCache) init() {
 
 func (sc *snapshotCache) evictChats(deleted []id.Chat) {
 	sc.turns.mu.Lock()
-	for _, chat := range deleted {
-		delete(sc.turns.entries, chat)
+	for key := range sc.turns.entries {
+		if slices.Contains(deleted, key.chat) {
+			delete(sc.turns.entries, key)
+		}
 	}
 	sc.turns.mu.Unlock()
 
@@ -101,76 +97,17 @@ func (sc *snapshotCache) evictChats(deleted []id.Chat) {
 	sc.work.mu.Unlock()
 }
 
-func (lc *listCache) get(ctx context.Context, c *Chats, build func(context.Context) (listEntry, error)) (jsontext.Value, error) {
-	targetSeq := c.store.Seq()
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		lc.mu.Lock()
-		if lc.entry.valid && lc.entry.seq >= targetSeq {
-			raw := lc.entry.raw
-			lc.mu.Unlock()
-			return raw, nil
-		}
-		if flight := lc.flight; flight != nil {
-			lc.mu.Unlock()
-			select {
-			case <-flight.done:
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-			if flight.err != nil {
-				if isCtxErr(flight.err) {
-					continue
-				}
-				return nil, flight.err
-			}
-			if flight.val.seq >= targetSeq {
-				return flight.val.raw, nil
-			}
-			continue
-		}
-
-		flight := &snapshotFlight[listEntry]{done: make(chan struct{})}
-		lc.flight = flight
-		lc.mu.Unlock()
-
-		built, err := build(ctx)
-
-		lc.mu.Lock()
-		lc.flight = nil
-		if err != nil {
-			flight.err = err
-			close(flight.done)
-			lc.mu.Unlock()
-			return nil, err
-		}
-		if lc.entry.valid && bytes.Equal(built.raw, lc.entry.raw) {
-			built.raw = lc.entry.raw
-		}
-		if !lc.entry.valid || built.seq > lc.entry.seq {
-			lc.entry = built
-		} else if lc.entry.seq == built.seq {
-			built = lc.entry
-		}
-		flight.val = built
-		close(flight.done)
-		lc.mu.Unlock()
-		return built.raw, nil
-	}
-}
-
-func (lc *liveCache[K]) get(ctx context.Context, c *Chats, key K, build func(context.Context) (*liveEntry, error)) (jsontext.Value, error) {
+func (lc *liveCache[K]) get(ctx context.Context, c *Chats, key K, build func(context.Context) (*liveEntry, error)) (jsontext.Value, *liveEntry, error) {
 	targetSeq := c.store.Seq()
 	entry, err := lc.base(ctx, c, key, targetSeq, build)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if entry.liveRun == nil {
-		return entry.baseRaw, nil
+		return entry.baseRaw, entry, nil
 	}
-	return lc.withLive(ctx, c, key, entry)
+	raw, err := lc.withLive(ctx, c, key, entry)
+	return raw, entry, err
 }
 
 func (lc *liveCache[K]) base(ctx context.Context, c *Chats, key K, targetSeq store.Sequence, build func(context.Context) (*liveEntry, error)) (*liveEntry, error) {

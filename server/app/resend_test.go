@@ -1,103 +1,30 @@
 package app_test
 
 import (
-	"context"
 	"encoding/json/v2"
-	"errors"
-	"log/slog"
 	"net/http"
-	"os"
-	"path/filepath"
 	"testing"
-	"time"
-	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/app"
-	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/nytetest"
 )
 
-type params = map[string]any
-
-type rig struct {
-	socket string
-	owner  *client.Client
-	engine *client.Client
-
-	server                           *app.App
-	database, workspace, attachments string
-}
-
-func serve(t *testing.T) rig {
-	t.Helper()
-
-	sockets, err := os.MkdirTemp("/tmp", "nr-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
-
-	database, workspace, attachments := filepath.Join(t.TempDir(), "nyte.db"), t.TempDir(), t.TempDir()
-
-	server, err := app.New(t.Context(), app.Options{Version: "test", Build: "test", Database: database, Workspace: workspace, Attachments: attachments, Stop: func() {}})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	log := slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn}))
-	ownerSocket, engineSocket := filepath.Join(sockets, "o"), filepath.Join(sockets, "e")
-	serving, stopServing := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-
-	go func() {
-		served <- connections.Serve(serving, server.API, log,
-			connections.Socket{Path: ownerSocket, Admit: connections.Owner, Routes: server.Routes},
-			connections.Socket{Path: engineSocket, Admit: connections.Engine})
-	}()
-
-	t.Cleanup(func() {
-		stopServing()
-
-		if stopErr := errors.Join(<-served, server.Close()); stopErr != nil {
-			t.Errorf("the server stopped with %v", stopErr)
-		}
-	})
-
-	dial := func(socket string) *client.Client {
-		deadline := time.Now().Add(10 * time.Second)
-
-		for {
-			c, err := client.Dial(t.Context(), socket)
-			if err == nil {
-				t.Cleanup(func() { _ = c.Close() })
-
-				return c
-			}
-
-			if time.Now().After(deadline) {
-				t.Fatalf("the server never listened on %s: %v", socket, err)
-			}
-
-			time.Sleep(time.Millisecond)
-		}
-	}
-
-	return rig{socket: ownerSocket, owner: dial(ownerSocket), engine: dial(engineSocket), server: server, database: database, workspace: workspace, attachments: attachments}
-}
+type params = nytetest.Params
 
 func TestWhatTheTerminalCallsCanBeSentAgainAfterADrop(t *testing.T) {
 	t.Parallel()
 
-	socket := serve(t).socket
+	socket := nytetest.New(t).Owner().Socket()
 
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://nyte/api/help", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	response, err := connections.Client(socket).Do(request)
+	client := connections.Client(socket)
+	defer client.CloseIdleConnections()
+	response, err := client.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,31 +64,20 @@ func TestWhatTheTerminalCallsCanBeSentAgainAfterADrop(t *testing.T) {
 func TestRemovingAWaitingMessageAgainAnswersAsTheFirstRemoval(t *testing.T) {
 	t.Parallel()
 
-	owner := serve(t).owner
-	chat, waiting := "chat_"+uuid.NewV7().String(), "entry_"+uuid.NewV7().String()
+	owner := nytetest.New(t).Owner()
+	chat, waiting := nytetest.NewID("chat"), nytetest.NewID("entry")
 
 	for _, step := range []struct {
 		method string
 		input  params
 	}{
 		{"chats.create", params{"id": chat}},
-		{"chats.send", params{"chat": chat, "id": "entry_" + uuid.NewV7().String(), "text": "first"}},
+		{"chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "first"}},
 		{"chats.send", params{"chat": chat, "id": waiting, "text": "later", "delivery": "queue"}},
 		{"inbox.remove", params{"chat": chat, "item": waiting}},
 	} {
-		if err := owner.Call(t.Context(), step.method, step.input, nil); err != nil {
-			t.Fatalf("%s: %v", step.method, err)
-		}
+		owner.Call(step.method, step.input).AssertOK()
 	}
-
-	if err := owner.Call(t.Context(), "inbox.remove", params{"chat": chat, "item": waiting}, nil); err != nil {
-		t.Errorf("removing the same message again answered %v, want it to answer as the first removal did", err)
-	}
-
-	never := "entry_" + uuid.NewV7().String()
-	if err := owner.Call(t.Context(), "inbox.remove", params{"chat": chat, "item": never}, nil); err == nil {
-		t.Error("removing a message that never waited succeeded, want not_found")
-	} else if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeNotFound {
-		t.Errorf("removing a message that never waited answered %v, want not_found", err)
-	}
+	owner.Call("inbox.remove", params{"chat": chat, "item": waiting}).AssertOK()
+	owner.Call("inbox.remove", params{"chat": chat, "item": nytetest.NewID("entry")}).AssertCode(api.CodeNotFound)
 }

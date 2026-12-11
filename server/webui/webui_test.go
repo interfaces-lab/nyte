@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -568,7 +569,7 @@ func doSocketRequest(t *testing.T, socket, origin string) *http.Response {
 			t.Fatalf("server never answered on %s: %v", socket, err)
 		}
 
-		time.Sleep(time.Millisecond)
+		runtime.Gosched()
 	}
 }
 

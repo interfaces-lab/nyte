@@ -29,8 +29,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/nytetest"
 	"github.com/interfaces-lab/nyte/server/tailscale"
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/net/netns"
@@ -109,16 +109,11 @@ func certificate(t *testing.T, dir string) *x509.CertPool {
 	return trusted
 }
 
-func serve(t *testing.T, controlURL string) (*client.Client, *tailscale.Node, tailscale.Status, *x509.CertPool) {
+func serve(t *testing.T, controlURL string) (*nytetest.Client, *tailscale.Node, tailscale.Status, *x509.CertPool) {
 	t.Helper()
 
 	dir := t.TempDir()
 	trusted := certificate(t, dir)
-	sockets, err := os.MkdirTemp("/tmp", "nt-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	log := slog.New(slog.DiscardHandler)
 	remote := tailscale.New(tailscale.Options{Dir: dir, ControlURL: controlURL, ServerID: "server_test", Log: log})
 	registry := api.NewRegistry(append(remote.Methods(), api.Define("test.who", "Say which device called.", who))...)
@@ -126,41 +121,17 @@ func serve(t *testing.T, controlURL string) (*client.Client, *tailscale.Node, ta
 	serving, stop := context.WithCancel(context.Background())
 	routes := map[string]http.Handler{"GET /api/test": http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "the owner's") })}
 	handler := connections.NewHandler(serving, registry, log, tailscale.Admit, routes)
-	if err = remote.Serve(serving, handler); err != nil {
+	if err := remote.Serve(serving, handler); err != nil {
 		t.Fatal(err)
 	}
 
-	socket := filepath.Join(sockets, "o")
-	served := make(chan error, 1)
-	go func() {
-		served <- connections.Serve(serving, registry, log, connections.Socket{Path: socket, Admit: connections.Owner})
-	}()
-
-	var local *client.Client
 	t.Cleanup(func() {
-		if local != nil {
-			_ = local.Close()
-		}
 		stop()
-		if stopped := <-served; stopped != nil {
-			t.Errorf("the server stopped with %v", stopped)
-		}
 		_ = remote.Close()
 		handler.Wait()
-		_ = os.RemoveAll(sockets)
 	})
-
-	for deadline := time.Now().Add(within); ; time.Sleep(time.Millisecond) {
-		if local, err = client.Dial(t.Context(), socket); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the server never listened on %s: %v", socket, err)
-		}
-	}
-	if err := local.Call(t.Context(), "server.tailscale.enable", map[string]any{"hostname": "nyte-test"}, nil); err != nil {
-		t.Fatal(err)
-	}
+	local := nytetest.NewRegistry(t, registry).Owner()
+	local.Call("server.tailscale.enable", map[string]any{"hostname": "nyte-test"}).AssertOK()
 	return local, remote, watchUntil(t, local, "server.tailscale.watch", func(s tailscale.Status) bool { return s.Address != "" }), trusted
 }
 
@@ -177,27 +148,11 @@ func who(_ context.Context, owner api.Owner, _ api.None) (caller, error) {
 	return caller{Name: owner.Device.Name, Login: owner.Device.Login}, nil
 }
 
-func watchUntil[T any](t *testing.T, local *client.Client, method string, wanted func(T) bool) T {
+func watchUntil[T any](t *testing.T, local *nytetest.Client, method string, wanted func(T) bool) T {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), within)
-	defer cancel()
-
-	var found T
-	err := local.Stream(ctx, method, map[string]any{}, func(event jsontext.Value) error {
-		var zero T
-		found = zero
-		if err := json.Unmarshal(event, &found); err != nil {
-			return err
-		}
-		if wanted(found) {
-			cancel()
-		}
-		return nil
-	}, nil)
-	if !wanted(found) {
-		t.Fatalf("%s never reached target state; last %+v (%v)", method, found, err)
-	}
-	return found
+	watch := local.Watch(method, nytetest.Params{})
+	defer watch.Cancel()
+	return watch.Until(func(j *nytetest.JSON) bool { return wanted(j.Decode[T]("")) }).Decode[T]("")
 }
 
 func device(t *testing.T, controlURL string, trusted *x509.CertPool) *http.Client {
@@ -290,15 +245,12 @@ type requested struct {
 	Code  string `json:"code"`
 }
 
-func openLink(t *testing.T, local *client.Client) string {
+func openLink(t *testing.T, local *nytetest.Client) string {
 	t.Helper()
-	var link struct {
+	link := local.Call("server.pairing.open", nytetest.Params{"name": "Studio"}).Decode[struct {
 		Link string   `json:"link"`
 		QR   []string `json:"qr"`
-	}
-	if err := local.Call(t.Context(), "server.pairing.open", map[string]any{"name": "Studio"}, &link); err != nil {
-		t.Fatal(err)
-	}
+	}]("")
 	parsed, err := url.Parse(link.Link)
 	if err != nil || parsed.Scheme != "nyte" || parsed.Host != "pair" || parsed.Query().Get("server") != "server_test" || parsed.Query().Get("name") != "Studio" || !strings.HasPrefix(parsed.Query().Get("address"), "https://") {
 		t.Fatalf("server.pairing.open gave %q (%v)", link.Link, err)
@@ -309,7 +261,7 @@ func openLink(t *testing.T, local *client.Client) string {
 	return parsed.Query().Get("token")
 }
 
-func pair(t *testing.T, local *client.Client, through *http.Client, status tailscale.Status) {
+func pair(t *testing.T, local *nytetest.Client, through *http.Client, status tailscale.Status) {
 	t.Helper()
 	token := openLink(t, local)
 	dev := connect(t, through, status)
@@ -322,9 +274,7 @@ func pair(t *testing.T, local *client.Client, through *http.Client, status tails
 	if request.Code != waiting.Code {
 		t.Fatalf("owner sees code %s, device shows %s", request.Code, waiting.Code)
 	}
-	if err := local.Call(t.Context(), "server.pairing.confirm", map[string]any{"device": request.Device}, nil); err != nil {
-		t.Fatal(err)
-	}
+	local.Call("server.pairing.confirm", map[string]any{"device": request.Device}).AssertOK()
 
 	var paired requested
 	if dev.event(&paired); paired.State != "paired" {
@@ -375,9 +325,7 @@ func TestTheOwnersDevicesReachTheServerThroughTheTailnet(t *testing.T) { //nolin
 		ended <- err
 	}()
 
-	if err := local.Call(t.Context(), "server.tailscale.disable", map[string]any{}, nil); err != nil {
-		t.Fatal(err)
-	}
+	local.Call("server.tailscale.disable", map[string]any{}).AssertOK()
 	if websocket.CloseStatus(<-ended) != websocket.StatusGoingAway {
 		t.Error("tailnet connection was not closed as going away on disable")
 	}
@@ -418,9 +366,7 @@ func TestADeviceOnlyGetsInOnceTheOwnerPairsIt(t *testing.T) { //nolint:parallelt
 	if request.Name != "laptop" || request.Code != asked.Code || !strings.HasPrefix(request.Device, "nodekey:") {
 		t.Errorf("owner sees request %+v, want laptop showing %s", request, asked.Code)
 	}
-	if err := local.Call(t.Context(), "server.pairing.reject", map[string]any{"device": request.Device}, nil); err != nil {
-		t.Fatal(err)
-	}
+	local.Call("server.pairing.reject", map[string]any{"device": request.Device}).AssertOK()
 	if turnedAway.event(&asked); asked.State != "rejected" {
 		t.Errorf("rejected laptop got %+v, want rejected", asked)
 	}
@@ -440,9 +386,7 @@ func TestADeviceOnlyGetsInOnceTheOwnerPairsIt(t *testing.T) { //nolint:parallelt
 	if paired.Window != nil || paired.Devices[0].Name != "phone" {
 		t.Errorf("after pairing owner sees %+v, want window closed and phone paired", paired)
 	}
-	if err := local.Call(t.Context(), "server.pairing.remove", map[string]any{"device": paired.Devices[0].Key}, nil); err != nil {
-		t.Fatal(err)
-	}
+	local.Call("server.pairing.remove", map[string]any{"device": paired.Devices[0].Key}).AssertOK()
 	if _, err := owner.read(); websocket.CloseStatus(err) != websocket.StatusGoingAway {
 		t.Errorf("removed phone closed with %v, want going away", err)
 	}
@@ -629,60 +573,27 @@ func TestEnableRestartsAStoppedNode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sockets, err := os.MkdirTemp("/tmp", "nt-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
-
 	log := slog.New(slog.DiscardHandler)
 	remote := tailscale.New(tailscale.Options{Dir: dir, ServerID: "server_test", Log: log})
 	registry := api.NewRegistry(remote.Methods()...)
 
 	serving, stop := context.WithCancel(context.Background())
-	if err = remote.Serve(serving, http.NotFoundHandler()); err != nil {
+	if err := remote.Serve(serving, http.NotFoundHandler()); err != nil {
 		t.Fatal(err)
 	}
 
-	socket := filepath.Join(sockets, "o")
-	served := make(chan error, 1)
-	go func() {
-		served <- connections.Serve(serving, registry, log, connections.Socket{Path: socket, Admit: connections.Owner})
-	}()
-
-	var local *client.Client
 	t.Cleanup(func() {
-		if local != nil {
-			_ = local.Close()
-		}
 		stop()
-		if stopped := <-served; stopped != nil {
-			t.Errorf("the server stopped with %v", stopped)
-		}
 		_ = remote.Close()
 	})
-
-	for deadline := time.Now().Add(within); ; time.Sleep(time.Millisecond) {
-		if local, err = client.Dial(t.Context(), socket); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the server never listened on %s: %v", socket, err)
-		}
-	}
-
-	if err := local.Call(t.Context(), "server.tailscale.enable", map[string]any{}, nil); err != nil {
-		t.Fatal(err)
-	}
+	local := nytetest.NewRegistry(t, registry).Owner()
+	local.Call("server.tailscale.enable", map[string]any{}).AssertOK()
 	stopped := watchUntil(t, local, "server.tailscale.watch", func(s tailscale.Status) bool { return s.State == tailscale.StateStopped })
 	if stopped.Error == "" {
 		t.Fatalf("stopped status has empty error: %+v", stopped)
 	}
 
-	var restarted tailscale.Status
-	if err := local.Call(t.Context(), "server.tailscale.enable", map[string]any{}, &restarted); err != nil {
-		t.Fatal(err)
-	}
+	restarted := local.Call("server.tailscale.enable", nytetest.Params{}).Decode[tailscale.Status]("")
 	if restarted.State != tailscale.StateStarting {
 		t.Fatalf("re-enable after stop = %+v, want state %q", restarted, tailscale.StateStarting)
 	}

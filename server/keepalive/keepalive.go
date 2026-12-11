@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -17,12 +18,28 @@ type Limits struct {
 	Quiet  time.Duration
 	Answer time.Duration
 	Stall  time.Duration
+
+	asleep func() time.Duration
 }
 
 const (
 	piece    = 16 << 10
 	fragment = 32 << 10
+
+	// A wall clock this far ahead of the monotonic one means the machine slept.
+	jump = time.Second
 )
+
+var started = time.Now()
+
+// asleep is how much longer the wall clock has run than the monotonic clock,
+// which stops while the machine sleeps on macOS and Linux. It grows by every
+// sleep, so a peer that went quiet across one gets another window to answer
+// while the network comes back, instead of being dropped as the lid opens.
+func asleep() time.Duration {
+	now := time.Now()
+	return now.Round(0).Sub(started.Round(0)) - now.Sub(started)
+}
 
 // Write sends message on ws, fragmenting large payloads so control frames can interleave.
 func Write(ctx context.Context, ws *websocket.Conn, kind websocket.MessageType, message []byte) error {
@@ -47,7 +64,10 @@ func Write(ctx context.Context, ws *websocket.Conn, kind websocket.MessageType, 
 
 // Accept upgrades an HTTP request to a WebSocket monitored by limits.
 func Accept(w http.ResponseWriter, r *http.Request, opts *websocket.AcceptOptions, limits Limits) (*websocket.Conn, error) {
-	taken := &hijacker{ResponseWriter: w, stall: limits.Stall}
+	if limits.asleep == nil {
+		limits.asleep = asleep
+	}
+	taken := &hijacker{ResponseWriter: w, limits: limits}
 	ws, err := websocket.Accept(taken, r, opts)
 	if err != nil {
 		return nil, err
@@ -58,8 +78,8 @@ func Accept(w http.ResponseWriter, r *http.Request, opts *websocket.AcceptOption
 
 type hijacker struct {
 	http.ResponseWriter
-	stall time.Duration
-	conn  *watched
+	limits Limits
+	conn   *watched
 }
 
 func (h *hijacker) Hijack() (net.Conn, *bufio.ReadWriter, error) {
@@ -72,19 +92,24 @@ func (h *hijacker) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	h.conn = &watched{Conn: raw, start: time.Now(), limit: h.stall, ctx: ctx, cancel: cancel}
+	h.conn = &watched{Conn: raw, start: time.Now(), limit: h.limits.Stall, asleep: h.limits.asleep, ctx: ctx, cancel: cancel}
 	buffered.Writer.Reset(h.conn)
 	return h.conn, buffered, nil
 }
 
 type watched struct {
 	net.Conn
-	start   time.Time
-	heard   atomic.Int64
-	limit   time.Duration
+	start  time.Time
+	heard  atomic.Int64
+	limit  time.Duration
+	asleep func() time.Duration
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	mu      sync.Mutex
+	writing bool
+	dozed   time.Duration
 	stalled *time.Timer
-	ctx     context.Context
-	cancel  context.CancelFunc
 }
 
 func (c *watched) Read(p []byte) (int, error) {
@@ -99,17 +124,23 @@ func (c *watched) Write(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
-	if c.stalled == nil {
-		c.stalled = time.AfterFunc(c.limit, func() { _ = c.Close() })
-	} else {
-		c.stalled.Reset(c.limit)
-	}
-	defer c.stalled.Stop()
+	c.mu.Lock()
+	c.writing = true
+	c.arm()
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.writing = false
+		c.stalled.Stop()
+		c.mu.Unlock()
+	}()
 
 	written := 0
 	for written < len(p) {
 		if written > 0 {
-			c.stalled.Reset(c.limit)
+			c.mu.Lock()
+			c.arm()
+			c.mu.Unlock()
 		}
 		n, err := c.Conn.Write(p[written:min(len(p), written+piece)])
 		written += n
@@ -118,6 +149,28 @@ func (c *watched) Write(p []byte) (int, error) {
 		}
 	}
 	return written, nil
+}
+
+func (c *watched) arm() {
+	c.dozed = c.asleep()
+	if c.stalled == nil {
+		c.stalled = time.AfterFunc(c.limit, c.stall)
+	} else {
+		c.stalled.Reset(c.limit)
+	}
+}
+
+func (c *watched) stall() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	switch {
+	case !c.writing:
+	case c.asleep()-c.dozed > jump:
+		c.arm()
+	default:
+		_ = c.Close()
+	}
 }
 
 func (c *watched) Close() error {
@@ -130,6 +183,7 @@ func (c *watched) keepalive(ws *websocket.Conn, limits Limits) {
 
 	quiet := time.NewTimer(limits.Quiet)
 	defer quiet.Stop()
+	dozed := limits.asleep()
 
 	for {
 		select {
@@ -153,10 +207,12 @@ func (c *watched) keepalive(ws *websocket.Conn, limits Limits) {
 		if c.ctx.Err() != nil {
 			return
 		}
-		if c.heard.Load() < pinged {
+		slept := limits.asleep()
+		if c.heard.Load() < pinged && slept-dozed <= jump {
 			_ = ws.CloseNow()
 			return
 		}
+		dozed = slept
 		quiet.Reset(limits.Quiet)
 	}
 }

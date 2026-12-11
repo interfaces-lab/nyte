@@ -1,24 +1,15 @@
 package activity_test
 
 import (
-	"context"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"errors"
-	"log/slog"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/interfaces-lab/nyte/server/activity"
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/client"
-	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/nytetest"
 )
 
-type params = map[string]any
+type params = nytetest.Params
 
 type record struct {
 	ID      string   `json:"id"`
@@ -39,148 +30,10 @@ type act struct {
 	Text   string `json:"text"`
 }
 
-type rig struct {
-	t      *testing.T
-	doing  *activity.Activity
-	owner  *client.Client
-	engine func() *client.Client
-	seen   chan []record
-	gone   chan error
-}
-
-func start(t *testing.T) *rig {
-	t.Helper()
-
-	sockets, err := os.MkdirTemp("/tmp", "na-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
-
-	doing := activity.New()
-	registry := api.NewRegistry(doing.Methods()...)
-
-	log := slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn}))
-	ownerSocket, engineSocket := filepath.Join(sockets, "o"), filepath.Join(sockets, "e")
-	serving, stopServing := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-
-	go func() {
-		served <- connections.Serve(serving, registry, log,
-			connections.Socket{Path: ownerSocket, Admit: connections.Owner},
-			connections.Socket{Path: engineSocket, Admit: connections.Engine})
-	}()
-
-	t.Cleanup(func() {
-		stopServing()
-
-		if stopErr := <-served; stopErr != nil {
-			t.Errorf("the server stopped with %v", stopErr)
-		}
-	})
-
-	dial := func(socket string) *client.Client {
-		deadline := time.Now().Add(10 * time.Second)
-
-		for {
-			c, err := client.Dial(t.Context(), socket)
-			if err == nil {
-				t.Cleanup(func() { _ = c.Close() })
-
-				return c
-			}
-
-			if time.Now().After(deadline) {
-				t.Fatalf("the server never listened on %s: %v", socket, err)
-			}
-
-			time.Sleep(time.Millisecond)
-		}
-	}
-
-	r := &rig{t: t, doing: doing, owner: dial(ownerSocket), engine: func() *client.Client { return dial(engineSocket) }, seen: make(chan []record, 64), gone: make(chan error, 1)}
-
-	go func() {
-		r.gone <- r.owner.Stream(t.Context(), "activity.watch", params{}, func(event jsontext.Value) error {
-			var listed struct {
-				Records []record `json:"records"`
-			}
-
-			if err := json.Unmarshal(event, &listed); err != nil {
-				return err
-			}
-
-			r.seen <- listed.Records
-
-			return nil
-		}, nil)
-	}()
-
-	return r
-}
-
-func (r *rig) until(what string, holds func([]record) bool) []record {
-	r.t.Helper()
-
-	for {
-		select {
-		case records := <-r.seen:
-			if holds(records) {
-				return records
-			}
-		case err := <-r.gone:
-			r.t.Fatalf("activity.watch ended with %v before it showed %s", err, what)
-		case <-r.t.Context().Done():
-			r.t.Fatalf("activity.watch never showed %s", what)
-		}
-	}
-}
-
-type holding struct {
-	acts   chan act
-	done   chan error
-	cancel context.CancelFunc
-}
-
-func notify(t *testing.T, engine *client.Client, given params) *holding {
-	t.Helper()
-
-	ctx, cancel := context.WithCancel(t.Context())
-	h := &holding{acts: make(chan act, 8), done: make(chan error, 1), cancel: cancel}
-
-	go func() {
-		h.done <- engine.Stream(ctx, "activity.notify", given, func(event jsontext.Value) error {
-			var got act
-			if err := json.Unmarshal(event, &got); err != nil {
-				return err
-			}
-
-			h.acts <- got
-
-			return nil
-		}, nil)
-	}()
-
-	return h
-}
-
-func (h *holding) stop(t *testing.T) {
-	t.Helper()
-
-	h.cancel()
-
-	if err := <-h.done; !errors.Is(err, context.Canceled) {
-		t.Errorf("activity.notify ended with %v once its call was canceled, want canceled", err)
-	}
-}
-
-func code(err error) api.Code {
-	if refused, ok := errors.AsType[*api.Error](err); ok {
-		return refused.Code
-	}
-
-	return ""
+func until(stream *nytetest.Stream, holds func([]record) bool) []record {
+	return stream.Until(func(event *nytetest.JSON) bool {
+		return holds(event.Decode[[]record]("records"))
+	}).Decode[[]record]("records")
 }
 
 func shows(id string) func([]record) bool {
@@ -201,39 +54,39 @@ var approval = params{
 func TestABlockedRecordTakesOneActAndItGoesOnlyToItsHolder(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
-	held := notify(t, r.engine(), approval)
+	app := nytetest.New(t)
+	owner := app.Owner()
+	seen := owner.Watch("activity.watch", params{})
+	held := app.Engine().Watch("activity.notify", approval)
 
-	shown := r.until("the record", shows("mcp/github"))
+	shown := until(seen, shows("mcp/github"))
 	if got := shown[0]; got.App != "mcp" || got.State != "blocked" || got.Kind != "permission" || len(got.Actions) != 2 {
 		t.Errorf("the owner sees %+v, want the blocked permission record with its two actions", got)
 	}
 
-	if err := r.owner.Call(t.Context(), "activity.act", params{"id": "mcp/github", "action": "allow"}, nil); err != nil {
-		t.Fatalf("activity.act was refused: %v", err)
-	}
+	owner.Call("activity.act", params{"id": "mcp/github", "action": "allow"}).AssertOK()
 
-	if got := <-held.acts; got != (act{Action: "allow"}) {
+	if got := held.Next().Decode[act](""); got != (act{Action: "allow"}) {
 		t.Errorf("the holder got %+v, want the action allow", got)
 	}
 
-	r.until("the record gone once acted on", lacks("mcp/github"))
+	until(seen, lacks("mcp/github"))
 
-	if err := r.owner.Call(t.Context(), "activity.act", params{"id": "mcp/github", "action": "deny"}, nil); code(err) != api.CodeNotFound {
-		t.Errorf("acting on the record again answered %v, want not_found", err)
-	}
+	owner.Call("activity.act", params{"id": "mcp/github", "action": "deny"}).AssertCode(api.CodeNotFound)
 }
 
 func TestAnActTheRecordDoesntOfferIsRefusedAndTheRecordKeepsWaiting(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
-	engine := r.engine()
-	held := notify(t, engine, approval)
-	job := notify(t, engine, params{"id": "job/1", "app": "job", "state": "working", "actions": []params{{"id": "stop", "label": "Stop"}}})
-	question := notify(t, engine, params{"id": "ask/1", "app": "agent", "state": "blocked", "kind": "question", "title": "Which branch?"})
+	app := nytetest.New(t)
+	owner := app.Owner()
+	seen := owner.Watch("activity.watch", params{})
+	engine := app.Engine()
+	held := engine.Watch("activity.notify", approval)
+	job := engine.Watch("activity.notify", params{"id": "job/1", "app": "job", "state": "working", "actions": []params{{"id": "stop", "label": "Stop"}}})
+	question := engine.Watch("activity.notify", params{"id": "ask/1", "app": "agent", "state": "blocked", "kind": "question", "title": "Which branch?"})
 
-	r.until("all three records", func(records []record) bool {
+	until(seen, func(records []record) bool {
 		return shows("mcp/github")(records) && shows("job/1")(records) && shows("ask/1")(records)
 	})
 
@@ -249,50 +102,43 @@ func TestAnActTheRecordDoesntOfferIsRefusedAndTheRecordKeepsWaiting(t *testing.T
 		{"an action for a record that takes text", params{"id": "ask/1", "action": "allow"}},
 		{"nothing at all for a record that takes text", params{"id": "ask/1"}},
 	} {
-		if err := r.owner.Call(t.Context(), "activity.act", c.given, nil); code(err) != api.CodeBadRequest {
-			t.Errorf("%s answered %v, want bad_request", c.name, err)
-		}
+		t.Log(c.name)
+		owner.Call("activity.act", c.given).AssertCode(api.CodeBadRequest)
 	}
 
-	if err := r.owner.Call(t.Context(), "activity.act", params{"id": "ask/1", "text": "main"}, nil); err != nil {
-		t.Fatalf("answering the question with text was refused: %v", err)
-	}
+	owner.Call("activity.act", params{"id": "ask/1", "text": "main"}).AssertOK()
 
-	if got := <-question.acts; got != (act{Text: "main"}) {
+	if got := question.Next().Decode[act](""); got != (act{Text: "main"}) {
 		t.Errorf("the question's holder got %+v, want the text main", got)
 	}
 
-	for name, ch := range map[string]chan act{"permission": held.acts, "job": job.acts} {
-		select {
-		case got := <-ch:
-			t.Errorf("the %s's holder got %+v, though every act on it was refused", name, got)
-		default:
-		}
-	}
-
-	r.until("the permission and job still waiting and the question gone", func(records []record) bool {
+	until(seen, func(records []record) bool {
 		return shows("mcp/github")(records) && shows("job/1")(records) && lacks("ask/1")(records)
 	})
+	held.AssertNoMore()
+	job.AssertNoMore()
 }
 
 func TestASecretRecordTakesEitherTextOrAnOfferedAction(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
-	engine := r.engine()
-	typed := notify(t, engine, params{
+	app := nytetest.New(t)
+	owner := app.Owner()
+	seen := owner.Watch("activity.watch", params{})
+	engine := app.Engine()
+	typed := engine.Watch("activity.notify", params{
 		"id": "secret/1", "app": "agent", "state": "blocked", "kind": "secret", "title": "API key",
 		"actions": []params{{"id": "decline", "label": "Decline"}},
 	})
-	declined := notify(t, engine, params{
+	declined := engine.Watch("activity.notify", params{
 		"id": "secret/2", "app": "agent", "state": "blocked", "kind": "secret", "title": "API key",
 		"actions": []params{{"id": "decline", "label": "Decline"}},
 	})
-	plain := notify(t, engine, params{
+	plain := engine.Watch("activity.notify", params{
 		"id": "secret/3", "app": "agent", "state": "blocked", "kind": "secret", "title": "Token",
 	})
 
-	shown := r.until("all three secret records", func(records []record) bool {
+	shown := until(seen, func(records []record) bool {
 		return shows("secret/1")(records) && shows("secret/2")(records) && shows("secret/3")(records)
 	})
 	for _, rec := range shown {
@@ -312,136 +158,147 @@ func TestASecretRecordTakesEitherTextOrAnOfferedAction(t *testing.T) {
 		{"neither text nor action for a secret without actions", params{"id": "secret/3"}},
 		{"both text and action for a secret without actions", params{"id": "secret/3", "text": "sk-456", "action": "decline"}},
 	} {
-		if err := r.owner.Call(t.Context(), "activity.act", c.given, nil); code(err) != api.CodeBadRequest {
-			t.Errorf("%s answered %v, want bad_request", c.name, err)
-		}
+		t.Log(c.name)
+		owner.Call("activity.act", c.given).AssertCode(api.CodeBadRequest)
 	}
 
-	for name, ch := range map[string]chan act{"secret/1": typed.acts, "secret/3": plain.acts} {
-		select {
-		case got := <-ch:
-			t.Errorf("%s's holder got %+v, though every act on it was refused", name, got)
-		default:
-		}
-	}
+	owner.Call("activity.act", params{"id": "secret/1", "text": "sk-123"}).AssertOK()
 
-	if err := r.owner.Call(t.Context(), "activity.act", params{"id": "secret/1", "text": "sk-123"}, nil); err != nil {
-		t.Fatalf("answering the secret with text was refused: %v", err)
-	}
-
-	if got := <-typed.acts; got != (act{Text: "sk-123"}) {
+	if got := typed.Next().Decode[act](""); got != (act{Text: "sk-123"}) {
 		t.Errorf("the secret's holder got %+v, want the text sk-123", got)
 	}
 
-	r.until("the answered secret gone and the others still waiting", func(records []record) bool {
+	until(seen, func(records []record) bool {
 		return lacks("secret/1")(records) && shows("secret/2")(records) && shows("secret/3")(records)
 	})
 
-	if err := r.owner.Call(t.Context(), "activity.act", params{"id": "secret/1", "action": "decline"}, nil); code(err) != api.CodeNotFound {
-		t.Errorf("acting on the answered secret again answered %v, want not_found", err)
-	}
+	owner.Call("activity.act", params{"id": "secret/1", "action": "decline"}).AssertCode(api.CodeNotFound)
 
-	if err := r.owner.Call(t.Context(), "activity.act", params{"id": "secret/2", "action": "decline"}, nil); err != nil {
-		t.Fatalf("declining the secret was refused: %v", err)
-	}
+	owner.Call("activity.act", params{"id": "secret/2", "action": "decline"}).AssertOK()
 
-	if got := <-declined.acts; got != (act{Action: "decline"}) {
+	if got := declined.Next().Decode[act](""); got != (act{Action: "decline"}) {
 		t.Errorf("the declined secret's holder got %+v, want the action decline", got)
 	}
 
-	r.until("the declined secret gone", lacks("secret/2"))
+	until(seen, lacks("secret/2"))
 
-	if err := r.owner.Call(t.Context(), "activity.act", params{"id": "secret/2", "text": "sk-123"}, nil); code(err) != api.CodeNotFound {
-		t.Errorf("acting on the declined secret again answered %v, want not_found", err)
-	}
+	owner.Call("activity.act", params{"id": "secret/2", "text": "sk-123"}).AssertCode(api.CodeNotFound)
 
-	if err := r.owner.Call(t.Context(), "activity.act", params{"id": "secret/3", "text": "sk-456"}, nil); err != nil {
-		t.Fatalf("answering the actionless secret with text was refused: %v", err)
-	}
+	owner.Call("activity.act", params{"id": "secret/3", "text": "sk-456"}).AssertOK()
 
-	if got := <-plain.acts; got != (act{Text: "sk-456"}) {
+	if got := plain.Next().Decode[act](""); got != (act{Text: "sk-456"}) {
 		t.Errorf("the actionless secret's holder got %+v, want the text sk-456", got)
 	}
 
-	r.until("the actionless secret gone", lacks("secret/3"))
+	until(seen, lacks("secret/3"))
+	typed.AssertNoMore()
+	plain.AssertNoMore()
 }
 
 func TestARecordGoesWithItsHolderUnlessItIsDoneOrFailed(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
-	engine := r.engine()
-	working := notify(t, engine, params{"id": "job/1", "app": "job", "state": "working", "actions": []params{{"id": "stop", "label": "Stop"}}})
-	finished := notify(t, engine, params{"id": "job/2", "app": "job", "state": "done", "msg": "exited with code 0"})
+	app := nytetest.New(t)
+	owner := app.Owner()
+	seen := owner.Watch("activity.watch", params{})
+	engine := app.Engine()
+	working := engine.Watch("activity.notify", params{"id": "job/1", "app": "job", "state": "working", "actions": []params{{"id": "stop", "label": "Stop"}}})
+	finished := engine.Watch("activity.notify", params{"id": "job/2", "app": "job", "state": "done", "msg": "exited with code 0"})
 
-	r.until("both jobs", func(records []record) bool { return shows("job/1")(records) && shows("job/2")(records) })
+	until(seen, func(records []record) bool { return shows("job/1")(records) && shows("job/2")(records) })
 
-	working.stop(t)
+	working.Cancel()
+	working.End().AssertCode(api.CodeCanceled)
 
-	r.until("the working job gone and the done one kept", func(records []record) bool {
+	until(seen, func(records []record) bool {
 		return lacks("job/1")(records) && shows("job/2")(records)
 	})
 
-	finished.stop(t)
+	finished.Cancel()
+	finished.End().AssertCode(api.CodeCanceled)
 
-	r.until("the done job kept once its holder let go", shows("job/2"))
+	until(seen, shows("job/2"))
 
-	if err := r.owner.Call(t.Context(), "activity.act", params{"id": "job/2", "text": "ok"}, nil); code(err) != api.CodeConflict {
-		t.Errorf("acting on a record nothing holds answered %v, want conflict", err)
-	}
+	owner.Call("activity.act", params{"id": "job/2", "text": "ok"}).AssertCode(api.CodeConflict)
 }
 
 func TestNotifyingAgainReplacesTheRecordAndOnlyItsConnectionMay(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
-	engine := r.engine()
-	first := notify(t, engine, params{"id": "mcp/github", "app": "mcp", "state": "working", "title": "Connecting"})
+	app := nytetest.New(t)
+	owner := app.Owner()
+	seen := owner.Watch("activity.watch", params{})
+	engine := app.Engine()
+	first := engine.Watch("activity.notify", params{"id": "mcp/github", "app": "mcp", "state": "working", "title": "Connecting"})
 
-	r.until("the first record", shows("mcp/github"))
+	until(seen, shows("mcp/github"))
 
-	if err := r.engine().Call(t.Context(), "activity.notify", params{"id": "mcp/github", "app": "mcp", "state": "error"}, nil); code(err) != api.CodeConflict {
-		t.Errorf("another connection notifying the same id answered %v, want conflict", err)
-	}
+	engine.Dial().Call("activity.notify", params{"id": "mcp/github", "app": "mcp", "state": "error"}).AssertCode(api.CodeConflict)
 
-	second := notify(t, engine, params{"id": "mcp/github", "app": "mcp", "state": "idle", "title": "Connected"})
+	second := engine.Watch("activity.notify", params{"id": "mcp/github", "app": "mcp", "state": "idle", "title": "Connected"})
 
-	if err := <-first.done; err != nil {
-		t.Errorf("the replaced call answered %v, want it to end without an error", err)
-	}
+	first.End().AssertOK()
 
-	r.until("the record replaced whole", func(records []record) bool {
+	until(seen, func(records []record) bool {
 		return len(records) == 1 && records[0].State == "idle" && records[0].Title == "Connected"
 	})
 
-	second.stop(t)
+	second.Cancel()
+	second.End().AssertCode(api.CodeCanceled)
 
-	r.until("the record gone with its last holder", lacks("mcp/github"))
+	until(seen, lacks("mcp/github"))
 }
 
 func TestAnActOnABlockedRecordFailsWhenItsHolderLetsGoBeforeTakingIt(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
+	doing := activity.New()
+	owner := nytetest.NewRegistry(t, api.NewRegistry(doing.Methods()...)).Owner()
+	seen := owner.Watch("activity.watch", params{})
 
-	holder, err := r.doing.Hold(activity.Record{ID: "mcp/github", App: "mcp", State: activity.StateBlocked, Kind: activity.KindPermission, Title: "Use github's tools?", Actions: []activity.Action{{ID: "allow", Label: "Allow"}}})
+	holder, err := doing.Hold(activity.Record{ID: "mcp/github", App: "mcp", State: activity.StateBlocked, Kind: activity.KindPermission, Title: "Use github's tools?", Actions: []activity.Action{{ID: "allow", Label: "Allow"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	r.until("the record", shows("mcp/github"))
+	until(seen, shows("mcp/github"))
 
-	acted := make(chan error, 1)
+	acted := owner.Watch("activity.act", params{"id": "mcp/github", "action": "allow"})
 
-	go func() {
-		acted <- r.owner.Call(t.Context(), "activity.act", params{"id": "mcp/github", "action": "allow"}, nil)
-	}()
-
-	r.until("the record dropped before the holder took the act", lacks("mcp/github"))
+	until(seen, lacks("mcp/github"))
 
 	holder.Release()
 
-	if actErr := <-acted; code(actErr) != api.CodeConflict {
-		t.Errorf("acting on a record whose holder let go before taking the act answered %v, want conflict", actErr)
+	acted.End().AssertCode(api.CodeConflict)
+}
+
+func TestQuestionsHandOffBetweenTwoOwnerConnections(t *testing.T) {
+	t.Parallel()
+	a := nytetest.New(t)
+	desktop, phone := a.Owner(), a.Owner().Dial()
+	first, second := desktop.Watch("activity.watch", nil), phone.Watch("activity.watch", nil)
+	first.Next().Count("records", 0)
+	second.Next().Count("records", 0)
+	questions := []params{
+		{"question": "Runtime?", "options": []params{{"label": "Go"}, {"label": "Node"}}},
+		{"question": "Checks?", "multiple": true, "options": []params{{"label": "Lint"}, {"label": "Test"}}},
 	}
+	held := a.Engine().Watch("activity.notify", params{"id": "setup", "app": "agent", "state": "blocked", "kind": "question", "questions": questions})
+	first.Next().Equals("records.0.questions", questions)
+	second.Next().Equals("records.0.questions", questions)
+	phone.Call("activity.act", params{"id": "setup", "answers": [][]string{{"Go", "Node"}, {"Lint"}}}).AssertCode(api.CodeBadRequest)
+	answers := [][]string{{"Go"}, {"Lint", "Test"}}
+	onPhone := phone.Watch("activity.act", params{"id": "setup", "answers": answers})
+	onDesktop := desktop.Watch("activity.act", params{"id": "setup", "dismiss": true})
+	reply := held.Next()
+	if onPhone.End().Err() == nil {
+		onDesktop.End().AssertCode(api.CodeNotFound)
+		reply.Equals("answers", answers).Missing("dismiss")
+	} else {
+		onPhone.End().AssertCode(api.CodeNotFound)
+		onDesktop.End().AssertOK()
+		reply.Equals("dismiss", true).Missing("answers")
+	}
+	first.Next().Count("records", 0)
+	second.Next().Count("records", 0)
 }

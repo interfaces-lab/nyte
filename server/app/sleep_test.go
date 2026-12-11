@@ -1,185 +1,114 @@
 package app_test
 
 import (
-	"context"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"errors"
-	"log/slog"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
-	"time"
-	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/app"
-	"github.com/interfaces-lab/nyte/server/client"
-	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/nytetest"
 )
 
 type heldRun struct {
 	claimEvent
 
-	answered <-chan struct{}
+	claim *nytetest.Stream
 }
 
-func (r rig) holding(t *testing.T) <-chan heldRun {
+// Keep a claim waiting across sleep so it competes with Pause and Resume.
+type claims struct {
+	engine  *nytetest.Client
+	pending *nytetest.Stream
+}
+
+func holding(engine *nytetest.Client) *claims {
+	return &claims{engine: engine, pending: engine.Watch("runs.claim", params{"wait": true})}
+}
+
+func (c *claims) take() heldRun {
+	claim := c.pending
+	event := claim.Next().Decode[claimEvent]("")
+	c.pending = c.engine.Watch("runs.claim", params{"wait": true})
+	return heldRun{claimEvent: event, claim: claim}
+}
+
+func sendTo(t *testing.T, r *nytetest.App, chat string) {
 	t.Helper()
 
-	held := make(chan heldRun, 8)
-
-	var next func()
-
-	next = func() {
-		go func() {
-			answered := make(chan struct{})
-			opened := false
-
-			defer close(answered)
-
-			_ = r.engine.Stream(t.Context(), "runs.claim", params{"wait": true}, func(event jsontext.Value) error {
-				var got claimEvent
-				if err := json.Unmarshal(event, &got); err != nil {
-					return err
-				}
-
-				if !opened {
-					opened = true
-					next()
-				}
-
-				held <- heldRun{claimEvent: got, answered: answered}
-
-				return nil
-			}, nil)
-		}()
-	}
-
-	next()
-
-	return held
+	r.Owner().Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "why does the test fail?"}).AssertOK()
 }
 
-func take(t *testing.T, held <-chan heldRun) heldRun {
+func openCall(t *testing.T, engine *nytetest.Client, run, call string) {
 	t.Helper()
 
-	select {
-	case got := <-held:
-		return got
-	case <-time.After(30 * time.Second):
-		t.Fatal("no run was handed to the engine within 30s")
-
-		return heldRun{}
-	}
-}
-
-func (h heldRun) letGo(t *testing.T) {
-	t.Helper()
-
-	select {
-	case <-h.answered:
-	case <-time.After(30 * time.Second):
-		t.Fatalf("the claim on run %s didn't answer within 30s", h.Run.ID)
-	}
-}
-
-func (h heldRun) kept() bool {
-	select {
-	case <-h.answered:
-		return false
-	default:
-		return true
-	}
-}
-
-func (r rig) sendTo(t *testing.T, chat string) {
-	t.Helper()
-
-	r.must(t, "owner", "chats.send", params{"chat": chat, "id": "entry_" + uuid.NewV7().String(), "text": "why does the test fail?"}, nil)
-}
-
-func (r rig) call(t *testing.T, run, call string) {
-	t.Helper()
-
-	r.must(t, "engine", "runs.append", params{"run": run, "id": "entry_" + uuid.NewV7().String(), "parts": []params{{"type": "tool_call", "id": call, "name": "shell", "input": params{"command": "git push"}}}}, nil)
+	engine.Call("runs.append", params{"run": run, "id": nytetest.NewID("entry"), "parts": []params{{"type": "tool_call", "id": call, "name": "shell", "input": params{"command": "git push"}}}}).AssertOK()
 }
 
 func TestSleepLetsGoOfRunsOnlyWhereClaimingThemAgainIsSafe(t *testing.T) {
 	t.Parallel()
 
-	r := serve(t)
-	claims := r.holding(t)
+	r := nytetest.New(t)
+	claims := holding(r.Engine())
 
-	between, waiting, calling, queued := r.chat(t), r.chat(t), r.chat(t), r.chat(t)
+	between, waiting, calling, queued := newChat(r), newChat(r), newChat(r), newChat(r)
 
-	r.sendTo(t, between)
-	betweenRun := take(t, claims)
-	r.call(t, betweenRun.Run.ID, "call_read")
-	r.must(t, "engine", "runs.result", params{"run": betweenRun.Run.ID, "call": "call_read", "text": "read"}, nil)
+	sendTo(t, r, between)
+	betweenRun := claims.take()
+	openCall(t, r.Engine(), betweenRun.Run.ID, "call_read")
+	r.Engine().Call("runs.result", params{"run": betweenRun.Run.ID, "call": "call_read", "text": "read"}).AssertOK()
 
-	r.sendTo(t, waiting)
-	waitingRun := take(t, claims)
-	r.must(t, "engine", "runs.progress", params{"run": waitingRun.Run.ID, "item": "reply", "kind": "text", "text": "half a rep"}, nil)
+	sendTo(t, r, waiting)
+	waitingRun := claims.take()
+	r.Engine().Call("runs.progress", params{"run": waitingRun.Run.ID, "item": "reply", "kind": "text", "text": "half a rep"}).AssertOK()
 
-	r.sendTo(t, calling)
-	callingRun := take(t, claims)
-	r.call(t, callingRun.Run.ID, "call_push")
+	sendTo(t, r, calling)
+	callingRun := claims.take()
+	openCall(t, r.Engine(), callingRun.Run.ID, "call_push")
 
-	if err := r.server.Pause(t.Context()); err != nil {
+	if err := r.Server().Pause(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
-	betweenRun.letGo(t)
-	waitingRun.letGo(t)
+	betweenRun.claim.End()
+	waitingRun.claim.End()
 
-	if !callingRun.kept() {
+	if callingRun.claim.Answered() {
 		t.Error("sleep let go of a run with a tool call open, which would make the call again when it is claimed again")
 	}
 
-	err := r.engine.Call(t.Context(), "runs.append", params{"run": betweenRun.Run.ID, "id": "entry_" + uuid.NewV7().String(), "parts": []params{{"type": "text", "text": "late"}}}, nil)
-	if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeEnded {
-		t.Errorf("the engine wrote to a run sleep let go of and got %v, want it refused as ended", err)
-	}
+	r.Engine().Call("runs.append", params{"run": betweenRun.Run.ID, "id": nytetest.NewID("entry"), "parts": []params{{"type": "text", "text": "late"}}}).AssertCode(api.CodeEnded)
 
-	var read struct {
+	read := r.Owner().Call("chats.read", params{"chat": waiting}).Decode[struct {
 		runRead
 
 		Live *struct{} `json:"live"`
-	}
-
-	r.must(t, "owner", "chats.read", params{"chat": waiting}, &read)
+	}]("")
 
 	if read.Live != nil {
 		t.Error("the reply a run was writing when sleep let go of it still shows, though it is written again after waking")
 	}
 
-	r.sendTo(t, queued)
+	sendTo(t, r, queued)
 
-	var none struct {
+	none := r.Engine().Call("runs.claim", params{}).Decode[struct {
 		Run *struct {
 			ID string `json:"id"`
 		} `json:"run"`
-	}
-
-	r.must(t, "engine", "runs.claim", params{}, &none)
+	}]("")
 
 	if none.Run != nil {
 		t.Errorf("the engine claimed run %s while the machine slept", none.Run.ID)
 	}
 
-	r.must(t, "engine", "runs.result", params{"run": callingRun.Run.ID, "call": "call_push", "text": "pushed"}, nil)
-	callingRun.letGo(t)
+	r.Engine().Call("runs.result", params{"run": callingRun.Run.ID, "call": "call_push", "text": "pushed"}).AssertOK()
+	callingRun.claim.End()
 
-	var waited runRead
-	r.must(t, "owner", "chats.read", params{"chat": queued}, &waited)
+	waited := r.Owner().Call("chats.read", params{"chat": queued}).Decode[runRead]("")
 
 	if len(waited.Runs) != 1 || waited.Runs[0].Status != "queued" {
 		t.Errorf("a run started while the machine slept is %+v, want it queued until the machine wakes", waited.Runs)
 	}
 
-	if err := r.server.Resume(t.Context()); err != nil {
+	if err := r.Server().Resume(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -187,7 +116,7 @@ func TestSleepLetsGoOfRunsOnlyWhereClaimingThemAgainIsSafe(t *testing.T) {
 	again := map[string]heldRun{}
 
 	for range 4 {
-		got := take(t, claims)
+		got := claims.take()
 		again[got.Run.ID] = got
 	}
 
@@ -201,10 +130,9 @@ func TestSleepLetsGoOfRunsOnlyWhereClaimingThemAgainIsSafe(t *testing.T) {
 		t.Errorf("after waking the engine claimed %d runs, want the 3 let go of and the one queued while asleep", len(again))
 	}
 
-	r.must(t, "engine", "runs.finish", params{"run": betweenRun.Run.ID}, nil)
+	r.Engine().Call("runs.finish", params{"run": betweenRun.Run.ID}).AssertOK()
 
-	var after runRead
-	r.must(t, "owner", "chats.read", params{"chat": between}, &after)
+	after := r.Owner().Call("chats.read", params{"chat": between}).Decode[runRead]("")
 
 	if len(after.Runs) != 1 || after.Runs[0].Status != "completed" {
 		t.Errorf("the run claimed again after waking ended as %+v, want the one run completed", after.Runs)
@@ -214,34 +142,31 @@ func TestSleepLetsGoOfRunsOnlyWhereClaimingThemAgainIsSafe(t *testing.T) {
 func TestARunStoppedWhileTheMachineSleepsStaysStopped(t *testing.T) {
 	t.Parallel()
 
-	r := serve(t)
-	claims := r.holding(t)
-	chat := r.chat(t)
+	r := nytetest.New(t)
+	claims := holding(r.Engine())
+	chat := newChat(r)
 
-	r.sendTo(t, chat)
-	held := take(t, claims)
+	sendTo(t, r, chat)
+	held := claims.take()
 
-	if err := r.server.Pause(t.Context()); err != nil {
+	if err := r.Server().Pause(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
-	held.letGo(t)
-	r.must(t, "owner", "runs.stop", params{"chat": chat, "run": held.Run.ID}, nil)
+	held.claim.End()
+	r.Owner().Call("runs.stop", params{"chat": chat, "run": held.Run.ID}).AssertOK()
 
-	if err := r.server.Resume(t.Context()); err != nil {
+	if err := r.Server().Resume(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
-	var none struct {
+	none := r.Engine().Call("runs.claim", params{}).Decode[struct {
 		Run *struct {
 			ID string `json:"id"`
 		} `json:"run"`
-	}
+	}]("")
 
-	r.must(t, "engine", "runs.claim", params{}, &none)
-
-	var after runRead
-	r.must(t, "owner", "chats.read", params{"chat": chat}, &after)
+	after := r.Owner().Call("chats.read", params{"chat": chat}).Decode[runRead]("")
 
 	if none.Run != nil || len(after.Runs) != 1 || after.Runs[0].Status != "stopped" {
 		t.Errorf("after waking the engine could claim %v and the chat's runs are %+v, want the run stopped and nothing to claim", none.Run, after.Runs)
@@ -251,33 +176,33 @@ func TestARunStoppedWhileTheMachineSleepsStaysStopped(t *testing.T) {
 func TestTheOwnerCanKeepRunsGoingThroughSleep(t *testing.T) {
 	t.Parallel()
 
-	r := serve(t)
-	claims := r.holding(t)
-	chat := r.chat(t)
+	r := nytetest.New(t)
+	claims := holding(r.Engine())
+	chat := newChat(r)
 
-	r.must(t, "owner", "settings.set", params{"id": "agents.pause_on_sleep", "value": false}, nil)
-	r.sendTo(t, chat)
-	held := take(t, claims)
+	r.Owner().Call("settings.set", params{"id": "agents.pause_on_sleep", "value": false}).AssertOK()
+	sendTo(t, r, chat)
+	held := claims.take()
 
-	if err := r.server.Pause(t.Context()); err != nil {
+	if err := r.Server().Pause(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
-	r.must(t, "engine", "runs.progress", params{"run": held.Run.ID, "item": "reply", "kind": "text", "text": "still here"}, nil)
+	r.Engine().Call("runs.progress", params{"run": held.Run.ID, "item": "reply", "kind": "text", "text": "still here"}).AssertOK()
 
-	if !held.kept() {
+	if held.claim.Answered() {
 		t.Error("the run was let go through sleep though the owner turned agents.pause_on_sleep off")
 	}
 
-	r.sendTo(t, r.chat(t))
-	take(t, claims)
+	sendTo(t, r, newChat(r))
+	claims.take()
 }
 
-func (r rig) namedChat(t *testing.T, title string) string {
+func namedChat(t *testing.T, r *nytetest.App, title string) string {
 	t.Helper()
 
-	id := "chat_" + uuid.NewV7().String()
-	r.must(t, "owner", "chats.create", params{"id": id, "title": title}, nil)
+	id := nytetest.NewID("chat")
+	r.Owner().Call("chats.create", params{"id": id, "title": title}).AssertOK()
 
 	return id
 }
@@ -285,17 +210,17 @@ func (r rig) namedChat(t *testing.T, title string) string {
 func TestConcurrentPauseAndResumeStaySerialized(t *testing.T) {
 	t.Parallel()
 
-	r := serve(t)
-	claims := r.holding(t)
+	r := nytetest.New(t)
+	claims := holding(r.Engine())
 
-	waiting, calling := r.namedChat(t, "waiting"), r.namedChat(t, "calling")
+	waiting, calling := namedChat(t, r, "waiting"), namedChat(t, r, "calling")
 
-	r.sendTo(t, waiting)
-	waitingRun := take(t, claims)
+	sendTo(t, r, waiting)
+	waitingRun := claims.take()
 
-	r.sendTo(t, calling)
-	callingRun := take(t, claims)
-	r.call(t, callingRun.Run.ID, "call_push")
+	sendTo(t, r, calling)
+	callingRun := claims.take()
+	openCall(t, r.Engine(), callingRun.Run.ID, "call_push")
 
 	start := make(chan struct{})
 	errs := make(chan error, 16)
@@ -305,11 +230,11 @@ func TestConcurrentPauseAndResumeStaySerialized(t *testing.T) {
 	for range 8 {
 		wg.Go(func() {
 			<-start
-			errs <- r.server.Pause(t.Context())
+			errs <- r.Server().Pause(t.Context())
 		})
 		wg.Go(func() {
 			<-start
-			errs <- r.server.Resume(t.Context())
+			errs <- r.Server().Resume(t.Context())
 		})
 	}
 
@@ -323,32 +248,25 @@ func TestConcurrentPauseAndResumeStaySerialized(t *testing.T) {
 		}
 	}
 
-	if err := r.server.Resume(t.Context()); err != nil {
+	if err := r.Server().Resume(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
-	after := r.namedChat(t, "after")
-	r.sendTo(t, after)
-
-	deadline := time.After(30 * time.Second)
+	after := namedChat(t, r, "after")
+	sendTo(t, r, after)
 
 	for {
-		select {
-		case got := <-claims:
-			if got.Run.ID != waitingRun.Run.ID && got.Run.ID != callingRun.Run.ID {
-				r.must(t, "engine", "runs.finish", params{"run": got.Run.ID}, nil)
+		got := claims.take()
+		if got.Run.ID != waitingRun.Run.ID && got.Run.ID != callingRun.Run.ID {
+			r.Engine().Call("runs.finish", params{"run": got.Run.ID}).AssertOK()
 
-				var done runRead
-				r.must(t, "owner", "chats.read", params{"chat": after}, &done)
+			done := r.Owner().Call("chats.read", params{"chat": after}).Decode[runRead]("")
 
-				if len(done.Runs) != 1 || done.Runs[0].Status != "completed" {
-					t.Errorf("after concurrent pause and resume the new chat's runs are %+v, want completed", done.Runs)
-				}
-
-				return
+			if len(done.Runs) != 1 || done.Runs[0].Status != "completed" {
+				t.Errorf("after concurrent pause and resume the new chat's runs are %+v, want completed", done.Runs)
 			}
-		case <-deadline:
-			t.Fatal("after concurrent pause and resume, a new run was never handed to the engine")
+
+			return
 		}
 	}
 }
@@ -356,98 +274,57 @@ func TestConcurrentPauseAndResumeStaySerialized(t *testing.T) {
 func TestEngineDisconnectWhilePausedQueuesSafeRunsAndFailsOpenCalls(t *testing.T) {
 	t.Parallel()
 
-	r := serve(t)
+	r := nytetest.New(t)
 
-	engineSocket := filepath.Join(filepath.Dir(r.socket), "e")
+	dropping := r.Engine().Dial()
+	dropClaims := holding(dropping)
 
-	dropping, err := client.Dial(t.Context(), engineSocket)
-	if err != nil {
+	waiting, afterResult, unsafe := namedChat(t, r, "waiting"), namedChat(t, r, "after-result"), namedChat(t, r, "unsafe")
+
+	sendTo(t, r, waiting)
+	waitingRun := dropClaims.take()
+
+	sendTo(t, r, afterResult)
+	afterResultRun := dropClaims.take()
+	openCall(t, dropping, afterResultRun.Run.ID, "call_read")
+
+	sendTo(t, r, unsafe)
+	unsafeRun := dropClaims.take()
+	openCall(t, dropping, unsafeRun.Run.ID, "call_push")
+
+	watch := r.Owner().Watch("turns.watch", params{"chat": unsafe})
+	if err := r.Server().Pause(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = dropping.Close() })
+	dropping.Call("runs.result", params{"run": afterResultRun.Run.ID, "call": "call_read", "text": "read"}).AssertOK()
 
-	dropRig := r
-	dropRig.engine = dropping
-	dropClaims := dropRig.holding(t)
-
-	waiting, afterResult, unsafe := r.namedChat(t, "waiting"), r.namedChat(t, "after-result"), r.namedChat(t, "unsafe")
-
-	r.sendTo(t, waiting)
-	waitingRun := take(t, dropClaims)
-
-	r.sendTo(t, afterResult)
-	afterResultRun := take(t, dropClaims)
-	dropRig.call(t, afterResultRun.Run.ID, "call_read")
-
-	r.sendTo(t, unsafe)
-	unsafeRun := take(t, dropClaims)
-	dropRig.call(t, unsafeRun.Run.ID, "call_push")
-
-	watchCtx, stopWatch := context.WithCancel(t.Context())
-	defer stopWatch()
-
-	unsafeFailed := make(chan struct{}, 1)
-
-	go func() {
-		_ = r.owner.Stream(watchCtx, "turns.watch", params{"chat": unsafe}, func(event jsontext.Value) error {
-			var got runRead
-			if err := json.Unmarshal(event, &got); err != nil {
-				return err
+	dropping.Close()
+	watch.Until(func(j *nytetest.JSON) bool {
+		for _, run := range j.Decode[runRead]("").Runs {
+			if run.ID == unsafeRun.Run.ID && run.Status == "failed" {
+				return true
 			}
-
-			for _, run := range got.Runs {
-				if run.ID == unsafeRun.Run.ID && run.Status == "failed" {
-					select {
-					case unsafeFailed <- struct{}{}:
-					default:
-					}
-
-					return context.Canceled
-				}
-			}
-
-			return nil
-		}, nil)
-	}()
-
-	if err := r.server.Pause(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-
-	dropRig.must(t, "engine", "runs.result", params{"run": afterResultRun.Run.ID, "call": "call_read", "text": "read"}, nil)
-
-	if err := dropping.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	select {
-	case <-unsafeFailed:
-	case <-time.After(30 * time.Second):
-		t.Fatal("the run with an open tool call never failed after the engine disconnected while paused")
-	}
-
-	var unsafeTurns struct {
+		}
+		return false
+	})
+	unsafeTurns := r.Owner().Call("chats.read", params{"chat": unsafe}).Decode[struct {
 		Turns []struct {
 			ID string `json:"id"`
 		} `json:"turns"`
-	}
-
-	r.must(t, "owner", "chats.read", params{"chat": unsafe}, &unsafeTurns)
+	}]("")
 
 	if len(unsafeTurns.Turns) != 1 {
 		t.Fatalf("unsafe chat has %d turns, want 1", len(unsafeTurns.Turns))
 	}
 
-	var unsafeWork struct {
+	unsafeWork := r.Owner().Call("work.list", params{"chat": unsafe, "turn": unsafeTurns.Turns[0].ID}).Decode[struct {
 		Steps []struct {
 			Key     string `json:"key"`
 			Result  string `json:"result"`
 			Outcome string `json:"outcome"`
 		} `json:"steps"`
-	}
-
-	r.must(t, "owner", "work.list", params{"chat": unsafe, "turn": unsafeTurns.Turns[0].ID}, &unsafeWork)
+	}]("")
 
 	foundUnknown := false
 
@@ -461,9 +338,9 @@ func TestEngineDisconnectWhilePausedQueuesSafeRunsAndFailsOpenCalls(t *testing.T
 		t.Errorf("open tool call steps are %+v, want call_push recorded with outcome unknown", unsafeWork.Steps)
 	}
 
-	claims := r.holding(t)
+	claims := holding(r.Engine())
 
-	if err := r.server.Resume(t.Context()); err != nil {
+	if err := r.Server().Resume(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -471,9 +348,9 @@ func TestEngineDisconnectWhilePausedQueuesSafeRunsAndFailsOpenCalls(t *testing.T
 	again := map[string]heldRun{}
 
 	for range len(want) {
-		got := take(t, claims)
+		got := claims.take()
 		again[got.Run.ID] = got
-		r.must(t, "engine", "runs.finish", params{"run": got.Run.ID}, nil)
+		r.Engine().Call("runs.finish", params{"run": got.Run.ID}).AssertOK()
 	}
 
 	for runID, entries := range want {
@@ -483,21 +360,18 @@ func TestEngineDisconnectWhilePausedQueuesSafeRunsAndFailsOpenCalls(t *testing.T
 	}
 
 	for _, chat := range []string{waiting, afterResult} {
-		var after runRead
-		r.must(t, "owner", "chats.read", params{"chat": chat}, &after)
+		after := r.Owner().Call("chats.read", params{"chat": chat}).Decode[runRead]("")
 
 		if len(after.Runs) != 1 || after.Runs[0].Status != "completed" {
 			t.Errorf("chat %s runs after resume are %+v, want one completed run", chat, after.Runs)
 		}
 	}
 
-	var none struct {
+	none := r.Engine().Call("runs.claim", params{}).Decode[struct {
 		Run *struct {
 			ID string `json:"id"`
 		} `json:"run"`
-	}
-
-	r.must(t, "engine", "runs.claim", params{}, &none)
+	}]("")
 
 	if none.Run != nil {
 		t.Errorf("unexpected extra run %s claimed after resume", none.Run.ID)
@@ -507,80 +381,30 @@ func TestEngineDisconnectWhilePausedQueuesSafeRunsAndFailsOpenCalls(t *testing.T
 func TestClosingServerWhilePausedStopsPauseWatchersCleanly(t *testing.T) {
 	t.Parallel()
 
-	sockets, err := os.MkdirTemp("/tmp", "nr-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
-	if err != nil {
-		t.Fatal(err)
-	}
+	first := nytetest.New(t)
+	server := first.Server()
+	claims := holding(first.Engine())
+	chat := namedChat(t, first, "paused-close")
 
-	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
-
-	database := filepath.Join(t.TempDir(), "nyte.db")
-
-	server, err := app.New(t.Context(), app.Options{Version: "test", Build: "test", Database: database, Workspace: t.TempDir(), Stop: func() {}})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	log := slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn}))
-	ownerSocket, engineSocket := filepath.Join(sockets, "o"), filepath.Join(sockets, "e")
-	serving, stopServing := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-
-	go func() {
-		served <- connections.Serve(serving, server.API, log,
-			connections.Socket{Path: ownerSocket, Admit: connections.Owner},
-			connections.Socket{Path: engineSocket, Admit: connections.Engine})
-	}()
-
-	dial := func(socket string) *client.Client {
-		deadline := time.Now().Add(10 * time.Second)
-
-		for {
-			c, dialErr := client.Dial(t.Context(), socket)
-			if dialErr == nil {
-				t.Cleanup(func() { _ = c.Close() })
-
-				return c
-			}
-
-			if time.Now().After(deadline) {
-				t.Fatalf("the server never listened on %s: %v", socket, dialErr)
-			}
-
-			time.Sleep(time.Millisecond)
-		}
-	}
-
-	first := rig{socket: ownerSocket, owner: dial(ownerSocket), engine: dial(engineSocket), server: server}
-	claims := first.holding(t)
-	chat := first.namedChat(t, "paused-close")
-
-	first.sendTo(t, chat)
-	held := take(t, claims)
-	first.call(t, held.Run.ID, "call_push")
+	sendTo(t, first, chat)
+	held := claims.take()
+	openCall(t, first.Engine(), held.Run.ID, "call_push")
 
 	if err := server.Pause(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
-	if !held.kept() {
+	if held.claim.Answered() {
 		t.Fatal("pause let go of a run with an open tool call")
 	}
 
-	stopServing()
-
-	if stopErr := errors.Join(<-served, server.Close()); stopErr != nil {
-		t.Fatalf("closing paused server failed: %v", stopErr)
-	}
-
+	first.Close()
 	if err := server.Resume(t.Context()); err != nil {
 		t.Errorf("resume after close returned %v, want nil", err)
 	}
 
-	second := boot(t, database, sockets)
-
-	var after runRead
-	second.must(t, "owner", "chats.read", params{"chat": chat}, &after)
+	first.Restart()
+	after := first.Owner().Call("chats.read", params{"chat": chat}).Decode[runRead]("")
 
 	if len(after.Runs) != 1 || after.Runs[0].Status != "failed" {
 		t.Errorf("after restarting from a paused close the chat's runs are %+v, want the open-call run failed", after.Runs)

@@ -104,11 +104,11 @@ func BenchmarkDocumentApply(b *testing.B) {
 		if applyErr != nil {
 			b.Fatal(applyErr)
 		}
-		revs, _ := doc.since(ver)
-		if len(revs) != 1 || revs[0].Version != ver+1 {
-			b.Fatalf("since(%d) = %+v", ver, revs)
+		latest, _ := doc.snapshot()
+		if latest.Version != ver+1 {
+			b.Fatalf("after version %d got version %d", ver, latest.Version)
 		}
-		ver = revs[0].Version
+		ver = latest.Version
 	}
 }
 
@@ -208,7 +208,7 @@ func TestDocumentLifecycleAndLimits(t *testing.T) {
 		}
 	}
 
-	opened := waitFor("initial snapshot", func(r Revision) bool { return r.Snapshot })
+	opened := waitFor("initial snapshot", func(r Revision) bool { return r.Version > 0 })
 	if opened.Text != "one\ntwo 😀 smile\nthree\n" || opened.Dirty || opened.Conflict {
 		t.Fatalf("opened = %+v", opened)
 	}
@@ -222,12 +222,12 @@ func TestDocumentLifecycleAndLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := waitFor("edit broadcast", func(r Revision) bool { return r.Version == rev.Version })
-	if !got.Dirty || got.Origin != "ed1" || got.Snapshot {
+	if !got.Dirty || got.Origin != "ed1" || got.Text != "one\ntwo 😀 grin\nthree\n" {
 		t.Fatalf("edit revision = %+v", got)
 	}
 	const edited = "one\ntwo 😀 grin\nthree\n"
-	if txt, readErr := w.ReadText(dir, "notes.md"); readErr != nil || txt != edited {
-		t.Fatalf("ReadText = %q (%v), want %q", txt, readErr, edited)
+	if txt, readErr := w.ReadText(dir, "notes.md"); readErr != nil || txt != opened.Text {
+		t.Fatalf("ReadText = %q (%v), want the text on disk %q", txt, readErr, opened.Text)
 	}
 	if open := w.Open(dir); len(open) != 1 || open[0] != "notes.md" {
 		t.Fatalf("Open = %v", open)
@@ -243,16 +243,15 @@ func TestDocumentLifecycleAndLimits(t *testing.T) {
 	if _, err := w.changeDocument(ctx, api.Owner{}, cp); err == nil {
 		t.Fatal("over-limit change should fail")
 	}
-	if txt, _ := w.ReadText(dir, "notes.md"); txt != edited {
-		t.Fatalf("over-limit change mutated text to len=%d", len(txt))
-	}
-
 	var sp saveParams
 	sp.Folder, sp.Path = dir, "notes.md"
 	if _, err := w.saveDocument(ctx, api.Owner{}, sp); err != nil {
 		t.Fatal(err)
 	}
 	waitFor("clean after save", func(r Revision) bool { return !r.Dirty })
+	if saved, _ := os.ReadFile(file); string(saved) != edited {
+		t.Fatalf("saved %q after an over-limit change, want %q", saved, edited)
+	}
 
 	if err := os.WriteFile(file, []byte("one\ntwo 😀 grin\nthree\nfour\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -281,7 +280,7 @@ func TestDocumentLifecycleAndLimits(t *testing.T) {
 	if merged.Conflict || !merged.Dirty {
 		t.Fatalf("merged revision = %+v, want dirty and no conflict", merged)
 	}
-	if txt, _ := w.ReadText(dir, "notes.md"); txt != "ONE\ntwo 😀 grin\nthree\nFOUR\n" {
-		t.Fatalf("merged text = %q", txt)
+	if merged.Text != "ONE\ntwo 😀 grin\nthree\nFOUR\n" {
+		t.Fatalf("merged text = %q", merged.Text)
 	}
 }

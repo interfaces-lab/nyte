@@ -16,8 +16,11 @@ import (
 )
 
 const (
-	holdStopGrace = 5 * time.Second
 	holdReapGrace = time.Second
+	stopConfirm   = 10 * time.Second
+
+	unresponsiveReason = "The engine didn't confirm the stop within 10 seconds. A force stop kills its processes."
+	forcedReason       = "Force stopped: the engine didn't confirm the stop, so the server killed its processes."
 )
 
 type (
@@ -95,8 +98,9 @@ type (
 	}
 	stopParams struct {
 		api.Object
-		Chat id.Chat `json:"chat"`
-		Run  id.Run  `json:"run"`
+		Chat  id.Chat `json:"chat"`
+		Run   id.Run  `json:"run"`
+		Force bool    `json:"force,omitzero"`
 	}
 )
 
@@ -111,6 +115,7 @@ type working struct {
 	calls      map[string]struct{}
 	tools      sync.WaitGroup
 	draft      draft
+	settling   *settling
 
 	writeMu  sync.RWMutex
 	synced   bool
@@ -375,6 +380,18 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 		}
 		work.seed(path[start:])
 
+		// A model is given a compaction in place of every entry before it, but a
+		// run that compacted after its input still needs to see what it was asked.
+		from := 0
+		for i, node := range path {
+			if node.ID == run.Input {
+				break
+			}
+			if node.Body.Role == RoleCompaction {
+				from = i
+			}
+		}
+
 		c.mu.Lock()
 		c.working[run.ID] = work
 		c.mu.Unlock()
@@ -382,7 +399,7 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 		taken = &claimed{
 			Run:      run,
 			Chat:     chat,
-			History:  entriesFrom(path),
+			History:  entriesFrom(path[from:]),
 			Model:    cmp.Or(chat.Model, chosen.Model),
 			Thinking: cmp.Or(chat.Thinking, chosen.Thinking),
 			Compact:  run.Compact,
@@ -452,30 +469,48 @@ func (c *Chats) holdRun(ctx context.Context, engine api.Engine, p holdParams, em
 	work.tools.Add(1)
 	c.mu.Unlock()
 
-	reap := false
+	if p.Tree != "" {
+		if err := c.Trees.Add(p.Tree); err != nil {
+			work.tools.Done()
+			return api.None{}, err
+		}
+	}
+	held := tree.Tree{Tag: p.Tree}
+	var reap func(time.Duration) error
 	defer func() {
-		if reap && p.Tree != "" {
-			_ = tree.Tree{Tag: p.Tree}.End(holdReapGrace)
+		if reap != nil && reap(holdReapGrace) == nil {
+			c.Trees.Remove(p.Tree)
 		}
 		work.tools.Done()
 	}()
 
 	if err := emit(holdEvent{State: "ready"}); err != nil {
-		reap = api.Connection(ctx).Err() != nil || work.ended.Err() != nil
+		if api.Connection(ctx).Err() != nil || work.ended.Err() != nil {
+			reap = held.End
+		}
 		return api.None{}, err
 	}
 	select {
 	case <-work.ended.Done():
-		reap = true
+		reap = held.End
+		var forced <-chan struct{}
+		c.mu.Lock()
+		if work.settling != nil {
+			forced = work.settling.forced
+		}
+		c.mu.Unlock()
 		if emit(holdEvent{State: "stopping"}) == nil {
 			select {
 			case <-ctx.Done():
-			case <-time.After(holdStopGrace):
+			case <-forced:
+				reap = held.Kill
 			}
 		}
 		return api.None{}, nil
 	case <-ctx.Done():
-		reap = api.Connection(ctx).Err() != nil || work.ended.Err() != nil
+		if api.Connection(ctx).Err() != nil || work.ended.Err() != nil {
+			reap = held.End
+		}
 		return api.None{}, ctx.Err()
 	}
 }
@@ -608,6 +643,11 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 		edits = c.record(ctx, folder, p.Edits)
 	}
 
+	text, output, clipErr := c.clipResult(ctx, p.Run, p.Text)
+	if clipErr != nil {
+		return entryResult{}, clipErr
+	}
+
 	locked := c.workOf(p.Run)
 	if locked != nil {
 		locked.writeMu.Lock()
@@ -639,7 +679,11 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 		if serverRunning {
 			return apiErrf(api.CodeConflict, "the server is running tool call %q; tools.call answers with its result", p.Call)
 		}
-		if result.Entry, err = c.appendToRun(ctx, tx, run, work, nil, id.NewEntry(), resultMessage(called, p.Text, cmp.Or(p.Outcome, OutcomeOK), edits)); err != nil {
+		answered := resultMessage(called, text, cmp.Or(p.Outcome, OutcomeOK), edits)
+		if output != nil {
+			answered.Parts = append(answered.Parts, *output)
+		}
+		if result.Entry, err = c.appendToRun(ctx, tx, run, work, nil, id.NewEntry(), answered); err != nil {
 			return err
 		}
 		appended = true
@@ -861,11 +905,95 @@ func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (api.Non
 	if err != nil || live == nil {
 		return result, err
 	}
+	if p.Force {
+		return api.None{}, c.forceStop(ctx, *live)
+	}
 	return api.None{}, c.stop(ctx, *live)
 }
 
+// settling is a run on its way to its end. Whatever ends the run shares it,
+// so a second Stop waits on the first.
+type settling struct {
+	done chan struct{}
+	err  error
+
+	late  chan struct{}
+	timed sync.Once
+
+	forced chan struct{}
+	force  func()
+}
+
+func newSettling() *settling {
+	forced := make(chan struct{})
+	return &settling{done: make(chan struct{}), late: make(chan struct{}), forced: forced, force: sync.OnceFunc(func() { close(forced) })}
+}
+
+// stop answers once run has stopped, or once it has been unresponsive for
+// stopConfirm.
 func (c *Chats) stop(ctx context.Context, run store.Run) error {
+	s, err := c.halt(ctx, run)
+	if err != nil {
+		return err
+	}
+	select {
+	case <-s.done:
+	case <-s.late:
+		select {
+		case <-s.done:
+		default:
+			return apiErrf(api.CodeConflict, "run %s is unresponsive: %s", run.ID, unresponsiveReason)
+		}
+	}
+	return s.err
+}
+
+// forceStop kills the process trees of run's holds and of every run it
+// delegated to, without waiting for the engine, and answers once they are
+// gone.
+func (c *Chats) forceStop(ctx context.Context, run store.Run) error {
+	s, err := c.halt(ctx, run)
+	if err != nil {
+		return err
+	}
+	if err := c.force(context.WithoutCancel(ctx), run.ID); err != nil {
+		return err
+	}
+	<-s.done
+	return s.err
+}
+
+func (c *Chats) force(ctx context.Context, run id.Run) error {
+	c.mu.Lock()
+	if work := c.working[run]; work != nil && work.settling != nil {
+		work.settling.force()
+	}
+	c.mu.Unlock()
+
+	delegated, err := store.ChildrenOfRun(ctx, c.store, run)
+	if err != nil {
+		return err
+	}
+	for _, child := range delegated {
+		going, found, err := store.LiveRun(ctx, c.store, child.ID)
+		if err != nil {
+			return err
+		}
+		if found {
+			if err := c.force(ctx, going.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// halt fences run, then interrupts every run it delegated to and run itself:
+// their claims end, their holds are told to stop and the tools the server
+// runs for them are canceled. It doesn't wait for any of them to let go.
+func (c *Chats) halt(ctx context.Context, run store.Run) (*settling, error) {
 	ctx = context.WithoutCancel(ctx)
+	going := false
 	if err := c.store.Write(ctx, func(tx *store.Tx) error {
 		now, err := requireRun(ctx, tx, run.ID)
 		if err != nil || !now.Status.Live() {
@@ -877,81 +1005,167 @@ func (c *Chats) stop(ctx context.Context, run store.Run) error {
 		if now.Status == store.RunQueued {
 			return c.conclude(ctx, tx, now, conclusion{outcome: store.RunStopped})
 		}
+		going = true
+		if now.Status.Stopping() {
+			return nil
+		}
 		return store.SetRunStatus(ctx, tx, now, store.RunStopping, "")
 	}); err != nil {
-		return err
+		return nil, err
+	}
+	if !going {
+		s := newSettling()
+		close(s.done)
+		return s, nil
 	}
 
 	delegated, err := store.ChildrenOfRun(ctx, c.store, run.ID)
-	if err != nil {
-		return err
-	}
+	errs := []error{err}
+	var first []*settling
 	for _, child := range delegated {
-		if live, found, liveErr := store.LiveRun(ctx, c.store, child.ID); liveErr != nil {
-			return liveErr
-		} else if found {
-			if stopErr := c.stop(ctx, live); stopErr != nil {
-				return stopErr
-			}
+		live, found, err := store.LiveRun(ctx, c.store, child.ID)
+		if err != nil || !found {
+			errs = append(errs, err)
+			continue
 		}
+		halted, err := c.halt(ctx, live)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		first = append(first, halted)
 	}
-	return c.end(ctx, run.ID, store.RunStopped, "")
+
+	s := c.settle(ctx, run.ID, store.RunStopped, "", first)
+	s.timed.Do(func() { go c.confirm(ctx, run.ID, s) })
+	return s, errors.Join(errs...)
+}
+
+// confirm marks run unresponsive when it hasn't settled stopConfirm after it
+// was interrupted.
+func (c *Chats) confirm(ctx context.Context, run id.Run, s *settling) {
+	defer close(s.late)
+	after := time.After
+	if c.After != nil {
+		after = c.After
+	}
+	select {
+	case <-s.done:
+		return
+	case <-after(stopConfirm):
+	}
+	_ = c.store.Write(ctx, func(tx *store.Tx) error {
+		now, err := requireRun(ctx, tx, run)
+		if err != nil || now.Status != store.RunStopping {
+			return err
+		}
+		return store.SetRunStatus(ctx, tx, now, store.RunUnresponsive, unresponsiveReason)
+	})
 }
 
 func (c *Chats) end(ctx context.Context, run id.Run, outcome store.RunStatus, reason string) error {
+	s := c.settle(ctx, run, outcome, reason, nil)
+	<-s.done
+	return s.err
+}
+
+// settle ends run's claim and interrupts its holds and tools, then concludes
+// it once they have let go and the runs in first have settled. A run that
+// was stopped reads stopped before its after snapshot is taken. A run
+// already settling keeps the settling it has.
+func (c *Chats) settle(ctx context.Context, run id.Run, outcome store.RunStatus, reason string, first []*settling) *settling {
 	ctx = context.WithoutCancel(ctx)
 	c.mu.Lock()
 	work := c.working[run]
+	if work != nil && work.settling != nil {
+		s := work.settling
+		c.mu.Unlock()
+		return s
+	}
+	s := newSettling()
 	if work != nil {
-		work.ending = true
+		work.settling, work.ending = s, true
 		work.end()
 	}
 	c.mu.Unlock()
 
-	var read shown
-	var after string
-	var net trees
-	if work != nil {
-		work.tools.Wait()
-		after = c.snapshot(ctx, work.folder)
+	go func() {
+		if work != nil {
+			work.tools.Wait()
+		}
+		for _, child := range first {
+			<-child.done
+		}
+		select {
+		case <-s.forced:
+			reason = forcedReason
+		default:
+		}
 
-		work.writeMu.RLock()
-		_ = c.ensureSynced(ctx, c.store, run, work)
+		var read shown
+		var after string
+		var net trees
+		later := false
+		if work != nil {
+			if saved, err := requireRun(ctx, c.store, run); err == nil && saved.Status.Stopping() {
+				later = true
+			} else {
+				after = c.snapshot(ctx, work.folder)
+			}
+
+			work.writeMu.RLock()
+			_ = c.ensureSynced(ctx, c.store, run, work)
+			c.mu.Lock()
+			var edits []Edit
+			if len(work.edits) > 0 {
+				edits = slices.Clone(work.edits)
+			}
+			read = work.draft.read()
+			c.mu.Unlock()
+			work.writeMu.RUnlock()
+
+			net = c.writeTreesFrom(ctx, work.folder, edits)
+			work.writeMu.Lock()
+		}
+
+		s.err = c.store.Write(ctx, func(tx *store.Tx) error {
+			saved, err := requireRun(ctx, tx, run)
+			if err != nil || !saved.Status.Live() {
+				return err
+			}
+			return c.conclude(ctx, tx, saved, conclusion{outcome: outcome, reason: reason, read: read, after: after, net: net, work: work})
+		})
+		if work != nil {
+			work.writeMu.Unlock()
+		}
 		c.mu.Lock()
-		var edits []Edit
-		if len(work.edits) > 0 {
-			edits = slices.Clone(work.edits)
+		if s.err == nil {
+			delete(c.working, run)
+		} else if work != nil {
+			work.settling = nil
 		}
-		read = work.draft.read()
 		c.mu.Unlock()
-		work.writeMu.RUnlock()
+		close(s.done)
 
-		net = c.writeTreesFrom(ctx, work.folder, edits)
-		work.writeMu.Lock()
-	}
-
-	err := c.store.Write(ctx, func(tx *store.Tx) error {
-		saved, err := requireRun(ctx, tx, run)
-		if err != nil || !saved.Status.Live() {
-			return err
+		if s.err != nil || !later {
+			return
 		}
-		return c.conclude(ctx, tx, saved, conclusion{outcome: outcome, reason: reason, read: read, after: after, net: net, work: work})
-	})
-	if work != nil {
-		work.writeMu.Unlock()
-	}
-	if err != nil {
-		return err
-	}
-
-	c.mu.Lock()
-	delete(c.working, run)
-	c.mu.Unlock()
-	return nil
+		if after = c.snapshot(ctx, work.folder); after == "" {
+			return
+		}
+		_ = c.store.Write(ctx, func(tx *store.Tx) error {
+			saved, err := requireRun(ctx, tx, run)
+			if err != nil {
+				return err
+			}
+			return store.SetRunAfter(ctx, tx, saved, after)
+		})
+	}()
+	return s
 }
 
 func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end conclusion) error {
-	if run.Status == store.RunStopping {
+	if run.Status.Stopping() && end.outcome != store.RunStopped {
 		end.outcome, end.reason = store.RunStopped, ""
 	}
 	chat, err := requireChat(ctx, tx, run.Chat)

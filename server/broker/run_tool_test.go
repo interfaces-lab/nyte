@@ -28,53 +28,36 @@ func TestToolsRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	active := begin(t, params{"folder": folder})
+	active := connect(t).start("go", params{"folder": folder})
 
-	edited := must[runToolResult](active, engine, "tools.run", params{
-		"run":   active.run.ID,
+	edited := active.Call("tools.run", params{
 		"call":  "mcp-edit-1",
 		"name":  "edit",
 		"input": params{"path": "hello.txt", "old": "world", "new": "nyte"},
-	})
+	}).Decode[runToolResult]("")
 	if edited.Outcome != "ok" {
 		t.Fatalf("edit outcome = %q, output = %q", edited.Outcome, edited.Output)
 	}
 	if len(edited.Edits) != 1 || edited.Edits[0].Path != file || edited.Edits[0].OldText == nil || *edited.Edits[0].OldText != "hello world\n" || edited.Edits[0].NewText == nil || *edited.Edits[0].NewText != "hello nyte\n" {
 		t.Fatalf("unexpected edits: %+v", edited.Edits)
 	}
-	if read := must[chatRead](active, owner, "chats.read", params{"chat": active.chat}); len(read.Turns) != 1 {
+	if read := active.read(); len(read.Turns) != 1 {
 		t.Fatalf("turns = %d, want 1", len(read.Turns))
 	}
 
-	ran := must[runToolResult](active, engine, "tools.run", params{
-		"run":   active.run.ID,
+	ran := active.Call("tools.run", params{
 		"call":  "mcp-shell-1",
 		"name":  "shell",
 		"input": params{"command": "printf 'from-tools-run'"},
-	})
+	}).Decode[runToolResult]("")
 	if ran.Outcome != "ok" || !strings.Contains(ran.Output, "from-tools-run") {
 		t.Fatalf("shell result = %+v", ran)
 	}
 
-	if _, refused := ask[runToolResult](active, api.Engine{Connection: 99}, "tools.run", params{
-		"run":   active.run.ID,
-		"name":  "shell",
-		"input": params{"command": "echo nope"},
-	}); refused == nil || refused.Code != api.CodeDenied {
-		t.Fatalf("other engine refused = %v, want denied", refused)
-	}
+	active.engine.Dial().Call("tools.run", params{"run": active.ID, "name": "shell", "input": params{"command": "echo nope"}}).AssertCode(api.CodeDenied)
 
 	hold := mkfifo(t)
-	done := make(chan runToolResult, 1)
-	go func() {
-		res, _ := ask[runToolResult](active, engine, "tools.run", params{
-			"run":   active.run.ID,
-			"call":  "mcp-shell-stop",
-			"name":  "shell",
-			"input": params{"command": "sleep 60 > '" + hold + "' & wait"},
-		})
-		done <- res
-	}()
+	done := active.Watch("tools.run", params{"call": "mcp-shell-stop", "name": "shell", "input": params{"command": "sleep 60 > '" + hold + "' & wait"}})
 
 	child, err := os.Open(hold)
 	if err != nil {
@@ -82,8 +65,8 @@ func TestToolsRun(t *testing.T) {
 	}
 	defer func() { _ = child.Close() }()
 
-	must[struct{}](active, owner, "runs.stop", params{"chat": active.chat, "run": active.run.ID})
-	if stopped := <-done; stopped.Outcome != "stopped" {
+	active.owner.Call("runs.stop", params{"chat": active.Chat, "run": active.ID}).AssertOK()
+	if stopped := done.End().Decode[runToolResult](""); stopped.Outcome != "stopped" {
 		t.Fatalf("stopped outcome = %q, want stopped (output=%q)", stopped.Outcome, stopped.Output)
 	}
 }

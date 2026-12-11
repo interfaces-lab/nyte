@@ -1,31 +1,19 @@
 package workspaces_test
 
 import (
-	"context"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"errors"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
-	"time"
-	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/client"
-	"github.com/interfaces-lab/nyte/server/connections"
 	"github.com/interfaces-lab/nyte/server/gittest"
-	"github.com/interfaces-lab/nyte/server/id"
-	"github.com/interfaces-lab/nyte/server/store"
-	"github.com/interfaces-lab/nyte/server/workspaces"
+	"github.com/interfaces-lab/nyte/server/nytetest"
 )
 
-type params = map[string]any
+type params = nytetest.Params
 
 type workspace struct {
 	ID      string `json:"id"`
@@ -43,175 +31,15 @@ type workspaceList struct {
 	Workspaces []workspace `json:"workspaces"`
 }
 
-type rig struct {
-	owner *client.Client
-	store *store.Store
+func stop(stream *nytetest.Stream) {
+	stream.Cancel()
+	stream.End().AssertCode(api.CodeCanceled)
 }
 
-func start(t *testing.T, home string) rig {
-	t.Helper()
-
-	sockets, err := os.MkdirTemp("/tmp", "nw-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
-
-	s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	spaces := workspaces.New(s, home)
-	registry := api.NewRegistry(spaces.Methods()...)
-
-	log := slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn}))
-	ownerSocket := filepath.Join(sockets, "o")
-	serving, stopServing := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-
-	go func() {
-		served <- connections.Serve(serving, registry, log, connections.Socket{Path: ownerSocket, Admit: connections.Owner})
-	}()
-
-	t.Cleanup(func() {
-		stopServing()
-
-		if closeErr := errors.Join(<-served, s.Close()); closeErr != nil {
-			t.Errorf("the server stopped with %v", closeErr)
-		}
-	})
-
-	deadline := time.Now().Add(10 * time.Second)
-
-	for {
-		c, dialErr := client.Dial(t.Context(), ownerSocket)
-		if dialErr == nil {
-			t.Cleanup(func() { _ = c.Close() })
-
-			return rig{owner: c, store: s}
-		}
-
-		if time.Now().After(deadline) {
-			t.Fatalf("the server never listened on %s: %v", ownerSocket, dialErr)
-		}
-
-		time.Sleep(time.Millisecond)
-	}
-}
-
-func (r rig) call(t *testing.T, method string, input params, result any) {
-	t.Helper()
-
-	if err := r.owner.Call(t.Context(), method, input, result); err != nil {
-		t.Fatalf("%s %v: %v", method, input, err)
-	}
-}
-
-func (r rig) refused(t *testing.T, method string, input params, code api.Code) {
-	t.Helper()
-
-	err := r.owner.Call(t.Context(), method, input, nil)
-	if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != code {
-		t.Errorf("%s %v answered %v, want %s", method, input, err, code)
-	}
-}
-
-func (r rig) addChat(t *testing.T, folder string) id.Chat {
-	t.Helper()
-
-	var chatID id.Chat
-	if err := chatID.UnmarshalText([]byte(newID("chat"))); err != nil {
-		t.Fatal(err)
-	}
-
-	err := r.store.Write(t.Context(), func(tx *store.Tx) error {
-		return store.InsertChat(t.Context(), tx, store.Chat{
-			ID:        chatID,
-			Title:     "test",
-			Folder:    folder,
-			CreatedAt: time.Now(),
-		})
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return chatID
-}
-
-func (r rig) setTrust(t *testing.T, folder string, trusted bool) {
-	t.Helper()
-
-	err := r.store.Write(t.Context(), func(tx *store.Tx) error {
-		return store.PutTrust(t.Context(), tx, folder, trusted)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func openWatch(t *testing.T, r rig) (func(what string, holds func(workspaceList) bool) workspaceList, func()) {
-	t.Helper()
-
-	ctx, cancel := context.WithCancel(t.Context())
-	events := make(chan workspaceList)
-	ended := make(chan error, 1)
-
-	go func() {
-		ended <- r.owner.Stream(ctx, "workspaces.watch", nil, func(event jsontext.Value) error {
-			var got workspaceList
-			if err := json.Unmarshal(event, &got); err != nil {
-				return err
-			}
-
-			select {
-			case events <- got:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}, nil)
-	}()
-
-	stop := sync.OnceFunc(func() {
-		cancel()
-
-		if err := <-ended; !errors.Is(err, context.Canceled) {
-			t.Errorf("workspaces.watch ended with %v, want it canceled", err)
-		}
-	})
-
-	t.Cleanup(stop)
-
-	return func(what string, holds func(workspaceList) bool) workspaceList {
-		t.Helper()
-
-		timeout := time.NewTimer(10 * time.Second)
-		defer timeout.Stop()
-
-		var last workspaceList
-
-		for {
-			select {
-			case last = <-events:
-				if holds(last) {
-					return last
-				}
-			case <-timeout.C:
-				t.Fatalf("workspaces.watch never sent %s; its last event was %+v", what, last)
-			}
-		}
-	}, stop
-}
-
-func watch(t *testing.T, r rig) func(what string, holds func(workspaceList) bool) workspaceList {
-	t.Helper()
-
-	next, _ := openWatch(t, r)
-
-	return next
+func until(stream *nytetest.Stream, holds func(workspaceList) bool) workspaceList {
+	return stream.Until(func(event *nytetest.JSON) bool {
+		return holds(event.Decode[workspaceList](""))
+	}).Decode[workspaceList]("")
 }
 
 func folder(t *testing.T) string {
@@ -223,10 +51,6 @@ func folder(t *testing.T) string {
 	}
 
 	return dir
-}
-
-func newID(kind string) string {
-	return kind + "_" + uuid.NewV7().String()
 }
 
 func names(list workspaceList) []string {
@@ -241,40 +65,37 @@ func names(list workspaceList) []string {
 func TestWorkspacesKeepTheOwnersOrderWithThePinnedFirst(t *testing.T) {
 	t.Parallel()
 
-	r := start(t, "")
-	next := watch(t, r)
-	next("an empty list", func(got workspaceList) bool { return got.Workspaces != nil && len(got.Workspaces) == 0 })
+	owner := nytetest.New(t).Owner()
+	next := owner.Watch("workspaces.watch", nil)
+	defer stop(next)
+	until(next, func(got workspaceList) bool { return got.Workspaces != nil && len(got.Workspaces) == 0 })
 
 	dirs := map[string]string{}
 	made := map[string]string{}
 
 	for _, name := range []string{"a", "b", "c", "d"} {
-		dirs[name], made[name] = folder(t), newID("workspace")
+		dirs[name], made[name] = folder(t), nytetest.NewID("workspace")
 
-		var added workspace
-
-		r.call(t, "workspaces.add", params{"id": made[name], "path": dirs[name], "name": name}, &added)
+		added := owner.Call("workspaces.add", params{"id": made[name], "path": dirs[name], "name": name}).Decode[workspace]("")
 
 		if want := (workspace{ID: made[name], Path: dirs[name], Name: name, Exists: true}); added != want {
 			t.Errorf("workspaces.add answered %+v, want %+v", added, want)
 		}
 	}
 
-	var again workspace
-
-	r.call(t, "workspaces.add", params{"id": made["a"], "path": dirs["a"] + "/", "name": "other"}, &again)
+	again := owner.Call("workspaces.add", params{"id": made["a"], "path": dirs["a"] + "/", "name": "other"}).Decode[workspace]("")
 
 	if again.Name != "a" {
 		t.Errorf("adding a again answered %+v, want the workspace as it was", again)
 	}
 
-	r.refused(t, "workspaces.add", params{"id": made["a"], "path": dirs["b"]}, api.CodeConflict)
-	r.refused(t, "workspaces.add", params{"id": newID("workspace"), "path": dirs["b"]}, api.CodeConflict)
-	r.refused(t, "workspaces.add", params{"id": newID("workspace"), "path": "relative"}, api.CodeBadRequest)
-	r.refused(t, "workspaces.add", params{"id": newID("workspace"), "path": dirs["a"] + "/missing"}, api.CodeBadRequest)
-	r.refused(t, "workspaces.add", params{"id": newID("workspace"), "path": dirs["a"], "name": "   "}, api.CodeBadRequest)
+	owner.Call("workspaces.add", params{"id": made["a"], "path": dirs["b"]}).AssertCode(api.CodeConflict)
+	owner.Call("workspaces.add", params{"id": nytetest.NewID("workspace"), "path": dirs["b"]}).AssertCode(api.CodeConflict)
+	owner.Call("workspaces.add", params{"id": nytetest.NewID("workspace"), "path": "relative"}).AssertCode(api.CodeBadRequest)
+	owner.Call("workspaces.add", params{"id": nytetest.NewID("workspace"), "path": dirs["a"] + "/missing"}).AssertCode(api.CodeBadRequest)
+	owner.Call("workspaces.add", params{"id": nytetest.NewID("workspace"), "path": dirs["a"], "name": "   "}).AssertCode(api.CodeBadRequest)
 
-	next("the four in the order added", func(got workspaceList) bool { return slices.Equal(names(got), []string{"a", "b", "c", "d"}) })
+	until(next, func(got workspaceList) bool { return slices.Equal(names(got), []string{"a", "b", "c", "d"}) })
 
 	steps := []struct {
 		change params
@@ -291,30 +112,28 @@ func TestWorkspacesKeepTheOwnersOrderWithThePinnedFirst(t *testing.T) {
 	}
 
 	for _, step := range steps {
-		r.call(t, "workspaces.update", step.change, nil)
+		owner.Call("workspaces.update", step.change).AssertOK()
 
-		var listed workspaceList
-
-		r.call(t, "workspaces.list", nil, &listed)
+		listed := owner.Call("workspaces.list", nil).Decode[workspaceList]("")
 
 		if got := names(listed); !slices.Equal(got, step.want) {
 			t.Fatalf("after workspaces.update %v the order is %v, want %v", step.change, got, step.want)
 		}
 	}
 
-	pinned := next("a pinned first", func(got workspaceList) bool { return slices.Equal(names(got), []string{"a", "d", "bee", "c"}) })
+	pinned := until(next, func(got workspaceList) bool { return slices.Equal(names(got), []string{"a", "d", "bee", "c"}) })
 	if !pinned.Workspaces[0].Pinned || pinned.Workspaces[1].Pinned {
 		t.Errorf("only a should be pinned: %+v", pinned.Workspaces)
 	}
 
-	r.refused(t, "workspaces.update", params{"workspace": newID("workspace"), "pinned": true}, api.CodeNotFound)
-	r.refused(t, "workspaces.update", params{"workspace": made["a"]}, api.CodeBadRequest)
-	r.refused(t, "workspaces.update", params{"workspace": made["a"], "name": "  "}, api.CodeBadRequest)
+	owner.Call("workspaces.update", params{"workspace": nytetest.NewID("workspace"), "pinned": true}).AssertCode(api.CodeNotFound)
+	owner.Call("workspaces.update", params{"workspace": made["a"]}).AssertCode(api.CodeBadRequest)
+	owner.Call("workspaces.update", params{"workspace": made["a"], "name": "  "}).AssertCode(api.CodeBadRequest)
 
-	r.call(t, "workspaces.remove", params{"workspace": made["d"]}, nil)
-	r.call(t, "workspaces.remove", params{"workspace": made["d"]}, nil)
+	owner.Call("workspaces.remove", params{"workspace": made["d"]}).AssertOK()
+	owner.Call("workspaces.remove", params{"workspace": made["d"]}).AssertOK()
 
-	next("d gone", func(got workspaceList) bool { return slices.Equal(names(got), []string{"a", "bee", "c"}) })
+	until(next, func(got workspaceList) bool { return slices.Equal(names(got), []string{"a", "bee", "c"}) })
 
 	if _, err := os.Stat(dirs["d"]); err != nil {
 		t.Errorf("removing the workspace touched its folder: %v", err)
@@ -337,13 +156,14 @@ func TestAWorkspaceSaysWhatGitTrustAndItsChatsSay(t *testing.T) {
 	}
 
 	plain := folder(t)
-	r := start(t, "")
-	next := watch(t, r)
+	owner := nytetest.New(t).Owner()
+	next := owner.Watch("workspaces.watch", nil)
+	defer stop(next)
 
-	whole, app, other := newID("workspace"), newID("workspace"), newID("workspace")
-	r.call(t, "workspaces.add", params{"id": whole, "path": repo.Dir}, nil)
-	r.call(t, "workspaces.add", params{"id": app, "path": repo.Dir + "/packages/app"}, nil)
-	r.call(t, "workspaces.add", params{"id": other, "path": plain}, nil)
+	whole, app, other := nytetest.NewID("workspace"), nytetest.NewID("workspace"), nytetest.NewID("workspace")
+	owner.Call("workspaces.add", params{"id": whole, "path": repo.Dir}).AssertOK()
+	owner.Call("workspaces.add", params{"id": app, "path": repo.Dir + "/packages/app"}).AssertOK()
+	owner.Call("workspaces.add", params{"id": other, "path": plain}).AssertOK()
 
 	listed, _, _ := strings.Cut(string(repo.Git("worktree", "list", "--porcelain")), "\n")
 	main := strings.TrimPrefix(listed, "worktree ")
@@ -360,10 +180,10 @@ func TestAWorkspaceSaysWhatGitTrustAndItsChatsSay(t *testing.T) {
 	}
 
 	for _, at := range chatFolders {
-		r.addChat(t, at)
+		owner.Call("chats.create", params{"id": nytetest.NewID("chat"), "folder": at}).AssertOK()
 	}
 
-	got := next("the chats counted", func(got workspaceList) bool {
+	got := until(next, func(got workspaceList) bool {
 		return len(got.Workspaces) == 3 && got.Workspaces[0].Chats+got.Workspaces[1].Chats+got.Workspaces[2].Chats == 7
 	})
 
@@ -381,35 +201,33 @@ func TestAWorkspaceSaysWhatGitTrustAndItsChatsSay(t *testing.T) {
 		t.Errorf("the workspaces are\n%+v\nwant\n%+v", got.Workspaces, want)
 	}
 
-	r.setTrust(t, repo.Dir, true)
-	r.setTrust(t, repo.Dir+"/packages/app", false)
+	owner.Call("workspace.trust", params{"folder": repo.Dir + "/packages/app"}).AssertOK()
+	owner.Call("workspace.trust", params{"folder": repo.Dir, "trusted": true}).AssertOK()
 
-	got = next("the checkout trusted", func(got workspaceList) bool { return got.Workspaces[0].Trusted })
+	got = until(next, func(got workspaceList) bool { return got.Workspaces[0].Trusted })
 	if got.Workspaces[1].Trusted || got.Workspaces[2].Trusted {
 		t.Errorf("trust reached a folder decided otherwise or outside: %+v", got.Workspaces)
 	}
 
 	gittest.At(t, plain).Git("init", "-q")
-	next("the plain folder in git", func(got workspaceList) bool { return got.Workspaces[2].Git && got.Workspaces[2].Main == plain })
+	until(next, func(got workspaceList) bool { return got.Workspaces[2].Git && got.Workspaces[2].Main == plain })
 
 	if err := os.RemoveAll(plain); err != nil {
 		t.Fatal(err)
 	}
 
-	next("the plain folder gone", func(got workspaceList) bool { return !got.Workspaces[2].Exists && !got.Workspaces[2].Git })
+	until(next, func(got workspaceList) bool { return !got.Workspaces[2].Exists && !got.Workspaces[2].Git })
 }
 
 func TestWorkspacesListReadsFreshDiskAndGitState(t *testing.T) {
 	t.Parallel()
 
 	plain := folder(t)
-	r := start(t, "")
-	space := newID("workspace")
-	r.call(t, "workspaces.add", params{"id": space, "path": plain}, nil)
+	owner := nytetest.New(t).Owner()
+	space := nytetest.NewID("workspace")
+	owner.Call("workspaces.add", params{"id": space, "path": plain}).AssertOK()
 
-	var listed workspaceList
-
-	r.call(t, "workspaces.list", nil, &listed)
+	listed := owner.Call("workspaces.list", nil).Decode[workspaceList]("")
 
 	if len(listed.Workspaces) != 1 || !listed.Workspaces[0].Exists || listed.Workspaces[0].Git || listed.Workspaces[0].Main != "" {
 		t.Fatalf("before git init, workspaces.list answered %+v", listed.Workspaces)
@@ -417,7 +235,7 @@ func TestWorkspacesListReadsFreshDiskAndGitState(t *testing.T) {
 
 	repo := gittest.At(t, plain)
 	repo.Git("init", "-q", "-b", "main")
-	r.call(t, "workspaces.list", nil, &listed)
+	listed = owner.Call("workspaces.list", nil).Decode[workspaceList]("")
 
 	if !listed.Workspaces[0].Exists || !listed.Workspaces[0].Git || listed.Workspaces[0].Main != plain {
 		t.Fatalf("right after git init, workspaces.list answered %+v, want git with main %s", listed.Workspaces, plain)
@@ -428,9 +246,9 @@ func TestWorkspacesListReadsFreshDiskAndGitState(t *testing.T) {
 
 	wt := filepath.Join(folder(t), "linked")
 	repo.Git("worktree", "add", "-q", "-b", "side", wt)
-	r.addChat(t, wt)
+	owner.Call("chats.create", params{"id": nytetest.NewID("chat"), "folder": wt}).AssertOK()
 
-	r.call(t, "workspaces.list", nil, &listed)
+	listed = owner.Call("workspaces.list", nil).Decode[workspaceList]("")
 
 	if listed.Workspaces[0].Chats != 1 {
 		t.Fatalf("right after adding linked worktree, chats = %d, want 1", listed.Workspaces[0].Chats)
@@ -438,9 +256,9 @@ func TestWorkspacesListReadsFreshDiskAndGitState(t *testing.T) {
 
 	moved := filepath.Join(folder(t), "moved")
 	repo.Git("worktree", "move", wt, moved)
-	r.addChat(t, moved)
+	owner.Call("chats.create", params{"id": nytetest.NewID("chat"), "folder": moved}).AssertOK()
 
-	r.call(t, "workspaces.list", nil, &listed)
+	listed = owner.Call("workspaces.list", nil).Decode[workspaceList]("")
 
 	if listed.Workspaces[0].Chats != 1 {
 		t.Fatalf("right after moving linked worktree, chats = %d, want 1", listed.Workspaces[0].Chats)
@@ -448,7 +266,7 @@ func TestWorkspacesListReadsFreshDiskAndGitState(t *testing.T) {
 
 	repo.Git("worktree", "remove", moved)
 
-	r.call(t, "workspaces.list", nil, &listed)
+	listed = owner.Call("workspaces.list", nil).Decode[workspaceList]("")
 
 	if listed.Workspaces[0].Chats != 0 {
 		t.Fatalf("right after removing linked worktree, chats = %d, want 0", listed.Workspaces[0].Chats)
@@ -458,7 +276,7 @@ func TestWorkspacesListReadsFreshDiskAndGitState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r.call(t, "workspaces.list", nil, &listed)
+	listed = owner.Call("workspaces.list", nil).Decode[workspaceList]("")
 
 	if listed.Workspaces[0].Exists || listed.Workspaces[0].Git || listed.Workspaces[0].Main != "" {
 		t.Fatalf("right after removing the folder, workspaces.list answered %+v, want exists=false and git=false", listed.Workspaces)
@@ -477,13 +295,11 @@ func TestBareAndNestedGitReposReportAccurateMain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := start(t, "")
-	r.call(t, "workspaces.add", params{"id": newID("workspace"), "path": bareDir}, nil)
-	r.call(t, "workspaces.add", params{"id": newID("workspace"), "path": nested}, nil)
+	owner := nytetest.New(t).Owner()
+	owner.Call("workspaces.add", params{"id": nytetest.NewID("workspace"), "path": bareDir}).AssertOK()
+	owner.Call("workspaces.add", params{"id": nytetest.NewID("workspace"), "path": nested}).AssertOK()
 
-	var listed workspaceList
-
-	r.call(t, "workspaces.list", nil, &listed)
+	listed := owner.Call("workspaces.list", nil).Decode[workspaceList]("")
 
 	if !listed.Workspaces[0].Git || listed.Workspaces[0].Main != "" {
 		t.Fatalf("bare repo answered %+v, want git=true and empty main", listed.Workspaces[0])
@@ -495,7 +311,7 @@ func TestBareAndNestedGitReposReportAccurateMain(t *testing.T) {
 
 	gittest.At(t, nested).Git("init", "-q", "-b", "main")
 
-	r.call(t, "workspaces.list", nil, &listed)
+	listed = owner.Call("workspaces.list", nil).Decode[workspaceList]("")
 
 	if !listed.Workspaces[1].Git || listed.Workspaces[1].Main != nested {
 		t.Fatalf("nested folder after git init answered %+v, want main=%s", listed.Workspaces[1], nested)
@@ -506,59 +322,77 @@ func TestWorkspacesWatchSharesUpdatesAndRestartsAfterIdle(t *testing.T) {
 	t.Parallel()
 
 	dir := folder(t)
-	r := start(t, "")
+	owner := nytetest.New(t).Owner()
 
-	next1, stop1 := openWatch(t, r)
-	next2, stop2 := openWatch(t, r)
+	next1 := owner.Watch("workspaces.watch", nil)
+	next2 := owner.Watch("workspaces.watch", nil)
 
-	next1("an empty list", func(got workspaceList) bool { return len(got.Workspaces) == 0 })
-	next2("an empty list", func(got workspaceList) bool { return len(got.Workspaces) == 0 })
+	until(next1, func(got workspaceList) bool { return len(got.Workspaces) == 0 })
+	until(next2, func(got workspaceList) bool { return len(got.Workspaces) == 0 })
 
-	space := newID("workspace")
-	r.call(t, "workspaces.add", params{"id": space, "path": dir, "name": "first"}, nil)
+	space := nytetest.NewID("workspace")
+	owner.Call("workspaces.add", params{"id": space, "path": dir, "name": "first"}).AssertOK()
 
 	hasName := func(name string) func(workspaceList) bool {
 		return func(got workspaceList) bool { return len(got.Workspaces) == 1 && got.Workspaces[0].Name == name }
 	}
 
-	next1("the added workspace", hasName("first"))
-	next2("the added workspace", hasName("first"))
+	until(next1, hasName("first"))
+	until(next2, hasName("first"))
 
-	r.addChat(t, dir)
+	owner.Call("chats.create", params{"id": nytetest.NewID("chat"), "folder": dir}).AssertOK()
 
 	hasChats := func(n int) func(workspaceList) bool {
 		return func(got workspaceList) bool { return len(got.Workspaces) == 1 && got.Workspaces[0].Chats == n }
 	}
 
-	next1("the chat counted", hasChats(1))
-	next2("the chat counted", hasChats(1))
+	until(next1, hasChats(1))
+	until(next2, hasChats(1))
 
-	stop1()
+	stop(next1)
 
-	r.call(t, "workspaces.update", params{"workspace": space, "name": "second"}, nil)
-	next2("the updated name after one watcher left", hasName("second"))
+	owner.Call("workspaces.update", params{"workspace": space, "name": "second"}).AssertOK()
+	until(next2, hasName("second"))
 
 	gittest.At(t, dir).Git("init", "-q")
-	next2("the folder in git", func(got workspaceList) bool {
+	until(next2, func(got workspaceList) bool {
 		return len(got.Workspaces) == 1 && got.Workspaces[0].Git && got.Workspaces[0].Main == dir
 	})
 
-	stop2()
+	stop(next2)
 
-	r.call(t, "workspaces.update", params{"workspace": space, "name": "after-idle"}, nil)
-	r.addChat(t, dir)
+	owner.Call("workspaces.update", params{"workspace": space, "name": "after-idle"}).AssertOK()
+	owner.Call("chats.create", params{"id": nytetest.NewID("chat"), "folder": dir}).AssertOK()
 
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
 	}
 
-	next3, stop3 := openWatch(t, r)
-	next3("the fresh state after idle", func(got workspaceList) bool {
+	next3 := owner.Watch("workspaces.watch", nil)
+	until(next3, func(got workspaceList) bool {
 		return len(got.Workspaces) == 1 &&
 			got.Workspaces[0].Name == "after-idle" &&
 			got.Workspaces[0].Chats == 2 &&
 			!got.Workspaces[0].Exists &&
 			!got.Workspaces[0].Git
 	})
-	stop3()
+	stop(next3)
+}
+
+func TestRemovingABusyWorkspaceKeepsItAndNeverDeletesTheChat(t *testing.T) {
+	t.Parallel()
+	owner := nytetest.New(t).Owner()
+	dir := folder(t)
+	workspace, chat := nytetest.NewID("workspace"), nytetest.NewID("chat")
+	owner.Call("workspaces.add", params{"id": workspace, "path": dir}).AssertOK()
+	owner.Call("chats.create", params{"id": chat, "folder": dir}).AssertOK()
+	owner.Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "working"}).AssertOK()
+	remove := params{"workspace": workspace}
+	owner.Call("workspaces.remove", remove).JSON().Equals("kind", "busy")
+	owner.Call("workspaces.list", params{}).JSON().Count("workspaces", 1)
+	run := owner.Call("chats.read", params{"chat": chat}).String("runs.0.id")
+	owner.Call("runs.stop", params{"chat": chat, "run": run}).AssertOK()
+	owner.Call("workspaces.remove", remove).JSON().Equals("kind", "ok")
+	owner.Call("workspaces.list", params{}).JSON().Count("workspaces", 0)
+	owner.Call("chats.read", params{"chat": chat}).JSON().Equals("turns.0.text", "working")
 }

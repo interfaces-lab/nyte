@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -29,18 +30,21 @@ func (StepKind) JSONSchema() *jsonschema.Schema {
 }
 
 type Step struct {
-	Key     string     `json:"key"`
-	Entry   id.Entry   `json:"entry"`
-	Kind    StepKind   `json:"kind"`
-	Text    string     `json:"text,omitzero"`
-	Clipped int        `json:"clipped,omitzero"`
-	Name    string     `json:"name,omitzero"`
-	Label   string     `json:"label,omitzero"`
-	Tool    *ToolView  `json:"tool,omitzero"`
-	Result  *id.Entry  `json:"result,omitzero"`
-	Outcome Outcome    `json:"outcome,omitzero"`
-	Edits   []EditView `json:"edits,omitzero"`
-	More    int        `json:"more_edits,omitzero"`
+	Child     *id.Chat       `json:"child,omitzero"`
+	CreatedAt time.Time      `json:"created_at"`
+	Key       string         `json:"key"`
+	Entry     id.Entry       `json:"entry"`
+	Kind      StepKind       `json:"kind"`
+	Text      string         `json:"text,omitzero"`
+	Clipped   int            `json:"clipped,omitzero"`
+	Name      string         `json:"name,omitzero"`
+	Label     string         `json:"label,omitzero"`
+	Tool      *ToolView      `json:"tool,omitzero"`
+	Input     api.JSONObject `json:"input,omitzero"`
+	Result    *id.Entry      `json:"result,omitzero"`
+	Outcome   Outcome        `json:"outcome,omitzero"`
+	Edits     []EditView     `json:"edits,omitzero"`
+	More      int            `json:"more_edits,omitzero"`
 }
 
 type EditView struct {
@@ -101,7 +105,7 @@ func (c *Chats) turns(ctx context.Context, _ api.Owner, p turnsParams) (Turns, e
 		if Role(path[at].Role) != RoleUser {
 			return apiErrf(api.CodeBadRequest, "turns.list: %s doesn't start a turn; pass a turn's id", p.Before)
 		}
-		turns, named, earlier, err := page(ctx, from, chat.ID, path, at)
+		turns, named, earlier, err := page(ctx, from, chat.ID, path, at, id.Entry{})
 		if err != nil {
 			return err
 		}
@@ -165,6 +169,9 @@ func (c *Chats) step(entry id.Entry, message Message, calls map[string]Step) []S
 			case PartToolCall:
 				view, line := c.present(part.Name, part.Input)
 				called := Step{Key: "call:" + part.ID, Entry: entry, Kind: StepTool, Name: part.Name, Label: line, Tool: view}
+				if len(part.Input) <= stepLimit {
+					called.Input = part.Input
+				}
 				calls[part.ID] = called
 				steps = append(steps, called)
 			}
@@ -177,6 +184,7 @@ func (c *Chats) step(entry id.Entry, message Message, calls map[string]Step) []S
 			called = Step{Key: "call:" + message.Call, Entry: entry, Kind: StepTool, Name: message.Name, Label: message.Name, Tool: view}
 		}
 		result := entry
+		called.Child = message.Child
 		called.Result, called.Outcome = &result, cmp.Or(message.Outcome, OutcomeOK)
 		called.Text, called.Clipped = clip(spoken(message), stepLimit)
 		called.Edits, called.More = nil, 0
@@ -231,9 +239,10 @@ func (c *Chats) watchWork(ctx context.Context, _ api.Owner, p workParams, emit f
 }
 
 func (c *Chats) workSnapshot(ctx context.Context, key workKey) (jsontext.Value, error) {
-	return c.snapshots.work.get(ctx, c, key, func(ctx context.Context) (*liveEntry, error) {
+	raw, _, err := c.snapshots.work.get(ctx, c, key, func(ctx context.Context) (*liveEntry, error) {
 		return c.buildWorkBase(ctx, key)
 	})
+	return raw, err
 }
 
 func (c *Chats) buildWorkBase(ctx context.Context, key workKey) (*liveEntry, error) {
@@ -286,9 +295,9 @@ func (c *Chats) buildWorkBase(ctx context.Context, key workKey) (*liveEntry, err
 			if readErr != nil {
 				return readErr
 			}
-			bodies := make(map[id.Entry]Message, len(read))
+			bodies := make(map[id.Entry]store.Node[Message], len(read))
 			for _, node := range read {
-				bodies[node.ID] = node.Body
+				bodies[node.ID] = node
 			}
 
 			var merged []Step
@@ -296,7 +305,8 @@ func (c *Chats) buildWorkBase(ctx context.Context, key workKey) (*liveEntry, err
 			calls := map[string]Step{}
 			for _, group := range batch {
 				for _, entry := range group {
-					for _, s := range c.step(entry.ID, bodies[entry.ID], calls) {
+					for _, s := range c.step(entry.ID, bodies[entry.ID].Body, calls) {
+						s.CreatedAt = bodies[s.Entry].At
 						if idx, ok := byKey[s.Key]; ok {
 							merged[idx] = s
 							continue

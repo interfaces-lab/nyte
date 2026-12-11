@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,6 +29,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/nytetest"
 )
 
 const within = 10 * time.Second
@@ -57,20 +59,10 @@ func tempSocket(tb testing.TB) string {
 	return filepath.Join(folder, "s")
 }
 
-func serve(t *testing.T, methods ...api.Method) (string, func() error) {
-	t.Helper()
-	socket := tempSocket(t)
-	serving, stop := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-	go func() {
-		served <- connections.Serve(serving, api.NewRegistry(methods...), slog.New(slog.DiscardHandler),
-			connections.Socket{Path: socket, Admit: connections.Owner})
-	}()
-	t.Cleanup(stop)
-	return socket, func() error {
-		stop()
-		return <-served
-	}
+func serve(tb testing.TB, methods ...api.Method) (string, func()) {
+	tb.Helper()
+	a := nytetest.NewRegistry(tb, api.NewRegistry(methods...))
+	return a.Owner().Socket(), a.Close
 }
 
 func serveAdmitting(t *testing.T, admit connections.Admit, log *slog.Logger, methods ...api.Method) string {
@@ -87,7 +79,7 @@ func serveAdmitting(t *testing.T, admit connections.Admit, log *slog.Logger, met
 			t.Errorf("the server stopped with %v", err)
 		}
 	})
-	for deadline := time.Now().Add(within); ; time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(within); ; runtime.Gosched() {
 		if conn, err := (&net.Dialer{}).DialContext(t.Context(), "unix", socket); err == nil {
 			_ = conn.Close()
 			return socket
@@ -98,18 +90,14 @@ func serveAdmitting(t *testing.T, admit connections.Admit, log *slog.Logger, met
 	}
 }
 
-func dial(t *testing.T, socket string) *websocket.Conn {
-	t.Helper()
-	for deadline := time.Now().Add(within); ; time.Sleep(time.Millisecond) {
-		conn, err := connections.Dial(t.Context(), socket)
-		if err == nil {
-			t.Cleanup(func() { _ = conn.CloseNow() })
-			return conn
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the server never listened on %s: %v", socket, err)
-		}
+func dial(tb testing.TB, socket string, services ...string) *websocket.Conn {
+	tb.Helper()
+	conn, err := connections.Dial(tb.Context(), socket, services...)
+	if err != nil {
+		tb.Fatal(err)
 	}
+	tb.Cleanup(func() { _ = conn.CloseNow() })
+	return conn
 }
 
 func send(t *testing.T, conn *websocket.Conn, kind websocket.MessageType, frame string) {
@@ -191,15 +179,10 @@ func get(t *testing.T, client *http.Client, path string) (int, string) {
 func TestFrames(t *testing.T) {
 	t.Parallel()
 
-	socket, stop := serve(t,
+	socket, _ := serve(t,
 		api.Define("test.echo", "Say it back.", echo),
 		api.Stream("test.wait", "Say it back as an event, then wait to be canceled.", wait),
 	)
-	t.Cleanup(func() {
-		if err := stop(); err != nil {
-			t.Errorf("the server stopped with %v", err)
-		}
-	})
 
 	cases := []struct {
 		name string
@@ -312,7 +295,7 @@ func TestStoppingAnswersTheRequestsInProgress(t *testing.T) {
 	t.Parallel()
 
 	socket, stop := serve(t, api.Stream("test.wait", "Say it back as an event, then wait to be canceled.", wait))
-	stopped := make(chan error, 1)
+	stopped := make(chan struct{})
 	conn := dial(t, socket)
 	send(t, conn, websocket.MessageText, `{"type":"request","id":"a","method":"test.wait","params":{"text":"hi"}}`)
 
@@ -329,7 +312,7 @@ func TestStoppingAnswersTheRequestsInProgress(t *testing.T) {
 		}
 		if decoded.Type == connections.FrameEvent {
 			got = append(got, "event")
-			go func() { stopped <- stop() }()
+			go func() { stop(); close(stopped) }()
 			continue
 		}
 		got = append(got, "response "+string(decoded.Error.Code)+": "+decoded.Error.Message)
@@ -338,9 +321,7 @@ func TestStoppingAnswersTheRequestsInProgress(t *testing.T) {
 	if want := []string{"event", "response canceled: test.wait ended early because the server is stopping", "closed: the server is stopping"}; !slices.Equal(got, want) {
 		t.Errorf("a client with a request in progress saw %q, want %q", got, want)
 	}
-	if err := <-stopped; err != nil {
-		t.Errorf("the server stopped with %v", err)
-	}
+	<-stopped
 }
 
 type Tone struct {
@@ -391,35 +372,8 @@ func BenchmarkControlFraming(b *testing.B) {
 	noop := api.Define("test.noop", "Answer empty.", func(context.Context, api.Owner, api.None) (api.None, error) {
 		return api.None{}, nil
 	})
-	socket := tempSocket(b)
-	ctx, stop := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-	go func() {
-		served <- connections.Serve(ctx, api.NewRegistry(noop, api.Define("test.echo", "Say it back.", echo)),
-			slog.New(slog.DiscardHandler), connections.Socket{Path: socket, Admit: connections.Owner})
-	}()
-	b.Cleanup(func() {
-		stop()
-		if serveErr := <-served; serveErr != nil {
-			b.Errorf("server stopped: %v", serveErr)
-		}
-	})
-
-	var (
-		conn *websocket.Conn
-		err  error
-	)
-	for range 5000 {
-		if conn, err = connections.Dial(b.Context(), socket); err == nil {
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.Cleanup(func() { _ = conn.CloseNow() })
-
+	socket, _ := serve(b, noop, api.Define("test.echo", "Say it back.", echo))
+	conn := dial(b, socket)
 	roundTrip := func(b *testing.B, kind websocket.MessageType, req []byte) {
 		b.Helper()
 		var totalBytes int64
@@ -566,8 +520,8 @@ func TestACallSentWhileTheServerStopsIsRefusedUnrun(t *testing.T) {
 		t.Fatalf("the server sent %q, want a's event", got)
 	}
 
-	stopped := make(chan error, 1)
-	go func() { stopped <- stop() }()
+	stopped := make(chan struct{})
+	go func() { stop(); close(stopped) }()
 	<-stopping
 
 	send(t, conn, websocket.MessageText, `{"type":"request","id":"b","method":"test.count"}`)
@@ -581,9 +535,7 @@ func TestACallSentWhileTheServerStopsIsRefusedUnrun(t *testing.T) {
 			t.Errorf("the server sent %q, want %q", got, want)
 		}
 	}
-	if err := <-stopped; err != nil {
-		t.Errorf("the server stopped with %v", err)
-	}
+	<-stopped
 	if n := ran.Load(); n != 0 {
 		t.Errorf("a call sent while the server stopped ran %d times, want never", n)
 	}
@@ -604,14 +556,11 @@ func TestTheServerStopsWhenACallIgnoresTheStop(t *testing.T) {
 	send(t, conn, websocket.MessageText, `{"type":"request","id":"a","method":"test.block"}`)
 	<-entered
 
-	stopped := make(chan error, 1)
-	go func() { stopped <- stop() }()
+	stopped := make(chan struct{})
+	go func() { stop(); close(stopped) }()
 
 	select {
-	case err := <-stopped:
-		if err != nil {
-			t.Errorf("the server stopped with %v", err)
-		}
+	case <-stopped:
 	case <-time.After(within):
 		t.Fatalf("the server was still stopping %v later, waiting on a call that ignores its context", within)
 	}

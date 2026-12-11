@@ -6,16 +6,11 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
-	"os"
-	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/client"
-	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/nytetest"
 )
 
 type text struct {
@@ -26,12 +21,6 @@ type text struct {
 
 func serve(t *testing.T) (string, <-chan string) {
 	t.Helper()
-
-	folder, err := os.MkdirTemp("/tmp", "nc-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(folder) })
 
 	canceled := make(chan string, 8)
 	registry := api.NewRegistry(
@@ -55,37 +44,17 @@ func serve(t *testing.T) (string, <-chan string) {
 		}),
 	)
 
-	socket := filepath.Join(folder, "s")
-	ctx, stop := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-	go func() {
-		served <- connections.Serve(ctx, registry, slog.New(slog.NewTextHandler(io.Discard, nil)),
-			connections.Socket{Path: socket, Admit: connections.Owner})
-	}()
-	t.Cleanup(func() {
-		stop()
-		if err := <-served; err != nil {
-			t.Errorf("server stopped with %v", err)
-		}
-	})
-
-	return socket, canceled
+	return nytetest.NewRegistry(t, registry).Owner().Socket(), canceled
 }
 
-func dial(t *testing.T, socket string) *client.Client {
-	t.Helper()
-
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
-		c, err := client.Dial(t.Context(), socket)
-		if err == nil {
-			t.Cleanup(func() { _ = c.Close() })
-
-			return c
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("server never listened on %s: %v", socket, err)
-		}
+func dial(tb testing.TB, socket string) *client.Client {
+	tb.Helper()
+	c, err := client.Dial(tb.Context(), socket)
+	if err != nil {
+		tb.Fatal(err)
 	}
+	tb.Cleanup(func() { _ = c.Close() })
+	return c
 }
 
 func hold(t *testing.T, ctx context.Context, c *client.Client, say string) <-chan error {

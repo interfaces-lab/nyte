@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"compress/flate"
 	"encoding/base64"
-	"encoding/json/jsontext"
 	"fmt"
 	"io/fs"
 	"math/rand/v2"
@@ -13,7 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
 )
 
 type corpus struct {
@@ -95,16 +95,26 @@ func deflated(b []byte) int {
 
 var tools = []string{"read", "bash", "grep", "edit", "write", "find"}
 
-func heavyTurn(s *server, c *corpus, chat string, steps int, folder string) {
-	s.send(chat, c.someProse(120, 900), "")
+// heavyTurn plays a turn of a coding agent at work, and answers with how
+// many bytes of text its entries hold.
+func heavyTurn(s *scene, c *corpus, chat string, steps int, folder string) int {
+	s.t.Helper()
 
-	held := s.claim()
+	s.send(chat, c.someProse(120, 900), "")
+	s.claims()
+
+	written := 0
+	text := func(said string) string {
+		written += len(said)
+
+		return said
+	}
 
 	for step := range steps {
-		parts := []params{{"type": "thinking", "text": c.someProse(300, 2500), "signature": c.signature(400, 4000)}}
+		parts := []params{{"type": "thinking", "text": text(c.someProse(300, 2500)), "signature": text(c.signature(400, 4000))}}
 
 		if c.rng.IntN(3) == 0 {
-			parts = append(parts, params{"type": "text", "text": c.someProse(80, 400)})
+			parts = append(parts, enginetest.Text(text(c.someProse(80, 400))))
 		}
 
 		calls := c.between(1, 3)
@@ -121,23 +131,23 @@ func heavyTurn(s *server, c *corpus, chat string, steps int, folder string) {
 			case "grep":
 				input = params{"pattern": c.someCode(6, 30), "path": folder}
 			case "edit":
-				input["old_string"] = c.someCode(80, 1500)
-				input["new_string"] = c.someCode(80, 1800)
+				input["old_string"] = text(c.someCode(80, 1500))
+				input["new_string"] = text(c.someCode(80, 1800))
 			case "write":
-				input["content"] = c.someCode(1500, 9000)
+				input["content"] = text(c.someCode(1500, 9000))
 			}
 
-			parts = append(parts, params{"type": "tool_call", "id": fmt.Sprintf("call_%d_%d_%s", step, i, newID("x")[2:14]), "name": name, "input": input})
+			parts = append(parts, enginetest.ToolCall(fmt.Sprintf("call_%d_%d_%s", step, i, newID("x")[2:14]), name, input))
 		}
 
-		appended := ask[struct {
-			Entry entry `json:"entry"`
-		}](s, engine, "runs.append", params{"run": held.Run.ID, "id": newID("entry"), "parts": parts}).Entry
+		s.held.Append(parts...).AssertOK()
+
+		results := make([]*nytetest.Stream, calls)
 
 		for i, p := range parts[len(parts)-calls:] {
 			var output string
 
-			result := params{"run": held.Run.ID, "call": p["id"]}
+			result := params{"call": p["id"]}
 
 			switch names[i] {
 			case "read":
@@ -151,18 +161,22 @@ func heavyTurn(s *server, c *corpus, chat string, steps int, folder string) {
 				path := p["input"].(params)["path"].(string)
 				old := c.someCode(400, 4000)
 				updated := old + c.someCode(20, 400)
-				result["edits"] = []params{{"path": path, "old_text": old, "new_text": updated}}
+				result["edits"] = []params{{"path": path, "old_text": text(old), "new_text": text(updated)}}
 			}
 
-			result["text"] = output
-			ask[struct{}](s, engine, "runs.result", result)
+			result["text"] = text(output)
+			results[i] = s.held.Watch("runs.result", result)
 		}
 
-		_ = appended
+		for _, landed := range results {
+			landed.End().AssertOK()
+		}
 	}
 
-	s.reply(held, c.someProse(600, 3500))
-	s.finish(held, "")
+	s.held.Reply(text(c.someProse(600, 3500)))
+	s.held.Finish()
+
+	return written
 }
 
 func TestOpeningTheAppAndAChatStaysSmall(t *testing.T) {
@@ -172,44 +186,38 @@ func TestOpeningTheAppAndAChatStaysSmall(t *testing.T) {
 	s := start(t)
 	folder := "/Users/someone/Developer/project"
 
-	for range 120 {
-		chat := newID("chat")
-		ask[written](s, owner, "chats.create", params{"id": chat, "title": c.someProse(20, 80), "folder": folder, "model": params{"provider": "openai-codex", "id": "gpt-6.2-astra"}, "thinking": "high"})
+	owners := []*nytetest.Client{s.Owner(), s.Owner().Dial(), s.Owner().Dial(), s.Owner().Dial()}
+	created := make([]*nytetest.Stream, 120)
+
+	for i := range created {
+		created[i] = owners[i%len(owners)].Watch("chats.create", params{"id": newID("chat"), "title": c.someProse(20, 80), "folder": folder, "model": params{"provider": "openai-codex", "id": "gpt-6.2-astra"}, "thinking": "high"})
+	}
+
+	for _, made := range created {
+		made.End().AssertOK()
 	}
 
 	heavy := newID("chat")
-	ask[written](s, owner, "chats.create", params{"id": heavy, "folder": folder})
+	s.Owner().Call("chats.create", params{"id": heavy, "folder": folder}).AssertOK()
+
+	whole := 0
 
 	for range 40 {
-		heavyTurn(s, c, heavy, c.between(6, 14), folder)
+		whole += heavyTurn(s, c, heavy, c.between(6, 14), folder)
 	}
 
-	listed := open[jsontext.Value, struct{}](s, owner, "chats.watch", params{}).next(t)
-
-	read, refused := raw(s, owner, "chats.read", params{"chat": heavy})
-	if refused != nil {
-		t.Fatal(refused)
-	}
-
-	var named id.Chat
-	if err := named.UnmarshalText([]byte(heavy)); err != nil {
-		t.Fatal(err)
-	}
-
-	whole, err := s.chats.History(t.Context(), named)
-	if err != nil {
-		t.Fatal(err)
-	}
+	listed := s.Owner().Watch("chats.watch", params{}).Next().Raw("")
+	read := s.Owner().Call("chats.read", params{"chat": heavy}).JSON().Raw("")
 
 	t.Logf("chats.watch %6.1f KB (deflated %5.1f KB)", float64(len(listed))/1024, float64(deflated(listed))/1024)
 	t.Logf("chats.read       %6.1f KB (deflated %5.1f KB)", float64(len(read))/1024, float64(deflated(read))/1024)
-	t.Logf("whole tree       %6.1f KB (deflated %5.1f KB)", float64(len(whole))/1024, float64(deflated(whole))/1024)
+	t.Logf("text written     %6.1f KB", float64(whole)/1024)
 
 	if total := len(listed) + len(read); total > 300_000 {
 		t.Errorf("opening the app and the chat takes %d bytes, want at most 300,000", total)
 	}
 
-	if len(read)*5 > len(whole) {
-		t.Errorf("the chat's view is %d bytes of its tree's %d, want at most a fifth", len(read), len(whole))
+	if len(read)*5 > whole {
+		t.Errorf("the chat's view is %d bytes of the %d bytes of text its entries hold, want at most a fifth", len(read), whole)
 	}
 }

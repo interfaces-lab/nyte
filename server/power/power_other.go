@@ -9,3 +9,5 @@ func Watch(ctx context.Context, sleep, wake func()) error {
 
 	return nil
 }
+
+func Online(context.Context) {}

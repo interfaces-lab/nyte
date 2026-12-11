@@ -17,10 +17,11 @@ const (
 	LiveText     LiveKind = "text"
 	LiveThinking LiveKind = "thinking"
 	LiveTool     LiveKind = "tool"
+	LiveRetry    LiveKind = "retry"
 )
 
 func (LiveKind) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{LiveText, LiveThinking, LiveTool}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{LiveText, LiveThinking, LiveTool, LiveRetry}}
 }
 
 type Live struct {
@@ -114,6 +115,14 @@ func (d *draft) append(head id.Entry, item string, kind LiveKind, text string) b
 		if d.after != head {
 			d.after, d.reply = head, nil
 			d.gen++
+		} else if n := len(d.reply); n > 0 && d.reply[n-1].kind == LiveRetry {
+			// Keep the draft available to Stop during backoff. The next
+			// attempt replaces the draft as soon as it starts streaming.
+			if kind == LiveRetry {
+				d.reply = d.reply[:n-1]
+			} else {
+				d.reply = nil
+			}
 		}
 	}
 	at := slices.IndexFunc(*items, func(existing *draftItem) bool { return existing.id == item })
@@ -187,7 +196,7 @@ func (c *Chats) snapshotLiveAt(run id.Run, head *id.Entry, detail liveDetail) (*
 	live := &Live{Run: run, Items: make([]LiveItem, len(items))}
 	budget := liveLimit
 	for i, item := range items {
-		if detail == liveBrief && item.kind != LiveText {
+		if detail == liveBrief && item.kind != LiveText && item.kind != LiveRetry {
 			live.Items[i] = LiveItem{ID: item.id, Kind: item.kind}
 			continue
 		}

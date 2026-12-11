@@ -22,6 +22,8 @@ sql:
             go_type: bool
           - column: chats.reported
             go_type: bool
+          - column: chats.pinned
+            go_type: bool
           - column: chats.archived
             go_type: bool
           - column: chats.parent
@@ -44,6 +46,8 @@ sql:
               type: Chat
               pointer: true
             nullable: true
+          - column: chat_rows.pinned
+            go_type: bool
           - column: chat_rows.archived
             go_type: bool
           - column: chat_rows.unread

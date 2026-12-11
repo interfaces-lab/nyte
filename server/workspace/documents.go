@@ -16,11 +16,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-const (
-	documentLog      = 256
-	documentLogBytes = contentLimit
-	gapMinGrow       = 4096
-)
+const gapMinGrow = 4096
 
 type changeParams struct {
 	pathParams
@@ -57,9 +53,7 @@ type Edit struct {
 type Revision struct {
 	api.Object
 	Version  int    `json:"version"`
-	Snapshot bool   `json:"snapshot,omitzero"`
-	Text     string `json:"text,omitzero"`
-	Changes  []Edit `json:"changes,omitzero"`
+	Text     string `json:"text"`
 	Origin   string `json:"origin,omitzero"`
 	Disk     string `json:"disk"`
 	Dirty    bool   `json:"dirty,omitzero"`
@@ -72,24 +66,17 @@ type revised struct {
 }
 
 type document struct {
-	key, path                  string
-	tree                       *tree
-	mu                         sync.Mutex
-	buf                        textBuf
-	cached, base, disk         string
-	sameHead, sameTail         int
-	dirty, conflict            bool
-	version, logged, followers int
-	changes                    []change
-	head, count                int
-	seen                       fs.FileInfo
-	woken                      chan struct{}
-}
-
-type change struct {
-	edits  []Edit
-	origin string
-	size   int
+	key, path          string
+	tree               *tree
+	mu                 sync.Mutex
+	buf                textBuf
+	cached, base, disk string
+	sameHead, sameTail int
+	dirty, conflict    bool
+	version, followers int
+	origin             string
+	seen               fs.FileInfo
+	woken              chan struct{}
 }
 
 func (w *Workspace) document(folder, path string) (*document, *os.Root, func(), error) {
@@ -184,11 +171,11 @@ func (w *Workspace) readDocument(_ context.Context, _ api.Owner, p pathParams) (
 	}
 	defer root.Close()
 	if doc := w.loaded(p.Folder, p.Path); doc != nil {
-		revisions, _ := doc.since(0)
-		return revisions[0], nil
+		revision, _ := doc.snapshot()
+		return revision, nil
 	}
 	text, ver, _, err := onDisk(root, p.Path)
-	return Revision{Version: 1, Snapshot: true, Text: text, Disk: ver}, err
+	return Revision{Version: 1, Text: text, Disk: ver}, err
 }
 
 func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams, emit func(Revision) error) (api.None, error) {
@@ -198,7 +185,6 @@ func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams,
 	}
 	defer done()
 	var sent Revision
-	var buf []Revision
 	var disk <-chan struct{}
 	for checkDisk := true; ; {
 		if checkDisk {
@@ -230,12 +216,8 @@ func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams,
 			}
 			checkDisk = false
 		}
-		revisions, changed := doc.sinceInto(sent.Version, buf[:0])
-		buf = revisions
-		for _, revision := range revisions {
-			if revision.Version == sent.Version && revision.Disk == sent.Disk && revision.Dirty == sent.Dirty && revision.Conflict == sent.Conflict {
-				continue
-			}
+		revision, changed := doc.snapshot()
+		if revision.Version != sent.Version || revision.Disk != sent.Disk || revision.Dirty != sent.Dirty || revision.Conflict != sent.Conflict {
 			if emitErr := emit(revision); emitErr != nil {
 				return api.None{}, emitErr
 			}
@@ -382,9 +364,8 @@ func (d *document) apply(edits []Edit, origin string) error {
 		}
 		return err
 	}
-	size, cached := len(origin), d.cached
+	cached := d.cached
 	for _, edit := range edits {
-		size += len(edit.Text)
 		if edit.Range == nil {
 			if len(edit.Text) > contentLimit {
 				return rollback(&api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s would be over %d bytes, the most a document holds; nothing was changed", d.path, contentLimit)})
@@ -413,24 +394,7 @@ func (d *document) apply(edits []Edit, origin string) error {
 	d.cached = cached
 	d.updateDirty()
 	d.version++
-	if d.changes == nil {
-		d.changes = make([]change, documentLog)
-	}
-	pop := func() {
-		d.logged -= d.changes[d.head].size
-		d.changes[d.head] = change{}
-		d.head = (d.head + 1) % documentLog
-		d.count--
-	}
-	if d.count == documentLog {
-		pop()
-	}
-	d.changes[(d.head+d.count)%documentLog] = change{edits: edits, origin: origin, size: size}
-	d.count++
-	d.logged += size
-	for d.count > 0 && d.logged > documentLogBytes {
-		pop()
-	}
+	d.origin = origin
 	d.wake()
 	return nil
 }
@@ -505,38 +469,14 @@ func (w *Workspace) ReadText(folder, path string) (string, error) {
 		return "", err
 	}
 	defer root.Close()
-	if doc := w.loaded(folder, path); doc != nil {
-		doc.mu.Lock()
-		defer doc.mu.Unlock()
-		return doc.text(), nil
-	}
 	read, _, err := readTextFile(root, path)
 	return read.Text, err
 }
 
-func (d *document) since(ver int) ([]Revision, <-chan struct{}) {
-	return d.sinceInto(ver, nil)
-}
-
-func (d *document) sinceInto(ver int, dst []Revision) ([]Revision, <-chan struct{}) {
+func (d *document) snapshot() (Revision, <-chan struct{}) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	now := Revision{Version: d.version, Disk: d.disk, Dirty: d.dirty, Conflict: d.conflict}
-	missed := d.version - ver
-	if ver == 0 || missed > d.count || missed == 0 {
-		if ver == 0 || missed > d.count {
-			now.Snapshot, now.Text = true, d.text()
-		}
-		return append(dst, now), d.woken
-	}
-	start := d.head + d.count - missed
-	for i := range missed {
-		made := d.changes[(start+i)%documentLog]
-		rev := now
-		rev.Version, rev.Changes, rev.Origin = ver+i+1, made.edits, made.origin
-		dst = append(dst, rev)
-	}
-	return dst, d.woken
+	return Revision{Version: d.version, Text: d.text(), Origin: d.origin, Disk: d.disk, Dirty: d.dirty, Conflict: d.conflict}, d.woken
 }
 
 type textBuf struct {

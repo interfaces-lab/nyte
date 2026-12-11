@@ -1,43 +1,29 @@
 package settings_test
 
 import (
-	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"math"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/client"
-	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/nytetest"
 	"github.com/interfaces-lab/nyte/server/settings"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-type params = map[string]any
+type params = nytetest.Params
 
 type listSnapshot struct {
 	Settings []settings.Setting `json:"settings"`
 	Form     settings.Form      `json:"form"`
 }
 
-type harness struct {
-	t        *testing.T
-	settings *settings.Settings
-	owner    *client.Client
-}
-
-func start(t *testing.T, builtIn []settings.Declaration) *harness {
+func start(t *testing.T, builtIn []settings.Declaration) (*nytetest.Client, *settings.Settings) {
 	t.Helper()
-
 	dir := t.TempDir()
 
 	db, err := store.Open(t.Context(), filepath.Join(dir, "nyte.db"))
@@ -47,105 +33,12 @@ func start(t *testing.T, builtIn []settings.Declaration) *harness {
 
 	svc := settings.New(db, builtIn)
 	reg := api.NewRegistry(svc.Methods()...)
-	socket := filepath.Join(dir, "s")
-	serving, stopServing := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-
-	go func() {
-		served <- connections.Serve(
-			serving,
-			reg,
-			slog.New(slog.NewTextHandler(io.Discard, nil)),
-			connections.Socket{Path: socket, Admit: connections.Owner},
-		)
-	}()
-
 	t.Cleanup(func() {
-		stopServing()
-
-		if err := errors.Join(<-served, db.Close()); err != nil {
-			t.Errorf("stopping test server: %v", err)
+		if err := db.Close(); err != nil {
+			t.Error(err)
 		}
 	})
-
-	var owner *client.Client
-
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
-		var dialErr error
-
-		owner, dialErr = client.Dial(t.Context(), socket)
-		if dialErr == nil {
-			t.Cleanup(func() { _ = owner.Close() })
-
-			break
-		}
-
-		if time.Now().After(deadline) {
-			t.Fatalf("server never listened on %s: %v", socket, dialErr)
-		}
-	}
-
-	return &harness{t: t, settings: svc, owner: owner}
-}
-
-type watcher struct {
-	t      *testing.T
-	events chan listSnapshot
-	raw    chan string
-	ended  chan error
-	cancel context.CancelFunc
-}
-
-func (h *harness) watch() *watcher {
-	h.t.Helper()
-
-	ctx, cancel := context.WithCancel(h.t.Context())
-	w := &watcher{
-		t:      h.t,
-		events: make(chan listSnapshot, 16),
-		raw:    make(chan string, 16),
-		ended:  make(chan error, 1),
-		cancel: cancel,
-	}
-
-	h.t.Cleanup(func() {
-		cancel()
-
-		if err := <-w.ended; err != nil && !errors.Is(err, context.Canceled) {
-			h.t.Errorf("settings.watch ended with %v", err)
-		}
-	})
-
-	go func() {
-		w.ended <- h.owner.Stream(ctx, "settings.watch", params{}, func(event jsontext.Value) error {
-			var snap listSnapshot
-			if err := json.Unmarshal(event, &snap); err != nil {
-				return err
-			}
-
-			w.raw <- string(event)
-			w.events <- snap
-
-			return nil
-		}, nil)
-	}()
-
-	return w
-}
-
-func (w *watcher) next() (listSnapshot, string) {
-	w.t.Helper()
-
-	select {
-	case snap := <-w.events:
-		return snap, <-w.raw
-	case err := <-w.ended:
-		w.t.Fatalf("settings.watch ended early: %v", err)
-	case <-time.After(10 * time.Second):
-		w.t.Fatal("timed out waiting for settings.watch event")
-	}
-
-	return listSnapshot{}, ""
+	return nytetest.NewRegistry(t, reg).Owner(), svc
 }
 
 func findField(t *testing.T, form settings.Form, id string) settings.FormField {
@@ -206,9 +99,9 @@ func TestWatchInitialForm(t *testing.T) {
 		},
 	}
 
-	h := start(t, builtIn)
+	owner, svc := start(t, builtIn)
 
-	if _, err := h.settings.Declare("zeta", []settings.Declaration{
+	if _, err := svc.Declare("zeta", []settings.Declaration{
 		{
 			ID:      "zeta.ratio",
 			Title:   "Ratio",
@@ -222,7 +115,7 @@ func TestWatchInitialForm(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := h.settings.Declare("alpha", []settings.Declaration{
+	if _, err := svc.Declare("alpha", []settings.Declaration{
 		{
 			ID:      "alpha.region",
 			Title:   "Region",
@@ -250,13 +143,10 @@ func TestWatchInitialForm(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w := h.watch()
-	snap, _ := w.next()
+	w := owner.Watch("settings.watch", params{})
+	snap := w.Next().Decode[listSnapshot]("")
 
-	var listed listSnapshot
-	if err := h.owner.Call(t.Context(), "settings.list", params{}, &listed); err != nil {
-		t.Fatalf("settings.list: %v", err)
-	}
+	listed := owner.Call("settings.list", params{}).Decode[listSnapshot]("")
 
 	wantSectionIDs := []string{
 		"server.agents",
@@ -336,9 +226,10 @@ func TestWatchInitialForm(t *testing.T) {
 func TestEmptyFormSectionsIsArray(t *testing.T) {
 	t.Parallel()
 
-	h := start(t, nil)
-	w := h.watch()
-	snap, raw := w.next()
+	owner, _ := start(t, nil)
+	w := owner.Watch("settings.watch", params{})
+	event := w.Next()
+	snap, raw := event.Decode[listSnapshot](""), string(event.Raw(""))
 
 	if snap.Form.Sections == nil || len(snap.Form.Sections) != 0 {
 		t.Fatalf("empty form sections = %#v, want non-nil empty slice", snap.Form.Sections)
@@ -352,7 +243,7 @@ func TestEmptyFormSectionsIsArray(t *testing.T) {
 func TestWatchSetAndReset(t *testing.T) {
 	t.Parallel()
 
-	h := start(t, []settings.Declaration{
+	owner, svc := start(t, []settings.Declaration{
 		{
 			ID:      "app.mode",
 			Title:   "Mode",
@@ -368,29 +259,26 @@ func TestWatchSetAndReset(t *testing.T) {
 		},
 	})
 
-	w := h.watch()
-	initial, _ := w.next()
+	w := owner.Watch("settings.watch", params{})
+	initial := w.Next().Decode[listSnapshot]("")
 
 	if f := findField(t, initial.Form, "app.mode"); string(f.Value) != `"fast"` || f.Set || f.Resettable {
 		t.Fatalf("initial app.mode = %+v", f)
 	}
 
-	if err := h.owner.Call(t.Context(), "settings.set", params{"id": "app.mode", "value": "safe"}, nil); err != nil {
-		t.Fatalf("settings.set app.mode: %v", err)
-	}
+	owner.Call("settings.set", params{"id": "app.mode", "value": "safe"}).AssertOK()
 
-	afterSet, _ := w.next()
+	afterSet := w.Next().Decode[listSnapshot]("")
 	if f := findField(t, afterSet.Form, "app.mode"); string(f.Value) != `"safe"` || string(f.Default) != `"fast"` || !f.Set || !f.Resettable {
 		t.Fatalf("after set app.mode = %+v", f)
 	}
 
 	const secretValue = "top-secret-value-999"
 
-	if err := h.owner.Call(t.Context(), "settings.set", params{"id": "app.secret", "value": secretValue}, nil); err != nil {
-		t.Fatalf("settings.set app.secret: %v", err)
-	}
+	owner.Call("settings.set", params{"id": "app.secret", "value": secretValue}).AssertOK()
 
-	afterSecret, rawSecret := w.next()
+	event := w.Next()
+	afterSecret, rawSecret := event.Decode[listSnapshot](""), string(event.Raw(""))
 	if strings.Contains(rawSecret, secretValue) {
 		t.Fatalf("secret value leaked into settings.watch payload: %s", rawSecret)
 	}
@@ -405,7 +293,7 @@ func TestWatchSetAndReset(t *testing.T) {
 		}
 	}
 
-	values, _, err := h.settings.Values(t.Context(), settings.Server)
+	values, _, err := svc.Values(t.Context(), settings.Server)
 	if err != nil {
 		t.Fatalf("Values: %v", err)
 	}
@@ -414,20 +302,16 @@ func TestWatchSetAndReset(t *testing.T) {
 		t.Fatalf("Values secret = %s, want %q", values["app.secret"], secretValue)
 	}
 
-	if err := h.owner.Call(t.Context(), "settings.reset", params{"id": "app.mode"}, nil); err != nil {
-		t.Fatalf("settings.reset app.mode: %v", err)
-	}
+	owner.Call("settings.reset", params{"id": "app.mode"}).AssertOK()
 
-	afterResetMode, _ := w.next()
+	afterResetMode := w.Next().Decode[listSnapshot]("")
 	if f := findField(t, afterResetMode.Form, "app.mode"); string(f.Value) != `"fast"` || f.Set || f.Resettable {
 		t.Fatalf("after reset app.mode = %+v", f)
 	}
 
-	if err := h.owner.Call(t.Context(), "settings.reset", params{"id": "app.secret"}, nil); err != nil {
-		t.Fatalf("settings.reset app.secret: %v", err)
-	}
+	owner.Call("settings.reset", params{"id": "app.secret"}).AssertOK()
 
-	afterResetSecret, _ := w.next()
+	afterResetSecret := w.Next().Decode[listSnapshot]("")
 	if f := findField(t, afterResetSecret.Form, "app.secret"); f.Set || f.Resettable || len(f.Value) > 0 {
 		t.Fatalf("after reset app.secret = %+v", f)
 	}
@@ -436,46 +320,43 @@ func TestWatchSetAndReset(t *testing.T) {
 func TestWatchExtensionLifecycle(t *testing.T) {
 	t.Parallel()
 
-	h := start(t, []settings.Declaration{
+	owner, svc := start(t, []settings.Declaration{
 		{ID: "server.flag", Title: "Flag", Type: settings.TypeSwitch},
 	})
 
-	w := h.watch()
-	snap0, _ := w.next()
+	w := owner.Watch("settings.watch", params{})
+	snap0 := w.Next().Decode[listSnapshot]("")
 	if len(snap0.Form.Sections) != 1 || snap0.Form.Sections[0].ID != "server.general" {
 		t.Fatalf("initial sections = %+v, want only server.general", snap0.Form.Sections)
 	}
 
-	withdrawOld, err := h.settings.Declare("deploy", []settings.Declaration{
+	withdrawOld, err := svc.Declare("deploy", []settings.Declaration{
 		{ID: "deploy.region", Title: "Region", Section: "Cloud", Type: settings.TypeText, Default: api.JSON(`"eu"`)},
 	})
 	if err != nil {
 		t.Fatalf("Declare v1: %v", err)
 	}
 
-	snap1, _ := w.next()
+	snap1 := w.Next().Decode[listSnapshot]("")
 	if len(snap1.Form.Sections) != 2 || snap1.Form.Sections[1].ID != "deploy.cloud" {
 		t.Fatalf("after declare v1 sections = %+v", snap1.Form.Sections)
 	}
 
-	withdrawNew, err := h.settings.Declare("deploy", []settings.Declaration{
+	withdrawNew, err := svc.Declare("deploy", []settings.Declaration{
 		{ID: "deploy.cluster", Title: "Cluster", Section: "Runtime", Type: settings.TypeText, Default: api.JSON(`"prod"`)},
 	})
 	if err != nil {
 		t.Fatalf("Declare v2: %v", err)
 	}
 
-	snap2, _ := w.next()
+	snap2 := w.Next().Decode[listSnapshot]("")
 	if len(snap2.Form.Sections) != 2 || snap2.Form.Sections[1].ID != "deploy.runtime" {
 		t.Fatalf("after declare v2 sections = %+v", snap2.Form.Sections)
 	}
 
 	withdrawOld()
 
-	var afterOld listSnapshot
-	if err = h.owner.Call(t.Context(), "settings.list", params{}, &afterOld); err != nil {
-		t.Fatalf("settings.list after old withdraw: %v", err)
-	}
+	afterOld := owner.Call("settings.list", params{}).Decode[listSnapshot]("")
 
 	if len(afterOld.Form.Sections) != 2 || afterOld.Form.Sections[1].ID != "deploy.runtime" {
 		t.Fatalf("old withdraw clobbered superseded declaration: %+v", afterOld.Form.Sections)
@@ -483,19 +364,19 @@ func TestWatchExtensionLifecycle(t *testing.T) {
 
 	withdrawNew()
 
-	snap3, _ := w.next()
+	snap3 := w.Next().Decode[listSnapshot]("")
 	if len(snap3.Form.Sections) != 1 || snap3.Form.Sections[0].ID != "server.general" {
 		t.Fatalf("after new withdraw sections = %+v, want only server.general", snap3.Form.Sections)
 	}
 
-	withdrawEmpty, err := h.settings.Declare("empty_ext", nil)
+	withdrawEmpty, err := svc.Declare("empty_ext", nil)
 	if err != nil {
 		t.Fatalf("Declare empty: %v", err)
 	}
 
-	_, _ = w.next()
+	w.Next()
 	withdrawEmpty()
-	snap4, _ := w.next()
+	snap4 := w.Next().Decode[listSnapshot]("")
 
 	if len(snap4.Form.Sections) != 1 || snap4.Form.Sections[0].ID != "server.general" {
 		t.Fatalf("after empty withdraw sections = %+v", snap4.Form.Sections)
@@ -505,7 +386,7 @@ func TestWatchExtensionLifecycle(t *testing.T) {
 func TestSetValidation(t *testing.T) {
 	t.Parallel()
 
-	h := start(t, []settings.Declaration{
+	owner, _ := start(t, []settings.Declaration{
 		{ID: "val.flag", Title: "Flag", Type: settings.TypeSwitch},
 		{ID: "val.count", Title: "Count", Type: settings.TypeInteger, Min: new(float64(1)), Max: new(float64(5)), Default: api.JSON("2")},
 		{ID: "val.rate", Title: "Rate", Type: settings.TypeNumber, Min: new(0.5), Max: new(2.5), Default: api.JSON("1")},
@@ -519,18 +400,13 @@ func TestSetValidation(t *testing.T) {
 	reject := func(id string, value any, want api.Code) {
 		t.Helper()
 
-		err := h.owner.Call(t.Context(), "settings.set", params{"id": id, "value": value}, nil)
-		if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != want {
-			t.Errorf("settings.set(%q, %#v) = %v, want %s", id, value, err, want)
-		}
+		owner.Call("settings.set", params{"id": id, "value": value}).AssertCode(want)
 	}
 
 	accept := func(id string, value any) {
 		t.Helper()
 
-		if err := h.owner.Call(t.Context(), "settings.set", params{"id": id, "value": value}, nil); err != nil {
-			t.Errorf("settings.set(%q, %#v) failed: %v", id, value, err)
-		}
+		owner.Call("settings.set", params{"id": id, "value": value}).AssertOK()
 	}
 
 	reject("val.missing", true, api.CodeNotFound)
@@ -741,7 +617,7 @@ func TestManifestSchema(t *testing.T) {
 func TestFormSectionSlugCollisions(t *testing.T) {
 	t.Parallel()
 
-	h := start(t, []settings.Declaration{
+	owner, svc := start(t, []settings.Declaration{
 		{ID: "srv.untitled", Title: "Untitled", Type: settings.TypeSwitch},
 		{ID: "srv.explicit_general", Title: "Explicit General", Section: "General", Type: settings.TypeSwitch},
 		{ID: "srv.bang_one", Title: "Bang One", Section: "!!!", Type: settings.TypeSwitch},
@@ -749,7 +625,7 @@ func TestFormSectionSlugCollisions(t *testing.T) {
 		{ID: "srv.bang_two", Title: "Bang Two", Section: "  !!!  ", Type: settings.TypeSwitch},
 	})
 
-	if _, err := h.settings.Declare("ext", []settings.Declaration{
+	if _, err := svc.Declare("ext", []settings.Declaration{
 		{ID: "ext.untitled_one", Title: "Untitled One", Type: settings.TypeSwitch},
 		{ID: "ext.emoji_one", Title: "Emoji One", Section: "⚙️", Type: settings.TypeSwitch},
 		{ID: "ext.japanese", Title: "Japanese", Section: "日本語", Type: settings.TypeSwitch},
@@ -764,13 +640,10 @@ func TestFormSectionSlugCollisions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w := h.watch()
-	watched, _ := w.next()
+	w := owner.Watch("settings.watch", params{})
+	watched := w.Next().Decode[listSnapshot]("")
 
-	var listed listSnapshot
-	if err := h.owner.Call(t.Context(), "settings.list", params{}, &listed); err != nil {
-		t.Fatalf("settings.list: %v", err)
-	}
+	listed := owner.Call("settings.list", params{}).Decode[listSnapshot]("")
 
 	type wantSection struct {
 		id     string

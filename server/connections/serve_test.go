@@ -8,7 +8,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/client"
@@ -22,16 +21,12 @@ func echoService() (*api.Service, api.Callback[text, text, text]) {
 
 func serving(t *testing.T, socket string, answer client.Answer, services ...string) *client.Client {
 	t.Helper()
-	for deadline := time.Now().Add(within); ; time.Sleep(time.Millisecond) {
-		c, err := client.DialServing(t.Context(), socket, answer, services...)
-		if err == nil {
-			t.Cleanup(func() { _ = c.Close() })
-			return c
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the server never let a connection serve %q on %s: %v", services, socket, err)
-		}
+	c, err := client.DialServing(t.Context(), socket, answer, services...)
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = c.Close() })
+	return c
 }
 
 func saying(name string) client.Answer {

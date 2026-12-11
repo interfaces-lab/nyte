@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -12,7 +11,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/app"
+	"github.com/interfaces-lab/nyte/server/nytetest"
 )
 
 type sayParams struct {
@@ -462,11 +461,7 @@ func TestCallbackAllowsExtraResultFieldsAndRejectsWrongShape(t *testing.T) {
 // above, a call takes raw params exactly when the closed schema validates them
 // and a strict decode takes them, and decodes them to the same value.
 func FuzzParamsFastPathMatchesSchema(f *testing.F) {
-	server, err := app.New(f.Context(), app.Options{Version: "test", Build: "test", Database: filepath.Join(f.TempDir(), "nyte.db"), Workspace: f.TempDir(), Home: f.TempDir(), Stop: func() {}})
-	if err != nil {
-		f.Fatal(err)
-	}
-	f.Cleanup(func() { _ = server.Close() })
+	server := nytetest.New(f).Server()
 	edges := api.NewRegistry(
 		api.Define("test.say", "Say it back.", say),
 		api.Define("test.note", "Keep a note.", func(_ context.Context, _ api.Owner, p noteParams) (noted, error) {

@@ -1,9 +1,6 @@
 package chats_test
 
 import (
-	"context"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"io"
 	"os"
 	"os/exec"
@@ -16,10 +13,10 @@ import (
 	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/chats"
-	"github.com/interfaces-lab/nyte/server/store"
+	"github.com/interfaces-lab/nyte/server/gittest"
+	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
 	"github.com/interfaces-lab/nyte/server/tree"
-	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
 const holdChildEnv = "NYTE_TEST_HOLD_CHILD"
@@ -71,58 +68,10 @@ func startHoldChild(t *testing.T, tag string) (*exec.Cmd, <-chan struct{}) {
 	return child, done
 }
 
-type holdEvent struct {
-	State string `json:"state"`
-}
-
-type readFileResult struct {
-	Text string `json:"text"`
-}
-
-type takeEntriesResult struct {
-	Entries []entry `json:"entries"`
-}
-
-type turnsListResult struct {
-	Turns []turn `json:"turns"`
-	Runs  []run  `json:"runs"`
-}
-
-func startWithWorkspace(t *testing.T) *server {
-	t.Helper()
-
-	records, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	files := workspace.New(workspace.Options{Dir: t.TempDir()})
-	conversations := chats.New(records, files, "test", nil, nil)
-	if err = conversations.Recover(t.Context()); err != nil {
-		_ = files.Close()
-		_ = records.Close()
-		t.Fatal(err)
-	}
-
-	s := &server{
-		t:     t,
-		api:   api.NewRegistry(slices.Concat(conversations.Methods(), files.Methods())...),
-		chats: conversations,
-		close: func() {
-			conversations.Close()
-			_ = files.Close()
-			_ = records.Close()
-		},
-	}
-	t.Cleanup(func() { s.close() })
-
-	return s
-}
-
 func TestRunsRead(t *testing.T) {
 	t.Parallel()
 
-	s := startWithWorkspace(t)
+	s := start(t)
 	folder := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "secret.txt")
 
@@ -135,8 +84,7 @@ func TestRunsRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	binaryFile := filepath.Join(folder, "blob.bin")
-	if err := os.WriteFile(binaryFile, []byte{0x00, 0x01, 0x02, 0xff}, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(folder, "blob.bin"), []byte{0x00, 0x01, 0x02, 0xff}, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -144,150 +92,69 @@ func TestRunsRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	chatID := newID("chat")
-	ask[written](s, owner, "chats.create", params{"id": chatID, "folder": folder})
-	s.send(chatID, "read files", "")
-	holding := s.claim()
+	s.chat = newID("chat")
+	s.Owner().Call("chats.create", params{"id": s.chat, "folder": folder}).AssertOK()
+	s.say("read files", "")
+	s.claims()
 
-	got := ask[readFileResult](s, engine, "runs.read", params{"run": holding.Run.ID, "path": "notes.txt"})
-	if got.Text != "line 1\nline 2\nline 3\nline 4\n" {
-		t.Fatalf("got %q", got.Text)
-	}
+	reads := func(input params) *nytetest.Result { return s.held.Call("runs.read", input) }
 
-	sliced := ask[readFileResult](s, engine, "runs.read", params{"run": holding.Run.ID, "path": diskFile, "line": 2, "limit": 2})
-	if sliced.Text != "line 2\nline 3" {
-		t.Fatalf("sliced = %q, want %q", sliced.Text, "line 2\nline 3")
-	}
+	reads(params{"path": "notes.txt"}).JSON().Equals("text", "line 1\nline 2\nline 3\nline 4\n")
+	reads(params{"path": diskFile, "line": 2, "limit": 2}).JSON().Equals("text", "line 2\nline 3")
 
-	docStream := open[struct {
-		Version int `json:"version"`
-	}, struct{}](s, owner, "documents.open", params{"folder": folder, "path": "notes.txt"})
-	rev := docStream.next(t)
+	version := s.Owner().Watch("documents.open", params{"folder": folder, "path": "notes.txt"}).Next().Decode[int]("version")
+	s.Owner().Call("documents.change", params{"folder": folder, "path": "notes.txt", "version": version, "changes": []params{{"text": "unsaved"}}}).AssertOK()
+	reads(params{"path": "notes.txt"}).JSON().Equals("text", "line 1\nline 2\nline 3\nline 4\n")
 
-	ask[written](s, owner, "documents.change", params{
-		"folder":  folder,
-		"path":    "notes.txt",
-		"version": rev.Version,
-		"changes": []params{{"text": "unsaved alpha\nunsaved beta"}},
-	})
-
-	unsaved := ask[readFileResult](s, engine, "runs.read", params{"run": holding.Run.ID, "path": "notes.txt"})
-	if unsaved.Text != "unsaved alpha\nunsaved beta" {
-		t.Fatalf("unsaved = %q, want unsaved buffer text", unsaved.Text)
-	}
-
-	if err := refusal(s, engine, "runs.read", params{"run": holding.Run.ID, "path": "missing.txt"}); err.Code != api.CodeNotFound {
-		t.Fatalf("missing code = %s, want not_found", err.Code)
-	}
-
-	draftStream := open[struct {
-		Version int `json:"version"`
-	}, struct{}](s, owner, "documents.open", params{"folder": folder, "path": "draft.txt"})
-	draftRev := draftStream.next(t)
-
-	ask[written](s, owner, "documents.change", params{
-		"folder":  folder,
-		"path":    "draft.txt",
-		"version": draftRev.Version,
-		"changes": []params{{"text": "new buffer"}},
-	})
-
-	draft := ask[readFileResult](s, engine, "runs.read", params{"run": holding.Run.ID, "path": "draft.txt"})
-	if draft.Text != "new buffer" {
-		t.Fatalf("draft = %q, want new buffer", draft.Text)
-	}
+	reads(params{"path": "missing.txt"}).AssertCode(api.CodeNotFound)
 
 	for _, bad := range []params{
-		{"run": holding.Run.ID, "path": "blob.bin"},
-		{"run": holding.Run.ID, "path": "../secret.txt"},
-		{"run": holding.Run.ID, "path": outside},
-		{"run": holding.Run.ID, "path": "escape.txt"},
-		{"run": holding.Run.ID, "path": "notes.txt", "line": -1},
+		{"path": "blob.bin"},
+		{"path": "../secret.txt"},
+		{"path": outside},
+		{"path": "escape.txt"},
+		{"path": "notes.txt", "line": -1},
 	} {
-		err := refusal(s, engine, "runs.read", bad)
-		if err.Code != api.CodeBadRequest && err.Code != api.CodeNotFound && err.Code != api.CodeDenied {
-			t.Fatalf("bad %v returned %s", bad, err.Code)
+		if refused := reads(bad).Err(); refused == nil || (refused.Code != api.CodeBadRequest && refused.Code != api.CodeNotFound && refused.Code != api.CodeDenied) {
+			t.Fatalf("bad %v returned %v", bad, refused)
 		}
 	}
 
-	if err := refusal(s, another, "runs.read", params{"run": holding.Run.ID, "path": "notes.txt"}); err.Code != api.CodeDenied {
-		t.Fatalf("other engine code = %s, want denied", err.Code)
-	}
+	s.Engine().Call("runs.read", params{"run": s.held.ID, "path": "notes.txt"}).AssertCode(api.CodeDenied)
 
-	noFolderChat := s.create()
-	s.send(noFolderChat, "no folder", "")
-	holdingNoFolder := s.claim()
+	s.chat = s.create()
+	s.say("no folder", "")
+	s.claims()
 
-	if err := refusal(s, engine, "runs.read", params{"run": holdingNoFolder.Run.ID, "path": "notes.txt"}); err.Code != api.CodeBadRequest {
-		t.Fatalf("no folder code = %s, want bad_request", err.Code)
-	}
+	reads(params{"path": "notes.txt"}).AssertCode(api.CodeBadRequest)
 }
-
-type syncedSnapshot struct {
-	beforeCalls chan struct{}
-	afterCalls  chan string
-	snapshots   int
-}
-
-func (f *syncedSnapshot) Snapshot(_ context.Context, folder string) string {
-	f.snapshots++
-	if f.snapshots == 1 {
-		close(f.beforeCalls)
-
-		return "snap-before"
-	}
-
-	f.afterCalls <- folder
-
-	return "snap-after"
-}
-
-func (*syncedSnapshot) Keep(context.Context, string, string, []byte) string    { return "" }
-func (*syncedSnapshot) Tree(context.Context, string, map[string]string) string { return "" }
-func (*syncedSnapshot) ReadText(string, string) (string, error)                { return "", nil }
 
 func TestRunsHoldStopAndReap(t *testing.T) {
 	t.Parallel()
 
-	snaps := &syncedSnapshot{beforeCalls: make(chan struct{}), afterCalls: make(chan string, 2)}
-	dbPath := filepath.Join(t.TempDir(), "nyte.db")
-	s := serve(t, dbPath, snaps)
-
-	chatID := newID("chat")
-	ask[written](s, owner, "chats.create", params{"id": chatID, "folder": t.TempDir()})
-	s.send(chatID, "start external work", "")
-	holding := s.claim()
-	<-snaps.beforeCalls
+	s := start(t)
+	s.chat = newID("chat")
+	s.Owner().Call("chats.create", params{"id": s.chat, "folder": gittest.New(t).Dir}).AssertOK()
+	s.say("start external work", "")
+	s.claims()
 
 	tag := "nyte-test-hold-" + uuid.NewV7().String()
 	child, childDone := startHoldChild(t, tag)
 
-	lease := open[holdEvent, written](s, engine, "runs.hold", params{"run": holding.Run.ID, "tree": tag})
-	if ev := lease.next(t); ev.State != "ready" {
-		t.Fatalf("first hold event = %q, want ready", ev.State)
-	}
+	lease := s.held.Watch("runs.hold", params{"tree": tag})
+	lease.Next().Equals("state", "ready")
 
-	stopDone := make(chan struct{})
-	go func() {
-		ask[written](s, owner, "runs.stop", params{"chat": chatID, "run": holding.Run.ID})
-		close(stopDone)
-	}()
+	stopped := s.Owner().Watch("runs.stop", params{"chat": s.chat, "run": s.held.ID})
+	lease.Next().Equals("state", "stopping")
 
-	if ev := lease.next(t); ev.State != "stopping" {
-		t.Fatalf("second hold event = %q, want stopping", ev.State)
-	}
-
-	select {
-	case <-snaps.afterCalls:
-		t.Fatal("after snapshot ran before runs.hold closed")
-	case <-stopDone:
+	if stopped.Answered() {
 		t.Fatal("runs.stop returned before runs.hold closed")
-	default:
 	}
 
-	lease.cancel()
-	<-snaps.afterCalls
-	<-stopDone
+	s.Owner().Call("chats.read", params{"chat": s.chat}).JSON().Equals("runs.0.status", "stopping").Missing("runs.0.after")
+
+	lease.Cancel()
+	stopped.End().AssertOK()
 
 	select {
 	case <-childDone:
@@ -299,145 +166,87 @@ func TestRunsHoldStopAndReap(t *testing.T) {
 		t.Fatal("child process still alive after runs.stop")
 	}
 
-	endedRun, refused := holding.end(t)
-	if refused != nil || endedRun.Run == nil {
-		t.Fatalf("ended run = %+v, refused = %v", endedRun.Run, refused)
-	}
-
-	after := s.read(chatID)
-	if len(after.Runs) != 1 || after.Runs[0].Status != "stopped" || after.Runs[0].After != "snap-after" {
-		t.Fatalf("after stop runs = %+v, want stopped with snap-after", after.Runs)
-	}
+	s.held.End().JSON().Equals("run.id", s.held.ID)
+	s.Owner().Call("chats.read", params{"chat": s.chat}).JSON().Count("runs", 1).Equals("runs.0.status", "stopped")
+	s.Owner().Watch("turns.watch", params{"chat": s.chat}).Until(func(j *nytetest.JSON) bool { return j.Decode[[]run]("runs")[0].After != "" })
 }
 
 func TestRunsHoldRecoverDoesNotRequeue(t *testing.T) {
 	t.Parallel()
 
-	dbPath := filepath.Join(t.TempDir(), "nyte.db")
-	s := serve(t, dbPath, nil)
+	s := start(t)
 
-	regularChat := s.create()
-	s.send(regularChat, "regular", "")
-	regular := s.claim()
+	regular := s.create()
+	s.send(regular, "regular", "")
+	s.claims()
 
-	externalChat := s.create()
-	s.send(externalChat, "external", "")
-	external := s.claim()
+	external := s.create()
+	s.send(external, "external", "")
+	s.claims()
 
-	lease := open[holdEvent, written](s, engine, "runs.hold", params{"run": external.Run.ID})
-	if ev := lease.next(t); ev.State != "ready" {
-		t.Fatalf("hold state = %q, want ready", ev.State)
-	}
+	s.held.Watch("runs.hold", params{}).Next().Equals("state", "ready")
+	s.Restart()
 
-	lease.abort(api.ErrStopping)
-	regular.abort(api.ErrStopping)
-	external.abort(api.ErrStopping)
-	_, _ = lease.end(t)
-	_, _ = regular.end(t)
-	_, _ = external.end(t)
-	s.close()
-
-	restarted := serve(t, dbPath, nil)
-
-	regularRead := restarted.read(regularChat)
-	if len(regularRead.Runs) != 1 || regularRead.Runs[0].Status != "queued" {
-		t.Fatalf("regular run after Recover = %+v, want queued", regularRead.Runs)
-	}
-
-	externalRead := restarted.read(externalChat)
-	if len(externalRead.Runs) != 1 || externalRead.Runs[0].Status != "failed" {
-		t.Fatalf("external run after Recover = %+v, want failed", externalRead.Runs)
-	}
-
-	if !strings.Contains(externalRead.Runs[0].Error, "interrupted") {
-		t.Fatalf("external error = %q, want interrupted", externalRead.Runs[0].Error)
-	}
+	s.Owner().Call("chats.read", params{"chat": regular}).JSON().Count("runs", 1).Equals("runs.0.status", "queued")
+	s.Owner().Call("chats.read", params{"chat": external}).JSON().Count("runs", 1).Equals("runs.0.status", "failed").
+		Where("runs.0.error", func(why string) bool { return strings.Contains(why, "interrupted") })
 }
 
 func TestRunsContinueAndMultiRunViews(t *testing.T) {
 	t.Parallel()
 
-	dbPath := filepath.Join(t.TempDir(), "nyte.db")
-	s := serve(t, dbPath, nil)
+	s := play(t)
+	first := s.say("hello", "")
+	s.claims()
+	firstRun := s.held.ID
+	reply := s.held.Reply("first answer")
+	s.held.Finish()
 
-	chatID := s.create()
-	firstMsg := s.send(chatID, "hello", "")
-	firstClaim := s.claim()
-	firstReply := s.reply(firstClaim, "first answer")
-	s.finish(firstClaim, "")
+	s.engine.Call("runs.continue", params{"chat": s.chat, "after": first}).AssertCode(api.CodeConflict)
 
-	if err := refusal(s, engine, "runs.continue", params{"chat": chatID, "after": firstMsg.ID}); err.Code != api.CodeConflict {
-		t.Fatalf("stale after code = %s, want conflict", err.Code)
+	continued := s.engine.Continue(s.chat, reply)
+	continued.Equals("run.status", "running")
+
+	s.Owner().Call("chats.move", params{"chat": s.chat, "entry": first}).AssertCode(api.CodeConflict)
+	s.engine.Call("runs.continue", params{"chat": s.chat, "after": reply}).AssertCode(api.CodeConflict)
+
+	continued.Reply("detached follow-up")
+
+	s.Owner().Call("chats.fork", params{"id": newID("chat"), "chat": s.chat}).AssertCode(api.CodeConflict)
+
+	continued.Finish()
+
+	runIDs := func(j *nytetest.JSON) []string {
+		var listed []string
+
+		for _, r := range j.Decode[[]run]("runs") {
+			listed = append(listed, r.ID)
+		}
+
+		return listed
 	}
 
-	contStream := open[claimed, ended](s, engine, "runs.continue", params{"chat": chatID, "after": firstReply.ID})
-	cont := &claim{stream: contStream, claimed: contStream.next(t)}
-	if cont.Run.Status != "running" {
-		t.Fatalf("continuation status = %q, want running", cont.Run.Status)
+	snap := s.Owner().Watch("turns.watch", params{"chat": s.chat}).Next()
+	snap.Count("turns", 1).Equals("turns.0.answer.text", "detached follow-up")
+
+	if got := runIDs(snap); !slices.Contains(got, firstRun) || !slices.Contains(got, continued.ID) {
+		t.Fatalf("turns.watch runs = %v, want both %s and %s", got, firstRun, continued.ID)
 	}
 
-	if err := refusal(s, owner, "chats.move", params{"chat": chatID, "entry": firstMsg.ID}); err.Code != api.CodeConflict {
-		t.Fatalf("move during live continuation code = %s, want conflict", err.Code)
+	second := s.say("turn two", "")
+	s.claims()
+	s.held.Reply("second answer")
+	s.held.Finish()
+
+	if got := runIDs(s.Owner().Call("turns.list", params{"chat": s.chat, "before": second}).JSON()); !slices.Contains(got, firstRun) || !slices.Contains(got, continued.ID) {
+		t.Fatalf("turns.list runs = %v, want both %s and %s", got, firstRun, continued.ID)
 	}
 
-	if err := refusal(s, engine, "runs.continue", params{"chat": chatID, "after": firstReply.ID}); err.Code != api.CodeConflict {
-		t.Fatalf("concurrent continue code = %s, want conflict", err.Code)
-	}
+	again := s.engine.Continue(s.chat, s.read(s.chat).Head)
+	s.Restart()
 
-	contReply := s.reply(cont, "detached follow-up")
-
-	if err := refusal(s, owner, "chats.fork", params{"id": newID("chat"), "chat": chatID}); err.Code != api.CodeConflict {
-		t.Fatalf("fork during live continuation code = %s, want conflict", err.Code)
-	}
-
-	s.finish(cont, "")
-
-	watched := s.watch(chatID)
-	snap := watched.next(t)
-	if len(snap.Turns) != 1 {
-		t.Fatalf("turns = %d, want 1", len(snap.Turns))
-	}
-
-	if snap.Turns[0].Answer == nil || snap.Turns[0].Answer.Text != "detached follow-up" {
-		t.Fatalf("turn answer = %+v, want detached follow-up", snap.Turns[0].Answer)
-	}
-
-	gotRunIDs := make([]string, len(snap.Runs))
-	for i, r := range snap.Runs {
-		gotRunIDs[i] = r.ID
-	}
-
-	if !slices.Contains(gotRunIDs, firstClaim.Run.ID) || !slices.Contains(gotRunIDs, cont.Run.ID) {
-		t.Fatalf("turns.watch runs = %v, want both %s and %s", gotRunIDs, firstClaim.Run.ID, cont.Run.ID)
-	}
-
-	secondMsg := s.send(chatID, "turn two", "")
-	secondClaim := s.claim()
-	s.reply(secondClaim, "second answer")
-	s.finish(secondClaim, "")
-
-	listed := ask[turnsListResult](s, owner, "turns.list", params{"chat": chatID, "before": secondMsg.ID})
-	listedRunIDs := make([]string, len(listed.Runs))
-	for i, r := range listed.Runs {
-		listedRunIDs[i] = r.ID
-	}
-
-	if !slices.Contains(listedRunIDs, firstClaim.Run.ID) || !slices.Contains(listedRunIDs, cont.Run.ID) {
-		t.Fatalf("turns.list runs = %v, want both %s and %s", listedRunIDs, firstClaim.Run.ID, cont.Run.ID)
-	}
-
-	_ = contReply
-	head := s.read(chatID).Chat.Head
-	cont2Stream := open[claimed, ended](s, engine, "runs.continue", params{"chat": chatID, "after": head})
-	cont2 := cont2Stream.next(t)
-	cont2Stream.abort(api.ErrStopping)
-	_, _ = cont2Stream.end(t)
-	s.close()
-
-	restarted := serve(t, dbPath, nil)
-	afterRestart := restarted.read(chatID)
-	for _, r := range afterRestart.Runs {
-		if r.ID == cont2.Run.ID && r.Status != "failed" {
+	for _, r := range s.read(s.chat).Runs {
+		if r.ID == again.ID && r.Status != "failed" {
 			t.Fatalf("continuation %s after Recover = %s, want failed", r.ID, r.Status)
 		}
 	}
@@ -446,138 +255,45 @@ func TestRunsContinueAndMultiRunViews(t *testing.T) {
 func TestRunsTakeWait(t *testing.T) {
 	t.Parallel()
 
-	s := start(t)
-	chatID := s.create()
-	first := s.send(chatID, "start", "")
-	holding := s.claim()
+	s := play(t)
+	first := s.say("start", "")
+	s.claims()
 
-	waiting := make(chan takeEntriesResult, 1)
-	go func() {
-		waiting <- ask[takeEntriesResult](s, engine, "runs.take", params{
-			"run":   holding.Run.ID,
-			"after": first.ID,
-			"wait":  true,
-		})
-	}()
+	waiting := s.held.Watch("runs.take", params{"after": first, "wait": true})
+	s.say("mid-turn steer", "steer")
+	waiting.End().JSON().Count("entries", 1).Equals("entries.0.message.parts.0.text", "mid-turn steer")
 
-	s.send(chatID, "mid-turn steer", "steer")
+	call := s.held.Append(enginetest.ToolCall("call-1", "shell", params{"command": "echo hi"})).String("entry.id")
+	s.say("steer after tool", "steer")
 
-	got := <-waiting
-	if len(got.Entries) != 1 || got.Entries[0].Message.Parts[0].Text != "mid-turn steer" {
-		t.Fatalf("got steered entries = %+v, want mid-turn steer", got.Entries)
+	waitingAfterTool := s.held.Watch("runs.take", params{"after": call, "wait": true})
+	s.held.Respond("call-1", "hi")
+
+	afterTool := waitingAfterTool.End().Decode[[]entry]("entries")
+	if len(afterTool) < 2 || afterTool[len(afterTool)-1].Message.text() != "steer after tool" {
+		t.Fatalf("afterTool entries = %+v, want tool result + steer after tool", afterTool)
 	}
 
-	callMsg := ask[struct {
-		Entry entry `json:"entry"`
-	}](s, engine, "runs.append", params{
-		"run": holding.Run.ID,
-		"id":  newID("entry"),
-		"parts": []params{{
-			"type":  "tool_call",
-			"id":    "call-1",
-			"name":  "shell",
-			"input": params{"command": "echo hi"},
-		}},
-	}).Entry
-
-	s.send(chatID, "steer after tool", "steer")
-
-	waitingAfterTool := make(chan takeEntriesResult, 1)
-	go func() {
-		waitingAfterTool <- ask[takeEntriesResult](s, engine, "runs.take", params{
-			"run":   holding.Run.ID,
-			"after": callMsg.ID,
-			"wait":  true,
-		})
-	}()
-
-	ask[written](s, engine, "runs.result", params{
-		"run":  holding.Run.ID,
-		"call": "call-1",
-		"text": "hi",
-	})
-
-	afterTool := <-waitingAfterTool
-	if len(afterTool.Entries) < 2 || afterTool.Entries[len(afterTool.Entries)-1].Message.Parts[0].Text != "steer after tool" {
-		t.Fatalf("afterTool entries = %+v, want tool result + steer after tool", afterTool.Entries)
-	}
-
-	lastID := afterTool.Entries[len(afterTool.Entries)-1].ID
-	stoppedErr := make(chan *api.Error, 1)
-	go func() {
-		_, err := raw(s, engine, "runs.take", params{
-			"run":   holding.Run.ID,
-			"after": lastID,
-			"wait":  true,
-		})
-		stoppedErr <- err
-	}()
-
-	ask[written](s, owner, "runs.stop", params{"chat": chatID, "run": holding.Run.ID})
-
-	err := <-stoppedErr
-	if err == nil || err.Code != api.CodeEnded {
-		t.Fatalf("take after stop err = %v, want ended", err)
-	}
+	stopped := s.held.Watch("runs.take", params{"after": afterTool[len(afterTool)-1].ID, "wait": true})
+	s.Owner().Call("runs.stop", params{"chat": s.chat, "run": s.held.ID}).AssertOK()
+	stopped.End().AssertCode(api.CodeEnded)
 }
 
 func TestRunsHoldReapsOnConnectionDrop(t *testing.T) {
 	t.Parallel()
 
-	s := start(t)
-	chatID := s.create()
-	s.send(chatID, "disconnect reap", "")
-
-	connCtx, dropConn := context.WithCancel(context.Background())
-	defer dropConn()
-
-	claimCtx := api.WithConnection(connCtx, connCtx)
-	claimedCh := make(chan claimed, 1)
-	claimDone := make(chan struct{})
-
-	go func() {
-		defer close(claimDone)
-
-		_, _ = s.api.Call(claimCtx, engine, "runs.claim", jsontext.Value(`{"wait":true}`), func(ev jsontext.Value) error {
-			var c claimed
-			if err := json.Unmarshal(ev, &c); err == nil {
-				claimedCh <- c
-			}
-
-			return nil
-		})
-	}()
-
-	got := <-claimedCh
+	s := play(t)
+	s.say("disconnect reap", "")
+	s.claims()
 
 	tag := "nyte-test-drop-" + uuid.NewV7().String()
 	_, childDone := startHoldChild(t, tag)
 
-	ready := make(chan struct{})
-	holdDone := make(chan struct{})
-	payload, err := json.Marshal(params{"run": got.Run.ID, "tree": tag})
-	if err != nil {
-		t.Fatal(err)
-	}
+	lease := s.held.Watch("runs.hold", params{"tree": tag})
+	lease.Next().Equals("state", "ready")
 
-	go func() {
-		defer close(holdDone)
-
-		_, _ = s.api.Call(api.WithConnection(connCtx, connCtx), engine, "runs.hold", payload, func(ev jsontext.Value) error {
-			var h holdEvent
-			if err := json.Unmarshal(ev, &h); err == nil && h.State == "ready" {
-				close(ready)
-			}
-
-			return nil
-		})
-	}()
-
-	<-ready
-
-	dropConn()
-	<-holdDone
-	<-claimDone
+	following := s.Owner().Watch("turns.watch", params{"chat": s.chat})
+	s.engine.Close()
 
 	select {
 	case <-childDone:
@@ -585,8 +301,5 @@ func TestRunsHoldReapsOnConnectionDrop(t *testing.T) {
 		t.Fatal("child process was not reaped when engine connection dropped")
 	}
 
-	after := s.read(chatID)
-	if len(after.Runs) != 1 || after.Runs[0].Status != "failed" {
-		t.Fatalf("runs after drop = %+v, want failed", after.Runs)
-	}
+	following.Until(func(j *nytetest.JSON) bool { return j.Decode[[]run]("runs")[0].EndedAt != "" }).Count("runs", 1).Equals("runs.0.status", "failed")
 }

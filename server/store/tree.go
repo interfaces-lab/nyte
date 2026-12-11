@@ -15,13 +15,14 @@ import (
 )
 
 type Node[T any] struct {
-	ID     id.Entry
-	Chat   id.Chat
-	Number int
-	Parent *id.Entry
-	Run    id.Run
-	At     time.Time
-	Body   T
+	ID       id.Entry
+	Chat     id.Chat
+	Number   int
+	Parent   *id.Entry
+	Run      id.Run
+	At       time.Time
+	Sequence Sequence
+	Body     T
 }
 
 type Outlined struct {
@@ -44,7 +45,7 @@ func Append[T any](ctx context.Context, tx *Tx, chat id.Chat, entry id.Entry, pa
 		return Node[T]{}, err
 	}
 
-	node := Node[T]{ID: entry, Chat: chat, Parent: parent, Run: run, At: time.Now().UTC(), Body: body}
+	node := Node[T]{ID: entry, Chat: chat, Parent: parent, Run: run, At: time.Now().UTC(), Sequence: Sequence(sequence), Body: body}
 	number, err := tx.write.InsertEntry(ctx, db.InsertEntryParams{
 		ID:       node.ID,
 		Chat:     chat,
@@ -171,7 +172,7 @@ func nodeFrom[T any](row db.Entry) (Node[T], error) {
 	if err != nil {
 		return Node[T]{}, fmt.Errorf("entry %s: %w", row.ID, err)
 	}
-	node := Node[T]{ID: row.ID, Chat: row.Chat, Number: int(row.Number), Parent: row.Parent, Run: row.Run, At: at}
+	node := Node[T]{ID: row.ID, Chat: row.Chat, Number: int(row.Number), Parent: row.Parent, Run: row.Run, At: at, Sequence: Sequence(row.Sequence)}
 	if err := json.Unmarshal([]byte(row.Body), &node.Body); err != nil {
 		return node, fmt.Errorf("entry %s: %w", row.ID, err)
 	}

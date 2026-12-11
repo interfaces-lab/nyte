@@ -182,8 +182,13 @@ func TestSentFilesReadsMessagesThatCarryNone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if sent, err := store.SentFiles(t.Context(), records); err != nil || len(sent) != 0 {
-		t.Errorf("SentFiles answers %v (%v) with only messages that carry no files, want none", sent, err)
+	if err := records.WithSentFiles(t.Context(), func(sent []string) error {
+		if len(sent) != 0 {
+			t.Errorf("messages without files named %v", sent)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -352,6 +357,18 @@ func TestLongChatQueryPlansUseCoveringIndexes(t *testing.T) {
 			want:      []string{"USING INDEX runs_chat_id"},
 			forbidden: []string{"SCAN runs", "TEMP B-TREE"},
 		},
+		{
+			name:      "SnapshotRootsEdits",
+			query:     `SELECT edit.value ->> '$.old' FROM entries, json_each(entries.body, '$.edits') AS edit WHERE json_type(entries.body, '$.edits') IS NOT NULL AND entries.at >= '2026-01-01T00:00:00Z' AND edit.value ->> '$.old' IS NOT NULL`,
+			want:      []string{"USING INDEX entries_with_edits_at (at>?)"},
+			forbidden: []string{"SCAN entries"},
+		},
+		{
+			name:      "SentFilesOutputs",
+			query:     `SELECT entries.body ->> '$.parts[1].path' FROM entries WHERE entries.role = 'tool' AND entries.body ->> '$.parts[1].type' = 'file'`,
+			want:      []string{"USING INDEX entries_with_outputs"},
+			forbidden: []string{"SCAN entries\n", "SCAN entries USING COVERING"},
+		},
 	}
 
 	for _, c := range cases {
@@ -397,5 +414,42 @@ func TestLongChatQueryPlansUseCoveringIndexes(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCheckpointReturnsUnusedDatabasePages(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "nyte.db")
+	records, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = records.Close() })
+	if err = records.Write(ctx, func(tx *store.Tx) error {
+		_, writeErr := store.PutBlob(ctx, tx, "temporary", strings.Repeat("a", 512<<10))
+		return writeErr
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err = records.Checkpoint(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = records.Write(ctx, func(tx *store.Tx) error { return store.DeleteBlob(ctx, tx, "temporary") }); err != nil {
+		t.Fatal(err)
+	}
+	if err = records.Checkpoint(ctx); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Size() >= before.Size() {
+		t.Errorf("after removing a 512 KiB blob the database grew or stayed the same: %d -> %d", before.Size(), after.Size())
 	}
 }

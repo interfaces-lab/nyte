@@ -51,6 +51,9 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 		delegated, _, err = store.LiveRun(ctx, tx, child.ID)
 		return err
 	})
+	if err == nil {
+		call.child = &delegated.Chat
+	}
 	return delegated, err
 }
 
@@ -110,9 +113,19 @@ func report(ctx context.Context, from store.Reader, run store.Run) (string, Outc
 	}
 }
 
+// reportToParent sends a background subagent's report to its parent's inbox.
+// A subagent the owner stopped sends none, so it neither steers a running
+// parent nor wakes an idle one. One stopped because its parent run is
+// stopping reports to the parent's held inbox.
 func reportToParent(ctx context.Context, tx *store.Tx, chat store.Chat, run store.Run) error {
 	if chat.Parent == nil || !chat.Parent.Background || chat.Parent.Reported {
 		return nil
+	}
+	if run.Status == store.RunStopped {
+		parent, err := requireRun(ctx, tx, chat.Parent.Run)
+		if err != nil || !parent.Status.Stopping() {
+			return err
+		}
 	}
 	text, _, err := report(ctx, tx, run)
 	if err != nil {

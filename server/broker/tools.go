@@ -165,7 +165,7 @@ func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInp
 	shown := &streamed{show: call.Progress, canceled: call.Context.Done()}
 	defer shown.stop()
 
-	exit, err := supervisor.Run(ctx, supervisor.Command{Path: "/bin/sh", Args: []string{"-c", input.Command}, Dir: dir, Output: shown})
+	exit, err := supervisor.Run(ctx, supervisor.Command{Path: "/bin/sh", Args: []string{"-c", input.Command}, Dir: dir, Output: shown, Ledger: b.chats.Trees})
 	if err != nil {
 		return "Couldn't run the command: " + err.Error(), chats.OutcomeError
 	}

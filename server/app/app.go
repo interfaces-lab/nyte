@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -28,6 +29,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 	"github.com/interfaces-lab/nyte/server/tailscale"
 	"github.com/interfaces-lab/nyte/server/terminals"
+	"github.com/interfaces-lab/nyte/server/tree"
 	"github.com/interfaces-lab/nyte/server/workspace"
 	"github.com/interfaces-lab/nyte/server/workspaces"
 )
@@ -47,6 +49,13 @@ type Options struct {
 
 	Home string
 
+	// Trees is where the server records the process trees of its agents
+	// before they start, so it ends what a crash left running when it starts.
+	Trees string
+
+	// After times Stop's wait for an engine to confirm; time.After when nil.
+	After func(time.Duration) <-chan time.Time
+
 	Log  *slog.Logger
 	Stop func()
 }
@@ -58,17 +67,23 @@ type App struct {
 
 	Tailscale *tailscale.Node
 
+	// Trees records the trees the server starts beside the app, such as the
+	// engine's.
+	Trees *tree.Ledger
+
 	store     *store.Store
 	chats     *chats.Chats
 	settings  *settings.Settings
 	files     *workspace.Workspace
 	uploads   *attachments.Attachments
+	secrets   *secrets.Secrets
 	terminals *terminals.Terminals
 	language  *language.Language
 	data      *data.Server
 
 	maintaining sync.Mutex
 	pausing     sync.Mutex
+	sleeps      int
 }
 
 const (
@@ -77,6 +92,10 @@ const (
 	snapshotsKeptFor = time.Hour
 
 	uploadsKeptFor = 7 * 24 * time.Hour
+
+	wakeGate = 45 * time.Second
+
+	reapAfter = 2 * time.Second
 )
 
 type Maintained struct {
@@ -103,11 +122,23 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		return nil, err
 	}
 
+	var trees *tree.Ledger
+	if opts.Trees != "" {
+		if trees, err = tree.OpenLedger(opts.Trees, reapAfter); trees == nil {
+			return nil, errors.Join(err, records.Close())
+		}
+		if err != nil && opts.Log != nil {
+			opts.Log.Error("couldn't end everything a server before this one left running", "error", err)
+		}
+	}
+
 	files := workspace.New(workspace.Options{Dir: opts.Workspace})
 	choices := models.New(records)
 	folderResources := resources.New(records, opts.Home)
 	spaces := workspaces.New(records, opts.Home)
 	conversations := chats.New(records, files, opts.Version, choices, folderResources)
+	conversations.Outputs = opts.Attachments
+	conversations.Trees, conversations.After = trees, opts.After
 	owned := settings.New(records, builtIn)
 	added := extensions.New(records, owned, conversations)
 
@@ -125,46 +156,74 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		return nil, errors.Join(err, records.Close())
 	}
 
+	kept := secrets.New(opts.Secrets)
+	if err := kept.Expire(); err != nil {
+		return nil, errors.Join(err, shells.Close(), servers.Close(), files.Close(), records.Close())
+	}
 	remote := tailscale.New(tailscale.Options{Dir: opts.Tailscale, ServerID: records.ID(), Log: opts.Log})
 	channel := data.New(ctx, data.TicketTTL)
 
 	return &App{
-		API:       registry(opts, records.ID(), activity.New(), conversations, choices, files, shells, servers, remote, folderResources, spaces, ports.New(channel), owned, added, secrets.New(opts.Secrets)),
+		API:       registry(opts, records.ID(), activity.New(), conversations, choices, files, shells, servers, remote, folderResources, spaces, ports.New(channel), owned, added, kept),
 		Tailscale: remote,
-		Routes:    map[string]http.Handler{"GET /api/files": serveFile, "PUT /api/files": serveFile, "GET /api/attachments": http.HandlerFunc(uploads.Get), "PUT /api/attachments": http.HandlerFunc(uploads.Put), "GET " + data.Path: channel},
+		Trees:     trees,
+		Routes: map[string]http.Handler{
+			"GET /api/files":       download(serveFile),
+			"PUT /api/files":       serveFile,
+			"GET /api/attachments": download(uploads.Get),
+			"PUT /api/attachments": http.HandlerFunc(uploads.Put),
+			"GET " + data.Path:     channel,
+		},
 		store:     records,
 		chats:     conversations,
 		settings:  owned,
 		files:     files,
 		uploads:   uploads,
+		secrets:   kept,
 		terminals: shells,
 		language:  servers,
 		data:      channel,
 	}, nil
 }
 
+// Files share the web UI's origin. Never let a document run there as the owner.
+func download(serve http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Disposition", "attachment")
+		w.Header().Set("Content-Security-Policy", "sandbox")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		serve(w, r)
+	})
+}
+
 func (a *App) Maintain(ctx context.Context) (Maintained, error) {
 	a.maintaining.Lock()
 	defer a.maintaining.Unlock()
 
+	values, _, err := a.settings.Values(ctx, settings.Server)
+	var days int
+	if err == nil {
+		err = json.Unmarshal(values["storage.snapshot_days"], &days)
+	}
+	if err != nil {
+		return Maintained{}, err
+	}
+
 	now := time.Now()
 
 	pruned, objectsErr := a.files.Prune(ctx, func(ctx context.Context) ([]string, error) {
-		return store.SnapshotRoots(ctx, a.store)
+		return store.SnapshotRoots(ctx, a.store, now.AddDate(0, 0, -days))
 	}, now.Add(-snapshotsKeptFor))
 
 	var uploaded attachments.Pruned
 
-	uploadsErr := a.store.Write(ctx, func(tx *store.Tx) error {
-		sent, err := store.SentFiles(ctx, tx)
-		if err == nil {
-			uploaded, err = a.uploads.Prune(sent, now.Add(-uploadsKeptFor))
-		}
-
+	uploadsErr := a.store.WithSentFiles(ctx, func(sent []string) error {
+		var err error
+		uploaded, err = a.uploads.Prune(sent, now.Add(-uploadsKeptFor))
 		return err
 	})
 
-	return Maintained{Objects: pruned.Objects, Indexes: pruned.Indexes, Uploads: uploaded.Uploads, Bytes: pruned.Bytes + uploaded.Bytes}, errors.Join(objectsErr, uploadsErr, a.store.Checkpoint(ctx))
+	return Maintained{Objects: pruned.Objects, Indexes: pruned.Indexes, Uploads: uploaded.Uploads, Bytes: pruned.Bytes + uploaded.Bytes}, errors.Join(objectsErr, uploadsErr, a.secrets.Expire(), a.store.Checkpoint(ctx))
 }
 
 func (a *App) Upkeep(ctx context.Context, log *slog.Logger) {
@@ -197,6 +256,7 @@ func (a *App) Pause(ctx context.Context) error {
 	a.pausing.Lock()
 	defer a.pausing.Unlock()
 
+	a.sleeps++
 	values, _, err := a.settings.Values(ctx, settings.Server)
 	if err != nil || string(values["agents.pause_on_sleep"]) == "false" {
 		return err
@@ -209,11 +269,33 @@ func (a *App) Resume(ctx context.Context) error {
 	a.pausing.Lock()
 	defer a.pausing.Unlock()
 
-	return a.chats.Resume(ctx)
+	return errors.Join(a.secrets.Expire(), a.chats.Resume(ctx))
+}
+
+// Wake resumes the agents once online returns, waiting wakeGate at most, so
+// runs aren't claimed again on a network that is still coming back. Sleeping
+// again before then keeps them paused until the next wake.
+func (a *App) Wake(ctx context.Context, online func(context.Context)) error {
+	a.pausing.Lock()
+	sleeps := a.sleeps
+	a.pausing.Unlock()
+
+	gate, cancel := context.WithTimeout(ctx, wakeGate)
+	defer cancel()
+	online(gate)
+
+	a.pausing.Lock()
+	defer a.pausing.Unlock()
+
+	if a.sleeps != sleeps || ctx.Err() != nil {
+		return nil
+	}
+	return errors.Join(a.secrets.Expire(), a.chats.Resume(ctx))
 }
 
 func (a *App) Close() error {
 	a.data.Close()
+	a.secrets.Close()
 
 	a.pausing.Lock()
 	a.chats.Close()
@@ -248,7 +330,6 @@ func registry(opts Options, serverID string, doing *activity.Activity, conversat
 		capabilities.Methods(),
 		canvas.New().Methods(),
 		files.Methods(),
-		files.DiffMethods(),
 		shells.Methods(),
 		shells.ScreenMethods(),
 		servers.Methods(),
@@ -263,7 +344,8 @@ func registry(opts Options, serverID string, doing *activity.Activity, conversat
 }
 
 var builtIn = []settings.Declaration{
-	{ID: "agents.pause_on_sleep", Title: "Pause agents while the Mac sleeps", Description: "Runs that are working when the Mac goes to sleep are paused, and go on when it wakes.", Section: "Agents", Type: settings.TypeSwitch, Default: []byte("true")},
+	{ID: "agents.pause_on_sleep", Title: "Pause agents while the Mac sleeps", Description: "Runs that are working when the Mac goes to sleep are paused, and go on once it wakes and its network is back, or 45 seconds after it wakes.", Section: "Agents", Type: settings.TypeSwitch, Default: []byte("true")},
+	{ID: "storage.snapshot_days", Title: "Keep run snapshots for (days)", Description: "Each run keeps its folder as it was before and after, and the text its edits replaced, so its changes can be reviewed for this many days after it ends. Older runs keep the list of files they changed and the lines added and removed.", Section: "Storage", Type: settings.TypeInteger, Default: []byte("30"), Min: new(1.0), Max: new(3650.0)},
 	{ID: "notifications.enabled", Title: "Show notifications", Description: "Clients notify the owner when a chat needs them, fails or is done, as the settings below choose.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
 	{ID: "notifications.waiting", Title: "Needs you", Description: "Notify when an agent asks a question or waits for an answer.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
 	{ID: "notifications.failed", Title: "Failed", Description: "Notify when a run fails.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},

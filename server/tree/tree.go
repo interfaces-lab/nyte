@@ -35,11 +35,21 @@ func (t Tree) Env() string {
 // End signals every process in t with SIGTERM, escalates to SIGKILL after grace,
 // and waits until all matching processes have exited.
 func (t Tree) End(grace time.Duration) error {
+	return t.end(syscall.SIGTERM, grace)
+}
+
+// Kill signals every process in t with SIGKILL and waits up to grace for all
+// of them to exit.
+func (t Tree) Kill(grace time.Duration) error {
+	return t.end(syscall.SIGKILL, grace)
+}
+
+func (t Tree) end(signal syscall.Signal, grace time.Duration) error {
 	if t.Session == 0 && t.Tag == "" {
 		return nil
 	}
 
-	signal, deadline := syscall.SIGTERM, time.Now().Add(grace)
+	deadline := time.Now().Add(grace)
 	signalled := map[int]bool{}
 
 	for {
@@ -103,6 +113,11 @@ func (t Tree) scan() (members, unsure []int, err error) {
 		}
 		if len(env) == 0 && sid == pid {
 			// Newly detached session leaders can briefly expose an empty environ during exec.
+			// A program of the system's own volume that shows none has none, like the XPC
+			// services launchd starts all the time: one of ours would have kept the tag.
+			if argv, _ := procinfo.Argv(pid); len(argv) > 0 && strings.HasPrefix(argv[0], "/System/") {
+				continue
+			}
 			if started, err := procinfo.Started(pid); err == nil && time.Since(started) < passing {
 				unsure = append(unsure, pid)
 			}

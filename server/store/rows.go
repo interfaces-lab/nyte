@@ -14,6 +14,8 @@ type Row struct {
 	Title     string
 	Folder    string
 	Parent    *id.Chat
+	CreatedAt time.Time
+	Pinned    bool
 	UpdatedAt time.Time
 	Sequence  Sequence
 	Status    RunStatus
@@ -23,6 +25,7 @@ type Row struct {
 }
 
 type Mark struct {
+	Query    string
 	Sequence Sequence
 	Chat     id.Chat
 }
@@ -30,26 +33,33 @@ type Mark struct {
 var Top = Mark{Sequence: Sequence(1<<63 - 1)}
 
 func RootRows(ctx context.Context, from Reader, after Mark, count int) ([]Row, error) {
-	return rowsFrom(from.queries().RootRows(ctx, db.RootRowsParams{Before: int64(after.Sequence), BeforeID: after.Chat.String(), Count: int64(count)}))
+	rows, err := from.queries().RootRows(ctx, db.RootRowsParams{Before: int64(after.Sequence), BeforeID: after.Chat.String(), Search: after.Query, Count: int64(count)})
+	return rowsFrom(ctx, from, rows, err)
 }
 
 func ArchivedRows(ctx context.Context, from Reader, after Mark, count int) ([]Row, error) {
-	return rowsFrom(from.queries().RootRows(ctx, db.RootRowsParams{Archived: true, Before: int64(after.Sequence), BeforeID: after.Chat.String(), Count: int64(count)}))
+	rows, err := from.queries().RootRows(ctx, db.RootRowsParams{Archived: true, Before: int64(after.Sequence), BeforeID: after.Chat.String(), Search: after.Query, Count: int64(count)})
+	return rowsFrom(ctx, from, rows, err)
 }
 
 func ChildRows(ctx context.Context, from Reader, parent id.Chat, after Mark, count int) ([]Row, error) {
-	return rowsFrom(from.queries().ChildRows(ctx, db.ChildRowsParams{Parent: &parent, Before: int64(after.Sequence), BeforeID: after.Chat.String(), Count: int64(count)}))
+	rows, err := from.queries().ChildRows(ctx, db.ChildRowsParams{Parent: &parent, Before: int64(after.Sequence), BeforeID: after.Chat.String(), Search: after.Query, Count: int64(count)})
+	return rowsFrom(ctx, from, rows, err)
 }
 
 func BusyChildRows(ctx context.Context, from Reader) ([]Row, error) {
-	return rowsFrom(from.queries().BusyChildRows(ctx))
+	rows, err := from.queries().BusyChildRows(ctx)
+	return rowsFrom(ctx, from, rows, err)
 }
 
 func ChangedRows(ctx context.Context, from Reader, after Sequence) ([]Row, error) {
-	return rowsFrom(from.queries().ChangedRows(ctx, int64(after)))
+	rows, err := from.queries().ChangedRows(ctx, int64(after))
+	return rowsFrom(ctx, from, rows, err)
 }
 
-func rowsFrom(rows []db.ChatRow, err error) ([]Row, error) {
+// rowsFrom reads the live run of a row that is stopping, which says whether
+// it is unresponsive.
+func rowsFrom(ctx context.Context, from Reader, rows []db.ChatRow, err error) ([]Row, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -61,12 +71,31 @@ func rowsFrom(rows []db.ChatRow, err error) ([]Row, error) {
 			return nil, fmt.Errorf("chat %s: %w", row.ID, err)
 		}
 
+		created, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
+		if err != nil {
+			return nil, fmt.Errorf("chat %s: %w", row.ID, err)
+		}
 		listed[i] = Row{
+			CreatedAt: created, Pinned: row.Pinned,
 			ID: row.ID, Title: row.Title, Folder: row.Folder, Parent: row.Parent,
 			UpdatedAt: updated, Sequence: Sequence(row.Sequence), Status: RunStatus(row.Status),
 			Waiting: int(row.Waiting), Archived: row.Archived, Unread: row.Unread,
 		}
+		if listed[i].Status == RunStopping {
+			run, found, err := LiveRun(ctx, from, row.ID)
+			if err != nil {
+				return nil, err
+			}
+			if found {
+				listed[i].Status = run.Status
+			}
+		}
 	}
 
 	return listed, nil
+}
+
+func PinnedRows(ctx context.Context, from Reader, count int) ([]Row, error) {
+	rows, err := from.queries().PinnedRows(ctx, int64(count))
+	return rowsFrom(ctx, from, rows, err)
 }

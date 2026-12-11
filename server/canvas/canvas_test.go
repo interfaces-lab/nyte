@@ -5,12 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
-	"io"
-	"log/slog"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -20,88 +15,22 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/canvas"
-	"github.com/interfaces-lab/nyte/server/client"
-	"github.com/interfaces-lab/nyte/server/connections"
 	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/nytetest"
 )
-
-const dialWithin = 10 * time.Second
-
-func startServer(t *testing.T, compiler *canvas.Compiler) (ownerSock, engineSock string) {
-	t.Helper()
-
-	dir, err := os.MkdirTemp("/tmp", "nyte-canvas-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-
-	ownerSock = filepath.Join(dir, "owner.sock")
-	engineSock = filepath.Join(dir, "engine.sock")
-
-	ctx, stop := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-
-	go func() {
-		served <- connections.Serve(
-			ctx,
-			api.NewRegistry(compiler.Methods()...),
-			slog.New(slog.NewTextHandler(io.Discard, nil)),
-			connections.Socket{Path: ownerSock, Admit: connections.Owner},
-			connections.Socket{Path: engineSock, Admit: connections.Engine},
-		)
-	}()
-
-	t.Cleanup(func() {
-		stop()
-		if serveErr := <-served; serveErr != nil {
-			t.Errorf("server stopped with %v", serveErr)
-		}
-	})
-
-	return ownerSock, engineSock
-}
-
-func dialClient(t *testing.T, socket string) *client.Client {
-	t.Helper()
-
-	return dialServing(t, socket, nil)
-}
-
-func dialServing(t *testing.T, socket string, answer client.Answer, services ...string) *client.Client {
-	t.Helper()
-
-	for deadline := time.Now().Add(dialWithin); ; time.Sleep(time.Millisecond) {
-		c, err := client.DialServing(t.Context(), socket, answer, services...)
-		if err == nil {
-			t.Cleanup(func() { _ = c.Close() })
-
-			return c
-		}
-
-		if time.Now().After(deadline) {
-			t.Fatalf("server never accepted connection on %s: %v", socket, err)
-		}
-	}
-}
 
 // syncServing ensures the server has entered the session read loop (and thus
 // completed offer.Serve for this connection) before returning.
-func syncServing(t *testing.T, c *client.Client) {
+func syncServing(t *testing.T, c *nytetest.Client) {
 	t.Helper()
 
-	var res canvas.CompileResult
-	if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{Source: ""}, &res); err != nil {
-		t.Fatalf("sync serving connection: %v", err)
-	}
+	c.Call("canvas.compile", canvas.CompileParams{Source: ""}).AssertOK()
 }
 
 func TestCompileSingleFileTSX(t *testing.T) {
 	t.Parallel()
 
-	compiler := canvas.New()
-	ownerSock, _ := startServer(t, compiler)
-	c := dialClient(t, ownerSock)
+	c := nytetest.New(t).Owner()
 
 	source := `
 import { useState } from "react";
@@ -123,10 +52,7 @@ export default function Dashboard() {
 }
 `
 
-	var res canvas.CompileResult
-	if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{Source: source}, &res); err != nil {
-		t.Fatalf("canvas.compile failed: %v", err)
-	}
+	res := c.Call("canvas.compile", canvas.CompileParams{Source: source}).Decode[canvas.CompileResult]("")
 
 	if len(res.Errors) != 0 {
 		t.Fatalf("unexpected compile errors: %+v", res.Errors)
@@ -165,9 +91,7 @@ export default function Dashboard() {
 func TestCompileMultiFileTSXWithRuntime2Library(t *testing.T) {
 	t.Parallel()
 
-	compiler := canvas.New()
-	ownerSock, _ := startServer(t, compiler)
-	c := dialClient(t, ownerSock)
+	c := nytetest.New(t).Owner()
 
 	params := canvas.CompileParams{
 		Source: `
@@ -202,10 +126,7 @@ export const points: number[] = [10, 25, 50, 100];
 		},
 	}
 
-	var res canvas.CompileResult
-	if err := c.Call(t.Context(), "canvas.compile", params, &res); err != nil {
-		t.Fatalf("canvas.compile failed: %v", err)
-	}
+	res := c.Call("canvas.compile", params).Decode[canvas.CompileResult]("")
 
 	if len(res.Errors) != 0 {
 		t.Fatalf("unexpected compile errors: %+v", res.Errors)
@@ -223,8 +144,7 @@ export const points: number[] = [10, 25, 50, 100];
 		t.Errorf("compiled code missing bundled data.ts values:\n%s", res.Code)
 	}
 
-	var threeRes canvas.CompileResult
-	if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{
+	threeRes := c.Call("canvas.compile", canvas.CompileParams{
 		Source: `
 import Widget from "./sub/widget";
 export default function SceneView() {
@@ -250,9 +170,7 @@ export default function Widget() {
 }
 `,
 		},
-	}, &threeRes); err != nil {
-		t.Fatalf("three/nested compile failed: %v", err)
-	}
+	}).Decode[canvas.CompileResult]("")
 	if len(threeRes.Errors) != 0 {
 		t.Fatalf("unexpected three/nested compile errors: %+v", threeRes.Errors)
 	}
@@ -263,12 +181,9 @@ export default function Widget() {
 		t.Errorf("three compiled code missing async library loader")
 	}
 
-	var treeShaken canvas.CompileResult
-	if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{
+	treeShaken := c.Call("canvas.compile", canvas.CompileParams{
 		Source: `import { Vector3 } from "three"; export default function Point() { return <div>{new Vector3(1, 2, 3).x}</div>; }`,
-	}, &treeShaken); err != nil {
-		t.Fatalf("three tree-shake compile failed: %v", err)
-	}
+	}).Decode[canvas.CompileResult]("")
 	if len(treeShaken.Errors) != 0 {
 		t.Fatalf("unexpected three tree-shake errors: %+v", treeShaken.Errors)
 	}
@@ -284,19 +199,13 @@ func TestCompileCacheAvoidsRecompilation(t *testing.T) {
 	t.Parallel()
 
 	compiler := canvas.New()
-	ownerSock, _ := startServer(t, compiler)
-	c := dialClient(t, ownerSock)
+	c := nytetest.NewRegistry(t, api.NewRegistry(compiler.Methods()...)).Owner()
 
 	single := canvas.CompileParams{
 		Source: `export default function Single() { return <div>cached-single</div>; }`,
 	}
-	var s1, s2 canvas.CompileResult
-	if err := c.Call(t.Context(), "canvas.compile", single, &s1); err != nil {
-		t.Fatalf("first single compile failed: %v", err)
-	}
-	if err := c.Call(t.Context(), "canvas.compile", single, &s2); err != nil {
-		t.Fatalf("second single compile failed: %v", err)
-	}
+	s1 := c.Call("canvas.compile", single).Decode[canvas.CompileResult]("")
+	s2 := c.Call("canvas.compile", single).Decode[canvas.CompileResult]("")
 	if len(s1.Errors) != 0 || len(s2.Errors) != 0 {
 		t.Fatalf("unexpected single compile errors: first=%+v second=%+v", s1.Errors, s2.Errors)
 	}
@@ -319,13 +228,8 @@ export default function View() {
 		},
 	}
 
-	var first, second canvas.CompileResult
-	if err := c.Call(t.Context(), "canvas.compile", params, &first); err != nil {
-		t.Fatalf("first multi-file compile failed: %v", err)
-	}
-	if err := c.Call(t.Context(), "canvas.compile", params, &second); err != nil {
-		t.Fatalf("second multi-file compile failed: %v", err)
-	}
+	first := c.Call("canvas.compile", params).Decode[canvas.CompileResult]("")
+	second := c.Call("canvas.compile", params).Decode[canvas.CompileResult]("")
 
 	if len(first.Errors) != 0 || len(second.Errors) != 0 {
 		t.Fatalf("unexpected compile errors: first=%+v second=%+v", first.Errors, second.Errors)
@@ -343,13 +247,8 @@ export default function View() {
 			"big.ts": fmt.Sprintf(`export const payload = %q;`, strings.Repeat("x", 4096)),
 		},
 	}
-	var l1, l2 canvas.CompileResult
-	if err := c.Call(t.Context(), "canvas.compile", large, &l1); err != nil {
-		t.Fatalf("first large multi-file compile failed: %v", err)
-	}
-	if err := c.Call(t.Context(), "canvas.compile", large, &l2); err != nil {
-		t.Fatalf("second large multi-file compile failed: %v", err)
-	}
+	l1 := c.Call("canvas.compile", large).Decode[canvas.CompileResult]("")
+	l2 := c.Call("canvas.compile", large).Decode[canvas.CompileResult]("")
 	if len(l1.Errors) != 0 || l1.Hash != l2.Hash || l1.Code != l2.Code {
 		t.Fatalf("large multi-file cached compile mismatch: l1=%+v l2=%+v", l1.Errors, l2.Errors)
 	}
@@ -404,19 +303,14 @@ func decodeInlineSourceMap(t *testing.T, code string) sourceMapV3 {
 func TestCompileInlineSourceMap(t *testing.T) {
 	t.Parallel()
 
-	compiler := canvas.New()
-	ownerSock, _ := startServer(t, compiler)
-	c := dialClient(t, ownerSock)
+	c := nytetest.New(t).Owner()
 
 	t.Run("single-file", func(t *testing.T) {
 		t.Parallel()
 
-		var res canvas.CompileResult
-		if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{
+		res := c.Call("canvas.compile", canvas.CompileParams{
 			Source: `import { Text } from "nyte/canvas"; export default function View() { return <Text>mapped</Text>; }`,
-		}, &res); err != nil {
-			t.Fatalf("canvas.compile failed: %v", err)
-		}
+		}).Decode[canvas.CompileResult]("")
 		if len(res.Errors) != 0 {
 			t.Fatalf("unexpected compile errors: %+v", res.Errors)
 		}
@@ -430,16 +324,13 @@ func TestCompileInlineSourceMap(t *testing.T) {
 	t.Run("multi-file", func(t *testing.T) {
 		t.Parallel()
 
-		var res canvas.CompileResult
-		if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{
+		res := c.Call("canvas.compile", canvas.CompileParams{
 			Source: `import Chart from "./chart"; export default function App() { return <Chart />; }`,
 			Files: map[string]string{
 				"chart.tsx":    `import { double } from "./lib/scale"; export default function Chart() { return <div>{double(21)}</div>; }`,
 				"lib/scale.ts": `export function double(n: number): number { return n * 2; }`,
 			},
-		}, &res); err != nil {
-			t.Fatalf("canvas.compile failed: %v", err)
-		}
+		}).Decode[canvas.CompileResult]("")
 		if len(res.Errors) != 0 {
 			t.Fatalf("unexpected compile errors: %+v", res.Errors)
 		}
@@ -456,9 +347,7 @@ func TestCompileInlineSourceMap(t *testing.T) {
 func TestCompileChartLibraries(t *testing.T) {
 	t.Parallel()
 
-	compiler := canvas.New()
-	ownerSock, _ := startServer(t, compiler)
-	c := dialClient(t, ownerSock)
+	c := nytetest.New(t).Owner()
 
 	cases := []struct {
 		name   string
@@ -509,10 +398,7 @@ export default function LineView() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			var res canvas.CompileResult
-			if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{Source: tc.source}, &res); err != nil {
-				t.Fatalf("canvas.compile(%s) failed: %v", tc.lib, err)
-			}
+			res := c.Call("canvas.compile", canvas.CompileParams{Source: tc.source}).Decode[canvas.CompileResult]("")
 			if len(res.Errors) != 0 {
 				t.Fatalf("unexpected compile errors for %s: %+v", tc.lib, res.Errors)
 			}
@@ -531,8 +417,7 @@ func TestCompileCacheLRUEviction(t *testing.T) {
 	t.Parallel()
 
 	compiler := canvas.New()
-	ownerSock, _ := startServer(t, compiler)
-	c := dialClient(t, ownerSock)
+	c := nytetest.NewRegistry(t, api.NewRegistry(compiler.Methods()...)).Owner()
 
 	entry0 := canvas.CompileParams{
 		Source: `export default function E0() { return <div>0</div>; }`,
@@ -542,48 +427,47 @@ func TestCompileCacheLRUEviction(t *testing.T) {
 		Files:  map[string]string{"v.ts": `export const v = 1;`},
 	}
 
-	var res canvas.CompileResult
-	if err := c.Call(t.Context(), "canvas.compile", entry0, &res); err != nil || len(res.Errors) != 0 {
-		t.Fatalf("compile entry0: err=%v errors=%+v", err, res.Errors)
+	if res := c.Call("canvas.compile", entry0).Decode[canvas.CompileResult](""); len(res.Errors) != 0 {
+		t.Fatalf("compile entry0: errors=%+v", res.Errors)
 	}
-	if err := c.Call(t.Context(), "canvas.compile", entry1, &res); err != nil || len(res.Errors) != 0 {
-		t.Fatalf("compile entry1: err=%v errors=%+v", err, res.Errors)
+	if res := c.Call("canvas.compile", entry1).Decode[canvas.CompileResult](""); len(res.Errors) != 0 {
+		t.Fatalf("compile entry1: errors=%+v", res.Errors)
 	}
 
 	for i := 2; i < canvas.MaxCacheEntries; i++ {
 		src := fmt.Sprintf(`export default function E%d() { return <div>%d</div>; }`, i, i)
-		if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{Source: src}, &res); err != nil || len(res.Errors) != 0 {
-			t.Fatalf("compile entry %d: err=%v errors=%+v", i, err, res.Errors)
+		if res := c.Call("canvas.compile", canvas.CompileParams{Source: src}).Decode[canvas.CompileResult](""); len(res.Errors) != 0 {
+			t.Fatalf("compile entry %d: errors=%+v", i, res.Errors)
 		}
 	}
 	if got := compiler.Compiles(); got != canvas.MaxCacheEntries {
 		t.Fatalf("compiles after filling cache = %d, want %d", got, canvas.MaxCacheEntries)
 	}
 
-	if err := c.Call(t.Context(), "canvas.compile", entry0, &res); err != nil || len(res.Errors) != 0 {
-		t.Fatalf("touch entry0: err=%v errors=%+v", err, res.Errors)
+	if res := c.Call("canvas.compile", entry0).Decode[canvas.CompileResult](""); len(res.Errors) != 0 {
+		t.Fatalf("touch entry0: errors=%+v", res.Errors)
 	}
 	if got := compiler.Compiles(); got != canvas.MaxCacheEntries {
 		t.Fatalf("touching entry0 recompiled: compiles = %d, want %d", got, canvas.MaxCacheEntries)
 	}
 
 	overflow := canvas.CompileParams{Source: `export default function Overflow() { return <div>overflow</div>; }`}
-	if err := c.Call(t.Context(), "canvas.compile", overflow, &res); err != nil || len(res.Errors) != 0 {
-		t.Fatalf("compile overflow: err=%v errors=%+v", err, res.Errors)
+	if res := c.Call("canvas.compile", overflow).Decode[canvas.CompileResult](""); len(res.Errors) != 0 {
+		t.Fatalf("compile overflow: errors=%+v", res.Errors)
 	}
 	if got := compiler.Compiles(); got != canvas.MaxCacheEntries+1 {
 		t.Fatalf("compiles after overflow = %d, want %d", got, canvas.MaxCacheEntries+1)
 	}
 
-	if err := c.Call(t.Context(), "canvas.compile", entry0, &res); err != nil || len(res.Errors) != 0 {
-		t.Fatalf("recheck entry0: err=%v errors=%+v", err, res.Errors)
+	if res := c.Call("canvas.compile", entry0).Decode[canvas.CompileResult](""); len(res.Errors) != 0 {
+		t.Fatalf("recheck entry0: errors=%+v", res.Errors)
 	}
 	if got := compiler.Compiles(); got != canvas.MaxCacheEntries+1 {
 		t.Fatalf("entry0 was unexpectedly evicted: compiles = %d, want %d", got, canvas.MaxCacheEntries+1)
 	}
 
-	if err := c.Call(t.Context(), "canvas.compile", entry1, &res); err != nil || len(res.Errors) != 0 {
-		t.Fatalf("recheck entry1: err=%v errors=%+v", err, res.Errors)
+	if res := c.Call("canvas.compile", entry1).Decode[canvas.CompileResult](""); len(res.Errors) != 0 {
+		t.Fatalf("recheck entry1: errors=%+v", res.Errors)
 	}
 	if got := compiler.Compiles(); got != canvas.MaxCacheEntries+2 {
 		t.Fatalf("entry1 was not evicted: compiles = %d, want %d", got, canvas.MaxCacheEntries+2)
@@ -593,13 +477,11 @@ func TestCompileCacheLRUEviction(t *testing.T) {
 func TestCompileConcurrency(t *testing.T) {
 	t.Parallel()
 
-	compiler := canvas.New()
-	ownerSock, _ := startServer(t, compiler)
-	c := dialClient(t, ownerSock)
+	c := nytetest.New(t).Owner()
 
 	workers := canvas.MaxConcurrent * 3
 	var wg sync.WaitGroup
-	errs := make(chan error, workers)
+	results := make([]*nytetest.Result, workers)
 
 	for i := range workers {
 		wg.Go(func() {
@@ -620,21 +502,16 @@ func TestCompileConcurrency(t *testing.T) {
 				}
 			}
 
-			var res canvas.CompileResult
-			if err := c.Call(t.Context(), "canvas.compile", params, &res); err != nil {
-				errs <- fmt.Errorf("worker %d rpc: %w", i, err)
-				return
-			}
-			if len(res.Errors) != 0 || len(res.Hash) != 64 || res.Code == "" {
-				errs <- fmt.Errorf("worker %d invalid result: hash=%q errors=%+v", i, res.Hash, res.Errors)
-			}
+			results[i] = c.Call("canvas.compile", params)
 		})
 	}
 
 	wg.Wait()
-	close(errs)
-	for err := range errs {
-		t.Error(err)
+	for i, result := range results {
+		res := result.Decode[canvas.CompileResult]("")
+		if len(res.Errors) != 0 || len(res.Hash) != 64 || res.Code == "" {
+			t.Errorf("worker %d invalid result: hash=%q errors=%+v", i, res.Hash, res.Errors)
+		}
 	}
 }
 
@@ -645,13 +522,9 @@ func TestCompileBoundsAndErrors(t *testing.T) {
 		t.Parallel()
 
 		compiler := canvas.New()
-		ownerSock, _ := startServer(t, compiler)
-		c := dialClient(t, ownerSock)
+		c := nytetest.NewRegistry(t, api.NewRegistry(compiler.Methods()...)).Owner()
 
-		var res canvas.CompileResult
-		if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{Source: "   "}, &res); err != nil {
-			t.Fatalf("rpc error: %v", err)
-		}
+		res := c.Call("canvas.compile", canvas.CompileParams{Source: "   "}).Decode[canvas.CompileResult]("")
 		if len(res.Errors) == 0 || res.Errors[0].File != "main.tsx" {
 			t.Fatalf("got errors %+v, want error on main.tsx", res.Errors)
 		}
@@ -664,14 +537,10 @@ func TestCompileBoundsAndErrors(t *testing.T) {
 		t.Parallel()
 
 		compiler := canvas.New()
-		ownerSock, _ := startServer(t, compiler)
-		c := dialClient(t, ownerSock)
+		c := nytetest.NewRegistry(t, api.NewRegistry(compiler.Methods()...)).Owner()
 
 		huge := "export default function Big() { return <div>" + strings.Repeat("a", canvas.MaxSourceBytes+1) + "</div>; }"
-		var res canvas.CompileResult
-		if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{Source: huge}, &res); err != nil {
-			t.Fatalf("rpc error: %v", err)
-		}
+		res := c.Call("canvas.compile", canvas.CompileParams{Source: huge}).Decode[canvas.CompileResult]("")
 		if len(res.Errors) == 0 || !strings.Contains(res.Errors[0].Text, "65536") {
 			t.Fatalf("got errors %+v, want error stating 65536 byte limit", res.Errors)
 		}
@@ -684,18 +553,14 @@ func TestCompileBoundsAndErrors(t *testing.T) {
 		t.Parallel()
 
 		compiler := canvas.New()
-		ownerSock, _ := startServer(t, compiler)
-		c := dialClient(t, ownerSock)
+		c := nytetest.NewRegistry(t, api.NewRegistry(compiler.Methods()...)).Owner()
 
-		var res canvas.CompileResult
-		if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{
+		res := c.Call("canvas.compile", canvas.CompileParams{
 			Source: `import { big } from "./big"; export default function View() { return <div>{big.length}</div>; }`,
 			Files: map[string]string{
 				"big.ts": fmt.Sprintf(`export const big = %q;`, strings.Repeat("b", canvas.MaxSourceBytes)),
 			},
-		}, &res); err != nil {
-			t.Fatalf("rpc error: %v", err)
-		}
+		}).Decode[canvas.CompileResult]("")
 		if len(res.Errors) == 0 || !strings.Contains(res.Errors[0].Text, "65536") {
 			t.Fatalf("got errors %+v, want error stating 65536 byte limit", res.Errors)
 		}
@@ -708,21 +573,17 @@ func TestCompileBoundsAndErrors(t *testing.T) {
 		t.Parallel()
 
 		compiler := canvas.New()
-		ownerSock, _ := startServer(t, compiler)
-		c := dialClient(t, ownerSock)
+		c := nytetest.NewRegistry(t, api.NewRegistry(compiler.Methods()...)).Owner()
 
 		files := make(map[string]string, canvas.MaxFiles+1)
 		for i := range canvas.MaxFiles + 1 {
 			files[fmt.Sprintf("f%d.ts", i)] = "export const x = 1;"
 		}
 
-		var res canvas.CompileResult
-		if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{
+		res := c.Call("canvas.compile", canvas.CompileParams{
 			Source: "export default function A() { return <div />; }",
 			Files:  files,
-		}, &res); err != nil {
-			t.Fatalf("rpc error: %v", err)
-		}
+		}).Decode[canvas.CompileResult]("")
 		if len(res.Errors) == 0 {
 			t.Fatal("expected file count error, got none")
 		}
@@ -734,9 +595,7 @@ func TestCompileBoundsAndErrors(t *testing.T) {
 	t.Run("disallowed import", func(t *testing.T) {
 		t.Parallel()
 
-		compiler := canvas.New()
-		ownerSock, _ := startServer(t, compiler)
-		c := dialClient(t, ownerSock)
+		c := nytetest.New(t).Owner()
 
 		source := `
 import fs from "fs";
@@ -744,10 +603,7 @@ export default function Bad() {
   return <div>{String(fs)}</div>;
 }
 `
-		var res canvas.CompileResult
-		if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{Source: source}, &res); err != nil {
-			t.Fatalf("rpc error: %v", err)
-		}
+		res := c.Call("canvas.compile", canvas.CompileParams{Source: source}).Decode[canvas.CompileResult]("")
 		if len(res.Errors) == 0 || !strings.Contains(res.Errors[0].Text, `"fs"`) {
 			t.Fatalf("got errors %+v, want disallowed import error for fs", res.Errors)
 		}
@@ -759,19 +615,14 @@ export default function Bad() {
 	t.Run("syntax error strips internal namespace prefix", func(t *testing.T) {
 		t.Parallel()
 
-		compiler := canvas.New()
-		ownerSock, _ := startServer(t, compiler)
-		c := dialClient(t, ownerSock)
+		c := nytetest.New(t).Owner()
 
-		var res canvas.CompileResult
-		if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{
+		res := c.Call("canvas.compile", canvas.CompileParams{
 			Source: `import Bad from "./broken"; export default function App() { return <Bad />; }`,
 			Files: map[string]string{
 				"broken.tsx": `export default function Bad() { return <div>unclosed; }`,
 			},
-		}, &res); err != nil {
-			t.Fatalf("rpc error: %v", err)
-		}
+		}).Decode[canvas.CompileResult]("")
 		if len(res.Errors) == 0 {
 			t.Fatal("expected syntax error, got none")
 		}
@@ -786,15 +637,10 @@ export default function Bad() {
 	t.Run("missing default export", func(t *testing.T) {
 		t.Parallel()
 
-		compiler := canvas.New()
-		ownerSock, _ := startServer(t, compiler)
-		c := dialClient(t, ownerSock)
+		c := nytetest.New(t).Owner()
 
 		source := `export function NamedOnly() { return <div>hi</div>; }`
-		var res canvas.CompileResult
-		if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{Source: source}, &res); err != nil {
-			t.Fatalf("rpc error: %v", err)
-		}
+		res := c.Call("canvas.compile", canvas.CompileParams{Source: source}).Decode[canvas.CompileResult]("")
 		if len(res.Errors) == 0 || !strings.Contains(res.Errors[0].Text, "default") {
 			t.Fatalf("got errors %+v, want missing default export error", res.Errors)
 		}
@@ -804,17 +650,13 @@ export default function Bad() {
 		t.Parallel()
 
 		compiler := canvas.New()
-		ownerSock, _ := startServer(t, compiler)
-		c := dialClient(t, ownerSock)
+		c := nytetest.NewRegistry(t, api.NewRegistry(compiler.Methods()...)).Owner()
 
 		for _, badName := range []string{"../escape.tsx", "/abs.tsx", "main.tsx", "script.js", "a/../b.ts"} {
-			var res canvas.CompileResult
-			if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{
+			res := c.Call("canvas.compile", canvas.CompileParams{
 				Source: "export default function A() { return <div />; }",
 				Files:  map[string]string{badName: "export const x = 1;"},
-			}, &res); err != nil {
-				t.Fatalf("rpc error for %q: %v", badName, err)
-			}
+			}).Decode[canvas.CompileResult]("")
 			if len(res.Errors) == 0 {
 				t.Errorf("filename %q accepted, want compile error", badName)
 			}
@@ -827,16 +669,11 @@ export default function Bad() {
 	t.Run("escaping relative import", func(t *testing.T) {
 		t.Parallel()
 
-		compiler := canvas.New()
-		ownerSock, _ := startServer(t, compiler)
-		c := dialClient(t, ownerSock)
+		c := nytetest.New(t).Owner()
 
-		var res canvas.CompileResult
-		if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{
+		res := c.Call("canvas.compile", canvas.CompileParams{
 			Source: `import x from "../outside"; export default function Bad() { return <div>{x}</div>; }`,
-		}, &res); err != nil {
-			t.Fatalf("rpc error: %v", err)
-		}
+		}).Decode[canvas.CompileResult]("")
 		if len(res.Errors) == 0 || !strings.Contains(res.Errors[0].Text, "cannot resolve") {
 			t.Fatalf("got errors %+v, want cannot resolve error", res.Errors)
 		}
@@ -846,15 +683,11 @@ export default function Bad() {
 		t.Parallel()
 
 		compiler := canvas.New(canvas.WithTimeout(time.Nanosecond))
-		ownerSock, _ := startServer(t, compiler)
-		c := dialClient(t, ownerSock)
+		c := nytetest.NewRegistry(t, api.NewRegistry(compiler.Methods()...)).Owner()
 
-		var res canvas.CompileResult
-		if err := c.Call(t.Context(), "canvas.compile", canvas.CompileParams{
+		res := c.Call("canvas.compile", canvas.CompileParams{
 			Source: `export default function Slow() { return <div>hello</div>; }`,
-		}, &res); err != nil {
-			t.Fatalf("rpc error: %v", err)
-		}
+		}).Decode[canvas.CompileResult]("")
 		if len(res.Errors) == 0 || !strings.Contains(res.Errors[0].Text, "timed out") {
 			t.Fatalf("got errors %+v, want timeout error", res.Errors)
 		}
@@ -867,13 +700,12 @@ func TestRenderEndToEnd(t *testing.T) {
 	t.Run("valid TSX compiles on server and forwards precompiled JS to owner client", func(t *testing.T) {
 		t.Parallel()
 
-		compiler := canvas.New()
-		ownerSock, engineSock := startServer(t, compiler)
+		app := nytetest.New(t)
 
 		var received canvas.ClientRenderParams
 		var callbackCalls atomic.Int32
 
-		owner := dialServing(t, ownerSock, func(_ context.Context, method string, raw jsontext.Value, _ func(any) error) (any, error) {
+		owner := app.Owner().Serve(func(_ context.Context, method string, raw jsontext.Value, _ func(any) error) (any, error) {
 			if method != "canvas.render" {
 				return nil, fmt.Errorf("unexpected callback method %q", method)
 			}
@@ -886,21 +718,18 @@ func TestRenderEndToEnd(t *testing.T) {
 		}, "canvas")
 		syncServing(t, owner)
 
-		engine := dialClient(t, engineSock)
+		engine := app.Engine()
 		chatID := id.NewChat()
 		runID := id.NewRun()
 
-		var res canvas.RenderResult
-		if err := engine.Call(t.Context(), "canvas.render", canvas.RenderParams{
+		res := engine.Call("canvas.render", canvas.RenderParams{
 			Chat:   chatID,
 			Run:    runID,
 			Call:   "call_1",
 			Title:  "Revenue",
 			Source: `import { Stat } from "nyte/canvas"; export default function View() { return <Stat label="ARR" value="$1M" />; }`,
 			Height: 320,
-		}, &res); err != nil {
-			t.Fatalf("engine canvas.render failed: %v", err)
-		}
+		}).Decode[canvas.RenderResult]("")
 
 		if res.Canvas != "cv_1" || len(res.Errors) != 0 {
 			t.Fatalf("engine got %+v, want canvas=cv_1 with no errors", res)
@@ -919,30 +748,26 @@ func TestRenderEndToEnd(t *testing.T) {
 	t.Run("invalid TSX returns compile errors immediately without calling owner client", func(t *testing.T) {
 		t.Parallel()
 
-		compiler := canvas.New()
-		ownerSock, engineSock := startServer(t, compiler)
+		app := nytetest.New(t)
 
 		var callbackCalls atomic.Int32
-		owner := dialServing(t, ownerSock, func(context.Context, string, jsontext.Value, func(any) error) (any, error) {
+		owner := app.Owner().Serve(func(context.Context, string, jsontext.Value, func(any) error) (any, error) {
 			callbackCalls.Add(1)
 
 			return canvas.RenderResult{Canvas: "should_not_run"}, nil
 		}, "canvas")
 		syncServing(t, owner)
 
-		engine := dialClient(t, engineSock)
+		engine := app.Engine()
 
-		var res canvas.RenderResult
-		if err := engine.Call(t.Context(), "canvas.render", canvas.RenderParams{
+		res := engine.Call("canvas.render", canvas.RenderParams{
 			Chat:   id.NewChat(),
 			Run:    id.NewRun(),
 			Call:   "call_bad",
 			Title:  "Broken",
 			Source: `import "node:fs"; export default function Broken() { return <div />; }`,
 			Canvas: "cv_prev",
-		}, &res); err != nil {
-			t.Fatalf("engine canvas.render returned RPC error %v, want structured RenderResult.Errors", err)
-		}
+		}).Decode[canvas.RenderResult]("")
 
 		if res.Canvas != "cv_prev" {
 			t.Errorf("canvas = %q, want cv_prev", res.Canvas)
@@ -961,23 +786,16 @@ func TestRenderEndToEnd(t *testing.T) {
 	t.Run("no client connected returns conflict error", func(t *testing.T) {
 		t.Parallel()
 
-		compiler := canvas.New()
-		_, engineSock := startServer(t, compiler)
-		engine := dialClient(t, engineSock)
+		app := nytetest.New(t)
+		engine := app.Engine()
 
-		var res canvas.RenderResult
-		err := engine.Call(t.Context(), "canvas.render", canvas.RenderParams{
+		engine.Call("canvas.render", canvas.RenderParams{
 			Chat:   id.NewChat(),
 			Run:    id.NewRun(),
 			Call:   "call_noconn",
 			Title:  "Unserved",
 			Source: `export default function View() { return <div>ok</div>; }`,
-		}, &res)
-
-		refused, ok := errors.AsType[*api.Error](err)
-		if !ok || refused.Code != api.CodeConflict {
-			t.Fatalf("got err %v, want api.Error with code %q", err, api.CodeConflict)
-		}
+		}).AssertCode(api.CodeConflict)
 	})
 }
 

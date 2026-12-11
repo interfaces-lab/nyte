@@ -33,6 +33,10 @@ type Command struct {
 	Dir    string
 	Env    []string
 	Output io.Writer
+
+	// Ledger, when set, records the command's tree before it starts, so a
+	// server that crashed ends it when it starts again.
+	Ledger *tree.Ledger
 }
 
 // Exit reports a supervised command's exit status and captured tail output.
@@ -67,7 +71,13 @@ func Run(ctx context.Context, command Command) (Exit, error) {
 		printed = io.MultiWriter(output, command.Output)
 	}
 
-	watcher := exec.CommandContext(context.WithoutCancel(ctx), self, append([]string{watchFlag, command.Dir, command.Path}, command.Args...)...)
+	tag := uuid.NewV7().String()
+	if err = command.Ledger.Add(tag); err != nil {
+		_ = alive.Close()
+		return Exit{}, err
+	}
+
+	watcher := exec.CommandContext(context.WithoutCancel(ctx), self, append([]string{watchFlag, tag, command.Dir, command.Path}, command.Args...)...)
 	watcher.Stdout = printed
 	watcher.Stderr = printed
 	watcher.Env = append(os.Environ(), command.Env...)
@@ -78,6 +88,7 @@ func Run(ctx context.Context, command Command) (Exit, error) {
 	err = watcher.Start()
 	_ = alive.Close()
 	if err != nil {
+		command.Ledger.Remove(tag)
 		return Exit{}, err
 	}
 
@@ -112,17 +123,18 @@ func Run(ctx context.Context, command Command) (Exit, error) {
 	if exit.Code < 0 {
 		return exit, errors.New("the command's watcher was killed, so the command may still be running")
 	}
+	command.Ledger.Remove(tag)
 	return exit, nil
 }
 
 func init() {
-	if len(os.Args) > 3 && os.Args[1] == watchFlag {
-		os.Exit(watch(os.Args[2], os.Args[3], os.Args[4:]))
+	if len(os.Args) > 4 && os.Args[1] == watchFlag {
+		os.Exit(watch(os.Args[2], os.Args[3], os.Args[4], os.Args[5:]))
 	}
 }
 
-func watch(dir, path string, args []string) int {
-	started := tree.Tree{Session: os.Getpid(), Tag: uuid.NewV7().String()}
+func watch(tag, dir, path string, args []string) int {
+	started := tree.Tree{Session: os.Getpid(), Tag: tag}
 
 	command := exec.CommandContext(context.Background(), path, args...)
 	command.Dir = dir

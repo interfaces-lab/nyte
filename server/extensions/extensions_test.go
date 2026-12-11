@@ -16,164 +16,20 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/app"
 	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
 	"github.com/interfaces-lab/nyte/server/extensions"
 	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
+	"github.com/interfaces-lab/nyte/server/nytetest/extensiontest"
 	"github.com/interfaces-lab/nyte/server/settings"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-type params = map[string]any
-
-type rig struct {
-	t      *testing.T
-	owner  *client.Client
-	engine *client.Client
-	home   string
-
-	dial func(socket string, answer client.Answer, services ...string) *client.Client
-	sock struct{ owner, engine string }
-}
-
-func start(t *testing.T) *rig {
-	t.Helper()
-
-	sockets, err := os.MkdirTemp("/tmp", "nx-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
-
-	home := t.TempDir()
-
-	server, err := app.New(t.Context(), app.Options{Version: "test", Build: "test", Database: filepath.Join(home, "nyte.db"), Workspace: filepath.Join(home, "workspace"), Secrets: filepath.Join(home, "secrets"), Home: filepath.Join(home, "user"), Stop: func() {}})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	log := slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn}))
-	r := &rig{t: t, home: home}
-	r.sock.owner, r.sock.engine = filepath.Join(sockets, "o"), filepath.Join(sockets, "e")
-	serving, stopServing := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-
-	go func() {
-		served <- connections.Serve(serving, server.API, log,
-			connections.Socket{Path: r.sock.owner, Admit: connections.Owner},
-			connections.Socket{Path: r.sock.engine, Admit: connections.Engine})
-	}()
-
-	t.Cleanup(func() {
-		stopServing()
-
-		if err := errors.Join(<-served, server.Close()); err != nil {
-			t.Errorf("the server stopped with %v", err)
-		}
-	})
-
-	r.dial = func(socket string, answer client.Answer, services ...string) *client.Client {
-		deadline := time.Now().Add(10 * time.Second)
-
-		for {
-			c, err := client.DialServing(t.Context(), socket, answer, services...)
-			if err == nil {
-				t.Cleanup(func() { _ = c.Close() })
-
-				return c
-			}
-
-			if time.Now().After(deadline) {
-				t.Fatalf("the server never listened on %s: %v", socket, err)
-			}
-
-			time.Sleep(time.Millisecond)
-		}
-	}
-
-	r.owner, r.engine = r.dial(r.sock.owner, nil), r.dial(r.sock.engine, nil)
-
-	return r
-}
-
-type extension struct {
-	conn   *client.Client
-	values chan map[string]jsontext.Value
-	ended  chan error
-	cancel context.CancelFunc
-}
-
-func (r *rig) register(manifest params, answer client.Answer) *extension {
-	r.t.Helper()
-
-	e := &extension{values: make(chan map[string]jsontext.Value, 16), ended: make(chan error, 1)}
-	e.conn = r.dial(r.sock.engine, answer, "extension")
-
-	ctx, cancel := context.WithCancel(r.t.Context())
-	e.cancel = cancel
-
-	go func() {
-		e.ended <- e.conn.Stream(ctx, "extensions.register", manifest, func(event jsontext.Value) error {
-			var registered struct {
-				Settings map[string]jsontext.Value `json:"settings"`
-			}
-
-			if err := json.Unmarshal(event, &registered); err != nil {
-				return err
-			}
-
-			e.values <- registered.Settings
-
-			return nil
-		}, nil)
-	}()
-
-	select {
-	case <-e.values:
-	case err := <-e.ended:
-		r.t.Fatalf("extensions.register %v ended with %v", manifest["name"], err)
-	}
-
-	return e
-}
-
-func (r *rig) call(method string, input params, result any) {
-	r.t.Helper()
-
-	if err := r.owner.Call(r.t.Context(), method, input, result); err != nil {
-		r.t.Fatalf("%s %v: %v", method, input, err)
-	}
-}
-
-func (r *rig) tools(caller *client.Client) []string {
-	r.t.Helper()
-
-	var listed struct {
-		Tools []struct {
-			Name      string `json:"name"`
-			Extension string `json:"extension"`
-		} `json:"tools"`
-	}
-
-	if err := caller.Call(r.t.Context(), "tools.list", params{}, &listed); err != nil {
-		r.t.Fatal(err)
-	}
-
-	var names []string
-
-	for _, tool := range listed.Tools {
-		if tool.Extension != "" {
-			names = append(names, tool.Extension+"/"+tool.Name)
-		}
-	}
-
-	return names
-}
+type params = nytetest.Params
 
 func greet(kind string) params {
 	return params{
@@ -183,203 +39,85 @@ func greet(kind string) params {
 	}
 }
 
-type toolResult struct {
-	Entry struct {
-		Message struct {
-			Parts []struct {
-				Text string `json:"text"`
-			} `json:"parts"`
-			Outcome string `json:"outcome"`
-			Edits   []struct {
-				Path string `json:"path"`
-			} `json:"edits"`
-		} `json:"message"`
-	} `json:"entry"`
-}
+func extensionTools(caller *nytetest.Client) []string {
+	var names []string
 
-func (r *rig) callTool(tool string, input params, during func(chat, run string)) (toolResult, error) {
-	r.t.Helper()
-
-	chat := "chat_" + uuid.NewV7().String()
-	folder := r.t.TempDir()
-
-	r.call("chats.create", params{"id": chat, "folder": folder}, nil)
-	r.call("chats.send", params{"chat": chat, "id": "entry_" + uuid.NewV7().String(), "text": "go"}, nil)
-
-	var (
-		answered toolResult
-		failed   error
-	)
-
-	claimed, letGo := context.WithCancel(r.t.Context())
-	defer letGo()
-
-	err := r.engine.Stream(claimed, "runs.claim", params{"wait": true}, func(event jsontext.Value) error {
-		var got struct {
-			Run struct {
-				ID string `json:"id"`
-			} `json:"run"`
+	for _, tool := range caller.Call("tools.list", params{}).Decode[[]struct {
+		Name      string `json:"name"`
+		Extension string `json:"extension"`
+	}]("tools") {
+		if tool.Extension != "" {
+			names = append(names, tool.Extension+"/"+tool.Name)
 		}
-
-		if err := json.Unmarshal(event, &got); err != nil {
-			return err
-		}
-
-		run := got.Run.ID
-		part := params{"type": "tool_call", "id": "c1", "name": tool, "input": input}
-
-		if err := r.engine.Call(claimed, "runs.append", params{"run": run, "id": "entry_" + uuid.NewV7().String(), "parts": []params{part}}, nil); err != nil {
-			return err
-		}
-
-		var wg sync.WaitGroup
-
-		if during != nil {
-			wg.Go(func() { during(chat, run) })
-		}
-
-		failed = r.engine.Call(claimed, "tools.call", params{"run": run, "call": "c1"}, &answered)
-		wg.Wait()
-		letGo()
-
-		return nil
-	}, nil)
-	if err != nil && !errors.Is(err, context.Canceled) {
-		r.t.Fatalf("runs.claim: %v", err)
 	}
 
-	return answered, failed
+	return names
+}
+
+func callTool(app *nytetest.App, tool string, input params) (*enginetest.Run, *nytetest.Stream) {
+	app.T().Helper()
+
+	chat := nytetest.NewID("chat")
+	app.Owner().Call("chats.create", params{"id": chat, "folder": app.T().TempDir()}).AssertOK()
+	app.Owner().Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "go"}).AssertOK()
+
+	run := enginetest.New(app).Claim()
+	run.Append(enginetest.ToolCall("c1", tool, input)).AssertOK()
+	called := run.Watch("tools.call", params{"call": "c1"})
+
+	return run, called
 }
 
 func TestAnExtensionsToolRunsOnItWhileItIsRegistered(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
-	got := make(chan jsontext.Value, 1)
-
-	ext := r.register(params{"name": "hello", "tools": []params{greet("other")}}, func(_ context.Context, method string, input jsontext.Value, emit func(any) error) (any, error) {
-		if method != "extension.tool" {
-			return nil, errors.New("unexpected " + method)
+	app := nytetest.New(t)
+	ext := extensiontest.Register(app, params{"name": "hello", "tools": []params{greet("other")}}).Respond("greet", func(c *extensiontest.Call) any {
+		if err := c.Emit("thinking… "); err != nil {
+			return err
 		}
 
-		got <- input
-
-		var call struct {
-			Input struct {
-				Who string `json:"who"`
-			} `json:"input"`
-			Folder string `json:"folder"`
-		}
-
-		if err := json.Unmarshal(input, &call); err != nil {
-			return nil, err
-		}
-
-		if err := emit(params{"output": "thinking… "}); err != nil {
-			return nil, err
-		}
-
-		return params{"output": "hello " + call.Input.Who, "edits": []params{{"path": filepath.Join(call.Folder, "hello.txt"), "new_text": "hi"}}}, nil
+		return params{"output": "hello " + c.String("input.who"), "edits": []params{{"path": filepath.Join(c.String("folder"), "hello.txt"), "new_text": "hi"}}}
 	})
 
-	if listed := r.tools(r.owner); !slices.Equal(listed, []string{"hello/greet"}) {
+	if listed := extensionTools(app.Owner()); !slices.Equal(listed, []string{"hello/greet"}) {
 		t.Fatalf("tools.list has the extensions' tools %v, want [hello/greet]", listed)
 	}
 
-	answered, err := r.callTool("greet", params{"who": "ada"}, nil)
-	if err != nil {
-		t.Fatalf("tools.call: %v", err)
-	}
+	_, called := callTool(app, "greet", params{"who": "ada"})
+	called.End().JSON().
+		Count("entry.message.parts", 1).
+		Equals("entry.message.parts.0.text", "hello ada").
+		Equals("entry.message.outcome", "ok").
+		Count("entry.message.edits", 1).
+		Where("entry.message.edits.0.path", func(path string) bool { return filepath.Base(path) == "hello.txt" })
 
-	message := answered.Entry.Message
-	if len(message.Parts) != 1 || message.Parts[0].Text != "hello ada" || message.Outcome != "ok" {
-		t.Errorf("the result is %+v, want the extension's answer hello ada, ok", message)
-	}
+	ext.Await("greet").Equals("extension", "hello").Equals("tool", "greet").Equals("call", "c1")
 
-	if len(message.Edits) != 1 || filepath.Base(message.Edits[0].Path) != "hello.txt" {
-		t.Errorf("the result's edits are %+v, want the file the extension said it wrote", message.Edits)
-	}
+	watching := app.Owner().Watch("extensions.watch", params{})
+	watching.Until(func(j *nytetest.JSON) bool { return len(j.Decode[[]any]("extensions")) == 1 })
+	ext.Cancel().AssertCode(api.CodeCanceled)
+	watching.Until(func(j *nytetest.JSON) bool { return len(j.Decode[[]any]("extensions")) == 0 })
 
-	var sent struct {
-		Extension string `json:"extension"`
-		Tool      string `json:"tool"`
-		Call      string `json:"call"`
-	}
-
-	_ = json.Unmarshal(<-got, &sent)
-
-	if sent.Extension != "hello" || sent.Tool != "greet" || sent.Call != "c1" {
-		t.Errorf("the extension was called with %+v, want hello's greet for c1", sent)
-	}
-
-	watched, stopWatch := context.WithCancel(t.Context())
-	defer stopWatch()
-
-	ready, gone := make(chan struct{}), make(chan struct{})
-	var sawReady, sawGone bool
-	go func() {
-		_ = r.owner.Stream(watched, "extensions.watch", params{}, func(event jsontext.Value) error {
-			var snap struct {
-				Extensions []struct {
-					Name string `json:"name"`
-				} `json:"extensions"`
-			}
-			if decErr := json.Unmarshal(event, &snap); decErr != nil {
-				return decErr
-			}
-			if !sawReady && len(snap.Extensions) == 1 {
-				sawReady = true
-				close(ready)
-			} else if sawReady && !sawGone && len(snap.Extensions) == 0 {
-				sawGone = true
-				close(gone)
-				stopWatch()
-			}
-			return nil
-		}, nil)
-	}()
-
-	<-ready
-	ext.cancel()
-
-	if ended := <-ext.ended; !errors.Is(ended, context.Canceled) {
-		t.Errorf("canceling the registration ended it with %v", ended)
-	}
-
-	<-gone
-
-	if listed := r.tools(r.engine); len(listed) > 0 {
+	if listed := extensionTools(app.Engine()); len(listed) > 0 {
 		t.Fatalf("tools.list still has %v after the registration ended", listed)
 	}
 
-	answered, err = r.callTool("greet", params{"who": "ada"}, nil)
-	if err != nil || answered.Entry.Message.Outcome != "error" {
-		t.Errorf("calling greet with no extension answered %+v, %v; want an error result", answered.Entry.Message, err)
-	}
+	_, again := callTool(app, "greet", params{"who": "ada"})
+	again.End().JSON().Equals("entry.message.outcome", "error")
 }
 
 func TestAToolCallWhoseExtensionGoesHasAnUnknownOutcome(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
-	called := make(chan struct{})
+	app := nytetest.New(t)
+	ext := extensiontest.Register(app, params{"name": "flaky", "tools": []params{greet("shell")}}).Hang("greet")
 
-	ext := r.register(params{"name": "flaky", "tools": []params{greet("shell")}}, func(ctx context.Context, _ string, _ jsontext.Value, _ func(any) error) (any, error) {
-		close(called)
-		<-ctx.Done()
+	_, called := callTool(app, "greet", params{"who": "ada"})
+	ext.Await("greet")
+	ext.Client().Close()
 
-		return nil, ctx.Err()
-	})
-
-	answered, err := r.callTool("greet", params{"who": "ada"}, func(string, string) {
-		<-called
-		_ = ext.conn.Close()
-	})
-	if err != nil {
-		t.Fatalf("tools.call: %v", err)
-	}
-
-	if outcome := answered.Entry.Message.Outcome; outcome != "unknown" {
+	if outcome := called.End().String("entry.message.outcome"); outcome != "unknown" {
 		t.Errorf("the call whose extension went away has the outcome %q, want unknown, so it is never rerun", outcome)
 	}
 }
@@ -387,38 +125,23 @@ func TestAToolCallWhoseExtensionGoesHasAnUnknownOutcome(t *testing.T) {
 func TestCancelingRegistrationStopsInFlightToolCallAndRecordsUnknown(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
-	called, stopped := make(chan struct{}), make(chan struct{})
+	app := nytetest.New(t)
+	ext := extensiontest.Register(app, params{"name": "withdrawn", "tools": []params{greet("shell")}}).Hang("greet")
 
-	ext := r.register(params{"name": "withdrawn", "tools": []params{greet("shell")}}, func(ctx context.Context, _ string, _ jsontext.Value, _ func(any) error) (any, error) {
-		close(called)
-		<-ctx.Done()
-		close(stopped)
-		return nil, ctx.Err()
-	})
+	_, called := callTool(app, "greet", params{"who": "ada"})
+	running := ext.Await("greet")
+	ext.Cancel().AssertCode(api.CodeCanceled)
+	answered := called.End()
 
-	answered, err := r.callTool("greet", params{"who": "ada"}, func(string, string) {
-		<-called
-		ext.cancel()
-		if ended := <-ext.ended; !errors.Is(ended, context.Canceled) {
-			t.Errorf("canceling extensions.register ended with %v, want context.Canceled", ended)
-		}
-	})
-	if err != nil {
-		t.Fatalf("tools.call: %v", err)
-	}
-
-	select {
-	case <-stopped:
-	default:
+	if !running.Ended() {
 		t.Fatal("the in-flight tool handler did not observe cancellation and exit before tools.call returned")
 	}
 
-	if outcome := answered.Entry.Message.Outcome; outcome != "unknown" {
+	if outcome := answered.String("entry.message.outcome"); outcome != "unknown" {
 		t.Errorf("the call whose registration was canceled has the outcome %q, want unknown", outcome)
 	}
 
-	if listed := r.tools(ext.conn); len(listed) != 0 {
+	if listed := extensionTools(ext.Client()); len(listed) != 0 {
 		t.Errorf("tools.list on the still-open connection has %v, want empty", listed)
 	}
 }
@@ -426,75 +149,50 @@ func TestCancelingRegistrationStopsInFlightToolCallAndRecordsUnknown(t *testing.
 func TestStoppingARunCancelsItsExtensionsToolCall(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
-	called, canceled := make(chan struct{}), make(chan struct{})
+	app := nytetest.New(t)
+	ext := extensiontest.Register(app, params{"name": "slow", "tools": []params{greet("other")}}).Hang("greet")
 
-	r.register(params{"name": "slow", "tools": []params{greet("other")}}, func(ctx context.Context, _ string, _ jsontext.Value, _ func(any) error) (any, error) {
-		close(called)
-		<-ctx.Done()
-		close(canceled)
+	run, called := callTool(app, "greet", params{"who": "ada"})
+	running := ext.Await("greet")
 
-		return nil, ctx.Err()
-	})
+	app.Owner().Call("runs.stop", params{"chat": run.Chat, "run": run.ID}).AssertOK()
+	running.AwaitCancel()
 
-	answered, err := r.callTool("greet", params{"who": "ada"}, func(chat, run string) {
-		<-called
-
-		if err := r.owner.Call(r.t.Context(), "runs.stop", params{"chat": chat, "run": run}, nil); err != nil {
-			t.Errorf("runs.stop: %v", err)
-		}
-	})
-
-	select {
-	case <-canceled:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the extension's call wasn't canceled when its run was stopped")
-	}
-
-	if err == nil && answered.Entry.Message.Outcome != "stopped" {
-		t.Errorf("the stopped call has the outcome %q, want stopped", answered.Entry.Message.Outcome)
+	if answered := called.End(); answered.Err() == nil && answered.String("entry.message.outcome") != "stopped" {
+		t.Errorf("the stopped call has the outcome %q, want stopped", answered.String("entry.message.outcome"))
 	}
 }
 
 func TestAToolNameIsTakenOnceAndARegistrationCanBeTakenOver(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
+	app := nytetest.New(t)
 	refuse := func(manifest params, code api.Code) {
 		t.Helper()
 
-		conn := r.dial(r.sock.engine, nil, "extension")
-
-		err := conn.Stream(t.Context(), "extensions.register", manifest, func(jsontext.Value) error { return nil }, nil)
-		if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != code {
-			t.Errorf("registering %v ended with %v, want %s", manifest, err, code)
-		}
+		app.Engine().Serve(nil, "extension").Call("extensions.register", manifest).AssertCode(code)
 	}
 
 	refuse(params{"name": "clash", "tools": []params{{"name": "shell", "description": "mine", "input": params{"type": "object"}}}}, api.CodeConflict)
 
-	first := r.register(params{"name": "first", "tools": []params{greet("other")}}, nil)
+	first := extensiontest.Register(app, params{"name": "first", "tools": []params{greet("other")}})
 
 	refuse(params{"name": "second", "tools": []params{greet("other")}}, api.CodeConflict)
 	refuse(params{"name": "squash", "commands": []params{{"name": "compact", "description": "mine"}}}, api.CodeConflict)
-	r.register(params{"name": "standup", "commands": []params{{"name": "standup", "description": "Write a standup."}}}, nil)
+	extensiontest.Register(app, params{"name": "standup", "commands": []params{{"name": "standup", "description": "Write a standup."}}})
 	refuse(params{"name": "standup_two", "commands": []params{{"name": "standup", "description": "Mine."}}}, api.CodeConflict)
 	refuse(params{"name": "first", "tools": []params{greet("other")}, "settings": []params{{"id": "other.thing", "title": "Thing", "type": "switch"}}}, api.CodeBadRequest)
 	refuse(params{"name": "Bad Name"}, api.CodeBadRequest)
 	refuse(params{"name": "settings_wrong", "settings": []params{{"id": "other.thing", "title": "Thing", "type": "switch"}}}, api.CodeBadRequest)
 
-	unserved := r.dial(r.sock.engine, nil)
-	if err := unserved.Stream(t.Context(), "extensions.register", params{"name": "deaf"}, func(jsontext.Value) error { return nil }, nil); err == nil {
+	if app.Engine().Dial().Call("extensions.register", params{"name": "deaf"}).Err() == nil {
 		t.Error("a connection that doesn't serve extension registered one")
 	}
 
-	r.register(params{"name": "first", "tools": []params{greet("other")}}, nil)
+	extensiontest.Register(app, params{"name": "first", "tools": []params{greet("other")}})
+	first.End().AssertCode(api.CodeConflict)
 
-	if refused, ok := errors.AsType[*api.Error](<-first.ended); !ok || refused.Code != api.CodeConflict {
-		t.Errorf("the registration taken over ended with %v, want a conflict", refused)
-	}
-
-	if listed := r.tools(r.owner); !slices.Equal(listed, []string{"first/greet"}) {
+	if listed := extensionTools(app.Owner()); !slices.Equal(listed, []string{"first/greet"}) {
 		t.Errorf("tools.list has %v after the takeover, want first's greet once", listed)
 	}
 }
@@ -506,17 +204,10 @@ type setting struct {
 	Set    bool           `json:"set"`
 }
 
-func (r *rig) settings() map[string]setting {
-	r.t.Helper()
-
-	var listed struct {
-		Settings []setting `json:"settings"`
-	}
-
-	r.call("settings.list", params{}, &listed)
-
+func settingsOf(app *nytetest.App) map[string]setting {
 	found := map[string]setting{}
-	for _, s := range listed.Settings {
+
+	for _, s := range app.Owner().Call("settings.list", params{}).Decode[[]setting]("settings") {
 		found[s.ID] = s
 	}
 
@@ -526,108 +217,64 @@ func (r *rig) settings() map[string]setting {
 func TestAnExtensionsSettingsAreTheOwnersToSetAndItsToRead(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
+	app := nytetest.New(t)
+	region := params{"id": "deploy.region", "title": "Region", "type": "choice", "choices": []params{{"value": "eu", "title": "Europe"}, {"value": "us", "title": "America"}}}
+	ext := extensiontest.Register(app, params{"name": "deploy", "settings": []params{region, {"id": "deploy.token", "title": "Token", "type": "secret"}}})
 
-	ext := r.register(params{"name": "deploy", "settings": []params{
-		{"id": "deploy.region", "title": "Region", "type": "choice", "choices": []params{{"value": "eu", "title": "Europe"}, {"value": "us", "title": "America"}}},
-		{"id": "deploy.token", "title": "Token", "type": "secret"},
-	}}, nil)
-
-	listed := r.settings()
-	if region := listed["deploy.region"]; region.Source != "deploy" || string(region.Value) != `"eu"` || region.Set {
-		t.Errorf("deploy.region is listed as %+v, want deploy's, eu by default", region)
+	listed := settingsOf(app)
+	if got := listed["deploy.region"]; got.Source != "deploy" || string(got.Value) != `"eu"` || got.Set {
+		t.Errorf("deploy.region is listed as %+v, want deploy's, eu by default", got)
 	}
 
 	if _, ok := listed["agents.pause_on_sleep"]; !ok {
 		t.Error("settings.list lacks the server's own settings")
 	}
 
-	if err := r.owner.Call(t.Context(), "settings.set", params{"id": "deploy.region", "value": "mars"}, nil); err == nil {
-		t.Error("settings.set took a value that isn't one of the choice's")
-	}
-
-	r.call("settings.set", params{"id": "deploy.region", "value": "us"}, nil)
-	r.call("settings.set", params{"id": "deploy.token", "value": "s3cret"}, nil)
+	app.Owner().Call("settings.set", params{"id": "deploy.region", "value": "mars"}).AssertCode(api.CodeBadRequest)
+	app.Owner().Call("settings.set", params{"id": "deploy.region", "value": "us"}).AssertOK()
+	app.Owner().Call("settings.set", params{"id": "deploy.token", "value": "s3cret"}).AssertOK()
 
 	for {
-		values := <-ext.values
+		values := ext.Settings().Decode[map[string]jsontext.Value]("settings")
 		if string(values["deploy.region"]) == `"us"` && string(values["deploy.token"]) == `"s3cret"` {
 			break
 		}
 	}
 
-	if token := r.settings()["deploy.token"]; !token.Set || len(token.Value) > 0 {
+	if token := settingsOf(app)["deploy.token"]; !token.Set || len(token.Value) > 0 {
 		t.Errorf("the secret is listed as %+v, want set and without its value", token)
 	}
 
-	watched, stopWatch := context.WithCancel(t.Context())
-	defer stopWatch()
-
-	ready, gone := make(chan struct{}), make(chan struct{})
-	var sawReady, sawGone bool
-	go func() {
-		_ = r.owner.Stream(watched, "settings.watch", params{}, func(event jsontext.Value) error {
-			var snap struct {
-				Settings []setting `json:"settings"`
-			}
-			if decErr := json.Unmarshal(event, &snap); decErr != nil {
-				return decErr
-			}
-			has := slices.ContainsFunc(snap.Settings, func(s setting) bool { return s.ID == "deploy.region" })
-			if !sawReady && has {
-				sawReady = true
-				close(ready)
-			} else if sawReady && !sawGone && !has {
-				sawGone = true
-				close(gone)
-				stopWatch()
-			}
-			return nil
-		}, nil)
-	}()
-
-	<-ready
-	ext.cancel()
-
-	if err := <-ext.ended; !errors.Is(err, context.Canceled) {
-		t.Errorf("canceling the registration ended it with %v", err)
+	declared := func(j *nytetest.JSON) bool {
+		return slices.ContainsFunc(j.Decode[[]setting]("settings"), func(s setting) bool { return s.ID == "deploy.region" })
 	}
 
-	<-gone
+	watching := app.Owner().Watch("settings.watch", params{})
+	watching.Until(declared)
+	ext.Cancel().AssertCode(api.CodeCanceled)
+	watching.Until(func(j *nytetest.JSON) bool { return !declared(j) })
 
-	r.register(params{"name": "deploy", "settings": []params{{"id": "deploy.region", "title": "Region", "type": "choice", "choices": []params{{"value": "eu", "title": "Europe"}, {"value": "us", "title": "America"}}}}}, nil)
+	extensiontest.Register(app, params{"name": "deploy", "settings": []params{region}})
 
-	if region := r.settings()["deploy.region"]; string(region.Value) != `"us"` || !region.Set {
-		t.Errorf("after coming back, deploy.region is %+v, want the owner's us kept", region)
+	if got := settingsOf(app)["deploy.region"]; string(got.Value) != `"us"` || !got.Set {
+		t.Errorf("after coming back, deploy.region is %+v, want the owner's us kept", got)
 	}
 }
 
 func TestAnExtensionsCommandRunsOnItAndCanSendAMessage(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
-
-	r.register(params{"name": "standup", "commands": []params{{"name": "standup", "description": "Ask for a standup."}}}, func(_ context.Context, method string, input jsontext.Value, _ func(any) error) (any, error) {
-		var p struct {
-			Text string `json:"text"`
-		}
-
-		_ = json.Unmarshal(input, &p)
-
-		return params{"send": "Write today's standup about " + p.Text, "notice": "asked"}, nil
+	app := nytetest.New(t)
+	extensiontest.Register(app, params{"name": "standup", "commands": []params{{"name": "standup", "description": "Ask for a standup."}}}).Respond("standup", func(c *extensiontest.Call) any {
+		return params{"send": "Write today's standup about " + c.String("text"), "notice": "asked"}
 	})
 
-	var listed struct {
-		Commands []struct {
-			Name   string `json:"name"`
-			Source string `json:"source"`
-		} `json:"commands"`
-	}
-
-	r.call("commands.list", params{}, &listed)
-
 	var names []string
-	for _, c := range listed.Commands {
+
+	for _, c := range app.Owner().Call("commands.list", params{}).Decode[[]struct {
+		Name   string `json:"name"`
+		Source string `json:"source"`
+	}]("commands") {
 		names = append(names, c.Source+"/"+c.Name)
 	}
 
@@ -635,35 +282,19 @@ func TestAnExtensionsCommandRunsOnItAndCanSendAMessage(t *testing.T) {
 		t.Errorf("commands.list has %v, want server/compact and standup/standup", names)
 	}
 
-	chat := "chat_" + uuid.NewV7().String()
-	r.call("chats.create", params{"id": chat}, nil)
+	chat, entry := nytetest.NewID("chat"), nytetest.NewID("entry")
+	app.Owner().Call("chats.create", params{"id": chat}).AssertOK()
 
-	var ran struct {
-		Sent   bool   `json:"sent"`
-		Notice string `json:"notice"`
-	}
+	app.Owner().Call("commands.run", params{"name": "standup", "text": "the API", "chat": chat, "id": entry}).JSON().
+		Equals("sent", true).
+		Equals("notice", "asked")
 
-	entry := "entry_" + uuid.NewV7().String()
-	r.call("commands.run", params{"name": "standup", "text": "the API", "chat": chat, "id": entry}, &ran)
+	app.Owner().Call("chats.read", params{"chat": chat}).JSON().
+		Count("turns", 1).
+		Equals("turns.0.id", entry).
+		Equals("turns.0.text", "Write today's standup about the API")
 
-	if !ran.Sent || ran.Notice != "asked" {
-		t.Errorf("commands.run answered %+v, want sent with the notice asked", ran)
-	}
-
-	var read struct {
-		Turns []struct {
-			ID   string `json:"id"`
-			Text string `json:"text"`
-		} `json:"turns"`
-	}
-
-	r.call("chats.read", params{"chat": chat}, &read)
-
-	if len(read.Turns) != 1 || read.Turns[0].ID != entry || read.Turns[0].Text != "Write today's standup about the API" {
-		t.Errorf("the chat's turns are %+v, want the extension's message under %s", read.Turns, entry)
-	}
-
-	if err := r.owner.Call(t.Context(), "commands.run", params{"name": "nothing", "chat": chat, "id": "entry_" + uuid.NewV7().String()}, nil); err == nil {
+	if app.Owner().Call("commands.run", params{"name": "nothing", "chat": chat, "id": nytetest.NewID("entry")}).Err() == nil {
 		t.Error("commands.run ran a command nobody has")
 	}
 }
@@ -671,68 +302,48 @@ func TestAnExtensionsCommandRunsOnItAndCanSendAMessage(t *testing.T) {
 func TestResendingACommandRunsTheExtensionAgain(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
+	app := nytetest.New(t)
+
 	var pingCalls, echoCalls atomic.Int32
 
-	r.register(params{
-		"name": "counter",
-		"commands": []params{
-			{"name": "ping", "description": "Count pings."},
-			{"name": "echo", "description": "Echo text."},
-		},
-	}, func(_ context.Context, _ string, input jsontext.Value, _ func(any) error) (any, error) {
-		var p struct {
-			Command string `json:"command"`
-			Text    string `json:"text"`
-		}
-		_ = json.Unmarshal(input, &p)
-		if p.Command == "ping" {
-			return params{"send": fmt.Sprintf("ping %d", pingCalls.Add(1))}, nil
-		}
-		echoCalls.Add(1)
-		return params{"send": "echo " + p.Text}, nil
-	})
+	extensiontest.Register(app, params{"name": "counter", "commands": []params{{"name": "ping", "description": "Count pings."}, {"name": "echo", "description": "Echo text."}}}).
+		Respond("ping", func(*extensiontest.Call) any { return params{"send": fmt.Sprintf("ping %d", pingCalls.Add(1))} }).
+		Respond("echo", func(c *extensiontest.Call) any {
+			echoCalls.Add(1)
 
-	pingChat := "chat_" + uuid.NewV7().String()
-	r.call("chats.create", params{"id": pingChat}, nil)
+			return params{"send": "echo " + c.String("text")}
+		})
 
-	pingID := "entry_" + uuid.NewV7().String()
-	r.call("commands.run", params{"name": "ping", "chat": pingChat, "id": pingID}, nil)
+	pingChat, pingID := nytetest.NewID("chat"), nytetest.NewID("entry")
+	app.Owner().Call("chats.create", params{"id": pingChat}).AssertOK()
+	app.Owner().Call("commands.run", params{"name": "ping", "chat": pingChat, "id": pingID}).AssertOK()
+	app.Owner().Call("commands.run", params{"name": "ping", "chat": pingChat, "id": pingID}).AssertCode(api.CodeConflict)
 
-	err := r.owner.Call(t.Context(), "commands.run", params{"name": "ping", "chat": pingChat, "id": pingID}, nil)
-	if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeConflict {
-		t.Errorf("resending ping with the same ID answered %v, want conflict", err)
-	}
 	if got := pingCalls.Load(); got != 2 {
 		t.Errorf("ping ran %d times on resend, want 2 (extension commands are not skipped on duplicate ID)", got)
 	}
 
-	echoChat := "chat_" + uuid.NewV7().String()
-	r.call("chats.create", params{"id": echoChat}, nil)
+	echoChat, echoID := nytetest.NewID("chat"), nytetest.NewID("entry")
+	app.Owner().Call("chats.create", params{"id": echoChat}).AssertOK()
 
-	echoID := "entry_" + uuid.NewV7().String()
-	r.call("commands.run", params{"name": "echo", "text": "hi", "chat": echoChat, "id": echoID}, nil)
-	r.call("commands.run", params{"name": "echo", "text": "hi", "chat": echoChat, "id": echoID}, nil)
+	for range 2 {
+		app.Owner().Call("commands.run", params{"name": "echo", "text": "hi", "chat": echoChat, "id": echoID}).AssertOK()
+	}
+
 	if got := echoCalls.Load(); got != 2 {
 		t.Errorf("echo ran %d times on resend, want 2", got)
 	}
 
-	var read struct {
-		Turns []struct {
-			ID   string `json:"id"`
-			Text string `json:"text"`
-		} `json:"turns"`
-	}
-	r.call("chats.read", params{"chat": echoChat}, &read)
-	if len(read.Turns) != 1 || read.Turns[0].ID != echoID || read.Turns[0].Text != "echo hi" {
-		t.Errorf("the echo chat has %+v, want 1 turn (chats.Send deduplicates identical text)", read.Turns)
-	}
+	app.Owner().Call("chats.read", params{"chat": echoChat}).JSON().
+		Count("turns", 1).
+		Equals("turns.0.id", echoID).
+		Equals("turns.0.text", "echo hi")
 }
 
 func TestAnExtensionsPromptsAndSkillsReachEveryRun(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
+	app := nytetest.New(t)
 	skill := filepath.Join(t.TempDir(), "deploying")
 
 	if err := os.MkdirAll(skill, 0o700); err != nil {
@@ -743,43 +354,18 @@ func TestAnExtensionsPromptsAndSkillsReachEveryRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r.register(params{"name": "ship", "prompts": []params{{"id": "rules", "order": 50, "text": "Never deploy on Fridays."}}, "skills": []string{skill}}, nil)
+	extensiontest.Register(app, params{"name": "ship", "prompts": []params{{"id": "rules", "order": 50, "text": "Never deploy on Fridays."}}, "skills": []string{skill}})
 
-	chat := "chat_" + uuid.NewV7().String()
-	folder := t.TempDir()
-
-	r.call("chats.create", params{"id": chat, "folder": folder}, nil)
-	r.call("chats.send", params{"chat": chat, "id": "entry_" + uuid.NewV7().String(), "text": "go"}, nil)
-
-	claimed, letGo := context.WithCancel(t.Context())
-	defer letGo()
-
-	var sections []struct {
-		ID   string `json:"id"`
-		Text string `json:"text"`
-	}
-
-	_ = r.engine.Stream(claimed, "runs.claim", params{"wait": true}, func(event jsontext.Value) error {
-		var got struct {
-			Instructions struct {
-				Sections []struct {
-					ID   string `json:"id"`
-					Text string `json:"text"`
-				} `json:"sections"`
-			} `json:"instructions"`
-		}
-
-		err := json.Unmarshal(event, &got)
-		sections = got.Instructions.Sections
-
-		letGo()
-
-		return err
-	}, nil)
+	chat, folder := nytetest.NewID("chat"), t.TempDir()
+	app.Owner().Call("chats.create", params{"id": chat, "folder": folder}).AssertOK()
+	app.Owner().Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "go"}).AssertOK()
 
 	var prompt, skills string
 
-	for _, section := range sections {
+	for _, section := range enginetest.New(app).Claim().Decode[[]struct {
+		ID   string `json:"id"`
+		Text string `json:"text"`
+	}]("instructions.sections") {
 		switch section.ID {
 		case "ship/rules":
 			prompt = section.Text
@@ -789,93 +375,45 @@ func TestAnExtensionsPromptsAndSkillsReachEveryRun(t *testing.T) {
 	}
 
 	if prompt != "Never deploy on Fridays." {
-		t.Errorf("the run's sections are %+v, want ship/rules with the extension's text", sections)
+		t.Errorf("the run's prompt from ship is %q, want the extension's text", prompt)
 	}
 
 	if !strings.Contains(skills, "deploying: Ship it. ("+filepath.Join(skill, "SKILL.md")+")") {
 		t.Errorf("the run's skills are %q, want the extension's deploying skill, though the folder isn't trusted", skills)
 	}
 
-	var catalog struct {
-		Skills []struct {
-			Name  string `json:"name"`
-			Scope string `json:"scope"`
-		} `json:"skills"`
-	}
-
-	r.call("catalog.read", params{"folder": folder}, &catalog)
-
-	if len(catalog.Skills) != 1 || catalog.Skills[0].Name != "deploying" || catalog.Skills[0].Scope != "extension" {
-		t.Errorf("the catalog's skills are %+v, want deploying from the extension", catalog.Skills)
-	}
+	app.Owner().Call("catalog.read", params{"folder": folder}).JSON().
+		Count("skills", 1).
+		Equals("skills.0.name", "deploying").
+		Equals("skills.0.scope", "extension")
 }
 
 func TestAToolCallsStepShowsWhatItsToolDoes(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
+	app := nytetest.New(t)
+	extensiontest.Register(app, params{"name": "hello", "tools": []params{greet("fetch")}}).Respond("greet", func(*extensiontest.Call) any { return params{"output": "hi"} })
 
-	r.register(params{"name": "hello", "tools": []params{greet("fetch")}}, func(context.Context, string, jsontext.Value, func(any) error) (any, error) {
-		return params{"output": "hi"}, nil
-	})
+	run, called := callTool(app, "greet", params{"who": "ada"})
+	called.End().AssertOK()
 
-	if _, err := r.callTool("greet", params{"who": "ada"}, nil); err != nil {
-		t.Fatal(err)
-	}
+	turn := app.Owner().Call("chats.read", params{"chat": run.Chat}).String("turns.0.id")
 
-	var listed struct {
-		Chats []struct {
-			ID string `json:"id"`
-		} `json:"chats"`
-	}
-
-	r.call("chats.list", params{}, &listed)
-
-	var read struct {
-		Turns []struct {
-			ID string `json:"id"`
-		} `json:"turns"`
-	}
-
-	r.call("chats.read", params{"chat": listed.Chats[0].ID}, &read)
-
-	var work struct {
-		Steps []struct {
-			Label string `json:"label"`
-			Tool  *struct {
-				Kind      string `json:"kind"`
-				Title     string `json:"title"`
-				Extension string `json:"extension"`
-			} `json:"tool"`
-		} `json:"steps"`
-	}
-
-	r.call("work.list", params{"chat": listed.Chats[0].ID, "turn": read.Turns[0].ID}, &work)
-
-	if len(work.Steps) != 1 || work.Steps[0].Tool == nil {
-		t.Fatalf("the turn's work is %+v, want one tool step with its tool", work.Steps)
-	}
-
-	if step := work.Steps[0]; step.Label != "greet ada" || *step.Tool != (struct {
-		Kind      string `json:"kind"`
-		Title     string `json:"title"`
-		Extension string `json:"extension"`
-	}{"fetch", "Greet", "hello"}) {
-		t.Errorf("the step is %q %+v, want greet ada, a fetch titled Greet by hello", step.Label, *step.Tool)
-	}
+	app.Owner().Call("work.list", params{"chat": run.Chat, "turn": turn}).JSON().
+		Count("steps", 1).
+		Equals("steps.0.label", "greet ada").
+		Equals("steps.0.tool", params{"kind": "fetch", "title": "Greet", "extension": "hello"})
 }
 
 func TestTheEngineReachesTheOwnersBrowserOnlyWhileAClientServesIt(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
+	app := nytetest.New(t)
+	act := params{"chat": nytetest.NewID("chat"), "run": nytetest.NewID("run"), "action": "open", "args": params{"url": "https://example.com"}}
 
-	err := r.engine.Call(t.Context(), "browser.act", params{"chat": "chat_" + uuid.NewV7().String(), "run": "run_" + uuid.NewV7().String(), "action": "open", "args": params{"url": "https://example.com"}}, nil)
-	if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeConflict {
-		t.Errorf("browser.act with no client serving browser answered %v, want a conflict", err)
-	}
+	app.Engine().Call("browser.act", act).AssertCode(api.CodeConflict)
 
-	r.dial(r.sock.owner, func(_ context.Context, method string, input jsontext.Value, _ func(any) error) (any, error) {
+	app.Owner().Serve(func(_ context.Context, method string, input jsontext.Value, _ func(any) error) (any, error) {
 		var p struct {
 			Action string `json:"action"`
 			Args   struct {
@@ -883,25 +421,16 @@ func TestTheEngineReachesTheOwnersBrowserOnlyWhileAClientServesIt(t *testing.T) 
 			} `json:"args"`
 		}
 
-		_ = json.Unmarshal(input, &p)
+		err := json.Unmarshal(input, &p)
 
-		return params{"text": method + " " + p.Action + " " + p.Args.URL, "page": "p1"}, nil
+		return params{"text": method + " " + p.Action + " " + p.Args.URL, "page": "p1"}, err
 	}, "browser")
 
-	var acted struct {
-		Text string `json:"text"`
-		Page string `json:"page"`
-	}
+	app.Engine().Call("browser.act", act).JSON().
+		Equals("text", "browser.act open https://example.com").
+		Equals("page", "p1")
 
-	if err := r.engine.Call(t.Context(), "browser.act", params{"chat": "chat_" + uuid.NewV7().String(), "run": "run_" + uuid.NewV7().String(), "action": "open", "args": params{"url": "https://example.com"}}, &acted); err != nil {
-		t.Fatal(err)
-	}
-
-	if acted.Text != "browser.act open https://example.com" || acted.Page != "p1" {
-		t.Errorf("browser.act answered %+v, want the owner's client's answer", acted)
-	}
-
-	if err := r.owner.Call(t.Context(), "browser.act", params{}, nil); err == nil {
+	if app.Owner().Call("browser.act", params{}).Err() == nil {
 		t.Error("the owner called the engine's browser.act")
 	}
 }
@@ -909,28 +438,8 @@ func TestTheEngineReachesTheOwnersBrowserOnlyWhileAClientServesIt(t *testing.T) 
 func TestMCPServersAreTheOwnersAndShowHowTheyAreDoing(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
-
-	type view struct {
-		Name     string   `json:"name"`
-		Command  string   `json:"command"`
-		Disabled bool     `json:"disabled"`
-		State    string   `json:"state"`
-		Error    string   `json:"error"`
-		Tools    []string `json:"tools"`
-	}
-
-	servers := func() []view {
-		var listed struct {
-			Servers []view `json:"servers"`
-		}
-
-		if err := r.engine.Call(t.Context(), "mcp.list", params{}, &listed); err != nil {
-			t.Fatal(err)
-		}
-
-		return listed.Servers
-	}
+	app := nytetest.New(t)
+	servers := func() *nytetest.JSON { return app.Engine().Call("mcp.list", params{}).JSON() }
 
 	for _, bad := range []params{
 		{"name": "files", "command": "npx", "url": "https://x"},
@@ -940,92 +449,57 @@ func TestMCPServersAreTheOwnersAndShowHowTheyAreDoing(t *testing.T) {
 		{"name": "files", "command": "npx", "cwd": "relative"},
 		{"name": "files", "url": "https://x", "args": []string{"a"}},
 	} {
-		if refused, ok := errors.AsType[*api.Error](r.owner.Call(t.Context(), "mcp.add", bad, nil)); !ok || refused.Code != api.CodeBadRequest {
-			t.Errorf("mcp.add %v answered %v, want bad_request", bad, refused)
-		}
+		app.Owner().Call("mcp.add", bad).AssertCode(api.CodeBadRequest)
 	}
 
-	r.call("mcp.add", params{"name": "files", "command": "npx", "args": []string{"files-mcp"}}, nil)
-	r.call("mcp.add", params{"name": "docs", "url": "https://docs.example/mcp", "disabled": true}, nil)
+	app.Owner().Call("mcp.add", params{"name": "files", "command": "npx", "args": []string{"files-mcp"}}).AssertOK()
+	app.Owner().Call("mcp.add", params{"name": "docs", "url": "https://docs.example/mcp", "disabled": true}).AssertOK()
 
-	if got := servers(); len(got) != 2 || got[0].State != "starting" || got[1].State != "off" {
-		t.Errorf("mcp.list is %+v, want files starting and docs off", got)
+	servers().Count("servers", 2).Equals("servers.0.state", "starting").Equals("servers.1.state", "off")
+
+	app.Engine().Call("mcp.report", params{"name": "files", "state": "failed", "error": "npx not found"}).AssertOK()
+	servers().Equals("servers.0.state", "failed").Equals("servers.0.error", "npx not found")
+
+	extensiontest.Register(app, params{"name": "mcp_files", "tools": []params{{"name": "mcp_files_read", "description": "Read.", "input": params{"type": "object"}}}})
+	servers().Equals("servers.0.state", "connected").Equals("servers.0.tools", []string{"mcp_files_read"})
+
+	app.Engine().Call("mcp.report", params{"name": "docs", "state": "failed", "error": "refused"}).AssertOK()
+	app.Owner().Call("mcp.add", params{"name": "docs", "url": "https://docs.example/mcp"}).AssertOK()
+	servers().Equals("servers.1.state", "starting").Missing("servers.1.error")
+
+	for range 2 {
+		app.Owner().Call("mcp.remove", params{"name": "docs"}).AssertOK()
 	}
 
-	if err := r.engine.Call(t.Context(), "mcp.report", params{"name": "files", "state": "failed", "error": "npx not found"}, nil); err != nil {
-		t.Fatal(err)
-	}
-
-	if got := servers(); got[0].State != "failed" || got[0].Error != "npx not found" {
-		t.Errorf("after a failure, files is %+v, want failed with why", got[0])
-	}
-
-	r.register(params{"name": "mcp_files", "tools": []params{{"name": "mcp_files_read", "description": "Read.", "input": params{"type": "object"}}}}, nil)
-
-	if got := servers(); got[0].State != "connected" || !slices.Equal(got[0].Tools, []string{"mcp_files_read"}) {
-		t.Errorf("once registered, files is %+v, want connected with its tool", got[0])
-	}
-
-	if err := r.engine.Call(t.Context(), "mcp.report", params{"name": "docs", "state": "failed", "error": "refused"}, nil); err != nil {
-		t.Fatal(err)
-	}
-
-	r.call("mcp.add", params{"name": "docs", "url": "https://docs.example/mcp"}, nil)
-
-	if got := servers(); got[1].State != "starting" || got[1].Error != "" {
-		t.Errorf("after docs changed, it is %+v, want starting again with no failure left from before", got[1])
-	}
-
-	r.call("mcp.remove", params{"name": "docs"}, nil)
-	r.call("mcp.remove", params{"name": "docs"}, nil)
-
-	if got := servers(); len(got) != 1 || got[0].Name != "files" {
-		t.Errorf("after removing docs, mcp.list is %+v", got)
-	}
+	servers().Count("servers", 1).Equals("servers.0.name", "files")
 }
 
 func TestASecretIsKeptInAFileOnlyTheOwnerReads(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
+	app := nytetest.New(t)
+	path := app.Engine().Call("secrets.put", params{"name": "GITHUB_TOKEN", "value": "ghp_x"}).String("path")
 
-	var put struct {
-		Path string `json:"path"`
-	}
-
-	if err := r.engine.Call(t.Context(), "secrets.put", params{"name": "GITHUB_TOKEN", "value": "ghp_x"}, &put); err != nil {
-		t.Fatal(err)
-	}
-
-	info, err := os.Stat(put.Path)
+	info, err := os.Stat(path)
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("the secret's file is %v, %v; want one only the owner reads", info, err)
 	}
 
-	if held, _ := os.ReadFile(put.Path); string(held) != "ghp_x" {
+	if held, _ := os.ReadFile(path); string(held) != "ghp_x" {
 		t.Errorf("the file holds %q", held)
 	}
 
-	if err := r.engine.Call(t.Context(), "secrets.put", params{"name": "../escape", "value": "x"}, nil); err == nil {
+	if app.Engine().Call("secrets.put", params{"name": "../escape", "value": "x"}).Err() == nil {
 		t.Error("secrets.put took a name with a path in it")
 	}
 
-	var listed struct {
-		Secrets []struct {
-			Name string `json:"name"`
-		} `json:"secrets"`
+	app.Owner().Call("secrets.list", params{}).JSON().Count("secrets", 1).Equals("secrets.0.name", "GITHUB_TOKEN")
+
+	for range 2 {
+		app.Owner().Call("secrets.remove", params{"name": "GITHUB_TOKEN"}).AssertOK()
 	}
 
-	r.call("secrets.list", params{}, &listed)
-
-	if len(listed.Secrets) != 1 || listed.Secrets[0].Name != "GITHUB_TOKEN" {
-		t.Errorf("secrets.list is %+v", listed.Secrets)
-	}
-
-	r.call("secrets.remove", params{"name": "GITHUB_TOKEN"}, nil)
-	r.call("secrets.remove", params{"name": "GITHUB_TOKEN"}, nil)
-
-	if _, err := os.Stat(put.Path); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the secret's file is still there: %v", err)
 	}
 }
@@ -1033,42 +507,28 @@ func TestASecretIsKeptInAFileOnlyTheOwnerReads(t *testing.T) {
 func TestExtensionToolCallbackSchemaIncludesCall(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
+	app := nytetest.New(t)
+
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://nyte/api/help", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := connections.Client(r.sock.owner).Do(req)
+
+	resp, err := connections.Client(app.Owner().Socket()).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	defer func() { _ = resp.Body.Close() }()
 
-	var manifest struct {
-		Services struct {
-			Properties map[string]struct {
-				Properties map[string]struct {
-					Properties map[string]struct {
-						Properties map[string]struct {
-							Type string `json:"type"`
-						} `json:"properties"`
-						Required []string `json:"required"`
-					} `json:"properties"`
-				} `json:"properties"`
-			} `json:"properties"`
-		} `json:"services"`
-	}
+	var manifest jsontext.Value
 	if err := json.UnmarshalRead(resp.Body, &manifest); err != nil {
 		t.Fatal(err)
 	}
 
-	params := manifest.Services.Properties["extension"].Properties["extension.tool"].Properties["params"]
-	if prop, ok := params.Properties["call"]; !ok || prop.Type != "string" {
-		t.Fatalf("extension.tool params schema call property = %+v (present=%t), want type string", prop, ok)
-	}
-	if !slices.Contains(params.Required, "call") {
-		t.Errorf("extension.tool params required = %v, want call included", params.Required)
-	}
+	nytetest.NewJSON(t, "the manifest", manifest).Scope("services.properties.extension.properties.extension\\.tool.properties.params", func(p *nytetest.JSON) {
+		p.Equals("properties.call.type", "string").Where("required", func(required []string) bool { return slices.Contains(required, "call") })
+	})
 }
 
 type noopAnswerer struct {

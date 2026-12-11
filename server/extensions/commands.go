@@ -11,7 +11,8 @@ import (
 
 type Listed struct {
 	Command
-	Source string `json:"source" jsonschema:"server, or the name of the extension that runs it"`
+	Completes bool   `json:"completes,omitzero" jsonschema:"the command offers argument suggestions in options"`
+	Source    string `json:"source" jsonschema:"server, or the name of the extension that runs it"`
 }
 
 type commandsResult struct {
@@ -35,7 +36,7 @@ type ranResult struct {
 	Notice string       `json:"notice,omitzero" jsonschema:"a line to show the owner"`
 }
 
-var compact = Command{Name: "compact", Description: "Summarize the chat so far, so a chat filling its model's context window can go on.", Hint: "[what the summary should keep]"}
+var compact = Command{Name: "compact", TakesText: true, Description: "Summarize the chat so far, so a chat filling its model's context window can go on.", Hint: "[what the summary should keep]"}
 
 func (e *Extensions) commands(context.Context, api.Owner, api.None) (commandsResult, error) {
 	e.mu.Lock()

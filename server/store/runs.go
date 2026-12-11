@@ -17,20 +17,28 @@ import (
 type RunStatus string
 
 const (
-	RunQueued    RunStatus = "queued"
-	RunRunning   RunStatus = "running"
-	RunStopping  RunStatus = "stopping"
-	RunCompleted RunStatus = "completed"
-	RunFailed    RunStatus = "failed"
-	RunStopped   RunStatus = "stopped"
+	RunQueued   RunStatus = "queued"
+	RunRunning  RunStatus = "running"
+	RunStopping RunStatus = "stopping"
+	// RunUnresponsive is a stopping run whose engine hasn't confirmed the stop
+	// in time. The store keeps it as stopping, with the reason as its error.
+	RunUnresponsive RunStatus = "unresponsive"
+	RunCompleted    RunStatus = "completed"
+	RunFailed       RunStatus = "failed"
+	RunStopped      RunStatus = "stopped"
 )
 
 func (RunStatus) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{RunQueued, RunRunning, RunStopping, RunCompleted, RunFailed, RunStopped}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{RunQueued, RunRunning, RunStopping, RunUnresponsive, RunCompleted, RunFailed, RunStopped}}
 }
 
 func (s RunStatus) Live() bool {
-	return s == RunQueued || s == RunRunning || s == RunStopping
+	return s == RunQueued || s == RunRunning || s.Stopping()
+}
+
+// Stopping reports whether a run was asked to stop and hasn't ended yet.
+func (s RunStatus) Stopping() bool {
+	return s == RunStopping || s == RunUnresponsive
 }
 
 type Run struct {
@@ -154,6 +162,9 @@ func SetRunStatus(ctx context.Context, tx *Tx, run Run, status RunStatus, reason
 	if !status.Live() {
 		ended = timestamp(time.Now())
 	}
+	if status == RunUnresponsive {
+		status = RunStopping
+	}
 	return tx.write.SetRunStatus(ctx, db.SetRunStatusParams{ID: run.ID, Status: string(status), Reason: reason, EndedAt: ended, Sequence: sequence})
 }
 
@@ -229,6 +240,9 @@ func runFrom(row db.Run, err error) (Run, bool, error) {
 	run := Run{
 		ID: row.ID, Chat: row.Chat, Input: row.Input, Status: RunStatus(row.Status),
 		Error: row.Error, Before: row.Before, After: row.After, External: row.External,
+	}
+	if run.Status == RunStopping && run.Error != "" {
+		run.Status = RunUnresponsive
 	}
 	if run.Changes, err = decodeJSON[Changes](row.Changes); err != nil {
 		return Run{}, false, fmt.Errorf("run %s: %w", row.ID, err)

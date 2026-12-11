@@ -36,19 +36,24 @@ const (
 )
 
 type Turn struct {
-	ID      id.Entry `json:"id"`
-	Run     id.Run   `json:"run"`
-	From    *id.Chat `json:"from,omitzero"`
-	Text    string   `json:"text,omitzero"`
-	Clipped int      `json:"clipped,omitzero"`
-	Branch  *Branch  `json:"branch,omitzero"`
-	Work    Work     `json:"work"`
-	Answer  *Reply   `json:"answer,omitzero"`
+	Files     []store.File   `json:"files,omitzero"`
+	CreatedAt time.Time      `json:"created_at"`
+	Sequence  store.Sequence `json:"sequence"`
+	ID        id.Entry       `json:"id"`
+	Run       id.Run         `json:"run"`
+	From      *id.Chat       `json:"from,omitzero"`
+	Text      string         `json:"text,omitzero"`
+	Clipped   int            `json:"clipped,omitzero"`
+	Branch    *Branch        `json:"branch,omitzero"`
+	Work      Work           `json:"work"`
+	Answer    *Reply         `json:"answer,omitzero"`
 }
 
 type Branch struct {
-	Index int `json:"index"`
-	Count int `json:"count"`
+	Prev  *id.Entry `json:"prev,omitzero"`
+	Next  *id.Entry `json:"next,omitzero"`
+	Index int       `json:"index"`
+	Count int       `json:"count"`
 }
 
 type Work struct {
@@ -60,9 +65,10 @@ type Work struct {
 }
 
 type Reply struct {
-	ID      id.Entry `json:"id"`
-	Text    string   `json:"text"`
-	Clipped int      `json:"clipped,omitzero"`
+	CreatedAt time.Time `json:"created_at"`
+	ID        id.Entry  `json:"id"`
+	Text      string    `json:"text"`
+	Clipped   int       `json:"clipped,omitzero"`
 }
 
 type RunView struct {
@@ -182,7 +188,7 @@ func spoken(message Message) string {
 	return strings.Join(said, "\n\n")
 }
 
-func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Outlined, end int) (turns []Turn, named []id.Run, earlier *id.Entry, err error) {
+func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Outlined, end int, keep id.Entry) (turns []Turn, named []id.Run, earlier *id.Entry, err error) {
 	var all [][]store.Outlined
 	for i, entry := range path[:end] {
 		if i == 0 || Role(entry.Role) == RoleUser {
@@ -212,18 +218,38 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 		byParent[parent] = append(byParent[parent], user.ID)
 	}
 	siblings := map[id.Entry]*Branch{}
+	var tips map[id.Entry]id.Entry
 	for _, group := range byParent {
 		if len(group) < 2 {
 			continue
 		}
+		if tips == nil {
+			if tips, err = branchTips(ctx, from, chat); err != nil {
+				return nil, nil, nil, err
+			}
+		}
 		for i, sibling := range group {
-			siblings[sibling] = &Branch{Index: i + 1, Count: len(group)}
+			branch := &Branch{Index: i + 1, Count: len(group)}
+			if i > 0 {
+				prev := tips[group[i-1]]
+				branch.Prev = &prev
+			}
+			if i+1 < len(group) {
+				next := tips[group[i+1]]
+				branch.Next = &next
+			}
+			siblings[sibling] = branch
 		}
 	}
 
-	used, at := 0, len(all)
+	floor := -1
+	if keep != (id.Entry{}) {
+		floor = slices.IndexFunc(all, func(turn []store.Outlined) bool { return turn[0].ID == keep })
+	}
+
+	used, at, window := 0, len(all), -1
 	var size countWriter
-	for at > 0 && len(turns) < pageTurns {
+	for at > 0 {
 		batch := all[max(0, at-5):at]
 		var msgIDs, resIDs []id.Entry
 		for _, turn := range batch {
@@ -254,9 +280,9 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 		if outErr != nil {
 			return nil, nil, nil, outErr
 		}
-		messages := make(map[id.Entry]Message, len(read))
+		messages := make(map[id.Entry]store.Node[Message], len(read))
 		for _, node := range read {
-			messages[node.ID] = node.Body
+			messages[node.ID] = node
 		}
 
 		full := false
@@ -267,20 +293,28 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 				switch Role(entry.Role) {
 				case RoleUser:
 					t.ID = entry.ID
-					if msg, ok := messages[entry.ID]; ok {
+					if node, ok := messages[entry.ID]; ok {
+						msg := node.Body
+						t.CreatedAt, t.Sequence = node.At, node.Sequence
 						t.From = msg.From
+						for _, part := range msg.Parts {
+							if part.Type == PartFile {
+								t.Files = append(t.Files, store.File{Path: part.Path, Name: part.Name, Mime: part.Mime, Size: part.Size})
+							}
+						}
 						t.Text, t.Clipped = clip(spoken(msg), messageLimit)
 					}
 				case RoleAssistant:
 					t.Work.Steps++
 					t.Answer = nil
-					if msg, ok := messages[entry.ID]; ok {
+					if node, ok := messages[entry.ID]; ok {
+						msg := node.Body
 						if call, hasCall := lastCall(msg); hasCall {
 							t.Work.Last = label(call.Name, "", call.Input)
 						} else {
 							t.Work.Last = ""
 							text, whole := clip(spoken(msg), answerLimit)
-							t.Answer = &Reply{ID: entry.ID, Text: text, Clipped: whole}
+							t.Answer = &Reply{ID: entry.ID, CreatedAt: node.At, Text: text, Clipped: whole}
 						}
 					}
 				case RoleTool:
@@ -303,17 +337,30 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 			if marshalErr := json.MarshalWrite(&size, t); marshalErr != nil {
 				return nil, nil, nil, marshalErr
 			}
-			if len(turns) > 0 && (used+int(size) > turnBytes || len(turns) == pageTurns) {
+			if len(turns) > 0 && window < 0 && (used+int(size) > turnBytes || len(turns) == pageTurns) {
+				window = len(turns)
+				if floor < 0 {
+					full = true
+					break
+				}
+			}
+			if len(turns) > 0 && (used+int(size) > 2*turnBytes || len(turns) == 2*pageTurns) {
 				full = true
 				break
 			}
 			used += int(size)
 			turns = append(turns, t)
-			at--
+			if at--; at == floor {
+				full = true
+				break
+			}
 		}
 		if full {
 			break
 		}
+	}
+	if window >= 0 && at != floor {
+		turns, at = turns[:window], len(all)-window
 	}
 
 	slices.Reverse(turns)
@@ -326,6 +373,34 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 		earlier = &turns[0].ID
 	}
 	return turns, named, earlier, nil
+}
+
+// branchTips maps every entry of the chat to the newest entry under it,
+// itself when nothing is: where chats.move takes a branch up again.
+func branchTips(ctx context.Context, from store.Reader, chat id.Chat) (map[id.Entry]id.Entry, error) {
+	all, err := store.ChatOutline(ctx, from, chat)
+	if err != nil {
+		return nil, err
+	}
+	tips := make(map[id.Entry]store.Outlined, len(all))
+	for _, entry := range slices.Backward(all) {
+		tip, ok := tips[entry.ID]
+		if !ok {
+			tip = entry
+			tips[entry.ID] = tip
+		}
+		if entry.Parent == nil {
+			continue
+		}
+		if above, ok := tips[*entry.Parent]; !ok || tip.Number > above.Number {
+			tips[*entry.Parent] = tip
+		}
+	}
+	ids := make(map[id.Entry]id.Entry, len(tips))
+	for entry, tip := range tips {
+		ids[entry] = tip.ID
+	}
+	return ids, nil
 }
 
 func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id.Run]int) ([]RunView, error) {

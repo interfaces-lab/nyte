@@ -2,7 +2,12 @@ package workspace
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"slices"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -13,28 +18,20 @@ const (
 	lookEvery = 2 * time.Second
 )
 
-type (
-	watchParams struct {
-		api.Object
-		Folder string  `json:"folder"`
-		After  *Cursor `json:"after,omitzero"`
-	}
-	follower struct {
-		folder       string
-		after        *Cursor
-		sent         *status
-		letGo        func()
-		none, failed bool
-	}
-)
+type follower struct {
+	folder       string
+	limit        int
+	sent         *status
+	letGo        func()
+	none, failed bool
+}
 
 type Change struct {
 	api.Object
 	Cursor     Cursor      `json:"cursor"`
-	Snapshot   bool        `json:"snapshot,omitzero"`
 	Repository *Repository `json:"repository,omitzero"`
 	Files      []File      `json:"files"`
-	Removed    []string    `json:"removed"`
+	More       int         `json:"more,omitzero"`
 }
 
 type Repository struct {
@@ -52,6 +49,7 @@ type Upstream struct {
 }
 
 type File struct {
+	ID       string `json:"id"`
 	Path     string `json:"path"`
 	Status   string `json:"status"`
 	Index    string `json:"index,omitzero"`
@@ -72,8 +70,8 @@ func (f *follower) hold(release func()) {
 func (f *follower) absent() (Change, bool, <-chan struct{}, error) {
 	f.hold(nil)
 	told := f.none
-	f.sent, f.after, f.none = nil, nil, true
-	return Change{Snapshot: true}, !told, nil, nil
+	f.sent, f.none = nil, true
+	return Change{}, !told, nil, nil
 }
 
 func (w *Workspace) status(ctx context.Context, _ api.Owner, p folderParams) (Change, error) {
@@ -87,8 +85,8 @@ func (w *Workspace) status(ctx context.Context, _ api.Owner, p folderParams) (Ch
 	return change, err
 }
 
-func (w *Workspace) watch(ctx context.Context, _ api.Owner, p watchParams, emit func(Change) error) (api.None, error) {
-	following := &follower{folder: p.Folder, after: p.After}
+func (w *Workspace) watch(ctx context.Context, _ api.Owner, p folderParams, emit func(Change) error) (api.None, error) {
+	following := &follower{folder: p.Folder, limit: 500}
 	defer following.hold(nil)
 	for {
 		change, moved, wake, err := w.next(ctx, following)
@@ -145,39 +143,38 @@ func (w *Workspace) next(ctx context.Context, following *follower) (Change, bool
 		return Change{}, false, nil, nil
 	}
 	following.failed = false
-	previous, resumed := following.sent, following.after != nil && *following.after == cursor
-	following.sent, following.after, following.none = now, nil, false
-	change := Change{Cursor: cursor, Repository: &now.repository}
-	switch {
-	case previous == now || (previous == nil && resumed):
-		return change, false, wake, nil
-	case previous == nil:
-		change.Snapshot, change.Files = true, now.files
-	default:
-		prev, cur := previous.files, now.files
-		i, j := 0, 0
-		for i < len(prev) && j < len(cur) {
-			switch {
-			case prev[i].Path == cur[j].Path:
-				if prev[i] != cur[j] {
-					change.Files = append(change.Files, cur[j])
-				}
-				i++
-				j++
-			case prev[i].Path < cur[j].Path:
-				change.Removed = append(change.Removed, prev[i].Path)
-				i++
-			default:
-				change.Files = append(change.Files, cur[j])
-				j++
-			}
+	if following.sent == now {
+		return Change{}, false, wake, nil
+	}
+	following.sent, following.none = now, false
+	// The repository shares its status with every reader. Only the copy sent
+	// over the socket needs a patch id for each visible file.
+	files := now.files
+	if following.limit > 0 && len(files) > following.limit {
+		files = files[:following.limit]
+	}
+	change := Change{Cursor: cursor, Repository: &now.repository, Files: slices.Clone(files)}
+	size := 2 // The brackets around files.
+	for i := range change.Files {
+		file := &change.Files[i]
+		sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%s\x00%s\x00%v", file.Path, file.From, file.Index, file.Worktree, file.Conflict, file.stamp))
+		file.ID = hex.EncodeToString(sum[:8])
+		if following.limit == 0 {
+			continue
 		}
-		for ; i < len(prev); i++ {
-			change.Removed = append(change.Removed, prev[i].Path)
+		encoded, marshalErr := json.Marshal(file)
+		if marshalErr != nil {
+			return Change{}, false, nil, marshalErr
 		}
-		if j < len(cur) {
-			change.Files = append(change.Files, cur[j:]...)
+		if i > 0 {
+			size++
+		}
+		size += len(encoded)
+		if size > 64<<10 {
+			change.Files = change.Files[:i]
+			break
 		}
 	}
+	change.More = len(now.files) - len(change.Files)
 	return change, true, wake, nil
 }

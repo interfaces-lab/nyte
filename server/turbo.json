@@ -3,18 +3,30 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "command": [
-        "sh",
-        "-c",
-        "sh scripts/embed-webui.sh && sh scripts/vt.sh go build -tags ts_omit_peerapiserver -ldflags \"-X main.version=${NYTE_RELEASE_VERSION:-dev}\" ./cmd/nyte"
-      ],
+      "command": ["sh", "-c", "sh scripts/embed-webui.sh && sh scripts/build.sh"],
       "dependsOn": ["^build", "@nyte-ai/renderer#build"],
       "env": ["NYTE_RELEASE_VERSION"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/renderer/dist/**", "!webui/dist/**", "webui/dist/.gitkeep", "!nyte"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/renderer/dist/**",
+        "!webui/dist/**",
+        "webui/dist/.gitkeep",
+        "!nyte"
+      ],
       "outputs": ["nyte"]
     },
     "test": {
-      "command": ["sh", "scripts/vt.sh", "go", "test", "-race", "-tags", "ts_omit_peerapiserver", "-timeout=3m", "./..."],
+      "command": [
+        "sh",
+        "scripts/vt.sh",
+        "go",
+        "test",
+        "-race",
+        "-tags",
+        "ts_omit_peerapiserver",
+        "-timeout=3m",
+        "./..."
+      ],
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", "!nyte"]
     },

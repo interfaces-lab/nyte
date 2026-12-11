@@ -30,6 +30,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 	"github.com/interfaces-lab/nyte/server/supervisor"
 	"github.com/interfaces-lab/nyte/server/tailscale"
+	"github.com/interfaces-lab/nyte/server/tree"
 )
 
 type serverInfo struct {
@@ -171,6 +172,7 @@ func (e *env) run(opts *runOptions) error {
 		Tailscale:   p.tailscale,
 		Attachments: filepath.Join(p.server, "attachments"),
 		Secrets:     filepath.Join(p.server, "secrets"),
+		Trees:       filepath.Join(p.server, "trees"),
 		Home:        home,
 		Log:         log,
 		Stop:        stop,
@@ -187,7 +189,7 @@ func (e *env) run(opts *runOptions) error {
 
 	var engine, upkeep sync.WaitGroup
 	if opts.engine {
-		engine.Go(func() { superviseEngine(ctx, log, p, opts.node) })
+		engine.Go(func() { superviseEngine(ctx, log, p, opts.node, server.Trees) })
 	}
 	upkeep.Go(func() { server.Upkeep(ctx, log) })
 	if logged {
@@ -200,10 +202,12 @@ func (e *env) run(opts *runOptions) error {
 				log.Error("couldn't pause the agents", "error", pauseErr)
 			}
 		}, func() {
-			log.Info("the machine woke; resuming the agents")
-			if resumeErr := server.Resume(ctx); resumeErr != nil {
-				log.Error("couldn't resume the agents", "error", resumeErr)
-			}
+			log.Info("the machine woke; resuming the agents once the network is back")
+			upkeep.Go(func() {
+				if resumeErr := server.Wake(ctx, power.Online); resumeErr != nil {
+					log.Error("couldn't resume the agents", "error", resumeErr)
+				}
+			})
 		}); watchErr != nil {
 			log.Warn("the server can't tell when the machine sleeps; agents keep their runs through sleep", "error", watchErr)
 		}
@@ -243,7 +247,7 @@ const (
 	workerSource = "../packages/agent/src/main.ts"
 )
 
-func superviseEngine(ctx context.Context, log *slog.Logger, p paths, node string) {
+func superviseEngine(ctx context.Context, log *slog.Logger, p paths, node string, trees *tree.Ledger) {
 	pause := time.Second
 	self, selfErr := selfExecutable()
 
@@ -282,6 +286,7 @@ func superviseEngine(ctx context.Context, log *slog.Logger, p paths, node string
 				Dir:    p.home,
 				Env:    []string{"NYTE_HOME=" + p.home, "ELECTRON_RUN_AS_NODE=1"},
 				Output: lines,
+				Ledger: trees,
 			})
 			lines.flush()
 			if ctx.Err() != nil {

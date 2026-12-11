@@ -1,11 +1,10 @@
 package app_test
 
 import (
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"math"
 	"testing"
-	"uuid"
+
+	"github.com/interfaces-lab/nyte/server/nytetest"
 )
 
 type usage struct {
@@ -28,60 +27,25 @@ type usageRead struct {
 func TestARunAddsUpItsUsageAndTheChatShowsHowFullItsContextIs(t *testing.T) {
 	t.Parallel()
 
-	r := serve(t)
-	chat := "chat_" + uuid.NewV7().String()
+	r := nytetest.New(t)
+	chat := nytetest.NewID("chat")
 
-	for _, step := range []struct {
-		method string
-		input  params
-	}{
-		{"chats.create", params{"id": chat}},
-		{"chats.send", params{"chat": chat, "id": "entry_" + uuid.NewV7().String(), "text": "hi"}},
-	} {
-		if err := r.owner.Call(t.Context(), step.method, step.input, nil); err != nil {
-			t.Fatalf("%s: %v", step.method, err)
-		}
-	}
-
-	claimed := make(chan string, 1)
-
-	go func() {
-		_ = r.engine.Stream(t.Context(), "runs.claim", params{"wait": true}, func(event jsontext.Value) error {
-			var got struct {
-				Run struct {
-					ID string `json:"id"`
-				} `json:"run"`
-			}
-
-			if err := json.Unmarshal(event, &got); err != nil {
-				return err
-			}
-
-			claimed <- got.Run.ID
-
-			return nil
-		}, nil)
-	}()
-
-	run := <-claimed
-	second := "entry_" + uuid.NewV7().String()
+	r.Owner().Call("chats.create", params{"id": chat}).AssertOK()
+	r.Owner().Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "hi"}).AssertOK()
+	run := claim(r).Run.ID
+	second := nytetest.NewID("entry")
 
 	for _, step := range []struct {
 		id    string
 		usage params
 	}{
-		{"entry_" + uuid.NewV7().String(), params{"input": 1000, "output": 50, "cache_read": 200, "cost": 0.01}},
+		{nytetest.NewID("entry"), params{"input": 1000, "output": 50, "cache_read": 200, "cost": 0.01}},
 		{second, params{"input": 1300, "output": 80, "cache_write": 100, "cost": 0.02}},
 	} {
-		if err := r.engine.Call(t.Context(), "runs.append", params{"run": run, "id": step.id, "parts": []params{{"type": "text", "text": "thinking it over"}}, "usage": step.usage}, nil); err != nil {
-			t.Fatalf("runs.append: %v", err)
-		}
+		r.Engine().Call("runs.append", params{"run": run, "id": step.id, "parts": []params{{"type": "text", "text": "thinking it over"}}, "usage": step.usage}).AssertOK()
 	}
 
-	var read usageRead
-	if err := r.owner.Call(t.Context(), "chats.read", params{"chat": chat}, &read); err != nil {
-		t.Fatal(err)
-	}
+	read := r.Owner().Call("chats.read", params{"chat": chat}).Decode[usageRead]("")
 
 	if len(read.Runs) != 1 || read.Runs[0].Usage == nil {
 		t.Fatalf("the chat shows the runs %+v, want one with its usage", read.Runs)
@@ -95,30 +59,21 @@ func TestARunAddsUpItsUsageAndTheChatShowsHowFullItsContextIs(t *testing.T) {
 		t.Errorf("the chat's context is %d, want 1480: every token of its latest response", read.Chat.Context)
 	}
 
-	var entry struct {
+	entry := r.Owner().Call("entries.read", params{"chat": chat, "entry": second}).Decode[struct {
 		Entry struct {
 			Message struct {
 				Usage *usage `json:"usage"`
 			} `json:"message"`
 		} `json:"entry"`
-	}
-
-	if err := r.owner.Call(t.Context(), "entries.read", params{"chat": chat, "entry": second}, &entry); err != nil {
-		t.Fatal(err)
-	}
+	}]("")
 
 	if got := entry.Entry.Message.Usage; got == nil || got.Input != 1300 || got.Output != 80 {
 		t.Errorf("the second response reads with the usage %+v, want its own", got)
 	}
 
-	if err := r.engine.Call(t.Context(), "runs.compact", params{"run": run, "id": "entry_" + uuid.NewV7().String(), "text": "they said hi"}, nil); err != nil {
-		t.Fatalf("runs.compact: %v", err)
-	}
+	r.Engine().Call("runs.compact", params{"run": run, "id": nytetest.NewID("entry"), "text": "they said hi"}).AssertOK()
 
-	var compacted usageRead
-	if err := r.owner.Call(t.Context(), "chats.read", params{"chat": chat}, &compacted); err != nil {
-		t.Fatal(err)
-	}
+	compacted := r.Owner().Call("chats.read", params{"chat": chat}).Decode[usageRead]("")
 
 	if compacted.Chat.Context != 0 {
 		t.Errorf("the chat's context is %d right after a compaction, want none until the next response says", compacted.Chat.Context)

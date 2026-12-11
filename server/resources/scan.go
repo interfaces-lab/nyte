@@ -268,9 +268,11 @@ func scanSkillsRoot(root string, scope Scope) *cachedSkills {
 	for _, l := range links {
 		target, err := filepath.EvalSymlinks(l.dir)
 		if err != nil {
+			out.cacheable = false
 			continue
 		}
 		if info, err := os.Stat(target); err != nil || !info.IsDir() {
+			out.cacheable = false
 			continue
 		}
 		visit(l.name, l.dir, target)

@@ -156,7 +156,7 @@ func BenchmarkWatchUpdate(b *testing.B) {
 	done := make(chan error, 1)
 	go func() {
 		done <- func() error {
-			_, err := m.watch(watchCtx, api.Owner{}, api.None{}, func(Glance) error {
+			_, err := m.watch(watchCtx, api.Owner{}, api.None{}, func(View) error {
 				emitted <- struct{}{}
 				return nil
 			})

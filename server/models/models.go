@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/google/jsonschema-go/jsonschema"
+
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/store"
 )
@@ -28,6 +30,12 @@ type Models struct {
 
 func New(s *store.Store) *Models {
 	return &Models{store: s, providers: []Provider{}, changed: make(chan struct{}), engine: newEngine(), signIns: map[string]*signIn{}}
+}
+
+type Mode string
+
+func (Mode) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{"fast", "daybreak"}}
 }
 
 type (
@@ -65,13 +73,37 @@ type (
 		WindowMinutes int     `json:"window_minutes,omitzero"`
 	}
 	Model struct {
-		ID            string           `json:"id"`
-		Name          string           `json:"name"`
-		ContextWindow int              `json:"context_window"`
-		MaxTokens     int              `json:"max_tokens"`
-		Images        bool             `json:"images,omitzero"`
-		Thinking      []store.Thinking `json:"thinking,omitzero"`
-		Status        string           `json:"status,omitzero"`
+		ID              string           `json:"id"`
+		Name            string           `json:"name"`
+		ContextWindow   int              `json:"context_window"`
+		MaxTokens       int              `json:"max_tokens"`
+		Images          bool             `json:"images,omitzero"`
+		Thinking        []store.Thinking `json:"thinking,omitzero"`
+		DefaultThinking store.Thinking   `json:"default_thinking,omitzero"`
+		Modes           []Mode           `json:"modes,omitzero"`
+		Variant         *Variant         `json:"variant,omitzero"`
+		Steer           *bool            `json:"steer,omitzero"`
+		Cost            *Cost            `json:"cost,omitzero"`
+		Status          string           `json:"status,omitzero"`
+	}
+	Variant struct {
+		Base  string `json:"base"`
+		Modes []Mode `json:"modes"`
+	}
+	// Cost is in dollars per million tokens.
+	Cost struct {
+		Input      float64    `json:"input"`
+		Output     float64    `json:"output"`
+		CacheRead  float64    `json:"cache_read"`
+		CacheWrite float64    `json:"cache_write"`
+		Tiers      []CostTier `json:"tiers,omitzero"`
+	}
+	CostTier struct {
+		InputTokensAbove int     `json:"input_tokens_above"`
+		Input            float64 `json:"input"`
+		Output           float64 `json:"output"`
+		CacheRead        float64 `json:"cache_read"`
+		CacheWrite       float64 `json:"cache_write"`
 	}
 	View struct {
 		api.Object
@@ -79,18 +111,6 @@ type (
 		Providers []Provider      `json:"providers"`
 		Default   store.Default   `json:"default"`
 		Listings  []store.Listing `json:"listings"`
-	}
-	Glance struct {
-		api.Object
-		Connected bool          `json:"connected"`
-		Default   store.Default `json:"default"`
-		Providers []Signed      `json:"providers"`
-	}
-	Signed struct {
-		ID         string `json:"id"`
-		Name       string `json:"name"`
-		Agent      bool   `json:"agent,omitzero"`
-		Configured bool   `json:"configured"`
 	}
 	setDefaultParams struct {
 		api.Object
@@ -109,16 +129,12 @@ type (
 	}
 )
 
-const (
-	glanceProviders = 20
-	glanceText      = 120
-	idLimit         = 256
-)
+const idLimit = 256
 
 func (m *Models) Methods() []api.Method {
 	return []api.Method{
-		api.Define("models.list", "Read every provider once: whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, and listings, the models starred or hidden. Read it when a picker or sign-in opens; models.watch says when what it shows outside one has changed.", m.list, api.Repeatable),
-		api.Stream("models.watch", "Follow what a client needs before it opens a picker: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), the owner's default model and thinking level, and up to 20 of the providers that can answer now or have accounts, each with its id, its name cut at 120 bytes and whether it is configured; their models, accounts and limits are in models.list. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Read every provider with its models, how to sign in, and the owner's listings with models.list, when a picker or a sign-in opens. Cancel the request to stop.", m.watch, api.Repeatable),
+		api.Define("models.list", "Read every provider once: whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, and listings, the models starred or hidden. models.watch sends the same and follows it.", m.list, api.Repeatable),
+		api.Stream("models.watch", "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its sign-in methods, accounts, limits and models, and the owner's default and listings. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Cancel the request to stop.", m.watch, api.Repeatable),
 		api.Define("models.set_default", "Choose what a chat that names no model of its own is answered with: the model, by its provider and its ID there, the thinking level, or both. What is left out stays as it was. It applies from the next run claimed; a chat with a model or thinking level of its own keeps it. A model the engine doesn't offer is refused. Answers with the default as it is now. Until a model is chosen here, a chat without one has none, and its run fails saying so.", m.setDefault),
 		api.Define("models.set_listing", "Hide a model from the picker, star it, or undo either: give hidden, starred or both as true or false. What is left out stays as it was.", m.setListing),
 		api.Define("models.refresh", "Have the engine download the model catalog again. Answers once it has, and models.watch then carries what changed.", forward(m.engine.refresh.Call)),
@@ -154,59 +170,30 @@ func (m *Models) list(ctx context.Context, _ api.Owner, _ api.None) (View, error
 	return view, err
 }
 
-func short(text string) string {
-	if written(text) <= glanceText {
-		return text
-	}
-	size := 0
-	for at, r := range text {
-		if size += written(string(r)); size > glanceText {
-			return text[:at]
-		}
-	}
-	return text
-}
-
 // written is how many bytes text takes inside a JSON string.
 func written(text string) int {
 	quoted, _ := jsontext.AppendQuote(nil, text)
 	return len(quoted) - 2
 }
 
-func (m *Models) watch(ctx context.Context, _ api.Owner, _ api.None, emit func(Glance) error) (api.None, error) {
+func (m *Models) watch(ctx context.Context, owner api.Owner, _ api.None, emit func(View) error) (api.None, error) {
 	var last []byte
 	for {
-		connected, engineChanged := m.engine.service.Served()
-
+		_, engineChanged := m.engine.service.Served()
 		m.mu.Lock()
 		changed := m.changed
-		signed := make([]Signed, 0, min(len(m.providers), glanceProviders))
-		for _, provider := range m.providers {
-			if len(signed) == glanceProviders {
-				break
-			}
-			if provider.Configured || len(provider.Accounts) > 0 {
-				signed = append(signed, Signed{ID: provider.ID, Name: short(provider.Name), Agent: provider.Agent, Configured: provider.Configured})
-			}
-		}
 		m.mu.Unlock()
 
-		var chosen store.Default
-		if err := m.store.Read(ctx, func(from *store.Snapshot) error {
-			var err error
-			chosen, err = store.GetDefault(ctx, from)
-			return err
-		}); err != nil {
+		view, err := m.list(ctx, owner, api.None{})
+		if err != nil {
 			return api.None{}, err
 		}
-
-		seen := Glance{Connected: connected, Default: chosen, Providers: signed}
-		encoded, err := json.Marshal(seen)
+		encoded, err := json.Marshal(view)
 		if err != nil {
 			return api.None{}, err
 		}
 		if !bytes.Equal(encoded, last) {
-			if err := emit(seen); err != nil {
+			if err := emit(view); err != nil {
 				return api.None{}, err
 			}
 			last = encoded
@@ -306,5 +293,12 @@ func (m *Models) setListing(ctx context.Context, _ api.Owner, p setListingParams
 		}
 		return store.PutListings(ctx, tx, listings)
 	})
-	return api.None{}, err
+	if err != nil {
+		return api.None{}, err
+	}
+
+	m.mu.Lock()
+	m.wake()
+	m.mu.Unlock()
+	return api.None{}, nil
 }

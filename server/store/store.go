@@ -35,10 +35,11 @@ import (
 var migrations embed.FS
 
 const (
-	applicationID  = 0x4e595441
-	maxCachedStmts = 128
-	maxWriteBatch  = 64
-	sharedPragmas  = "_pragma=busy_timeout(5000)&_pragma=cache_size(-32000)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(67108864)"
+	applicationID         = 0x4e595441
+	autoVacuumIncremental = 2
+	maxCachedStmts        = 128
+	maxWriteBatch         = 64
+	sharedPragmas         = "_pragma=busy_timeout(5000)&_pragma=cache_size(-32000)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(67108864)"
 )
 
 type Store struct {
@@ -65,6 +66,8 @@ type Store struct {
 	deleteMu        sync.Mutex
 	deleteNext      uint64
 	deleteListeners map[uint64]func([]id.Chat)
+
+	rebuilt error
 }
 
 type writeReq struct {
@@ -131,7 +134,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 
 	file := "file:" + (&url.URL{Path: path}).EscapedPath()
 
-	writer, err := sql.Open("sqlite", file+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=fullfsync(1)&_pragma=foreign_keys(1)&"+sharedPragmas+"&_txlock=immediate")
+	writer, err := sql.Open("sqlite", file+"?_pragma=auto_vacuum(INCREMENTAL)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=fullfsync(1)&_pragma=foreign_keys(1)&"+sharedPragmas+"&_txlock=immediate")
 	if err != nil {
 		return nil, errors.Join(err, unlock(held))
 	}
@@ -140,6 +143,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if migrateErr := migrate(ctx, writer); migrateErr != nil {
 		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, migrateErr), writer.Close(), unlock(held))
 	}
+	rebuilt := vacuumIncrementally(ctx, writer)
 
 	reader, err := sql.Open("sqlite", file+"?_pragma=query_only(1)&"+sharedPragmas)
 	if err != nil {
@@ -163,6 +167,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		reader:       reader,
 		readStmts:    rstmts,
 		read:         db.New(rstmts),
+		rebuilt:      rebuilt,
 	}
 
 	saved, idErr := s.writeQueries.ServerID(ctx)
@@ -1020,6 +1025,30 @@ func (t *txStmts) QueryRowContext(ctx context.Context, query string, args ...any
 		return s.QueryRowContext(ctx, args...)
 	}
 	return t.tx.QueryRowContext(ctx, query, args...)
+}
+
+// vacuumIncrementally rebuilds a database made before auto_vacuum was set, so
+// maintenance can return its free pages. It runs once, before anything reads.
+// The rebuild goes through a temporary file rather than memory, and a failed
+// one, such as on a full disk, leaves the database as it was and is tried
+// again on the next start.
+func vacuumIncrementally(ctx context.Context, writer *sql.DB) error {
+	conn, err := writer.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	var mode int
+	if err = conn.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&mode); err != nil || mode == autoVacuumIncremental {
+		return err
+	}
+	_, err = conn.ExecContext(ctx, "PRAGMA temp_store = FILE; PRAGMA auto_vacuum = INCREMENTAL; VACUUM")
+	_, restored := conn.ExecContext(ctx, "PRAGMA temp_store = MEMORY")
+	if err = errors.Join(err, restored); err != nil {
+		return fmt.Errorf("the database couldn't be rebuilt to give back its free space, and it tries again on the next start: %w", err)
+	}
+	return nil
 }
 
 func migrate(ctx context.Context, writer *sql.DB) error {

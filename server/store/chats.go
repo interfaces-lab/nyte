@@ -129,6 +129,9 @@ func SetReported(ctx context.Context, tx *Tx, chat id.Chat) error {
 }
 
 func SetParent(ctx context.Context, tx *Tx, chat id.Chat, parent Parent) error {
+	if err := tx.touch(ctx, chat); err != nil {
+		return err
+	}
 	return tx.write.SetParent(ctx, db.SetParentParams{ID: chat, ParentRun: &parent.Run, ParentCall: parent.Call, Background: parent.Background, Reported: parent.Reported})
 }
 
@@ -220,6 +223,13 @@ func PutSetting(ctx context.Context, tx *Tx, name string, value any) error {
 	return tx.write.PutSetting(ctx, db.PutSettingParams{Name: name, Value: string(encoded)})
 }
 
+func PinChat(ctx context.Context, tx *Tx, chat id.Chat, pinned *bool) error {
+	if err := tx.touch(ctx, chat); err != nil {
+		return err
+	}
+	return tx.write.PinChat(ctx, db.PinChatParams{ID: chat, Pinned: *pinned})
+}
+
 func RenameChat(ctx context.Context, tx *Tx, chat id.Chat, title string) error {
 	if err := tx.touch(ctx, chat); err != nil {
 		return err
@@ -278,4 +288,8 @@ func chatFrom(row db.Chat) (Chat, error) {
 
 func timestamp(at time.Time) string {
 	return at.UTC().Format(time.RFC3339Nano)
+}
+
+func BusyFolders(ctx context.Context, from Reader) ([]string, error) {
+	return from.queries().BusyFolders(ctx)
 }

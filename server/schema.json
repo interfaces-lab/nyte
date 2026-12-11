@@ -117,7 +117,17 @@
           "properties": {
             "id": { "type": "string" },
             "action": { "type": "string" },
-            "text": { "type": "string" }
+            "answers": {
+              "type": "array",
+              "items": { "type": "array", "items": { "type": "string" } },
+              "description": "one list of selected labels or written answers per question, in order"
+            },
+            "dismiss": { "type": "boolean" },
+            "text": { "type": "string" },
+            "days": {
+              "type": "integer",
+              "description": "days to keep a secret, omitted for no expiry"
+            }
           },
           "required": ["id"],
           "additionalProperties": false
@@ -433,6 +443,7 @@
         "params": {
           "type": "object",
           "properties": {
+            "query": { "type": "string" },
             "before": { "$ref": "#/$defs/chats.Mark" },
             "parent": { "$ref": "#/$defs/id.Chat" },
             "archived": { "type": "boolean" }
@@ -441,7 +452,7 @@
         },
         "result": { "$ref": "#/$defs/chats.ListChange" }
       },
-      "description": "Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started. Pass the last row's sequence and id as before for the next page; more says there is one. Archived chats are left out; with archived, the page lists them instead. Keep chats.watch open while paging: a chat that changes moves to the top, and the watch sends it.",
+      "description": "Use query to match text in titles before paging. Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started. Pass the last row's sequence and id as before for the next page; more says there is one. Archived chats are left out; with archived, the page lists them instead. To show more of the chats chats.watch follows, call it again with a larger limit instead: a chat that changes moves to the top, and pages read beside the watch go stale.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -495,13 +506,16 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "chat": { "$ref": "#/$defs/id.Chat" } },
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "full_inbox": { "type": "boolean" }
+          },
           "required": ["chat"],
           "additionalProperties": false
         },
         "result": { "$ref": "#/$defs/chats.Change" }
       },
-      "description": "Read a chat once: the first event turns.watch would send, as a plain result.",
+      "description": "Read the latest turns.watch snapshot. Set full_inbox to read the waiting messages in this window without clipping, for editing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -537,6 +551,7 @@
         "params": {
           "type": "object",
           "properties": {
+            "pinned": { "type": "boolean" },
             "chat": { "$ref": "#/$defs/id.Chat" },
             "title": { "type": "string" },
             "model": { "$ref": "#/$defs/store.Model" },
@@ -547,7 +562,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Change a chat: give it another title, another model or another thinking level, whichever are given. A model or thinking level takes effect with the chat's next run; the run that is going keeps what it was claimed with.",
+      "description": "Set pinned to pin or unpin the chat. Change a chat: give it another title, another model or another thinking level, whichever are given. A model or thinking level takes effect with the chat's next run; the run that is going keeps what it was claimed with.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -556,11 +571,15 @@
     "chats.watch": {
       "type": "object",
       "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "params": {
+          "type": "object",
+          "properties": { "limit": { "type": "integer" } },
+          "additionalProperties": false
+        },
         "events": { "$ref": "#/$defs/chats.ListChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the list of chats. Every event is a full snapshot of the top window: the newest 50 non-archived chats no agent started, newest change first, more when older ones are there, and the chats an agent started whose run is going, up to 50, all within 48 KB. Replace what you hold with each event. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.",
+      "description": "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, and the chats an agent started whose run is going, up to 50, all within 48 KB for every 50 asked. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -646,7 +665,7 @@
           "required": ["version"]
         }
       },
-      "description": "Change a document's text. changes are applied in order; each replaces the span from start to end with text, where a position is a line counted from 0 and a character counted in UTF-16 units, or replaces the whole text when it has no range. version is the version the changes were made against, and they are taken only when that is the latest: otherwise the call is a conflict that changes nothing, and the changes you missed are on your documents.open. Pass an origin to know your own changes when they come back to you. A document holds up to 8 MB of text, as much as files.read reads; changes that would make it longer are refused as bad_request and change nothing. The answer is the new version. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "description": "Change a document's text. changes are applied in order; each replaces the span from start to end with text, where a position is a line counted from 0 and a character counted in UTF-16 units, or replaces the whole text when it has no range. version is the version the changes were made against, and they are taken only when that is the latest: otherwise the call is a conflict that changes nothing, and documents.open sends the latest complete text. Pass an origin to know your own changes when they come back to you. A document holds up to 8 MB of text, as much as files.read reads; changes that would make it longer are refused as bad_request and change nothing. The answer is the new version. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -663,7 +682,7 @@
         "events": { "$ref": "#/$defs/workspace.Revision" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow a file's text as its editors share it, unsaved changes included. The first event is a snapshot with the whole text and its version, a number that goes up by one with each change. Each later event has the changes that make its version from the one before, to apply in order, and origin, which is whatever the one who made them called itself; skip the events with your own. disk is the version of the file the text was read from or last saved as, dirty says the text differs from that file, and conflict that the file changed on disk under unsaved text. A file that changes on disk under text that isn't dirty is taken as a change with the origin disk. A file that isn't there yet opens as an empty text. The text is kept while anyone follows it, and while it is dirty. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "description": "Follow a file's text as its editors share it, unsaved changes included. Every event replaces the document with its whole text and version. Each edit increments the version. origin identifies who made the latest edit. disk is the version of the file the text was read from or last saved as, dirty says the text differs from that file, and conflict that the file changed on disk under unsaved text. A file that changes on disk under text that isn't dirty is taken as a change with the origin disk. A file that isn't there yet opens as an empty text. The text is kept while anyone follows it, and while it is dirty. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -895,7 +914,7 @@
         },
         "result": { "$ref": "#/$defs/workspace.Listed" }
       },
-      "description": "List a folder's files once: the first event files.watch would send for the same params, as a plain result. folder is an absolute path. Paths in the answer are relative to root, which is that folder, use slashes, and end in one for a folder. Inside a repository, what git ignores is listed in ignored and not looked into; list an ignored folder itself to see inside it. Git directories are never listed, and a symbolic link is listed as a file. truncated says the folder holds more than the 200,000 paths listed, which are then the ones nearest the top.",
+      "description": "List a folder's files and ignored paths once. folder is an absolute path. Paths in the answer are relative to root, which is that folder, use slashes, and end in one for a folder. Inside a repository, what git ignores is listed in ignored and not looked into; list an ignored folder itself to see inside it. Git directories are never listed, and a symbolic link is listed as a file. truncated says the folder holds more than the 200,000 paths listed, which are then the ones nearest the top.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -1020,17 +1039,14 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": {
-            "folder": { "type": "string" },
-            "after": { "$ref": "#/$defs/api.Cursor" }
-          },
+          "properties": { "folder": { "type": "string" } },
           "required": ["folder"],
           "additionalProperties": false
         },
-        "events": { "$ref": "#/$defs/workspace.Listed" },
+        "events": { "$ref": "#/$defs/workspace.FilesChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the files in a folder. The call stays open and sends an event whenever a file or folder was added or removed; a write to a file that is already listed sends nothing. files are the files and folders that are new since your last event, ignored the new ones that git ignores, and removed the ones that are gone: add the first two, marking the second, and drop the third. A path that went from ignored to not is in files, and the other way in ignored. Without after, or when after isn't the folder's latest cursor, the first event is everything and says snapshot: replace what you hold. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop. When the folder itself is removed the call ends with not_found. folder is an absolute path. Paths in the answer are relative to root, which is that folder, use slashes, and end in one for a folder. Inside a repository, what git ignores is listed in ignored and not looked into; list an ignored folder itself to see inside it. Git directories are never listed, and a symbolic link is listed as a file. truncated says the folder holds more than the 200,000 paths listed, which are then the ones nearest the top.",
+      "description": "Follow the files in a folder. The first event lists no folders: read what you show with files.list. Every event after it names the folders whose entries changed since the one before, a file or folder added, removed, or ignored or no longer ignored, sorted, relative to the folder with a trailing slash, the folder itself as an empty path; read again the ones you show. The cursor identifies the state after a write. Editing a listed file alone sends nothing. Removing the folder ends the call with not_found. Cancel the request to stop. folder is an absolute path. Git directories are never listed and symbolic links are listed as files.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -1176,36 +1192,6 @@
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
-    },
-    "git.diffs": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "folder": { "type": "string" },
-            "old": { "type": "string" },
-            "new": { "type": "string" },
-            "paths": { "type": "array", "items": { "type": "string" } },
-            "ignore_whitespace": { "type": "boolean" },
-            "mode": { "$ref": "#/$defs/workspace.DiffMode" }
-          },
-          "required": ["folder", "old", "new"],
-          "additionalProperties": false
-        },
-        "result": {
-          "type": "object",
-          "properties": {
-            "files": { "type": "array", "items": { "$ref": "#/$defs/workspace.FileDiff" } }
-          },
-          "required": ["files"]
-        }
-      },
-      "description": "Read precomputed diff hunks for files that differ between two states, in @pierre/diffs FileDiffMetadata shape. When paths is omitted or empty, all changed files are returned. mode is patch (default, hunk lines only) or full (complete old and new file lines for client-side hunk expansion). Binary, conflicted, and over-limit files omit diff. old and new each name worktree, index, or a revision (including A...B merge-base or a snapshot tree hash). folder is an absolute path anywhere inside a work tree.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
     },
     "git.discard": {
       "type": "object",
@@ -1393,7 +1379,7 @@
         },
         "result": { "$ref": "#/$defs/workspace.Change" }
       },
-      "description": "Read a folder's repository once: the first event git.watch would send for the same params, as a plain result. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "description": "Read a folder's repository and every dirty file, sorted by path. Each file has an id that changes when its status or content changes. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -1427,17 +1413,14 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": {
-            "folder": { "type": "string" },
-            "after": { "$ref": "#/$defs/api.Cursor" }
-          },
+          "properties": { "folder": { "type": "string" } },
           "required": ["folder"],
           "additionalProperties": false
         },
         "events": { "$ref": "#/$defs/workspace.Change" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow a folder's repository. The call stays open and sends an event whenever the status has changed. repository is whole in every event: the root of the work tree, the commit and the branch HEAD is on, the branch's upstream with how far ahead and behind it is, and an operation in progress such as a merge. It is absent while the folder is in no repository, and the call stays open and says when one appears. files are the files whose status is new or has changed since your last event, and removed the files that no longer differ from HEAD: add or replace the first, drop the second. A file has status, which says in one word how it differs from HEAD: added, deleted, modified, renamed, untracked or conflicted, where what is in the folder wins over what is staged. Beside it are the parts: index, how the index differs from HEAD; worktree, how the file differs from the index, with untracked for a file the index doesn't know; or conflict when it is unmerged. A file is sent again when its content changed even if its status reads the same, so every path an event names is one whose patch to read again. Without after, or when after isn't the repository's latest cursor, the first event is everything and says snapshot: replace what you hold. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "description": "Follow a folder's repository. Replace your view on every event, including the initial one. repository includes the worktree root, HEAD, branch, upstream and current operation. It is absent while there is no repository. files lists dirty paths in order, up to 500 files or 64 KiB of rows. more counts the omitted files. Read git.status for all of them. Compare a file's id to tell when to refresh its patch, even if its status is unchanged. A file has status, which says in one word how it differs from HEAD: added, deleted, modified, renamed, untracked or conflicted, where what is in the folder wins over what is staged. Beside it are the parts: index, how the index differs from HEAD; worktree, how the file differs from the index, with untracked for a file the index doesn't know; or conflict when it is unmerged. The cursor identifies the state after a write. Cancel the request to stop. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -1740,7 +1723,7 @@
         "params": { "type": "object", "properties": {}, "additionalProperties": false },
         "result": { "$ref": "#/$defs/models.View" }
       },
-      "description": "Read every provider once: whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, and listings, the models starred or hidden. Read it when a picker or sign-in opens; models.watch says when what it shows outside one has changed.",
+      "description": "Read every provider once: whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, and listings, the models starred or hidden. models.watch sends the same and follows it.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -1805,10 +1788,10 @@
       "type": "object",
       "properties": {
         "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "events": { "$ref": "#/$defs/models.Glance" },
+        "events": { "$ref": "#/$defs/models.View" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow what a client needs before it opens a picker: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), the owner's default model and thinking level, and up to 20 of the providers that can answer now or have accounts, each with its id, its name cut at 120 bytes and whether it is configured; their models, accounts and limits are in models.list. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Read every provider with its models, how to sign in, and the owner's listings with models.list, when a picker or a sign-in opens. Cancel the request to stop.",
+      "description": "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its sign-in methods, accounts, limits and models, and the owner's default and listings. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -1929,7 +1912,7 @@
         },
         "result": { "type": "object", "properties": { "run": { "$ref": "#/$defs/store.Run" } } }
       },
-      "description": "Take the oldest queued run and hold it. Messages steered while it waited land first, so the history is complete. The call sends one event with the run, its chat and its history, and with the model and thinking level to answer with: the chat's own, or for what the chat leaves out the server's default, and absent when none names one. instructions are what the chat's folder, the owner's home and the extensions registered now add to the system prompt, as catalog.watch says where a folder's are found: sections, each placed by its order among the engine's own and wrapped in a tag of its order and ID such as <0010-project-context>, with each extension's prompts named by the extension and the prompt's ID; system, the text of .nyte/SYSTEM.md, which replaces every section; and append, the text of .nyte/APPEND_SYSTEM.md, which goes after them. It then stays open and answers with the run once it has been asked to end, so a Stop reaches the engine at once. Only the connection holding the claim can write to the run. If the call is canceled or its connection closes first, the run fails as interrupted and the chat's next waiting message starts. When the server stops under a running run that has no tool call open, the run goes back in the queue and is claimed again from the entries it saved, with the before its first claim took; one with a call open fails as interrupted, and the call's outcome is unknown. While the machine sleeps no run is handed out, and a running run with no tool call open is let go: the claim answers, its writes are refused as ended, and when the machine wakes it goes back in the queue to be claimed again from the entries it saved. One with a call open keeps its claim until the call's result is saved, and is let go then. With wait, the call waits for a run to be queued; without it, it answers with no run when none is waiting.",
+      "description": "Take the oldest queued run and hold it. Messages steered while it waited land first, so the history is complete. The call sends one event with the run, its chat and its history: the chat's path from its latest compaction on, which a model is given in place of every entry before it, or from the run's message when the run compacted after it; and with the model and thinking level to answer with: the chat's own, or for what the chat leaves out the server's default, and absent when none names one. instructions are what the chat's folder, the owner's home and the extensions registered now add to the system prompt, as catalog.watch says where a folder's are found: sections, each placed by its order among the engine's own and wrapped in a tag of its order and ID such as <0010-project-context>, with each extension's prompts named by the extension and the prompt's ID; system, the text of .nyte/SYSTEM.md, which replaces every section; and append, the text of .nyte/APPEND_SYSTEM.md, which goes after them. It then stays open and answers with the run once it has been asked to end, so a Stop reaches the engine at once. Only the connection holding the claim can write to the run. If the call is canceled or its connection closes first, the run fails as interrupted and the chat's next waiting message starts. When the server stops under a running run that has no tool call open, the run goes back in the queue and is claimed again from the entries it saved, with the before its first claim took; one with a call open fails as interrupted, and the call's outcome is unknown. While the machine sleeps no run is handed out, and a running run with no tool call open is let go: the claim answers, its writes are refused as ended, and when the machine wakes it goes back in the queue to be claimed again from the entries it saved. One with a call open keeps its claim until the call's result is saved, and is let go then. With wait, the call waits for a run to be queued; without it, it answers with no run when none is waiting.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -2026,7 +2009,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Hold an external work lease on a claimed run before starting side-effecting external work. Marks the run external so server recovery never requeues it, emits ready, and on runs.stop emits stopping and waits for the engine to release before taking the after snapshot and ending the run. If tree is given, that NYTE_TREE tag is reaped on stop or disconnect.",
+      "description": "Hold an external work lease on a claimed run before starting side-effecting external work. Marks the run external so server recovery never requeues it and emits ready. On runs.stop it emits stopping once: interrupt the harness once, and release the hold by canceling this call once the harness has stopped. That release is the stop's confirmation; without one in 10 seconds the run reads unresponsive. If tree is given, the server records that NYTE_TREE tag, so a server that crashed ends it when it starts again, and ends what still carries it after a release or a disconnect. A forced runs.stop kills it and ends this call without a release.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -2047,7 +2030,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Show work the run hasn't saved yet: the text or thinking of the reply being written, or the output of a tool the engine is running. text is added to the end of the item named by item: an ID of the engine's choosing, or the call's ID for a tool. Nothing is saved and no cursor moves; turns.watch carries the items as live. Text and thinking are gone from it in the same event that brings the next entry, so call runs.append as before; a tool's output is gone once its result is recorded. Send text in batches a few times a second, not one call per token.",
+      "description": "Show work the run hasn't saved yet: the text or thinking of the reply being written, a retry notice, or the output of a tool the engine is running. A retry notice replaces any earlier notice. The first text or thinking after it replaces the notice and the previous draft. text is added to the end of the item named by item: an ID of the engine's choosing, or the call's ID for a tool. Nothing is saved and no cursor moves; turns.watch carries the items as live. Text and thinking are gone from it in the same event that brings the next entry, so call runs.append as before; a tool's output is gone once its result is recorded. Send text in batches a few times a second, not one call per token.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -2072,7 +2055,7 @@
           "required": ["text"]
         }
       },
-      "description": "Read a text file in the claimed run's folder, serving unsaved open document text when present and refusing paths outside the folder, binary files, or missing files. line is 1-based and limit caps the number of lines returned.",
+      "description": "Read a text file in the claimed run's folder as it is on disk, refusing paths outside the folder, binary files, or missing files. line is 1-based and limit caps the number of lines returned.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"],
@@ -2099,7 +2082,7 @@
           "required": ["entry"]
         }
       },
-      "description": "Record the result of a tool call the engine ran itself, after the chat's latest entry: its text and its outcome, ok unless given. edits are the files it wrote, each with its absolute path and its whole text before and after as old_text and new_text, leaving out old_text for a file it made and new_text for one it removed; they become the result's edit records, and the run's change card. Each call takes one result; recording one again answers with the first. A call the server is running through tools.call takes its result from there. A call still open when its run ends gets a result with the outcome unknown from the server, because nothing saved whether the tool ran.",
+      "description": "Record the result of a tool call the engine ran itself, after the chat's latest entry: its text and its outcome, ok unless given. A text longer than 64 KB is cut to 64 KB ending with a note naming a file that holds it whole, which the result carries as its second part, a file part, and the attachments path serves. edits are the files it wrote, each with its absolute path and its whole text before and after as old_text and new_text, leaving out old_text for a file it made and new_text for one it removed; they become the result's edit records, and the run's change card. Each call takes one result; recording one again answers with the first. A call the server is running through tools.call takes its result from there. A call still open when its run ends gets a result with the outcome unknown from the server, because nothing saved whether the tool ran.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -2111,14 +2094,15 @@
           "type": "object",
           "properties": {
             "chat": { "$ref": "#/$defs/id.Chat" },
-            "run": { "$ref": "#/$defs/id.Run" }
+            "run": { "$ref": "#/$defs/id.Run" },
+            "force": { "type": "boolean" }
           },
           "required": ["chat", "run"],
           "additionalProperties": false
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Stop a run of the chat, queued or going, and answer once it has stopped. run names it: a run that has already ended isn't stopped again, and the run after it isn't stopped, so a Stop that arrives late or is sent twice changes nothing. The run takes no more writes from its engine at once and reads stopping while the server ends the processes of the tools it is running; it reads stopped only when they have exited. Text the run was showing through runs.progress and hadn't saved is saved as its last message, so what was read stays. A tool call left open gets a result with the outcome unknown, and a tool the server was running gets the outcome stopped. Messages still waiting are then held, and the chat says so, until inbox.deliver, until another message is sent, or until an edit starts a run.",
+      "description": "Stop a run of the chat, queued or going, and answer once it has stopped. run names it: a run that has already ended isn't stopped again, and the run after it isn't stopped, so a Stop that arrives late or is sent twice changes nothing. The run takes no more writes from its engine at once and reads stopping while the server interrupts it and the runs it delegated to, all at once: their claims end, runs.hold tells each held harness to stop, and the processes of the tools the server runs end. It reads stopped once every hold is released and those processes have exited; its after snapshot comes later. A run still stopping after 10 seconds reads unresponsive, with the reason as its error, and the call answers conflict; a release that comes later still stops it. With force, the server doesn't wait for the engine: it kills every process under the NYTE_TREE tags the run's holds and its delegated runs' holds named, ends those holds, and answers once the processes are gone, and the run reads stopped with an error that says it was forced. Work on other machines, such as a model's response or a remote MCP server, is out of Stop's reach. Text the run was showing through runs.progress and hadn't saved is saved as its last message, so what was read stays. A tool call left open gets a result with the outcome unknown, and a tool the server was running gets the outcome stopped. Messages still waiting are then held, and the chat says so, until inbox.deliver, until another message is sent, or until an edit starts a run.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2178,7 +2162,11 @@
               "type": "string",
               "description": "letters, digits and underscores, not starting with a digit, such as GITHUB_TOKEN"
             },
-            "value": { "type": "string" }
+            "value": { "type": "string" },
+            "days": {
+              "type": "integer",
+              "description": "days to keep this secret, 1 to 30, omitted for no expiry"
+            }
           },
           "required": ["name", "value"],
           "additionalProperties": false
@@ -2541,7 +2529,7 @@
         },
         "result": { "$ref": "#/$defs/terminals.Listed" }
       },
-      "description": "List the terminals once: the first event terminals.watch would send without after, as a plain result. With chat, only that chat's terminals.",
+      "description": "List the terminals once, as in the first terminals.watch event. With chat, only that chat's terminals.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2627,7 +2615,7 @@
         },
         "result": { "$ref": "#/$defs/terminals.Screen" }
       },
-      "description": "Read a terminal's parsed screen, cursor, colors, active input modes, and a window of its scrollback, ready to paint and drive input without client-side terminal emulation. offset is the byte offset reflected in the screen, matching terminals.attach so a caller can follow live output from there. styles is a deduplicated style table whose index 0 is the default style. lines holds the active viewport rows with trailing default-styled blank cells trimmed; a terminal an earlier server ran has empty lines. colors.palette carries only indices overridden via OSC 4. modes omits default-off flags so plain terminals omit it. scrollback_offset is a 0-based index from the oldest scrollback row (omitted returns the newest scrollback_limit rows immediately above the active viewport). scrollback_limit defaults to 200, is capped at 1000, and 0 returns no scrollback rows while still reporting scrollback.total.",
+      "description": "Read a terminal's parsed screen, cursor, colors, active input modes, and a window of its scrollback, ready to paint and drive input without client-side terminal emulation. offset is the byte offset reflected in the screen, matching terminals.attach so a caller can follow live output from there. styles is a deduplicated style table whose index 0 is the default style. lines holds the active viewport rows with trailing default-styled blank cells trimmed; a terminal an earlier server ran has empty lines. Each row in lines and scrollback has runs in column order. Advance by columns for every run, including blank runs with no text and spacer cells. Text has one Unicode code point per column, except that a single column may contain a whole grapheme. A glyph with width 2 has a separate tail spacer for its second column. A head spacer fills the last column before wrapping a wide glyph. Each run shares one style (default 0) and hyperlink. colors.palette carries only indices overridden via OSC 4. modes omits default-off flags so plain terminals omit it. scrollback_offset is a 0-based index from the oldest scrollback row (omitted returns the newest scrollback_limit rows immediately above the active viewport). scrollback_limit defaults to 200, is capped at 1000, and 0 returns no scrollback rows while still reporting scrollback.total.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2685,16 +2673,13 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": {
-            "after": { "$ref": "#/$defs/api.Cursor" },
-            "chat": { "$ref": "#/$defs/id.Chat" }
-          },
+          "properties": { "chat": { "$ref": "#/$defs/id.Chat" } },
           "additionalProperties": false
         },
         "events": { "$ref": "#/$defs/terminals.Listed" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is resized, becomes busy or idle, exits, or is removed. terminals are the terminals that are new or changed since your last event, each whole, and removed the IDs of the ones removed: replace the first by id and drop the second. A terminal has its folder, its command unless it runs the login shell, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. resume is how the agent in its foreground continues its session, when it is claude, codex or opencode and its arguments name the session: after a crash the server starts the terminal again in that agent's folder, running resume and then the user's shell. epoch names the terminal's process, as terminals.attach says. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server went down while the process ran, so nothing saw it end. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Without after, or when after isn't the latest cursor, the first event is everything and says snapshot: replace what you hold. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop.",
+      "description": "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is resized, becomes busy or idle, exits, or is removed. Every event, including the first, replaces the entire list sorted by ID. The cursor marks the latest change included. A terminal has its folder, its command unless it runs the login shell, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. resume is how the agent in its foreground continues its session, when it is claude, codex or opencode and its arguments name the session: after a crash the server starts the terminal again in that agent's folder, running resume and then the user's shell. epoch names the terminal's process, as terminals.attach says. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server went down while the process ran, so nothing saw it end. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2815,7 +2800,7 @@
         "events": { "$ref": "#/$defs/chats.Change" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow one chat. Every event is a full snapshot of the chat and its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. Read a turn's work with work.list or work.watch, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. Each snapshot holds up to 20 turns or 64 KB of them. runs are the runs the turns belong to: status, error, times, usage, every response's tokens and cost added up, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed. before and after on a run name the folder when it was claimed and when it ended. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. context on the chat is how many tokens the latest response on the path took in all, to show against its model's context_window; it is absent from a compaction until the next response. inbox holds the first 10 waiting messages in the order they are delivered, which inbox.move changes, each text at most 1 KB and held when inbox.hold holds it, waiting how many there are, and waiting_ids the ID of every one in the same order, so a client finds a message it sent though it is past the first 10. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; work.watch carries their text. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. live always lists every active item whole, capped to 16 KB in all, with offset naming where an item's tail starts when longer than its remaining budget. An event without live means none is left. Cancel the request to stop.",
+      "description": "Follow one chat. Every event is a full snapshot of the chat and its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it, with prev and next the entry to pass to chats.move to take up the branch before or after it where it was left; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. Read a turn's work with work.list or work.watch, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. Each snapshot holds up to 20 turns or 64 KB of them. The call then keeps the turn it began at: while that turn stays on the chat's path, every event starts there, up to 40 turns or 128 KB, so pages read with turns.list before earlier still join the snapshot without overlap. When earlier changes they no longer join it: drop them. runs are the runs the turns belong to: status, error, times, usage, every response's tokens and cost added up, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed. before and after on a run name the folder when it was claimed and when it ended. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. context on the chat is how many tokens the latest response on the path took in all, to show against its model's context_window; it is absent from a compaction until the next response. inbox holds the first 10 waiting messages in the order they are delivered, which inbox.move changes, each text at most 1 KB and held when inbox.hold holds it, waiting how many there are, and waiting_ids the ID of every one in the same order, so a client finds a message it sent though it is past the first 10. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; work.watch carries their text. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. live always lists every active item whole, capped to 16 KB in all, with offset naming where an item's tail starts when longer than its remaining budget. An event without live means none is left. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2890,7 +2875,7 @@
         "events": { "$ref": "#/$defs/chats.WorkChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the work of one turn on the chat's path. Every event is a full snapshot of the turn's latest steps, up to 96 KB, oldest first, with earlier, the first step's key, when older ones are left: replace what you hold with it. A step is one piece of the work, named by key: text or thinking the assistant wrote, at most 2 KB, a compaction's summary, at most 2 KB, or a tool call, keyed call: and its ID, with its name and label, a line saying what it does, and once its result has landed result, the result's entry, outcome, at most 2 KB of its output and the files it wrote with their lines. clipped is a text's whole length when it was cut; read it whole with entries.read. The turn's answer is its last step. live is as turns.watch has it, but with the text of thinking and of tools' output, and only while the turn is the chat's latest. When the chat was edited or moved so the turn is off the chat's path, the call is refused as a conflict. Cancel the request to stop.",
+      "description": "Follow the work of one turn on the chat's path. Every event is a full snapshot of the turn's latest steps, up to 96 KB, oldest first, with earlier, the first step's key, when older ones are left: replace what you hold with it. A step is one piece of the work, named by key: text or thinking the assistant wrote, at most 2 KB, a compaction's summary, at most 2 KB, or a tool call, keyed call: and its ID, with its name and label, a line saying what it does, its input when that takes at most 2 KB, and once its result has landed result, the result's entry, outcome, at most 2 KB of its output and the files it wrote with their lines. clipped is a text's whole length when it was cut; read it whole with entries.read. The turn's answer is its last step. live is as turns.watch has it, but with the text of thinking and of tools' output, and only while the turn is the chat's latest. When the chat was edited or moved so the turn is off the chat's path, the call is refused as a conflict. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2968,9 +2953,13 @@
           "required": ["workspace"],
           "additionalProperties": false
         },
-        "result": { "type": "object", "properties": {} }
+        "result": {
+          "type": "object",
+          "properties": { "kind": { "type": "string", "enum": ["ok", "busy"] } },
+          "required": ["kind"]
+        }
       },
-      "description": "Forget a workspace. Its folder and its chats stay as they are. Removing one that was already removed answers as the first removal did and changes nothing, so it is safe to send again.",
+      "description": "Forget a workspace. Its folder and chats stay as they are. Returns busy if a chat in that folder or a nested folder belonging to the workspace still has a live run. Otherwise returns ok. Removing one that was already removed answers as the first removal did and changes nothing, so it is safe to send again.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3016,7 +3005,17 @@
   "$defs": {
     "activity.Act": {
       "type": "object",
-      "properties": { "action": { "type": "string" }, "text": { "type": "string" } }
+      "properties": {
+        "action": { "type": "string" },
+        "answers": {
+          "type": "array",
+          "items": { "type": "array", "items": { "type": "string" } },
+          "description": "one list of selected labels or written answers per question, in order"
+        },
+        "dismiss": { "type": "boolean" },
+        "text": { "type": "string" },
+        "days": { "type": "integer", "description": "days to keep a secret, omitted for no expiry" }
+      }
     },
     "activity.Action": {
       "type": "object",
@@ -3030,6 +3029,21 @@
         "records": { "type": "array", "items": { "$ref": "#/$defs/activity.Record" } }
       },
       "required": ["records"]
+    },
+    "activity.Option": {
+      "type": "object",
+      "properties": { "label": { "type": "string" }, "description": { "type": "string" } },
+      "required": ["label"]
+    },
+    "activity.Question": {
+      "type": "object",
+      "properties": {
+        "header": { "type": "string" },
+        "question": { "type": "string" },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/activity.Option" } },
+        "multiple": { "type": "boolean" }
+      },
+      "required": ["question"]
     },
     "activity.Record": {
       "type": "object",
@@ -3046,7 +3060,10 @@
         },
         "chat": { "$ref": "#/$defs/id.Chat" },
         "run": { "$ref": "#/$defs/id.Run" },
-        "actions": { "type": "array", "items": { "$ref": "#/$defs/activity.Action" } }
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/activity.Action" } },
+        "questions": { "type": "array", "items": { "$ref": "#/$defs/activity.Question" } },
+        "late": { "type": "boolean" },
+        "url": { "type": "string", "description": "where the owner can get the requested secret" }
       },
       "required": ["id", "app", "state"]
     },
@@ -3180,7 +3197,12 @@
     },
     "chats.Branch": {
       "type": "object",
-      "properties": { "index": { "type": "integer" }, "count": { "type": "integer" } },
+      "properties": {
+        "prev": { "$ref": "#/$defs/id.Entry" },
+        "next": { "$ref": "#/$defs/id.Entry" },
+        "index": { "type": "integer" },
+        "count": { "type": "integer" }
+      },
       "required": ["index", "count"]
     },
     "chats.Card": {
@@ -3198,6 +3220,7 @@
     "chats.Change": {
       "type": "object",
       "properties": {
+        "read_through": { "$ref": "#/$defs/store.Sequence" },
         "chat": { "$ref": "#/$defs/chats.ChatHeader" },
         "head": { "$ref": "#/$defs/id.Entry" },
         "turns": { "type": "array", "items": { "$ref": "#/$defs/chats.Turn" } },
@@ -3208,7 +3231,7 @@
         "waiting_ids": { "type": "array", "items": { "$ref": "#/$defs/id.Entry" } },
         "live": { "$ref": "#/$defs/chats.Live" }
       },
-      "required": ["chat", "turns", "runs", "inbox"]
+      "required": ["read_through", "chat", "turns", "runs", "inbox"]
     },
     "chats.ChatHeader": {
       "type": "object",
@@ -3273,6 +3296,7 @@
     "chats.ListChange": {
       "type": "object",
       "properties": {
+        "pinned": { "type": "array", "items": { "$ref": "#/$defs/chats.Row" } },
         "chats": { "type": "array", "items": { "$ref": "#/$defs/chats.Row" } },
         "more": { "type": "boolean" }
       },
@@ -3296,7 +3320,7 @@
       },
       "required": ["id", "kind", "text"]
     },
-    "chats.LiveKind": { "type": "string", "enum": ["text", "thinking", "tool"] },
+    "chats.LiveKind": { "type": "string", "enum": ["text", "thinking", "tool", "retry"] },
     "chats.Mark": {
       "type": "object",
       "properties": {
@@ -3308,6 +3332,7 @@
     "chats.Message": {
       "type": "object",
       "properties": {
+        "child": { "$ref": "#/$defs/id.Chat" },
         "role": { "$ref": "#/$defs/chats.Role" },
         "parts": { "type": "array", "items": { "$ref": "#/$defs/chats.Part" } },
         "call": { "type": "string" },
@@ -3350,16 +3375,19 @@
     "chats.Reply": {
       "type": "object",
       "properties": {
+        "created_at": { "type": "string" },
         "id": { "$ref": "#/$defs/id.Entry" },
         "text": { "type": "string" },
         "clipped": { "type": "integer" }
       },
-      "required": ["id", "text"]
+      "required": ["created_at", "id", "text"]
     },
     "chats.Role": { "type": "string", "enum": ["user", "assistant", "tool", "compaction"] },
     "chats.Row": {
       "type": "object",
       "properties": {
+        "created_at": { "type": "string" },
+        "pinned": { "type": "boolean" },
         "id": { "$ref": "#/$defs/id.Chat" },
         "title": { "type": "string" },
         "folder": { "type": "string" },
@@ -3371,7 +3399,7 @@
         "archived": { "type": "boolean" },
         "unread": { "type": "boolean" }
       },
-      "required": ["id", "title", "updated_at", "sequence"]
+      "required": ["created_at", "id", "title", "updated_at", "sequence"]
     },
     "chats.RunView": {
       "type": "object",
@@ -3392,6 +3420,8 @@
     "chats.Step": {
       "type": "object",
       "properties": {
+        "child": { "$ref": "#/$defs/id.Chat" },
+        "created_at": { "type": "string" },
         "key": { "type": "string" },
         "entry": { "$ref": "#/$defs/id.Entry" },
         "kind": { "$ref": "#/$defs/chats.StepKind" },
@@ -3400,12 +3430,13 @@
         "name": { "type": "string" },
         "label": { "type": "string" },
         "tool": { "$ref": "#/$defs/chats.ToolView" },
+        "input": { "$ref": "#/$defs/api.JSONObject" },
         "result": { "$ref": "#/$defs/id.Entry" },
         "outcome": { "$ref": "#/$defs/chats.Outcome" },
         "edits": { "type": "array", "items": { "$ref": "#/$defs/chats.EditView" } },
         "more_edits": { "type": "integer" }
       },
-      "required": ["key", "entry", "kind"]
+      "required": ["created_at", "key", "entry", "kind"]
     },
     "chats.StepKind": { "type": "string", "enum": ["text", "thinking", "tool", "compaction"] },
     "chats.ToolKind": {
@@ -3444,6 +3475,9 @@
     "chats.Turn": {
       "type": "object",
       "properties": {
+        "files": { "type": "array", "items": { "$ref": "#/$defs/store.File" } },
+        "created_at": { "type": "string" },
+        "sequence": { "$ref": "#/$defs/store.Sequence" },
         "id": { "$ref": "#/$defs/id.Entry" },
         "run": { "$ref": "#/$defs/id.Run" },
         "from": { "$ref": "#/$defs/id.Chat" },
@@ -3453,7 +3487,7 @@
         "work": { "$ref": "#/$defs/chats.Work" },
         "answer": { "$ref": "#/$defs/chats.Reply" }
       },
-      "required": ["id", "run", "work"]
+      "required": ["created_at", "sequence", "id", "run", "work"]
     },
     "chats.Turns": {
       "type": "object",
@@ -3505,9 +3539,30 @@
         "hint": {
           "type": "string",
           "description": "what to type after the name, such as [instructions]"
+        },
+        "takes_text": {
+          "type": "boolean",
+          "description": "wait for text after the name before running; a hint or options imply this"
+        },
+        "options": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/extensions.CommandOption" },
+          "description": "up to 128 suggested arguments in display order; clients filter by value or label prefix"
         }
       },
       "required": ["name", "description"]
+    },
+    "extensions.CommandOption": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "description": "the complete text to insert after the command name"
+        },
+        "label": { "type": "string", "description": "the name shown in the suggestions menu" },
+        "description": { "type": "string" }
+      },
+      "required": ["value", "label"]
     },
     "extensions.Extension": {
       "type": "object",
@@ -3547,6 +3602,19 @@
         "hint": {
           "type": "string",
           "description": "what to type after the name, such as [instructions]"
+        },
+        "takes_text": {
+          "type": "boolean",
+          "description": "wait for text after the name before running; a hint or options imply this"
+        },
+        "options": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/extensions.CommandOption" },
+          "description": "up to 128 suggested arguments in display order; clients filter by value or label prefix"
+        },
+        "completes": {
+          "type": "boolean",
+          "description": "the command offers argument suggestions in options"
         },
         "source": {
           "type": "string",
@@ -3756,14 +3824,27 @@
       },
       "required": ["id", "label", "method"]
     },
-    "models.Glance": {
+    "models.Cost": {
       "type": "object",
       "properties": {
-        "connected": { "type": "boolean" },
-        "default": { "$ref": "#/$defs/store.Default" },
-        "providers": { "type": "array", "items": { "$ref": "#/$defs/models.Signed" } }
+        "input": { "type": "number" },
+        "output": { "type": "number" },
+        "cache_read": { "type": "number" },
+        "cache_write": { "type": "number" },
+        "tiers": { "type": "array", "items": { "$ref": "#/$defs/models.CostTier" } }
       },
-      "required": ["connected", "default", "providers"]
+      "required": ["input", "output", "cache_read", "cache_write"]
+    },
+    "models.CostTier": {
+      "type": "object",
+      "properties": {
+        "input_tokens_above": { "type": "integer" },
+        "input": { "type": "number" },
+        "output": { "type": "number" },
+        "cache_read": { "type": "number" },
+        "cache_write": { "type": "number" }
+      },
+      "required": ["input_tokens_above", "input", "output", "cache_read", "cache_write"]
     },
     "models.Limits": {
       "type": "object",
@@ -3774,6 +3855,7 @@
       },
       "required": ["windows", "observed_at"]
     },
+    "models.Mode": { "type": "string", "enum": ["fast", "daybreak"] },
     "models.Model": {
       "type": "object",
       "properties": {
@@ -3783,6 +3865,11 @@
         "max_tokens": { "type": "integer" },
         "images": { "type": "boolean" },
         "thinking": { "type": "array", "items": { "$ref": "#/$defs/store.Thinking" } },
+        "default_thinking": { "$ref": "#/$defs/store.Thinking" },
+        "modes": { "type": "array", "items": { "$ref": "#/$defs/models.Mode" } },
+        "variant": { "$ref": "#/$defs/models.Variant" },
+        "steer": { "type": "boolean" },
+        "cost": { "$ref": "#/$defs/models.Cost" },
         "status": { "type": "string" }
       },
       "required": ["id", "name", "context_window", "max_tokens"]
@@ -3810,16 +3897,6 @@
       },
       "required": ["method", "name"]
     },
-    "models.Signed": {
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "name": { "type": "string" },
-        "agent": { "type": "boolean" },
-        "configured": { "type": "boolean" }
-      },
-      "required": ["id", "name", "configured"]
-    },
     "models.Step": {
       "type": "object",
       "properties": {
@@ -3836,6 +3913,14 @@
     "models.StepType": {
       "type": "string",
       "enum": ["open", "paste", "choose", "waiting", "done", "failed"]
+    },
+    "models.Variant": {
+      "type": "object",
+      "properties": {
+        "base": { "type": "string" },
+        "modes": { "type": "array", "items": { "$ref": "#/$defs/models.Mode" } }
+      },
+      "required": ["base", "modes"]
     },
     "models.View": {
       "type": "object",
@@ -3946,7 +4031,8 @@
       "properties": {
         "name": { "type": "string" },
         "path": { "type": "string" },
-        "updated_at": { "type": "string" }
+        "updated_at": { "type": "string" },
+        "expires_at": { "type": "string" }
       },
       "required": ["name", "path", "updated_at"]
     },
@@ -4152,6 +4238,7 @@
         "id": { "$ref": "#/$defs/id.Entry" },
         "delivery": { "$ref": "#/$defs/store.Delivery" },
         "text": { "type": "string" },
+        "clipped": { "type": "integer" },
         "from": { "$ref": "#/$defs/id.Chat" },
         "files": { "type": "array", "items": { "$ref": "#/$defs/store.File" } },
         "held": { "type": "boolean" }
@@ -4206,7 +4293,7 @@
     },
     "store.RunStatus": {
       "type": "string",
-      "enum": ["queued", "running", "stopping", "completed", "failed", "stopped"]
+      "enum": ["queued", "running", "stopping", "unresponsive", "completed", "failed", "stopped"]
     },
     "store.Sequence": { "type": "string", "pattern": "^[0-9]+$" },
     "store.Thinking": {
@@ -4320,11 +4407,9 @@
       "type": "object",
       "properties": {
         "cursor": { "$ref": "#/$defs/api.Cursor" },
-        "snapshot": { "type": "boolean" },
-        "terminals": { "type": "array", "items": { "$ref": "#/$defs/terminals.Terminal" } },
-        "removed": { "type": "array", "items": { "$ref": "#/$defs/id.Terminal" } }
+        "terminals": { "type": "array", "items": { "$ref": "#/$defs/terminals.Terminal" } }
       },
-      "required": ["cursor", "terminals", "removed"]
+      "required": ["cursor", "terminals"]
     },
     "terminals.MouseFormat": { "type": "string", "enum": ["utf8", "sgr", "urxvt", "sgr-pixels"] },
     "terminals.MouseTracking": { "type": "string", "enum": ["x10", "normal", "button", "any"] },
@@ -4368,16 +4453,6 @@
         "scrollback"
       ]
     },
-    "terminals.ScreenCell": {
-      "type": "object",
-      "properties": {
-        "text": { "type": "string" },
-        "width": { "type": "integer", "minimum": 0, "maximum": 255 },
-        "spacer": { "$ref": "#/$defs/terminals.SpacerKind" },
-        "style": { "type": "integer" },
-        "hyperlink": { "type": "string" }
-      }
-    },
     "terminals.ScreenColors": {
       "type": "object",
       "properties": {
@@ -4417,10 +4492,22 @@
     "terminals.ScreenRow": {
       "type": "object",
       "properties": {
-        "cells": { "type": "array", "items": { "$ref": "#/$defs/terminals.ScreenCell" } },
+        "runs": { "type": "array", "items": { "$ref": "#/$defs/terminals.ScreenRun" } },
         "wrapped": { "type": "boolean" }
       },
-      "required": ["cells"]
+      "required": ["runs"]
+    },
+    "terminals.ScreenRun": {
+      "type": "object",
+      "properties": {
+        "columns": { "type": "integer" },
+        "text": { "type": "string" },
+        "width": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "spacer": { "$ref": "#/$defs/terminals.SpacerKind" },
+        "style": { "type": "integer" },
+        "hyperlink": { "type": "string" }
+      },
+      "required": ["columns"]
     },
     "terminals.Scrollback": {
       "type": "object",
@@ -4467,12 +4554,11 @@
       "type": "object",
       "properties": {
         "cursor": { "$ref": "#/$defs/api.Cursor" },
-        "snapshot": { "type": "boolean" },
         "repository": { "$ref": "#/$defs/workspace.Repository" },
         "files": { "type": "array", "items": { "$ref": "#/$defs/workspace.File" } },
-        "removed": { "type": "array", "items": { "type": "string" } }
+        "more": { "type": "integer" }
       },
-      "required": ["cursor", "files", "removed"]
+      "required": ["cursor", "files"]
     },
     "workspace.Changed": {
       "type": "object",
@@ -4515,85 +4601,6 @@
       },
       "required": ["size"]
     },
-    "workspace.DiffChangeType": {
-      "type": "string",
-      "enum": ["change", "rename-pure", "rename-changed", "new", "deleted"]
-    },
-    "workspace.DiffHunk": {
-      "type": "object",
-      "properties": {
-        "collapsedBefore": { "type": "integer" },
-        "additionStart": { "type": "integer" },
-        "additionCount": { "type": "integer" },
-        "additionLines": { "type": "integer" },
-        "additionLineIndex": { "type": "integer" },
-        "deletionStart": { "type": "integer" },
-        "deletionCount": { "type": "integer" },
-        "deletionLines": { "type": "integer" },
-        "deletionLineIndex": { "type": "integer" },
-        "hunkContent": { "type": "array", "items": { "$ref": "#/$defs/workspace.HunkContent" } },
-        "hunkContext": { "type": "string" },
-        "hunkSpecs": { "type": "string" },
-        "splitLineStart": { "type": "integer" },
-        "splitLineCount": { "type": "integer" },
-        "unifiedLineStart": { "type": "integer" },
-        "unifiedLineCount": { "type": "integer" },
-        "noEOFCRDeletions": { "type": "boolean" },
-        "noEOFCRAdditions": { "type": "boolean" }
-      },
-      "required": [
-        "collapsedBefore",
-        "additionStart",
-        "additionCount",
-        "additionLines",
-        "additionLineIndex",
-        "deletionStart",
-        "deletionCount",
-        "deletionLines",
-        "deletionLineIndex",
-        "hunkContent",
-        "splitLineStart",
-        "splitLineCount",
-        "unifiedLineStart",
-        "unifiedLineCount",
-        "noEOFCRDeletions",
-        "noEOFCRAdditions"
-      ]
-    },
-    "workspace.DiffMetadata": {
-      "type": "object",
-      "properties": {
-        "name": { "type": "string" },
-        "prevName": { "type": "string" },
-        "newObjectId": { "type": "string" },
-        "prevObjectId": { "type": "string" },
-        "mode": { "type": "string" },
-        "prevMode": { "type": "string" },
-        "type": { "$ref": "#/$defs/workspace.DiffChangeType" },
-        "hunks": { "type": "array", "items": { "$ref": "#/$defs/workspace.DiffHunk" } },
-        "splitLineCount": { "type": "integer" },
-        "unifiedLineCount": { "type": "integer" },
-        "isPartial": { "type": "boolean" },
-        "deletionLines": { "type": "array", "items": { "type": "string" } },
-        "additionLines": { "type": "array", "items": { "type": "string" } },
-        "deletionCharacterCount": { "type": "integer" },
-        "additionCharacterCount": { "type": "integer" },
-        "cacheKey": { "type": "string" }
-      },
-      "required": [
-        "name",
-        "type",
-        "hunks",
-        "splitLineCount",
-        "unifiedLineCount",
-        "isPartial",
-        "deletionLines",
-        "additionLines",
-        "deletionCharacterCount",
-        "additionCharacterCount"
-      ]
-    },
-    "workspace.DiffMode": { "type": "string", "enum": ["patch", "full"] },
     "workspace.Edit": {
       "type": "object",
       "properties": { "range": { "$ref": "#/$defs/workspace.Span" }, "text": { "type": "string" } },
@@ -4602,6 +4609,7 @@
     "workspace.File": {
       "type": "object",
       "properties": {
+        "id": { "type": "string" },
         "path": { "type": "string" },
         "status": { "type": "string" },
         "index": { "type": "string" },
@@ -4609,23 +4617,16 @@
         "conflict": { "type": "string" },
         "from": { "type": "string" }
       },
-      "required": ["path", "status"]
+      "required": ["id", "path", "status"]
     },
-    "workspace.FileDiff": {
+    "workspace.FilesChange": {
       "type": "object",
       "properties": {
-        "path": { "type": "string" },
-        "from": { "type": "string" },
-        "status": { "type": "string" },
-        "untracked": { "type": "boolean" },
-        "id": { "type": "string" },
-        "binary": { "type": "boolean" },
-        "added": { "type": "integer" },
-        "removed": { "type": "integer" },
-        "limit": { "type": "integer" },
-        "diff": { "$ref": "#/$defs/workspace.DiffMetadata" }
+        "cursor": { "$ref": "#/$defs/api.Cursor" },
+        "root": { "type": "string" },
+        "folders": { "type": "array", "items": { "type": "string" } }
       },
-      "required": ["path", "status", "id", "added", "removed"]
+      "required": ["cursor", "root", "folders"]
     },
     "workspace.Found": {
       "type": "object",
@@ -4635,31 +4636,16 @@
       },
       "required": ["path", "matches"]
     },
-    "workspace.HunkContent": {
-      "type": "object",
-      "properties": {
-        "type": { "$ref": "#/$defs/workspace.HunkContentType" },
-        "lines": { "type": "integer" },
-        "deletions": { "type": "integer" },
-        "additions": { "type": "integer" },
-        "additionLineIndex": { "type": "integer" },
-        "deletionLineIndex": { "type": "integer" }
-      },
-      "required": ["type", "additionLineIndex", "deletionLineIndex"]
-    },
-    "workspace.HunkContentType": { "type": "string", "enum": ["context", "change"] },
     "workspace.Listed": {
       "type": "object",
       "properties": {
         "cursor": { "$ref": "#/$defs/api.Cursor" },
-        "snapshot": { "type": "boolean" },
         "root": { "type": "string" },
         "files": { "type": "array", "items": { "type": "string" } },
         "ignored": { "type": "array", "items": { "type": "string" } },
-        "removed": { "type": "array", "items": { "type": "string" } },
         "truncated": { "type": "boolean" }
       },
-      "required": ["cursor", "root", "files", "ignored", "removed"]
+      "required": ["cursor", "root", "files", "ignored"]
     },
     "workspace.Match": {
       "type": "object",
@@ -4719,15 +4705,13 @@
       "type": "object",
       "properties": {
         "version": { "type": "integer" },
-        "snapshot": { "type": "boolean" },
         "text": { "type": "string" },
-        "changes": { "type": "array", "items": { "$ref": "#/$defs/workspace.Edit" } },
         "origin": { "type": "string" },
         "disk": { "type": "string" },
         "dirty": { "type": "boolean" },
         "conflict": { "type": "boolean" }
       },
-      "required": ["version", "disk"]
+      "required": ["version", "text", "disk"]
     },
     "workspace.Side": {
       "type": "object",
@@ -4836,7 +4820,6 @@
     "git.changes",
     "git.checkout",
     "git.commit",
-    "git.diffs",
     "git.discard",
     "git.file",
     "git.log",
@@ -4968,7 +4951,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "fc2ce4109520",
+  "hash": "258cfc1a9565",
   "services": {
     "type": "object",
     "properties": {

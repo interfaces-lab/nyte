@@ -53,3 +53,13 @@ func TestConcurrentWatchesTearDownCleanly(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlineLetsGoOfThePathMonitorWhenTheContextEnds(t *testing.T) {
+	t.Parallel()
+
+	for range 3 {
+		ctx, stop := context.WithCancel(t.Context())
+		stop()
+		power.Online(ctx)
+	}
+}

@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
+
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/poll"
@@ -122,6 +124,22 @@ type changeParams struct {
 	Position  *int         `json:"position,omitzero"`
 }
 
+type removal string
+
+const (
+	removed removal = "ok"
+	busy    removal = "busy"
+)
+
+func (removal) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{removed, busy}}
+}
+
+type removeResult struct {
+	api.Object
+	Kind removal `json:"kind"`
+}
+
 type removeParams struct {
 	api.Object
 
@@ -134,7 +152,7 @@ func (w *Workspaces) Methods() []api.Method {
 		api.Stream("workspaces.watch", "Follow the workspaces, the folders the owner added, in the order to show them: the pinned ones first, then the others, each in the owner's order. Each has its ID and path; name, the folder's own name unless the owner gave another; exists, whether the folder is there; git, whether it is in a git repository, with main, the path of that repository's main checkout, unless the repository is bare; trusted, whether the owner trusts it, as workspace.trust decided for it or the nearest folder above it; and chats, how many chats no agent started work in it. A chat works in the workspace whose path is its folder or the nearest folder above it. A chat whose folder is in no workspace but in a linked worktree of a workspace's repository, as git worktree list names them, works where the same folder in the main checkout would. The first event is the whole list; the call then stays open and sends the whole list again whenever any of it has changed: replace what you hold. A change on disk, in git or in trust shows within two seconds. Cancel the request to stop.", w.watchWorkspaces, api.Repeatable),
 		api.Define("workspaces.add", "Add a folder to the workspaces under the ID given, by its absolute path. It goes last among the workspaces not pinned. name is what to call it; without one, it is called by the folder's own name. A path that names no folder is refused, and so is one a workspace already has, naming that workspace's ID. Answers with the workspace as workspaces.watch has it. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used for the same path answers with that workspace and changes nothing; for another path it is refused as a conflict.", w.addWorkspace, api.Repeatable),
 		api.Define("workspaces.update", "Change a workspace: give it another name, pin it or unpin it, or move it, whichever are given. A workspace pinned goes last among the pinned, and one unpinned first among the others, unless position is given: its place in the list as workspaces.watch sends it, counted from 0, kept among the pinned for a pinned workspace and among the others for the rest.", w.updateWorkspace, api.Repeatable),
-		api.Define("workspaces.remove", "Forget a workspace. Its folder and its chats stay as they are. Removing one that was already removed answers as the first removal did and changes nothing, so it is safe to send again.", w.removeWorkspace, api.Repeatable),
+		api.Define("workspaces.remove", "Forget a workspace. Its folder and chats stay as they are. Returns busy if a chat in that folder or a nested folder belonging to the workspace still has a live run. Otherwise returns ok. Removing one that was already removed answers as the first removal did and changes nothing, so it is safe to send again.", w.removeWorkspace, api.Repeatable),
 	}
 }
 
@@ -545,7 +563,8 @@ func (w *Workspaces) updateWorkspace(ctx context.Context, _ api.Owner, params ch
 	})
 }
 
-func (w *Workspaces) removeWorkspace(ctx context.Context, _ api.Owner, params removeParams) (api.None, error) {
+func (w *Workspaces) removeWorkspace(ctx context.Context, _ api.Owner, params removeParams) (removeResult, error) {
+	result := removeResult{Kind: removed}
 	err := w.write(ctx, func(tx *store.Tx) error {
 		records, err := store.Setting[[]workspaceRecord](ctx, tx, workspacesSetting)
 		if err != nil {
@@ -557,17 +576,31 @@ func (w *Workspaces) removeWorkspace(ctx context.Context, _ api.Owner, params re
 			return nil
 		}
 
+		folders, err := store.BusyFolders(ctx, tx)
+		if err != nil {
+			return err
+		}
+		paths := make([]string, len(records))
+		for i, r := range records {
+			paths[i] = r.Path
+		}
+		for _, folder := range folders {
+			if nearest(folder, paths) == at {
+				result.Kind = busy
+				return nil
+			}
+		}
 		return store.PutSetting(ctx, tx, workspacesSetting, slices.Delete(records, at, at+1))
 	})
-	if err != nil {
-		return api.None{}, err
+	if err != nil || result.Kind == busy {
+		return result, err
 	}
 
 	w.gitMu.Lock()
 	clear(w.gitCache)
 	w.gitMu.Unlock()
 
-	return api.None{}, nil
+	return result, nil
 }
 
 func checkName(method, name string) error {

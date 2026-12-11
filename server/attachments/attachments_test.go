@@ -2,14 +2,10 @@ package attachments_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/base64"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"io"
-	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,13 +17,13 @@ import (
 	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/app"
-	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-type params = map[string]any
+type params = nytetest.Params
 
 type part struct {
 	Type string `json:"type"`
@@ -67,118 +63,54 @@ type chatRead struct {
 
 var png = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01")
 
-type rig struct {
-	owner, engine, otherEngine *client.Client
-	http                       *http.Client
-	server                     *app.App
-	attachments                string
+type uploads struct {
+	*nytetest.App
+	engine      *enginetest.Engine
+	http        *http.Client
+	attachments string
 }
 
-func start(t *testing.T) rig {
+func start(t *testing.T) uploads {
 	t.Helper()
-	sockets, err := os.MkdirTemp("/tmp", "na-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
-
-	attachments := filepath.Join(t.TempDir(), "attachments")
-	server, err := app.New(t.Context(), app.Options{Version: "test", Build: "test", Database: filepath.Join(t.TempDir(), "nyte.db"), Workspace: t.TempDir(), Attachments: attachments, Stop: func() {}})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	log := slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn}))
-	ownerSocket, engineSocket := filepath.Join(sockets, "o"), filepath.Join(sockets, "e")
-	serving, stopServing := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-	go func() {
-		served <- connections.Serve(serving, server.API, log,
-			connections.Socket{Path: ownerSocket, Admit: connections.Owner, Routes: server.Routes},
-			connections.Socket{Path: engineSocket, Admit: connections.Engine})
-	}()
-	t.Cleanup(func() {
-		stopServing()
-		if err := errors.Join(<-served, server.Close()); err != nil {
-			t.Errorf("the server stopped with %v", err)
-		}
-	})
-
-	dial := func(socket string) *client.Client {
-		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
-			if c, err := client.Dial(t.Context(), socket); err == nil {
-				t.Cleanup(func() { _ = c.Close() })
-				return c
-			} else if time.Now().After(deadline) {
-				t.Fatalf("the server never listened on %s: %v", socket, err)
-			}
-		}
-	}
-
-	local := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", ownerSocket)
-	}}}
-	return rig{owner: dial(ownerSocket), engine: dial(engineSocket), otherEngine: dial(engineSocket), http: local, server: server, attachments: attachments}
+	a := nytetest.New(t)
+	local := connections.Client(a.Owner().Socket())
+	t.Cleanup(local.CloseIdleConnections)
+	return uploads{App: a, engine: enginetest.New(a), http: local, attachments: filepath.Join(a.Home(), "attachments")}
 }
 
-func (r rig) call(t *testing.T, method string, input params) {
+func refused(t *testing.T, caller *nytetest.Client, method string, input params) *api.Error {
 	t.Helper()
-	if err := r.owner.Call(t.Context(), method, input, nil); err != nil {
-		t.Fatalf("%s %v: %v", method, input, err)
+	err := caller.Call(method, input).Err()
+	if err == nil {
+		t.Fatalf("%s %v succeeded, want a refusal", method, input)
 	}
+	return err
 }
 
-func refused(t *testing.T, caller *client.Client, method string, input params) *api.Error {
+func (r uploads) chat(t *testing.T, folder string) string {
 	t.Helper()
-	err := caller.Call(t.Context(), method, input, nil)
-	refusal, ok := errors.AsType[*api.Error](err)
-	if !ok {
-		t.Fatalf("%s %v answered %v, want a refusal", method, input, err)
-	}
-	return refusal
-}
-
-func (r rig) chat(t *testing.T, folder string) string {
-	t.Helper()
-	made := "chat_" + uuid.NewV7().String()
+	made := nytetest.NewID("chat")
 	create := params{"id": made}
 	if folder != "" {
 		create["folder"] = folder
 	}
-	r.call(t, "chats.create", create)
+	r.Owner().Call("chats.create", create).AssertOK()
 	return made
 }
 
-func (r rig) read(t *testing.T, chat string) chatRead {
+func (r uploads) read(t *testing.T, chat string) chatRead {
 	t.Helper()
-	var read chatRead
-	if err := r.owner.Call(t.Context(), "chats.read", params{"chat": chat}, &read); err != nil {
-		t.Fatal(err)
-	}
-	return read
+	return r.Owner().Call("chats.read", params{"chat": chat}).Decode[chatRead]("")
 }
 
-func (r rig) claim(t *testing.T, work func(claimed)) {
+func (r uploads) claim(t *testing.T, work func(claimed)) {
 	t.Helper()
-	worked := false
-	err := r.engine.Stream(t.Context(), "runs.claim", params{}, func(event jsontext.Value) error {
-		var held claimed
-		if err := json.Unmarshal(event, &held); err != nil {
-			return err
-		}
-		worked = true
-		work(held)
-		return r.engine.Call(t.Context(), "runs.finish", params{"run": held.Run.ID}, nil)
-	}, nil)
-	if err != nil {
-		t.Fatalf("claiming the run: %v", err)
-	}
-	if !worked {
-		t.Fatal("no run was queued to claim")
-	}
+	run := r.engine.Claim()
+	work(run.Decode[claimed](""))
+	run.Finish()
 }
 
-func (r rig) request(t *testing.T, method string, query url.Values, body io.Reader, header http.Header) (int, []byte) {
+func (r uploads) request(t *testing.T, method string, query url.Values, body io.Reader, header http.Header) (int, []byte) {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), method, "http://nyte/api/attachments?"+query.Encode(), body)
 	if err != nil {
@@ -198,7 +130,7 @@ func (r rig) request(t *testing.T, method string, query url.Values, body io.Read
 	return res.StatusCode, got
 }
 
-func (r rig) upload(t *testing.T, chat, upload, name string, content []byte) store.File {
+func (r uploads) upload(t *testing.T, chat, upload, name string, content []byte) store.File {
 	t.Helper()
 	status, answer := r.request(t, http.MethodPut, url.Values{"chat": {chat}, "id": {upload}, "name": {name}}, bytes.NewReader(content), nil)
 	if status != http.StatusOK {
@@ -210,8 +142,6 @@ func (r rig) upload(t *testing.T, chat, upload, name string, content []byte) sto
 	}
 	return landed
 }
-
-func newEntry() string { return "entry_" + uuid.NewV7().String() }
 
 func write(t *testing.T, path string, content []byte) {
 	t.Helper()
@@ -228,7 +158,7 @@ func TestAMessageLandsAsItsTextThenItsFiles(t *testing.T) {
 	write(t, filepath.Join(elsewhere, "shot.png"), png)
 
 	chat := r.chat(t, folder)
-	r.call(t, "chats.send", params{"chat": chat, "id": newEntry(), "text": "look", "files": []params{{"path": "notes.json"}, {"path": filepath.Join(elsewhere, "shot.png")}}})
+	r.Owner().Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "look", "files": []params{{"path": "notes.json"}, {"path": filepath.Join(elsewhere, "shot.png")}}}).AssertOK()
 
 	want := []part{
 		{Type: "text", Text: "look"},
@@ -242,7 +172,7 @@ func TestAMessageLandsAsItsTextThenItsFiles(t *testing.T) {
 	})
 
 	alone := r.chat(t, "")
-	r.call(t, "chats.send", params{"chat": alone, "id": newEntry(), "files": []params{{"path": filepath.Join(elsewhere, "shot.png")}}})
+	r.Owner().Call("chats.send", params{"chat": alone, "id": nytetest.NewID("entry"), "files": []params{{"path": filepath.Join(elsewhere, "shot.png")}}}).AssertOK()
 	r.claim(t, func(held claimed) {
 		if got := held.History[len(held.History)-1].Message.Parts; !slices.Equal(got, want[2:]) {
 			t.Errorf("a message of files alone landed as %+v, want %+v", got, want[2:])
@@ -261,12 +191,12 @@ func TestAMessageWaitingInTheInboxLandsWithItsFiles(t *testing.T) {
 	write(t, shot, png)
 
 	chat := r.chat(t, folder)
-	r.call(t, "chats.send", params{"chat": chat, "id": newEntry(), "text": "first"})
+	r.Owner().Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "first"}).AssertOK()
 
-	waiting := newEntry()
+	waiting := nytetest.NewID("entry")
 	sent := store.File{Path: shot, Name: "shot.png", Mime: "image/png", Size: int64(len(png))}
 	r.claim(t, func(claimed) {
-		r.call(t, "chats.send", params{"chat": chat, "id": waiting, "text": "and this", "files": []params{{"path": "shot.png"}}, "delivery": "queue"})
+		r.Owner().Call("chats.send", params{"chat": chat, "id": waiting, "text": "and this", "files": []params{{"path": "shot.png"}}, "delivery": "queue"}).AssertOK()
 		inbox := r.read(t, chat).Inbox
 		if len(inbox) != 1 || inbox[0].ID != waiting || !slices.Equal(inbox[0].Files, []store.File{sent}) {
 			t.Errorf("the inbox holds %+v, want the message with %+v", inbox, sent)
@@ -287,15 +217,15 @@ func TestAnEditLandsWithItsFiles(t *testing.T) {
 	folder := t.TempDir()
 	write(t, filepath.Join(folder, "shot.png"), png)
 
-	chat, first := r.chat(t, folder), newEntry()
-	r.call(t, "chats.send", params{"chat": chat, "id": first, "text": "first"})
+	chat, first := r.chat(t, folder), nytetest.NewID("entry")
+	r.Owner().Call("chats.send", params{"chat": chat, "id": first, "text": "first"}).AssertOK()
 	r.claim(t, func(claimed) {})
 
-	if refusal := refused(t, r.owner, "chats.edit", params{"chat": chat, "id": newEntry(), "entry": first, "files": []params{{"path": "gone.png"}}}); !strings.Contains(refusal.Message, filepath.Join(folder, "gone.png")) {
+	if refusal := refused(t, r.Owner(), "chats.edit", params{"chat": chat, "id": nytetest.NewID("entry"), "entry": first, "files": []params{{"path": "gone.png"}}}); !strings.Contains(refusal.Message, filepath.Join(folder, "gone.png")) {
 		t.Errorf("an edit naming a missing file was refused with %q, which doesn't name it", refusal.Message)
 	}
 
-	r.call(t, "chats.edit", params{"chat": chat, "id": newEntry(), "entry": first, "files": []params{{"path": "shot.png"}}})
+	r.Owner().Call("chats.edit", params{"chat": chat, "id": nytetest.NewID("entry"), "entry": first, "files": []params{{"path": "shot.png"}}}).AssertOK()
 	want := []part{{Type: "file", Path: filepath.Join(folder, "shot.png"), Name: "shot.png", Mime: "image/png", Size: int64(len(png))}}
 	r.claim(t, func(held claimed) {
 		if got := held.History[len(held.History)-1].Message.Parts; !slices.Equal(got, want) {
@@ -315,7 +245,7 @@ func TestASendNamingAFileThatCantBeReadIsRefusedNamingIt(t *testing.T) {
 		{chat, folder, folder},
 		{unfiled, "notes.txt", "notes.txt"},
 	} {
-		refusal := refused(t, r.owner, "chats.send", params{"chat": tc.chat, "id": newEntry(), "text": "see", "files": []params{{"path": tc.path}}})
+		refusal := refused(t, r.Owner(), "chats.send", params{"chat": tc.chat, "id": nytetest.NewID("entry"), "text": "see", "files": []params{{"path": tc.path}}})
 		if !strings.Contains(refusal.Message, tc.names) {
 			t.Errorf("sending %q was refused with %q, which doesn't name %s", tc.path, refusal.Message, tc.names)
 		}
@@ -334,18 +264,18 @@ func TestResendingAMessageWithFilesAnswersAsTheFirstDid(t *testing.T) {
 	write(t, other, []byte("{}"))
 
 	chat := r.chat(t, folder)
-	message := params{"chat": chat, "id": newEntry(), "text": "see", "files": []params{{"path": "notes.json"}}}
-	r.call(t, "chats.send", message)
+	message := params{"chat": chat, "id": nytetest.NewID("entry"), "text": "see", "files": []params{{"path": "notes.json"}}}
+	r.Owner().Call("chats.send", message).AssertOK()
 	if err := os.Remove(notes); err != nil {
 		t.Fatal(err)
 	}
-	r.call(t, "chats.send", message)
+	r.Owner().Call("chats.send", message).AssertOK()
 	if turns := r.read(t, chat).Turns; len(turns) != 1 {
 		t.Fatalf("after the resend the chat has %d messages, want 1", len(turns))
 	}
 
 	message["files"] = []params{{"path": other}}
-	if refusal := refused(t, r.owner, "chats.send", message); refusal.Code != api.CodeConflict {
+	if refusal := refused(t, r.Owner(), "chats.send", message); refusal.Code != api.CodeConflict {
 		t.Errorf("the ID resent with another file was refused as %s, want conflict", refusal.Code)
 	}
 }
@@ -372,7 +302,7 @@ func TestAnUploadLandsWholeUnderItsID(t *testing.T) {
 	if status, answer := r.request(t, http.MethodPut, url.Values{"chat": {chat}, "id": {upload}, "name": {"other.png"}}, bytes.NewReader(png), nil); status != http.StatusConflict {
 		t.Errorf("the ID used again for another name answered %d %s, want 409", status, answer)
 	}
-	r.call(t, "chats.send", params{"chat": chat, "id": newEntry(), "files": []params{{"path": landed.Path}}})
+	r.Owner().Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "files": []params{{"path": landed.Path}}}).AssertOK()
 }
 
 func TestAnUploadOverTheCapIsRefusedAndLeavesNothing(t *testing.T) {
@@ -413,7 +343,7 @@ func TestGetServesOnlyFilesSentToTheChat(t *testing.T) {
 		t.Errorf("a file uploaded but not sent answered %d %s, want 404", status, answer)
 	}
 
-	r.call(t, "chats.send", params{"chat": chat, "id": newEntry(), "text": "see", "files": []params{{"path": landed.Path}}})
+	r.Owner().Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "see", "files": []params{{"path": landed.Path}}}).AssertOK()
 	if status, answer := get(chat, landed.Path, http.Header{"Range": {"bytes=1-3"}}); status != http.StatusPartialContent || string(answer) != "PNG" {
 		t.Errorf("a range of a sent file answered %d %q, want 206 PNG", status, answer)
 	}
@@ -437,25 +367,12 @@ func TestTheEngineReadsAnAttachmentOnlyWithTheClaim(t *testing.T) {
 	}
 
 	chat := r.chat(t, folder)
-	r.call(t, "chats.send", params{"chat": chat, "id": newEntry(), "files": []params{{"path": "shot.png"}, {"path": "big.bin"}}})
+	r.Owner().Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "files": []params{{"path": "shot.png"}, {"path": "big.bin"}}}).AssertOK()
 	r.claim(t, func(held claimed) {
-		var read struct {
-			Base64 string `json:"base64"`
-			Mime   string `json:"mime"`
-		}
-		if err := r.engine.Call(t.Context(), "runs.attachment", params{"run": held.Run.ID, "path": shot}, &read); err != nil {
-			t.Fatalf("the claim's connection couldn't read the attachment: %v", err)
-		}
-		if read.Mime != "image/png" || read.Base64 != base64.StdEncoding.EncodeToString(png) {
-			t.Errorf("runs.attachment answered %+v, want the image as base64 and image/png", read)
-		}
-		if refusal := refused(t, r.otherEngine, "runs.attachment", params{"run": held.Run.ID, "path": shot}); refusal.Code != api.CodeDenied {
-			t.Errorf("another connection was refused as %s, want denied", refusal.Code)
-		}
-		if refusal := refused(t, r.engine, "runs.attachment", params{"run": held.Run.ID, "path": unsent}); refusal.Code != api.CodeNotFound {
-			t.Errorf("a file not sent to the chat was refused as %s, want not_found", refusal.Code)
-		}
-		if refusal := refused(t, r.engine, "runs.attachment", params{"run": held.Run.ID, "path": big}); !strings.Contains(refusal.Message, "20 MB") {
+		r.engine.Call("runs.attachment", params{"run": held.Run.ID, "path": shot}).JSON().Equals("mime", "image/png").Equals("base64", base64.StdEncoding.EncodeToString(png))
+		r.Engine().Call("runs.attachment", params{"run": held.Run.ID, "path": shot}).AssertCode(api.CodeDenied)
+		r.engine.Call("runs.attachment", params{"run": held.Run.ID, "path": unsent}).AssertCode(api.CodeNotFound)
+		if refusal := refused(t, r.engine.Client, "runs.attachment", params{"run": held.Run.ID, "path": big}); !strings.Contains(refusal.Message, "20 MB") {
 			t.Errorf("a file over the limit was refused with %q, which doesn't say the limit", refusal.Message)
 		}
 	})
@@ -490,7 +407,7 @@ func TestPruneIgnoresStrayFilesInChatFolder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	done, err := r.server.Maintain(t.Context())
+	done, err := r.Server().Maintain(t.Context())
 	if err != nil {
 		t.Fatalf("Maintain failed with stray file in chat folder: %v", err)
 	}
@@ -518,7 +435,7 @@ func TestPruneDoesNotCountEmptyUploadDirs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	done, err := r.server.Maintain(t.Context())
+	done, err := r.Server().Maintain(t.Context())
 	if err != nil {
 		t.Fatalf("Maintain failed: %v", err)
 	}

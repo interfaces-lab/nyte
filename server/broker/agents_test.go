@@ -1,185 +1,36 @@
 package broker_test
 
 import (
-	"context"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"errors"
-	"log/slog"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/interfaces-lab/nyte/server/app"
-	"github.com/interfaces-lab/nyte/server/client"
-	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
 )
 
-type rig struct {
-	t      *testing.T
-	owner  *client.Client
-	engine *client.Client
-	runs   chan claimedRun
+func (c *turn) uses(tool string, input params) *nytetest.Stream {
+	c.t.Helper()
+	call := nytetest.NewID("call")
+	c.makes(enginetest.ToolCall(call, tool, input))
+	return c.callTool(call)
 }
 
-type claimedRun struct {
-	Run  run      `json:"run"`
-	Chat chatInfo `json:"chat"`
-}
-
-type claim struct {
-	r    *rig
-	chat string
-	run  string
-}
-
-func connect(t *testing.T) *rig {
-	t.Helper()
-	sockets, err := os.MkdirTemp("/tmp", "nb-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
-
-	server, err := app.New(t.Context(), app.Options{Version: "test", Build: "test", Database: filepath.Join(t.TempDir(), "nyte.db"), Workspace: t.TempDir(), Stop: func() {}})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	log := slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn}))
-	ownerSocket, engineSocket := filepath.Join(sockets, "o"), filepath.Join(sockets, "e")
-	serving, stopServing := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-	go func() {
-		served <- connections.Serve(serving, server.API, log,
-			connections.Socket{Path: ownerSocket, Admit: connections.Owner},
-			connections.Socket{Path: engineSocket, Admit: connections.Engine})
-	}()
-
-	t.Cleanup(func() {
-		stopServing()
-		if err := errors.Join(<-served, server.Close()); err != nil {
-			t.Errorf("the server stopped with %v", err)
-		}
-	})
-
-	dial := func(socket string) *client.Client {
-		deadline := time.Now().Add(10 * time.Second)
-		for {
-			c, err := client.Dial(t.Context(), socket)
-			if err == nil {
-				t.Cleanup(func() { _ = c.Close() })
-				return c
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("the server never listened on %s: %v", socket, err)
-			}
-			time.Sleep(time.Millisecond)
-		}
-	}
-
-	r := &rig{t: t, owner: dial(ownerSocket), engine: dial(engineSocket), runs: make(chan claimedRun, 16)}
-	r.claimNext()
-	return r
-}
-
-func (r *rig) claimNext() {
-	go func() {
-		claimed := false
-		_ = r.engine.Stream(r.t.Context(), "runs.claim", params{"wait": true}, func(event jsontext.Value) error {
-			var got claimedRun
-			if err := json.Unmarshal(event, &got); err != nil {
-				return err
-			}
-			if !claimed {
-				claimed = true
-				r.claimNext()
-			}
-			r.runs <- got
-			return nil
-		}, nil)
-	}()
-}
-
-func (r *rig) claimed() claim {
-	r.t.Helper()
-	select {
-	case got := <-r.runs:
-		return claim{r: r, chat: got.Chat.ID, run: got.Run.ID}
-	case <-time.After(30 * time.Second):
-		r.t.Fatal("no run was queued for the engine within 30s")
-		return claim{}
-	}
-}
-
-func (r *rig) call(caller *client.Client, method string, input params, out any) {
-	r.t.Helper()
-	if err := caller.Call(r.t.Context(), method, input, out); err != nil {
-		r.t.Fatalf("%s %v: %v", method, input, err)
-	}
-}
-
-func (r *rig) start(text string) claim {
-	r.t.Helper()
-	made := newID("chat")
-	r.call(r.owner, "chats.create", params{"id": made}, nil)
-	r.call(r.owner, "chats.send", params{"chat": made, "id": newID("entry"), "text": text}, nil)
-	return r.claimed()
-}
-
-func (c claim) uses(tool string, input params) <-chan message {
-	c.r.t.Helper()
-	call := newID("call")
-	c.r.call(c.r.engine, "runs.append", params{"run": c.run, "id": newID("entry"), "parts": []params{toolCall(call, tool, input)}}, nil)
-
-	done := make(chan message, 1)
-	go func() {
-		var got result
-		if err := c.r.engine.Call(c.r.t.Context(), "tools.call", params{"run": c.run, "call": call}, &got); err != nil {
-			got.Entry.Message.Outcome, got.Entry.Message.Parts = "refused", []struct {
-				Text string `json:"text"`
-			}{{Text: err.Error()}}
-		}
-		done <- got.Entry.Message
-	}()
-	return done
-}
-
-func (c claim) used(tool string, input params) message {
-	c.r.t.Helper()
-	return <-c.uses(tool, input)
-}
-
-func (c claim) says(text string) {
-	c.r.t.Helper()
-	c.r.call(c.r.engine, "runs.append", params{"run": c.run, "id": newID("entry"), "parts": []params{{"type": "text", "text": text}}}, nil)
-}
-
-func (c claim) finishes() {
-	c.r.t.Helper()
-	c.r.call(c.r.engine, "runs.finish", params{"run": c.run}, nil)
-}
-
-func (c claim) read(chat string) chatRead {
-	c.r.t.Helper()
-	var read chatRead
-	c.r.call(c.r.owner, "chats.read", params{"chat": chat}, &read)
-	return read
+func (c *turn) used(tool string, input params) message {
+	c.t.Helper()
+	return c.uses(tool, input).End().Decode[message]("entry.message")
 }
 
 var startedIn = regexp.MustCompile(`chat_[0-9a-f-]{36}`)
 
-func (c claim) delegates(task string) (string, claim) {
-	c.r.t.Helper()
+func (c *turn) delegates(task string) (string, *turn) {
+	c.t.Helper()
 	started := c.used("delegate", params{"task": task, "background": true})
 	child := startedIn.FindString(started.text())
 	if started.Outcome != "ok" || child == "" {
-		c.r.t.Fatalf("delegate answered %q (%s), want the subagent's chat", started.text(), started.Outcome)
+		c.t.Fatalf("delegate answered %q (%s), want the subagent's chat", started.text(), started.Outcome)
 	}
-	return child, c.r.claimed()
+	return child, c.next()
 }
 
 func reportsFrom(read chatRead, child string) []string {
@@ -196,29 +47,30 @@ func TestSendGivesASubagentMoreWorkAndAwaitTakesItsReport(t *testing.T) {
 	t.Parallel()
 
 	r := connect(t)
-	parent := r.start("go")
+	parent := r.start("go", nil)
 	child, first := parent.delegates("look around")
-	first.says("found three files")
-	first.finishes()
+	first.Reply("found three files")
+	first.Finish()
 
 	sent := parent.used("send", params{"chat": child, "text": "now read the second one"})
 	if sent.Outcome != "ok" {
 		t.Fatalf("send answered %q (%s), want ok", sent.text(), sent.Outcome)
 	}
 
-	second := r.claimed()
-	if second.chat != child {
-		t.Fatalf("the run after send is in %s, want the subagent's chat %s", second.chat, child)
+	r.owner.Call("work.list", params{"chat": parent.Chat, "turn": parent.read().Turns[0].ID}).JSON().Equals("steps.0.child", child)
+	second := r.next()
+	if second.Chat != child {
+		t.Fatalf("the run after send is in %s, want the subagent's chat %s", second.Chat, child)
 	}
 
 	awaited := parent.uses("await", params{"chat": child})
-	second.says("the second one is the config")
-	second.finishes()
+	second.Reply("the second one is the config")
+	second.Finish()
 
-	if got := <-awaited; got.Outcome != "ok" || got.text() != "the second one is the config" {
+	if got := awaited.End().Decode[message]("entry.message"); got.Outcome != "ok" || got.text() != "the second one is the config" {
 		t.Errorf("await answered %q (%s), want the second run's report", got.text(), got.Outcome)
 	}
-	if got := reportsFrom(parent.read(parent.chat), child); len(got) != 1 || got[0] != "found three files" {
+	if got := reportsFrom(parent.read(), child); len(got) != 1 || got[0] != "found three files" {
 		t.Errorf("the parent's inbox holds the reports %q, want only the first: the one await took doesn't arrive again", got)
 	}
 }
@@ -227,7 +79,7 @@ func TestAnAwaitThatTimesOutLeavesTheReportToArriveAsAMessage(t *testing.T) {
 	t.Parallel()
 
 	r := connect(t)
-	parent := r.start("go")
+	parent := r.start("go", nil)
 	child, busy := parent.delegates("take your time")
 
 	waited := parent.used("await", params{"chat": child, "timeout": 1})
@@ -235,9 +87,9 @@ func TestAnAwaitThatTimesOutLeavesTheReportToArriveAsAMessage(t *testing.T) {
 		t.Errorf("await answered %q (%s), want ok saying it is still working", waited.text(), waited.Outcome)
 	}
 
-	busy.says("done at last")
-	busy.finishes()
-	if got := reportsFrom(parent.read(parent.chat), child); len(got) != 1 || got[0] != "done at last" {
+	busy.Reply("done at last")
+	busy.Finish()
+	if got := reportsFrom(parent.read(), child); len(got) != 1 || got[0] != "done at last" {
 		t.Errorf("the parent's inbox holds the reports %q, want the report that arrived after the await gave up", got)
 	}
 }
@@ -246,7 +98,7 @@ func TestStopEndsASubagentsRunWithoutAReport(t *testing.T) {
 	t.Parallel()
 
 	r := connect(t)
-	parent := r.start("go")
+	parent := r.start("go", nil)
 	child, _ := parent.delegates("run forever")
 
 	stopped := parent.used("stop", params{"chat": child})
@@ -254,11 +106,11 @@ func TestStopEndsASubagentsRunWithoutAReport(t *testing.T) {
 		t.Fatalf("stop answered %q (%s), want ok", stopped.text(), stopped.Outcome)
 	}
 
-	read := parent.read(child)
+	read := r.owner.Call("chats.read", params{"chat": child}).Decode[chatRead]("")
 	if last := read.Runs[len(read.Runs)-1]; last.Status != "stopped" {
 		t.Errorf("the subagent's run is %s once stop answered, want stopped", last.Status)
 	}
-	if got := reportsFrom(parent.read(parent.chat), child); len(got) != 0 {
+	if got := reportsFrom(parent.read(), child); len(got) != 0 {
 		t.Errorf("the parent's inbox holds the reports %q from a subagent it stopped, want none", got)
 	}
 }
@@ -267,9 +119,9 @@ func TestReadAgentShowsTheSubagentsTranscript(t *testing.T) {
 	t.Parallel()
 
 	r := connect(t)
-	parent := r.start("go")
+	parent := r.start("go", nil)
 	child, busy := parent.delegates("count the files")
-	busy.says("there are 42 files")
+	busy.Reply("there are 42 files")
 
 	got := parent.used("read_agent", params{"chat": child})
 	if got.Outcome != "ok" || !strings.Contains(got.text(), "count the files") || !strings.Contains(got.text(), "there are 42 files") {
@@ -281,11 +133,11 @@ func TestAChatReachesOnlyTheSubagentsItStarted(t *testing.T) {
 	t.Parallel()
 
 	r := connect(t)
-	stranger := r.start("someone else")
-	parent := r.start("go")
+	stranger := r.start("someone else", nil)
+	parent := r.start("go", nil)
 
 	for _, tool := range []string{"send", "await", "read_agent", "stop"} {
-		input := params{"chat": stranger.chat}
+		input := params{"chat": stranger.Chat}
 		if tool == "send" {
 			input["text"] = "hi"
 		}
@@ -299,19 +151,35 @@ func TestStoppingTheRunThatSentWorkStopsTheSubagent(t *testing.T) {
 	t.Parallel()
 
 	r := connect(t)
-	first := r.start("go")
+	first := r.start("go", nil)
 	child, busy := first.delegates("look around")
-	busy.finishes()
-	first.finishes()
+	busy.Finish()
+	first.Finish()
 
-	r.call(r.owner, "chats.send", params{"chat": first.chat, "id": newID("entry"), "text": "again"}, nil)
-	later := r.claimed()
+	r.owner.Call("chats.send", params{"chat": first.Chat, "id": nytetest.NewID("entry"), "text": "again"}).AssertOK()
+	later := r.next()
 	later.used("send", params{"chat": child, "text": "keep going"})
-	r.claimed()
-	r.call(r.owner, "runs.stop", params{"chat": later.chat, "run": later.run}, nil)
+	r.next()
+	r.owner.Call("runs.stop", params{"chat": later.Chat, "run": later.ID}).AssertOK()
 
-	read := later.read(child)
+	read := r.owner.Call("chats.read", params{"chat": child}).Decode[chatRead]("")
 	if last := read.Runs[len(read.Runs)-1]; last.Status != "stopped" {
 		t.Errorf("the subagent's run is %s once the run that sent it work stopped, want stopped", last.Status)
 	}
+}
+
+func TestAwaitMovesTheChildToTheForegroundOnItsOpenWatch(t *testing.T) {
+	t.Parallel()
+
+	parent := connect(t).start("go", nil)
+	child, busy := parent.delegates("look around")
+	following := parent.owner.Watch("turns.watch", params{"chat": child})
+	following.Next().Equals("chat.parent.background", true)
+
+	// Keep the child running so only the parent link changes.
+	awaited := parent.uses("await", params{"chat": child, "timeout": 60})
+	following.Until(func(j *nytetest.JSON) bool { return !j.Decode[link]("chat.parent").Background }).Equals("chat.parent.chat", parent.Chat)
+	busy.Reply("done")
+	busy.Finish()
+	awaited.End().JSON().Equals("entry.message.outcome", "ok").Equals("entry.message.parts.0.text", "done")
 }

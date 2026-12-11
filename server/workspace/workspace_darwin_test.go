@@ -3,34 +3,29 @@ package workspace_test
 import (
 	"bytes"
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
-	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/app"
 	"github.com/interfaces-lab/nyte/server/client"
-	"github.com/interfaces-lab/nyte/server/connections"
 	"github.com/interfaces-lab/nyte/server/gittest"
+	"github.com/interfaces-lab/nyte/server/nytetest"
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
 const within = 10 * time.Second
 
-type params = map[string]any
+type params = nytetest.Params
 
 func TestMain(m *testing.M) {
 	home, err := os.MkdirTemp("", "nyte-workspace-home-")
@@ -62,151 +57,11 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-type place struct {
-	database  string
-	workspace string
-}
-
-func newPlace(t *testing.T) place {
-	t.Helper()
-
-	return place{database: filepath.Join(t.TempDir(), "nyte.db"), workspace: realTempDir(t)}
-}
-
-type rig struct {
-	owner *client.Client
-
-	socket string
-
-	engine string
-
-	close func()
-}
-
-func start(t *testing.T, at place) *rig {
-	t.Helper()
-
-	sockets, err := os.MkdirTemp("/tmp", "nw-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
-
-	server := open(t, at)
-
-	log := slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn}))
-	ownerSocket, engineSocket := filepath.Join(sockets, "o"), filepath.Join(sockets, "e")
-	serving, stopServing := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-
-	go func() {
-		served <- connections.Serve(serving, server.API, log,
-			connections.Socket{Path: ownerSocket, Admit: connections.Owner, Routes: server.Routes},
-			connections.Socket{Path: engineSocket, Admit: connections.Engine})
-	}()
-
-	r := &rig{socket: ownerSocket, engine: engineSocket}
-	r.close = sync.OnceFunc(func() {
-		if r.owner != nil {
-			_ = r.owner.Close()
-		}
-
-		stopServing()
-
-		if err := <-served; err != nil {
-			t.Errorf("the server stopped with %v", err)
-		}
-
-		if err := server.Close(); err != nil {
-			t.Errorf("closing the server: %v", err)
-		}
-	})
-
-	t.Cleanup(r.close)
-
-	deadline := time.Now().Add(within)
-
-	for {
-		c, err := client.Dial(t.Context(), ownerSocket)
-		if err == nil {
-			r.owner = c
-
-			return r
-		}
-
-		if time.Now().After(deadline) {
-			t.Fatalf("the server never listened on %s: %v", ownerSocket, err)
-		}
-
-		time.Sleep(time.Millisecond)
-	}
-}
-
-func open(t *testing.T, at place) *app.App {
-	t.Helper()
-
-	deadline := time.Now().Add(within)
-
-	for {
-		server, err := app.New(t.Context(), app.Options{Version: "test", Build: "test", Database: at.database, Workspace: at.workspace, Stop: func() {}})
-		if err == nil {
-			return server
-		}
-
-		if !errors.Is(err, syscall.EWOULDBLOCK) || time.Now().After(deadline) {
-			t.Fatal(err)
-		}
-
-		time.Sleep(time.Millisecond)
-	}
-}
-
-func call[R any](t *testing.T, r *rig, method string, input params) R {
-	t.Helper()
-
-	var got R
-
-	if err := r.owner.Call(t.Context(), method, input, &got); err != nil {
-		t.Fatalf("%s %v: %v", method, input, err)
-	}
-
-	return got
-}
-
-func refused(t *testing.T, r *rig, method string, input params) *api.Error {
-	t.Helper()
-
-	err := r.owner.Call(t.Context(), method, input, nil)
-
-	refusal, ok := errors.AsType[*api.Error](err)
-	if !ok {
-		t.Fatalf("%s %v answered %v, want a refusal", method, input, err)
-	}
-
-	return refusal
-}
-
-func await(t *testing.T, events <-chan workspace.Change, what string, wanted func(workspace.Change) bool) workspace.Change {
-	t.Helper()
-
-	deadline := time.NewTimer(within)
-	defer deadline.Stop()
-
-	for {
-		select {
-		case event, open := <-events:
-			if !open {
-				t.Fatalf("the watch ended before %s", what)
-			}
-
-			if wanted(event) {
-				return event
-			}
-		case <-deadline.C:
-			t.Fatalf("no event within %v: %s", within, what)
-		}
-	}
+func await(events *nytetest.Stream, wanted func(workspace.Change) bool) workspace.Change {
+	return events.Until(func(j *nytetest.JSON) bool {
+		j.Missing("snapshot").Missing("removed")
+		return wanted(j.Decode[workspace.Change](""))
+	}).Decode[workspace.Change]("")
 }
 
 func listed(event workspace.Change, path string) (workspace.File, bool) {
@@ -237,10 +92,10 @@ func porcelain(r *gittest.Repo) string {
 	return string(r.Git("status", "--porcelain", "--untracked-files=all"))
 }
 
-func answers(t *testing.T, r *rig, method string, input params, want any) {
+func answers(t *testing.T, r *nytetest.Client, method string, input params, want any) {
 	t.Helper()
 
-	raw := call[jsontext.Value](t, r, method, input)
+	raw := r.Call(method, input).JSON().Raw("")
 
 	encoded, err := json.Marshal(want)
 	if err != nil {
@@ -333,13 +188,12 @@ func TestReadsAnswerAsGitReports(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server := start(t, newPlace(t))
+	server := nytetest.New(t).Owner()
 	first, second, fourth, fifth := head(r, "main~2"), head(r, "main~1"), head(r, "topic"), head(r, "main")
 	firstCommit := params{"id": first, "parents": []string{}, "author": "Ada", "email": "ada@example.com", "time": 1_700_003_600, "subject": "first"}
 	secondCommit := params{"id": second, "parents": []string{first}, "author": "Ada", "email": "ada@example.com", "time": 1_700_007_200, "subject": "second"}
 
 	answers(t, server, "git.status", params{"folder": r.Dir}, params{
-		"snapshot":   true,
 		"repository": params{"root": r.Dir, "head": fourth, "branch": "topic", "upstream": params{"name": "origin/topic", "ahead": 1, "behind": 0}},
 		"files": []params{
 			{"path": "a.txt", "index": "modified", "worktree": "modified"},
@@ -347,7 +201,6 @@ func TestReadsAnswerAsGitReports(t *testing.T) {
 			{"path": "n.txt", "worktree": "untracked"},
 			{"path": "new.txt", "index": "renamed", "from": "old.txt"},
 		},
-		"removed": []string{},
 	})
 
 	for _, view := range []struct {
@@ -413,7 +266,7 @@ func TestTheStatusFollowsRandomChanges(t *testing.T) {
 	r.Write("d/e/a.txt", "a\n")
 	r.Commit("first")
 
-	server := start(t, newPlace(t))
+	server := nytetest.New(t).Owner()
 	pick := func() string { return names[random.IntN(len(names))] }
 	full := func(name string) string { return filepath.Join(r.Dir, name) }
 
@@ -513,11 +366,14 @@ func TestTheStatusFollowsRandomChanges(t *testing.T) {
 			done = append(done, weighted[random.IntN(len(weighted))]())
 		}
 
-		got := call[workspace.Change](t, server, "git.status", params{"folder": r.Dir}).Files
+		got := server.Call("git.status", params{"folder": r.Dir}).Decode[workspace.Change]("").Files
 		want := gitStatus(r)
 
 		for i := range got {
-			got[i].Status = ""
+			if got[i].ID == "" {
+				t.Fatalf("git.status omitted the change id for %s", got[i].Path)
+			}
+			got[i].ID, got[i].Status = "", ""
 		}
 
 		if !slices.Equal(got, want) {
@@ -564,32 +420,35 @@ func TestTheWatchFollowsTheRepository(t *testing.T) {
 	r.Write("f.txt", "one\n")
 	r.Commit("first")
 
-	server := start(t, newPlace(t))
-	events := follow[workspace.Change](t, server, "git.watch", params{"folder": r.Dir})
+	server := nytetest.New(t).Owner()
+	events := server.Watch("git.watch", params{"folder": r.Dir})
 
-	first := await(t, events, "the first event", func(workspace.Change) bool { return true })
+	first := events.Next().Equals("files", []workspace.File{}).Missing("removed").Decode[workspace.Change]("")
 
-	if !first.Snapshot || first.Repository == nil || first.Repository.Head != head(r, "HEAD") || len(first.Files) != 0 {
+	if first.Repository == nil || first.Repository.Head != head(r, "HEAD") || len(first.Files) != 0 {
 		t.Fatalf("the first event is %+v, want a snapshot of a clean repository at HEAD", first)
 	}
 
 	r.Write("f.txt", "two\n")
-	await(t, events, "f.txt changed", func(event workspace.Change) bool {
+	changed := await(events, func(event workspace.Change) bool {
 		file, ok := listed(event, "f.txt")
 
 		return ok && file.Worktree == "modified"
 	})
 
 	r.Write("f.txt", "three\n")
-	await(t, events, "f.txt changed again, with the same status", func(event workspace.Change) bool {
+	again := await(events, func(event workspace.Change) bool {
 		file, ok := listed(event, "f.txt")
 
 		return ok && file.Worktree == "modified"
 	})
 
-	staged := call[cursored](t, server, "git.stage", params{"folder": r.Dir, "paths": []string{"f.txt"}})
+	if changed.Files[0].ID == "" || changed.Files[0].ID == again.Files[0].ID {
+		t.Fatalf("a second edit kept file id %q", changed.Files[0].ID)
+	}
+	staged := server.Call("git.stage", params{"folder": r.Dir, "paths": []string{"f.txt"}}).Decode[cursored]("")
 
-	shown := await(t, events, "f.txt staged", func(event workspace.Change) bool {
+	shown := await(events, func(event workspace.Change) bool {
 		file, ok := listed(event, "f.txt")
 
 		return ok && file.Index == "modified" && file.Worktree == ""
@@ -602,34 +461,32 @@ func TestTheWatchFollowsTheRepository(t *testing.T) {
 	r.Git("commit", "-q", "-m", "second")
 	committed := head(r, "HEAD")
 
-	await(t, events, "f.txt removed by a commit outside the server", func(event workspace.Change) bool {
-		return slices.Contains(event.Removed, "f.txt") && event.Repository != nil && event.Repository.Head == committed
+	await(events, func(event workspace.Change) bool {
+		return len(event.Files) == 0 && event.Repository != nil && event.Repository.Head == committed
 	})
 
 	if err := os.RemoveAll(filepath.Join(r.Dir, ".git")); err != nil {
 		t.Fatal(err)
 	}
 
-	await(t, events, "no repository once .git is gone", func(event workspace.Change) bool { return event.Repository == nil })
+	await(events, func(event workspace.Change) bool { return event.Repository == nil })
 
 	r.Git("init", "-q", "-b", "main")
-	await(t, events, "a repository once git init made one", func(event workspace.Change) bool {
-		return event.Repository != nil && event.Repository.Root == r.Dir && event.Snapshot
+	await(events, func(event workspace.Change) bool {
+		return event.Repository != nil && event.Repository.Root == r.Dir
 	})
 
-	latest := call[workspace.Change](t, server, "git.status", params{"folder": r.Dir}).Cursor
-	resumed := follow[workspace.Change](t, server, "git.watch", params{"folder": r.Dir, "after": latest})
-
-	stale := follow[workspace.Change](t, server, "git.watch", params{"folder": r.Dir, "after": first.Cursor})
-
-	if again := await(t, stale, "the first event of a watch with an old cursor", func(workspace.Change) bool { return true }); !again.Snapshot || again.Cursor != latest {
-		t.Errorf("a watch after an old cursor began with %+v, want a snapshot at %d", again, latest)
-	}
+	latest := server.Call("git.status", params{"folder": r.Dir}).Decode[workspace.Change]("")
+	fresh := server.Watch("git.watch", params{"folder": r.Dir})
+	fresh.Next().Equals("cursor", latest.Cursor).Equals("files", latest.Files).Missing("snapshot")
 
 	r.Write("g.txt", "new\n")
-
-	if next := await(t, resumed, "the first event of a watch with the latest cursor", func(workspace.Change) bool { return true }); next.Snapshot || len(next.Files) != 1 || next.Files[0].Path != "g.txt" {
-		t.Errorf("a watch after the latest cursor began with %+v, want only the change to g.txt", next)
+	next := await(fresh, func(event workspace.Change) bool {
+		_, ok := listed(event, "g.txt")
+		return ok
+	})
+	if len(next.Files) != 2 || next.Files[0] != latest.Files[0] || next.Files[1].Path != "g.txt" {
+		t.Errorf("snapshot after adding g.txt = %+v, want unchanged f.txt alongside it", next)
 	}
 }
 
@@ -646,7 +503,7 @@ func TestWritesRunTheUsersGit(t *testing.T) {
 	r.Write("a.txt", "a changed\n")
 	r.Write("n.txt", "new\n")
 
-	server := start(t, newPlace(t))
+	server := nytetest.New(t).Owner()
 	paths := params{"folder": r.Dir, "paths": []string{"a.txt", "n.txt"}}
 
 	for _, step := range []struct {
@@ -657,7 +514,7 @@ func TestWritesRunTheUsersGit(t *testing.T) {
 		{method: "git.unstage", status: " M a.txt\n?? n.txt\n"},
 		{method: "git.discard", status: ""},
 	} {
-		call[cursored](t, server, step.method, paths)
+		server.Call(step.method, paths).AssertOK()
 
 		if got := porcelain(r); got != step.status {
 			t.Fatalf("after %s git says\n%s\nwant\n%s", step.method, got, step.status)
@@ -669,19 +526,19 @@ func TestWritesRunTheUsersGit(t *testing.T) {
 
 	refuses := filepath.Join(r.Dir, ".git", "hooks", "pre-commit")
 	hook(t, refuses, "echo 'the hook says no' >&2\nexit 1\n")
-	call[cursored](t, server, "git.stage", paths)
+	server.Call("git.stage", paths).AssertOK()
 
 	message := params{"folder": r.Dir, "message": "second\n\nwith a body"}
 
-	if refusal := refused(t, server, "git.commit", message); refusal.Code != api.CodeConflict || !strings.Contains(refusal.Message, "the hook says no") {
-		t.Errorf("git.commit with a failing hook was refused with %s %q, want a conflict carrying the hook's output", refusal.Code, refusal.Message)
+	if refusal := server.Call("git.commit", message).AssertCode(api.CodeConflict).Err(); refusal == nil || !strings.Contains(refusal.Message, "the hook says no") {
+		t.Errorf("git.commit with a failing hook returned %v, want a conflict carrying the hook output", refusal)
 	}
 
 	if err := os.Remove(refuses); err != nil {
 		t.Fatal(err)
 	}
 
-	call[cursored](t, server, "git.commit", message)
+	server.Call("git.commit", message).AssertOK()
 
 	if got := strings.TrimSpace(string(r.Git("log", "-1", "--format=%B"))); got != message["message"] {
 		t.Errorf("after git.commit HEAD says %q, want %q", got, message["message"])
@@ -689,17 +546,15 @@ func TestWritesRunTheUsersGit(t *testing.T) {
 
 	branch := func() string { return strings.TrimSpace(string(r.Git("branch", "--show-current"))) }
 
-	call[cursored](t, server, "git.branch", params{"folder": r.Dir, "name": "topic"})
+	server.Call("git.branch", params{"folder": r.Dir, "name": "topic"}).AssertOK()
 	branched := branch()
-	call[cursored](t, server, "git.checkout", params{"folder": r.Dir, "branch": "main"})
+	server.Call("git.checkout", params{"folder": r.Dir, "branch": "main"}).AssertOK()
 
 	if checkedOut := branch(); branched != "topic" || checkedOut != "main" {
 		t.Errorf("git.branch topic left HEAD on %s and git.checkout main on %s", branched, checkedOut)
 	}
 
-	if refusal := refused(t, server, "git.status", params{"folder": "relative"}); refusal.Code != api.CodeBadRequest {
-		t.Errorf("a relative folder was refused with %s, want bad_request", refusal.Code)
-	}
+	server.Call("git.status", params{"folder": "relative"}).AssertCode(api.CodeBadRequest)
 }
 
 func remote(t *testing.T) (local, bare *gittest.Repo, count string) {
@@ -745,14 +600,14 @@ func lines(t *testing.T, path string) int {
 }
 
 func newPush() string {
-	return "push_" + uuid.NewV7().String()
+	return nytetest.NewID("push")
 }
 
 func TestAPushHappensOnce(t *testing.T) {
 	t.Parallel()
 
 	local, bare, count := remote(t)
-	server := start(t, newPlace(t))
+	server := nytetest.New(t).Owner()
 	first := head(local, "HEAD")
 
 	local.Write("a.txt", "second\n")
@@ -760,7 +615,7 @@ func TestAPushHappensOnce(t *testing.T) {
 
 	second := head(local, "HEAD")
 	once := newPush()
-	pushed := call[workspace.Push](t, server, "git.push", params{"folder": local.Dir, "id": once})
+	pushed := server.Call("git.push", params{"folder": local.Dir, "id": once}).Decode[workspace.Push]("")
 
 	if pushed.Outcome != workspace.OutcomePushed || pushed.Remote != "origin" || pushed.Ref != "refs/heads/main" || pushed.Old != first || pushed.New != second || head(bare, "main") != second {
 		t.Fatalf("git.push answered %+v and the remote has %s, want %s pushed over %s", pushed, head(bare, "main"), second, first)
@@ -769,7 +624,7 @@ func TestAPushHappensOnce(t *testing.T) {
 	local.Write("a.txt", "third\n")
 	local.Commit("third")
 
-	if again := call[workspace.Push](t, server, "git.push", params{"folder": local.Dir, "id": once}); again.Outcome != pushed.Outcome || again.New != second || head(bare, "main") != second || lines(t, count) != 1 {
+	if again := server.Call("git.push", params{"folder": local.Dir, "id": once}).Decode[workspace.Push](""); again.Outcome != pushed.Outcome || again.New != second || head(bare, "main") != second || lines(t, count) != 1 {
 		t.Errorf("the same ID again answered %+v with the remote at %s after %d pushes, want %+v with the remote unmoved after one", again, head(bare, "main"), lines(t, count), pushed)
 	}
 
@@ -781,13 +636,11 @@ func TestAPushHappensOnce(t *testing.T) {
 
 	elsewhere := head(bare, "main")
 
-	if rejected := call[workspace.Push](t, server, "git.push", params{"folder": local.Dir, "id": newPush()}); rejected.Outcome != workspace.OutcomeRejected || head(bare, "main") != elsewhere {
+	if rejected := server.Call("git.push", params{"folder": local.Dir, "id": newPush()}).Decode[workspace.Push](""); rejected.Outcome != workspace.OutcomeRejected || head(bare, "main") != elsewhere {
 		t.Errorf("a push that isn't a fast-forward answered %+v with the remote at %s, want rejected with the remote at %s", rejected, head(bare, "main"), elsewhere)
 	}
 
-	if refusal := refused(t, server, "git.push", params{"folder": other.Dir, "id": once}); refusal.Code != api.CodeConflict {
-		t.Errorf("an ID used by another repository was refused with %s %q, want a conflict", refusal.Code, refusal.Message)
-	}
+	server.Call("git.push", params{"folder": other.Dir, "id": once}).AssertCode(api.CodeConflict)
 }
 
 func TestAPushCutShortIsSettledAfterARestart(t *testing.T) {
@@ -829,13 +682,17 @@ func TestAPushCutShortIsSettledAfterARestart(t *testing.T) {
 
 			hook(t, filepath.Join(bare.Dir, "hooks", c.blocked), script)
 
-			at := newPlace(t)
-			before := start(t, at)
+			app := nytetest.New(t)
+			before, dialErr := client.Dial(t.Context(), app.Owner().Socket())
+			if dialErr != nil {
+				t.Fatal(dialErr)
+			}
+			defer func() { _ = before.Close() }()
 			once := newPush()
 			answered := make(chan error, 1)
 
 			go func() {
-				answered <- before.owner.Call(context.Background(), "git.push", params{"folder": local.Dir, "id": once}, nil)
+				answered <- before.Call(context.Background(), "git.push", params{"folder": local.Dir, "id": once}, nil)
 			}()
 
 			opened := make(chan *os.File, 1)
@@ -856,13 +713,13 @@ func TestAPushCutShortIsSettledAfterARestart(t *testing.T) {
 				t.Fatal("the remote's hook never ran")
 			}
 
-			before.close()
+			app.Close()
 
 			if err := <-answered; err == nil {
 				t.Errorf("git.push answered as its server closed under it")
 			}
 
-			data, err := os.ReadFile(filepath.Join(at.workspace, "pushes.jsonl"))
+			data, err := os.ReadFile(filepath.Join(app.Home(), "workspace", "pushes.jsonl"))
 
 			var recorded workspace.Push
 
@@ -880,7 +737,8 @@ func TestAPushCutShortIsSettledAfterARestart(t *testing.T) {
 				want = second
 			}
 
-			if settled := call[workspace.Push](t, start(t, at), "git.push", params{"folder": local.Dir, "id": once}); settled.Outcome != c.outcome || settled.New != second || settled.Old != first || head(bare, "main") != want || lines(t, count) != 1 {
+			app.Restart()
+			if settled := app.Owner().Call("git.push", params{"folder": local.Dir, "id": once}).Decode[workspace.Push](""); settled.Outcome != c.outcome || settled.New != second || settled.Old != first || head(bare, "main") != want || lines(t, count) != 1 {
 				t.Errorf("after the restart the same ID answered %+v, with the remote at %s after %d pushes; want %s with the remote at %s after one", settled, head(bare, "main"), lines(t, count), c.outcome, want)
 			}
 		})
@@ -891,17 +749,45 @@ func TestAPushStillWorksAfterOneThatSaidMoreThanALineCanHold(t *testing.T) {
 	t.Parallel()
 
 	local, bare, _ := remote(t)
-	at := newPlace(t)
+	app := nytetest.New(t)
+	if err := os.MkdirAll(filepath.Join(app.Home(), "workspace"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	earlier := fmt.Sprintf(`{"id":%q,"root":%q,"branch":"main","remote":"origin","ref":"refs/heads/main","new":"%s","outcome":"failed","detail":%q}`+"\n", newPush(), local.Dir, head(local, "HEAD"), strings.Repeat("the remote said a lot ", 4<<10))
 
-	if err := os.WriteFile(filepath.Join(at.workspace, "pushes.jsonl"), []byte(earlier), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(app.Home(), "workspace", "pushes.jsonl"), []byte(earlier), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	local.Write("a.txt", "second\n")
 	local.Commit("second")
 
-	if pushed := call[workspace.Push](t, start(t, at), "git.push", params{"folder": local.Dir, "id": newPush()}); pushed.Outcome != workspace.OutcomePushed || head(bare, "main") != head(local, "HEAD") {
+	if pushed := app.Owner().Call("git.push", params{"folder": local.Dir, "id": newPush()}).Decode[workspace.Push](""); pushed.Outcome != workspace.OutcomePushed || head(bare, "main") != head(local, "HEAD") {
 		t.Errorf("git.push answered %+v with the remote at %s, want the commit pushed", pushed, head(bare, "main"))
+	}
+}
+
+func TestGitWatchBoundsTheDirtyWindowAndStatusListsEveryFile(t *testing.T) {
+	t.Parallel()
+	for _, prefix := range []string{"a", strings.Repeat("long", 40)} {
+		r := gittest.New(t)
+		for i := range 510 {
+			r.Write(fmt.Sprintf("%s%03d", prefix, i), "dirty")
+		}
+		owner := nytetest.New(t).Owner()
+		at := params{"folder": r.Dir}
+		all := owner.Call("git.status", at).JSON().Missing("more").Decode[[]workspace.File]("files")
+		if len(all) != 510 || len(all) != len(gitStatus(r)) {
+			t.Fatalf("git.status listed %d files, want all 510 dirty paths", len(all))
+		}
+		watch := owner.Watch("git.watch", at)
+		snapshot := watch.Next()
+		seen := snapshot.Decode[workspace.Change]("")
+		if len(seen.Files) == 0 || len(seen.Files) > 500 || seen.More != len(all)-len(seen.Files) || !slices.Equal(seen.Files, all[:len(seen.Files)]) {
+			t.Fatalf("git.watch listed %d files and %d more, want a prefix of git.status and the remaining count", len(seen.Files), seen.More)
+		}
+		if n := len(snapshot.Raw("files")); n > 64<<10 || (prefix == "a" && len(seen.Files) != 500) {
+			t.Fatalf("git.watch sent %d files in %d bytes, want up to 500 within 64 KiB", len(seen.Files), n)
+		}
 	}
 }

@@ -45,34 +45,55 @@ type Action struct {
 	Label string `json:"label"`
 }
 
+type Question struct {
+	Header   string   `json:"header,omitzero"`
+	Question string   `json:"question"`
+	Options  []Option `json:"options,omitzero"`
+	Multiple bool     `json:"multiple,omitzero"`
+}
+
+type Option struct {
+	Label       string `json:"label"`
+	Description string `json:"description,omitzero"`
+}
+
 type Record struct {
 	api.Object
 
-	ID       string   `json:"id"`
-	App      string   `json:"app"`
-	State    State    `json:"state"`
-	Kind     Kind     `json:"kind,omitzero"`
-	Title    string   `json:"title,omitzero"`
-	Msg      string   `json:"msg,omitzero"`
-	Progress *int     `json:"progress,omitzero" jsonschema:"how far along, from 0 to 100; absent when there is no telling"`
-	Chat     *id.Chat `json:"chat,omitzero"`
-	Run      *id.Run  `json:"run,omitzero"`
-	Actions  []Action `json:"actions,omitzero"`
+	ID        string     `json:"id"`
+	App       string     `json:"app"`
+	State     State      `json:"state"`
+	Kind      Kind       `json:"kind,omitzero"`
+	Title     string     `json:"title,omitzero"`
+	Msg       string     `json:"msg,omitzero"`
+	Progress  *int       `json:"progress,omitzero" jsonschema:"how far along, from 0 to 100; absent when there is no telling"`
+	Chat      *id.Chat   `json:"chat,omitzero"`
+	Run       *id.Run    `json:"run,omitzero"`
+	Actions   []Action   `json:"actions,omitzero"`
+	Questions []Question `json:"questions,omitzero"`
+	Late      bool       `json:"late,omitzero"`
+	URL       string     `json:"url,omitzero" jsonschema:"where the owner can get the requested secret"`
 }
 
 type Act struct {
 	api.Object
 
-	Action string `json:"action,omitzero"`
-	Text   string `json:"text,omitzero"`
+	Action  string     `json:"action,omitzero"`
+	Answers [][]string `json:"answers,omitzero" jsonschema:"one list of selected labels or written answers per question, in order"`
+	Dismiss bool       `json:"dismiss,omitzero"`
+	Text    string     `json:"text,omitzero"`
+	Days    int        `json:"days,omitzero" jsonschema:"days to keep a secret, omitted for no expiry"`
 }
 
 type actParams struct {
 	api.Object
 
-	ID     string `json:"id"`
-	Action string `json:"action,omitzero"`
-	Text   string `json:"text,omitzero"`
+	ID      string     `json:"id"`
+	Action  string     `json:"action,omitzero"`
+	Answers [][]string `json:"answers,omitzero" jsonschema:"one list of selected labels or written answers per question, in order"`
+	Dismiss bool       `json:"dismiss,omitzero"`
+	Text    string     `json:"text,omitzero"`
+	Days    int        `json:"days,omitzero" jsonschema:"days to keep a secret, omitted for no expiry"`
 }
 
 type Listed struct {
@@ -305,6 +326,23 @@ func (a *Activity) act(ctx context.Context, _ api.Owner, p actParams) (api.None,
 		refused = &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("there is no record %q", p.ID)}
 	case holder.gone:
 		refused = &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("nothing holds record %q any longer", p.ID)}
+	case p.Days != 0 && (holder.record.Kind != KindSecret || p.Text == "" || p.Days < 1 || p.Days > 30):
+		refused = &api.Error{Code: api.CodeBadRequest, Message: "activity.act: days must be 1 to 30 and only applies to a secret value"}
+	case p.Dismiss:
+		if (holder.record.Kind != KindQuestion && holder.record.Kind != KindSecret) || len(holder.record.Actions) > 0 || p.Action != "" || p.Text != "" || len(p.Answers) > 0 {
+			refused = &api.Error{Code: api.CodeBadRequest, Message: "activity.act: dismiss only a question or secret without actions, and give no answer"}
+		}
+	case len(p.Answers) > 0:
+		if p.Action != "" || p.Text != "" || len(p.Answers) != len(holder.record.Questions) {
+			refused = &api.Error{Code: api.CodeBadRequest, Message: "activity.act: give one answer per question"}
+			break
+		}
+		for i, answer := range p.Answers {
+			if len(answer) == 0 || (len(answer) > 1 && !holder.record.Questions[i].Multiple) {
+				refused = &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("activity.act: invalid number of answers to question %d", i+1)}
+				break
+			}
+		}
 	case (p.Action == "") == (p.Text == ""):
 		refused = &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("activity.act: give either action or text for record %q", p.ID)}
 	case p.Text != "" && len(holder.record.Actions) > 0 && holder.record.Kind != KindSecret:
@@ -319,7 +357,7 @@ func (a *Activity) act(ctx context.Context, _ api.Owner, p actParams) (api.None,
 		return api.None{}, refused
 	}
 
-	given := delivery{act: Act{Action: p.Action, Text: p.Text}, taken: make(chan error, 1)}
+	given := delivery{act: Act{Action: p.Action, Text: p.Text, Days: p.Days, Answers: p.Answers, Dismiss: p.Dismiss}, taken: make(chan error, 1)}
 	holder.pending = append(holder.pending, given)
 
 	if holder.record.State == StateBlocked {
@@ -351,6 +389,10 @@ func recordProblem(record Record) string {
 		return fmt.Sprintf("app is %q; give 1 to 32 of A-Z, a-z, 0-9 and _.+-", record.App)
 	case len(record.Title) > titleLimit:
 		return fmt.Sprintf("title takes %d bytes; it holds at most %d", len(record.Title), titleLimit)
+	case len(record.Questions) > 0 && (record.Kind != KindQuestion || len(record.Actions) > 0 || len(record.Questions) > actionCount):
+		return "give at most 32 questions on a question record without actions"
+	case record.URL != "" && (record.Kind != KindSecret || len(record.URL) > msgLimit):
+		return "url belongs to a secret request and must fit in 16 KiB"
 	case len(record.Msg) > msgLimit:
 		return fmt.Sprintf("msg takes %d bytes; it holds at most %d", len(record.Msg), msgLimit)
 	case record.Progress != nil && (*record.Progress < 0 || *record.Progress > 100):
@@ -359,6 +401,22 @@ func recordProblem(record Record) string {
 		return fmt.Sprintf("there are %d actions; a record offers at most %d", len(record.Actions), actionCount)
 	}
 
+	size := len(record.Msg)
+	for _, q := range record.Questions {
+		if q.Question == "" || len(q.Options) > actionCount {
+			return "each question needs text and at most 32 options"
+		}
+		size += len(q.Header) + len(q.Question)
+		for _, o := range q.Options {
+			if o.Label == "" {
+				return "every question option needs a label"
+			}
+			size += len(o.Label) + len(o.Description)
+		}
+	}
+	if size > msgLimit {
+		return "questions and message together must fit in 16 KiB"
+	}
 	for _, action := range record.Actions {
 		if len(action.ID)+len(action.Label) > actionLimit {
 			return fmt.Sprintf("action %q takes %d bytes; an action holds at most %d", action.ID, len(action.ID)+len(action.Label), actionLimit)

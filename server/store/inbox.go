@@ -29,6 +29,7 @@ type Item struct {
 	ID       id.Entry `json:"id"`
 	Delivery Delivery `json:"delivery"`
 	Text     string   `json:"text"`
+	Clipped  int      `json:"clipped,omitzero"`
 	From     *id.Chat `json:"from,omitzero"`
 	Files    []File   `json:"files,omitzero"`
 	Held     bool     `json:"held,omitzero"`

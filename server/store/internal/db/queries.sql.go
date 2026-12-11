@@ -25,7 +25,7 @@ func (q *Queries) BumpSequence(ctx context.Context) (int64, error) {
 }
 
 const busyChildRows = `-- name: BusyChildRows :many
-SELECT id, title, folder, parent, updated_at, sequence, status, waiting, archived, unread FROM chat_rows
+SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread FROM chat_rows
 WHERE parent IS NOT NULL
 	AND id IN (SELECT runs.chat FROM runs WHERE runs.status IN ('queued', 'running', 'stopping'))
 ORDER BY sequence DESC, id DESC
@@ -45,7 +45,9 @@ func (q *Queries) BusyChildRows(ctx context.Context) ([]ChatRow, error) {
 			&i.Title,
 			&i.Folder,
 			&i.Parent,
+			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Pinned,
 			&i.Sequence,
 			&i.Status,
 			&i.Waiting,
@@ -65,8 +67,36 @@ func (q *Queries) BusyChildRows(ctx context.Context) ([]ChatRow, error) {
 	return items, nil
 }
 
+const busyFolders = `-- name: BusyFolders :many
+SELECT DISTINCT chats.folder FROM runs JOIN chats ON chats.id = runs.chat
+WHERE runs.status IN ('queued', 'running', 'stopping') AND chats.folder != ''
+`
+
+func (q *Queries) BusyFolders(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, busyFolders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var folder string
+		if err := rows.Scan(&folder); err != nil {
+			return nil, err
+		}
+		items = append(items, folder)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const changedRows = `-- name: ChangedRows :many
-SELECT id, title, folder, parent, updated_at, sequence, status, waiting, archived, unread FROM chat_rows
+SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread FROM chat_rows
 WHERE id IN (
 	SELECT changed.id FROM chats AS changed WHERE changed.sequence > ?1
 	UNION ALL
@@ -89,7 +119,9 @@ func (q *Queries) ChangedRows(ctx context.Context, after int64) ([]ChatRow, erro
 			&i.Title,
 			&i.Folder,
 			&i.Parent,
+			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Pinned,
 			&i.Sequence,
 			&i.Status,
 			&i.Waiting,
@@ -226,16 +258,18 @@ func (q *Queries) ChatsByFolder(ctx context.Context) ([]ChatsByFolderRow, error)
 }
 
 const childRows = `-- name: ChildRows :many
-SELECT id, title, folder, parent, updated_at, sequence, status, waiting, archived, unread FROM chat_rows
+SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread FROM chat_rows
 WHERE parent = ?1 AND (sequence < ?2 OR (sequence = ?2 AND id < CAST(?3 AS TEXT)))
+  AND (CAST(?4 AS TEXT) = '' OR instr(lower(title), lower(CAST(?4 AS TEXT))) > 0)
 ORDER BY sequence DESC, id DESC
-LIMIT ?4
+LIMIT ?5
 `
 
 type ChildRowsParams struct {
 	Parent   *id.Chat
 	Before   int64
 	BeforeID string
+	Search   string
 	Count    int64
 }
 
@@ -244,6 +278,7 @@ func (q *Queries) ChildRows(ctx context.Context, arg ChildRowsParams) ([]ChatRow
 		arg.Parent,
 		arg.Before,
 		arg.BeforeID,
+		arg.Search,
 		arg.Count,
 	)
 	if err != nil {
@@ -258,7 +293,9 @@ func (q *Queries) ChildRows(ctx context.Context, arg ChildRowsParams) ([]ChatRow
 			&i.Title,
 			&i.Folder,
 			&i.Parent,
+			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Pinned,
 			&i.Sequence,
 			&i.Status,
 			&i.Waiting,
@@ -279,7 +316,7 @@ func (q *Queries) ChildRows(ctx context.Context, arg ChildRowsParams) ([]ChatRow
 }
 
 const childrenOfRun = `-- name: ChildrenOfRun :many
-SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork, archived, read_through, marked_at FROM chats WHERE parent_run = ?1 ORDER BY id
+SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork, archived, read_through, marked_at, pinned FROM chats WHERE parent_run = ?1 ORDER BY id
 `
 
 func (q *Queries) ChildrenOfRun(ctx context.Context, run *id.Run) ([]Chat, error) {
@@ -312,6 +349,7 @@ func (q *Queries) ChildrenOfRun(ctx context.Context, run *id.Run) ([]Chat, error
 			&i.Archived,
 			&i.ReadThrough,
 			&i.MarkedAt,
+			&i.Pinned,
 		); err != nil {
 			return nil, err
 		}
@@ -751,7 +789,7 @@ func (q *Queries) GetBlob(ctx context.Context, name string) (GetBlobRow, error) 
 }
 
 const getChat = `-- name: GetChat :one
-SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork, archived, read_through, marked_at FROM chats WHERE id = ?1
+SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork, archived, read_through, marked_at, pinned FROM chats WHERE id = ?1
 `
 
 func (q *Queries) GetChat(ctx context.Context, argID id.Chat) (Chat, error) {
@@ -778,6 +816,7 @@ func (q *Queries) GetChat(ctx context.Context, argID id.Chat) (Chat, error) {
 		&i.Archived,
 		&i.ReadThrough,
 		&i.MarkedAt,
+		&i.Pinned,
 	)
 	return i, err
 }
@@ -1411,6 +1450,63 @@ func (q *Queries) Path(ctx context.Context, arg PathParams) ([]Entry, error) {
 	return items, nil
 }
 
+const pinChat = `-- name: PinChat :exec
+UPDATE chats SET pinned = ?1 WHERE id = ?2
+`
+
+type PinChatParams struct {
+	Pinned bool
+	ID     id.Chat
+}
+
+func (q *Queries) PinChat(ctx context.Context, arg PinChatParams) error {
+	_, err := q.db.ExecContext(ctx, pinChat, arg.Pinned, arg.ID)
+	return err
+}
+
+const pinnedRows = `-- name: PinnedRows :many
+SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread FROM chat_rows
+WHERE parent IS NULL AND archived = 0 AND pinned = 1
+ORDER BY sequence DESC, id DESC
+LIMIT ?1
+`
+
+func (q *Queries) PinnedRows(ctx context.Context, count int64) ([]ChatRow, error) {
+	rows, err := q.db.QueryContext(ctx, pinnedRows, count)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChatRow
+	for rows.Next() {
+		var i ChatRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Folder,
+			&i.Parent,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Pinned,
+			&i.Sequence,
+			&i.Status,
+			&i.Waiting,
+			&i.Archived,
+			&i.Unread,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const placeWaiting = `-- name: PlaceWaiting :exec
 UPDATE inbox SET place = ?1 WHERE chat = ?2 AND id = ?3
 `
@@ -1558,16 +1654,18 @@ func (q *Queries) ResizeTerminal(ctx context.Context, arg ResizeTerminalParams) 
 }
 
 const rootRows = `-- name: RootRows :many
-SELECT id, title, folder, parent, updated_at, sequence, status, waiting, archived, unread FROM chat_rows
+SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread FROM chat_rows
 WHERE parent IS NULL AND archived = ?1 AND (sequence < ?2 OR (sequence = ?2 AND id < CAST(?3 AS TEXT)))
+  AND (CAST(?4 AS TEXT) = '' OR instr(lower(title), lower(CAST(?4 AS TEXT))) > 0)
 ORDER BY sequence DESC, id DESC
-LIMIT ?4
+LIMIT ?5
 `
 
 type RootRowsParams struct {
 	Archived bool
 	Before   int64
 	BeforeID string
+	Search   string
 	Count    int64
 }
 
@@ -1576,6 +1674,7 @@ func (q *Queries) RootRows(ctx context.Context, arg RootRowsParams) ([]ChatRow, 
 		arg.Archived,
 		arg.Before,
 		arg.BeforeID,
+		arg.Search,
 		arg.Count,
 	)
 	if err != nil {
@@ -1590,7 +1689,9 @@ func (q *Queries) RootRows(ctx context.Context, arg RootRowsParams) ([]ChatRow, 
 			&i.Title,
 			&i.Folder,
 			&i.Parent,
+			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Pinned,
 			&i.Sequence,
 			&i.Status,
 			&i.Waiting,
@@ -1691,7 +1792,8 @@ func (q *Queries) RunTips(ctx context.Context, runs []id.Run) ([]RunTipsRow, err
 }
 
 const sentFiles = `-- name: SentFiles :many
-SELECT CAST(part.value ->> '$.path' AS TEXT) AS path FROM entries, json_each(entries.body, '$.parts') AS part WHERE part.value ->> '$.type' = 'file'
+SELECT CAST(part.value ->> '$.path' AS TEXT) AS path FROM entries, json_each(entries.body, '$.parts') AS part WHERE entries.role = 'user' AND part.value ->> '$.type' = 'file'
+UNION SELECT entries.body ->> '$.parts[1].path' FROM entries WHERE entries.role = 'tool' AND entries.body ->> '$.parts[1].type' = 'file'
 UNION SELECT file.value ->> '$.path' FROM inbox, json_each(inbox.files) AS file WHERE file.value ->> '$.path' IS NOT NULL
 UNION SELECT file.value ->> '$.path' FROM withdrawn, json_each(withdrawn.files) AS file WHERE file.value ->> '$.path' IS NOT NULL
 `
@@ -1944,16 +2046,16 @@ func (q *Queries) SetTerminalResume(ctx context.Context, arg SetTerminalResumePa
 }
 
 const snapshotRoots = `-- name: SnapshotRoots :many
-SELECT runs.before AS root FROM runs WHERE runs.before != ''
-UNION SELECT runs.after FROM runs WHERE runs.after != ''
-UNION SELECT runs.changes ->> '$.before' FROM runs WHERE runs.changes != '' AND runs.changes ->> '$.before' IS NOT NULL
-UNION SELECT runs.changes ->> '$.after' FROM runs WHERE runs.changes != '' AND runs.changes ->> '$.after' IS NOT NULL
-UNION SELECT edit.value ->> '$.old' FROM entries, json_each(entries.body, '$.edits') AS edit WHERE edit.value ->> '$.old' IS NOT NULL
-UNION SELECT edit.value ->> '$.new' FROM entries, json_each(entries.body, '$.edits') AS edit WHERE edit.value ->> '$.new' IS NOT NULL
+SELECT runs.before AS root FROM runs WHERE runs.before != '' AND (runs.ended_at = '' OR runs.ended_at >= ?1)
+UNION SELECT runs.after FROM runs WHERE runs.after != '' AND (runs.ended_at = '' OR runs.ended_at >= ?1)
+UNION SELECT runs.changes ->> '$.before' FROM runs WHERE runs.changes != '' AND runs.changes ->> '$.before' IS NOT NULL AND (runs.ended_at = '' OR runs.ended_at >= ?1)
+UNION SELECT runs.changes ->> '$.after' FROM runs WHERE runs.changes != '' AND runs.changes ->> '$.after' IS NOT NULL AND (runs.ended_at = '' OR runs.ended_at >= ?1)
+UNION SELECT edit.value ->> '$.old' FROM entries, json_each(entries.body, '$.edits') AS edit WHERE json_type(entries.body, '$.edits') IS NOT NULL AND entries.at >= ?1 AND edit.value ->> '$.old' IS NOT NULL
+UNION SELECT edit.value ->> '$.new' FROM entries, json_each(entries.body, '$.edits') AS edit WHERE json_type(entries.body, '$.edits') IS NOT NULL AND entries.at >= ?1 AND edit.value ->> '$.new' IS NOT NULL
 `
 
-func (q *Queries) SnapshotRoots(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, snapshotRoots)
+func (q *Queries) SnapshotRoots(ctx context.Context, since string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, snapshotRoots, since)
 	if err != nil {
 		return nil, err
 	}

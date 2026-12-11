@@ -103,9 +103,9 @@ func TestDocumentBufferEditsAndRollback(t *testing.T) {
 	ver := doc.version
 	doc.mu.Unlock()
 
-	revs, _ := doc.since(1)
-	if len(revs) != 1 || !revs[0].Snapshot || revs[0].Version != ver || revs[0].Text != base {
-		t.Fatalf("since(1) after >%d edits = %+v, want snapshot at %d", documentLog, revs, ver)
+	now, _ := doc.snapshot()
+	if now.Version != ver || now.Text != base {
+		t.Fatalf("after rollback, got %+v, want original text at %d", now, ver)
 	}
 }
 

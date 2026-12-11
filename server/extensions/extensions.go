@@ -29,6 +29,7 @@ const (
 	descriptionLimit = 4 << 10
 	promptLimit      = 32 << 10
 	manifestTools    = 128
+	commandOptions   = 128
 )
 
 var errWithdrawn = errors.New("the extension's registration ended")
@@ -44,9 +45,17 @@ type Tool struct {
 }
 
 type Command struct {
-	Name        string `json:"name" jsonschema:"what follows the /, lowercase letters, digits, underscores and dashes"`
-	Description string `json:"description"`
-	Hint        string `json:"hint,omitzero" jsonschema:"what to type after the name, such as [instructions]"`
+	Name        string          `json:"name" jsonschema:"what follows the /, lowercase letters, digits, underscores and dashes"`
+	Description string          `json:"description"`
+	Hint        string          `json:"hint,omitzero" jsonschema:"what to type after the name, such as [instructions]"`
+	TakesText   bool            `json:"takes_text,omitzero" jsonschema:"wait for text after the name before running; a hint or options imply this"`
+	Options     []CommandOption `json:"options,omitzero" jsonschema:"up to 128 suggested arguments in display order; clients filter by value or label prefix"`
+}
+
+type CommandOption struct {
+	Value       string `json:"value" jsonschema:"the complete text to insert after the command name"`
+	Label       string `json:"label" jsonschema:"the name shown in the suggestions menu"`
+	Description string `json:"description,omitzero"`
 }
 
 type Prompt struct {
@@ -257,11 +266,24 @@ func (e *Extensions) register(ctx context.Context, _ api.Engine, m Manifest, emi
 
 	for i, cmd := range m.Commands {
 		switch {
+		case len(cmd.Options) > commandOptions:
+			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: command %q has more than %d options", cmd.Name, commandOptions)
 		case !validName(cmd.Name, nameLimit, "-"):
 			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: command %q isn't lowercase letters, digits, underscores and dashes, starting with a letter", cmd.Name)
 		case slices.ContainsFunc(m.Commands[:i], func(prev Command) bool { return prev.Name == cmd.Name }):
 			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: command %q is declared twice", cmd.Name)
 		}
+		seen := make(map[string]bool, len(cmd.Options))
+		for _, option := range cmd.Options {
+			if option.Value == "" || strings.TrimSpace(option.Value) != option.Value || strings.ContainsAny(option.Value, "\r\n") || strings.TrimSpace(option.Label) == "" || len(option.Value)+len(option.Label)+len(option.Description) > descriptionLimit {
+				return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: command %q needs a single-line value without surrounding spaces and a label for each option, at most %d bytes per option", cmd.Name, descriptionLimit)
+			}
+			if seen[option.Value] {
+				return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: command %q repeats an option value", cmd.Name)
+			}
+			seen[option.Value] = true
+		}
+		mine.view.Commands[i].TakesText = cmd.TakesText || cmd.Hint != "" || len(cmd.Options) > 0
 	}
 
 	for i, p := range m.Prompts {
@@ -400,7 +422,7 @@ func (e *Extensions) refreshLocked() {
 		listed = append(listed, r.view)
 		tools = append(tools, r.view.Tools...)
 		for _, cmd := range r.view.Commands {
-			cmds = append(cmds, Listed{Command: cmd, Source: name})
+			cmds = append(cmds, Listed{Command: cmd, Source: name, Completes: len(cmd.Options) > 0})
 		}
 		added.Sections = append(added.Sections, r.sections...)
 		added.Skills = append(added.Skills, r.skills...)

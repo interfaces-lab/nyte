@@ -19,6 +19,7 @@ type ToolCall struct {
 	run     store.Run
 	work    *working
 	release func()
+	child   *id.Chat
 	edits   []Edit
 	writes  []Write
 	direct  bool
@@ -129,7 +130,9 @@ func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {
 		if run.Status != store.RunRunning && run.Status != store.RunStopping {
 			return ended(run.ID, string(run.Status))
 		}
-		entry, err = t.chats.appendToRun(ctx, tx, run, t.work, nil, id.NewEntry(), resultMessage(t.Part, text, outcome, t.edits))
+		message := resultMessage(t.Part, text, outcome, t.edits)
+		message.Child = t.child
+		entry, err = t.chats.appendToRun(ctx, tx, run, t.work, nil, id.NewEntry(), message)
 		return err
 	})
 	if err == nil {

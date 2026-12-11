@@ -97,9 +97,8 @@ func BenchmarkTreeIncrementalUpdate(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			added, gone := apart(base.files, now.files)
-			if len(added) != 0 || len(gone) != 1 {
-				b.Fatalf("got added=%d gone=%d, want 0 and 1", len(added), len(gone))
+			if len(now.files) != len(base.files)-1 || hasSorted(now.files, removedRel) {
+				b.Fatal("the listing did not lose just the removed file")
 			}
 		}
 	})
@@ -227,7 +226,7 @@ func BenchmarkRepoChangedAndParseStatus(b *testing.B) {
 	prevStatus := &status{repository: desc, files: baseFiles}
 	nextStatus := &status{repository: desc, files: nextFiles}
 
-	b.Run("WatchDiff", func(b *testing.B) {
+	b.Run("WatchSnapshot", func(b *testing.B) {
 		w := New(Options{Dir: b.TempDir()})
 		repo := &repository{
 			root:      dir,
@@ -249,11 +248,11 @@ func BenchmarkRepoChangedAndParseStatus(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for b.Loop() {
-			f := &follower{folder: dir, sent: prevStatus}
+			f := &follower{folder: dir, limit: 500, sent: prevStatus}
 			change, moved, _, err := w.next(ctx, f)
 			f.hold(nil)
-			if err != nil || !moved || len(change.Files) != 1 {
-				b.Fatalf("unexpected diff: moved=%v files=%d err=%v", moved, len(change.Files), err)
+			if err != nil || !moved || len(change.Files) != len(nextFiles) {
+				b.Fatalf("unexpected snapshot: moved=%v files=%d err=%v", moved, len(change.Files), err)
 			}
 		}
 	})

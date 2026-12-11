@@ -3,10 +3,10 @@ package terminals
 import (
 	"container/list"
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"unicode/utf8"
 
@@ -21,7 +21,6 @@ const (
 	defaultScrollbackLimit = 200
 	maxScrollbackLimit     = 1000
 	screenCacheSize        = 64
-	maxPooledScratch       = 4
 )
 
 type CursorShape string
@@ -112,18 +111,6 @@ type Screen struct {
 	Styles     []CellStyle  `json:"styles"`
 	Lines      []ScreenRow  `json:"lines"`
 	Scrollback Scrollback   `json:"scrollback"`
-
-	rawJSON jsontext.Value
-}
-
-func (s Screen) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if len(s.rawJSON) > 0 {
-		return enc.WriteValue(s.rawJSON)
-	}
-
-	type plain Screen
-
-	return json.MarshalEncode(enc, plain(s))
 }
 
 type ScreenCursor struct {
@@ -175,7 +162,8 @@ type CellStyle struct {
 	Underline      UnderlineStyle `json:"underline,omitzero"`
 }
 
-type ScreenCell struct {
+type ScreenRun struct {
+	Columns   int        `json:"columns"`
 	Text      string     `json:"text,omitzero"`
 	Width     uint8      `json:"width,omitzero"`
 	Spacer    SpacerKind `json:"spacer,omitzero"`
@@ -184,8 +172,8 @@ type ScreenCell struct {
 }
 
 type ScreenRow struct {
-	Cells   []ScreenCell `json:"cells"`
-	Wrapped bool         `json:"wrapped,omitzero"`
+	Runs    []ScreenRun `json:"runs"`
+	Wrapped bool        `json:"wrapped,omitzero"`
 }
 
 type Scrollback struct {
@@ -196,7 +184,7 @@ type Scrollback struct {
 
 func (t *Terminals) ScreenMethods() []api.Method {
 	return []api.Method{
-		api.Define("terminals.screen", "Read a terminal's parsed screen, cursor, colors, active input modes, and a window of its scrollback, ready to paint and drive input without client-side terminal emulation. offset is the byte offset reflected in the screen, matching terminals.attach so a caller can follow live output from there. styles is a deduplicated style table whose index 0 is the default style. lines holds the active viewport rows with trailing default-styled blank cells trimmed; a terminal an earlier server ran has empty lines. colors.palette carries only indices overridden via OSC 4. modes omits default-off flags so plain terminals omit it. scrollback_offset is a 0-based index from the oldest scrollback row (omitted returns the newest scrollback_limit rows immediately above the active viewport). scrollback_limit defaults to 200, is capped at 1000, and 0 returns no scrollback rows while still reporting scrollback.total.", t.screen, api.Repeatable),
+		api.Define("terminals.screen", "Read a terminal's parsed screen, cursor, colors, active input modes, and a window of its scrollback, ready to paint and drive input without client-side terminal emulation. offset is the byte offset reflected in the screen, matching terminals.attach so a caller can follow live output from there. styles is a deduplicated style table whose index 0 is the default style. lines holds the active viewport rows with trailing default-styled blank cells trimmed; a terminal an earlier server ran has empty lines. Each row in lines and scrollback has runs in column order. Advance by columns for every run, including blank runs with no text and spacer cells. Text has one Unicode code point per column, except that a single column may contain a whole grapheme. A glyph with width 2 has a separate tail spacer for its second column. A head spacer fills the last column before wrapping a wide glyph. Each run shares one style (default 0) and hyperlink. colors.palette carries only indices overridden via OSC 4. modes omits default-off flags so plain terminals omit it. scrollback_offset is a 0-based index from the oldest scrollback row (omitted returns the newest scrollback_limit rows immediately above the active viewport). scrollback_limit defaults to 200, is capped at 1000, and 0 returns no scrollback rows while still reporting scrollback.total.", t.screen, api.Repeatable),
 	}
 }
 
@@ -271,10 +259,6 @@ func (t *Terminals) screen(_ context.Context, _ api.Owner, p screenParams) (Scre
 	out, err := buildScreen(vt, term.ID, term.Epoch, offset, total, start, count)
 	if err != nil {
 		return Screen{}, err
-	}
-
-	if raw, encErr := encodeScreenJSON(&out); encErr == nil {
-		out.rawJSON = raw
 	}
 
 	globalScreenCache.put(key, out)
@@ -370,16 +354,10 @@ func buildScreen(vt *libghostty.Terminal, termID id.Terminal, epoch, offset int6
 		cursor.WideTail = false
 	}
 
-	scratch, err := acquireRenderScratch()
-	if err != nil {
-		return Screen{}, err
-	}
-	defer releaseRenderScratch(scratch)
-
 	dec := screenDecoder{
-		vt:      vt,
-		layout:  packedCellLayout(),
-		scratch: scratch,
+		vt:     vt,
+		layout: packedCellLayout(),
+
 		styles: styleTable{
 			styles: []CellStyle{{}},
 			index:  map[styleKey]int{{}: 0},
@@ -621,72 +599,6 @@ func (c *screenCache) put(key screenCacheKey, screen Screen) {
 	}
 }
 
-type renderScratch struct {
-	ri        *libghostty.RenderStateRowIterator
-	rc        *libghostty.RenderStateRowCells
-	utf8Buf   []byte
-	rowLimits []int
-	rowViews  []libghostty.CellsView
-}
-
-var (
-	scratchMu   sync.Mutex
-	scratchPool []*renderScratch
-)
-
-func acquireRenderScratch() (*renderScratch, error) {
-	scratchMu.Lock()
-	if n := len(scratchPool); n > 0 {
-		s := scratchPool[n-1]
-		scratchPool[n-1] = nil
-		scratchPool = scratchPool[:n-1]
-		scratchMu.Unlock()
-
-		return s, nil
-	}
-	scratchMu.Unlock()
-
-	ri, err := libghostty.NewRenderStateRowIterator()
-	if err != nil {
-		return nil, err
-	}
-
-	rc, err := libghostty.NewRenderStateRowCells()
-	if err != nil {
-		ri.Close()
-		return nil, err
-	}
-
-	return &renderScratch{ri: ri, rc: rc}, nil
-}
-
-func releaseRenderScratch(s *renderScratch) {
-	s.utf8Buf = resetSlice(s.utf8Buf, 4096)
-	s.rowLimits = resetSlice(s.rowLimits, 2048)
-	clear(s.rowViews)
-	s.rowViews = resetSlice(s.rowViews, 2048)
-
-	scratchMu.Lock()
-	if len(scratchPool) < maxPooledScratch {
-		scratchPool = append(scratchPool, s)
-		scratchMu.Unlock()
-
-		return
-	}
-	scratchMu.Unlock()
-
-	s.ri.Close()
-	s.rc.Close()
-}
-
-func resetSlice[T any](s []T, maxCap int) []T {
-	if cap(s) > maxCap {
-		return nil
-	}
-
-	return s[:0]
-}
-
 var asciiStrings = func() [128]string {
 	var table [128]string
 	for i := range table {
@@ -821,14 +733,14 @@ func packedCellLayout() *cellLayout {
 type screenDecoder struct {
 	vt      *libghostty.Terminal
 	layout  *cellLayout
-	scratch *renderScratch
+	utf8Buf []byte
 	styles  styleTable
 }
 
-func (d *screenDecoder) decodePacked(packed uint64) (cell ScreenCell, bgOverride colorKey, styleID uint16, grapheme, hasLink bool) {
+func (d *screenDecoder) decodePacked(packed uint64) (cell ScreenRun, bgOverride colorKey, styleID uint16, grapheme, hasLink bool) {
 	l := d.layout
 	if packed&l.nonBlankMask == 0 {
-		return ScreenCell{}, colorKey{}, 0, false, false
+		return ScreenRun{}, colorKey{}, 0, false, false
 	}
 
 	switch libghostty.CellWide(l.wide.u8(packed)) {
@@ -888,52 +800,24 @@ func (d *screenDecoder) resolveStyle(rowStyles *rowStyleCache, styleID uint16, b
 }
 
 func (d *screenDecoder) readRenderRows(rs *libghostty.RenderState, cols, rows uint16, total, start, count, capturedAbove int) (lines, sbRows []ScreenRow, err error) {
-	ri := d.scratch.ri
-	rc := d.scratch.rc
+	ri, err := libghostty.NewRenderStateRowIterator()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer ri.Close()
+
+	rc, err := libghostty.NewRenderStateRowCells()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rc.Close()
+
+	if err := rs.RowIterator(ri); err != nil {
+		return nil, nil, err
+	}
+
 	nonBlankMask := d.layout.nonBlankMask
-
-	if iterErr := rs.RowIterator(ri); iterErr != nil {
-		return nil, nil, iterErr
-	}
-
-	limits := d.scratch.rowLimits[:0]
-	views := d.scratch.rowViews[:0]
-	totalCells := 0
-
-	for idx := 0; ri.Next(); idx++ {
-		if idx < capturedAbove {
-			screenY := total - capturedAbove + idx
-			if screenY < start || screenY >= start+count {
-				continue
-			}
-		} else if idx-capturedAbove >= int(rows) {
-			break
-		}
-
-		view, viewErr := ri.CellsRaw()
-		if viewErr != nil {
-			return nil, nil, viewErr
-		}
-
-		limitX := min(int(cols), view.Len())
-		for limitX > 0 && view.Cell(limitX-1).PackedValue()&nonBlankMask == 0 {
-			limitX--
-		}
-
-		limits = append(limits, limitX)
-		views = append(views, view)
-		totalCells += limitX
-	}
-
-	d.scratch.rowLimits = limits
-	d.scratch.rowViews = views
-
-	if iterErr := rs.RowIterator(ri); iterErr != nil {
-		return nil, nil, iterErr
-	}
-
-	slab := make([]ScreenCell, totalCells)
-	slabPos := 0
+	cells := make([]ScreenRun, cols)
 	lines = make([]ScreenRow, 0, rows)
 	sbRows = make([]ScreenRow, 0, count)
 
@@ -941,7 +825,6 @@ func (d *screenDecoder) readRenderRows(rs *libghostty.RenderState, cols, rows ui
 
 	plainTextMask := d.layout.plainTextMask
 	codepointField := d.layout.codepoint
-	keptIdx := 0
 
 	for idx := 0; ri.Next(); idx++ {
 		isScrollback := idx < capturedAbove
@@ -968,9 +851,14 @@ func (d *screenDecoder) readRenderRows(rs *libghostty.RenderState, cols, rows ui
 			pointY = uint32(activeY) //nolint:gosec // activeY >= 0.
 		}
 
-		limitX := limits[keptIdx]
-		view := views[keptIdx]
-		keptIdx++
+		view, viewErr := ri.CellsRaw()
+		if viewErr != nil {
+			return nil, nil, viewErr
+		}
+		limitX := min(int(cols), view.Len())
+		for limitX > 0 && view.Cell(limitX-1).PackedValue()&nonBlankMask == 0 {
+			limitX--
+		}
 
 		rawRow, rowErr := ri.Raw()
 		if rowErr != nil {
@@ -982,90 +870,82 @@ func (d *screenDecoder) readRenderRows(rs *libghostty.RenderState, cols, rows ui
 			return nil, nil, wrapErr
 		}
 
-		var cells []ScreenCell
-		if limitX == 0 {
-			cells = []ScreenCell{}
-		} else {
-			cells = slab[slabPos : slabPos+limitX : slabPos+limitX]
-			slabPos += limitX
-			cellsLoaded := false
+		clear(cells[:limitX])
+		cellsLoaded := false
 
-			rowStyles.reset()
+		rowStyles.reset()
 
-			selectCell := func(x int) error {
-				if !cellsLoaded {
-					if loadErr := ri.Cells(rc); loadErr != nil {
-						return loadErr
-					}
-
-					cellsLoaded = true
+		selectCell := func(x int) error {
+			if !cellsLoaded {
+				if loadErr := ri.Cells(rc); loadErr != nil {
+					return loadErr
 				}
 
-				return rc.Select(uint16(x)) //nolint:gosec // x < cols (uint16).
+				cellsLoaded = true
 			}
 
-			for x := range limitX {
-				packed := view.Cell(x).PackedValue()
-				if packed&nonBlankMask == 0 {
-					continue
-				}
-
-				if packed&plainTextMask == 0 {
-					if cp := codepointField.u32(packed); cp != 0 {
-						cells[x].Text = codepointText(cp)
-					}
-
-					continue
-				}
-
-				cell, bgOverride, styleID, grapheme, hasLink := d.decodePacked(packed)
-
-				if grapheme {
-					if selErr := selectCell(x); selErr != nil {
-						return nil, nil, selErr
-					}
-
-					buf, gErr := rc.AppendGraphemes(d.scratch.utf8Buf[:0])
-					if gErr != nil {
-						return nil, nil, gErr
-					}
-
-					d.scratch.utf8Buf = buf
-					cell.Text = string(buf)
-				}
-
-				var styleErr error
-				cell.Style, styleErr = d.resolveStyle(&rowStyles, styleID, bgOverride, func() (*libghostty.Style, error) {
-					if selErr := selectCell(x); selErr != nil {
-						return nil, selErr
-					}
-
-					return rc.Style()
-				})
-				if styleErr != nil {
-					return nil, nil, styleErr
-				}
-
-				if hasLink {
-					ref, refErr := d.vt.GridRef(libghostty.Point{Tag: pointTag, X: uint16(x), Y: pointY})
-					if refErr != nil {
-						return nil, nil, refErr
-					}
-
-					var linkErr error
-					cell.Hyperlink, linkErr = ref.HyperlinkURI()
-					if linkErr != nil {
-						return nil, nil, linkErr
-					}
-				}
-
-				cells[x] = cell
-			}
-
-			cells = trimBlankCells(cells)
+			return rc.Select(uint16(x)) //nolint:gosec // x < cols (uint16).
 		}
 
-		row := ScreenRow{Cells: cells, Wrapped: wrapped}
+		for x := range limitX {
+			packed := view.Cell(x).PackedValue()
+			if packed&nonBlankMask == 0 {
+				continue
+			}
+
+			if packed&plainTextMask == 0 {
+				if cp := codepointField.u32(packed); cp != 0 {
+					cells[x].Text = codepointText(cp)
+				}
+
+				continue
+			}
+
+			cell, bgOverride, styleID, grapheme, hasLink := d.decodePacked(packed)
+
+			if grapheme {
+				if selErr := selectCell(x); selErr != nil {
+					return nil, nil, selErr
+				}
+
+				buf, gErr := rc.AppendGraphemes(d.utf8Buf[:0])
+				if gErr != nil {
+					return nil, nil, gErr
+				}
+
+				d.utf8Buf = buf
+				cell.Text = string(buf)
+			}
+
+			var styleErr error
+			cell.Style, styleErr = d.resolveStyle(&rowStyles, styleID, bgOverride, func() (*libghostty.Style, error) {
+				if selErr := selectCell(x); selErr != nil {
+					return nil, selErr
+				}
+
+				return rc.Style()
+			})
+			if styleErr != nil {
+				return nil, nil, styleErr
+			}
+
+			if hasLink {
+				ref, refErr := d.vt.GridRef(libghostty.Point{Tag: pointTag, X: uint16(x), Y: pointY})
+				if refErr != nil {
+					return nil, nil, refErr
+				}
+
+				var linkErr error
+				cell.Hyperlink, linkErr = ref.HyperlinkURI()
+				if linkErr != nil {
+					return nil, nil, linkErr
+				}
+			}
+
+			cells[x] = cell
+		}
+
+		row := ScreenRow{Runs: textRuns(cells[:limitX]), Wrapped: wrapped}
 		if isScrollback {
 			sbRows = append(sbRows, row)
 		} else {
@@ -1078,7 +958,7 @@ func (d *screenDecoder) readRenderRows(rs *libghostty.RenderState, cols, rows ui
 
 func (d *screenDecoder) readScrollbackGrid(cols uint16, start, count int) ([]ScreenRow, error) {
 	rows := make([]ScreenRow, 0, count)
-	slab := make([]ScreenCell, count*int(cols))
+	cells := make([]ScreenRun, cols)
 
 	var rowStyles rowStyleCache
 
@@ -1099,9 +979,6 @@ func (d *screenDecoder) readScrollbackGrid(cols uint16, start, count int) ([]Scr
 		if wrapErr != nil {
 			return nil, wrapErr
 		}
-
-		base := i * int(cols)
-		cells := slab[base : base+int(cols) : base+int(cols)]
 
 		rowStyles.reset()
 
@@ -1128,12 +1005,12 @@ func (d *screenDecoder) readScrollbackGrid(cols uint16, start, count int) ([]Scr
 					return nil, gErr
 				}
 
-				buf := d.scratch.utf8Buf[:0]
+				buf := d.utf8Buf[:0]
 				for _, cp := range cps {
 					buf = utf8.AppendRune(buf, codepointRune(cp))
 				}
 
-				d.scratch.utf8Buf = buf
+				d.utf8Buf = buf
 				cell.Text = string(buf)
 			}
 
@@ -1154,165 +1031,10 @@ func (d *screenDecoder) readScrollbackGrid(cols uint16, start, count int) ([]Scr
 			cells[x] = cell
 		}
 
-		rows = append(rows, ScreenRow{Cells: trimBlankCells(cells), Wrapped: wrapped})
+		rows = append(rows, ScreenRow{Runs: textRuns(cells), Wrapped: wrapped})
 	}
 
 	return rows, nil
-}
-
-type screenHeader struct {
-	ID        id.Terminal  `json:"id"`
-	Epoch     int64        `json:"epoch,omitzero"`
-	Offset    int64        `json:"offset"`
-	Columns   uint16       `json:"columns"`
-	Rows      uint16       `json:"rows"`
-	AltScreen bool         `json:"alt_screen,omitzero"`
-	Title     string       `json:"title,omitzero"`
-	Cursor    ScreenCursor `json:"cursor"`
-	Colors    ScreenColors `json:"colors"`
-	Modes     ScreenModes  `json:"modes,omitzero"`
-	Styles    []CellStyle  `json:"styles"`
-}
-
-func encodeScreenJSON(s *Screen) (jsontext.Value, error) {
-	header, err := json.Marshal(screenHeader{
-		ID:        s.ID,
-		Epoch:     s.Epoch,
-		Offset:    s.Offset,
-		Columns:   s.Columns,
-		Rows:      s.Rows,
-		AltScreen: s.AltScreen,
-		Title:     s.Title,
-		Cursor:    s.Cursor,
-		Colors:    s.Colors,
-		Modes:     s.Modes,
-		Styles:    s.Styles,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	cellCount := 0
-	for _, r := range s.Lines {
-		cellCount += len(r.Cells)
-	}
-
-	for _, r := range s.Scrollback.Rows {
-		cellCount += len(r.Cells)
-	}
-
-	buf := make([]byte, 0, len(header)+cellCount*16+128)
-	buf = append(buf, header[:len(header)-1]...)
-	buf = append(buf, `,"lines":`...)
-
-	if buf, err = appendRowsJSON(buf, s.Lines); err != nil {
-		return nil, err
-	}
-
-	buf = append(buf, `,"scrollback":{"total":`...)
-	buf = strconv.AppendInt(buf, int64(s.Scrollback.Total), 10)
-	buf = append(buf, `,"offset":`...)
-	buf = strconv.AppendInt(buf, int64(s.Scrollback.Offset), 10)
-	buf = append(buf, `,"rows":`...)
-
-	if buf, err = appendRowsJSON(buf, s.Scrollback.Rows); err != nil {
-		return nil, err
-	}
-
-	buf = append(buf, `}}`...)
-
-	return jsontext.Value(buf), nil
-}
-
-func appendRowsJSON(buf []byte, rows []ScreenRow) ([]byte, error) {
-	buf = append(buf, '[')
-
-	for i := range rows {
-		if i > 0 {
-			buf = append(buf, ',')
-		}
-
-		buf = append(buf, `{"cells":[`...)
-
-		cells := rows[i].Cells
-		for j := range cells {
-			if j > 0 {
-				buf = append(buf, ',')
-			}
-
-			var err error
-			if buf, err = appendCellJSON(buf, &cells[j]); err != nil {
-				return nil, err
-			}
-		}
-
-		buf = append(buf, ']')
-		if rows[i].Wrapped {
-			buf = append(buf, `,"wrapped":true`...)
-		}
-
-		buf = append(buf, '}')
-	}
-
-	return append(buf, ']'), nil
-}
-
-func appendCellJSON(buf []byte, c *ScreenCell) ([]byte, error) {
-	buf = append(buf, '{')
-	sep := byte(0)
-
-	comma := func() {
-		if sep != 0 {
-			buf = append(buf, ',')
-		}
-
-		sep = ','
-	}
-
-	if c.Text != "" {
-		comma()
-		buf = append(buf, `"text":`...)
-
-		if len(c.Text) == 1 && c.Text[0] >= 0x20 && c.Text[0] < 0x7f && c.Text[0] != '"' && c.Text[0] != '\\' {
-			buf = append(buf, '"', c.Text[0], '"')
-		} else {
-			var err error
-			if buf, err = jsontext.AppendQuote(buf, c.Text); err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	if c.Width != 0 {
-		comma()
-		buf = append(buf, `"width":`...)
-		buf = strconv.AppendUint(buf, uint64(c.Width), 10)
-	}
-
-	if c.Spacer != "" {
-		comma()
-		buf = append(buf, `"spacer":"`...)
-		buf = append(buf, c.Spacer...)
-		buf = append(buf, '"')
-	}
-
-	if c.Style != 0 {
-		comma()
-		buf = append(buf, `"style":`...)
-		buf = strconv.AppendInt(buf, int64(c.Style), 10)
-	}
-
-	if c.Hyperlink != "" {
-		comma()
-		buf = append(buf, `"hyperlink":`...)
-
-		var err error
-		if buf, err = jsontext.AppendQuote(buf, c.Hyperlink); err != nil {
-			return nil, err
-		}
-	}
-
-	return append(buf, '}'), nil
 }
 
 type rowStyleCache struct {
@@ -1363,17 +1085,39 @@ func (c *rowStyleCache) put(styleID uint16, idx int) {
 	c.lastID, c.lastIdx = styleID, idx
 }
 
-func trimBlankCells(cells []ScreenCell) []ScreenCell {
-	end := len(cells)
-	for end > 0 && cells[end-1] == (ScreenCell{}) {
-		end--
+func (r ScreenRun) simple() bool {
+	return r.Width == 0 && r.Spacer == "" && utf8.RuneCountInString(r.Text) <= 1
+}
+
+// Keep the emulator's cell boundaries. A multi-codepoint grapheme, a wide
+// glyph and either kind of spacer each get a run of their own. Erased
+// columns stay distinct from printed spaces.
+func textRuns(cells []ScreenRun) []ScreenRun {
+	for len(cells) > 0 && cells[len(cells)-1] == (ScreenRun{}) {
+		cells = cells[:len(cells)-1]
 	}
 
-	if end == 0 {
-		return []ScreenCell{}
+	var runs []ScreenRun
+	for len(cells) > 0 {
+		run := cells[0]
+		n := 1
+		if run.simple() {
+			var text strings.Builder
+			text.WriteString(run.Text)
+			for _, next := range cells[1:] {
+				if next.Style != run.Style || next.Hyperlink != run.Hyperlink || (next.Text == "") != (run.Text == "") || !next.simple() {
+					break
+				}
+				text.WriteString(next.Text)
+				n++
+			}
+			run.Text = text.String()
+		}
+		run.Columns = n
+		runs = append(runs, run)
+		cells = cells[n:]
 	}
-
-	return cells[:end]
+	return runs
 }
 
 func codepointRune(cp uint32) rune {

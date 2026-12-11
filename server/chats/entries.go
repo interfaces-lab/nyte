@@ -67,6 +67,7 @@ type Part struct {
 }
 
 type Message struct {
+	Child   *id.Chat `json:"child,omitzero"`
 	Role    Role     `json:"role"`
 	Parts   []Part   `json:"parts"`
 	Call    string   `json:"call,omitzero"`

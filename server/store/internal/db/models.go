@@ -37,6 +37,7 @@ type Chat struct {
 	Archived    bool
 	ReadThrough int64
 	MarkedAt    int64
+	Pinned      bool
 }
 
 type ChatRow struct {
@@ -44,7 +45,9 @@ type ChatRow struct {
 	Title     string
 	Folder    string
 	Parent    *id.Chat
+	CreatedAt string
 	UpdatedAt string
+	Pinned    bool
 	Sequence  int64
 	Status    string
 	Waiting   int64

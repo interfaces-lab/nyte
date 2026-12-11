@@ -13,8 +13,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/app"
 	"github.com/interfaces-lab/nyte/server/canvas"
-	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/nytetest"
 )
 
 func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
@@ -84,7 +84,6 @@ func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
 		{"git.changes", "owner", false},
 		{"git.checkout", "owner", false},
 		{"git.commit", "owner", false},
-		{"git.diffs", "owner", false},
 		{"git.discard", "owner", false},
 		{"git.file", "owner", false},
 		{"git.log", "owner", false},
@@ -208,18 +207,9 @@ func TestServerVersionNamesTheServerByItsStore(t *testing.T) {
 
 		defer func() { _ = server.Close() }()
 
-		answer, refused := server.API.Call(context.Background(), api.Engine{}, "server.version", nil, func(jsontext.Value) error { return nil })
-		if refused != nil {
-			t.Fatal(refused)
-		}
-
-		var got version
-
-		if err := json.Unmarshal(answer, &got); err != nil {
-			t.Fatal(err)
-		}
-
-		return got
+		a := nytetest.NewRegistry(t, server.API)
+		defer a.Close()
+		return a.Engine().Call("server.version", nil).Decode[version]("")
 	}
 
 	first := filepath.Join(t.TempDir(), "nyte.db")
@@ -313,27 +303,16 @@ func TestServerStartsWithEveryRegistryLoaded(t *testing.T) {
 		t.Fatalf("manifest services = %v, want %v", services, want)
 	}
 
-	sockets, err := os.MkdirTemp("/tmp", "nyte-app-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
-
-	running := boot(t, filepath.Join(t.TempDir(), "nyte.db"), sockets)
-
-	var compiled canvas.CompileResult
-	if callErr := running.owner.Call(t.Context(), "canvas.compile", canvas.CompileParams{
+	running := nytetest.New(t)
+	compiled := running.Owner().Call("canvas.compile", canvas.CompileParams{
 		Source: `export default function View() { return <div>ok</div>; }`,
-	}, &compiled); callErr != nil {
-		t.Fatalf("canvas.compile: %v", callErr)
-	}
-
+	}).Decode[canvas.CompileResult]("")
 	if len(compiled.Errors) != 0 || compiled.Code == "" || compiled.Runtime != 1 {
 		t.Fatalf("canvas.compile answered %+v, want compiled runtime 1 module", compiled)
 	}
 
 	var gotClient canvas.ClientRenderParams
-	drawer, err := client.DialServing(t.Context(), running.socket, func(_ context.Context, method string, raw jsontext.Value, _ func(any) error) (any, error) {
+	drawer := running.Owner().Serve(func(_ context.Context, method string, raw jsontext.Value, _ func(any) error) (any, error) {
 		if method != "canvas.render" {
 			return nil, &api.Error{Code: api.CodeNotFound, Message: "unexpected callback " + method}
 		}
@@ -344,26 +323,14 @@ func TestServerStartsWithEveryRegistryLoaded(t *testing.T) {
 
 		return canvas.RenderResult{Canvas: "cv_loaded"}, nil
 	}, "canvas")
-	if err != nil {
-		t.Fatalf("dial serving canvas: %v", err)
-	}
-	t.Cleanup(func() { _ = drawer.Close() })
-
-	if callErr := drawer.Call(t.Context(), "server.version", nil, nil); callErr != nil {
-		t.Fatalf("sync serving connection: %v", callErr)
-	}
-
-	var rendered canvas.RenderResult
-	if callErr := running.engine.Call(t.Context(), "canvas.render", canvas.RenderParams{
+	drawer.Call("server.version", nil).AssertOK()
+	rendered := running.Engine().Call("canvas.render", canvas.RenderParams{
 		Chat:   id.NewChat(),
 		Run:    id.NewRun(),
 		Call:   "call_1",
 		Title:  "Smoke",
 		Source: `export default function View() { return <div>ok</div>; }`,
-	}, &rendered); callErr != nil {
-		t.Fatalf("canvas.render: %v", callErr)
-	}
-
+	}).Decode[canvas.RenderResult]("")
 	if rendered.Canvas != "cv_loaded" || len(rendered.Errors) != 0 {
 		t.Fatalf("canvas.render answered %+v, want canvas cv_loaded without errors", rendered)
 	}

@@ -7,8 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"fmt"
 	"io"
 	"io/fs"
@@ -25,10 +23,11 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf16"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/gittest"
+	"github.com/interfaces-lab/nyte/server/nytetest"
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
@@ -82,7 +81,7 @@ func TestTheListingFollowsRandomChanges(t *testing.T) {
 		seed = replay
 	}
 
-	server := start(t, newPlace(t))
+	server := nytetest.New(t).Owner()
 
 	walk := func(t *testing.T, dir string, r *gittest.Repo) {
 		t.Helper()
@@ -176,7 +175,7 @@ func TestTheListingFollowsRandomChanges(t *testing.T) {
 				done = append(done, weighted[random.IntN(len(weighted))]())
 			}
 
-			got := call[workspace.Listed](t, server, "files.list", params{"folder": dir})
+			got := server.Call("files.list", params{"folder": dir}).Decode[workspace.Listed]("")
 			files, ignored := onDisk(t, dir, r)
 
 			if !slices.Equal(got.Files, files) || !slices.Equal(got.Ignored, ignored) {
@@ -199,37 +198,6 @@ func TestTheListingFollowsRandomChanges(t *testing.T) {
 	})
 }
 
-func follow[E any](t *testing.T, r *rig, method string, input params) <-chan E {
-	t.Helper()
-
-	events := make(chan E)
-	ended := make(chan struct{})
-
-	go func() {
-		defer close(ended)
-		defer close(events)
-
-		_ = r.owner.Stream(t.Context(), method, input, func(event jsontext.Value) error {
-			var got E
-
-			if err := json.Unmarshal(event, &got); err != nil {
-				return err
-			}
-
-			select {
-			case events <- got:
-				return nil
-			case <-t.Context().Done():
-				return t.Context().Err()
-			}
-		}, nil)
-	}()
-
-	t.Cleanup(func() { <-ended })
-
-	return events
-}
-
 func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 	bin, trashed := t.TempDir(), t.TempDir()
 
@@ -243,34 +211,15 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 	r.Write("kept.txt", "kept\n")
 	r.Commit("first")
 
-	server := start(t, newPlace(t))
-	events := follow[workspace.Listed](t, server, "files.watch", params{"folder": r.Dir})
-
-	var held []string
-
+	server := nytetest.New(t).Owner()
+	events := server.Watch("files.watch", params{"folder": r.Dir})
 	seen := func(what string, cursor workspace.Cursor, want ...string) {
 		t.Helper()
-
-		deadline := time.After(within)
-
-		for {
-			select {
-			case event := <-events:
-				held = slices.DeleteFunc(append(held, event.Files...), func(path string) bool { return slices.Contains(event.Removed, path) })
-				slices.Sort(held)
-
-				if !slices.Equal(held, want) {
-					continue
-				}
-
-				if event.Cursor > cursor {
-					t.Errorf("the event with %s has the cursor %d, after %d, which the write answered", what, event.Cursor, cursor)
-				}
-
-				return
-			case <-deadline:
-				t.Fatalf("no event within %v with %s: the watcher holds %q, want %q", within, what, held, want)
-			}
+		event := events.Until(func(*nytetest.JSON) bool {
+			return slices.Equal(server.Call("files.list", params{"folder": r.Dir}).Decode[[]string]("files"), want)
+		})
+		if got := event.Decode[workspace.Cursor]("cursor"); got > cursor {
+			t.Errorf("the event with %s has the cursor %d, after %d, which the write answered", what, got, cursor)
 		}
 	}
 
@@ -281,10 +230,10 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 
 	seen("the first listing", ^workspace.Cursor(0), "kept.txt")
 
-	made := call[written](t, server, "files.write", params{"folder": r.Dir, "path": "src/new.txt", "text": "one\r\n", "expect": "absent"})
+	made := server.Call("files.write", params{"folder": r.Dir, "path": "src/new.txt", "text": "one\r\n", "expect": "absent"}).Decode[written]("")
 	seen("the new file and its folder", made.Cursor, "kept.txt", "src/", "src/new.txt")
 
-	read := call[workspace.Content](t, server, "files.read", params{"folder": r.Dir, "path": "src/new.txt"})
+	read := server.Call("files.read", params{"folder": r.Dir, "path": "src/new.txt"}).Decode[workspace.Content]("")
 	if read.Text != "one\r\n" || read.Version != made.Version || read.Size != 5 {
 		t.Errorf("files.read answered %+v, want the text as written with the version %s", read, made.Version)
 	}
@@ -294,9 +243,8 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 		"a file with an older version":          {"folder": r.Dir, "path": "src/new.txt", "text": "two", "expect": strings.Repeat("0", 32)},
 		"a file that is gone since it was read": {"folder": r.Dir, "path": "src/gone.txt", "text": "two", "expect": made.Version},
 	} {
-		if refusal := refused(t, server, "files.write", input); refusal.Code != api.CodeConflict {
-			t.Errorf("a write over %s was refused with %s %q, want a conflict", what, refusal.Code, refusal.Message)
-		}
+		t.Log(what)
+		server.Call("files.write", input).AssertCode(api.CodeConflict)
 	}
 
 	if err := os.Symlink(t.TempDir(), filepath.Join(r.Dir, "link")); err != nil {
@@ -308,9 +256,8 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 		"a path through a link out":    {"folder": r.Dir, "path": "link/out.txt", "text": "out"},
 		"a folder that isn't absolute": {"folder": "relative", "path": "out.txt", "text": "out"},
 	} {
-		if refusal := refused(t, server, "files.write", input); refusal.Code != api.CodeBadRequest {
-			t.Errorf("a write to %s was refused with %s %q, want a bad_request", what, refusal.Code, refusal.Message)
-		}
+		t.Log(what)
+		server.Call("files.write", input).AssertCode(api.CodeBadRequest)
 	}
 
 	if err := os.Chtimes(filepath.Join(r.Dir, "src", "new.txt"), time.Now(), time.Now().Add(time.Hour)); err != nil {
@@ -318,31 +265,29 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 	}
 
 	bytes := []byte{0, 1, 2, 0xff}
-	saved := call[written](t, server, "files.write", params{"folder": r.Dir, "path": "src/new.txt", "base64": base64.StdEncoding.EncodeToString(bytes), "expect": made.Version})
+	saved := server.Call("files.write", params{"folder": r.Dir, "path": "src/new.txt", "base64": base64.StdEncoding.EncodeToString(bytes), "expect": made.Version}).Decode[written]("")
 
 	if got, err := os.ReadFile(filepath.Join(r.Dir, "src", "new.txt")); err != nil || !slices.Equal(got, bytes) {
 		t.Errorf("after a write of bytes the file holds %v (%v), want %v", got, err, bytes)
 	}
 
-	if read := call[workspace.Content](t, server, "files.read", params{"folder": r.Dir, "path": "src/new.txt"}); !read.Binary || read.Text != "" || read.Version != saved.Version {
+	if read := server.Call("files.read", params{"folder": r.Dir, "path": "src/new.txt"}).Decode[workspace.Content](""); !read.Binary || read.Text != "" || read.Version != saved.Version {
 		t.Errorf("files.read of bytes answered %+v, want binary with the version %s", read, saved.Version)
 	}
 
-	if read := call[workspace.Content](t, server, "files.read", params{"folder": r.Dir, "path": "src/new.txt", "base64": true}); read.Base64 != base64.StdEncoding.EncodeToString(bytes) {
+	if read := server.Call("files.read", params{"folder": r.Dir, "path": "src/new.txt", "base64": true}).Decode[workspace.Content](""); read.Base64 != base64.StdEncoding.EncodeToString(bytes) {
 		t.Errorf("files.read with base64 answered %+v, want the bytes", read)
 	}
 
-	if refusal := refused(t, server, "files.move", params{"folder": r.Dir, "from": "src/new.txt", "to": "kept.txt"}); refusal.Code != api.CodeConflict {
-		t.Errorf("a move onto a file was refused with %s %q, want a conflict", refusal.Code, refusal.Message)
-	}
+	server.Call("files.move", params{"folder": r.Dir, "from": "src/new.txt", "to": "kept.txt"}).AssertCode(api.CodeConflict)
 
-	moved := call[written](t, server, "files.move", params{"folder": r.Dir, "from": "src", "to": "lib/src"})
+	moved := server.Call("files.move", params{"folder": r.Dir, "from": "src", "to": "lib/src"}).Decode[written]("")
 	seen("the folder moved", moved.Cursor, "kept.txt", "lib/", "lib/src/", "lib/src/new.txt", "link")
 
-	folder := call[written](t, server, "files.mkdir", params{"folder": r.Dir, "path": "empty/inside"})
+	folder := server.Call("files.mkdir", params{"folder": r.Dir, "path": "empty/inside"}).Decode[written]("")
 	seen("the empty folders", folder.Cursor, "empty/", "empty/inside/", "kept.txt", "lib/", "lib/src/", "lib/src/new.txt", "link")
 
-	gone := call[written](t, server, "files.remove", params{"folder": r.Dir, "paths": []string{"lib", "kept.txt"}})
+	gone := server.Call("files.remove", params{"folder": r.Dir, "paths": []string{"lib", "kept.txt"}}).Decode[written]("")
 	seen("the removed files gone", gone.Cursor, "empty/", "empty/inside/", "link")
 
 	if left, err := os.ReadDir(trashed); err != nil || len(left) != 2 {
@@ -361,7 +306,7 @@ func TestSearchFindsTheSameWithEitherTool(t *testing.T) {
 	r.Commit("first")
 	r.Write("untracked.txt", "needle\n")
 
-	server := start(t, newPlace(t))
+	server := nytetest.New(t).Owner()
 
 	type query struct {
 		params params
@@ -393,12 +338,13 @@ func TestSearchFindsTheSameWithEitherTool(t *testing.T) {
 		for what, query := range queries {
 			query.params["folder"] = r.Dir
 
-			var got []workspace.Found
-
-			for found := range follow[workspace.Found](t, server, "files.search", query.params) {
-				got = append(got, found)
+			search := server.Watch("files.search", query.params)
+			got := make([]workspace.Found, len(query.want))
+			for i := range got {
+				got[i] = search.Next().Decode[workspace.Found]("")
 			}
-
+			search.End().AssertOK()
+			search.AssertNoMore()
 			slices.SortFunc(got, func(a, b workspace.Found) int { return strings.Compare(a.Path, b.Path) })
 
 			if !slices.EqualFunc(got, query.want, func(a, b workspace.Found) bool { return a.Path == b.Path && slices.Equal(a.Matches, b.Matches) }) {
@@ -416,7 +362,7 @@ func TestSearchFindsTheSameWithEitherTool(t *testing.T) {
 	})
 
 	t.Run("git grep", func(t *testing.T) {
-		call[workspace.Change](t, server, "git.status", params{"folder": r.Dir})
+		server.Call("git.status", params{"folder": r.Dir}).AssertOK()
 		t.Setenv("PATH", t.TempDir())
 
 		search(t)
@@ -439,34 +385,24 @@ func TestAFollowedFileIsSentWhenItHoldsSomethingElse(t *testing.T) {
 
 	write("one\n")
 
-	server := start(t, newPlace(t))
+	server := nytetest.New(t).Owner()
 
-	until := func(events <-chan workspace.Content, what string, wanted func(workspace.Content) bool, unwanted ...string) workspace.Content {
+	until := func(events *nytetest.Stream, what string, wanted func(workspace.Content) bool, unwanted ...string) workspace.Content {
 		t.Helper()
-
-		deadline := time.After(within)
-
-		for {
-			select {
-			case event := <-events:
-				if wanted(event) {
-					return event
-				}
-
-				if slices.Contains(unwanted, event.Text) {
-					t.Fatalf("waiting for %s, the follower was sent %q again", what, event.Text)
-				}
-			case <-deadline:
-				t.Fatalf("no event within %v with %s", within, what)
+		return events.Until(func(j *nytetest.JSON) bool {
+			event := j.Decode[workspace.Content]("")
+			if slices.Contains(unwanted, event.Text) {
+				t.Fatalf("waiting for %s, the follower was sent %q again", what, event.Text)
 			}
-		}
+			return wanted(event)
+		}).Decode[workspace.Content]("")
 	}
 
 	holds := func(text string) func(workspace.Content) bool {
 		return func(event workspace.Content) bool { return event.Text == text && event.Version != "" }
 	}
 
-	events := follow[workspace.Content](t, server, "files.follow", params{"folder": dir, "path": "a.txt"})
+	events := server.Watch("files.follow", params{"folder": dir, "path": "a.txt"})
 	until(events, "the file as it is", holds("one\n"))
 
 	write("one\n")
@@ -487,7 +423,7 @@ func TestAFollowedFileIsSentWhenItHoldsSomethingElse(t *testing.T) {
 	write("three\n")
 	back := until(events, "the file back", holds("three\n"))
 
-	resumed := follow[workspace.Content](t, server, "files.follow", params{"folder": dir, "path": "a.txt", "version": back.Version})
+	resumed := server.Watch("files.follow", params{"folder": dir, "path": "a.txt", "version": back.Version})
 
 	write("four\n")
 	until(resumed, "the file after the version held", holds("four\n"), "three\n")
@@ -497,10 +433,10 @@ func TestFileBytesAreServedOverHTTP(t *testing.T) {
 	t.Parallel()
 
 	dir := realTempDir(t)
-	server := start(t, newPlace(t))
+	server := nytetest.New(t).Owner()
 
 	local := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", server.socket)
+		return (&net.Dialer{}).DialContext(ctx, "unix", server.Socket())
 	}}}
 
 	request := func(method string, query url.Values, body []byte, header http.Header) (int, []byte) {
@@ -578,76 +514,34 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server := start(t, newPlace(t))
+	server := nytetest.New(t).Owner()
 
-	type copied struct {
-		workspace.Revision
+	first, second := server.Watch("documents.open", at), server.Watch("documents.open", at)
+	opened := first.Next().Has("text").Missing("changes").Decode[workspace.Revision]("")
+	second.Next().Equals("text", opened.Text).Equals("version", opened.Version).Missing("changes")
 
-		text string
-	}
-
-	follower := func() func(what string, wanted func(copied) bool) copied {
-		events := follow[workspace.Revision](t, server, "documents.open", at)
-
-		var held copied
-
-		return func(what string, wanted func(copied) bool) copied {
-			t.Helper()
-
-			deadline := time.After(within)
-
-			for !wanted(held) || held.Version == 0 {
-				select {
-				case event := <-events:
-					if held.Version != 0 && !event.Snapshot && len(event.Changes) > 0 && event.Version != held.Version+1 {
-						t.Fatalf("a follower at version %d was sent the changes of version %d", held.Version, event.Version)
-					}
-
-					text := held.text
-					if event.Snapshot {
-						text = event.Text
-					}
-
-					for _, edit := range event.Changes {
-						text = spliced(text, edit)
-					}
-
-					held = copied{Revision: event, text: text}
-				case <-deadline:
-					t.Fatalf("no event within %v with %s; the follower holds %+v", within, what, held)
-				}
-			}
-
-			return held
-		}
-	}
-
-	first, second := follower(), follower()
-	opened := first("the file's text", func(copied) bool { return true })
-
-	if opened.text != "one\ntwo 😀 smile\nthree\n" || opened.Dirty || opened.Conflict {
+	if opened.Text != "one\ntwo 😀 smile\nthree\n" || opened.Dirty || opened.Conflict {
 		t.Fatalf("a document opens as %+v, want the file's text, saved", opened)
 	}
 
-	changed := call[workspace.Revision](t, server, "documents.change", with(params{
+	changed := server.Call("documents.change", with(params{
 		"version": opened.Version, "origin": "first",
 		"changes": []params{{"range": params{"start": params{"line": 1, "character": 7}, "end": params{"line": 1, "character": 12}}, "text": "grin"}},
-	}))
+	})).Decode[workspace.Revision]("")
 
 	const edited = "one\ntwo 😀 grin\nthree\n"
 
-	for name, wait := range map[string]func(string, func(copied) bool) copied{"the one who changed it": first, "the other": second} {
-		if got := wait("the change", func(held copied) bool { return held.Version == changed.Version }); got.text != edited || got.Origin != "first" || !got.Dirty {
+	for name, stream := range map[string]*nytetest.Stream{"the one who changed it": first, "the other": second} {
+		got := stream.Next().Missing("changes").Decode[workspace.Revision]("")
+		if got.Version != changed.Version || got.Text != edited || got.Origin != "first" || !got.Dirty {
 			t.Errorf("after a change, %s holds %+v, want %q from first, unsaved", name, got, edited)
 		}
 	}
 
-	if refusal := refused(t, server, "documents.change", with(params{"version": opened.Version, "changes": []params{{"text": "late"}}})); refusal.Code != api.CodeConflict {
-		t.Errorf("a change against an older version was refused with %s %q, want a conflict", refusal.Code, refusal.Message)
-	}
+	server.Call("documents.change", with(params{"version": opened.Version, "changes": []params{{"text": "late"}}})).AssertCode(api.CodeConflict)
 
-	call[jsontext.Value](t, server, "documents.save", at)
-	second("the save", func(held copied) bool { return !held.Dirty })
+	server.Call("documents.save", at).AssertOK()
+	second.Next().Equals("text", edited).Missing("changes").Missing("dirty")
 
 	if saved, err := os.ReadFile(file); err != nil || string(saved) != edited {
 		t.Errorf("after a save the file holds %q (%v), want %q", saved, err, edited)
@@ -657,61 +551,43 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	followed := second("the file's change", func(held copied) bool { return strings.HasSuffix(held.text, "four\n") })
+	followed := second.Next().Missing("changes").Equals("text", edited+"four\n").Decode[workspace.Revision]("")
 	if followed.Origin != "disk" || followed.Dirty {
 		t.Errorf("after the file changed under a saved document, a follower holds %+v, want the file's text from disk", followed)
 	}
 
-	call[workspace.Revision](t, server, "documents.change", with(params{
+	server.Call("documents.change", with(params{
 		"version": followed.Version,
 		"changes": []params{{"range": params{"start": params{"line": 0, "character": 0}, "end": params{"line": 0, "character": 3}}, "text": "ONE"}},
-	}))
+	})).AssertOK()
 
 	if err := os.WriteFile(file, []byte("one\ntwo 😀 grin\nthree\nFOUR\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	second("the conflict", func(held copied) bool { return held.Conflict })
+	second.Until(func(j *nytetest.JSON) bool { return j.Decode[workspace.Revision]("").Conflict }).Equals("text", "ONE\ntwo 😀 grin\nthree\nfour\n").Missing("changes")
 
-	if refusal := refused(t, server, "documents.save", at); refusal.Code != api.CodeConflict {
-		t.Errorf("a save over a file that changed was refused with %s %q, want a conflict", refusal.Code, refusal.Message)
-	}
+	server.Call("documents.save", at).AssertCode(api.CodeConflict)
 
-	call[workspace.Revision](t, server, "documents.reload", with(params{"merge": true}))
+	server.Call("documents.reload", with(params{"merge": true})).AssertOK()
 
 	const merged = "ONE\ntwo 😀 grin\nthree\nFOUR\n"
 
-	if got := second("the merge", func(held copied) bool { return held.Origin == "merge" }); got.text != merged || got.Conflict || !got.Dirty {
+	if got := second.Next().Equals("origin", "merge").Missing("changes").Decode[workspace.Revision](""); got.Text != merged || got.Conflict || !got.Dirty {
 		t.Errorf("after a merge a follower holds %+v, want %q, unsaved and without a conflict", got, merged)
 	}
 
-	call[jsontext.Value](t, server, "documents.save", at)
+	server.Call("documents.save", at).AssertOK()
 
 	if saved, err := os.ReadFile(file); err != nil || string(saved) != merged {
 		t.Errorf("after the merge was saved the file holds %q (%v), want %q", saved, err, merged)
 	}
 }
 
-func spliced(text string, edit workspace.Edit) string {
-	if edit.Range == nil {
-		return edit.Text
-	}
-
-	lines := strings.SplitAfter(text, "\n")
-
-	at := func(p workspace.Position) int {
-		return len(utf16.Encode([]rune(strings.Join(lines[:p.Line], "")))) + p.Character
-	}
-
-	units := utf16.Encode([]rune(text))
-
-	return string(utf16.Decode(units[:at(edit.Range.Start)])) + edit.Text + string(utf16.Decode(units[at(edit.Range.End):]))
-}
-
-func uploading(t *testing.T, server *rig, dir, head string) (net.Conn, *bufio.Reader) {
+func uploading(t *testing.T, server *nytetest.Client, dir, head string) (net.Conn, *bufio.Reader) {
 	t.Helper()
 
-	conn, err := (&net.Dialer{}).DialContext(t.Context(), "unix", server.socket)
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "unix", server.Socket())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -754,7 +630,7 @@ func TestABrokenUploadLeavesTheFileAsItWas(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server := start(t, newPlace(t))
+	server := nytetest.New(t).Owner()
 	conn, answers := uploading(t, server, dir, "Transfer-Encoding: chunked\r\n")
 
 	if _, err := fmt.Fprint(conn, "a\r\npartial!!\n\r\nnot a chunk\r\n"); err != nil {
@@ -785,7 +661,7 @@ func TestAStalledUploadHoldsUpNoOtherWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server := start(t, newPlace(t))
+	server := nytetest.New(t).Owner()
 	conn, answers := uploading(t, server, dir, "Content-Length: 100000\r\nExpect: 100-continue\r\n")
 
 	asked, err := http.ReadResponse(answers, nil)
@@ -802,7 +678,12 @@ func TestAStalledUploadHoldsUpNoOtherWrite(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), within)
 	defer cancel()
 
-	err = server.owner.Call(ctx, "files.write", params{"folder": dir, "path": "b.txt", "text": "an agent's edit\n"}, nil)
+	raw, err := client.Dial(ctx, server.Socket())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = raw.Close() }()
+	err = raw.Call(ctx, "files.write", params{"folder": dir, "path": "b.txt", "text": "an agent's edit\n"}, nil)
 	if err != nil {
 		t.Fatalf("files.write of another file while an upload stalled: %v", err)
 	}
@@ -825,7 +706,7 @@ func TestAnOversizedUploadIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server := start(t, newPlace(t))
+	server := nytetest.New(t).Owner()
 
 	_, answers := uploading(t, server, dir, fmt.Sprintf("Content-Length: %d\r\n", limit+1))
 
@@ -841,10 +722,10 @@ func TestAnOversizedUploadIsRefused(t *testing.T) {
 	conn, answers := uploading(t, server, dir, "Transfer-Encoding: chunked\r\n")
 
 	go func() {
-		chunk := make([]byte, 1<<20)
+		chunk := fmt.Appendf(nil, "%x\r\n%s\r\n", 1<<20, make([]byte, 1<<20))
 
 		for range limit>>20 + 2 {
-			if _, failed := fmt.Fprintf(conn, "%x\r\n%s\r\n", len(chunk), chunk); failed != nil {
+			if _, failed := conn.Write(chunk); failed != nil {
 				return
 			}
 		}
@@ -881,10 +762,10 @@ func TestAWriteKeepsTheLinksToAFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server := start(t, newPlace(t))
+	server := nytetest.New(t).Owner()
 
-	call[struct{}](t, server, "files.write", params{"folder": dir, "path": "link.txt", "text": "through the link\n"})
-	call[struct{}](t, server, "files.write", params{"folder": dir, "path": "shared.txt", "text": "through one name\n"})
+	server.Call("files.write", params{"folder": dir, "path": "link.txt", "text": "through the link\n"}).AssertOK()
+	server.Call("files.write", params{"folder": dir, "path": "shared.txt", "text": "through one name\n"}).AssertOK()
 
 	if info, err := os.Lstat(filepath.Join(dir, "link.txt")); err != nil || info.Mode()&fs.ModeSymlink == 0 {
 		t.Errorf("after a write through it, link.txt is %v, %v; want it still a symlink", info, err)
@@ -895,4 +776,32 @@ func TestAWriteKeepsTheLinksToAFile(t *testing.T) {
 			t.Errorf("%s holds %q, %v; want %q", name, got, err, want)
 		}
 	}
+}
+
+func TestFilesWatchNamesTheFoldersThatChanged(t *testing.T) {
+	t.Parallel()
+	r := gittest.New(t)
+	r.Write(".gitignore", "*.log\n")
+	r.Write("src/view.ts", "view")
+	r.Write("src/debug.log", "ignore")
+	r.Write("src/ui/nested.ts", "nested")
+	r.Write("z.txt", "last")
+	owner := nytetest.New(t).Owner()
+
+	tree := owner.Watch("files.watch", params{"folder": r.Dir})
+	tree.Next().Equals("folders", []string{}).Equals("root", r.Dir).Missing("entries").Missing("files")
+
+	r.Write(".gitignore", "")
+	tree.Next().Equals("folders", []string{"src/"})
+	if err := os.Remove(filepath.Join(r.Dir, "src", "view.ts")); err != nil {
+		t.Fatal(err)
+	}
+	tree.Next().Equals("folders", []string{"src/"})
+	r.Write("src/ui/more.ts", "more")
+	r.Write("a.txt", "first")
+	tree.Until(func(j *nytetest.JSON) bool { return slices.Contains(j.Decode[[]string]("folders"), "") })
+
+	files, ignored := onDisk(t, r.Dir, r)
+	owner.Call("files.list", params{"folder": r.Dir}).JSON().Equals("files", files).Equals("ignored", ignored)
+	owner.Watch("files.watch", params{"folder": r.Dir, "expanded": []string{"src"}}).End().AssertCode(api.CodeBadRequest)
 }

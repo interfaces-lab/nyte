@@ -1,70 +1,17 @@
-package connections
+package connections_test
 
 import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"io"
-	"log/slog"
-	"os"
-	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/connections"
 )
-
-type benchText struct {
-	api.Object
-	Text string `json:"text"`
-}
-
-func benchSocket(b *testing.B) string {
-	b.Helper()
-	dir, err := os.MkdirTemp("/tmp", "nyte-") //nolint:usetesting // TempDir is too long for a Unix socket path.
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.Cleanup(func() { _ = os.RemoveAll(dir) })
-	return filepath.Join(dir, "s")
-}
-
-func startBenchServer(b *testing.B, methods ...api.Method) string {
-	b.Helper()
-	socket := benchSocket(b)
-	ctx, stop := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-	go func() {
-		served <- Serve(ctx, api.NewRegistry(methods...), slog.New(slog.DiscardHandler), Socket{Path: socket, Admit: Owner})
-	}()
-	b.Cleanup(func() {
-		stop()
-		if err := <-served; err != nil {
-			b.Errorf("server stopped: %v", err)
-		}
-	})
-	return socket
-}
-
-func dialBench(b *testing.B, socket string, services ...string) *websocket.Conn {
-	b.Helper()
-	var (
-		conn *websocket.Conn
-		err  error
-	)
-	for range 5000 {
-		if conn, err = Dial(b.Context(), socket, services...); err == nil {
-			b.Cleanup(func() { _ = conn.CloseNow() })
-			return conn
-		}
-		time.Sleep(time.Millisecond)
-	}
-	b.Fatal(err)
-	return nil
-}
 
 func readInto(ctx context.Context, conn *websocket.Conn, dst []byte) (websocket.MessageType, []byte, error) {
 	kind, r, err := conn.Reader(ctx)
@@ -93,11 +40,11 @@ func BenchmarkControlDispatch(b *testing.B) {
 	noop := api.Define("test.noop", "Answer empty.", func(context.Context, api.Owner, api.None) (api.None, error) {
 		return api.None{}, nil
 	})
-	echo := api.Define("test.echo", "Say it back.", func(_ context.Context, _ api.Owner, p benchText) (benchText, error) {
+	echo := api.Define("test.echo", "Say it back.", func(_ context.Context, _ api.Owner, p text) (text, error) {
 		return p, nil
 	})
-	socket := startBenchServer(b, noop, echo)
-	conn := dialBench(b, socket)
+	socket, _ := serve(b, noop, echo)
+	conn := dial(b, socket)
 	readBuf := make([]byte, 0, 512)
 
 	roundTrip := func(b *testing.B, kind websocket.MessageType, req []byte) {
@@ -122,7 +69,7 @@ func BenchmarkControlDispatch(b *testing.B) {
 
 	defineSlot := func(b *testing.B, id, slot uint64, method string, params jsontext.Value) {
 		b.Helper()
-		if err := conn.Write(b.Context(), websocket.MessageBinary, EncodeBinaryRequest(id, slot, method, params, true)); err != nil {
+		if err := conn.Write(b.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(id, slot, method, params, true)); err != nil {
 			b.Fatal(err)
 		}
 		var err error
@@ -133,13 +80,13 @@ func BenchmarkControlDispatch(b *testing.B) {
 
 	b.Run("binary_noop", func(b *testing.B) {
 		defineSlot(b, 1, 1, "test.noop", nil)
-		roundTrip(b, websocket.MessageBinary, EncodeBinaryRequest(2, 1, "test.noop", nil, false))
+		roundTrip(b, websocket.MessageBinary, connections.EncodeBinaryRequest(2, 1, "test.noop", nil, false))
 	})
 
 	b.Run("binary_echo", func(b *testing.B) {
 		params := jsontext.Value(`{"text":"hello"}`)
 		defineSlot(b, 3, 2, "test.echo", params)
-		roundTrip(b, websocket.MessageBinary, EncodeBinaryRequest(4, 2, "test.echo", params, false))
+		roundTrip(b, websocket.MessageBinary, connections.EncodeBinaryRequest(4, 2, "test.echo", params, false))
 	})
 
 	b.Run("text_noop", func(b *testing.B) {
@@ -147,61 +94,9 @@ func BenchmarkControlDispatch(b *testing.B) {
 	})
 }
 
-func BenchmarkWireEncodeDecode(b *testing.B) {
-	b.Run("binary_request_ref", func(b *testing.B) {
-		slots := map[uint64]string{1: "test.noop"}
-		params := jsontext.Value(`{"text":"hello"}`)
-		b.ReportAllocs()
-		b.ResetTimer()
-		for b.Loop() {
-			raw := EncodeBinaryRequest(42, 1, "test.noop", params, false)
-			key, call, err := decodeBinaryClientFrame(raw, slots)
-			if err != nil || key.number != 42 || call.Type != FrameRequest || call.Method != "test.noop" {
-				b.Fatalf("decode failed: key=%+v call=%+v err=%v", key, call, err)
-			}
-		}
-	})
-
-	b.Run("binary_reply", func(b *testing.B) {
-		payload := jsontext.Value(`{"text":"hello"}`)
-		buf := make([]byte, 0, 256)
-		b.ReportAllocs()
-		b.ResetTimer()
-		for b.Loop() {
-			encoded := appendBinaryReply(buf[:0], TagResponse, 42, payload, nil)
-			frame, err := DecodeBinaryFrame(encoded)
-			if err != nil || frame.ID != 42 || len(frame.Payload) != len(payload) {
-				b.Fatalf("decode failed: frame=%+v err=%v", frame, err)
-			}
-		}
-	})
-
-	b.Run("text_request_reply", func(b *testing.B) {
-		rawReq := []byte(`{"type":"request","id":"42","method":"test.echo","params":{"text":"hello"}}`)
-		payload := jsontext.Value(`{"text":"hello"}`)
-		b.ReportAllocs()
-		b.ResetTimer()
-		for b.Loop() {
-			var call inbound
-			if err := json.Unmarshal(rawReq, &call); err != nil || call.Method != "test.echo" {
-				b.Fatalf("decode failed: call=%+v err=%v", call, err)
-			}
-			buf := textPool.Get().(*bytes.Buffer)
-			buf.Reset()
-			if err := json.MarshalWrite(buf, Frame{Type: FrameResponse, ID: call.ID, Result: payload}); err != nil {
-				b.Fatal(err)
-			}
-			if buf.Len() == 0 {
-				b.Fatal("empty encoded frame")
-			}
-			textPool.Put(buf)
-		}
-	})
-}
-
 func BenchmarkCallbackRoundTrip(b *testing.B) {
 	service := api.NewService[api.Owner]("echo", "Say things back.")
-	say := api.DefineCallback[benchText, benchText](service, "echo.say", "Say it back.")
+	say := api.DefineCallback[text, text](service, "echo.say", "Say it back.")
 	var answerer api.Answerer
 	capture := api.Define("test.capture", "Capture serving peer.", func(ctx context.Context, _ api.Owner, _ api.None) (api.None, error) {
 		peer, ok := service.Peer(ctx)
@@ -212,13 +107,13 @@ func BenchmarkCallbackRoundTrip(b *testing.B) {
 		return api.None{}, nil
 	})
 
-	socket := startBenchServer(b, service.Method(), capture)
+	socket, _ := serve(b, service.Method(), capture)
 	_, changed := service.Served()
-	conn := dialBench(b, socket, "echo")
+	conn := dial(b, socket, "echo")
 	<-changed
 
 	readBuf := make([]byte, 0, 512)
-	if err := conn.Write(b.Context(), websocket.MessageBinary, EncodeBinaryRequest(1, 0, "test.capture", nil, false)); err != nil {
+	if err := conn.Write(b.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(1, 0, "test.capture", nil, false)); err != nil {
 		b.Fatal(err)
 	}
 	if _, got, err := readInto(b.Context(), conn, readBuf); err != nil || len(got) == 0 {
@@ -263,7 +158,7 @@ func BenchmarkCallbackRoundTrip(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for b.Loop() {
-			res, err := say.Call(ctx, benchText{Text: "hi"}, nil)
+			res, err := say.Call(ctx, text{Text: "hi"}, nil)
 			if err != nil || res.Text != "hi" {
 				b.Fatalf("callback failed: res=%+v err=%v", res, err)
 			}

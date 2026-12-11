@@ -3,234 +3,38 @@
 package terminals_test
 
 import (
-	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
-	"io"
-	"log/slog"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"go.mitchellh.com/libghostty"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/client"
-	"github.com/interfaces-lab/nyte/server/connections"
 	"github.com/interfaces-lab/nyte/server/id"
-	"github.com/interfaces-lab/nyte/server/store"
+	"github.com/interfaces-lab/nyte/server/nytetest"
 	"github.com/interfaces-lab/nyte/server/terminals"
 )
 
-const screenTimeout = 10 * time.Second
-
-type screenReq = map[string]any
-
-type screenRig struct {
-	socket string
-	owner  *client.Client
-}
-
-type screenWritten struct {
-	Cursor terminals.Cursor `json:"cursor"`
-}
-
-func openScreenStore(tb testing.TB, path string) *store.Store {
-	tb.Helper()
-
-	opened, err := store.Open(tb.Context(), path)
-	if err != nil {
-		tb.Fatal(err)
-	}
-
-	tb.Cleanup(func() { _ = opened.Close() })
-
-	return opened
-}
-
-func startScreen(tb testing.TB) *screenRig {
-	tb.Helper()
-
-	return serveScreen(tb, openScreenStore(tb, filepath.Join(tb.TempDir(), "nyte.db")))
-}
-
-func serveScreen(tb testing.TB, recorded *store.Store) *screenRig {
-	tb.Helper()
-
-	folder, err := os.MkdirTemp("/tmp", "nts-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
-	if err != nil {
-		tb.Fatal(err)
-	}
-
-	terms := terminals.New(recorded, nil)
-
-	if err := terms.Recover(tb.Context()); err != nil {
-		tb.Fatal(err)
-	}
-
-	socket := filepath.Join(folder, "s")
-	serving, stop := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-
-	go func() {
-		served <- connections.Serve(
-			serving,
-			api.NewRegistry(slices.Concat(terms.Methods(), terms.ScreenMethods())...),
-			slog.New(slog.NewTextHandler(io.Discard, nil)),
-			connections.Socket{Path: socket, Admit: connections.Owner},
-		)
-	}()
-
-	tb.Cleanup(func() {
-		stop()
-
-		if err := <-served; err != nil {
-			tb.Errorf("the server stopped with %v", err)
-		}
-
-		if err := terms.Close(); err != nil {
-			tb.Errorf("closing the terminals: %v", err)
-		}
-
-		_ = os.RemoveAll(folder)
-	})
-
-	deadline := time.Now().Add(screenTimeout)
-
-	for {
-		owner, err := client.Dial(tb.Context(), socket)
-		if err == nil {
-			tb.Cleanup(func() { _ = owner.Close() })
-
-			return &screenRig{socket: socket, owner: owner}
-		}
-
-		if time.Now().After(deadline) {
-			tb.Fatalf("the server never listened on %s: %v", socket, err)
-		}
-
-		time.Sleep(time.Millisecond)
-	}
-}
-
-func screenCall[R any](tb testing.TB, r *screenRig, method string, input screenReq) R {
-	tb.Helper()
-
-	var got R
-
-	if err := r.owner.Call(tb.Context(), method, input, &got); err != nil {
-		tb.Fatalf("%s %v: %v", method, input, err)
-	}
-
-	return got
-}
-
-func screenRefused(tb testing.TB, r *screenRig, method string, input screenReq) *api.Error {
-	tb.Helper()
-
-	err := r.owner.Call(tb.Context(), method, input, nil)
-
-	refusal, ok := errors.AsType[*api.Error](err)
-	if !ok {
-		tb.Fatalf("%s %v answered %v, want a refusal", method, input, err)
-	}
-
-	return refusal
-}
-
-type screenStream struct {
-	events <-chan terminals.Output
-	text   string
-}
-
-func screenAttach(tb testing.TB, ctx context.Context, r *screenRig, input screenReq) *screenStream {
-	tb.Helper()
-
-	events := make(chan terminals.Output)
-	ended := make(chan struct{})
-
-	go func() {
-		defer close(ended)
-		defer close(events)
-
-		_ = r.owner.Stream(ctx, "terminals.attach", input, func(raw jsontext.Value) error {
-			var got terminals.Output
-			if err := json.Unmarshal(raw, &got); err != nil {
-				return err
-			}
-
-			select {
-			case events <- got:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}, nil)
-	}()
-
-	tb.Cleanup(func() { <-ended })
-
-	return &screenStream{events: events}
-}
-
-func attachFromStart(tb testing.TB, ctx context.Context, r *screenRig, termID string) *screenStream {
-	tb.Helper()
-
-	listed := screenCall[terminals.Listed](tb, r, "terminals.list", screenReq{})
+func attachFromStart(t *testing.T, r *nytetest.Client, termID string) *output {
+	t.Helper()
+	listed := r.Call("terminals.list", params{}).Decode[terminals.Listed]("")
 	for _, term := range listed.Terminals {
 		if term.ID.String() == termID {
-			return screenAttach(tb, ctx, r, screenReq{"id": termID, "after": 0, "epoch": term.Epoch})
+			return attach(r, termID, 0, term.Epoch)
 		}
 	}
-
-	tb.Fatalf("terminal %s not listed", termID)
-
+	t.Fatalf("terminal %s not listed", termID)
 	return nil
-}
-
-func (s *screenStream) until(tb testing.TB, want string) {
-	tb.Helper()
-
-	deadline := time.After(screenTimeout)
-
-	for !strings.Contains(s.text, want) {
-		select {
-		case event, open := <-s.events:
-			if !open {
-				tb.Fatalf("output ended before %q; got %q", want, s.text)
-			}
-
-			s.text += event.Data
-		case <-deadline:
-			tb.Fatalf("no output within %v with %q; got %q", screenTimeout, want, s.text)
-		}
-	}
-}
-
-func drainAttach(tb testing.TB, r *screenRig, termID string) {
-	tb.Helper()
-
-	ctx, cancel := context.WithTimeout(tb.Context(), screenTimeout)
-	defer cancel()
-
-	stream := screenAttach(tb, ctx, r, screenReq{"id": termID})
-	for range stream.events {
-	}
-
-	if ctx.Err() != nil {
-		tb.Fatalf("terminal %s never finished draining output", termID)
-	}
 }
 
 func rowText(row terminals.ScreenRow) string {
 	var b strings.Builder
-	for _, cell := range row.Cells {
-		b.WriteString(cell.Text)
+	for _, run := range row.Runs {
+		b.WriteString(run.Text)
 	}
 
 	return b.String()
@@ -239,7 +43,7 @@ func rowText(row terminals.ScreenRow) string {
 func TestTerminalScreenStyledGraphemesWideAndHyperlinks(t *testing.T) {
 	t.Parallel()
 
-	r := startScreen(t)
+	r := start(t)
 	termID := id.NewTerminal().String()
 
 	// Line 0: palette black (index 0) + palette red (196), RGB fg/bg/underline + bold/italic/curly underline/strikethrough/overline,
@@ -261,23 +65,23 @@ func TestTerminalScreenStyledGraphemesWideAndHyperlinks(t *testing.T) {
 		`'\033[0m\r\n\r\n'` +
 		`'123456789012345678901234567890123456789漢'`
 
-	screenCall[screenWritten](t, r, "terminals.start", screenReq{
+	r.Call("terminals.start", params{
 		"id":      termID,
 		"folder":  t.TempDir(),
 		"command": cmd,
 		"columns": 40,
 		"rows":    6,
-	})
-	drainAttach(t, r, termID)
+	}).AssertOK()
+	r.Watch("terminals.attach", params{"id": termID}).End().AssertOK()
 
-	screen := screenCall[terminals.Screen](t, r, "terminals.screen", screenReq{"id": termID})
+	screen := r.Call("terminals.screen", params{"id": termID}).Decode[terminals.Screen]("")
 
 	if screen.ID.String() != termID {
 		t.Fatalf("id = %q, want %q", screen.ID, termID)
 	}
 
-	if screen.Epoch == 0 {
-		t.Fatal("expected non-zero epoch")
+	if screen.Epoch <= 0 || screen.Epoch >= 1<<53 {
+		t.Fatalf("epoch %d cannot safely round trip through a JavaScript number", screen.Epoch)
 	}
 
 	if screen.Offset <= 0 {
@@ -308,11 +112,10 @@ func TestTerminalScreenStyledGraphemesWideAndHyperlinks(t *testing.T) {
 		t.Fatalf("styles[0] = %+v, want empty default style", screen.Styles)
 	}
 
-	row0 := screen.Lines[0].Cells
-	if len(row0) != 10 {
-		t.Fatalf("len(row0) = %d, want 10 (cells: %+v)", len(row0), row0)
+	row0 := screen.Lines[0].Runs
+	if len(row0) != 7 {
+		t.Fatalf("expected seven runs, got %+v", row0)
 	}
-
 	// Cell 0: palette index 0 (black) must be preserved, not omitted.
 	if row0[0].Text != "Z" || row0[0].Style == 0 {
 		t.Fatalf("cell 0 = %+v, want text=Z non-default style", row0[0])
@@ -323,22 +126,18 @@ func TestTerminalScreenStyledGraphemesWideAndHyperlinks(t *testing.T) {
 		t.Fatalf("cell 0 style.FG = %+v, want palette 0", stZ.FG)
 	}
 
-	// Cells 1 and 2: ANSI palette 196, deduplicated to same style index.
-	if row0[1].Text != "A" || row0[2].Text != "A" || row0[1].Style != row0[2].Style {
-		t.Fatalf("cells 1..2 = %+v, %+v, want deduplicated style", row0[1], row0[2])
+	if row0[1].Text != "AA" || row0[1].Columns != 2 {
+		t.Fatalf("want one red run, got %+v", row0[1])
 	}
-
 	stA := screen.Styles[row0[1].Style]
 	if stA.FG == nil || stA.FG.Palette == nil || *stA.FG.Palette != 196 {
 		t.Fatalf("cell 1 style.FG = %+v, want palette 196", stA.FG)
 	}
 
-	// Cells 3 and 4: truecolor RGB + attributes, deduplicated.
-	if row0[3].Text != "B" || row0[4].Text != "B" || row0[3].Style != row0[4].Style {
-		t.Fatalf("cells 3..4 = %+v, %+v, want deduplicated style", row0[3], row0[4])
+	if row0[2].Text != "BB" || row0[2].Columns != 2 {
+		t.Fatalf("want one truecolor run, got %+v", row0[2])
 	}
-
-	stB := screen.Styles[row0[3].Style]
+	stB := screen.Styles[row0[2].Style]
 	if stB.FG == nil || stB.FG.RGB != "#0a141e" {
 		t.Fatalf("stB.FG = %+v, want #0a141e", stB.FG)
 	}
@@ -355,31 +154,20 @@ func TestTerminalScreenStyledGraphemesWideAndHyperlinks(t *testing.T) {
 		t.Fatalf("stB flags = %+v, want bold+italic+curly+strikethrough+overline", stB)
 	}
 
-	// Cells 5 and 6: wide CJK character + spacer tail.
-	if row0[5].Text != "漢" || row0[5].Width != 2 || row0[5].Spacer != "" || row0[5].Style != 0 {
-		t.Fatalf("cell 5 = %+v, want wide 漢 width=2 default style", row0[5])
+	want := []terminals.ScreenRun{
+		{Text: "漢", Columns: 1, Width: 2},
+		{Spacer: terminals.SpacerTail, Columns: 1},
+		{Text: "e\u0301", Columns: 1},
+		{Text: "hi", Columns: 2, Hyperlink: "https://example.com/docs"},
 	}
-
-	if row0[6].Text != "" || row0[6].Width != 0 || row0[6].Spacer != terminals.SpacerTail {
-		t.Fatalf("cell 6 = %+v, want spacer tail", row0[6])
-	}
-
-	// Cell 7: grapheme cluster e + combining acute accent.
-	if row0[7].Text != "e\u0301" {
-		t.Fatalf("cell 7 text = %q, want %q", row0[7].Text, "e\u0301")
-	}
-
-	// Cells 8 and 9: OSC 8 hyperlink.
-	for _, idx := range []int{8, 9} {
-		if row0[idx].Hyperlink != "https://example.com/docs" {
-			t.Fatalf("cell %d hyperlink = %q, want https://example.com/docs", idx, row0[idx].Hyperlink)
-		}
+	if !slices.Equal(row0[3:], want) {
+		t.Fatalf("got %+v, want %+v", row0[3:], want)
 	}
 
 	// Line 1: background-colored erased cells (CellContentBgColorRGB) are kept and carry bg RGB.
-	row1 := screen.Lines[1].Cells
-	if len(row1) != 40 {
-		t.Fatalf("len(row1) = %d, want 40 colored cells", len(row1))
+	row1 := screen.Lines[1].Runs
+	if len(row1) != 1 || row1[0].Columns != 40 {
+		t.Fatalf("row1 = %+v, want one colored 40-column run", row1)
 	}
 
 	if row1[0].Text != "" || row1[0].Style == 0 {
@@ -392,9 +180,9 @@ func TestTerminalScreenStyledGraphemesWideAndHyperlinks(t *testing.T) {
 	}
 
 	// Line 2: palette background-colored erased cells (CellContentBgColorPalette).
-	row2 := screen.Lines[2].Cells
-	if len(row2) != 40 || row2[0].Text != "" || row2[0].Style == 0 {
-		t.Fatalf("row2 = len:%d cell0:%+v, want 40 palette-bg cells", len(row2), row2[0])
+	row2 := screen.Lines[2].Runs
+	if len(row2) != 1 || row2[0].Columns != 40 || row2[0].Text != "" || row2[0].Style == 0 {
+		t.Fatalf("row2 = %+v, want one 40-column palette-bg run", row2)
 	}
 
 	stPalBG := screen.Styles[row2[0].Style]
@@ -403,8 +191,8 @@ func TestTerminalScreenStyledGraphemesWideAndHyperlinks(t *testing.T) {
 	}
 
 	// Line 3 is empty -> trimmed to empty non-nil slice.
-	if screen.Lines[3].Cells == nil || len(screen.Lines[3].Cells) != 0 {
-		t.Fatalf("row3 cells = %#v, want empty non-nil slice", screen.Lines[3].Cells)
+	if screen.Lines[3].Runs == nil || len(screen.Lines[3].Runs) != 0 {
+		t.Fatalf("row3 cells = %#v, want empty non-nil slice", screen.Lines[3].Runs)
 	}
 
 	// Line 4 soft-wraps into line 5 because 漢 does not fit at column 39 (leaves SpacerHead at col 39).
@@ -412,8 +200,8 @@ func TestTerminalScreenStyledGraphemesWideAndHyperlinks(t *testing.T) {
 		t.Fatal("expected row4.Wrapped = true")
 	}
 
-	if len(screen.Lines[4].Cells) != 40 || screen.Lines[4].Cells[39].Spacer != terminals.SpacerHead {
-		t.Fatalf("row4[39] = %+v, want spacer head", screen.Lines[4].Cells[len(screen.Lines[4].Cells)-1])
+	if len(screen.Lines[4].Runs) != 2 || screen.Lines[4].Runs[0].Columns != 39 || screen.Lines[4].Runs[1].Spacer != terminals.SpacerHead {
+		t.Fatalf("row4[39] = %+v, want spacer head", screen.Lines[4].Runs)
 	}
 
 	if got := rowText(screen.Lines[5]); got != "漢" {
@@ -430,29 +218,51 @@ func TestTerminalScreenStyledGraphemesWideAndHyperlinks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(string(raw), `"cells":[]`) {
-		t.Fatalf("expected compact empty cells array in JSON, got %s", raw)
+	if !strings.Contains(string(raw), `"runs":[]`) {
+		t.Fatalf("expected compact empty runs array in JSON, got %s", raw)
+	}
+}
+
+func TestTerminalRunsKeepUnicodeAndBlankColumnsInScrollback(t *testing.T) {
+	t.Parallel()
+	r := start(t)
+	term := newID()
+	const row = `abé\033[3Cz e\314\201x`
+	r.Call("terminals.start", params{"id": term, "folder": t.TempDir(), "columns": 24, "rows": 2, "command": "printf '" + row + "\\r\\n" + row + "\\r\\n'"}).AssertOK()
+	r.Watch("terminals.attach", params{"id": term}).End().AssertOK()
+	screen := r.Call("terminals.screen", params{"id": term}).Decode[terminals.Screen]("")
+	want := []terminals.ScreenRun{
+		{Text: "abé", Columns: 3},
+		{Columns: 3},
+		{Text: "z ", Columns: 2},
+		{Text: "e\u0301", Columns: 1},
+		{Text: "x", Columns: 1},
+	}
+	for _, line := range []terminals.ScreenRow{screen.Lines[0], screen.Scrollback.Rows[0]} {
+		if !slices.Equal(line.Runs, want) {
+			t.Errorf("got %+v, want %+v", line.Runs, want)
+		}
 	}
 }
 
 func TestTerminalScreenCursor(t *testing.T) {
 	t.Parallel()
 
-	r := startScreen(t)
+	r := start(t)
 	termID := id.NewTerminal().String()
 
-	screenCall[screenWritten](t, r, "terminals.start", screenReq{
+	r.Call("terminals.start", params{
 		"id":      termID,
 		"folder":  t.TempDir(),
 		"command": `printf '\033[3;6H\033[5 q\033[?25lREADY1\r\n'; read line; printf '\033[2;4H\033[2 q\033[?25hREADY2'`,
 		"columns": 40,
 		"rows":    10,
-	})
+	}).AssertOK()
 
-	out := attachFromStart(t, t.Context(), r, termID)
+	out := attachFromStart(t, r, termID)
 	out.until(t, "READY1")
 
-	screen := screenCall[terminals.Screen](t, r, "terminals.screen", screenReq{"id": termID})
+	screen := r.Call("terminals.screen", params{"id": termID}).Decode[terminals.Screen]("")
 	if screen.Cursor.Visible {
 		t.Fatalf("expected hidden cursor, got %+v", screen.Cursor)
 	}
@@ -465,13 +275,12 @@ func TestTerminalScreenCursor(t *testing.T) {
 		t.Fatalf("cursor pos = (%d,%d), want (0,3)", screen.Cursor.X, screen.Cursor.Y)
 	}
 
-	screenCall[api.None](t, r, "terminals.write", screenReq{"id": termID, "data": "\n"})
+	r.Call("terminals.write", params{"id": termID, "data": "\n"}).AssertOK()
 	out.until(t, "READY2")
 
-	for range out.events {
-	}
+	out.events.End().AssertOK()
 
-	screen = screenCall[terminals.Screen](t, r, "terminals.screen", screenReq{"id": termID})
+	screen = r.Call("terminals.screen", params{"id": termID}).Decode[terminals.Screen]("")
 	if !screen.Cursor.Visible {
 		t.Fatalf("expected visible cursor, got %+v", screen.Cursor)
 	}
@@ -553,20 +362,20 @@ func TestTerminalScreenScrollback(t *testing.T) {
 		t.Fatalf("PointTagHistory Y=19 = %q, want line-20", got)
 	}
 
-	r := startScreen(t)
+	r := start(t)
 	termID := id.NewTerminal().String()
 
 	cmd := `i=1; while [ "$i" -le 25 ]; do printf 'line-%02d' "$i"; if [ "$i" -lt 25 ]; then printf '\r\n'; fi; i=$((i + 1)); done`
-	screenCall[screenWritten](t, r, "terminals.start", screenReq{
+	r.Call("terminals.start", params{
 		"id":      termID,
 		"folder":  t.TempDir(),
 		"command": cmd,
 		"columns": 40,
 		"rows":    5,
-	})
-	drainAttach(t, r, termID)
+	}).AssertOK()
+	r.Watch("terminals.attach", params{"id": termID}).End().AssertOK()
 
-	def := screenCall[terminals.Screen](t, r, "terminals.screen", screenReq{"id": termID})
+	def := r.Call("terminals.screen", params{"id": termID}).Decode[terminals.Screen]("")
 	if def.Scrollback.Total < 20 {
 		t.Fatalf("scrollback.total = %d, want >= 20", def.Scrollback.Total)
 	}
@@ -595,7 +404,7 @@ func TestTerminalScreenScrollback(t *testing.T) {
 		t.Fatalf("default scrollback[last] = %q, want line-20", got)
 	}
 
-	newest := screenCall[terminals.Screen](t, r, "terminals.screen", screenReq{"id": termID, "scrollback_limit": 4})
+	newest := r.Call("terminals.screen", params{"id": termID, "scrollback_limit": 4}).Decode[terminals.Screen]("")
 	if newest.Scrollback.Total != 20 || newest.Scrollback.Offset != 16 || len(newest.Scrollback.Rows) != 4 {
 		t.Fatalf("newest scrollback = total:%d offset:%d len:%d, want 20/16/4", newest.Scrollback.Total, newest.Scrollback.Offset, len(newest.Scrollback.Rows))
 	}
@@ -606,7 +415,7 @@ func TestTerminalScreenScrollback(t *testing.T) {
 		}
 	}
 
-	oldest := screenCall[terminals.Screen](t, r, "terminals.screen", screenReq{"id": termID, "scrollback_offset": 0, "scrollback_limit": 5})
+	oldest := r.Call("terminals.screen", params{"id": termID, "scrollback_offset": 0, "scrollback_limit": 5}).Decode[terminals.Screen]("")
 	if oldest.Scrollback.Total != 20 || oldest.Scrollback.Offset != 0 || len(oldest.Scrollback.Rows) != 5 {
 		t.Fatalf("oldest scrollback = total:%d offset:%d len:%d, want 20/0/5", oldest.Scrollback.Total, oldest.Scrollback.Offset, len(oldest.Scrollback.Rows))
 	}
@@ -617,32 +426,28 @@ func TestTerminalScreenScrollback(t *testing.T) {
 		}
 	}
 
-	zero := screenCall[terminals.Screen](t, r, "terminals.screen", screenReq{"id": termID, "scrollback_limit": 0})
+	zero := r.Call("terminals.screen", params{"id": termID, "scrollback_limit": 0}).Decode[terminals.Screen]("")
 	if zero.Scrollback.Total != 20 || zero.Scrollback.Rows == nil || len(zero.Scrollback.Rows) != 0 {
 		t.Fatalf("zero limit scrollback = %+v, want total=20 and empty non-nil rows", zero.Scrollback)
 	}
 
-	if err := screenRefused(t, r, "terminals.screen", screenReq{"id": termID, "scrollback_offset": -1}); err.Code != api.CodeBadRequest {
-		t.Fatalf("negative offset code = %q, want bad_request", err.Code)
-	}
+	r.Call("terminals.screen", params{"id": termID, "scrollback_offset": -1}).AssertCode(api.CodeBadRequest)
 
-	if err := screenRefused(t, r, "terminals.screen", screenReq{"id": termID, "scrollback_limit": -1}); err.Code != api.CodeBadRequest {
-		t.Fatalf("negative limit code = %q, want bad_request", err.Code)
-	}
+	r.Call("terminals.screen", params{"id": termID, "scrollback_limit": -1}).AssertCode(api.CodeBadRequest)
 
 	// Deep scrollback (>1000 rows) exercises the GridRef fallback path with styles, graphemes, and hyperlinks.
 	deepID := id.NewTerminal().String()
 	deepCmd := `printf '\033[33m\033]8;;https://example.com/old\033\\old-e\314\201\033]8;;\033\\\033[0m\r\n'; i=2; while [ "$i" -le 1050 ]; do printf 'row-%04d\r\n' "$i"; i=$((i + 1)); done`
-	screenCall[screenWritten](t, r, "terminals.start", screenReq{
+	r.Call("terminals.start", params{
 		"id":      deepID,
 		"folder":  t.TempDir(),
 		"command": deepCmd,
 		"columns": 40,
 		"rows":    5,
-	})
-	drainAttach(t, r, deepID)
+	}).AssertOK()
+	r.Watch("terminals.attach", params{"id": deepID}).End().AssertOK()
 
-	deep := screenCall[terminals.Screen](t, r, "terminals.screen", screenReq{"id": deepID, "scrollback_offset": 0, "scrollback_limit": 3})
+	deep := r.Call("terminals.screen", params{"id": deepID, "scrollback_offset": 0, "scrollback_limit": 3}).Decode[terminals.Screen]("")
 	if deep.Scrollback.Total <= 1000 || deep.Scrollback.Offset != 0 || len(deep.Scrollback.Rows) != 3 {
 		t.Fatalf("deep scrollback = total:%d offset:%d len:%d", deep.Scrollback.Total, deep.Scrollback.Offset, len(deep.Scrollback.Rows))
 	}
@@ -651,8 +456,8 @@ func TestTerminalScreenScrollback(t *testing.T) {
 		t.Fatalf("deep scrollback[0] text = %q, want old-e\\u0301", got)
 	}
 
-	if deep.Scrollback.Rows[0].Cells[0].Hyperlink != "https://example.com/old" || deep.Scrollback.Rows[0].Cells[0].Style == 0 {
-		t.Fatalf("deep scrollback[0][0] = %+v, want hyperlink + yellow style", deep.Scrollback.Rows[0].Cells[0])
+	if runs := deep.Scrollback.Rows[0].Runs; len(runs) != 2 || runs[0].Columns != 4 || runs[1].Columns != 1 || runs[0].Hyperlink != runs[1].Hyperlink || runs[0].Style != runs[1].Style || runs[0].Hyperlink != "https://example.com/old" || deep.Scrollback.Rows[0].Runs[0].Style == 0 {
+		t.Fatalf("deep scrollback[0][0] = %+v, want hyperlink + yellow style", deep.Scrollback.Rows[0].Runs)
 	}
 
 	if got := rowText(deep.Scrollback.Rows[1]); got != "row-0002" {
@@ -663,21 +468,21 @@ func TestTerminalScreenScrollback(t *testing.T) {
 func TestTerminalScreenAltScreenAndResize(t *testing.T) {
 	t.Parallel()
 
-	r := startScreen(t)
+	r := start(t)
 	termID := id.NewTerminal().String()
 
-	screenCall[screenWritten](t, r, "terminals.start", screenReq{
+	r.Call("terminals.start", params{
 		"id":      termID,
 		"folder":  t.TempDir(),
 		"command": `printf 'PRIMARY\r\n\033[?1049h\033[HALT-VIEW'; read line; printf '\033[?1049lBACK'`,
 		"columns": 40,
 		"rows":    8,
-	})
+	}).AssertOK()
 
-	out := attachFromStart(t, t.Context(), r, termID)
+	out := attachFromStart(t, r, termID)
 	out.until(t, "ALT-VIEW")
 
-	screen := screenCall[terminals.Screen](t, r, "terminals.screen", screenReq{"id": termID})
+	screen := r.Call("terminals.screen", params{"id": termID}).Decode[terminals.Screen]("")
 	if !screen.AltScreen {
 		t.Fatal("expected alt_screen=true")
 	}
@@ -686,9 +491,9 @@ func TestTerminalScreenAltScreenAndResize(t *testing.T) {
 		t.Fatalf("alt row 0 = %q, want ALT-VIEW", got)
 	}
 
-	screenCall[screenWritten](t, r, "terminals.resize", screenReq{"id": termID, "columns": 60, "rows": 12})
+	r.Call("terminals.resize", params{"id": termID, "columns": 60, "rows": 12}).AssertOK()
 
-	resized := screenCall[terminals.Screen](t, r, "terminals.screen", screenReq{"id": termID})
+	resized := r.Call("terminals.screen", params{"id": termID}).Decode[terminals.Screen]("")
 	if resized.Columns != 60 || resized.Rows != 12 || len(resized.Lines) != 12 {
 		t.Fatalf("resized screen = %dx%d (len %d), want 60x12", resized.Columns, resized.Rows, len(resized.Lines))
 	}
@@ -697,13 +502,12 @@ func TestTerminalScreenAltScreenAndResize(t *testing.T) {
 		t.Fatal("expected alt_screen=true after resize")
 	}
 
-	screenCall[api.None](t, r, "terminals.write", screenReq{"id": termID, "data": "\n"})
+	r.Call("terminals.write", params{"id": termID, "data": "\n"}).AssertOK()
 	out.until(t, "BACK")
 
-	for range out.events {
-	}
+	out.events.End().AssertOK()
 
-	after := screenCall[terminals.Screen](t, r, "terminals.screen", screenReq{"id": termID})
+	after := r.Call("terminals.screen", params{"id": termID}).Decode[terminals.Screen]("")
 	if after.AltScreen {
 		t.Fatal("expected alt_screen=false after exiting alt screen")
 	}
@@ -717,73 +521,48 @@ func TestTerminalScreenReattachAndRecovered(t *testing.T) {
 	t.Parallel()
 
 	dbPath := filepath.Join(t.TempDir(), "nyte.db")
-	r := serveScreen(t, openScreenStore(t, dbPath))
+	r := serve(t, open(t, dbPath))
 	termID := id.NewTerminal().String()
 
-	screenCall[screenWritten](t, r, "terminals.start", screenReq{
+	r.Call("terminals.start", params{
 		"id":      termID,
 		"folder":  t.TempDir(),
 		"command": `printf '\033[32mhello-reattach\033[0m'; read line; printf '\r\nafter-reattach'`,
 		"columns": 50,
 		"rows":    6,
-	})
+	}).AssertOK()
 
-	out := attachFromStart(t, t.Context(), r, termID)
+	out := attachFromStart(t, r, termID)
 	out.until(t, "hello-reattach")
 
 	// Close first client connection and dial a brand-new client over the Unix socket.
-	if err := r.owner.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	fresh, err := client.Dial(t.Context(), r.socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = fresh.Close() }()
-
-	r2 := &screenRig{socket: r.socket, owner: fresh}
-
-	screen := screenCall[terminals.Screen](t, r2, "terminals.screen", screenReq{"id": termID})
+	r.Close()
+	r2 := r.Dial()
+	screen := r2.Call("terminals.screen", params{"id": termID}).Decode[terminals.Screen]("")
 	if got := rowText(screen.Lines[0]); got != "hello-reattach" {
 		t.Fatalf("reattached row 0 = %q, want hello-reattach", got)
 	}
 
-	if screen.Lines[0].Cells[0].Style == 0 {
+	if screen.Lines[0].Runs[0].Style == 0 {
 		t.Fatal("expected green style on reattached screen")
 	}
 
 	// Follow live output starting from screen.Offset + screen.Epoch.
-	followOut := screenAttach(t, t.Context(), r2, screenReq{"id": termID, "after": screen.Offset, "epoch": screen.Epoch})
-	screenCall[api.None](t, r2, "terminals.write", screenReq{"id": termID, "data": "\n"})
+	followOut := attach(r2, termID, screen.Offset, screen.Epoch)
+	r2.Call("terminals.write", params{"id": termID, "data": "\n"}).AssertOK()
 	followOut.until(t, "after-reattach")
 
-	for range followOut.events {
-	}
+	followOut.events.End().AssertOK()
 
 	if strings.Contains(followOut.text, "hello-reattach") {
 		t.Fatalf("follow from screen.offset replayed old output: %q", followOut.text)
 	}
 
-	if err := screenRefused(t, r2, "terminals.screen", screenReq{"id": id.NewTerminal().String()}); err.Code != api.CodeNotFound {
-		t.Fatalf("unknown terminal code = %q, want not_found", err.Code)
-	}
+	r2.Call("terminals.screen", params{"id": id.NewTerminal().String()}).AssertCode(api.CodeNotFound)
 
 	// Recovered terminal from prior server (term.screen == nil) returns valid empty screen without panicking.
-	copied := filepath.Join(t.TempDir(), "nyte.db")
-	for _, suffix := range []string{"", "-wal"} {
-		raw, readErr := os.ReadFile(dbPath + suffix)
-		if readErr != nil {
-			t.Fatal(readErr)
-		}
-
-		if writeErr := os.WriteFile(copied+suffix, raw, 0o600); writeErr != nil {
-			t.Fatal(writeErr)
-		}
-	}
-
-	recoveredServer := serveScreen(t, openScreenStore(t, copied))
-	lost := screenCall[terminals.Screen](t, recoveredServer, "terminals.screen", screenReq{"id": termID})
+	recoveredServer := serve(t, crash(t, dbPath))
+	lost := recoveredServer.Call("terminals.screen", params{"id": termID}).Decode[terminals.Screen]("")
 
 	if lost.ID.String() != termID || lost.Columns != 50 || lost.Rows != 6 {
 		t.Fatalf("recovered screen metadata = %+v", lost)
@@ -835,7 +614,7 @@ func TestTerminalScreenSchemas(t *testing.T) {
 func TestTerminalScreenModes(t *testing.T) {
 	t.Parallel()
 
-	r := startScreen(t)
+	r := start(t)
 	termID := id.NewTerminal().String()
 
 	cmd := `printf 'INIT\r\n'; read line; ` +
@@ -843,43 +622,26 @@ func TestTerminalScreenModes(t *testing.T) {
 		`printf '\033[?1002h\033[?1016h\033[?1007l\033]104;1\007PHASE2\r\n'; read line; ` +
 		`printf '\033[?1l\033[?66l\033[?2004l\033[?1004l\033[?2031l\033[?2026l\033[?1002l\033[?1000l\033[?1016l\033[?1006l\033[<u\033[?1049l\033]104\007PHASE3'`
 
-	screenCall[screenWritten](t, r, "terminals.start", screenReq{
+	r.Call("terminals.start", params{
 		"id":      termID,
 		"folder":  t.TempDir(),
 		"command": cmd,
 		"columns": 40,
 		"rows":    6,
-	})
+	}).AssertOK()
 
-	out := attachFromStart(t, t.Context(), r, termID)
+	out := attachFromStart(t, r, termID)
 	out.until(t, "INIT")
 
-	var rawInit jsontext.Value
-	if err := r.owner.Call(t.Context(), "terminals.screen", screenReq{"id": termID}, &rawInit); err != nil {
-		t.Fatal(err)
-	}
-
-	if strings.Contains(string(rawInit), `"modes"`) {
-		t.Fatalf("expected default terminal to omit modes, got %s", rawInit)
-	}
-
-	if strings.Contains(string(rawInit), `"palette"`) {
-		t.Fatalf("expected default terminal to omit palette, got %s", rawInit)
-	}
-
-	var s0 terminals.Screen
-	if err := json.Unmarshal(rawInit, &s0); err != nil {
-		t.Fatal(err)
-	}
-
+	s0 := r.Call("terminals.screen", params{"id": termID}).JSON().Missing("modes").Missing("colors.palette").Decode[terminals.Screen]("")
 	if s0.Modes != (terminals.ScreenModes{}) || len(s0.Colors.Palette) != 0 {
 		t.Fatalf("initial modes=%+v palette=%+v, want zero", s0.Modes, s0.Colors.Palette)
 	}
 
-	screenCall[api.None](t, r, "terminals.write", screenReq{"id": termID, "data": "\n"})
+	r.Call("terminals.write", params{"id": termID, "data": "\n"}).AssertOK()
 	out.until(t, "PHASE1")
 
-	s1 := screenCall[terminals.Screen](t, r, "terminals.screen", screenReq{"id": termID})
+	s1 := r.Call("terminals.screen", params{"id": termID}).Decode[terminals.Screen]("")
 	want1 := terminals.ScreenModes{
 		ApplicationCursorKeys: true,
 		ApplicationKeypad:     true,
@@ -900,10 +662,10 @@ func TestTerminalScreenModes(t *testing.T) {
 		t.Fatalf("phase 1 palette = %+v, want 1:#112233 196:#aabbcc", s1.Colors.Palette)
 	}
 
-	screenCall[api.None](t, r, "terminals.write", screenReq{"id": termID, "data": "\n"})
+	r.Call("terminals.write", params{"id": termID, "data": "\n"}).AssertOK()
 	out.until(t, "PHASE2")
 
-	s2 := screenCall[terminals.Screen](t, r, "terminals.screen", screenReq{"id": termID})
+	s2 := r.Call("terminals.screen", params{"id": termID}).Decode[terminals.Screen]("")
 	if s2.Modes.MouseTracking != terminals.MouseTrackingButton || s2.Modes.MouseFormat != terminals.MouseFormatSGRPixels || s2.Modes.AlternateScroll {
 		t.Fatalf("phase 2 modes = %+v, want button/sgr-pixels/alt_scroll=false", s2.Modes)
 	}
@@ -912,90 +674,53 @@ func TestTerminalScreenModes(t *testing.T) {
 		t.Fatalf("phase 2 palette = %+v, want only 196:#aabbcc", s2.Colors.Palette)
 	}
 
-	screenCall[api.None](t, r, "terminals.write", screenReq{"id": termID, "data": "\n"})
+	r.Call("terminals.write", params{"id": termID, "data": "\n"}).AssertOK()
 	out.until(t, "PHASE3")
 
-	for range out.events {
-	}
+	out.events.End().AssertOK()
 
-	var rawEnd jsontext.Value
-	if err := r.owner.Call(t.Context(), "terminals.screen", screenReq{"id": termID}, &rawEnd); err != nil {
-		t.Fatal(err)
-	}
-
-	if strings.Contains(string(rawEnd), `"modes"`) {
-		t.Fatalf("expected cleared modes to be omitted, got %s", rawEnd)
-	}
-
-	if strings.Contains(string(rawEnd), `"palette"`) {
-		t.Fatalf("expected cleared palette to be omitted, got %s", rawEnd)
-	}
+	r.Call("terminals.screen", params{"id": termID}).JSON().Missing("modes").Missing("colors.palette")
 }
 
 func TestTerminalScreenCacheInvalidation(t *testing.T) {
 	t.Parallel()
 
-	r := startScreen(t)
+	r := start(t)
 	termID := id.NewTerminal().String()
 
-	screenCall[screenWritten](t, r, "terminals.start", screenReq{
+	r.Call("terminals.start", params{
 		"id":      termID,
 		"folder":  t.TempDir(),
 		"command": `printf 'STEP1 "quote" \\slash\\ \033]8;;https://example.com\033\\lnk\033]8;;\033\\'; read line; printf '\033[2;1H\033[31mSTEP2\033[0m'`,
 		"columns": 40,
 		"rows":    6,
-	})
+	}).AssertOK()
 
-	out := attachFromStart(t, t.Context(), r, termID)
+	out := attachFromStart(t, r, termID)
 	out.until(t, "lnk")
 
-	var raw1, raw2 jsontext.Value
-	if err := r.owner.Call(t.Context(), "terminals.screen", screenReq{"id": termID}, &raw1); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := r.owner.Call(t.Context(), "terminals.screen", screenReq{"id": termID}, &raw2); err != nil {
-		t.Fatal(err)
-	}
-
-	if string(raw1) != string(raw2) {
-		t.Fatalf("cached repeat response differed:\nfirst:  %s\nsecond: %s", raw1, raw2)
-	}
-
-	var decoded terminals.Screen
-	if err := json.Unmarshal(raw1, &decoded); err != nil {
-		t.Fatal(err)
-	}
-
-	remarshaled, err := json.Marshal(decoded)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if string(raw1) != string(remarshaled) {
-		t.Fatalf("fast JSON encoder differed from standard marshal:\nfast: %s\nstd:  %s", raw1, remarshaled)
-	}
-
+	first := r.Call("terminals.screen", params{"id": termID}).JSON()
+	r.Call("terminals.screen", params{"id": termID}).JSON().Equals("", first.Decode[terminals.Screen](""))
+	decoded := first.Decode[terminals.Screen]("")
 	if got := rowText(decoded.Lines[0]); got != `STEP1 "quote" \slash\ lnk` {
 		t.Fatalf("step 1 row 0 = %q", got)
 	}
 
 	// Resize invalidates cache even without new output bytes.
-	screenCall[screenWritten](t, r, "terminals.resize", screenReq{"id": termID, "columns": 55, "rows": 9})
+	r.Call("terminals.resize", params{"id": termID, "columns": 55, "rows": 9}).AssertOK()
 
-	resized := screenCall[terminals.Screen](t, r, "terminals.screen", screenReq{"id": termID})
+	resized := r.Call("terminals.screen", params{"id": termID}).Decode[terminals.Screen]("")
 	if resized.Columns != 55 || resized.Rows != 9 || len(resized.Lines) != 9 {
 		t.Fatalf("after resize got %dx%d (lines=%d), want 55x9", resized.Columns, resized.Rows, len(resized.Lines))
 	}
 
 	// New output invalidates cache immediately.
-	screenCall[api.None](t, r, "terminals.write", screenReq{"id": termID, "data": "\n"})
+	r.Call("terminals.write", params{"id": termID, "data": "\n"}).AssertOK()
 	out.until(t, "STEP2")
 
-	for range out.events {
-	}
+	out.events.End().AssertOK()
 
-	updated := screenCall[terminals.Screen](t, r, "terminals.screen", screenReq{"id": termID})
+	updated := r.Call("terminals.screen", params{"id": termID}).Decode[terminals.Screen]("")
 	if updated.Offset <= decoded.Offset {
 		t.Fatalf("offset did not advance: before=%d after=%d", decoded.Offset, updated.Offset)
 	}
@@ -1004,42 +729,42 @@ func TestTerminalScreenCacheInvalidation(t *testing.T) {
 		t.Fatalf("after write row 1 = %q, want STEP2", got)
 	}
 
-	if updated.Lines[1].Cells[0].Style == 0 {
+	if updated.Lines[1].Runs[0].Style == 0 {
 		t.Fatal("expected red style on STEP2")
 	}
 }
 
 func BenchmarkTerminalScreen(b *testing.B) {
-	r := startScreen(b)
+	r := start(b)
 	termID := id.NewTerminal().String()
 
 	cmd := `i=1; while [ "$i" -le 250 ]; do printf '\033[32mline-%03d\033[0m: hello world from benchmark output\r\n' "$i"; i=$((i + 1)); done`
-	screenCall[screenWritten](b, r, "terminals.start", screenReq{
+	r.Call("terminals.start", params{
 		"id":      termID,
 		"folder":  b.TempDir(),
 		"command": cmd,
 		"columns": 80,
 		"rows":    24,
-	})
-	drainAttach(b, r, termID)
+	}).AssertOK()
+	r.Watch("terminals.attach", params{"id": termID}).End().AssertOK()
 
 	coldID := id.NewTerminal().String()
 	coldCmd := `i=1; while [ "$i" -le 350 ]; do printf '\033[32mline-%03d\033[0m: hello world from benchmark output\r\n' "$i"; i=$((i + 1)); done`
-	screenCall[screenWritten](b, r, "terminals.start", screenReq{
+	r.Call("terminals.start", params{
 		"id":      coldID,
 		"folder":  b.TempDir(),
 		"command": coldCmd,
 		"columns": 80,
 		"rows":    24,
-	})
-	drainAttach(b, r, coldID)
+	}).AssertOK()
+	r.Watch("terminals.attach", params{"id": coldID}).End().AssertOK()
 
 	b.Run("default_200_scrollback", func(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 
 		for b.Loop() {
-			screen := screenCall[terminals.Screen](b, r, "terminals.screen", screenReq{"id": termID})
+			screen := r.Call("terminals.screen", params{"id": termID}).Decode[terminals.Screen]("")
 			if len(screen.Lines) != 24 || len(screen.Scrollback.Rows) != 200 {
 				b.Fatalf("unexpected screen size: lines=%d sb=%d", len(screen.Lines), len(screen.Scrollback.Rows))
 			}
@@ -1051,7 +776,7 @@ func BenchmarkTerminalScreen(b *testing.B) {
 		b.ResetTimer()
 
 		for b.Loop() {
-			screen := screenCall[terminals.Screen](b, r, "terminals.screen", screenReq{"id": termID, "scrollback_limit": 0})
+			screen := r.Call("terminals.screen", params{"id": termID, "scrollback_limit": 0}).Decode[terminals.Screen]("")
 			if len(screen.Lines) != 24 || len(screen.Scrollback.Rows) != 0 {
 				b.Fatalf("unexpected screen size: lines=%d sb=%d", len(screen.Lines), len(screen.Scrollback.Rows))
 			}
@@ -1063,7 +788,7 @@ func BenchmarkTerminalScreen(b *testing.B) {
 		b.ResetTimer()
 
 		for b.Loop() {
-			screen := screenCall[terminals.Screen](b, r, "terminals.screen", screenReq{"id": termID, "scrollback_offset": 0, "scrollback_limit": 200})
+			screen := r.Call("terminals.screen", params{"id": termID, "scrollback_offset": 0, "scrollback_limit": 200}).Decode[terminals.Screen]("")
 			if len(screen.Lines) != 24 || len(screen.Scrollback.Rows) != 200 {
 				b.Fatalf("unexpected screen size: lines=%d sb=%d", len(screen.Lines), len(screen.Scrollback.Rows))
 			}
@@ -1077,7 +802,7 @@ func BenchmarkTerminalScreen(b *testing.B) {
 		i := 0
 		for b.Loop() {
 			// Cycle across 100 distinct scrollback windows (> 64-entry cache) to force a cold decode every iteration.
-			screen := screenCall[terminals.Screen](b, r, "terminals.screen", screenReq{"id": coldID, "scrollback_offset": i % 100, "scrollback_limit": 200})
+			screen := r.Call("terminals.screen", params{"id": coldID, "scrollback_offset": i % 100, "scrollback_limit": 200}).Decode[terminals.Screen]("")
 			if len(screen.Lines) != 24 || len(screen.Scrollback.Rows) != 200 {
 				b.Fatalf("unexpected screen size: lines=%d sb=%d", len(screen.Lines), len(screen.Scrollback.Rows))
 			}
@@ -1087,7 +812,7 @@ func BenchmarkTerminalScreen(b *testing.B) {
 	})
 
 	b.Run("server_cached_200_scrollback", func(b *testing.B) {
-		terms := terminals.New(openScreenStore(b, filepath.Join(b.TempDir(), "nyte.db")), nil)
+		terms := terminals.New(open(b, filepath.Join(b.TempDir(), "nyte.db")), nil)
 		if err := terms.Recover(b.Context()); err != nil {
 			b.Fatal(err)
 		}
@@ -1099,7 +824,7 @@ func BenchmarkTerminalScreen(b *testing.B) {
 			b.Fatal(err)
 		}
 
-		params, err := json.Marshal(screenReq{"id": localID.String()})
+		params, err := json.Marshal(params{"id": localID.String()})
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -1114,7 +839,6 @@ func BenchmarkTerminalScreen(b *testing.B) {
 			b.Fatal(callErr)
 		}
 
-		b.ReportMetric(float64(len(warm)), "wire-B")
 		b.ReportAllocs()
 		b.ResetTimer()
 
@@ -1124,6 +848,7 @@ func BenchmarkTerminalScreen(b *testing.B) {
 				b.Fatal(err)
 			}
 
+			b.ReportMetric(float64(len(warm)), "wire-B")
 			if len(raw) != len(warm) {
 				b.Fatalf("wire length changed: %d != %d", len(raw), len(warm))
 			}
@@ -1131,7 +856,7 @@ func BenchmarkTerminalScreen(b *testing.B) {
 	})
 
 	b.Run("server_cold_200_scrollback", func(b *testing.B) {
-		terms := terminals.New(openScreenStore(b, filepath.Join(b.TempDir(), "nyte.db")), nil)
+		terms := terminals.New(open(b, filepath.Join(b.TempDir(), "nyte.db")), nil)
 		if err := terms.Recover(b.Context()); err != nil {
 			b.Fatal(err)
 		}
@@ -1143,7 +868,7 @@ func BenchmarkTerminalScreen(b *testing.B) {
 			b.Fatal(err)
 		}
 
-		attachParams, err := json.Marshal(screenReq{"id": localID.String()})
+		attachParams, err := json.Marshal(params{"id": localID.String()})
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -1154,7 +879,7 @@ func BenchmarkTerminalScreen(b *testing.B) {
 
 		reqs := make([]jsontext.Value, 100)
 		for i := range reqs {
-			p, mErr := json.Marshal(screenReq{"id": localID.String(), "scrollback_offset": i, "scrollback_limit": 200})
+			p, mErr := json.Marshal(params{"id": localID.String(), "scrollback_offset": i, "scrollback_limit": 200})
 			if mErr != nil {
 				b.Fatal(mErr)
 			}
