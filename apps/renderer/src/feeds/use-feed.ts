@@ -5,6 +5,7 @@ import type {
   ChatsWorkChange,
   IdChat,
   IdEntry,
+  ModelsView,
 } from "@nyte-ai/sdk/server";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Dispatch, SetStateAction } from "react";
@@ -14,7 +15,6 @@ import type {
   CatalogSnapshot,
   ChatsSnapshot,
   GitSnapshot,
-  ModelsSnapshot,
   TurnsSnapshot,
   WorkSnapshot,
   WorkspacesSnapshot,
@@ -25,7 +25,6 @@ export type {
   CatalogSnapshot,
   ChatsSnapshot,
   GitSnapshot,
-  ModelsSnapshot,
   TurnsSnapshot,
   WorkSnapshot,
   WorkspacesSnapshot,
@@ -59,6 +58,7 @@ const EMPTY_READY_STATE: FeedState<never> = {
 export function toChatsSnapshot(event: ChatsListChange): ChatsSnapshot {
   return {
     chats: event.chats,
+    pinned: event.pinned,
     more: event.more ?? false,
   };
 }
@@ -66,6 +66,7 @@ export function toChatsSnapshot(event: ChatsListChange): ChatsSnapshot {
 export function toTurnsSnapshot(event: ChatsChange): TurnsSnapshot {
   return {
     chat: event.chat,
+    readThrough: event.read_through,
     head: event.head,
     turns: event.turns,
     runs: event.runs,
@@ -145,7 +146,8 @@ export function useConnectionState(registry: FeedRegistry): ConnectionState {
   );
 }
 
-export function useChatsFeed(registry: FeedRegistry): FeedState<ChatsSnapshot> {
+/** Follows the newest `limit` chats. A larger limit keeps showing the rows held until it arrives. */
+export function useChatsFeed(registry: FeedRegistry, limit: number): FeedState<ChatsSnapshot> {
   const feedKey = "chats.watch";
   const [entry, setEntry] = useState<KeyedFeedState<ChatsSnapshot>>({
     key: feedKey,
@@ -158,11 +160,11 @@ export function useChatsFeed(registry: FeedRegistry): FeedState<ChatsSnapshot> {
       subscribeFeed(
         registry,
         feedKey,
-        (signal) => registry.connection.watch("chats.watch", {}, { signal }),
-        toChatsSnapshot,
+        (signal) => registry.connection.watch("chats.watch", { limit }, { signal }),
+        (event): ChatsSnapshot => ({ ...toChatsSnapshot(event), limit }),
         setEntry,
       ),
-    [registry],
+    [registry, limit],
   );
 
   return resolveKeyedState(entry, feedKey);
@@ -269,67 +271,25 @@ export function useWorkspacesFeed(registry: FeedRegistry): FeedState<WorkspacesS
   return resolveKeyedState(entry, feedKey);
 }
 
-function subscribeModelsFeed(
-  registry: FeedRegistry,
-  feedKey: string,
-  setEntry: Dispatch<SetStateAction<KeyedFeedState<ModelsSnapshot>>>,
-): () => void {
-  const controller = new AbortController();
-  const untrack = registry.trackFeed(feedKey);
-
-  void (async () => {
-    try {
-      for await (const glance of registry.connection.watch(
-        "models.watch",
-        {},
-        { signal: controller.signal },
-      )) {
-        if (controller.signal.aborted) return;
-
-        const view = await registry.connection
-          .call("models.list", {}, { signal: controller.signal })
-          .catch(() => undefined);
-
-        if (controller.signal.aborted) return;
-
-        setEntry({
-          key: feedKey,
-          state: {
-            status: "ready",
-            data: { glance, view },
-            error: undefined,
-          },
-        });
-      }
-    } catch (cause: unknown) {
-      if (controller.signal.aborted) return;
-
-      setEntry({
-        key: feedKey,
-        state: {
-          status: "error",
-          data: undefined,
-          error: cause instanceof Error ? cause.message : String(cause),
-        },
-      });
-    }
-  })();
-
-  return () => {
-    controller.abort();
-    untrack();
-  };
-}
-
-export function useModelsFeed(registry: FeedRegistry): FeedState<ModelsSnapshot> {
+export function useModelsFeed(registry: FeedRegistry): FeedState<ModelsView> {
   const feedKey = "models.watch";
-  const [entry, setEntry] = useState<KeyedFeedState<ModelsSnapshot>>({
+  const [entry, setEntry] = useState<KeyedFeedState<ModelsView>>({
     key: feedKey,
     state: LOADING_STATE,
   });
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- Synchronizes React state with an external server WebSocket feed subscription.
-  useEffect(() => subscribeModelsFeed(registry, feedKey, setEntry), [registry]);
+  useEffect(
+    () =>
+      subscribeFeed(
+        registry,
+        feedKey,
+        (signal) => registry.connection.watch("models.watch", {}, { signal }),
+        (view: ModelsView) => view,
+        setEntry,
+      ),
+    [registry],
+  );
 
   return resolveKeyedState(entry, feedKey);
 }

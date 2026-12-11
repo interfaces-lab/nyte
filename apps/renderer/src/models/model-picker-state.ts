@@ -1,5 +1,7 @@
 import type {
+  ModelsCost,
   ModelsLimits,
+  ModelsMode,
   ModelsView,
   StoreDefault,
   StoreListing,
@@ -18,7 +20,7 @@ export const MODEL_THINKING_LEVELS: readonly StoreThinking[] = [
   "max",
 ];
 
-export type ModelMode = "fast" | "daybreak";
+export type ModelMode = ModelsMode;
 
 export const MODEL_MODES: readonly ModelMode[] = ["fast", "daybreak"];
 
@@ -35,6 +37,8 @@ export interface PickerModelOption {
   readonly agent: boolean;
   readonly thinkingLevels: readonly StoreThinking[];
   readonly defaultThinking: StoreThinking;
+  readonly cost?: ModelsCost;
+  readonly variants: readonly { id: string; modes: readonly ModelMode[] }[];
   readonly availableModes: readonly ModelMode[];
   readonly steers: boolean;
   readonly listing: PickerListing;
@@ -90,9 +94,7 @@ function listingStatus(entry: StoreListing | undefined): PickerListing {
 
 function defaultThinkingFor(levels: readonly StoreThinking[] | undefined): StoreThinking {
   const ordered =
-    levels === undefined
-      ? []
-      : MODEL_THINKING_LEVELS.filter((level) => levels.includes(level));
+    levels === undefined ? [] : MODEL_THINKING_LEVELS.filter((level) => levels.includes(level));
 
   if (ordered.length === 0) return "off";
 
@@ -118,32 +120,49 @@ export function catalogFromModelsView(view: ModelsView | undefined): PickerCatal
     ...(provider.limits === undefined ? {} : { limits: provider.limits }),
   }));
 
-  const models: PickerModelOption[] = view.providers.flatMap((provider) =>
-    provider.models.map((model): PickerModelOption => {
-      const key = modelKey({ provider: provider.id, id: model.id });
-      const listing = listingStatus(listingMap.get(key));
-      const thinkingLevels =
-        model.thinking !== undefined && model.thinking.length > 0 ? model.thinking : (["off"] as const);
+  const models: PickerModelOption[] = view.providers.flatMap((provider) => {
+    const byBase = Map.groupBy(
+      provider.models.flatMap(({ id, variant }) =>
+        variant === undefined ? [] : [{ id, ...variant }],
+      ),
+      (variant) => variant.base,
+    );
+    return provider.models
+      .filter((model) => model.variant === undefined)
+      .map((model): PickerModelOption => {
+        const key = modelKey({ provider: provider.id, id: model.id });
+        const listing = listingStatus(listingMap.get(key));
+        const variants = byBase.get(model.id) ?? [];
+        const thinkingLevels =
+          model.thinking !== undefined && model.thinking.length > 0
+            ? model.thinking
+            : (["off"] as const);
 
-      return {
-        key,
-        provider: provider.id,
-        id: model.id,
-        name: model.name,
-        contextWindow: model.context_window,
-        maxTokens: model.max_tokens,
-        images: model.images,
-        agent: provider.agent === true,
-        thinkingLevels,
-        defaultThinking: defaultThinkingFor(thinkingLevels),
-        availableModes: [],
-        steers: true,
-        listing,
-        listed: provider.configured && listing !== "hidden",
-        ...(model.status === undefined ? {} : { status: model.status }),
-      };
-    }),
-  );
+        return {
+          key,
+          provider: provider.id,
+          id: model.id,
+          name: model.name,
+          contextWindow: model.context_window,
+          maxTokens: model.max_tokens,
+          images: model.images,
+          agent: provider.agent === true,
+          thinkingLevels,
+          defaultThinking: model.default_thinking ?? defaultThinkingFor(thinkingLevels),
+          cost: model.cost,
+          variants,
+          availableModes: MODEL_MODES.filter(
+            (mode) =>
+              model.modes?.includes(mode) &&
+              variants.some((variant) => variant.modes.includes(mode)),
+          ),
+          steers: model.steer ?? true,
+          listing,
+          listed: provider.configured && listing !== "hidden",
+          ...(model.status === undefined ? {} : { status: model.status }),
+        };
+      });
+  });
 
   return {
     connected: view.connected,
@@ -167,14 +186,8 @@ export function selectedModelOption(
   for (const option of options) {
     if (option.provider !== model.provider) continue;
 
-    if (model.id.startsWith(`${option.id}:`)) {
-      const suffix = model.id.slice(option.id.length + 1).split("+");
-      const modes = MODEL_MODES.filter(
-        (mode) => option.availableModes.includes(mode) && suffix.includes(mode),
-      );
-
-      if (modes.length === suffix.length) return { option, modes };
-    }
+    const variant = option.variants.find((entry) => entry.id === model.id);
+    if (variant !== undefined) return { option, modes: variant.modes };
   }
 
   return undefined;
@@ -208,7 +221,10 @@ export function modelRefFor(option: PickerModelOption, modes: readonly ModelMode
 
   if (enabled.length === 0) return { provider: option.provider, id: option.id };
 
-  return { provider: option.provider, id: `${option.id}:${enabled.join("+")}` };
+  const variant = option.variants.find(
+    ({ modes }) => modes.length === enabled.length && modes.every((mode) => enabled.includes(mode)),
+  );
+  return { provider: option.provider, id: variant?.id ?? option.id };
 }
 
 export const MODE_LABELS: Readonly<Record<ModelMode, string>> = {
@@ -286,9 +302,7 @@ export const THINKING_LABELS: Readonly<Record<StoreThinking, string>> = {
   max: "Max",
 };
 
-export function thinkingLevelsFor(
-  option: PickerModelOption | undefined,
-): readonly StoreThinking[] {
+export function thinkingLevelsFor(option: PickerModelOption | undefined): readonly StoreThinking[] {
   const supported = option?.thinkingLevels ?? (["off"] as const);
   const ordered = MODEL_THINKING_LEVELS.filter((level) => supported.includes(level));
 

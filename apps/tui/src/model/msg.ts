@@ -9,7 +9,6 @@ import type {
   IdChat,
   IdEntry,
   IdRun,
-  ModelsGlance,
   ResourcesSkill,
   ModelsStep,
   ModelsView,
@@ -45,7 +44,6 @@ export type Fact =
   | { readonly kind: "connection"; readonly state: ConnectionState }
   | { readonly kind: "focus"; readonly focused: boolean }
   | { readonly kind: "chats-event"; readonly event: ChatsListChange }
-  | { readonly kind: "chats-listed"; readonly page: ChatsListChange }
   | { readonly kind: "chat-event"; readonly chat: IdChat; readonly event: ChatsChange }
   | {
       readonly kind: "turns-loaded";
@@ -78,20 +76,11 @@ export type Fact =
       readonly chat: IdChat;
       readonly texts: readonly { readonly entry: IdEntry; readonly text: string }[];
     }
-  | {
-      readonly kind: "calls-read";
-      readonly chat: IdChat;
-      readonly calls: readonly {
-        readonly id: string;
-        readonly input: Readonly<Record<string, unknown>>;
-      }[];
-    }
   | { readonly kind: "pair-opened"; readonly qr: readonly string[] }
   | { readonly kind: "pairing"; readonly pairing: TailscalePairing }
   | { readonly kind: "pair-failed"; readonly text: string }
-  | { readonly kind: "models"; readonly glance: ModelsGlance }
+  | { readonly kind: "models"; readonly view: ModelsView }
   | { readonly kind: "activity"; readonly records: readonly ActivityRecord[] }
-  | { readonly kind: "models-listed"; readonly catalog: ModelsView }
   | { readonly kind: "login-started"; readonly id: string; readonly provider: string }
   | { readonly kind: "login-step"; readonly id: string; readonly step: ModelsStep }
   | { readonly kind: "blank"; readonly chat: IdChat }

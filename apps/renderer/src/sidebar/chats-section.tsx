@@ -146,7 +146,8 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
             ? { workspace: null, path: null }
             : { workspace: entry.id, path: entry.path };
 
-        const workspaceChats = groups === undefined ? undefined : localChats(groups, place.workspace);
+        const workspaceChats =
+          groups === undefined ? undefined : localChats(groups, place.workspace);
         const name = entry.kind === "home" ? "Home" : entry.name;
         const available = entry.kind === "home" || entry.exists;
         const expanded = !folded.includes(place.workspace);
@@ -236,8 +237,8 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
         {({ workspaceId, name }) => ({
           title: `Remove ${name}`,
           description:
-            "Every chat in this folder is deleted, archived ones too. This can't be undone. The files on disk stay.",
-          confirmLabel: "Remove Folder and Chats",
+            "Remove this folder from the sidebar? Your chats and files will stay where they are.",
+          confirmLabel: "Remove Folder",
           onConfirm: () => {
             if (onRemoveWorkspace === undefined) {
               removeDialog.close();

@@ -3,6 +3,7 @@ import type { StyleXStyles } from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import type { IdChat } from "@nyte-ai/sdk/server";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Row } from "@nyte-ai/ui/row";
@@ -35,6 +36,12 @@ import { excerptText, outputExcerpt } from "./tool-output.tsx";
 type DelegateToolClass = Extract<ToolClass, { readonly kind: "delegate" }>;
 
 const HOLD_MS = 1200;
+
+function useSubagentScope() {
+  const scope = useTranscriptScope();
+  useMountEffect(() => scope?.onRequestSubagents?.());
+  return scope;
+}
 
 const rollIn = keyframes({
   from: { opacity: 0, transform: "translateY(calc(100% + 1px))" },
@@ -271,7 +278,9 @@ function SubagentRow({
       <span {...props(styles.text)}>
         <span {...props(styles.titleRow)}>
           <span {...props(truncate, styles.title)}>{title}</span>
-          {task?.model !== undefined && <span {...props(truncate, styles.model)}>{task.model}</span>}
+          {task?.model !== undefined && (
+            <span {...props(truncate, styles.model)}>{task.model}</span>
+          )}
         </span>
         <span {...props(styles.status, state === "waiting" && intent.warning)}>
           <TextRoll
@@ -301,7 +310,7 @@ export function SubagentCallView({
   readonly tool: StepToolData;
   readonly toolClass: DelegateToolClass;
 }): ReactElement {
-  const scope = useTranscriptScope();
+  const scope = useSubagentScope();
   const childId = toolClass.child;
   const task = childId === undefined ? undefined : scope?.subagentsById?.get(childId);
 
@@ -337,7 +346,7 @@ export function SubagentGroupView({
 }: {
   readonly tools: readonly StepToolData[];
 }): ReactElement {
-  const scope = useTranscriptScope();
+  const scope = useSubagentScope();
 
   const states = tools.map((tool) => {
     const childId = tool.toolClass.kind === "delegate" ? tool.toolClass.child : undefined;
@@ -377,7 +386,7 @@ export function SubagentLineView({
   readonly toolClass: DelegateToolClass;
   readonly tool: StepToolData;
 }): ReactElement {
-  const scope = useTranscriptScope();
+  const scope = useSubagentScope();
   const [open, setOpen] = useState(false);
 
   const { status } = tool;
@@ -387,7 +396,7 @@ export function SubagentLineView({
 
   const rawOutput = running
     ? (tool.liveOutput ?? "")
-    : (entrySpokenText(tool.resultEntry) || tool.step.text || "");
+    : entrySpokenText(tool.resultEntry) || tool.step.text || "";
   const output = excerptText(outputExcerpt(rawOutput));
   const child = toolClass.child;
   const task = child === undefined ? undefined : scope?.subagentsById?.get(child);
@@ -464,7 +473,7 @@ export function SubagentReportLine({
   readonly state?: TaskState;
   readonly held?: boolean;
 }): ReactElement {
-  const scope = useTranscriptScope();
+  const scope = useSubagentScope();
   const task = scope?.subagentsById?.get(fromChat);
   const open =
     scope?.onOpenSubagent !== undefined ? () => scope.onOpenSubagent?.(fromChat) : undefined;
@@ -494,7 +503,7 @@ export function SubagentCitation({
   readonly chatId: IdChat;
   readonly label: string;
 }): ReactElement {
-  const scope = useTranscriptScope();
+  const scope = useSubagentScope();
   const task = scope?.subagentsById?.get(chatId);
   const name = label === "" || label === chatId ? (task?.title ?? "Subagent") : label;
   const state = task?.state ?? "done";

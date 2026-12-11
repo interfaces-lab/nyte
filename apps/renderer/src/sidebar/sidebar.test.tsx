@@ -33,6 +33,7 @@ function chat(id: IdChat, overrides: Partial<ChatsRow> = {}): ChatsRow {
   return {
     id,
     title: `Chat ${id}`,
+    created_at: overrides.updated_at ?? new Date(NOW - 5 * 60_000).toISOString(),
     updated_at: new Date(NOW - 5 * 60_000).toISOString(),
     sequence: "1",
     ...overrides,
@@ -419,6 +420,17 @@ describe("SearchPalette and matching", () => {
     expect(matchesWords(appearance, "THEME")).toBe(true);
     expect(matchesWords(appearance, "")).toBe(true);
     expect(matchesWords(appearance, "dark theme")).toBe(false);
+  });
+
+  test("keeps Unicode, folder and multi-word matches when remote titles arrive", () => {
+    const local = chat("local", { title: "Fix Café layout", folder: "/dev/Nyte" });
+    const older = chat("older", { title: "Café nyte" });
+    const query = "  CAFE\u0301 nyte ";
+    expect(filterPaletteChats([local], query, [])).toEqual([local]);
+    expect(
+      filterPaletteChats([local], query, [older, { ...local, title: "Stale" }, older]),
+    ).toEqual([older, local]);
+    expect(filterPaletteChats([local], "layout fix", [older])).toContain(local);
   });
 
   test("filters palette chats excluding archived and subagent rows", () => {

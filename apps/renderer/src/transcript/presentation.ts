@@ -70,7 +70,10 @@ export type BrowserStep =
         readonly submit?: boolean;
       };
     }
-  | { readonly tool: "browser_press"; readonly args: { readonly key: string; readonly ref?: string } }
+  | {
+      readonly tool: "browser_press";
+      readonly args: { readonly key: string; readonly ref?: string };
+    }
   | {
       readonly tool: "browser_scroll";
       readonly args: {
@@ -460,7 +463,7 @@ export function findCallInput(
   step: ChatsStep,
   entriesById: ReadonlyMap<IdEntry, ChatsEntry> | undefined,
 ): ApiJSONObject | undefined {
-  return findCallPart(step, entriesById)?.input;
+  return step.input ?? findCallPart(step, entriesById)?.input;
 }
 
 export function findResultEntry(
@@ -512,9 +515,7 @@ export function stepToolClass(step: ChatsStep, input?: ApiJSONObject): ToolClass
     case "list":
     case "search": {
       const path =
-        strField(input, "path") ??
-        strField(input, "pattern") ??
-        stripNamePrefix(step.label, name);
+        strField(input, "path") ?? strField(input, "pattern") ?? stripNamePrefix(step.label, name);
 
       return { kind: "list", path: path || "." };
     }
@@ -537,7 +538,7 @@ export function stepToolClass(step: ChatsStep, input?: ApiJSONObject): ToolClass
         strField(input, "task") ??
         strField(input, "prompt") ??
         (stripNamePrefix(step.label, name) || step.tool?.title);
-      const child = strField(input, "chat") ?? strField(input, "session");
+      const child = step.child ?? strField(input, "chat") ?? strField(input, "session");
 
       return {
         kind: "delegate",
@@ -628,7 +629,8 @@ export function readBrowserStep(
       return {
         tool: "browser_wait",
         args: {
-          for: waitFor === "text" || waitFor === "delay" || waitFor === "loaded" ? waitFor : "loaded",
+          for:
+            waitFor === "text" || waitFor === "delay" || waitFor === "loaded" ? waitFor : "loaded",
           text: strField(input, "text"),
           gone: boolField(input, "gone"),
           ms: numField(input, "ms"),
@@ -687,7 +689,11 @@ export function failureNoticeFromRun(run: ChatsRunView): FailureNotice | undefin
   const raw = run.error ?? "";
   const lower = raw.toLowerCase();
 
-  if (lower.includes("context window") || lower.includes("context length") || lower.includes("too many tokens")) {
+  if (
+    lower.includes("context window") ||
+    lower.includes("context length") ||
+    lower.includes("too many tokens")
+  ) {
     return {
       text: "This chat no longer fits the model's context window.",
       tone: "danger",
@@ -695,7 +701,12 @@ export function failureNoticeFromRun(run: ChatsRunView): FailureNotice | undefin
     };
   }
 
-  if (lower.includes("unauthorized") || lower.includes("authentication") || lower.includes("sign-in") || lower.includes("invalid api key")) {
+  if (
+    lower.includes("unauthorized") ||
+    lower.includes("authentication") ||
+    lower.includes("sign-in") ||
+    lower.includes("invalid api key")
+  ) {
     return {
       text: "The provider rejected the sign-in.",
       tone: "danger",
@@ -703,7 +714,11 @@ export function failureNoticeFromRun(run: ChatsRunView): FailureNotice | undefin
     };
   }
 
-  if (lower.includes("quota") || lower.includes("billing") || lower.includes("insufficient_quota")) {
+  if (
+    lower.includes("quota") ||
+    lower.includes("billing") ||
+    lower.includes("insufficient_quota")
+  ) {
     return {
       text: "Provider quota reached.",
       tone: "danger",

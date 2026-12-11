@@ -27,24 +27,6 @@ import { TranscriptScroller } from "./transcript-scroller.tsx";
 
 export { TranscriptButton, TranscriptScroller } from "./transcript-scroller.tsx";
 
-function mergeEarlierTurns(
-  older: readonly ChatsTurn[],
-  current: readonly ChatsTurn[],
-): readonly ChatsTurn[] {
-  if (older.length === 0) return current;
-
-  const seen = new Set<IdEntry>(current.map((turn) => turn.id));
-  const prepended: ChatsTurn[] = [];
-
-  for (const turn of older) {
-    if (seen.has(turn.id)) continue;
-    seen.add(turn.id);
-    prepended.push(turn);
-  }
-
-  return [...prepended, ...current];
-}
-
 interface EarlierState {
   readonly scope: string;
   readonly turns: readonly ChatsTurn[];
@@ -66,7 +48,6 @@ export interface TranscriptProps extends TranscriptCallbacks {
   readonly subagentsById?: ReadonlyMap<IdChat, SubagentSummary>;
   readonly files?: readonly MentionFile[];
   readonly unreadTurnId?: IdEntry;
-  readonly retrying?: string;
   readonly dock?: HTMLDivElement | null;
   readonly viewportRef?: (viewport: HTMLDivElement | null) => void;
   readonly onRemoveInboxItem?: (itemId: IdEntry) => void;
@@ -88,7 +69,6 @@ export function Transcript({
   subagentsById,
   files,
   unreadTurnId,
-  retrying,
   dock: externalDock,
   viewportRef,
   onReadEntry,
@@ -100,6 +80,7 @@ export function Transcript({
   onOpenChanges,
   onOpenFile,
   onOpenUrl,
+  onRequestSubagents,
   onOpenSubagent,
   onOpenSettings,
   onSwitchModel,
@@ -109,6 +90,7 @@ export function Transcript({
   focusComposer,
 }: TranscriptProps): ReactElement {
   const [internalDock, setInternalDock] = useState<HTMLDivElement | null>(null);
+  const [branchError, setBranchError] = useState<{ chat: IdChat; message: string }>();
   const [historyStalled, setHistoryStalled] = useState(false);
   const [earlierState, setEarlierState] = useState<EarlierState | undefined>(undefined);
   const [expandedTexts, setExpandedTexts] = useState<ReadonlyMap<IdEntry, string>>(() => new Map());
@@ -127,10 +109,10 @@ export function Transcript({
     history: () => controlsRef.current?.history(),
   }));
 
-  const scopeKey = `${chatId}:${snapshot?.head ?? ""}`;
+  const scopeKey = `${chatId}:${snapshot?.earlier ?? ""}`;
   const activeEarlier = earlierState?.scope === scopeKey ? earlierState : undefined;
   const earlierCursor = activeEarlier !== undefined ? activeEarlier.earlier : snapshot?.earlier;
-  const allTurns = mergeEarlierTurns(activeEarlier?.turns ?? [], snapshot?.turns ?? []);
+  const allTurns = [...(activeEarlier?.turns ?? []), ...(snapshot?.turns ?? [])];
 
   const runsById = new Map<IdRun, ChatsRunView>();
   for (const run of activeEarlier?.runs ?? []) runsById.set(run.id, run);
@@ -197,7 +179,7 @@ export function Transcript({
 
         return {
           scope: requestScope,
-          turns: mergeEarlierTurns(page.turns, base?.turns ?? []),
+          turns: [...page.turns, ...(base?.turns ?? [])],
           runs: [...page.runs, ...(base?.runs ?? [])],
           earlier: page.earlier,
           loading: false,
@@ -247,11 +229,28 @@ export function Transcript({
       });
   };
 
+  const selectBranch = async (turnId: IdEntry, direction: -1 | 1): Promise<void> => {
+    const branch = allTurns.find((item) => item.id === turnId)?.branch;
+    const tip = direction < 0 ? branch?.prev : branch?.next;
+    if (registry === undefined || tip === undefined) return;
+    setBranchError(undefined);
+    try {
+      await registry.connection.call("chats.move", { chat: chatId, entry: tip });
+    } catch (cause: unknown) {
+      setBranchError({
+        chat: chatId,
+        message: cause instanceof Error ? cause.message : String(cause),
+      });
+    }
+  };
+
   const defaultEditTurn =
     onEditTurn ??
     (registry !== undefined
       ? async (turnId: IdEntry, nextText: string): Promise<void> => {
+          const turn = allTurns.find((candidate) => candidate.id === turnId);
           await registry.connection.call("chats.edit", {
+            files: turn?.files?.map(({ path }) => ({ path })),
             chat: chatId,
             id: `entry_${crypto.randomUUID()}`,
             entry: turnId,
@@ -292,9 +291,8 @@ export function Transcript({
     earlierCursor,
     loadingEarlier: activeEarlier?.loading === true,
     loading,
-    error,
+    error: error ?? (branchError?.chat === chatId ? branchError.message : undefined),
     unreadTurnId,
-    retrying,
     hasPreloadedWork: (turnId) => workByTurn?.has(turnId) === true,
   });
 
@@ -313,12 +311,13 @@ export function Transcript({
     onReadEntry,
     onLoadEarlier: earlierCursor !== undefined ? handleLoadEarlier : onLoadEarlier,
     onEditTurn: defaultEditTurn,
-    onSwitchBranch,
+    onSwitchBranch: onSwitchBranch ?? (registry === undefined ? undefined : selectBranch),
     onFork: defaultFork,
     onCompact: defaultCompact,
     onOpenChanges,
     onOpenFile,
     onOpenUrl,
+    onRequestSubagents,
     onOpenSubagent,
     onOpenSettings,
     onSwitchModel,

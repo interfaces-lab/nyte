@@ -2,6 +2,7 @@ import type { IdChat, IdEntry, Result } from "@nyte-ai/sdk/server";
 import { ServerError } from "@nyte-ai/sdk/server";
 import { entryText } from "../model/chat.ts";
 import type { Effect } from "../model/effect.ts";
+import { CHAT_PAGE } from "../model/state.ts";
 import type { Msg } from "../model/msg.ts";
 import type { Ports } from "./ports.ts";
 
@@ -105,11 +106,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       if (draft !== "") dispatch({ kind: "edited", text: draft });
     },
 
-    async "load-chats"(effect) {
-      const page = await connection.call("chats.list", { before: effect.before });
-
-      dispatch({ kind: "chats-listed", page });
-    },
+    "watch-chats": ({ limit }) => watchChats(limit),
 
     "load-turns": ({ chat, before, generation }) =>
       unlessChatMovedOn(async () => {
@@ -145,27 +142,6 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       dispatch({ kind: "entry-read", chat, entry: read.entry, purpose });
     },
 
-    async "read-calls"({ chat, entries }) {
-      const read = await Promise.all(
-        entries.map((entry) =>
-          connection.call("entries.read", { chat, entry }).then(
-            (answer) => answer.entry.message.parts,
-            () => [],
-          ),
-        ),
-      );
-
-      const calls = read
-        .flat()
-        .flatMap((part) =>
-          part.type === "tool_call" && part.id !== undefined && part.input !== undefined
-            ? [{ id: part.id, input: part.input }]
-            : [],
-        );
-
-      dispatch({ kind: "calls-read", chat, calls });
-    },
-
     async "read-whole"({ chat, entries }) {
       const texts = await Promise.all(
         entries.map((entry) =>
@@ -183,12 +159,6 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       const tree = await connection.call("entries.list", { chat });
 
       dispatch({ kind: "tree-read", chat, tree });
-    },
-
-    async "list-models"() {
-      const catalog = await connection.call("models.list", {});
-
-      dispatch({ kind: "models-listed", catalog });
     },
 
     send({ chat, create, text, delivery }) {
@@ -426,8 +396,9 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     }
   };
 
-  const watchChats = async (): Promise<void> => {
-    const events = connection.watch("chats.watch", {}, { signal: life.signal });
+  const watchChats = async (limit: number): Promise<void> => {
+    const signal = onlyStream("chats");
+    const events = connection.watch("chats.watch", { limit }, { signal });
 
     for await (const event of events) dispatch({ kind: "chats-event", event });
   };
@@ -443,8 +414,8 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
   };
 
   const watchModels = async (): Promise<void> => {
-    for await (const glance of connection.watch("models.watch", {}, { signal: life.signal })) {
-      dispatch({ kind: "models", glance });
+    for await (const view of connection.watch("models.watch", {}, { signal: life.signal })) {
+      dispatch({ kind: "models", view });
     }
   };
 
@@ -468,7 +439,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
         },
         { once: true },
       );
-      watchChats().catch(failed);
+      watchChats(CHAT_PAGE).catch(failed);
       watchModels().catch(failed);
       watchActivity().catch(failed);
 

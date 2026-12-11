@@ -24,12 +24,7 @@ import { useTranscriptControls, useTranscriptScope } from "./transcript-context.
 import type { RowLayout } from "./transcript-scroll.ts";
 import { TranscriptSkeleton } from "./transcript-skeleton.tsx";
 import { dividerStyles, messageScrollerStyles } from "./transcript.stylex.ts";
-import {
-  TurnAnswerView,
-  TurnFailureView,
-  TurnPromptView,
-  TurnWorkView,
-} from "./turn-view.tsx";
+import { TurnAnswerView, TurnFailureView, TurnPromptView, TurnWorkView } from "./turn-view.tsx";
 
 export const EARLIER_ROW = "earlier:";
 
@@ -67,7 +62,12 @@ export type TimelineRow =
 const OUTSIDE = { group: null, leads: true, sticky: false } as const;
 
 function runIsActive(run: ChatsRunView | undefined): boolean {
-  return run?.status === "queued" || run?.status === "running" || run?.status === "stopping";
+  return (
+    run?.status === "queued" ||
+    run?.status === "running" ||
+    run?.status === "stopping" ||
+    run?.status === "unresponsive"
+  );
 }
 
 export function buildTimelineRows({
@@ -81,7 +81,6 @@ export function buildTimelineRows({
   loading,
   error,
   unreadTurnId,
-  retrying,
   hasPreloadedWork,
 }: {
   readonly turns: readonly ChatsTurn[];
@@ -94,7 +93,6 @@ export function buildTimelineRows({
   readonly loading: boolean;
   readonly error: string | undefined;
   readonly unreadTurnId: IdEntry | undefined;
-  readonly retrying: string | undefined;
   readonly hasPreloadedWork: (turnId: IdEntry) => boolean;
 }): readonly TimelineRow[] {
   const rows: TimelineRow[] = [];
@@ -121,6 +119,7 @@ export function buildTimelineRows({
   }
 
   const liveItems = live?.items ?? [];
+  const retrying = liveItems.find((item) => item.kind === "retry")?.text;
   const liveText = liveItems
     .filter((item) => item.kind === "text")
     .map((item) => item.text)
@@ -141,7 +140,8 @@ export function buildTimelineRows({
       rows.push({ ...OUTSIDE, key: `divider:${turn.id}`, kind: "divider" });
     }
 
-    const hasUserPrompt = turn.from !== undefined || (turn.text ?? "") !== "";
+    const hasUserPrompt =
+      turn.from !== undefined || (turn.text ?? "") !== "" || (turn.files?.length ?? 0) > 0;
     let led = false;
 
     if (hasUserPrompt) {
@@ -282,7 +282,10 @@ export function estimateTimelineRowSize(row: TimelineRow | undefined): number {
     case "work":
       return 44;
     case "answer":
-      return Math.min(480, Math.max(80, Math.ceil((row.turn.answer?.text.length ?? row.liveText.length) / 3)));
+      return Math.min(
+        480,
+        Math.max(80, Math.ceil((row.turn.answer?.text.length ?? row.liveText.length) / 3)),
+      );
     case "changes":
       return 160;
     case "inbox":

@@ -110,7 +110,10 @@ function TitlebarTabStrip({
           ...rawChat,
           archive: (chat) => {
             const working =
-              chat.status === "queued" || chat.status === "running" || chat.status === "stopping";
+              chat.status === "queued" ||
+              chat.status === "running" ||
+              chat.status === "stopping" ||
+              chat.status === "unresponsive";
 
             if (chat.archived !== true && working) {
               confirmDialog.openWithPayload({ kind: "archive-working", chatId: chat.id });

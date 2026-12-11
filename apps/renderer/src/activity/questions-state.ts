@@ -59,7 +59,7 @@ export function resolveQuestionActPayload(
       return undefined;
     }
 
-    return { id: request.id, text: JSON.stringify({ dismissed: true }) };
+    return { id: request.id, dismiss: true };
   }
 
   if (request.actions.length > 0) {
@@ -73,9 +73,11 @@ export function resolveQuestionActPayload(
       if (matched !== undefined) return { id: request.id, action: matched.id };
     }
 
-    const fallback = request.actions[0];
+    return undefined;
+  }
 
-    return fallback === undefined ? undefined : { id: request.id, action: fallback.id };
+  if (request.typedAnswers) {
+    return { id: request.id, answers: answers.map((response) => [...response]) };
   }
 
   if (request.structured || request.questions.length > 1) {

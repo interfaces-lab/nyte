@@ -51,9 +51,9 @@ test("the footer shows how full the chat's context is, against its model's windo
   const going = chat("running");
 
   expect(deriveScreen(going).powerline.context).toBe("12k");
-  expect(
-    deriveScreen(play(going, { kind: "models-listed", catalog: CATALOG }).state).powerline.context,
-  ).toBe("12k/200k 6%");
+  expect(deriveScreen(play(going, { kind: "models", view: CATALOG }).state).powerline.context).toBe(
+    "12k/200k 6%",
+  );
 });
 
 test("compact is offered for an idle chat, and runs chats.compact through the runner", () => {

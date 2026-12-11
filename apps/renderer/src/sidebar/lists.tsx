@@ -83,6 +83,14 @@ function EmptyList({ filtered }: { readonly filtered: boolean }): ReactElement {
   );
 }
 
+export function OlderChats({ onClick }: { readonly onClick: () => void }): ReactElement {
+  return (
+    <Row interactive xstyle={styles.showMore}>
+      <Row.Primary onClick={onClick}>Load older chats</Row.Primary>
+    </Row>
+  );
+}
+
 function ShowMore({
   listId,
   count,
@@ -150,6 +158,7 @@ export function ChatsList({
 }): ReactElement | null {
   const {
     listed,
+    loadOlder,
     view,
     reveal,
     viewContext,
@@ -242,6 +251,7 @@ export function ChatsList({
         {shelfPanel("working", "Working", <TaskMark state="working" />, false)}
         {shelfPanel("done", "Done", <Icon name="inbox-checked" size="sm" />, true)}
         {shelfPanel("archived", "Archived", <Icon name="archive" size="sm" />, true)}
+        {loadOlder && <OlderChats onClick={loadOlder} />}
       </div>
     );
   }
@@ -263,6 +273,14 @@ export function ChatsList({
     <div id={listId} {...props(styles.section)}>
       {lead}
       <ListedRows rows={visible} />
+      {page.next === 0 && loadOlder && (
+        <OlderChats
+          onClick={() => {
+            reveal.reveal("chats", page.revealed, listId, visible.length + drafts.length);
+            loadOlder();
+          }}
+        />
+      )}
       {page.next > 0 && (
         <ShowMore
           listId={listId}

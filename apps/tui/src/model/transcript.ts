@@ -58,15 +58,11 @@ export interface TranscriptModel {
   readonly earlier: boolean;
 }
 
-/** What one call's input is, once its entry has been read: the arguments it was called with, by call ID. */
-export type CallInputs = ReadonlyMap<string, Readonly<Record<string, unknown>>>;
-
 export interface TranscriptInput {
   readonly view: ChatView | null;
   /** The chat waits on the owner: an activity record of it is blocked. */
   readonly asking: boolean;
   readonly unsent: readonly { readonly id: string; readonly text: string }[];
-  readonly inputs: CallInputs;
   readonly expanded: boolean;
   /** Tool output read whole, by the entry of the call's result. */
   readonly whole: ReadonlyMap<string, string>;
@@ -75,7 +71,12 @@ export interface TranscriptInput {
 
 const CALL = "call:";
 
-const GOING: ReadonlySet<string | undefined> = new Set(["queued", "running", "stopping"]);
+const GOING: ReadonlySet<string | undefined> = new Set([
+  "queued",
+  "running",
+  "stopping",
+  "unresponsive",
+]);
 
 export function callId(step: ChatsStep): string {
   return step.key.startsWith(CALL) ? step.key.slice(CALL.length) : step.key;
@@ -165,7 +166,7 @@ function turnBlocks(
   }
 
   for (const item of live) {
-    if (item.text === "" || item.kind === "tool") continue;
+    if (item.text === "" || item.kind === "tool" || item.kind === "retry") continue;
     blocks.push(
       item.kind === "thinking"
         ? { kind: "thinking", key: `${turn.id}:live:${item.id}`, text: item.text, live: true }
@@ -226,7 +227,7 @@ function stepBlock(
       const call: ToolCall = {
         name: step.name ?? "tool",
         label: step.label ?? step.name ?? "tool",
-        input: input.inputs.get(id) ?? null,
+        input: step.input ?? null,
         state: running ? "running" : step.outcome === "error" ? "error" : "ok",
         output: running ? (liveTools.get(id) ?? "") : (whole ?? step.text ?? ""),
         clipped: running || whole !== undefined ? null : (step.clipped ?? null),
@@ -256,6 +257,12 @@ function turnStatus(
     if (asking) return { kind: "waiting" };
 
     if (run.status === "stopping") return { kind: "working", activity: "Stopping", startedAt };
+    if (run.status === "unresponsive") {
+      return { kind: "working", activity: "Not responding; stop again to force it", startedAt };
+    }
+    if (live.some((item) => item.kind === "retry")) {
+      return { kind: "working", activity: "Retrying", startedAt };
+    }
     const thinking = live.at(-1)?.kind === "thinking";
 
     return thinking

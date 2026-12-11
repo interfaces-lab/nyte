@@ -8,10 +8,9 @@ import type {
   ChatsTurn,
   IdChat,
   IdEntry,
-  ModelsGlance,
-  ModelsView,
   ResourcesCatalog,
   StoreItem,
+  StoreSequence,
   WorkspaceChange,
 } from "@nyte-ai/sdk/server";
 import type { TaskState } from "../components/task-mark.tsx";
@@ -29,12 +28,16 @@ export interface WorkspaceRow {
 }
 
 export interface ChatsSnapshot {
+  readonly pinned?: readonly ChatsRow[];
   readonly chats: readonly ChatsRow[];
   readonly more: boolean;
+  /** The `limit` the `chats.watch` that sent it was opened with. */
+  readonly limit?: number;
 }
 
 export interface TurnsSnapshot {
   readonly chat: ChatsChatHeader;
+  readonly readThrough: StoreSequence;
   readonly head: IdEntry | undefined;
   readonly turns: readonly ChatsTurn[];
   readonly runs: readonly ChatsRunView[];
@@ -60,11 +63,6 @@ export interface WorkspacesSnapshot {
   readonly workspaces: readonly WorkspaceRow[];
 }
 
-export interface ModelsSnapshot {
-  readonly glance: ModelsGlance;
-  readonly view: ModelsView | undefined;
-}
-
 export interface CatalogSnapshot {
   readonly catalog: ResourcesCatalog;
 }
@@ -86,6 +84,7 @@ export function taskStateForChat(chat: ChatsRow, blockedChatIds?: ReadonlySet<Id
     case "queued":
     case "running":
     case "stopping":
+    case "unresponsive":
       return "working";
     case "failed":
       return "failed";

@@ -12,7 +12,7 @@ import type {
 import { buildApplicationMenu } from "./app-menu.ts";
 import { startBrowserService } from "./browser-service.ts";
 import type { BrowserServiceHandle } from "./browser-service.ts";
-import { startLocalProxy } from "./local-proxy.ts";
+import { installProxyCredential, startLocalProxy } from "./local-proxy.ts";
 import type { LocalProxyHandle } from "./local-proxy.ts";
 import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
 import { macOSTrafficLightPosition } from "./traffic-lights.ts";
@@ -258,7 +258,7 @@ async function checkForUpdates(): Promise<ShellUpdateStatus> {
   return { status: "idle" };
 }
 
-void Promise.all([app.whenReady(), earlyProxy]).then(async ([, startedProxy]) => {
+void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   localProxy = startedProxy;
 
   unregisterOsVerbs = registerOsVerbs({
@@ -276,14 +276,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(async ([, startedProxy]) =>
   });
 
   if (localProxy !== undefined) {
-    await session.defaultSession.cookies.set({
-      url: localProxy.origin,
-      name: localProxy.cookieName,
-      value: localProxy.token,
-      httpOnly: true,
-      sameSite: "strict",
-      path: "/",
-    });
+    installProxyCredential(session.defaultSession.webRequest, localProxy);
   }
 
   createWindow();

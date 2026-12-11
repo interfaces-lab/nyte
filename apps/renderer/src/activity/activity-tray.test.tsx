@@ -1,6 +1,7 @@
 import type { ActivityRecord, ChatsRow } from "@nyte-ai/sdk/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
+import { useSaveSecret } from "./secrets-state.ts";
 import {
   ActivityTray,
   activityKindBadge,
@@ -32,6 +33,7 @@ function chatRow(overrides: Partial<ChatsRow> = {}): ChatsRow {
     id: "chat_sub_1",
     title: "Explore repo",
     parent: "chat_1",
+    created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     sequence: "1",
     status: "running",
@@ -98,7 +100,10 @@ describe("question-dock & parsing", () => {
             header: "Extras",
             question: "Pick tools",
             multiple: true,
-            options: [{ label: "Lint", description: "" }, { label: "Test", description: "" }],
+            options: [
+              { label: "Lint", description: "" },
+              { label: "Test", description: "" },
+            ],
           },
         ],
       }),
@@ -115,7 +120,10 @@ describe("question-dock & parsing", () => {
     expect(step1.outcome).toEqual({ kind: "kept" });
 
     const view1Selected = dockView([parsed], step1.drafts, { kind: "idle" });
-    const stepNext = stepDock(view1Selected!, step1.drafts, { kind: "advance", document: undefined });
+    const stepNext = stepDock(view1Selected!, step1.drafts, {
+      kind: "advance",
+      document: undefined,
+    });
     expect(stepNext.outcome).toEqual({ kind: "next" });
 
     const view2 = dockView([parsed], stepNext.drafts, { kind: "idle" });
@@ -305,4 +313,60 @@ describe("ActivityTray rendering", () => {
     expect(html).toContain("Agents");
     expect(html).toContain("1 active");
   });
+});
+
+test.each([1, 3, 7, 30, null] as const)(
+  "secret retention reaches activity.act for %s days",
+  (days) => {
+    const onAct = vi.fn(async () => {});
+    let save: ReturnType<typeof useSaveSecret> | undefined;
+    function Form() {
+      save = useSaveSecret(onAct);
+      return null;
+    }
+    renderToStaticMarkup(<Form />);
+    save?.mutate({ target: parseSecretRecord(record({ kind: "secret" })), value: "dummy", days });
+    expect(onAct).toHaveBeenCalledWith({
+      id: "act_1",
+      text: "dummy",
+      ...(days === null ? {} : { days }),
+    });
+  },
+);
+
+test("questionnaires use typed choices and can be dismissed without sending a reply", () => {
+  const question = parseQuestionRecord(
+    record({
+      kind: "question",
+      questions: [
+        {
+          question: "Pick tasks",
+          multiple: true,
+          options: [{ label: "Test" }, { label: "Build" }],
+        },
+      ],
+      late: true,
+      actions: [],
+    }),
+  );
+  expect(question.late).toBe(true);
+  expect(question.questions[0]?.options[0]?.label).toBe("Test");
+  expect(resolveQuestionActPayload(question, [["Test", "Build"]])).toEqual({
+    id: question.id,
+    answers: [["Test", "Build"]],
+  });
+  expect(resolveQuestionActPayload(question, null)).toEqual({ id: question.id, dismiss: true });
+});
+
+test("a typed choice cannot silently pick the first offered action", () => {
+  const question = parseQuestionRecord(
+    record({
+      kind: "question",
+      actions: [
+        { id: "yes", label: "Yes" },
+        { id: "no", label: "No" },
+      ],
+    }),
+  );
+  expect(resolveQuestionActPayload(question, [["not a choice"]])).toBeUndefined();
 });

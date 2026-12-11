@@ -71,7 +71,10 @@ import { planEdit, planSubmission } from "./composer-plan.ts";
 import { ComposerQueue, usePendingRows } from "./composer-queue.tsx";
 import type { UnsentQueueItem } from "./composer-queue.tsx";
 import { composerSource } from "./composer-suggestions.tsx";
-import type { CommandCompletionOption, ComposerSuggestionCatalog } from "./composer-suggestions.tsx";
+import type {
+  CommandCompletionOption,
+  ComposerSuggestionCatalog,
+} from "./composer-suggestions.tsx";
 import { Tray } from "./composer-tray.tsx";
 import { composerStyles } from "./composer.stylex.ts";
 import { commandFromListed } from "./plugin-command.ts";
@@ -177,10 +180,8 @@ export interface ComposerProps {
   readonly onCreateBranch?: (name: string) => void | Promise<unknown>;
   readonly onOpenServerSettings?: () => void;
   readonly onRemoveInboxItem?: (id: IdEntry) => void | Promise<unknown>;
-  readonly onEditInboxItem?: (
-    item: StoreItem,
-    next: ComposerSendInput,
-  ) => void | Promise<unknown>;
+  readonly onReadInboxItem?: (item: StoreItem) => Promise<StoreItem>;
+  readonly onEditInboxItem?: (item: StoreItem, next: ComposerSendInput) => void | Promise<unknown>;
   readonly onMoveInboxItem?: (id: IdEntry, after: IdEntry | null) => void | Promise<unknown>;
   readonly onDeliverInbox?: () => void | Promise<unknown>;
   readonly onSteerInboxItem?: (item: StoreItem) => void | Promise<unknown>;
@@ -194,6 +195,7 @@ export interface ComposerProps {
 }
 
 function normalizeCommand(entry: ExtensionsListed | ComposerCommand): ComposerCommand {
+  if ("takes_text" in entry) return commandFromListed(entry);
   if ("takesText" in entry || "completes" in entry) return entry;
 
   return commandFromListed({
@@ -284,6 +286,7 @@ export function Composer({
   onCreateBranch,
   onOpenServerSettings,
   onRemoveInboxItem,
+  onReadInboxItem,
   onEditInboxItem,
   onMoveInboxItem,
   onDeliverInbox,
@@ -516,6 +519,17 @@ export function Composer({
     }
   };
 
+  const openEdit = async (item: StoreItem): Promise<void> => {
+    try {
+      const full = onReadInboxItem === undefined ? item : await onReadInboxItem(item);
+      if (activeChatRef.current !== chatId) return;
+      if (full.clipped) throw new Error("Couldn't load the entire message.");
+      setDraft((current) => (current.edit === null ? openedEdit(current, full) : current));
+    } catch (cause: unknown) {
+      if (activeChatRef.current === chatId) notifyFailure("read the queued message")(cause);
+    }
+  };
+
   const saveEdit = async (
     submission: ComposerSubmission,
     delivery: StoreDelivery,
@@ -708,11 +722,7 @@ export function Composer({
                 editingId={target === null ? undefined : target.item.id}
                 editBlock={target !== null ? "editing" : null}
                 enterSteers={emptyEnterSteers}
-                onEdit={
-                  onEditInboxItem === undefined
-                    ? undefined
-                    : (item) => setDraft((current) => openedEdit(current, item))
-                }
+                onEdit={onEditInboxItem === undefined ? undefined : (item) => void openEdit(item)}
                 onRemoveUnsent={
                   onRemoveInboxItem === undefined
                     ? undefined
@@ -733,7 +743,9 @@ export function Composer({
                 onReturn={() => editorRef.current?.focus({ preventScroll: true })}
               />
             </div>
-            {(backgroundWork?.content !== undefined || floating || preComposerPills !== undefined) && (
+            {(backgroundWork?.content !== undefined ||
+              floating ||
+              preComposerPills !== undefined) && (
               <div {...props(composerStyles.preComposerPills)}>
                 {backgroundWork?.content}
                 {floating ? (
@@ -771,8 +783,7 @@ export function Composer({
           <ComposerFrame
             surface={surface}
             placeholder={
-              placeholder ??
-              (steer === undefined ? "Add a follow-up" : `Message ${steer.title}`)
+              placeholder ?? (steer === undefined ? "Add a follow-up" : `Message ${steer.title}`)
             }
             floating={floating}
             disabled={disabled || savingEdit}
@@ -798,6 +809,7 @@ export function Composer({
             suggestionCatalog={suggestionCatalog}
             mentionFiles={resolvedMentionFiles}
             attachments={attachments}
+            keptFiles={target?.item.files}
             attachmentBusy={intake.reads !== 0}
             attachmentError={intake.error}
             onFilesSelected={addFiles}
@@ -855,23 +867,25 @@ export function Composer({
               ) : undefined
             }
           />
-          {!floating && surface === "follow-up" && (repository !== undefined || showEnvironment) && (
-            <ComposerFooter
-              active={active}
-              folder={folder}
-              repository={repository}
-              branches={branches}
-              branchesLoading={branchesLoading}
-              branchesError={branchesError}
-              branchSwitchable={branchSwitchable}
-              showEnvironment={showEnvironment}
-              environmentLabel={environmentLabel}
-              onLoadBranches={onLoadBranches}
-              onCheckoutBranch={onCheckoutBranch}
-              onCreateBranch={onCreateBranch}
-              onOpenServerSettings={onOpenServerSettings}
-            />
-          )}
+          {!floating &&
+            surface === "follow-up" &&
+            (repository !== undefined || showEnvironment) && (
+              <ComposerFooter
+                active={active}
+                folder={folder}
+                repository={repository}
+                branches={branches}
+                branchesLoading={branchesLoading}
+                branchesError={branchesError}
+                branchSwitchable={branchSwitchable}
+                showEnvironment={showEnvironment}
+                environmentLabel={environmentLabel}
+                onLoadBranches={onLoadBranches}
+                onCheckoutBranch={onCheckoutBranch}
+                onCreateBranch={onCreateBranch}
+                onOpenServerSettings={onOpenServerSettings}
+              />
+            )}
         </div>
       </div>
     </div>

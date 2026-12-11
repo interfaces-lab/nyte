@@ -4,7 +4,6 @@ import type {
   ExtensionsListed,
   IdChat,
   IdEntry,
-  StoreDelivery,
   StoreItem,
   StoreModel,
   StoreThinking,
@@ -14,9 +13,11 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { ActivityTray } from "./activity/index.ts";
+import type { ActivityActInput } from "./activity/index.ts";
+import { editQueuedMessage, readQueuedMessage, sendMessage } from "./composer/chat-messages.ts";
+import { ActivityTray, subagentTasks } from "./activity/index.ts";
 import {
   activeWindowTab,
   initialWindowTabs,
@@ -33,7 +34,10 @@ import type {
   ComposerSendInput,
   ParsedPluginCommand,
 } from "./composer/index.ts";
+import { displayChats, useChatPages } from "./feeds/chat-pages.ts";
+import { useDebouncedValue } from "./lib/use-debounced-value.ts";
 import type { FeedRegistry } from "./feeds/connection.ts";
+import { firstUnreadTurn } from "./transcript/navigation.ts";
 import type { WorkspaceRow } from "./feeds/types.ts";
 import {
   useActivityFeed,
@@ -95,6 +99,7 @@ export interface AppProps {
   readonly initialChatId?: IdChat;
 }
 
+const CHAT_PAGE = 50;
 const EMPTY_CHATS: readonly ChatsRow[] = [];
 const EMPTY_ACTIVITY: readonly ActivityRecord[] = [];
 const EMPTY_WORKSPACES: readonly WorkspaceRow[] = [];
@@ -138,11 +143,22 @@ export function App({ registry, initialChatId }: AppProps): ReactElement {
   const [draftFolder, setDraftFolder] = useState<string | undefined>(undefined);
   const [draftModel, setDraftModel] = useState<StoreModel | undefined>(undefined);
   const [draftThinking, setDraftThinking] = useState<StoreThinking | undefined>(undefined);
-  const [pinnedChatIds, setPinnedChatIds] = useState<ReadonlySet<IdChat>>(() => new Set());
   const [searchOpen, setSearchOpen] = useState(false);
   const [sendError, setSendError] = useState<string | undefined>(undefined);
   const [aboutInfo, setAboutInfo] = useState<AppInfo | undefined>(undefined);
-  const [archivedChats, setArchivedChats] = useState<readonly ChatsRow[]>(EMPTY_CHATS);
+  const [archiveRevision, setArchiveRevision] = useState(0);
+  const [archivePages, setArchivePages] = useState(1);
+  const [chatLimit, setChatLimit] = useState(CHAT_PAGE);
+  const [search, setSearch] = useState("");
+  const [summaryParent, setSummaryParent] = useState<IdChat>();
+  const [openedRow, setOpenedRow] = useState<ChatsRow>();
+  const [opened, setOpened] = useState<{
+    chat: IdChat;
+    turn?: IdEntry;
+    sequence?: ChatsRow["sequence"];
+  }>();
+
+  const query = useDebouncedValue(search.trim(), 150);
   const [commands, setCommands] = useState<readonly ExtensionsListed[]>(EMPTY_COMMANDS);
   const [dockElement, setDockElement] = useState<HTMLDivElement | null>(null);
   const composerRef = useRef<ComposerEditorHandle | null>(null);
@@ -153,22 +169,66 @@ export function App({ registry, initialChatId }: AppProps): ReactElement {
   const activeDraftId = activeTab.place.kind === "blank" ? activeTab.id : undefined;
 
   const connectionState = useConnectionState(registry);
-  const chatsFeed = useChatsFeed(registry);
+  const chatsFeed = useChatsFeed(registry, chatLimit);
   const turnsFeed = useTurnsFeed(registry, selectedChatId);
   const activityFeed = useActivityFeed(registry);
   const workspacesFeed = useWorkspacesFeed(registry);
   const modelsFeed = useModelsFeed(registry);
 
-  const chats = chatsFeed.data?.chats ?? EMPTY_CHATS;
+  const recent = chatsFeed.data?.chats ?? EMPTY_CHATS;
+  const archived = useChatPages(
+    registry.connection,
+    { archived: true },
+    archivePages,
+    archiveRevision,
+  );
+  const results = useChatPages(
+    registry.connection,
+    { query },
+    searchOpen && query !== "" && query === search.trim() ? 1 : 0,
+  );
+  const chats = displayChats(recent, chatsFeed.data?.pinned);
+  const archivedChats = archived.data?.chats ?? EMPTY_CHATS;
+  const pinnedChatIds = new Set(
+    [...chats, ...archivedChats].filter((row) => row.pinned).map((row) => row.id),
+  );
   const workspaces = workspacesFeed.data?.workspaces ?? EMPTY_WORKSPACES;
   const activityRecords = activityFeed.data?.records ?? EMPTY_ACTIVITY;
-  const modelsView = modelsFeed.data?.view;
+  const modelsView = modelsFeed.data;
 
   const activeChat =
     selectedChatId === undefined
       ? undefined
       : (chats.find((row) => row.id === selectedChatId) ??
         archivedChats.find((row) => row.id === selectedChatId));
+  const snapshot = turnsFeed.data;
+  if (opened?.chat !== snapshot?.chat.id) {
+    const row = openedRow?.id === snapshot?.chat.id ? openedRow : activeChat;
+    if (snapshot === undefined) {
+      setOpened(undefined);
+    } else {
+      setOpenedRow(undefined);
+      setOpened({
+        chat: snapshot.chat.id,
+        sequence: row?.unread ? row.sequence : undefined,
+        turn: row?.unread
+          ? firstUnreadTurn(snapshot.turns, snapshot.readThrough, row.sequence)
+          : undefined,
+      });
+    }
+  }
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- acknowledge an opened chat once its initial snapshot is available.
+  useEffect(() => {
+    if (opened?.sequence !== undefined) {
+      fire(
+        registry.connection.call("chats.mark_read", {
+          chat: opened.chat,
+          sequence: opened.sequence,
+        }),
+      );
+    }
+  }, [registry, opened]);
+
   const activeFolder = turnsFeed.data?.chat.folder ?? activeChat?.folder ?? draftFolder;
 
   const catalogFeed = useCatalogFeed(registry, activeFolder);
@@ -196,12 +256,26 @@ export function App({ registry, initialChatId }: AppProps): ReactElement {
   }
 
   const activeRun = turnsFeed.data?.runs.find(
-    (run) => run.status === "queued" || run.status === "running" || run.status === "stopping",
+    (run) =>
+      run.status === "queued" ||
+      run.status === "running" ||
+      run.status === "stopping" ||
+      run.status === "unresponsive",
   );
   const subagents =
     selectedChatId === undefined
       ? EMPTY_CHATS
       : chats.filter((row) => row.parent === selectedChatId);
+  const children = useChatPages(
+    registry.connection,
+    { parent: selectedChatId },
+    selectedChatId !== undefined && selectedChatId === summaryParent ? 1 : 0,
+    subagents.length,
+  );
+  const childRows = new Map(children.data?.chats.map((row) => [row.id, row]));
+  for (const row of subagents) childRows.set(row.id, row);
+  const summaries = subagentTasks([...childRows.values()], selectedChatId, blockedChatIds);
+  const subagentsById = new Map(summaries.map((agent) => [agent.id, agent]));
   const mac = getShellBridge().platform === "darwin";
   const desktop = isDesktopShell() || mac;
   const { connection } = registry;
@@ -229,82 +303,40 @@ export function App({ registry, initialChatId }: AppProps): ReactElement {
 
   function handleSelectChat(chatId: IdChat, intent: OpenTabIntent = "preview"): void {
     const row =
-      chats.find((item) => item.id === chatId) ?? archivedChats.find((item) => item.id === chatId);
+      chats.find((item) => item.id === chatId) ??
+      archivedChats.find((item) => item.id === chatId) ??
+      results.data?.chats.find((item) => item.id === chatId);
     setSendError(undefined);
     dispatchTabs({ kind: "open", place: { kind: "chat", chatId }, target: intent });
     setTitle(row?.title);
-    if (row?.unread === true) {
-      fire(connection.call("chats.mark_read", { chat: chatId, sequence: row.sequence }));
-    }
+    if (intent !== "background") setOpenedRow(row);
   }
 
   function handleClearRemoved(chatId: IdChat): void {
     dispatchTabs({ kind: "close-chats", chatIds: new Set([chatId]) });
   }
 
-  async function createAndSend(input: {
-    readonly text: string;
-    readonly delivery: StoreDelivery;
-    readonly folder?: string;
-    readonly model?: StoreModel;
-    readonly thinking?: StoreThinking;
-  }): Promise<void> {
-    setSendError(undefined);
-    try {
-      let targetId = selectedChatId;
-      if (targetId === undefined) {
-        const id: IdChat = `chat_${crypto.randomUUID()}`;
-        await connection.call("chats.create", {
-          id,
-          ...(input.folder !== undefined ? { folder: input.folder } : {}),
-          ...(input.model !== undefined ? { model: input.model } : {}),
-          ...(input.thinking !== undefined ? { thinking: input.thinking } : {}),
-        });
-        dispatchTabs({ kind: "open", place: { kind: "chat", chatId: id }, target: "here" });
-        targetId = id;
-      }
-      await connection.call("chats.send", {
-        chat: targetId,
-        id: `entry_${crypto.randomUUID()}`,
-        text: input.text,
-        delivery: input.delivery,
-      });
-    } catch (cause: unknown) {
-      setSendError(cause instanceof Error ? cause.message : String(cause));
-      throw cause;
-    }
-  }
-
   async function handleSendActive(input: ComposerSendInput): Promise<void> {
-    await createAndSend({
-      text: input.text,
-      delivery: input.delivery,
-      folder: activeFolder,
-      model: draftModel,
-      thinking: draftThinking,
-    });
+    if (selectedChatId === undefined) return;
+    await sendMessage(connection, selectedChatId, input);
   }
 
   async function handleSendBlank(input: BlankConversationSendInput): Promise<void> {
-    await createAndSend({
-      text: input.text,
-      delivery: input.delivery,
-      folder: input.folder ?? draftFolder,
-      model: input.model ?? draftModel,
-      thinking: input.thinking ?? draftThinking,
-    });
+    setSendError(undefined);
+    try {
+      const chatId = await sendMessage(connection, undefined, input, {
+        folder: input.folder ?? draftFolder,
+        model: input.model ?? draftModel,
+        thinking: input.thinking ?? draftThinking,
+      });
+      dispatchTabs({ kind: "open", place: { kind: "chat", chatId }, target: "here" });
+    } catch (cause: unknown) {
+      setSendError(cause instanceof Error ? cause.message : String(cause));
+    }
   }
 
-  async function handleAct(input: {
-    readonly id: string;
-    readonly action?: string;
-    readonly text?: string;
-  }): Promise<void> {
-    await connection.call("activity.act", {
-      id: input.id,
-      ...(input.action !== undefined ? { action: input.action } : {}),
-      ...(input.text !== undefined ? { text: input.text } : {}),
-    });
+  async function handleAct(input: ActivityActInput): Promise<void> {
+    await connection.call("activity.act", input);
   }
 
   async function handlePickFolder(): Promise<void> {
@@ -314,20 +346,14 @@ export function App({ registry, initialChatId }: AppProps): ReactElement {
     fire(connection.call("workspaces.add", { id: `ws_${crypto.randomUUID()}`, path: picked }));
   }
 
-  function handlePinChat(chatId: IdChat, pinned: boolean): void {
-    setPinnedChatIds((current) => {
-      const next = new Set(current);
-      if (pinned) next.add(chatId);
-      else next.delete(chatId);
-
-      return next;
-    });
+  function loadArchived(): void {
+    setArchiveRevision((value) => value + 1);
   }
 
-  function loadArchived(): void {
+  function handlePinChat(chatId: IdChat, pinned: boolean): void {
     fire(
-      connection.call("chats.list", { archived: true }).then((page) => {
-        setArchivedChats(page.chats);
+      connection.call("chats.update", { chat: chatId, pinned }).then(() => {
+        if (archivedChats.some((row) => row.id === chatId)) loadArchived();
       }),
     );
   }
@@ -339,8 +365,6 @@ export function App({ registry, initialChatId }: AppProps): ReactElement {
         .then((result) => setCommands(result.commands))
         .catch(() => undefined),
     );
-    loadArchived();
-
     const bridge = getShellBridge();
     const offMenu = bridge.onMenuCommand((command: ShellMenuCommand) => {
       switch (command) {
@@ -516,7 +540,20 @@ export function App({ registry, initialChatId }: AppProps): ReactElement {
               askByChatId={askByChatId}
               loading={chatsFeed.status === "loading"}
               openWorkspacePath={activeFolder ?? null}
+              onLoadOlder={
+                chatsFeed.data?.more && chatsFeed.data.limit === chatLimit
+                  ? () => setChatLimit((value) => value + CHAT_PAGE)
+                  : undefined
+              }
+              onLoadArchived={
+                archived.data?.more && !archived.loading
+                  ? () => setArchivePages((value) => value + 1)
+                  : undefined
+              }
               searchOpen={searchOpen}
+              onSearchQueryChange={setSearch}
+              searchResults={results.data?.chats}
+              searchLoading={results.loading || query !== search.trim()}
               onSearchOpenChange={setSearchOpen}
               mac={mac}
               strip
@@ -575,11 +612,9 @@ export function App({ registry, initialChatId }: AppProps): ReactElement {
                 }
               }}
               onPinChat={handlePinChat}
-              onRemoveWorkspace={async (workspaceId) => {
-                await connection.call("workspaces.remove", { workspace: workspaceId });
-
-                return { kind: "ok" as const };
-              }}
+              onRemoveWorkspace={(workspaceId) =>
+                connection.call("workspaces.remove", { workspace: workspaceId })
+              }
             />
             <AccountFooter
               mac={mac}
@@ -614,6 +649,7 @@ export function App({ registry, initialChatId }: AppProps): ReactElement {
             onToggleStarModel={(model, starred) =>
               fire(connection.call("models.set_listing", { model, starred }))
             }
+            status={sendError === undefined ? undefined : { kind: "refused", message: sendError }}
             onSend={handleSendBlank}
           />
         ) : (
@@ -623,6 +659,7 @@ export function App({ registry, initialChatId }: AppProps): ReactElement {
                 registry={registry}
                 chatId={selectedChatId}
                 snapshot={turnsFeed.data}
+                unreadTurnId={opened?.turn}
                 loading={turnsFeed.status === "loading"}
                 error={turnsFeed.error}
                 cwd={activeFolder}
@@ -634,14 +671,6 @@ export function App({ registry, initialChatId }: AppProps): ReactElement {
                   });
 
                   return result.entry;
-                }}
-                onEditTurn={async (entryId, text) => {
-                  await connection.call("chats.edit", {
-                    chat: selectedChatId,
-                    entry: entryId,
-                    id: `entry_${crypto.randomUUID()}`,
-                    text,
-                  });
                 }}
                 onFork={(entryId) =>
                   fire(
@@ -658,6 +687,8 @@ export function App({ registry, initialChatId }: AppProps): ReactElement {
                     id: `entry_${crypto.randomUUID()}`,
                   });
                 }}
+                subagentsById={subagentsById}
+                onRequestSubagents={() => setSummaryParent(selectedChatId)}
                 onOpenSubagent={(subId) => handleSelectChat(subId, "permanent")}
                 onOpenUrl={(url) => fire(getShellBridge().openExternal(url))}
                 onRemoveInboxItem={(item: IdEntry) =>
@@ -682,7 +713,8 @@ export function App({ registry, initialChatId }: AppProps): ReactElement {
                     (run) =>
                       run.status === "queued" ||
                       run.status === "running" ||
-                      run.status === "stopping",
+                      run.status === "stopping" ||
+                      run.status === "unresponsive",
                   );
                   if (runningRun !== undefined) {
                     await connection.call("runs.stop", { chat: chatId, run: runningRun.id });
@@ -695,7 +727,6 @@ export function App({ registry, initialChatId }: AppProps): ReactElement {
                 running={activeRun !== undefined}
                 stopping={activeRun?.status === "stopping"}
                 disabled={connectionState.kind !== "open"}
-                error={sendError}
                 pending={turnsFeed.data?.inbox}
                 modelsView={modelsView}
                 model={turnsFeed.data?.chat.model}
@@ -723,14 +754,9 @@ export function App({ registry, initialChatId }: AppProps): ReactElement {
                 onRemoveInboxItem={(item: IdEntry) =>
                   fire(connection.call("inbox.remove", { chat: selectedChatId, item }))
                 }
+                onReadInboxItem={(item) => readQueuedMessage(connection, selectedChatId, item)}
                 onEditInboxItem={(item: StoreItem, input: ComposerSendInput) =>
-                  fire(
-                    connection.call("inbox.edit", {
-                      chat: selectedChatId,
-                      item: item.id,
-                      text: input.text,
-                    }),
-                  )
+                  editQueuedMessage(connection, selectedChatId, item, input.text)
                 }
                 onMoveInboxItem={(item: IdEntry, after: IdEntry | null) =>
                   fire(
@@ -757,7 +783,13 @@ export function App({ registry, initialChatId }: AppProps): ReactElement {
                 onSend={handleSendActive}
                 onStop={() => {
                   if (activeRun !== undefined) {
-                    fire(connection.call("runs.stop", { chat: selectedChatId, run: activeRun.id }));
+                    fire(
+                      connection.call("runs.stop", {
+                        chat: selectedChatId,
+                        run: activeRun.id,
+                        force: activeRun.status === "unresponsive",
+                      }),
+                    );
                   }
                 }}
               />

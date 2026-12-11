@@ -21,7 +21,7 @@ import type {
   RemoveWorkspaceOutcome,
   SidebarDraftItem,
 } from "./context.ts";
-import { PinnedSection } from "./lists.tsx";
+import { OlderChats, PinnedSection } from "./lists.tsx";
 import { moveListFocus } from "./navigation.ts";
 import { SearchPalette } from "./search-palette.tsx";
 import type { PaletteAction } from "./search-palette.tsx";
@@ -43,6 +43,8 @@ import type { ChatViewContext, SessionViewSettings, ShelfHold } from "./session-
 export interface ChatListProps {
   readonly chats: readonly ChatsRow[];
   readonly archivedChats?: readonly ChatsRow[];
+  readonly onLoadOlder?: () => void;
+  readonly onLoadArchived?: () => void;
   readonly workspaces?: readonly WorkspaceRow[];
   readonly drafts?: readonly SidebarDraftItem[];
   readonly activeDraftId?: string;
@@ -128,6 +130,8 @@ function mergeChats(
 export function ChatList({
   chats,
   archivedChats,
+  onLoadOlder,
+  onLoadArchived,
   workspaces = EMPTY_WORKSPACES,
   drafts = EMPTY_DRAFTS,
   activeDraftId,
@@ -177,12 +181,10 @@ export function ChatList({
   onRemoveWorkspace,
   onWarmChat,
 }: ChatListProps): ReactElement {
-  const [uncontrolledView, setUncontrolledView] = useState<SessionViewSettings>(
-    readStoredSidebarView,
-  );
-  const [uncontrolledHomeVisible, setUncontrolledHomeVisible] = useState<boolean>(
-    readStoredHomeVisible,
-  );
+  const [uncontrolledView, setUncontrolledView] =
+    useState<SessionViewSettings>(readStoredSidebarView);
+  const [uncontrolledHomeVisible, setUncontrolledHomeVisible] =
+    useState<boolean>(readStoredHomeVisible);
   const [uncontrolledFolded, setUncontrolledFolded] = useState<readonly (string | null)[]>(
     readStoredFoldedWorkspaces,
   );
@@ -239,7 +241,8 @@ export function ChatList({
   };
 
   const groups = loading ? undefined : groupChatsByWorkspace(allChats, workspaces, homePath);
-  const listed = groups === undefined ? undefined : listChats({ groups, view, now, ctx: viewContext });
+  const listed =
+    groups === undefined ? undefined : listChats({ groups, view, now, ctx: viewContext });
   const entries =
     groups === undefined
       ? []
@@ -314,6 +317,7 @@ export function ChatList({
 
   const contextValue: ChatListContextValue = {
     chats: allChats,
+    loadOlder: view.archived ? onLoadArchived : onLoadOlder,
     workspaces,
     unavailableWorkspacePaths,
     groups,
@@ -383,6 +387,7 @@ export function ChatList({
         <div data-nyte-scrollport onKeyDown={moveListFocus} {...props(styles.scroll)}>
           <PinnedSection />
           <ChatsSection />
+          {!flat && contextValue.loadOlder && <OlderChats onClick={contextValue.loadOlder} />}
         </div>
       </ChatCardGroup>
     </ChatListContext>

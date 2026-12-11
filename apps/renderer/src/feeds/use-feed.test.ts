@@ -1,6 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ChatsRow, ChatsStep, ChatsTurn } from "@nyte-ai/sdk/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { beforeChat, displayChats, readChatPages } from "./chat-pages.ts";
 import { createFeedRegistry, resolveControlUrl } from "./connection.ts";
 import { toChatsSnapshot, toTurnsSnapshot, toWorkSnapshot } from "./use-feed.ts";
 
@@ -8,6 +9,7 @@ function row(id: string, sequence: string, overrides: Partial<ChatsRow> = {}): C
   return {
     id,
     title: `Chat ${id}`,
+    created_at: "2026-12-10T00:00:00Z",
     updated_at: "2026-12-10T00:00:00Z",
     sequence,
     ...overrides,
@@ -17,6 +19,8 @@ function row(id: string, sequence: string, overrides: Partial<ChatsRow> = {}): C
 function turn(id: string, run: string, overrides: Partial<ChatsTurn> = {}): ChatsTurn {
   return {
     id,
+    created_at: "2026-12-10T00:00:00Z",
+    sequence: "1",
     run,
     text: `Prompt ${id}`,
     work: {},
@@ -26,6 +30,7 @@ function turn(id: string, run: string, overrides: Partial<ChatsTurn> = {}): Chat
 
 function step(key: string, entry: string, overrides: Partial<ChatsStep> = {}): ChatsStep {
   return {
+    created_at: "2026-12-10T00:00:00Z",
     key,
     entry,
     kind: "tool",
@@ -70,6 +75,20 @@ describe("toChatsSnapshot", () => {
     expect(snap.more).toBe(true);
   });
 
+  it("shows off-window pins once", () => {
+    const visiblePin = row("recent", "50", { pinned: true });
+    const oldPin = row("old", "3", { pinned: true, title: "New title" });
+    const snap = toChatsSnapshot({
+      chats: [visiblePin, row("last", "40"), row("child", "60", { parent: "recent" })],
+      pinned: [visiblePin, oldPin],
+      more: true,
+    });
+    const chats = displayChats(snap.chats, snap.pinned);
+    expect(chats.map((chat) => chat.id)).toEqual(["recent", "last", "child", "old"]);
+    expect(chats.filter((chat) => chat.pinned)).toEqual([visiblePin, oldPin]);
+    expect(displayChats(snap.chats)).not.toContain(oldPin);
+  });
+
   it("defaults more to false when omitted", () => {
     const snap = toChatsSnapshot({ chats: [] });
 
@@ -81,9 +100,14 @@ describe("toChatsSnapshot", () => {
 describe("toTurnsSnapshot", () => {
   it("projects every field of a whole turns.watch snapshot including live items", () => {
     const snap = toTurnsSnapshot({
+      read_through: "42",
       chat: { id: "c1", title: "Demo", held: false },
       head: "e1",
-      turns: [turn("e1", "r1", { answer: { id: "e2", text: "Done" } })],
+      turns: [
+        turn("e1", "r1", {
+          answer: { id: "e2", text: "Done", created_at: "2026-12-10T00:00:00Z" },
+        }),
+      ],
       runs: [{ id: "r1", status: "running", created_at: "2026-12-10T00:00:00Z" }],
       earlier: "e0",
       inbox: [{ id: "i1", delivery: "steer", text: "Follow up" }],
@@ -96,6 +120,7 @@ describe("toTurnsSnapshot", () => {
     });
 
     expect(snap.chat.id).toBe("c1");
+    expect(snap.readThrough).toBe("42");
     expect(snap.head).toBe("e1");
     expect(snap.turns).toHaveLength(1);
     expect(snap.runs).toHaveLength(1);
@@ -112,6 +137,7 @@ describe("toTurnsSnapshot", () => {
     const inbox = [{ id: "i1", delivery: "queue" as const, text: "Next" }];
 
     const snap = toTurnsSnapshot({
+      read_through: "0",
       chat: { id: "c2", title: "Minimal", held: true },
       turns,
       runs,
@@ -193,4 +219,35 @@ describe("resolveControlUrl", () => {
       "wss://mac.tailnet.ts.net/api/control",
     );
   });
+});
+
+it("pages older title matches from the last root, ignoring live children", async () => {
+  const before = beforeChat([row("root", "9"), row("child", "12", { parent: "root" })]);
+  const call = vi
+    .fn<Connection["call"]>()
+    .mockResolvedValueOnce({ chats: [row("a", "8")], more: true })
+    .mockResolvedValueOnce({ chats: [row("b", "7")] });
+  const signal = new AbortController().signal;
+  const result = await readChatPages({ call }, { before, query: "title" }, 3, signal);
+  expect(call.mock.calls).toEqual([
+    ["chats.list", { before: { chat: "root", sequence: "9" }, query: "title" }, { signal }],
+    ["chats.list", { before: { chat: "a", sequence: "8" }, query: "title" }, { signal }],
+  ]);
+  expect(result.chats.map((chat) => chat.id)).toEqual(["a", "b"]);
+  expect(result.more).toBe(false);
+});
+
+it("reads child summaries using only the chosen parent's cursor", async () => {
+  const call = vi
+    .fn<Connection["call"]>()
+    .mockResolvedValueOnce({ chats: [row("child", "7", { parent: "parent" })], more: true })
+    .mockResolvedValueOnce({ chats: [row("older-child", "3", { parent: "parent" })] });
+  const signal = new AbortController().signal;
+  const page = await readChatPages({ call }, { parent: "parent" }, 2, signal);
+  expect(call).toHaveBeenLastCalledWith(
+    "chats.list",
+    { parent: "parent", before: { chat: "child", sequence: "7" } },
+    { signal },
+  );
+  expect(page.chats.map((chat) => chat.id)).toEqual(["child", "older-child"]);
 });

@@ -5,13 +5,17 @@ import type {
   ChatsRunView,
   ChatsStep,
   ChatsTurn,
-  ModelsGlance,
   ModelsView,
   ResourcesCatalog,
   StoreItem,
   WorkspaceChange,
 } from "@nyte-ai/sdk/server";
-import type { ChatDraftItem, TurnsSnapshot, WorkSnapshot, WorkspaceRow } from "../src/feeds/types.ts";
+import type {
+  ChatDraftItem,
+  TurnsSnapshot,
+  WorkSnapshot,
+  WorkspaceRow,
+} from "../src/feeds/types.ts";
 
 /** Fixed clock anchor: 2026-12-11T17:00:00.000Z so relative timestamps never drift. */
 export const NOW = Date.UTC(2026, 11, 11, 17, 0, 0);
@@ -138,7 +142,10 @@ export const SAMPLE_QUESTIONS = [
     header: "Renderer scope",
     question: "Which material should be the default sidebar finish on macOS?",
     options: [
-      { label: "Glass vibrancy", description: "Translucent macOS sidebar vibrancy with hairlines." },
+      {
+        label: "Glass vibrancy",
+        description: "Translucent macOS sidebar vibrancy with hairlines.",
+      },
       { label: "Classic solid", description: "Opaque chrome surface for reduced transparency." },
     ],
     multiple: false,
@@ -147,7 +154,10 @@ export const SAMPLE_QUESTIONS = [
     header: "Diff threshold",
     question: "Which pixel comparison tolerances should be reported?",
     options: [
-      { label: "Exact + AA (<=4)", description: "Report both strict RGB > 0 and antialias delta > 4." },
+      {
+        label: "Exact + AA (<=4)",
+        description: "Report both strict RGB > 0 and antialias delta > 4.",
+      },
       { label: "Strict only", description: "Flag every differing RGBA byte." },
     ],
     multiple: false,
@@ -209,7 +219,12 @@ export const SAMPLE_NEEDS_YOU = [
 export const SAMPLE_WINDOW_TABS = [
   { id: IDS.tab1, chatId: IDS.chatPinnedWorking, title: "Audit desktop UI parity", pinned: true },
   { id: IDS.tab2, chatId: IDS.chatWaiting, title: "Review release approval flow", pinned: false },
-  { id: IDS.tab3, chatId: IDS.chatUnread, title: "Verify sidebar keyboard navigation", pinned: false },
+  {
+    id: IDS.tab3,
+    chatId: IDS.chatUnread,
+    title: "Verify sidebar keyboard navigation",
+    pinned: false,
+  },
 ] as const;
 
 export const PORTED_WORKSPACES: readonly WorkspaceRow[] = [
@@ -611,22 +626,12 @@ export const PORTED_ACTIVITY_RECORDS: readonly ActivityRecord[] = [
   },
 ];
 
-export const PORTED_MODELS_GLANCE: ModelsGlance = {
+export const PORTED_MODELS_VIEW: ModelsView = {
   connected: true,
   default: {
     model: { provider: "anthropic", id: "claude-sonnet-4-5" },
     thinking: "high",
   },
-  providers: [
-    { id: "anthropic", name: "Anthropic", configured: true },
-    { id: "openai", name: "OpenAI", configured: true },
-    { id: "google", name: "Google", configured: true },
-  ],
-};
-
-export const PORTED_MODELS_VIEW: ModelsView = {
-  connected: true,
-  default: PORTED_MODELS_GLANCE.default,
   listings: [],
   providers: [
     {

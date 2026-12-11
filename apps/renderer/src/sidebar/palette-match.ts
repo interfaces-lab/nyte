@@ -1,9 +1,9 @@
 function normalize(text: string): string {
-  return text.trim().toLocaleLowerCase();
+  return text.trim().normalize("NFC").toLocaleLowerCase();
 }
 
 export function labelRank(label: string, query: string): 0 | 1 | 2 {
-  const text = label.toLocaleLowerCase();
+  const text = normalize(label);
   const needle = normalize(query);
 
   if (text.startsWith(needle)) return 0;
@@ -12,7 +12,7 @@ export function labelRank(label: string, query: string): 0 | 1 | 2 {
 }
 
 export function matchesWords(fields: readonly string[], query: string): boolean {
-  const haystack = fields.join(" ").toLocaleLowerCase();
+  const haystack = normalize(fields.join(" "));
 
   return normalize(query)
     .split(/\s+/u)

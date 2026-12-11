@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Unsent } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
-import type { ModelsGlance, ModelsView } from "@nyte-ai/sdk/server";
+import type { ModelsView } from "@nyte-ai/sdk/server";
 import type { Effect } from "../../src/model/effect.ts";
 import type { Msg } from "../../src/model/msg.ts";
 import { deriveScreen } from "../../src/model/screen.ts";
@@ -383,13 +383,11 @@ test("git keys stage what isn't staged, unstage what is, and commit through a pr
     folder: "/work",
     event: {
       cursor: "1",
-      snapshot: true,
       repository: { root: "/work", branch: "main" },
       files: [
-        { path: "a.txt", status: "modified", worktree: "modified" },
-        { path: "b.txt", status: "added", index: "added" },
+        { id: "a", path: "a.txt", status: "modified", worktree: "modified" },
+        { id: "b", path: "b.txt", status: "added", index: "added" },
       ],
-      removed: [],
     },
   }).state;
 
@@ -413,8 +411,6 @@ test("git keys stage what isn't staged, unstage what is, and commit through a pr
   expect(deriveScreen(opened).powerline).toMatchObject({ workspace: "work", branch: "main" });
 });
 
-const GLANCE: ModelsGlance = { connected: true, default: {}, providers: [] };
-
 const MODELS: ModelsView = {
   connected: true,
   default: {},
@@ -434,36 +430,24 @@ const MODELS: ModelsView = {
   ],
 };
 
-test("the catalog is read with the first glance, for the footer, and again when the picker opens or the glance changes under it", () => {
-  expect(play(fresh(), { kind: "models", glance: GLANCE }).effects).toEqual([
-    { kind: "list-models" },
-  ]);
-
-  const read = play(
+test("the picker draws what models.watch sent, and reads nothing itself", () => {
+  const opening = play(
     fresh(),
-    { kind: "models", glance: GLANCE },
-    { kind: "models-listed", catalog: MODELS },
-  ).state;
+    { kind: "models", view: MODELS },
+    { kind: "open", dialog: "models" },
+  );
 
-  expect(play(read, { kind: "models", glance: GLANCE }).effects).toEqual([]);
-
-  const opening = play(read, { kind: "open", dialog: "models" });
-
-  expect(opening.effects).toEqual([{ kind: "list-models" }]);
+  expect(opening.effects).toEqual([]);
   expect(deriveScreen(play(fresh(), { kind: "open", dialog: "models" }).state).dialog?.status).toBe(
     "Reading the models…",
   );
-  expect(play(opening.state, { kind: "models", glance: GLANCE }).effects).toEqual([
-    { kind: "list-models" },
-  ]);
 });
 
 test("the model picker leaves hidden models out, and a pick applies to the chat not yet created", () => {
   const opened = play(
     fresh(),
-    { kind: "models", glance: GLANCE },
+    { kind: "models", view: MODELS },
     { kind: "open", dialog: "models" },
-    { kind: "models-listed", catalog: MODELS },
   ).state;
   const screen = deriveScreen(opened);
 
@@ -479,7 +463,7 @@ test("the model picker leaves hidden models out, and a pick applies to the chat 
       method: "models.set_listing",
       params: { model: { provider: "acme", id: "big" }, starred: true },
       done: null,
-      next: { kind: "list-models" },
+      next: null,
     },
   ]);
 
@@ -492,8 +476,8 @@ test("the model picker leaves hidden models out, and a pick applies to the chat 
 test("a sign-in follows the provider's steps: paste is answered, done closes, Esc cancels", () => {
   const menu = play(
     fresh(),
+    { kind: "models", view: MODELS },
     { kind: "open", dialog: "accounts" },
-    { kind: "models-listed", catalog: MODELS },
     { kind: "accept" },
   );
   const started = play(menu.state, { kind: "accept" });
@@ -595,13 +579,11 @@ test("the chat list replaces with each watch snapshot, newest sequence first, an
 
   const older = play(opened, { kind: "move", by: -1 }, { kind: "accept" });
 
-  expect(older.effects).toEqual([
-    { kind: "load-chats", before: { sequence: "10", chat: "chat_b" } },
-  ]);
+  expect(older.effects).toEqual([{ kind: "watch-chats", limit: 100 }]);
 
   const paged = play(older.state, {
-    kind: "chats-listed",
-    page: { chats: [chatRow("b", "10"), chatRow("old", "8")] },
+    kind: "chats-event",
+    event: { chats: [chatRow("b", "10"), chatRow("a", "11"), chatRow("old", "8")] },
   }).state;
 
   expect(paged.chats.map((row) => row.id)).toEqual(["chat_a", "chat_b", "chat_old"]);
@@ -648,11 +630,7 @@ test("chats.watch snapshots handle archive, unarchive, delete, and busy subagent
     kind: "chats-event",
     event: { chats: [chatRow("b", "30")] },
   }).state;
-  const paged = play(deleted, {
-    kind: "chats-listed",
-    page: { chats: [chatRow("old", "5")] },
-  }).state;
-  const replaced = play(paged, {
+  const replaced = play(deleted, {
     kind: "chats-event",
     event: { more: true, chats: [chatRow("b", "30"), chatRow("c", "35")] },
   }).state;
@@ -660,7 +638,6 @@ test("chats.watch snapshots handle archive, unarchive, delete, and busy subagent
   expect(archived.chats.map((row) => row.id)).toEqual(["chat_a"]);
   expect(unarchived.chats.map((row) => row.id)).toEqual(["chat_b", "chat_a"]);
   expect(deleted.chats.map((row) => row.id)).toEqual(["chat_b"]);
-  expect(paged.chats.map((row) => row.id)).toEqual(["chat_b", "chat_old"]);
   expect(replaced.chats.map((row) => row.id)).toEqual(["chat_c", "chat_b"]);
   expect(replaced.chatsMore).toBe(true);
 });
@@ -700,8 +677,7 @@ test("every turn's work is read and the latest followed; ctrl+o only expands the
   const read = play(two.state, work);
 
   expect(read.state.chat.view?.work.get(entryId(3))?.steps).toHaveLength(2);
-  expect(read.effects).toEqual([{ kind: "read-calls", chat: CHAT, entries: [entryId(4)] }]);
-  expect(play(read.state, work).effects).toEqual([]);
+  expect(read.effects).toEqual([]);
   expect(play(two.state, { ...work, generation: generation - 1 }).state).toBe(two.state);
 
   const expanded = play(read.state, { kind: "toggle-tools" });
@@ -868,7 +844,7 @@ test("the status the terminal is told follows the run, and resume names the chat
   expect(deriveScreen(failed).program).toMatchObject({ state: "error", msg: "No model." });
 });
 
-test("an account change reads the catalog again, since the glance no longer carries accounts", () => {
+test("an account change is a call; models.watch carries what it changed", () => {
   const MODELS_WITH_ACCOUNT: ModelsView = {
     ...MODELS,
     providers: MODELS.providers.map((provider) => ({
@@ -878,8 +854,8 @@ test("an account change reads the catalog again, since the glance no longer carr
   };
   const provider = play(
     fresh(),
+    { kind: "models", view: MODELS_WITH_ACCOUNT },
     { kind: "open", dialog: "accounts" },
-    { kind: "models-listed", catalog: MODELS_WITH_ACCOUNT },
     { kind: "accept" },
     { kind: "move", by: 1 },
   ).state;
@@ -890,7 +866,7 @@ test("an account change reads the catalog again, since the glance no longer carr
       method: "accounts.select",
       params: { provider: "acme", account: "work" },
       done: "Switched account.",
-      next: { kind: "list-models" },
+      next: null,
     },
   ]);
 });

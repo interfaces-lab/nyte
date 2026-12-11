@@ -22,6 +22,7 @@ function chat(overrides: Partial<ChatsRow> = {}): ChatsRow {
   return {
     id: "chat_1",
     title: "Refactor chrome",
+    created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     sequence: "1",
     ...overrides,
@@ -136,10 +137,9 @@ describe("held-keys & tab-items", () => {
       nextId,
     );
 
-    const items = windowTabItems(
-      state,
-      [chat({ id: "chat_1", title: "Fix tabs", status: "running", unread: true })],
-    );
+    const items = windowTabItems(state, [
+      chat({ id: "chat_1", title: "Fix tabs", status: "running", unread: true }),
+    ]);
     expect(items).toHaveLength(1);
     const first = items[0];
     expect(first?.title).toBe("Fix tabs");
@@ -205,8 +205,6 @@ describe("chrome rendering", () => {
     expect(formatAboutVersionInfo(info)).toBe(
       "Nyte 2.0.0\nmacOS 25.0.0 (arm64)\nElectron 45.6.1\nChromium 136.0.0.0",
     );
-    expect(() =>
-      renderToStaticMarkup(<AboutDialog info={info} onClose={vi.fn()} />),
-    ).not.toThrow();
+    expect(() => renderToStaticMarkup(<AboutDialog info={info} onClose={vi.fn()} />)).not.toThrow();
   });
 });

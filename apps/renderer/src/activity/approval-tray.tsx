@@ -1,7 +1,7 @@
 import { create, props } from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactElement } from "react";
-import type { ActivityAction, ActivityRecord, IdChat } from "@nyte-ai/sdk/server";
+import type { ActivityAction, ActivityRecord, IdChat, Params } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
@@ -10,11 +10,7 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { Tray } from "./tray.tsx";
 
-export interface ActivityActInput {
-  readonly id: string;
-  readonly action?: string;
-  readonly text?: string;
-}
+export type ActivityActInput = Readonly<Params<"activity.act">>;
 
 export interface ActivityOrigin {
   readonly id: IdChat;
@@ -274,7 +270,13 @@ export function ApprovalTray({
       viewport={viewport}
     >
       {record !== undefined && (
-        <ApprovalCard key={record.id} record={record} origin={origin} disabled={disabled} onAct={onAct} />
+        <ApprovalCard
+          key={record.id}
+          record={record}
+          origin={origin}
+          disabled={disabled}
+          onAct={onAct}
+        />
       )}
     </Tray>
   );

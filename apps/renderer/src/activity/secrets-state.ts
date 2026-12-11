@@ -42,14 +42,12 @@ function parseSecretPayload(
   }
 }
 
-export function parseSecretRecord(
-  record: ActivityRecord,
-  origin?: ActivityOrigin,
-): SecretRequest {
+export function parseSecretRecord(record: ActivityRecord, origin?: ActivityOrigin): SecretRequest {
   const payload = parseSecretPayload(record.msg);
   const label = payload?.label?.trim() || record.title?.trim() || "Secret";
-  const reason = payload?.reason?.trim() ?? (payload === undefined ? (record.msg?.trim() ?? "") : "");
-  const url = payload?.url?.trim() || null;
+  const reason =
+    payload?.reason?.trim() ?? (payload === undefined ? (record.msg?.trim() ?? "") : "");
+  const url = record.url?.trim() || payload?.url?.trim() || null;
 
   return {
     request: {
@@ -64,7 +62,9 @@ export function parseSecretRecord(
   };
 }
 
-export function secretDismissAction(actions: readonly ActivityAction[]): ActivityAction | undefined {
+export function secretDismissAction(
+  actions: readonly ActivityAction[],
+): ActivityAction | undefined {
   return actions.find((action) => DISMISS_ACTION_IDS.has(action.id.toLowerCase()));
 }
 
@@ -88,7 +88,11 @@ export function useSaveSecret(onAct: (input: ActivityActInput) => Promise<void>)
     setIsPending(true);
     setError(null);
 
-    void onAct({ id: input.target.request.id, text: input.value })
+    void onAct({
+      id: input.target.request.id,
+      text: input.value,
+      ...(input.days === null ? {} : { days: input.days }),
+    })
       .then(
         () => {
           setIsSuccess(true);
@@ -128,7 +132,7 @@ export function useDismissSecret(
     const payload: ActivityActInput =
       dismissAction !== undefined
         ? { id: target.request.id, action: dismissAction.id }
-        : { id: target.request.id, action: "skip" };
+        : { id: target.request.id, dismiss: true };
 
     void onAct(payload)
       .catch((cause: unknown) => {

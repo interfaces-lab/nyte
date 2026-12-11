@@ -10,7 +10,7 @@ import {
 } from "./dialogs.ts";
 import type { Effect } from "./effect.ts";
 import type { DialogName } from "./msg.ts";
-import { chatFolder, openQuestion } from "./state.ts";
+import { CHAT_PAGE, chatFolder, openQuestion } from "./state.ts";
 import type { Dialog, PromptPurpose, State } from "./state.ts";
 import {
   beginEdit,
@@ -34,8 +34,6 @@ function prompt(state: State, purpose: PromptPurpose, value = ""): Step {
   return stay({ ...state, dialog: { kind: "prompt", purpose, value, back: state.dialog } });
 }
 
-const LIST_MODELS: Effect = { kind: "list-models" };
-
 export function open(state: State, name: DialogName): Step {
   const show = (dialog: Dialog, ...effects: Effect[]): Step =>
     stay({ ...state, dialog, completion: null }, ...effects);
@@ -50,15 +48,9 @@ export function open(state: State, name: DialogName): Step {
       return show(listDialog({ kind: "messages", action: "fork" }, true));
     case "models":
     case "accounts":
-      return stay(
-        { ...state, dialog: listDialog({ kind: name }, true), completion: null, catalog: null },
-        LIST_MODELS,
-      );
+      return show(listDialog({ kind: name }, true));
     case "thinking":
-      return stay(
-        { ...state, dialog: listDialog({ kind: name }, false), completion: null, catalog: null },
-        LIST_MODELS,
-      );
+      return show(listDialog({ kind: name }, false));
     case "tree":
       return openTree(state);
 
@@ -347,12 +339,11 @@ function acceptPrompt(state: State, dialog: Extract<Dialog, { readonly kind: "pr
     case "account-label":
       return stay(
         back,
-        call(
-          "accounts.rename",
-          { provider: purpose.provider, account: purpose.account, label: value },
-          null,
-          LIST_MODELS,
-        ),
+        call("accounts.rename", {
+          provider: purpose.provider,
+          account: purpose.account,
+          label: value,
+        }),
       );
     default: {
       const _exhaustive: never = purpose;
@@ -448,11 +439,9 @@ function acceptItem(state: State, dialog: List, id: string): Step {
 
 function chosenChat(state: State, closed: State, id: string): Step {
   if (id === OLDER_CHATS) {
-    const last = state.chats.findLast((row) => row.parent === undefined);
+    const limit = state.chatsLimit + CHAT_PAGE;
 
-    return last === undefined
-      ? stay(state)
-      : stay(state, { kind: "load-chats", before: { sequence: last.sequence, chat: last.id } });
+    return stay({ ...state, chatsLimit: limit }, { kind: "watch-chats", limit });
   }
 
   return id === state.chat.id ? stay(closed, FOCUS) : openChat(closed, id);
@@ -468,7 +457,6 @@ export function openChat(state: State, id: string): Step {
       editing: null,
       unseen: null,
       chat: { id, created: true, view: null },
-      inputs: new Map(),
       asked: new Set(),
       whole: new Map(),
     },
@@ -491,13 +479,10 @@ function providerAction(state: State, provider: string, id: string): Step {
     case "select":
       return stay(
         state,
-        call("accounts.select", { provider, account: target }, "Switched account.", LIST_MODELS),
+        call("accounts.select", { provider, account: target }, "Switched account."),
       );
     case "remove":
-      return stay(
-        state,
-        call("accounts.remove", { provider, account: target }, "Signed out.", LIST_MODELS),
-      );
+      return stay(state, call("accounts.remove", { provider, account: target }, "Signed out."));
     case "rename":
       return prompt(state, { kind: "account-label", provider, account: target });
     default:
@@ -628,11 +613,7 @@ function runCommand(state: State, id: string): Step {
     case "quit":
       return stay(state, { kind: "exit", code: 0 });
     case "refresh-models":
-      return stay(
-        state,
-        call("models.refresh", {}, "Downloaded the model catalog.", LIST_MODELS),
-        FOCUS,
-      );
+      return stay(state, call("models.refresh", {}, "Downloaded the model catalog."), FOCUS);
     case "chats":
     case "models":
     case "thinking":
@@ -658,7 +639,7 @@ export function listKey(state: State, dialog: List, key: string): Step {
   if (purpose.kind === "models" && selected !== undefined) {
     const model = readModelKey(selected);
 
-    const listing = state.catalog?.listings.find(
+    const listing = state.models?.listings.find(
       (candidate) => candidate.model.provider === model.provider && candidate.model.id === model.id,
     );
 
@@ -670,19 +651,11 @@ export function listKey(state: State, dialog: List, key: string): Step {
     }
 
     if (key === "^s") {
-      return stay(
-        state,
-        call(
-          "models.set_listing",
-          { model, starred: listing?.starred !== true },
-          null,
-          LIST_MODELS,
-        ),
-      );
+      return stay(state, call("models.set_listing", { model, starred: listing?.starred !== true }));
     }
 
     return key === "^x"
-      ? stay(state, call("models.set_listing", { model, hidden: true }, null, LIST_MODELS))
+      ? stay(state, call("models.set_listing", { model, hidden: true }))
       : stay(state);
   }
 

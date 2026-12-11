@@ -30,11 +30,7 @@ import type { WorkSnapshot } from "../feeds/types.ts";
 import { Prose } from "../markdown/prose.tsx";
 import { conversation } from "../theme/schema.stylex.ts";
 import { liveTurnStyles } from "./live-turn.tsx";
-import {
-  AttachmentImage,
-  UserMessageText,
-  entryImageAttachments,
-} from "./message-content.tsx";
+import { AttachmentImage, UserMessageText, entryImageAttachments } from "./message-content.tsx";
 import type { AttachmentImageItem } from "./message-content.tsx";
 import {
   QUESTION_TOOL,
@@ -354,12 +350,7 @@ export function UserMessageView({
                 <Button variant="ghost" size="xs" disabled={edit.saving} onClick={cancel}>
                   Cancel
                 </Button>
-                <Button
-                  variant="solid"
-                  size="xs"
-                  loading={edit.saving}
-                  onClick={() => void save()}
-                >
+                <Button variant="solid" size="xs" loading={edit.saving} onClick={() => void save()}>
                   Save
                 </Button>
               </div>
@@ -424,7 +415,13 @@ export function HistoryDisclosure({
 }
 
 type WorkSlot =
-  | { readonly kind: "steps"; readonly key: string; readonly items: StepItem[]; readonly added: number; readonly removed: number }
+  | {
+      readonly kind: "steps";
+      readonly key: string;
+      readonly items: StepItem[];
+      readonly added: number;
+      readonly removed: number;
+    }
   | { readonly kind: "agents"; readonly key: string; readonly tools: StepToolData[] }
   | { readonly kind: "question"; readonly key: string; readonly tool: StepToolData }
   | { readonly kind: "compaction"; readonly key: string; readonly summary: string }
@@ -455,7 +452,11 @@ function groupWorkSlots(
 
     if (openSteps !== undefined) {
       openSteps.items.push(item);
-      openSteps = { ...openSteps, added: openSteps.added + added, removed: openSteps.removed + removed };
+      openSteps = {
+        ...openSteps,
+        added: openSteps.added + added,
+        removed: openSteps.removed + removed,
+      };
       slots[slots.length - 1] = openSteps;
     } else {
       openSteps = { kind: "steps", key: item.key, items: [item], added, removed };
@@ -576,7 +577,8 @@ export function TurnWorkView({
 
   const hasWork =
     work !== undefined
-      ? work.steps.length > 0 || (work.live?.items.some((i) => i.kind !== "text") ?? false)
+      ? work.steps.length > 0 ||
+        (work.live?.items.some((i) => i.kind === "thinking" || i.kind === "tool") ?? false)
       : (turn.work.steps ?? 0) > 0 ||
         (turn.work.calls ?? 0) > 0 ||
         turn.work.compacted === true ||
@@ -757,12 +759,18 @@ export function TurnPromptView({
 }: TurnPromptViewProps): ReactElement | null {
   const scope = useTranscriptScope();
   const entry = scope?.entriesById?.get(turn.id);
-  const images = entry === undefined ? [] : entryImageAttachments(entry.message.parts);
+  const images =
+    turn.files
+      ?.filter((file) => file.mime.startsWith("image/"))
+      .map((file) => ({
+        ...file,
+        src:
+          scope === undefined
+            ? undefined
+            : `/api/attachments?${new URLSearchParams({ chat: scope.chatId, path: file.path })}`,
+      })) ?? (entry === undefined ? [] : entryImageAttachments(entry.message.parts));
   const textContent =
-    expandedText ??
-    (entry !== undefined ? entrySpokenText(entry) : undefined) ??
-    turn.text ??
-    "";
+    expandedText ?? (entry !== undefined ? entrySpokenText(entry) : undefined) ?? turn.text ?? "";
   const clipped =
     turn.clipped !== undefined &&
     turn.clipped > 0 &&
@@ -793,7 +801,7 @@ export function TurnPromptView({
           : undefined
       }
       onEdit={
-        scope?.onEditTurn !== undefined
+        !clipped && scope?.onEditTurn !== undefined
           ? (nextText) => scope.onEditTurn?.(turn.id, nextText) ?? Promise.resolve()
           : undefined
       }
@@ -837,11 +845,7 @@ export function TurnAnswerView({
     const createdAt =
       answerEntry !== undefined
         ? Date.parse(answerEntry.created_at)
-        : run?.ended_at !== undefined
-          ? Date.parse(run.ended_at)
-          : run !== undefined
-            ? Date.parse(run.created_at)
-            : undefined;
+        : Date.parse(answer.created_at ?? run?.ended_at ?? run?.created_at ?? "");
     const workedMs =
       run?.ended_at !== undefined
         ? Math.max(0, Date.parse(run.ended_at) - Date.parse(run.created_at))

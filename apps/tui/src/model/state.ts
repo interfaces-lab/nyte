@@ -2,7 +2,6 @@ import type {
   ActivityRecord,
   ChatsRow,
   ChatsTree,
-  ModelsGlance,
   ModelsStep,
   ModelsView,
   ResourcesSkill,
@@ -19,7 +18,6 @@ import type {
 } from "@nyte-ai/sdk/server";
 import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
 import type { ChatView } from "./chat.ts";
-import type { CallInputs } from "./transcript.ts";
 
 export type Tone = "foreground" | "dim" | "ok" | "warning" | "error" | "accent" | "running";
 
@@ -150,14 +148,19 @@ export interface Completion {
   readonly selected: number;
 }
 
+/** How many more chats each "Load older chats" asks `chats.watch` for. */
+export const CHAT_PAGE = 50;
+
 export interface State {
   readonly cwd: string;
   readonly connection: ConnectionState;
   readonly focused: boolean;
   /** The chat list, newest change first. */
   readonly chats: readonly ChatsRow[];
-  /** Older chats are left for `chats.list`. */
+  /** Older chats are left out of `chats.watch`'s window. */
   readonly chatsMore: boolean;
+  /** How many chats `chats.watch` was asked for. */
+  readonly chatsLimit: number;
   /** Set until the chat list arrives, when `--resume` opens the newest chat. */
   readonly resumeLatest: boolean;
   readonly chat: OpenChat;
@@ -174,12 +177,10 @@ export interface State {
   readonly skills: { readonly folder: string; readonly list: readonly ResourcesSkill[] } | null;
   readonly git: GitFacts | null;
   readonly remote: TailscaleStatus | null;
-  /** The owner's defaults and the providers that can answer, as `models.watch` last sent them. */
-  readonly models: ModelsGlance | null;
+  /** Every provider with its models, and the owner's default and listings, as `models.watch` last sent them. */
+  readonly models: ModelsView | null;
   /** What is being done and waits on the owner, as `activity.watch` last sent it. */
   readonly activity: readonly ActivityRecord[];
-  /** Every provider with its models and the owner's listings, read with `models.list` when a picker opens. */
-  readonly catalog: ModelsView | null;
   /** The model and thinking level a new chat starts with. Null follows the server's default. */
   readonly model: StoreModel | null;
   readonly thinking: StoreThinking | null;
@@ -188,8 +189,6 @@ export interface State {
   readonly option: number;
   /** Tool output and diffs are shown whole, not as previews. */
   readonly expanded: boolean;
-  /** The input of each tool call read so far, by call ID, for the calls whose card draws it. */
-  readonly inputs: CallInputs;
   /** The entries asked for, for their calls or their whole text, so each is read once. */
   readonly asked: ReadonlySet<string>;
   /** Tool output read whole while expanded, by the entry of the call's result. */
@@ -217,6 +216,7 @@ export function initialState(options: {
     focused: true,
     chats: [],
     chatsMore: false,
+    chatsLimit: CHAT_PAGE,
     resumeLatest: options.resumeLatest,
     chat: { id: options.chat, created: options.created, view: null },
     draft: "",
@@ -232,13 +232,11 @@ export function initialState(options: {
     remote: null,
     models: null,
     activity: [],
-    catalog: null,
     model: options.model,
     thinking: options.thinking,
     browser: options.browser,
     option: 0,
     expanded: false,
-    inputs: new Map(),
     asked: new Set(),
     whole: new Map(),
     later: null,

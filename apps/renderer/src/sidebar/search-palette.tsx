@@ -251,16 +251,24 @@ function ChatGroup({
 export function filterPaletteChats(
   chats: readonly ChatsRow[],
   query: string,
+  remote: readonly ChatsRow[] = [],
 ): readonly ChatsRow[] {
   const navigation = sessionsForNavigation(chats);
   if (query.trim() === "") return navigation;
 
-  return navigation
-    .filter((chat) => matchesWords([chatDisplayTitle(chat), chat.folder ?? ""], query))
-    .toSorted(
-      (left, right) =>
-        labelRank(chatDisplayTitle(left), query) - labelRank(chatDisplayTitle(right), query),
-    );
+  const matches = new Map<IdChat, ChatsRow>();
+  for (const chat of navigation) {
+    if (matchesWords([chatDisplayTitle(chat), chat.folder ?? ""], query)) {
+      matches.set(chat.id, chat);
+    }
+  }
+  for (const chat of sessionsForNavigation(remote)) {
+    if (!matches.has(chat.id)) matches.set(chat.id, chat);
+  }
+  return [...matches.values()].toSorted(
+    (left, right) =>
+      labelRank(chatDisplayTitle(left), query) - labelRank(chatDisplayTitle(right), query),
+  );
 }
 
 export function SearchPalette({
@@ -304,9 +312,7 @@ export function SearchPalette({
   const searchingAgents = includesAgents && needle !== "";
 
   const chats = searchingAgents
-    ? searchResults !== undefined
-      ? sessionsForNavigation(searchResults)
-      : filterPaletteChats(allChats ?? recentChats ?? [], query)
+    ? filterPaletteChats(allChats ?? recentChats ?? [], query, searchResults)
     : (recentChats ?? []);
 
   const actions =
@@ -354,7 +360,8 @@ export function SearchPalette({
   const loading =
     includesAgents &&
     (searchingAgents
-      ? searchLoading || (searchResults === undefined && allChats === undefined && recentChats === undefined)
+      ? searchLoading ||
+        (searchResults === undefined && allChats === undefined && recentChats === undefined)
       : recentChats === undefined);
 
   const clearable = rows.length === 0 && !loading && needle !== "";

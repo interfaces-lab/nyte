@@ -1,3 +1,4 @@
+import type { ExtensionsCommandOption } from "@nyte-ai/sdk/server";
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Popover } from "@nyte-ai/ui/popover";
@@ -54,16 +55,24 @@ import {
   mentionPreviewRows,
 } from "./composer-suggestion-ranking.ts";
 import { composerStyles } from "./composer.stylex.ts";
+import { commandOptions } from "./plugin-command.ts";
 import type { ComposerCommand } from "./plugin-command.ts";
 
 const NONE: readonly never[] = [];
 
 const NYTE_COMMAND_OWNERS = new Set(["", "rename", "web", "builtin"]);
 
-export interface CommandCompletionOption {
-  readonly value: string;
-  readonly label: string;
-  readonly description?: string;
+export type CommandCompletionOption = Readonly<ExtensionsCommandOption>;
+
+function argumentSuggestion(option: CommandCompletionOption): ArgumentSuggestion {
+  return {
+    kind: "argument",
+    id: `argument:${option.value}`,
+    label: option.label,
+    description: option.description ?? "",
+    icon: "command",
+    value: option.value,
+  };
 }
 
 export type ComposerSource<T> =
@@ -482,16 +491,7 @@ export function useComposerSuggestions({
             command: argument.command,
             query: argument.query,
             answered: true,
-            options: answer.map(
-              (option): ArgumentSuggestion => ({
-                kind: "argument",
-                id: `argument:${option.value}`,
-                label: option.label,
-                description: option.description ?? "",
-                icon: "command",
-                value: option.value,
-              }),
-            ),
+            options: answer.map(argumentSuggestion),
             error: undefined,
           });
         },
@@ -514,11 +514,17 @@ export function useComposerSuggestions({
     };
   }, [argument, completeCommand]);
 
+  const localOptions =
+    argument !== undefined && completeCommand === undefined
+      ? commandOptions(commands, argument.command, argument.query)
+      : undefined;
+
   const answered =
-    argument !== undefined &&
-    argumentState.answered &&
-    argumentState.command === argument.command &&
-    argumentState.query === argument.query;
+    localOptions !== undefined ||
+    (argument !== undefined &&
+      argumentState.answered &&
+      argumentState.command === argument.command &&
+      argumentState.query === argument.query);
 
   const argumentOptions =
     argument !== undefined && argumentState.command === argument.command
@@ -533,7 +539,8 @@ export function useComposerSuggestions({
     [kind, deferredQuery, sources],
   );
 
-  const suggestions = argument === undefined ? listed : argumentOptions;
+  const suggestions =
+    argument === undefined ? listed : (localOptions?.map(argumentSuggestion) ?? argumentOptions);
 
   const typedInFull = listed.some(
     (suggestion) =>
@@ -545,7 +552,7 @@ export function useComposerSuggestions({
   const open =
     menu !== undefined &&
     !typedInFull &&
-    (menu.kind !== "argument" || completeCommand !== undefined);
+    (menu.kind !== "argument" || completeCommand !== undefined || suggestions.length > 0);
 
   const activeIndex = Math.max(
     0,
@@ -605,7 +612,7 @@ export function useComposerSuggestions({
     }
 
     if (suggestion.kind !== "argument") rememberSuggestion(suggestion.id);
-    close();
+    if (suggestion.kind !== "plugin-command" || suggestion.command.completes !== true) close();
   };
 
   const pick = (): void => {

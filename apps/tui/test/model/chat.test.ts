@@ -14,6 +14,7 @@ import type { Msg } from "../../src/model/msg.ts";
 import { deriveScreen } from "../../src/model/screen.ts";
 import {
   answered,
+  AT,
   change,
   CHAT,
   chatEvent,
@@ -37,7 +38,6 @@ function shown(view: ChatView) {
     view,
     asking: false,
     unsent: [],
-    inputs: new Map(),
     expanded: false,
     whole: new Map(),
     cwd: "/work",
@@ -61,7 +61,7 @@ test("a continuing snapshot updates turns, runs and inbox while keeping work and
         turn(1, "fix it", {
           clipped: 9000,
           work: { steps: 2, calls: 1 },
-          answer: { id: entryId(3), text: "done" },
+          answer: { id: entryId(3), created_at: AT, text: "done" },
         }),
       ],
       runs: [run("completed")],
@@ -73,11 +73,13 @@ test("a continuing snapshot updates turns, runs and inbox while keeping work and
   expect(second.turns).toEqual([
     {
       id: entryId(1),
+      created_at: AT,
+      sequence: "1",
       run: RUN,
       text: "fix it",
       clipped: 9000,
       work: { steps: 2, calls: 1 },
-      answer: { id: entryId(3), text: "done" },
+      answer: { id: entryId(3), created_at: AT, text: "done" },
     },
   ]);
   expect(second.runs.get(RUN)?.status).toBe("completed");
@@ -105,7 +107,7 @@ test("a new turn on the same branch keeps work and generation", () => {
   expect(view.generation).toBe(first.generation);
 });
 
-test("a branch change replaces what was held, drops the work read, and starts a new generation", () => {
+test("a snapshot that starts elsewhere replaces what was held; one that starts at the same turn keeps the work", () => {
   const old = opened([turn(1, "old"), turn(2, "then")]);
   const withWork: ChatView = {
     ...old,
@@ -126,8 +128,8 @@ test("a branch change replaces what was held, drops the work read, and starts a 
   const rewound = applyChatEvent(withWork, change({ head: 1, turns: [turn(1, "old")] }));
 
   expect(rewound.turns.map((held) => held.id)).toEqual([entryId(1)]);
-  expect(rewound.work.size).toBe(0);
-  expect(rewound.generation).toBe(old.generation + 1);
+  expect(rewound.work).toBe(withWork.work);
+  expect(rewound.generation).toBe(old.generation);
 
   const edited = applyChatEvent(
     withWork,
@@ -135,8 +137,55 @@ test("a branch change replaces what was held, drops the work read, and starts a 
   );
 
   expect(edited.turns.map((held) => held.id)).toEqual([entryId(1), entryId(4)]);
-  expect(edited.work.size).toBe(0);
-  expect(edited.generation).toBe(old.generation + 1);
+  expect(edited.generation).toBe(old.generation);
+});
+
+test("pages read before a snapshot stay joined while it starts at the same turn, and go when it moves", () => {
+  const window = change({ head: 6, turns: [turn(5, "five"), turn(6, "six")], earlier: entryId(5) });
+  const paged = applyTurnsPage(applyChatEvent(null, window), {
+    turns: [turn(3, "three"), turn(4, "four")],
+    runs: [],
+    earlier: entryId(3),
+  });
+
+  const grown = applyChatEvent(
+    paged,
+    change({
+      head: 7,
+      turns: [turn(5, "five"), turn(6, "six"), turn(7, "seven")],
+      earlier: entryId(5),
+    }),
+  );
+
+  expect(grown.turns.map((held) => held.text)).toEqual(["three", "four", "five", "six", "seven"]);
+  expect(grown.earlier).toBe(entryId(3));
+  expect(grown.generation).toBe(paged.generation);
+
+  const moved = applyChatEvent(
+    grown,
+    change({ head: 8, turns: [turn(7, "seven"), turn(8, "eight")], earlier: entryId(7) }),
+  );
+
+  expect(moved.turns.map((held) => held.text)).toEqual(["seven", "eight"]);
+  expect(moved.earlier).toBe(entryId(7));
+  expect(moved.generation).toBe(paged.generation + 1);
+});
+
+test("a retry is a working status and stays out of the reply", () => {
+  const go = turn(1, "go");
+  const view = applyChatEvent(
+    opened([go]),
+    change({
+      head: 1,
+      turns: [go],
+      runs: [run("running")],
+      live: { run: RUN, items: [{ id: "retry_1", kind: "retry", text: "rate limit" }] },
+    }),
+  );
+  const shownTurn = shown(view).turns[0];
+
+  expect(shownTurn?.status).toMatchObject({ kind: "working", activity: "Retrying" });
+  expect(shownTurn?.blocks.map((block) => block.kind)).toEqual(["user"]);
 });
 
 test("live replaces the held live items whole, and its absence clears live without dropping work", () => {

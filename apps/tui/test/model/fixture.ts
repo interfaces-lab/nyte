@@ -17,7 +17,7 @@ export const CHAT = "chat_00000000-0000-7000-8000-000000000001";
 
 export const RUN = "run_00000000-0000-7000-8000-000000000001";
 
-const AT = "2026-12-05T00:00:00Z";
+export const AT = "2026-12-05T00:00:00Z";
 
 export function entryId(number: number): IdEntry {
   return `entry_00000000-0000-7000-8000-${String(number).padStart(12, "0")}`;
@@ -25,7 +25,15 @@ export function entryId(number: number): IdEntry {
 
 /** The turn the owner's message `number` starts. */
 export function turn(number: number, text: string, extra: Partial<ChatsTurn> = {}): ChatsTurn {
-  return { id: entryId(number), run: RUN, text, work: {}, ...extra };
+  return {
+    id: entryId(number),
+    created_at: AT,
+    sequence: String(number),
+    run: RUN,
+    text,
+    work: {},
+    ...extra,
+  };
 }
 
 /** A turn answered by entry `answer` with `text`, after `steps` of work. */
@@ -37,7 +45,7 @@ export function answered(
 ): ChatsTurn {
   return turn(number, text, {
     work: { steps: 1 },
-    answer: { id: entryId(reply.entry), text: reply.text },
+    answer: { id: entryId(reply.entry), created_at: AT, text: reply.text },
     ...extra,
   });
 }
@@ -58,6 +66,7 @@ export function change(
   return {
     chat: { id: CHAT, title: "Fix the build", folder: "/work", held: false },
     head: entryId(head),
+    read_through: "0",
     turns: [],
     runs: [],
     inbox: [],
@@ -66,11 +75,11 @@ export function change(
 }
 
 export function step(key: string, entry: number, extra: Partial<ChatsStep> = {}): ChatsStep {
-  return { key, entry: entryId(entry), kind: "text", ...extra };
+  return { key, created_at: AT, entry: entryId(entry), kind: "text", ...extra };
 }
 
 export function chatRow(id: string, sequence: string, extra: Partial<ChatsRow> = {}): ChatsRow {
-  return { id: `chat_${id}`, title: id, updated_at: AT, sequence, ...extra };
+  return { id: `chat_${id}`, title: id, created_at: AT, updated_at: AT, sequence, ...extra };
 }
 
 export function fresh(options: Partial<Parameters<typeof initialState>[0]> = {}): State {

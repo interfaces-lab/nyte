@@ -10,8 +10,7 @@ import {
   userTurns,
 } from "./chat.ts";
 import type { ChatView } from "./chat.ts";
-import { callId } from "./transcript.ts";
-import { dialogItems, readsCatalog } from "./dialogs.ts";
+import { dialogItems } from "./dialogs.ts";
 import { expandMentions, shownMentions } from "../lib/mentions.ts";
 import type { Effect } from "./effect.ts";
 import type { Fact, Intent, Msg } from "./msg.ts";
@@ -60,7 +59,6 @@ function reduceMsg(state: State, msg: Msg): Step {
     case "connection":
     case "focus":
     case "chats-event":
-    case "chats-listed":
     case "chat-event":
     case "turns-loaded":
     case "work-event":
@@ -71,14 +69,12 @@ function reduceMsg(state: State, msg: Msg): Step {
     case "skills":
     case "git-event":
     case "remote":
-    case "calls-read":
     case "whole-read":
     case "pair-opened":
     case "pairing":
     case "pair-failed":
     case "models":
     case "activity":
-    case "models-listed":
     case "login-started":
     case "login-step":
     case "blank":
@@ -107,9 +103,7 @@ function fact(state: State, msg: Fact): Step {
     case "focus":
       return stay({ ...state, focused: msg.focused, unseen: msg.focused ? null : state.unseen });
     case "chats-event":
-      return chatsArrived(state, [], msg.event.chats, msg.event.more === true);
-    case "chats-listed":
-      return chatsArrived(state, msg.page.chats, state.chats, msg.page.more === true);
+      return chatsArrived(state, msg.event.chats, msg.event.more === true);
     case "chat-event":
       return msg.chat === state.chat.id ? landed(chatArrived(state, msg)) : stay(state);
     case "turns-loaded":
@@ -129,9 +123,7 @@ function fact(state: State, msg: Fact): Step {
     case "skills":
       return stay({ ...state, skills: { folder: msg.folder, list: msg.list } });
     case "git-event":
-      return stay({ ...state, git: gitAfter(state, msg) });
-    case "calls-read":
-      return callsArrived(state, msg);
+      return stay({ ...state, git: gitAfter(msg) });
     case "whole-read":
       return wholeArrived(state, msg);
     case "pair-opened":
@@ -156,9 +148,7 @@ function fact(state: State, msg: Fact): Step {
     case "remote":
       return stay({ ...state, remote: msg.status });
     case "models":
-      return readsCatalog(state.dialog) || state.catalog === null
-        ? stay({ ...state, models: msg.glance }, { kind: "list-models" })
-        : stay({ ...state, models: msg.glance });
+      return stay({ ...state, models: msg.view });
     case "activity": {
       const seen = new Set(state.activity.map((record) => record.id));
       const asked = msg.records.find(
@@ -180,8 +170,6 @@ function fact(state: State, msg: Fact): Step {
             body: asked.msg ?? "Needs an answer",
           });
     }
-    case "models-listed":
-      return stay({ ...state, catalog: msg.catalog });
     case "login-started":
       return stay({
         ...state,
@@ -207,7 +195,6 @@ function fact(state: State, msg: Fact): Step {
           editing: null,
           dialog: null,
           unseen: null,
-          inputs: new Map(),
           asked: new Set(),
           whole: new Map(),
         },
@@ -309,7 +296,6 @@ function loginStepped(state: State, id: string, step: ModelsStep): Step {
   if (step.type === "done") {
     return stay(
       { ...state, dialog: null, notice: { tone: "ok", text: `Signed in to ${dialog.provider}.` } },
-      { kind: "list-models" },
       FOCUS,
     );
   }
@@ -348,11 +334,8 @@ function withList(state: State, change: (dialog: List) => Dialog): State {
   return state.dialog?.kind === "list" ? { ...state, dialog: change(state.dialog) } : state;
 }
 
-function gitAfter(state: State, msg: Extract<Fact, { readonly kind: "git-event" }>): State["git"] {
-  const from = msg.event.snapshot === true || state.git?.folder !== msg.folder ? null : state.git;
-  const files = new Map<string, WorkspaceFile>(from?.files);
-
-  for (const path of msg.event.removed) files.delete(path);
+function gitAfter(msg: Extract<Fact, { readonly kind: "git-event" }>): State["git"] {
+  const files = new Map<string, WorkspaceFile>();
 
   for (const file of msg.event.files) files.set(file.path, file);
 
@@ -413,16 +396,8 @@ function bySequenceNewestFirst(a: ChatsRow, b: ChatsRow): number {
   return a.sequence < b.sequence ? 1 : a.sequence > b.sequence ? -1 : 0;
 }
 
-function chatsArrived(
-  state: State,
-  older: readonly ChatsRow[],
-  fresher: readonly ChatsRow[],
-  more: boolean,
-): Step {
-  const ids = new Set(fresher.map((row) => row.id));
-  const chats = [...fresher, ...older.filter((row) => !ids.has(row.id))].toSorted(
-    bySequenceNewestFirst,
-  );
+function chatsArrived(state: State, rows: readonly ChatsRow[], more: boolean): Step {
+  const chats = rows.toSorted(bySequenceNewestFirst);
 
   if (!state.resumeLatest) return stay({ ...state, chats, chatsMore: more });
   const latest = chats.find((row) => row.parent === undefined);
@@ -511,19 +486,14 @@ function turnsArrived(state: State, msg: Extract<Fact, { readonly kind: "turns-l
   const view = viewFor(state, msg.chat, msg.generation);
 
   if (view === null || view.earlier !== msg.before) return stay(state);
-  const next = applyTurnsPage(view, msg.page);
-  const held = new Set(view.turns.map((turn) => turn.id));
+  const reads = msg.page.turns.map((turn): Effect => ({
+    kind: "load-work",
+    chat: msg.chat,
+    turn: turn.id,
+    generation: msg.generation,
+  }));
 
-  const reads = msg.page.turns
-    .filter((turn) => !held.has(turn.id))
-    .map((turn): Effect => ({
-      kind: "load-work",
-      chat: msg.chat,
-      turn: turn.id,
-      generation: msg.generation,
-    }));
-
-  return stay(withView(state, next), ...reads);
+  return stay(withView(state, applyTurnsPage(view, msg.page)), ...reads);
 }
 
 function workArrived(state: State, msg: Extract<Fact, { readonly kind: "work-event" }>): Step {
@@ -534,30 +504,8 @@ function workArrived(state: State, msg: Extract<Fact, { readonly kind: "work-eve
   const turnWork = applyWorkEvent(msg.event);
   work.set(msg.turn, turnWork);
 
-  const unread = [
-    ...new Set(
-      turnWork.steps
-        .filter(
-          (step) =>
-            step.kind === "tool" &&
-            DRAWS_INPUT.has(step.name ?? "") &&
-            !state.inputs.has(callId(step)) &&
-            !state.asked.has(step.entry),
-        )
-        .map((step) => step.entry),
-    ),
-  ];
-  const next = withView(state, { ...view, work });
-
-  return unread.length === 0
-    ? readWhole(next)
-    : readWhole(
-        { ...next, asked: new Set([...state.asked, ...unread]) },
-        { kind: "read-calls", chat: msg.chat, entries: unread },
-      );
+  return readWhole(withView(state, { ...view, work }));
 }
-
-const DRAWS_INPUT: ReadonlySet<string> = new Set(["edit", "write"]);
 
 function wholeArrived(state: State, msg: Extract<Fact, { readonly kind: "whole-read" }>): Step {
   if (msg.chat !== state.chat.id || msg.texts.length === 0) return stay(state);
@@ -566,15 +514,6 @@ function wholeArrived(state: State, msg: Extract<Fact, { readonly kind: "whole-r
   for (const read of msg.texts) whole.set(read.entry, read.text);
 
   return stay({ ...state, whole });
-}
-
-function callsArrived(state: State, msg: Extract<Fact, { readonly kind: "calls-read" }>): Step {
-  if (msg.chat !== state.chat.id || msg.calls.length === 0) return stay(state);
-  const inputs = new Map(state.inputs);
-
-  for (const read of msg.calls) inputs.set(read.id, read.input);
-
-  return stay({ ...state, inputs });
 }
 
 function entryArrived(state: State, msg: Extract<Fact, { readonly kind: "entry-read" }>): Step {

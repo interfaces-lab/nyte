@@ -42,9 +42,13 @@ export interface ChatView {
   readonly head: IdEntry | null;
   /** The turns on the chat's path that are held, oldest first. */
   readonly turns: readonly ChatsTurn[];
+  /** The turns `turns.list` paged in before the snapshot's, oldest first. */
+  readonly older: readonly ChatsTurn[];
   readonly runs: ReadonlyMap<IdRun, ChatsRunView>;
   /** The oldest turn held, when older ones are left for `turns.list`. */
   readonly earlier: IdEntry | null;
+  /** The first turn of the snapshot: while it stays, the pages held still join the snapshot. */
+  readonly start: IdEntry | null;
   readonly inbox: readonly StoreItem[];
   readonly waiting: number;
   readonly waitingIds: readonly IdEntry[];
@@ -56,9 +60,9 @@ export interface ChatView {
 }
 
 /**
- * Applies one `turns.watch` snapshot. When the snapshot continues the branch held, paged older
- * turns and read turn work stay; when the branch changes, everything resets and starts a new
- * generation so stale page or work reads are dropped.
+ * Applies one `turns.watch` snapshot. While it starts at the turn it started at, the pages read
+ * before it still join it, so they and the turns' work stay; when it starts elsewhere, everything
+ * resets and starts a new generation so stale page or work reads are dropped.
  */
 export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatView {
   const info = event.chat;
@@ -66,35 +70,44 @@ export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatV
   if (info === undefined) throw new Error("Each chat snapshot must carry the chat.");
 
   const sent = event.turns ?? [];
-  const sentRuns = event.runs ?? [];
+  const start = sent[0]?.id ?? null;
   const base = {
     info,
     head: event.head ?? null,
+    start,
     inbox: event.inbox ?? [],
     waiting: event.waiting ?? 0,
     waitingIds: event.waiting_ids ?? [],
     live: liveFrom(event.live),
   };
-  const anchor = view === null ? null : continuationPrefix(view.turns, sent, event.earlier);
 
-  if (view === null || anchor === null) {
+  if (view === null || view.start !== start) {
     return {
       ...base,
       turns: sent,
-      runs: new Map(sentRuns.map((run) => [run.id, run])),
+      older: [],
+      runs: new Map((event.runs ?? []).map((run) => [run.id, run])),
       earlier: event.earlier ?? null,
       work: new Map(),
       generation: (view?.generation ?? 0) + 1,
     };
   }
 
-  const prefix = anchor === 0 ? [] : view.turns.slice(0, anchor);
+  const runs = new Map<IdRun, ChatsRunView>();
+
+  for (const turn of view.older) {
+    const run = view.runs.get(turn.run);
+
+    if (run !== undefined) runs.set(run.id, run);
+  }
+  for (const run of event.runs ?? []) runs.set(run.id, run);
 
   return {
     ...base,
-    turns: prefix.length === 0 ? sent : [...prefix, ...sent],
-    runs: runsFor(prefix, view.runs, sentRuns),
-    earlier: anchor === 0 ? (event.earlier ?? null) : view.earlier,
+    turns: [...view.older, ...sent],
+    older: view.older,
+    runs,
+    earlier: view.older.length === 0 ? (event.earlier ?? null) : view.earlier,
     work: view.work,
     generation: view.generation,
   };
@@ -102,14 +115,14 @@ export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatV
 
 /** Puts a page of older turns before the ones held. Runs held stay, since the watch keeps them current. */
 export function applyTurnsPage(view: ChatView, page: ChatsTurns): ChatView {
-  const held = new Set(view.turns.map((turn) => turn.id));
   const runs = new Map(view.runs);
 
   for (const run of page.runs) if (!runs.has(run.id)) runs.set(run.id, run);
 
   return {
     ...view,
-    turns: [...page.turns.filter((turn) => !held.has(turn.id)), ...view.turns],
+    turns: [...page.turns, ...view.turns],
+    older: [...page.turns, ...view.older],
     runs,
     earlier: page.earlier ?? null,
   };
@@ -124,50 +137,6 @@ export function applyWorkEvent(event: ChatsWorkChange): TurnWork {
   };
 }
 
-function continuationPrefix(
-  held: readonly ChatsTurn[],
-  sent: readonly ChatsTurn[],
-  earlier: IdEntry | undefined,
-): number | null {
-  if (held.length === 0) return 0;
-
-  const first = sent[0];
-
-  if (first === undefined) return null;
-
-  const anchor = held.findIndex((turn) => turn.id === first.id);
-
-  if (anchor < 0 || (anchor > 0 && earlier === undefined)) return null;
-
-  const overlap = held.length - anchor;
-
-  if (overlap > sent.length) return null;
-
-  for (let index = 0; index < overlap; index += 1) {
-    if (held[anchor + index]?.id !== sent[index]?.id) return null;
-  }
-
-  return anchor;
-}
-
-function runsFor(
-  prefix: readonly ChatsTurn[],
-  held: ReadonlyMap<IdRun, ChatsRunView>,
-  sent: readonly ChatsRunView[],
-): ReadonlyMap<IdRun, ChatsRunView> {
-  const runs = new Map<IdRun, ChatsRunView>();
-
-  for (const turn of prefix) {
-    const run = held.get(turn.run);
-
-    if (run !== undefined) runs.set(run.id, run);
-  }
-
-  for (const run of sent) runs.set(run.id, run);
-
-  return runs;
-}
-
 function liveFrom(next: ChatsLive | undefined): Live | null {
   if (next === undefined) return null;
 
@@ -177,7 +146,12 @@ function liveFrom(next: ChatsLive | undefined): Live | null {
   };
 }
 
-const GOING: ReadonlySet<string | undefined> = new Set(["queued", "running", "stopping"]);
+const GOING: ReadonlySet<string | undefined> = new Set([
+  "queued",
+  "running",
+  "stopping",
+  "unresponsive",
+]);
 
 export function going(run: ChatsRunView | null | undefined): boolean {
   return GOING.has(run?.status);

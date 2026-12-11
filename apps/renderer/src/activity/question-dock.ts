@@ -38,6 +38,7 @@ export interface OpenQuestion {
   readonly questions: readonly QuestionField[];
   readonly late: boolean;
   readonly structured: boolean;
+  readonly typedAnswers?: boolean;
   readonly actions: readonly ActivityAction[];
   readonly origin?: ActivityOrigin;
 }
@@ -124,7 +125,11 @@ function parseOption(value: unknown): QuestionOption | undefined {
   return { label, description };
 }
 
-function parseField(value: unknown, index: number, fallbackHeader: string): QuestionField | undefined {
+function parseField(
+  value: unknown,
+  index: number,
+  fallbackHeader: string,
+): QuestionField | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const question =
     "question" in value && typeof value.question === "string" ? value.question.trim() : "";
@@ -173,10 +178,7 @@ function parseStructuredQuestions(
     if (questions.length === 0) return undefined;
 
     const late =
-      typeof parsed === "object" &&
-      parsed !== null &&
-      "late" in parsed &&
-      parsed.late === true;
+      typeof parsed === "object" && parsed !== null && "late" in parsed && parsed.late === true;
 
     return { questions, late };
   } catch {
@@ -184,12 +186,29 @@ function parseStructuredQuestions(
   }
 }
 
-export function parseQuestionRecord(
-  record: ActivityRecord,
-  origin?: ActivityOrigin,
-): OpenQuestion {
+export function parseQuestionRecord(record: ActivityRecord, origin?: ActivityOrigin): OpenQuestion {
   const actions = record.actions ?? [];
   const header = record.title?.trim() || "Question";
+  if (record.questions?.length) {
+    return {
+      id: record.id,
+      chatId: record.chat,
+      questions: record.questions.map((field) => ({
+        header: field.header ?? header,
+        question: field.question,
+        options: (field.options ?? []).map((option) => ({
+          label: option.label,
+          description: option.description ?? "",
+        })),
+        multiple: field.multiple,
+      })),
+      late: record.late === true,
+      structured: true,
+      typedAnswers: true,
+      actions,
+      ...(origin !== undefined ? { origin } : {}),
+    };
+  }
   const structured = parseStructuredQuestions(record.msg, header);
 
   if (structured !== undefined) {
@@ -390,8 +409,7 @@ function saveDraft(
 ): readonly RequestDraft[] {
   return [
     ...drafts.filter(
-      (draft) =>
-        draft.id !== next.id && view.requests.some((request) => request.id === draft.id),
+      (draft) => draft.id !== next.id && view.requests.some((request) => request.id === draft.id),
     ),
     next,
   ];

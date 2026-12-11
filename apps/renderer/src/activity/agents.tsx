@@ -18,7 +18,10 @@ const styles = create({
   detail: { display: "flex", flex: 1, minHeight: 0, overflow: "clip" },
 });
 
-export function childTitle(chat: Pick<ChatsRow, "title"> | undefined, delegated: string | null = null): string {
+export function childTitle(
+  chat: Pick<ChatsRow, "title"> | undefined,
+  delegated: string | null = null,
+): string {
   const trimmed = chat?.title.trim();
 
   if (trimmed !== undefined && trimmed.length > 0) return trimmed;
@@ -51,7 +54,11 @@ export function subagentTasks(
       id: chat.id,
       title: childTitle(chat),
       state: taskStateForChat(chat, blockedChatIds),
-      live: chat.status === "queued" || chat.status === "running" || chat.status === "stopping",
+      live:
+        chat.status === "queued" ||
+        chat.status === "running" ||
+        chat.status === "stopping" ||
+        chat.status === "unresponsive",
       unread: chat.unread === true,
     }));
 
@@ -91,7 +98,8 @@ export function AgentsTray({
   const setView = onViewChange ?? setUncontrolledView;
 
   const agents =
-    agentsProp ?? subagentTasks(chats ?? [], parentChatId, blockedChatIds, onClear ? new Set() : cleared);
+    agentsProp ??
+    subagentTasks(chats ?? [], parentChatId, blockedChatIds, onClear ? new Set() : cleared);
   const stop = useStopTasks((chatId: IdChat) => onStopChat(chatId));
 
   const handleClear = (ids: readonly IdChat[]): void => {
@@ -117,7 +125,8 @@ export function AgentsTray({
         view.kind === "detail"
           ? {
               id: view.chatId,
-              title: agents.find((agent) => agent.id === view.chatId)?.title ?? childTitle(undefined),
+              title:
+                agents.find((agent) => agent.id === view.chatId)?.title ?? childTitle(undefined),
               actions: (
                 <Button
                   iconOnly

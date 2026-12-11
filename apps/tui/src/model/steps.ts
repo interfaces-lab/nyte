@@ -133,7 +133,11 @@ export function interrupt(state: State): Step {
   if (state.editing !== null) return stay({ ...emptied(state), editing: null }, CLEAR);
   const run = liveRun(state.chat.view);
 
-  if (run !== null) return stay(state, call("runs.stop", { chat: state.chat.id, run: run.id }));
+  if (run !== null) {
+    const force = run.status === "unresponsive" ? { force: true } : {};
+
+    return stay(state, call("runs.stop", { chat: state.chat.id, run: run.id, ...force }));
+  }
 
   if (state.draft !== "" || !state.chat.created) return stay(state);
 

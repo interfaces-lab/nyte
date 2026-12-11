@@ -35,6 +35,7 @@ export interface TranscriptCallbacks {
   readonly onOpenChanges?: (path: string | null) => void;
   readonly onOpenFile?: (target: ProseFileTarget) => void;
   readonly onOpenUrl?: (url: string) => void;
+  readonly onRequestSubagents?: () => void;
   readonly onOpenSubagent?: (chatId: IdChat) => void;
   readonly onOpenSettings?: (section: string) => void;
   readonly onSwitchModel?: () => void;

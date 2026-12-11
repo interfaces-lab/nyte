@@ -32,6 +32,7 @@ import { stickySpans, stuckPrompt } from "./transcript-scroll.ts";
 import { Transcript } from "./transcript.tsx";
 import type { SubagentSummary } from "./transcript-context.tsx";
 
+const CREATED_AT = "2026-12-11T10:00:00Z";
 const CHAT_ID: IdChat = "chat_test";
 
 function baseSnapshot(overrides: Partial<TurnsSnapshot> = {}): TurnsSnapshot {
@@ -43,6 +44,7 @@ function baseSnapshot(overrides: Partial<TurnsSnapshot> = {}): TurnsSnapshot {
       held: false,
     },
     head: "entry_head",
+    readThrough: "0",
     turns: [],
     runs: [],
     earlier: undefined,
@@ -169,10 +171,17 @@ describe("step grouping, presentation, and preview pin", () => {
 
   test("merges consecutive thinking and groups consecutive browser calls", () => {
     const steps: readonly ChatsStep[] = [
-      { key: "e1:0", entry: "e1", kind: "thinking", text: "First thought" },
-      { key: "e2:0", entry: "e2", kind: "thinking", text: "Second thought" },
+      { created_at: CREATED_AT, key: "e1:0", entry: "e1", kind: "thinking", text: "First thought" },
+      {
+        created_at: CREATED_AT,
+        key: "e2:0",
+        entry: "e2",
+        kind: "thinking",
+        text: "Second thought",
+      },
       {
         key: "call:b1",
+        created_at: CREATED_AT,
         entry: "e3",
         kind: "tool",
         name: "browser_open",
@@ -182,6 +191,7 @@ describe("step grouping, presentation, and preview pin", () => {
       },
       {
         key: "call:b2",
+        created_at: CREATED_AT,
         entry: "e4",
         kind: "tool",
         name: "browser_click",
@@ -209,6 +219,7 @@ describe("step grouping, presentation, and preview pin", () => {
     const steps: readonly ChatsStep[] = [
       {
         key: "call:r1",
+        created_at: CREATED_AT,
         entry: "e1",
         kind: "tool",
         name: "read",
@@ -218,6 +229,7 @@ describe("step grouping, presentation, and preview pin", () => {
       },
       {
         key: "call:ed1",
+        created_at: CREATED_AT,
         entry: "e2",
         kind: "tool",
         name: "edit",
@@ -228,6 +240,7 @@ describe("step grouping, presentation, and preview pin", () => {
       },
       {
         key: "call:sh1",
+        created_at: CREATED_AT,
         entry: "e3",
         kind: "tool",
         name: "shell",
@@ -302,7 +315,9 @@ describe("Transcript & Prose fixture rendering", () => {
     const file = mentionFileAt("/repo/src/index.ts", "file", "/repo");
     const html = renderToStaticMarkup(
       <Prose
-        markdown={"# Heading\n\nCheck `src/index.ts:12-20` and [docs](https://example.com).\n\n```ts\nconst x = 1;\n```"}
+        markdown={
+          "# Heading\n\nCheck `src/index.ts:12-20` and [docs](https://example.com).\n\n```ts\nconst x = 1;\n```"
+        }
         files={[file]}
         cwd="/repo"
       />,
@@ -318,9 +333,7 @@ describe("Transcript & Prose fixture rendering", () => {
   });
 
   test("renders TranscriptSkeleton when loading", () => {
-    const html = renderToStaticMarkup(
-      <Transcript chatId={CHAT_ID} snapshot={undefined} loading />,
-    );
+    const html = renderToStaticMarkup(<Transcript chatId={CHAT_ID} snapshot={undefined} loading />);
 
     expect(html).toContain('aria-label="Loading chat"');
   });
@@ -362,7 +375,12 @@ describe("Transcript & Prose fixture rendering", () => {
           message: {
             role: "assistant",
             parts: [
-              { type: "tool_call", id: "c_read", name: "read", input: { path: "/repo/src/app.ts" } },
+              {
+                type: "tool_call",
+                id: "c_read",
+                name: "read",
+                input: { path: "/repo/src/app.ts" },
+              },
               {
                 type: "tool_call",
                 id: "c_edit",
@@ -514,9 +532,16 @@ describe("Transcript & Prose fixture rendering", () => {
     ]);
 
     const workSteps: readonly ChatsStep[] = [
-      { key: "e_think:0", entry: "e_tools", kind: "thinking", text: "**Checking files**\nReviewing app.ts" },
+      {
+        created_at: CREATED_AT,
+        key: "e_think:0",
+        entry: "e_tools",
+        kind: "thinking",
+        text: "**Checking files**\nReviewing app.ts",
+      },
       {
         key: "call:c_read",
+        created_at: CREATED_AT,
         entry: "e_tools",
         kind: "tool",
         name: "read",
@@ -526,6 +551,7 @@ describe("Transcript & Prose fixture rendering", () => {
       },
       {
         key: "call:c_edit",
+        created_at: CREATED_AT,
         entry: "e_tools",
         kind: "tool",
         name: "edit",
@@ -537,6 +563,7 @@ describe("Transcript & Prose fixture rendering", () => {
       },
       {
         key: "call:c_shell",
+        created_at: CREATED_AT,
         entry: "e_tools",
         kind: "tool",
         name: "shell",
@@ -548,6 +575,7 @@ describe("Transcript & Prose fixture rendering", () => {
       },
       {
         key: "call:c_b1",
+        created_at: CREATED_AT,
         entry: "e_tools",
         kind: "tool",
         name: "browser_open",
@@ -557,6 +585,7 @@ describe("Transcript & Prose fixture rendering", () => {
       },
       {
         key: "call:c_b2",
+        created_at: CREATED_AT,
         entry: "e_tools",
         kind: "tool",
         name: "browser_click",
@@ -566,6 +595,7 @@ describe("Transcript & Prose fixture rendering", () => {
       },
       {
         key: "call:c_mcp",
+        created_at: CREATED_AT,
         entry: "e_tools",
         kind: "tool",
         name: "mcp__linear__list_issues",
@@ -576,6 +606,7 @@ describe("Transcript & Prose fixture rendering", () => {
       },
       {
         key: "call:c_search",
+        created_at: CREATED_AT,
         entry: "e_tools",
         kind: "tool",
         name: "web_search",
@@ -586,6 +617,7 @@ describe("Transcript & Prose fixture rendering", () => {
       },
       {
         key: "call:c_fetch",
+        created_at: CREATED_AT,
         entry: "e_tools",
         kind: "tool",
         name: "web_fetch",
@@ -595,6 +627,7 @@ describe("Transcript & Prose fixture rendering", () => {
       },
       {
         key: "call:c_secret",
+        created_at: CREATED_AT,
         entry: "e_tools",
         kind: "tool",
         name: "secret",
@@ -605,6 +638,7 @@ describe("Transcript & Prose fixture rendering", () => {
       },
       {
         key: "call:c_sub",
+        created_at: CREATED_AT,
         entry: "e_tools",
         kind: "tool",
         name: "delegate_task",
@@ -614,6 +648,7 @@ describe("Transcript & Prose fixture rendering", () => {
       },
       {
         key: "call:c_question",
+        created_at: CREATED_AT,
         entry: "e_tools",
         kind: "tool",
         name: "question",
@@ -624,6 +659,7 @@ describe("Transcript & Prose fixture rendering", () => {
       },
       {
         key: "e_compact",
+        created_at: CREATED_AT,
         entry: "e_tools",
         kind: "compaction",
         text: "Earlier discussion summarized.",
@@ -656,14 +692,18 @@ describe("Transcript & Prose fixture rendering", () => {
 
     const turns: readonly ChatsTurn[] = [
       {
+        created_at: CREATED_AT,
+        sequence: "1",
         id: "turn_1",
         run: "run_1",
         text: "Run [$deploy](/skills/deploy) on @file:///repo/src/app.ts#L10-20 with @current-conversation",
         branch: { index: 2, count: 3 },
         work: { steps: 13, calls: 11, compacted: true },
-        answer: { id: "ans_1", text: "All done! Updated `src/app.ts`." },
+        answer: { created_at: CREATED_AT, id: "ans_1", text: "All done! Updated `src/app.ts`." },
       },
       {
+        created_at: CREATED_AT,
+        sequence: "2",
         id: "turn_2",
         run: "run_2",
         text: "Follow-up turn",
@@ -711,7 +751,6 @@ describe("Transcript & Prose fixture rendering", () => {
         entriesById={entriesById}
         subagentsById={subagentsById}
         unreadTurnId="turn_2"
-        retrying="rate limit"
         onCompact={vi.fn(async () => undefined)}
         onOpenChanges={vi.fn()}
         onFork={vi.fn()}
@@ -752,14 +791,15 @@ describe("Transcript & Prose fixture rendering", () => {
     expect(html).toContain("data-unread-divider");
     expect(html).toContain("context window");
     expect(html).toContain("Compact Chat");
-    expect(html).toContain("Retrying…");
     expect(html).toContain("Streaming reply chunk...");
     expect(html).toContain("Check mobile layout");
   });
 
   test("renders stopped status marker and live planning turn", () => {
     const stoppedSnapshot = baseSnapshot({
-      turns: [{ id: "t1", run: "r1", text: "Stop me", work: {} }],
+      turns: [
+        { created_at: CREATED_AT, sequence: "1", id: "t1", run: "r1", text: "Stop me", work: {} },
+      ],
       runs: [{ id: "r1", status: "stopped", created_at: "2026-12-11T10:00:00Z" }],
     });
 
@@ -769,16 +809,56 @@ describe("Transcript & Prose fixture rendering", () => {
     expect(stoppedHtml).toContain("Run stopped.");
 
     const liveSnapshot = baseSnapshot({
-      turns: [{ id: "t2", run: "r2", text: "Start work", work: {} }],
+      turns: [
+        {
+          created_at: CREATED_AT,
+          sequence: "1",
+          id: "t2",
+          run: "r2",
+          text: "Start work",
+          work: {},
+        },
+      ],
       runs: [{ id: "r2", status: "running", created_at: "2026-12-11T10:00:00Z" }],
     });
 
-    const liveHtml = renderToStaticMarkup(
-      <Transcript chatId={CHAT_ID} snapshot={liveSnapshot} />,
-    );
+    const liveHtml = renderToStaticMarkup(<Transcript chatId={CHAT_ID} snapshot={liveSnapshot} />);
     expect(liveHtml).toContain('data-row-key="live"');
     expect(liveHtml).toContain('aria-busy="true"');
+    const retryHtml = renderToStaticMarkup(
+      <Transcript
+        chatId={CHAT_ID}
+        snapshot={{
+          ...liveSnapshot,
+          live: {
+            run: "r2",
+            items: [{ id: "retry_1", kind: "retry", text: "Retry 1 of 3: rate limit" }],
+          },
+        }}
+      />,
+    );
+    expect(retryHtml).toContain("Retrying…");
+    expect(retryHtml).toContain("Retry 1 of 3: rate limit");
+    expect(retryHtml).not.toContain('data-row-key="live"');
     expect(planningLabel(500)).toBe("Planning next moves");
     expect(planningLabel(20_000)).toBe("Taking longer than expected…");
   });
+});
+
+test("renders an image-only turn from the watch without reading its entry", () => {
+  const snapshot = baseSnapshot({
+    turns: [
+      {
+        id: "turn",
+        sequence: "1",
+        created_at: CREATED_AT,
+        run: "run",
+        work: {},
+        files: [{ name: "photo.png", path: "/uploads/a & b.png", mime: "image/png", size: 3 }],
+      },
+    ],
+    runs: [{ id: "run", status: "completed", created_at: CREATED_AT }],
+  });
+  const html = renderToStaticMarkup(<Transcript chatId={CHAT_ID} snapshot={snapshot} />);
+  expect(html).toContain("/api/attachments?chat=chat_test&amp;path=%2Fuploads%2Fa+%26+b.png");
 });

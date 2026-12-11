@@ -69,7 +69,7 @@ export interface ScreenModel {
   readonly dialog: DialogModel | null;
   readonly placeholder: string;
   readonly editing: boolean;
-  readonly working: "queued" | "running" | "stopping" | null;
+  readonly working: "queued" | "running" | "stopping" | "unresponsive" | null;
   readonly notice: Notice | null;
   /** What the composer's bottom edge names: the folder and branch, the model and the thinking level. */
   readonly powerline: Partial<PowerlineState>;
@@ -96,7 +96,6 @@ export function deriveScreen(state: State): ScreenModel {
     view,
     asking: waitingOn(state) !== null,
     unsent: state.unsent.filter((one) => one.chat === state.chat.id),
-    inputs: state.inputs,
     expanded: state.expanded,
     whole: state.whole,
     cwd: chatFolder(state),
@@ -105,7 +104,7 @@ export function deriveScreen(state: State): ScreenModel {
   const working =
     run === null
       ? null
-      : run.status === "queued" || run.status === "stopping"
+      : run.status === "queued" || run.status === "stopping" || run.status === "unresponsive"
         ? run.status
         : "running";
 
@@ -253,7 +252,7 @@ function powerline(state: State): Partial<PowerlineState> {
   const window =
     model === null
       ? undefined
-      : state.catalog?.providers
+      : state.models?.providers
           .find((provider) => provider.id === model.provider)
           ?.models.find((known) => known.id === model.id)?.context_window;
   const context =

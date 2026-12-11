@@ -79,7 +79,8 @@ export function chatUpdatedAtMs(chat: Pick<ChatsRow, "updated_at">): number {
 }
 
 export function chatCreatedAtMs(chat: ChatsRow, ctx?: ChatViewContext): number {
-  return ctx?.createdAtByChatId?.get(chat.id) ?? chatUpdatedAtMs(chat);
+  const created = ctx?.createdAtByChatId?.get(chat.id) ?? Date.parse(chat.created_at);
+  return Number.isFinite(created) ? created : chatUpdatedAtMs(chat);
 }
 
 export function chatPinned(chat: Pick<ChatsRow, "id">, ctx?: ChatViewContext): boolean {
@@ -95,13 +96,15 @@ export function chatArchived(chat: Pick<ChatsRow, "archived">): boolean {
 }
 
 export function chatRunning(chat: Pick<ChatsRow, "status">): boolean {
-  return chat.status === "queued" || chat.status === "running" || chat.status === "stopping";
+  return (
+    chat.status === "queued" ||
+    chat.status === "running" ||
+    chat.status === "stopping" ||
+    chat.status === "unresponsive"
+  );
 }
 
-function deriveChatStatus(
-  chat: ChatsRow,
-  ctx?: ChatViewContext,
-): Exclude<SessionStatus, "draft"> {
+function deriveChatStatus(chat: ChatsRow, ctx?: ChatViewContext): Exclude<SessionStatus, "draft"> {
   const mark = taskStateForChat(chat, ctx?.blockedChatIds);
 
   switch (mark) {
@@ -492,8 +495,7 @@ export function folderEntries({
   const normalizedHome = normalizeFolderPath(homePath);
   const homeChats = localChats(groups, null) ?? [];
   const homeListed =
-    homeVisible &&
-    folderView(homeChats, view, now, ctx).some((group) => group.chats.length > 0);
+    homeVisible && folderView(homeChats, view, now, ctx).some((group) => group.chats.length > 0);
 
   const rail = workspaces.filter((workspace) => {
     const wsPath = normalizeFolderPath(workspace.path);
@@ -509,10 +511,7 @@ export function folderEntries({
   ];
 }
 
-export function neighbourChats(
-  ordered: readonly ChatsRow[],
-  chatId: IdChat,
-): readonly IdChat[] {
+export function neighbourChats(ordered: readonly ChatsRow[], chatId: IdChat): readonly IdChat[] {
   const index = ordered.findIndex((chat) => chat.id === chatId);
 
   if (index === -1) return [];

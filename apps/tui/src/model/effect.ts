@@ -1,5 +1,4 @@
 import type {
-  ChatsMark,
   IdChat,
   IdEntry,
   IdRun,
@@ -16,7 +15,7 @@ export type ComposerOp =
 /** What `reduce` asks the runner to do. Each has one handler in `effects/runner.ts`. */
 export type Effect =
   | { readonly kind: "follow"; readonly chat: IdChat }
-  | { readonly kind: "load-chats"; readonly before: ChatsMark }
+  | { readonly kind: "watch-chats"; readonly limit: number }
   | {
       readonly kind: "load-turns";
       readonly chat: IdChat;
@@ -43,9 +42,7 @@ export type Effect =
       readonly purpose: EntryPurpose;
     }
   | { readonly kind: "read-tree"; readonly chat: IdChat }
-  | { readonly kind: "read-calls"; readonly chat: IdChat; readonly entries: readonly IdEntry[] }
   | { readonly kind: "read-whole"; readonly chat: IdChat; readonly entries: readonly IdEntry[] }
-  | { readonly kind: "list-models" }
   | { readonly kind: "new-chat"; readonly draft: string }
   | {
       /** Starts a chat as a copy of this one's path up to `entry`, or its head when null, and opens it with `draft`. */

@@ -1,5 +1,5 @@
 import { createContext, use } from "react";
-import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
+import type { ChatsRow, IdChat, Result } from "@nyte-ai/sdk/server";
 import type { ChatDraftItem, WorkspaceRow } from "../feeds/types.ts";
 import type {
   ChatViewContext,
@@ -21,12 +21,11 @@ export interface ListReveal {
   readonly reveal: (key: string, count: number, listId: string, visibleCount: number) => void;
 }
 
-export interface RemoveWorkspaceOutcome {
-  readonly kind: "ok" | "busy";
-}
+export type RemoveWorkspaceOutcome = Result<"workspaces.remove">;
 
 export interface ChatListContextValue {
   readonly chats: readonly ChatsRow[];
+  readonly loadOlder?: () => void;
   readonly workspaces: readonly WorkspaceRow[];
   readonly unavailableWorkspacePaths: ReadonlySet<string>;
   readonly groups: readonly WorkspaceChats[] | undefined;

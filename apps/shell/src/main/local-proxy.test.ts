@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
-import { startLocalProxy } from "./local-proxy.ts";
+import { installProxyCredential, startLocalProxy } from "./local-proxy.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 
@@ -21,6 +21,7 @@ interface MockUpstream {
   readonly socketPath: string;
   lastOrigin(): string | undefined;
   lastCookie(): string | undefined;
+  lastCredential(): string | string[] | undefined;
 }
 
 async function startMockUpstream(): Promise<MockUpstream> {
@@ -32,9 +33,12 @@ async function startMockUpstream(): Promise<MockUpstream> {
   let seenOrigin: string | undefined = "sentinel";
   let seenCookie: string | undefined = "sentinel";
 
+  let seenCredential: string | string[] | undefined = "sentinel";
+
   const unixServer = createServer((req, res) => {
     seenOrigin = req.headers.origin;
     seenCookie = req.headers.cookie;
+    seenCredential = req.headers["x-nyte-shell-token"];
     res.setHeader("Content-Type", "text/plain");
     res.end(`ok:${req.url ?? ""}`);
   });
@@ -43,6 +47,7 @@ async function startMockUpstream(): Promise<MockUpstream> {
   unixServer.on("upgrade", (req, socket, head) => {
     seenOrigin = req.headers.origin;
     seenCookie = req.headers.cookie;
+    seenCredential = req.headers["x-nyte-shell-token"];
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.on("message", (data) => {
         const text = Buffer.isBuffer(data) ? data.toString("utf8") : "";
@@ -66,6 +71,7 @@ async function startMockUpstream(): Promise<MockUpstream> {
     socketPath,
     lastOrigin: () => seenOrigin,
     lastCookie: () => seenCookie,
+    lastCredential: () => seenCredential,
   };
 }
 
@@ -86,40 +92,97 @@ function wsUpgradeStatus(wsUrl: string, headers: Record<string, string>): Promis
   });
 }
 
+describe("installProxyCredential", () => {
+  it("scopes the credential to HTTP and WebSocket requests for the exact proxy origin", () => {
+    const origin = "http://127.0.0.1:12345";
+    const wsOrigin = "ws://127.0.0.1:12345";
+    const token = "dummy-token";
+    type Listener = (
+      details: Electron.OnBeforeSendHeadersListenerDetails,
+      callback: (response: Electron.BeforeSendResponse) => void,
+    ) => void;
+    let onSend: Listener | undefined;
+    installProxyCredential(
+      {
+        onBeforeSendHeaders: (listener) => {
+          if (typeof listener === "function") onSend = listener;
+        },
+      },
+      { origin, token },
+    );
+
+    expect(onSend).toBeDefined();
+
+    const headersFor = (url: string, initiatorOrigin?: string) => {
+      let headers: Electron.BeforeSendResponse["requestHeaders"];
+      onSend?.(
+        {
+          id: 1,
+          method: "GET",
+          resourceType: "other",
+          referrer: "",
+          timestamp: 0,
+          url,
+          initiatorOrigin,
+          requestHeaders: { Accept: "*/*", "X-Nyte-Shell-Token": "old" },
+        },
+        (result) => {
+          headers = result.requestHeaders;
+        },
+      );
+      return headers;
+    };
+
+    expect(headersFor(`${origin}/`)).toEqual({ Accept: "*/*", "x-nyte-shell-token": token });
+    expect(headersFor(`${wsOrigin}/api/control`, origin)).toEqual({
+      Accept: "*/*",
+      "x-nyte-shell-token": token,
+    });
+    expect(headersFor("http://127.0.0.1:54321/image", origin)).toEqual({ Accept: "*/*" });
+    expect(headersFor("ws://127.0.0.1:54321/api/control", origin)).toEqual({ Accept: "*/*" });
+    expect(headersFor("https://127.0.0.1:12345/image", origin)).toEqual({ Accept: "*/*" });
+    expect(headersFor(`${origin}/api/help`, "http://127.0.0.1:54321")).toEqual({ Accept: "*/*" });
+  });
+});
+
 describe("startLocalProxy", () => {
-  it("sets Cache-Control: no-store on the shell_token redirect and gates HTTP with HttpOnly cookie", async () => {
+  it("gates HTTP with the shell credential and never forwards it upstream", async () => {
     const upstream = await startMockUpstream();
     const proxy = await startLocalProxy({ socketPath: upstream.socketPath });
 
     cleanups.push(() => proxy.close());
 
-    const unauth = await fetch(`${proxy.origin}/api/help`);
+    expect((await fetch(`${proxy.origin}/api/help`)).status).toBe(403);
+    expect(
+      (await fetch(`${proxy.origin}/api/help`, { headers: { "x-nyte-shell-token": "wrong" } }))
+        .status,
+    ).toBe(403);
 
-    expect(unauth.status).toBe(403);
+    const oldEntry = await fetch(`${proxy.origin}/?shell_token=${proxy.token}`, {
+      headers: { cookie: `nyte_shell=${proxy.token}` },
+      redirect: "manual",
+    });
 
-    const entry = await fetch(proxy.entryUrl, { redirect: "manual" });
+    expect(oldEntry.status).toBe(403);
+    expect(oldEntry.headers.has("set-cookie")).toBe(false);
 
-    expect(entry.status).toBe(302);
-    expect(entry.headers.get("location")).toBe("/");
-    expect(entry.headers.get("cache-control")).toBe("no-store");
-    const cookie = entry.headers.get("set-cookie")?.split(";")[0] ?? "";
-
-    expect(cookie).toMatch(/^nyte_shell=/u);
+    const credential = { "x-nyte-shell-token": proxy.token };
 
     const cross = await fetch(`${proxy.origin}/api/help`, {
-      headers: { cookie, origin: "https://evil.example" },
+      headers: { ...credential, origin: "https://evil.example" },
     });
 
     expect(cross.status).toBe(403);
 
     const ok = await fetch(`${proxy.origin}/api/help`, {
-      headers: { cookie, origin: proxy.origin },
+      headers: { ...credential, origin: proxy.origin, cookie: "other=value" },
     });
 
     expect(ok.status).toBe(200);
     expect(await ok.text()).toBe("ok:/api/help");
     expect(upstream.lastOrigin()).toBeUndefined();
     expect(upstream.lastCookie()).toBeUndefined();
+    expect(upstream.lastCredential()).toBeUndefined();
   });
 
   it("proxies / to the Unix socket upstream by default when rendererDist is omitted", async () => {
@@ -128,36 +191,37 @@ describe("startLocalProxy", () => {
 
     cleanups.push(() => proxy.close());
 
-    const entry = await fetch(proxy.entryUrl, { redirect: "manual" });
-    const cookie = entry.headers.get("set-cookie")?.split(";")[0] ?? "";
+    const credential = { "x-nyte-shell-token": proxy.token };
 
-    const root = await fetch(`${proxy.origin}/`, { headers: { cookie } });
+    const root = await fetch(`${proxy.origin}/`, { headers: credential });
 
     expect(root.status).toBe(200);
     expect(await root.text()).toBe("ok:/");
     expect(upstream.lastOrigin()).toBeUndefined();
     expect(upstream.lastCookie()).toBeUndefined();
+    expect(upstream.lastCredential()).toBeUndefined();
   });
 
-  it("requires exact Origin, Host, and session cookie on WebSocket upgrade", async () => {
+  it("requires exact Origin, Host, and shell credential on WebSocket upgrade", async () => {
     const upstream = await startMockUpstream();
     const proxy = await startLocalProxy({ socketPath: upstream.socketPath });
 
     cleanups.push(() => proxy.close());
 
-    const entry = await fetch(proxy.entryUrl, { redirect: "manual" });
-    const cookie = entry.headers.get("set-cookie")?.split(";")[0] ?? "";
+    const credential = { "x-nyte-shell-token": proxy.token };
     const wsUrl = `${proxy.origin.replace("http://", "ws://")}/api/control`;
 
-    expect(await wsUpgradeStatus(wsUrl, { cookie })).toBe(403);
-    expect(await wsUpgradeStatus(wsUrl, { cookie, origin: "https://evil.example" })).toBe(403);
+    expect(await wsUpgradeStatus(wsUrl, credential)).toBe(403);
+    expect(await wsUpgradeStatus(wsUrl, { ...credential, origin: "https://evil.example" })).toBe(
+      403,
+    );
     expect(await wsUpgradeStatus(wsUrl, { origin: proxy.origin })).toBe(403);
     expect(
-      await wsUpgradeStatus(wsUrl, { cookie, origin: proxy.origin, host: "evil.example" }),
+      await wsUpgradeStatus(wsUrl, { ...credential, origin: proxy.origin, host: "evil.example" }),
     ).toBe(403);
 
     const reply = await new Promise<string>((resolve, reject) => {
-      const ws = new WebSocket(wsUrl, { headers: { cookie, origin: proxy.origin } });
+      const ws = new WebSocket(wsUrl, { headers: { ...credential, origin: proxy.origin } });
 
       ws.once("error", reject);
       ws.once("open", () => ws.send("ping"));
@@ -170,6 +234,7 @@ describe("startLocalProxy", () => {
     expect(reply).toBe("echo:ping");
     expect(upstream.lastOrigin()).toBeUndefined();
     expect(upstream.lastCookie()).toBeUndefined();
+    expect(upstream.lastCredential()).toBeUndefined();
   });
 
   it("marks only /assets/* files immutable when rendererDist is explicitly passed", async () => {
@@ -185,28 +250,27 @@ describe("startLocalProxy", () => {
 
     cleanups.push(() => proxy.close());
 
-    const entry = await fetch(proxy.entryUrl, { redirect: "manual" });
-    const cookie = entry.headers.get("set-cookie")?.split(";")[0] ?? "";
+    const credential = { "x-nyte-shell-token": proxy.token };
 
-    const indexRes = await fetch(`${proxy.origin}/`, { headers: { cookie } });
+    const indexRes = await fetch(`${proxy.origin}/`, { headers: credential });
 
     expect(indexRes.status).toBe(200);
     expect(indexRes.headers.get("cache-control")).toBe("no-cache");
     expect(await indexRes.text()).toContain("disk");
 
-    const deepLinkRes = await fetch(`${proxy.origin}/chats/abc`, { headers: { cookie } });
+    const deepLinkRes = await fetch(`${proxy.origin}/chats/abc`, { headers: credential });
 
     expect(deepLinkRes.status).toBe(200);
     expect(deepLinkRes.headers.get("cache-control")).toBe("no-cache");
     expect(await deepLinkRes.text()).toContain("disk");
 
-    const faviconRes = await fetch(`${proxy.origin}/favicon.ico`, { headers: { cookie } });
+    const faviconRes = await fetch(`${proxy.origin}/favicon.ico`, { headers: credential });
 
     expect(faviconRes.status).toBe(200);
     expect(faviconRes.headers.get("cache-control")).toBe("no-cache");
     expect(await faviconRes.text()).toBe("ico-data");
 
-    const assetRes = await fetch(`${proxy.origin}/assets/app-a1b2c3d4.js`, { headers: { cookie } });
+    const assetRes = await fetch(`${proxy.origin}/assets/app-a1b2c3d4.js`, { headers: credential });
 
     expect(assetRes.status).toBe(200);
     expect(assetRes.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");

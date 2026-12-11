@@ -65,7 +65,7 @@ test("open followed by paste keeps the sign-in link visible and refreshes models
   const done = play(pasting, { kind: "login-step", id: "login_agy", step: { type: "done" } });
 
   expect(done.state.dialog).toBeNull();
-  expect(done.effects).toContainEqual({ kind: "list-models" });
+  expect(done.effects.some((effect) => effect.kind === "call")).toBe(false);
 });
 
 test("agent providers show sign-in, sign-out and limits without rename or switch items", () => {
@@ -99,8 +99,8 @@ test("agent providers show sign-in, sign-out and limits without rename or switch
 
   const opened = play(
     fresh(),
+    { kind: "models", view: catalog },
     { kind: "open", dialog: "accounts" },
-    { kind: "models-listed", catalog },
     { kind: "accept" },
   ).state;
   const dialog = deriveScreen(opened).dialog;

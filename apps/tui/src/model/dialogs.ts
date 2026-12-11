@@ -136,7 +136,12 @@ function chatItem(row: ChatsRow, state: State): Item {
   const detail = [
     row.id === state.chat.id ? "open here" : null,
     asking ? "asking" : null,
-    status === "queued" || status === "running" || status === "stopping" ? status : null,
+    status === "queued" ||
+    status === "running" ||
+    status === "stopping" ||
+    status === "unresponsive"
+      ? status
+      : null,
     status === "failed" ? "failed" : null,
     waiting > 0 ? `${String(waiting)} waiting` : null,
     row.folder === undefined ? null : basename(row.folder),
@@ -249,7 +254,7 @@ export function modelInEffect(state: State): StoreModel | null {
 }
 
 function modelItems(state: State): readonly Item[] {
-  const view = state.catalog;
+  const view = state.models;
 
   if (view === null) return [];
   const listings = new Map(view.listings.map((listing) => [modelKey(listing.model), listing]));
@@ -291,7 +296,7 @@ function modelItems(state: State): readonly Item[] {
 function thinkingItems(state: State): readonly Item[] {
   const chosen = modelInEffect(state);
 
-  const model = state.catalog?.providers
+  const model = state.models?.providers
     .find((provider) => provider.id === chosen?.provider)
     ?.models.find((candidate) => candidate.id === chosen?.id);
 
@@ -305,7 +310,7 @@ function thinkingItems(state: State): readonly Item[] {
 }
 
 function providerItems(state: State, id: string): readonly Item[] {
-  const provider = state.catalog?.providers.find((candidate) => candidate.id === id);
+  const provider = state.models?.providers.find((candidate) => candidate.id === id);
 
   if (provider === undefined) return [];
 
@@ -333,7 +338,7 @@ function providerItems(state: State, id: string): readonly Item[] {
 }
 
 function limits(state: State, id: string): string | null {
-  const found = state.catalog?.providers.find((candidate) => candidate.id === id)?.limits;
+  const found = state.models?.providers.find((candidate) => candidate.id === id)?.limits;
 
   if (found === undefined) return null;
 
@@ -383,7 +388,7 @@ function purposeItems(state: State, purpose: ListPurpose): readonly Item[] {
     case "thinking":
       return thinkingItems(state);
     case "accounts":
-      return (state.catalog?.providers ?? [])
+      return (state.models?.providers ?? [])
         .filter((provider) => provider.sign_in.length > 0 || provider.accounts.length > 0)
         .toSorted((a, b) => b.accounts.length - a.accounts.length)
         .map((provider): Item => ({
@@ -568,14 +573,14 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
     case "models":
       return {
         title: "Model for new chats",
-        status: engineStatus(state.catalog),
+        status: engineStatus(state.models),
         hint: "enter choose · ctrl+d make it the default · ctrl+s star · ctrl+x hide · esc close",
       };
     case "thinking":
       return {
         title: "How hard the model thinks, for new chats",
         status:
-          state.catalog === null
+          state.models === null
             ? "Reading the models…"
             : dialogItems(state, dialog).length === 0
               ? "The model in effect has no thinking levels."
@@ -585,15 +590,15 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
     case "accounts":
       return {
         title: "Providers and accounts",
-        status: engineStatus(state.catalog),
+        status: engineStatus(state.models),
         hint: "type to filter · enter open · esc close",
       };
     case "provider":
       return {
         title:
-          state.catalog?.providers.find((provider) => provider.id === purpose.provider)?.name ??
+          state.models?.providers.find((provider) => provider.id === purpose.provider)?.name ??
           purpose.provider,
-        status: state.catalog === null ? "Reading the models…" : limits(state, purpose.provider),
+        status: state.models === null ? "Reading the models…" : limits(state, purpose.provider),
         hint: "enter run · esc back",
       };
     case "git":
@@ -730,14 +735,6 @@ export function changesDialog(state: State): List | null {
 /** The latest answer on the transcript, which may be only the start of its text. */
 export function lastReply(view: ChatView | null) {
   return view?.turns.findLast((turn) => (turn.answer?.text.trim() ?? "") !== "")?.answer ?? null;
-}
-
-/** A picker or sign-in that reads the catalog `models.list` answers with. */
-export function readsCatalog(dialog: Dialog | null): boolean {
-  if (dialog?.kind !== "list") return false;
-  const kind = dialog.purpose.kind;
-
-  return kind === "models" || kind === "thinking" || kind === "accounts" || kind === "provider";
 }
 
 export const THINKING_LEVELS = [

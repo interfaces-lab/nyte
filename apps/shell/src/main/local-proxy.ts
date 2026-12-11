@@ -6,7 +6,7 @@ import { connect as connectNet } from "node:net";
 import type { Duplex } from "node:stream";
 import { extname, normalize, resolve, sep } from "node:path";
 
-const COOKIE_NAME = "nyte_shell";
+const CREDENTIAL_HEADER = "x-nyte-shell-token";
 
 const MIME_TYPES = new Map<string, string>([
   [".html", "text/html; charset=utf-8"],
@@ -28,30 +28,41 @@ export interface LocalProxyOptions {
 
 export interface LocalProxyHandle {
   readonly origin: string;
-  readonly entryUrl: string;
-  readonly cookieName: string;
   readonly token: string;
   close(): Promise<void>;
 }
 
-function sameToken(candidate: string | undefined, expected: Buffer): boolean {
-  if (candidate === undefined) return false;
+function sameToken(candidate: string, expected: Buffer): boolean {
   const given = Buffer.from(candidate, "utf8");
 
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-function cookieValue(header: string | undefined, name: string): string | undefined {
-  if (header === undefined) return undefined;
+/** Adds the credential to proxy requests and clears it when a redirect leaves the proxy. */
+export function installProxyCredential(
+  webRequest: Pick<Electron.WebRequest, "onBeforeSendHeaders">,
+  proxy: Pick<LocalProxyHandle, "origin" | "token">,
+): void {
+  const socketOrigin = proxy.origin.replace(/^http:/u, "ws:");
 
-  for (const part of header.split(";")) {
-    const eq = part.indexOf("=");
+  webRequest.onBeforeSendHeaders(({ url, initiatorOrigin, requestHeaders }, callback) => {
+    const target = URL.parse(url);
 
-    if (eq < 0) continue;
-    if (part.slice(0, eq).trim() === name) return part.slice(eq + 1).trim();
-  }
+    for (const name of Object.keys(requestHeaders)) {
+      if (name.toLowerCase() === CREDENTIAL_HEADER) delete requestHeaders[name];
+    }
 
-  return undefined;
+    if (
+      target !== null &&
+      ((target.protocol === "http:" && target.origin === proxy.origin) ||
+        (target.protocol === "ws:" && target.origin === socketOrigin)) &&
+      (initiatorOrigin === undefined || initiatorOrigin === proxy.origin)
+    ) {
+      requestHeaders[CREDENTIAL_HEADER] = proxy.token;
+    }
+
+    callback({ requestHeaders });
+  });
 }
 
 function strippedHeaders(headers: IncomingHttpHeaders): Record<string, string | string[]> {
@@ -60,7 +71,14 @@ function strippedHeaders(headers: IncomingHttpHeaders): Record<string, string | 
   for (const [key, value] of Object.entries(headers)) {
     const lower = key.toLowerCase();
 
-    if (lower === "origin" || lower === "cookie" || value === undefined) continue;
+    if (
+      lower === "origin" ||
+      lower === "cookie" ||
+      lower === CREDENTIAL_HEADER ||
+      value === undefined
+    ) {
+      continue;
+    }
     out[key] = value;
   }
 
@@ -108,7 +126,7 @@ function writeRawHeaders(req: IncomingMessage): string {
     if (name === undefined || value === undefined) continue;
     const lower = name.toLowerCase();
 
-    if (lower === "origin" || lower === "cookie") continue;
+    if (lower === "origin" || lower === "cookie" || lower === CREDENTIAL_HEADER) continue;
     lines.push(`${name}: ${value}`);
   }
 
@@ -142,42 +160,12 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
 
     if (origin !== undefined && origin !== expectedOrigin) return false;
 
-    return sameToken(cookieValue(req.headers.cookie, COOKIE_NAME), tokenBuf);
+    const credential = req.headers[CREDENTIAL_HEADER];
+
+    return typeof credential === "string" && sameToken(credential, tokenBuf);
   };
 
   const server = createServer((req, res) => {
-    if (req.headers.host !== expectedHost) {
-      res.statusCode = 403;
-      res.end("Forbidden");
-
-      return;
-    }
-
-    const origin = req.headers.origin;
-
-    if (origin !== undefined && origin !== expectedOrigin) {
-      res.statusCode = 403;
-      res.end("Forbidden");
-
-      return;
-    }
-
-    const parsed = new URL(req.url ?? "/", expectedOrigin);
-
-    if (
-      req.method === "GET" &&
-      parsed.pathname === "/" &&
-      sameToken(parsed.searchParams.get("shell_token") ?? undefined, tokenBuf)
-    ) {
-      res.statusCode = 302;
-      res.setHeader("Cache-Control", "no-store");
-      res.setHeader("Set-Cookie", `${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/`);
-      res.setHeader("Location", "/");
-      res.end();
-
-      return;
-    }
-
     if (!authorized(req)) {
       res.statusCode = 403;
       res.end("Forbidden");
@@ -185,6 +173,7 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
       return;
     }
 
+    const parsed = new URL(req.url ?? "/", expectedOrigin);
     const isApi = parsed.pathname === "/api" || parsed.pathname.startsWith("/api/");
 
     if (!isApi && distDir !== undefined && (req.method === "GET" || req.method === "HEAD")) {
@@ -264,8 +253,6 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
 
   return {
     origin: expectedOrigin,
-    entryUrl: `${expectedOrigin}/?shell_token=${token}`,
-    cookieName: COOKIE_NAME,
     token,
     close: () =>
       new Promise<void>((resolveClose) => {
