@@ -32,9 +32,6 @@ WHERE id = sqlc.arg(id);
 -- name: GetChat :one
 SELECT * FROM chats WHERE id = sqlc.arg(id);
 
--- name: ChangedChats :many
-SELECT * FROM chats WHERE sequence > sqlc.arg(after) ORDER BY id DESC;
-
 -- name: TouchChat :exec
 UPDATE chats SET sequence = sqlc.arg(sequence), updated_at = sqlc.arg(updated_at) WHERE id = sqlc.arg(id);
 
@@ -67,18 +64,90 @@ UPDATE chats SET title = sqlc.arg(title) WHERE id = sqlc.arg(id);
 -- name: MoveHead :exec
 UPDATE chats SET head = sqlc.arg(head) WHERE id = sqlc.arg(id);
 
+-- name: SetArchived :exec
+UPDATE chats SET archived = sqlc.arg(archived) WHERE id = sqlc.arg(id);
+
+-- name: MarkRead :exec
+UPDATE chats SET read_through = max(read_through, CAST(sqlc.arg(through) AS INTEGER)), marked_at = sqlc.arg(sequence) WHERE id = sqlc.arg(id);
+
+-- name: Subtree :many
+WITH RECURSIVE subtree (id) AS (
+	SELECT chats.id FROM chats WHERE chats.id = sqlc.arg(chat)
+	UNION
+	SELECT chats.id FROM chats JOIN subtree ON chats.parent = subtree.id
+)
+SELECT chats.id FROM chats WHERE chats.id IN (SELECT subtree.id FROM subtree) ORDER BY chats.id;
+
+-- name: LiveRunIn :one
+SELECT * FROM runs WHERE chat IN (sqlc.slice(chats)) AND status IN ('queued', 'running', 'stopping') LIMIT 1;
+
+-- name: InsertDeleted :exec
+INSERT INTO deleted_chats (id, sequence) VALUES (sqlc.arg(id), sqlc.arg(sequence));
+
+-- name: Deleted :one
+SELECT count(*) FROM deleted_chats WHERE id = sqlc.arg(id);
+
+-- name: DeletedSince :many
+SELECT id FROM deleted_chats WHERE sequence > sqlc.arg(after) ORDER BY sequence, id;
+
+-- name: UnlinkChats :exec
+UPDATE chats SET head = NULL, parent_run = NULL WHERE id IN (sqlc.slice(chats));
+
+-- name: DeleteRuns :exec
+DELETE FROM runs WHERE chat IN (sqlc.slice(chats));
+
+-- name: DeleteEntries :exec
+DELETE FROM entries WHERE chat IN (sqlc.slice(chats));
+
+-- name: ReportedTo :many
+SELECT DISTINCT chat FROM inbox WHERE source IN (sqlc.slice(chats)) ORDER BY chat;
+
+-- name: DeleteInbox :exec
+DELETE FROM inbox WHERE chat IN (sqlc.slice(chats));
+
+-- name: DeleteReports :exec
+DELETE FROM inbox WHERE source IN (sqlc.slice(chats));
+
+-- name: DeleteWithdrawn :exec
+DELETE FROM withdrawn WHERE chat IN (sqlc.slice(chats));
+
+-- name: ReleaseTerminals :exec
+UPDATE terminals SET chat = NULL WHERE chat IN (sqlc.slice(chats));
+
+-- name: DeleteChats :exec
+DELETE FROM chats WHERE id IN (sqlc.slice(chats));
+
+-- name: Spent :many
+SELECT
+	CAST(date(runs.created_at, CAST(sqlc.arg(shift) AS TEXT)) AS TEXT) AS day,
+	runs.provider,
+	runs.model,
+	count(*) AS runs,
+	CAST(coalesce(sum(runs.usage ->> '$.input'), 0) AS INTEGER) AS input,
+	CAST(coalesce(sum(runs.usage ->> '$.output'), 0) AS INTEGER) AS output,
+	CAST(coalesce(sum(runs.usage ->> '$.cache_read'), 0) AS INTEGER) AS cache_read,
+	CAST(coalesce(sum(runs.usage ->> '$.cache_write'), 0) AS INTEGER) AS cache_write,
+	CAST(total(runs.usage ->> '$.cost') AS REAL) AS cost
+FROM runs
+JOIN chats ON chats.id = runs.chat
+WHERE runs.usage != '' AND runs.copied = 0
+	AND runs.created_at >= sqlc.arg(start) AND runs.created_at < sqlc.arg(end)
+	AND (CAST(sqlc.arg(chat) AS TEXT) = '' OR runs.chat = CAST(sqlc.arg(chat) AS TEXT))
+	AND (CAST(sqlc.arg(folder) AS TEXT) = '' OR chats.folder = CAST(sqlc.arg(folder) AS TEXT))
+GROUP BY day, runs.provider, runs.model
+ORDER BY day, runs.provider, runs.model;
+
 -- name: SetHeld :exec
 UPDATE chats SET held = sqlc.arg(held) WHERE id = sqlc.arg(id);
 
 -- name: InsertEntry :one
-INSERT INTO entries (id, chat, parent, at, body, snapshot, number, sequence, run)
+INSERT INTO entries (id, chat, parent, at, body, number, sequence, run)
 VALUES (
 	sqlc.arg(id),
 	sqlc.arg(chat),
 	sqlc.narg(parent),
 	sqlc.arg(at),
 	sqlc.arg(body),
-	sqlc.arg(snapshot),
 	(SELECT coalesce(max(earlier.number), 0) + 1 FROM entries AS earlier WHERE earlier.chat = sqlc.arg(chat)),
 	sqlc.arg(sequence),
 	sqlc.arg(run)
@@ -95,12 +164,12 @@ WITH RECURSIVE path (id, parent, depth) AS (
 	WHERE entries.chat = sqlc.arg(chat) AND entries.id = sqlc.arg(tip)
 	UNION ALL
 	SELECT entries.id, entries.parent, path.depth + 1
-	FROM entries
-	JOIN path ON entries.id = path.parent
+	FROM path
+	CROSS JOIN entries ON entries.id = path.parent AND entries.chat = sqlc.arg(chat)
 )
 SELECT entries.*
 FROM path
-JOIN entries ON entries.id = path.id
+CROSS JOIN entries ON entries.id = path.id
 ORDER BY path.depth DESC;
 
 -- name: EntriesAfter :many
@@ -114,10 +183,10 @@ INSERT INTO runs (id, chat, input, status, created_at, sequence, compact)
 VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), 'queued', sqlc.arg(created_at), sqlc.arg(sequence), sqlc.arg(compact));
 
 -- name: CopyRun :exec
-INSERT INTO runs (id, chat, input, status, error, created_at, ended_at, before, after, changes, usage, compact, external, sequence)
+INSERT INTO runs (id, chat, input, status, error, created_at, ended_at, before, after, changes, usage, compact, external, provider, model, copied, sequence)
 SELECT
 	sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), runs.status, runs.error, runs.created_at, runs.ended_at,
-	runs.before, runs.after, runs.changes, runs.usage, '', runs.external, sqlc.arg(sequence)
+	runs.before, runs.after, runs.changes, runs.usage, '', runs.external, runs.provider, runs.model, 1, sqlc.arg(sequence)
 FROM runs
 WHERE runs.id = sqlc.arg(original);
 
@@ -162,21 +231,37 @@ UPDATE runs SET changes = sqlc.arg(changes), sequence = sqlc.arg(sequence) WHERE
 -- name: SetRunUsage :exec
 UPDATE runs SET usage = sqlc.arg(usage), sequence = sqlc.arg(sequence) WHERE id = sqlc.arg(id);
 
+-- name: SetRunModel :exec
+UPDATE runs SET provider = sqlc.arg(provider), model = sqlc.arg(model) WHERE id = sqlc.arg(id);
+
 -- name: SetRunExternal :exec
 UPDATE runs SET external = 1 WHERE id = sqlc.arg(id);
 
 -- name: Enqueue :exec
-INSERT INTO inbox (id, chat, delivery, text, source, files)
-VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(delivery), sqlc.arg(text), sqlc.narg(source), sqlc.arg(files));
+INSERT INTO inbox (id, chat, delivery, text, source, files, place)
+VALUES (
+	sqlc.arg(id), sqlc.arg(chat), sqlc.arg(delivery), sqlc.arg(text), sqlc.narg(source), sqlc.arg(files),
+	(SELECT coalesce(max(waiting.place), 0) + 1 FROM inbox AS waiting WHERE waiting.chat = sqlc.arg(chat))
+);
 
 -- name: Waiting :one
 SELECT * FROM inbox WHERE id = sqlc.arg(id);
 
 -- name: Inbox :many
-SELECT * FROM inbox WHERE chat = sqlc.arg(chat) ORDER BY position;
+SELECT * FROM inbox WHERE chat = sqlc.arg(chat) ORDER BY place, position;
 
 -- name: Dequeue :execrows
 DELETE FROM inbox WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id);
+
+-- name: EditWaiting :exec
+UPDATE inbox SET delivery = sqlc.arg(delivery), text = sqlc.arg(text), files = sqlc.arg(files)
+WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id);
+
+-- name: HoldWaiting :exec
+UPDATE inbox SET held = sqlc.arg(held) WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id);
+
+-- name: PlaceWaiting :exec
+UPDATE inbox SET place = sqlc.arg(place) WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id);
 
 -- name: Withdraw :exec
 INSERT INTO withdrawn (id, chat, text, files)
@@ -192,57 +277,49 @@ WITH RECURSIVE path (id, parent, depth) AS (
 	WHERE entries.chat = sqlc.arg(chat) AND entries.id = sqlc.arg(tip)
 	UNION ALL
 	SELECT entries.id, entries.parent, path.depth + 1
-	FROM entries
-	JOIN path ON entries.id = path.parent
+	FROM path
+	CROSS JOIN entries ON entries.id = path.parent AND entries.chat = sqlc.arg(chat)
 )
-SELECT entries.id, entries.parent, entries.run, entries.number, entries.role
+SELECT entry_outlines.*
 FROM path
-JOIN entries ON entries.id = path.id
+CROSS JOIN entry_outlines ON entry_outlines.id = path.id AND entry_outlines.chat = sqlc.arg(chat)
 ORDER BY path.depth DESC;
 
 -- name: EntriesByID :many
 SELECT * FROM entries WHERE chat = sqlc.arg(chat) AND id IN (sqlc.slice(ids)) ORDER BY number;
 
 -- name: ChatOutline :many
-SELECT id, parent, run, number, role FROM entries WHERE chat = sqlc.arg(chat) ORDER BY number;
+SELECT * FROM entry_outlines WHERE chat = sqlc.arg(chat) ORDER BY number;
+
+-- name: UserOutline :many
+SELECT * FROM entry_outlines WHERE chat = sqlc.arg(chat) AND role = 'user' ORDER BY number;
 
 -- name: RootRows :many
-SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
-	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
-	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting
-FROM chats
-WHERE chats.parent IS NULL AND (chats.sequence < sqlc.arg(before) OR (chats.sequence = sqlc.arg(before) AND chats.id < CAST(sqlc.arg(before_id) AS TEXT)))
-ORDER BY chats.sequence DESC, chats.id DESC
+SELECT * FROM chat_rows
+WHERE parent IS NULL AND archived = sqlc.arg(archived) AND (sequence < sqlc.arg(before) OR (sequence = sqlc.arg(before) AND id < CAST(sqlc.arg(before_id) AS TEXT)))
+ORDER BY sequence DESC, id DESC
 LIMIT sqlc.arg(count);
 
 -- name: ChildRows :many
-SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
-	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
-	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting
-FROM chats
-WHERE chats.parent = sqlc.arg(parent) AND (chats.sequence < sqlc.arg(before) OR (chats.sequence = sqlc.arg(before) AND chats.id < CAST(sqlc.arg(before_id) AS TEXT)))
-ORDER BY chats.sequence DESC, chats.id DESC
+SELECT * FROM chat_rows
+WHERE parent = sqlc.arg(parent) AND (sequence < sqlc.arg(before) OR (sequence = sqlc.arg(before) AND id < CAST(sqlc.arg(before_id) AS TEXT)))
+ORDER BY sequence DESC, id DESC
 LIMIT sqlc.arg(count);
 
 -- name: BusyChildRows :many
-SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
-	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
-	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting
-FROM chats
-WHERE chats.parent IS NOT NULL
-	AND EXISTS (SELECT 1 FROM runs WHERE runs.chat = chats.id AND runs.status IN ('queued', 'running', 'stopping'))
-ORDER BY chats.sequence DESC, chats.id DESC;
+SELECT * FROM chat_rows
+WHERE parent IS NOT NULL
+	AND id IN (SELECT runs.chat FROM runs WHERE runs.status IN ('queued', 'running', 'stopping'))
+ORDER BY sequence DESC, id DESC;
 
 -- name: ChangedRows :many
-SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
-	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
-	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting
-FROM chats
-WHERE chats.sequence > sqlc.arg(after)
-ORDER BY chats.sequence DESC, chats.id DESC;
-
--- name: UserOutline :many
-SELECT id, parent, run, number, role FROM entries WHERE chat = sqlc.arg(chat) AND role = 'user' ORDER BY number;
+SELECT * FROM chat_rows
+WHERE id IN (
+	SELECT changed.id FROM chats AS changed WHERE changed.sequence > sqlc.arg(after)
+	UNION ALL
+	SELECT marked.id FROM chats AS marked WHERE marked.marked_at > sqlc.arg(after)
+)
+ORDER BY sequence DESC, id DESC;
 
 -- name: RunTips :many
 SELECT run, CAST(max(number) AS INTEGER) AS number FROM entries WHERE run IN (sqlc.slice(runs)) GROUP BY run;
@@ -273,3 +350,19 @@ UPDATE terminals SET status = 'lost' WHERE status = 'running';
 
 -- name: Terminals :many
 SELECT * FROM terminals ORDER BY id;
+
+-- name: SnapshotRoots :many
+SELECT runs.before AS root FROM runs WHERE runs.before != ''
+UNION SELECT runs.after FROM runs WHERE runs.after != ''
+UNION SELECT runs.changes ->> '$.before' FROM runs WHERE runs.changes != '' AND runs.changes ->> '$.before' IS NOT NULL
+UNION SELECT runs.changes ->> '$.after' FROM runs WHERE runs.changes != '' AND runs.changes ->> '$.after' IS NOT NULL
+UNION SELECT edit.value ->> '$.old' FROM entries, json_each(entries.body, '$.edits') AS edit WHERE edit.value ->> '$.old' IS NOT NULL
+UNION SELECT edit.value ->> '$.new' FROM entries, json_each(entries.body, '$.edits') AS edit WHERE edit.value ->> '$.new' IS NOT NULL;
+
+-- name: SentFiles :many
+SELECT CAST(part.value ->> '$.path' AS TEXT) AS path FROM entries, json_each(entries.body, '$.parts') AS part WHERE part.value ->> '$.type' = 'file'
+UNION SELECT file.value ->> '$.path' FROM inbox, json_each(inbox.files) AS file WHERE file.value ->> '$.path' IS NOT NULL
+UNION SELECT file.value ->> '$.path' FROM withdrawn, json_each(withdrawn.files) AS file WHERE file.value ->> '$.path' IS NOT NULL;
+
+-- name: ChatsByFolder :many
+SELECT folder, count(*) AS chats FROM chats WHERE parent IS NULL AND folder != '' GROUP BY folder;

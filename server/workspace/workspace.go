@@ -2,71 +2,70 @@ package workspace
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-const snapshotWithin = 5 * time.Second
+const (
+	snapshotWithin = 5 * time.Second
+	idleFor        = 5 * time.Minute
+)
 
 type Options struct {
 	Dir string
 }
 
 type Workspace struct {
-	dir string
+	dir            string
+	idle           time.Duration
+	mu             sync.Mutex
+	repos, folders map[string]*repository
+	trees          map[string]*tree
+	documents      map[string]*document
+	copies         map[*Copy]struct{}
+	writing        sync.Mutex
+	pushes         *journal
+	pruning        sync.RWMutex
+}
 
-	mu sync.Mutex
-
-	repos   map[string]*repository
-	folders map[string]*repository
-
-	trees map[string]*tree
-
-	documents map[string]*document
-
-	writing sync.Mutex
-
-	pushes *journal
+type lease struct {
+	users   int
+	idle    *time.Timer
+	closed  bool
+	release func()
 }
 
 type Cursor = api.Cursor
 
 type written struct {
 	api.Object
-
 	Cursor Cursor `json:"cursor"`
 }
 
 func New(opts Options) *Workspace {
-	return &Workspace{dir: opts.Dir, repos: map[string]*repository{}, folders: map[string]*repository{}, trees: map[string]*tree{}, documents: map[string]*document{}}
+	return &Workspace{dir: opts.Dir, idle: idleFor, repos: map[string]*repository{}, folders: map[string]*repository{}, trees: map[string]*tree{}, documents: map[string]*document{}, copies: map[*Copy]struct{}{}}
 }
 
 func (w *Workspace) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-
-	var failed []error
-
 	for _, repo := range w.repos {
-		repo.close()
+		w.unfollow(repo)
 	}
-
-	for _, tree := range w.trees {
-		tree.stream.Close()
+	for _, t := range w.trees {
+		w.unwatch(t)
 	}
-
-	w.repos, w.folders, w.trees = map[string]*repository{}, map[string]*repository{}, map[string]*tree{}
-
+	clear(w.documents)
 	if w.pushes != nil {
-		failed = append(failed, w.pushes.close())
+		return w.pushes.close()
 	}
-
-	return errors.Join(failed...)
+	return nil
 }
 
 func (w *Workspace) Methods() []api.Method {
@@ -90,11 +89,10 @@ func (w *Workspace) Methods() []api.Method {
 		api.Define("git.blame", "Say which commit last changed each line of a file as it is in the work tree. ranges cover the file's lines in order; a range without a commit is lines not committed yet. commits has each commit the ranges name, once."+folder, w.blame, api.Repeatable),
 		api.Define("git.stage", "Stage files: record them in the index as they are in the work tree, deletions included."+wrote+folder, w.stage),
 		api.Define("git.unstage", "Unstage files: make the index match HEAD for them. The work tree is not changed."+wrote+folder, w.unstage),
-		api.Define("git.discard", "Throw away the changes to files in the work tree: a tracked file goes back to what the index has, and an untracked file is removed. A snapshot of the folder is taken first and returned as before, so git.restore can bring the changes back."+wrote+folder, w.discard),
+		api.Define("git.discard", "Throw away the changes to files in the work tree: a tracked file goes back to what the index has, and an untracked file is removed."+wrote+folder, w.discard),
 		api.Define("git.commit", "Commit what is staged, with the user's git, so their hooks, signing and identity apply. To commit everything, stage it first."+wrote+folder, w.commit),
 		api.Define("git.branch", "Create a branch at HEAD and switch to it."+wrote+folder, w.branch),
 		api.Define("git.checkout", "Switch to a branch."+wrote+folder, w.checkout),
-		api.Define("git.restore", "Return files to how a snapshot has them. Only the files that differ between from and to are looked at, and each is changed only if it is still as from has it; a file changed since is left alone and listed in kept. Without from, a snapshot taken now is used, which makes it a full restore. To undo what a run did and keep everything else, pass its changes.after as from and its changes.before as to. before in the answer is a snapshot taken just before, to undo the restore."+wrote+folder, w.restore),
 		api.Define("git.push", "Push the current branch with the user's git. It goes to its upstream, or when it has none, to the repository's only remote, else origin, under the same name, which becomes its upstream. The caller makes the ID, and one ID pushes once: the intent is saved before git runs and the outcome after, and sending the ID again answers with what was saved. If the server died in between, the same call asks the remote what it has and answers pushed, failed if the push never arrived, or unknown with what the remote holds. The server never pushes again on its own. outcome is pushed, up_to_date, rejected, failed or unknown."+folder, w.push, api.Repeatable),
 		api.Define("files.list", "List a folder's files once: the first event files.watch would send for the same params, as a plain result."+listed, w.list, api.Repeatable),
 		api.Stream("files.watch", "Follow the files in a folder. The call stays open and sends an event whenever a file or folder was added or removed; a write to a file that is already listed sends nothing. files are the files and folders that are new since your last event, ignored the new ones that git ignores, and removed the ones that are gone: add the first two, marking the second, and drop the third. A path that went from ignored to not is in files, and the other way in ignored. Without after, or when after isn't the folder's latest cursor, the first event is everything and says snapshot: replace what you hold. Pass the last cursor you applied as after to pick up where you left off. Cancel the request to stop. When the folder itself is removed the call ends with not_found."+listed, w.watchFiles, api.Repeatable),
@@ -103,78 +101,175 @@ func (w *Workspace) Methods() []api.Method {
 		api.Define("files.write", "Write a file, making it and the folders above it when they aren't there. Give text, or base64 for other bytes; neither makes an empty file. With expect, the write happens only if the file is still as you read it: expect is the version files.read answered, or absent for a file that must not be there yet, and anything else on disk is a conflict that changes nothing. Without expect the file is replaced whatever it holds. The answer has the new content's version."+changed+within, w.write),
 		api.Define("files.mkdir", "Make a folder, and the folders above it. One that is already there is left as it is."+changed+within, w.mkdir),
 		api.Define("files.move", "Move or rename a file or a folder, making the folders above where it goes. A path that is already taken is a conflict."+changed+within, w.move),
-		api.Define("files.remove", "Remove files and folders by moving them to the user's Trash, where they can be put back from. In a repository a snapshot of the folder is taken first and returned as before, so git.restore can bring back what git doesn't ignore."+changed+within, w.remove),
+		api.Define("files.remove", "Remove files and folders by moving them to the user's Trash, where they can be put back from."+changed+within, w.remove),
 		api.Stream("documents.open", "Follow a file's text as its editors share it, unsaved changes included. The first event is a snapshot with the whole text and its version, a number that goes up by one with each change. Each later event has the changes that make its version from the one before, to apply in order, and origin, which is whatever the one who made them called itself; skip the events with your own. disk is the version of the file the text was read from or last saved as, dirty says the text differs from that file, and conflict that the file changed on disk under unsaved text. A file that changes on disk under text that isn't dirty is taken as a change with the origin disk. A file that isn't there yet opens as an empty text. The text is kept while anyone follows it, and while it is dirty."+within, w.openDocument, api.Repeatable),
 		api.Define("documents.read", "Read a file's text as its editors share it, unsaved changes included: the first event documents.open would send."+within, w.readDocument, api.Repeatable),
-		api.Define("documents.change", "Change a document's text. changes are applied in order; each replaces the span from start to end with text, where a position is a line counted from 0 and a character counted in UTF-16 units, or replaces the whole text when it has no range. version is the version the changes were made against, and they are taken only when that is the latest: otherwise the call is a conflict that changes nothing, and the changes you missed are on your documents.open. Pass an origin to know your own changes when they come back to you. The answer is the new version."+within, w.changeDocument),
+		api.Define("documents.change", "Change a document's text. changes are applied in order; each replaces the span from start to end with text, where a position is a line counted from 0 and a character counted in UTF-16 units, or replaces the whole text when it has no range. version is the version the changes were made against, and they are taken only when that is the latest: otherwise the call is a conflict that changes nothing, and the changes you missed are on your documents.open. Pass an origin to know your own changes when they come back to you. A document holds up to 8 MB of text, as much as files.read reads; changes that would make it longer are refused as bad_request and change nothing. The answer is the new version."+within, w.changeDocument),
 		api.Define("documents.save", "Write a document's text to its file. If the file changed on disk since the document read it, the save is a conflict that writes nothing and marks the document; overwrite writes anyway. The answer is what files.write answers."+within, w.saveDocument),
 		api.Define("documents.reload", "Replace a document's text with its file's, which drops the unsaved changes. With merge, the unsaved changes are kept and merged with the file's as git merge-file merges them: where both changed the same lines, both stay in the text between conflict markers. Either way the conflict is settled, and the text arrives as a change with the origin disk or merge."+within, w.reloadDocument),
 		api.Stream("files.search", "Search the text of a folder's files, in everything git doesn't ignore, hidden files included. query is taken as written unless regex says it is a pattern; case is ignored unless case_sensitive. include and exclude are globs, and one without a slash matches a name in any folder. Each event is one file with its matches: line and column count from 1, column and length are in UTF-16 units, and text is the line, cut when very long. The search stops at limit matches, 2000 unless given, and the result says truncated. It is run by ripgrep when the machine has it and by git grep when not; git grep reads extended regular expressions and gives a length only for a query taken as written."+within, w.search),
 	}
 }
 
-func (w *Workspace) repository(ctx context.Context, folder string) (*repository, error) {
-	if !filepath.IsAbs(folder) {
-		return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("folder is %q; give an absolute path", folder)}
+func (w *Workspace) repository(ctx context.Context, folder string) (*repository, func(), error) {
+	folder, err := absFolder(folder)
+	if err != nil {
+		return nil, nil, err
 	}
-
-	folder = filepath.Clean(folder)
-
 	w.mu.Lock()
 	defer w.mu.Unlock()
-
-	if known, ok := w.folders[folder]; ok {
-		return known, nil
+	repo, ok := w.folders[folder]
+	if !ok {
+		found, locErr := locate(ctx, folder)
+		if locErr != nil {
+			return nil, nil, locErr
+		}
+		if repo, ok = w.repos[found.root]; !ok {
+			if err := found.follow(w.dir); err != nil {
+				return nil, nil, err
+			}
+			found.pruning = &w.pruning
+			found.release = w.letGo(&found.lease, func() { w.unfollow(found) })
+			repo, w.repos[found.root] = found, found
+		}
+		w.folders[folder] = repo
 	}
-
-	found, err := locate(ctx, folder)
-	if err != nil {
-		return nil, err
+	if repo.release == nil {
+		repo.release = w.letGo(&repo.lease, func() { w.unfollow(repo) })
 	}
+	repo.hold()
+	return repo, repo.release, nil
+}
 
-	if known, ok := w.repos[found.root]; ok {
-		w.folders[folder] = known
+func (l *lease) hold() {
+	l.users++
+	l.stop()
+}
 
-		return known, nil
+func (l *lease) stop() {
+	if l.idle != nil {
+		l.idle.Stop()
+		l.idle = nil
 	}
+}
 
-	if err := found.follow(w.dir); err != nil {
-		return nil, err
+func (l *lease) close() {
+	l.closed = true
+	l.stop()
+}
+
+func (w *Workspace) left(l *lease, end func()) {
+	if l.users--; l.users == 0 && !l.closed {
+		var timer *time.Timer
+		timer = time.AfterFunc(w.idle, func() {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			if l.idle == timer {
+				l.idle = nil
+				end()
+			}
+		})
+		l.idle = timer
 	}
+}
 
-	w.repos[found.root], w.folders[folder] = found, found
-
-	return found, nil
+func (w *Workspace) letGo(l *lease, end func()) func() {
+	return func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.left(l, end)
+	}
 }
 
 func (w *Workspace) forget(repo *repository) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.unfollow(repo)
+}
 
-	delete(w.repos, repo.root)
-
-	for folder, known := range w.folders {
-		if known == repo {
-			delete(w.folders, folder)
-		}
+func (w *Workspace) unfollow(repo *repository) {
+	if w.repos[repo.root] != repo {
+		return
 	}
-
+	repo.lease.close()
+	delete(w.repos, repo.root)
+	maps.DeleteFunc(w.folders, func(_ string, known *repository) bool { return known == repo })
 	repo.close()
 }
 
 func (w *Workspace) Snapshot(ctx context.Context, folder string) string {
 	within, cancel := context.WithTimeout(ctx, snapshotWithin)
 	defer cancel()
-
-	repo, err := w.repository(within, folder)
+	repo, letGo, err := w.repository(within, folder)
 	if err != nil {
 		return ""
 	}
-
-	taken, err := repo.snapshot(within)
-	if err != nil {
-		return ""
-	}
-
+	defer letGo()
+	taken, _ := repo.snapshot(within)
 	return taken
+}
+
+func absFolder(folder string) (string, error) {
+	if !filepath.IsAbs(folder) {
+		return "", &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("folder is %q; give an absolute path", folder)}
+	}
+	return filepath.Clean(folder), nil
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func waitSettled(ctx context.Context, wake <-chan struct{}) error {
+	select {
+	case <-wake:
+		return sleepCtx(ctx, settleFor)
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func relPath(root, p string) (string, bool) {
+	rest, ok := strings.CutPrefix(p, root)
+	if !ok {
+		return "", false
+	}
+	if rest == "" || rest == "/" {
+		return ".", true
+	}
+	if root != "/" {
+		if rest[0] != '/' {
+			return "", false
+		}
+		rest = rest[1:]
+	}
+	if len(rest) > 0 && rest[len(rest)-1] == '/' {
+		rest = rest[:len(rest)-1]
+	}
+	return rest, true
+}
+
+func joinRoot(root, rel string) string {
+	if rel == "." {
+		return root
+	}
+	if root == "/" {
+		return "/" + rel
+	}
+	return root + "/" + rel
+}
+
+func wakeChan(ch *chan struct{}, waiting *bool) {
+	if *waiting && *ch != nil {
+		close(*ch)
+		*ch = make(chan struct{})
+		*waiting = false
+	}
 }

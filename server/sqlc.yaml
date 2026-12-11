@@ -22,6 +22,8 @@ sql:
             go_type: bool
           - column: chats.reported
             go_type: bool
+          - column: chats.archived
+            go_type: bool
           - column: chats.parent
             go_type:
               import: github.com/interfaces-lab/nyte/server/id
@@ -34,12 +36,28 @@ sql:
               type: Run
               pointer: true
             nullable: true
+          - column: chat_rows.id
+            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+          - column: chat_rows.parent
+            go_type:
+              import: github.com/interfaces-lab/nyte/server/id
+              type: Chat
+              pointer: true
+            nullable: true
+          - column: chat_rows.archived
+            go_type: bool
+          - column: chat_rows.unread
+            go_type: bool
+          - column: deleted_chats.id
+            go_type: github.com/interfaces-lab/nyte/server/id.Chat
           - column: inbox.source
             go_type:
               import: github.com/interfaces-lab/nyte/server/id
               type: Chat
               pointer: true
             nullable: true
+          - column: inbox.held
+            go_type: bool
           - column: entries.id
             go_type: github.com/interfaces-lab/nyte/server/id.Entry
           - column: entries.chat
@@ -52,6 +70,20 @@ sql:
             nullable: true
           - column: entries.run
             go_type: github.com/interfaces-lab/nyte/server/id.Run
+          - column: entry_outlines.id
+            go_type: github.com/interfaces-lab/nyte/server/id.Entry
+          - column: entry_outlines.chat
+            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+          - column: entry_outlines.parent
+            go_type:
+              import: github.com/interfaces-lab/nyte/server/id
+              type: Entry
+              pointer: true
+            nullable: true
+          - column: entry_outlines.run
+            go_type: github.com/interfaces-lab/nyte/server/id.Run
+          - column: entry_outlines.role
+            go_type: string
           - column: runs.id
             go_type: github.com/interfaces-lab/nyte/server/id.Run
           - column: runs.chat
@@ -59,6 +91,8 @@ sql:
           - column: runs.input
             go_type: github.com/interfaces-lab/nyte/server/id.Entry
           - column: runs.external
+            go_type: bool
+          - column: runs.copied
             go_type: bool
           - column: inbox.id
             go_type: github.com/interfaces-lab/nyte/server/id.Entry

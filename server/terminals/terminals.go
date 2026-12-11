@@ -37,8 +37,9 @@ const (
 )
 
 type Terminals struct {
-	store *store.Store
-	log   *slog.Logger
+	store   *store.Store
+	log     *slog.Logger
+	unwatch func()
 
 	mu        sync.Mutex
 	terminals map[id.Terminal]*terminal
@@ -142,7 +143,12 @@ func New(records *store.Store, log *slog.Logger) *Terminals {
 		log = slog.New(slog.DiscardHandler)
 	}
 
-	return &Terminals{store: records, log: log, terminals: map[id.Terminal]*terminal{}, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{})}
+	t := &Terminals{store: records, log: log, terminals: map[id.Terminal]*terminal{}, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{})}
+	if records != nil {
+		t.unwatch = records.OnDelete(t.releaseChats)
+	}
+
+	return t
 }
 
 func (t *Terminals) Recover(ctx context.Context) error {
@@ -200,6 +206,10 @@ func (t *Terminals) Recover(ctx context.Context) error {
 }
 
 func (t *Terminals) Close() error {
+	if t.unwatch != nil {
+		t.unwatch()
+	}
+
 	t.mu.Lock()
 
 	for _, term := range t.terminals {
@@ -211,6 +221,29 @@ func (t *Terminals) Close() error {
 	t.running.Wait()
 
 	return nil
+}
+
+func (t *Terminals) releaseChats(chats []id.Chat) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	var released []*terminal
+
+	for _, term := range t.terminals {
+		if term.Chat != nil && slices.Contains(chats, *term.Chat) {
+			term.Chat = nil
+			released = append(released, term)
+		}
+	}
+
+	if len(released) == 0 {
+		return
+	}
+
+	cursor := t.advance()
+	for _, term := range released {
+		term.changed = cursor
+	}
 }
 
 func (t *Terminals) Methods() []api.Method {
@@ -494,6 +527,10 @@ func (t *Terminals) resize(ctx context.Context, _ api.Owner, p resizeParams) (wr
 		return written{}, err
 	}
 
+	if term.screen == nil {
+		return written{}, notFound(p.ID)
+	}
+
 	if err := term.screen.Resize(p.Columns, p.Rows, 0, 0); err != nil {
 		return written{}, err
 	}
@@ -543,6 +580,7 @@ func (t *Terminals) remove(ctx context.Context, _ api.Owner, p idParams) (writte
 
 	if term.screen != nil {
 		term.screen.Close()
+		term.screen = nil
 	}
 
 	delete(t.terminals, p.ID)
@@ -573,6 +611,10 @@ func (t *Terminals) Text(termID id.Terminal) (string, *Exit, error) {
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
+	if term.screen == nil {
+		return "", term.Exit, nil
+	}
 
 	plain, err := libghostty.NewFormatter(term.screen, libghostty.WithFormatterFormat(libghostty.FormatterFormatPlain), libghostty.WithFormatterUnwrap(true), libghostty.WithFormatterTrim(true))
 	if err != nil {

@@ -27,6 +27,7 @@ import (
 	"go.mitchellh.com/libghostty"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/chats"
 	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
 	"github.com/interfaces-lab/nyte/server/id"
@@ -178,12 +179,14 @@ func serve(t *testing.T, recorded *store.Store) *rig {
 		t.Fatal(err)
 	}
 
+	conversations := chats.New(recorded, nil, "test", nil, nil)
+
 	socket := filepath.Join(folder, "s")
 	serving, stop := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 
 	go func() {
-		served <- connections.Serve(serving, api.NewRegistry(terms.Methods()...), slog.New(slog.NewTextHandler(io.Discard, nil)),
+		served <- connections.Serve(serving, api.NewRegistry(slices.Concat(terms.Methods(), conversations.Methods())...), slog.New(slog.NewTextHandler(io.Discard, nil)),
 			connections.Socket{Path: socket, Admit: connections.Owner})
 	}()
 
@@ -625,6 +628,84 @@ func TestAChatListsItsOwnTerminals(t *testing.T) {
 	if refusal := refused(t, r, "terminals.read", params{"id": nowhere}); refusal.Code != api.CodeNotFound {
 		t.Errorf("the refused start left a terminal behind: reading it was refused with %s, want not_found", refusal.Code)
 	}
+}
+
+func TestDeletingAChatReleasesLiveTerminals(t *testing.T) {
+	t.Parallel()
+
+	r := start(t)
+	chatID := id.NewChat()
+	term := newID()
+
+	call[api.None](t, r, "chats.create", params{"id": chatID.String()})
+	call[written](t, r, "terminals.start", params{"id": term, "folder": t.TempDir(), "command": "cat", "chat": chatID.String(), "columns": 80, "rows": 24})
+
+	global := follow[terminals.Listed](t, t.Context(), r, "terminals.watch", params{})
+	byChat := follow[terminals.Listed](t, t.Context(), r, "terminals.watch", params{"chat": chatID.String()})
+
+	for name, events := range map[string]<-chan terminals.Listed{"global": global, "chat": byChat} {
+		select {
+		case snap, ok := <-events:
+			if !ok {
+				t.Fatalf("%s watch closed before sending an initial snapshot", name)
+			}
+
+			if !snap.Snapshot || len(snap.Terminals) != 1 || snap.Terminals[0].ID.String() != term || snap.Terminals[0].Chat == nil || *snap.Terminals[0].Chat != chatID || snap.Terminals[0].Exit != nil {
+				t.Fatalf("%s watch began with %+v, want a snapshot with %s running in %s", name, snap, term, chatID)
+			}
+		case <-time.After(within):
+			t.Fatalf("%s watch sent no initial snapshot within %v", name, within)
+		}
+	}
+
+	call[api.None](t, r, "chats.delete", params{"chat": chatID.String()})
+
+	listed := call[terminals.Listed](t, r, "terminals.list", params{})
+	if len(listed.Terminals) != 1 || listed.Terminals[0].ID.String() != term || listed.Terminals[0].Exit != nil || listed.Terminals[0].Chat != nil {
+		t.Errorf("after deleting %s, terminals.list returned %+v; want %s still running with no chat", chatID, listed.Terminals, term)
+	}
+
+	if filtered := call[terminals.Listed](t, r, "terminals.list", params{"chat": chatID.String()}); len(filtered.Terminals) != 0 {
+		t.Errorf("after deleting %s, terminals.list for that chat returned %+v; want empty", chatID, filtered.Terminals)
+	}
+
+	deadline := time.After(within)
+
+	for updated := false; !updated; {
+		select {
+		case event, ok := <-global:
+			if !ok {
+				t.Fatalf("global watch closed before releasing %s", term)
+			}
+
+			for _, item := range event.Terminals {
+				if item.ID.String() == term && item.Chat == nil && item.Exit == nil {
+					updated = true
+				}
+			}
+		case <-deadline:
+			t.Fatalf("global watch never received an update releasing %s within %v", term, within)
+		}
+	}
+
+	deadline = time.After(within)
+
+	for removed := false; !removed; {
+		select {
+		case event, ok := <-byChat:
+			if !ok {
+				t.Fatalf("chat watch closed before removing %s", term)
+			}
+
+			if slices.ContainsFunc(event.Removed, func(gone id.Terminal) bool { return gone.String() == term }) {
+				removed = true
+			}
+		case <-deadline:
+			t.Fatalf("chat watch never received removed %s within %v", term, within)
+		}
+	}
+
+	call[written](t, r, "terminals.stop", params{"id": term})
 }
 
 func TestAServerStartedAgainListsWhatTheLastOneRan(t *testing.T) {

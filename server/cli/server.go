@@ -23,9 +23,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/app"
+	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/power"
 	"github.com/interfaces-lab/nyte/server/store"
 	"github.com/interfaces-lab/nyte/server/supervisor"
 	"github.com/interfaces-lab/nyte/server/tailscale"
@@ -38,13 +39,47 @@ type serverInfo struct {
 
 type runOptions struct {
 	engine bool
+	node   string
+	log    logLevel
 }
 
 func (o *runOptions) flags(cmd *cobra.Command) *cobra.Command {
 	cmd.Flags().BoolVar(&o.engine, "engine", true, "start the engine with the server; --engine=false to run your own")
-
+	cmd.Flags().StringVar(&o.node, "node", "", "the `PATH` of the Node or Electron that runs the engine,\nrelative to nyte's folder (default: node on PATH)")
+	cmd.Flags().Var(&o.log, "log-level", "how much the server logs: debug, info, warn or error")
 	return cmd
 }
+
+func (o *runOptions) resolveNode(cmd string) error {
+	if o.node == "" {
+		return nil
+	}
+	node := o.node
+	if !filepath.IsAbs(node) {
+		self, err := selfExecutable()
+		if err != nil {
+			return err
+		}
+		node = filepath.Join(filepath.Dir(self), node)
+	}
+	if !isExecutableFile(node) {
+		return usage(fmt.Sprintf("Can't run the engine with %s: it isn't an executable file", node), "nyte", "server", cmd, "--help")
+	}
+	o.node = node
+	return nil
+}
+
+type logLevel struct{ slog.Level }
+
+func (l *logLevel) Set(text string) error {
+	if err := l.UnmarshalText([]byte(text)); err != nil {
+		return fmt.Errorf("%q isn't a log level; use debug, info, warn or error", text)
+	}
+	return nil
+}
+
+func (l *logLevel) String() string { return strings.ToLower(l.Level.String()) }
+func (*logLevel) Type() string     { return "level" }
 
 func serverCommand(e *env) *cobra.Command {
 	opts := &runOptions{}
@@ -61,7 +96,7 @@ func serverCommand(e *env) *cobra.Command {
 			Use:     "run",
 			Short:   "Run the server in the foreground until it gets SIGINT or SIGTERM",
 			Args:    noArgs,
-			Example: "  Run against a separate home:\n    nyte server run --home /tmp/nyte\n\n  Run your own engine beside it:\n    nyte server run --engine=false",
+			Example: "  Run against a separate home:\n    nyte server run --home /tmp/nyte\n\n  Run your own engine beside it:\n    nyte server run --engine=false\n\n  Run the engine on an Electron app's Node:\n    nyte server run --node /Applications/Nyte.app/Contents/MacOS/Nyte",
 			RunE:    func(*cobra.Command, []string) error { return e.run(opts) },
 		}),
 		opts.flags(&cobra.Command{
@@ -96,75 +131,110 @@ func serverCommand(e *env) *cobra.Command {
 }
 
 func (e *env) run(opts *runOptions) error {
+	if err := opts.resolveNode("run"); err != nil {
+		return err
+	}
 	p, err := e.paths()
 	if err != nil {
 		return err
 	}
-
 	if mkdirErr := os.MkdirAll(p.server, 0o700); mkdirErr != nil {
 		return mkdirErr
 	}
 
-	ctx, stop := stopOnSignal()
+	logged := writesLog(p.log)
+	signals := stopSignals
+	var hangups chan os.Signal
+	if logged {
+		signals = []os.Signal{os.Interrupt, syscall.SIGTERM}
+		hangups = make(chan os.Signal, 1)
+		signal.Notify(hangups, syscall.SIGHUP)
+		defer signal.Stop(hangups)
+	}
+	ctx, stop := stopOnSignal(signals...)
 	defer stop()
+	signal.Ignore(syscall.SIGPIPE)
 
-	log := slog.New(slog.NewTextHandler(e.stderr, nil))
-
+	log := slog.New(slog.NewTextHandler(e.stderr, &slog.HandlerOptions{Level: opts.log.Level}))
 	build, err := thisBuild()
 	if err != nil {
 		return err
 	}
-
 	home, _ := os.UserHomeDir()
+	resolveShellEnv(ctx, log, home)
 
-	server, err := app.New(ctx, app.Options{Version: e.version, Build: build, Database: p.database, Workspace: p.workspace, Tailscale: p.tailscale, Attachments: filepath.Join(p.server, "attachments"), Home: home, Log: log, Stop: stop})
+	server, err := app.New(ctx, app.Options{
+		Version:     e.version,
+		Build:       build,
+		Database:    p.database,
+		Workspace:   p.workspace,
+		Tailscale:   p.tailscale,
+		Attachments: filepath.Join(p.server, "attachments"),
+		Secrets:     filepath.Join(p.server, "secrets"),
+		Home:        home,
+		Log:         log,
+		Stop:        stop,
+	})
 	if err != nil {
 		return err
 	}
 
 	remote := connections.NewHandler(ctx, server.API, log, tailscale.Admit, server.Routes)
-
 	if err = server.Tailscale.Serve(ctx, remote); err != nil {
 		return errors.Join(err, server.Close())
 	}
-
 	log.Info("nyte server is running", "version", e.version, "build", build, "owner", p.owner, "engine", p.engine)
 
-	var engine sync.WaitGroup
-
+	var engine, upkeep sync.WaitGroup
 	if opts.engine {
-		engine.Go(func() { superviseEngine(ctx, log, p) })
+		engine.Go(func() { superviseEngine(ctx, log, p, opts.node) })
 	}
+	upkeep.Go(func() { server.Upkeep(ctx, log) })
+	if logged {
+		upkeep.Go(func() { keepLog(ctx, log, p.log, hangups) })
+	}
+	upkeep.Go(func() {
+		if watchErr := power.Watch(ctx, func() {
+			log.Info("the machine is going to sleep; pausing the agents")
+			if pauseErr := server.Pause(ctx); pauseErr != nil {
+				log.Error("couldn't pause the agents", "error", pauseErr)
+			}
+		}, func() {
+			log.Info("the machine woke; resuming the agents")
+			if resumeErr := server.Resume(ctx); resumeErr != nil {
+				log.Error("couldn't resume the agents", "error", resumeErr)
+			}
+		}); watchErr != nil {
+			log.Warn("the server can't tell when the machine sleeps; agents keep their runs through sleep", "error", watchErr)
+		}
+	})
 
 	err = connections.Serve(ctx, server.API, log,
 		connections.Socket{Path: p.owner, Admit: connections.Owner, Routes: server.Routes},
 		connections.Socket{Path: p.engine, Admit: connections.Engine},
 	)
-
 	stop()
 	engine.Wait()
+	upkeep.Wait()
 	remote.Wait()
-
 	log.Info("nyte server stopped")
-
 	return errors.Join(err, server.Close())
 }
 
-func stopOnSignal() (ctx context.Context, stop context.CancelFunc) {
+var stopSignals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
+
+func stopOnSignal(stopping ...os.Signal) (ctx context.Context, stop context.CancelFunc) {
 	ctx, stop = context.WithCancel(context.Background())
 	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-
+	signal.Notify(signals, stopping...)
 	go func() {
 		select {
 		case <-signals:
 		case <-ctx.Done():
 		}
-
 		signal.Stop(signals)
 		stop()
 	}()
-
 	return ctx, stop
 }
 
@@ -173,65 +243,59 @@ const (
 	workerSource = "../packages/agent/src/main.ts"
 )
 
-func superviseEngine(ctx context.Context, log *slog.Logger, p paths) {
+func superviseEngine(ctx context.Context, log *slog.Logger, p paths, node string) {
 	pause := time.Second
+	self, selfErr := selfExecutable()
 
-	self, selfErr := os.Executable()
-	if selfErr == nil {
-		self, selfErr = filepath.EvalSymlinks(self)
+	resolve := func() (string, string, error) {
+		if selfErr != nil {
+			return "", "", selfErr
+		}
+		dir := filepath.Dir(self)
+		shipped, source := filepath.Join(dir, workerFile), filepath.Join(dir, workerSource)
+		worker := shipped
+		if _, err := os.Stat(shipped); err != nil {
+			worker = source
+			if _, err = os.Stat(source); err != nil {
+				return "", "", fmt.Errorf("the engine is missing: it ships as %s, and a checkout has it at %s", shipped, source)
+			}
+		}
+		runs := node
+		if runs == "" {
+			var err error
+			if runs, err = exec.LookPath("node"); err != nil {
+				return "", "", fmt.Errorf("the engine needs Node 24.23 or later, and no node is on the PATH (%s); name one with --node", os.Getenv("PATH"))
+			}
+		}
+		return runs, worker, nil
 	}
 
 	for ctx.Err() == nil {
 		started := time.Now()
-		err := selfErr
-
-		var worker, node string
-		if err == nil {
-			shipped := filepath.Join(filepath.Dir(self), workerFile)
-			source := filepath.Join(filepath.Dir(self), workerSource)
-			worker = shipped
-
-			if _, missing := os.Stat(shipped); missing != nil {
-				worker = source
-
-				if _, missing = os.Stat(source); missing != nil {
-					err = fmt.Errorf("the engine is missing: it ships as %s, and a checkout has it at %s", shipped, source)
-				}
-			}
-		}
-
-		if err == nil {
-			var lookErr error
-
-			node, lookErr = exec.LookPath("node")
-			if lookErr != nil {
-				err = fmt.Errorf("the engine needs Node 26.4 or later, and no node is on the PATH (%s)", os.Getenv("PATH"))
-			}
-		}
-
-		if err != nil {
+		if runs, worker, err := resolve(); err != nil {
 			log.Error("the engine can't be started; trying again", "error", err, "after", pause)
 		} else {
 			lines := &logLines{log: log}
-			exit, runErr := supervisor.Run(ctx, supervisor.Command{Path: node, Args: []string{worker, p.engine}, Dir: p.home, Env: []string{"NYTE_HOME=" + p.home}, Output: lines})
+			exit, runErr := supervisor.Run(ctx, supervisor.Command{
+				Path:   runs,
+				Args:   []string{worker, p.engine},
+				Dir:    p.home,
+				Env:    []string{"NYTE_HOME=" + p.home, "ELECTRON_RUN_AS_NODE=1"},
+				Output: lines,
+			})
 			lines.flush()
-
 			if ctx.Err() != nil {
 				return
 			}
-
 			log.Warn("the engine exited; starting it again", "code", exit.Code, "error", runErr, "after", pause)
 		}
-
 		if time.Since(started) > time.Minute {
 			pause = time.Second
 		}
-
 		select {
 		case <-ctx.Done():
 		case <-time.After(pause):
 		}
-
 		pause = min(2*pause, 30*time.Second)
 	}
 }
@@ -243,69 +307,61 @@ type logLines struct {
 
 func (l *logLines) Write(output []byte) (int, error) {
 	l.buf = append(l.buf, output...)
-
 	for {
-		nl := bytes.IndexByte(l.buf, '\n')
-		if nl < 0 {
+		line, rest, ok := bytes.Cut(l.buf, []byte{'\n'})
+		if !ok {
 			break
 		}
-
-		l.log.Info("engine: " + strings.TrimRight(string(l.buf[:nl]), "\r"))
-		l.buf = l.buf[nl+1:]
+		l.log.Info("engine: " + strings.TrimRight(string(line), "\r"))
+		l.buf = rest
 	}
-
 	if len(l.buf) == 0 {
-		l.buf = l.buf[:0]
+		l.buf = nil
 	}
-
 	return len(output), nil
 }
 
 func (l *logLines) flush() {
 	if len(l.buf) > 0 {
 		l.log.Info("engine: " + strings.TrimRight(string(l.buf), "\r\n"))
-		l.buf = l.buf[:0]
+		l.buf = nil
 	}
 }
 
 func (e *env) start(opts *runOptions) error {
+	if err := opts.resolveNode("start"); err != nil {
+		return err
+	}
 	p, err := e.paths()
 	if err != nil {
 		return err
 	}
-
-	build, err := thisBuild()
-	if err != nil {
-		return err
-	}
-
 	running, err := probe(p)
-
 	switch {
 	case notRunning(err):
 	case err != nil:
 		return err
-	case running.Build != build:
-		e.warn("The Nyte server is already running, on a different build than this nyte",
-			step{label: "Restart it on this build", argv: []string{"nyte", "server", "restart"}},
-			row{"Home", p.home}, row{"Server build", printable(cmp.Or(running.Build, "unknown"))}, row{"This build", build},
-		)
-
-		return nil
 	default:
+		build, err := thisBuild()
+		if err != nil {
+			return err
+		}
+		if running.Build != build {
+			e.warn("The Nyte server is already running, on a different build than this nyte",
+				step{label: "Restart it on this build", argv: []string{"nyte", "server", "restart"}},
+				row{"Home", p.home}, row{"Server build", printable(cmp.Or(running.Build, "unknown"))}, row{"This build", build},
+			)
+			return nil
+		}
 		e.note("The Nyte server is already running")
-
 		return nil
 	}
 
 	e.note("Starting the Nyte server…")
-
 	if err := startServer(p, opts); err != nil {
 		return err
 	}
-
 	e.done("Started the Nyte server", row{"Home", p.home}, row{"Log", p.log})
-
 	return nil
 }
 
@@ -314,48 +370,38 @@ func (e *env) stop() error {
 	if err != nil {
 		return err
 	}
-
-	err = stopServer(p)
-	if notRunning(err) {
+	if err = stopServer(p); notRunning(err) {
 		e.note("The Nyte server isn't running")
-
 		return nil
 	}
-
 	if err != nil {
 		return err
 	}
-
 	e.done("Stopped the Nyte server")
-
 	return nil
 }
 
 func (e *env) restart(opts *runOptions) error {
+	if err := opts.resolveNode("restart"); err != nil {
+		return err
+	}
 	p, err := e.paths()
 	if err != nil {
 		return err
 	}
-
 	e.note("Restarting the Nyte server…")
 
 	receipt := "Restarted the Nyte server"
-
-	err = stopServer(p)
-	if notRunning(err) {
+	if err = stopServer(p); notRunning(err) {
 		receipt, err = "Started the Nyte server; it wasn't running", nil
 	}
-
 	if err != nil {
 		return err
 	}
-
 	if err := startServer(p, opts); err != nil {
 		return err
 	}
-
 	e.done(receipt, row{"Home", p.home}, row{"Log", p.log})
-
 	return nil
 }
 
@@ -364,21 +410,39 @@ func (e *env) status() error {
 	if err != nil {
 		return err
 	}
-
 	build, err := thisBuild()
 	if err != nil {
 		return err
 	}
 
-	state := "running"
-
-	running, err := probe(p)
-
-	switch {
-	case notRunning(err):
-		state = "stopped"
-	case err != nil:
-		state = "unresponsive"
+	var (
+		running serverInfo
+		engine  string
+		state   = "running"
+	)
+	probeCtx, cancel := context.WithTimeout(context.Background(), probeWithin)
+	conn, err := client.Dial(probeCtx, p.owner)
+	if err != nil {
+		cancel()
+		if notRunning(unreachable(p, err)) {
+			state = "stopped"
+		} else {
+			state = "unresponsive"
+		}
+	} else {
+		if err = conn.Call(probeCtx, "server.version", nil, &running); err != nil {
+			state = "unresponsive"
+		} else {
+			engine = "not_connected"
+			var view struct {
+				Connected bool `json:"connected"`
+			}
+			if conn.Call(probeCtx, "models.list", nil, &view) == nil && view.Connected {
+				engine = "connected"
+			}
+		}
+		_ = conn.Close()
+		cancel()
 	}
 
 	if e.json {
@@ -386,57 +450,55 @@ func (e *env) status() error {
 			Owner  string `json:"owner"`
 			Engine string `json:"engine"`
 		}
-
 		return e.printJSON(struct {
 			State     string  `json:"state"`
 			Version   string  `json:"version"`
 			Build     string  `json:"build"`
 			ThisBuild string  `json:"this_build"`
+			Engine    string  `json:"engine,omitzero"`
 			Home      string  `json:"home"`
 			Sockets   sockets `json:"sockets"`
-		}{state, running.Version, running.Build, build, p.home, sockets{p.owner, p.engine}})
+		}{state, running.Version, running.Build, build, engine, p.home, sockets{p.owner, p.engine}})
 	}
 
 	rows := []row{{"State", state}}
-
 	if state == "running" {
-		rows = append(rows, row{"Version", printable(running.Version)}, row{"Build", printable(cmp.Or(running.Build, "unknown"))})
+		rows = append(rows, row{"Version", printable(running.Version)}, row{"Build", printable(cmp.Or(running.Build, "unknown"))}, row{"Engine", strings.ReplaceAll(engine, "_", " ")})
+		if running.Build != build {
+			rows = append(rows, row{"This build", build})
+		}
 	}
-
-	if state == "running" && running.Build != build {
-		rows = append(rows, row{"This build", build})
-	}
-
 	rows = append(rows, row{"Home", p.home}, row{"Owner socket", p.owner}, row{"Engine socket", p.engine})
-
 	for _, r := range rows {
 		if _, err := fmt.Fprint(e.stdout, formatRow(r)); err != nil {
 			return err
 		}
 	}
 
+	var next step
 	switch {
 	case state == "stopped":
-		_, _ = fmt.Fprint(e.stderr, e.next(step{label: "Start it", argv: []string{"nyte", "server", "start"}}))
+		next = step{label: "Start it", argv: []string{"nyte", "server", "start"}}
 	case state == "unresponsive":
-		_, _ = fmt.Fprint(e.stderr, e.next(step{label: "See what it reported", argv: []string{"tail", "-n", "20", p.log}}))
+		next = step{label: "See what it reported", argv: []string{"tail", "-n", "20", p.log}}
 	case running.Build != build:
-		_, _ = fmt.Fprint(e.stderr, e.next(step{label: "Restart it on this build", argv: []string{"nyte", "server", "restart"}}))
+		next = step{label: "Restart it on this build", argv: []string{"nyte", "server", "restart"}}
+	case engine == "not_connected":
+		next = step{label: "See why the engine isn't there", argv: []string{"tail", "-n", "20", p.log}}
 	}
-
+	if next.label != "" {
+		_, _ = fmt.Fprint(e.stderr, e.next(next))
+	}
 	return nil
 }
 
 func probe(p paths) (serverInfo, error) {
 	var running serverInfo
-
 	result, err := call(context.Background(), p, "server.version", nil, probeWithin, nil)
 	if err != nil {
 		return running, err
 	}
-
 	err = json.Unmarshal(result, &running)
-
 	return running, err
 }
 
@@ -444,39 +506,41 @@ func startServer(p paths, opts *runOptions) error {
 	if err := os.MkdirAll(p.server, 0o700); err != nil {
 		return err
 	}
-
+	if kept, err := os.Stat(p.log); err == nil && kept.Size() > logLimit {
+		_ = os.Rename(p.log, p.log+".1")
+	}
 	logFile, err := os.OpenFile(filepath.Clean(p.log), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
-
 	defer func() { _ = logFile.Close() }()
 
 	executable, err := os.Executable()
 	if err != nil {
 		return err
 	}
+	args := []string{"server", "run", "--home", p.home, "--engine=" + strconv.FormatBool(opts.engine), "--log-level=" + opts.log.String()}
+	if opts.node != "" {
+		args = append(args, "--node", opts.node)
+	}
 
-	child := exec.CommandContext(context.Background(), executable, "server", "run", "--home", p.home, "--engine="+strconv.FormatBool(opts.engine))
-	child.Stdout = logFile
-	child.Stderr = logFile
+	child := exec.CommandContext(context.Background(), executable, args...)
+	child.Stdout, child.Stderr = logFile, logFile
 	child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-
 	if err := child.Start(); err != nil {
 		return &failure{reason: "failed", exit: exitFailed, headline: "Failed to start the Nyte server", rows: []row{{"Reason", err.Error()}}}
 	}
 
 	exited := make(chan struct{})
-
 	go func() {
 		_ = child.Wait()
-
 		close(exited)
 	}()
 
-	deadline := time.After(10 * time.Second)
-
-	poll := time.NewTicker(50 * time.Millisecond)
+	started := time.Now()
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	poll := time.NewTimer(pollDelay(0))
 	defer poll.Stop()
 
 	for {
@@ -491,9 +555,8 @@ func startServer(p paths, opts *runOptions) error {
 					next:     []step{{label: "See what it reported", argv: []string{"tail", "-n", "20", p.log}}},
 				}
 			}
-
 			exited = nil
-		case <-deadline:
+		case <-deadline.C:
 			return &failure{
 				reason:   "unknown_outcome",
 				exit:     exitFailed,
@@ -502,33 +565,27 @@ func startServer(p paths, opts *runOptions) error {
 				next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
 			}
 		case <-poll.C:
-			if _, err := probe(p); err == nil {
-				return nil
+			if _, statErr := os.Stat(p.owner); statErr == nil {
+				if _, err := probe(p); err == nil {
+					return nil
+				}
 			}
+			poll.Reset(pollDelay(time.Since(started)))
 		}
 	}
 }
 
 func stopServer(p paths) error {
-	_, err := call(context.Background(), p, "server.stop", nil, answerWithin, nil)
-	if refused, ok := errors.AsType[*api.Error](err); ok {
-		return refusal("server.stop", refused)
-	}
-
-	if err != nil {
+	if _, err := call(context.Background(), p, "server.stop", nil, answerWithin, nil); err != nil {
 		return err
 	}
-
-	deadline := time.Now().Add(15 * time.Second)
-
-	for time.Now().Before(deadline) {
+	started := time.Now()
+	for deadline := started.Add(15 * time.Second); time.Now().Before(deadline); {
 		if !store.InUse(p.database) {
 			return nil
 		}
-
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(pollDelay(time.Since(started)))
 	}
-
 	return &failure{
 		reason:   "unknown_outcome",
 		exit:     exitFailed,
@@ -537,24 +594,31 @@ func stopServer(p paths) error {
 	}
 }
 
+func pollDelay(elapsed time.Duration) time.Duration {
+	switch {
+	case elapsed < 500*time.Millisecond:
+		return 2 * time.Millisecond
+	case elapsed < 2*time.Second:
+		return 10 * time.Millisecond
+	default:
+		return 50 * time.Millisecond
+	}
+}
+
 func thisBuild() (string, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return "", err
 	}
-
 	file, err := os.Open(filepath.Clean(executable))
 	if err != nil {
 		return "", err
 	}
-
 	defer func() { _ = file.Close() }()
 
 	hash := sha256.New()
-
 	if _, err := io.Copy(hash, file); err != nil {
 		return "", err
 	}
-
 	return hex.EncodeToString(hash.Sum(nil))[:12], nil
 }

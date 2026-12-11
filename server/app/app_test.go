@@ -12,6 +12,9 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/app"
+	"github.com/interfaces-lab/nyte/server/canvas"
+	"github.com/interfaces-lab/nyte/server/client"
+	"github.com/interfaces-lab/nyte/server/id"
 )
 
 func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
@@ -35,18 +38,26 @@ func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
 		{"activity.watch", "owner", true},
 		{"blobs.read", "engine", false},
 		{"blobs.write", "engine", false},
+		{"browser.act", "engine", false},
+		{"canvas.compile", "owner engine", false},
+		{"canvas.render", "engine", false},
 		{"catalog.read", "owner", false},
 		{"catalog.watch", "owner", true},
+		{"chats.archive", "owner", false},
 		{"chats.compact", "owner", false},
 		{"chats.create", "owner", false},
+		{"chats.delete", "owner", false},
 		{"chats.edit", "owner", false},
 		{"chats.fork", "owner", false},
 		{"chats.list", "owner", false},
+		{"chats.mark_read", "owner", false},
 		{"chats.move", "owner", false},
 		{"chats.read", "owner", false},
 		{"chats.send", "owner", false},
 		{"chats.update", "owner", false},
 		{"chats.watch", "owner", true},
+		{"commands.list", "owner", false},
+		{"commands.run", "owner", false},
 		{"documents.change", "owner", false},
 		{"documents.open", "owner", true},
 		{"documents.read", "owner", false},
@@ -54,11 +65,11 @@ func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
 		{"documents.save", "owner", false},
 		{"engine.hello", "engine", false},
 		{"engine.publish", "engine", false},
-		{"engine.reply", "engine", false},
-		{"engine.serve", "engine", true},
-		{"engine.step", "engine", false},
 		{"entries.list", "owner", false},
 		{"entries.read", "owner", false},
+		{"extensions.list", "owner engine", false},
+		{"extensions.register", "engine", true},
+		{"extensions.watch", "owner", true},
 		{"files.follow", "owner", true},
 		{"files.list", "owner", false},
 		{"files.mkdir", "owner", false},
@@ -73,22 +84,31 @@ func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
 		{"git.changes", "owner", false},
 		{"git.checkout", "owner", false},
 		{"git.commit", "owner", false},
+		{"git.diffs", "owner", false},
 		{"git.discard", "owner", false},
 		{"git.file", "owner", false},
 		{"git.log", "owner", false},
 		{"git.patches", "owner", false},
 		{"git.push", "owner", false},
 		{"git.refs", "owner", false},
-		{"git.restore", "owner", false},
 		{"git.stage", "owner", false},
 		{"git.status", "owner", false},
 		{"git.unstage", "owner", false},
 		{"git.watch", "owner", true},
 		{"inbox.deliver", "owner", false},
+		{"inbox.edit", "owner", false},
+		{"inbox.hold", "owner", false},
+		{"inbox.move", "owner", false},
 		{"inbox.remove", "owner", false},
 		{"language.diagnostics", "owner", true},
 		{"language.request", "owner", false},
 		{"language.status", "owner", false},
+		{"language.tokens", "owner", false},
+		{"mcp.add", "owner", false},
+		{"mcp.list", "owner engine", false},
+		{"mcp.remove", "owner", false},
+		{"mcp.report", "engine", false},
+		{"mcp.watch", "owner engine", true},
 		{"models.list", "owner", false},
 		{"models.refresh", "owner", false},
 		{"models.set_default", "owner", false},
@@ -101,11 +121,17 @@ func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
 		{"runs.attachment", "engine", false},
 		{"runs.claim", "engine", true},
 		{"runs.compact", "engine", false},
+		{"runs.continue", "engine", true},
 		{"runs.finish", "engine", false},
+		{"runs.hold", "engine", true},
 		{"runs.progress", "engine", false},
+		{"runs.read", "engine", false},
 		{"runs.result", "engine", false},
 		{"runs.stop", "owner", false},
 		{"runs.take", "engine", false},
+		{"secrets.list", "owner", false},
+		{"secrets.put", "engine", false},
+		{"secrets.remove", "owner", false},
 		{"server.pairing.close", "owner", false},
 		{"server.pairing.confirm", "owner", false},
 		{"server.pairing.open", "owner", false},
@@ -120,22 +146,34 @@ func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
 		{"server.tailscale.status", "owner", false},
 		{"server.tailscale.watch", "owner", true},
 		{"server.version", "owner engine", false},
+		{"settings.list", "owner engine", false},
+		{"settings.reset", "owner", false},
+		{"settings.set", "owner", false},
+		{"settings.watch", "owner", true},
 		{"terminals.attach", "owner", true},
 		{"terminals.list", "owner", false},
 		{"terminals.read", "owner", false},
 		{"terminals.remove", "owner", false},
 		{"terminals.resize", "owner", false},
+		{"terminals.screen", "owner", false},
 		{"terminals.start", "owner", false},
 		{"terminals.stop", "owner", false},
 		{"terminals.watch", "owner", true},
 		{"terminals.write", "owner", false},
 		{"tools.call", "engine", false},
-		{"tools.list", "engine", false},
+		{"tools.list", "owner engine", false},
+		{"tools.run", "engine", false},
 		{"turns.list", "owner", false},
 		{"turns.watch", "owner", true},
+		{"usage.list", "owner", false},
 		{"work.list", "owner", false},
 		{"work.watch", "owner", true},
 		{"workspace.trust", "owner", false},
+		{"workspaces.add", "owner", false},
+		{"workspaces.list", "owner", false},
+		{"workspaces.remove", "owner", false},
+		{"workspaces.update", "owner", false},
+		{"workspaces.watch", "owner", true},
 	}
 
 	var got []method
@@ -233,7 +271,7 @@ func TestAStreamOpensAgainAfterADropOnlyWhenItStartsFromTheWholeState(t *testing
 		}
 	}
 
-	want := []string{"accounts.login", "activity.watch", "catalog.watch", "chats.watch", "documents.open", "files.follow", "files.watch", "git.watch", "language.diagnostics", "models.watch", "ports.watch", "server.pairing.watch", "server.tailscale.watch", "terminals.watch", "turns.watch", "work.watch"}
+	want := []string{"accounts.login", "activity.watch", "catalog.watch", "chats.watch", "documents.open", "extensions.watch", "files.follow", "files.watch", "git.watch", "language.diagnostics", "mcp.watch", "models.watch", "ports.watch", "server.pairing.watch", "server.tailscale.watch", "settings.watch", "terminals.watch", "turns.watch", "work.watch", "workspaces.watch"}
 	if !slices.Equal(reopened, want) {
 		t.Errorf("the streams a client opens again after a dropped connection are %v, want %v", reopened, want)
 	}
@@ -260,5 +298,77 @@ func TestTheChatsWritesSayWhetherTheyCanBeResent(t *testing.T) {
 		if got := [2]bool{described.Repeatable, described.Ordered}; got != said {
 			t.Errorf("%s says repeatable and ordered %v, want %v", described.Name, got, said)
 		}
+	}
+}
+
+func TestServerStartsWithEveryRegistryLoaded(t *testing.T) {
+	t.Parallel()
+
+	var services []string
+	for _, s := range app.Manifest().Services {
+		services = append(services, s.Name)
+	}
+
+	if want := []string{"browser", "canvas", "extension", "models"}; !slices.Equal(services, want) {
+		t.Fatalf("manifest services = %v, want %v", services, want)
+	}
+
+	sockets, err := os.MkdirTemp("/tmp", "nyte-app-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
+
+	running := boot(t, filepath.Join(t.TempDir(), "nyte.db"), sockets)
+
+	var compiled canvas.CompileResult
+	if callErr := running.owner.Call(t.Context(), "canvas.compile", canvas.CompileParams{
+		Source: `export default function View() { return <div>ok</div>; }`,
+	}, &compiled); callErr != nil {
+		t.Fatalf("canvas.compile: %v", callErr)
+	}
+
+	if len(compiled.Errors) != 0 || compiled.Code == "" || compiled.Runtime != 1 {
+		t.Fatalf("canvas.compile answered %+v, want compiled runtime 1 module", compiled)
+	}
+
+	var gotClient canvas.ClientRenderParams
+	drawer, err := client.DialServing(t.Context(), running.socket, func(_ context.Context, method string, raw jsontext.Value, _ func(any) error) (any, error) {
+		if method != "canvas.render" {
+			return nil, &api.Error{Code: api.CodeNotFound, Message: "unexpected callback " + method}
+		}
+
+		if unmarshalErr := json.Unmarshal(raw, &gotClient); unmarshalErr != nil {
+			return nil, unmarshalErr
+		}
+
+		return canvas.RenderResult{Canvas: "cv_loaded"}, nil
+	}, "canvas")
+	if err != nil {
+		t.Fatalf("dial serving canvas: %v", err)
+	}
+	t.Cleanup(func() { _ = drawer.Close() })
+
+	if callErr := drawer.Call(t.Context(), "server.version", nil, nil); callErr != nil {
+		t.Fatalf("sync serving connection: %v", callErr)
+	}
+
+	var rendered canvas.RenderResult
+	if callErr := running.engine.Call(t.Context(), "canvas.render", canvas.RenderParams{
+		Chat:   id.NewChat(),
+		Run:    id.NewRun(),
+		Call:   "call_1",
+		Title:  "Smoke",
+		Source: `export default function View() { return <div>ok</div>; }`,
+	}, &rendered); callErr != nil {
+		t.Fatalf("canvas.render: %v", callErr)
+	}
+
+	if rendered.Canvas != "cv_loaded" || len(rendered.Errors) != 0 {
+		t.Fatalf("canvas.render answered %+v, want canvas cv_loaded without errors", rendered)
+	}
+
+	if gotClient.Code != compiled.Code || gotClient.Hash != compiled.Hash || gotClient.Runtime != 1 {
+		t.Fatalf("canvas client callback received code=%d hash=%q runtime=%d, want compiled output", len(gotClient.Code), gotClient.Hash, gotClient.Runtime)
 	}
 }

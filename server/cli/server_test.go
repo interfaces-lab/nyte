@@ -2,10 +2,14 @@ package cli_test
 
 import (
 	"bufio"
+	"bytes"
+	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -13,74 +17,154 @@ import (
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/cli"
+	"github.com/interfaces-lab/nyte/server/client"
 )
 
 const stopping = "NYTE_TEST_STOPPING"
 
-func stopForever() {
-	ctx, stop := cli.StopOnSignal()
-	defer stop()
+var nyte string
 
-	fmt.Println("running")
-	<-ctx.Done()
-	fmt.Println("stopping")
-	time.Sleep(time.Hour)
+func TestMain(m *testing.M) {
+	if os.Getenv(stopping) != "" {
+		ctx, stop := cli.StopOnSignal()
+		fmt.Println("running")
+		<-ctx.Done()
+		stop()
+		fmt.Println("stopping")
+		time.Sleep(time.Hour)
+		return
+	}
+
+	// Ensure children inherit SIG_DFL for SIGHUP even when go test runs with SIGHUP ignored.
+	if signal.Ignored(syscall.SIGHUP) {
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP)
+	}
+
+	dir, err := os.MkdirTemp("", "nyte-cli-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
+	nyte = filepath.Join(dir, "nyte")
+	if built, err := exec.CommandContext(context.Background(), "go", "build", "-tags", "ts_omit_peerapiserver", "-o", nyte, "../cmd/nyte").CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "building nyte: %v\n%s", err, built)
+		os.Exit(1)
+	}
+
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+func shortHome(t *testing.T, prefix string) string {
+	t.Helper()
+
+	home, err := os.MkdirTemp("/tmp", prefix) //nolint:usetesting // t.TempDir is too long for a Unix socket path.
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+
+	return home
+}
+
+func runNyte(t *testing.T, home string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+
+	if home != "" {
+		args = append(args, "--home", home)
+	}
+	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), nyte, args...)
+	var out, errBuf strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &errBuf
+
+	err := cmd.Run()
+	if exited, ok := errors.AsType[*exec.ExitError](err); ok {
+		return out.String(), errBuf.String(), exited.ExitCode()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return out.String(), errBuf.String(), 0
+}
+
+func serve(t *testing.T) string {
+	t.Helper()
+
+	home := shortHome(t, "nf-")
+	var log bytes.Buffer
+	server := exec.CommandContext(context.WithoutCancel(t.Context()), nyte, "server", "run", "--home", home, "--engine=false")
+	server.Stdout, server.Stderr = &log, &log
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = server.Process.Signal(syscall.SIGTERM)
+		if err := server.Wait(); err != nil {
+			t.Errorf("server exited with %v:\n%s", err, log.String())
+		}
+	})
+
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		owner, err := client.Dial(t.Context(), filepath.Join(home, "server", "nyte.sock"))
+		if err == nil {
+			_ = owner.Close()
+
+			return home
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("server never answered: %v\n%s", err, log.String())
+		}
+	}
 }
 
 func TestASecondSignalWhileStoppingExitsAtOnce(t *testing.T) {
 	t.Parallel()
 
-	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
 		t.Run(sig.String(), func(t *testing.T) {
 			t.Parallel()
 
 			server := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^$")
 			server.Env = append(os.Environ(), stopping+"=1")
-
 			said, err := server.StdoutPipe()
 			if err != nil {
 				t.Fatal(err)
 			}
-
 			if err := server.Start(); err != nil {
 				t.Fatal(err)
 			}
-
 			t.Cleanup(func() { _ = server.Process.Kill() })
 
-			exited := make(chan error, 1)
 			lines := bufio.NewScanner(said)
-
 			expect := func(line string) {
 				t.Helper()
-
 				if !lines.Scan() || lines.Text() != line {
-					t.Fatalf("the server said %q, want %q", lines.Text(), line)
+					t.Fatalf("server said %q, want %q", lines.Text(), line)
 				}
 			}
 
 			expect("running")
-
 			if err := server.Process.Signal(sig); err != nil {
 				t.Fatal(err)
 			}
-
 			expect("stopping")
 
+			exited := make(chan error, 1)
 			go func() { exited <- server.Wait() }()
-
 			if err := server.Process.Signal(sig); err != nil {
 				t.Fatal(err)
 			}
 
 			select {
 			case err := <-exited:
-				var ended *exec.ExitError
-				if !errors.As(err, &ended) || ended.Sys().(syscall.WaitStatus).Signal() != sig {
-					t.Errorf("after the second %v the server ended with %v, want it ended by the signal", sig, err)
+				if ended, ok := errors.AsType[*exec.ExitError](err); !ok || ended.Sys().(syscall.WaitStatus).Signal() != sig {
+					t.Errorf("after second %v server ended with %v, want signal %v", sig, err, sig)
 				}
 			case <-time.After(10 * time.Second):
-				t.Errorf("the server was still stopping 10s after a second %v", sig)
+				t.Errorf("server still stopping 10s after second %v", sig)
 			}
 		})
 	}
@@ -94,18 +178,18 @@ func TestTheChatAppLearnsWhichNyteOpenedIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	printed, err := exec.CommandContext(t.Context(), nyte, "--resume").Output()
+	cmd := exec.CommandContext(t.Context(), nyte, "--resume")
+	cmd.Env = append(os.Environ(), "NYTE_EXECUTABLE=/stale/nyte")
+	printed, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-
 	resolved, err := filepath.EvalSymlinks(nyte)
 	if err != nil {
 		t.Fatal(err)
 	}
-
 	if want := resolved + " --resume"; string(printed) != want {
-		t.Errorf("nyte-tui got %q, want %q: the path of the nyte that opened it, then the options", printed, want)
+		t.Errorf("nyte-tui got %q, want %q", printed, want)
 	}
 }
 
@@ -113,60 +197,66 @@ func TestPairingNeedsATerminalAndDevicesAreListedAndRemovedByKey(t *testing.T) {
 	t.Parallel()
 
 	home := serve(t)
-	run := func(args ...string) (string, string, int) {
-		t.Helper()
 
-		cmd := exec.CommandContext(t.Context(), nyte, append(args, "--home", home)...)
-
-		var stdout, stderr strings.Builder
-		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-
-		err := cmd.Run()
-
-		if exited, ok := errors.AsType[*exec.ExitError](err); ok {
-			return stdout.String(), stderr.String(), exited.ExitCode()
-		}
-
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		return stdout.String(), stderr.String(), 0
+	if _, stderr, code := runNyte(t, home, "server", "pair"); code != 2 || !strings.Contains(stderr, "Can't pair a device without a terminal to confirm it on") {
+		t.Errorf("nyte server pair without a terminal = exit %d, %q", code, stderr)
 	}
-
-	if _, stderr, code := run("server", "pair"); code != 2 || !strings.Contains(stderr, "Can't pair a device without a terminal to confirm it on") {
-		t.Errorf("nyte server pair without a terminal exited %d with %q, want 2 saying it needs one", code, stderr)
+	if stdout, stderr, code := runNyte(t, home, "server", "devices"); code != 0 || stdout != "" || strings.TrimSpace(stderr) != "No paired devices." {
+		t.Errorf("nyte server devices = exit %d, stdout=%q stderr=%q", code, stdout, stderr)
 	}
-
-	if stdout, stderr, code := run("server", "devices"); code != 0 || stdout != "" || strings.TrimSpace(stderr) != "No paired devices." {
-		t.Errorf("nyte server devices with none paired printed %q, %q and exited %d, want only the note", stdout, stderr, code)
+	if stdout, _, code := runNyte(t, home, "server", "devices", "--json"); code != 0 || strings.TrimSpace(stdout) != "[]" {
+		t.Errorf("nyte server devices --json = exit %d, stdout=%q, want []", code, stdout)
 	}
-
-	if stdout, _, code := run("server", "devices", "--json"); code != 0 || strings.TrimSpace(stdout) != "[]" {
-		t.Errorf("nyte server devices --json with none paired printed %q and exited %d, want []", stdout, code)
-	}
-
 	unknown := "nodekey:" + strings.Repeat("0", 64)
-	if _, stderr, code := run("server", "devices", "remove", unknown); code != 1 || !strings.Contains(stderr, "No device with that key is paired") || !strings.Contains(stderr, "nyte server devices") {
-		t.Errorf("removing a device that isn't paired exited %d with %q, want 1 saying so and pointing at the list", code, stderr)
+	if _, stderr, code := runNyte(t, home, "server", "devices", "remove", unknown); code != 1 || !strings.Contains(stderr, "No device with that key is paired") || !strings.Contains(stderr, "nyte server devices") {
+		t.Errorf("removing unknown device = exit %d, %q", code, stderr)
+	}
+	if _, stderr, code := runNyte(t, home, "server", "devices", "remove", "phone"); code != 2 || !strings.Contains(stderr, "nodekey:") {
+		t.Errorf("removing device by name = exit %d, %q", code, stderr)
+	}
+}
+
+func TestHelpAndJSONErrorContract(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{{"server", "help"}, {"api", "help"}, {"help", "server"}} {
+		stdout, stderr, code := runNyte(t, "", args...)
+		if code != 0 || !strings.Contains(stdout, "Usage:") || stderr != "" {
+			t.Errorf("nyte %v = exit %d, stdout=%q stderr=%q; want exit 0 help on stdout", args, code, stdout, stderr)
+		}
 	}
 
-	if _, stderr, code := run("server", "devices", "remove", "phone"); code != 2 || !strings.Contains(stderr, "nodekey:") {
-		t.Errorf("removing a device by a name exited %d with %q, want 2 asking for its key", code, stderr)
+	if _, stderr, code := runNyte(t, "", "help", "nonexistent"); code != 2 || !strings.Contains(stderr, `has no command "nonexistent"`) {
+		t.Errorf("nyte help nonexistent = exit %d, %q; want exit 2", code, stderr)
+	}
+
+	emptyHome := shortHome(t, "nc-")
+	for _, args := range [][]string{{"api", "list", "--json"}, {"server", "devices", "--json"}} {
+		stdout, stderr, code := runNyte(t, emptyHome, args...)
+		if code != 2 || stdout != "" {
+			t.Errorf("nyte %v on stopped server = exit %d, stdout=%q stderr=%q; want exit 2", args, code, stdout, stderr)
+		}
+		var doc struct {
+			Status string `json:"status"`
+			Reason string `json:"reason"`
+		}
+		if err := json.Unmarshal([]byte(stderr), &doc); err != nil {
+			t.Fatalf("nyte %v stderr %q isn't JSON: %v", args, stderr, err)
+		}
+		if doc.Status != "action_required" || doc.Reason != "server_not_running" {
+			t.Errorf("nyte %v JSON error = %+v, want status=action_required reason=server_not_running", args, doc)
+		}
 	}
 }
 
 func TestAQRCodeIsDrawnTwoRowsToALineInsideAMargin(t *testing.T) {
 	t.Parallel()
 
-	drawn := strings.Split(strings.TrimSuffix(cli.DrawQR([]string{"10", "01"}, false), "\n"), "\n")
-
+	drawn := strings.Split(strings.TrimSuffix(cli.DrawQR([]string{"10", "01"}), "\n"), "\n")
 	if len(drawn) != 5 {
-		t.Fatalf("a 2-module code was drawn in %d lines, want 5: ten rows with the margin, two to a line", len(drawn))
+		t.Fatalf("2-module QR drawn in %d lines, want 5", len(drawn))
 	}
-
-	want := "████▄▀████"
-	if drawn[2] != want || drawn[0] != strings.Repeat("█", 10) {
-		t.Errorf("the line with the code is %q, want %q between lines of margin", drawn[2], want)
+	if want := "████▄▀████"; drawn[2] != want || drawn[0] != strings.Repeat("█", 10) {
+		t.Errorf("QR row 2 = %q, want %q between margin rows", drawn[2], want)
 	}
 }

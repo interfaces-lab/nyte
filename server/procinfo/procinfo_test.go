@@ -22,11 +22,9 @@ func TestAProcessArgumentsAndFolderAreRead(t *testing.T) {
 	cmd := exec.CommandContext(t.Context(), "sleep", "30")
 	cmd.Dir = folder
 	before := time.Now().Add(-time.Second)
-
 	if err = cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
@@ -35,28 +33,25 @@ func TestAProcessArgumentsAndFolderAreRead(t *testing.T) {
 	argv, err := procinfo.Argv(cmd.Process.Pid)
 	for deadline := time.Now().Add(5 * time.Second); !slices.Equal(argv, []string{"sleep", "30"}) && time.Now().Before(deadline); {
 		time.Sleep(10 * time.Millisecond)
-
 		argv, err = procinfo.Argv(cmd.Process.Pid)
 	}
-
 	if err != nil || !slices.Equal(argv, []string{"sleep", "30"}) {
-		t.Errorf("Argv is %q, %v; want [sleep 30]", argv, err)
+		t.Errorf("Argv = %q, %v; want [sleep 30]", argv, err)
 	}
 
-	dir, err := procinfo.Dir(cmd.Process.Pid)
-	if err != nil || dir != folder {
-		t.Errorf("Dir is %q, %v; want %q", dir, err, folder)
+	if dir, err := procinfo.Dir(cmd.Process.Pid); err != nil || dir != folder {
+		t.Errorf("Dir = %q, %v; want %q", dir, err, folder)
 	}
-
 	if started, err := procinfo.Started(cmd.Process.Pid); err != nil || started.Before(before) || started.After(time.Now()) {
-		t.Errorf("Started is %v, %v; want after %v", started, err, before)
+		t.Errorf("Started = %v, %v; want after %v", started, err, before)
 	}
-
+	if own, err := procinfo.Own(); err != nil || !slices.Contains(own, cmd.Process.Pid) {
+		t.Errorf("Own missing child pid %d: err=%v", cmd.Process.Pid, err)
+	}
 	if env, err := procinfo.Environ(os.Getpid()); err != nil || !slices.Contains(env, "PATH="+os.Getenv("PATH")) {
-		t.Errorf("Environ of this process is %q, %v; want its PATH in it", env, err)
+		t.Errorf("Environ missing PATH: %q, %v", env, err)
 	}
-
 	if _, err := procinfo.Argv(1 << 30); err == nil {
-		t.Errorf("a process that doesn't exist was read")
+		t.Error("Argv on nonexistent PID succeeded, want error")
 	}
 }

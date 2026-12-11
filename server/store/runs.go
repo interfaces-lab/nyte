@@ -84,7 +84,6 @@ func AdmitCompaction(ctx context.Context, tx *Tx, run id.Run, chat id.Chat, inpu
 	if err != nil {
 		return err
 	}
-
 	return admit(ctx, tx, db.InsertRunParams{ID: run, Chat: chat, Input: input, Compact: string(encoded)})
 }
 
@@ -93,10 +92,8 @@ func admit(ctx context.Context, tx *Tx, insert db.InsertRunParams) error {
 	if err != nil {
 		return err
 	}
-
 	tx.queuedRun = true
 	insert.CreatedAt, insert.Sequence = timestamp(time.Now()), sequence
-
 	return tx.write.InsertRun(ctx, insert)
 }
 
@@ -105,14 +102,15 @@ func StartContinuation(ctx context.Context, tx *Tx, run id.Run, chat id.Chat, in
 	if err != nil {
 		return Run{}, err
 	}
-
 	now := time.Now().UTC()
-
 	if err := tx.write.InsertRunningRun(ctx, db.InsertRunningRunParams{ID: run, Chat: chat, Input: input, CreatedAt: timestamp(now), Sequence: sequence}); err != nil {
 		return Run{}, err
 	}
-
 	return Run{ID: run, Chat: chat, Input: input, Status: RunRunning, External: true, CreatedAt: now}, nil
+}
+
+func SetRunModel(ctx context.Context, tx *Tx, run id.Run, model Model) error {
+	return tx.write.SetRunModel(ctx, db.SetRunModelParams{ID: run, Provider: model.Provider, Model: model.ID})
 }
 
 func SetRunExternal(ctx context.Context, tx *Tx, run id.Run) error {
@@ -152,13 +150,10 @@ func SetRunStatus(ctx context.Context, tx *Tx, run Run, status RunStatus, reason
 	if err != nil {
 		return err
 	}
-
 	ended := ""
-
 	if !status.Live() {
 		ended = timestamp(time.Now())
 	}
-
 	return tx.write.SetRunStatus(ctx, db.SetRunStatusParams{ID: run.ID, Status: string(status), Reason: reason, EndedAt: ended, Sequence: sequence})
 }
 
@@ -167,7 +162,6 @@ func SetRunBefore(ctx context.Context, tx *Tx, run Run, before string) error {
 	if err != nil {
 		return err
 	}
-
 	return tx.write.SetRunBefore(ctx, db.SetRunBeforeParams{ID: run.ID, Before: before, Sequence: sequence})
 }
 
@@ -176,13 +170,11 @@ func SetRunAfter(ctx context.Context, tx *Tx, run Run, after string) error {
 	if err != nil {
 		return err
 	}
-
 	return tx.write.SetRunAfter(ctx, db.SetRunAfterParams{ID: run.ID, After: after, Sequence: sequence})
 }
 
 func AddRunUsage(ctx context.Context, tx *Tx, run Run, more Usage) error {
 	total := more
-
 	if run.Usage != nil {
 		total.Input += run.Usage.Input
 		total.Output += run.Usage.Output
@@ -190,17 +182,14 @@ func AddRunUsage(ctx context.Context, tx *Tx, run Run, more Usage) error {
 		total.CacheWrite += run.Usage.CacheWrite
 		total.Cost += run.Usage.Cost
 	}
-
 	encoded, err := json.Marshal(total)
 	if err != nil {
 		return err
 	}
-
 	sequence, err := tx.stamp(ctx, run.Chat)
 	if err != nil {
 		return err
 	}
-
 	return tx.write.SetRunUsage(ctx, db.SetRunUsageParams{ID: run.ID, Usage: string(encoded), Sequence: sequence})
 }
 
@@ -209,12 +198,10 @@ func SetRunChanges(ctx context.Context, tx *Tx, run Run, changes Changes) error 
 	if err != nil {
 		return err
 	}
-
 	sequence, err := tx.stamp(ctx, run.Chat)
 	if err != nil {
 		return err
 	}
-
 	return tx.write.SetRunChanges(ctx, db.SetRunChangesParams{ID: run.ID, Changes: string(encoded), Sequence: sequence})
 }
 
@@ -222,15 +209,12 @@ func runsFrom(rows []db.Run, err error) ([]Run, error) {
 	if err != nil {
 		return nil, err
 	}
-
 	runs := make([]Run, len(rows))
-
 	for i, row := range rows {
 		if runs[i], _, err = runFrom(row, nil); err != nil {
 			return nil, err
 		}
 	}
-
 	return runs, nil
 }
 
@@ -238,51 +222,32 @@ func runFrom(row db.Run, err error) (Run, bool, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return Run{}, false, nil
 	}
-
 	if err != nil {
 		return Run{}, false, err
 	}
 
-	run := Run{ID: row.ID, Chat: row.Chat, Input: row.Input, Status: RunStatus(row.Status), Error: row.Error, Before: row.Before, After: row.After, External: row.External}
-
-	if row.Changes != "" {
-		run.Changes = &Changes{}
-
-		if decodeErr := json.Unmarshal([]byte(row.Changes), run.Changes); decodeErr != nil {
-			return Run{}, false, fmt.Errorf("run %s: %w", row.ID, decodeErr)
-		}
+	run := Run{
+		ID: row.ID, Chat: row.Chat, Input: row.Input, Status: RunStatus(row.Status),
+		Error: row.Error, Before: row.Before, After: row.After, External: row.External,
 	}
-
-	if row.Compact != "" {
-		run.Compact = &Compaction{}
-
-		if decodeErr := json.Unmarshal([]byte(row.Compact), run.Compact); decodeErr != nil {
-			return Run{}, false, fmt.Errorf("run %s: %w", row.ID, decodeErr)
-		}
+	if run.Changes, err = decodeJSON[Changes](row.Changes); err != nil {
+		return Run{}, false, fmt.Errorf("run %s: %w", row.ID, err)
 	}
-
-	if row.Usage != "" {
-		run.Usage = &Usage{}
-
-		if decodeErr := json.Unmarshal([]byte(row.Usage), run.Usage); decodeErr != nil {
-			return Run{}, false, fmt.Errorf("run %s: %w", row.ID, decodeErr)
-		}
+	if run.Compact, err = decodeJSON[Compaction](row.Compact); err != nil {
+		return Run{}, false, fmt.Errorf("run %s: %w", row.ID, err)
 	}
-
+	if run.Usage, err = decodeJSON[Usage](row.Usage); err != nil {
+		return Run{}, false, fmt.Errorf("run %s: %w", row.ID, err)
+	}
 	if run.CreatedAt, err = time.Parse(time.RFC3339Nano, row.CreatedAt); err != nil {
 		return Run{}, false, fmt.Errorf("run %s: %w", row.ID, err)
 	}
-
-	if row.EndedAt == "" {
-		return run, true, nil
+	if row.EndedAt != "" {
+		ended, parseErr := time.Parse(time.RFC3339Nano, row.EndedAt)
+		if parseErr != nil {
+			return Run{}, false, fmt.Errorf("run %s: %w", row.ID, parseErr)
+		}
+		run.EndedAt = &ended
 	}
-
-	ended, err := time.Parse(time.RFC3339Nano, row.EndedAt)
-	if err != nil {
-		return Run{}, false, fmt.Errorf("run %s: %w", row.ID, err)
-	}
-
-	run.EndedAt = &ended
-
 	return run, true, nil
 }

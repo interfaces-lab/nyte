@@ -20,11 +20,9 @@ func subagentOf(ctx context.Context, from store.Reader, call *ToolCall, child id
 	if err != nil {
 		return store.Chat{}, err
 	}
-
 	if !found || chat.Parent == nil || chat.Parent.Chat != call.run.Chat {
 		return store.Chat{}, fmt.Errorf("%s isn't a subagent of this chat; give the ID delegate answered with", child)
 	}
-
 	return chat, nil
 }
 
@@ -34,11 +32,9 @@ func (c *Chats) SendTo(ctx context.Context, call *ToolCall, child id.Chat, text 
 		if err != nil {
 			return err
 		}
-
 		if err := store.SetParent(ctx, tx, child, store.Parent{Chat: chat.Parent.Chat, Run: call.run.ID, Call: call.ID, Background: true}); err != nil {
 			return err
 		}
-
 		return enqueue(ctx, tx, chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text})
 	})
 }
@@ -48,44 +44,33 @@ func (c *Chats) AwaitSubagent(ctx context.Context, call *ToolCall, child id.Chat
 	defer forget()
 
 	settle := context.WithoutCancel(ctx)
-
 	var awaited Awaited
-
 	ended := false
-
-	err := c.store.Write(settle, func(tx *store.Tx) error {
+	if err := c.store.Write(settle, func(tx *store.Tx) error {
 		chat, err := subagentOf(settle, tx, call, child)
 		if err != nil {
 			return err
 		}
-
 		run, _, err := store.LatestRun(settle, tx, child)
 		if err != nil {
 			return err
 		}
-
 		if run.Status.Live() {
-			unreported := *chat.Parent
-			unreported.Background, unreported.Reported = false, false
-
-			return store.SetParent(settle, tx, child, unreported)
+			p := *chat.Parent
+			p.Background, p.Reported = false, false
+			return store.SetParent(settle, tx, child, p)
 		}
-
 		ended = true
 		awaited.Report, awaited.Outcome, err = report(settle, tx, run)
-
 		return err
-	})
-	if err != nil || ended {
+	}); err != nil || ended {
 		return awaited, err
 	}
 
 	var expired <-chan time.Time
-
 	if wait > 0 {
 		timer := time.NewTimer(wait)
 		defer timer.Stop()
-
 		expired = timer.C
 	}
 
@@ -94,87 +79,71 @@ func (c *Chats) AwaitSubagent(ctx context.Context, call *ToolCall, child id.Chat
 		if err != nil {
 			return Awaited{}, err
 		}
-
 		if !run.Status.Live() {
 			awaited.Report, awaited.Outcome, err = report(settle, c.store, run)
-
 			return awaited, err
 		}
-
 		select {
 		case <-changed:
 			continue
 		case <-expired:
 		case <-ctx.Done():
 		}
-
 		return Awaited{Working: true}, c.store.Write(settle, func(tx *store.Tx) error {
 			chat, err := subagentOf(settle, tx, call, child)
 			if err != nil {
 				return err
 			}
-
 			chat.Parent.Background, chat.Parent.Reported = true, false
-
 			if setErr := store.SetParent(settle, tx, child, *chat.Parent); setErr != nil {
 				return setErr
 			}
-
-			ended, _, err := store.LatestRun(settle, tx, child)
-			if err != nil || ended.Status.Live() {
+			done, _, err := store.LatestRun(settle, tx, child)
+			if err != nil || done.Status.Live() {
 				return err
 			}
-
-			return reportToParent(settle, tx, chat, ended)
+			return reportToParent(settle, tx, chat, done)
 		})
 	}
 }
 
 func (c *Chats) SubagentPath(ctx context.Context, call *ToolCall, child id.Chat) ([]Message, error) {
 	var said []Message
-
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
 		chat, err := subagentOf(ctx, from, call, child)
 		if err != nil {
 			return err
 		}
-
 		path, err := store.Path[Message](ctx, from, child, *chat.Head)
-		for _, node := range path {
-			said = append(said, node.Body)
+		if err != nil {
+			return err
 		}
-
-		return err
+		said = make([]Message, len(path))
+		for i, node := range path {
+			said[i] = node.Body
+		}
+		return nil
 	})
-
 	return said, err
 }
 
 func (c *Chats) StopSubagent(ctx context.Context, call *ToolCall, child id.Chat) (bool, error) {
 	var live store.Run
-
 	var going bool
-
-	err := c.store.Write(ctx, func(tx *store.Tx) error {
+	if err := c.store.Write(ctx, func(tx *store.Tx) error {
 		chat, err := subagentOf(ctx, tx, call, child)
 		if err != nil {
 			return err
 		}
-
-		quiet := *chat.Parent
-		quiet.Background = false
-
-		if setErr := store.SetParent(ctx, tx, child, quiet); setErr != nil {
+		p := *chat.Parent
+		p.Background = false
+		if setErr := store.SetParent(ctx, tx, child, p); setErr != nil {
 			return setErr
 		}
-
 		live, going, err = store.LiveRun(ctx, tx, child)
-
 		return err
-	})
-	if err != nil || !going {
+	}); err != nil || !going {
 		return false, err
 	}
-
 	return true, c.stop(ctx, live)
 }

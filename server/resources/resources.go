@@ -1,10 +1,11 @@
+// Package resources discovers context files, skills, and system instructions for a workspace folder.
 package resources
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -12,88 +13,113 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/poll"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
 const lookEvery = time.Second
 
+// Resources serves folder catalogs, trust decisions, and run instructions.
 type Resources struct {
-	store *store.Store
+	store    *store.Store
+	home     string
+	catalogs *poll.Group[string, Catalog]
+	adder    Adder
 
-	home string
-
-	mu sync.Mutex
-
-	changed chan struct{}
+	cacheMu sync.Mutex
+	cached  map[string]*cachedSkills
 }
 
-func New(s *store.Store, home string) *Resources {
-	return &Resources{store: s, home: home, changed: make(chan struct{})}
-}
+type (
+	// Added holds prompt sections and skills contributed by extensions.
+	Added struct {
+		Sections []Section
+		Skills   []Skill
+	}
+	// Adder supplies extension-provided prompt sections and skills.
+	Adder interface{ Added() Added }
 
-type Scope string
+	// Scope identifies where a context file or skill was discovered.
+	Scope string
+
+	// ContextFile describes a discovered context markdown file.
+	ContextFile struct {
+		ID    string `json:"id"`
+		Name  string `json:"name"`
+		Scope Scope  `json:"scope"`
+		Path  string `json:"path"`
+	}
+	// Skill describes a discovered skill and its SKILL.md path.
+	Skill struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Scope       Scope  `json:"scope"`
+		Path        string `json:"path"`
+	}
+	// Catalog is the set of context files and skills available for a folder.
+	Catalog struct {
+		api.Object
+		Trusted      bool          `json:"trusted"`
+		ContextFiles []ContextFile `json:"context_files"`
+		Skills       []Skill       `json:"skills"`
+	}
+	// Instructions holds the prompt sections and system prompt overrides for a run.
+	Instructions struct {
+		Sections []Section `json:"sections"`
+		System   string    `json:"system,omitzero"`
+		Append   string    `json:"append,omitzero"`
+	}
+	// Section is one ordered block of prompt instructions.
+	Section struct {
+		ID    string `json:"id"`
+		Order int    `json:"order"`
+		Text  string `json:"text"`
+	}
+	folderParams struct {
+		api.Object
+		Folder string `json:"folder,omitzero"`
+	}
+	trustParams struct {
+		api.Object
+		Folder  string `json:"folder"`
+		Trusted bool   `json:"trusted,omitzero"`
+	}
+)
 
 const (
-	ScopeUser     Scope = "user"
-	ScopeAncestor Scope = "ancestor"
-	ScopeProject  Scope = "project"
+	ScopeUser      Scope = "user"
+	ScopeAncestor  Scope = "ancestor"
+	ScopeProject   Scope = "project"
+	ScopeExtension Scope = "extension"
 )
 
 func (Scope) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{ScopeUser, ScopeAncestor, ScopeProject}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{ScopeUser, ScopeAncestor, ScopeProject, ScopeExtension}}
 }
 
-type ContextFile struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Scope Scope  `json:"scope"`
-	Path  string `json:"path"`
+func New(s *store.Store, home string) *Resources {
+	if home != "" {
+		home = filepath.Clean(home)
+	}
+	r := &Resources{store: s, home: home, cached: map[string]*cachedSkills{}}
+	r.catalogs = poll.New(func(ctx context.Context, folder string) (Catalog, error) {
+		found, err := r.find(ctx, folder, scanCatalog)
+		return found.catalog(), err
+	}, func(bool, time.Duration) time.Duration { return lookEvery })
+	return r
 }
 
-type Skill struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Scope       Scope  `json:"scope"`
-	Path        string `json:"path"`
-}
+func (r *Resources) Add(adder Adder) { r.adder = adder }
 
-type Catalog struct {
-	api.Object
-
-	Trusted      bool          `json:"trusted"`
-	ContextFiles []ContextFile `json:"context_files"`
-	Skills       []Skill       `json:"skills"`
-}
-
-type Instructions struct {
-	Sections []Section `json:"sections"`
-
-	System string `json:"system,omitzero"`
-	Append string `json:"append,omitzero"`
-}
-
-type Section struct {
-	ID    string `json:"id"`
-	Order int    `json:"order"`
-	Text  string `json:"text"`
-}
-
-type folderParams struct {
-	api.Object
-
-	Folder string `json:"folder,omitzero"`
-}
-
-type trustParams struct {
-	api.Object
-
-	Folder  string `json:"folder"`
-	Trusted bool   `json:"trusted,omitzero"`
+func (r *Resources) added() Added {
+	if r.adder == nil {
+		return Added{}
+	}
+	return r.adder.Added()
 }
 
 func (r *Resources) Methods() []api.Method {
 	const folder = " folder is the chat's absolute path; without one, only the home's are found."
-
 	return []api.Method{
 		api.Define("catalog.read", "Read what a folder brings to a chat once: the first event catalog.watch would send for the same params, as a plain result."+folder, r.read, api.Repeatable),
 		api.Stream("catalog.watch", "Follow what a folder brings to a chat: its context files and its skills. The call stays open and sends the whole catalog again whenever it has changed; replace what you hold. A file's change shows within a second. A context file is the first of AGENTS.override.md, AGENTS.md, AGENTS.MD, CLAUDE.md and CLAUDE.MD found in the .nyte folder of the owner's home (scope user), in each folder above the chat's from the root down (ancestor), and in the chat's folder (project); a file found twice, through a link or as a worktree's main checkout, counts once. Every run in the folder is given them, in that order. A skill is a folder holding a SKILL.md, in .nyte/skills, .agents/skills or .gemini/skills of the chat's folder (project) or the home (user); its name and description come from the file's front matter, the name falling back to the folder's. A folder inside a skills folder that holds its own SKILL.md, up to six folders down and leaving out hidden folders and node_modules, is a skill too, named by its path from the skills folder, such as react-native-best-practices/references/svg. A project skill hides a home skill of the same name. trusted says whether the owner trusts the folder: until workspace.trust does, context_files has only the home's, and a run is given neither the folder's .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, the home's counting instead, nor its skills in its list; skills lists them either way. Cancel the request to stop."+folder, r.watch, api.Repeatable),
@@ -105,40 +131,39 @@ func (r *Resources) Instructions(ctx context.Context, folder string) (Instructio
 	if folder != "" {
 		folder = filepath.Clean(folder)
 	}
-
-	found, err := r.find(ctx, folder)
+	found, err := r.find(ctx, folder, scanInstructions)
 	if err != nil {
 		return Instructions{}, err
 	}
 
-	instructions := Instructions{System: found.system, Append: found.appended}
-
+	out := Instructions{System: found.system, Append: found.appended}
 	if len(found.contexts) > 0 {
-		parts := []string{"Instructions from the user and the project, in order; later files are more specific:"}
-
-		for _, file := range found.contexts {
-			parts = append(parts, "# "+file.file.Path+"\n\n"+strings.TrimSpace(file.content))
+		var b strings.Builder
+		b.WriteString("Instructions from the user and the project, in order; later files are more specific:")
+		for _, f := range found.contexts {
+			b.WriteString("\n\n# ")
+			b.WriteString(f.file.Path)
+			b.WriteString("\n\n")
+			b.WriteString(strings.TrimSpace(f.content))
 		}
-
-		instructions.Sections = append(instructions.Sections, Section{ID: "project-context", Order: 10, Text: strings.Join(parts, "\n\n")})
+		out.Sections = append(out.Sections, Section{ID: "project-context", Order: 10, Text: b.String()})
 	}
-
+	out.Sections = append(out.Sections, r.added().Sections...)
 	if len(found.preloaded) > 0 {
-		lines := []string{"Skills: read a skill's file when its description matches the task."}
-
-		for _, skill := range found.preloaded {
-			description := skill.Description
-			if description == "" {
-				description = "(no description)"
-			}
-
-			lines = append(lines, fmt.Sprintf("- %s: %s (%s)", skill.Name, description, skill.Path))
+		var b strings.Builder
+		b.WriteString("Skills: read a skill's file when its description matches the task.")
+		for _, s := range found.preloaded {
+			b.WriteString("\n- ")
+			b.WriteString(s.Name)
+			b.WriteString(": ")
+			b.WriteString(cmp.Or(s.Description, "(no description)"))
+			b.WriteString(" (")
+			b.WriteString(s.Path)
+			b.WriteByte(')')
 		}
-
-		instructions.Sections = append(instructions.Sections, Section{ID: "skills", Order: 90, Text: strings.Join(lines, "\n")})
+		out.Sections = append(out.Sections, Section{ID: "skills", Order: 90, Text: b.String()})
 	}
-
-	return instructions, nil
+	return out, nil
 }
 
 func (r *Resources) read(ctx context.Context, _ api.Owner, p folderParams) (Catalog, error) {
@@ -146,9 +171,7 @@ func (r *Resources) read(ctx context.Context, _ api.Owner, p folderParams) (Cata
 	if err != nil {
 		return Catalog{}, err
 	}
-
-	found, err := r.find(ctx, folder)
-
+	found, err := r.find(ctx, folder, scanCatalog)
 	return found.catalog(), err
 }
 
@@ -157,37 +180,7 @@ func (r *Resources) watch(ctx context.Context, _ api.Owner, p folderParams, emit
 	if err != nil {
 		return api.None{}, err
 	}
-
-	look := time.NewTicker(lookEvery)
-	defer look.Stop()
-
-	var sent *Catalog
-
-	for {
-		r.mu.Lock()
-		changed := r.changed
-		r.mu.Unlock()
-
-		found, err := r.find(ctx, folder)
-		if err != nil {
-			return api.None{}, err
-		}
-
-		if catalog := found.catalog(); sent == nil || !reflect.DeepEqual(catalog, *sent) {
-			if err := emit(catalog); err != nil {
-				return api.None{}, err
-			}
-
-			sent = &catalog
-		}
-
-		select {
-		case <-changed:
-		case <-look.C:
-		case <-ctx.Done():
-			return api.None{}, ctx.Err()
-		}
-	}
+	return api.None{}, r.catalogs.Watch(ctx, folder, emit)
 }
 
 func (r *Resources) trust(ctx context.Context, _ api.Owner, p trustParams) (api.None, error) {
@@ -195,74 +188,49 @@ func (r *Resources) trust(ctx context.Context, _ api.Owner, p trustParams) (api.
 	if err != nil {
 		return api.None{}, err
 	}
-
 	if folder == "" || folder == r.home {
 		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("workspace.trust: folder is %q; give a folder other than the home, whose files are the owner's already", p.Folder)}
 	}
-
 	if err := r.store.Write(ctx, func(tx *store.Tx) error { return store.PutTrust(ctx, tx, folder, p.Trusted) }); err != nil {
 		return api.None{}, err
 	}
-
-	r.mu.Lock()
-	close(r.changed)
-	r.changed = make(chan struct{})
-	r.mu.Unlock()
-
+	r.catalogs.Kick()
 	return api.None{}, nil
 }
 
-func (r *Resources) find(ctx context.Context, folder string) (scanned, error) {
+func (r *Resources) find(ctx context.Context, folder string, mode scanMode) (scanned, error) {
 	var decisions map[string]bool
-
 	if folder != "" {
 		err := r.store.Read(ctx, func(from *store.Snapshot) error {
 			var err error
-
 			decisions, err = store.GetTrust(ctx, from)
-
 			return err
 		})
 		if err != nil {
 			return scanned{}, err
 		}
 	}
-
-	trusted := false
-
-	for at := folder; at != "" && at != r.home; at = filepath.Dir(at) {
-		if decided, ok := decisions[at]; ok {
-			trusted = decided
-
-			break
-		}
-
-		if at == filepath.Dir(at) {
-			break
-		}
+	trust := untrusted
+	if store.Trusted(decisions, folder, r.home) {
+		trust = trusted
 	}
-
-	return scan(folder, r.home, trusted), nil
+	return r.scan(folder, trust, mode, r.added().Skills), nil
 }
 
 func (s scanned) catalog() Catalog {
-	catalog := Catalog{Trusted: s.trusted, ContextFiles: make([]ContextFile, len(s.contexts)), Skills: s.skills}
-
-	for i, file := range s.contexts {
-		catalog.ContextFiles[i] = file.file
+	files := make([]ContextFile, len(s.contexts))
+	for i, f := range s.contexts {
+		files[i] = f.file
 	}
-
-	return catalog
+	return Catalog{Trusted: s.trusted, ContextFiles: files, Skills: s.skills}
 }
 
 func cleanFolder(method, folder string) (string, error) {
 	if folder == "" {
 		return "", nil
 	}
-
 	if !filepath.IsAbs(folder) {
 		return "", &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s: folder is %q; give an absolute path", method, folder)}
 	}
-
 	return filepath.Clean(folder), nil
 }

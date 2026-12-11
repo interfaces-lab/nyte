@@ -1,8 +1,8 @@
 package chats
 
 import (
+	"cmp"
 	"context"
-	"fmt"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
@@ -11,135 +11,267 @@ import (
 
 type removeParams struct {
 	api.Object
-
 	Chat id.Chat  `json:"chat"`
 	Item id.Entry `json:"item"`
 }
 
+type editWaitingParams struct {
+	api.Object
+	Chat     id.Chat        `json:"chat"`
+	Item     id.Entry       `json:"item"`
+	Text     string         `json:"text,omitzero"`
+	Files    []Attachment   `json:"files,omitzero"`
+	Delivery store.Delivery `json:"delivery,omitzero"`
+}
+
+type moveWaitingParams struct {
+	api.Object
+	Chat   id.Chat   `json:"chat"`
+	Item   id.Entry  `json:"item"`
+	Before *id.Entry `json:"before,omitzero" jsonschema:"the waiting message to put it before; without one it goes last"`
+}
+
+type holdWaitingParams struct {
+	api.Object
+	Chat id.Chat  `json:"chat"`
+	Item id.Entry `json:"item"`
+	Held bool     `json:"held" jsonschema:"true to hold the message, false to release it"`
+}
+
 func (c *Chats) removeFromInbox(ctx context.Context, _ api.Owner, p removeParams) (api.None, error) {
 	return c.write(ctx, func(tx *store.Tx) error {
-		if _, err := requireChat(ctx, tx, p.Chat); err != nil {
+		chat, err := requireChat(ctx, tx, p.Chat)
+		if err != nil {
 			return err
 		}
-
 		removed, err := store.Withdraw(ctx, tx, p.Chat, p.Item)
 		if err != nil {
 			return err
 		}
-
 		if !removed {
-			_, from, withdrawn, readErr := store.Withdrawn(ctx, tx, p.Item)
-			if readErr != nil || withdrawn && from == p.Chat {
+			if _, from, withdrawn, readErr := store.Withdrawn(ctx, tx, p.Item); readErr != nil || withdrawn && from == p.Chat {
 				return readErr
 			}
-
-			return &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("message %s isn't waiting in chat %s", p.Item, p.Chat)}
+			return apiErrf(api.CodeNotFound, "message %s isn't waiting in chat %s", p.Item, p.Chat)
 		}
-
-		waiting, err := store.Inbox(ctx, tx, p.Chat)
-		if err != nil || len(waiting) > 0 {
-			return err
+		if !chat.Held {
+			return nil
 		}
-
+		if waiting, inboxErr := store.Inbox(ctx, tx, p.Chat); inboxErr != nil || len(waiting) > 0 {
+			return inboxErr
+		}
 		return store.SetHeld(ctx, tx, p.Chat, false)
 	})
 }
 
 func (c *Chats) deliverInbox(ctx context.Context, _ api.Owner, p chatParams) (api.None, error) {
 	return c.write(ctx, func(tx *store.Tx) error {
-		if _, err := requireChat(ctx, tx, p.Chat); err != nil {
+		chat, err := requireChat(ctx, tx, p.Chat)
+		if err != nil {
 			return err
 		}
-
-		if err := store.SetHeld(ctx, tx, p.Chat, false); err != nil {
-			return err
+		if chat.Held {
+			if holdErr := store.SetHeld(ctx, tx, p.Chat, false); holdErr != nil {
+				return holdErr
+			}
+			chat.Held = false
 		}
-
-		return dispatch(ctx, tx, p.Chat)
+		return dispatchChat(ctx, tx, chat)
 	})
 }
 
-func enqueue(ctx context.Context, tx *store.Tx, chat store.Chat, message store.Item) error {
-	if err := store.Enqueue(ctx, tx, chat.ID, message); err != nil {
-		return err
+func (c *Chats) editWaiting(ctx context.Context, _ api.Owner, p editWaitingParams) (api.None, error) {
+	if p.Text == "" && len(p.Files) == 0 {
+		return api.None{}, apiErr(api.CodeBadRequest, "inbox.edit: the message would be empty; give text, files or both")
 	}
+	return c.write(ctx, func(tx *store.Tx) error {
+		chat, err := requireChat(ctx, tx, p.Chat)
+		if err != nil {
+			return err
+		}
+		paths, err := resolvePaths(chat.Folder, p.Files)
+		if err != nil {
+			return err
+		}
+		waiting, err := requireWaiting(ctx, tx, p.Chat, p.Item)
+		if err != nil {
+			return err
+		}
+		files, err := describeFiles(paths)
+		if err != nil {
+			return err
+		}
+		return store.EditWaiting(ctx, tx, p.Chat, store.Item{ID: p.Item, Delivery: cmp.Or(p.Delivery, waiting.Delivery), Text: p.Text, Files: files})
+	})
+}
 
+func (c *Chats) moveWaiting(ctx context.Context, _ api.Owner, p moveWaitingParams) (api.None, error) {
+	return c.write(ctx, func(tx *store.Tx) error {
+		if _, err := requireChat(ctx, tx, p.Chat); err != nil {
+			return err
+		}
+		if _, err := requireWaiting(ctx, tx, p.Chat, p.Item); err != nil {
+			return err
+		}
+		if p.Before != nil {
+			if _, err := requireWaiting(ctx, tx, p.Chat, *p.Before); err != nil || *p.Before == p.Item {
+				return err
+			}
+		}
+		return store.MoveWaiting(ctx, tx, p.Chat, p.Item, p.Before)
+	})
+}
+
+func (c *Chats) holdWaiting(ctx context.Context, _ api.Owner, p holdWaitingParams) (api.None, error) {
+	return c.write(ctx, func(tx *store.Tx) error {
+		chat, err := requireChat(ctx, tx, p.Chat)
+		if err != nil {
+			return err
+		}
+		waiting, err := requireWaiting(ctx, tx, p.Chat, p.Item)
+		if err != nil || waiting.Held == p.Held {
+			return err
+		}
+		if err = store.HoldWaiting(ctx, tx, p.Chat, p.Item, p.Held); err != nil || p.Held {
+			return err
+		}
+		return dispatchChat(ctx, tx, chat)
+	})
+}
+
+func requireWaiting(ctx context.Context, from store.Reader, chat id.Chat, message id.Entry) (store.Item, error) {
+	if waiting, in, found, err := store.Waiting(ctx, from, message); err != nil || found && in == chat {
+		return waiting, err
+	}
+	if landed, found, err := store.Lookup[Message](ctx, from, message); err != nil {
+		return store.Item{}, err
+	} else if found && landed.Chat == chat {
+		return store.Item{}, apiErrf(api.CodeConflict, "message %s has left the inbox and landed in chat %s; change it with chats.edit", message, chat)
+	}
+	return store.Item{}, apiErrf(api.CodeNotFound, "message %s isn't waiting in chat %s", message, chat)
+}
+
+func enqueue(ctx context.Context, tx *store.Tx, chat store.Chat, message store.Item) error {
 	if chat.Held {
 		if err := store.SetHeld(ctx, tx, chat.ID, false); err != nil {
 			return err
 		}
+		chat.Held = false
 	}
-
-	return dispatch(ctx, tx, chat.ID)
+	if _, live, err := store.LiveRun(ctx, tx, chat.ID); err != nil {
+		return err
+	} else if live {
+		return store.Enqueue(ctx, tx, chat.ID, message)
+	}
+	waiting, err := store.Inbox(ctx, tx, chat.ID)
+	if err != nil {
+		return err
+	}
+	free := released(waiting)
+	if len(free) == 0 {
+		run := id.NewRun()
+		input, appendErr := appendItem(ctx, tx, chat.ID, chat.Head, run, message)
+		if appendErr != nil {
+			return appendErr
+		}
+		if headErr := store.MoveHead(ctx, tx, chat.ID, input); headErr != nil {
+			return headErr
+		}
+		return store.AdmitRun(ctx, tx, run, chat.ID, input)
+	}
+	if enqueueErr := store.Enqueue(ctx, tx, chat.ID, message); enqueueErr != nil {
+		return enqueueErr
+	}
+	return dispatchFree(ctx, tx, chat, append(free, message))
 }
 
 func dispatch(ctx context.Context, tx *store.Tx, chat id.Chat) error {
 	saved, err := requireChat(ctx, tx, chat)
-	if err != nil || saved.Held {
+	if err != nil {
 		return err
 	}
+	return dispatchChat(ctx, tx, saved)
+}
 
-	_, live, err := store.LiveRun(ctx, tx, chat)
-	if err != nil || live {
+func dispatchChat(ctx context.Context, tx *store.Tx, chat store.Chat) error {
+	if chat.Held {
+		return nil
+	}
+	if _, live, err := store.LiveRun(ctx, tx, chat.ID); err != nil || live {
 		return err
 	}
-
-	waiting, err := store.Inbox(ctx, tx, chat)
-	if err != nil || len(waiting) == 0 {
+	waiting, err := store.Inbox(ctx, tx, chat.ID)
+	if err != nil {
 		return err
 	}
+	return dispatchFree(ctx, tx, chat, released(waiting))
+}
 
-	next := steers(waiting)
+func dispatchFree(ctx context.Context, tx *store.Tx, chat store.Chat, free []store.Item) error {
+	if len(free) == 0 {
+		return nil
+	}
+	next := steers(free)
 	if len(next) == 0 {
-		next = waiting[:1]
+		next = free[:1]
 	}
-
-	return startRun(ctx, tx, chat, saved.Head, next)
+	run := id.NewRun()
+	input, err := land(ctx, tx, chat.ID, chat.Head, run, next)
+	if err != nil {
+		return err
+	}
+	return store.AdmitRun(ctx, tx, run, chat.ID, input)
 }
 
 func steers(waiting []store.Item) []store.Item {
 	var steering []store.Item
-
 	for _, message := range waiting {
 		if message.Delivery == store.DeliverySteer {
 			steering = append(steering, message)
 		}
 	}
-
 	return steering
+}
+
+func released(waiting []store.Item) []store.Item {
+	var free []store.Item
+	for _, message := range waiting {
+		if !message.Held {
+			free = append(free, message)
+		}
+	}
+	return free
 }
 
 func startRun(ctx context.Context, tx *store.Tx, chat id.Chat, parent *id.Entry, messages []store.Item) error {
 	run := id.NewRun()
-
 	if err := store.SetHeld(ctx, tx, chat, false); err != nil {
 		return err
 	}
-
 	input, err := land(ctx, tx, chat, parent, run, messages)
 	if err != nil {
 		return err
 	}
-
 	return store.AdmitRun(ctx, tx, run, chat, input)
 }
 
 func land(ctx context.Context, tx *store.Tx, chat id.Chat, parent *id.Entry, run id.Run, messages []store.Item) (id.Entry, error) {
 	for _, message := range messages {
-		landing := userMessage(message.Text, message.Files)
-		landing.From = message.From
-
-		node, err := store.Append(ctx, tx, chat, message.ID, parent, run, landing, "")
+		entry, err := appendItem(ctx, tx, chat, parent, run, message)
 		if err != nil {
-			return id.Entry{}, err
+			return entry, err
 		}
-
-		if _, err := store.Dequeue(ctx, tx, chat, message.ID); err != nil {
-			return id.Entry{}, err
+		if _, err = store.Dequeue(ctx, tx, chat, message.ID); err != nil {
+			return entry, err
 		}
-
-		parent = &node.ID
+		parent = &entry
 	}
-
 	return *parent, store.MoveHead(ctx, tx, chat, *parent)
+}
+
+func appendItem(ctx context.Context, tx *store.Tx, chat id.Chat, parent *id.Entry, run id.Run, message store.Item) (id.Entry, error) {
+	landing := userMessage(message.Text, message.Files)
+	landing.From = message.From
+	node, err := store.Append(ctx, tx, chat, message.ID, parent, run, landing)
+	return node.ID, err
 }

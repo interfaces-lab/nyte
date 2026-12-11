@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,42 +16,28 @@ import (
 )
 
 const (
-	gather = 20 * time.Millisecond
-
+	gather       = 20 * time.Millisecond
 	pendingLimit = 64
-
 	touchedLimit = 1024
 )
 
 type repository struct {
-	root, gitDir, commonDir string
-
+	lease
+	root, gitDir, commonDir   string
 	objects, snapshots, index string
-
-	env []string
-
-	stream *fsevents.Stream
-
-	inside []string
-
-	reading sync.Mutex
-	taking  sync.Mutex
-	taken   string
-
-	mu     sync.Mutex
-	status *status
-	cursor Cursor
-	woken  chan struct{}
-
-	full    bool
-	pending map[string]struct{}
-
-	touched    map[string]struct{}
-	touchedAll bool
-
-	generation uint64
-	compared   map[comparison][]Changed
-	comparedAt uint64
+	env, inside               []string
+	stream                    *fsevents.Stream
+	reading, taking, mu       sync.Mutex
+	taken                     string
+	pruning                   *sync.RWMutex
+	status                    *status
+	cursor                    Cursor
+	woken                     chan struct{}
+	waiting                   bool
+	full, touchedAll          bool
+	pending, spare, touched   map[string]struct{}
+	generation, comparedAt    uint64
+	compared                  map[comparison][]Changed
 }
 
 func locate(ctx context.Context, folder string) (*repository, error) {
@@ -60,193 +45,168 @@ func locate(ctx context.Context, folder string) (*repository, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-
 	found := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
 	if err != nil || len(found) != 4 {
 		return nil, &api.Error{Code: api.CodeNotFound, Message: folder + " is in no git repository with a work tree"}
 	}
-
 	return &repository{root: found[0], gitDir: found[1], commonDir: found[2], objects: found[3]}, nil
 }
 
 func (r *repository) follow(dir string) error {
-	r.snapshots = filepath.Join(dir, "objects", key(r.commonDir))
-	r.index = filepath.Join(dir, "indexes", key(r.gitDir))
-	r.env = []string{"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + r.snapshots, "GIT_LITERAL_PATHSPECS=1"}
-	r.inside = slices.Compact([]string{r.gitDir, r.commonDir})
-	r.cursor = Cursor(time.Now().UnixNano())
-	r.woken = make(chan struct{})
-	r.full, r.pending, r.touched, r.compared = true, map[string]struct{}{}, map[string]struct{}{}, map[comparison][]Changed{}
-
+	r.snapshots, r.index = filepath.Join(dir, "objects", key(r.commonDir)), filepath.Join(dir, "indexes", key(r.gitDir))
+	r.env, r.inside = []string{"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + r.snapshots, "GIT_LITERAL_PATHSPECS=1"}, slices.Compact([]string{r.gitDir, r.commonDir})
+	r.cursor, r.woken, r.full = Cursor(time.Now().UnixNano()), make(chan struct{}), true
+	r.pending, r.touched, r.compared = map[string]struct{}{}, map[string]struct{}{}, map[comparison][]Changed{}
 	for _, folder := range []string{r.snapshots, filepath.Dir(r.index)} {
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			return err
 		}
 	}
-
 	watched := []string{r.root}
-
 	for _, inside := range r.inside {
-		if !within(inside, r.root) {
+		if _, ok := relPath(r.root, inside); !ok {
 			watched = append(watched, inside)
 		}
 	}
-
 	var err error
-
 	r.stream, err = fsevents.Watch(fsevents.Options{
 		Paths:   watched,
 		Exclude: []string{r.objects, filepath.Join(r.commonDir, "logs"), filepath.Join(r.gitDir, "logs")},
 		Latency: gather,
 	}, r.changed)
-
 	return err
 }
 
 func key(dir string) string {
 	sum := sha256.Sum256([]byte(dir))
-
 	return hex.EncodeToString(sum[:8])
 }
 
 func (r *repository) close() {
 	r.stream.Close()
-}
-
-func (r *repository) changed(events []fsevents.Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-
-	moved := false
-
-	for _, event := range events {
-		if inner, ok := r.gitPath(event.Path); ok {
-			if event.Rescan || affectsStatus(inner) {
-				r.full, moved = true, true
-			}
-
-			continue
-		}
-
-		changed, err := filepath.Rel(r.root, event.Path)
-		if err != nil || changed == ".." || strings.HasPrefix(changed, "../") {
-			continue
-		}
-
-		changed, moved = filepath.ToSlash(changed), true
-
-		everything := changed == "." || path.Base(changed) == ".gitignore" || path.Base(changed) == ".gitattributes"
-
-		if everything || len(r.pending) >= pendingLimit {
-			r.full = true
-		} else {
-			r.pending[changed] = struct{}{}
-		}
-
-		if everything || len(r.touched) >= touchedLimit {
-			r.touchedAll = true
-		} else {
-			r.touched[changed] = struct{}{}
-		}
-	}
-
-	if moved {
-		r.generation++
-
-		close(r.woken)
-		r.woken = make(chan struct{})
-	}
-}
-
-func (r *repository) gitPath(path string) (string, bool) {
-	for _, dir := range r.inside {
-		if within(path, dir) {
-			return strings.TrimPrefix(strings.TrimPrefix(path, dir), "/"), true
-		}
-	}
-
-	return "", false
-}
-
-func affectsStatus(path string) bool {
-	if strings.HasSuffix(path, ".lock") {
-		return false
-	}
-
-	top, _, _ := strings.Cut(path, "/")
-
-	switch top {
-	case "ORIG_HEAD", "FETCH_HEAD", "COMMIT_EDITMSG", "gc.pid", "fsmonitor--daemon", "hooks", "lfs":
-		return false
-	}
-
-	return !strings.HasPrefix(path, "refs/prefetch/")
+	wakeChan(&r.woken, &r.waiting)
 }
 
 func (r *repository) wait() <-chan struct{} {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-
+	r.waiting = true
+	if r.woken == nil {
+		r.woken = make(chan struct{})
+	}
 	return r.woken
+}
+
+func (r *repository) changed(events []fsevents.Event) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	moved := false
+nextEvent:
+	for _, event := range events {
+		for _, dir := range r.inside {
+			inner, ok := relPath(dir, event.Path)
+			if !ok {
+				continue
+			}
+			if event.Rescan || !ignoredGitInner(inner) {
+				r.full, moved = true, true
+			}
+			continue nextEvent
+		}
+		changed, ok := relPath(r.root, event.Path)
+		if !ok {
+			continue
+		}
+		moved = true
+		base := changed[strings.LastIndexByte(changed, '/')+1:]
+		everything := changed == "." || base == ".gitignore" || base == ".gitattributes"
+		if !r.full {
+			if everything || len(r.pending) >= pendingLimit {
+				r.full = true
+			} else {
+				if r.pending == nil {
+					r.pending = map[string]struct{}{}
+				}
+				r.pending[changed] = struct{}{}
+			}
+		}
+		if !r.touchedAll {
+			if everything || len(r.touched) >= touchedLimit {
+				r.touchedAll = true
+			} else {
+				if r.touched == nil {
+					r.touched = map[string]struct{}{}
+				}
+				r.touched[changed] = struct{}{}
+			}
+		}
+	}
+	if moved {
+		r.generation++
+		wakeChan(&r.woken, &r.waiting)
+	}
+}
+
+func ignoredGitInner(inner string) bool {
+	if strings.HasSuffix(inner, ".lock") || strings.HasPrefix(inner, "refs/prefetch/") {
+		return true
+	}
+	top, _, _ := strings.Cut(inner, "/")
+	switch top {
+	case "ORIG_HEAD", "FETCH_HEAD", "COMMIT_EDITMSG", "gc.pid", "fsmonitor--daemon", "hooks", "lfs":
+		return true
+	}
+	return false
 }
 
 func (r *repository) current(ctx context.Context) (*status, Cursor, error) {
 	r.reading.Lock()
 	defer r.reading.Unlock()
-
 	r.mu.Lock()
-	held, cursor, full, paths := r.status, r.cursor, r.full || r.status == nil, r.pending
-	r.full, r.pending = false, map[string]struct{}{}
+	held, cursor, full := r.status, r.cursor, r.full || r.status == nil
+	var paths map[string]struct{}
+	if len(r.pending) > 0 {
+		paths = r.pending
+		if r.spare != nil {
+			r.pending, r.spare = r.spare, nil
+		} else {
+			r.pending = map[string]struct{}{}
+		}
+	}
+	r.full = false
 	r.mu.Unlock()
-
 	if !full && len(paths) == 0 {
 		return held, cursor, nil
 	}
-
-	var (
-		read *status
-		err  error
-	)
-
+	var read *status
+	var err error
 	if !full {
 		read, err = r.readPaths(ctx, held, paths)
 	}
-
 	if read == nil && err == nil {
 		read, err = r.readAll(ctx)
 	}
-
 	r.mu.Lock()
 	defer r.mu.Unlock()
-
+	if paths != nil {
+		clear(paths)
+		r.spare = paths
+	}
 	if err != nil {
 		r.full = true
-
 		return nil, 0, err
 	}
-
 	if held == nil || !held.equal(read) {
 		r.status = read
 		r.cursor++
 	}
-
 	return r.status, r.cursor, nil
 }
 
 func (r *repository) settle(ctx context.Context) (Cursor, error) {
 	r.stream.Flush()
-
 	_, cursor, err := r.current(ctx)
-
 	return cursor, err
-}
-
-func (r *repository) gone(ctx context.Context) bool {
-	found, err := locate(ctx, r.root)
-
-	return err != nil || found.root != r.root
-}
-
-func within(path, dir string) bool {
-	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
 }

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,10 +18,9 @@ import (
 type Role string
 
 const (
-	RoleUser      Role = "user"
-	RoleAssistant Role = "assistant"
-	RoleTool      Role = "tool"
-
+	RoleUser       Role = "user"
+	RoleAssistant  Role = "assistant"
+	RoleTool       Role = "tool"
 	RoleCompaction Role = "compaction"
 )
 
@@ -34,8 +34,7 @@ const (
 	PartText     PartType = "text"
 	PartThinking PartType = "thinking"
 	PartToolCall PartType = "tool_call"
-
-	PartFile PartType = "file"
+	PartFile     PartType = "file"
 )
 
 func (PartType) JSONSchema() *jsonschema.Schema {
@@ -48,7 +47,6 @@ const (
 	OutcomeOK      Outcome = "ok"
 	OutcomeError   Outcome = "error"
 	OutcomeUnknown Outcome = "unknown"
-
 	OutcomeStopped Outcome = "stopped"
 )
 
@@ -88,12 +86,10 @@ type Entry struct {
 	Run       id.Run    `json:"run"`
 	CreatedAt time.Time `json:"created_at"`
 	Message   Message   `json:"message"`
-	Snapshot  string    `json:"after,omitzero"`
 }
 
 type sendParams struct {
 	api.Object
-
 	Chat     id.Chat        `json:"chat"`
 	ID       id.Entry       `json:"id"`
 	Text     string         `json:"text,omitzero"`
@@ -103,7 +99,6 @@ type sendParams struct {
 
 type editParams struct {
 	api.Object
-
 	Chat  id.Chat      `json:"chat"`
 	ID    id.Entry     `json:"id"`
 	Entry id.Entry     `json:"entry"`
@@ -111,116 +106,93 @@ type editParams struct {
 	Files []Attachment `json:"files,omitzero"`
 }
 
-type moveParams struct {
+type entryParams struct {
 	api.Object
-
 	Chat  id.Chat  `json:"chat"`
 	Entry id.Entry `json:"entry"`
 }
 
 type entryResult struct {
 	api.Object
-
 	Entry Entry `json:"entry"`
+}
+
+func apiErr(code api.Code, msg string) error {
+	return &api.Error{Code: code, Message: msg}
+}
+
+func apiErrf(code api.Code, format string, args ...any) error {
+	return &api.Error{Code: code, Message: fmt.Sprintf(format, args...)}
 }
 
 func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (api.None, error) {
 	if p.Text == "" && len(p.Files) == 0 {
-		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.send: the message is empty; give text, files or both"}
+		return api.None{}, apiErr(api.CodeBadRequest, "chats.send: the message is empty; give text, files or both")
 	}
-
-	defer c.sendingAlone(p.ID)()
-
-	chat, err := requireChat(ctx, c.store, p.Chat)
-	if err != nil {
-		return api.None{}, err
-	}
-
-	paths, err := resolve(chat.Folder, p.Files)
-	if err != nil {
-		return api.None{}, err
-	}
-
-	again, err := resent(ctx, c.store, p.Chat, p.ID, p.Text, paths)
-	if err != nil {
-		return api.None{}, err
-	}
-
-	if again {
-		return api.None{}, nil
-	}
-
-	files, err := describe(paths)
-	if err != nil {
-		return api.None{}, err
-	}
+	c.acquireSend(p.ID)
+	defer c.releaseSend(p.ID)
 
 	return c.write(ctx, func(tx *store.Tx) error {
 		chat, err := requireChat(ctx, tx, p.Chat)
 		if err != nil {
 			return err
 		}
-
-		again, err := resent(ctx, tx, p.Chat, p.ID, p.Text, paths)
-		if err != nil || again {
+		paths, err := resolvePaths(chat.Folder, p.Files)
+		if err != nil {
 			return err
 		}
-
+		if dup, dupErr := resent(ctx, tx, p.Chat, p.ID, p.Text, paths); dupErr != nil || dup {
+			return dupErr
+		}
+		files, err := describeFiles(paths)
+		if err != nil {
+			return err
+		}
 		if chat.Title == "" {
 			title := p.Text
 			if title == "" {
 				title = files[0].Name
 			}
-
-			if err := store.RenameChat(ctx, tx, p.Chat, titleFrom(title)); err != nil {
-				return err
+			if renameErr := store.RenameChat(ctx, tx, p.Chat, titleFrom(title)); renameErr != nil {
+				return renameErr
 			}
 		}
-
 		return enqueue(ctx, tx, chat, store.Item{ID: p.ID, Delivery: cmp.Or(p.Delivery, store.DeliverySteer), Text: p.Text, Files: files})
 	})
 }
 
 func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, error) {
 	if p.Text == "" && len(p.Files) == 0 {
-		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "chats.edit: the message is empty; give text, files or both"}
+		return api.None{}, apiErr(api.CodeBadRequest, "chats.edit: the message is empty; give text, files or both")
 	}
+	c.acquireSend(p.ID)
+	defer c.releaseSend(p.ID)
 
-	defer c.sendingAlone(p.ID)()
-
-	chat, err := requireChat(ctx, c.store, p.Chat)
-	if err != nil {
+	var paths []string
+	var again, running bool
+	var live store.Run
+	if err := c.store.Read(ctx, func(from *store.Snapshot) error {
+		chat, err := requireChat(ctx, from, p.Chat)
+		if err != nil {
+			return err
+		}
+		if paths, err = resolvePaths(chat.Folder, p.Files); err != nil {
+			return err
+		}
+		if again, err = resent(ctx, from, p.Chat, p.ID, p.Text, paths); err != nil || again {
+			return err
+		}
+		if _, err = editable(ctx, from, p); err != nil {
+			return err
+		}
+		live, running, err = store.LiveRun(ctx, from, p.Chat)
+		return err
+	}); err != nil || again {
 		return api.None{}, err
 	}
-
-	paths, err := resolve(chat.Folder, p.Files)
-	if err != nil {
+	if _, err := describeFiles(paths); err != nil {
 		return api.None{}, err
 	}
-
-	again, err := resent(ctx, c.store, p.Chat, p.ID, p.Text, paths)
-	if err != nil {
-		return api.None{}, err
-	}
-
-	if again {
-		return api.None{}, nil
-	}
-
-	if _, targetErr := editable(ctx, c.store, p); targetErr != nil {
-		return api.None{}, targetErr
-	}
-
-	files, err := describe(paths)
-	if err != nil {
-		return api.None{}, err
-	}
-
-	live, running, err := store.LiveRun(ctx, c.store, p.Chat)
-	if err != nil {
-		return api.None{}, err
-	}
-
 	if running {
 		if err := c.stop(ctx, live); err != nil {
 			return api.None{}, err
@@ -232,35 +204,56 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, 
 		if err != nil {
 			return err
 		}
-
-		if err := requireIdle(ctx, tx, p.Chat, "edit a message"); err != nil {
+		if idleErr := requireIdle(ctx, tx, p.Chat, "edit a message"); idleErr != nil {
+			return idleErr
+		}
+		files, err := describeFiles(paths)
+		if err != nil {
 			return err
 		}
-
 		return startRun(ctx, tx, p.Chat, target.Parent, []store.Item{{ID: p.ID, Text: p.Text, Files: files}})
 	})
 }
 
-func (c *Chats) sendingAlone(message id.Entry) func() {
+func resolvePaths(folder string, files []Attachment) ([]string, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	return resolve(folder, files)
+}
+
+func describeFiles(paths []string) ([]store.File, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	return describe(paths)
+}
+
+func (c *Chats) acquireSend(message id.Entry) {
 	for {
 		c.mu.Lock()
-
 		other, busy := c.sending[message]
 		if !busy {
-			done := make(chan struct{})
-			c.sending[message] = done
+			c.sending[message] = nil
 			c.mu.Unlock()
-
-			return func() {
-				c.mu.Lock()
-				delete(c.sending, message)
-				c.mu.Unlock()
-				close(done)
-			}
+			return
 		}
-
+		if other == nil {
+			other = make(chan struct{})
+			c.sending[message] = other
+		}
 		c.mu.Unlock()
 		<-other
+	}
+}
+
+func (c *Chats) releaseSend(message id.Entry) {
+	c.mu.Lock()
+	done := c.sending[message]
+	delete(c.sending, message)
+	c.mu.Unlock()
+	if done != nil {
+		close(done)
 	}
 }
 
@@ -269,51 +262,39 @@ func editable(ctx context.Context, from store.Reader, p editParams) (store.Node[
 	if err != nil {
 		return target, err
 	}
-
 	if target.Body.Role != RoleUser {
-		return target, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("entry %s isn't your message, so it can't be edited", p.Entry)}
+		return target, apiErrf(api.CodeBadRequest, "entry %s isn't your message, so it can't be edited", p.Entry)
 	}
-
 	return target, nil
 }
 
-func (c *Chats) move(ctx context.Context, _ api.Owner, p moveParams) (api.None, error) {
+func (c *Chats) move(ctx context.Context, _ api.Owner, p entryParams) (api.None, error) {
 	return c.write(ctx, func(tx *store.Tx) error {
 		target, err := requireEntry(ctx, tx, p.Chat, p.Entry)
 		if err != nil {
 			return err
 		}
-
 		if idleErr := requireIdle(ctx, tx, p.Chat, "move to another entry"); idleErr != nil {
 			return idleErr
 		}
-
 		path, err := store.Path[Message](ctx, tx, p.Chat, target.ID)
 		if err != nil {
 			return err
 		}
-
 		if _, open := calls(path); len(open) > 0 {
-			return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("entry %s leaves tool call %q without its result; move to an entry after the results", target.ID, open[0].ID)}
+			return apiErrf(api.CodeConflict, "entry %s leaves tool call %q without its result; move to an entry after the results", target.ID, open[0].ID)
 		}
-
 		return store.MoveHead(ctx, tx, p.Chat, target.ID)
 	})
 }
 
 func resent(ctx context.Context, from store.Reader, chat id.Chat, message id.Entry, text string, paths []string) (bool, error) {
-	asked := asSent{text: text, files: strings.Join(paths, "\x00")}
-
-	landed, found, err := store.Lookup[Message](ctx, from, message)
-	if err != nil {
+	if landed, found, err := store.Lookup[Message](ctx, from, message); err != nil {
 		return false, err
-	}
-
-	if found {
-		if landed.Chat != chat || landed.Body.Role != RoleUser || sentAs(landed.Body) != asked {
+	} else if found {
+		if landed.Chat != chat || landed.Body.Role != RoleUser || !sameSent(landed.Body, text, paths) {
 			return true, idConflict(message)
 		}
-
 		return true, nil
 	}
 
@@ -321,59 +302,41 @@ func resent(ctx context.Context, from store.Reader, chat id.Chat, message id.Ent
 	if err != nil {
 		return false, err
 	}
-
 	if !found {
-		waiting, in, found, err = store.Withdrawn(ctx, from, message)
-		if err != nil || !found {
+		if waiting, in, found, err = store.Withdrawn(ctx, from, message); err != nil || !found {
 			return false, err
 		}
 	}
-
-	if in != chat || sentAs(userMessage(waiting.Text, waiting.Files)) != asked {
+	if in != chat || waiting.Text != text || !slices.EqualFunc(waiting.Files, paths, func(f store.File, p string) bool { return f.Path == p }) {
 		return true, idConflict(message)
 	}
-
 	return true, nil
 }
 
-type asSent struct {
-	text  string
-	files string
-}
-
-func sentAs(message Message) asSent {
-	var sent asSent
-
-	var paths []string
-
-	for _, part := range message.Parts {
+func sameSent(msg Message, text string, paths []string) bool {
+	var got strings.Builder
+	var files []string
+	for _, part := range msg.Parts {
 		switch part.Type {
 		case PartText:
-			sent.text += part.Text
+			got.WriteString(part.Text)
 		case PartFile:
-			paths = append(paths, part.Path)
+			files = append(files, part.Path)
 		}
 	}
-
-	sent.files = strings.Join(paths, "\x00")
-
-	return sent
+	return got.String() == text && slices.Equal(files, paths)
 }
 
 func idConflict(used id.Entry) error {
-	return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("the ID %s is already used for something else; make a new ID for each message", used)}
+	return apiErrf(api.CodeConflict, "the ID %s is already used for something else; make a new ID for each message", used)
 }
 
 func requireIdle(ctx context.Context, from store.Reader, chat id.Chat, change string) error {
-	run, live, err := store.LiveRun(ctx, from, chat)
-	if err != nil {
+	if run, live, err := store.LiveRun(ctx, from, chat); err != nil {
 		return err
+	} else if live {
+		return apiErrf(api.CodeConflict, "run %s is %s in chat %s; stop it to %s", run.ID, run.Status, chat, change)
 	}
-
-	if live {
-		return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("run %s is %s in chat %s; stop it to %s", run.ID, run.Status, chat, change)}
-	}
-
 	return nil
 }
 
@@ -382,21 +345,17 @@ func requireEntry(ctx context.Context, from store.Reader, chat id.Chat, entry id
 	if err != nil {
 		return node, err
 	}
-
 	if !found || node.Chat != chat {
-		return node, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("entry %s isn't in chat %s", entry, chat)}
+		return node, apiErrf(api.CodeNotFound, "entry %s isn't in chat %s", entry, chat)
 	}
-
 	return node, nil
 }
 
 func titleFrom(text string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-
 	if cut := []rune(line); len(cut) > 60 {
 		return strings.TrimSpace(string(cut[:60])) + "…"
 	}
-
 	return line
 }
 
@@ -404,73 +363,59 @@ func textMessage(role Role, text string) Message {
 	if text == "" {
 		return Message{Role: role, Parts: []Part{}}
 	}
-
 	return Message{Role: role, Parts: []Part{{Type: PartText, Text: text}}}
 }
 
 func checkParts(parts []Part) error {
 	if len(parts) == 0 {
-		return &api.Error{Code: api.CodeBadRequest, Message: "runs.append: parts is empty"}
+		return apiErr(api.CodeBadRequest, "runs.append: parts is empty")
 	}
 
-	called := map[string]bool{}
-
+	var called map[string]bool
 	for i, part := range parts {
-		problem := partProblem(part)
-
-		if problem == "" && part.Type == PartToolCall && called[part.ID] {
-			problem = fmt.Sprintf("tool call id %q is already used in this message", part.ID)
+		hasCall := part.ID != "" || part.Name != "" || part.Input != nil
+		problem := ""
+		switch part.Type {
+		case PartText:
+			if part.Text == "" || hasCall {
+				problem = "a text part takes text, and no id, name or input"
+			}
+		case PartThinking:
+			if (part.Text == "" && part.Signature == "") || hasCall {
+				problem = "a thinking part takes text or a signature, and no id, name or input"
+			}
+		case PartToolCall:
+			switch {
+			case part.ID == "" || part.Name == "" || part.Input == nil || part.Text != "":
+				problem = "a tool_call part takes id, name and input, and no text"
+			case jsonSize(part.ID) > nameLimit || jsonSize(part.Name) > nameLimit:
+				problem = fmt.Sprintf("a tool_call's id and name take at most %d bytes each written out", nameLimit)
+			case called[part.ID]:
+				problem = fmt.Sprintf("tool call id %q is already used in this message", part.ID)
+			default:
+				if called == nil {
+					called = map[string]bool{}
+				}
+				called[part.ID] = true
+			}
+		case PartFile:
+			problem = "a file part comes only with one of the owner's messages, from the files sent with it"
 		}
-
 		if problem != "" {
-			return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("runs.append: parts[%d]: %s", i, problem)}
-		}
-
-		if part.Type == PartToolCall {
-			called[part.ID] = true
+			return apiErrf(api.CodeBadRequest, "runs.append: parts[%d]: %s", i, problem)
 		}
 	}
-
 	return nil
 }
 
-func partProblem(part Part) string {
-	hasCall := part.ID != "" || part.Name != "" || part.Input != nil
-
-	switch part.Type {
-	case PartText:
-		if part.Text == "" || hasCall {
-			return "a text part takes text, and no id, name or input"
-		}
-	case PartThinking:
-		if (part.Text == "" && part.Signature == "") || hasCall {
-			return "a thinking part takes text or a signature, and no id, name or input"
-		}
-	case PartToolCall:
-		if part.ID == "" || part.Name == "" || part.Input == nil || part.Text != "" {
-			return "a tool_call part takes id, name and input, and no text"
-		}
-
-		if jsonSize(part.ID) > nameLimit || jsonSize(part.Name) > nameLimit {
-			return fmt.Sprintf("a tool_call's id and name take at most %d bytes each written out", nameLimit)
-		}
-	case PartFile:
-		return "a file part comes only with one of the owner's messages, from the files sent with it"
-	}
-
-	return ""
-}
-
 func entryFrom(node store.Node[Message]) Entry {
-	return Entry{ID: node.ID, Number: node.Number, Parent: node.Parent, Run: node.Run, CreatedAt: node.At, Message: node.Body, Snapshot: node.Snapshot}
+	return Entry{ID: node.ID, Number: node.Number, Parent: node.Parent, Run: node.Run, CreatedAt: node.At, Message: node.Body}
 }
 
 func entriesFrom(nodes []store.Node[Message]) []Entry {
 	entries := make([]Entry, len(nodes))
-
 	for i, node := range nodes {
 		entries[i] = entryFrom(node)
 	}
-
 	return entries
 }

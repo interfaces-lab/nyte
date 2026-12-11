@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -40,9 +41,7 @@ type failure struct {
 	next     []step
 }
 
-func (f *failure) Error() string {
-	return f.headline
-}
+func (f *failure) Error() string { return f.headline }
 
 type env struct {
 	version string
@@ -53,10 +52,10 @@ type env struct {
 	json    bool
 }
 
+// Main runs the nyte CLI and returns its process exit code.
 func Main(version string, args []string, stdin io.Reader, stdout, stderr *os.File) int {
 	e := &env{version: version, stdin: stdin, stdout: stdout, stderr: stderr}
 	root := newRoot(e)
-
 	root.SetArgs(args)
 	root.SetIn(stdin)
 	root.SetOut(stdout)
@@ -66,20 +65,20 @@ func Main(version string, args []string, stdin io.Reader, stdout, stderr *os.Fil
 	if err == nil {
 		return 0
 	}
-
 	failed, ok := errors.AsType[*failure](err)
 	if !ok {
-		failed = &failure{reason: "failed", exit: exitFailed, headline: "nyte failed before it could finish", rows: []row{{"Reason", printable(err.Error())}}}
+		failed = &failure{
+			reason:   "failed",
+			exit:     exitFailed,
+			headline: "nyte failed before it could finish",
+			rows:     []row{{"Reason", printable(err.Error())}},
+		}
 	}
-
 	if failed.exit == exitCanceled {
 		e.note(failed.headline)
-
 		return failed.exit
 	}
-
 	e.report(failed)
-
 	return failed.exit
 }
 
@@ -96,23 +95,37 @@ func newRoot(e *env) *cobra.Command {
 			if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
 				return cmd.Help()
 			}
-
 			if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 				return unknownCommand(cmd, args[0])
 			}
-
-			return openChat(e, args)
+			return openChat(args)
 		},
 	}
 
 	root.SuggestionsMinimumDistance = 2
 	root.PersistentFlags().StringVar(&e.home, "home", "", "the Nyte home directory (default $NYTE_HOME, then ~/.nyte)")
-	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
-		return usage(err.Error(), append(strings.Fields(cmd.CommandPath()), "--help")...)
-	})
+	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return usageFor(cmd, err.Error()) })
 	root.SetHelpTemplate(helpTemplate)
 	root.SetUsageTemplate(helpTemplate)
 	root.CompletionOptions.HiddenDefaultCmd = true
+	root.SetHelpCommand(&cobra.Command{
+		Use:   "help [<command>...]",
+		Short: "Help about any command",
+		RunE: func(_ *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return root.Help()
+			}
+			cmd, rest, err := root.Find(args)
+			if err != nil || len(rest) > 0 {
+				word := args[0]
+				if len(rest) > 0 {
+					word = rest[0]
+				}
+				return unknownCommand(cmd, word)
+			}
+			return cmd.Help()
+		},
+	})
 
 	root.AddCommand(
 		serverCommand(e),
@@ -124,67 +137,47 @@ func newRoot(e *env) *cobra.Command {
 			Args:  noArgs,
 			RunE: func(*cobra.Command, []string) error {
 				_, err := fmt.Fprintln(e.stdout, e.version)
-
 				return err
 			},
 		},
 	)
-
 	return root
 }
 
-const executableVariable = "NYTE_EXECUTABLE"
+func selfExecutable() (string, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(self)
+}
 
-func openChat(e *env, args []string) error {
-	app, looked := findChatApp()
+func openChat(args []string) error {
+	var app, beside string
+	environ := os.Environ()
+	if self, err := selfExecutable(); err == nil {
+		environ = slices.DeleteFunc(environ, func(entry string) bool {
+			return strings.HasPrefix(entry, "NYTE_EXECUTABLE=")
+		})
+		environ = append(environ, "NYTE_EXECUTABLE="+self)
+		beside = filepath.Dir(self)
+		if candidate := filepath.Join(beside, "nyte-tui"); isExecutableFile(candidate) {
+			app = candidate
+		}
+	}
+	if app == "" {
+		app, _ = exec.LookPath("nyte-tui")
+	}
 	if app == "" {
 		return &failure{
 			reason:   "chat_app_missing",
 			exit:     exitFailed,
 			headline: "Can't open the chat: the terminal app, nyte-tui, isn't installed",
-			rows:     []row{{"Looked in", looked}, {"And on", "PATH"}},
+			rows:     []row{{"Looked in", beside}, {"And on", "PATH"}},
 			next:     []step{{label: "Use the server's API instead", argv: []string{"nyte", "api", "list"}}},
 		}
 	}
-
-	if e.home != "" {
-		args = append([]string{"--home", e.home}, args...)
-	}
-
-	environment := os.Environ()
-
-	if self, err := os.Executable(); err == nil {
-		if resolved, err := filepath.EvalSymlinks(self); err == nil {
-			environment = append(environment, executableVariable+"="+resolved)
-		}
-	}
-
-	return syscall.Exec(app, append([]string{"nyte-tui"}, args...), environment)
-}
-
-func findChatApp() (string, string) {
-	executable, err := os.Executable()
-	if err == nil {
-		executable, err = filepath.EvalSymlinks(executable)
-	}
-
-	beside := ""
-
-	if err == nil {
-		beside = filepath.Dir(executable)
-
-		candidate := filepath.Join(beside, "nyte-tui")
-
-		if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
-			return candidate, beside
-		}
-	}
-
-	if onPath, pathErr := exec.LookPath("nyte-tui"); pathErr == nil {
-		return onPath, beside
-	}
-
-	return "", beside
+	return syscall.Exec(app, append([]string{"nyte-tui"}, args...), environ)
 }
 
 func group(use, short string, children ...*cobra.Command) *cobra.Command {
@@ -192,18 +185,15 @@ func group(use, short string, children ...*cobra.Command) *cobra.Command {
 		Use:   use,
 		Short: short,
 		Args: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 0 {
+			if len(args) == 0 || (len(args) == 1 && args[0] == "help") {
 				return nil
 			}
-
 			return unknownCommand(cmd, args[0])
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-
 	cmd.SuggestionsMinimumDistance = 2
 	cmd.AddCommand(children...)
-
 	return cmd
 }
 
@@ -211,18 +201,19 @@ func noArgs(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return nil
 	}
-
-	return usage(fmt.Sprintf("%s takes no arguments, but got %q", cmd.CommandPath(), args[0]), append(strings.Fields(cmd.CommandPath()), "--help")...)
+	return usageFor(cmd, fmt.Sprintf("%s takes no arguments, but got %q", cmd.CommandPath(), args[0]))
 }
 
 func unknownCommand(cmd *cobra.Command, word string) error {
-	failed := usage(fmt.Sprintf("%s has no command %q", cmd.CommandPath(), word), append(strings.Fields(cmd.CommandPath()), "--help")...)
-
+	failed := usageFor(cmd, fmt.Sprintf("%s has no command %q", cmd.CommandPath(), word))
 	if suggestions := cmd.SuggestionsFor(word); len(suggestions) > 0 {
-		failed.next = append([]step{{label: "Did you mean", argv: append(strings.Fields(cmd.CommandPath()), suggestions[0])}}, failed.next...)
+		failed.next = slices.Insert(failed.next, 0, step{label: "Did you mean", argv: append(strings.Fields(cmd.CommandPath()), suggestions[0])})
 	}
-
 	return failed
+}
+
+func usageFor(cmd *cobra.Command, headline string) *failure {
+	return usage(headline, append(strings.Fields(cmd.CommandPath()), "--help")...)
 }
 
 func usage(headline string, help ...string) *failure {
@@ -230,138 +221,110 @@ func usage(headline string, help ...string) *failure {
 }
 
 func (e *env) report(failed *failure) {
-	if e.json {
-		type next struct {
-			Command string   `json:"command"`
-			Argv    []string `json:"argv"`
-			When    string   `json:"when"`
-		}
-
-		steps := make([]next, len(failed.next))
-
-		for i, s := range failed.next {
-			steps[i] = next{Command: strings.Join(s.argv, " "), Argv: s.argv, When: s.label}
-		}
-
-		document, err := json.Marshal(struct {
-			Status  string   `json:"status"`
-			Reason  string   `json:"reason"`
-			Message string   `json:"message"`
-			Next    []next   `json:"next"`
-			Data    struct{} `json:"data"`
-		}{"error", failed.reason, failed.headline, steps, struct{}{}})
-		if err == nil {
-			_, _ = fmt.Fprintln(e.stderr, string(document))
-		}
-
+	if !e.json {
+		e.emit(e.gutter("✗", "Error:", "31")+failed.headline, failed.rows, failed.next...)
 		return
 	}
 
+	type nextStep struct {
+		Command string   `json:"command"`
+		Argv    []string `json:"argv"`
+		When    string   `json:"when"`
+	}
+	steps := make([]nextStep, len(failed.next))
+	for i, s := range failed.next {
+		steps[i] = nextStep{Command: strings.Join(s.argv, " "), Argv: s.argv, When: s.label}
+	}
+
+	status := "error"
+	if failed.reason == "missing_input" || failed.reason == reasonNotRunning || failed.reason == "auth" {
+		status = "action_required"
+	}
+	doc, err := json.Marshal(struct {
+		Status  string     `json:"status"`
+		Reason  string     `json:"reason"`
+		Message string     `json:"message"`
+		Next    []nextStep `json:"next"`
+		Data    struct{}   `json:"data"`
+	}{status, failed.reason, failed.headline, steps, struct{}{}})
+	if err == nil {
+		_, _ = fmt.Fprintln(e.stderr, string(doc))
+	}
+}
+
+func (e *env) emit(header string, rows []row, next ...step) {
 	var out strings.Builder
-
-	out.WriteString(e.gutter("✗", "Error:", "31") + failed.headline + "\n")
-
-	for _, r := range failed.rows {
+	out.WriteString(header)
+	out.WriteByte('\n')
+	for _, r := range rows {
 		out.WriteString(formatRow(r))
 	}
-
-	for _, s := range failed.next {
+	for _, s := range next {
 		out.WriteString(e.next(s))
 	}
-
 	_, _ = fmt.Fprint(e.stderr, out.String())
 }
 
 func (e *env) warn(warning string, next step, rows ...row) {
-	var out strings.Builder
+	e.emit(e.gutter("!", "Warning:", "33")+warning, rows, next)
+}
 
-	out.WriteString(e.gutter("!", "Warning:", "33") + warning + "\n")
-
-	for _, r := range rows {
-		out.WriteString(formatRow(r))
-	}
-
-	_, _ = fmt.Fprint(e.stderr, out.String()+e.next(next))
+func (e *env) done(receipt string, rows ...row) {
+	e.emit(e.gutter("✓", "", "32")+e.paint(receipt, "1"), rows)
 }
 
 func (e *env) next(s step) string {
 	return "\n  " + s.label + ":\n    " + e.paint(strings.Join(s.argv, " "), "36") + "\n"
 }
 
-func (e *env) done(receipt string, rows ...row) {
-	var out strings.Builder
-
-	out.WriteString(e.gutter("✓", "", "32") + e.paint(receipt, "1") + "\n")
-
-	for _, r := range rows {
-		out.WriteString(formatRow(r))
-	}
-
-	_, _ = fmt.Fprint(e.stderr, out.String())
-}
-
-func (e *env) note(text string) {
-	_, _ = fmt.Fprintln(e.stderr, "  "+text)
-}
+func (e *env) note(text string) { _, _ = fmt.Fprintln(e.stderr, "  "+text) }
 
 func (e *env) printJSON(value any) error {
-	options := []json.Options{}
-
+	var opts []json.Options
 	if isTerminal(e.stdout) {
-		options = append(options, jsontext.WithIndent("  "))
+		opts = []json.Options{jsontext.WithIndent("  ")}
 	}
-
-	if err := json.MarshalWrite(e.stdout, value, options...); err != nil {
+	if err := json.MarshalWrite(e.stdout, value, opts...); err != nil {
 		return err
 	}
-
 	_, err := fmt.Fprintln(e.stdout)
-
 	return err
 }
 
 func (e *env) gutter(glyph, plain, color string) string {
-	if !e.rich() {
-		if plain == "" {
-			return "  "
-		}
-
-		return plain + " "
+	if e.rich() {
+		return e.paint(glyph, color) + " "
 	}
-
-	return e.paint(glyph, color) + " "
+	if plain == "" {
+		return "  "
+	}
+	return plain + " "
 }
 
 func (e *env) paint(text, code string) string {
 	if !e.colored() {
 		return text
 	}
-
 	return "\x1b[" + code + "m" + text + "\x1b[0m"
 }
 
-func (e *env) rich() bool {
-	return isTerminal(e.stderr) && os.Getenv("TERM") != "dumb"
-}
+func (e *env) rich() bool { return isTerminal(e.stderr) && os.Getenv("TERM") != "dumb" }
 
 func (e *env) colored() bool {
 	if _, off := os.LookupEnv("NO_COLOR"); off {
 		return false
 	}
-
 	if force := os.Getenv("FORCE_COLOR"); force != "" {
 		return force != "0" && force != "false"
 	}
-
 	return e.rich()
 }
 
 func formatRow(r row) string {
 	if len(r.label) >= 16 {
-		return "  " + r.label + "\n" + strings.Repeat(" ", 18) + r.value + "\n"
+		return "  " + r.label + "\n                  " + r.value + "\n"
 	}
-
-	return "  " + r.label + strings.Repeat(" ", 16-len(r.label)) + r.value + "\n"
+	return fmt.Sprintf("  %-16s%s\n", r.label, r.value)
 }
 
 const helpTemplate = `Usage: {{if .HasAvailableSubCommands}}{{.CommandPath}} [<command>]{{else}}{{.UseLine}}{{end}}
@@ -388,20 +351,21 @@ See every command:
 
 func printable(text string) string {
 	var out strings.Builder
-
-	for _, r := range text {
+	for i, r := range text {
 		if r < 0x20 || r == 0x7f {
+			if out.Len() == 0 {
+				out.Grow(len(text) + 4)
+				out.WriteString(text[:i])
+			}
 			_, _ = fmt.Fprintf(&out, `\x%02x`, r)
-
-			continue
+		} else if out.Len() > 0 {
+			out.WriteRune(r)
 		}
-
-		out.WriteRune(r)
 	}
-
+	if out.Len() == 0 {
+		return text
+	}
 	return out.String()
 }
 
-func isTerminal(file *os.File) bool {
-	return term.IsTerminal(int(file.Fd()))
-}
+func isTerminal(file *os.File) bool { return term.IsTerminal(int(file.Fd())) }

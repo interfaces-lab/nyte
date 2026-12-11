@@ -1,9 +1,7 @@
 package data
 
 import (
-	"crypto/rand"
 	"encoding/base64"
-	"encoding/binary"
 	"fmt"
 	"time"
 
@@ -11,19 +9,14 @@ import (
 )
 
 const (
-	Path  = "/api/data"
-	Bytes = "nyte.data.bytes.v1"
-
+	Path      = "/api/data"
+	Bytes     = "nyte.data.bytes.v1"
 	TicketTTL = 60 * time.Second
-
-	Window = 2 << 20
-
-	MaxChunk = 64 << 10
+	Window    = 2 << 20
+	MaxChunk  = 64 << 10
 
 	CloseReset websocket.StatusCode = 4012
-)
 
-const (
 	frameHello   byte = 0x01
 	frameAck     byte = 0x03
 	frameData    byte = 0x04
@@ -33,10 +26,10 @@ const (
 
 	helloLength = 17
 	ackLength   = 9
-
-	maxReason = 123
+	maxReason   = 123
 )
 
+// RejectError is the wire rejection code returned during the /api/data handshake.
 type RejectError byte
 
 const (
@@ -58,37 +51,9 @@ func (r RejectError) Error() string {
 	}
 }
 
+// Ticket is a single-use bearer token redeemed over /api/data.
 type Ticket [16]byte
-
-func newTicket() Ticket {
-	var t Ticket
-
-	_, _ = rand.Read(t[:])
-
-	return t
-}
 
 func (t Ticket) String() string {
 	return base64.RawURLEncoding.EncodeToString(t[:])
-}
-
-func ParseTicket(s string) (Ticket, error) {
-	var t Ticket
-
-	decoded, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil || len(decoded) != len(t) {
-		return t, fmt.Errorf("%q isn't a data ticket: it is 22 characters of URL-safe base64", s)
-	}
-
-	copy(t[:], decoded)
-
-	return t, nil
-}
-
-func encodeHello(t Ticket) []byte {
-	return append([]byte{frameHello}, t[:]...)
-}
-
-func encodeAck(position int) []byte {
-	return binary.LittleEndian.AppendUint64([]byte{frameAck}, uint64(position)) //nolint:gosec // G115: a count of bytes read is never negative.
 }

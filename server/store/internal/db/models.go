@@ -17,23 +17,44 @@ type Blob struct {
 }
 
 type Chat struct {
-	ID         id.Chat
-	Title      string
-	Folder     string
-	Provider   string
-	Model      string
-	Thinking   string
-	Head       *id.Entry
-	Held       bool
-	Parent     *id.Chat
-	ParentRun  *id.Run
-	ParentCall string
-	Background bool
-	Reported   bool
-	CreatedAt  string
-	UpdatedAt  string
-	Sequence   int64
-	Fork       string
+	ID          id.Chat
+	Title       string
+	Folder      string
+	Provider    string
+	Model       string
+	Thinking    string
+	Head        *id.Entry
+	Held        bool
+	Parent      *id.Chat
+	ParentRun   *id.Run
+	ParentCall  string
+	Background  bool
+	Reported    bool
+	CreatedAt   string
+	UpdatedAt   string
+	Sequence    int64
+	Fork        string
+	Archived    bool
+	ReadThrough int64
+	MarkedAt    int64
+}
+
+type ChatRow struct {
+	ID        id.Chat
+	Title     string
+	Folder    string
+	Parent    *id.Chat
+	UpdatedAt string
+	Sequence  int64
+	Status    string
+	Waiting   int64
+	Archived  bool
+	Unread    bool
+}
+
+type DeletedChat struct {
+	ID       id.Chat
+	Sequence int64
 }
 
 type Entry struct {
@@ -49,6 +70,15 @@ type Entry struct {
 	Role     string
 }
 
+type EntryOutline struct {
+	ID     id.Entry
+	Chat   id.Chat
+	Parent *id.Entry
+	Run    id.Run
+	Number int64
+	Role   string
+}
+
 type Inbox struct {
 	Position int64
 	ID       id.Entry
@@ -57,6 +87,8 @@ type Inbox struct {
 	Text     string
 	Source   *id.Chat
 	Files    string
+	Place    int64
+	Held     bool
 }
 
 type Run struct {
@@ -74,6 +106,9 @@ type Run struct {
 	Usage     string
 	Compact   string
 	External  bool
+	Provider  string
+	Model     string
+	Copied    bool
 }
 
 type Server struct {

@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -30,6 +31,7 @@ type Item struct {
 	Text     string   `json:"text"`
 	From     *id.Chat `json:"from,omitzero"`
 	Files    []File   `json:"files,omitzero"`
+	Held     bool     `json:"held,omitzero"`
 }
 
 type File struct {
@@ -48,13 +50,11 @@ func Enqueue(ctx context.Context, tx *Tx, chat id.Chat, item Item) error {
 	if err := tx.touch(ctx, chat); err != nil {
 		return err
 	}
-
-	files, err := json.Marshal(item.Files, json.FormatNilSliceAsNull(true))
+	files, err := marshalFiles(item.Files)
 	if err != nil {
 		return err
 	}
-
-	return tx.write.Enqueue(ctx, db.EnqueueParams{ID: item.ID, Chat: chat, Delivery: string(item.Delivery), Text: item.Text, Source: item.From, Files: string(files)})
+	return tx.write.Enqueue(ctx, db.EnqueueParams{ID: item.ID, Chat: chat, Delivery: string(item.Delivery), Text: item.Text, Source: item.From, Files: files})
 }
 
 func Inbox(ctx context.Context, from Reader, chat id.Chat) ([]Item, error) {
@@ -62,15 +62,12 @@ func Inbox(ctx context.Context, from Reader, chat id.Chat) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
-
 	waiting := make([]Item, len(rows))
-
 	for i, row := range rows {
 		if waiting[i], err = itemFrom(row); err != nil {
 			return nil, err
 		}
 	}
-
 	return waiting, nil
 }
 
@@ -79,31 +76,25 @@ func Waiting(ctx context.Context, from Reader, message id.Entry) (Item, id.Chat,
 	if errors.Is(err, sql.ErrNoRows) {
 		return Item{}, id.Chat{}, false, nil
 	}
-
 	if err != nil {
 		return Item{}, id.Chat{}, false, err
 	}
-
 	item, err := itemFrom(row)
-
 	return item, row.Chat, err == nil, err
 }
 
 func itemFrom(row db.Inbox) (Item, error) {
-	item := Item{ID: row.ID, Delivery: Delivery(row.Delivery), Text: row.Text, From: row.Source}
-
-	if err := json.Unmarshal([]byte(row.Files), &item.Files); err != nil {
-		return item, fmt.Errorf("waiting message %s: %w", row.ID, err)
+	files, err := unmarshalFiles(row.Files)
+	if err != nil {
+		return Item{}, fmt.Errorf("waiting message %s: %w", row.ID, err)
 	}
-
-	return item, nil
+	return Item{ID: row.ID, Delivery: Delivery(row.Delivery), Text: row.Text, From: row.Source, Files: files, Held: row.Held}, nil
 }
 
 func Withdraw(ctx context.Context, tx *Tx, chat id.Chat, message id.Entry) (bool, error) {
 	if err := tx.write.Withdraw(ctx, db.WithdrawParams{Chat: chat, ID: message}); err != nil {
 		return false, err
 	}
-
 	return Dequeue(ctx, tx, chat, message)
 }
 
@@ -112,17 +103,14 @@ func Withdrawn(ctx context.Context, from Reader, message id.Entry) (Item, id.Cha
 	if errors.Is(err, sql.ErrNoRows) {
 		return Item{}, id.Chat{}, false, nil
 	}
-
 	if err != nil {
 		return Item{}, id.Chat{}, false, err
 	}
-
-	item := Item{ID: row.ID, Text: row.Text}
-	if err := json.Unmarshal([]byte(row.Files), &item.Files); err != nil {
-		return item, row.Chat, false, fmt.Errorf("withdrawn message %s: %w", row.ID, err)
+	files, err := unmarshalFiles(row.Files)
+	if err != nil {
+		return Item{}, row.Chat, false, fmt.Errorf("withdrawn message %s: %w", row.ID, err)
 	}
-
-	return item, row.Chat, true, nil
+	return Item{ID: row.ID, Text: row.Text, Files: files}, row.Chat, true, nil
 }
 
 func Dequeue(ctx context.Context, tx *Tx, chat id.Chat, message id.Entry) (bool, error) {
@@ -130,6 +118,70 @@ func Dequeue(ctx context.Context, tx *Tx, chat id.Chat, message id.Entry) (bool,
 	if err != nil || removed != 1 {
 		return false, err
 	}
-
 	return true, tx.touch(ctx, chat)
+}
+
+func EditWaiting(ctx context.Context, tx *Tx, chat id.Chat, item Item) error {
+	files, err := marshalFiles(item.Files)
+	if err != nil {
+		return err
+	}
+	if err := tx.write.EditWaiting(ctx, db.EditWaitingParams{Chat: chat, ID: item.ID, Delivery: string(item.Delivery), Text: item.Text, Files: files}); err != nil {
+		return err
+	}
+	return tx.touch(ctx, chat)
+}
+
+func HoldWaiting(ctx context.Context, tx *Tx, chat id.Chat, message id.Entry, held bool) error {
+	if err := tx.write.HoldWaiting(ctx, db.HoldWaitingParams{Chat: chat, ID: message, Held: held}); err != nil {
+		return err
+	}
+	return tx.touch(ctx, chat)
+}
+
+func MoveWaiting(ctx context.Context, tx *Tx, chat id.Chat, message id.Entry, before *id.Entry) error {
+	waiting, err := Inbox(ctx, tx, chat)
+	if err != nil {
+		return err
+	}
+	order := make([]id.Entry, 0, len(waiting))
+	for _, item := range waiting {
+		if item.ID != message {
+			order = append(order, item.ID)
+		}
+	}
+	at := len(order)
+	if before != nil {
+		at = slices.Index(order, *before)
+	}
+	order = slices.Insert(order, at, message)
+	for i, item := range order {
+		if err := tx.write.PlaceWaiting(ctx, db.PlaceWaitingParams{Chat: chat, ID: item, Place: int64(i) + 1}); err != nil {
+			return err
+		}
+	}
+	return tx.touch(ctx, chat)
+}
+
+func marshalFiles(files []File) (string, error) {
+	if files == nil {
+		return "null", nil
+	}
+	if len(files) == 0 {
+		return "[]", nil
+	}
+	encoded, err := json.Marshal(files)
+	return string(encoded), err
+}
+
+func unmarshalFiles(raw string) ([]File, error) {
+	switch raw {
+	case "", "null":
+		return nil, nil
+	case "[]":
+		return []File{}, nil
+	}
+	var files []File
+	err := json.Unmarshal([]byte(raw), &files)
+	return files, err
 }

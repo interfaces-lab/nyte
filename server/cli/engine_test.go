@@ -12,79 +12,100 @@ import (
 	"time"
 )
 
-func TestTheEngineIsToldTheServersHome(t *testing.T) {
-	t.Parallel()
+type fakeFile struct {
+	path string
+	text []byte
+	mode os.FileMode
+}
 
-	home, err := os.MkdirTemp("/tmp", "ne-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
-	if err != nil {
-		t.Fatal(err)
-	}
+func runServerWithFakeEngine(t *testing.T, extraFiles []fakeFile, env []string, args ...string) (home string, engineEnv map[string]string, argv []string) {
+	t.Helper()
 
-	t.Cleanup(func() { _ = os.RemoveAll(home) })
-
-	installed, tools := t.TempDir(), t.TempDir()
+	home = shortHome(t, "ne-")
+	installed := t.TempDir()
 	binary := filepath.Join(installed, "nyte")
-
 	built, err := os.ReadFile(nyte)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	writes := []struct {
-		path string
-		text []byte
-		mode os.FileMode
-	}{
+	files := append([]fakeFile{
 		{binary, built, 0o755},
-		{filepath.Join(installed, "nyte-agent.cjs"), []byte("// the engine stands in here\n"), 0o644},
-		{filepath.Join(tools, "node"), []byte("#!/bin/sh\nenv > engine-env.part && mv engine-env.part engine-env\nexec sleep 600\n"), 0o755},
-	}
-
-	for _, w := range writes {
-		if writeErr := os.WriteFile(w.path, w.text, w.mode); writeErr != nil {
+		{filepath.Join(installed, "nyte-agent.cjs"), []byte("// stand-in engine\n"), 0o644},
+	}, extraFiles...)
+	for _, f := range files {
+		path := f.path
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(installed, path)
+		}
+		if mkdirErr := os.MkdirAll(filepath.Dir(path), 0o755); mkdirErr != nil {
+			t.Fatal(mkdirErr)
+		}
+		if writeErr := os.WriteFile(path, f.text, f.mode); writeErr != nil {
 			t.Fatal(writeErr)
 		}
 	}
 
 	var log bytes.Buffer
-
-	server := exec.CommandContext(context.WithoutCancel(t.Context()), binary, "server", "run", "--home", home)
-	server.Env = append(os.Environ(), "PATH="+tools+":"+os.Getenv("PATH"), "NYTE_HOME=/somewhere/else")
+	server := exec.CommandContext(context.WithoutCancel(t.Context()), binary, append([]string{"server", "run", "--home", home}, args...)...)
+	server.Env = env
 	server.Stdout, server.Stderr = &log, &log
-
 	if startErr := server.Start(); startErr != nil {
 		t.Fatal(startErr)
 	}
-
 	t.Cleanup(func() {
 		_ = server.Process.Signal(syscall.SIGTERM)
-
 		if waitErr := server.Wait(); waitErr != nil {
-			t.Errorf("the server exited with %v:\n%s", waitErr, log.String())
+			t.Errorf("server exited with %v:\n%s", waitErr, log.String())
 		}
 	})
 
-	var env []byte
-
+	var written []byte
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if env, err = os.ReadFile(filepath.Join(home, "engine-env")); err == nil {
+		if written, err = os.ReadFile(filepath.Join(home, "engine-env")); err == nil {
 			break
 		}
-
 		if time.Now().After(deadline) {
-			t.Fatalf("the engine never started:\n%s", log.String())
+			t.Fatalf("engine never started:\n%s", log.String())
 		}
 	}
 
-	var told []string
-
-	for line := range strings.SplitSeq(string(env), "\n") {
-		if strings.HasPrefix(line, "NYTE_HOME=") {
-			told = append(told, line)
+	engineEnv = map[string]string{}
+	for line := range strings.SplitSeq(string(written), "\n") {
+		if k, v, ok := strings.Cut(line, "="); ok {
+			engineEnv[k] = v
 		}
 	}
+	if said, err := os.ReadFile(filepath.Join(home, "engine-argv")); err == nil {
+		argv = strings.Fields(string(said))
+	}
 
-	if want := "NYTE_HOME=" + home; len(told) != 1 || told[0] != want {
-		t.Errorf("the engine was started with %q, want only %s: the home the server runs in, not the one it inherited", told, want)
+	return home, engineEnv, argv
+}
+
+func TestTheEngineIsToldTheServersHome(t *testing.T) {
+	t.Parallel()
+
+	tools := t.TempDir()
+	standIn := []byte("#!/bin/sh\n/usr/bin/env > engine-env.part && /bin/mv engine-env.part engine-env\nexec /bin/sleep 600\n")
+	env := append(os.Environ(), "PATH="+tools+":"+os.Getenv("PATH"), "NYTE_HOME=/somewhere/else")
+
+	home, got, _ := runServerWithFakeEngine(t, []fakeFile{{filepath.Join(tools, "node"), standIn, 0o755}}, env)
+	if got["NYTE_HOME"] != home {
+		t.Errorf("engine NYTE_HOME = %q, want %q", got["NYTE_HOME"], home)
+	}
+}
+
+func TestTheEngineRunsOnTheNodeItIsGivenAsNode(t *testing.T) {
+	t.Parallel()
+
+	standIn := []byte("#!/bin/sh\n/usr/bin/env > engine-env.part && printf '%s\\n' \"$0\" \"$@\" > engine-argv && /bin/mv engine-env.part engine-env\nexec /bin/sleep 600\n")
+	_, got, argv := runServerWithFakeEngine(t, []fakeFile{{"../MacOS/Nyte", standIn, 0o755}}, os.Environ(), "--node", "../MacOS/Nyte")
+
+	if len(argv) != 3 || !strings.HasSuffix(argv[0], "/MacOS/Nyte") || !strings.HasSuffix(argv[1], "/nyte-agent.cjs") || !strings.HasSuffix(argv[2], "/server/engine.sock") {
+		t.Errorf("engine argv = %q, want --node, nyte-agent.cjs, engine.sock", argv)
+	}
+	if got["ELECTRON_RUN_AS_NODE"] != "1" {
+		t.Errorf("ELECTRON_RUN_AS_NODE = %q, want 1", got["ELECTRON_RUN_AS_NODE"])
 	}
 }

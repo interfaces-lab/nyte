@@ -1,8 +1,11 @@
+// Package language manages Language Server Protocol processes for workspace files.
 package language
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"iter"
 	"maps"
@@ -22,19 +25,16 @@ import (
 )
 
 const (
-	settleFor = 40 * time.Millisecond
-
+	settleFor  = 40 * time.Millisecond
 	stopWithin = 2 * time.Second
 )
 
 type server struct {
-	name string
-
-	commands [][]string
-
+	name      string
+	commands  [][]string
 	languages map[string]string
-
-	markers []string
+	markers   []string
+	settings  jsontext.Value
 }
 
 var servers = []server{
@@ -43,6 +43,7 @@ var servers = []server{
 		commands:  [][]string{{"gopls"}},
 		languages: map[string]string{".go": "go", "go.mod": "go.mod", "go.work": "go.work"},
 		markers:   []string{"go.work", "go.mod"},
+		settings:  jsontext.Value(`{"semanticTokens": true, "semanticTokenTypes": {"keyword": false, "comment": false, "string": false, "number": false, "operator": false}}`),
 	},
 	{
 		name:     "typescript",
@@ -82,54 +83,53 @@ var servers = []server{
 	},
 }
 
+// Language owns running LSP server instances shared across workspace folders.
 type Language struct {
 	files *workspace.Workspace
-
-	ctx  context.Context
-	stop context.CancelFunc
+	ctx   context.Context
+	stop  context.CancelFunc
 
 	mu      sync.Mutex
+	closed  bool
 	running map[key]*instance
 }
 
-type key struct {
-	server, root string
-}
+type (
+	key struct{ server, root string }
 
-type fileParams struct {
-	api.Object
+	fileParams struct {
+		api.Object
+		Folder string `json:"folder"`
+		Path   string `json:"path"`
+	}
+	requestParams struct {
+		api.Object
+		Folder string         `json:"folder"`
+		Path   string         `json:"path"`
+		Method string         `json:"method"`
+		Params api.JSONObject `json:"params"`
+	}
+	answered struct {
+		api.Object
+		Result value `json:"result"`
+	}
+	tokened struct {
+		api.Object
+		Types     []string `json:"types"`
+		Modifiers []string `json:"modifiers"`
+		Data      []uint32 `json:"data"`
+	}
+	diagnosed struct {
+		api.Object
+		Diagnostics []api.JSONObject `json:"diagnostics"`
+	}
+	statuses struct {
+		api.Object
+		Servers []Status `json:"servers"`
+	}
+)
 
-	Folder string `json:"folder"`
-	Path   string `json:"path"`
-}
-
-type requestParams struct {
-	api.Object
-
-	Folder string         `json:"folder"`
-	Path   string         `json:"path"`
-	Method string         `json:"method"`
-	Params api.JSONObject `json:"params"`
-}
-
-type answered struct {
-	api.Object
-
-	Result value `json:"result"`
-}
-
-type diagnosed struct {
-	api.Object
-
-	Diagnostics []api.JSONObject `json:"diagnostics"`
-}
-
-type statuses struct {
-	api.Object
-
-	Servers []Status `json:"servers"`
-}
-
+// State is the lifecycle state of a language server for a project root.
 type State string
 
 const (
@@ -143,6 +143,7 @@ func (State) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{StateStarting, StateReady, StateFailed, StateMissing}}
 }
 
+// Status reports one language server's state for a project root.
 type Status struct {
 	Name    string `json:"name"`
 	Root    string `json:"root"`
@@ -152,26 +153,26 @@ type Status struct {
 
 type value jsontext.Value
 
-func (v value) MarshalJSONTo(enc *jsontext.Encoder) error {
-	return enc.WriteValue(jsontext.Value(v))
-}
+func (v value) MarshalJSONTo(enc *jsontext.Encoder) error { return enc.WriteValue(jsontext.Value(v)) }
+func (value) JSONSchema() *jsonschema.Schema              { return &jsonschema.Schema{} }
 
-func (value) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{}
-}
+type target struct{ folder, path string }
 
-type target struct {
-	folder, path string
-}
+type launchPolicy uint8
+
+const (
+	keepFailed launchPolicy = iota
+	restartFailed
+)
 
 func New(files *workspace.Workspace) *Language {
 	ctx, stop := context.WithCancel(context.Background())
-
 	return &Language{files: files, ctx: ctx, stop: stop, running: map[key]*instance{}}
 }
 
 func (l *Language) Close() error {
 	l.mu.Lock()
+	l.closed = true
 	running := slices.Collect(maps.Values(l.running))
 	l.running = map[key]*instance{}
 	l.mu.Unlock()
@@ -180,53 +181,76 @@ func (l *Language) Close() error {
 	defer cancel()
 
 	var stopping sync.WaitGroup
-
 	for _, in := range running {
 		stopping.Go(func() { in.shutdown(ctx) })
 	}
-
 	stopping.Wait()
 	l.stop()
 
 	for _, in := range running {
 		<-in.done
 	}
-
 	return nil
 }
 
 func (l *Language) Methods() []api.Method {
 	const within = " folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. A server is looked for in each node_modules/.bin from the file's folder up to folder, then on the PATH. It runs for the project the file is in, whose root is the nearest folder holding a file that marks one, such as go.mod or package.json, and else folder. A file no server serves, or whose server isn't installed, is not_found with what to install."
-
 	return []api.Method{
 		api.Define("language.request", "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it. method is the LSP method, such as textDocument/definition, and params are its LSP params, passed on untouched: name the file in them as a file:// URI of its absolute path, and expect file:// URIs in the answer. Before the request goes, the server is shown the file's text as its editors share it, unsaved changes included. A server that is starting is waited for. An error the server answers with is a bad_request carrying its message. Cancel the call to cancel the request."+within, l.request),
 		api.Stream("language.diagnostics", "Follow the diagnostics for a file. The call stays open, and sends an event whenever the list is another: diagnostics has every one the server has for the file, as LSP diagnostics. The first event comes once the server is ready. The server is shown the file's text as its editors share it, again whenever it changes, so unsaved changes are diagnosed too. Cancel the call to stop."+within, l.diagnostics, api.Repeatable),
+		api.Define("language.tokens", "Say what each name in a file is, as the server for it sees it, so an editor can color names by meaning: a package apart from a type, a parameter apart from a field. types and modifiers are the server's legend, and data its semantic tokens for the whole file in the LSP encoding, five numbers to a token: the line after the last token's, the UTF-16 column after the last token's start on the same line or from the line's start, the length, the index of its type in types, and a bit for each of its modifiers. The tokens are for the file's text as its editors share it when the call is answered. All three are empty when the server colors no names."+within, l.tokens, api.Repeatable),
 		api.Define("language.status", "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what it said, or missing with message naming the commands looked for. A server that failed is started again by the next language.request or language.diagnostics."+within, l.status, api.Repeatable),
 	}
 }
 
-func (l *Language) request(ctx context.Context, _ api.Owner, p requestParams) (answered, error) {
-	t, err := locate(p.Folder, p.Path)
+func (l *Language) open(ctx context.Context, folder, path string) (target, *instance, error) {
+	t, err := locate(folder, path)
 	if err != nil {
-		return answered{}, err
+		return target{}, nil, err
 	}
-
 	in, err := l.serving(ctx, t)
 	if err != nil {
-		return answered{}, err
+		return target{}, nil, err
 	}
+	if _, err := in.sync(l.files, t); err != nil {
+		return target{}, nil, err
+	}
+	return t, in, nil
+}
 
-	_, err = in.sync(l.files, t)
+func (l *Language) request(ctx context.Context, _ api.Owner, p requestParams) (answered, error) {
+	_, in, err := l.open(ctx, p.Folder, p.Path)
 	if err != nil {
 		return answered{}, err
 	}
-
 	result, err := in.call(ctx, p.Method, p.Params)
 	if err != nil {
 		return answered{}, err
 	}
-
 	return answered{Result: value(result)}, nil
+}
+
+func (l *Language) tokens(ctx context.Context, _ api.Owner, p fileParams) (tokened, error) {
+	t, in, err := l.open(ctx, p.Folder, p.Path)
+	if err != nil {
+		return tokened{}, err
+	}
+	if len(in.legend.Types) == 0 {
+		return tokened{Types: in.legend.Types, Modifiers: in.legend.Modifiers}, nil
+	}
+	var params textDocParams
+	params.TextDocument.URI = t.uri()
+	result, err := in.call(ctx, "textDocument/semanticTokens/full", params)
+	if err != nil {
+		return tokened{}, err
+	}
+	var answer struct {
+		Data []uint32 `json:"data"`
+	}
+	if err := json.Unmarshal(result, &answer); err != nil {
+		return tokened{}, err
+	}
+	return tokened{Types: in.legend.Types, Modifiers: in.legend.Modifiers, Data: answer.Data}, nil
 }
 
 func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, emit func(diagnosed) error) (api.None, error) {
@@ -234,38 +258,41 @@ func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, e
 	if err != nil {
 		return api.None{}, err
 	}
-
 	uri := t.uri()
-
-	var sent []api.JSONObject
+	var (
+		sent   []api.JSONObject
+		params textDocParams
+	)
+	params.TextDocument.URI = uri
 
 	for first := true; ; first = false {
 		in, err := l.serving(ctx, t)
 		if err != nil {
 			return api.None{}, err
 		}
-
 		changed, err := in.sync(l.files, t)
 		if err != nil {
 			return api.None{}, err
 		}
-
 		diagnostics, published := in.published(uri)
-
 		if in.pulling {
-			pulled, err := in.pull(ctx, uri)
+			result, err := in.call(ctx, "textDocument/diagnostic", params)
 			if err != nil {
 				return api.None{}, err
 			}
-
-			diagnostics = append(pulled, diagnostics...)
+			var report struct {
+				Items []api.JSONObject `json:"items"`
+			}
+			if err := json.Unmarshal(result, &report); err != nil {
+				return api.None{}, err
+			}
+			diagnostics = append(report.Items, diagnostics...)
 		}
 
-		if first || !slices.EqualFunc(diagnostics, sent, func(a, b api.JSONObject) bool { return string(a) == string(b) }) {
+		if first || !slices.EqualFunc(diagnostics, sent, func(a, b api.JSONObject) bool { return bytes.Equal(a, b) }) {
 			if err := emit(diagnosed{Diagnostics: diagnostics}); err != nil {
 				return api.None{}, err
 			}
-
 			sent = diagnostics
 		}
 
@@ -276,7 +303,6 @@ func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, e
 		case <-ctx.Done():
 			return api.None{}, ctx.Err()
 		}
-
 		select {
 		case <-time.After(settleFor):
 		case <-ctx.Done():
@@ -285,37 +311,45 @@ func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, e
 	}
 }
 
+func (l *Language) instanceFor(s *server, argv []string, root string, policy launchPolicy) (*instance, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return nil, context.Canceled
+	}
+	in := l.running[key{s.name, root}]
+	if in != nil && policy == restartFailed {
+		if state, _ := in.status(); state == StateFailed {
+			in = nil
+		}
+	}
+	if in == nil {
+		in = launch(l.ctx, s, argv, root)
+		l.running[key{s.name, root}] = in
+	}
+	return in, nil
+}
+
 func (l *Language) status(_ context.Context, _ api.Owner, p fileParams) (statuses, error) {
 	t, err := locate(p.Folder, p.Path)
 	if err != nil {
 		return statuses{}, err
 	}
-
 	var answer statuses
-
 	for s := range t.servers() {
 		root := t.root(s)
-
 		argv, ok := s.find(t)
 		if !ok {
 			answer.Servers = append(answer.Servers, Status{Name: s.name, Root: root, State: StateMissing, Message: "install " + s.wanted() + "; none is on the PATH or in node_modules/.bin"})
-
 			continue
 		}
-
-		l.mu.Lock()
-
-		in := l.running[key{s.name, root}]
-		if in == nil {
-			in = l.start(s, argv, root)
+		in, err := l.instanceFor(s, argv, root, keepFailed)
+		if err != nil {
+			return statuses{}, err
 		}
-
-		l.mu.Unlock()
-
 		state, message := in.status()
-		answer.Servers = append(answer.Servers, Status{Name: s.name, Root: root, State: State(state), Message: message})
+		answer.Servers = append(answer.Servers, Status{Name: s.name, Root: root, State: state, Message: message})
 	}
-
 	return answer, nil
 }
 
@@ -324,63 +358,31 @@ func (l *Language) serving(ctx context.Context, t target) (*instance, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	root := t.root(s)
-
-	l.mu.Lock()
-
-	in := l.running[key{s.name, root}]
-	if in != nil {
-		if state, _ := in.status(); state == failed {
-			in = nil
-		}
+	in, err := l.instanceFor(s, argv, t.root(s), restartFailed)
+	if err != nil {
+		return nil, err
 	}
-
-	if in == nil {
-		in = l.start(s, argv, root)
-	}
-
-	l.mu.Unlock()
-
 	select {
 	case <-in.ready:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-
-	if state, message := in.status(); state == failed {
+	if state, message := in.status(); state == StateFailed {
 		return nil, fmt.Errorf("%s failed: %s", s.name, message)
 	}
-
 	return in, nil
-}
-
-func (l *Language) start(s *server, argv []string, root string) *instance {
-	in := launch(l.ctx, s, argv, root)
-	l.running[key{s.name, root}] = in
-
-	return in
 }
 
 func locate(folder, path string) (target, error) {
 	if !filepath.IsAbs(folder) || !filepath.IsLocal(path) {
 		return target{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("folder is %q and path %q; give an absolute folder and a path inside it", folder, path)}
 	}
-
 	return target{folder: filepath.Clean(folder), path: filepath.Clean(path)}, nil
 }
 
-func (t target) file() string {
-	return filepath.Join(t.folder, t.path)
-}
-
-func (t target) uri() string {
-	return fileURI(t.file())
-}
-
-func fileURI(path string) string {
-	return (&url.URL{Scheme: "file", Path: path}).String()
-}
+func (t target) file() string    { return filepath.Join(t.folder, t.path) }
+func (t target) uri() string     { return fileURI(t.file()) }
+func fileURI(path string) string { return (&url.URL{Scheme: "file", Path: path}).String() }
 
 func (t target) folders() iter.Seq[string] {
 	return func(yield func(string) bool) {
@@ -404,19 +406,15 @@ func (t target) servers() iter.Seq[*server] {
 
 func (t target) pick() (*server, []string, error) {
 	var wanted []string
-
 	for s := range t.servers() {
 		if argv, ok := s.find(t); ok {
 			return s, argv, nil
 		}
-
 		wanted = append(wanted, s.wanted())
 	}
-
 	if wanted == nil {
 		return nil, nil, &api.Error{Code: api.CodeNotFound, Message: "no language server serves " + t.path}
 	}
-
 	return nil, nil, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("%s needs a language server that isn't installed: install %s", t.path, strings.Join(wanted, ", or "))}
 }
 
@@ -428,7 +426,6 @@ func (t target) root(s *server) string {
 			}
 		}
 	}
-
 	return t.folder
 }
 
@@ -436,32 +433,27 @@ func (s *server) language(path string) string {
 	if id, ok := s.languages[filepath.Base(path)]; ok {
 		return id
 	}
-
 	return s.languages[filepath.Ext(path)]
 }
 
 func (s *server) find(t target) ([]string, bool) {
-	for _, command := range s.commands {
+	for _, cmd := range s.commands {
 		for dir := range t.folders() {
-			if found, err := exec.LookPath(filepath.Join(dir, "node_modules", ".bin", command[0])); err == nil {
-				return append([]string{found}, command[1:]...), true
+			if found, err := exec.LookPath(filepath.Join(dir, "node_modules", ".bin", cmd[0])); err == nil {
+				return append([]string{found}, cmd[1:]...), true
 			}
 		}
-
-		if found, err := exec.LookPath(command[0]); err == nil {
-			return append([]string{found}, command[1:]...), true
+		if found, err := exec.LookPath(cmd[0]); err == nil {
+			return append([]string{found}, cmd[1:]...), true
 		}
 	}
-
 	return nil, false
 }
 
 func (s *server) wanted() string {
 	names := make([]string, len(s.commands))
-
-	for i, command := range s.commands {
-		names[i] = command[0]
+	for i, cmd := range s.commands {
+		names[i] = cmd[0]
 	}
-
 	return strings.Join(names, " or ")
 }

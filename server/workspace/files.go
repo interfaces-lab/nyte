@@ -1,15 +1,14 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
-	"maps"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -20,38 +19,32 @@ import (
 
 const (
 	listLimit = 200_000
-
-	restFor = 4
+	restFor   = 4
 )
 
 type Listed struct {
 	api.Object
-
-	Cursor   Cursor `json:"cursor"`
-	Snapshot bool   `json:"snapshot,omitzero"`
-	Root     string `json:"root"`
-
-	Files   []string `json:"files"`
-	Ignored []string `json:"ignored"`
-	Removed []string `json:"removed"`
-
-	Truncated bool `json:"truncated,omitzero"`
+	Cursor    Cursor   `json:"cursor"`
+	Snapshot  bool     `json:"snapshot,omitzero"`
+	Root      string   `json:"root"`
+	Files     []string `json:"files"`
+	Ignored   []string `json:"ignored"`
+	Removed   []string `json:"removed"`
+	Truncated bool     `json:"truncated,omitzero"`
 }
 
 type tree struct {
-	root   string
-	stream *fsevents.Stream
-
-	reading sync.Mutex
-	rested  time.Time
-
-	mu      sync.Mutex
-	listing *listing
-	cursor  Cursor
-	woken   chan struct{}
-
-	full    bool
-	pending map[string]struct{}
+	lease
+	root                   string
+	stream                 *fsevents.Stream
+	reading, mu            sync.Mutex
+	rested                 time.Time
+	listing                *listing
+	cursor                 Cursor
+	woken, listed          chan struct{}
+	waiting, listedWaiting bool
+	full                   bool
+	pending, spare         map[string]struct{}
 }
 
 type listing struct {
@@ -59,458 +52,454 @@ type listing struct {
 	truncated      bool
 }
 
-func (w *Workspace) tree(folder string) (*tree, error) {
-	if !filepath.IsAbs(folder) {
-		return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("folder is %q; give an absolute path", folder)}
-	}
-
-	folder = filepath.Clean(folder)
-
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	if known, ok := w.trees[folder]; ok {
-		return known, nil
-	}
-
-	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
-		return nil, &api.Error{Code: api.CodeNotFound, Message: folder + " is not a folder"}
-	}
-
-	t := &tree{root: folder, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{}), full: true, pending: map[string]struct{}{}}
-
-	var err error
-
-	t.stream, err = fsevents.Watch(fsevents.Options{
-		Paths:   []string{folder},
-		Exclude: []string{filepath.Join(folder, ".git", "objects"), filepath.Join(folder, ".git", "logs")},
-		Latency: gather,
-	}, t.changed)
-	if err != nil {
-		return nil, err
-	}
-
-	w.trees[folder] = t
-
-	return t, nil
+type seenPath struct {
+	path string
+	mode fs.FileMode
 }
 
-func (w *Workspace) drop(t *tree) {
+type span struct{ lo, hi int }
+
+func (w *Workspace) tree(folder string) (*tree, func(), error) {
+	folder, err := absFolder(folder)
+	if err != nil {
+		return nil, nil, err
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	t, ok := w.trees[folder]
+	if !ok {
+		if info, statErr := os.Stat(folder); statErr != nil || !info.IsDir() {
+			return nil, nil, &api.Error{Code: api.CodeNotFound, Message: folder + " is not a folder"}
+		}
+		t = &tree{root: folder, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{}), listed: make(chan struct{}), full: true, pending: map[string]struct{}{}}
+		t.stream, err = fsevents.Watch(fsevents.Options{Paths: []string{folder}, Exclude: []string{filepath.Join(folder, ".git", "objects"), filepath.Join(folder, ".git", "logs")}, Latency: gather}, t.changed)
+		if err != nil {
+			return nil, nil, err
+		}
+		w.trees[folder] = t
+	}
+	if t.release == nil {
+		t.release = w.letGo(&t.lease, func() { w.unwatch(t) })
+	}
+	t.hold()
+	return t, t.release, nil
+}
 
+func (w *Workspace) unwatch(t *tree) {
 	if w.trees[t.root] == t {
 		delete(w.trees, t.root)
+		t.close()
 		t.stream.Close()
+		t.stir()
 	}
 }
 
 func (w *Workspace) list(ctx context.Context, _ api.Owner, p folderParams) (Listed, error) {
-	t, err := w.tree(p.Folder)
+	t, letGo, err := w.tree(p.Folder)
 	if err != nil {
 		return Listed{}, err
 	}
-
+	defer letGo()
 	t.stream.Flush()
-
 	now, cursor, _, err := w.latest(ctx, t)
 	if err != nil {
 		return Listed{}, err
 	}
-
 	return Listed{Cursor: cursor, Snapshot: true, Root: t.root, Files: now.files, Ignored: now.ignored, Truncated: now.truncated}, nil
 }
 
 func (w *Workspace) watchFiles(ctx context.Context, _ api.Owner, p watchParams, emit func(Listed) error) (api.None, error) {
-	t, err := w.tree(p.Folder)
+	t, letGo, err := w.tree(p.Folder)
 	if err != nil {
 		return api.None{}, err
 	}
-
+	defer letGo()
 	var sent *listing
-
 	for first := true; ; first = false {
 		now, cursor, wake, err := w.latest(ctx, t)
 		if err != nil {
 			return api.None{}, err
 		}
-
-		event := Listed{Cursor: cursor, Root: t.root, Truncated: now.truncated}
-
-		switch {
-		case sent == now || first && p.After != nil && *p.After == cursor:
-		case sent == nil:
-			event.Snapshot, event.Files, event.Ignored = true, now.files, now.ignored
-			err = emit(event)
-		default:
-			event.Files, event.Ignored, event.Removed = now.since(sent)
-			err = emit(event)
+		if sent != now && (!first || p.After == nil || *p.After != cursor) {
+			event := Listed{Cursor: cursor, Root: t.root, Truncated: now.truncated}
+			if sent == nil {
+				event.Snapshot, event.Files, event.Ignored = true, now.files, now.ignored
+			} else {
+				var leftF, leftI []string
+				event.Files, leftF = apart(sent.files, now.files)
+				event.Ignored, leftI = apart(sent.ignored, now.ignored)
+				for _, gone := range append(leftF, leftI...) {
+					if !hasSorted(now.files, gone) && !hasSorted(now.ignored, gone) {
+						event.Removed = append(event.Removed, gone)
+					}
+				}
+				slices.Sort(event.Removed)
+			}
+			if emitErr := emit(event); emitErr != nil {
+				return api.None{}, emitErr
+			}
 		}
-
-		if err != nil {
-			return api.None{}, err
-		}
-
 		sent = now
-
-		select {
-		case <-wake:
-		case <-ctx.Done():
-			return api.None{}, ctx.Err()
-		}
-
-		select {
-		case <-time.After(settleFor):
-		case <-ctx.Done():
-			return api.None{}, ctx.Err()
+		if waitErr := waitSettled(ctx, wake); waitErr != nil {
+			return api.None{}, waitErr
 		}
 	}
 }
 
-func (w *Workspace) latest(ctx context.Context, t *tree) (now *listing, cursor Cursor, wake <-chan struct{}, err error) {
-	wake = t.wait()
-
-	now, cursor, err = t.current(ctx)
+func (w *Workspace) latest(ctx context.Context, t *tree) (*listing, Cursor, <-chan struct{}, error) {
+	wake := t.waitOn(&t.listed, &t.listedWaiting)
+	now, cursor, err := t.current(ctx)
 	if errors.Is(err, fs.ErrNotExist) {
-		w.drop(t)
-
+		w.mu.Lock()
+		w.unwatch(t)
+		w.mu.Unlock()
 		return nil, 0, nil, &api.Error{Code: api.CodeNotFound, Message: t.root + " is not a folder"}
 	}
-
 	return now, cursor, wake, err
 }
 
 func (t *tree) changed(events []fsevents.Event) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-
+	wakeListing, wakeDisk := false, false
 	for _, event := range events {
-		changed, err := filepath.Rel(t.root, event.Path)
-		if err != nil || changed == ".." || strings.HasPrefix(changed, "../") {
+		if t.full && wakeListing && wakeDisk {
+			break
+		}
+		changed, ok := relPath(t.root, event.Path)
+		if !ok {
 			continue
 		}
-
-		changed = filepath.ToSlash(changed)
-
+		isIgnore := len(changed) >= 10 && changed[len(changed)-1] == 'e' && strings.HasSuffix(changed, ".gitignore") && (len(changed) == 10 || changed[len(changed)-11] == '/')
 		switch {
-		case event.Rescan, changed == ".", changed == ".git", changed == ".git/index", changed == ".git/info/exclude", path.Base(changed) == ".gitignore":
-			t.full = true
-		case strings.Contains("/"+changed+"/", "/.git/"):
-		case t.listing != nil && t.listing.inIgnored(changed):
+		case event.Rescan, changed == ".", changed == ".git", changed == ".git/index", changed == ".git/info/exclude", isIgnore:
+			t.full, wakeListing, wakeDisk = true, true, true
+		case inGitDir(changed):
+		case t.listing != nil && ancestorMatches(changed, func(dir string) bool { return hasSorted(t.listing.ignored, dir) }):
+			wakeDisk = true
 		case len(t.pending) >= pendingLimit:
-			t.full = true
+			t.full, wakeListing, wakeDisk = true, true, true
 		default:
+			if t.pending == nil {
+				t.pending = map[string]struct{}{}
+			}
 			t.pending[changed] = struct{}{}
+			wakeListing, wakeDisk = true, true
 		}
 	}
-
-	close(t.woken)
-	t.woken = make(chan struct{})
+	if wakeListing {
+		wakeChan(&t.listed, &t.listedWaiting)
+	}
+	if wakeDisk {
+		wakeChan(&t.woken, &t.waiting)
+	}
 }
 
 func (t *tree) stir() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-
-	close(t.woken)
-	t.woken = make(chan struct{})
+	wakeChan(&t.woken, &t.waiting)
+	wakeChan(&t.listed, &t.listedWaiting)
 }
 
-func (t *tree) wait() <-chan struct{} {
+func (t *tree) wait() <-chan struct{} { return t.waitOn(&t.woken, &t.waiting) }
+
+func (t *tree) waitOn(ch *chan struct{}, waiting *bool) <-chan struct{} {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-
-	return t.woken
+	*waiting = true
+	if *ch == nil {
+		*ch = make(chan struct{})
+	}
+	return *ch
 }
 
 func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 	t.reading.Lock()
 	defer t.reading.Unlock()
-
 	t.mu.Lock()
-	held, cursor, full, paths := t.listing, t.cursor, t.full || t.listing == nil, t.pending
-	t.full, t.pending = false, map[string]struct{}{}
-	t.mu.Unlock()
-
-	var (
-		read *listing
-		err  error
-	)
-
-	if full {
-		read, err = t.readAll(ctx)
-	} else {
-		maps.DeleteFunc(paths, func(changed string, _ struct{}) bool { return held.has(t.root, changed) })
-
-		if len(paths) == 0 {
-			return held, cursor, nil
+	held, cursor, full := t.listing, t.cursor, t.full || t.listing == nil
+	var paths map[string]struct{}
+	if len(t.pending) > 0 {
+		paths = t.pending
+		if t.spare != nil {
+			t.pending, t.spare = t.spare, nil
+		} else {
+			t.pending = map[string]struct{}{}
 		}
-
-		read, err = t.readPaths(ctx, held, paths)
 	}
-
+	t.full = false
+	t.mu.Unlock()
+	if !full && len(paths) == 0 {
+		return held, cursor, nil
+	}
+	var (
+		read    *listing
+		changed bool
+		err     error
+	)
+	if full {
+		if wait := time.Until(t.rested); wait > 0 {
+			err = sleepCtx(ctx, wait)
+		}
+		began := time.Now()
+		if err == nil {
+			if _, statErr := os.Stat(t.root); statErr != nil {
+				err = fs.ErrNotExist
+			}
+		}
+		if err == nil {
+			var ignored map[string]bool
+			if ignored, err = ignoredIn(ctx, t.root, nil); err == nil {
+				read = &listing{}
+				read.walk(t.root, ".", ignored, listLimit)
+				slices.Sort(read.files)
+				slices.Sort(read.ignored)
+				read.files, read.ignored = slices.Compact(read.files), slices.Compact(read.ignored)
+				t.rested = time.Now().Add(restFor * time.Since(began))
+				changed = held == nil || held.truncated != read.truncated || !slices.Equal(held.files, read.files) || !slices.Equal(held.ignored, read.ignored)
+			}
+		}
+	} else {
+		read, changed, err = t.incremental(ctx, held, paths)
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-
+	if paths != nil {
+		clear(paths)
+		t.spare = paths
+	}
 	if err != nil {
 		t.full = true
-
 		return nil, 0, err
 	}
-
-	if held == nil || !held.equal(read) {
+	if changed {
 		t.listing = read
 		t.cursor++
 	}
-
 	return t.listing, t.cursor, nil
+}
+
+func (t *tree) incremental(ctx context.Context, held *listing, paths map[string]struct{}) (*listing, bool, error) {
+	var present []seenPath
+	for changed := range paths {
+		info, statErr := os.Lstat(joinRoot(t.root, changed))
+		if statErr != nil {
+			continue
+		}
+		if info.IsDir() && hasSorted(held.ignored, changed+"/") || !info.IsDir() && (hasSorted(held.files, changed) || hasSorted(held.ignored, changed)) {
+			delete(paths, changed)
+			continue
+		}
+		present = append(present, seenPath{changed, info.Mode()})
+	}
+	if len(paths) == 0 {
+		return held, false, nil
+	}
+	var ignored map[string]bool
+	if len(present) > 0 {
+		query := make([]string, len(present))
+		for i, item := range present {
+			query[i] = item.path
+		}
+		var err error
+		if ignored, err = ignoredIn(ctx, t.root, query); err != nil {
+			return nil, false, err
+		}
+	}
+	var delta listing
+	for listed := range ignored {
+		if listed != "./" {
+			delta.ignored = append(delta.ignored, listed)
+		}
+	}
+	budget := max(0, listLimit-len(held.files)-len(held.ignored))
+	for _, item := range present {
+		if ancestorMatches(item.path, func(dir string) bool { return ignored[dir] }) || ignored["./"] && strings.Contains(item.path, "/") {
+			continue
+		}
+		for i := len(item.path) - 1; i >= 0; i-- {
+			if item.path[i] == '/' {
+				delta.files = append(delta.files, item.path[:i+1])
+			}
+		}
+		delta.list(item.path, item.mode, ignored)
+		if item.mode.IsDir() && !ignored[item.path+"/"] && !ignored["./"] {
+			delta.walk(t.root, item.path, ignored, budget)
+		}
+	}
+	files, filesChanged := mergeListing(held.files, paths, delta.files)
+	ignoredList, ignoredChanged := mergeListing(held.ignored, paths, delta.ignored)
+	truncated := held.truncated || delta.truncated
+	if !filesChanged && !ignoredChanged && truncated == held.truncated {
+		return held, false, nil
+	}
+	return &listing{files: files, ignored: ignoredList, truncated: truncated}, true, nil
+}
+
+func mergeListing(held []string, paths map[string]struct{}, added []string) ([]string, bool) {
+	var skipsBuf [4]span
+	skips := skipsBuf[:0]
+	for p := range paths {
+		if i, ok := slices.BinarySearch(held, p); ok {
+			skips = append(skips, span{i, i + 1})
+		}
+		lo := sort.Search(len(held), func(i int) bool {
+			s := held[i]
+			if c := strings.Compare(s[:min(len(s), len(p))], p); c != 0 {
+				return c > 0
+			}
+			return len(s) > len(p) && s[len(p)] >= '/'
+		})
+		hi := lo
+		for hi < len(held) && len(held[hi]) > len(p) && held[hi][len(p)] == '/' && strings.HasPrefix(held[hi], p) {
+			hi++
+		}
+		if hi > lo {
+			skips = append(skips, span{lo, hi})
+		}
+	}
+	if len(added) > 1 {
+		slices.Sort(added)
+		added = slices.Compact(added)
+	}
+	if len(skips) == 0 && len(added) == 0 {
+		return held, false
+	}
+	slices.SortFunc(skips, func(a, b span) int { return cmp.Compare(a.lo, b.lo) })
+	out := make([]string, 0, len(held)+len(added))
+	pos, j := 0, 0
+	for _, sp := range append(skips, span{len(held), len(held)}) {
+		if sp.lo > pos {
+			for j < len(added) && added[j] < held[sp.lo-1] {
+				k, exact := slices.BinarySearch(held[pos:sp.lo], added[j])
+				out = append(out, held[pos:pos+k]...)
+				pos += k
+				if exact {
+					out = append(out, held[pos])
+					pos++
+				} else {
+					out = append(out, added[j])
+				}
+				j++
+			}
+			out = append(out, held[pos:sp.lo]...)
+			for j < len(added) && added[j] == held[sp.lo-1] {
+				j++
+			}
+		}
+		pos = max(pos, sp.hi)
+	}
+	out = append(out, added[j:]...)
+	if slices.Equal(held, out) {
+		return held, false
+	}
+	return out, true
 }
 
 func (t *tree) settle(ctx context.Context) (Cursor, error) {
 	t.stream.Flush()
-
 	_, cursor, err := t.current(ctx)
-
 	return cursor, err
 }
 
-func (t *tree) readAll(ctx context.Context) (*listing, error) {
-	select {
-	case <-time.After(time.Until(t.rested)):
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-
-	began := time.Now()
-
-	if _, err := os.Stat(t.root); err != nil {
-		return nil, fs.ErrNotExist
-	}
-
-	ignored, err := ignoredIn(ctx, t.root, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	read := &listing{}
-	read.walk(t.root, ".", ignored)
-	read.sort()
-
-	t.rested = time.Now().Add(restFor * time.Since(began))
-
-	return read, nil
-}
-
-func (t *tree) readPaths(ctx context.Context, held *listing, paths map[string]struct{}) (*listing, error) {
-	ignored, err := ignoredIn(ctx, t.root, slices.Collect(maps.Keys(paths)))
-	if err != nil {
-		return nil, err
-	}
-
-	elsewhere := func(listed string) bool { return !under(strings.TrimSuffix(listed, "/"), paths) }
-	read := &listing{truncated: held.truncated}
-
-	for listed := range ignored {
-		if listed != "./" {
-			read.ignored = append(read.ignored, listed)
-		}
-	}
-
-	for _, listed := range held.files {
-		if elsewhere(listed) {
-			read.files = append(read.files, listed)
-		}
-	}
-
-	for _, listed := range held.ignored {
-		if elsewhere(listed) {
-			read.ignored = append(read.ignored, listed)
-		}
-	}
-
-	for changed := range paths {
-		info, err := os.Lstat(filepath.Join(t.root, changed))
-		if err != nil || beneath(changed, ignored) || whole(ignored) && strings.Contains(changed, "/") {
-			continue
-		}
-
-		for dir := path.Dir(changed); dir != "."; dir = path.Dir(dir) {
-			read.files = append(read.files, dir+"/")
-		}
-
-		switch _, skipped := ignored[changed+"/"]; {
-		case skipped:
-		case info.IsDir() && whole(ignored):
-			read.ignored = append(read.ignored, changed+"/")
-		case info.IsDir():
-			read.files = append(read.files, changed+"/")
-			read.walk(t.root, changed, ignored)
-		default:
-			read.list(changed, info.Mode(), ignored)
-		}
-	}
-
-	read.sort()
-
-	return read, nil
-}
-
-func ignoredIn(ctx context.Context, root string, paths []string) (map[string]struct{}, error) {
+func ignoredIn(ctx context.Context, root string, paths []string) (map[string]bool, error) {
 	out, err := ask(ctx, root, []string{"GIT_LITERAL_PATHSPECS=1"}, nil, append([]string{"ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--"}, paths...)...)
 	if _, ok := errors.AsType[*gitError](err); ok {
 		return nil, nil
 	}
-
 	if err != nil {
 		return nil, err
 	}
-
 	listed := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
 	slices.Sort(listed)
-
-	ignored := map[string]struct{}{}
-
-	for i, path := range listed {
-		if path != "" && (i+1 == len(listed) || !strings.HasSuffix(path, "/") || path == "./" || !strings.HasPrefix(listed[i+1], path)) {
-			ignored[path] = struct{}{}
+	ignored := map[string]bool{}
+	for i, p := range listed {
+		if p != "" && (i+1 == len(listed) || !strings.HasSuffix(p, "/") || p == "./" || !strings.HasPrefix(listed[i+1], p)) {
+			ignored[p] = true
 		}
 	}
-
 	return ignored, nil
 }
 
-func (l *listing) walk(root, start string, ignored map[string]struct{}) {
+func (l *listing) walk(root, start string, ignored map[string]bool, limit int) {
 	for queue := []string{start}; len(queue) > 0; queue = queue[1:] {
-		entries, _ := os.ReadDir(filepath.Join(root, queue[0]))
-
+		dir := queue[0]
+		entries, _ := os.ReadDir(joinRoot(root, dir))
 		for _, entry := range entries {
-			if entry.Name() == ".git" {
+			name := entry.Name()
+			if name == ".git" {
 				continue
 			}
-
-			if len(l.files)+len(l.ignored) >= listLimit {
+			if len(l.files)+len(l.ignored) >= limit {
 				l.truncated = true
-
 				return
 			}
-
-			listed := path.Join(queue[0], entry.Name())
-
-			if _, skipped := ignored[listed+"/"]; entry.IsDir() && !skipped && !whole(ignored) {
+			listed := name
+			if dir != "." {
+				listed = dir + "/" + name
+			}
+			if entry.IsDir() && !ignored[listed+"/"] && !ignored["./"] {
 				queue = append(queue, listed)
 			}
-
 			l.list(listed, entry.Type(), ignored)
 		}
 	}
 }
 
-func (l *listing) list(listed string, mode fs.FileMode, ignored map[string]struct{}) {
-	switch {
-	case mode.IsDir():
+func (l *listing) list(listed string, mode fs.FileMode, ignored map[string]bool) {
+	if mode.IsDir() {
 		listed += "/"
-	case !mode.IsRegular() && mode&fs.ModeSymlink == 0:
+	} else if !mode.IsRegular() && mode&fs.ModeSymlink == 0 {
 		return
 	}
-
-	if _, ok := ignored[listed]; ok || whole(ignored) {
+	if ignored[listed] || ignored["./"] {
 		l.ignored = append(l.ignored, listed)
 	} else {
 		l.files = append(l.files, listed)
 	}
 }
 
-func (l *listing) sort() {
-	slices.Sort(l.files)
-	slices.Sort(l.ignored)
-
-	l.files, l.ignored = slices.Compact(l.files), slices.Compact(l.ignored)
-}
-
-func (l *listing) equal(other *listing) bool {
-	return l.truncated == other.truncated && slices.Equal(l.files, other.files) && slices.Equal(l.ignored, other.ignored)
-}
-
-func (l *listing) has(root, changed string) bool {
-	info, err := os.Lstat(filepath.Join(root, changed))
-	if err != nil {
-		return false
+func inGitDir(p string) bool {
+	if strings.HasPrefix(p, ".git") {
+		return len(p) == 4 || p[4] == '/'
 	}
-
-	if info.IsDir() {
-		_, ok := slices.BinarySearch(l.ignored, changed+"/")
-
-		return ok
-	}
-
-	_, listed := slices.BinarySearch(l.files, changed)
-	_, ignored := slices.BinarySearch(l.ignored, changed)
-
-	return listed || ignored
+	i := strings.Index(p, "/.git")
+	return i >= 0 && (i+5 == len(p) || p[i+5] == '/')
 }
 
-func (l *listing) inIgnored(changed string) bool {
-	for dir := path.Dir(changed); dir != "."; dir = path.Dir(dir) {
-		if _, ok := slices.BinarySearch(l.ignored, dir+"/"); ok {
-			return true
-		}
-	}
-
-	return false
-}
-
-func whole(ignored map[string]struct{}) bool {
-	_, ok := ignored["./"]
-
+func hasSorted(s []string, x string) bool {
+	_, ok := slices.BinarySearch(s, x)
 	return ok
 }
 
-func beneath(changed string, ignored map[string]struct{}) bool {
-	for dir := path.Dir(changed); dir != "."; dir = path.Dir(dir) {
-		if _, ok := ignored[dir+"/"]; ok {
+func ancestorMatches(p string, match func(string) bool) bool {
+	for i := 0; ; {
+		slash := strings.IndexByte(p[i:], '/')
+		if slash < 0 {
+			return false
+		}
+		i += slash + 1
+		if match(p[:i]) {
 			return true
 		}
 	}
-
-	return false
-}
-
-func (l *listing) since(held *listing) (files, ignored, removed []string) {
-	files, left := apart(held.files, l.files)
-	ignored, lifted := apart(held.ignored, l.ignored)
-
-	for _, gone := range left {
-		if _, ok := slices.BinarySearch(l.ignored, gone); !ok {
-			removed = append(removed, gone)
-		}
-	}
-
-	for _, gone := range lifted {
-		if _, ok := slices.BinarySearch(l.files, gone); !ok {
-			removed = append(removed, gone)
-		}
-	}
-
-	slices.Sort(removed)
-
-	return files, ignored, removed
 }
 
 func apart(held, now []string) (added, gone []string) {
-	for _, listed := range now {
-		for len(held) > 0 && held[0] < listed {
-			gone = append(gone, held[0])
-			held = held[1:]
+	i, j := 0, 0
+	for i < len(held) && j < len(now) {
+		switch {
+		case held[i] == now[j]:
+			i++
+			j++
+		case held[i] < now[j]:
+			gone = append(gone, held[i])
+			i++
+		default:
+			added = append(added, now[j])
+			j++
 		}
-
-		if len(held) > 0 && held[0] == listed {
-			held = held[1:]
-
-			continue
-		}
-
-		added = append(added, listed)
 	}
-
-	return added, append(gone, held...)
+	return append(added, now[j:]...), append(gone, held[i:]...)
 }

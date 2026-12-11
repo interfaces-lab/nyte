@@ -40,17 +40,14 @@ func ExitTerminal(ctx context.Context, tx *Tx, term id.Terminal, code int) error
 
 func SetTerminalResume(ctx context.Context, tx *Tx, term id.Terminal, resume *Resume) error {
 	set := db.SetTerminalResumeParams{ID: term}
-
 	if resume != nil {
 		argv, err := json.Marshal(resume.Argv)
 		if err != nil {
 			return err
 		}
-
 		set.Resume = sql.NullString{String: string(argv), Valid: true}
 		set.ResumeDir = sql.NullString{String: resume.Dir, Valid: true}
 	}
-
 	return tx.write.SetTerminalResume(ctx, set)
 }
 
@@ -70,34 +67,27 @@ func RecoverTerminals(ctx context.Context, tx *Tx) ([]Terminal, error) {
 	if err := tx.write.LoseTerminals(ctx); err != nil {
 		return nil, err
 	}
-
 	rows, err := tx.write.Terminals(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	terms := make([]Terminal, len(rows))
-
 	for i, row := range rows {
 		terms[i] = Terminal{
 			ID: row.ID, Chat: row.Chat, Folder: row.Folder, Command: row.Command,
 			Columns: uint16(row.Columns), Rows: uint16(row.Rows), PID: int(row.Pid), StartedAt: row.StartedAt, //nolint:gosec // G115: written from uint16 and int.
 		}
-
 		if row.Code.Valid {
 			terms[i].Code = new(int(row.Code.Int64))
 		}
-
 		if row.Resume.Valid {
 			var argv []string
-
 			if err := json.Unmarshal([]byte(row.Resume.String), &argv); err != nil {
 				return nil, err
 			}
-
 			terms[i].Resume = &Resume{Argv: argv, Dir: row.ResumeDir.String}
 		}
 	}
-
 	return terms, nil
 }

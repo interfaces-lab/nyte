@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -30,7 +31,6 @@ func serve(t *testing.T) (string, <-chan string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
 	t.Cleanup(func() { _ = os.RemoveAll(folder) })
 
 	canceled := make(chan string, 8)
@@ -48,7 +48,6 @@ func serve(t *testing.T) (string, <-chan string) {
 					return text{}, err
 				}
 			}
-
 			<-ctx.Done()
 			canceled <- p.Text
 
@@ -59,17 +58,14 @@ func serve(t *testing.T) (string, <-chan string) {
 	socket := filepath.Join(folder, "s")
 	ctx, stop := context.WithCancel(context.Background())
 	served := make(chan error, 1)
-
 	go func() {
 		served <- connections.Serve(ctx, registry, slog.New(slog.NewTextHandler(io.Discard, nil)),
 			connections.Socket{Path: socket, Admit: connections.Owner})
 	}()
-
 	t.Cleanup(func() {
 		stop()
-
 		if err := <-served; err != nil {
-			t.Errorf("the server stopped with %v", err)
+			t.Errorf("server stopped with %v", err)
 		}
 	})
 
@@ -79,21 +75,16 @@ func serve(t *testing.T) (string, <-chan string) {
 func dial(t *testing.T, socket string) *client.Client {
 	t.Helper()
 
-	deadline := time.Now().Add(10 * time.Second)
-
-	for {
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
 		c, err := client.Dial(t.Context(), socket)
 		if err == nil {
 			t.Cleanup(func() { _ = c.Close() })
 
 			return c
 		}
-
 		if time.Now().After(deadline) {
-			t.Fatalf("the server never listened on %s: %v", socket, err)
+			t.Fatalf("server never listened on %s: %v", socket, err)
 		}
-
-		time.Sleep(time.Millisecond)
 	}
 }
 
@@ -102,15 +93,12 @@ func hold(t *testing.T, ctx context.Context, c *client.Client, say string) <-cha
 
 	heard := make(chan string, 2)
 	ended := make(chan error, 1)
-
 	go func() {
 		ended <- c.Stream(ctx, "test.hold", text{Text: say}, func(event jsontext.Value) error {
 			var got text
-
 			if err := json.Unmarshal(event, &got); err != nil {
 				return err
 			}
-
 			heard <- got.Text
 
 			return nil
@@ -143,19 +131,16 @@ func TestClient(t *testing.T) {
 		ended := hold(t, ctx, c, "open")
 
 		var got text
-
 		if err := c.Call(t.Context(), "test.echo", text{Text: "hi"}, &got); err != nil || got.Text != "hi" {
-			t.Fatalf("test.echo gave %q, %v", got.Text, err)
+			t.Fatalf("test.echo = %q, %v; want hi", got.Text, err)
 		}
 
 		cancel()
-
 		if err := <-ended; !errors.Is(err, context.Canceled) {
-			t.Fatalf("a canceled stream returned %v, want context.Canceled", err)
+			t.Fatalf("canceled stream = %v, want context.Canceled", err)
 		}
-
 		if said := <-canceled; said != "open" {
-			t.Fatalf("the server canceled %q", said)
+			t.Fatalf("server canceled %q, want open", said)
 		}
 	})
 
@@ -165,14 +150,18 @@ func TestClient(t *testing.T) {
 		socket, _ := serve(t)
 		c := dial(t, socket)
 
-		err := c.Call(t.Context(), "test.echo", text{}, nil)
-		if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeBadRequest {
-			t.Fatalf("an empty echo returned %v, want a bad_request", err)
-		}
-
-		err = c.Call(t.Context(), "test.missing", struct{}{}, nil)
-		if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeNotFound {
-			t.Fatalf("an unknown method returned %v, want not_found", err)
+		for _, tc := range []struct {
+			method string
+			params any
+			want   api.Code
+		}{
+			{"test.echo", text{}, api.CodeBadRequest},
+			{"test.missing", struct{}{}, api.CodeNotFound},
+		} {
+			err := c.Call(t.Context(), tc.method, tc.params, nil)
+			if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != tc.want {
+				t.Fatalf("%s returned %v, want %s", tc.method, err, tc.want)
+			}
 		}
 	})
 
@@ -181,25 +170,40 @@ func TestClient(t *testing.T) {
 
 		socket, canceled := serve(t)
 		c := dial(t, socket)
-		first := hold(t, t.Context(), c, "a")
-		second := hold(t, t.Context(), c, "b")
+		first, second := hold(t, t.Context(), c, "a"), hold(t, t.Context(), c, "b")
 
 		if err := c.Close(); err != nil {
 			t.Fatal(err)
 		}
-
 		for _, ended := range []<-chan error{first, second} {
 			if err := <-ended; !errors.Is(err, client.ErrClosed) {
-				t.Fatalf("a call cut off by Close returned %v, want ErrClosed", err)
+				t.Fatalf("call cut off by Close = %v, want ErrClosed", err)
+			}
+		}
+		if err := c.Call(t.Context(), "test.echo", text{Text: "late"}, nil); !errors.Is(err, client.ErrClosed) {
+			t.Fatalf("call after Close = %v, want ErrClosed", err)
+		}
+		for range 2 {
+			<-canceled
+		}
+	})
+
+	t.Run("more than 256 distinct methods fall back to inline names", func(t *testing.T) {
+		t.Parallel()
+
+		socket, _ := serve(t)
+		c := dial(t, socket)
+
+		for i := range 260 {
+			err := c.Call(t.Context(), fmt.Sprintf("test.unknown.%d", i), nil, nil)
+			if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeNotFound {
+				t.Fatalf("call %d returned %v, want not_found", i, err)
 			}
 		}
 
-		if err := c.Call(t.Context(), "test.echo", text{Text: "late"}, nil); !errors.Is(err, client.ErrClosed) {
-			t.Fatalf("a call after Close returned %v, want ErrClosed", err)
-		}
-
-		for range 2 {
-			<-canceled
+		var got text
+		if err := c.Call(t.Context(), "test.echo", text{Text: "after-260"}, &got); err != nil || got.Text != "after-260" {
+			t.Fatalf("test.echo after 260 methods = %q, %v; want after-260", got.Text, err)
 		}
 	})
 }

@@ -3,14 +3,12 @@ package fsevents
 import (
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -18,91 +16,62 @@ import (
 )
 
 const (
-	createNoDefer    = 0x02
-	createWatchRoot  = 0x04
-	createFileEvents = 0x10
-)
-
-const (
+	createNoDefer        = 0x02
+	createWatchRoot      = 0x04
+	createFileEvents     = 0x10
 	eventMustScanSubDirs = 0x01
 	eventUserDropped     = 0x02
 	eventKernelDropped   = 0x04
 	eventRootChanged     = 0x20
 	eventMount           = 0x40
 	eventUnmount         = 0x80
-)
-
-const (
-	sinceNow     = math.MaxUint64
-	utf8Encoding = 0x08000100
-	maxExclude   = 8
-
-	maxQueued = 1 << 16
+	sinceNow             = ^uint64(0)
+	utf8Encoding         = 0x08000100
+	maxExclude           = 8
+	maxQueued            = 1 << 16
 )
 
 var (
-	cfStringCreateWithCString      func(allocator uintptr, s string, encoding uint32) uintptr
-	cfArrayCreate                  func(allocator uintptr, values *uintptr, count int, callbacks uintptr) uintptr
-	cfRelease                      func(ref uintptr)
-	fsEventStreamCreate            func(allocator, callback uintptr, context *streamContext, paths uintptr, since uint64, latency float64, flags uint32) uintptr
-	fsEventStreamSetExclusionPaths func(stream, paths uintptr) bool
-	fsEventStreamSetDispatchQueue  func(stream, queue uintptr)
-	fsEventStreamStart             func(stream uintptr) bool
-	fsEventStreamFlushSync         func(stream uintptr)
-	fsEventStreamStop              func(stream uintptr)
-	fsEventStreamInvalidate        func(stream uintptr)
-	fsEventStreamRelease           func(stream uintptr)
-	dispatchQueueCreate            func(label string, attributes uintptr) uintptr
-	dispatchSyncF                  func(queue, context, work uintptr)
-	dispatchRelease                func(object uintptr)
+	cfStringCreate                                                                       func(uintptr, string, uint32) uintptr
+	cfArrayCreate                                                                        func(uintptr, *uintptr, int, uintptr) uintptr
+	streamCreate                                                                         func(allocator, cb uintptr, ctx *streamContext, paths uintptr, since uint64, latency float64, flags uint32) uintptr
+	streamExclude                                                                        func(stream, paths uintptr) bool
+	streamSetQueue                                                                       func(stream, queue uintptr)
+	streamStart                                                                          func(stream uintptr) bool
+	dispatchQueueCreate                                                                  func(label string, attr uintptr) uintptr
+	dispatchSyncF                                                                        func(queue, ctx, work uintptr)
+	cfRelease, dispatchRelease, streamFlush, streamStop, streamInvalidate, streamRelease func(uintptr)
 
-	typeArrayCallBacks uintptr
-	free               uintptr
-	callback           uintptr
+	typeArrayCallBacks, free, callback uintptr
+	lastID                             atomic.Uintptr
+	streams                            sync.Map
 )
 
 var load = sync.OnceValue(func() error {
-	foundation, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
+	if _, err := purego.Dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
 		return err
 	}
-
-	services, err := purego.Dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
+	var err1, err2 error
+	typeArrayCallBacks, err1 = purego.Dlsym(purego.RTLD_DEFAULT, "kCFTypeArrayCallBacks")
+	free, err2 = purego.Dlsym(purego.RTLD_DEFAULT, "free")
+	if err := errors.Join(err1, err2); err != nil {
 		return err
 	}
-
-	system, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		return err
-	}
-
-	typeArrayCallBacks, err = purego.Dlsym(foundation, "kCFTypeArrayCallBacks")
-	if err != nil {
-		return err
-	}
-
-	free, err = purego.Dlsym(system, "free")
-	if err != nil {
-		return err
-	}
-
-	purego.RegisterLibFunc(&cfStringCreateWithCString, foundation, "CFStringCreateWithCString")
-	purego.RegisterLibFunc(&cfArrayCreate, foundation, "CFArrayCreate")
-	purego.RegisterLibFunc(&cfRelease, foundation, "CFRelease")
-	purego.RegisterLibFunc(&fsEventStreamCreate, services, "FSEventStreamCreate")
-	purego.RegisterLibFunc(&fsEventStreamSetExclusionPaths, services, "FSEventStreamSetExclusionPaths")
-	purego.RegisterLibFunc(&fsEventStreamSetDispatchQueue, services, "FSEventStreamSetDispatchQueue")
-	purego.RegisterLibFunc(&fsEventStreamStart, services, "FSEventStreamStart")
-	purego.RegisterLibFunc(&fsEventStreamFlushSync, services, "FSEventStreamFlushSync")
-	purego.RegisterLibFunc(&fsEventStreamStop, services, "FSEventStreamStop")
-	purego.RegisterLibFunc(&fsEventStreamInvalidate, services, "FSEventStreamInvalidate")
-	purego.RegisterLibFunc(&fsEventStreamRelease, services, "FSEventStreamRelease")
-	purego.RegisterLibFunc(&dispatchQueueCreate, system, "dispatch_queue_create")
-	purego.RegisterLibFunc(&dispatchSyncF, system, "dispatch_sync_f")
-	purego.RegisterLibFunc(&dispatchRelease, system, "dispatch_release")
+	purego.RegisterLibFunc(&cfStringCreate, purego.RTLD_DEFAULT, "CFStringCreateWithCString")
+	purego.RegisterLibFunc(&cfArrayCreate, purego.RTLD_DEFAULT, "CFArrayCreate")
+	purego.RegisterLibFunc(&cfRelease, purego.RTLD_DEFAULT, "CFRelease")
+	purego.RegisterLibFunc(&streamCreate, purego.RTLD_DEFAULT, "FSEventStreamCreate")
+	purego.RegisterLibFunc(&streamExclude, purego.RTLD_DEFAULT, "FSEventStreamSetExclusionPaths")
+	purego.RegisterLibFunc(&streamSetQueue, purego.RTLD_DEFAULT, "FSEventStreamSetDispatchQueue")
+	purego.RegisterLibFunc(&streamStart, purego.RTLD_DEFAULT, "FSEventStreamStart")
+	purego.RegisterLibFunc(&streamFlush, purego.RTLD_DEFAULT, "FSEventStreamFlushSync")
+	purego.RegisterLibFunc(&streamStop, purego.RTLD_DEFAULT, "FSEventStreamStop")
+	purego.RegisterLibFunc(&streamInvalidate, purego.RTLD_DEFAULT, "FSEventStreamInvalidate")
+	purego.RegisterLibFunc(&streamRelease, purego.RTLD_DEFAULT, "FSEventStreamRelease")
+	purego.RegisterLibFunc(&dispatchQueueCreate, purego.RTLD_DEFAULT, "dispatch_queue_create")
+	purego.RegisterLibFunc(&dispatchSyncF, purego.RTLD_DEFAULT, "dispatch_sync_f")
+	purego.RegisterLibFunc(&dispatchRelease, purego.RTLD_DEFAULT, "dispatch_release")
 	callback = purego.NewCallback(receive)
-
 	return nil
 })
 
@@ -112,20 +81,8 @@ type streamContext struct {
 	_    [3]uintptr
 }
 
-var (
-	lastID    atomic.Uintptr
-	streamsMu sync.Mutex
-	streams   = map[uintptr]*Stream{}
-)
-
-type change struct {
-	path  string
-	flags uint32
-}
-
 type root struct {
-	path     string
-	resolved string
+	path, resolved string
 }
 
 type Stream struct {
@@ -133,324 +90,252 @@ type Stream struct {
 	cookies string
 	handle  func([]Event)
 	id      uintptr
-	wake    chan struct{}
-	quit    chan struct{}
-	done    chan struct{}
 	issued  atomic.Uint64
 
-	system sync.Mutex
-	ref    uintptr
-	queue  uintptr
+	system     sync.Mutex
+	ref, queue uintptr
 
-	mu      sync.Mutex
-	moved   sync.Cond
-	batches [][]change
-	size    int
-	reached uint64
-	ended   bool
+	mu                      sync.Mutex
+	cond                    sync.Cond
+	pending                 []Event
+	pendingReached, reached uint64
+	dropped, closing, ended bool
 }
 
 func Watch(opts Options, handle func([]Event)) (*Stream, error) {
 	if len(opts.Paths) == 0 {
 		return nil, errors.New("fsevents: no folder to watch")
 	}
-
 	if len(opts.Exclude) > maxExclude {
 		return nil, fmt.Errorf("fsevents: %d folders to exclude, but FSEvents takes at most %d", len(opts.Exclude), maxExclude)
 	}
-
 	if err := load(); err != nil {
 		return nil, fmt.Errorf("fsevents: %w", err)
 	}
 
-	s := &Stream{
-		handle: handle,
-		id:     lastID.Add(1),
-		wake:   make(chan struct{}, 1),
-		quit:   make(chan struct{}),
-		done:   make(chan struct{}),
-	}
-	s.moved.L = &s.mu
+	s := &Stream{roots: make([]root, len(opts.Paths)), handle: handle, id: lastID.Add(1)}
+	s.cond.L = &s.mu
 
-	for _, path := range opts.Paths {
+	watched := make([]string, 1, 1+len(opts.Paths))
+	for i, path := range opts.Paths {
 		abs, err := filepath.Abs(path)
 		if err != nil {
 			return nil, err
 		}
-
 		resolved, err := filepath.EvalSymlinks(abs)
 		if err != nil {
 			return nil, err
 		}
-
-		s.roots = append(s.roots, root{path: abs, resolved: resolved})
-	}
-
-	excluded := make([]string, len(opts.Exclude))
-
-	for i, path := range opts.Exclude {
-		abs, err := filepath.Abs(path)
-		if err != nil {
-			return nil, err
-		}
-
-		excluded[i] = s.resolve(abs)
+		s.roots[i] = root{path: abs, resolved: resolved}
+		watched = append(watched, resolved)
 	}
 
 	cookies, err := os.MkdirTemp("", "nyte-fsevents-")
 	if err != nil {
 		return nil, err
 	}
-
-	if err := s.start(cookies, excluded, opts.Latency); err != nil {
-		_ = os.RemoveAll(cookies)
+	started := false
+	defer func() {
+		if !started {
+			if s.ref != 0 {
+				streamRelease(s.ref)
+			}
+			_ = os.RemoveAll(cookies)
+		}
+	}()
+	if s.cookies, err = filepath.EvalSymlinks(cookies); err != nil {
 		return nil, err
 	}
-
-	go s.run()
-
-	return s, nil
-}
-
-func (s *Stream) start(cookies string, excluded []string, latency time.Duration) error {
-	var err error
-
-	s.cookies, err = filepath.EvalSymlinks(cookies)
-	if err != nil {
-		return err
-	}
-
-	watched := []string{s.cookies}
-
-	for _, r := range s.roots {
-		watched = append(watched, r.resolved)
-	}
+	watched[0] = s.cookies
 
 	paths, err := cfArray(watched)
 	if err != nil {
-		return err
+		return nil, err
 	}
-
-	context := streamContext{info: s.id}
-	s.ref = fsEventStreamCreate(0, callback, &context, paths, sinceNow, latency.Seconds(), createNoDefer|createWatchRoot|createFileEvents)
+	s.ref = streamCreate(0, callback, &streamContext{info: s.id}, paths, sinceNow, opts.Latency.Seconds(), createNoDefer|createWatchRoot|createFileEvents)
 	cfRelease(paths)
-
 	if s.ref == 0 {
-		return errors.New("fsevents: the system refused the stream")
+		return nil, errors.New("fsevents: the system refused the stream")
 	}
 
-	if len(excluded) > 0 {
-		paths, err = cfArray(excluded)
-		if err != nil {
-			fsEventStreamRelease(s.ref)
-			return err
+	if len(opts.Exclude) > 0 {
+		excluded := make([]string, len(opts.Exclude))
+		for i, path := range opts.Exclude {
+			var abs string
+			if abs, err = filepath.Abs(path); err != nil {
+				return nil, err
+			}
+			for _, r := range s.roots {
+				if moved, ok := rebase(abs, r.path, r.resolved); ok {
+					abs = moved
+					break
+				}
+			}
+			excluded[i] = abs
 		}
-
-		set := fsEventStreamSetExclusionPaths(s.ref, paths)
+		if paths, err = cfArray(excluded); err != nil {
+			return nil, err
+		}
+		set := streamExclude(s.ref, paths)
 		cfRelease(paths)
-
 		if !set {
-			fsEventStreamRelease(s.ref)
-			return errors.New("fsevents: the system refused the folders to exclude")
+			return nil, errors.New("fsevents: the system refused the folders to exclude")
 		}
 	}
 
 	s.queue = dispatchQueueCreate("sh.nyte.fsevents", 0)
-	fsEventStreamSetDispatchQueue(s.ref, s.queue)
-
-	streamsMu.Lock()
-	streams[s.id] = s
-	streamsMu.Unlock()
-
-	if !fsEventStreamStart(s.ref) {
+	streamSetQueue(s.ref, s.queue)
+	streams.Store(s.id, s)
+	if !streamStart(s.ref) {
 		s.release()
-		return errors.New("fsevents: the stream didn't start")
+		return nil, errors.New("fsevents: the stream didn't start")
 	}
-
-	return nil
+	started = true
+	go s.run()
+	return s, nil
 }
 
 func (s *Stream) Flush() {
-	cookie := s.issued.Add(1)
-	path := filepath.Join(s.cookies, strconv.FormatUint(cookie, 10))
-
-	if err := os.WriteFile(path, nil, 0o600); err != nil {
+	s.system.Lock()
+	if s.ref == 0 {
+		s.system.Unlock()
 		return
 	}
-
-	_ = os.Remove(path)
-
-	s.system.Lock()
-
-	if s.ref != 0 {
-		fsEventStreamFlushSync(s.ref)
+	cookie := s.issued.Add(1)
+	path := filepath.Join(s.cookies, strconv.FormatUint(cookie, 10))
+	err := os.WriteFile(path, nil, 0o600)
+	if err == nil {
+		_ = os.Remove(path)
+		streamFlush(s.ref)
 	}
-
 	s.system.Unlock()
-
+	if err != nil {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
 	for s.reached < cookie && !s.ended {
-		s.moved.Wait()
+		s.cond.Wait()
 	}
 }
 
 func (s *Stream) Close() {
 	s.system.Lock()
 	defer s.system.Unlock()
-
 	if s.ref == 0 {
 		return
 	}
-
-	fsEventStreamStop(s.ref)
+	streamStop(s.ref)
 	s.release()
-	close(s.quit)
-	<-s.done
+	s.mu.Lock()
+	s.closing = true
+	s.cond.Broadcast()
+	for !s.ended {
+		s.cond.Wait()
+	}
+	s.mu.Unlock()
 	_ = os.RemoveAll(s.cookies)
 }
 
 func (s *Stream) release() {
-	fsEventStreamInvalidate(s.ref)
+	streamInvalidate(s.ref)
 	dispatchSyncF(s.queue, 0, free)
-	fsEventStreamRelease(s.ref)
+	streamRelease(s.ref)
 	dispatchRelease(s.queue)
 	s.ref, s.queue = 0, 0
-
-	streamsMu.Lock()
-	delete(streams, s.id)
-	streamsMu.Unlock()
+	streams.Delete(s.id)
 }
 
 func receive(_, info, count uintptr, paths **byte, flags *uint32, _ uintptr) {
-	streamsMu.Lock()
-	s := streams[info]
-	streamsMu.Unlock()
-
-	changes := make([]change, count)
+	v, _ := streams.Load(info)
+	s, ok := v.(*Stream)
+	if !ok || count == 0 {
+		return
+	}
+	at := s.issued.Load()
 	eventFlags := unsafe.Slice(flags, count) //nolint:gosec // G103: reads the system's array of count flags.
+	events := make([]Event, 0, count)
+	var reached uint64
+	dropped := false
 
-	for i, path := range unsafe.Slice(paths, count) { //nolint:gosec // G103: reads the system's array of count C strings.
-		changes[i] = change{path: unix.BytePtrToString(path), flags: eventFlags[i]}
+	for i, raw := range unsafe.Slice(paths, count) { //nolint:gosec // G103: reads the system's array of count C strings.
+		flag := eventFlags[i]
+		path := unix.BytePtrToString(raw)
+		if flag&(eventUserDropped|eventKernelDropped) != 0 || path == "" {
+			dropped = true
+			break
+		}
+		rescan := flag&(eventMustScanSubDirs|eventRootChanged|eventMount|eventUnmount) != 0
+		if len(path) > 1 {
+			path = strings.TrimSuffix(path, "/")
+		}
+		if name, isCookie := rebase(path, s.cookies, ""); isCookie {
+			if rescan {
+				reached = max(reached, at)
+			} else if cookie, err := strconv.ParseUint(strings.TrimPrefix(name, "/"), 10, 64); err == nil {
+				reached = max(reached, cookie)
+			}
+			continue
+		}
+		for _, r := range s.roots {
+			if moved, matched := rebase(path, r.resolved, r.path); matched {
+				path = moved
+				break
+			}
+		}
+		events = append(events, Event{Path: path, Rescan: rescan})
 	}
 
+	if !dropped && len(events) == 0 && reached == 0 {
+		return
+	}
 	s.mu.Lock()
-
-	if s.size+len(changes) > maxQueued {
-		s.batches = [][]change{{{flags: eventUserDropped}}}
-		s.size = maxQueued
+	if dropped || s.dropped || len(s.pending)+len(events) > maxQueued {
+		s.dropped, s.pending, s.pendingReached = true, nil, max(s.pendingReached, at)
 	} else {
-		s.batches = append(s.batches, changes)
-		s.size += len(changes)
+		s.pending = append(s.pending, events...)
+		s.pendingReached = max(s.pendingReached, reached)
 	}
-
+	s.cond.Broadcast()
 	s.mu.Unlock()
-
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
 }
 
 func (s *Stream) run() {
-	defer close(s.done)
-
 	defer func() {
 		s.mu.Lock()
 		s.ended = true
-		s.moved.Broadcast()
+		s.cond.Broadcast()
 		s.mu.Unlock()
 	}()
-
 	for {
-		select {
-		case <-s.quit:
-			return
-		case <-s.wake:
-		}
-
 		s.mu.Lock()
-		batches := s.batches
-		s.batches, s.size = nil, 0
+		for len(s.pending) == 0 && !s.dropped && s.pendingReached <= s.reached && !s.closing {
+			s.cond.Wait()
+		}
+		if s.closing {
+			s.mu.Unlock()
+			return
+		}
+		events, dropped, reached := s.pending, s.dropped, s.pendingReached
+		s.pending, s.dropped = nil, false
 		s.mu.Unlock()
 
-		for _, batch := range batches {
-			select {
-			case <-s.quit:
-				return
-			default:
+		if dropped {
+			events = make([]Event, len(s.roots))
+			for i, r := range s.roots {
+				events[i] = Event{Path: r.path, Rescan: true}
 			}
-
-			events, reached := s.events(batch)
-			if len(events) > 0 {
-				s.handle(events)
-			}
-
-			s.mu.Lock()
-			s.reached = max(s.reached, reached)
-			s.moved.Broadcast()
-			s.mu.Unlock()
 		}
-	}
-}
-
-func (s *Stream) events(batch []change) (events []Event, reached uint64) {
-	issued := s.issued.Load()
-	events = make([]Event, 0, len(batch))
-
-	for _, c := range batch {
-		if c.flags&(eventUserDropped|eventKernelDropped) != 0 || c.path == "" {
-			for _, r := range s.roots {
-				events = append(events, Event{Path: r.path, Rescan: true})
-			}
-
-			reached = issued
-
-			continue
+		if len(events) > 0 {
+			s.handle(events)
 		}
-
-		rescan := c.flags&(eventMustScanSubDirs|eventRootChanged|eventMount|eventUnmount) != 0
-
-		if name, ok := rebase(c.path, s.cookies, ""); ok {
-			cookie, _ := strconv.ParseUint(strings.TrimPrefix(name, "/"), 10, 64)
-			reached = max(reached, cookie)
-
-			if rescan {
-				reached = issued
-			}
-
-			continue
+		s.mu.Lock()
+		if reached > s.reached {
+			s.reached = reached
+			s.cond.Broadcast()
 		}
-
-		events = append(events, Event{Path: s.local(c.path), Rescan: rescan})
+		s.mu.Unlock()
 	}
-
-	return events, reached
-}
-
-func (s *Stream) local(path string) string {
-	if len(path) > 1 {
-		path = strings.TrimSuffix(path, "/")
-	}
-
-	for _, r := range s.roots {
-		if moved, ok := rebase(path, r.resolved, r.path); ok {
-			return moved
-		}
-	}
-
-	return path
-}
-
-func (s *Stream) resolve(path string) string {
-	for _, r := range s.roots {
-		if moved, ok := rebase(path, r.path, r.resolved); ok {
-			return moved
-		}
-	}
-
-	return path
 }
 
 func rebase(path, from, to string) (string, bool) {
@@ -458,27 +343,25 @@ func rebase(path, from, to string) (string, bool) {
 	if !ok || rest != "" && rest[0] != '/' {
 		return "", false
 	}
-
+	if from == to {
+		return path, true
+	}
 	return to + rest, true
 }
 
 func cfArray(paths []string) (uintptr, error) {
 	refs := make([]uintptr, 0, len(paths))
-
 	defer func() {
 		for _, ref := range refs {
 			cfRelease(ref)
 		}
 	}()
-
 	for _, path := range paths {
-		ref := cfStringCreateWithCString(0, path, utf8Encoding)
+		ref := cfStringCreate(0, path, utf8Encoding)
 		if ref == 0 {
 			return 0, fmt.Errorf("fsevents: %q is not UTF-8", path)
 		}
-
 		refs = append(refs, ref)
 	}
-
 	return cfArrayCreate(0, &refs[0], len(refs), typeArrayCallBacks), nil
 }

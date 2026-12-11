@@ -277,7 +277,6 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 	type written struct {
 		Cursor  workspace.Cursor `json:"cursor"`
 		Version string           `json:"version"`
-		Before  string           `json:"before"`
 	}
 
 	seen("the first listing", ^workspace.Cursor(0), "kept.txt")
@@ -348,12 +347,6 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 
 	if left, err := os.ReadDir(trashed); err != nil || len(left) != 2 {
 		t.Errorf("the trash holds %v (%v), want lib and kept.txt", left, err)
-	}
-
-	call[written](t, server, "git.restore", params{"folder": r.Dir, "to": gone.Before})
-
-	if got, err := os.ReadFile(filepath.Join(r.Dir, "lib", "src", "new.txt")); err != nil || !slices.Equal(got, bytes) {
-		t.Errorf("after git.restore to what files.remove answered as before, the removed file holds %v (%v), want %v", got, err, bytes)
 	}
 }
 

@@ -26,35 +26,30 @@ type delegateInput struct {
 	Isolated   bool         `json:"isolated,omitzero" jsonschema:"have the other agent work in a copy of this folder, so its writes stay apart from yours until it is done"`
 }
 
-func (b *Broker) delegate(ctx context.Context, where place, input delegateInput) (string, chats.Outcome) {
+func (b *Broker) delegate(ctx context.Context, call *chats.ToolCall, input delegateInput) (string, chats.Outcome) {
 	if input.Task == "" {
 		return "task is empty; say what the other agent should do", chats.OutcomeError
 	}
 
 	task := chats.Delegation{Task: input.Task, Model: input.Model, Background: input.Background}
-
 	var copied *workspace.Copy
-
 	if input.Isolated {
 		var err error
-
-		if copied, err = b.files.Isolate(ctx, where.folder, uuid.NewV7().String()); err != nil {
+		if copied, err = b.files.Isolate(ctx, call.Folder, uuid.NewV7().String()); err != nil {
 			return "Couldn't make a copy of the folder for the other agent: " + err.Error(), chats.OutcomeError
 		}
-
+		defer b.files.Done(copied)
 		task.Folder = copied.Folder
 	}
 
-	delegated, err := b.chats.Delegate(ctx, where.call, task)
+	delegated, err := b.chats.Delegate(ctx, call, task)
 	if err != nil {
 		return "Couldn't start the other agent: " + err.Error(), chats.OutcomeError
 	}
-
-	if input.Background && input.Isolated {
-		return fmt.Sprintf("Started in %s, working in a copy of the folder at %s. Its report will arrive as a message; its changes stay in the copy.", delegated.Chat, copied.Folder), chats.OutcomeOK
-	}
-
 	if input.Background {
+		if input.Isolated {
+			return fmt.Sprintf("Started in %s, working in a copy of the folder at %s. Its report will arrive as a message; its changes stay in the copy.", delegated.Chat, copied.Folder), chats.OutcomeOK
+		}
 		return fmt.Sprintf("Started in %s. Its report will arrive as a message.", delegated.Chat), chats.OutcomeOK
 	}
 
@@ -62,9 +57,11 @@ func (b *Broker) delegate(ctx context.Context, where place, input delegateInput)
 	if err != nil {
 		return "Couldn't read the other agent's report: " + err.Error(), chats.OutcomeError
 	}
-
 	if copied == nil {
 		return report, outcome
+	}
+	if outcome != chats.OutcomeOK {
+		return fmt.Sprintf("%s\n\nIts changes weren't applied here. They are in %s.", report, copied.Folder), outcome
 	}
 
 	applied, err := b.files.Apply(context.WithoutCancel(ctx), copied)
@@ -72,19 +69,17 @@ func (b *Broker) delegate(ctx context.Context, where place, input delegateInput)
 		return fmt.Sprintf("%s\n\nIts changes couldn't be applied to this folder: %v. They are in %s.", report, err, copied.Folder), outcome
 	}
 
-	var summary string
-
-	switch {
-	case len(applied.Changed) == 0 && len(applied.Kept) == 0:
-		summary = "It changed no files."
-	case len(applied.Changed) == 0:
-		summary = fmt.Sprintf("Left alone, because they changed here meanwhile: %s. Its versions are in %s.", strings.Join(applied.Kept, ", "), applied.Folder)
-	case len(applied.Kept) == 0:
-		summary = fmt.Sprintf("Applied its changes to %d files here: %s.", len(applied.Changed), strings.Join(applied.Changed, ", "))
-	default:
-		summary = fmt.Sprintf("Applied its changes to %d files here: %s. Left alone, because they changed here meanwhile: %s. Its versions are in %s.", len(applied.Changed), strings.Join(applied.Changed, ", "), strings.Join(applied.Kept, ", "), applied.Folder)
+	parts := make([]string, 0, 2)
+	if len(applied.Changed) > 0 {
+		parts = append(parts, fmt.Sprintf("Applied its changes to %d files here: %s.", len(applied.Changed), strings.Join(applied.Changed, ", ")))
 	}
-
+	if len(applied.Kept) > 0 {
+		parts = append(parts, fmt.Sprintf("Left alone, because they changed here meanwhile: %s. Its versions are in %s.", strings.Join(applied.Kept, ", "), applied.Folder))
+	}
+	summary := "It changed no files."
+	if len(parts) > 0 {
+		summary = strings.Join(parts, " ")
+	}
 	return strings.TrimSpace(report + "\n\n" + summary), outcome
 }
 
@@ -95,19 +90,16 @@ type editInput struct {
 	All  bool   `json:"all,omitzero" jsonschema:"replace every place old appears; without it old has to appear once"`
 }
 
-func (b *Broker) edit(_ context.Context, where place, input editInput) (string, chats.Outcome) {
+func (b *Broker) edit(_ context.Context, call *chats.ToolCall, input editInput) (string, chats.Outcome) {
 	path := input.Path
-
 	if !filepath.IsAbs(path) {
-		if where.folder == "" {
+		if call.Folder == "" {
 			return fmt.Sprintf("path is %q and this chat has no folder; give an absolute path", path), chats.OutcomeError
 		}
-
-		path = filepath.Join(where.folder, path)
+		path = filepath.Join(call.Folder, path)
 	}
 
 	replaced := 0
-
 	before, after, err := b.files.Edit(path, func(held []byte) ([]byte, error) {
 		switch {
 		case input.Old == "" && held != nil:
@@ -121,14 +113,12 @@ func (b *Broker) edit(_ context.Context, where place, input editInput) (string, 
 		}
 
 		replaced = bytes.Count(held, []byte(input.Old))
-
 		switch {
 		case replaced == 0:
 			return nil, errors.New("old doesn't appear in it; give the text exactly as the file has it")
 		case replaced > 1 && !input.All:
 			return nil, fmt.Errorf("old appears %d times in it; give more of the text around it, or all to replace every one", replaced)
 		}
-
 		return bytes.ReplaceAll(held, []byte(input.Old), []byte(input.New)), nil
 	})
 	if err != nil {
@@ -136,21 +126,17 @@ func (b *Broker) edit(_ context.Context, where place, input editInput) (string, 
 	}
 
 	wrote := chats.Write{Path: path, NewText: new(string(after))}
-
 	if before != nil {
 		wrote.OldText = new(string(before))
 	}
-
-	where.call.Wrote(wrote)
+	call.Wrote(wrote)
 
 	if before == nil {
 		return "Made " + path + ".", chats.OutcomeOK
 	}
-
 	if replaced == 1 {
 		return "Edited " + path + ".", chats.OutcomeOK
 	}
-
 	return fmt.Sprintf("Edited %s in %d places.", path, replaced), chats.OutcomeOK
 }
 
@@ -160,58 +146,50 @@ type shellInput struct {
 	Background bool   `json:"background,omitzero" jsonschema:"run it as a job that goes on after a second, and after this run"`
 }
 
-func (b *Broker) shell(ctx context.Context, where place, input shellInput) (string, chats.Outcome) {
-	dir := cmp.Or(input.Dir, where.folder)
-
+func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInput) (string, chats.Outcome) {
+	dir := cmp.Or(input.Dir, call.Folder)
 	if dir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "Can't find the home folder to run in: " + err.Error(), chats.OutcomeError
 		}
-
 		dir = home
 	}
-
 	if !filepath.IsAbs(dir) {
 		return fmt.Sprintf("cwd is %q; give an absolute path", dir), chats.OutcomeError
 	}
-
 	if input.Background {
-		return b.startJob(ctx, where, dir, input.Command)
+		return b.startJob(ctx, call, dir, input.Command)
 	}
 
-	exit, err := supervisor.Run(ctx, supervisor.Command{Path: "/bin/sh", Args: []string{"-c", input.Command}, Dir: dir, Output: where.output})
+	shown := &streamed{show: call.Progress, canceled: call.Context.Done()}
+	defer shown.stop()
+
+	exit, err := supervisor.Run(ctx, supervisor.Command{Path: "/bin/sh", Args: []string{"-c", input.Command}, Dir: dir, Output: shown})
 	if err != nil {
 		return "Couldn't run the command: " + err.Error(), chats.OutcomeError
 	}
 
 	var output strings.Builder
-
 	if exit.Dropped {
 		output.WriteString("[earlier output dropped]\n")
 	}
-
 	output.WriteString(exit.Output)
 
 	note, outcome := "", chats.OutcomeOK
-
 	switch {
 	case exit.Killed:
 		note, outcome = "Stopped before it finished.", chats.OutcomeStopped
 	case exit.Code != 0:
 		note, outcome = fmt.Sprintf("Exit code %d.", exit.Code), chats.OutcomeError
 	}
-
 	if note == "" {
 		return output.String(), outcome
 	}
-
 	if output.Len() > 0 && !strings.HasSuffix(output.String(), "\n") {
 		output.WriteString("\n")
 	}
-
 	output.WriteString(note)
-
 	return output.String(), outcome
 }
 
@@ -220,11 +198,10 @@ type sendInput struct {
 	Text string  `json:"text" jsonschema:"the message"`
 }
 
-func (b *Broker) send(ctx context.Context, where place, input sendInput) (string, chats.Outcome) {
-	if err := b.chats.SendTo(ctx, where.call, input.Chat, input.Text); err != nil {
+func (b *Broker) send(ctx context.Context, call *chats.ToolCall, input sendInput) (string, chats.Outcome) {
+	if err := b.chats.SendTo(ctx, call, input.Chat, input.Text); err != nil {
 		return "Couldn't send: " + err.Error(), chats.OutcomeError
 	}
-
 	return fmt.Sprintf("Sent to %s. Its report will arrive as a message, or take it with await.", input.Chat), chats.OutcomeOK
 }
 
@@ -233,16 +210,14 @@ type awaitInput struct {
 	Timeout int     `json:"timeout,omitzero" jsonschema:"seconds to wait; without it, until the subagent is done"`
 }
 
-func (b *Broker) await(ctx context.Context, where place, input awaitInput) (string, chats.Outcome) {
-	awaited, err := b.chats.AwaitSubagent(ctx, where.call, input.Chat, time.Duration(input.Timeout)*time.Second)
+func (b *Broker) await(ctx context.Context, call *chats.ToolCall, input awaitInput) (string, chats.Outcome) {
+	awaited, err := b.chats.AwaitSubagent(ctx, call, input.Chat, time.Duration(input.Timeout)*time.Second)
 	if err != nil {
 		return "Couldn't wait for it: " + err.Error(), chats.OutcomeError
 	}
-
 	if awaited.Working {
 		return fmt.Sprintf("%s is still working. Its report will arrive as a message.", input.Chat), chats.OutcomeOK
 	}
-
 	return awaited.Report, awaited.Outcome
 }
 
@@ -255,21 +230,20 @@ const (
 	transcriptPart  = 2 << 10
 )
 
-func (b *Broker) readAgent(ctx context.Context, where place, input agentInput) (string, chats.Outcome) {
-	path, err := b.chats.SubagentPath(ctx, where.call, input.Chat)
+func (b *Broker) readAgent(ctx context.Context, call *chats.ToolCall, input agentInput) (string, chats.Outcome) {
+	path, err := b.chats.SubagentPath(ctx, call, input.Chat)
 	if err != nil {
 		return "Couldn't read it: " + err.Error(), chats.OutcomeError
 	}
 
 	var transcript strings.Builder
-
 	for _, said := range path {
 		for _, part := range said.Parts {
 			switch {
 			case said.Role == chats.RoleTool:
-				fmt.Fprintf(&transcript, "← %s (%s): %s\n", said.Name, cmp.Or(said.Outcome, chats.OutcomeOK), clipped(part.Text))
+				fmt.Fprintf(&transcript, "← %s (%s): %s\n", said.Name, cmp.Or(said.Outcome, chats.OutcomeOK), truncate(part.Text, transcriptPart))
 			case part.Type == chats.PartToolCall:
-				fmt.Fprintf(&transcript, "→ %s %s\n", part.Name, clipped(string(part.Input)))
+				fmt.Fprintf(&transcript, "→ %s %s\n", part.Name, truncate(string(part.Input), transcriptPart))
 			case part.Type == chats.PartFile:
 				fmt.Fprintf(&transcript, "%s: [file %s]\n", said.Role, part.Path)
 			case part.Type == chats.PartText:
@@ -277,7 +251,6 @@ func (b *Broker) readAgent(ctx context.Context, where place, input agentInput) (
 			}
 		}
 	}
-
 	return keepLast(transcript.String()), chats.OutcomeOK
 }
 
@@ -285,37 +258,36 @@ func keepLast(whole string) string {
 	if len(whole) <= transcriptLimit {
 		return whole
 	}
-
 	kept := whole[len(whole)-transcriptLimit:]
 	if line := strings.IndexByte(kept, '\n'); line >= 0 {
 		kept = kept[line+1:]
 	}
-
 	return "[earlier output dropped]\n" + kept
 }
 
-func clipped(text string) string {
-	if len(text) <= transcriptPart {
-		return text
+func truncate(s string, limit int) string {
+	if len(s) <= limit {
+		return s
 	}
-
-	cut := text[:transcriptPart]
-	for !utf8.ValidString(cut) {
-		cut = cut[:len(cut)-1]
+	cut := limit
+	for back := 1; back <= utf8.UTFMax && back <= cut; back++ {
+		if utf8.RuneStart(s[cut-back]) {
+			if !utf8.FullRuneInString(s[cut-back : cut]) {
+				cut -= back
+			}
+			break
+		}
 	}
-
-	return cut + "…"
+	return s[:cut] + "…"
 }
 
-func (b *Broker) stop(ctx context.Context, where place, input agentInput) (string, chats.Outcome) {
-	stopped, err := b.chats.StopSubagent(ctx, where.call, input.Chat)
+func (b *Broker) stop(ctx context.Context, call *chats.ToolCall, input agentInput) (string, chats.Outcome) {
+	stopped, err := b.chats.StopSubagent(ctx, call, input.Chat)
 	if err != nil {
 		return "Couldn't stop it: " + err.Error(), chats.OutcomeError
 	}
-
 	if !stopped {
 		return fmt.Sprintf("%s wasn't working.", input.Chat), chats.OutcomeOK
 	}
-
 	return fmt.Sprintf("Stopped %s.", input.Chat), chats.OutcomeOK
 }

@@ -1,0 +1,111 @@
+package store
+
+import (
+	"context"
+
+	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/store/internal/db"
+)
+
+func SetArchived(ctx context.Context, tx *Tx, chat id.Chat, archived bool) error {
+	if err := tx.touch(ctx, chat); err != nil {
+		return err
+	}
+
+	return tx.write.SetArchived(ctx, db.SetArchivedParams{ID: chat, Archived: archived})
+}
+
+func MarkRead(ctx context.Context, tx *Tx, chat id.Chat, through Sequence) error {
+	sequence, err := tx.bump(ctx)
+	if err != nil {
+		return err
+	}
+
+	tx.listed = true
+
+	return tx.write.MarkRead(ctx, db.MarkReadParams{ID: chat, Through: int64(through), Sequence: sequence})
+}
+
+func Subtree(ctx context.Context, from Reader, chat id.Chat) ([]id.Chat, error) {
+	return from.queries().Subtree(ctx, chat)
+}
+
+func LiveRunIn(ctx context.Context, from Reader, chats []id.Chat) (Run, bool, error) {
+	return runFrom(from.queries().LiveRunIn(ctx, chats))
+}
+
+func DeleteChats(ctx context.Context, tx *Tx, chats []id.Chat) error {
+	if len(chats) == 0 {
+		return nil
+	}
+
+	sources := ptrs(chats)
+
+	reported, err := tx.write.ReportedTo(ctx, sources)
+	if err != nil {
+		return err
+	}
+
+	for _, chat := range reported {
+		if err := tx.touch(ctx, chat); err != nil {
+			return err
+		}
+	}
+
+	for _, chat := range chats {
+		sequence, err := tx.stamp(ctx, chat)
+		if err != nil {
+			return err
+		}
+
+		if err := tx.write.InsertDeleted(ctx, db.InsertDeletedParams{ID: chat, Sequence: sequence}); err != nil {
+			return err
+		}
+	}
+
+	if err := tx.write.UnlinkChats(ctx, chats); err != nil {
+		return err
+	}
+
+	if err := tx.write.DeleteRuns(ctx, chats); err != nil {
+		return err
+	}
+
+	if err := tx.write.DeleteEntries(ctx, chats); err != nil {
+		return err
+	}
+
+	if err := tx.write.DeleteInbox(ctx, chats); err != nil {
+		return err
+	}
+
+	if err := tx.write.DeleteReports(ctx, sources); err != nil {
+		return err
+	}
+
+	if err := tx.write.DeleteWithdrawn(ctx, chats); err != nil {
+		return err
+	}
+
+	if err := tx.write.ReleaseTerminals(ctx, sources); err != nil {
+		return err
+	}
+
+	if err := tx.write.DeleteChats(ctx, chats); err != nil {
+		return err
+	}
+
+	tx.deleted = append(tx.deleted, chats...)
+
+	return nil
+}
+
+func Deleted(ctx context.Context, from Reader, chat id.Chat) (bool, error) {
+	count, err := from.queries().Deleted(ctx, chat)
+
+	return count > 0, err
+}
+
+func DeletedSince(ctx context.Context, from Reader, after Sequence) ([]id.Chat, error) {
+	return from.queries().DeletedSince(ctx, int64(after))
+}

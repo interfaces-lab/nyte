@@ -635,12 +635,6 @@ func TestTheWatchFollowsTheRepository(t *testing.T) {
 
 type cursored struct {
 	Cursor workspace.Cursor `json:"cursor"`
-	Before string           `json:"before"`
-}
-
-type restoredFiles struct {
-	Restored []string `json:"restored"`
-	Kept     []string `json:"kept"`
 }
 
 func TestWritesRunTheUsersGit(t *testing.T) {
@@ -655,8 +649,6 @@ func TestWritesRunTheUsersGit(t *testing.T) {
 	server := start(t, newPlace(t))
 	paths := params{"folder": r.Dir, "paths": []string{"a.txt", "n.txt"}}
 
-	var discarded string
-
 	for _, step := range []struct {
 		method string
 		status string
@@ -665,18 +657,15 @@ func TestWritesRunTheUsersGit(t *testing.T) {
 		{method: "git.unstage", status: " M a.txt\n?? n.txt\n"},
 		{method: "git.discard", status: ""},
 	} {
-		discarded = call[cursored](t, server, step.method, paths).Before
+		call[cursored](t, server, step.method, paths)
 
 		if got := porcelain(r); got != step.status {
 			t.Fatalf("after %s git says\n%s\nwant\n%s", step.method, got, step.status)
 		}
 	}
 
-	back := call[restoredFiles](t, server, "git.restore", params{"folder": r.Dir, "to": discarded})
-
-	if got := porcelain(r); got != " M a.txt\n?? n.txt\n" || !slices.Equal(back.Restored, []string{"a.txt", "n.txt"}) {
-		t.Fatalf("git.restore to the discard's before restored %q and git says\n%s\nwant both changes back", back.Restored, got)
-	}
+	r.Write("a.txt", "a changed\n")
+	r.Write("n.txt", "new\n")
 
 	refuses := filepath.Join(r.Dir, ".git", "hooks", "pre-commit")
 	hook(t, refuses, "echo 'the hook says no' >&2\nexit 1\n")
@@ -710,114 +699,6 @@ func TestWritesRunTheUsersGit(t *testing.T) {
 
 	if refusal := refused(t, server, "git.status", params{"folder": "relative"}); refusal.Code != api.CodeBadRequest {
 		t.Errorf("a relative folder was refused with %s, want bad_request", refusal.Code)
-	}
-}
-
-type chatRun struct {
-	Status string `json:"status"`
-	Error  string `json:"error"`
-	Before string `json:"before"`
-	After  string `json:"after"`
-}
-
-func answerWithShell(t *testing.T, r *rig, command string) {
-	t.Helper()
-
-	engine, err := client.Dial(t.Context(), r.engine)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer func() { _ = engine.Close() }()
-
-	err = engine.Stream(t.Context(), "runs.claim", params{"wait": true}, func(event jsontext.Value) error {
-		var claimed struct {
-			Run struct {
-				ID string `json:"id"`
-			} `json:"run"`
-		}
-
-		if decodeErr := json.Unmarshal(event, &claimed); decodeErr != nil {
-			return decodeErr
-		}
-
-		run, shell := claimed.Run.ID, "call_"+uuid.NewV7().String()
-		parts := []params{{"type": "tool_call", "id": shell, "name": "shell", "input": params{"command": command}}}
-
-		if appendErr := engine.Call(t.Context(), "runs.append", params{"run": run, "id": "entry_" + uuid.NewV7().String(), "parts": parts}, nil); appendErr != nil {
-			return appendErr
-		}
-
-		if callErr := engine.Call(t.Context(), "tools.call", params{"run": run, "call": shell}, nil); callErr != nil {
-			return callErr
-		}
-
-		return engine.Call(t.Context(), "runs.finish", params{"run": run}, nil)
-	}, nil)
-	if err != nil {
-		t.Fatalf("answering the run with %q: %v", command, err)
-	}
-}
-
-func TestARunCanBeUndone(t *testing.T) {
-	t.Parallel()
-
-	r := gittest.New(t)
-	r.Write("k1.txt", "k1\n")
-	r.Write("k2.txt", "k2\n")
-	r.Commit("first")
-
-	server := start(t, newPlace(t))
-	chat := "chat_" + uuid.NewV7().String()
-
-	call[struct{}](t, server, "chats.create", params{"id": chat, "folder": r.Dir})
-
-	ended := make(chan chatRun, 1)
-	ctx, cancel := context.WithCancel(t.Context())
-
-	defer cancel()
-
-	go func() {
-		_ = server.owner.Stream(ctx, "turns.watch", params{"chat": chat}, func(event jsontext.Value) error {
-			var got struct {
-				Runs []chatRun `json:"runs"`
-			}
-
-			if err := json.Unmarshal(event, &got); err != nil {
-				return err
-			}
-
-			if len(got.Runs) > 0 && got.Runs[0].Status != "queued" && got.Runs[0].Status != "running" {
-				ended <- got.Runs[0]
-
-				return errors.New("the run has ended")
-			}
-
-			return nil
-		}, nil)
-	}()
-
-	call[struct{}](t, server, "chats.send", params{"chat": chat, "id": "entry_" + uuid.NewV7().String(), "text": "change k1.txt and k2.txt"})
-	answerWithShell(t, server, "printf 'agent\\n' > k1.txt; printf 'agent\\n' > k2.txt")
-
-	var run chatRun
-
-	select {
-	case run = <-ended:
-	case <-time.After(within):
-		t.Fatal("the run never ended")
-	}
-
-	if run.Status != "completed" {
-		t.Fatalf("the run ended %s: %s", run.Status, run.Error)
-	}
-
-	r.Write("k2.txt", "the owner's\n")
-
-	undone := call[restoredFiles](t, server, "git.restore", params{"folder": r.Dir, "to": run.Before, "from": run.After})
-
-	if got := porcelain(r); !slices.Equal(undone.Restored, []string{"k1.txt"}) || !slices.Equal(undone.Kept, []string{"k2.txt"}) || got != " M k2.txt\n" {
-		t.Errorf("git.restore restored %q and kept %q, and git says\n%s\nwant k1.txt restored and the owner's k2.txt kept", undone.Restored, undone.Kept, got)
 	}
 }
 
@@ -1003,5 +884,24 @@ func TestAPushCutShortIsSettledAfterARestart(t *testing.T) {
 				t.Errorf("after the restart the same ID answered %+v, with the remote at %s after %d pushes; want %s with the remote at %s after one", settled, head(bare, "main"), lines(t, count), c.outcome, want)
 			}
 		})
+	}
+}
+
+func TestAPushStillWorksAfterOneThatSaidMoreThanALineCanHold(t *testing.T) {
+	t.Parallel()
+
+	local, bare, _ := remote(t)
+	at := newPlace(t)
+	earlier := fmt.Sprintf(`{"id":%q,"root":%q,"branch":"main","remote":"origin","ref":"refs/heads/main","new":"%s","outcome":"failed","detail":%q}`+"\n", newPush(), local.Dir, head(local, "HEAD"), strings.Repeat("the remote said a lot ", 4<<10))
+
+	if err := os.WriteFile(filepath.Join(at.workspace, "pushes.jsonl"), []byte(earlier), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	local.Write("a.txt", "second\n")
+	local.Commit("second")
+
+	if pushed := call[workspace.Push](t, start(t, at), "git.push", params{"folder": local.Dir, "id": newPush()}); pushed.Outcome != workspace.OutcomePushed || head(bare, "main") != head(local, "HEAD") {
+		t.Errorf("git.push answered %+v with the remote at %s, want the commit pushed", pushed, head(bare, "main"))
 	}
 }

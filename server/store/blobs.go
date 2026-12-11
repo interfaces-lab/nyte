@@ -19,13 +19,11 @@ func GetBlob(ctx context.Context, from Reader, name string) (Blob, bool, error) 
 	if errors.Is(err, sql.ErrNoRows) {
 		return Blob{}, false, nil
 	}
-
 	return Blob{Value: row.Value, Version: row.Version}, err == nil, err
 }
 
 func PutBlob(ctx context.Context, tx *Tx, name, value string) (string, error) {
 	version := uuid.NewV7().String()
-
 	return version, tx.write.PutBlob(ctx, db.PutBlobParams{Name: name, Value: value, Version: version})
 }
 

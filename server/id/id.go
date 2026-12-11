@@ -9,96 +9,77 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
+// Kind tags an ID with its wire prefix and JSON schema name.
 type Kind interface {
-	prefix() string
-	schemaName() string
+	spec() (prefix, schema string)
 }
 
+// ID is a typed UUIDv7 identifier serialized as "<prefix>_<uuid>".
 type ID[K Kind] struct {
 	value uuid.UUID
 }
 
-type chat struct{}
+type (
+	Chat      = ID[chat]
+	Run       = ID[run]
+	Entry     = ID[entry]
+	Push      = ID[push]
+	Terminal  = ID[terminal]
+	Workspace = ID[workspace]
 
-func (chat) prefix() string     { return "chat" }
-func (chat) schemaName() string { return "id.Chat" }
+	chat      struct{}
+	run       struct{}
+	entry     struct{}
+	push      struct{}
+	terminal  struct{}
+	workspace struct{}
+)
 
-type Chat = ID[chat]
+func (chat) spec() (string, string)      { return "chat", "id.Chat" }
+func (run) spec() (string, string)       { return "run", "id.Run" }
+func (entry) spec() (string, string)     { return "entry", "id.Entry" }
+func (push) spec() (string, string)      { return "push", "id.Push" }
+func (terminal) spec() (string, string)  { return "term", "id.Terminal" }
+func (workspace) spec() (string, string) { return "workspace", "id.Workspace" }
 
-func NewChat() Chat { return Chat{value: uuid.NewV7()} }
-
-type run struct{}
-
-func (run) prefix() string     { return "run" }
-func (run) schemaName() string { return "id.Run" }
-
-type Run = ID[run]
-
-func NewRun() Run { return Run{value: uuid.NewV7()} }
-
-type entry struct{}
-
-func (entry) prefix() string     { return "entry" }
-func (entry) schemaName() string { return "id.Entry" }
-
-type Entry = ID[entry]
-
-func NewEntry() Entry { return Entry{value: uuid.NewV7()} }
-
-type push struct{}
-
-func (push) prefix() string     { return "push" }
-func (push) schemaName() string { return "id.Push" }
-
-type Push = ID[push]
-
-type terminal struct{}
-
-func (terminal) prefix() string     { return "term" }
-func (terminal) schemaName() string { return "id.Terminal" }
-
-type Terminal = ID[terminal]
-
+func NewChat() Chat         { return Chat{value: uuid.NewV7()} }
+func NewRun() Run           { return Run{value: uuid.NewV7()} }
+func NewEntry() Entry       { return Entry{value: uuid.NewV7()} }
 func NewTerminal() Terminal { return Terminal{value: uuid.NewV7()} }
 
-func (i ID[K]) String() string {
+func specOf[K Kind]() (prefix, schema string) {
 	var kind K
-
-	return kind.prefix() + "_" + i.value.String()
+	return kind.spec()
 }
 
-func (i ID[K]) Compare(other ID[K]) int {
-	return i.value.Compare(other.value)
+func (i ID[K]) String() string {
+	prefix, _ := specOf[K]()
+	return prefix + "_" + i.value.String()
 }
+
+func (i ID[K]) Compare(other ID[K]) int { return i.value.Compare(other.value) }
 
 func (i ID[K]) MarshalText() ([]byte, error) {
 	if i.value == uuid.Nil() {
-		var kind K
-
-		return nil, fmt.Errorf("%s ID is unset", kind.prefix())
+		prefix, _ := specOf[K]()
+		return nil, fmt.Errorf("%s ID is unset", prefix)
 	}
-
 	return []byte(i.String()), nil
 }
 
 func (i *ID[K]) UnmarshalText(text []byte) error {
-	var kind K
-
-	body, ok := strings.CutPrefix(string(text), kind.prefix()+"_")
+	prefix, _ := specOf[K]()
+	body, ok := strings.CutPrefix(string(text), prefix+"_")
 	value, err := uuid.Parse(body)
-
 	if !ok || err != nil || value.String() != body || value == uuid.Nil() {
-		return fmt.Errorf("%q isn't a %s ID; it should be %s_ and a lowercase UUID", text, kind.prefix(), kind.prefix())
+		return fmt.Errorf("%q isn't a %s ID; it should be %s_ and a lowercase UUID", text, prefix, prefix)
 	}
-
 	i.value = value
-
 	return nil
 }
 
 func (i ID[K]) Value() (driver.Value, error) {
 	text, err := i.MarshalText()
-
 	return string(text), err
 }
 
@@ -107,22 +88,19 @@ func (i *ID[K]) Scan(src any) error {
 	if !ok {
 		return fmt.Errorf("an ID is stored as text, not %T", src)
 	}
-
 	return i.UnmarshalText([]byte(text))
 }
 
 func (ID[K]) SchemaName() string {
-	var kind K
-
-	return kind.schemaName()
+	_, name := specOf[K]()
+	return name
 }
 
 func (ID[K]) JSONSchema() *jsonschema.Schema {
-	var kind K
-
+	prefix, _ := specOf[K]()
 	return &jsonschema.Schema{
 		Type:        "string",
-		Format:      kind.prefix() + "-id",
-		Description: kind.prefix() + "_ followed by a lowercase UUID, as in " + kind.prefix() + "_01890a5d-ac96-774b-bcce-b302099a8057",
+		Format:      prefix + "-id",
+		Description: prefix + "_ followed by a lowercase UUID, as in " + prefix + "_01890a5d-ac96-774b-bcce-b302099a8057",
 	}
 }

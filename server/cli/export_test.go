@@ -1,5 +1,11 @@
 package cli
 
-var StopOnSignal = stopOnSignal
+import "context"
 
-var DrawQR = drawQR
+func StopOnSignal() (context.Context, context.CancelFunc) { return stopOnSignal(stopSignals...) }
+
+var (
+	DrawQR           = drawQR
+	BuildServerPath  = buildServerPath
+	NewestNVMNodeBin = newestNVMNodeBin
+)

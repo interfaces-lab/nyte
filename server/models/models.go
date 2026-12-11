@@ -3,130 +3,132 @@ package models
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"slices"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
+// Models serves the provider catalog, account sign-in flows, model defaults/listings, and engine blobs.
 type Models struct {
 	store *store.Store
 
-	mu sync.Mutex
-
+	mu            sync.Mutex
 	providers     []Provider
 	publishedJSON []byte
 	published     bool
-
-	changed chan struct{}
-
-	serving *serving
-
-	attempts map[string]*attempt
+	changed       chan struct{}
+	engine        engine
+	signIns       map[string]*signIn
 }
 
 func New(s *store.Store) *Models {
-	return &Models{store: s, changed: make(chan struct{}), attempts: map[string]*attempt{}}
+	return &Models{store: s, providers: []Provider{}, changed: make(chan struct{}), engine: newEngine(), signIns: map[string]*signIn{}}
 }
 
-type Provider struct {
-	ID         string    `json:"id"`
-	Name       string    `json:"name"`
-	Agent      bool      `json:"agent,omitzero"`
-	Configured bool      `json:"configured"`
-	SignIn     []SignIn  `json:"sign_in"`
-	Accounts   []Account `json:"accounts"`
-	Limits     *Limits   `json:"limits,omitzero"`
-	Models     []Model   `json:"models"`
-}
+type (
+	Provider struct {
+		ID         string    `json:"id"`
+		Name       string    `json:"name"`
+		Agent      bool      `json:"agent,omitzero"`
+		Configured bool      `json:"configured"`
+		SignIn     []SignIn  `json:"sign_in"`
+		Accounts   []Account `json:"accounts"`
+		Limits     *Limits   `json:"limits,omitzero"`
+		Models     []Model   `json:"models"`
+	}
+	SignIn struct {
+		Method       string `json:"method"`
+		Name         string `json:"name"`
+		Subscription bool   `json:"subscription,omitzero"`
+	}
+	Account struct {
+		ID     string `json:"id"`
+		Label  string `json:"label"`
+		Method string `json:"method"`
+		Active bool   `json:"active,omitzero"`
+	}
+	Limits struct {
+		Plan       string   `json:"plan,omitzero"`
+		Windows    []Window `json:"windows"`
+		ObservedAt int64    `json:"observed_at"`
+	}
+	Window struct {
+		ID            string  `json:"id"`
+		Label         string  `json:"label"`
+		UsedPercent   float64 `json:"used_percent"`
+		ResetsAt      int64   `json:"resets_at,omitzero"`
+		WindowMinutes int     `json:"window_minutes,omitzero"`
+	}
+	Model struct {
+		ID            string           `json:"id"`
+		Name          string           `json:"name"`
+		ContextWindow int              `json:"context_window"`
+		MaxTokens     int              `json:"max_tokens"`
+		Images        bool             `json:"images,omitzero"`
+		Thinking      []store.Thinking `json:"thinking,omitzero"`
+		Status        string           `json:"status,omitzero"`
+	}
+	View struct {
+		api.Object
+		Connected bool            `json:"connected"`
+		Providers []Provider      `json:"providers"`
+		Default   store.Default   `json:"default"`
+		Listings  []store.Listing `json:"listings"`
+	}
+	Glance struct {
+		api.Object
+		Connected bool          `json:"connected"`
+		Default   store.Default `json:"default"`
+		Providers []Signed      `json:"providers"`
+	}
+	Signed struct {
+		ID         string `json:"id"`
+		Name       string `json:"name"`
+		Agent      bool   `json:"agent,omitzero"`
+		Configured bool   `json:"configured"`
+	}
+	setDefaultParams struct {
+		api.Object
+		Model    *store.Model   `json:"model,omitzero"`
+		Thinking store.Thinking `json:"thinking,omitzero"`
+	}
+	defaultResult struct {
+		api.Object
+		store.Default
+	}
+	setListingParams struct {
+		api.Object
+		Model   store.Model `json:"model"`
+		Hidden  *bool       `json:"hidden,omitzero"`
+		Starred *bool       `json:"starred,omitzero"`
+	}
+)
 
-type SignIn struct {
-	Method       string `json:"method"`
-	Name         string `json:"name"`
-	Subscription bool   `json:"subscription,omitzero"`
-}
-
-type Account struct {
-	ID     string `json:"id"`
-	Label  string `json:"label"`
-	Method string `json:"method"`
-	Active bool   `json:"active,omitzero"`
-}
-
-type Limits struct {
-	Plan       string   `json:"plan,omitzero"`
-	Windows    []Window `json:"windows"`
-	ObservedAt int64    `json:"observed_at"`
-}
-
-type Window struct {
-	ID            string  `json:"id"`
-	Label         string  `json:"label"`
-	UsedPercent   float64 `json:"used_percent"`
-	ResetsAt      int64   `json:"resets_at,omitzero"`
-	WindowMinutes int     `json:"window_minutes,omitzero"`
-}
-
-type Model struct {
-	ID            string           `json:"id"`
-	Name          string           `json:"name"`
-	ContextWindow int              `json:"context_window"`
-	MaxTokens     int              `json:"max_tokens"`
-	Images        bool             `json:"images,omitzero"`
-	Thinking      []store.Thinking `json:"thinking,omitzero"`
-	Status        string           `json:"status,omitzero"`
-}
-
-type View struct {
-	api.Object
-
-	Connected bool            `json:"connected"`
-	Providers []Provider      `json:"providers"`
-	Default   store.Default   `json:"default"`
-	Listings  []store.Listing `json:"listings"`
-}
-
-type setDefaultParams struct {
-	api.Object
-
-	Model    *store.Model   `json:"model,omitzero"`
-	Thinking store.Thinking `json:"thinking,omitzero"`
-}
-
-type defaultResult struct {
-	api.Object
-
-	store.Default
-}
-
-type setListingParams struct {
-	api.Object
-
-	Model   store.Model `json:"model"`
-	Hidden  *bool       `json:"hidden,omitzero"`
-	Starred *bool       `json:"starred,omitzero"`
-}
+const (
+	glanceProviders = 20
+	glanceText      = 120
+	idLimit         = 256
+)
 
 func (m *Models) Methods() []api.Method {
 	return []api.Method{
 		api.Define("models.list", "Read every provider once: whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, and listings, the models starred or hidden. Read it when a picker or sign-in opens; models.watch says when what it shows outside one has changed.", m.list, api.Repeatable),
-		api.Stream("models.watch", "Follow what a client needs before it opens a picker: connected, which says an engine is there (without one, every models.refresh and accounts call is refused), the owner's default model and thinking level, and up to 20 of the providers that can answer now or have accounts, each with its id, its name cut at 120 bytes and whether it is configured; their models, accounts and limits are in models.list. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Read every provider with its models, how to sign in, and the owner's listings with models.list, when a picker or a sign-in opens. Cancel the request to stop.", m.watch, api.Repeatable),
+		api.Stream("models.watch", "Follow what a client needs before it opens a picker: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), the owner's default model and thinking level, and up to 20 of the providers that can answer now or have accounts, each with its id, its name cut at 120 bytes and whether it is configured; their models, accounts and limits are in models.list. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Read every provider with its models, how to sign in, and the owner's listings with models.list, when a picker or a sign-in opens. Cancel the request to stop.", m.watch, api.Repeatable),
 		api.Define("models.set_default", "Choose what a chat that names no model of its own is answered with: the model, by its provider and its ID there, the thinking level, or both. What is left out stays as it was. It applies from the next run claimed; a chat with a model or thinking level of its own keeps it. A model the engine doesn't offer is refused. Answers with the default as it is now. Until a model is chosen here, a chat without one has none, and its run fails saying so.", m.setDefault),
 		api.Define("models.set_listing", "Hide a model from the picker, star it, or undo either: give hidden, starred or both as true or false. What is left out stays as it was.", m.setListing),
-		api.Define("models.refresh", "Have the engine download the model catalog again. Answers once it has, and models.watch then carries what changed.", m.refresh),
+		api.Define("models.refresh", "Have the engine download the model catalog again. Answers once it has, and models.watch then carries what changed.", forward(m.engine.refresh.Call)),
 		api.Stream("accounts.login", "Sign in to a provider, with one of the methods its sign_in lists. The caller makes the ID. The call sends each step of the sign-in: open, a URL to open in a browser, with a code to enter there when there is one; paste, something to send back with accounts.answer, which is secret when it says so; choose, options to pick one of with accounts.answer; waiting, nothing to do yet; then done or failed, after which it answers. browser says where the browser is: host when it is on the server's machine, elsewhere otherwise, which makes the provider give a code or a page to copy from instead of calling back to the server. The sign-in belongs to the ID, not to this call: when the call is canceled or its connection drops, as when a phone suspends the app behind its browser, the sign-in goes on, and calling again with the same ID sends every step so far and follows it from there. A sign-in nobody follows is kept ten minutes, then canceled. accounts.cancel ends one at once.", m.login, api.Repeatable),
 		api.Define("accounts.answer", "Answer the latest paste or choose step of a sign-in: with the text, or the ID of the option chosen. What is sent goes to the engine and is never given back by any method.", m.answer),
 		api.Define("accounts.cancel", "End a sign-in that hasn't finished. Its accounts.login calls get the step failed.", m.cancel),
-		api.Define("accounts.select", "Make one of a provider's accounts the one new runs use.", m.selectAccount),
-		api.Define("accounts.rename", "Give one of a provider's accounts another label.", m.renameAccount),
-		api.Define("accounts.remove", "Sign out of one of a provider's accounts: what it signed in with is deleted.", m.removeAccount),
-		api.Stream("engine.serve", "Take the owner's requests, for as long as the call is open: one call per engine, opened after engine.hello, and the latest one opened is the one that gets them. Each event is a request: its id, its action, and what the action needs. models.refresh downloads the catalog again. accounts.select, accounts.rename and accounts.remove name a provider and an account, and rename a label. accounts.login starts a sign-in under its id, with the provider, the method, a label when the owner gave one and where the browser is; show its steps with engine.step. accounts.answer carries a value for the sign-in named by login, and accounts.cancel ends that sign-in. Answer every request with engine.reply. When this call ends, every request still open fails.", m.serve),
-		api.Define("engine.reply", "Answer a request that engine.serve brought, by its id: done, or failed when an error is given. Replying to a sign-in ends it, as done or as failed with the error.", m.reply),
-		api.Define("engine.step", "Show the next step of a sign-in, by the id its request came with: open, paste, choose or waiting. Every accounts.login call following the sign-in gets it, and one that follows later gets every step so far.", m.step),
+		api.Define("accounts.select", "Make one of a provider's accounts the one new runs use.", forward(m.engine.choose.Call)),
+		api.Define("accounts.rename", "Give one of a provider's accounts another label.", forward(m.engine.rename.Call)),
+		api.Define("accounts.remove", "Sign out of one of a provider's accounts: what it signed in with is deleted.", forward(m.engine.remove.Call)),
+		m.engine.service.Method(),
 		api.Define("engine.publish", "Say which providers there are, each with its sign-in methods, its accounts, its limits and its models, replacing what was published before. Publish after connecting and whenever any of it changes. No secret belongs in it: the server gives it to every client.", m.publish),
 		api.Define("blobs.read", "Read a value the engine keeps in the server's store, by its name, with the version of it this is. A name nothing was written under answers with neither. Only the engine reads a blob: this is where a provider's accounts rest, and no method gives one to the owner or to a client.", m.readBlob),
 		api.Define("blobs.write", "Keep a value in the server's store under a name, replacing what was there, or remove it when no value is given. The server never reads a value. expect is the version that was read, or absent for a name that must hold nothing yet: when the blob is no longer that, the write is refused as a conflict and changes nothing, so a writer that read, decided and wrote can't undo another's write. Without expect the write always happens. Answers with the new value's version.", m.writeBlob),
@@ -134,134 +136,89 @@ func (m *Models) Methods() []api.Method {
 }
 
 func (m *Models) list(ctx context.Context, _ api.Owner, _ api.None) (View, error) {
-	view, _, err := m.view(ctx)
+	connected, _ := m.engine.service.Served()
+	m.mu.Lock()
+	providers := m.providers
+	m.mu.Unlock()
 
+	view := View{Connected: connected, Providers: providers, Listings: []store.Listing{}}
+	err := m.store.Read(ctx, func(from *store.Snapshot) error {
+		var readErr error
+		if view.Default, readErr = store.GetDefault(ctx, from); readErr != nil {
+			return readErr
+		}
+		listings, readErr := store.GetListings(ctx, from)
+		view.Listings = append(view.Listings, listings...)
+		return readErr
+	})
 	return view, err
-}
-
-type Glance struct {
-	api.Object
-
-	Connected bool          `json:"connected"`
-	Default   store.Default `json:"default"`
-	Providers []Signed      `json:"providers"`
-}
-
-type Signed struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Agent      bool   `json:"agent,omitzero"`
-	Configured bool   `json:"configured"`
-}
-
-const (
-	glanceProviders = 20
-	glanceText      = 120
-
-	idLimit = 256
-)
-
-func glance(view View) Glance {
-	seen := Glance{Connected: view.Connected, Default: view.Default, Providers: []Signed{}}
-
-	for _, provider := range view.Providers {
-		if len(seen.Providers) == glanceProviders {
-			break
-		}
-
-		if provider.Configured || len(provider.Accounts) > 0 {
-			seen.Providers = append(seen.Providers, Signed{ID: provider.ID, Name: short(provider.Name), Agent: provider.Agent, Configured: provider.Configured})
-		}
-	}
-
-	return seen
 }
 
 func short(text string) string {
 	if written(text) <= glanceText {
 		return text
 	}
-
 	size := 0
-
 	for at, r := range text {
 		if size += written(string(r)); size > glanceText {
 			return text[:at]
 		}
 	}
-
 	return text
 }
 
+// written is how many bytes text takes inside a JSON string.
 func written(text string) int {
-	size := 0
-
-	for _, r := range text {
-		switch {
-		case r == utf8.RuneError || r < 0x20:
-			size += 6
-		case r == '"' || r == '\\':
-			size += 2
-		default:
-			size += utf8.RuneLen(r)
-		}
-	}
-
-	return size
+	quoted, _ := jsontext.AppendQuote(nil, text)
+	return len(quoted) - 2
 }
 
 func (m *Models) watch(ctx context.Context, _ api.Owner, _ api.None, emit func(Glance) error) (api.None, error) {
 	var last []byte
-
 	for {
-		view, changed, err := m.view(ctx)
-		if err != nil {
+		connected, engineChanged := m.engine.service.Served()
+
+		m.mu.Lock()
+		changed := m.changed
+		signed := make([]Signed, 0, min(len(m.providers), glanceProviders))
+		for _, provider := range m.providers {
+			if len(signed) == glanceProviders {
+				break
+			}
+			if provider.Configured || len(provider.Accounts) > 0 {
+				signed = append(signed, Signed{ID: provider.ID, Name: short(provider.Name), Agent: provider.Agent, Configured: provider.Configured})
+			}
+		}
+		m.mu.Unlock()
+
+		var chosen store.Default
+		if err := m.store.Read(ctx, func(from *store.Snapshot) error {
+			var err error
+			chosen, err = store.GetDefault(ctx, from)
+			return err
+		}); err != nil {
 			return api.None{}, err
 		}
 
-		seen := glance(view)
-
+		seen := Glance{Connected: connected, Default: chosen, Providers: signed}
 		encoded, err := json.Marshal(seen)
 		if err != nil {
 			return api.None{}, err
 		}
-
 		if !bytes.Equal(encoded, last) {
 			if err := emit(seen); err != nil {
 				return api.None{}, err
 			}
-
 			last = encoded
 		}
 
 		select {
 		case <-changed:
+		case <-engineChanged:
 		case <-ctx.Done():
 			return api.None{}, ctx.Err()
 		}
 	}
-}
-
-func (m *Models) view(ctx context.Context) (View, <-chan struct{}, error) {
-	m.mu.Lock()
-	view := View{Connected: m.serving != nil, Providers: append([]Provider{}, m.providers...), Listings: []store.Listing{}}
-	changed := m.changed
-	m.mu.Unlock()
-
-	err := m.store.Read(ctx, func(from *store.Snapshot) error {
-		var err error
-
-		if view.Default, err = store.GetDefault(ctx, from); err != nil {
-			return err
-		}
-
-		listings, err := store.GetListings(ctx, from)
-		view.Listings = append(view.Listings, listings...)
-
-		return err
-	})
-
-	return view, changed, err
 }
 
 func (m *Models) wake() {
@@ -269,28 +226,25 @@ func (m *Models) wake() {
 	m.changed = make(chan struct{})
 }
 
+// Check validates that model is well-formed and offered by the engine once a catalog is published.
 func (m *Models) Check(model store.Model) error {
 	if model.Provider == "" || model.ID == "" {
 		return &api.Error{Code: api.CodeBadRequest, Message: "a model takes a provider and an id"}
 	}
-
 	if written(model.Provider) > idLimit || written(model.ID) > idLimit {
 		return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("a model's provider and id take at most %d bytes each written out", idLimit)}
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
 	if !m.published {
 		return nil
 	}
-
 	for _, provider := range m.providers {
 		if provider.ID == model.Provider && slices.ContainsFunc(provider.Models, func(offered Model) bool { return offered.ID == model.ID }) {
 			return nil
 		}
 	}
-
 	return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("the engine offers no model %s of the provider %s; models.list names the ones it does", model.ID, model.Provider)}
 }
 
@@ -298,7 +252,6 @@ func (m *Models) setDefault(ctx context.Context, _ api.Owner, p setDefaultParams
 	if p.Model == nil && p.Thinking == "" {
 		return defaultResult{}, &api.Error{Code: api.CodeBadRequest, Message: "models.set_default: give a model or a thinking level to choose"}
 	}
-
 	if p.Model != nil {
 		if err := m.Check(*p.Model); err != nil {
 			return defaultResult{}, err
@@ -306,32 +259,25 @@ func (m *Models) setDefault(ctx context.Context, _ api.Owner, p setDefaultParams
 	}
 
 	var chosen store.Default
-
-	err := m.store.Write(ctx, func(tx *store.Tx) error {
+	if err := m.store.Write(ctx, func(tx *store.Tx) error {
 		var err error
-
 		if chosen, err = store.GetDefault(ctx, tx); err != nil {
 			return err
 		}
-
 		if p.Model != nil {
 			chosen.Model = p.Model
 		}
-
 		if p.Thinking != "" {
 			chosen.Thinking = p.Thinking
 		}
-
 		return store.PutDefault(ctx, tx, chosen)
-	})
-	if err != nil {
+	}); err != nil {
 		return defaultResult{}, err
 	}
 
 	m.mu.Lock()
 	m.wake()
 	m.mu.Unlock()
-
 	return defaultResult{Default: chosen}, nil
 }
 
@@ -345,33 +291,20 @@ func (m *Models) setListing(ctx context.Context, _ api.Owner, p setListingParams
 		if err != nil {
 			return err
 		}
-
 		at := slices.IndexFunc(listings, func(listed store.Listing) bool { return listed.Model == p.Model })
 		if at < 0 {
 			listings, at = append(listings, store.Listing{Model: p.Model}), len(listings)
 		}
-
 		if p.Hidden != nil {
 			listings[at].Hidden = *p.Hidden
 		}
-
 		if p.Starred != nil {
 			listings[at].Starred = *p.Starred
 		}
-
 		if !listings[at].Hidden && !listings[at].Starred {
 			listings = slices.Delete(listings, at, at+1)
 		}
-
 		return store.PutListings(ctx, tx, listings)
 	})
-	if err != nil {
-		return api.None{}, err
-	}
-
-	m.mu.Lock()
-	m.wake()
-	m.mu.Unlock()
-
-	return api.None{}, nil
+	return api.None{}, err
 }

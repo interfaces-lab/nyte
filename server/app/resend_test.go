@@ -24,6 +24,9 @@ type rig struct {
 	socket string
 	owner  *client.Client
 	engine *client.Client
+
+	server                           *app.App
+	database, workspace, attachments string
 }
 
 func serve(t *testing.T) rig {
@@ -36,7 +39,9 @@ func serve(t *testing.T) rig {
 
 	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
 
-	server, err := app.New(t.Context(), app.Options{Version: "test", Build: "test", Database: filepath.Join(t.TempDir(), "nyte.db"), Workspace: t.TempDir(), Stop: func() {}})
+	database, workspace, attachments := filepath.Join(t.TempDir(), "nyte.db"), t.TempDir(), t.TempDir()
+
+	server, err := app.New(t.Context(), app.Options{Version: "test", Build: "test", Database: database, Workspace: workspace, Attachments: attachments, Stop: func() {}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +53,7 @@ func serve(t *testing.T) rig {
 
 	go func() {
 		served <- connections.Serve(serving, server.API, log,
-			connections.Socket{Path: ownerSocket, Admit: connections.Owner},
+			connections.Socket{Path: ownerSocket, Admit: connections.Owner, Routes: server.Routes},
 			connections.Socket{Path: engineSocket, Admit: connections.Engine})
 	}()
 
@@ -79,7 +84,7 @@ func serve(t *testing.T) rig {
 		}
 	}
 
-	return rig{socket: ownerSocket, owner: dial(ownerSocket), engine: dial(engineSocket)}
+	return rig{socket: ownerSocket, owner: dial(ownerSocket), engine: dial(engineSocket), server: server, database: database, workspace: workspace, attachments: attachments}
 }
 
 func TestWhatTheTerminalCallsCanBeSentAgainAfterADrop(t *testing.T) {
@@ -113,7 +118,7 @@ func TestWhatTheTerminalCallsCanBeSentAgainAfterADrop(t *testing.T) {
 		"git.push", "accounts.login", "inbox.deliver", "inbox.remove",
 		"models.list", "catalog.read", "files.list", "files.read", "documents.read",
 		"git.status", "git.changes", "git.patches", "git.file", "git.refs", "git.log", "git.blame",
-		"terminals.list", "terminals.read", "ports.list", "language.status",
+		"terminals.list", "terminals.read", "ports.list", "language.status", "language.tokens",
 		"server.tailscale.status", "server.version",
 	} {
 		described, ok := help.Properties[method]

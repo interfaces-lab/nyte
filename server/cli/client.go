@@ -21,13 +21,15 @@ import (
 )
 
 const (
-	answerWithin = 30 * time.Second
-	probeWithin  = 2 * time.Second
-
+	answerWithin     = 30 * time.Second
+	probeWithin      = 2 * time.Second
 	reasonNotRunning = "server_not_running"
 )
 
-var errSilent = errors.New("the server sent nothing in time")
+var (
+	errSilent       = errors.New("the server sent nothing in time")
+	errNoSuchMethod = errors.New("the server has no such method")
+)
 
 type paths struct {
 	home      string
@@ -42,18 +44,14 @@ type paths struct {
 
 func (e *env) paths() (paths, error) {
 	home := cmp.Or(e.home, os.Getenv("NYTE_HOME"))
-
 	if home == "" {
 		user, err := os.UserHomeDir()
 		if err != nil {
 			return paths{}, err
 		}
-
 		home = filepath.Join(user, ".nyte")
 	}
-
 	server := filepath.Join(home, "server")
-
 	return paths{
 		home:      home,
 		server:    server,
@@ -66,29 +64,21 @@ func (e *env) paths() (paths, error) {
 	}, nil
 }
 
-func serverNotRunning(p paths) *failure {
-	return &failure{
-		reason:   reasonNotRunning,
-		exit:     exitUsage,
-		headline: "Can't reach the Nyte server: it isn't running",
-		rows:     []row{{"Home", p.home}},
-		next:     []step{{label: "Start it", argv: []string{"nyte", "server", "start"}}},
-	}
-}
-
 func notRunning(err error) bool {
 	failed, ok := errors.AsType[*failure](err)
-
 	return ok && failed.reason == reasonNotRunning
 }
 
 func unreachable(p paths, err error) *failure {
-	_, statErr := os.Stat(p.owner)
-
-	if errors.Is(statErr, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
-		return serverNotRunning(p)
+	if _, statErr := os.Stat(p.owner); errors.Is(statErr, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+		return &failure{
+			reason:   reasonNotRunning,
+			exit:     exitUsage,
+			headline: "Can't reach the Nyte server: it isn't running",
+			rows:     []row{{"Home", p.home}},
+			next:     []step{{label: "Start it", argv: []string{"nyte", "server", "start"}}},
+		}
 	}
-
 	return &failure{
 		reason:   "server_unreachable",
 		exit:     exitFailed,
@@ -98,42 +88,34 @@ func unreachable(p paths, err error) *failure {
 	}
 }
 
-var errNoSuchMethod = errors.New("the server has no such method")
-
 func fetchHelp(ctx context.Context, p paths, method string, found any) error {
 	ctx, cancel := context.WithTimeout(ctx, probeWithin)
 	defer cancel()
 
 	address := "http://nyte/api/help"
-
 	if method != "" {
 		address += "?method=" + url.QueryEscape(method)
 	}
-
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
 	if err != nil {
 		return err
 	}
-
-	response, err := connections.Client(p.owner).Do(request)
+	resp, err := connections.Client(p.owner).Do(req)
 	if err != nil {
 		return unreachable(p, err)
 	}
+	defer func() { _ = resp.Body.Close() }()
 
-	defer func() { _ = response.Body.Close() }()
-
-	if response.StatusCode == http.StatusNotFound {
+	if resp.StatusCode == http.StatusNotFound {
 		return errNoSuchMethod
 	}
-
-	if err := json.UnmarshalRead(response.Body, found); err != nil {
-		return fmt.Errorf("read the server's /api/help: %w", err)
+	if err := json.UnmarshalRead(resp.Body, found); err != nil {
+		return fmt.Errorf("read /api/help: %w", err)
 	}
-
 	return nil
 }
 
-func call(ctx context.Context, p paths, method string, params jsontext.Value, within time.Duration, onEvent func(jsontext.Value) error) (jsontext.Value, error) {
+func call(ctx context.Context, p paths, method string, params any, within time.Duration, onEvent func(jsontext.Value) error) (jsontext.Value, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
@@ -142,7 +124,6 @@ func call(ctx context.Context, p paths, method string, params jsontext.Value, wi
 
 	lost := func(broken *failure) error {
 		cause := context.Cause(ctx)
-
 		if errors.Is(cause, errSilent) {
 			return &failure{
 				reason:   "unknown_outcome",
@@ -152,11 +133,9 @@ func call(ctx context.Context, p paths, method string, params jsontext.Value, wi
 				next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
 			}
 		}
-
 		if cause != nil {
 			return cause
 		}
-
 		return broken
 	}
 
@@ -164,29 +143,24 @@ func call(ctx context.Context, p paths, method string, params jsontext.Value, wi
 	if err != nil {
 		return nil, lost(unreachable(p, err))
 	}
-
 	defer func() { _ = conn.Close() }()
 
 	var wrap func(jsontext.Value) error
 	if onEvent != nil {
 		wrap = func(event jsontext.Value) error {
 			silent.Stop()
-
 			return onEvent(event)
 		}
 	}
 
 	var result jsontext.Value
-
 	err = conn.Stream(ctx, method, params, wrap, &result)
 	if err == nil {
 		return result, nil
 	}
-
 	if refused, ok := errors.AsType[*api.Error](err); ok {
-		return nil, refused
+		return nil, refusal(method, refused)
 	}
-
 	if errors.Is(err, client.ErrClosed) || ctx.Err() != nil {
 		return nil, lost(&failure{
 			reason:   "unknown_outcome",
@@ -196,6 +170,5 @@ func call(ctx context.Context, p paths, method string, params jsontext.Value, wi
 			next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
 		})
 	}
-
 	return nil, err
 }

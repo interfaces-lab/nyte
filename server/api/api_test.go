@@ -4,10 +4,15 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/google/jsonschema-go/jsonschema"
+
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/app"
 )
 
 type sayParams struct {
@@ -33,20 +38,30 @@ func repeat(ctx context.Context, _ api.Engine, p sayParams, emit func(said) erro
 			return said{}, err
 		}
 	}
-
 	<-ctx.Done()
-
 	return said{}, ctx.Err()
 }
 
 func registry(t *testing.T) *api.Registry {
 	t.Helper()
-
 	return api.NewRegistry(
 		api.Define("test.say", "Say it back.", say),
 		api.Stream("test.repeat", "Say it back several times, then wait.", repeat),
 		api.Define("test.who", "Answer anyone.", func(context.Context, api.Caller, api.None) (api.None, error) { return api.None{}, nil }),
 	)
+}
+
+func decodeManifest[T any](t *testing.T, r *api.Registry) T {
+	t.Helper()
+	raw, err := json.Marshal(r.Manifest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got T
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	return got
 }
 
 func TestParamsAreChecked(t *testing.T) {
@@ -69,9 +84,7 @@ func TestParamsAreChecked(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-
 			_, refused := registry(t).Call(t.Context(), api.Owner{}, "test.say", jsontext.Value(c.params), nil)
-
 			switch {
 			case c.code == "" && refused != nil:
 				t.Errorf("%s was refused: %v", c.params, refused)
@@ -102,7 +115,6 @@ func TestCallersAreChecked(t *testing.T) {
 
 	for _, c := range cases {
 		_, refused := registry(t).Call(t.Context(), c.caller, c.method, jsontext.Value(c.params), nil)
-
 		switch {
 		case c.denied == "" && refused != nil:
 			t.Errorf("%s as %T was refused: %v", c.method, c.caller, refused)
@@ -115,12 +127,7 @@ func TestCallersAreChecked(t *testing.T) {
 func TestManifestKeepsParamsClosedAndResultsOpen(t *testing.T) {
 	t.Parallel()
 
-	encoded, err := json.Marshal(registry(t).Manifest())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var manifest struct {
+	manifest := decodeManifest[struct {
 		Methods map[string]struct {
 			Parts struct {
 				Params struct {
@@ -133,11 +140,7 @@ func TestManifestKeepsParamsClosedAndResultsOpen(t *testing.T) {
 			} `json:"properties"`
 		} `json:"properties"`
 		Required []string `json:"required"`
-	}
-
-	if err := json.Unmarshal(encoded, &manifest); err != nil {
-		t.Fatal(err)
-	}
+	}](t, registry(t))
 
 	cases := []struct {
 		name    string
@@ -151,18 +154,14 @@ func TestManifestKeepsParamsClosedAndResultsOpen(t *testing.T) {
 	if len(manifest.Methods) != len(cases) {
 		t.Fatalf("the manifest lists %d methods, want %d", len(manifest.Methods), len(cases))
 	}
-
 	for i, c := range cases {
 		got := manifest.Methods[c.name].Parts
-
 		if manifest.Required[i] != c.name || (got.Events != nil) != c.streams {
 			t.Errorf("method %d is %s, events %t; want %s in name order, events %t", i, manifest.Required[i], got.Events != nil, c.name, c.streams)
 		}
-
 		if closed := got.Params.AdditionalProperties; closed == nil || *closed {
 			t.Errorf("%s doesn't say its params take nothing else", c.name)
 		}
-
 		if got.Result.AdditionalProperties != nil {
 			t.Errorf("%s says its result can't grow", c.name)
 		}
@@ -200,7 +199,6 @@ type noted struct {
 
 func notes(t *testing.T) *api.Registry {
 	t.Helper()
-
 	return api.NewRegistry(
 		api.Define("test.note", "Keep a note.", func(_ context.Context, _ api.Owner, p noteParams) (noted, error) {
 			return noted{Note: p.Note, Others: []Note{}}, nil
@@ -212,12 +210,7 @@ func notes(t *testing.T) *api.Registry {
 func TestManifestDefinesANamedTypeOnce(t *testing.T) {
 	t.Parallel()
 
-	encoded, err := json.Marshal(notes(t).Manifest())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var manifest struct {
+	manifest := decodeManifest[struct {
 		Methods map[string]struct {
 			Parts struct {
 				Params jsontext.Value `json:"params"`
@@ -225,11 +218,7 @@ func TestManifestDefinesANamedTypeOnce(t *testing.T) {
 			} `json:"properties"`
 		} `json:"properties"`
 		Defs map[string]jsontext.Value `json:"$defs"`
-	}
-
-	if err := json.Unmarshal(encoded, &manifest); err != nil {
-		t.Fatal(err)
-	}
+	}](t, notes(t))
 
 	cases := []struct {
 		name string
@@ -247,7 +236,6 @@ func TestManifestDefinesANamedTypeOnce(t *testing.T) {
 			t.Errorf("%s is\n%s\nwant\n%s", c.name, c.got, c.want)
 		}
 	}
-
 	if len(manifest.Defs) != 2 {
 		t.Errorf("the manifest defines %d types, want Label and Note alone", len(manifest.Defs))
 	}
@@ -257,7 +245,6 @@ func TestAFieldNobodyDeclaredIsRefusedInsideANamedType(t *testing.T) {
 	t.Parallel()
 
 	_, refused := notes(t).Call(t.Context(), api.Owner{}, "test.note", jsontext.Value(`{"note":{"text":"hi","labels":[{"name":"a","color":"red"}]}}`), nil)
-
 	if refused == nil || refused.Code != api.CodeBadRequest || !strings.Contains(refused.Message, "color") {
 		t.Errorf("a label with a color answered %v, want %s mentioning color", refused, api.CodeBadRequest)
 	}
@@ -267,24 +254,15 @@ func TestAMethodSaysWhetherItRepeatsAndWaitsItsTurn(t *testing.T) {
 	t.Parallel()
 
 	answer := func(context.Context, api.Owner, api.None) (api.None, error) { return api.None{}, nil }
-	registry := api.NewRegistry(
+	reg := api.NewRegistry(
 		api.Define("test.write", "Write.", answer, api.Repeatable, api.Ordered),
 		api.Define("test.read", "Read.", answer, api.Repeatable),
 		api.Define("test.once", "Once.", answer),
 	)
 
-	raw, err := json.Marshal(registry.Manifest())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var manifest struct {
+	manifest := decodeManifest[struct {
 		Properties map[string]map[string]any `json:"properties"`
-	}
-
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		t.Fatal(err)
-	}
+	}](t, reg)
 
 	for name, want := range map[string][2]any{"test.write": {true, true}, "test.read": {true, nil}, "test.once": {nil, nil}} {
 		got := [2]any{manifest.Properties[name]["repeatable"], manifest.Properties[name]["ordered"]}
@@ -292,9 +270,8 @@ func TestAMethodSaysWhetherItRepeatsAndWaitsItsTurn(t *testing.T) {
 			t.Errorf("%s says repeatable and ordered %v in the manifest, want %v", name, got, want)
 		}
 	}
-
-	if !registry.Ordered("test.write") || registry.Ordered("test.read") {
-		t.Errorf("Ordered says test.write %v and test.read %v, want true and false", registry.Ordered("test.write"), registry.Ordered("test.read"))
+	if !reg.Ordered("test.write") || reg.Ordered("test.read") {
+		t.Errorf("Ordered says test.write %v and test.read %v, want true and false", reg.Ordered("test.write"), reg.Ordered("test.read"))
 	}
 
 	defer func() {
@@ -302,7 +279,6 @@ func TestAMethodSaysWhetherItRepeatsAndWaitsItsTurn(t *testing.T) {
 			t.Error("an ordered stream was defined, want a panic: it would hold every ordered call after it")
 		}
 	}()
-
 	api.Stream("test.follow", "Follow.", func(context.Context, api.Owner, api.None, func(api.None) error) (api.None, error) {
 		return api.None{}, nil
 	}, api.Ordered)
@@ -312,35 +288,250 @@ func TestALocalMethodRefusesTheOwnerOnAnotherDevice(t *testing.T) {
 	t.Parallel()
 
 	answer := func(context.Context, api.Owner, api.None) (api.None, error) { return api.None{}, nil }
-	registry := api.NewRegistry(api.Define("test.stop", "Stop.", answer, api.Local), api.Define("test.read", "Read.", answer))
+	reg := api.NewRegistry(api.Define("test.stop", "Stop.", answer, api.Local), api.Define("test.read", "Read.", answer))
 	phone := api.Owner{Device: &api.Device{Name: "phone", Login: "owner@example.com"}}
 
-	if _, refused := registry.Call(t.Context(), phone, "test.stop", jsontext.Value(`{}`), nil); refused == nil || refused.Code != api.CodeDenied || !strings.Contains(refused.Message, "phone") {
+	if _, refused := reg.Call(t.Context(), phone, "test.stop", jsontext.Value(`{}`), nil); refused == nil || refused.Code != api.CodeDenied || !strings.Contains(refused.Message, "phone") {
 		t.Errorf("a local method called from the owner's phone answered %v, want denied, naming the phone", refused)
 	}
-
-	if _, refused := registry.Call(t.Context(), api.Owner{}, "test.stop", jsontext.Value(`{}`), nil); refused != nil {
+	if _, refused := reg.Call(t.Context(), api.Owner{}, "test.stop", jsontext.Value(`{}`), nil); refused != nil {
 		t.Errorf("a local method called on the server's own machine was refused: %v", refused)
 	}
-
-	if _, refused := registry.Call(t.Context(), phone, "test.read", jsontext.Value(`{}`), nil); refused != nil {
+	if _, refused := reg.Call(t.Context(), phone, "test.read", jsontext.Value(`{}`), nil); refused != nil {
 		t.Errorf("a method that isn't local was refused to the owner's phone: %v", refused)
 	}
 
-	raw, err := json.Marshal(registry.Manifest())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var manifest struct {
+	manifest := decodeManifest[struct {
 		Properties map[string]map[string]any `json:"properties"`
-	}
-
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		t.Fatal(err)
-	}
-
+	}](t, reg)
 	if manifest.Properties["test.stop"]["local"] != true || manifest.Properties["test.read"]["local"] != nil {
 		t.Errorf("the manifest says local %v for test.stop and %v for test.read, want true and nothing", manifest.Properties["test.stop"]["local"], manifest.Properties["test.read"]["local"])
 	}
+}
+
+type color string
+
+func (color) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{color("red"), color("blue")}}
+}
+
+type nestedParams struct {
+	api.Object
+
+	Colors  map[string]color `json:"colors,omitzero"`
+	Objects []api.JSONObject `json:"objects,omitzero"`
+}
+
+func TestParamsRejectNullAndNestedInvalidValues(t *testing.T) {
+	t.Parallel()
+
+	reg := api.NewRegistry(
+		api.Define("test.say", "Say it back.", say),
+		api.Define("test.note", "Keep a note.", func(_ context.Context, _ api.Owner, p noteParams) (noted, error) {
+			return noted{Note: p.Note, Others: []Note{}}, nil
+		}),
+		api.Define("test.nested", "Check nested params.", func(context.Context, api.Owner, nestedParams) (api.None, error) {
+			return api.None{}, nil
+		}),
+	)
+
+	cases := []struct {
+		name   string
+		method string
+		params string
+	}{
+		{name: "null optional scalar", method: "test.say", params: `{"text":"hi","times":null}`},
+		{name: "null optional pointer", method: "test.note", params: `{"note":{"text":"hi","labels":[],"pinned":null}}`},
+		{name: "invalid enum in map value", method: "test.nested", params: `{"colors":{"a":"green"}}`},
+		{name: "non-object in JSONObject slice", method: "test.nested", params: `{"objects":[123]}`},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			_, refused := reg.Call(t.Context(), api.Owner{}, c.method, jsontext.Value(c.params), nil)
+			if refused == nil || refused.Code != api.CodeBadRequest {
+				t.Errorf("%s(%s) answered %v, want %s", c.method, c.params, refused, api.CodeBadRequest)
+			}
+		})
+	}
+}
+
+type edgeParams struct {
+	api.Object
+
+	Count  uint8      `json:"count,omitzero"`
+	Cursor api.Cursor `json:"cursor,omitzero"`
+	Any    api.JSON   `json:"any,omitzero"`
+}
+
+func TestFastValidatorMatchesSchemaOnEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	reg := api.NewRegistry(
+		api.Define("test.say", "Say it back.", say),
+		api.Define("test.edge", "Check edge cases.", func(_ context.Context, _ api.Owner, p edgeParams) (api.None, error) {
+			_ = p
+			return api.None{}, nil
+		}),
+		api.Define("test.nested", "Check nested params.", func(context.Context, api.Owner, nestedParams) (api.None, error) {
+			return api.None{}, nil
+		}),
+	)
+
+	cases := []struct {
+		name   string
+		method string
+		params string
+		bad    bool
+	}{
+		{name: "escaped key", method: "test.say", params: `{"\u0074ext":"hi"}`},
+		{name: "escaped enum value", method: "test.nested", params: `{"colors":{"a":"\u0072ed"}}`},
+		{name: "empty enum value in map", method: "test.nested", params: `{"colors":{"a":""}}`, bad: true},
+		{name: "valid cursor and any null", method: "test.edge", params: `{"count":255,"cursor":"42","any":null}`},
+		{name: "invalid cursor pattern", method: "test.edge", params: `{"cursor":"abc"}`, bad: true},
+		{name: "uint8 overflow", method: "test.edge", params: `{"count":256}`, bad: true},
+		{name: "uint8 negative", method: "test.edge", params: `{"count":-1}`, bad: true},
+		{name: "float for int", method: "test.say", params: `{"text":"hi","times":1.5}`, bad: true},
+		{name: "trailing garbage", method: "test.say", params: `{"text":"hi"} trailing`, bad: true},
+		{name: "duplicate keys", method: "test.say", params: `{"text":"a","text":"b"}`, bad: true},
+		{name: "invalid json", method: "test.say", params: `{bad`, bad: true},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			_, refused := reg.Call(t.Context(), api.Owner{}, c.method, jsontext.Value(c.params), nil)
+			if c.bad && (refused == nil || refused.Code != api.CodeBadRequest) {
+				t.Errorf("%s(%s) answered %v, want %s", c.method, c.params, refused, api.CodeBadRequest)
+			}
+			if !c.bad && refused != nil {
+				t.Errorf("%s(%s) was refused: %v", c.method, c.params, refused)
+			}
+		})
+	}
+}
+
+type badPointerParams struct {
+	api.Object
+
+	Text *string `json:"text"`
+}
+
+func TestPointerWithoutOmitzeroPanicsAtDefine(t *testing.T) {
+	t.Parallel()
+
+	defer func() {
+		if recover() == nil {
+			t.Error("pointer without omitzero was defined, want a panic")
+		}
+	}()
+	api.Define("test.bad", "Bad pointer.", func(context.Context, api.Owner, badPointerParams) (api.None, error) {
+		return api.None{}, nil
+	})
+}
+
+type stubAnswerer func(ctx context.Context, method string, params jsontext.Value, emit func(jsontext.Value) error) (jsontext.Value, error)
+
+func (f stubAnswerer) Answer(ctx context.Context, method string, params jsontext.Value, emit func(jsontext.Value) error) (jsontext.Value, error) {
+	return f(ctx, method, params, emit)
+}
+
+func TestCallbackAllowsExtraResultFieldsAndRejectsWrongShape(t *testing.T) {
+	t.Parallel()
+
+	svc := api.NewService[api.Owner]("echo", "Echo service.")
+	cb := api.DefineCallback[sayParams, said](svc, "echo.say", "Say it back.")
+
+	got, err := cb.CallOn(t.Context(), stubAnswerer(func(context.Context, string, jsontext.Value, func(jsontext.Value) error) (jsontext.Value, error) {
+		return jsontext.Value(`{"text":"hi","future":true}`), nil
+	}), sayParams{Text: "hi"}, nil)
+	if err != nil || got.Text != "hi" {
+		t.Fatalf("CallOn with extra field answered %+v, %v; want text=hi", got, err)
+	}
+
+	if _, err := cb.CallOn(t.Context(), stubAnswerer(func(context.Context, string, jsontext.Value, func(jsontext.Value) error) (jsontext.Value, error) {
+		return jsontext.Value(`{"text":123}`), nil
+	}), sayParams{Text: "hi"}, nil); err == nil {
+		t.Error("CallOn with wrong result type succeeded, want bad_request error")
+	}
+}
+
+// FuzzParamsFastPathMatchesSchema holds the fast params check to the schema:
+// for the params of every method the server defines, and the edge-case types
+// above, a call takes raw params exactly when the closed schema validates them
+// and a strict decode takes them, and decodes them to the same value.
+func FuzzParamsFastPathMatchesSchema(f *testing.F) {
+	server, err := app.New(f.Context(), app.Options{Version: "test", Build: "test", Database: filepath.Join(f.TempDir(), "nyte.db"), Workspace: f.TempDir(), Home: f.TempDir(), Stop: func() {}})
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Cleanup(func() { _ = server.Close() })
+	edges := api.NewRegistry(
+		api.Define("test.say", "Say it back.", say),
+		api.Define("test.note", "Keep a note.", func(_ context.Context, _ api.Owner, p noteParams) (noted, error) {
+			return noted{Note: p.Note, Others: []Note{}}, nil
+		}),
+		api.Define("test.edge", "Check edge cases.", func(context.Context, api.Owner, edgeParams) (api.None, error) {
+			return api.None{}, nil
+		}),
+		api.Define("test.nested", "Check nested params.", func(context.Context, api.Owner, nestedParams) (api.None, error) {
+			return api.None{}, nil
+		}),
+	)
+
+	type method struct {
+		registry *api.Registry
+		name     string
+	}
+	var methods []method
+	for _, registry := range []*api.Registry{edges, server.API} {
+		manifest := registry.Manifest()
+		for _, name := range registry.MethodNames() {
+			methods = append(methods, method{registry, name})
+			for _, described := range manifest.Methods {
+				if described.Name == name {
+					f.Add(uint16(len(methods)-1), []byte(sampleParams(manifest, described.Params)))
+				}
+			}
+		}
+	}
+	for _, raw := range []string{`{}`, `{"text":"hi","times":null}`, `{"colors":{"a":"\u0072ed"}}`, `{"count":256,"cursor":"abc"}`, `{"objects":[123]}`, `{"note":{"text":"hi","labels":[],"pinned":null}}`} {
+		f.Add(uint16(0), []byte(raw))
+	}
+
+	f.Fuzz(func(t *testing.T, pick uint16, raw []byte) {
+		m := methods[int(pick)%len(methods)]
+		called, schema := m.registry.DecodeBothWays(m.name, jsontext.Value(raw))
+		if !reflect.DeepEqual(called, schema) {
+			t.Fatalf("%s(%s): a call decoded %#v, the schema and a strict decode %#v", m.name, raw, called, schema)
+		}
+	})
+}
+
+// sampleParams writes params that name every property of schema with a value of its type.
+func sampleParams(manifest api.Manifest, schema *jsonschema.Schema) string {
+	if schema != nil && schema.Ref != "" {
+		schema = manifest.Defs[strings.TrimPrefix(schema.Ref, "#/$defs/")]
+	}
+	sample := map[string]any{}
+	if schema == nil {
+		return "{}"
+	}
+	for name, property := range schema.Properties {
+		switch property.Type {
+		case "string":
+			sample[name] = "x"
+		case "integer", "number":
+			sample[name] = 1
+		case "boolean":
+			sample[name] = true
+		case "array":
+			sample[name] = []any{}
+		default:
+			sample[name] = map[string]any{}
+		}
+	}
+	encoded, _ := json.Marshal(sample)
+	return string(encoded)
 }

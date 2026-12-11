@@ -155,3 +155,29 @@ func TestForking(t *testing.T) {
 		}
 	})
 }
+
+func TestForkRefusesDeletedChatID(t *testing.T) {
+	t.Parallel()
+
+	r := openSocketRig(t)
+
+	chatA, chatB := newID("chat"), newID("chat")
+	r.call(t, "chats.create", params{"id": chatA}, nil)
+	r.completeTurn(t, chatA, "first", "answer")
+
+	r.call(t, "chats.create", params{"id": chatB}, nil)
+	r.call(t, "chats.delete", params{"chat": chatB}, nil)
+
+	r.refused(t, "chats.fork", params{"chat": chatA, "id": chatB}, api.CodeConflict)
+	r.refused(t, "chats.read", params{"chat": chatB}, api.CodeNotFound)
+
+	var listed struct {
+		Chats []struct {
+			ID string `json:"id"`
+		} `json:"chats"`
+	}
+	r.call(t, "chats.list", params{}, &listed)
+	if len(listed.Chats) != 1 || listed.Chats[0].ID != chatA {
+		t.Errorf("chats.list after refused fork returned %+v, want only %s", listed.Chats, chatA)
+	}
+}

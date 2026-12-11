@@ -109,7 +109,11 @@ func (t *Terminals) run(term *terminal) {
 	defer t.mu.Unlock()
 
 	term.done = true
-	term.screen.VTWrite(term.held)
+
+	if term.screen != nil {
+		term.screen.VTWrite(term.held)
+	}
+
 	term.held = nil
 	term.wake()
 }
@@ -190,7 +194,11 @@ func (term *terminal) record(output []byte) {
 	}
 
 	cut := len(whole) - partial(whole)
-	term.screen.VTWrite(whole[:cut])
+
+	if term.screen != nil {
+		term.screen.VTWrite(whole[:cut])
+	}
+
 	term.held = append([]byte(nil), whole[cut:]...)
 
 	if len(term.log) > 2*logLimit {

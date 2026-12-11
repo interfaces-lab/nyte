@@ -43,11 +43,13 @@ type Chat struct {
 	Thinking  Thinking  `json:"thinking,omitzero"`
 	Head      *id.Entry `json:"head,omitzero"`
 	Held      bool      `json:"held"`
+	Archived  bool      `json:"archived,omitzero"`
 	Parent    *Parent   `json:"parent,omitzero"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
-	Fork *Fork `json:"-"`
+	Fork        *Fork    `json:"-"`
+	ReadThrough Sequence `json:"-"`
 }
 
 type Fork struct {
@@ -106,12 +108,20 @@ func GetChat(ctx context.Context, from Reader, chat id.Chat) (Chat, bool, error)
 	return found, err == nil, err
 }
 
-func ChangedChats(ctx context.Context, from Reader, after Sequence) ([]Chat, error) {
-	return chatsFrom(from.queries().ChangedChats(ctx, int64(after)))
-}
-
 func ChildrenOfRun(ctx context.Context, from Reader, run id.Run) ([]Chat, error) {
-	return chatsFrom(from.queries().ChildrenOfRun(ctx, &run))
+	rows, err := from.queries().ChildrenOfRun(ctx, &run)
+	if err != nil {
+		return nil, err
+	}
+
+	chats := make([]Chat, len(rows))
+	for i, row := range rows {
+		if chats[i], err = chatFrom(row); err != nil {
+			return nil, err
+		}
+	}
+
+	return chats, nil
 }
 
 func SetReported(ctx context.Context, tx *Tx, chat id.Chat) error {
@@ -138,6 +148,20 @@ func SetChatThinking(ctx context.Context, tx *Tx, chat id.Chat, thinking Thinkin
 	return tx.write.SetChatThinking(ctx, db.SetChatThinkingParams{ID: chat, Thinking: string(thinking)})
 }
 
+func ChatsByFolder(ctx context.Context, from Reader) (map[string]int, error) {
+	rows, err := from.queries().ChatsByFolder(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	counts := make(map[string]int, len(rows))
+	for _, row := range rows {
+		counts[row.Folder] = int(row.Chats)
+	}
+
+	return counts, nil
+}
+
 type Default struct {
 	Model    *Model   `json:"model,omitzero"`
 	Thinking Thinking `json:"thinking,omitzero"`
@@ -155,22 +179,22 @@ const (
 )
 
 func GetDefault(ctx context.Context, from Reader) (Default, error) {
-	return setting[Default](ctx, from, defaultSetting)
+	return Setting[Default](ctx, from, defaultSetting)
 }
 
 func PutDefault(ctx context.Context, tx *Tx, chosen Default) error {
-	return putSetting(ctx, tx, defaultSetting, chosen)
+	return PutSetting(ctx, tx, defaultSetting, chosen)
 }
 
 func GetListings(ctx context.Context, from Reader) ([]Listing, error) {
-	return setting[[]Listing](ctx, from, listingsSetting)
+	return Setting[[]Listing](ctx, from, listingsSetting)
 }
 
 func PutListings(ctx context.Context, tx *Tx, listings []Listing) error {
-	return putSetting(ctx, tx, listingsSetting, listings)
+	return PutSetting(ctx, tx, listingsSetting, listings)
 }
 
-func setting[T any](ctx context.Context, from Reader, name string) (T, error) {
+func Setting[T any](ctx context.Context, from Reader, name string) (T, error) {
 	var chosen T
 
 	value, err := from.queries().GetSetting(ctx, name)
@@ -187,13 +211,13 @@ func setting[T any](ctx context.Context, from Reader, name string) (T, error) {
 	return chosen, err
 }
 
-func putSetting(ctx context.Context, tx *Tx, name string, chosen any) error {
-	value, err := json.Marshal(chosen)
+func PutSetting(ctx context.Context, tx *Tx, name string, value any) error {
+	encoded, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
 
-	return tx.write.PutSetting(ctx, db.PutSettingParams{Name: name, Value: string(value)})
+	return tx.write.PutSetting(ctx, db.PutSettingParams{Name: name, Value: string(encoded)})
 }
 
 func RenameChat(ctx context.Context, tx *Tx, chat id.Chat, title string) error {
@@ -220,22 +244,6 @@ func SetHeld(ctx context.Context, tx *Tx, chat id.Chat, held bool) error {
 	return tx.write.SetHeld(ctx, db.SetHeldParams{ID: chat, Held: held})
 }
 
-func chatsFrom(rows []db.Chat, err error) ([]Chat, error) {
-	if err != nil {
-		return nil, err
-	}
-
-	chats := make([]Chat, len(rows))
-
-	for i, row := range rows {
-		if chats[i], err = chatFrom(row); err != nil {
-			return nil, err
-		}
-	}
-
-	return chats, nil
-}
-
 func chatFrom(row db.Chat) (Chat, error) {
 	created, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
 	if err != nil {
@@ -247,7 +255,11 @@ func chatFrom(row db.Chat) (Chat, error) {
 		return Chat{}, fmt.Errorf("chat %s: %w", row.ID, err)
 	}
 
-	chat := Chat{ID: row.ID, Title: row.Title, Folder: row.Folder, Thinking: Thinking(row.Thinking), Head: row.Head, Held: row.Held, CreatedAt: created, UpdatedAt: updated}
+	chat := Chat{
+		ID: row.ID, Title: row.Title, Folder: row.Folder,
+		Thinking: Thinking(row.Thinking), Head: row.Head, Held: row.Held, Archived: row.Archived,
+		CreatedAt: created, UpdatedAt: updated, ReadThrough: Sequence(row.ReadThrough),
+	}
 
 	if row.Model != "" {
 		chat.Model = &Model{Provider: row.Provider, ID: row.Model}
@@ -257,12 +269,8 @@ func chatFrom(row db.Chat) (Chat, error) {
 		chat.Parent = &Parent{Chat: *row.Parent, Run: *row.ParentRun, Call: row.ParentCall, Background: row.Background, Reported: row.Reported}
 	}
 
-	if row.Fork != "" {
-		chat.Fork = &Fork{}
-
-		if err := json.Unmarshal([]byte(row.Fork), chat.Fork); err != nil {
-			return Chat{}, fmt.Errorf("chat %s: %w", row.ID, err)
-		}
+	if chat.Fork, err = decodeJSON[Fork](row.Fork); err != nil {
+		return Chat{}, fmt.Errorf("chat %s: %w", row.ID, err)
 	}
 
 	return chat, nil

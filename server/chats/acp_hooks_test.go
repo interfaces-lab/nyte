@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,19 +16,59 @@ import (
 	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/app"
+	"github.com/interfaces-lab/nyte/server/chats"
+	"github.com/interfaces-lab/nyte/server/store"
 	"github.com/interfaces-lab/nyte/server/tree"
+	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
 const holdChildEnv = "NYTE_TEST_HOLD_CHILD"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(holdChildEnv) == "1" {
-		time.Sleep(10 * time.Minute)
+		time.AfterFunc(30*time.Second, func() { os.Exit(0) })
+		_, _ = io.Copy(io.Discard, os.Stdin)
 		os.Exit(0)
 	}
 
 	os.Exit(m.Run())
+}
+
+func startHoldChild(t *testing.T, tag string) (*exec.Cmd, <-chan struct{}) {
+	t.Helper()
+
+	readEnd, writeEnd, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	child := exec.CommandContext(t.Context(), os.Args[0])
+	child.Env = append(os.Environ(), holdChildEnv+"=1", tree.Var+"="+tag+"/child")
+	child.Stdin = readEnd
+
+	if err = child.Start(); err != nil {
+		_ = readEnd.Close()
+		_ = writeEnd.Close()
+		t.Fatal(err)
+	}
+
+	_ = readEnd.Close()
+
+	done := make(chan struct{})
+	go func() {
+		_ = child.Wait()
+		close(done)
+	}()
+
+	t.Cleanup(func() {
+		_ = writeEnd.Close()
+		if child.Process != nil {
+			_ = child.Process.Kill()
+		}
+		<-done
+	})
+
+	return child, done
 }
 
 type holdEvent struct {
@@ -47,28 +88,41 @@ type turnsListResult struct {
 	Runs  []run  `json:"runs"`
 }
 
-func startApp(t *testing.T) *server {
+func startWithWorkspace(t *testing.T) *server {
 	t.Helper()
 
-	host, err := app.New(t.Context(), app.Options{
-		Version:   "test",
-		Build:     "test",
-		Database:  filepath.Join(t.TempDir(), "nyte.db"),
-		Workspace: t.TempDir(),
-		Stop:      func() {},
-	})
+	records, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	s := &server{t: t, api: host.API, close: func() { _ = host.Close() }}
+	files := workspace.New(workspace.Options{Dir: t.TempDir()})
+	conversations := chats.New(records, files, "test", nil, nil)
+	if err = conversations.Recover(t.Context()); err != nil {
+		_ = files.Close()
+		_ = records.Close()
+		t.Fatal(err)
+	}
+
+	s := &server{
+		t:     t,
+		api:   api.NewRegistry(slices.Concat(conversations.Methods(), files.Methods())...),
+		chats: conversations,
+		close: func() {
+			conversations.Close()
+			_ = files.Close()
+			_ = records.Close()
+		},
+	}
 	t.Cleanup(func() { s.close() })
 
 	return s
 }
 
 func TestRunsRead(t *testing.T) {
-	s := startApp(t)
+	t.Parallel()
+
+	s := startWithWorkspace(t)
 	folder := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "secret.txt")
 
@@ -95,7 +149,6 @@ func TestRunsRead(t *testing.T) {
 	s.send(chatID, "read files", "")
 	holding := s.claim()
 
-	// Reads disk file with relative and absolute paths, and slices 1-based line/limit.
 	got := ask[readFileResult](s, engine, "runs.read", params{"run": holding.Run.ID, "path": "notes.txt"})
 	if got.Text != "line 1\nline 2\nline 3\nline 4\n" {
 		t.Fatalf("got %q", got.Text)
@@ -106,7 +159,6 @@ func TestRunsRead(t *testing.T) {
 		t.Fatalf("sliced = %q, want %q", sliced.Text, "line 2\nline 3")
 	}
 
-	// Serves unsaved open document text over disk text.
 	docStream := open[struct {
 		Version int `json:"version"`
 	}, struct{}](s, owner, "documents.open", params{"folder": folder, "path": "notes.txt"})
@@ -124,7 +176,6 @@ func TestRunsRead(t *testing.T) {
 		t.Fatalf("unsaved = %q, want unsaved buffer text", unsaved.Text)
 	}
 
-	// Missing file returns not_found unless held as an unsaved buffer.
 	if err := refusal(s, engine, "runs.read", params{"run": holding.Run.ID, "path": "missing.txt"}); err.Code != api.CodeNotFound {
 		t.Fatalf("missing code = %s, want not_found", err.Code)
 	}
@@ -146,7 +197,6 @@ func TestRunsRead(t *testing.T) {
 		t.Fatalf("draft = %q, want new buffer", draft.Text)
 	}
 
-	// Rejects binary files, traversal, outside paths, symlink escapes, and non-claiming engines.
 	for _, bad := range []params{
 		{"run": holding.Run.ID, "path": "blob.bin"},
 		{"run": holding.Run.ID, "path": "../secret.txt"},
@@ -164,7 +214,6 @@ func TestRunsRead(t *testing.T) {
 		t.Fatalf("other engine code = %s, want denied", err.Code)
 	}
 
-	// Rejects chats with no folder.
 	noFolderChat := s.create()
 	s.send(noFolderChat, "no folder", "")
 	holdingNoFolder := s.claim()
@@ -198,6 +247,8 @@ func (*syncedSnapshot) Tree(context.Context, string, map[string]string) string {
 func (*syncedSnapshot) ReadText(string, string) (string, error)                { return "", nil }
 
 func TestRunsHoldStopAndReap(t *testing.T) {
+	t.Parallel()
+
 	snaps := &syncedSnapshot{beforeCalls: make(chan struct{}), afterCalls: make(chan string, 2)}
 	dbPath := filepath.Join(t.TempDir(), "nyte.db")
 	s := serve(t, dbPath, snaps)
@@ -209,19 +260,7 @@ func TestRunsHoldStopAndReap(t *testing.T) {
 	<-snaps.beforeCalls
 
 	tag := "nyte-test-hold-" + uuid.NewV7().String()
-	child := exec.Command(os.Args[0])
-	child.Env = append(os.Environ(), holdChildEnv+"=1", tree.Var+"="+tag+"/child")
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
-
-	childDone := make(chan error, 1)
-	go func() { childDone <- child.Wait() }()
-	t.Cleanup(func() {
-		if child.Process != nil {
-			_ = child.Process.Kill()
-		}
-	})
+	child, childDone := startHoldChild(t, tag)
 
 	lease := open[holdEvent, written](s, engine, "runs.hold", params{"run": holding.Run.ID, "tree": tag})
 	if ev := lease.next(t); ev.State != "ready" {
@@ -238,7 +277,6 @@ func TestRunsHoldStopAndReap(t *testing.T) {
 		t.Fatalf("second hold event = %q, want stopping", ev.State)
 	}
 
-	// runs.stop must wait for runs.hold to close before snapshotting after or returning.
 	select {
 	case <-snaps.afterCalls:
 		t.Fatal("after snapshot ran before runs.hold closed")
@@ -247,7 +285,6 @@ func TestRunsHoldStopAndReap(t *testing.T) {
 	default:
 	}
 
-	// Cancel runs.hold; server must reap the child tree before runs.stop returns.
 	lease.cancel()
 	<-snaps.afterCalls
 	<-stopDone
@@ -274,10 +311,11 @@ func TestRunsHoldStopAndReap(t *testing.T) {
 }
 
 func TestRunsHoldRecoverDoesNotRequeue(t *testing.T) {
+	t.Parallel()
+
 	dbPath := filepath.Join(t.TempDir(), "nyte.db")
 	s := serve(t, dbPath, nil)
 
-	// One regular run (should requeue) and one held external run (should fail as interrupted).
 	regularChat := s.create()
 	s.send(regularChat, "regular", "")
 	regular := s.claim()
@@ -291,7 +329,6 @@ func TestRunsHoldRecoverDoesNotRequeue(t *testing.T) {
 		t.Fatalf("hold state = %q, want ready", ev.State)
 	}
 
-	// Simulate server crash/stop: cancel streams with ErrStopping so dropped() leaves DB in running state.
 	lease.abort(api.ErrStopping)
 	regular.abort(api.ErrStopping)
 	external.abort(api.ErrStopping)
@@ -300,7 +337,6 @@ func TestRunsHoldRecoverDoesNotRequeue(t *testing.T) {
 	_, _ = external.end(t)
 	s.close()
 
-	// Restart server against the same DB and run Recover.
 	restarted := serve(t, dbPath, nil)
 
 	regularRead := restarted.read(regularChat)
@@ -319,6 +355,8 @@ func TestRunsHoldRecoverDoesNotRequeue(t *testing.T) {
 }
 
 func TestRunsContinueAndMultiRunViews(t *testing.T) {
+	t.Parallel()
+
 	dbPath := filepath.Join(t.TempDir(), "nyte.db")
 	s := serve(t, dbPath, nil)
 
@@ -328,39 +366,32 @@ func TestRunsContinueAndMultiRunViews(t *testing.T) {
 	firstReply := s.reply(firstClaim, "first answer")
 	s.finish(firstClaim, "")
 
-	// Stale after is rejected with conflict.
 	if err := refusal(s, engine, "runs.continue", params{"chat": chatID, "after": firstMsg.ID}); err.Code != api.CodeConflict {
 		t.Fatalf("stale after code = %s, want conflict", err.Code)
 	}
 
-	// Continuation succeeds on idle chat matching head.
 	contStream := open[claimed, ended](s, engine, "runs.continue", params{"chat": chatID, "after": firstReply.ID})
 	cont := &claim{stream: contStream, claimed: contStream.next(t)}
 	if cont.Run.Status != "running" {
 		t.Fatalf("continuation status = %q, want running", cont.Run.Status)
 	}
 
-	// Moving while continuation is live is refused.
 	if err := refusal(s, owner, "chats.move", params{"chat": chatID, "entry": firstMsg.ID}); err.Code != api.CodeConflict {
 		t.Fatalf("move during live continuation code = %s, want conflict", err.Code)
 	}
 
-	// Another continuation while live is refused.
 	if err := refusal(s, engine, "runs.continue", params{"chat": chatID, "after": firstReply.ID}); err.Code != api.CodeConflict {
 		t.Fatalf("concurrent continue code = %s, want conflict", err.Code)
 	}
 
-	// Continuation appends assistant text under the same turn.
 	contReply := s.reply(cont, "detached follow-up")
 
-	// Forking while continuation has appended live entries is refused.
 	if err := refusal(s, owner, "chats.fork", params{"id": newID("chat"), "chat": chatID}); err.Code != api.CodeConflict {
 		t.Fatalf("fork during live continuation code = %s, want conflict", err.Code)
 	}
 
 	s.finish(cont, "")
 
-	// turns.watch snapshot must include RunViews for BOTH the original run and the continuation run.
 	watched := s.watch(chatID)
 	snap := watched.next(t)
 	if len(snap.Turns) != 1 {
@@ -380,7 +411,6 @@ func TestRunsContinueAndMultiRunViews(t *testing.T) {
 		t.Fatalf("turns.watch runs = %v, want both %s and %s", gotRunIDs, firstClaim.Run.ID, cont.Run.ID)
 	}
 
-	// Add a second turn so turns.list before the second turn exercises multi-run turns.list too.
 	secondMsg := s.send(chatID, "turn two", "")
 	secondClaim := s.claim()
 	s.reply(secondClaim, "second answer")
@@ -396,7 +426,6 @@ func TestRunsContinueAndMultiRunViews(t *testing.T) {
 		t.Fatalf("turns.list runs = %v, want both %s and %s", listedRunIDs, firstClaim.Run.ID, cont.Run.ID)
 	}
 
-	// Continuation interrupted by server stop is never requeued by Recover.
 	_ = contReply
 	head := s.read(chatID).Chat.Head
 	cont2Stream := open[claimed, ended](s, engine, "runs.continue", params{"chat": chatID, "after": head})
@@ -415,12 +444,13 @@ func TestRunsContinueAndMultiRunViews(t *testing.T) {
 }
 
 func TestRunsTakeWait(t *testing.T) {
+	t.Parallel()
+
 	s := start(t)
 	chatID := s.create()
 	first := s.send(chatID, "start", "")
 	holding := s.claim()
 
-	// Wait blocks until a steer arrives.
 	waiting := make(chan takeEntriesResult, 1)
 	go func() {
 		waiting <- ask[takeEntriesResult](s, engine, "runs.take", params{
@@ -437,7 +467,6 @@ func TestRunsTakeWait(t *testing.T) {
 		t.Fatalf("got steered entries = %+v, want mid-turn steer", got.Entries)
 	}
 
-	// While a tool call is open, runs.take(wait: true) waits until runs.result closes it.
 	callMsg := ask[struct {
 		Entry entry `json:"entry"`
 	}](s, engine, "runs.append", params{
@@ -473,7 +502,6 @@ func TestRunsTakeWait(t *testing.T) {
 		t.Fatalf("afterTool entries = %+v, want tool result + steer after tool", afterTool.Entries)
 	}
 
-	// Stopping the run wakes runs.take(wait: true) with ended.
 	lastID := afterTool.Entries[len(afterTool.Entries)-1].ID
 	stoppedErr := make(chan *api.Error, 1)
 	go func() {
@@ -494,6 +522,8 @@ func TestRunsTakeWait(t *testing.T) {
 }
 
 func TestRunsHoldReapsOnConnectionDrop(t *testing.T) {
+	t.Parallel()
+
 	s := start(t)
 	chatID := s.create()
 	s.send(chatID, "disconnect reap", "")
@@ -521,19 +551,7 @@ func TestRunsHoldReapsOnConnectionDrop(t *testing.T) {
 	got := <-claimedCh
 
 	tag := "nyte-test-drop-" + uuid.NewV7().String()
-	child := exec.Command(os.Args[0])
-	child.Env = append(os.Environ(), holdChildEnv+"=1", tree.Var+"="+tag+"/child")
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
-
-	childDone := make(chan error, 1)
-	go func() { childDone <- child.Wait() }()
-	t.Cleanup(func() {
-		if child.Process != nil {
-			_ = child.Process.Kill()
-		}
-	})
+	_, childDone := startHoldChild(t, tag)
 
 	ready := make(chan struct{})
 	holdDone := make(chan struct{})
@@ -557,7 +575,6 @@ func TestRunsHoldReapsOnConnectionDrop(t *testing.T) {
 
 	<-ready
 
-	// Drop the engine connection abruptly.
 	dropConn()
 	<-holdDone
 	<-claimDone

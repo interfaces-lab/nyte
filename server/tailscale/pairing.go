@@ -1,12 +1,10 @@
 package tailscale
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
-	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"maps"
 	"math/big"
@@ -25,10 +23,13 @@ import (
 	"rsc.io/qr"
 )
 
-var openFor = 5 * time.Minute
+const (
+	openFor       = 5 * time.Minute
+	unpaired      = api.ListenerClosedError("the device was unpaired from the server")
+	errNotWaiting = "No device with that key is waiting to pair: it may have given up, or the window closed."
+)
 
-const unpaired api.ListenerClosedError = "the device was unpaired from the server"
-
+// Answer reports the state of a pairing request.
 type Answer string
 
 const (
@@ -44,7 +45,6 @@ func (Answer) JSONSchema() *jsonschema.Schema {
 
 type PairedDevice struct {
 	api.Object
-
 	Key       string    `json:"key"`
 	Name      string    `json:"name"`
 	Login     string    `json:"login,omitzero"`
@@ -54,7 +54,6 @@ type PairedDevice struct {
 
 type Request struct {
 	api.Object
-
 	Device string `json:"device"`
 	Name   string `json:"name"`
 	Login  string `json:"login,omitzero"`
@@ -63,27 +62,23 @@ type Request struct {
 
 type Window struct {
 	api.Object
-
 	Until    time.Time `json:"until"`
 	Requests []Request `json:"requests"`
 }
 
 type Pairing struct {
 	api.Object
-
 	Window  *Window        `json:"window,omitzero"`
 	Devices []PairedDevice `json:"devices"`
 }
 
 type openParams struct {
 	api.Object
-
 	Name string `json:"name,omitzero"`
 }
 
 type opened struct {
 	api.Object
-
 	Link  string    `json:"link"`
 	QR    []string  `json:"qr"`
 	Until time.Time `json:"until"`
@@ -91,20 +86,17 @@ type opened struct {
 
 type deviceParams struct {
 	api.Object
-
 	Device string `json:"device"`
 }
 
 type requestParams struct {
 	api.Object
-
 	Token string `json:"token"`
 	Name  string `json:"name,omitzero"`
 }
 
 type requested struct {
 	api.Object
-
 	State Answer `json:"state"`
 	Code  string `json:"code,omitzero"`
 }
@@ -115,7 +107,8 @@ type pairs struct {
 	mu      sync.Mutex
 	devices map[string]PairedDevice
 	window  *window
-	open    map[string]map[*context.CancelCauseFunc]struct{}
+	open    map[string]map[uint64]context.CancelCauseFunc
+	nextID  uint64
 	woken   chan struct{}
 }
 
@@ -136,69 +129,51 @@ func newPairs(dir string) *pairs {
 	return &pairs{
 		path:    filepath.Join(dir, "devices.json"),
 		devices: map[string]PairedDevice{},
-		open:    map[string]map[*context.CancelCauseFunc]struct{}{},
+		open:    map[string]map[uint64]context.CancelCauseFunc{},
 		woken:   make(chan struct{}),
 	}
 }
 
 func (p *pairs) load() error {
-	saved, err := os.ReadFile(p.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-
-	if err != nil {
+	var devices []PairedDevice
+	if err := readJSONFile(filepath.Dir(p.path), filepath.Base(p.path), &devices); err != nil {
 		return err
 	}
-
-	var devices []PairedDevice
-	if err := json.Unmarshal(saved, &devices); err != nil {
-		return fmt.Errorf("%s: %w", p.path, err)
-	}
-
 	p.mu.Lock()
 	defer p.mu.Unlock()
-
 	for _, device := range devices {
+		device.Connected = 0
 		p.devices[device.Key] = device
 	}
-
 	return nil
 }
 
-func (p *pairs) paired(key string) bool {
+// admit atomically checks pairing and tracks the connection so removePairing
+// cannot miss an active owner session.
+func (p *pairs) admit(key string, cancel context.CancelCauseFunc) (func(), bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	_, ok := p.devices[key]
-
-	return ok
-}
-
-func (p *pairs) track(key string, cancel context.CancelCauseFunc) func() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	held := &cancel
-	if p.open[key] == nil {
-		p.open[key] = map[*context.CancelCauseFunc]struct{}{}
+	if _, ok := p.devices[key]; !ok {
+		return nil, false
 	}
-
-	p.open[key][held] = struct{}{}
+	p.nextID++
+	id := p.nextID
+	if p.open[key] == nil {
+		p.open[key] = map[uint64]context.CancelCauseFunc{}
+	}
+	p.open[key][id] = cancel
 	p.wake()
 
 	return func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-
-		delete(p.open[key], held)
-
+		delete(p.open[key], id)
 		if len(p.open[key]) == 0 {
 			delete(p.open, key)
 		}
-
 		p.wake()
-	}
+	}, true
 }
 
 func (p *pairs) wake() {
@@ -208,67 +183,46 @@ func (p *pairs) wake() {
 
 func (p *pairs) view() Pairing {
 	seen := Pairing{Devices: make([]PairedDevice, 0, len(p.devices))}
-
 	for _, device := range p.devices {
 		device.Connected = len(p.open[device.Key])
 		seen.Devices = append(seen.Devices, device)
 	}
-
 	slices.SortFunc(seen.Devices, func(a, b PairedDevice) int { return a.PairedAt.Compare(b.PairedAt) })
 
 	if p.window != nil {
-		seen.Window = &Window{Until: p.window.until, Requests: []Request{}}
-
+		seen.Window = &Window{Until: p.window.until, Requests: make([]Request, 0, len(p.window.asking))}
 		for _, waiting := range p.window.asking {
 			seen.Window.Requests = append(seen.Window.Requests, waiting.request)
 		}
-
 		slices.SortFunc(seen.Window.Requests, func(a, b Request) int { return strings.Compare(a.Device, b.Device) })
 	}
-
 	return seen
+}
+
+func (p *pairs) closeWindow() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.shut(AnswerClosed)
 }
 
 func (p *pairs) shut(why Answer) {
 	if p.window == nil {
 		return
 	}
-
 	p.window.expire.Stop()
-
 	for _, waiting := range p.window.asking {
 		waiting.answer <- why
 	}
-
 	p.window = nil
 	p.wake()
 }
 
 func (p *pairs) save(devices map[string]PairedDevice) error {
-	listed := slices.Collect(func(yield func(PairedDevice) bool) {
-		for _, device := range devices {
-			device.Connected = 0
-			if !yield(device) {
-				return
-			}
-		}
-	})
-
-	encoded, err := json.Marshal(listed)
-	if err != nil {
-		return err
+	listed := slices.Collect(maps.Values(devices))
+	if listed == nil {
+		listed = []PairedDevice{}
 	}
-
-	if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
-		return err
-	}
-
-	temporary := p.path + ".tmp"
-	if err := os.WriteFile(temporary, encoded, 0o600); err != nil {
-		return err
-	}
-
-	return os.Rename(temporary, p.path)
+	return writeJSONFile(p.path, listed)
 }
 
 func (t *Node) pairingMethods() []api.Method {
@@ -287,32 +241,27 @@ func (t *Node) openPairing(_ context.Context, _ api.Owner, params openParams) (o
 	t.mu.Lock()
 	address := t.status.Address
 	t.mu.Unlock()
-
 	if address == "" {
 		return opened{}, &api.Error{Code: api.CodeConflict, Message: "The server isn't reachable on the tailnet yet, so a device has nowhere to pair: enable Tailscale and wait for its HTTPS address."}
 	}
 
 	name := cleanName(params.Name)
 	if name == "" {
-		name, _ = os.Hostname()
+		host, _ := os.Hostname()
+		name = cleanName(host)
 	}
-
-	secret := make([]byte, 16)
-	_, _ = rand.Read(secret)
-	token := base64.RawURLEncoding.EncodeToString(secret)
+	token := rand.Text()
 
 	p := t.pairs
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	p.shut(AnswerClosed)
-
 	until := time.Now().Add(openFor)
 	opening := &window{token: token, until: until, asking: map[string]*asking{}, rejected: map[string]bool{}}
 	opening.expire = time.AfterFunc(openFor, func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-
 		if p.window == opening {
 			p.shut(AnswerClosed)
 		}
@@ -320,58 +269,36 @@ func (t *Node) openPairing(_ context.Context, _ api.Owner, params openParams) (o
 	p.window = opening
 	p.wake()
 
-	link := url.URL{Scheme: "nyte", Host: "pair", RawQuery: url.Values{
+	link := (&url.URL{Scheme: "nyte", Host: "pair", RawQuery: url.Values{
 		"address": {address},
 		"server":  {t.opts.ServerID},
 		"name":    {name},
 		"token":   {token},
-	}.Encode()}
+	}.Encode()}).String()
 
-	return opened{Link: link.String(), QR: modules(link.String()), Until: until}, nil
-}
-
-func modules(link string) []string {
 	code, err := qr.Encode(link, qr.M)
 	if err != nil {
-		panic(fmt.Sprintf("tailscale: a pairing link doesn't fit a QR code: %v", err))
+		panic(fmt.Sprintf("tailscale: pairing link exceeds QR capacity: %v", err))
 	}
-
-	rows := make([]string, code.Size)
-
+	rows, row := make([]string, code.Size), make([]byte, code.Size)
 	for y := range rows {
-		row := make([]byte, code.Size)
-
 		for x := range row {
 			row[x] = '0'
 			if code.Black(x, y) {
 				row[x] = '1'
 			}
 		}
-
 		rows[y] = string(row)
 	}
-
-	return rows
+	return opened{Link: link, QR: rows, Until: until}, nil
 }
 
 func (t *Node) watchPairing(ctx context.Context, _ api.Owner, _ api.None, emit func(Pairing) error) (api.None, error) {
-	p := t.pairs
-
-	for {
-		p.mu.Lock()
-		seen, woken := p.view(), p.woken
-		p.mu.Unlock()
-
-		if err := emit(seen); err != nil {
-			return api.None{}, err
-		}
-
-		select {
-		case <-woken:
-		case <-ctx.Done():
-			return api.None{}, ctx.Err()
-		}
-	}
+	return watchLoop(ctx, emit, func() (Pairing, <-chan struct{}) {
+		t.pairs.mu.Lock()
+		defer t.pairs.mu.Unlock()
+		return t.pairs.view(), t.pairs.woken
+	})
 }
 
 func (t *Node) confirmPairing(_ context.Context, _ api.Owner, params deviceParams) (api.None, error) {
@@ -381,12 +308,11 @@ func (t *Node) confirmPairing(_ context.Context, _ api.Owner, params deviceParam
 
 	waiting := p.waiting(params.Device)
 	if waiting == nil {
-		return api.None{}, &api.Error{Code: api.CodeNotFound, Message: "No device with that key is waiting to pair: it may have given up, or the window closed."}
+		return api.None{}, &api.Error{Code: api.CodeNotFound, Message: errNotWaiting}
 	}
 
 	devices := maps.Clone(p.devices)
 	devices[params.Device] = PairedDevice{Key: params.Device, Name: waiting.request.Name, Login: waiting.request.Login, PairedAt: time.Now().UTC()}
-
 	if err := p.save(devices); err != nil {
 		return api.None{}, &api.Error{Code: api.CodeConflict, Message: "The list of paired devices couldn't be saved, so the device is still waiting: " + err.Error()}
 	}
@@ -395,7 +321,6 @@ func (t *Node) confirmPairing(_ context.Context, _ api.Owner, params deviceParam
 	waiting.answer <- AnswerPaired
 	delete(p.window.asking, params.Device)
 	p.shut(AnswerClosed)
-
 	return api.None{}, nil
 }
 
@@ -406,24 +331,18 @@ func (t *Node) rejectPairing(_ context.Context, _ api.Owner, params deviceParams
 
 	waiting := p.waiting(params.Device)
 	if waiting == nil {
-		return api.None{}, &api.Error{Code: api.CodeNotFound, Message: "No device with that key is waiting to pair: it may have given up, or the window closed."}
+		return api.None{}, &api.Error{Code: api.CodeNotFound, Message: errNotWaiting}
 	}
 
 	waiting.answer <- AnswerRejected
 	delete(p.window.asking, params.Device)
 	p.window.rejected[params.Device] = true
 	p.wake()
-
 	return api.None{}, nil
 }
 
 func (t *Node) closePairing(context.Context, api.Owner, api.None) (api.None, error) {
-	p := t.pairs
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	p.shut(AnswerClosed)
-
+	t.pairs.closeWindow()
 	return api.None{}, nil
 }
 
@@ -438,19 +357,15 @@ func (t *Node) removePairing(_ context.Context, _ api.Owner, params deviceParams
 
 	devices := maps.Clone(p.devices)
 	delete(devices, params.Device)
-
 	if err := p.save(devices); err != nil {
 		return api.None{}, &api.Error{Code: api.CodeConflict, Message: "The list of paired devices couldn't be saved, so the device is still paired: " + err.Error()}
 	}
 
 	p.devices = devices
-
-	for cancel := range p.open[params.Device] {
-		(*cancel)(unpaired)
+	for _, cancel := range p.open[params.Device] {
+		cancel(unpaired)
 	}
-
 	p.wake()
-
 	return api.None{}, nil
 }
 
@@ -459,30 +374,25 @@ func (t *Node) requestPairing(ctx context.Context, stranger api.Stranger, params
 	p := t.pairs
 
 	p.mu.Lock()
-
 	open := p.window
 	if open == nil || subtle.ConstantTimeCompare([]byte(open.token), []byte(params.Token)) != 1 {
 		p.mu.Unlock()
-
 		return api.None{}, &api.Error{Code: api.CodeDenied, Message: "This pairing link isn't the server's open one: it expired, was used, or a newer one was made. Ask for a new link."}
 	}
-
 	if open.rejected[device.Key] {
 		p.mu.Unlock()
-
 		return api.None{}, &api.Error{Code: api.CodeDenied, Message: "The owner turned this device away. Ask for a new link."}
 	}
 
-	name := cleanName(params.Name)
-	if name == "" {
-		name = device.Name
-	}
-
+	name := cmp.Or(cleanName(params.Name), cleanName(device.Name))
 	if before := open.asking[device.Key]; before != nil {
 		before.answer <- AnswerClosed
 	}
-
-	waiting := &asking{request: Request{Device: device.Key, Name: name, Login: device.Login, Code: code()}, answer: make(chan Answer, 1)}
+	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	if err != nil {
+		panic(err)
+	}
+	waiting := &asking{request: Request{Device: device.Key, Name: name, Login: device.Login, Code: fmt.Sprintf("%06d", n.Int64())}, answer: make(chan Answer, 1)}
 	open.asking[device.Key] = waiting
 	p.wake()
 	p.mu.Unlock()
@@ -490,7 +400,6 @@ func (t *Node) requestPairing(ctx context.Context, stranger api.Stranger, params
 	giveUp := func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-
 		if p.window == open && open.asking[device.Key] == waiting {
 			delete(open.asking, device.Key)
 			p.wake()
@@ -499,7 +408,6 @@ func (t *Node) requestPairing(ctx context.Context, stranger api.Stranger, params
 
 	if err := emit(requested{State: AnswerWaiting, Code: waiting.request.Code}); err != nil {
 		giveUp()
-
 		return api.None{}, err
 	}
 
@@ -508,7 +416,6 @@ func (t *Node) requestPairing(ctx context.Context, stranger api.Stranger, params
 		return api.None{}, emit(requested{State: answer})
 	case <-ctx.Done():
 		giveUp()
-
 		return api.None{}, ctx.Err()
 	}
 }
@@ -517,17 +424,7 @@ func (p *pairs) waiting(key string) *asking {
 	if p.window == nil {
 		return nil
 	}
-
 	return p.window.asking[key]
-}
-
-func code() string {
-	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
-	if err != nil {
-		panic(err)
-	}
-
-	return fmt.Sprintf("%06d", n.Int64())
 }
 
 func cleanName(name string) string {
@@ -535,14 +432,11 @@ func cleanName(name string) string {
 		if unicode.IsControl(r) {
 			return -1
 		}
-
 		return r
 	}, name))
-
 	for len(name) > 64 {
 		_, size := utf8.DecodeLastRuneInString(name)
 		name = name[:len(name)-size]
 	}
-
 	return name
 }

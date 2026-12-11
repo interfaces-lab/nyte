@@ -81,6 +81,7 @@ func scan() (Listening, error) {
 		}
 
 		var command string
+		first := len(found.Ports)
 
 		for _, fd := range fds {
 			if fd.kind != fdTypeSocket || procPIDFDInfo(pid, fd.fd, procPIDFDSocketInfo, &socket[0], socketInfoSize) != socketInfoSize {
@@ -102,7 +103,7 @@ func scan() (Listening, error) {
 				continue
 			}
 
-			if command == "" {
+			if len(found.Ports) == first {
 				command = commandOf(pid)
 			}
 

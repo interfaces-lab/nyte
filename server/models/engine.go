@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"time"
-	"uuid"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -16,36 +16,7 @@ import (
 
 const keepUnfollowed = 10 * time.Minute
 
-type Action string
-
-const (
-	ActionRefresh Action = "models.refresh"
-	ActionSelect  Action = "accounts.select"
-	ActionRename  Action = "accounts.rename"
-	ActionRemove  Action = "accounts.remove"
-	ActionLogin   Action = "accounts.login"
-	ActionAnswer  Action = "accounts.answer"
-	ActionCancel  Action = "accounts.cancel"
-)
-
-func (Action) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{ActionRefresh, ActionSelect, ActionRename, ActionRemove, ActionLogin, ActionAnswer, ActionCancel}}
-}
-
-type Request struct {
-	api.Object
-
-	ID       string `json:"id"`
-	Action   Action `json:"action"`
-	Provider string `json:"provider,omitzero"`
-	Account  string `json:"account,omitzero"`
-	Label    string `json:"label,omitzero"`
-	Method   string `json:"method,omitzero"`
-	Browser  string `json:"browser,omitzero"`
-	Login    string `json:"login,omitzero"`
-	Value    string `json:"value,omitzero"`
-}
-
+// StepType identifies the kind of step emitted during a sign-in flow.
 type StepType string
 
 const (
@@ -61,9 +32,9 @@ func (StepType) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{StepOpen, StepPaste, StepChoose, StepWaiting, StepDone, StepFailed}}
 }
 
+// Step is one event emitted on an accounts.login stream.
 type Step struct {
 	api.Object
-
 	Type        StepType       `json:"type"`
 	Message     string         `json:"message,omitzero"`
 	URL         string         `json:"url,omitzero"`
@@ -73,232 +44,103 @@ type Step struct {
 	Options     []store.Option `json:"options,omitzero"`
 }
 
-type serving struct {
-	connection uint64
-	requests   chan Request
-}
-
-type attempt struct {
-	signIn  bool
-	steps   []Step
-	ended   bool
-	failure string
-
-	changed chan struct{}
-
-	followers int
-	forget    *time.Timer
-}
-
-type replyParams struct {
-	api.Object
-
-	ID    string `json:"id"`
-	Error string `json:"error,omitzero"`
-}
-
-type stepParams struct {
-	api.Object
-
-	ID   string `json:"id"`
-	Step Step   `json:"step"`
-}
-
 type publishParams struct {
 	api.Object
-
 	Providers []Provider `json:"providers"`
 }
 
-func (m *Models) serve(ctx context.Context, engine api.Engine, _ api.None, emit func(Request) error) (api.None, error) {
-	open := &serving{connection: engine.Connection, requests: make(chan Request, 64)}
+type engine struct {
+	service *api.Service
+	refresh api.Callback[api.None, api.None, api.None]
+	choose  api.Callback[accountParams, api.None, api.None]
+	rename  api.Callback[renameParams, api.None, api.None]
+	remove  api.Callback[accountParams, api.None, api.None]
+	login   api.Callback[loginParams, Step, api.None]
+	answer  api.Callback[answerParams, api.None, api.None]
+}
 
-	m.mu.Lock()
-	m.serving = open
-	m.wake()
-	m.mu.Unlock()
+func newEngine() engine {
+	service := api.NewService[api.Engine]("models", "What the engine does when the owner asks about models and accounts. The owner's call of the same name brings each one to the latest engine connection that serves models; with none, models.watch says connected is false and those calls fail. Publish what a call changed with engine.publish before answering it.")
+	return engine{
+		service: service,
+		refresh: api.DefineCallback[api.None, api.None](service, "models.refresh", "Download the model catalog again."),
+		choose:  api.DefineCallback[accountParams, api.None](service, "accounts.select", "Make one of a provider's accounts the one new runs use."),
+		rename:  api.DefineCallback[renameParams, api.None](service, "accounts.rename", "Give one of a provider's accounts another label."),
+		remove:  api.DefineCallback[accountParams, api.None](service, "accounts.remove", "Sign out of one of a provider's accounts, deleting what it signed in with."),
+		login:   api.StreamCallback[loginParams, Step, api.None](service, "accounts.login", "Sign in to a provider with one of the methods its sign_in lists, under the ID the owner made. Send each step as an event: open, a URL to open, with a code to enter there when there is one; paste, something the owner sends back with accounts.answer, secret when it says so; choose, options to pick one of; waiting, nothing to do yet. Answer once signed in, or fail with why not. browser is host when the owner's browser is on the server's machine, and elsewhere otherwise. The server cancels the call when the owner cancels the sign-in, or when nobody has followed it for ten minutes."),
+		answer:  api.DefineCallback[answerParams, api.None](service, "accounts.answer", "Take the owner's answer to the latest paste or choose step of the sign-in with this ID: the text, or the ID of the option chosen. Refuse it when that sign-in isn't waiting for an answer."),
+	}
+}
 
-	defer func() {
+func engineFailed(err error) error {
+	switch refused, ok := errors.AsType[*api.Error](err); {
+	case err == nil:
+		return nil
+	case errors.Is(err, api.ErrNotServed):
+		return &api.Error{Code: api.CodeConflict, Message: "no engine is connected to do this; it is started with the server, and models.watch says when it is there"}
+	case errors.Is(err, api.ErrAnswererGone):
+		return &api.Error{Code: api.CodeConflict, Message: "The engine went away before it answered."}
+	case ok:
+		return &api.Error{Code: api.CodeConflict, Message: refused.Message}
+	default:
+		return err
+	}
+}
+
+type signIn struct {
+	steps     []Step
+	ended     bool
+	changed   chan struct{}
+	followers int
+	forget    *time.Timer
+	stop      context.CancelFunc
+}
+
+func (s *signIn) wake() {
+	close(s.changed)
+	s.changed = make(chan struct{})
+}
+
+func (m *Models) signIn(ctx context.Context, p loginParams, going *signIn) {
+	defer going.stop()
+
+	_, err := m.engine.login.Call(ctx, p, func(step Step) error {
 		m.mu.Lock()
 		defer m.mu.Unlock()
+		going.steps = append(going.steps, step)
+		going.wake()
+		return nil
+	})
 
-		if m.serving != open {
-			return
-		}
-
-		m.serving = nil
-
-		for id, waiting := range m.attempts {
-			m.end(id, waiting, "The engine went away before it answered.")
-		}
-
-		m.wake()
-	}()
-
-	for {
-		select {
-		case request := <-open.requests:
-			if err := emit(request); err != nil {
-				return api.None{}, err
-			}
-		case <-ctx.Done():
-			return api.None{}, ctx.Err()
-		}
-	}
-}
-
-func (m *Models) startRequest(request Request) (*attempt, error) {
-	return m.enqueue(request, &attempt{changed: make(chan struct{})})
-}
-
-func (m *Models) startSignIn(request Request) (*attempt, error) {
-	return m.enqueue(request, &attempt{signIn: true, changed: make(chan struct{})})
-}
-
-func (m *Models) enqueue(request Request, started *attempt) (*attempt, error) {
-	if m.serving == nil {
-		return nil, &api.Error{Code: api.CodeConflict, Message: "no engine is connected to do this; it is started with the server, and models.watch says when it is there"}
-	}
-
-	select {
-	case m.serving.requests <- request:
+	last := Step{Type: StepDone}
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		last = Step{Type: StepFailed, Message: "The sign-in was canceled."}
 	default:
-		return nil, &api.Error{Code: api.CodeConflict, Message: "the engine has too many requests waiting; try again once it has answered some"}
-	}
-
-	m.attempts[request.ID] = started
-
-	return started, nil
-}
-
-func (m *Models) ask(ctx context.Context, request Request) (api.None, error) {
-	request.ID = uuid.NewV7().String()
-
-	m.mu.Lock()
-	asked, err := m.startRequest(request)
-	if err != nil {
-		m.mu.Unlock()
-
-		return api.None{}, err
-	}
-
-	changed := asked.changed
-	m.mu.Unlock()
-
-	select {
-	case <-changed:
-	case <-ctx.Done():
-		m.mu.Lock()
-		delete(m.attempts, request.ID)
-		m.mu.Unlock()
-
-		return api.None{}, ctx.Err()
+		last = Step{Type: StepFailed, Message: engineFailed(err).Error()}
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	if asked.failure != "" {
-		return api.None{}, &api.Error{Code: api.CodeConflict, Message: asked.failure}
-	}
-
-	return api.None{}, nil
+	going.ended = true
+	going.steps = append(going.steps, last)
+	going.wake()
 }
 
-func (m *Models) end(id string, ending *attempt, failure string) {
-	if ending.ended {
-		return
+func (m *Models) forgetLater(id string, unfollowed *signIn) {
+	if unfollowed.forget != nil {
+		unfollowed.forget.Stop()
 	}
-
-	ending.ended, ending.failure = true, failure
-
-	if !ending.signIn {
-		delete(m.attempts, id)
-	} else {
-		last := Step{Type: StepDone}
-
-		if failure != "" {
-			last = Step{Type: StepFailed, Message: failure}
-		}
-
-		ending.steps = append(ending.steps, last)
-
-		if ending.followers == 0 {
-			m.forgetLater(id, ending)
-		}
-	}
-
-	close(ending.changed)
-	ending.changed = make(chan struct{})
-}
-
-func (m *Models) forgetLater(id string, unfollowed *attempt) {
 	unfollowed.forget = time.AfterFunc(keepUnfollowed, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-
-		if m.attempts[id] != unfollowed || unfollowed.followers > 0 {
+		if m.signIns[id] != unfollowed || unfollowed.followers > 0 {
 			return
 		}
-
-		delete(m.attempts, id)
-
-		if !unfollowed.ended && m.serving != nil {
-			select {
-			case m.serving.requests <- Request{ID: uuid.NewV7().String(), Action: ActionCancel, Login: id}:
-			default:
-			}
-		}
+		delete(m.signIns, id)
+		unfollowed.stop()
 	})
-}
-
-func (m *Models) held(engine api.Engine, id string) (*attempt, error) {
-	if m.serving == nil || m.serving.connection != engine.Connection {
-		return nil, &api.Error{Code: api.CodeDenied, Message: "only the connection whose engine.serve is open answers the owner's requests"}
-	}
-
-	found := m.attempts[id]
-	if found == nil || found.ended {
-		return nil, nil
-	}
-
-	return found, nil
-}
-
-func (m *Models) reply(_ context.Context, engine api.Engine, p replyParams) (api.None, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	answered, err := m.held(engine, p.ID)
-	if answered != nil {
-		m.end(p.ID, answered, p.Error)
-	}
-
-	return api.None{}, err
-}
-
-func (m *Models) step(_ context.Context, engine api.Engine, p stepParams) (api.None, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	shown, err := m.held(engine, p.ID)
-	if err != nil {
-		return api.None{}, err
-	}
-
-	if shown == nil {
-		return api.None{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("no sign-in %s is going", p.ID)}
-	}
-
-	if !shown.signIn || p.Step.Type == StepDone || p.Step.Type == StepFailed {
-		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "engine.step shows an open, paste, choose or waiting step of a sign-in; engine.reply ends one"}
-	}
-
-	shown.steps = append(shown.steps, p.Step)
-	close(shown.changed)
-	shown.changed = make(chan struct{})
-
-	return api.None{}, nil
 }
 
 func (m *Models) publish(_ context.Context, _ api.Engine, p publishParams) (api.None, error) {
@@ -306,7 +148,6 @@ func (m *Models) publish(_ context.Context, _ api.Engine, p publishParams) (api.
 		if written(provider.ID) > idLimit {
 			return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("engine.publish: provider %.40q… has an id over %d bytes written out", provider.ID, idLimit)}
 		}
-
 		for _, model := range provider.Models {
 			if written(model.ID) > idLimit {
 				return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("engine.publish: provider %s has a model whose id is over %d bytes written out", provider.ID, idLimit)}
@@ -314,17 +155,22 @@ func (m *Models) publish(_ context.Context, _ api.Engine, p publishParams) (api.
 		}
 	}
 
-	encoded, _ := json.Marshal(p.Providers)
+	providers := p.Providers
+	if providers == nil {
+		providers = []Provider{}
+	}
+
+	encoded, err := json.Marshal(providers)
+	if err != nil {
+		return api.None{}, err
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	if m.published && len(encoded) > 0 && bytes.Equal(encoded, m.publishedJSON) {
+	if m.published && bytes.Equal(encoded, m.publishedJSON) {
 		return api.None{}, nil
 	}
-
-	m.providers, m.publishedJSON, m.published = p.Providers, encoded, true
+	m.providers, m.publishedJSON, m.published = providers, encoded, true
 	m.wake()
-
 	return api.None{}, nil
 }

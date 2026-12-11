@@ -42,7 +42,7 @@ func (c *Chats) History(ctx context.Context, chat id.Chat) (jsontext.Value, erro
 
 		run, live, err := store.LiveRun(ctx, from, chat)
 		if live && err == nil {
-			whole.Live, _ = c.snapshotLiveFor(run.ID, whole.Chat.Head, sent{})
+			whole.Live = c.snapshotLive(run.ID, whole.Chat.Head, liveFull)
 		}
 
 		return err

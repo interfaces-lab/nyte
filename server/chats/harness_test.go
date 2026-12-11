@@ -42,12 +42,11 @@ type message struct {
 }
 
 type entry struct {
-	ID       string  `json:"id"`
-	Number   int     `json:"number"`
-	Parent   string  `json:"parent"`
-	Run      string  `json:"run"`
-	Message  message `json:"message"`
-	Snapshot string  `json:"after"`
+	ID      string  `json:"id"`
+	Number  int     `json:"number"`
+	Parent  string  `json:"parent"`
+	Run     string  `json:"run"`
+	Message message `json:"message"`
 }
 
 type run struct {
@@ -63,12 +62,13 @@ type run struct {
 }
 
 type chat struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Folder string `json:"folder"`
-	Head   string `json:"head"`
-	Held   bool   `json:"held"`
-	Parent *link  `json:"parent"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Folder   string `json:"folder"`
+	Head     string `json:"head"`
+	Held     bool   `json:"held"`
+	Archived bool   `json:"archived"`
+	Parent   *link  `json:"parent"`
 }
 
 type link struct {
@@ -83,10 +83,10 @@ type item struct {
 	Delivery string `json:"delivery"`
 	Text     string `json:"text"`
 	From     string `json:"from"`
+	Held     bool   `json:"held"`
 }
 
 type change struct {
-	Snapshot   bool     `json:"snapshot"`
 	Chat       chat     `json:"chat"`
 	Head       string   `json:"head"`
 	Turns      []turn   `json:"turns"`
@@ -100,11 +100,10 @@ type change struct {
 }
 
 type workChange struct {
-	Snapshot bool   `json:"snapshot"`
-	Head     string `json:"head"`
-	Steps    []step `json:"steps"`
-	Earlier  string `json:"earlier"`
-	Live     *live  `json:"live"`
+	Head    string `json:"head"`
+	Steps   []step `json:"steps"`
+	Earlier string `json:"earlier"`
+	Live    *live  `json:"live"`
 }
 
 type step struct {
@@ -145,7 +144,6 @@ type turn struct {
 
 type live struct {
 	Run   string     `json:"run"`
-	Whole bool       `json:"whole"`
 	Items []liveItem `json:"items"`
 }
 
@@ -154,13 +152,11 @@ type liveItem struct {
 	Kind   string `json:"kind"`
 	Offset int    `json:"offset"`
 	Text   string `json:"text"`
-	Fresh  bool   `json:"fresh"`
 }
 
 type listChange struct {
-	Snapshot bool  `json:"snapshot"`
-	Chats    []row `json:"chats"`
-	More     bool  `json:"more"`
+	Chats []row `json:"chats"`
+	More  bool  `json:"more"`
 }
 
 type row struct {
@@ -171,6 +167,8 @@ type row struct {
 	Sequence string `json:"sequence"`
 	Status   string `json:"status"`
 	Waiting  int    `json:"waiting"`
+	Archived bool   `json:"archived"`
+	Unread   bool   `json:"unread"`
 }
 
 type claimed struct {
@@ -378,7 +376,11 @@ func (s *server) send(chat, text, delivery string) sent {
 	s.t.Helper()
 
 	message := newID("entry")
-	ask[written](s, owner, "chats.send", params{"chat": chat, "id": message, "text": text, "delivery": delivery})
+	input := params{"chat": chat, "id": message, "text": text}
+	if delivery != "" {
+		input["delivery"] = delivery
+	}
+	ask[written](s, owner, "chats.send", input)
 
 	return sent{ID: message}
 }

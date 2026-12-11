@@ -2,96 +2,41 @@ package workspace
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/supervisor"
 )
 
-type pathsParams struct {
-	api.Object
+type (
+	pathsParams struct {
+		api.Object
+		Folder string   `json:"folder"`
+		Paths  []string `json:"paths"`
+	}
+	commitParams struct {
+		api.Object
+		Folder  string `json:"folder"`
+		Message string `json:"message"`
+	}
+	branchParams struct {
+		api.Object
+		Folder string `json:"folder"`
+		Name   string `json:"name"`
+	}
+	checkoutParams struct {
+		api.Object
+		Folder string `json:"folder"`
+		Branch string `json:"branch"`
+	}
+)
 
-	Folder string   `json:"folder"`
-	Paths  []string `json:"paths"`
-}
-
-type commitParams struct {
-	api.Object
-
-	Folder  string `json:"folder"`
-	Message string `json:"message"`
-}
-
-type branchParams struct {
-	api.Object
-
-	Folder string `json:"folder"`
-	Name   string `json:"name"`
-}
-
-type checkoutParams struct {
-	api.Object
-
-	Folder string `json:"folder"`
-	Branch string `json:"branch"`
-}
-
-type restoreParams struct {
-	api.Object
-
-	Folder string `json:"folder"`
-	To     string `json:"to"`
-	From   string `json:"from,omitzero"`
-}
-
-type discarded struct {
-	api.Object
-
-	Cursor Cursor `json:"cursor"`
-	Before string `json:"before"`
-}
-
-type restored struct {
-	api.Object
-
-	Cursor   Cursor   `json:"cursor"`
-	Before   string   `json:"before"`
-	Restored []string `json:"restored"`
-	Kept     []string `json:"kept"`
-}
-
-var gitEnv = []string{
-	"GIT_TERMINAL_PROMPT=0",
-	"GIT_PAGER=cat",
-	"GIT_EDITOR=true",
-	"GIT_LITERAL_PATHSPECS=1",
-	"LC_ALL=C",
-}
+var gitEnv = []string{"GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "GIT_EDITOR=true", "GIT_LITERAL_PATHSPECS=1", "LC_ALL=C"}
 
 func (w *Workspace) stage(ctx context.Context, _ api.Owner, p pathsParams) (written, error) {
 	return w.change(ctx, p.Folder, append([]string{"add", "-A", "--"}, p.Paths...)...)
-}
-
-func (w *Workspace) unstage(ctx context.Context, _ api.Owner, p pathsParams) (written, error) {
-	repo, err := w.repository(ctx, p.Folder)
-	if err != nil {
-		return written{}, err
-	}
-
-	held, _, err := repo.current(ctx)
-	if err != nil {
-		return written{}, err
-	}
-
-	if held.repository.Head == "" {
-		return w.change(ctx, p.Folder, append([]string{"rm", "--cached", "-r", "-q", "--"}, p.Paths...)...)
-	}
-
-	return w.change(ctx, p.Folder, append([]string{"restore", "--staged", "--"}, p.Paths...)...)
 }
 
 func (w *Workspace) commit(ctx context.Context, _ api.Owner, p commitParams) (written, error) {
@@ -106,122 +51,76 @@ func (w *Workspace) checkout(ctx context.Context, _ api.Owner, p checkoutParams)
 	return w.change(ctx, p.Folder, "switch", "-q", "--", p.Branch)
 }
 
-func (w *Workspace) discard(ctx context.Context, _ api.Owner, p pathsParams) (discarded, error) {
-	repo, err := w.repository(ctx, p.Folder)
-	if err != nil {
-		return discarded{}, err
-	}
-
-	before, err := repo.snapshot(ctx)
-	if err != nil {
-		return discarded{}, err
-	}
-
-	held, _, err := repo.current(ctx)
-	if err != nil {
-		return discarded{}, err
-	}
-
-	var tracked, untracked []string
-
-	for _, path := range p.Paths {
-		at, found := slices.BinarySearchFunc(held.files, path, func(file File, path string) int { return strings.Compare(file.Path, path) })
-		if found && held.files[at].Worktree == "untracked" {
-			untracked = append(untracked, path)
-
-			continue
+func (w *Workspace) unstage(ctx context.Context, _ api.Owner, p pathsParams) (written, error) {
+	return withRepo(ctx, w, p.Folder, func(r *repository) (written, error) {
+		held, _, err := r.current(ctx)
+		if err != nil {
+			return written{}, err
 		}
-
-		tracked = append(tracked, path)
-	}
-
-	if len(tracked) > 0 {
-		if _, err = runGit(ctx, repo, append([]string{"restore", "--worktree", "--"}, tracked...)...); err != nil {
-			return discarded{}, err
+		cmd := []string{"restore", "--staged", "--"}
+		if held.repository.Head == "" {
+			cmd = []string{"rm", "--cached", "-r", "-q", "--"}
 		}
-	}
-
-	root, err := os.OpenRoot(repo.root)
-	if err != nil {
-		return discarded{}, err
-	}
-
-	defer root.Close()
-
-	for _, path := range untracked {
-		if removeErr := root.RemoveAll(path); removeErr != nil {
-			return discarded{}, removeErr
-		}
-	}
-
-	cursor, err := repo.settle(ctx)
-
-	return discarded{Cursor: cursor, Before: before}, err
+		return r.change(ctx, append(cmd, p.Paths...)...)
+	})
 }
 
-func (w *Workspace) restore(ctx context.Context, _ api.Owner, p restoreParams) (restored, error) {
-	repo, err := w.repository(ctx, p.Folder)
-	if err != nil {
-		return restored{}, err
-	}
-
-	to, err := snapshotNamed(ctx, repo, p.To)
-	if err != nil {
-		return restored{}, err
-	}
-
-	before, err := repo.snapshot(ctx)
-	if err != nil {
-		return restored{}, err
-	}
-
-	from := before
-
-	if p.From != "" {
-		if from, err = snapshotNamed(ctx, repo, p.From); err != nil {
-			return restored{}, err
+func (w *Workspace) discard(ctx context.Context, _ api.Owner, p pathsParams) (written, error) {
+	return withRepo(ctx, w, p.Folder, func(r *repository) (written, error) {
+		held, _, err := r.current(ctx)
+		if err != nil {
+			return written{}, err
 		}
-	}
-
-	done, err := repo.restore(ctx, from, to)
-	if err != nil {
-		return restored{}, err
-	}
-
-	cursor, err := repo.settle(ctx)
-
-	return restored{Cursor: cursor, Before: before, Restored: done.Restored, Kept: done.Kept}, err
+		var tracked, untracked []string
+		for _, p := range p.Paths {
+			if file, found := held.file(p); found && file.Worktree == "untracked" {
+				untracked = append(untracked, p)
+			} else {
+				tracked = append(tracked, p)
+			}
+		}
+		if len(tracked) > 0 {
+			if _, err = runGit(ctx, r.root, append([]string{"restore", "--worktree", "--"}, tracked...)...); err != nil {
+				return written{}, err
+			}
+		}
+		if len(untracked) > 0 {
+			root, openErr := os.OpenRoot(r.root)
+			if openErr != nil {
+				return written{}, openErr
+			}
+			defer root.Close()
+			for _, p := range untracked {
+				if rmErr := root.RemoveAll(p); rmErr != nil {
+					return written{}, rmErr
+				}
+			}
+		}
+		cursor, err := r.settle(ctx)
+		return written{Cursor: cursor}, err
+	})
 }
 
 func (w *Workspace) change(ctx context.Context, folder string, args ...string) (written, error) {
-	repo, err := w.repository(ctx, folder)
-	if err != nil {
+	return withRepo(ctx, w, folder, func(r *repository) (written, error) { return r.change(ctx, args...) })
+}
+
+func (r *repository) change(ctx context.Context, args ...string) (written, error) {
+	if _, err := runGit(ctx, r.root, args...); err != nil {
 		return written{}, err
 	}
-
-	if _, err = runGit(ctx, repo, args...); err != nil {
-		return written{}, err
-	}
-
-	cursor, err := repo.settle(ctx)
-
+	cursor, err := r.settle(ctx)
 	return written{Cursor: cursor}, err
 }
 
-func runGit(ctx context.Context, repo *repository, args ...string) (string, error) {
-	exit, err := startGit(ctx, repo.root, args...)
+func runGit(ctx context.Context, dir string, args ...string) (string, error) {
+	exit, err := startGit(ctx, dir, args...)
 	if err != nil {
 		return "", err
 	}
-
-	if exit.Killed {
-		return "", ctx.Err()
-	}
-
 	if exit.Code != 0 {
 		return "", &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("git %s: %s", args[0], strings.TrimSpace(exit.Output))}
 	}
-
 	return exit.Output, nil
 }
 
@@ -230,15 +129,9 @@ func startGit(ctx context.Context, dir string, args ...string) (supervisor.Exit,
 	if err != nil {
 		return supervisor.Exit{}, err
 	}
-
-	return supervisor.Run(ctx, supervisor.Command{Path: path, Args: append([]string{"-c", "core.quotePath=off", "-c", "color.ui=false"}, args...), Dir: dir, Env: gitEnv})
-}
-
-func snapshotNamed(ctx context.Context, repo *repository, name string) (string, error) {
-	out, err := ask(ctx, repo.root, repo.env, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", name+"^{tree}")
-	if _, ok := errors.AsType[*gitError](err); ok {
-		return "", &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("%q names no snapshot of this repository", name)}
+	exit, err := supervisor.Run(ctx, supervisor.Command{Path: path, Args: append([]string{"-c", "core.quotePath=off", "-c", "color.ui=false"}, args...), Dir: dir, Env: gitEnv})
+	if err == nil && exit.Killed {
+		return supervisor.Exit{}, ctx.Err()
 	}
-
-	return strings.TrimSpace(string(out)), err
+	return exit, err
 }

@@ -7,6 +7,5 @@ func socketUID(fd int) (uint32, error) {
 	if err != nil {
 		return 0, err
 	}
-
 	return cred.Uid, nil
 }

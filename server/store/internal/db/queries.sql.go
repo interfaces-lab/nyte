@@ -25,35 +25,21 @@ func (q *Queries) BumpSequence(ctx context.Context) (int64, error) {
 }
 
 const busyChildRows = `-- name: BusyChildRows :many
-SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
-	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
-	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting
-FROM chats
-WHERE chats.parent IS NOT NULL
-	AND EXISTS (SELECT 1 FROM runs WHERE runs.chat = chats.id AND runs.status IN ('queued', 'running', 'stopping'))
-ORDER BY chats.sequence DESC, chats.id DESC
+SELECT id, title, folder, parent, updated_at, sequence, status, waiting, archived, unread FROM chat_rows
+WHERE parent IS NOT NULL
+	AND id IN (SELECT runs.chat FROM runs WHERE runs.status IN ('queued', 'running', 'stopping'))
+ORDER BY sequence DESC, id DESC
 `
 
-type BusyChildRowsRow struct {
-	ID        id.Chat
-	Title     string
-	Folder    string
-	Parent    *id.Chat
-	UpdatedAt string
-	Sequence  int64
-	Status    string
-	Waiting   int64
-}
-
-func (q *Queries) BusyChildRows(ctx context.Context) ([]BusyChildRowsRow, error) {
+func (q *Queries) BusyChildRows(ctx context.Context) ([]ChatRow, error) {
 	rows, err := q.db.QueryContext(ctx, busyChildRows)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []BusyChildRowsRow
+	var items []ChatRow
 	for rows.Next() {
-		var i BusyChildRowsRow
+		var i ChatRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Title,
@@ -63,51 +49,8 @@ func (q *Queries) BusyChildRows(ctx context.Context) ([]BusyChildRowsRow, error)
 			&i.Sequence,
 			&i.Status,
 			&i.Waiting,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const changedChats = `-- name: ChangedChats :many
-SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork FROM chats WHERE sequence > ?1 ORDER BY id DESC
-`
-
-func (q *Queries) ChangedChats(ctx context.Context, after int64) ([]Chat, error) {
-	rows, err := q.db.QueryContext(ctx, changedChats, after)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Chat
-	for rows.Next() {
-		var i Chat
-		if err := rows.Scan(
-			&i.ID,
-			&i.Title,
-			&i.Folder,
-			&i.Provider,
-			&i.Model,
-			&i.Thinking,
-			&i.Head,
-			&i.Held,
-			&i.Parent,
-			&i.ParentRun,
-			&i.ParentCall,
-			&i.Background,
-			&i.Reported,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Sequence,
-			&i.Fork,
+			&i.Archived,
+			&i.Unread,
 		); err != nil {
 			return nil, err
 		}
@@ -123,34 +66,24 @@ func (q *Queries) ChangedChats(ctx context.Context, after int64) ([]Chat, error)
 }
 
 const changedRows = `-- name: ChangedRows :many
-SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
-	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
-	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting
-FROM chats
-WHERE chats.sequence > ?1
-ORDER BY chats.sequence DESC, chats.id DESC
+SELECT id, title, folder, parent, updated_at, sequence, status, waiting, archived, unread FROM chat_rows
+WHERE id IN (
+	SELECT changed.id FROM chats AS changed WHERE changed.sequence > ?1
+	UNION ALL
+	SELECT marked.id FROM chats AS marked WHERE marked.marked_at > ?1
+)
+ORDER BY sequence DESC, id DESC
 `
 
-type ChangedRowsRow struct {
-	ID        id.Chat
-	Title     string
-	Folder    string
-	Parent    *id.Chat
-	UpdatedAt string
-	Sequence  int64
-	Status    string
-	Waiting   int64
-}
-
-func (q *Queries) ChangedRows(ctx context.Context, after int64) ([]ChangedRowsRow, error) {
+func (q *Queries) ChangedRows(ctx context.Context, after int64) ([]ChatRow, error) {
 	rows, err := q.db.QueryContext(ctx, changedRows, after)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ChangedRowsRow
+	var items []ChatRow
 	for rows.Next() {
-		var i ChangedRowsRow
+		var i ChatRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Title,
@@ -160,6 +93,8 @@ func (q *Queries) ChangedRows(ctx context.Context, after int64) ([]ChangedRowsRo
 			&i.Sequence,
 			&i.Status,
 			&i.Waiting,
+			&i.Archived,
+			&i.Unread,
 		); err != nil {
 			return nil, err
 		}
@@ -175,7 +110,7 @@ func (q *Queries) ChangedRows(ctx context.Context, after int64) ([]ChangedRowsRo
 }
 
 const changedRuns = `-- name: ChangedRuns :many
-SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external FROM runs WHERE chat = ?1 AND sequence > ?2 ORDER BY id
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied FROM runs WHERE chat = ?1 AND sequence > ?2 ORDER BY id
 `
 
 type ChangedRunsParams struct {
@@ -207,6 +142,9 @@ func (q *Queries) ChangedRuns(ctx context.Context, arg ChangedRunsParams) ([]Run
 			&i.Usage,
 			&i.Compact,
 			&i.External,
+			&i.Provider,
+			&i.Model,
+			&i.Copied,
 		); err != nil {
 			return nil, err
 		}
@@ -222,28 +160,21 @@ func (q *Queries) ChangedRuns(ctx context.Context, arg ChangedRunsParams) ([]Run
 }
 
 const chatOutline = `-- name: ChatOutline :many
-SELECT id, parent, run, number, role FROM entries WHERE chat = ?1 ORDER BY number
+SELECT id, chat, parent, run, number, role FROM entry_outlines WHERE chat = ?1 ORDER BY number
 `
 
-type ChatOutlineRow struct {
-	ID     id.Entry
-	Parent *id.Entry
-	Run    id.Run
-	Number int64
-	Role   string
-}
-
-func (q *Queries) ChatOutline(ctx context.Context, chat id.Chat) ([]ChatOutlineRow, error) {
+func (q *Queries) ChatOutline(ctx context.Context, chat id.Chat) ([]EntryOutline, error) {
 	rows, err := q.db.QueryContext(ctx, chatOutline, chat)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ChatOutlineRow
+	var items []EntryOutline
 	for rows.Next() {
-		var i ChatOutlineRow
+		var i EntryOutline
 		if err := rows.Scan(
 			&i.ID,
+			&i.Chat,
 			&i.Parent,
 			&i.Run,
 			&i.Number,
@@ -262,13 +193,42 @@ func (q *Queries) ChatOutline(ctx context.Context, chat id.Chat) ([]ChatOutlineR
 	return items, nil
 }
 
+const chatsByFolder = `-- name: ChatsByFolder :many
+SELECT folder, count(*) AS chats FROM chats WHERE parent IS NULL AND folder != '' GROUP BY folder
+`
+
+type ChatsByFolderRow struct {
+	Folder string
+	Chats  int64
+}
+
+func (q *Queries) ChatsByFolder(ctx context.Context) ([]ChatsByFolderRow, error) {
+	rows, err := q.db.QueryContext(ctx, chatsByFolder)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChatsByFolderRow
+	for rows.Next() {
+		var i ChatsByFolderRow
+		if err := rows.Scan(&i.Folder, &i.Chats); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const childRows = `-- name: ChildRows :many
-SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
-	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
-	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting
-FROM chats
-WHERE chats.parent = ?1 AND (chats.sequence < ?2 OR (chats.sequence = ?2 AND chats.id < CAST(?3 AS TEXT)))
-ORDER BY chats.sequence DESC, chats.id DESC
+SELECT id, title, folder, parent, updated_at, sequence, status, waiting, archived, unread FROM chat_rows
+WHERE parent = ?1 AND (sequence < ?2 OR (sequence = ?2 AND id < CAST(?3 AS TEXT)))
+ORDER BY sequence DESC, id DESC
 LIMIT ?4
 `
 
@@ -279,18 +239,7 @@ type ChildRowsParams struct {
 	Count    int64
 }
 
-type ChildRowsRow struct {
-	ID        id.Chat
-	Title     string
-	Folder    string
-	Parent    *id.Chat
-	UpdatedAt string
-	Sequence  int64
-	Status    string
-	Waiting   int64
-}
-
-func (q *Queries) ChildRows(ctx context.Context, arg ChildRowsParams) ([]ChildRowsRow, error) {
+func (q *Queries) ChildRows(ctx context.Context, arg ChildRowsParams) ([]ChatRow, error) {
 	rows, err := q.db.QueryContext(ctx, childRows,
 		arg.Parent,
 		arg.Before,
@@ -301,9 +250,9 @@ func (q *Queries) ChildRows(ctx context.Context, arg ChildRowsParams) ([]ChildRo
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ChildRowsRow
+	var items []ChatRow
 	for rows.Next() {
-		var i ChildRowsRow
+		var i ChatRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Title,
@@ -313,6 +262,8 @@ func (q *Queries) ChildRows(ctx context.Context, arg ChildRowsParams) ([]ChildRo
 			&i.Sequence,
 			&i.Status,
 			&i.Waiting,
+			&i.Archived,
+			&i.Unread,
 		); err != nil {
 			return nil, err
 		}
@@ -328,7 +279,7 @@ func (q *Queries) ChildRows(ctx context.Context, arg ChildRowsParams) ([]ChildRo
 }
 
 const childrenOfRun = `-- name: ChildrenOfRun :many
-SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork FROM chats WHERE parent_run = ?1 ORDER BY id
+SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork, archived, read_through, marked_at FROM chats WHERE parent_run = ?1 ORDER BY id
 `
 
 func (q *Queries) ChildrenOfRun(ctx context.Context, run *id.Run) ([]Chat, error) {
@@ -358,6 +309,9 @@ func (q *Queries) ChildrenOfRun(ctx context.Context, run *id.Run) ([]Chat, error
 			&i.UpdatedAt,
 			&i.Sequence,
 			&i.Fork,
+			&i.Archived,
+			&i.ReadThrough,
+			&i.MarkedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -373,7 +327,7 @@ func (q *Queries) ChildrenOfRun(ctx context.Context, run *id.Run) ([]Chat, error
 }
 
 const compactionRun = `-- name: CompactionRun :one
-SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external FROM runs WHERE compact != '' AND json_extract(compact, '$.id') = CAST(?1 AS TEXT) ORDER BY id DESC LIMIT 1
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied FROM runs WHERE compact != '' AND json_extract(compact, '$.id') = CAST(?1 AS TEXT) ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) CompactionRun(ctx context.Context, entry string) (Run, error) {
@@ -394,15 +348,18 @@ func (q *Queries) CompactionRun(ctx context.Context, entry string) (Run, error) 
 		&i.Usage,
 		&i.Compact,
 		&i.External,
+		&i.Provider,
+		&i.Model,
+		&i.Copied,
 	)
 	return i, err
 }
 
 const copyRun = `-- name: CopyRun :exec
-INSERT INTO runs (id, chat, input, status, error, created_at, ended_at, before, after, changes, usage, compact, external, sequence)
+INSERT INTO runs (id, chat, input, status, error, created_at, ended_at, before, after, changes, usage, compact, external, provider, model, copied, sequence)
 SELECT
 	?1, ?2, ?3, runs.status, runs.error, runs.created_at, runs.ended_at,
-	runs.before, runs.after, runs.changes, runs.usage, '', runs.external, ?4
+	runs.before, runs.after, runs.changes, runs.usage, '', runs.external, runs.provider, runs.model, 1, ?4
 FROM runs
 WHERE runs.id = ?5
 `
@@ -435,6 +392,101 @@ func (q *Queries) DeleteBlob(ctx context.Context, name string) error {
 	return err
 }
 
+const deleteChats = `-- name: DeleteChats :exec
+DELETE FROM chats WHERE id IN (/*SLICE:chats*/?)
+`
+
+func (q *Queries) DeleteChats(ctx context.Context, chats []id.Chat) error {
+	query := deleteChats
+	var queryParams []interface{}
+	if len(chats) > 0 {
+		for _, v := range chats {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:chats*/?", strings.Repeat(",?", len(chats))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:chats*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
+	return err
+}
+
+const deleteEntries = `-- name: DeleteEntries :exec
+DELETE FROM entries WHERE chat IN (/*SLICE:chats*/?)
+`
+
+func (q *Queries) DeleteEntries(ctx context.Context, chats []id.Chat) error {
+	query := deleteEntries
+	var queryParams []interface{}
+	if len(chats) > 0 {
+		for _, v := range chats {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:chats*/?", strings.Repeat(",?", len(chats))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:chats*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
+	return err
+}
+
+const deleteInbox = `-- name: DeleteInbox :exec
+DELETE FROM inbox WHERE chat IN (/*SLICE:chats*/?)
+`
+
+func (q *Queries) DeleteInbox(ctx context.Context, chats []id.Chat) error {
+	query := deleteInbox
+	var queryParams []interface{}
+	if len(chats) > 0 {
+		for _, v := range chats {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:chats*/?", strings.Repeat(",?", len(chats))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:chats*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
+	return err
+}
+
+const deleteReports = `-- name: DeleteReports :exec
+DELETE FROM inbox WHERE source IN (/*SLICE:chats*/?)
+`
+
+func (q *Queries) DeleteReports(ctx context.Context, chats []*id.Chat) error {
+	query := deleteReports
+	var queryParams []interface{}
+	if len(chats) > 0 {
+		for _, v := range chats {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:chats*/?", strings.Repeat(",?", len(chats))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:chats*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
+	return err
+}
+
+const deleteRuns = `-- name: DeleteRuns :exec
+DELETE FROM runs WHERE chat IN (/*SLICE:chats*/?)
+`
+
+func (q *Queries) DeleteRuns(ctx context.Context, chats []id.Chat) error {
+	query := deleteRuns
+	var queryParams []interface{}
+	if len(chats) > 0 {
+		for _, v := range chats {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:chats*/?", strings.Repeat(",?", len(chats))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:chats*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
+	return err
+}
+
 const deleteTerminal = `-- name: DeleteTerminal :exec
 DELETE FROM terminals WHERE id = ?1
 `
@@ -442,6 +494,63 @@ DELETE FROM terminals WHERE id = ?1
 func (q *Queries) DeleteTerminal(ctx context.Context, argID id.Terminal) error {
 	_, err := q.db.ExecContext(ctx, deleteTerminal, argID)
 	return err
+}
+
+const deleteWithdrawn = `-- name: DeleteWithdrawn :exec
+DELETE FROM withdrawn WHERE chat IN (/*SLICE:chats*/?)
+`
+
+func (q *Queries) DeleteWithdrawn(ctx context.Context, chats []id.Chat) error {
+	query := deleteWithdrawn
+	var queryParams []interface{}
+	if len(chats) > 0 {
+		for _, v := range chats {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:chats*/?", strings.Repeat(",?", len(chats))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:chats*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
+	return err
+}
+
+const deleted = `-- name: Deleted :one
+SELECT count(*) FROM deleted_chats WHERE id = ?1
+`
+
+func (q *Queries) Deleted(ctx context.Context, argID id.Chat) (int64, error) {
+	row := q.db.QueryRowContext(ctx, deleted, argID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deletedSince = `-- name: DeletedSince :many
+SELECT id FROM deleted_chats WHERE sequence > ?1 ORDER BY sequence, id
+`
+
+func (q *Queries) DeletedSince(ctx context.Context, after int64) ([]id.Chat, error) {
+	rows, err := q.db.QueryContext(ctx, deletedSince, after)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []id.Chat
+	for rows.Next() {
+		var id id.Chat
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const dequeue = `-- name: Dequeue :execrows
@@ -461,9 +570,36 @@ func (q *Queries) Dequeue(ctx context.Context, arg DequeueParams) (int64, error)
 	return result.RowsAffected()
 }
 
+const editWaiting = `-- name: EditWaiting :exec
+UPDATE inbox SET delivery = ?1, text = ?2, files = ?3
+WHERE chat = ?4 AND id = ?5
+`
+
+type EditWaitingParams struct {
+	Delivery string
+	Text     string
+	Files    string
+	Chat     id.Chat
+	ID       id.Entry
+}
+
+func (q *Queries) EditWaiting(ctx context.Context, arg EditWaitingParams) error {
+	_, err := q.db.ExecContext(ctx, editWaiting,
+		arg.Delivery,
+		arg.Text,
+		arg.Files,
+		arg.Chat,
+		arg.ID,
+	)
+	return err
+}
+
 const enqueue = `-- name: Enqueue :exec
-INSERT INTO inbox (id, chat, delivery, text, source, files)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+INSERT INTO inbox (id, chat, delivery, text, source, files, place)
+VALUES (
+	?1, ?2, ?3, ?4, ?5, ?6,
+	(SELECT coalesce(max(waiting.place), 0) + 1 FROM inbox AS waiting WHERE waiting.chat = ?2)
+)
 `
 
 type EnqueueParams struct {
@@ -615,7 +751,7 @@ func (q *Queries) GetBlob(ctx context.Context, name string) (GetBlobRow, error) 
 }
 
 const getChat = `-- name: GetChat :one
-SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork FROM chats WHERE id = ?1
+SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork, archived, read_through, marked_at FROM chats WHERE id = ?1
 `
 
 func (q *Queries) GetChat(ctx context.Context, argID id.Chat) (Chat, error) {
@@ -639,12 +775,15 @@ func (q *Queries) GetChat(ctx context.Context, argID id.Chat) (Chat, error) {
 		&i.UpdatedAt,
 		&i.Sequence,
 		&i.Fork,
+		&i.Archived,
+		&i.ReadThrough,
+		&i.MarkedAt,
 	)
 	return i, err
 }
 
 const getRun = `-- name: GetRun :one
-SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external FROM runs WHERE id = ?1
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied FROM runs WHERE id = ?1
 `
 
 func (q *Queries) GetRun(ctx context.Context, argID id.Run) (Run, error) {
@@ -665,6 +804,9 @@ func (q *Queries) GetRun(ctx context.Context, argID id.Run) (Run, error) {
 		&i.Usage,
 		&i.Compact,
 		&i.External,
+		&i.Provider,
+		&i.Model,
+		&i.Copied,
 	)
 	return i, err
 }
@@ -680,8 +822,23 @@ func (q *Queries) GetSetting(ctx context.Context, name string) (string, error) {
 	return value, err
 }
 
+const holdWaiting = `-- name: HoldWaiting :exec
+UPDATE inbox SET held = ?1 WHERE chat = ?2 AND id = ?3
+`
+
+type HoldWaitingParams struct {
+	Held bool
+	Chat id.Chat
+	ID   id.Entry
+}
+
+func (q *Queries) HoldWaiting(ctx context.Context, arg HoldWaitingParams) error {
+	_, err := q.db.ExecContext(ctx, holdWaiting, arg.Held, arg.Chat, arg.ID)
+	return err
+}
+
 const inbox = `-- name: Inbox :many
-SELECT position, id, chat, delivery, text, source, files FROM inbox WHERE chat = ?1 ORDER BY position
+SELECT position, id, chat, delivery, text, source, files, place, held FROM inbox WHERE chat = ?1 ORDER BY place, position
 `
 
 func (q *Queries) Inbox(ctx context.Context, chat id.Chat) ([]Inbox, error) {
@@ -701,6 +858,8 @@ func (q *Queries) Inbox(ctx context.Context, chat id.Chat) ([]Inbox, error) {
 			&i.Text,
 			&i.Source,
 			&i.Files,
+			&i.Place,
+			&i.Held,
 		); err != nil {
 			return nil, err
 		}
@@ -758,18 +917,31 @@ func (q *Queries) InsertChat(ctx context.Context, arg InsertChatParams) error {
 	return err
 }
 
+const insertDeleted = `-- name: InsertDeleted :exec
+INSERT INTO deleted_chats (id, sequence) VALUES (?1, ?2)
+`
+
+type InsertDeletedParams struct {
+	ID       id.Chat
+	Sequence int64
+}
+
+func (q *Queries) InsertDeleted(ctx context.Context, arg InsertDeletedParams) error {
+	_, err := q.db.ExecContext(ctx, insertDeleted, arg.ID, arg.Sequence)
+	return err
+}
+
 const insertEntry = `-- name: InsertEntry :one
-INSERT INTO entries (id, chat, parent, at, body, snapshot, number, sequence, run)
+INSERT INTO entries (id, chat, parent, at, body, number, sequence, run)
 VALUES (
 	?1,
 	?2,
 	?3,
 	?4,
 	?5,
-	?6,
 	(SELECT coalesce(max(earlier.number), 0) + 1 FROM entries AS earlier WHERE earlier.chat = ?2),
-	?7,
-	?8
+	?6,
+	?7
 )
 RETURNING number
 `
@@ -780,7 +952,6 @@ type InsertEntryParams struct {
 	Parent   *id.Entry
 	At       string
 	Body     string
-	Snapshot string
 	Sequence int64
 	Run      id.Run
 }
@@ -792,7 +963,6 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (int64
 		arg.Parent,
 		arg.At,
 		arg.Body,
-		arg.Snapshot,
 		arg.Sequence,
 		arg.Run,
 	)
@@ -891,7 +1061,7 @@ func (q *Queries) InsertTerminal(ctx context.Context, arg InsertTerminalParams) 
 }
 
 const latestRun = `-- name: LatestRun :one
-SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external FROM runs WHERE chat = ?1 ORDER BY id DESC LIMIT 1
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied FROM runs WHERE chat = ?1 ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) LatestRun(ctx context.Context, chat id.Chat) (Run, error) {
@@ -912,6 +1082,9 @@ func (q *Queries) LatestRun(ctx context.Context, chat id.Chat) (Run, error) {
 		&i.Usage,
 		&i.Compact,
 		&i.External,
+		&i.Provider,
+		&i.Model,
+		&i.Copied,
 	)
 	return i, err
 }
@@ -928,7 +1101,7 @@ func (q *Queries) LatestSequence(ctx context.Context) (int64, error) {
 }
 
 const liveRun = `-- name: LiveRun :one
-SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external FROM runs WHERE chat = ?1 AND status IN ('queued', 'running', 'stopping')
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied FROM runs WHERE chat = ?1 AND status IN ('queued', 'running', 'stopping')
 `
 
 func (q *Queries) LiveRun(ctx context.Context, chat id.Chat) (Run, error) {
@@ -949,6 +1122,48 @@ func (q *Queries) LiveRun(ctx context.Context, chat id.Chat) (Run, error) {
 		&i.Usage,
 		&i.Compact,
 		&i.External,
+		&i.Provider,
+		&i.Model,
+		&i.Copied,
+	)
+	return i, err
+}
+
+const liveRunIn = `-- name: LiveRunIn :one
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied FROM runs WHERE chat IN (/*SLICE:chats*/?) AND status IN ('queued', 'running', 'stopping') LIMIT 1
+`
+
+func (q *Queries) LiveRunIn(ctx context.Context, chats []id.Chat) (Run, error) {
+	query := liveRunIn
+	var queryParams []interface{}
+	if len(chats) > 0 {
+		for _, v := range chats {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:chats*/?", strings.Repeat(",?", len(chats))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:chats*/?", "NULL", 1)
+	}
+	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	var i Run
+	err := row.Scan(
+		&i.ID,
+		&i.Chat,
+		&i.Input,
+		&i.Status,
+		&i.Error,
+		&i.CreatedAt,
+		&i.EndedAt,
+		&i.Before,
+		&i.After,
+		&i.Changes,
+		&i.Sequence,
+		&i.Usage,
+		&i.Compact,
+		&i.External,
+		&i.Provider,
+		&i.Model,
+		&i.Copied,
 	)
 	return i, err
 }
@@ -984,6 +1199,21 @@ func (q *Queries) LoseTerminals(ctx context.Context) error {
 	return err
 }
 
+const markRead = `-- name: MarkRead :exec
+UPDATE chats SET read_through = max(read_through, CAST(?1 AS INTEGER)), marked_at = ?2 WHERE id = ?3
+`
+
+type MarkReadParams struct {
+	Through  int64
+	Sequence int64
+	ID       id.Chat
+}
+
+func (q *Queries) MarkRead(ctx context.Context, arg MarkReadParams) error {
+	_, err := q.db.ExecContext(ctx, markRead, arg.Through, arg.Sequence, arg.ID)
+	return err
+}
+
 const moveHead = `-- name: MoveHead :exec
 UPDATE chats SET head = ?1 WHERE id = ?2
 `
@@ -999,7 +1229,7 @@ func (q *Queries) MoveHead(ctx context.Context, arg MoveHeadParams) error {
 }
 
 const oldestQueuedRun = `-- name: OldestQueuedRun :one
-SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external FROM runs WHERE status = 'queued' ORDER BY id LIMIT 1
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied FROM runs WHERE status = 'queued' ORDER BY id LIMIT 1
 `
 
 func (q *Queries) OldestQueuedRun(ctx context.Context) (Run, error) {
@@ -1020,6 +1250,9 @@ func (q *Queries) OldestQueuedRun(ctx context.Context) (Run, error) {
 		&i.Usage,
 		&i.Compact,
 		&i.External,
+		&i.Provider,
+		&i.Model,
+		&i.Copied,
 	)
 	return i, err
 }
@@ -1079,12 +1312,12 @@ WITH RECURSIVE path (id, parent, depth) AS (
 	WHERE entries.chat = ?1 AND entries.id = ?2
 	UNION ALL
 	SELECT entries.id, entries.parent, path.depth + 1
-	FROM entries
-	JOIN path ON entries.id = path.parent
+	FROM path
+	CROSS JOIN entries ON entries.id = path.parent AND entries.chat = ?1
 )
-SELECT entries.id, entries.parent, entries.run, entries.number, entries.role
+SELECT entry_outlines.id, entry_outlines.chat, entry_outlines.parent, entry_outlines.run, entry_outlines.number, entry_outlines.role
 FROM path
-JOIN entries ON entries.id = path.id
+CROSS JOIN entry_outlines ON entry_outlines.id = path.id AND entry_outlines.chat = ?1
 ORDER BY path.depth DESC
 `
 
@@ -1093,25 +1326,18 @@ type OutlineParams struct {
 	Tip  id.Entry
 }
 
-type OutlineRow struct {
-	ID     id.Entry
-	Parent *id.Entry
-	Run    id.Run
-	Number int64
-	Role   string
-}
-
-func (q *Queries) Outline(ctx context.Context, arg OutlineParams) ([]OutlineRow, error) {
+func (q *Queries) Outline(ctx context.Context, arg OutlineParams) ([]EntryOutline, error) {
 	rows, err := q.db.QueryContext(ctx, outline, arg.Chat, arg.Tip)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []OutlineRow
+	var items []EntryOutline
 	for rows.Next() {
-		var i OutlineRow
+		var i EntryOutline
 		if err := rows.Scan(
 			&i.ID,
+			&i.Chat,
 			&i.Parent,
 			&i.Run,
 			&i.Number,
@@ -1137,12 +1363,12 @@ WITH RECURSIVE path (id, parent, depth) AS (
 	WHERE entries.chat = ?1 AND entries.id = ?2
 	UNION ALL
 	SELECT entries.id, entries.parent, path.depth + 1
-	FROM entries
-	JOIN path ON entries.id = path.parent
+	FROM path
+	CROSS JOIN entries ON entries.id = path.parent AND entries.chat = ?1
 )
 SELECT entries.id, entries.chat, entries.number, entries.parent, entries.run, entries.at, entries.body, entries.snapshot, entries.sequence, entries.role
 FROM path
-JOIN entries ON entries.id = path.id
+CROSS JOIN entries ON entries.id = path.id
 ORDER BY path.depth DESC
 `
 
@@ -1183,6 +1409,21 @@ func (q *Queries) Path(ctx context.Context, arg PathParams) ([]Entry, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const placeWaiting = `-- name: PlaceWaiting :exec
+UPDATE inbox SET place = ?1 WHERE chat = ?2 AND id = ?3
+`
+
+type PlaceWaitingParams struct {
+	Place int64
+	Chat  id.Chat
+	ID    id.Entry
+}
+
+func (q *Queries) PlaceWaiting(ctx context.Context, arg PlaceWaitingParams) error {
+	_, err := q.db.ExecContext(ctx, placeWaiting, arg.Place, arg.Chat, arg.ID)
+	return err
 }
 
 const putBlob = `-- name: PutBlob :exec
@@ -1231,6 +1472,25 @@ func (q *Queries) RelaunchTerminal(ctx context.Context, arg RelaunchTerminalPara
 	return err
 }
 
+const releaseTerminals = `-- name: ReleaseTerminals :exec
+UPDATE terminals SET chat = NULL WHERE chat IN (/*SLICE:chats*/?)
+`
+
+func (q *Queries) ReleaseTerminals(ctx context.Context, chats []*id.Chat) error {
+	query := releaseTerminals
+	var queryParams []interface{}
+	if len(chats) > 0 {
+		for _, v := range chats {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:chats*/?", strings.Repeat(",?", len(chats))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:chats*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
+	return err
+}
+
 const renameChat = `-- name: RenameChat :exec
 UPDATE chats SET title = ?1 WHERE id = ?2
 `
@@ -1243,6 +1503,43 @@ type RenameChatParams struct {
 func (q *Queries) RenameChat(ctx context.Context, arg RenameChatParams) error {
 	_, err := q.db.ExecContext(ctx, renameChat, arg.Title, arg.ID)
 	return err
+}
+
+const reportedTo = `-- name: ReportedTo :many
+SELECT DISTINCT chat FROM inbox WHERE source IN (/*SLICE:chats*/?) ORDER BY chat
+`
+
+func (q *Queries) ReportedTo(ctx context.Context, chats []*id.Chat) ([]id.Chat, error) {
+	query := reportedTo
+	var queryParams []interface{}
+	if len(chats) > 0 {
+		for _, v := range chats {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:chats*/?", strings.Repeat(",?", len(chats))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:chats*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []id.Chat
+	for rows.Next() {
+		var chat id.Chat
+		if err := rows.Scan(&chat); err != nil {
+			return nil, err
+		}
+		items = append(items, chat)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const resizeTerminal = `-- name: ResizeTerminal :exec
@@ -1261,41 +1558,33 @@ func (q *Queries) ResizeTerminal(ctx context.Context, arg ResizeTerminalParams) 
 }
 
 const rootRows = `-- name: RootRows :many
-SELECT chats.id, chats.title, chats.folder, chats.parent, chats.updated_at, chats.sequence,
-	CAST(coalesce((SELECT runs.status FROM runs WHERE runs.chat = chats.id ORDER BY runs.id DESC LIMIT 1), '') AS TEXT) AS status,
-	(SELECT count(*) FROM inbox WHERE inbox.chat = chats.id) AS waiting
-FROM chats
-WHERE chats.parent IS NULL AND (chats.sequence < ?1 OR (chats.sequence = ?1 AND chats.id < CAST(?2 AS TEXT)))
-ORDER BY chats.sequence DESC, chats.id DESC
-LIMIT ?3
+SELECT id, title, folder, parent, updated_at, sequence, status, waiting, archived, unread FROM chat_rows
+WHERE parent IS NULL AND archived = ?1 AND (sequence < ?2 OR (sequence = ?2 AND id < CAST(?3 AS TEXT)))
+ORDER BY sequence DESC, id DESC
+LIMIT ?4
 `
 
 type RootRowsParams struct {
+	Archived bool
 	Before   int64
 	BeforeID string
 	Count    int64
 }
 
-type RootRowsRow struct {
-	ID        id.Chat
-	Title     string
-	Folder    string
-	Parent    *id.Chat
-	UpdatedAt string
-	Sequence  int64
-	Status    string
-	Waiting   int64
-}
-
-func (q *Queries) RootRows(ctx context.Context, arg RootRowsParams) ([]RootRowsRow, error) {
-	rows, err := q.db.QueryContext(ctx, rootRows, arg.Before, arg.BeforeID, arg.Count)
+func (q *Queries) RootRows(ctx context.Context, arg RootRowsParams) ([]ChatRow, error) {
+	rows, err := q.db.QueryContext(ctx, rootRows,
+		arg.Archived,
+		arg.Before,
+		arg.BeforeID,
+		arg.Count,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []RootRowsRow
+	var items []ChatRow
 	for rows.Next() {
-		var i RootRowsRow
+		var i ChatRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Title,
@@ -1305,6 +1594,8 @@ func (q *Queries) RootRows(ctx context.Context, arg RootRowsParams) ([]RootRowsR
 			&i.Sequence,
 			&i.Status,
 			&i.Waiting,
+			&i.Archived,
+			&i.Unread,
 		); err != nil {
 			return nil, err
 		}
@@ -1399,6 +1690,35 @@ func (q *Queries) RunTips(ctx context.Context, runs []id.Run) ([]RunTipsRow, err
 	return items, nil
 }
 
+const sentFiles = `-- name: SentFiles :many
+SELECT CAST(part.value ->> '$.path' AS TEXT) AS path FROM entries, json_each(entries.body, '$.parts') AS part WHERE part.value ->> '$.type' = 'file'
+UNION SELECT file.value ->> '$.path' FROM inbox, json_each(inbox.files) AS file WHERE file.value ->> '$.path' IS NOT NULL
+UNION SELECT file.value ->> '$.path' FROM withdrawn, json_each(withdrawn.files) AS file WHERE file.value ->> '$.path' IS NOT NULL
+`
+
+func (q *Queries) SentFiles(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, sentFiles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		items = append(items, path)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const serverID = `-- name: ServerID :one
 SELECT id FROM server
 `
@@ -1408,6 +1728,20 @@ func (q *Queries) ServerID(ctx context.Context) (string, error) {
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const setArchived = `-- name: SetArchived :exec
+UPDATE chats SET archived = ?1 WHERE id = ?2
+`
+
+type SetArchivedParams struct {
+	Archived bool
+	ID       id.Chat
+}
+
+func (q *Queries) SetArchived(ctx context.Context, arg SetArchivedParams) error {
+	_, err := q.db.ExecContext(ctx, setArchived, arg.Archived, arg.ID)
+	return err
 }
 
 const setChatModel = `-- name: SetChatModel :exec
@@ -1540,6 +1874,21 @@ func (q *Queries) SetRunExternal(ctx context.Context, argID id.Run) error {
 	return err
 }
 
+const setRunModel = `-- name: SetRunModel :exec
+UPDATE runs SET provider = ?1, model = ?2 WHERE id = ?3
+`
+
+type SetRunModelParams struct {
+	Provider string
+	Model    string
+	ID       id.Run
+}
+
+func (q *Queries) SetRunModel(ctx context.Context, arg SetRunModelParams) error {
+	_, err := q.db.ExecContext(ctx, setRunModel, arg.Provider, arg.Model, arg.ID)
+	return err
+}
+
 const setRunStatus = `-- name: SetRunStatus :exec
 UPDATE runs SET status = ?1, error = ?2, ended_at = ?3, sequence = ?4
 WHERE id = ?5
@@ -1592,6 +1941,150 @@ type SetTerminalResumeParams struct {
 func (q *Queries) SetTerminalResume(ctx context.Context, arg SetTerminalResumeParams) error {
 	_, err := q.db.ExecContext(ctx, setTerminalResume, arg.Resume, arg.ResumeDir, arg.ID)
 	return err
+}
+
+const snapshotRoots = `-- name: SnapshotRoots :many
+SELECT runs.before AS root FROM runs WHERE runs.before != ''
+UNION SELECT runs.after FROM runs WHERE runs.after != ''
+UNION SELECT runs.changes ->> '$.before' FROM runs WHERE runs.changes != '' AND runs.changes ->> '$.before' IS NOT NULL
+UNION SELECT runs.changes ->> '$.after' FROM runs WHERE runs.changes != '' AND runs.changes ->> '$.after' IS NOT NULL
+UNION SELECT edit.value ->> '$.old' FROM entries, json_each(entries.body, '$.edits') AS edit WHERE edit.value ->> '$.old' IS NOT NULL
+UNION SELECT edit.value ->> '$.new' FROM entries, json_each(entries.body, '$.edits') AS edit WHERE edit.value ->> '$.new' IS NOT NULL
+`
+
+func (q *Queries) SnapshotRoots(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, snapshotRoots)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var root string
+		if err := rows.Scan(&root); err != nil {
+			return nil, err
+		}
+		items = append(items, root)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const spent = `-- name: Spent :many
+SELECT
+	CAST(date(runs.created_at, CAST(?1 AS TEXT)) AS TEXT) AS day,
+	runs.provider,
+	runs.model,
+	count(*) AS runs,
+	CAST(coalesce(sum(runs.usage ->> '$.input'), 0) AS INTEGER) AS input,
+	CAST(coalesce(sum(runs.usage ->> '$.output'), 0) AS INTEGER) AS output,
+	CAST(coalesce(sum(runs.usage ->> '$.cache_read'), 0) AS INTEGER) AS cache_read,
+	CAST(coalesce(sum(runs.usage ->> '$.cache_write'), 0) AS INTEGER) AS cache_write,
+	CAST(total(runs.usage ->> '$.cost') AS REAL) AS cost
+FROM runs
+JOIN chats ON chats.id = runs.chat
+WHERE runs.usage != '' AND runs.copied = 0
+	AND runs.created_at >= ?2 AND runs.created_at < ?3
+	AND (CAST(?4 AS TEXT) = '' OR runs.chat = CAST(?4 AS TEXT))
+	AND (CAST(?5 AS TEXT) = '' OR chats.folder = CAST(?5 AS TEXT))
+GROUP BY day, runs.provider, runs.model
+ORDER BY day, runs.provider, runs.model
+`
+
+type SpentParams struct {
+	Shift  string
+	Start  string
+	End    string
+	Chat   string
+	Folder string
+}
+
+type SpentRow struct {
+	Day        string
+	Provider   string
+	Model      string
+	Runs       int64
+	Input      int64
+	Output     int64
+	CacheRead  int64
+	CacheWrite int64
+	Cost       float64
+}
+
+func (q *Queries) Spent(ctx context.Context, arg SpentParams) ([]SpentRow, error) {
+	rows, err := q.db.QueryContext(ctx, spent,
+		arg.Shift,
+		arg.Start,
+		arg.End,
+		arg.Chat,
+		arg.Folder,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SpentRow
+	for rows.Next() {
+		var i SpentRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.Provider,
+			&i.Model,
+			&i.Runs,
+			&i.Input,
+			&i.Output,
+			&i.CacheRead,
+			&i.CacheWrite,
+			&i.Cost,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const subtree = `-- name: Subtree :many
+WITH RECURSIVE subtree (id) AS (
+	SELECT chats.id FROM chats WHERE chats.id = ?1
+	UNION
+	SELECT chats.id FROM chats JOIN subtree ON chats.parent = subtree.id
+)
+SELECT chats.id FROM chats WHERE chats.id IN (SELECT subtree.id FROM subtree) ORDER BY chats.id
+`
+
+func (q *Queries) Subtree(ctx context.Context, chat id.Chat) ([]id.Chat, error) {
+	rows, err := q.db.QueryContext(ctx, subtree, chat)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []id.Chat
+	for rows.Next() {
+		var id id.Chat
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const terminals = `-- name: Terminals :many
@@ -1650,7 +2143,7 @@ func (q *Queries) TouchChat(ctx context.Context, arg TouchChatParams) error {
 }
 
 const unfinishedRuns = `-- name: UnfinishedRuns :many
-SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external FROM runs WHERE status IN ('running', 'stopping') ORDER BY id
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied FROM runs WHERE status IN ('running', 'stopping') ORDER BY id
 `
 
 func (q *Queries) UnfinishedRuns(ctx context.Context) ([]Run, error) {
@@ -1677,6 +2170,9 @@ func (q *Queries) UnfinishedRuns(ctx context.Context) ([]Run, error) {
 			&i.Usage,
 			&i.Compact,
 			&i.External,
+			&i.Provider,
+			&i.Model,
+			&i.Copied,
 		); err != nil {
 			return nil, err
 		}
@@ -1691,29 +2187,41 @@ func (q *Queries) UnfinishedRuns(ctx context.Context) ([]Run, error) {
 	return items, nil
 }
 
-const userOutline = `-- name: UserOutline :many
-SELECT id, parent, run, number, role FROM entries WHERE chat = ?1 AND role = 'user' ORDER BY number
+const unlinkChats = `-- name: UnlinkChats :exec
+UPDATE chats SET head = NULL, parent_run = NULL WHERE id IN (/*SLICE:chats*/?)
 `
 
-type UserOutlineRow struct {
-	ID     id.Entry
-	Parent *id.Entry
-	Run    id.Run
-	Number int64
-	Role   string
+func (q *Queries) UnlinkChats(ctx context.Context, chats []id.Chat) error {
+	query := unlinkChats
+	var queryParams []interface{}
+	if len(chats) > 0 {
+		for _, v := range chats {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:chats*/?", strings.Repeat(",?", len(chats))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:chats*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
+	return err
 }
 
-func (q *Queries) UserOutline(ctx context.Context, chat id.Chat) ([]UserOutlineRow, error) {
+const userOutline = `-- name: UserOutline :many
+SELECT id, chat, parent, run, number, role FROM entry_outlines WHERE chat = ?1 AND role = 'user' ORDER BY number
+`
+
+func (q *Queries) UserOutline(ctx context.Context, chat id.Chat) ([]EntryOutline, error) {
 	rows, err := q.db.QueryContext(ctx, userOutline, chat)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []UserOutlineRow
+	var items []EntryOutline
 	for rows.Next() {
-		var i UserOutlineRow
+		var i EntryOutline
 		if err := rows.Scan(
 			&i.ID,
+			&i.Chat,
 			&i.Parent,
 			&i.Run,
 			&i.Number,
@@ -1733,7 +2241,7 @@ func (q *Queries) UserOutline(ctx context.Context, chat id.Chat) ([]UserOutlineR
 }
 
 const waiting = `-- name: Waiting :one
-SELECT position, id, chat, delivery, text, source, files FROM inbox WHERE id = ?1
+SELECT position, id, chat, delivery, text, source, files, place, held FROM inbox WHERE id = ?1
 `
 
 func (q *Queries) Waiting(ctx context.Context, argID id.Entry) (Inbox, error) {
@@ -1747,6 +2255,8 @@ func (q *Queries) Waiting(ctx context.Context, argID id.Entry) (Inbox, error) {
 		&i.Text,
 		&i.Source,
 		&i.Files,
+		&i.Place,
+		&i.Held,
 	)
 	return i, err
 }

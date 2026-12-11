@@ -1600,11 +1600,11 @@ func TestAWatchFollowsTheChatTurnByTurn(t *testing.T) {
 
 	finished := watching.next(t)
 
-	if !empty.Snapshot || len(empty.Turns) != 0 || len(empty.Runs) != 0 || empty.Inbox == nil || empty.Chat.ID != s.chat || empty.Head != "" {
+	if empty.Turns == nil || len(empty.Turns) != 0 || empty.Runs == nil || len(empty.Runs) != 0 || empty.Inbox == nil || empty.Chat.ID != s.chat || empty.Head != "" {
 		t.Errorf("a new chat's first event is %+v, want an empty snapshot of the chat with its inbox", empty)
 	}
 
-	if landed.Snapshot || len(landed.Turns) != 1 || landed.Turns[0].ID != first.ID || landed.Turns[0].Text != "first" || landed.Head != first.ID || landed.Chat.Title != "first" {
+	if len(landed.Turns) != 1 || landed.Turns[0].ID != first.ID || landed.Turns[0].Text != "first" || landed.Head != first.ID || landed.Chat.Title != "first" {
 		t.Errorf("the event after chats.send is %+v, want a turn for the message at the head and the chat titled from it", landed)
 	}
 
@@ -1612,36 +1612,36 @@ func TestAWatchFollowsTheChatTurnByTurn(t *testing.T) {
 		t.Errorf("the event after chats.send is %+v, want the queued run it started on the turn", landed)
 	}
 
-	if len(claimedRun.Runs) != 1 || claimedRun.Runs[0].Status != "running" || len(claimedRun.Turns) != 0 {
-		t.Errorf("the event after the claim is %+v, want only the running run", claimedRun)
+	if len(claimedRun.Runs) != 1 || claimedRun.Runs[0].Status != "running" || len(claimedRun.Turns) != 1 || claimedRun.Turns[0].Text != "first" {
+		t.Errorf("the event after the claim is %+v, want the running run and the turn whole", claimedRun)
 	}
 
-	if len(waiting.Turns) != 0 || len(waiting.Runs) != 0 || !slices.Equal(texts(waiting.Inbox), []string{"held back"}) || waiting.Waiting != 1 || !slices.Equal(waiting.WaitingIDs, []string{queued.ID}) {
-		t.Errorf("the event after a message was queued is %+v, want only the inbox with it, named by its ID", waiting)
+	if len(waiting.Turns) != 1 || len(waiting.Runs) != 1 || !slices.Equal(texts(waiting.Inbox), []string{"held back"}) || waiting.Waiting != 1 || !slices.Equal(waiting.WaitingIDs, []string{queued.ID}) {
+		t.Errorf("the event after a message was queued is %+v, want the full snapshot with the queued message in the inbox", waiting)
 	}
 
-	if len(replied.Turns) != 1 || replied.Turns[0].ID != first.ID || replied.Turns[0].Text != "" || replied.Turns[0].Answer == nil || replied.Turns[0].Answer.ID != appended.ID || replied.Turns[0].Answer.Text != "reply" || replied.Turns[0].Work.Steps != 1 || replied.Head != appended.ID {
-		t.Errorf("the event after runs.append is %+v, want the turn with the reply as its answer and no text", replied)
+	if len(replied.Turns) != 1 || replied.Turns[0].ID != first.ID || replied.Turns[0].Text != "first" || replied.Turns[0].Answer == nil || replied.Turns[0].Answer.ID != appended.ID || replied.Turns[0].Answer.Text != "reply" || replied.Turns[0].Work.Steps != 1 || replied.Head != appended.ID {
+		t.Errorf("the event after runs.append is %+v, want the full turn with its text and the reply as its answer", replied)
 	}
 
 	if !slices.Equal(texts(replied.Inbox), []string{"held back"}) || replied.Chat.Title != "first" {
 		t.Errorf("the event after runs.append has the inbox %q and the chat %+v, want both whole", texts(replied.Inbox), replied.Chat)
 	}
 
-	if len(removed.Inbox) != 0 || len(removed.Turns) != 0 || removed.Head != appended.ID {
-		t.Errorf("the event after inbox.remove is %+v, want an empty inbox and the chat as it was", removed)
+	if len(removed.Inbox) != 0 || len(removed.Turns) != 1 || len(removed.Runs) != 1 || removed.Head != appended.ID {
+		t.Errorf("the event after inbox.remove is %+v, want an empty inbox and the full snapshot", removed)
 	}
 
-	if len(finished.Runs) != 1 || finished.Runs[0].Status != "completed" || len(finished.Turns) != 0 {
-		t.Errorf("the event after runs.finish is %+v, want only the completed run", finished)
+	if len(finished.Runs) != 1 || finished.Runs[0].Status != "completed" || len(finished.Turns) != 1 || finished.Turns[0].Text != "first" {
+		t.Errorf("the event after runs.finish is %+v, want the full snapshot with the completed run", finished)
 	}
 
 	again := open[change, struct{}](s.server, owner, "turns.watch", params{"chat": s.chat})
 	got := again.next(t)
 	again.cancel()
 
-	if !got.Snapshot || len(got.Turns) != 1 || got.Turns[0].Text != "first" || got.Turns[0].Answer == nil || got.Turns[0].Answer.Text != "reply" || len(got.Runs) != 1 || got.Runs[0].Status != "completed" {
-		t.Errorf("a watch opened again first sent %+v, want a snapshot of the one turn whole, its answer and its completed run", got)
+	if !reflect.DeepEqual(got, finished) {
+		t.Errorf("a watch opened again first sent %+v, want it identical to the latest event: %+v", got, finished)
 	}
 
 	if read := ask[change](s.server, owner, "chats.read", params{"chat": s.chat}); !reflect.DeepEqual(read, got) {
@@ -1659,7 +1659,7 @@ func TestTheChatListFollowsEveryChat(t *testing.T) {
 	s := start(t)
 	watching := open[listChange, struct{}](s, owner, "chats.watch", params{})
 
-	if empty := watching.next(t); !empty.Snapshot || len(empty.Chats) != 0 {
+	if empty := watching.next(t); empty.Chats == nil || len(empty.Chats) != 0 {
 		t.Errorf("the list's first event on a new server is %+v, want an empty snapshot", empty)
 	}
 
@@ -1698,27 +1698,27 @@ func TestTheChatListFollowsEveryChat(t *testing.T) {
 		{
 			name:  "another is created",
 			write: func() { ask[written](s, owner, "chats.create", params{"id": second}) },
-			want:  []string{second + " : idle, 0 waiting"},
+			want:  []string{second + " : idle, 0 waiting", first + " Plans: idle, 0 waiting"},
 		},
 		{
 			name:  "it gets a message",
 			write: func() { s.send(first, "go", "steer") },
-			want:  []string{first + " Plans: queued, 0 waiting"},
+			want:  []string{first + " Plans: queued, 0 waiting", second + " : idle, 0 waiting"},
 		},
 		{
 			name:  "its run is claimed",
 			write: func() { claimed = s.claim() },
-			want:  []string{first + " Plans: running, 0 waiting"},
+			want:  []string{first + " Plans: running, 0 waiting", second + " : idle, 0 waiting"},
 		},
 		{
 			name:  "a message waits in its inbox",
 			write: func() { s.send(first, "later", "queue") },
-			want:  []string{first + " Plans: running, 1 waiting"},
+			want:  []string{first + " Plans: running, 1 waiting", second + " : idle, 0 waiting"},
 		},
 		{
 			name:  "its run ends and the next starts",
 			write: func() { s.finish(claimed, "") },
-			want:  []string{first + " Plans: queued, 0 waiting"},
+			want:  []string{first + " Plans: queued, 0 waiting", second + " : idle, 0 waiting"},
 		},
 	}
 
@@ -1726,8 +1726,8 @@ func TestTheChatListFollowsEveryChat(t *testing.T) {
 		step.write()
 		got := watching.next(t)
 
-		if got.Snapshot || !slices.Equal(describe(got.Chats), step.want) {
-			t.Errorf("after %s the list's event is %q (snapshot %t), want %q", step.name, describe(got.Chats), got.Snapshot, step.want)
+		if !slices.Equal(describe(got.Chats), step.want) {
+			t.Errorf("after %s the list's event is %q, want %q", step.name, describe(got.Chats), step.want)
 		}
 	}
 
@@ -1737,8 +1737,8 @@ func TestTheChatListFollowsEveryChat(t *testing.T) {
 	got := again.next(t)
 	again.cancel()
 
-	if !got.Snapshot || !slices.Equal(describe(got.Chats), everything) || got.More {
-		t.Errorf("a list watch opened again first sent %q (snapshot %t, more %t), want %q as a snapshot", describe(got.Chats), got.Snapshot, got.More, everything)
+	if !slices.Equal(describe(got.Chats), everything) || got.More {
+		t.Errorf("a list watch opened again first sent %q (more %t), want %q as a snapshot", describe(got.Chats), got.More, everything)
 	}
 
 	if listed := ask[listChange](s, owner, "chats.list", params{}); !slices.Equal(describe(listed.Chats), everything) || listed.More {
@@ -1915,7 +1915,7 @@ func (*listing) Tree(context.Context, string, map[string]string) string { return
 
 func (*listing) ReadText(string, string) (string, error) { return "", nil }
 
-func TestAChatRemembersItsFolderAtEachPointToReturnTo(t *testing.T) {
+func TestARunRemembersItsFolderBeforeAndAfterHoweverItEnds(t *testing.T) {
 	t.Parallel()
 
 	ran := func(s *scene, tool *chats.ToolCall) {
@@ -1924,8 +1924,8 @@ func TestAChatRemembersItsFolderAtEachPointToReturnTo(t *testing.T) {
 		}
 	}
 
-	taken := []string{"1: start", "2: engine.txt start", "3: engine.txt server.txt start", "4: engine.txt server.txt start"}
-	none := []string{"", "", "", ""}
+	taken := []string{"1: start", "2: engine.txt server.txt start"}
+	none := []string{"", ""}
 
 	cases := []struct {
 		name     string
@@ -2049,20 +2049,10 @@ func TestAChatRemembersItsFolderAtEachPointToReturnTo(t *testing.T) {
 
 			touch("server.txt")
 
-			seen := c.end(s, tool, restart).read(s.chat)
+			finished := c.end(s, tool, restart).read(s.chat).Runs[0]
 
-			results := map[string]string{}
-
-			for _, e := range seen.Entries {
-				if e.Message.Role == "tool" {
-					results[e.Message.Call] = e.Snapshot
-				}
-			}
-
-			finished := seen.Runs[0]
-
-			if got := []string{finished.Before, results["engine"], results["server"], finished.After}; finished.Status != c.status || !slices.Equal(got, c.want) {
-				t.Errorf("the run is %s with before, tool results and after %q; want %s with %q", finished.Status, got, c.status, c.want)
+			if got := []string{finished.Before, finished.After}; finished.Status != c.status || !slices.Equal(got, c.want) {
+				t.Errorf("the run is %s with before and after %q; want %s with %q", finished.Status, got, c.status, c.want)
 			}
 		})
 	}
@@ -2095,8 +2085,8 @@ func TestAReplyShowsWhileItIsWrittenAndGivesWayToItsEntry(t *testing.T) {
 
 	s.progress(s.held, "0", "text", "lo")
 
-	if grown := watching.next(t); grown.Live == nil || grown.Live.Items[0].Offset != 3 || grown.Live.Items[0].Text != "lo" {
-		t.Errorf("the event after more text is %+v, want only the text after offset 3", grown)
+	if grown := watching.next(t); grown.Live == nil || grown.Live.Items[0].Offset != 0 || grown.Live.Items[0].Text != "Hello" {
+		t.Errorf("the event after more text is %+v, want the full live text", grown)
 	}
 
 	if late := s.read(s.chat); late.Live == nil || late.Live.Items[0].Offset != 0 || late.Live.Items[0].Text != "Hello" {
@@ -2400,59 +2390,23 @@ func TestACompactionIsAnEntryTheNextRunIsHandedInOrder(t *testing.T) {
 }
 
 type holder struct {
-	turns []turn
-	runs  map[string]run
-}
-
-func (h *holder) apply(event change) {
-	if event.Snapshot {
-		h.turns, h.runs = nil, map[string]run{}
-	}
-
-	for _, r := range event.Runs {
-		h.runs[r.ID] = r
-	}
-
-	for _, sent := range event.Turns {
-		at := slices.IndexFunc(h.turns, func(held turn) bool { return held.ID == sent.ID })
-		if at < 0 {
-			h.turns = append(h.turns, sent)
-
-			continue
-		}
-
-		if sent.Text == "" && sent.From == "" && sent.Clipped == 0 {
-			sent.Text, sent.From, sent.Clipped = h.turns[at].Text, h.turns[at].From, h.turns[at].Clipped
-		}
-
-		h.turns[at] = sent
-	}
+	latest change
 }
 
 func (h *holder) matches(t *testing.T, s *scene, watching *stream[change, struct{}]) {
 	t.Helper()
 
 	fresh := ask[change](s.server, owner, "chats.read", params{"chat": s.chat})
-	read, _ := json.Marshal(fresh.Turns)
+	want, _ := json.Marshal(fresh)
 
-	for !h.holds(fresh, read) {
-		h.apply(watching.next(t))
-	}
-}
-
-func (h *holder) holds(fresh change, read []byte) bool {
-	held, _ := json.Marshal(h.turns)
-	if string(held) != string(read) {
-		return false
-	}
-
-	for _, r := range fresh.Runs {
-		if h.runs[r.ID] != r {
-			return false
+	for {
+		got, _ := json.Marshal(h.latest)
+		if string(got) == string(want) {
+			return
 		}
-	}
 
-	return true
+		h.latest = watching.next(t)
+	}
 }
 
 func TestAWatcherHoldsWhatAFreshReadShows(t *testing.T) {
@@ -2696,7 +2650,7 @@ func TestTheTreeOffersOnlyWhatAMoveTakes(t *testing.T) {
 	}
 }
 
-func TestAReplyBegunAgainComesFresh(t *testing.T) {
+func TestAReplyBegunAgainCapsToTail(t *testing.T) {
 	t.Parallel()
 
 	s := play(t)
@@ -2706,8 +2660,8 @@ func TestAReplyBegunAgainComesFresh(t *testing.T) {
 
 	watching := s.watch(s.chat)
 
-	if first := watching.next(t); first.Live == nil || !first.Live.Items[0].Fresh || first.Live.Items[0].Text != "first draft" {
-		t.Fatalf("the first event shows %+v as live, want the draft fresh", first.Live)
+	if first := watching.next(t); first.Live == nil || first.Live.Items[0].Offset != 0 || first.Live.Items[0].Text != "first draft" {
+		t.Fatalf("the first event shows %+v as live, want the whole draft", first.Live)
 	}
 
 	s.reply(s.held, "first draft")
@@ -2718,14 +2672,15 @@ func TestAReplyBegunAgainComesFresh(t *testing.T) {
 
 	again := watching.until(t, func(seen change) bool { return seen.Live != nil })
 
-	if got := again.Live.Items[0]; !got.Fresh || got.Offset != len(longer)-16<<10 || got.Text != longer[got.Offset:] {
-		t.Errorf("the new draft comes as offset %d, %d bytes, fresh %t; want its last 16 KB, fresh", got.Offset, len(got.Text), got.Fresh)
+	if got := again.Live.Items[0]; got.Offset != len(longer)-16<<10 || got.Text != longer[got.Offset:] {
+		t.Errorf("the new draft comes as offset %d, %d bytes; want its last 16 KB", got.Offset, len(got.Text))
 	}
 
 	s.progress(s.held, "reply", "text", "C")
 
-	if grown := watching.next(t); grown.Live == nil || grown.Live.Items[0].Fresh || grown.Live.Items[0].Text != "C" {
-		t.Errorf("the draft's growth comes as %+v, want only what was added, not fresh", grown.Live)
+	wantText := longer[len(longer)-16<<10+1:] + "C"
+	if grown := watching.next(t); grown.Live == nil || grown.Live.Items[0].Offset != len(longer)+1-16<<10 || grown.Live.Items[0].Text != wantText {
+		t.Errorf("the draft's growth comes as offset %d, %d bytes; want sliding 16 KB tail at offset %d", grown.Live.Items[0].Offset, len(grown.Live.Items[0].Text), len(longer)+1-16<<10)
 	}
 }
 

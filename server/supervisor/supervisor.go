@@ -18,17 +18,15 @@ import (
 )
 
 const (
-	outputLimit = 64 << 10
-	killAfter   = 2 * time.Second
-	drainFor    = 250 * time.Millisecond
-
-	watchFlag = "__watch-command"
-
+	outputLimit    = 64 << 10
+	killAfter      = 2 * time.Second
+	drainFor       = 250 * time.Millisecond
+	watchFlag      = "__watch-command"
 	exitNotStarted = 127
-
-	aliveFD = 3
+	aliveFD        = 3
 )
 
+// Command describes a process to run under a dedicated watcher session.
 type Command struct {
 	Path   string
 	Args   []string
@@ -37,6 +35,7 @@ type Command struct {
 	Output io.Writer
 }
 
+// Exit reports a supervised command's exit status and captured tail output.
 type Exit struct {
 	Code    int
 	Output  string
@@ -44,6 +43,8 @@ type Exit struct {
 	Killed  bool
 }
 
+// Run executes command in a supervised child session and tears down its entire
+// process tree before returning, including when ctx is canceled or the parent dies.
 func Run(ctx context.Context, command Command) (Exit, error) {
 	if ctx.Err() != nil {
 		return Exit{Killed: true}, nil
@@ -53,24 +54,20 @@ func Run(ctx context.Context, command Command) (Exit, error) {
 	if err != nil {
 		return Exit{}, err
 	}
-
 	alive, hold, err := os.Pipe()
 	if err != nil {
 		return Exit{}, err
 	}
-
 	letGo := sync.OnceFunc(func() { _ = hold.Close() })
 	defer letGo()
 
 	output := &tail{}
-
-	watcher := exec.CommandContext(context.WithoutCancel(ctx), self, append([]string{watchFlag, command.Dir, command.Path}, command.Args...)...)
 	var printed io.Writer = output
-
 	if command.Output != nil {
 		printed = io.MultiWriter(output, command.Output)
 	}
 
+	watcher := exec.CommandContext(context.WithoutCancel(ctx), self, append([]string{watchFlag, command.Dir, command.Path}, command.Args...)...)
 	watcher.Stdout = printed
 	watcher.Stderr = printed
 	watcher.Env = append(os.Environ(), command.Env...)
@@ -80,31 +77,25 @@ func Run(ctx context.Context, command Command) (Exit, error) {
 
 	err = watcher.Start()
 	_ = alive.Close()
-
 	if err != nil {
 		return Exit{}, err
 	}
 
 	exited := make(chan error, 1)
-
 	go func() { exited <- watcher.Wait() }()
 
 	killed := false
-
 	select {
 	case err = <-exited:
 	case <-ctx.Done():
 		killed = true
-
 		letGo()
-
 		err = <-exited
 	}
 
 	if _, ran := errors.AsType[*exec.ExitError](err); ran || errors.Is(err, exec.ErrWaitDelay) {
 		err = nil
 	}
-
 	if err != nil {
 		return Exit{}, err
 	}
@@ -121,7 +112,6 @@ func Run(ctx context.Context, command Command) (Exit, error) {
 	if exit.Code < 0 {
 		return exit, errors.New("the command's watcher was killed, so the command may still be running")
 	}
-
 	return exit, nil
 }
 
@@ -143,42 +133,46 @@ func watch(dir, path string, args []string) int {
 
 	syscall.CloseOnExec(aliveFD)
 
-	signalled := make(chan os.Signal, 1)
-	signal.Notify(signalled, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	sigCtx, stopSig := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	defer stopSig()
 
 	if err := command.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-
 		return exitNotStarted
 	}
 
 	group := -command.Process.Pid
 	exited := make(chan struct{})
-
 	go func() {
 		_ = command.Wait()
-
 		close(exited)
 	}()
 
 	released := make(chan struct{})
-
 	go func() {
-		_, _ = io.Copy(io.Discard, os.NewFile(aliveFD, "alive"))
-
+		var b [1]byte
+		_, _ = os.NewFile(aliveFD, "alive").Read(b[:])
 		close(released)
 	}()
 
+	interrupted := false
 	select {
 	case <-exited:
 	case <-released:
-		endGently(group, exited)
-	case <-signalled:
-		endGently(group, exited)
+		interrupted = true
+	case <-sigCtx.Done():
+		interrupted = true
+	}
+
+	if interrupted {
+		_ = syscall.Kill(group, syscall.SIGTERM)
+		select {
+		case <-exited:
+		case <-time.After(killAfter):
+		}
 	}
 
 	_ = syscall.Kill(group, syscall.SIGKILL)
-
 	<-exited
 
 	if err := started.End(killAfter); err != nil {
@@ -188,17 +182,7 @@ func watch(dir, path string, args []string) int {
 	if status, ok := command.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
 		return 128 + int(status.Signal())
 	}
-
 	return command.ProcessState.ExitCode()
-}
-
-func endGently(group int, exited <-chan struct{}) {
-	_ = syscall.Kill(group, syscall.SIGTERM)
-
-	select {
-	case <-exited:
-	case <-time.After(killAfter):
-	}
 }
 
 type tail struct {
@@ -207,17 +191,21 @@ type tail struct {
 	dropped bool
 }
 
-func (t *tail) Write(output []byte) (int, error) {
+func (t *tail) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	t.kept = append(t.kept, output...)
-
-	if over := len(t.kept) - outputLimit; over > 0 {
-		copy(t.kept, t.kept[over:])
-		t.kept = t.kept[:outputLimit]
+	if over := len(t.kept) + len(p) - outputLimit; over > 0 {
 		t.dropped = true
+		if len(p) >= outputLimit {
+			t.kept = append(t.kept[:0], p[len(p)-outputLimit:]...)
+			return len(p), nil
+		}
+		keep := len(t.kept) - over
+		copy(t.kept, t.kept[over:])
+		t.kept = append(t.kept[:keep], p...)
+		return len(p), nil
 	}
-
-	return len(output), nil
+	t.kept = append(t.kept, p...)
+	return len(p), nil
 }

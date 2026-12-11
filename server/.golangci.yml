@@ -48,20 +48,17 @@ linters:
     - usetesting
 
   settings:
-    # WHY.md's module layout: a module imports only the modules below it. The
-    # tests are left out, because a module's tests may build the whole server.
-    # cli ends in $ because the plain path is also the start of server/client.
     depguard:
       rules:
         foundation:
           list-mode: lax
-          files: ["!$test", "**/id/*.go", "**/store/*.go", "**/supervisor/*.go"]
+          files: ["!$test", "**/id/*.go", "**/procinfo/*.go", "**/store/*.go", "**/supervisor/*.go", "**/tree/*.go"]
           deny:
-            - {pkg: github.com/interfaces-lab/nyte/server/api, desc: "id, store and supervisor are below the API"}
-            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "id, store and supervisor are below chats"}
-            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "id, store and supervisor are below the broker"}
-            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "id, store and supervisor are below connections"}
-            - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "id, store and supervisor are below the workspace"}
+            - {pkg: github.com/interfaces-lab/nyte/server/api, desc: "foundation packages sit below the API"}
+            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "foundation packages sit below chats"}
+            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "foundation packages sit below the broker"}
+            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "foundation packages sit below connections"}
+            - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "foundation packages sit below the workspace"}
             - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
             - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
         api:
@@ -193,7 +190,6 @@ linters:
             - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "a client reaches the broker only over a socket"}
             - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "a client starts no processes; the server's tools run over a socket"}
             - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
-            # $ keeps the rule off server/client.
             - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
         app:
           list-mode: lax
@@ -206,7 +202,6 @@ linters:
     gocritic:
       enabled-tags: [diagnostic]
     gosec:
-      # errcheck owns unchecked errors.
       excludes: [G104]
     nolintlint:
       require-explanation: true
@@ -216,35 +211,24 @@ linters:
       - comments
       - std-error-handling
     rules:
-      # The tests start real processes and read the paths they made.
       - path: _test\.go$
         linters: [gosec]
       - path: cli/
         linters: [gosec]
         text: G204|G703
-      # gittest is test support: it runs git and writes the files a test asks for.
       - path: gittest/
         linters: [gosec]
-      # ask runs the user's git, found once on the PATH, with arguments the
-      # workspace builds. A name a caller gives that git could read as an
-      # option is refused before it gets there.
       - path: workspace/git\.go
         linters: [gosec]
         text: G204|G702
-      # The workspace reads the folders the owner names, on the owner's own
-      # machine. A path inside a folder goes through os.Root, which is what
-      # keeps it inside.
       - path: workspace/
         linters: [gosec]
         text: G703
-      # resources read the context files, skills and prompt files of the
-      # folders the owner's chats name, and of the owner's home.
       - path: resources/
         linters: [gosec]
         text: G304
       - path: connections/connections\.go
         linters: [bodyclose]
-      # The supervisor exists to start the commands it is given.
       - path: supervisor/
         linters: [gosec]
         text: G204|G702

@@ -6,11 +6,11 @@
       "command": [
         "sh",
         "-c",
-        "sh scripts/vt.sh go build -tags ts_omit_peerapiserver -ldflags \"-X main.version=${NYTE_RELEASE_VERSION:-dev}\" ./cmd/nyte"
+        "sh scripts/embed-webui.sh && sh scripts/vt.sh go build -tags ts_omit_peerapiserver -ldflags \"-X main.version=${NYTE_RELEASE_VERSION:-dev}\" ./cmd/nyte"
       ],
-      "dependsOn": ["^build"],
+      "dependsOn": ["^build", "@nyte-ai/renderer#build"],
       "env": ["NYTE_RELEASE_VERSION"],
-      "inputs": ["$TURBO_DEFAULT$", "!nyte"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/renderer/dist/**", "!webui/dist/**", "webui/dist/.gitkeep", "!nyte"],
       "outputs": ["nyte"]
     },
     "test": {

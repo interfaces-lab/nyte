@@ -20,6 +20,8 @@ type runToolResult struct {
 }
 
 func TestToolsRun(t *testing.T) {
+	t.Parallel()
+
 	folder := t.TempDir()
 	file := filepath.Join(folder, "hello.txt")
 	if err := os.WriteFile(file, []byte("hello world\n"), 0o600); err != nil {
@@ -28,32 +30,22 @@ func TestToolsRun(t *testing.T) {
 
 	active := begin(t, params{"folder": folder})
 
-	// Runs edit directly, returns raw edits without adding transcript entries.
 	edited := must[runToolResult](active, engine, "tools.run", params{
-		"run":  active.run.ID,
-		"call": "mcp-edit-1",
-		"name": "edit",
-		"input": params{
-			"path": "hello.txt",
-			"old":  "world",
-			"new":  "nyte",
-		},
+		"run":   active.run.ID,
+		"call":  "mcp-edit-1",
+		"name":  "edit",
+		"input": params{"path": "hello.txt", "old": "world", "new": "nyte"},
 	})
 	if edited.Outcome != "ok" {
 		t.Fatalf("edit outcome = %q, output = %q", edited.Outcome, edited.Output)
 	}
-
 	if len(edited.Edits) != 1 || edited.Edits[0].Path != file || edited.Edits[0].OldText == nil || *edited.Edits[0].OldText != "hello world\n" || edited.Edits[0].NewText == nil || *edited.Edits[0].NewText != "hello nyte\n" {
 		t.Fatalf("unexpected edits: %+v", edited.Edits)
 	}
-
-	// Transcript still has only the user message (no duplicate RoleTool entry).
-	read := must[chatRead](active, owner, "chats.read", params{"chat": active.chat})
-	if len(read.Turns) != 1 {
+	if read := must[chatRead](active, owner, "chats.read", params{"chat": active.chat}); len(read.Turns) != 1 {
 		t.Fatalf("turns = %d, want 1", len(read.Turns))
 	}
 
-	// Runs shell directly.
 	ran := must[runToolResult](active, engine, "tools.run", params{
 		"run":   active.run.ID,
 		"call":  "mcp-shell-1",
@@ -64,7 +56,6 @@ func TestToolsRun(t *testing.T) {
 		t.Fatalf("shell result = %+v", ran)
 	}
 
-	// Refuses non-claiming engine connection.
 	if _, refused := ask[runToolResult](active, api.Engine{Connection: 99}, "tools.run", params{
 		"run":   active.run.ID,
 		"name":  "shell",
@@ -73,30 +64,26 @@ func TestToolsRun(t *testing.T) {
 		t.Fatalf("other engine refused = %v, want denied", refused)
 	}
 
-	// Cancels a running tools.run and waits for exit on runs.stop.
-	started := filepath.Join(folder, "started")
+	hold := mkfifo(t)
 	done := make(chan runToolResult, 1)
 	go func() {
 		res, _ := ask[runToolResult](active, engine, "tools.run", params{
 			"run":   active.run.ID,
 			"call":  "mcp-shell-stop",
 			"name":  "shell",
-			"input": params{"command": "touch " + started + " && sleep 60"},
+			"input": params{"command": "sleep 60 > '" + hold + "' & wait"},
 		})
 		done <- res
 	}()
 
-	// Wait for command to actually start by polling the marker file.
-	for {
-		if _, err := os.Stat(started); err == nil {
-			break
-		}
+	child, err := os.Open(hold)
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer func() { _ = child.Close() }()
 
 	must[struct{}](active, owner, "runs.stop", params{"chat": active.chat, "run": active.run.ID})
-
-	stopped := <-done
-	if stopped.Outcome != "stopped" {
+	if stopped := <-done; stopped.Outcome != "stopped" {
 		t.Fatalf("stopped outcome = %q, want stopped (output=%q)", stopped.Outcome, stopped.Output)
 	}
 }

@@ -11,12 +11,12 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/data"
+	"github.com/interfaces-lab/nyte/server/poll"
 )
 
 const (
-	quickest = 250 * time.Millisecond
-	slowest  = 4 * time.Second
-
+	quickest  = 250 * time.Millisecond
+	slowest   = 4 * time.Second
 	dialLimit = 10 * time.Second
 )
 
@@ -48,12 +48,26 @@ type Forward struct {
 	Expires time.Time `json:"expires" jsonschema:"when the ticket can no longer be redeemed"`
 }
 
+// Ports lists, watches, and forwards listening TCP ports owned by the server's user.
 type Ports struct {
-	data *data.Server
+	data     *data.Server
+	watching *poll.Group[struct{}, Listening]
 }
 
+// New constructs a Ports service backed by channel for forwarded streams.
 func New(channel *data.Server) *Ports {
-	return &Ports{data: channel}
+	return &Ports{
+		data: channel,
+		watching: poll.New(
+			func(context.Context, struct{}) (Listening, error) { return look() },
+			func(changed bool, last time.Duration) time.Duration {
+				if changed {
+					return quickest
+				}
+				return min(2*last, slowest)
+			},
+		),
+	}
 }
 
 func (p *Ports) Methods() []api.Method {
@@ -71,43 +85,19 @@ func (p *Ports) list(context.Context, api.Owner, api.None) (Listening, error) {
 }
 
 func (p *Ports) watch(ctx context.Context, _ api.Owner, _ api.None, emit func(Listening) error) (api.None, error) {
-	var last Listening
-
-	pause := quickest
-
-	for first := true; ; first = false {
-		now, err := look()
-		if err != nil {
-			return api.None{}, err
-		}
-
-		if first || now.Complete != last.Complete || !slices.Equal(now.Ports, last.Ports) {
-			if err := emit(now); err != nil {
-				return api.None{}, err
-			}
-
-			last, pause = now, quickest
-		} else {
-			pause = min(2*pause, slowest)
-		}
-
-		select {
-		case <-ctx.Done():
-			return api.None{}, ctx.Err()
-		case <-time.After(pause):
-		}
-	}
+	return api.None{}, p.watching.Watch(ctx, struct{}{}, emit)
 }
 
 func look() (Listening, error) {
 	found, err := scan()
-
+	if err != nil {
+		return Listening{}, err
+	}
 	slices.SortFunc(found.Ports, func(a, b Port) int {
 		return cmp.Or(cmp.Compare(a.Port, b.Port), cmp.Compare(a.Address, b.Address), cmp.Compare(a.PID, b.PID))
 	})
 	found.Ports = slices.Compact(found.Ports)
-
-	return found, err
+	return found, nil
 }
 
 func (p *Ports) forward(ctx context.Context, _ api.Owner, params forwardParams) (Forward, error) {
@@ -116,17 +106,13 @@ func (p *Ports) forward(ctx context.Context, _ api.Owner, params forwardParams) 
 	}
 
 	target := net.JoinHostPort(cmp.Or(params.Host, "localhost"), strconv.Itoa(params.Port))
-
 	ticket, expires := p.data.Issue(api.Connection(ctx), func(ctx context.Context, stream *data.Stream) {
 		conn, err := (&net.Dialer{Timeout: dialLimit}).DialContext(ctx, "tcp", target)
 		if err != nil {
 			stream.Reset(err.Error())
-
 			return
 		}
-
 		_ = Relay(conn.(*net.TCPConn), stream)
 	})
-
 	return Forward{Ticket: ticket.String(), Expires: expires}, nil
 }

@@ -3,6 +3,7 @@ package chats
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,13 +22,11 @@ type Delegation struct {
 
 func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (store.Run, error) {
 	var delegated store.Run
-
 	err := c.store.Write(ctx, func(tx *store.Tx) error {
 		parent, err := requireChat(ctx, tx, call.run.Chat)
 		if err != nil {
 			return err
 		}
-
 		if offeredErr := c.offered(task.Model); offeredErr != nil {
 			return offeredErr
 		}
@@ -43,20 +42,15 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 			CreatedAt: now,
 			UpdatedAt: now,
 		}
-
 		if insertErr := store.InsertChat(ctx, tx, child); insertErr != nil {
 			return insertErr
 		}
-
 		if sendErr := enqueue(ctx, tx, child, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: task.Task}); sendErr != nil {
 			return sendErr
 		}
-
 		delegated, _, err = store.LiveRun(ctx, tx, child.ID)
-
 		return err
 	})
-
 	return delegated, err
 }
 
@@ -65,17 +59,14 @@ func (c *Chats) Await(ctx context.Context, delegated store.Run) (string, Outcome
 	defer forget()
 
 	settle := context.WithoutCancel(ctx)
-
 	for {
 		run, err := requireRun(settle, c.store, delegated.ID)
 		if err != nil {
 			return "", OutcomeUnknown, err
 		}
-
 		if !run.Status.Live() {
 			return report(settle, c.store, run)
 		}
-
 		select {
 		case <-changed:
 		case <-ctx.Done():
@@ -93,22 +84,19 @@ func report(ctx context.Context, from store.Reader, run store.Run) (string, Outc
 	}
 
 	said := ""
-
-	for _, node := range written {
+	for _, node := range slices.Backward(written) {
 		if node.Body.Role != RoleAssistant {
 			continue
 		}
-
 		var text strings.Builder
-
 		for _, part := range node.Body.Parts {
 			if part.Type == PartText {
 				text.WriteString(part.Text)
 			}
 		}
-
 		if text.Len() > 0 {
 			said = text.String()
+			break
 		}
 	}
 
@@ -117,28 +105,24 @@ func report(ctx context.Context, from store.Reader, run store.Run) (string, Outc
 		return said, OutcomeOK, nil
 	case store.RunStopped:
 		return strings.TrimSpace(said + "\nStopped before it finished."), OutcomeStopped, nil
+	default:
+		return strings.TrimSpace(said + "\nFailed: " + run.Error), OutcomeError, nil
 	}
-
-	return strings.TrimSpace(said + "\nFailed: " + run.Error), OutcomeError, nil
 }
 
 func reportToParent(ctx context.Context, tx *store.Tx, chat store.Chat, run store.Run) error {
 	if chat.Parent == nil || !chat.Parent.Background || chat.Parent.Reported {
 		return nil
 	}
-
 	text, _, err := report(ctx, tx, run)
 	if err != nil {
 		return err
 	}
-
 	if err := store.SetReported(ctx, tx, chat.ID); err != nil {
 		return err
 	}
-
-	if err := store.Enqueue(ctx, tx, chat.Parent.Chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text, From: &chat.ID}); err != nil {
+	if err := store.Enqueue(ctx, tx, chat.Parent.Chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text, From: &chat.ID}); err != nil || run.Status == store.RunStopped {
 		return err
 	}
-
 	return dispatch(ctx, tx, chat.Parent.Chat)
 }

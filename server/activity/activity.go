@@ -33,10 +33,11 @@ const (
 	KindPermission Kind = "permission"
 	KindQuestion   Kind = "question"
 	KindAuth       Kind = "auth"
+	KindSecret     Kind = "secret"
 )
 
 func (Kind) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{KindPermission, KindQuestion, KindAuth}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{KindPermission, KindQuestion, KindAuth, KindSecret}}
 }
 
 type Action struct {
@@ -119,9 +120,9 @@ func New() *Activity {
 
 func (a *Activity) Methods() []api.Method {
 	return []api.Method{
-		api.Stream("activity.notify", "Report what you are doing, as a record the owner sees in activity.watch: state is idle, working, done, blocked or error; kind says what a blocked record waits for: permission, question or auth. app says what the record belongs to, such as agent, subagent, job, terminal or mcp, in 1 to 32 of A-Z, a-z, 0-9 and _.+-. title is a short label and msg one line on what it is doing, waiting for or finished; progress is from 0 to 100. chat and run tie it to a chat and a run. actions are what the owner can do about it now, each with an id and a label; a record without actions takes text. The call stays open and holds the record: each act on it comes as an event, in order. To change the record, call again with the same id from the same connection: the new record replaces the old one whole, and the earlier call answers. An id another connection holds is a conflict. When the call ends, a working, idle or blocked record goes away, and a done or error record stays until something replaces it.", a.notify),
+		api.Stream("activity.notify", "Report what you are doing, as a record the owner sees in activity.watch: state is idle, working, done, blocked or error; kind says what a blocked record waits for: permission, question, auth, or secret, a value the owner types that a client hides as it is typed and the act carries as text. app says what the record belongs to, such as agent, subagent, job, terminal or mcp, in 1 to 32 of A-Z, a-z, 0-9 and _.+-. title is a short label and msg one line on what it is doing, waiting for or finished; progress is from 0 to 100. chat and run tie it to a chat and a run. actions are what the owner can do about it now, each with an id and a label; a record without actions takes text, and a secret record takes text beside its actions. The call stays open and holds the record: each act on it comes as an event, in order. To change the record, call again with the same id from the same connection: the new record replaces the old one whole, and the earlier call answers. An id another connection holds is a conflict. When the call ends, a working, idle or blocked record goes away, and a done or error record stays until something replaces it.", a.notify),
 		api.Stream("activity.watch", "Follow every record that holders report with activity.notify, and those the server reports for its own work, such as the agent's questions. The first event is the list as it is, oldest first, and each later one replaces it whole, sent when it changes. Cancel the request to stop.", a.watch, api.Repeatable),
-		api.Define("activity.act", "Act on a record: with action, one of its actions, or with text when it has none. The act goes only to whoever holds the record, and the call answers once they have taken it. A blocked record takes one act: it is gone from activity.watch once the call answers, and acting on it again is not found. A record nothing holds any longer is a conflict.", a.act),
+		api.Define("activity.act", "Act on a record: with action, one of its actions, or with text when it has none or its kind is secret. The act goes only to whoever holds the record, and the call answers once they have taken it. A blocked record takes one act: it is gone from activity.watch once the call answers, and acting on it again is not found. A record nothing holds any longer is a conflict.", a.act),
 	}
 }
 
@@ -149,7 +150,7 @@ func (a *Activity) hold(key string, record Record) (*Holder, error) {
 	case before == nil:
 		a.order = append(a.order, record.ID)
 	case !before.gone:
-		before.end(fmt.Errorf("record %q was replaced", record.ID))
+		before.end(fmt.Sprintf("record %q was replaced", record.ID))
 	}
 
 	a.held[record.ID] = holder
@@ -164,7 +165,7 @@ func (h *Holder) Update(record Record) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	if a.held[record.ID] == h {
+	if !h.gone && a.held[record.ID] == h {
 		h.record = record
 		a.change()
 	}
@@ -200,11 +201,15 @@ func (h *Holder) Release() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	if a.held[h.record.ID] != h || h.gone {
+	if h.gone {
 		return
 	}
 
-	h.end(fmt.Errorf("record %q is no longer held", h.record.ID))
+	h.end(fmt.Sprintf("record %q is no longer held", h.record.ID))
+
+	if a.held[h.record.ID] != h {
+		return
+	}
 
 	if h.record.State == StateDone || h.record.State == StateError {
 		a.change()
@@ -215,11 +220,11 @@ func (h *Holder) Release() {
 	a.drop(h.record.ID)
 }
 
-func (h *Holder) end(why error) {
+func (h *Holder) end(why string) {
 	h.gone = true
 
 	for _, waiting := range h.pending {
-		waiting.taken <- &api.Error{Code: api.CodeConflict, Message: why.Error()}
+		waiting.taken <- &api.Error{Code: api.CodeConflict, Message: why}
 	}
 
 	h.pending = nil
@@ -294,33 +299,30 @@ func (a *Activity) act(ctx context.Context, _ api.Owner, p actParams) (api.None,
 
 	holder := a.held[p.ID]
 
-	if holder == nil {
-		a.mu.Unlock()
-
-		return api.None{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("there is no record %q", p.ID)}
+	var refused error
+	switch {
+	case holder == nil:
+		refused = &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("there is no record %q", p.ID)}
+	case holder.gone:
+		refused = &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("nothing holds record %q any longer", p.ID)}
+	case (p.Action == "") == (p.Text == ""):
+		refused = &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("activity.act: give either action or text for record %q", p.ID)}
+	case p.Text != "" && len(holder.record.Actions) > 0 && holder.record.Kind != KindSecret:
+		refused = &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("activity.act: record %q takes one of its actions, not text", p.ID)}
+	case p.Action != "" && !slices.ContainsFunc(holder.record.Actions, func(offered Action) bool { return offered.ID == p.Action }):
+		refused = &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("activity.act: action %q isn't one of record %q's actions", p.Action, p.ID)}
 	}
 
-	record := holder.record
-
-	switch {
-	case holder.gone:
+	if refused != nil {
 		a.mu.Unlock()
 
-		return api.None{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("nothing holds record %q any longer", p.ID)}
-	case len(record.Actions) == 0 && (p.Text == "" || p.Action != ""):
-		a.mu.Unlock()
-
-		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("activity.act: record %q has no actions and takes text", p.ID)}
-	case len(record.Actions) > 0 && (p.Text != "" || !slices.ContainsFunc(record.Actions, func(offered Action) bool { return offered.ID == p.Action })):
-		a.mu.Unlock()
-
-		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("activity.act: action %q isn't one of record %q's actions", p.Action, p.ID)}
+		return api.None{}, refused
 	}
 
 	given := delivery{act: Act{Action: p.Action, Text: p.Text}, taken: make(chan error, 1)}
 	holder.pending = append(holder.pending, given)
 
-	if record.State == StateBlocked {
+	if holder.record.State == StateBlocked {
 		a.drop(p.ID)
 	}
 

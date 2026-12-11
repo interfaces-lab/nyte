@@ -184,6 +184,21 @@ func TestARunWithAToolCallOpenWhenTheServerStopsFailsAndIsNotRunAgain(t *testing
 	}
 }
 
+func TestARunThatRanAToolThroughToolsRunFailsAfterARestartAndIsNotRunAgain(t *testing.T) {
+	t.Parallel()
+
+	second, chat, held := stoppedWhile(t, t.TempDir(), func(r rig, run string) {
+		r.must(t, "engine", "tools.run", params{"run": run, "name": "shell", "input": params{"command": "echo ran"}}, nil)
+	})
+
+	var after runRead
+	second.must(t, "owner", "chats.read", params{"chat": chat}, &after)
+
+	if len(after.Runs) != 1 || after.Runs[0].ID != held.Run.ID || after.Runs[0].Status != "failed" {
+		t.Errorf("after the restart the chat's runs are %+v, want run %s failed, since the command it ran would run again", after.Runs, held.Run.ID)
+	}
+}
+
 func TestARunClaimedAgainKeepsTheFolderAsItsFirstClaimFoundIt(t *testing.T) {
 	t.Parallel()
 

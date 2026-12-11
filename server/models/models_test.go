@@ -37,10 +37,10 @@ type answeredWith struct {
 }
 
 type rig struct {
-	owner  *client.Client
-	engine *client.Client
-
+	owner   *client.Client
+	engine  *client.Client
 	another func() *client.Client
+	serve   func(client.Answer) *client.Client
 }
 
 func start(t *testing.T) rig {
@@ -50,7 +50,6 @@ func start(t *testing.T) rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-
 	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
 
 	server, err := app.New(t.Context(), app.Options{Version: "test", Build: "test", Database: filepath.Join(t.TempDir(), "nyte.db"), Workspace: t.TempDir(), Stop: func() {}})
@@ -71,37 +70,34 @@ func start(t *testing.T) rig {
 
 	t.Cleanup(func() {
 		stopServing()
-
 		if err := errors.Join(<-served, server.Close()); err != nil {
 			t.Errorf("the server stopped with %v", err)
 		}
 	})
 
-	dial := func(socket string) *client.Client {
-		deadline := time.Now().Add(10 * time.Second)
-
-		for {
-			c, err := client.Dial(t.Context(), socket)
+	dialServing := func(socket string, answer client.Answer, services ...string) *client.Client {
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+			c, err := client.DialServing(t.Context(), socket, answer, services...)
 			if err == nil {
 				t.Cleanup(func() { _ = c.Close() })
-
 				return c
 			}
-
 			if time.Now().After(deadline) {
 				t.Fatalf("the server never listened on %s: %v", socket, err)
 			}
-
-			time.Sleep(time.Millisecond)
 		}
 	}
 
-	return rig{owner: dial(ownerSocket), engine: dial(engineSocket), another: func() *client.Client { return dial(ownerSocket) }}
+	return rig{
+		owner:   dialServing(ownerSocket, nil),
+		engine:  dialServing(engineSocket, nil),
+		another: func() *client.Client { return dialServing(ownerSocket, nil) },
+		serve:   func(answer client.Answer) *client.Client { return dialServing(engineSocket, answer, "models") },
+	}
 }
 
 func (r rig) call(t *testing.T, method string, input params) {
 	t.Helper()
-
 	if err := r.owner.Call(t.Context(), method, input, nil); err != nil {
 		t.Fatalf("%s %v: %v", method, input, err)
 	}
@@ -109,36 +105,35 @@ func (r rig) call(t *testing.T, method string, input params) {
 
 func (r rig) answer(t *testing.T, chat string) answeredWith {
 	t.Helper()
-
 	r.call(t, "chats.send", params{"chat": chat, "id": "entry_" + uuid.NewV7().String(), "text": "hello"})
 
 	var with answeredWith
-
 	err := r.engine.Stream(t.Context(), "runs.claim", params{"wait": true}, func(event jsontext.Value) error {
 		if err := json.Unmarshal(event, &with); err != nil {
 			return err
 		}
-
 		return r.engine.Call(t.Context(), "runs.finish", params{"run": with.Run.ID}, nil)
 	}, nil)
 	if err != nil {
 		t.Fatalf("answering the run: %v", err)
 	}
-
 	return with
 }
 
 func (r rig) chat(t *testing.T, options params) string {
 	t.Helper()
-
 	made := "chat_" + uuid.NewV7().String()
 	create := params{"id": made}
-
 	maps.Copy(create, options)
-
 	r.call(t, "chats.create", create)
-
 	return made
+}
+
+func wantCode(t *testing.T, err error, code api.Code, desc string) {
+	t.Helper()
+	if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != code {
+		t.Errorf("%s answered %v, want %s", desc, err, code)
+	}
 }
 
 func TestARunIsAnsweredWithTheChatsModelOrTheDefault(t *testing.T) {
@@ -155,32 +150,26 @@ func TestARunIsAnsweredWithTheChatsModelOrTheDefault(t *testing.T) {
 		Model    *model `json:"model"`
 		Thinking string `json:"thinking"`
 	}
-
 	wide := model{Provider: "acme", ID: "wide-1"}
-
 	if err := r.owner.Call(t.Context(), "models.set_default", params{"model": wide, "thinking": "high"}, &chosen); err != nil {
 		t.Fatal(err)
 	}
-
 	if chosen.Model == nil || *chosen.Model != wide || chosen.Thinking != "high" {
 		t.Fatalf("models.set_default answered %+v, want %+v thinking high", chosen, wide)
 	}
-
 	if with := r.answer(t, plain); with.Model == nil || *with.Model != wide || with.Thinking != "high" {
-		t.Errorf("a chat with no model of its own was claimed with %+v, want the default %+v thinking high", with, wide)
+		t.Errorf("chat without model claimed with %+v, want %+v thinking high", with, wide)
 	}
 
 	narrow := model{Provider: "acme", ID: "narrow-1"}
 	own := r.chat(t, params{"model": narrow})
-
 	if with := r.answer(t, own); with.Model == nil || *with.Model != narrow || with.Thinking != "high" {
-		t.Errorf("a chat with its own model was claimed with %+v, want %+v and the default's thinking", with, narrow)
+		t.Errorf("chat with own model claimed with %+v, want %+v thinking high", with, narrow)
 	}
 
 	r.call(t, "chats.update", params{"chat": own, "thinking": "off", "model": wide})
-
 	if with := r.answer(t, own); with.Model == nil || *with.Model != wide || with.Thinking != "off" {
-		t.Errorf("after chats.update the chat was claimed with %+v, want %+v thinking off", with, wide)
+		t.Errorf("after chats.update claimed with %+v, want %+v thinking off", with, wide)
 	}
 
 	var read struct {
@@ -189,19 +178,14 @@ func TestARunIsAnsweredWithTheChatsModelOrTheDefault(t *testing.T) {
 			Thinking string `json:"thinking"`
 		} `json:"chat"`
 	}
-
 	if err := r.owner.Call(t.Context(), "chats.read", params{"chat": own}, &read); err != nil {
 		t.Fatal(err)
 	}
-
 	if read.Chat.Model == nil || *read.Chat.Model != wide || read.Chat.Thinking != "off" {
-		t.Errorf("chats.read shows the chat with %+v, want %+v thinking off", read.Chat, wide)
+		t.Errorf("chats.read shows %+v, want %+v thinking off", read.Chat, wide)
 	}
 
-	err := r.owner.Call(t.Context(), "chats.update", params{"chat": own, "thinking": "enormous"}, nil)
-	if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeBadRequest {
-		t.Errorf("a thinking level the server doesn't know answered %v, want bad_request", err)
-	}
+	wantCode(t, r.owner.Call(t.Context(), "chats.update", params{"chat": own, "thinking": "enormous"}, nil), api.CodeBadRequest, "unknown thinking level")
 }
 
 type blob struct {
@@ -213,79 +197,56 @@ func TestOnlyTheEngineReadsABlobAndAStaleWriteIsRefused(t *testing.T) {
 	t.Parallel()
 
 	r := start(t)
-
 	read := func() blob {
 		var got blob
-
 		if err := r.engine.Call(t.Context(), "blobs.read", params{"name": "accounts"}, &got); err != nil {
 			t.Fatal(err)
 		}
-
 		return got
 	}
-
 	write := func(input params) (string, error) {
 		var wrote struct {
 			Version string `json:"version"`
 		}
-
 		input["name"] = "accounts"
-
 		return wrote.Version, r.engine.Call(t.Context(), "blobs.write", input, &wrote)
 	}
 
 	if got := read(); got.Value != nil || got.Version != "" {
-		t.Fatalf("a name nothing was written under read as %+v", got)
+		t.Fatalf("unwritten blob read as %+v", got)
 	}
 
 	first, err := write(params{"value": "one", "expect": "absent"})
 	if err != nil {
 		t.Fatal(err)
 	}
-
 	if got := read(); got.Value == nil || *got.Value != "one" || got.Version != first {
-		t.Fatalf("after the first write the blob read as %+v, want one at %s", got, first)
+		t.Fatalf("after first write read %+v, want one at %s", got, first)
 	}
 
 	second, err := write(params{"value": "two", "expect": first})
 	if err != nil || second == first {
-		t.Fatalf("writing over the version read answered %q, %v, want a new version", second, err)
+		t.Fatalf("writing over %s answered %q, %v", first, second, err)
 	}
 
 	for _, stale := range []string{first, "absent"} {
 		_, err := write(params{"value": "late", "expect": stale})
-		if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeConflict {
-			t.Errorf("a write expecting %s answered %v, want a conflict", stale, err)
-		}
+		wantCode(t, err, api.CodeConflict, "stale write expecting "+stale)
 	}
-
 	if got := read(); got.Value == nil || *got.Value != "two" {
-		t.Errorf("after the refused writes the blob read as %+v, want two", got)
+		t.Errorf("after refused writes read %+v, want two", got)
 	}
 
 	for _, method := range []string{"blobs.read", "blobs.write"} {
-		err := r.owner.Call(t.Context(), method, params{"name": "accounts"}, nil)
-		if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeDenied {
-			t.Errorf("the owner calling %s answered %v, want denied", method, err)
-		}
+		wantCode(t, r.owner.Call(t.Context(), method, params{"name": "accounts"}, nil), api.CodeDenied, "owner calling "+method)
 	}
 
 	if _, err := write(params{"expect": second}); err != nil {
 		t.Fatal(err)
 	}
-
 	if got := read(); got.Value != nil {
-		t.Errorf("after it was removed the blob read as %+v", got)
+		t.Errorf("after removal read %+v", got)
 	}
-}
-
-type request struct {
-	ID       string `json:"id"`
-	Action   string `json:"action"`
-	Provider string `json:"provider"`
-	Method   string `json:"method"`
-	Login    string `json:"login"`
-	Value    string `json:"value"`
 }
 
 type step struct {
@@ -295,92 +256,98 @@ type step struct {
 	Secret bool   `json:"secret"`
 }
 
+func publishAcme(ctx context.Context, engine *client.Client, extra params) error {
+	provider := params{
+		"id": "acme", "name": "Acme", "configured": false,
+		"sign_in":  []params{{"method": "oauth", "name": "Acme account"}},
+		"accounts": []params{},
+		"models":   []params{{"id": "wide-1", "name": "Wide", "context_window": 1000, "max_tokens": 100}},
+	}
+	maps.Copy(provider, extra)
+	return engine.Call(ctx, "engine.publish", params{"providers": []params{provider}}, nil)
+}
+
 func signsInWithACode(t *testing.T, r rig) {
 	t.Helper()
-
-	publish := func(configured bool) error {
-		provider := params{"id": "acme", "name": "Acme", "configured": configured, "sign_in": []params{{"method": "oauth", "name": "Acme account"}}, "accounts": []params{}, "models": []params{{"id": "wide-1", "name": "Wide", "context_window": 1000, "max_tokens": 100}}}
-
-		return r.engine.Call(t.Context(), "engine.publish", params{"providers": []params{provider}}, nil)
-	}
-
-	if err := publish(false); err != nil {
+	if err := publishAcme(t.Context(), r.engine, nil); err != nil {
 		t.Fatal(err)
 	}
 
-	signIn := ""
-
-	go func() {
-		_ = r.engine.Stream(t.Context(), "engine.serve", params{}, func(event jsontext.Value) error {
-			var asked request
-
-			if err := json.Unmarshal(event, &asked); err != nil {
-				return err
+	answered := make(chan struct{})
+	r.serve(func(ctx context.Context, method string, input jsontext.Value, emit func(any) error) (any, error) {
+		switch method {
+		case "accounts.login":
+			for _, shown := range []params{
+				{"type": "open", "url": "https://acme.test/device", "code": "WXYZ-1234"},
+				{"type": "waiting"},
+				{"type": "paste", "message": "Paste what the page shows", "secret": true},
+			} {
+				if err := emit(shown); err != nil {
+					return nil, err
+				}
 			}
-
-			switch asked.Action {
-			case "accounts.login":
-				signIn = asked.ID
-
-				for _, shown := range []params{
-					{"type": "open", "url": "https://acme.test/device", "code": "WXYZ-1234"},
-					{"type": "waiting"},
-					{"type": "paste", "message": "Paste what the page shows", "secret": true},
-				} {
-					if err := r.engine.Call(t.Context(), "engine.step", params{"id": asked.ID, "step": shown}, nil); err != nil {
-						return err
-					}
-				}
-
-				return nil
-			case "accounts.answer":
-				if asked.Login != signIn || asked.Value != "the-secret" {
-					return r.engine.Call(t.Context(), "engine.reply", params{"id": asked.ID, "error": "that isn't what the page shows"}, nil)
-				}
-
-				if err := errors.Join(publish(true), r.engine.Call(t.Context(), "engine.reply", params{"id": asked.ID}, nil)); err != nil {
-					return err
-				}
-
-				return r.engine.Call(t.Context(), "engine.reply", params{"id": signIn}, nil)
-			default:
-				return r.engine.Call(t.Context(), "engine.reply", params{"id": asked.ID, "error": "this engine doesn't do " + asked.Action}, nil)
+			select {
+			case <-answered:
+				return params{}, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
 			}
-		}, nil)
-	}()
+		case "accounts.answer":
+			var asked struct {
+				Value string `json:"value"`
+			}
+			if err := json.Unmarshal(input, &asked); err != nil {
+				return nil, err
+			}
+			if asked.Value != "the-secret" {
+				return nil, &api.Error{Code: api.CodeBadRequest, Message: "that isn't what the page shows"}
+			}
+			if err := publishAcme(t.Context(), r.engine, params{"configured": true}); err != nil {
+				return nil, err
+			}
+			close(answered)
+			return params{}, nil
+		default:
+			return nil, &api.Error{Code: api.CodeNotFound, Message: "this engine doesn't do " + method}
+		}
+	})
+}
+
+func stream[T any](ctx context.Context, c *client.Client, method string, input params, on func(T) error) error {
+	return c.Stream(ctx, method, input, func(event jsontext.Value) error {
+		var item T
+		if err := json.Unmarshal(event, &item); err != nil {
+			return err
+		}
+		return on(item)
+	}, nil)
 }
 
 func connected(t *testing.T, r rig) {
 	t.Helper()
-
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 
-	err := r.owner.Stream(ctx, "models.watch", params{}, func(event jsontext.Value) error {
-		var view struct {
-			Connected bool `json:"connected"`
-		}
-
-		if err := json.Unmarshal(event, &view); err != nil {
-			return err
-		}
-
-		if view.Connected {
+	type status struct {
+		Connected bool `json:"connected"`
+	}
+	err := stream(ctx, r.owner, "models.watch", params{}, func(v status) error {
+		if v.Connected {
 			stop()
 		}
-
 		return nil
-	}, nil)
+	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("models.watch ended with %v before an engine was connected", err)
 	}
 }
 
+var errPhoneAway = errors.New("the phone went away")
+
 func TestASignInOutlivesTheConnectionThatStartedIt(t *testing.T) {
 	t.Parallel()
 
 	r := start(t)
-
 	signsInWithACode(t, r)
 	connected(t, r)
 
@@ -388,57 +355,36 @@ func TestASignInOutlivesTheConnectionThatStartedIt(t *testing.T) {
 	phone := r.another()
 
 	var before []step
-
-	err := phone.Stream(t.Context(), "accounts.login", login, func(event jsontext.Value) error {
-		var shown step
-
-		if err := json.Unmarshal(event, &shown); err != nil {
-			return err
-		}
-
+	err := stream(t.Context(), phone, "accounts.login", login, func(shown step) error {
 		before = append(before, shown)
-
 		if shown.Type == "waiting" {
-			return phone.Close()
+			return errors.Join(phone.Close(), errPhoneAway)
 		}
-
 		return nil
-	}, nil)
-	if err == nil || len(before) != 2 || before[0].Code != "WXYZ-1234" {
-		t.Fatalf("the first connection saw %+v and ended with %v, want the code, then waiting, then its connection gone", before, err)
+	})
+	if !errors.Is(err, errPhoneAway) || len(before) != 2 || before[0].Code != "WXYZ-1234" {
+		t.Fatalf("first connection saw %+v (%v), want code, waiting, then disconnect", before, err)
 	}
 
 	back := r.another()
-
 	var after []string
-
-	err = back.Stream(t.Context(), "accounts.login", login, func(event jsontext.Value) error {
-		var shown step
-
-		if decodeErr := json.Unmarshal(event, &shown); decodeErr != nil {
-			return decodeErr
-		}
-
+	err = stream(t.Context(), back, "accounts.login", login, func(shown step) error {
 		after = append(after, shown.Type)
-
 		if shown.Type == "paste" {
 			return back.Call(t.Context(), "accounts.answer", params{"id": "login-1", "value": "the-secret"}, nil)
 		}
-
 		return nil
-	}, nil)
+	})
 	if want := []string{"open", "waiting", "paste", "done"}; err != nil || !slices.Equal(after, want) {
-		t.Fatalf("coming back with the same ID saw %q and ended with %v, want %q", after, err, want)
+		t.Fatalf("reattached connection saw %q (%v), want %q", after, err, want)
 	}
 
 	var view jsontext.Value
-
 	if err := r.owner.Call(t.Context(), "models.list", params{}, &view); err != nil {
 		t.Fatal(err)
 	}
-
 	if shown := string(view); !strings.Contains(shown, `"configured":true`) || strings.Contains(shown, "the-secret") {
-		t.Errorf("models.list answered %s, want the provider configured and what was pasted nowhere in it", shown)
+		t.Errorf("models.list answered %s, want configured without secret", shown)
 	}
 }
 
@@ -452,7 +398,6 @@ func TestTheOwnersChoicesShowOnModelsWatch(t *testing.T) {
 		Hidden  bool  `json:"hidden"`
 		Starred bool  `json:"starred"`
 	}
-
 	type view struct {
 		Connected bool `json:"connected"`
 		Default   struct {
@@ -462,64 +407,43 @@ func TestTheOwnersChoicesShowOnModelsWatch(t *testing.T) {
 	}
 
 	views := make(chan view, 8)
-
 	go func() {
-		_ = r.owner.Stream(t.Context(), "models.watch", params{}, func(event jsontext.Value) error {
-			var got view
-
-			if err := json.Unmarshal(event, &got); err != nil {
-				return err
-			}
-
+		_ = stream(t.Context(), r.owner, "models.watch", params{}, func(got view) error {
 			views <- got
-
 			return nil
-		}, nil)
+		})
 	}()
 
 	if first := <-views; first.Connected || first.Default.Model != nil || len(first.Listings) != 0 {
-		t.Fatalf("before anything was chosen models.watch sent %+v", first)
+		t.Fatalf("initial models.watch sent %+v", first)
 	}
 
 	wide := model{Provider: "acme", ID: "wide-1"}
-
 	r.call(t, "models.set_default", params{"model": wide})
-
 	if chosen := <-views; chosen.Default.Model == nil || *chosen.Default.Model != wide {
-		t.Errorf("after models.set_default models.watch sent %+v, want the default %+v", chosen, wide)
+		t.Errorf("after models.set_default got %+v, want %+v", chosen, wide)
 	}
 
 	r.call(t, "models.set_listing", params{"model": wide, "starred": true})
-
 	var listed view
-
 	if err := r.owner.Call(t.Context(), "models.list", params{}, &listed); err != nil || !slices.Equal(listed.Listings, []listing{{Model: wide, Starred: true}}) {
-		t.Errorf("after starring a model models.list answered %+v, %v", listed.Listings, err)
+		t.Errorf("after starring models.list answered %+v, %v", listed.Listings, err)
 	}
 
 	narrow := model{Provider: "acme", ID: "narrow-1"}
-
 	r.call(t, "models.set_default", params{"model": narrow})
-
 	if next := <-views; next.Default.Model == nil || *next.Default.Model != narrow {
-		t.Errorf("after starring and then models.set_default, models.watch sent %+v, want the default %+v and nothing for the listing", next, narrow)
+		t.Errorf("after starring + set_default got %+v, want %+v with no listing event", next, narrow)
 	}
 
-	err := r.owner.Call(t.Context(), "models.refresh", params{}, nil)
-	if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeConflict {
-		t.Errorf("models.refresh with no engine answered %v, want a conflict", err)
-	}
+	wantCode(t, r.owner.Call(t.Context(), "models.refresh", params{}, nil), api.CodeConflict, "models.refresh with no engine")
 
 	signsInWithACode(t, r)
-
 	for got := range views {
 		if got.Connected {
 			break
 		}
 	}
 
-	err = r.owner.Call(t.Context(), "models.set_default", params{"model": model{Provider: "acme", ID: "gone-1"}}, nil)
-	if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeBadRequest {
-		t.Errorf("choosing a model the engine doesn't offer answered %v, want bad_request", err)
-	}
+	wantCode(t, r.owner.Call(t.Context(), "models.set_default", params{"model": model{Provider: "acme", ID: "gone-1"}}, nil), api.CodeBadRequest, "unoffered model")
 }

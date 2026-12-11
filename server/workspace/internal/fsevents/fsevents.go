@@ -14,7 +14,6 @@ type Event struct {
 }
 
 type Options struct {
-	Paths   []string
-	Exclude []string
-	Latency time.Duration
+	Paths, Exclude []string
+	Latency        time.Duration
 }
