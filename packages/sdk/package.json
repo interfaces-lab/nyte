@@ -4,17 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": {
-      "react-native": "./src/index.web.ts",
-      "browser": "./src/index.web.ts",
-      "default": "./src/index.ts"
-    },
-    "./client": "./src/index.client.ts",
     "./connect": "./src/connect/index.ts",
     "./server": "./src/server/client.ts",
     "./server/node": "./src/server/node.ts",
-    "./server/testing": "./src/server/testing.ts",
-    "./event-checks": "./src/event-checks.ts"
+    "./server/testing": "./src/server/testing.ts"
   },
   "scripts": {
     "clean": "rm -rf node_modules .turbo",
@@ -24,7 +17,6 @@
     "test": "vitest --run"
   },
   "dependencies": {
-    "typebox": "^1.4.8",
     "ws": "^8.23.1"
   },
   "devDependencies": {

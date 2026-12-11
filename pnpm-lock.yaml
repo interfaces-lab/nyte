@@ -1115,9 +1115,6 @@ importers:
 
   packages/sdk:
     dependencies:
-      typebox:
-        specifier: ^1.4.8
-        version: 1.4.8
       ws:
         specifier: ^8.23.1
         version: 8.23.1

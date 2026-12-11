@@ -2,7 +2,10 @@
 
 export interface ActivityAct {
   action?: string;
+  answers?: string[][];
+  dismiss?: boolean;
   text?: string;
+  days?: number;
 }
 export interface ActivityAction {
   id: string;
@@ -11,6 +14,16 @@ export interface ActivityAction {
 export type ActivityKind = "permission" | "question" | "auth" | "secret";
 export interface ActivityListed {
   records: ActivityRecord[];
+}
+export interface ActivityOption {
+  label: string;
+  description?: string;
+}
+export interface ActivityQuestion {
+  header?: string;
+  question: string;
+  options?: ActivityOption[];
+  multiple?: boolean;
 }
 export interface ActivityRecord {
   id: string;
@@ -23,6 +36,9 @@ export interface ActivityRecord {
   chat?: IdChat;
   run?: IdRun;
   actions?: ActivityAction[];
+  questions?: ActivityQuestion[];
+  late?: boolean;
+  url?: string;
 }
 export type ActivityState = "idle" | "working" | "done" | "blocked" | "error";
 export type ApiCursor = string;
@@ -74,6 +90,8 @@ export interface ChatsAttachment {
   path: string;
 }
 export interface ChatsBranch {
+  prev?: IdEntry;
+  next?: IdEntry;
   index: number;
   count: number;
 }
@@ -86,6 +104,7 @@ export interface ChatsCard {
   after?: string;
 }
 export interface ChatsChange {
+  read_through: StoreSequence;
   chat: ChatsChatHeader;
   head?: IdEntry;
   turns: ChatsTurn[];
@@ -137,6 +156,7 @@ export interface ChatsEntry {
   message: ChatsMessage;
 }
 export interface ChatsListChange {
+  pinned?: ChatsRow[];
   chats: ChatsRow[];
   more?: boolean;
 }
@@ -150,12 +170,13 @@ export interface ChatsLiveItem {
   offset?: number;
   text: string;
 }
-export type ChatsLiveKind = "text" | "thinking" | "tool";
+export type ChatsLiveKind = "text" | "thinking" | "tool" | "retry";
 export interface ChatsMark {
   sequence: StoreSequence;
   chat: IdChat;
 }
 export interface ChatsMessage {
+  child?: IdChat;
   role: ChatsRole;
   parts: ChatsPart[];
   call?: string;
@@ -186,12 +207,15 @@ export interface ChatsPart {
 }
 export type ChatsPartType = "text" | "thinking" | "tool_call" | "file";
 export interface ChatsReply {
+  created_at: string;
   id: IdEntry;
   text: string;
   clipped?: number;
 }
 export type ChatsRole = "user" | "assistant" | "tool" | "compaction";
 export interface ChatsRow {
+  created_at: string;
+  pinned?: boolean;
   id: IdChat;
   title: string;
   folder?: string;
@@ -216,6 +240,8 @@ export interface ChatsRunView {
   partial?: boolean;
 }
 export interface ChatsStep {
+  child?: IdChat;
+  created_at: string;
   key: string;
   entry: IdEntry;
   kind: ChatsStepKind;
@@ -224,6 +250,7 @@ export interface ChatsStep {
   name?: string;
   label?: string;
   tool?: ChatsToolView;
+  input?: ApiJSONObject;
   result?: IdEntry;
   outcome?: ChatsOutcome;
   edits?: ChatsEditView[];
@@ -241,6 +268,9 @@ export interface ChatsTree {
   nodes: ChatsNode[];
 }
 export interface ChatsTurn {
+  files?: StoreFile[];
+  created_at: string;
+  sequence: StoreSequence;
   id: IdEntry;
   run: IdRun;
   from?: IdChat;
@@ -278,6 +308,13 @@ export interface ExtensionsCommand {
   name: string;
   description: string;
   hint?: string;
+  takes_text?: boolean;
+  options?: ExtensionsCommandOption[];
+}
+export interface ExtensionsCommandOption {
+  value: string;
+  label: string;
+  description?: string;
 }
 export interface ExtensionsExtension {
   name: string;
@@ -294,6 +331,9 @@ export interface ExtensionsListed {
   name: string;
   description: string;
   hint?: string;
+  takes_text?: boolean;
+  options?: ExtensionsCommandOption[];
+  completes?: boolean;
   source: string;
 }
 export interface ExtensionsMCPServer {
@@ -367,16 +407,26 @@ export interface ModelsAccount {
   method: string;
   active?: boolean;
 }
-export interface ModelsGlance {
-  connected: boolean;
-  default: StoreDefault;
-  providers: ModelsSigned[];
+export interface ModelsCost {
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+  tiers?: ModelsCostTier[];
+}
+export interface ModelsCostTier {
+  input_tokens_above: number;
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
 }
 export interface ModelsLimits {
   plan?: string;
   windows: ModelsWindow[];
   observed_at: number;
 }
+export type ModelsMode = "fast" | "daybreak";
 export interface ModelsModel {
   id: string;
   name: string;
@@ -384,6 +434,11 @@ export interface ModelsModel {
   max_tokens: number;
   images?: boolean;
   thinking?: StoreThinking[];
+  default_thinking?: StoreThinking;
+  modes?: ModelsMode[];
+  variant?: ModelsVariant;
+  steer?: boolean;
+  cost?: ModelsCost;
   status?: string;
 }
 export interface ModelsProvider {
@@ -401,12 +456,6 @@ export interface ModelsSignIn {
   name: string;
   subscription?: boolean;
 }
-export interface ModelsSigned {
-  id: string;
-  name: string;
-  agent?: boolean;
-  configured: boolean;
-}
 export interface ModelsStep {
   type: ModelsStepType;
   message?: string;
@@ -417,6 +466,10 @@ export interface ModelsStep {
   options?: StoreOption[];
 }
 export type ModelsStepType = "open" | "paste" | "choose" | "waiting" | "done" | "failed";
+export interface ModelsVariant {
+  base: string;
+  modes: ModelsMode[];
+}
 export interface ModelsView {
   connected: boolean;
   providers: ModelsProvider[];
@@ -476,6 +529,7 @@ export interface SecretsSecret {
   name: string;
   path: string;
   updated_at: string;
+  expires_at?: string;
 }
 export interface SettingsChoice {
   value: string;
@@ -592,6 +646,7 @@ export interface StoreItem {
   id: IdEntry;
   delivery: StoreDelivery;
   text: string;
+  clipped?: number;
   from?: IdChat;
   files?: StoreFile[];
   held?: boolean;
@@ -628,7 +683,7 @@ export interface StoreRun {
   changes?: StoreChanges;
   usage?: StoreUsage;
 }
-export type StoreRunStatus = "queued" | "running" | "stopping" | "completed" | "failed" | "stopped";
+export type StoreRunStatus = "queued" | "running" | "stopping" | "unresponsive" | "completed" | "failed" | "stopped";
 export type StoreSequence = string;
 export type StoreThinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export interface StoreUsage {
@@ -697,9 +752,7 @@ export interface TerminalsExit {
 }
 export interface TerminalsListed {
   cursor: ApiCursor;
-  snapshot?: boolean;
   terminals: TerminalsTerminal[];
-  removed: IdTerminal[];
 }
 export type TerminalsMouseFormat = "utf8" | "sgr" | "urxvt" | "sgr-pixels";
 export type TerminalsMouseTracking = "x10" | "normal" | "button" | "any";
@@ -724,13 +777,6 @@ export interface TerminalsScreen {
   styles: TerminalsCellStyle[];
   lines: TerminalsScreenRow[];
   scrollback: TerminalsScrollback;
-}
-export interface TerminalsScreenCell {
-  text?: string;
-  width?: number;
-  spacer?: TerminalsSpacerKind;
-  style?: number;
-  hyperlink?: string;
 }
 export interface TerminalsScreenColors {
   foreground?: string;
@@ -759,8 +805,16 @@ export interface TerminalsScreenModes {
   kitty_keyboard?: number;
 }
 export interface TerminalsScreenRow {
-  cells: TerminalsScreenCell[];
+  runs: TerminalsScreenRun[];
   wrapped?: boolean;
+}
+export interface TerminalsScreenRun {
+  columns: number;
+  text?: string;
+  width?: number;
+  spacer?: TerminalsSpacerKind;
+  style?: number;
+  hyperlink?: string;
 }
 export interface TerminalsScrollback {
   total: number;
@@ -790,10 +844,9 @@ export interface WorkspaceBranch {
 }
 export interface WorkspaceChange {
   cursor: ApiCursor;
-  snapshot?: boolean;
   repository?: WorkspaceRepository;
   files: WorkspaceFile[];
-  removed: string[];
+  more?: number;
 }
 export interface WorkspaceChanged {
   path: string;
@@ -824,51 +877,12 @@ export interface WorkspaceContent {
   version?: string;
   limit?: number;
 }
-export type WorkspaceDiffChangeType = "change" | "rename-pure" | "rename-changed" | "new" | "deleted";
-export interface WorkspaceDiffHunk {
-  collapsedBefore: number;
-  additionStart: number;
-  additionCount: number;
-  additionLines: number;
-  additionLineIndex: number;
-  deletionStart: number;
-  deletionCount: number;
-  deletionLines: number;
-  deletionLineIndex: number;
-  hunkContent: WorkspaceHunkContent[];
-  hunkContext?: string;
-  hunkSpecs?: string;
-  splitLineStart: number;
-  splitLineCount: number;
-  unifiedLineStart: number;
-  unifiedLineCount: number;
-  noEOFCRDeletions: boolean;
-  noEOFCRAdditions: boolean;
-}
-export interface WorkspaceDiffMetadata {
-  name: string;
-  prevName?: string;
-  newObjectId?: string;
-  prevObjectId?: string;
-  mode?: string;
-  prevMode?: string;
-  type: WorkspaceDiffChangeType;
-  hunks: WorkspaceDiffHunk[];
-  splitLineCount: number;
-  unifiedLineCount: number;
-  isPartial: boolean;
-  deletionLines: string[];
-  additionLines: string[];
-  deletionCharacterCount: number;
-  additionCharacterCount: number;
-  cacheKey?: string;
-}
-export type WorkspaceDiffMode = "patch" | "full";
 export interface WorkspaceEdit {
   range?: WorkspaceSpan;
   text: string;
 }
 export interface WorkspaceFile {
+  id: string;
   path: string;
   status: string;
   index?: string;
@@ -876,38 +890,20 @@ export interface WorkspaceFile {
   conflict?: string;
   from?: string;
 }
-export interface WorkspaceFileDiff {
-  path: string;
-  from?: string;
-  status: string;
-  untracked?: boolean;
-  id: string;
-  binary?: boolean;
-  added: number;
-  removed: number;
-  limit?: number;
-  diff?: WorkspaceDiffMetadata;
+export interface WorkspaceFilesChange {
+  cursor: ApiCursor;
+  root: string;
+  folders: string[];
 }
 export interface WorkspaceFound {
   path: string;
   matches: WorkspaceMatch[];
 }
-export interface WorkspaceHunkContent {
-  type: WorkspaceHunkContentType;
-  lines?: number;
-  deletions?: number;
-  additions?: number;
-  additionLineIndex: number;
-  deletionLineIndex: number;
-}
-export type WorkspaceHunkContentType = "context" | "change";
 export interface WorkspaceListed {
   cursor: ApiCursor;
-  snapshot?: boolean;
   root: string;
   files: string[];
   ignored: string[];
-  removed: string[];
   truncated?: boolean;
 }
 export interface WorkspaceMatch {
@@ -946,9 +942,7 @@ export interface WorkspaceRepository {
 }
 export interface WorkspaceRevision {
   version: number;
-  snapshot?: boolean;
-  text?: string;
-  changes?: WorkspaceEdit[];
+  text: string;
   origin?: string;
   disk: string;
   dirty?: boolean;
@@ -1034,7 +1028,10 @@ export interface Methods {
     params: {
       id: string;
       action?: string;
+      answers?: string[][];
+      dismiss?: boolean;
       text?: string;
+      days?: number;
     };
     result: {};
   };
@@ -1154,6 +1151,7 @@ export interface Methods {
   };
   "chats.list": {
     params: {
+      query?: string;
       before?: ChatsMark;
       parent?: IdChat;
       archived?: boolean;
@@ -1177,6 +1175,7 @@ export interface Methods {
   "chats.read": {
     params: {
       chat: IdChat;
+      full_inbox?: boolean;
     };
     result: ChatsChange;
   };
@@ -1192,6 +1191,7 @@ export interface Methods {
   };
   "chats.update": {
     params: {
+      pinned?: boolean;
       chat: IdChat;
       title?: string;
       model?: StoreModel;
@@ -1200,7 +1200,9 @@ export interface Methods {
     result: {};
   };
   "chats.watch": {
-    params: {};
+    params: {
+      limit?: number;
+    };
     events: ChatsListChange;
     result: {};
   };
@@ -1388,9 +1390,8 @@ export interface Methods {
   "files.watch": {
     params: {
       folder: string;
-      after?: ApiCursor;
     };
-    events: WorkspaceListed;
+    events: WorkspaceFilesChange;
     result: {};
   };
   "files.write": {
@@ -1452,19 +1453,6 @@ export interface Methods {
     };
     result: {
       cursor: ApiCursor;
-    };
-  };
-  "git.diffs": {
-    params: {
-      folder: string;
-      old: string;
-      new: string;
-      paths?: string[];
-      ignore_whitespace?: boolean;
-      mode?: WorkspaceDiffMode;
-    };
-    result: {
-      files: WorkspaceFileDiff[];
     };
   };
   "git.discard": {
@@ -1557,7 +1545,6 @@ export interface Methods {
   "git.watch": {
     params: {
       folder: string;
-      after?: ApiCursor;
     };
     events: WorkspaceChange;
     result: {};
@@ -1701,7 +1688,7 @@ export interface Methods {
   };
   "models.watch": {
     params: {};
-    events: ModelsGlance;
+    events: ModelsView;
     result: {};
   };
   "ports.forward": {
@@ -1841,6 +1828,7 @@ export interface Methods {
     params: {
       chat: IdChat;
       run: IdRun;
+      force?: boolean;
     };
     result: {};
   };
@@ -1864,6 +1852,7 @@ export interface Methods {
     params: {
       name: string;
       value: string;
+      days?: number;
     };
     result: {
       path: string;
@@ -2060,7 +2049,6 @@ export interface Methods {
   };
   "terminals.watch": {
     params: {
-      after?: ApiCursor;
       chat?: IdChat;
     };
     events: TerminalsListed;
@@ -2177,7 +2165,9 @@ export interface Methods {
     params: {
       workspace: IdWorkspace;
     };
-    result: {};
+    result: {
+      kind: "ok" | "busy";
+    };
   };
   "workspaces.update": {
     params: {
@@ -2446,9 +2436,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "git.checkout": {},
   "git.commit": {},
-  "git.diffs": {
-    "repeatable": true
-  },
   "git.discard": {},
   "git.file": {
     "repeatable": true
@@ -2676,4 +2663,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "fc2ce4109520";
+export const schemaHash = "258cfc1a9565";
