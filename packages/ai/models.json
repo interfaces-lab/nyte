@@ -28,6 +28,7 @@
         "gpt-6-luna": { "modes": ["fast", "daybreak"] },
         "gpt-6.1-sol": { "modes": ["fast", "daybreak"] },
         "gpt-6.2-astra": { "modes": ["fast", "daybreak"] },
+        "gpt-6.3-astra": { "modes": ["fast", "daybreak"] },
         "gpt-6.2-sol": { "modes": ["fast", "daybreak"] }
       }
     },
@@ -60,6 +61,10 @@
           "compat": { "supportsToolSearch": true, "supportsAdditionalTools": true }
         },
         "gpt-6.2-astra": {
+          "modes": ["fast", "daybreak"],
+          "compat": { "supportsToolSearch": true, "supportsAdditionalTools": true }
+        },
+        "gpt-6.3-astra": {
           "modes": ["fast", "daybreak"],
           "compat": { "supportsToolSearch": true, "supportsAdditionalTools": true }
         },
