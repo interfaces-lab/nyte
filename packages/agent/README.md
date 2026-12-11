@@ -17,7 +17,7 @@ The worker `nyte server` starts beside itself. It connects to the server's engin
 
 ## How the server runs it
 
-`nyte server run` starts `node` from its `PATH` on the worker and restarts it when it exits. It looks for `nyte-agent.cjs` beside its own executable, which is how a release ships it (`pnpm --dir packages/agent build` makes the file in `dist/`), then for `packages/agent/src/main.ts` in the checkout it was built in. Node 26.4 or later is required.
+`nyte server run` starts the worker on the Node named by `--node`, or on `node` from its `PATH`, and restarts it when it exits. The desktop app passes its own Electron executable, and the server sets `ELECTRON_RUN_AS_NODE=1` so it runs as Node. It looks for `nyte-agent.cjs` beside its own executable, which is how a release ships it (`pnpm --dir packages/agent build` makes the file in `dist/`), then for `packages/agent/src/main.ts` in the checkout it was built in. Node 24.23 (Electron 45's) or later is required; the bundle targets `node24`.
 
 The worker says its version in `engine.hello`, and the server refuses one that isn't its own. Both take the version from `NYTE_RELEASE_VERSION` when they are built, and are `dev` without it.
 

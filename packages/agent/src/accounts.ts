@@ -1,192 +1,161 @@
+import { once } from "node:events";
 import { getSupportedThinkingLevels } from "@nyte-ai/ai";
 import type { AuthEvent, AuthPrompt, AuthType, Models } from "@nyte-ai/ai";
 import type {
   ModelsProvider,
-  ModelsRequest,
   ModelsStep,
   Server,
+  ServiceHandlers,
   StoreThinking,
 } from "@nyte-ai/sdk/server";
 import { ANTIGRAVITY_PROVIDER_ID } from "./acp/antigravity-auth.ts";
 import type { AntigravityAuthController } from "./acp/antigravity-auth.ts";
 
-export interface ServeAccountsOptions {
+export interface AccountsOptions {
   readonly antigravity?: AntigravityAuthController;
 }
 
-interface SignIn {
-  readonly stopping: AbortController;
-  answerWaitingStep?: (value: string) => void;
-}
-
-/**
- * Does what the owner asks about models and accounts, for as long as the connection lasts: holds
- * `engine.serve` open, answers each request it brings, and publishes the providers, their models
- * and their accounts after connecting and after anything that changes them. A sign-in's prompts
- * and notices go out as steps, and what the owner answers comes back as a request of its own.
- * `whenAccountsChange` takes what to call when something else changed an account, such as a run
- * that learned a subscription's limits, and returns what stops it calling. Resolves when the
- * connection or the signal ends it.
- */
-export async function serveAccounts(
-  server: Server,
+export function accountsService(
   models: Models,
-  signal: AbortSignal,
-  whenAccountsChange?: (publish: () => void) => () => void,
-  options?: ServeAccountsOptions,
-): Promise<void> {
-  const signIns = new Map<string, SignIn>();
+  options?: AccountsOptions,
+): ServiceHandlers<"models"> {
   const antigravity = options?.antigravity;
+  const waiting = new Map<string, (value: string) => void>();
 
-  const publish = async (): Promise<void> => {
-    const providers = await describeProviders(models, antigravity, signal);
-    await server.call("engine.publish", { providers }, { signal });
+  const publish = async (server: Server, signal: AbortSignal): Promise<Record<string, never>> => {
+    await publishProviders(server, models, antigravity, signal);
+
+    return {};
   };
 
-  const signIn = async (request: ModelsRequest): Promise<void> => {
-    const going: SignIn = { stopping: new AbortController() };
-    const aborting = AbortSignal.any([signal, going.stopping.signal]);
+  const awaitAnswer = (id: string, signal: AbortSignal): Promise<string> => {
+    const answered = Promise.withResolvers<string>();
+    const withdrawn = (): void => answered.reject(signal.reason);
 
-    // WARNING: the server takes a connection's calls in any order, so each step waits for the one before it.
-    let shown = Promise.resolve();
+    waiting.set(id, answered.resolve);
+    signal.addEventListener("abort", withdrawn, { once: true });
 
-    const show = (step: ModelsStep): void => {
-      shown = shown.then(async () => {
-        await server
-          .call("engine.step", { id: request.id, step }, { signal })
-          .catch(() => undefined);
-      });
-    };
+    return answered.promise.finally(() => {
+      waiting.delete(id);
+      signal.removeEventListener("abort", withdrawn);
+    });
+  };
 
-    signIns.set(request.id, going);
+  return {
+    async "models.refresh"(_params, { server, signal }) {
+      const [refreshed] = await Promise.all([
+        models.refresh({ signal }),
+        antigravity?.refresh(signal).catch(() => undefined),
+      ]);
 
-    try {
+      if (refreshed.error !== undefined) throw refreshed.error;
+
+      return publish(server, signal);
+    },
+
+    async "accounts.select"({ provider, account }, { server, signal }) {
+      if (provider !== ANTIGRAVITY_PROVIDER_ID) {
+        await models.selectAccount(provider, account, { signal });
+      }
+
+      return publish(server, signal);
+    },
+
+    async "accounts.rename"({ provider, account, label }, { server, signal }) {
+      if (provider !== ANTIGRAVITY_PROVIDER_ID) {
+        await models.renameAccount(provider, account, label, { signal });
+      }
+
+      return publish(server, signal);
+    },
+
+    async "accounts.remove"({ provider, account }, { server, signal }) {
+      if (provider === ANTIGRAVITY_PROVIDER_ID && antigravity !== undefined) {
+        await antigravity.logout(signal);
+      } else {
+        await models.selectAccount(provider, account, { signal });
+        await models.logout(provider, { signal });
+      }
+
+      return publish(server, signal);
+    },
+
+    async "accounts.login"(request, { server, signal, emit }) {
       if (request.provider === ANTIGRAVITY_PROVIDER_ID && antigravity !== undefined) {
         await antigravity.login({
-          signal: aborting,
-          show,
+          signal,
+          show: emit,
           prompt(step) {
-            const answered = Promise.withResolvers<string>();
-            const withdrawn = (): void => answered.reject(aborting.reason);
+            emit(step);
 
-            going.answerWaitingStep = answered.resolve;
-            aborting.addEventListener("abort", withdrawn, { once: true });
-            show(step);
-
-            return answered.promise.finally(() => {
-              going.answerWaitingStep = undefined;
-            });
+            return awaitAnswer(request.id, signal);
           },
         });
       } else {
         await models.login(
-          request.provider ?? "",
+          request.provider,
           request.method === "oauth" ? "oauth" : ("api_key" satisfies AuthType),
           {
-            signal: aborting,
+            signal,
             browser: request.browser === "host" ? "host" : "elsewhere",
-            notify: (event) => show(noticeStep(event)),
+            notify: (event) => emit(noticeStep(event)),
             prompt(prompt) {
-              const answered = Promise.withResolvers<string>();
-              const withdrawn = (): void =>
-                answered.reject(prompt.signal?.reason ?? aborting.reason);
+              emit(promptStep(prompt));
 
-              going.answerWaitingStep = answered.resolve;
-              prompt.signal?.addEventListener("abort", withdrawn, { once: true });
-              aborting.addEventListener("abort", withdrawn, { once: true });
-              show(promptStep(prompt));
-
-              return answered.promise.finally(() => {
-                going.answerWaitingStep = undefined;
-              });
+              return awaitAnswer(
+                request.id,
+                prompt.signal === undefined ? signal : AbortSignal.any([signal, prompt.signal]),
+              );
             },
           },
           request.label,
         );
       }
-    } finally {
-      signIns.delete(request.id);
-      await shown;
-    }
+
+      return publish(server, signal);
+    },
+
+    async "accounts.answer"({ id, value }) {
+      const answer = waiting.get(id);
+
+      if (answer === undefined) throw new Error("The sign-in isn't waiting for an answer.");
+      answer(value);
+
+      return {};
+    },
   };
+}
 
-  const act = async (request: ModelsRequest): Promise<void> => {
-    const provider = request.provider ?? "";
-    const account = request.account ?? "";
-
-    switch (request.action) {
-      case "models.refresh": {
-        const [refreshed] = await Promise.all([
-          models.refresh({ signal }),
-          antigravity?.refresh(signal).catch(() => undefined),
-        ]);
-
-        if (refreshed.error !== undefined) throw refreshed.error;
-
-        return publish();
-      }
-      case "accounts.select":
-        if (provider !== ANTIGRAVITY_PROVIDER_ID) {
-          await models.selectAccount(provider, account, { signal });
-        }
-
-        return publish();
-      case "accounts.rename":
-        if (provider !== ANTIGRAVITY_PROVIDER_ID) {
-          await models.renameAccount(provider, account, request.label ?? "", { signal });
-        }
-
-        return publish();
-      case "accounts.remove":
-        if (provider === ANTIGRAVITY_PROVIDER_ID && antigravity !== undefined) {
-          await antigravity.logout(signal);
-        } else {
-          await models.selectAccount(provider, account, { signal });
-          await models.logout(provider, { signal });
-        }
-
-        return publish();
-      case "accounts.login":
-        await signIn(request);
-
-        return publish();
-      case "accounts.answer": {
-        const waiting = signIns.get(request.login ?? "")?.answerWaitingStep;
-
-        if (waiting === undefined) throw new Error("The sign-in isn't waiting for an answer.");
-
-        return waiting(request.value ?? "");
-      }
-      case "accounts.cancel":
-        return signIns
-          .get(request.login ?? "")
-          ?.stopping.abort(new Error("The sign-in was canceled."));
-      default:
-        throw new Error(`This engine doesn't know the request ${String(request.action)}.`);
-    }
-  };
+export async function publishAccounts(
+  server: Server,
+  models: Models,
+  signal: AbortSignal,
+  whenAccountsChange?: (publish: () => void) => () => void,
+  options?: AccountsOptions,
+): Promise<void> {
+  const publish = (): Promise<void> =>
+    publishProviders(server, models, options?.antigravity, signal);
 
   await publish();
 
   const stopListening = whenAccountsChange?.(() => void publish().catch(() => undefined));
 
   try {
-    await answerRequests();
+    if (!signal.aborted) await once(signal, "abort");
   } finally {
     stopListening?.();
   }
+}
 
-  async function answerRequests(): Promise<void> {
-    for await (const request of server.watch("engine.serve", {}, { signal })) {
-      void act(request)
-        .then(
-          () => undefined,
-          (error: unknown) => (error instanceof Error ? error.message : String(error)),
-        )
-        .then((error) => server.call("engine.reply", { id: request.id, error }, { signal }))
-        .catch(() => undefined);
-    }
-  }
+async function publishProviders(
+  server: Server,
+  models: Models,
+  antigravity: AntigravityAuthController | undefined,
+  signal: AbortSignal,
+): Promise<void> {
+  const providers = await describeProviders(models, antigravity, signal);
+
+  await server.call("engine.publish", { providers }, { signal });
 }
 
 function noticeStep(event: AuthEvent): ModelsStep {

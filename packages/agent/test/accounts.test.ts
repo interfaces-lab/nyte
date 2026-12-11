@@ -9,7 +9,8 @@ import {
   runManager,
   SCRIPTED_PROVIDER,
   scriptedEngine,
-  serveAccounts,
+  accountsService,
+  publishAccounts,
   serverCredentialStore,
 } from "../src/index.ts";
 import { VERSION } from "../src/version.ts";
@@ -73,7 +74,8 @@ beforeAll(async () => {
     version: VERSION,
     signal: stopping.signal,
     link,
-    serve: (server, signal) => serveAccounts(server, models, signal),
+    services: { models: accountsService(models) },
+    serve: (server, signal) => publishAccounts(server, models, signal),
     log: () => undefined,
   });
 }, SERVER_START_MS);

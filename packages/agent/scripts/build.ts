@@ -9,7 +9,7 @@ await build({
   treeShaking: true,
   platform: "node",
   format: "cjs",
-  target: "node26",
+  target: "node24",
   define: { NYTE_BUILT_VERSION: JSON.stringify(process.env["NYTE_RELEASE_VERSION"] ?? "dev") },
   logLevel: "warning",
 });

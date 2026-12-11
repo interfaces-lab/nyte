@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { ServerError } from "@nyte-ai/sdk/server";
-import type { Events, IdRun, Server, StoreModel } from "@nyte-ai/sdk/server";
+import type { Events, IdRun, Server, Serving, StoreModel } from "@nyte-ai/sdk/server";
 import { dial } from "@nyte-ai/sdk/server/node";
 import type { Link } from "./link.ts";
 import { openTurn } from "./turn.ts";
@@ -41,6 +41,7 @@ export interface ManagerOptions {
   readonly signal: AbortSignal;
   /** Connected for as long as the server holds the worker's hello, for what works outside a run. */
   readonly link?: Link;
+  readonly services?: Serving;
   /**
    * Runs beside the claims on each connection, once the server has taken the hello. Its signal
    * aborts when the connection ends; what it rejects with is logged.
@@ -73,7 +74,7 @@ export async function runManager(options: ManagerOptions): Promise<void> {
   let wait = FIRST_RETRY_MS;
 
   while (!signal.aborted) {
-    const server = dial(socket);
+    const server = dial(socket, options.services);
     let lost: unknown;
     let disconnect: (() => void) | undefined;
     let served: Promise<void> | undefined;

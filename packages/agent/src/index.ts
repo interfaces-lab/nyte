@@ -1,5 +1,5 @@
-export { serveAccounts } from "./accounts.ts";
-export type { ServeAccountsOptions } from "./accounts.ts";
+export { accountsService, publishAccounts } from "./accounts.ts";
+export type { AccountsOptions } from "./accounts.ts";
 export { ANTIGRAVITY_PROVIDER_ID, createAntigravityController } from "./acp/antigravity-auth.ts";
 export type { AntigravityAuthController } from "./acp/antigravity-auth.ts";
 export { antigravityEngine } from "./acp/engine.ts";

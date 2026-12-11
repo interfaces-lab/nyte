@@ -57,16 +57,29 @@ export function ended(event: ChatsChange): ChatsRunView | undefined {
     : latest;
 }
 
+const settledRuns = new WeakMap<Events, Set<IdRun>>();
+
 /** Waits for the chat's latest run to end, then reads the messages of the turns that run answered. */
 export async function settle(
   server: Server,
   chat: IdChat,
   events: Events,
 ): Promise<{ readonly landed: string[]; readonly run: ChatsRunView }> {
+  let seen = settledRuns.get(events);
+
+  if (seen === undefined) {
+    seen = new Set<IdRun>();
+    settledRuns.set(events, seen);
+  }
+
   for (;;) {
     const run = ended(await events.next());
 
-    if (run !== undefined) return { landed: await transcript(server, chat, run.id), run };
+    if (run !== undefined && !seen.has(run.id)) {
+      seen.add(run.id);
+
+      return { landed: await transcript(server, chat, run.id), run };
+    }
   }
 }
 

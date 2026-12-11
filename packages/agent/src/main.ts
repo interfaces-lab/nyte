@@ -1,8 +1,13 @@
 import process from "node:process";
 import { createModels } from "@nyte-ai/ai";
-import { serveAccounts } from "./accounts.ts";
+import { extensionHost } from "@nyte-ai/sdk/server";
+import { accountsService, publishAccounts } from "./accounts.ts";
 import { createAntigravityController } from "./acp/antigravity-auth.ts";
 import { antigravityEngine } from "./acp/engine.ts";
+import { browserExtension } from "./extensions/browser.ts";
+import { canvasExtension } from "./extensions/canvas.ts";
+import { followMcp } from "./extensions/mcp.ts";
+import { secretsExtension } from "./extensions/secrets.ts";
 import { createLink } from "./link.ts";
 import { runManager } from "./manager.ts";
 import { modelEngine } from "./model-engine.ts";
@@ -13,6 +18,9 @@ import { VERSION } from "./version.ts";
 const SCRIPTED_WORD_DELAY_MS = 30;
 
 async function main(): Promise<void> {
+  // WARNING: children that inherit ELECTRON_RUN_AS_NODE start any Electron app as Node.
+  delete process.env["ELECTRON_RUN_AS_NODE"];
+
   const socket = process.argv[2];
 
   if (socket === undefined) {
@@ -62,6 +70,8 @@ async function main(): Promise<void> {
 
   void loadCatalog();
 
+  const extensions = extensionHost([browserExtension(), canvasExtension(), secretsExtension()]);
+
   try {
     await runManager({
       socket,
@@ -77,19 +87,25 @@ async function main(): Promise<void> {
       version: VERSION,
       signal: stopping.signal,
       link,
+      services: { models: accountsService(models, { antigravity }), extension: extensions.service },
       async serve(server, signal) {
-        await loadCatalog();
-        await serveAccounts(
-          server,
-          models,
-          signal,
-          (publish) => {
-            publishers.add(publish);
+        await Promise.all([
+          extensions.register(server, signal),
+          followMcp(server, extensions, VERSION, signal),
+          loadCatalog().then(() =>
+            publishAccounts(
+              server,
+              models,
+              signal,
+              (publish) => {
+                publishers.add(publish);
 
-            return () => publishers.delete(publish);
-          },
-          { antigravity },
-        );
+                return () => publishers.delete(publish);
+              },
+              { antigravity },
+            ),
+          ),
+        ]);
       },
     });
   } finally {

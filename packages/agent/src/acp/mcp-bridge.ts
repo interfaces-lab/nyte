@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server as HttpServer, ServerResponse } from "node:http";
-import type { ApiJSONObject, BrokerTool, ChatsWrite } from "@nyte-ai/sdk/server";
+import type { ApiJSONObject, ExtensionsTool, ChatsWrite } from "@nyte-ai/sdk/server";
 import type { Turn } from "../turn.ts";
 import { readRecord, readString } from "./protocol.ts";
 import type { AcpMcpHttpServer } from "./protocol.ts";
@@ -50,7 +50,7 @@ function stripToolSummary(input: Record<string, unknown>): ApiJSONObject {
 
 export async function createMcpBridge(options: {
   readonly name?: string;
-  readonly tools: readonly BrokerTool[];
+  readonly tools: readonly ExtensionsTool[];
 }): Promise<McpBridge> {
   const serverName = options.name ?? "nyte";
   const token = randomBytes(24).toString("hex");

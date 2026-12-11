@@ -9,7 +9,7 @@ import type {
   ChatsOutcome,
   ChatsPart,
   ChatsWrite,
-  BrokerTool,
+  ExtensionsTool,
   Events,
   IdChat,
   IdEntry,
@@ -93,8 +93,11 @@ export interface Turn {
   readonly compaction?: StoreCompaction;
   /** Latest entry ID observed or written by this turn. */
   lastEntry(): IdEntry;
-  /** Lists the tools the server runs, to offer them to a model. `callTool` runs one. */
-  tools(): Promise<BrokerTool[]>;
+  /**
+   * Lists the tools a run can call, the server's and the extensions' registered now, to offer them
+   * to a model, read once for the turn. `callTool` runs one.
+   */
+  tools(): Promise<ExtensionsTool[]>;
   /**
    * Shows text the run hasn't saved yet, added to the end of `item`: an ID of the engine's
    * choosing, or the call's ID for a tool. It never waits and never fails: text is gathered and
@@ -153,8 +156,6 @@ export interface Turn {
 
 type Progress = Params<"runs.progress">;
 
-const cachedTools = new WeakMap<Server, Promise<BrokerTool[]>>();
-
 /** A turn, and `settled`, which resolves once no progress of the turn's is on the wire. */
 export interface OpenTurn {
   readonly turn: Turn;
@@ -170,6 +171,7 @@ export function openTurn(
   const run = claimed.run.id;
   let last = claimed.history.at(-1);
   let pending: Progress[] = [];
+  let listed: Promise<ExtensionsTool[]> | undefined;
   let timer: NodeJS.Timeout | undefined;
   // WARNING: the server answers a connection's calls in any order, so an entry must wait for this, or late progress shows as live text after the entry it became.
   let progressOnTheWire = Promise.resolve();
@@ -217,19 +219,14 @@ export function openTurn(
       },
 
       tools() {
-        let listed = cachedTools.get(server);
+        listed ??= server
+          .call("tools.list", {}, { signal })
+          .then(({ tools }) => tools)
+          .catch((error: unknown) => {
+            listed = undefined;
 
-        if (listed === undefined) {
-          listed = server
-            .call("tools.list", {}, { signal })
-            .then(({ tools }) => tools)
-            .catch((error: unknown) => {
-              cachedTools.delete(server);
-
-              throw error;
-            });
-          cachedTools.set(server, listed);
-        }
+            throw error;
+          });
 
         return listed;
       },
