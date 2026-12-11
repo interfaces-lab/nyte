@@ -1,0 +1,87 @@
+@layer base, priority1, priority2, priority3, priority4, priority5, priority6;
+
+@import "@nyte-ai/ui/styles/base.css";
+@import "@nyte-ai/ui/words/styles.css";
+
+@property --nyte-sidebar-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --nyte-active-workbench-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  :root {
+    background: transparent;
+  }
+
+  img.ProseMirror-separator {
+    display: inline;
+  }
+
+  [data-composer-selected] ::selection {
+    background: transparent;
+  }
+
+  [data-nyte-session-drag-active],
+  [data-nyte-session-drag-active] * {
+    cursor: grabbing !important;
+    user-select: none !important;
+  }
+
+  [data-nyte-scrollport] {
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+    overscroll-behavior: contain;
+  }
+
+  [data-nyte-scrollport] [data-nyte-scrollport] {
+    overscroll-behavior: auto;
+  }
+
+  [data-nyte-scrollport="balanced"] {
+    scrollbar-gutter: stable both-edges;
+  }
+
+  [data-nyte-scrollport]:hover {
+    scrollbar-color: var(--nyte-scrollbar-thumb) transparent;
+  }
+
+  [data-nyte-code] span {
+    color: var(--diffs-token-light);
+  }
+
+  :root[data-display-mode="dark"] [data-nyte-code] span {
+    color: var(--diffs-token-dark);
+  }
+}
+
+:root[data-nyte-code-block-word-wrap="true"] figure [data-nyte-scrollport] {
+  overflow-x: hidden;
+}
+
+:root[data-nyte-code-block-word-wrap="true"] figure [data-nyte-scrollport] :is(pre, code) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+:root:not([data-platform="darwin"]),
+:root[data-fullscreen] {
+  --nyte-titlebar-traffic-light-inset: 0px;
+}

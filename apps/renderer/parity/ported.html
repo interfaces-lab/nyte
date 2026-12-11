@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" data-platform="darwin" data-nyte-surface="desktop">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nyte Parity — Ported (apps/renderer)</title>
+    <script>
+      (() => {
+        const FROZEN_NOW = Date.UTC(2026, 11, 11, 17, 0, 0);
+        const RealDate = globalThis.Date;
+        class FrozenDate extends RealDate {
+          constructor(...args) {
+            super(...(args.length === 0 ? [FROZEN_NOW] : args));
+          }
+          static now() {
+            return FROZEN_NOW;
+          }
+        }
+        Object.defineProperty(globalThis, "Date", {
+          configurable: true,
+          writable: true,
+          value: FrozenDate,
+        });
+        globalThis.__NYTE_PARITY_NOW__ = FROZEN_NOW;
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./ported-entry.tsx"></script>
+  </body>
+</html>

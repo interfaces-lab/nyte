@@ -1,0 +1,27 @@
+import { resolve } from "node:path";
+import { build } from "esbuild";
+
+const root = resolve(import.meta.dirname, "..");
+
+await Promise.all([
+  build({
+    entryPoints: [resolve(root, "src/main/index.ts")],
+    outfile: resolve(root, "out/main/index.js"),
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    target: "node24",
+    sourcemap: true,
+    external: ["electron", "ws"],
+  }),
+  build({
+    entryPoints: [resolve(root, "src/preload/index.ts")],
+    outfile: resolve(root, "out/preload/index.cjs"),
+    bundle: true,
+    format: "cjs",
+    platform: "node",
+    target: "node24",
+    sourcemap: true,
+    external: ["electron"],
+  }),
+]);
