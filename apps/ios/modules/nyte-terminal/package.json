@@ -1,0 +1,6 @@
+{
+  "name": "nyte-terminal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A terminal on the host, drawn by the phone's own libghostty and fed raw bytes from /api/data."
+}
