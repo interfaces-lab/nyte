@@ -570,13 +570,6 @@ func (t *Terminals) rename(ctx context.Context, _ api.Owner, p renameParams) (wr
 		return written{}, err
 	}
 
-	t.mu.Lock()
-	same, cursor := term.Title == title, t.cursor
-	t.mu.Unlock()
-	if same {
-		return written{Cursor: cursor}, nil
-	}
-
 	if err := t.store.Write(ctx, func(tx *store.Tx) error { return store.RenameTerminal(ctx, tx, p.ID, title) }); err != nil {
 		return written{}, err
 	}

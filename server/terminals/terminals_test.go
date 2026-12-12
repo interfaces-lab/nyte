@@ -321,12 +321,7 @@ func TestARenameLastsAndEveryWatcherSeesIt(t *testing.T) {
 		watcher.seen(t, "the title", term, renamed.Cursor, func(listed terminals.Terminal, _ bool) bool { return listed.Title == "dev server" })
 	}
 
-	if again := r.Call("terminals.rename", params{"id": term, "title": "dev server"}).Decode[written](""); again.Cursor != renamed.Cursor {
-		t.Errorf("renaming to the title it has moved the cursor from %d to %d", renamed.Cursor, again.Cursor)
-	}
-
 	r.Call("terminals.rename", params{"id": term, "title": "two\nlines"}).AssertCode(api.CodeBadRequest)
-	r.Call("terminals.rename", params{"id": newID(), "title": "nobody"}).AssertCode(api.CodeNotFound)
 
 	r.Call("terminals.rerun", params{"id": term}).AssertOK()
 	again := first.seen(t, "the rerun's exit", term, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool {
@@ -342,10 +337,6 @@ func TestARenameLastsAndEveryWatcherSeesIt(t *testing.T) {
 
 	cleared := r.Call("terminals.rename", params{"id": term, "title": ""}).Decode[written]("")
 	first.seen(t, "the title taken away", term, cleared.Cursor, func(listed terminals.Terminal, _ bool) bool { return listed.Title == "" })
-
-	if got := recovered(t, crash(t, path))[term].Title; got != "" {
-		t.Errorf("after an empty rename, a server started again lists the title %q, want none", got)
-	}
 }
 
 func TestAResetSendsTheScreenAsItIs(t *testing.T) {

@@ -202,7 +202,7 @@ async function readName(
   const listed = await host.connection.call("terminals.list", {});
   const name = listed.terminals.find((entry) => entry.id === terminal)?.title;
 
-  update(id, (tab) => (tab.terminal !== terminal || tab.name === name ? tab : { ...tab, name }));
+  update(id, (tab) => (tab.name === name ? tab : { ...tab, name }));
 }
 
 function joinPrinted(feed: Feed): string {

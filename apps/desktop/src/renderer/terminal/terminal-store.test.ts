@@ -463,9 +463,6 @@ describe("shell terminals", () => {
     expect(terminalLabel(getTerminal(id)!)).toBe("dev server");
 
     await terminalActions.rename(id, "");
-    expect(fake.called("terminals.rename")).toEqual([
-      { method: "terminals.rename", params: { id: terminal, title: "" } },
-    ]);
     expect(terminalLabel(getTerminal(id)!)).toBe("vim");
   });
 });

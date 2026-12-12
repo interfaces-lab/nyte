@@ -277,11 +277,6 @@ export function WorkbenchTabStrip({
   const [renaming, setRenaming] = useState<{ readonly id: string; readonly draft: string }>();
   const editing = useRef<string>(undefined);
 
-  const startRename = (id: string, draft: string): void => {
-    editing.current = id;
-    setRenaming({ id, draft });
-  };
-
   const endRename = (): void => {
     editing.current = undefined;
     setRenaming(undefined);
@@ -303,7 +298,7 @@ export function WorkbenchTabStrip({
                 const title = renaming.draft.trim();
 
                 endRename();
-                if (title === label || (title === "" && terminal.name === undefined)) return;
+                if (title === label) return;
                 void terminalActions.rename(tab.id, title);
               };
 
@@ -427,7 +422,13 @@ export function WorkbenchTabStrip({
                       </ContextMenuItem>
                     )}
                     {terminal !== undefined && (
-                      <ContextMenuItem icon="pencil" onClick={() => startRename(tab.id, label)}>
+                      <ContextMenuItem
+                        icon="pencil"
+                        onClick={() => {
+                          editing.current = tab.id;
+                          setRenaming({ id: tab.id, draft: label });
+                        }}
+                      >
                         Rename Tab…
                       </ContextMenuItem>
                     )}
