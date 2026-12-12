@@ -130,6 +130,20 @@ func (a *App) Restart() {
 	a.start()
 }
 
+// Move stops the server, moves its home to a new path, as an owner renames
+// the folder, and starts the server there. Owner and Engine connect again;
+// every other connection stays closed.
+func (a *App) Move() {
+	a.t.Helper()
+	a.Close()
+	moved := filepath.Join(a.t.TempDir(), "moved")
+	if err := os.Rename(a.home, moved); err != nil {
+		a.t.Fatal(err)
+	}
+	a.home = moved
+	a.start()
+}
+
 func (a *App) start() {
 	a.t.Helper()
 

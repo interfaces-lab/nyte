@@ -449,3 +449,63 @@ func TestPruneDoesNotCountEmptyUploadDirs(t *testing.T) {
 		t.Errorf("fresh empty dir was removed before cutoff: %v", err)
 	}
 }
+
+func TestAMovedHomeKeepsAndServesItsAttachments(t *testing.T) {
+	t.Parallel()
+	r := start(t)
+	chat := r.chat(t, "")
+	sent := r.upload(t, chat, uuid.NewV7().String(), "shot.png", png)
+	unsent := r.upload(t, chat, uuid.NewV7().String(), "unsent.png", png)
+	r.Owner().Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "see", "files": []params{{"path": sent.Path}}}).AssertOK()
+	run := r.engine.Claim()
+	run.Append(enginetest.ToolCall("c1", "read", params{"path": "log.txt"})).AssertOK()
+	run.Respond("c1", strings.Repeat("x", 70<<10))
+	run.Finish()
+	outputs, globErr := filepath.Glob(filepath.Join(r.attachments, chat, "*", "output.txt"))
+	if globErr != nil || len(outputs) != 1 {
+		t.Fatalf("the clipped result left %v %v, want one output.txt", outputs, globErr)
+	}
+	output := outputs[0]
+
+	r.Move()
+	moved := filepath.Join(r.Home(), "attachments")
+	if _, err := os.Stat(sent.Path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the upload is still at %s after the home moved: %v", sent.Path, err)
+	}
+
+	if status, answer := r.request(t, http.MethodGet, url.Values{"chat": {chat}, "path": {sent.Path}}, nil, nil); status != http.StatusOK || !bytes.Equal(answer, png) {
+		t.Errorf("GET of an upload saved under the old home answered %d %q, want 200 and its bytes", status, answer)
+	}
+	engine := enginetest.New(r.App)
+	r.Owner().Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "again"}).AssertOK()
+	again := engine.Claim()
+	engine.Call("runs.attachment", params{"run": again.ID, "path": sent.Path}).JSON().Equals("mime", "image/png").Equals("base64", base64.StdEncoding.EncodeToString(png))
+	engine.Call("runs.attachment", params{"run": again.ID, "path": output}).JSON().Equals("mime", "text/plain")
+	again.Finish()
+
+	then := time.Now().Add(-8 * 24 * time.Hour)
+	if aged := filepath.WalkDir(moved, func(path string, _ os.DirEntry, err error) error {
+		return errors.Join(err, os.Chtimes(path, then, then))
+	}); aged != nil {
+		t.Fatal(aged)
+	}
+	done, err := r.Server().Maintain(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done.Uploads != 1 {
+		t.Errorf("Maintain pruned %d uploads, want only the one never sent", done.Uploads)
+	}
+	for _, old := range []string{sent.Path, output} {
+		inside, err := filepath.Rel(r.attachments, old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(moved, inside)); err != nil {
+			t.Errorf("Maintain removed %s, which a message carries: %v", inside, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(moved, chat, filepath.Base(filepath.Dir(unsent.Path)))); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the upload never sent survived Maintain: %v", err)
+	}
+}

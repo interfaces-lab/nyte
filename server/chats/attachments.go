@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
@@ -116,6 +117,39 @@ func unreadable(path string, err error) error {
 	return apiErrf(code, "%s can't be read: %v", path, err)
 }
 
+// Uploaded is the path inside the attachments folder dir of a file part's
+// path, chat/upload/name, when path names a file the server saved in a folder
+// of dir's name. A part keeps the absolute path it was saved with, so a home
+// moved since finds its uploads by this tail.
+func Uploaded(dir, path string) (string, bool) {
+	names := strings.Split(path, string(filepath.Separator))
+	if len(names) < 4 {
+		return "", false
+	}
+	folder, chat, upload, name := names[len(names)-4], names[len(names)-3], names[len(names)-2], names[len(names)-1]
+	var named id.Chat
+	parsed, err := uuid.Parse(upload)
+	if folder != filepath.Base(dir) || named.UnmarshalText([]byte(chat)) != nil || err != nil || parsed.String() != upload || name == "" {
+		return "", false
+	}
+	return filepath.Join(chat, upload, name), true
+}
+
+// located is where the file at path is now: under Outputs when path names an
+// upload found there, and otherwise path as it was sent.
+func (c *Chats) located(path string) string {
+	if inside, ok := Uploaded(c.Outputs, path); ok {
+		if now := filepath.Join(c.Outputs, inside); now != path {
+			if _, err := os.Lstat(now); err == nil {
+				return now
+			}
+		}
+	}
+	return path
+}
+
+// Attached is the file at path sent to the chat, with its path where the file
+// is found now.
 func (c *Chats) Attached(ctx context.Context, chat id.Chat, path string) (store.File, error) {
 	var sent *store.File
 	if err := c.store.Read(ctx, func(from *store.Snapshot) error {
@@ -153,6 +187,7 @@ func (c *Chats) Attached(ctx context.Context, chat id.Chat, path string) (store.
 	if sent == nil {
 		return store.File{}, apiErrf(api.CodeNotFound, "%q isn't a file sent to chat %s", path, chat)
 	}
+	sent.Path = c.located(sent.Path)
 	return *sent, nil
 }
 
@@ -161,32 +196,34 @@ func (c *Chats) readAttachment(ctx context.Context, engine api.Engine, p attachm
 	if err != nil {
 		return attachmentResult{}, err
 	}
-	if _, attachErr := c.Attached(ctx, run.Chat, p.Path); attachErr != nil {
-		return attachmentResult{}, attachErr
-	}
-	info, err := os.Stat(p.Path)
+	attached, err := c.Attached(ctx, run.Chat, p.Path)
 	if err != nil {
-		return attachmentResult{}, unreadable(p.Path, err)
+		return attachmentResult{}, err
+	}
+	path := attached.Path
+	info, err := os.Stat(path)
+	if err != nil {
+		return attachmentResult{}, unreadable(path, err)
 	}
 	if !info.Mode().IsRegular() {
-		return attachmentResult{}, apiErr(api.CodeBadRequest, p.Path+" isn't a regular file, so it can't be sent")
+		return attachmentResult{}, apiErr(api.CodeBadRequest, path+" isn't a regular file, so it can't be sent")
 	}
 	size := info.Size()
 	if size <= attachmentLimit {
-		file, openErr := os.Open(p.Path)
+		file, openErr := os.Open(path) //nolint:gosec // G304: path is a file sent to the run's chat, where it is now.
 		if openErr != nil {
-			return attachmentResult{}, unreadable(p.Path, openErr)
+			return attachmentResult{}, unreadable(path, openErr)
 		}
 		defer file.Close()
 
 		content, readErr := io.ReadAll(io.LimitReader(file, attachmentLimit+1))
 		if readErr != nil {
-			return attachmentResult{}, unreadable(p.Path, readErr)
+			return attachmentResult{}, unreadable(path, readErr)
 		}
 		if len(content) <= attachmentLimit {
-			return attachmentResult{Base64: base64.StdEncoding.EncodeToString(content), Mime: detectMime(p.Path, content[:min(len(content), 512)])}, nil
+			return attachmentResult{Base64: base64.StdEncoding.EncodeToString(content), Mime: detectMime(path, content[:min(len(content), 512)])}, nil
 		}
 		size = int64(len(content))
 	}
-	return attachmentResult{}, apiErrf(api.CodeBadRequest, "%s is %.1f MB, and runs.attachment reads files of up to %d MB", p.Path, float64(size)/(1<<20), attachmentLimit>>20)
+	return attachmentResult{}, apiErrf(api.CodeBadRequest, "%s is %.1f MB, and runs.attachment reads files of up to %d MB", path, float64(size)/(1<<20), attachmentLimit>>20)
 }

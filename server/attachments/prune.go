@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/interfaces-lab/nyte/server/chats"
 )
 
 // Pruned reports how many unreferenced uploads and bytes Prune removed.
@@ -14,18 +16,22 @@ type Pruned struct {
 	Bytes   int64
 }
 
-// Prune removes unreferenced uploads older than cutoff whose files are not in sent.
+// Prune removes unreferenced uploads older than cutoff whose files are not in
+// sent. It matches sent paths by their place inside the attachments folder, so
+// paths saved under the home's old path still keep their uploads after it moves.
 func (a *Attachments) Prune(sent []string, cutoff time.Time) (Pruned, error) {
 	var pruned Pruned
 	named := make(map[string]struct{}, len(sent))
 	for _, path := range sent {
-		named[path] = struct{}{}
+		if inside, ok := chats.Uploaded(a.dir, path); ok {
+			named[inside] = struct{}{}
+		}
 	}
 
 	a.committing.Lock()
 	defer a.committing.Unlock()
 
-	chats, err := os.ReadDir(a.dir)
+	folders, err := os.ReadDir(a.dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return pruned, nil
 	}
@@ -33,7 +39,7 @@ func (a *Attachments) Prune(sent []string, cutoff time.Time) (Pruned, error) {
 		return pruned, err
 	}
 
-	for _, chat := range chats {
+	for _, chat := range folders {
 		if !chat.IsDir() || chat.Name() == ".partial" {
 			continue
 		}
@@ -60,7 +66,7 @@ func (a *Attachments) Prune(sent []string, cutoff time.Time) (Pruned, error) {
 			}
 			var size int64
 			for _, f := range landed {
-				if _, kept := named[filepath.Join(folder, f.Name())]; kept {
+				if _, kept := named[filepath.Join(chat.Name(), upload.Name(), f.Name())]; kept {
 					continue upload
 				}
 				info, err := f.Info()
