@@ -1,20 +1,9 @@
-import { create, props } from "@stylexjs/stylex";
-import type { ReactElement, ReactNode } from "react";
-import type { SessionId } from "@nyte-ai/sdk";
-import { Button } from "@nyte-ai/ui/button";
-import { childTitle, trayTasks } from "../../chats/index.ts";
-import type { ChildTask, Task } from "../../chats/index.ts";
-import { connection } from "../../data/connection.ts";
-import { useCommitCount } from "../../lib/work-counts.ts";
-import { windowTabs } from "../../tabs/window-tabs.ts";
-import type { TrayView } from "../../window/index.ts";
+import type { ReactElement } from "react";
+import type { IdChat } from "@nyte-ai/sdk/server";
+import { trayTasks } from "./tasks.ts";
+import type { ChildTask, Task } from "./tasks.ts";
+import type { TrayView } from "./tray-view.ts";
 import { TaskTray, useStopTasks } from "./task-list.tsx";
-
-export type SubagentTrayView = Exclude<TrayView, { readonly kind: "terminals" }>;
-
-const styles = create({
-  detail: { display: "flex", flex: 1, minHeight: 0, overflow: "clip" },
-});
 
 export function listAgents(
   tasks: readonly Task[],
@@ -26,6 +15,10 @@ export function listAgents(
   );
 }
 
+/**
+ * The chats this chat's agents started. Picking one opens it in a tab next to its parent, as the
+ * Terminals tray opens a job's terminal in the workbench, instead of showing it inside the tray.
+ */
 export function SubagentTray({
   parentSessionId,
   agents,
@@ -33,18 +26,19 @@ export function SubagentTray({
   onViewChange,
   onRelease,
   viewport,
-  detail,
+  stopChat,
+  openChat,
 }: {
-  readonly parentSessionId: SessionId;
+  readonly parentSessionId: IdChat;
   readonly agents: readonly ChildTask[];
-  readonly view: SubagentTrayView;
-  readonly onViewChange: (view: SubagentTrayView) => void;
+  readonly view: TrayView;
+  readonly onViewChange: (view: TrayView) => void;
   readonly onRelease: () => void;
   readonly viewport: HTMLElement | null;
-  readonly detail: ReactNode;
+  readonly stopChat: (chat: IdChat) => Promise<void>;
+  readonly openChat: (chat: IdChat) => void;
 }): ReactElement {
-  useCommitCount("render:agents-tray");
-  const stop = useStopTasks((sessionId: SessionId) => connection().session(sessionId).stop());
+  const stop = useStopTasks(stopChat);
 
   return (
     <TaskTray
@@ -55,32 +49,14 @@ export function SubagentTray({
       tasks={agents}
       label={(agent) => agent.title}
       stop={stop}
-      open={view.kind !== "closed"}
-      detail={
-        view.kind === "detail"
-          ? {
-              id: view.sessionId,
-              title:
-                agents.find((agent) => agent.id === view.sessionId)?.title ?? childTitle(undefined),
-              actions: (
-                <Button
-                  iconOnly
-                  icon="expand"
-                  aria-label="Open as full chat"
-                  onClick={() => {
-                    onViewChange({ kind: "closed" });
-                    windowTabs.openChat(view.sessionId, "next-to-parent");
-                  }}
-                />
-              ),
-              content: <div {...props(styles.detail)}>{detail}</div>,
-            }
-          : undefined
-      }
+      open={view.kind === "agents"}
       viewport={viewport}
-      onOpen={() => onViewChange({ kind: "list", openedOver: agents.map((agent) => agent.id) })}
+      onOpen={() => onViewChange({ kind: "agents", openedOver: agents.map((agent) => agent.id) })}
       onClose={() => onViewChange({ kind: "closed" })}
-      onPick={(agent) => onViewChange({ kind: "detail", sessionId: agent.id })}
+      onPick={(agent) => {
+        onViewChange({ kind: "closed" });
+        openChat(agent.id);
+      }}
       onRelease={onRelease}
     />
   );

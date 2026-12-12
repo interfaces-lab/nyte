@@ -20,9 +20,10 @@ import type { TranscriptHandle } from "../chat/transcript.tsx";
 import { QuestionCard } from "../chat/question-card.tsx";
 import { useQuestionDock } from "../chat/questions-state.ts";
 import { SecretCard } from "../chat/secret-card.tsx";
-import { SubagentsContext } from "../chat/tools/subagent-call.tsx";
+import { SubagentsContext, useSubagentRows } from "../chat/tools/subagent-call.tsx";
+import { listAgents, SubagentTray } from "../chat/trays/agents.tsx";
 import { BackgroundWork, listTerminals } from "../chat/trays/jobs.tsx";
-import { describeJobs } from "../chat/trays/tasks.ts";
+import { describeChildren, describeJobs } from "../chat/trays/tasks.ts";
 import {
   CLOSED_TRAY,
   chatTrays,
@@ -317,7 +318,19 @@ export function ChatScreen({
     ),
     cleared,
   );
-  const trayView = showTray(kept, { terminals: terminals.map((terminal) => terminal.id) });
+  const agents = listAgents(
+    describeChildren(useSubagentRows(subagents, chatId), subagents.blocked),
+    cleared,
+  );
+  const trayView = showTray(kept, {
+    agents: agents.map((agent) => agent.id),
+    terminals: terminals.map((terminal) => terminal.id),
+  });
+  const stopChat = async (child: IdChat): Promise<void> => {
+    const { runs } = await connection.call("chats.read", { chat: child });
+    const going = runs.find((run) => runIsActive(run));
+    if (going !== undefined) await connection.call("runs.stop", { chat: child, run: going.id });
+  };
 
   const snapshots = shown.runs.toSorted((a, b) => a.created_at.localeCompare(b.created_at));
   const firstBefore = snapshots.find((run) => run.before !== undefined)?.before;
@@ -622,8 +635,24 @@ export function ChatScreen({
             })
           }
         />
-        {(terminals.length > 0 || trayView.kind !== "closed") && (
+        {(agents.length > 0 || terminals.length > 0 || trayView.kind !== "closed") && (
           <div {...props(styles.pills)}>
+            <SubagentTray
+              parentSessionId={chatId}
+              agents={agents}
+              view={trayView}
+              onViewChange={(view) => chatTrays.act({ kind: "tray", parent: chatId, view })}
+              onRelease={() => inputRef?.current?.focus()}
+              viewport={stage}
+              stopChat={stopChat}
+              openChat={(child) =>
+                onOpenChat?.(
+                  child,
+                  chatId,
+                  chats.find((row) => row.id === child),
+                )
+              }
+            />
             <BackgroundWork
               connection={connection}
               chatId={chatId}

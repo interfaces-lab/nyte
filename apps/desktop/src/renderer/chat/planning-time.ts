@@ -1,8 +1,7 @@
-import type { MessageId } from "@nyte-ai/sdk";
 import { useLayoutEffect, useRef, useState } from "react";
-import { PLANNING_DELAY_MS, SLOW_PLANNING_MS } from "@nyte-ai/plugin/client/presentation";
+import { PLANNING_DELAY_MS, SLOW_PLANNING_MS } from "./tools/tool-words.ts";
 
-export function usePlanningTime(planning: boolean, newest: MessageId | undefined): number {
+export function usePlanningTime(planning: boolean, newest: string | undefined): number {
   const [period, setPeriod] = useState({ planning, newest, id: 0 });
   const [elapsed, setElapsed] = useState({ period: 0, ms: 0 });
   const started = useRef<{ period: number; at: number }>(undefined);

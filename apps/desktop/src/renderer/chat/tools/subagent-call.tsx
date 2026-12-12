@@ -50,7 +50,14 @@ export const SubagentsContext = createContext<Subagents | undefined>(undefined);
  * changes state in the live snapshot. The live row wins over the listed one.
  */
 export function useChildRows(parent: IdChat | undefined): readonly ChatsRow[] {
-  const subagents = useContext(SubagentsContext);
+  return useSubagentRows(useContext(SubagentsContext), parent);
+}
+
+/** `useChildRows` for a component outside the transcript, which has no `SubagentsContext`. */
+export function useSubagentRows(
+  subagents: Subagents | undefined,
+  parent: IdChat | undefined,
+): readonly ChatsRow[] {
   const live =
     parent === undefined ? [] : (subagents?.live.filter((row) => row.parent === parent) ?? []);
   const changed = live.map((row) => `${row.id}:${row.status ?? ""}:${row.title}`).join(" ");

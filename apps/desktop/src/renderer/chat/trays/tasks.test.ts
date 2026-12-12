@@ -1,8 +1,8 @@
-import type { ActivityRecord, TerminalsTerminal } from "@nyte-ai/sdk/server";
+import type { ActivityRecord, ChatsRow, TerminalsTerminal } from "@nyte-ai/sdk/server";
 import { expect, test } from "vitest";
 import { taskStateForChat } from "../../lib/format.ts";
 import { terminalText } from "./job-output.tsx";
-import { chatsWithJobs, describeJobs, trayTasks } from "./tasks.ts";
+import { chatsWithJobs, describeChildren, describeJobs, trayTasks } from "./tasks.ts";
 
 const terminal = (id: string, code?: number): TerminalsTerminal => ({
   id,
@@ -78,4 +78,28 @@ test("terminal output reads as plain text", () => {
       "\u001B]0;title\u0007\u001B[1;32mok\u001B[0m 12 tests\r\nprogress 10%\rprogress 100%\n\u001B[?25hdone\u0008",
     ),
   ).toBe("ok 12 tests\nprogress 100%\ndone");
+});
+
+test("a chat's agents list without its side chats, retrying and waiting as their rows say", () => {
+  const child = (id: string, extra: Partial<ChatsRow> = {}): ChatsRow => ({
+    id,
+    title: id,
+    parent: "chat_a",
+    created_at: "2026-12-11T16:58:00.000Z",
+    updated_at: "2026-12-11T16:58:00.000Z",
+    sequence: "1",
+    ...extra,
+  });
+
+  expect(
+    describeChildren(
+      [
+        child("chat_busy", { status: "running", retrying: true }),
+        child("chat_asks", { status: "running" }),
+        child("chat_done"),
+        child("chat_side", { side: true, status: "running" }),
+      ],
+      new Set(["chat_asks"]),
+    ).map((task) => `${task.id} ${task.state} ${String(task.live)}`),
+  ).toEqual(["chat_busy retrying true", "chat_asks waiting true", "chat_done done false"]);
 });

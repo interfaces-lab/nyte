@@ -402,3 +402,21 @@ export function failureNotice(failure: Failure): FailureNotice {
     }
   }
 }
+
+/**
+ * The live row's words after `planningMs` without progress. None at first, so a quick gap doesn't
+ * flash.
+ *
+ * @category presentation
+ */
+export function planningLabel(planningMs: number): string | undefined {
+  if (planningMs < PLANNING_DELAY_MS) return undefined;
+
+  return planningMs < SLOW_PLANNING_MS ? PLANNING_LABEL : "Taking longer than expected…";
+}
+
+export const PLANNING_LABEL = "Planning next moves";
+
+export const PLANNING_DELAY_MS = 200;
+
+export const SLOW_PLANNING_MS = 15_000;

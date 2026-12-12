@@ -1,8 +1,42 @@
-import type { ActivityRecord, IdChat, TerminalsTerminal } from "@nyte-ai/sdk/server";
+import type { ActivityRecord, ChatsRow, IdChat, TerminalsTerminal } from "@nyte-ai/sdk/server";
+import { taskStateForChat } from "../../lib/format.ts";
 import { taskEnded } from "../../shared/task-mark.tsx";
 import type { TaskState } from "../../shared/task-mark.tsx";
 
-export type Task = JobTask;
+export type Task = ChildTask | JobTask;
+
+/** A chat this chat's agents started, as the Agents tray lists it. `live` while its run goes. */
+export interface ChildTask {
+  readonly kind: "child";
+  readonly id: IdChat;
+  readonly title: string;
+  readonly state: TaskState;
+  readonly live: boolean;
+}
+
+/** NEW GLUE standing in for the old `childTask`: a child from its row, side chats left out. */
+export function describeChildren(
+  rows: readonly ChatsRow[],
+  blocked: ReadonlySet<IdChat>,
+): readonly ChildTask[] {
+  return rows.flatMap((row) =>
+    row.side === true
+      ? []
+      : [
+          {
+            kind: "child",
+            id: row.id,
+            title: row.title,
+            state: taskStateForChat(row, blocked),
+            live:
+              row.status === "queued" ||
+              row.status === "running" ||
+              row.status === "stopping" ||
+              row.status === "unresponsive",
+          },
+        ],
+  );
+}
 
 /**
  * A job `shell` started in the background, from its activity record (`app: "job"`, ID = its

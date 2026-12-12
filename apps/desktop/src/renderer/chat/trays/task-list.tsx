@@ -215,7 +215,11 @@ function TaskList<T extends Task>({
           onClick={() => onOpen(task)}
         >
           <Row.Leading>
-            <TaskGlyph state={task.state} job={task.kind === "job"} stopped={task.stopped} />
+            <TaskGlyph
+              state={task.state}
+              job={task.kind === "job"}
+              stopped={task.kind === "job" && task.stopped}
+            />
           </Row.Leading>
           <Row.Label xstyle={taskEnded(task.state) && styles.secondary}>{label(task)}</Row.Label>
         </Row.Primary>

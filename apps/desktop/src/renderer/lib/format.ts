@@ -68,6 +68,7 @@ export function taskStateForChat(
   jobChatIds?: ReadonlySet<IdChat>,
 ): TaskState {
   if (blockedChatIds?.has(chat.id) === true || (chat.waiting ?? 0) > 0) return "waiting";
+  if (chat.retrying === true) return "retrying";
   switch (chat.status) {
     case "queued":
     case "running":

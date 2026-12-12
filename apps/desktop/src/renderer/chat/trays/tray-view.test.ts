@@ -21,16 +21,25 @@ test("a chat's tray view is kept until it closes, and cleared jobs add up", () =
 });
 
 test("a list opened over jobs that are all gone closes, and so does a gone job's output", () => {
-  expect(showTray({ kind: "terminals", openedOver: ["t1"] }, { terminals: ["t1", "t2"] })).toEqual({
+  expect(
+    showTray({ kind: "terminals", openedOver: ["t1"] }, { agents: [], terminals: ["t1", "t2"] }),
+  ).toEqual({
     kind: "terminals",
     openedOver: ["t1"],
   });
-  expect(showTray({ kind: "terminals", openedOver: ["t1"] }, { terminals: ["t2"] })).toBe(
-    CLOSED_TRAY,
-  );
-  expect(showTray({ kind: "job", job: "t1" }, { terminals: ["t1"] })).toEqual({
+  expect(
+    showTray({ kind: "terminals", openedOver: ["t1"] }, { agents: [], terminals: ["t2"] }),
+  ).toBe(CLOSED_TRAY);
+  expect(showTray({ kind: "job", job: "t1" }, { agents: [], terminals: ["t1"] })).toEqual({
     kind: "job",
     job: "t1",
   });
-  expect(showTray({ kind: "job", job: "t1" }, { terminals: [] })).toBe(CLOSED_TRAY);
+  expect(showTray({ kind: "job", job: "t1" }, { agents: [], terminals: [] })).toBe(CLOSED_TRAY);
+});
+
+test("an agents list opened over agents that are all cleared closes", () => {
+  const view = { kind: "agents", openedOver: ["chat_a"] } as const;
+
+  expect(showTray(view, { agents: ["chat_a", "chat_b"], terminals: [] })).toEqual(view);
+  expect(showTray(view, { agents: ["chat_b"], terminals: [] })).toBe(CLOSED_TRAY);
 });

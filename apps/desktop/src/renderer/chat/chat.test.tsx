@@ -160,6 +160,38 @@ describe("ChatTranscript", () => {
     expect(html).not.toContain("Worked for");
   });
 
+  it("counts down to a retry's next attempt, with the provider's reason as its title", () => {
+    const runs: readonly ChatsRunView[] = [
+      {
+        id: "run_live",
+        status: "running",
+        created_at: "2026-12-11T16:58:00.000Z",
+        retry: {
+          attempt: 2,
+          until: new Date(Date.now() + 4900).toISOString(),
+          reason: "529 overloaded",
+        },
+      },
+    ];
+    const turns: readonly ChatsTurn[] = [
+      {
+        id: "turn_live",
+        run: "run_live",
+        created_at: "2026-12-11T16:58:00.000Z",
+        sequence: "2",
+        text: "Go.",
+        work: {},
+      },
+    ];
+
+    const html = renderToStaticMarkup(
+      <ChatTranscript turns={turns} runs={runs} work={readyWork("turn_live", [])} />,
+    );
+
+    expect(html).toContain("Retrying in 5 s · attempt 3");
+    expect(html).toContain('title="529 overloaded"');
+  });
+
   it("renders pending steered user messages at the bottom of the transcript", () => {
     const startIso = "2026-12-11T16:58:00.000Z";
     const runs: readonly ChatsRunView[] = [

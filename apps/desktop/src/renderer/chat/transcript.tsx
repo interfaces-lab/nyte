@@ -51,6 +51,8 @@ import { RecoveryAction } from "./turn-recovery.tsx";
 import { firstUnread, observeVisit } from "./transcript-unread.ts";
 import type { Reply } from "./transcript-unread.ts";
 import { UnreadDivider } from "./transcript-unread-view.tsx";
+import { LiveTurn, RetryMarker, waitingLabel } from "./live-turn.tsx";
+import type { LiveRowFacts } from "./live-turn.tsx";
 
 export interface TranscriptHandle {
   /** Rule 2: sending follows the end. */
@@ -184,7 +186,6 @@ export function ChatTranscript({
   const canvases = transcriptScope?.canvases;
   const runsById = new Map(runs.map((run) => [run.id, run]));
   const liveItems = live?.items ?? [];
-  const retrying = liveItems.find((item) => item.kind === "retry")?.text;
   const lastTurn = turns.at(-1);
   const joinsTurn = lastTurn !== undefined && runState(runsById.get(lastTurn.run)) === "running";
   const steeredRows = steered.map((item) => (
@@ -215,6 +216,34 @@ export function ChatTranscript({
           })
         : [];
     const parts = displayTranscriptParts(messages);
+    const retry = working ? run?.retry : undefined;
+    const inFlight = messages.some((message) =>
+      message.partKind === "tool"
+        ? message.state.phase === "running" && message.status.kind === "live"
+        : message.status.kind === "live",
+    );
+    const agents = new Set(
+      messages.flatMap((message) =>
+        message.partKind === "tool" &&
+        message.state.phase === "running" &&
+        message.state.class.kind === "delegate" &&
+        message.state.class.role === "task" &&
+        message.state.class.child !== null
+          ? [message.state.class.child]
+          : [],
+      ),
+    );
+    const liveRow: LiveRowFacts = {
+      state: !working
+        ? "idle"
+        : parts.at(-1)?.kind === "step" && (retry === undefined || inFlight)
+          ? "grouped"
+          : "planning",
+      planning: working && retry === undefined && !inFlight,
+      newest: messages.at(-1)?.id,
+      thought: undefined,
+      waiting: working ? waitingLabel(run?.waiting, agents) : undefined,
+    };
     const written = new Map(steps.map((step) => [step.key, Number(step.sequence)]));
     const replies: Reply[] = parts.flatMap((part) =>
       part.kind === "response"
@@ -232,7 +261,7 @@ export function ChatTranscript({
         row: `answer:${turn.answer.id}`,
       });
     }
-    return { turn, latest, run, working, parts, replies };
+    return { turn, latest, run, working, parts, replies, retry, liveRow };
   });
 
   const [visit, setVisit] = useState<number | null>();
@@ -304,7 +333,7 @@ export function ChatTranscript({
                   </Marker>
                 )}
 
-                {shownTurns.map(({ turn, latest, run, working, parts }, index) => {
+                {shownTurns.map(({ turn, latest, run, working, parts, retry, liveRow }, index) => {
                   const lastOfRun = turns[index + 1]?.run !== turn.run;
                   const durationMs =
                     run?.ended_at !== undefined
@@ -348,7 +377,11 @@ export function ChatTranscript({
                           <div data-row-key={partKey(part)} {...props(transcriptStyles.row)}>
                             <TurnPart
                               part={part}
-                              running={working && partIndex === parts.length - 1}
+                              running={
+                                working &&
+                                partIndex === parts.length - 1 &&
+                                (retry === undefined || liveRow.state === "grouped")
+                              }
                               cwd={cwd}
                               files={files}
                               onOpenUrl={onOpenUrl}
@@ -404,6 +437,18 @@ export function ChatTranscript({
 
                       {working && steeredRows}
 
+                      {retry !== undefined && (
+                        <div data-row-key="retry" {...props(transcriptStyles.row)}>
+                          <RetryMarker retry={retry} />
+                        </div>
+                      )}
+
+                      {working && (
+                        <div data-row-key="live" {...props(transcriptStyles.row)}>
+                          <LiveTurn live={liveRow} />
+                        </div>
+                      )}
+
                       {changes !== null && (
                         <div data-row-key="changes" {...props(transcriptStyles.row)}>
                           <FilesChangedSlot
@@ -416,14 +461,6 @@ export function ChatTranscript({
                     </section>
                   );
                 })}
-
-                {retrying !== undefined && retrying !== "" && (
-                  <Marker role="status" {...props(transcriptStyles.retryingMarker)}>
-                    <MarkerContent {...props(transcriptStyles.shimmerText)}>
-                      {retrying}
-                    </MarkerContent>
-                  </Marker>
-                )}
 
                 {!joinsTurn && steeredRows}
 

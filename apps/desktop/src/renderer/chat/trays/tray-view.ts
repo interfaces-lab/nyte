@@ -4,6 +4,7 @@ import { listenerSet } from "../../lib/listener-set.ts";
 
 export type TrayView =
   | { readonly kind: "closed" }
+  | { readonly kind: "agents"; readonly openedOver: readonly string[] }
   | { readonly kind: "terminals"; readonly openedOver: readonly string[] }
   | { readonly kind: "job"; readonly job: string };
 
@@ -36,11 +37,15 @@ export function reduceTrays(trays: Trays, action: TrayAction): Trays {
   return { ...trays, views };
 }
 
-/** The kept view while what it shows is still listed: a list opened over jobs that have all been cleared closes, and so does a cleared job's output. */
+/** The kept view while what it shows is still listed: a list opened over agents or jobs that have all been cleared closes, and so does a cleared job's output. */
 export function showTray(
   view: TrayView,
-  listed: { readonly terminals: readonly string[] },
+  listed: { readonly agents: readonly string[]; readonly terminals: readonly string[] },
 ): TrayView {
+  if (view.kind === "agents") {
+    return view.openedOver.some((id) => listed.agents.includes(id)) ? view : CLOSED_TRAY;
+  }
+
   if (view.kind === "terminals") {
     return view.openedOver.some((id) => listed.terminals.includes(id)) ? view : CLOSED_TRAY;
   }

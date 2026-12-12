@@ -190,11 +190,12 @@ export function toolClass(
           : DELEGATE_TOOLS.get(name);
       if (role === undefined) break;
       const task = inputText(step, "task") ?? labelSubject(step, ": ");
+      const named = inputText(step, "chat");
       return {
         kind: "delegate",
         role,
         title: task === undefined ? null : (task.trim().split("\n")[0] ?? null),
-        child: step.child ?? null,
+        child: step.child ?? (named?.startsWith("chat_") === true ? named : null),
       };
     }
     case "script":
@@ -442,6 +443,28 @@ export function stepMessages({ steps, live, answer, run, canvases }: TurnWork): 
       status: { kind: "live" },
       partKind: item.kind,
       state: { markdown: item.text },
+    });
+  }
+
+  const saved = new Set(steps.map((step) => step.key));
+
+  for (const item of live) {
+    const key = `call:${item.id}`;
+    if (item.kind !== "tool" || item.name === undefined || saved.has(key)) continue;
+    messages.push({
+      kind: "part",
+      id: key,
+      at: lastAt,
+      partKind: "tool",
+      status: { kind: "live" },
+      state: {
+        call: key,
+        name: item.name,
+        args: item.input ?? null,
+        class: toolClass(item),
+        phase: "running",
+        progress: item.text === "" ? null : { text: item.text },
+      },
     });
   }
 

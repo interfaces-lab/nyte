@@ -45,6 +45,11 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
     { kind: "delegate", role: "create", title: "Check", child: null },
   ],
   [
+    "an await names the subagent it waits on before its step links it",
+    tool("await", { tool: { kind: "delegate" }, input: { chat: "chat_child" } }),
+    { kind: "delegate", role: "await", title: null, child: "chat_child" },
+  ],
+  [
     "an MCP tool reads as its title in its server",
     tool("mcp_paper_get_screenshot", { tool: { kind: "other", extension: "mcp_paper" } }),
     { kind: "custom", label: "paper: get_screenshot" },
@@ -214,4 +219,42 @@ test("a step's times carry over: a thought from its first streamed text, a call 
     ],
     [Date.parse("2026-12-11T16:58:14.000Z"), { kind: "settled", endedAt: undefined }],
   ]);
+});
+
+test("a tool its engine runs before saving the call shows as running by name, until its step lands", () => {
+  const live = [
+    { id: "t1", kind: "text" as const, text: "Running the tests." },
+    {
+      id: "exec-1",
+      kind: "tool" as const,
+      text: "ok 3",
+      name: "shell",
+      label: "$ make test",
+      tool: { kind: "shell" as const, title: "Shell" },
+      input: { command: "make test" },
+    },
+    { id: "plain-1", kind: "tool" as const, text: "output of a saved call" },
+  ];
+
+  const running = stepMessages({ steps: [], live, answer: undefined, run: "running" });
+
+  expect(running.map((message) => message.id)).toEqual(["t1", "call:exec-1"]);
+  expect(running[1]).toMatchObject({
+    partKind: "tool",
+    status: { kind: "live" },
+    state: {
+      phase: "running",
+      class: { kind: "shell", command: "make test" },
+      progress: { text: "ok 3" },
+    },
+  });
+
+  const saved = stepMessages({
+    steps: [tool("shell", { key: "call:exec-1", input: { command: "make test" } })],
+    live,
+    answer: undefined,
+    run: "running",
+  });
+
+  expect(saved.filter((message) => message.id === "call:exec-1")).toHaveLength(1);
 });

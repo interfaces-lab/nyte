@@ -71,7 +71,7 @@ export function BackgroundWork({
       tasks={terminals}
       label={(terminal) => terminal.title}
       stop={stop}
-      open={view.kind !== "closed"}
+      open={view.kind === "terminals" || view.kind === "job"}
       detail={
         shown === undefined
           ? undefined
