@@ -1,31 +1,43 @@
-import { openQuestions } from "@nyte-ai/plugin/question/schema";
-import type { OpenQuestion, QuestionAnswers, QuestionInfo } from "@nyte-ai/plugin/question/schema";
-import type { PartId, SessionId } from "@nyte-ai/sdk";
-import { useMutation } from "@tanstack/react-query";
-import type { UseMutationResult } from "@tanstack/react-query";
-import { createContext, useRef, useState } from "react";
-import { connection } from "../../data/connection.ts";
-import type { ComposerDocumentState } from "../../panes/composer-document.ts";
-import { requireAnswered, useOpenAsks } from "./asks.ts";
+import type { ActivityRecord, Params } from "@nyte-ai/sdk/server";
+import { useRef, useState } from "react";
+import type { ComposerDocumentState } from "../composer/draft-document.ts";
 import { dockView, stepDock } from "./question-dock.ts";
-import type { DockEvent, DockOutcome, Reply, RequestDraft } from "./question-dock.ts";
+import type {
+  DockEvent,
+  DockOutcome,
+  QuestionAnswers,
+  QuestionInfo,
+  Reply,
+  RequestDraft,
+} from "./question-dock.ts";
 
-export async function answerQuestion(
-  sessionId: SessionId,
-  question: OpenQuestion,
+const DISMISS_ACTION_IDS = new Set(["dismiss", "skip", "cancel", "decline", "deny"]);
+
+/** What `activity.act` takes to answer `record`, or to dismiss it when `answers` is `null`. */
+export function answerParams(
+  record: ActivityRecord,
   answers: QuestionAnswers | null,
-): Promise<void> {
-  const part = connection().session(sessionId).part(question.part);
-  requireAnswered(
-    await (answers === null ? part.act("skip", {}) : part.act("answer", { answers })),
-    "question",
-  );
-}
+): Params<"activity.act"> {
+  const actions = record.actions ?? [];
 
-interface Submission {
-  readonly sessionId: SessionId;
-  readonly request: OpenQuestion;
-  readonly answers: QuestionAnswers | null;
+  if (answers === null) {
+    const dismiss = actions.find((action) => DISMISS_ACTION_IDS.has(action.id.toLowerCase()));
+
+    return dismiss === undefined
+      ? { id: record.id, dismiss: true }
+      : { id: record.id, action: dismiss.id };
+  }
+
+  if ((record.questions ?? []).length > 0) {
+    return { id: record.id, answers: answers.map((field) => [...field]) };
+  }
+
+  const chosen = answers[0]?.[0] ?? "";
+  const matched = actions.find((action) => action.label === chosen);
+
+  return matched === undefined
+    ? { id: record.id, text: chosen }
+    : { id: record.id, action: matched.id };
 }
 
 const BLOCKED = { kind: "blocked" } as const;
@@ -37,9 +49,11 @@ type QuestionOutcome =
   | { readonly kind: "failed" };
 
 export interface QuestionDock {
-  readonly request: OpenQuestion;
+  readonly record: ActivityRecord;
+  readonly questions: readonly QuestionInfo[];
+  /** The record takes an answer in the owner's own words; one with only actions takes those. */
+  readonly ownWords: boolean;
   readonly field: QuestionInfo;
-  readonly origin: { readonly title: string; readonly sessionId: SessionId } | undefined;
   readonly current: number;
   readonly total: number;
   readonly last: boolean;
@@ -56,25 +70,21 @@ export interface QuestionDock {
   readonly dismiss: () => Promise<Exclude<QuestionOutcome, { readonly kind: "next" }>>;
 }
 
-export const QuestionDockContext = createContext<QuestionDock | undefined>(undefined);
-
-export function useQuestionDock(sessionId: SessionId): QuestionDock | undefined {
-  const requests = useOpenAsks(openQuestions, sessionId);
+/**
+ * The question a chat is waiting on, its answers so far, and the moves the card and the composer
+ * make on it. `undefined` while no question waits.
+ */
+export function useQuestionDock(
+  requests: readonly ActivityRecord[],
+  act: (params: Params<"activity.act">) => Promise<void>,
+): QuestionDock | undefined {
   const [stored, setStored] = useState<readonly RequestDraft[]>([]);
 
   const submitting = useRef(false);
 
-  const reply = useMutation({
-    mutationKey: ["question", sessionId, "answer"],
-    retry: false,
-    mutationFn: async (submission: Submission) => {
-      await answerQuestion(submission.sessionId, submission.request, submission.answers);
+  const [reply, setReply] = useState<Reply>({ kind: "idle" });
 
-      return { sessionId: submission.sessionId, part: submission.request.part };
-    },
-  });
-
-  const view = dockView(requests, stored, replyState(reply));
+  const view = dockView(requests, stored, reply);
 
   if (view === undefined) return undefined;
 
@@ -90,16 +100,30 @@ export function useQuestionDock(sessionId: SessionId): QuestionDock | undefined 
     if (outcome.kind !== "send") return Promise.resolve(BLOCKED);
 
     submitting.current = true;
+    const id = view.ask.id;
+    setReply({ kind: "pending" });
 
-    return reply
-      .mutateAsync({
-        sessionId: view.ask.sessionId,
-        request: view.ask.request,
-        answers: outcome.answers,
-      })
+    return act(answerParams(view.ask, outcome.answers))
       .then(
-        () => ({ kind: "sent" }) as const,
-        () => ({ kind: "failed" }) as const,
+        () => {
+          setReply({ kind: "sent", id });
+
+          return { kind: "sent" } as const;
+        },
+        (cause: unknown) => {
+          setReply({
+            kind: "failed",
+            id,
+            message:
+              cause instanceof Error
+                ? cause.message
+                : outcome.answers === null
+                  ? "Couldn't dismiss question."
+                  : "Couldn't send answers.",
+          });
+
+          return { kind: "failed" } as const;
+        },
       )
       .finally(() => {
         submitting.current = false;
@@ -107,9 +131,10 @@ export function useQuestionDock(sessionId: SessionId): QuestionDock | undefined 
   };
 
   return {
-    request: view.ask.request,
+    record: view.ask,
+    questions: view.questions,
+    ownWords: (view.ask.questions ?? []).length > 0 || (view.ask.actions ?? []).length === 0,
     field: view.field,
-    origin: view.ask.origin,
     current: view.draft.current,
     total: view.draft.fields.length,
     last: view.last,
@@ -141,29 +166,4 @@ export function useQuestionDock(sessionId: SessionId): QuestionDock | undefined 
       return sendReply(step({ kind: "dismiss" }));
     },
   };
-}
-
-function replyState(
-  mutation: UseMutationResult<
-    { readonly sessionId: SessionId; readonly part: PartId },
-    Error,
-    Submission
-  >,
-): Reply {
-  if (mutation.isPending) return { kind: "pending" };
-
-  if (mutation.isSuccess) {
-    return { kind: "sent", sessionId: mutation.data.sessionId, part: mutation.data.part };
-  }
-
-  if (mutation.isError) {
-    return {
-      kind: "failed",
-      sessionId: mutation.variables.sessionId,
-      part: mutation.variables.request.part,
-      message: mutation.error.message,
-    };
-  }
-
-  return { kind: "idle" };
 }

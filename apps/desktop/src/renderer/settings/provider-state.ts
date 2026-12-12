@@ -19,14 +19,23 @@ export interface ProviderGroups {
   readonly unknown: readonly ModelsProvider[];
   readonly popular: readonly ModelsProvider[];
   readonly other: readonly ModelsProvider[];
+  /** Command-line agents not connected here; they sign in from their own CLI. */
+  readonly agents: readonly ModelsProvider[];
 }
 
-/** The page's groups, as the old page split them: popular ones in `popularIds`' order. */
+/**
+ * The page's groups, as the old page split them: popular ones in `popularIds`' order. Agents that
+ * aren't connected leave the other groups for `agents`, so they don't crowd out the providers.
+ */
 export function providerGroups(
-  providers: readonly ModelsProvider[],
+  all: readonly ModelsProvider[],
   popularIds: readonly string[],
 ): ProviderGroups {
-  const connected = providers.filter((provider) => providerState(provider) === "connected");
+  const connected = all.filter((provider) => providerState(provider) === "connected");
+  const agents = all.filter(
+    (provider) => provider.agent === true && providerState(provider) !== "connected",
+  );
+  const providers = all.filter((provider) => !agents.includes(provider));
   const unknown = providers.filter((provider) => providerState(provider) === "unknown");
   const disconnected = providers.filter((provider) => providerState(provider) === "disconnected");
 
@@ -38,5 +47,5 @@ export function providerGroups(
 
   const other = disconnected.filter((provider) => !popularIds.includes(provider.id));
 
-  return { connected, unknown, popular, other };
+  return { connected, unknown, popular, other, agents };
 }

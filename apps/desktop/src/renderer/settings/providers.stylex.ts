@@ -10,6 +10,7 @@ export const modelsSettingsStyles = create({
     borderStyle: "solid",
     borderColor: role.strokeQuaternary,
   },
+  groupToggle: { color: role.contentPrimary },
   providerTitle: {
     display: "flex",
     alignItems: "center",

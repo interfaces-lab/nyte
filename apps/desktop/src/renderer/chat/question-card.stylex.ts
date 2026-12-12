@@ -26,8 +26,4 @@ export const questionCardStyles = create({
     overflowY: "auto",
     overscrollBehavior: "contain",
   },
-  freeText: {
-    paddingInline: tray.rowInset,
-    paddingBlockStart: space.s1,
-  },
 });

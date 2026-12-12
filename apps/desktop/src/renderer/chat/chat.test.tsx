@@ -8,16 +8,24 @@ import type {
   IdEntry,
   StoreItem,
 } from "@nyte-ai/sdk/server";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApprovalCard } from "./approval-card.tsx";
 import { ChatTranscript } from "./transcript.tsx";
 import { FilesChangedCard } from "./files-changed-card.tsx";
 import { QuestionCard } from "./question-card.tsx";
+import { useQuestionDock } from "./questions-state.ts";
 import { SecretCard } from "./secret-card.tsx";
 import type { FeedState } from "../feeds/use-feed.ts";
 
 const noopAct = (): Promise<void> => Promise.resolve();
+
+function AskedQuestion({ record }: { readonly record: ActivityRecord }): ReactElement | null {
+  const dock = useQuestionDock([record], noopAct);
+
+  return dock === undefined ? null : <QuestionCard dock={dock} />;
+}
 
 function readyWork(
   turn: IdEntry,
@@ -379,7 +387,7 @@ describe("QuestionCard", () => {
       ],
     };
 
-    const html = renderToStaticMarkup(<QuestionCard record={record} onAct={noopAct} />);
+    const html = renderToStaticMarkup(<AskedQuestion record={record} />);
 
     expect(html).toContain("Question");
     expect(html).toContain("Which material should be the default sidebar finish on macOS?");
@@ -412,7 +420,7 @@ describe("QuestionCard", () => {
       ],
     };
 
-    const html = renderToStaticMarkup(<QuestionCard record={record} onAct={noopAct} />);
+    const html = renderToStaticMarkup(<AskedQuestion record={record} />);
 
     expect(html).toContain("1 of 2 questions");
     expect(html).toContain("First question?");

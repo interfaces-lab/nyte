@@ -510,3 +510,148 @@ test("a finished job is listed until it is cleared, and a stopped one reads as s
   await press(buttonNamed(host, "Clear pnpm build"));
   expect(host.querySelector('button[title="Terminals"]')).toBeNull();
 });
+
+const QUESTION = "run_1/question_1";
+
+function question(multiple: boolean): ChatScreenProps["activityRecords"][number] {
+  return {
+    id: QUESTION,
+    app: "agent",
+    state: "blocked",
+    kind: "question",
+    title: "Database",
+    chat: CHAT,
+    questions: [
+      {
+        header: "Database",
+        question: "Which database?",
+        options: [{ label: "Postgres", description: "The one we run." }, { label: "SQLite" }],
+        ...(multiple ? { multiple: true } : {}),
+      },
+    ],
+  };
+}
+
+function composerField(host: HTMLElement): HTMLElement {
+  const field = mainComposer(host).querySelector<HTMLElement>('[contenteditable="true"]');
+
+  if (field === null) throw new Error("no composer field");
+
+  return field;
+}
+
+async function typeInComposer(host: HTMLElement, value: string): Promise<void> {
+  const paragraph = composerField(host).querySelector("p");
+
+  if (paragraph === null) throw new Error("no composer paragraph");
+  await act(async () => {
+    paragraph.textContent = value;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+}
+
+async function choose(host: HTMLElement, label: string): Promise<void> {
+  const input = [...host.querySelectorAll<HTMLLabelElement>("label")]
+    .find((candidate) => candidate.textContent?.startsWith(label))
+    ?.querySelector("input");
+
+  if (input === undefined || input === null) throw new Error(`no choice ${label}`);
+  await act(async () => input.click());
+}
+
+function submitButton(host: HTMLElement): HTMLButtonElement {
+  const button = host.querySelector<HTMLButtonElement>('[data-testid="activity-submit"]');
+
+  if (button === null) throw new Error("no Submit on the question card");
+
+  return button;
+}
+
+function acted(fake: Fake): unknown[] {
+  return fake.calls.filter((call) => call.method === "activity.act").map((call) => call.params);
+}
+
+test("while a question is up, the composer is its answer field and a typed answer goes to activity.act", async () => {
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake, { activityRecords: [question(false)] });
+
+  expect(composerField(host).dataset["placeholder"]).toBe("Answer in your own words");
+  expect(buttonNamed(host, "Send answer")).toBeDefined();
+  expect(host.querySelector('[data-testid="activity-card"] input[type="text"]')).toBeNull();
+
+  await typeInComposer(host, "  Postgres 17 on the old box  ");
+  await submit(mainComposer(host));
+
+  expect(acted(fake)).toEqual([{ id: QUESTION, answers: [["Postgres 17 on the old box"]] }]);
+  expect(fake.calls.some((call) => call.method === "chats.send")).toBe(false);
+});
+
+test("an answer typed in the composer replaces a single choice, and a choice replaces it", async () => {
+  const typedLast = fakeConnection({ snapshot: snapshot() });
+  const typedHost = await render(typedLast, { activityRecords: [question(false)] });
+  await choose(typedHost, "SQLite");
+  await typeInComposer(typedHost, "DuckDB");
+  await submit(mainComposer(typedHost));
+
+  const chosenLast = fakeConnection({ snapshot: snapshot() });
+  const chosenHost = await render(chosenLast, { activityRecords: [question(false)] });
+  await typeInComposer(chosenHost, "DuckDB");
+  await choose(chosenHost, "SQLite");
+  expect(composerField(chosenHost).textContent).toBe("");
+  await press(submitButton(chosenHost));
+
+  expect(acted(typedLast)).toEqual([{ id: QUESTION, answers: [["DuckDB"]] }]);
+  expect(acted(chosenLast)).toEqual([{ id: QUESTION, answers: [["SQLite"]] }]);
+});
+
+test("an answer typed in the composer joins the choices of a multiple-choice question", async () => {
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake, { activityRecords: [question(true)] });
+
+  await choose(host, "Postgres");
+  await typeInComposer(host, "DuckDB");
+  await submit(mainComposer(host));
+
+  expect(acted(fake)).toEqual([{ id: QUESTION, answers: [["Postgres", "DuckDB"]] }]);
+});
+
+test("Escape in the answer field dismisses the question", async () => {
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake, { activityRecords: [question(false)] });
+
+  await act(async () => {
+    composerField(host).dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  await settle();
+
+  expect(acted(fake)).toEqual([{ id: QUESTION, dismiss: true }]);
+});
+
+test("a question that only takes its actions leaves the composer as it is and answers from the card", async () => {
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake, {
+    activityRecords: [
+      {
+        id: QUESTION,
+        app: "agent",
+        state: "blocked",
+        kind: "question",
+        msg: "Go ahead with it?",
+        chat: CHAT,
+        actions: [
+          { id: "yes", label: "Yes" },
+          { id: "not_yet", label: "Not yet" },
+        ],
+      },
+    ],
+  });
+
+  expect(composerField(host).dataset["placeholder"]).toBe("Add a follow-up");
+
+  await choose(host, "Not yet");
+  await press(submitButton(host));
+
+  expect(acted(fake)).toEqual([{ id: QUESTION, action: "not_yet" }]);
+});

@@ -110,6 +110,10 @@ export interface ComposerProps {
   readonly folder?: string;
   readonly editing?: ComposerEditing;
   readonly inputRef?: Ref<ComposerFocus>;
+  /** The composer is the answer field of the question above it: Enter sends the answer. */
+  readonly answering?: boolean;
+  /** A tray above the composer that Escape closes. */
+  readonly tray?: { readonly open: boolean; readonly close: () => void };
 }
 
 export function Composer({
@@ -138,6 +142,8 @@ export function Composer({
   folder,
   editing,
   inputRef,
+  answering = false,
+  tray,
 }: ComposerProps): ReactElement {
   const frameRef = useRef<HTMLFormElement>(null);
   const areaRef = useRef<ComposerEditorHandle>(null);
@@ -159,7 +165,7 @@ export function Composer({
   );
 
   const attached = attachments.length > 0 || keptFiles.length > 0;
-  const commandsEnabled = editing === undefined && !attached;
+  const commandsEnabled = !answering && editing === undefined && !attached;
   const newChat = variant === "new-chat";
   const messageEdit = editing?.kind === "message";
 
@@ -196,9 +202,11 @@ export function Composer({
       ? { kind: "editing-queued", delivery: editing.delivery }
       : messageEdit
         ? { kind: "editing-message" }
-        : running
-          ? { kind: "running", preference: "steer" }
-          : { kind: "idle" },
+        : answering
+          ? { kind: "answering" }
+          : running
+            ? { kind: "running", preference: "steer" }
+            : { kind: "idle" },
     mac,
   );
 
@@ -295,7 +303,7 @@ export function Composer({
         draftEmpty(shown?.text ?? document.text, attachments.length) &&
         (shown?.references ?? references).length === 0,
       steerQueued: false,
-      trayOpen: false,
+      trayOpen: tray?.open === true,
       menuOpen: suggestionMenu.open,
       canStop: running && onStop !== undefined && !stopping,
       canRecall: false,
@@ -507,7 +515,7 @@ export function Composer({
               ).className
             }
             files={suggestionMenu.files}
-            combobox={suggestionMenu.combobox}
+            combobox={answering ? undefined : suggestionMenu.combobox}
             placeholder={
               dragging === "files" ? "Drop here to attach…" : (send.placeholder ?? placeholder)
             }
@@ -519,11 +527,11 @@ export function Composer({
 
               if (next.text.length === 0) setEditorNeedsExpansion(false);
 
-              suggestionMenu.onCompletionChange(completion, next);
+              suggestionMenu.onCompletionChange(answering ? undefined : completion, next);
             }}
             onFilesSelected={onFilesSelected}
             onKeyDown={(event) => {
-              if (suggestionMenu.onKeyDown(event)) return;
+              if (!answering && suggestionMenu.onKeyDown(event)) return;
               const action = composerKey(keySituation("editor"), event);
 
               if (action.kind === "pass") return;
@@ -531,11 +539,12 @@ export function Composer({
 
               if (action.kind === "submit") void submit(action.action);
               else if (action.kind === "cancel-edit") editing?.onCancel();
+              else if (action.kind === "dismiss-tray") tray?.close();
               else if (action.kind === "stop") onStop?.();
             }}
           />
         </div>
-        {suggestionMenu.menu}
+        {!answering && suggestionMenu.menu}
         <div
           {...props(
             composerStyles.controls,
@@ -552,7 +561,7 @@ export function Composer({
                     iconOnly
                     icon="plus"
                     aria-label="Add to message"
-                    disabled={disabled}
+                    disabled={disabled || answering}
                     pill
                   />
                 }
@@ -585,14 +594,16 @@ export function Composer({
           </Menu>
           <span {...props(composerStyles.modelSlot, compact && composerStyles.modelSlotCompact)}>
             <ComposerPicker value={messageEdit ? undefined : picker}>
-              <ChatModelChip
-                modelsView={modelsView}
-                model={model}
-                thinking={thinking}
-                disabled={disabled || submitting}
-                onSelect={onSelectModel}
-                onStar={onStarModel}
-              />
+              {!answering && (
+                <ChatModelChip
+                  modelsView={modelsView}
+                  model={model}
+                  thinking={thinking}
+                  disabled={disabled || submitting}
+                  onSelect={onSelectModel}
+                  onStar={onStarModel}
+                />
+              )}
             </ComposerPicker>
           </span>
           <span {...props(composerStyles.sendActions, compact && composerStyles.sendCompact)}>

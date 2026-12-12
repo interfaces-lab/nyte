@@ -7,6 +7,7 @@ import type { ReactElement, RefObject } from "react";
 import { toast } from "@nyte-ai/ui/toast";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Button } from "@nyte-ai/ui/button";
+import { Collapsible } from "@nyte-ai/ui/collapsible";
 import {
   Menu,
   MenuContent,
@@ -585,6 +586,19 @@ export function ProvidersSettings({
     popularProviders.map((entry) => entry.id),
   );
 
+  const rows = (providers: typeof catalog.providers): ReactElement => (
+    <div {...props(settingsPatterns.group, styles.providerList)}>
+      {providers.map((provider) => (
+        <ProviderRow
+          key={provider.id}
+          connection={connection}
+          provider={provider}
+          models={catalog.models.filter((option) => option.provider === provider.id)}
+        />
+      ))}
+    </div>
+  );
+
   return (
     <section {...props(styles.providers)}>
       <LimitCards connection={connection} providers={catalog.providers} />
@@ -599,18 +613,26 @@ export function ProvidersSettings({
             <div {...props(settingsPatterns.sectionHeader)}>
               <h3 {...props(settingsPatterns.sectionTitle)}>{group.title}</h3>
             </div>
-            <div {...props(settingsPatterns.group, styles.providerList)}>
-              {group.providers.map((provider) => (
-                <ProviderRow
-                  key={provider.id}
-                  connection={connection}
-                  provider={provider}
-                  models={catalog.models.filter((option) => option.provider === provider.id)}
-                />
-              ))}
-            </div>
+            {rows(group.providers)}
           </section>
         ),
+      )}
+      {groups.agents.length > 0 && (
+        <Collapsible.Root
+          aria-label="Command-line agents"
+          render={<section />}
+          xstyle={settingsPatterns.section}
+        >
+          <div {...props(settingsPatterns.sectionHeader)}>
+            <h3 {...props(settingsPatterns.sectionTitle)}>
+              <Collapsible.Trigger xstyle={styles.groupToggle}>
+                Command-line agents
+                <Collapsible.Chevron />
+              </Collapsible.Trigger>
+            </h3>
+          </div>
+          <Collapsible.Panel>{rows(groups.agents)}</Collapsible.Panel>
+        </Collapsible.Root>
       )}
       {catalog.providers.length === 0 && (
         <p {...props(settingsPatterns.sectionDescription)}>No model providers available.</p>

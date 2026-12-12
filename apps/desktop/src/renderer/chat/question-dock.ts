@@ -1,8 +1,41 @@
-import type { OpenQuestion, QuestionAnswers, QuestionInfo } from "@nyte-ai/plugin/question/schema";
-import type { PartId, SessionId } from "@nyte-ai/sdk";
-import { sameComposerDocument } from "../../panes/composer-document.ts";
-import type { ComposerDocumentState } from "../../panes/composer-document.ts";
-import type { Ask } from "./asks.ts";
+import type { ActivityOption, ActivityRecord } from "@nyte-ai/sdk/server";
+import { sameComposerDocument } from "../composer/draft-document.ts";
+import type { ComposerDocumentState } from "../composer/draft-document.ts";
+
+export interface QuestionInfo {
+  readonly header: string;
+  readonly question: string;
+  readonly options: readonly ActivityOption[];
+  readonly multiple: boolean;
+}
+
+/** One list of answers per question, in order; `null` dismisses the question. */
+export type QuestionAnswers = readonly (readonly string[])[];
+
+/**
+ * The questions a record asks. A record without typed questions asks one, its actions as the
+ * options.
+ */
+export function questionFields(record: ActivityRecord): readonly QuestionInfo[] {
+  const header = record.title?.trim() || "Question";
+  const typed = record.questions ?? [];
+
+  return typed.length > 0
+    ? typed.map((field) => ({
+        header: field.header ?? header,
+        question: field.question,
+        options: field.options ?? [],
+        multiple: field.multiple === true,
+      }))
+    : [
+        {
+          header,
+          question: record.msg?.trim() || header,
+          options: (record.actions ?? []).map((action) => ({ label: action.label })),
+          multiple: false,
+        },
+      ];
+}
 
 type FieldDraft =
   | {
@@ -20,8 +53,7 @@ type FieldDraft =
     };
 
 export interface RequestDraft {
-  readonly sessionId: SessionId;
-  readonly part: PartId;
+  readonly id: string;
   readonly current: number;
   readonly fields: readonly FieldDraft[];
 }
@@ -29,17 +61,13 @@ export interface RequestDraft {
 export type Reply =
   | { readonly kind: "idle" }
   | { readonly kind: "pending" }
-  | { readonly kind: "sent"; readonly sessionId: SessionId; readonly part: PartId }
-  | {
-      readonly kind: "failed";
-      readonly sessionId: SessionId;
-      readonly part: PartId;
-      readonly message: string;
-    };
+  | { readonly kind: "sent"; readonly id: string }
+  | { readonly kind: "failed"; readonly id: string; readonly message: string };
 
 interface DockView {
-  readonly asks: readonly Ask<OpenQuestion>[];
-  readonly ask: Ask<OpenQuestion>;
+  readonly asks: readonly ActivityRecord[];
+  readonly ask: ActivityRecord;
+  readonly questions: readonly QuestionInfo[];
   readonly draft: RequestDraft;
   readonly field: QuestionInfo;
   readonly selected: FieldDraft;
@@ -76,7 +104,7 @@ interface DockStep {
 const EMPTY_DOCUMENT: ComposerDocumentState = { text: "", selectionStart: 0, selectionEnd: 0 };
 
 export function dockView(
-  asks: readonly Ask<OpenQuestion>[],
+  asks: readonly ActivityRecord[],
   drafts: readonly RequestDraft[],
   reply: Reply,
 ): DockView | undefined {
@@ -87,27 +115,26 @@ export function dockView(
 
   if (ask === undefined) return undefined;
 
+  const questions = questionFields(ask);
   const draft =
     recent !== undefined && draftFor(recent, ask)
       ? recent
       : {
-          sessionId: ask.sessionId,
-          part: ask.request.part,
+          id: ask.id,
           current: 0,
-          fields: ask.request.questions.map((field): FieldDraft =>
-            field.multiple === true
+          fields: questions.map((field): FieldDraft =>
+            field.multiple
               ? { kind: "multiple", options: [], document: EMPTY_DOCUMENT }
               : { kind: "single", selection: { kind: "empty" }, document: EMPTY_DOCUMENT },
           ),
         };
 
-  const field = ask.request.questions[draft.current];
+  const field = questions[draft.current];
   const selected = draft.fields[draft.current];
 
   if (field === undefined || selected === undefined) return undefined;
 
-  const settled =
-    reply.kind === "sent" && reply.sessionId === ask.sessionId && reply.part === ask.request.part;
+  const settled = reply.kind === "sent" && reply.id === ask.id;
 
   const pending = reply.kind === "pending";
   const customVisible = selected.kind === "multiple" || selected.selection.kind === "custom";
@@ -115,6 +142,7 @@ export function dockView(
   return {
     asks,
     ask,
+    questions,
     draft,
     field,
     selected,
@@ -125,12 +153,7 @@ export function dockView(
     pending,
     settled,
     blocked: pending || settled,
-    error:
-      reply.kind === "failed" &&
-      reply.sessionId === ask.sessionId &&
-      reply.part === ask.request.part
-        ? reply.message
-        : undefined,
+    error: reply.kind === "failed" && reply.id === ask.id ? reply.message : undefined,
     answered: draft.fields.map((value) => fieldAnswers(value).length > 0),
   };
 }
@@ -227,8 +250,8 @@ function fieldAnswers(field: FieldDraft): string[] {
   }
 }
 
-function draftFor(draft: RequestDraft, ask: Ask<OpenQuestion>): boolean {
-  return ask.sessionId === draft.sessionId && ask.request.part === draft.part;
+function draftFor(draft: RequestDraft, ask: ActivityRecord): boolean {
+  return ask.id === draft.id;
 }
 
 function chosenLabels(field: FieldDraft): readonly string[] {
@@ -257,9 +280,7 @@ function saveDraft(
 ): readonly RequestDraft[] {
   return [
     ...drafts.filter(
-      (draft) =>
-        (draft.sessionId !== next.sessionId || draft.part !== next.part) &&
-        view.asks.some((ask) => draftFor(draft, ask)),
+      (draft) => draft.id !== next.id && view.asks.some((ask) => draftFor(draft, ask)),
     ),
     next,
   ];

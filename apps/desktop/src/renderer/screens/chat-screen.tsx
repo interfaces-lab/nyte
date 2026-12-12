@@ -6,6 +6,7 @@ import type {
   IdEntry,
   ModelsView,
   Params,
+  StoreFile,
   StoreModel,
   StoreThinking,
 } from "@nyte-ai/sdk/server";
@@ -17,6 +18,7 @@ import { ApprovalCard } from "../chat/approval-card.tsx";
 import { ChatTranscript } from "../chat/transcript.tsx";
 import type { TranscriptHandle } from "../chat/transcript.tsx";
 import { QuestionCard } from "../chat/question-card.tsx";
+import { useQuestionDock } from "../chat/questions-state.ts";
 import { SecretCard } from "../chat/secret-card.tsx";
 import { SubagentsContext } from "../chat/tools/subagent-call.tsx";
 import { BackgroundWork, listTerminals } from "../chat/trays/jobs.tsx";
@@ -42,6 +44,7 @@ import type { ComposerFile } from "../composer/file-drop.ts";
 import type { ComposerFocus, ComposerSubmitPayload } from "../composer/composer.tsx";
 import { EDIT_ENDED_NOTICES, EMPTY_DRAFT, nextDraft, shownView } from "../composer/queued-edit.ts";
 import type { ComposerDraftEvent } from "../composer/queued-edit.ts";
+import type { ComposerDocumentState } from "../composer/draft-document.ts";
 import { composerSource } from "../composer/use-suggestions.tsx";
 import { ComposerFooterBar } from "../composer/context-bar.tsx";
 import { useMentionFiles } from "../feeds/use-folder-files.ts";
@@ -207,7 +210,6 @@ export function ChatScreen({
     (record) => record.kind === "permission" || record.kind === "auth" || record.kind === undefined,
   );
   const currentSecret = chatActivities.find((record) => record.kind === "secret");
-  const currentQuestion = chatActivities.find((record) => record.kind === "question");
 
   const repository = gitFeed.status === "ready" ? gitFeed.data.repository : undefined;
 
@@ -245,6 +247,12 @@ export function ChatScreen({
   const handleAct = async (params: Params<"activity.act">): Promise<void> => {
     await connection.call("activity.act", params);
   };
+
+  const questions = useQuestionDock(
+    chatActivities.filter((record) => record.kind === "question"),
+    handleAct,
+  );
+  const answering = questions?.ownWords === true ? questions : undefined;
 
   const addFiles = (
     files: readonly ComposerFile[],
@@ -438,18 +446,15 @@ export function ChatScreen({
             onAct={handleAct}
           />
         )}
-        {currentQuestion !== undefined && (
-          <QuestionCard
-            key={currentQuestion.id}
-            record={currentQuestion}
-            disabled={disabled}
-            onAct={handleAct}
-          />
+        {questions !== undefined && (
+          <QuestionCard key={questions.record.id} dock={questions} disabled={disabled} />
         )}
         <QueuedTray
           items={queuedItems}
           editingId={queuedEdit?.item.id}
-          editBlock={queuedEdit === undefined ? null : "editing"}
+          editBlock={
+            answering !== undefined ? "asking" : queuedEdit === undefined ? null : "editing"
+          }
           onEdit={(item) => {
             notify(undefined);
             patchDraft({ kind: "edit", item });
@@ -475,44 +480,56 @@ export function ChatScreen({
         <div {...props(styles.composerGroup)}>
           <Composer
             variant="follow-up"
-            document={composerView.document}
-            onDocumentChange={(document) => patchDraft({ kind: "typed", document })}
-            onSubmit={handleSubmit}
             running={activeRun !== undefined}
             stopping={activeRun?.status === "stopping"}
             onStop={handleStop}
-            disabled={disabled}
+            disabled={disabled || answering?.pending === true || answering?.settled === true}
             modelsView={modelsView}
             model={snapshot?.chat.model}
             thinking={snapshot?.chat.thinking}
             onSelectModel={handleSelectModel}
             onStarModel={handleStarModel}
-            attachments={composerView.attachments}
-            keptFiles={queuedEdit?.kept}
-            onKeptFileRemove={(file) => patchDraft({ kind: "removed-kept", file })}
-            attachmentBusy={intake.reads !== 0}
-            attachmentError={intake.error}
-            onFilesSelected={addFiles}
-            onRemoveAttachment={(id) => {
-              patchDraft({ kind: "detached", id });
-              notify(undefined);
-            }}
-            editing={
-              queuedEdit === undefined
-                ? undefined
-                : {
-                    kind: "queued",
-                    delivery: queuedEdit.item.delivery,
-                    onCancel: () => {
-                      patchDraft({ kind: "edit-cancelled" });
-                      notify(undefined);
-                    },
-                  }
-            }
             suggestionCatalog={suggestionCatalog}
             mentionFiles={mentionFiles}
             folder={folder}
             inputRef={inputRef}
+            {...(answering === undefined
+              ? {
+                  document: composerView.document,
+                  onDocumentChange: (document: ComposerDocumentState) =>
+                    patchDraft({ kind: "typed", document }),
+                  onSubmit: handleSubmit,
+                  attachments: composerView.attachments,
+                  keptFiles: queuedEdit?.kept,
+                  onKeptFileRemove: (file: StoreFile) => patchDraft({ kind: "removed-kept", file }),
+                  attachmentBusy: intake.reads !== 0,
+                  attachmentError: intake.error,
+                  onFilesSelected: addFiles,
+                  onRemoveAttachment: (id: string) => {
+                    patchDraft({ kind: "detached", id });
+                    notify(undefined);
+                  },
+                  editing:
+                    queuedEdit === undefined
+                      ? undefined
+                      : {
+                          kind: "queued" as const,
+                          delivery: queuedEdit.item.delivery,
+                          onCancel: () => {
+                            patchDraft({ kind: "edit-cancelled" });
+                            notify(undefined);
+                          },
+                        },
+                }
+              : {
+                  answering: true,
+                  document: answering.document,
+                  onDocumentChange: answering.changeDocument,
+                  onSubmit: async () => {
+                    await answering.advance();
+                  },
+                  tray: { open: true, close: () => void answering.dismiss() },
+                })}
           />
           <ComposerFooterBar repository={repository} />
         </div>

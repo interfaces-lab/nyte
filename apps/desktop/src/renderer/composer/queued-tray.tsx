@@ -81,7 +81,7 @@ function queuedItemPreview(item: StoreItem): string {
 export interface QueuedTrayProps {
   readonly items: readonly StoreItem[];
   readonly editingId?: IdEntry;
-  readonly editBlock?: "editing" | null;
+  readonly editBlock?: "asking" | "editing" | null;
   readonly onEdit?: (item: StoreItem) => void;
   readonly enterSteers: boolean;
   readonly onSteer: (item: StoreItem) => void;
