@@ -1,6 +1,4 @@
 import "@nyte-ai/ui/words/styles.css";
-import { asId } from "@nyte-ai/schema";
-import type { ByteReader, SessionId, WorkspaceId } from "@nyte-ai/sdk";
 import { fileTypeIconHtml, folderIconHtml } from "@nyte-ai/ui/file-type-icon";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { Tooltip, TooltipContent, tooltipTiming } from "@nyte-ai/ui/tooltip";
@@ -8,40 +6,38 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { defaultUrlTransform, Markdown } from "@nyte-ai/ui/words/react";
 import type { Components } from "@nyte-ai/ui/words/react";
 import { props } from "@stylexjs/stylex";
-import { useQuery } from "@tanstack/react-query";
 import { createContext, use, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { filesFor, mentionFilesOptions } from "../data/files.ts";
-import type { MentionFile } from "../data/files.ts";
-import { blobUrlQuery } from "../lib/use-blob-url.ts";
+import type { MentionFile } from "../composer/mention-files.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
+import { CodeBlock } from "../markdown/code-block.tsx";
+import { MarkdownTable } from "../markdown/markdown-table.tsx";
+import type { MarkdownCell, MarkdownRow } from "../markdown/markdown-table.tsx";
 import {
   fileFromUrl,
   inlineCodeReference,
   referenceTitle,
-} from "../references/message-references.ts";
-import type { MessageReference } from "../references/message-references.ts";
-import { useReferenceOpener } from "../references/reference-opener.tsx";
-import type { ReferenceOpener } from "../references/reference-opener.tsx";
-import { useChatFolder } from "../chats/index.ts";
-import { ImageViewer } from "../images/image-viewer.tsx";
-import { openConversationLink } from "./external-link.ts";
-import { CodeBlock } from "./code-block.tsx";
-import { MarkdownTable } from "./markdown-table.tsx";
-import type { MarkdownCell, MarkdownRow } from "./markdown-table.tsx";
-import { MermaidDiagram } from "./mermaid-diagram.tsx";
+} from "../markdown/message-references.ts";
+import type { MessageReference } from "../markdown/message-references.ts";
+import { MermaidDiagram } from "../markdown/mermaid-diagram.tsx";
 import { codeBlockStyles, proseStyles } from "./prose.stylex.ts";
 
 const AGENT_LINK = "agent:";
 
 const NO_FILES: readonly MentionFile[] = [];
 
-export function useCitableFiles(enabled: boolean) {
-  return useQuery({
-    ...mentionFilesOptions(useChatFolder(), enabled),
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-  });
+export interface ProseFileTarget {
+  readonly path: string;
+  readonly lines?: { readonly start: number; readonly end: number };
+}
+
+export interface ProseProps {
+  readonly markdown: string;
+  readonly streaming?: boolean;
+  readonly files?: readonly MentionFile[];
+  readonly onOpenFile?: (target: ProseFileTarget) => void;
+  readonly onOpenUrl?: (url: string) => void;
 }
 
 export function linkReference(
@@ -87,13 +83,8 @@ const slotClass = props(codeBlockStyles.slot).className ?? "";
 
 const inlineCodeClass = props(proseStyles.inlineCode).className ?? "";
 
-const citedCodeClass = [
-  ...new Set(
-    `${inlineCodeClass} ${props(intent.primary, proseStyles.link).className ?? ""}`
-      .split(" ")
-      .filter((name) => name !== ""),
-  ),
-].join(" ");
+const citedCodeClass =
+  props(proseStyles.inlineCode, intent.primary, proseStyles.citation).className ?? "";
 
 const iconClass = props(proseStyles.linkIcon).className ?? "";
 
@@ -102,8 +93,6 @@ const CODE_BLOCK = '<div data-markdown="code-block"';
 const ISLAND = "[data-nyte-island]";
 
 const OPAQUE_ISLAND = '[data-nyte-island]:not([data-nyte-island="table"])';
-
-const URL_SCHEME = /^[a-z][a-z\d+.-]*:/iu;
 
 const LINKED_CODE = "<code data-nyte-linked ";
 
@@ -127,8 +116,8 @@ function proseComponents(files: readonly MentionFile[]): Components {
     // WARNING: keep `a` before `inlineCode`, so code inside a link is marked and stays uncited.
     a: (html: string) => linkHook(html, files),
     inlineCode: (html: string) => codeHook(html, files),
-    ul: styled("ul", props(proseStyles.list)),
-    ol: styled("ol", props(proseStyles.list)),
+    ul: styled("ul", props(proseStyles.list, proseStyles.unorderedList)),
+    ol: styled("ol", props(proseStyles.list, proseStyles.orderedList)),
     li: styled("li", props(proseStyles.listItem)),
     input: styled("input", props(proseStyles.taskCheckbox)),
     blockquote: styled("blockquote", props(proseStyles.blockquote)),
@@ -173,7 +162,7 @@ function filePath(url: string): string {
 
 /** Draws an `agent:` link in Markdown from the cited session and the link's text. */
 export type AgentCitation = (citation: {
-  readonly session: SessionId;
+  readonly session: string;
   readonly label: string;
 }) => ReactNode;
 
@@ -183,12 +172,10 @@ export const AgentCitationContext = createContext<AgentCitation>(({ label }) => 
 export function Prose({
   markdown,
   streaming = false,
-}: {
-  markdown: string;
-  streaming?: boolean;
-}): ReactElement {
-  const opener = useReferenceOpener();
-  const files = useCitableFiles(opener !== undefined).data ?? NO_FILES;
+  files = NO_FILES,
+  onOpenFile,
+  onOpenUrl,
+}: ProseProps): ReactElement {
   const [islands, setIslands] = useState<readonly MountedIsland[]>([]);
   const [watcher] = useState(() => watchIslands(setIslands));
   const [tip, setTip] = useState<Tip>();
@@ -229,7 +216,7 @@ export function Prose({
       ref={(element) => (element === null ? undefined : watcher.attach(element))}
       {...props(proseStyles.root)}
       onClick={(event) => {
-        const action = clickAction(event.target, opener, files);
+        const action = clickAction(event.target, onOpenFile, onOpenUrl);
 
         if (action === undefined) return;
         event.preventDefault();
@@ -311,60 +298,16 @@ function IslandContent({ island }: { readonly island: Island }): ReactNode {
         <CodeBlock code={island.code} lang={island.language} streaming={island.open} />
       );
     case "agent":
-      return citation({ session: asId<"session">(island.session), label: island.label });
+      return citation({ session: island.session, label: island.label });
     case "image":
-      return <MarkdownImage src={island.src} alt={island.alt} />;
+      return <MarkdownImage alt={island.alt} />;
     case "table":
       return <MarkdownTable head={island.head} rows={island.rows} />;
   }
 }
 
-function MarkdownImage({ src, alt }: { readonly src: string; readonly alt: string }): ReactNode {
-  const folder = useChatFolder();
-  const label = alt === "" ? "image" : alt;
-
-  return (
-    <span {...props(proseStyles.imageLabel)}>
-      {folder === undefined || src === "" || URL_SCHEME.test(src) ? (
-        label
-      ) : (
-        <FileImage workspace={folder.id} path={safeDecode(src)} label={label} />
-      )}
-    </span>
-  );
-}
-
-function FileImage(input: {
-  readonly workspace: WorkspaceId;
-  readonly path: string;
-  readonly label: string;
-}): ReactNode {
-  const url = useQuery({
-    ...blobUrlQuery(["files", "bytes", input.workspace, input.path], () =>
-      readImage(input.workspace, input.path),
-    ),
-    staleTime: 10_000,
-    refetchOnMount: true,
-  }).data;
-
-  return url === undefined ? (
-    input.label
-  ) : (
-    <span {...props(proseStyles.imageSpacing)}>
-      <ImageViewer src={url} name={input.path.split("/").at(-1) ?? input.label}>
-        <img src={url} alt={input.label} {...props(proseStyles.image)} />
-      </ImageViewer>
-    </span>
-  );
-}
-
-async function readImage(workspace: WorkspaceId, path: string): Promise<ByteReader> {
-  const reader = await (await filesFor(workspace)).bytes(path);
-
-  if (reader.mime?.startsWith("image/") === true) return reader;
-  await reader.close();
-
-  throw new Error(`${path} is not an image.`);
+function MarkdownImage({ alt }: { readonly alt: string }): ReactNode {
+  return <span {...props(proseStyles.imageLabel)}>{alt === "" ? "image" : alt}</span>;
 }
 
 function tipFor(target: EventTarget): Tip | undefined {
@@ -653,13 +596,18 @@ function codeHook(html: string, files: readonly MentionFile[]): string {
 
   if (reference?.kind !== "file") return `<code class="${inlineCodeClass}"${html.slice(5)}`;
 
-  return `<code class="${citedCodeClass}"${html.slice(5, open)}${citationAttributes(reference)}>${citationIcon(reference)}${rest.slice(1)}`;
+  return `<a href="#" class="${citedCodeClass}"${html.slice(5, open)}${citationAttributes(reference)}>${citationIcon(reference)}${rest.slice(1, -"</code>".length)}</a>`;
 }
 
 function citationAttributes(reference: FileReference): string {
-  const tip = (referenceTitle(reference) ?? "").replaceAll(HTML_ESCAPE, escapeHtmlAttr);
+  const tip = referenceTitle(reference).replaceAll(HTML_ESCAPE, escapeHtmlAttr);
+  const path = reference.file.path.replace(/\/$/u, "").replaceAll(HTML_ESCAPE, escapeHtmlAttr);
+  const lines =
+    reference.lines === undefined
+      ? ""
+      : ` data-line-start="${String(reference.lines.start)}" data-line-end="${String(reference.lines.end)}"`;
 
-  return ` data-citation="${reference.file.kind}" data-tip="${tip}"`;
+  return ` data-citation="${reference.file.kind}" data-tip="${tip}" data-path="${path}"${lines}`;
 }
 
 function citationIcon(reference: FileReference): string {
@@ -691,30 +639,43 @@ function imageIsland(html: string): string {
 
 function clickAction(
   target: EventTarget,
-  opener: ReferenceOpener | undefined,
-  files: readonly MentionFile[],
+  onOpenFile: ProseProps["onOpenFile"],
+  onOpenUrl: ProseProps["onOpenUrl"],
 ): (() => void) | undefined {
   if (!(target instanceof Element) || target.closest(OPAQUE_ISLAND) !== null) return undefined;
+  const cited = target.closest<HTMLElement>("[data-citation]");
+
+  if (cited !== null) {
+    const { path = "", lineStart, lineEnd } = cited.dataset;
+
+    return () =>
+      onOpenFile?.(
+        lineStart === undefined
+          ? { path }
+          : { path, lines: { start: Number(lineStart), end: Number(lineEnd) } },
+      );
+  }
+
   const href = target.closest("a[href]")?.getAttribute("href");
 
-  if (href === undefined || href === null) {
-    const code = target.closest("code");
-
-    if (code === null || code.closest("pre") !== null || opener === undefined) return undefined;
-    const reference = inlineCodeReference(code.textContent ?? "", files);
-
-    return reference === undefined ? undefined : opener(reference);
-  }
+  if (href === undefined || href === null) return undefined;
 
   if (href.startsWith("#")) {
     return () =>
       target.ownerDocument.getElementById(href.slice(1))?.scrollIntoView({ block: "center" });
   }
 
-  const reference = opener === undefined ? undefined : linkReference(href, files);
+  return () => {
+    const url = URL.parse(href);
 
-  return (
-    (reference === undefined ? undefined : opener?.(reference)) ??
-    (() => openConversationLink(href, opener))
-  );
+    if (url === null || (url.protocol !== "http:" && url.protocol !== "https:")) return;
+
+    if (onOpenUrl === undefined) {
+      void getShellBridge()
+        .openExternal(url.href)
+        .catch(() => undefined);
+    } else {
+      onOpenUrl(url.href);
+    }
+  };
 }

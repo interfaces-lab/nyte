@@ -1,13 +1,9 @@
-import "../../test/window-bridge.ts";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
 import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { mentionFile } from "../data/files.ts";
-import { keys } from "../data/query-client.ts";
-import { ReferenceOpenerContext } from "../references/reference-opener.tsx";
+import { mentionFile } from "../composer/mention-files.ts";
 import "../theme/tokens.stylex.ts";
 import { Prose } from "./prose.tsx";
 
@@ -44,20 +40,19 @@ export async function run(): Promise<string> {
   host.style.width = "640px";
   document.body.append(host);
   const root = createRoot(host);
-  const client = new QueryClient();
-  client.setQueryData(keys.mentionFiles(undefined), FILES);
 
-  const draw = (markdown: string, streaming: boolean): void =>
+  const draw = (markdown: string, streaming: boolean, files = FILES): void =>
     flushSync(() =>
       root.render(
-        <QueryClientProvider client={client}>
-          <TooltipProvider>
-            <FileTypeIconSprite />
-            <ReferenceOpenerContext value={() => () => undefined}>
-              <Prose markdown={markdown} streaming={streaming} />
-            </ReferenceOpenerContext>
-          </TooltipProvider>
-        </QueryClientProvider>,
+        <TooltipProvider>
+          <FileTypeIconSprite />
+          <Prose
+            markdown={markdown}
+            streaming={streaming}
+            files={files}
+            onOpenFile={() => undefined}
+          />
+        </TooltipProvider>,
       ),
     );
 
@@ -137,7 +132,7 @@ export async function run(): Promise<string> {
       (element) => element.querySelector("svg") !== null,
     ).length;
 
-    flushSync(() => client.setQueryData(keys.mentionFiles(undefined), FILES.slice(0, 1)));
+    draw(MESSAGE, false, FILES.slice(0, 1));
     await painted();
 
     const report: Report = { cited, icons, lostCitation, lostIcon, refaded, recited: citedNow() };

@@ -1,10 +1,13 @@
 import { create } from "@stylexjs/stylex";
-import { control, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, media, radius, space, table } from "@nyte-ai/ui/styles/schema.stylex";
 import { conversation } from "../theme/schema.stylex.ts";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
+const BULLET_SIZE = "5px";
+
 export const proseStyles = create({
   root: {
+    "--_prose-citation-color": role.contentAccent,
     display: "flow-root",
     width: "100%",
     minWidth: 0,
@@ -66,9 +69,29 @@ export const proseStyles = create({
     marginBlockStart: { default: space.s2, ":is(li > ul, li > ol)": space.s1, ":first-child": 0 },
     marginBlockEnd: { default: space.s4, ":last-child": 0 },
     paddingInlineStart: space.s6,
-    listStyleType: "revert",
   },
-  listItem: { whiteSpace: "normal" },
+  unorderedList: {
+    "--_prose-bullet": '""',
+    listStyleType: "none",
+  },
+  orderedList: {
+    "--_prose-bullet": "none",
+    listStyleType: "decimal",
+  },
+  listItem: {
+    position: "relative",
+    whiteSpace: "normal",
+    "::before": {
+      content: "var(--_prose-bullet)",
+      position: "absolute",
+      insetBlockStart: `calc((1lh - ${BULLET_SIZE}) / 2)`,
+      insetInlineStart: `calc(-1 * (${space.s6} / 2 + ${BULLET_SIZE}))`,
+      width: BULLET_SIZE,
+      height: BULLET_SIZE,
+      borderRadius: radius.pill,
+      backgroundColor: "currentColor",
+    },
+  },
   taskCheckbox: {
     boxSizing: "border-box",
     width: control.height2xs,
@@ -82,15 +105,15 @@ export const proseStyles = create({
     fontWeight: type.weightSemibold,
   },
   inlineCode: {
-    paddingInline: { default: space.s0_5, ":is(a code)": 0 },
-    paddingBlock: { default: space.px, ":is(a code)": 0 },
-    borderRadius: { default: radius.indicator, ":is(a code)": 0 },
-    backgroundColor: { default: role.bgMutedTranslucent, ":is(a code)": "transparent" },
+    paddingInline: { default: space.s0_5, ":is([data-nyte-linked])": 0 },
+    paddingBlock: { default: `${space.s0_5} 0`, ":is([data-nyte-linked])": 0 },
+    borderRadius: { default: radius.indicator, ":is([data-nyte-linked])": 0 },
+    backgroundColor: { default: role.bgMuted, ":is([data-nyte-linked])": "transparent" },
     color: "inherit",
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    letterSpacing: "normal",
-    lineHeight: type.leadingSm,
+    fontSize: type.fontCode,
+    letterSpacing: type.letterBase,
+    lineHeight: type.leadingCode,
     whiteSpace: "break-spaces",
     overflowWrap: "break-word",
     wordBreak: "normal",
@@ -114,6 +137,23 @@ export const proseStyles = create({
     boxDecorationBreak: "clone",
     cursor: appearance.cursorInteractive,
     transitionProperty: "background-color, color",
+    transitionDuration: {
+      default: motion.durationFast,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
+  },
+  citation: {
+    marginInline: `calc(${space.s0_5} * -1)`,
+    paddingBlock: space.s0_5,
+    backgroundColor: {
+      default: `color-mix(in srgb, ${role.buttonFill} 6%, transparent)`,
+      ":hover": { [media.hover]: role.fillTertiary },
+    },
+    color: "var(--_prose-citation-color)",
+    textDecorationLine: "none",
+    cursor: appearance.cursorInteractive,
+    transitionProperty: "background-color",
     transitionDuration: {
       default: motion.durationFast,
       "@media (prefers-reduced-motion: reduce)": "0s",
@@ -182,7 +222,7 @@ export const proseStyles = create({
     lineHeight: type.leadingBase,
   },
   cell: {
-    paddingBlock: `calc((${conversation.tableRowHeight} - ${type.leadingBase}) / 2)`,
+    paddingBlock: `calc((${table.rowHeight} - ${type.leadingBase}) / 2)`,
     paddingInline: space.s2_5,
     textAlign: "start",
     verticalAlign: "top",

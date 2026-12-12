@@ -1,7 +1,7 @@
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { expect, test } from "vitest";
-import { testRenderer } from "../../test/renderer.ts";
+import { testRenderer } from "../../../test/renderer.ts";
 
 const Report = Type.Object({
   cited: Type.Array(Type.String()),
@@ -18,7 +18,7 @@ test(
   async () => {
     const output = await testRenderer(
       new URL("./prose-citations.browser-test.tsx", import.meta.url),
-      `window.nyte = { clientSurface: "desktop", host: { setThemePreference() {} } };`,
+      "",
       { motion: "no-preference" },
     );
 

@@ -1,4 +1,4 @@
-import { publishDeferred } from "../lib/deferred.tsx";
+import { publishDeferred } from "./deferred.tsx";
 import {
   finishCode,
   highlightCode,

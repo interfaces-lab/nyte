@@ -4,6 +4,7 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
+import type { MentionFile } from "../composer/mention-files.ts";
 import { formatDuration, replyAge } from "../lib/format.ts";
 import { useCopyConfirmation } from "../lib/use-copy-confirmation.ts";
 import { useNowMinute } from "../lib/use-now-minute.ts";
@@ -20,6 +21,7 @@ export interface MarkdownAnswerProps {
   readonly atMs?: number;
   readonly workedMs?: number;
   readonly cwd?: string;
+  readonly files?: readonly MentionFile[];
   readonly onFork?: () => void;
   readonly onOpenFile?: (target: ProseFileTarget) => void;
   readonly onOpenUrl?: (url: string) => void;
@@ -105,7 +107,7 @@ export function MarkdownAnswer({
   latest,
   atMs,
   workedMs,
-  cwd,
+  files,
   onFork,
   onOpenFile,
   onOpenUrl,
@@ -130,7 +132,7 @@ export function MarkdownAnswer({
       <Prose
         markdown={markdown}
         streaming={streaming}
-        cwd={cwd}
+        files={files}
         onOpenFile={onOpenFile}
         onOpenUrl={onOpenUrl}
       />

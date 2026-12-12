@@ -3,15 +3,14 @@ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { Button } from "@nyte-ai/ui/button";
-import { keys } from "../data/query-client.ts";
-import { loadDeferred } from "../lib/deferred.tsx";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { loadDeferred, useDeferred } from "./deferred.tsx";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { CodeBlock } from "./code-block.tsx";
-import { MorphText } from "../components/morph-text.tsx";
+import { MorphText } from "./morph-text.tsx";
 
 const styles = create({
   figure: {
@@ -53,15 +52,17 @@ const styles = create({
 });
 
 export function MermaidDiagram({ source }: { readonly source: string }): ReactElement {
-  const render = useQuery({
-    queryKey: keys.mermaid(source),
-    queryFn: () => loadDeferred("mermaid").then((runtime) => runtime.renderDiagram(source)),
+  const mermaid = useDeferred("mermaid");
+
+  useMountEffect(() => {
+    void loadDeferred("mermaid").catch(() => undefined);
   });
 
   const [sourceVisible, setSourceVisible] = useState(false);
-  const rendered = render.data;
+  const rendered =
+    mermaid === undefined || mermaid === "failed" ? undefined : mermaid.renderDiagram(source);
 
-  if (render.isError || rendered?.kind === "source") {
+  if (mermaid === "failed" || rendered?.kind === "source") {
     return <CodeBlock code={source} lang="mermaid" />;
   }
 
