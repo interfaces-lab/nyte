@@ -47,6 +47,20 @@ export type ApiJSONObject = { [k: string]: unknown };
 export interface CanvasCanvases {
   canvases: CanvasView[];
 }
+export interface CanvasClientPreviewParams {
+  chat: IdChat;
+  run: IdRun;
+  code: string;
+  runtime: number;
+  theme?: string;
+}
+export interface CanvasClientPreviewResult {
+  image: string;
+  heights: CanvasPreviewHeights;
+  errors?: CanvasPreviewError[];
+  console?: CanvasPreviewLog[];
+  findings?: CanvasLayoutFinding[];
+}
 export interface CanvasClientRenderParams {
   chat: IdChat;
   run: IdRun;
@@ -69,6 +83,47 @@ export interface CanvasDrawn {
   height?: number;
   revision: number;
   code: string;
+}
+export interface CanvasLayoutFinding {
+  rule: string;
+  component: string;
+  at?: string;
+  measured: number;
+  floor: number;
+  message: string;
+  fix: string;
+  widths: number[];
+}
+export interface CanvasPreview {
+  image: string;
+  heights: CanvasPreviewHeights;
+  errors?: CanvasPreviewError[];
+  console?: CanvasPreviewLog[];
+  findings?: CanvasLayoutFinding[];
+}
+export interface CanvasPreviewError {
+  phase: string;
+  message: string;
+}
+export interface CanvasPreviewHeights {
+  chat: number;
+  phone: number;
+}
+export interface CanvasPreviewLog {
+  level: string;
+  text: string;
+}
+export interface CanvasPreviewParams {
+  chat: IdChat;
+  run: IdRun;
+  source: string;
+  files?: { [k: string]: string };
+  theme?: string;
+}
+export interface CanvasPreviewResult {
+  errors?: string[];
+  unavailable?: string;
+  preview?: CanvasPreview;
 }
 export interface CanvasRenderParams {
   chat: IdChat;
@@ -1045,6 +1100,10 @@ export interface Methods {
       page?: string;
       image?: string;
     };
+  };
+  "canvas.preview": {
+    params: CanvasPreviewParams;
+    result: CanvasPreviewResult;
   };
   "canvas.read": {
     params: {
@@ -2221,6 +2280,10 @@ export interface Services {
       params: CanvasClientRenderParams;
       result: CanvasClientRenderResult;
     };
+    "canvas.preview": {
+      params: CanvasClientPreviewParams;
+      result: CanvasClientPreviewResult;
+    };
   };
   extension: {
     "extension.tool": {
@@ -2358,6 +2421,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "blobs.read": {},
   "blobs.write": {},
   "browser.act": {},
+  "canvas.preview": {},
   "canvas.read": {
     "repeatable": true
   },
@@ -2702,4 +2766,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "9765f41eeb2e";
+export const schemaHash = "af5ca57f9082";

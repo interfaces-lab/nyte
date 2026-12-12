@@ -260,6 +260,17 @@
       "additionalProperties": false,
       "callers": ["engine"]
     },
+    "canvas.preview": {
+      "type": "object",
+      "properties": {
+        "params": { "$ref": "#/$defs/canvas.PreviewParams" },
+        "result": { "$ref": "#/$defs/canvas.PreviewResult" }
+      },
+      "description": "Compile canvas TSX on the server and have the latest client serving canvas draw it out of sight, without keeping it or showing it to the owner, and answer with a PNG of it, its heights, its errors, its console and its layout findings. What fails to compile is answered in errors; when no client can draw it, unavailable says why.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
     "canvas.read": {
       "type": "object",
       "properties": {
@@ -3218,6 +3229,52 @@
       "properties": { "canvases": { "type": "array", "items": { "$ref": "#/$defs/canvas.View" } } },
       "required": ["canvases"]
     },
+    "canvas.ClientPreviewParams": {
+      "type": "object",
+      "properties": {
+        "chat": { "$ref": "#/$defs/id.Chat" },
+        "run": { "$ref": "#/$defs/id.Run" },
+        "code": {
+          "type": "string",
+          "description": "precompiled ES module JavaScript ready to load in the canvas shell"
+        },
+        "runtime": {
+          "type": "integer",
+          "description": "minimum canvas shell runtime version required"
+        },
+        "theme": {
+          "type": "string",
+          "description": "light or dark; the theme the window shows when left out"
+        }
+      },
+      "required": ["chat", "run", "code", "runtime"]
+    },
+    "canvas.ClientPreviewResult": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "string",
+          "description": "the canvas drawn at the width of the chat, a PNG in base64"
+        },
+        "heights": { "$ref": "#/$defs/canvas.PreviewHeights" },
+        "errors": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/canvas.PreviewError" },
+          "description": "what failed to load or render"
+        },
+        "console": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/canvas.PreviewLog" },
+          "description": "what the canvas wrote to its console, the first 40 lines"
+        },
+        "findings": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/canvas.LayoutFinding" },
+          "description": "layout problems the canvas shell found"
+        }
+      },
+      "required": ["image", "heights"]
+    },
     "canvas.ClientRenderParams": {
       "type": "object",
       "properties": {
@@ -3279,6 +3336,116 @@
         }
       },
       "required": ["canvas", "call", "title", "runtime", "revision", "code"]
+    },
+    "canvas.LayoutFinding": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "type": "string",
+          "description": "the layout rule it breaks, such as overflow, overlap or gap"
+        },
+        "component": { "type": "string", "description": "the component that drew it" },
+        "at": { "type": "string", "description": "where in the source the component is used" },
+        "measured": { "type": "number", "description": "what was measured, in pixels" },
+        "floor": { "type": "number", "description": "the least the rule allows, in pixels" },
+        "message": { "type": "string", "description": "what is wrong, in words" },
+        "fix": { "type": "string", "description": "how to fix the rule" },
+        "widths": {
+          "type": "array",
+          "items": { "type": "integer" },
+          "description": "the widths it shows at, in pixels"
+        }
+      },
+      "required": ["rule", "component", "measured", "floor", "message", "fix", "widths"]
+    },
+    "canvas.Preview": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "string",
+          "description": "the canvas drawn at the width of the chat, a PNG in base64"
+        },
+        "heights": { "$ref": "#/$defs/canvas.PreviewHeights" },
+        "errors": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/canvas.PreviewError" },
+          "description": "what failed to load or render"
+        },
+        "console": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/canvas.PreviewLog" },
+          "description": "what the canvas wrote to its console, the first 40 lines"
+        },
+        "findings": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/canvas.LayoutFinding" },
+          "description": "layout problems the canvas shell found"
+        }
+      },
+      "required": ["image", "heights"]
+    },
+    "canvas.PreviewError": {
+      "type": "object",
+      "properties": {
+        "phase": { "type": "string", "description": "load or render" },
+        "message": { "type": "string" }
+      },
+      "required": ["phase", "message"]
+    },
+    "canvas.PreviewHeights": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "integer",
+          "description": "its height at the width of the chat, 808 pixels"
+        },
+        "phone": {
+          "type": "integer",
+          "description": "its height at the width of a phone, 358 pixels"
+        }
+      },
+      "required": ["chat", "phone"]
+    },
+    "canvas.PreviewLog": {
+      "type": "object",
+      "properties": {
+        "level": { "type": "string", "description": "log, info, warn, error or debug" },
+        "text": { "type": "string" }
+      },
+      "required": ["level", "text"]
+    },
+    "canvas.PreviewParams": {
+      "type": "object",
+      "properties": {
+        "chat": { "$ref": "#/$defs/id.Chat" },
+        "run": { "$ref": "#/$defs/id.Run" },
+        "source": {
+          "type": "string",
+          "description": "the entry module, TSX whose default export is a React component"
+        },
+        "files": {
+          "type": "object",
+          "description": "other modules by path, imported as ./path",
+          "additionalProperties": { "type": "string" }
+        },
+        "theme": {
+          "type": "string",
+          "description": "light or dark; the theme the owner's window shows when left out"
+        }
+      },
+      "required": ["chat", "run", "source"]
+    },
+    "canvas.PreviewResult": {
+      "type": "object",
+      "properties": {
+        "errors": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "what failed to compile, which the model should fix; nothing was drawn"
+        },
+        "unavailable": { "type": "string", "description": "why no window could draw it" },
+        "preview": { "$ref": "#/$defs/canvas.Preview", "description": "what a window drew" }
+      }
     },
     "canvas.RenderParams": {
       "type": "object",
@@ -4991,6 +5158,7 @@
     "blobs.read",
     "blobs.write",
     "browser.act",
+    "canvas.preview",
     "canvas.read",
     "canvas.render",
     "canvas.watch",
@@ -5171,7 +5339,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "9765f41eeb2e",
+  "hash": "af5ca57f9082",
   "services": {
     "type": "object",
     "properties": {
@@ -5237,10 +5405,21 @@
             "required": ["params", "result"],
             "additionalProperties": false,
             "callers": ["owner"]
+          },
+          "canvas.preview": {
+            "type": "object",
+            "properties": {
+              "params": { "$ref": "#/$defs/canvas.ClientPreviewParams" },
+              "result": { "$ref": "#/$defs/canvas.ClientPreviewResult" }
+            },
+            "description": "Draw a precompiled canvas out of sight at the width of the chat and of a phone, and answer with a PNG of it at the chat's width, its height at both, what failed to load or render, its console and the layout findings of the canvas shell. Fail with why when this client can't capture a canvas.",
+            "required": ["params", "result"],
+            "additionalProperties": false,
+            "callers": ["owner"]
           }
         },
         "description": "Draw an agent's canvas in the owner's window: charts, tables and diagrams precompiled to ES modules. The engine's canvas.render compiles TSX on the server and has the latest client serving canvas draw it once, to report what fails and its height.",
-        "required": ["canvas.render"],
+        "required": ["canvas.render", "canvas.preview"],
         "additionalProperties": false,
         "callers": ["owner"]
       },

@@ -54,6 +54,74 @@ type RenderResult struct {
 	Errors []string `json:"errors,omitzero" jsonschema:"what failed to compile or render, which the model should fix"`
 }
 
+type PreviewParams struct {
+	api.Object
+
+	Chat   id.Chat           `json:"chat"`
+	Run    id.Run            `json:"run"`
+	Source string            `json:"source" jsonschema:"the entry module, TSX whose default export is a React component"`
+	Files  map[string]string `json:"files,omitzero" jsonschema:"other modules by path, imported as ./path"`
+	Theme  string            `json:"theme,omitzero" jsonschema:"light or dark; the theme the owner's window shows when left out"`
+}
+
+type ClientPreviewParams struct {
+	api.Object
+
+	Chat    id.Chat `json:"chat"`
+	Run     id.Run  `json:"run"`
+	Code    string  `json:"code" jsonschema:"precompiled ES module JavaScript ready to load in the canvas shell"`
+	Runtime int     `json:"runtime" jsonschema:"minimum canvas shell runtime version required"`
+	Theme   string  `json:"theme,omitzero" jsonschema:"light or dark; the theme the window shows when left out"`
+}
+
+type PreviewHeights struct {
+	Chat  int `json:"chat" jsonschema:"its height at the width of the chat, 808 pixels"`
+	Phone int `json:"phone" jsonschema:"its height at the width of a phone, 358 pixels"`
+}
+
+type PreviewError struct {
+	Phase   string `json:"phase" jsonschema:"load or render"`
+	Message string `json:"message"`
+}
+
+type PreviewLog struct {
+	Level string `json:"level" jsonschema:"log, info, warn, error or debug"`
+	Text  string `json:"text"`
+}
+
+type LayoutFinding struct {
+	Rule      string  `json:"rule" jsonschema:"the layout rule it breaks, such as overflow, overlap or gap"`
+	Component string  `json:"component" jsonschema:"the component that drew it"`
+	At        string  `json:"at,omitzero" jsonschema:"where in the source the component is used"`
+	Measured  float64 `json:"measured" jsonschema:"what was measured, in pixels"`
+	Floor     float64 `json:"floor" jsonschema:"the least the rule allows, in pixels"`
+	Message   string  `json:"message" jsonschema:"what is wrong, in words"`
+	Fix       string  `json:"fix" jsonschema:"how to fix the rule"`
+	Widths    []int   `json:"widths" jsonschema:"the widths it shows at, in pixels"`
+}
+
+type Preview struct {
+	Image    string          `json:"image" jsonschema:"the canvas drawn at the width of the chat, a PNG in base64"`
+	Heights  PreviewHeights  `json:"heights"`
+	Errors   []PreviewError  `json:"errors,omitzero" jsonschema:"what failed to load or render"`
+	Console  []PreviewLog    `json:"console,omitzero" jsonschema:"what the canvas wrote to its console, the first 40 lines"`
+	Findings []LayoutFinding `json:"findings,omitzero" jsonschema:"layout problems the canvas shell found"`
+}
+
+type ClientPreviewResult struct {
+	api.Object
+
+	Preview
+}
+
+type PreviewResult struct {
+	api.Object
+
+	Errors      []string `json:"errors,omitzero" jsonschema:"what failed to compile, which the model should fix; nothing was drawn"`
+	Unavailable string   `json:"unavailable,omitzero" jsonschema:"why no window could draw it"`
+	Preview     *Preview `json:"preview,omitzero" jsonschema:"what a window drew"`
+}
+
 type View struct {
 	Canvas   string `json:"canvas"`
 	Call     string `json:"call" jsonschema:"the tool call that first drew it, where it is shown"`
@@ -94,6 +162,7 @@ type Drawn struct {
 type Service struct {
 	records *store.Store
 	draw    api.Callback[ClientRenderParams, api.None, ClientRenderResult]
+	preview api.Callback[ClientPreviewParams, api.None, ClientPreviewResult]
 	methods []api.Method
 }
 
@@ -109,6 +178,11 @@ func New(records *store.Store) *Service {
 			"canvas.render",
 			"Draw a precompiled canvas at the width of the chat, out of sight, and answer once it has drawn with its height and what failed to load or render, if anything.",
 		),
+		preview: api.DefineCallback[ClientPreviewParams, ClientPreviewResult](
+			service,
+			"canvas.preview",
+			"Draw a precompiled canvas out of sight at the width of the chat and of a phone, and answer with a PNG of it at the chat's width, its height at both, what failed to load or render, its console and the layout findings of the canvas shell. Fail with why when this client can't capture a canvas.",
+		),
 	}
 	s.methods = []api.Method{
 		service.Method(),
@@ -116,6 +190,11 @@ func New(records *store.Store) *Service {
 			"canvas.render",
 			"Compile canvas TSX on the server, keep it in the chat at the tool call that drew it, or over the canvas named by canvas, and answer with its ID and any compile or render errors. What fails to compile is answered without keeping anything. A client serving canvas draws it first, to report what fails to render and its height; with none connected the canvas is kept unchecked.",
 			s.render,
+		),
+		api.Define(
+			"canvas.preview",
+			"Compile canvas TSX on the server and have the latest client serving canvas draw it out of sight, without keeping it or showing it to the owner, and answer with a PNG of it, its heights, its errors, its console and its layout findings. What fails to compile is answered in errors; when no client can draw it, unavailable says why.",
+			s.previewCanvas,
 		),
 		api.Stream(
 			"canvas.watch",
@@ -202,6 +281,28 @@ func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (Ren
 		return RenderResult{Errors: []string{fmt.Sprintf("there is no canvas %s in this chat; leave canvas out to draw a new one", p.Canvas)}}, nil
 	}
 	return RenderResult{Canvas: canvas, Errors: drawn.Errors}, nil
+}
+
+func (s *Service) previewCanvas(ctx context.Context, _ api.Engine, p PreviewParams) (PreviewResult, error) {
+	if p.Theme != "" && p.Theme != "light" && p.Theme != "dark" {
+		return PreviewResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("canvas.preview: theme is light or dark, not %q", p.Theme)}
+	}
+	code, runtime, errs := compile(p.Source, p.Files)
+	if len(errs) > 0 {
+		return PreviewResult{Errors: errs}, nil
+	}
+	drawn, err := s.preview.Call(ctx, ClientPreviewParams{Chat: p.Chat, Run: p.Run, Code: code, Runtime: runtime, Theme: p.Theme}, nil)
+	switch {
+	case ctx.Err() != nil:
+		return PreviewResult{}, ctx.Err()
+	case errors.Is(err, api.ErrNotServed):
+		return PreviewResult{Unavailable: "no Nyte window is open to draw it"}, nil
+	case errors.Is(err, api.ErrAnswererGone), errors.Is(err, api.ErrUnanswered):
+		return PreviewResult{Unavailable: "the window drawing it closed before it answered"}, nil
+	case err != nil:
+		return PreviewResult{Unavailable: err.Error()}, nil
+	}
+	return PreviewResult{Preview: &drawn.Preview}, nil
 }
 
 func (s *Service) watch(ctx context.Context, _ api.Owner, p chatParams, emit func(Canvases) error) (api.None, error) {
