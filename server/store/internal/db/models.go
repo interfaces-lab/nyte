@@ -159,6 +159,7 @@ type Terminal struct {
 	Code      sql.NullInt64
 	Resume    sql.NullString
 	ResumeDir sql.NullString
+	Title     string
 }
 
 type Withdrawn struct {

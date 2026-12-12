@@ -1,0 +1,1 @@
+ALTER TABLE terminals ADD COLUMN title TEXT NOT NULL DEFAULT '';

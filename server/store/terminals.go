@@ -14,6 +14,7 @@ type Terminal struct {
 	Chat      *id.Chat
 	Folder    string
 	Command   string
+	Title     string
 	Columns   uint16
 	Rows      uint16
 	PID       int
@@ -29,7 +30,7 @@ type Resume struct {
 
 func InsertTerminal(ctx context.Context, tx *Tx, term Terminal) error {
 	return tx.write.InsertTerminal(ctx, db.InsertTerminalParams{
-		ID: term.ID, Chat: term.Chat, Folder: term.Folder, Command: term.Command,
+		ID: term.ID, Chat: term.Chat, Folder: term.Folder, Command: term.Command, Title: term.Title,
 		Columns: int64(term.Columns), Rows: int64(term.Rows), Pid: int64(term.PID), StartedAt: term.StartedAt,
 	})
 }
@@ -55,6 +56,10 @@ func RelaunchTerminal(ctx context.Context, tx *Tx, term id.Terminal, pid int, st
 	return tx.write.RelaunchTerminal(ctx, db.RelaunchTerminalParams{ID: term, Pid: int64(pid), StartedAt: startedAt})
 }
 
+func RenameTerminal(ctx context.Context, tx *Tx, term id.Terminal, title string) error {
+	return tx.write.RenameTerminal(ctx, db.RenameTerminalParams{ID: term, Title: title})
+}
+
 func ResizeTerminal(ctx context.Context, tx *Tx, term id.Terminal, columns, rows uint16) error {
 	return tx.write.ResizeTerminal(ctx, db.ResizeTerminalParams{ID: term, Columns: int64(columns), Rows: int64(rows)})
 }
@@ -75,7 +80,7 @@ func RecoverTerminals(ctx context.Context, tx *Tx) ([]Terminal, error) {
 	terms := make([]Terminal, len(rows))
 	for i, row := range rows {
 		terms[i] = Terminal{
-			ID: row.ID, Chat: row.Chat, Folder: row.Folder, Command: row.Command,
+			ID: row.ID, Chat: row.Chat, Folder: row.Folder, Command: row.Command, Title: row.Title,
 			Columns: uint16(row.Columns), Rows: uint16(row.Rows), PID: int(row.Pid), StartedAt: row.StartedAt, //nolint:gosec // G115: written from uint16 and int.
 		}
 		if row.Code.Valid {

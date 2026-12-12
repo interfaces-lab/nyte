@@ -302,11 +302,14 @@ SELECT run, CAST(max(number) AS INTEGER) AS number FROM entries WHERE run IN (sq
 -- name: Outcomes :many
 SELECT id, CAST(coalesce(body ->> '$.outcome', '') AS TEXT) AS outcome FROM entries WHERE chat = sqlc.arg(chat) AND id IN (sqlc.slice(ids));
 -- name: InsertTerminal :exec
-INSERT INTO terminals (id, chat, folder, command, columns, rows, pid, started_at, status)
-VALUES (sqlc.arg(id), sqlc.narg(chat), sqlc.arg(folder), sqlc.arg(command), sqlc.arg(columns), sqlc.arg(rows), sqlc.arg(pid), sqlc.arg(started_at), 'running');
+INSERT INTO terminals (id, chat, folder, command, title, columns, rows, pid, started_at, status)
+VALUES (sqlc.arg(id), sqlc.narg(chat), sqlc.arg(folder), sqlc.arg(command), sqlc.arg(title), sqlc.arg(columns), sqlc.arg(rows), sqlc.arg(pid), sqlc.arg(started_at), 'running');
 
 -- name: ExitTerminal :exec
 UPDATE terminals SET status = 'exited', code = sqlc.arg(code), resume = NULL, resume_dir = NULL WHERE id = sqlc.arg(id) AND status = 'running';
+
+-- name: RenameTerminal :exec
+UPDATE terminals SET title = sqlc.arg(title) WHERE id = sqlc.arg(id);
 
 -- name: ResizeTerminal :exec
 UPDATE terminals SET columns = sqlc.arg(columns), rows = sqlc.arg(rows) WHERE id = sqlc.arg(id);

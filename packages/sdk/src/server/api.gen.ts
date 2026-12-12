@@ -874,6 +874,7 @@ export interface TerminalsTerminal {
   id: IdTerminal;
   folder: string;
   command?: string;
+  title?: string;
   chat?: IdChat;
   resume?: string[];
   epoch?: number;
@@ -2217,6 +2218,15 @@ export interface Methods {
       cursor: ApiCursor;
     };
   };
+  "terminals.rename": {
+    params: {
+      id: IdTerminal;
+      title: string;
+    };
+    result: {
+      cursor: ApiCursor;
+    };
+  };
   "terminals.rerun": {
     params: {
       id: IdTerminal;
@@ -2883,6 +2893,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "terminals.remove": {},
+  "terminals.rename": {},
   "terminals.rerun": {},
   "terminals.resize": {},
   "terminals.start": {},
@@ -2936,4 +2947,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "d961f5666bcc";
+export const schemaHash = "486917f8c402";

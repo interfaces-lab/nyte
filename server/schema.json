@@ -2891,6 +2891,26 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
+    "terminals.rename": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "id": { "$ref": "#/$defs/id.Terminal" }, "title": { "type": "string" } },
+          "required": ["id", "title"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/api.Cursor" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Give a terminal a title, which clients show in place of the one its program sets. The title is one line, trimmed of spaces at either end; an empty title takes the title away. It lasts across terminals.rerun and restarts of the server, and works on a terminal that has exited. The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
     "terminals.rerun": {
       "type": "object",
       "properties": {
@@ -2993,7 +3013,7 @@
         "events": { "$ref": "#/$defs/terminals.Listed" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is resized, becomes busy or idle, exits, or is removed. Every event, including the first, replaces the entire list sorted by ID. The cursor marks the latest change included. A terminal has its folder, its command unless it runs the login shell, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. resume is how the agent in its foreground continues its session, when it is claude, codex or opencode and its arguments name the session: after a crash the server starts the terminal again in that agent's folder, running resume and then the user's shell. epoch names the terminal's process, as terminals.attach says. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server went down while the process ran, so nothing saw it end. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Cancel the request to stop.",
+      "description": "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is renamed, is resized, becomes busy or idle, exits, or is removed. Every event, including the first, replaces the entire list sorted by ID. The cursor marks the latest change included. A terminal has its folder, its command unless it runs the login shell, the title terminals.rename gave it if any, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. resume is how the agent in its foreground continues its session, when it is claude, codex or opencode and its arguments name the session: after a crash the server starts the terminal again in that agent's folder, running resume and then the user's shell. epoch names the terminal's process, as terminals.attach says. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server went down while the process ran, so nothing saw it end. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -5181,6 +5201,7 @@
         "id": { "$ref": "#/$defs/id.Terminal" },
         "folder": { "type": "string" },
         "command": { "type": "string" },
+        "title": { "type": "string" },
         "chat": { "$ref": "#/$defs/id.Chat" },
         "resume": { "type": "array", "items": { "type": "string" } },
         "epoch": { "type": "integer" },
@@ -5650,6 +5671,7 @@
     "terminals.list",
     "terminals.read",
     "terminals.remove",
+    "terminals.rename",
     "terminals.rerun",
     "terminals.resize",
     "terminals.start",
@@ -5713,7 +5735,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "d961f5666bcc",
+  "hash": "486917f8c402",
   "services": {
     "type": "object",
     "properties": {

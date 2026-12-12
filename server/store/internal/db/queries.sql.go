@@ -1099,8 +1099,8 @@ func (q *Queries) InsertServer(ctx context.Context, argID string) error {
 }
 
 const insertTerminal = `-- name: InsertTerminal :exec
-INSERT INTO terminals (id, chat, folder, command, columns, rows, pid, started_at, status)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'running')
+INSERT INTO terminals (id, chat, folder, command, title, columns, rows, pid, started_at, status)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'running')
 `
 
 type InsertTerminalParams struct {
@@ -1108,6 +1108,7 @@ type InsertTerminalParams struct {
 	Chat      *id.Chat
 	Folder    string
 	Command   string
+	Title     string
 	Columns   int64
 	Rows      int64
 	Pid       int64
@@ -1120,6 +1121,7 @@ func (q *Queries) InsertTerminal(ctx context.Context, arg InsertTerminalParams) 
 		arg.Chat,
 		arg.Folder,
 		arg.Command,
+		arg.Title,
 		arg.Columns,
 		arg.Rows,
 		arg.Pid,
@@ -1638,6 +1640,20 @@ type RenameChatParams struct {
 
 func (q *Queries) RenameChat(ctx context.Context, arg RenameChatParams) error {
 	_, err := q.db.ExecContext(ctx, renameChat, arg.Title, arg.ID)
+	return err
+}
+
+const renameTerminal = `-- name: RenameTerminal :exec
+UPDATE terminals SET title = ?1 WHERE id = ?2
+`
+
+type RenameTerminalParams struct {
+	Title string
+	ID    id.Terminal
+}
+
+func (q *Queries) RenameTerminal(ctx context.Context, arg RenameTerminalParams) error {
+	_, err := q.db.ExecContext(ctx, renameTerminal, arg.Title, arg.ID)
 	return err
 }
 
@@ -2235,7 +2251,7 @@ func (q *Queries) Subtree(ctx context.Context, chat id.Chat) ([]id.Chat, error) 
 }
 
 const terminals = `-- name: Terminals :many
-SELECT id, chat, folder, command, columns, "rows", pid, started_at, status, code, resume, resume_dir FROM terminals ORDER BY id
+SELECT id, chat, folder, command, columns, "rows", pid, started_at, status, code, resume, resume_dir, title FROM terminals ORDER BY id
 `
 
 func (q *Queries) Terminals(ctx context.Context) ([]Terminal, error) {
@@ -2260,6 +2276,7 @@ func (q *Queries) Terminals(ctx context.Context) ([]Terminal, error) {
 			&i.Code,
 			&i.Resume,
 			&i.ResumeDir,
+			&i.Title,
 		); err != nil {
 			return nil, err
 		}

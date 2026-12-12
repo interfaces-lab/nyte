@@ -305,6 +305,49 @@ func TestATerminalsLife(t *testing.T) {
 	r.Call("terminals.read", params{"id": term}).AssertCode(api.CodeNotFound)
 }
 
+func TestARenameLastsAndEveryWatcherSeesIt(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "nyte.db")
+	r := serve(t, recordsAt(t, path))
+	first, second := watch(r), watch(r)
+	term := newID()
+
+	r.Call("terminals.start", params{"id": term, "folder": t.TempDir(), "command": "true", "columns": 80, "rows": 24}).AssertOK()
+	exited := first.seen(t, "the exit", term, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Exit != nil })
+
+	renamed := r.Call("terminals.rename", params{"id": term, "title": "  dev server  "}).Decode[written]("")
+	for _, watcher := range []*list{first, second} {
+		watcher.seen(t, "the title", term, renamed.Cursor, func(listed terminals.Terminal, _ bool) bool { return listed.Title == "dev server" })
+	}
+
+	if again := r.Call("terminals.rename", params{"id": term, "title": "dev server"}).Decode[written](""); again.Cursor != renamed.Cursor {
+		t.Errorf("renaming to the title it has moved the cursor from %d to %d", renamed.Cursor, again.Cursor)
+	}
+
+	r.Call("terminals.rename", params{"id": term, "title": "two\nlines"}).AssertCode(api.CodeBadRequest)
+	r.Call("terminals.rename", params{"id": newID(), "title": "nobody"}).AssertCode(api.CodeNotFound)
+
+	r.Call("terminals.rerun", params{"id": term}).AssertOK()
+	again := first.seen(t, "the rerun's exit", term, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool {
+		return listed.Epoch != exited.Epoch && listed.Exit != nil
+	})
+	if again.Title != "dev server" {
+		t.Errorf("a rerun lists the terminal titled %q, want dev server kept", again.Title)
+	}
+
+	if got := recovered(t, crash(t, path))[term].Title; got != "dev server" {
+		t.Errorf("a server started again lists the terminal titled %q, want dev server", got)
+	}
+
+	cleared := r.Call("terminals.rename", params{"id": term, "title": ""}).Decode[written]("")
+	first.seen(t, "the title taken away", term, cleared.Cursor, func(listed terminals.Terminal, _ bool) bool { return listed.Title == "" })
+
+	if got := recovered(t, crash(t, path))[term].Title; got != "" {
+		t.Errorf("after an empty rename, a server started again lists the title %q, want none", got)
+	}
+}
+
 func TestAResetSendsTheScreenAsItIs(t *testing.T) {
 	t.Parallel()
 
@@ -511,8 +554,6 @@ func TestAResizeCanCommitWithAChatDeletion(t *testing.T) {
 	}).AssertOK()
 	output := attach(owner, term, 0, owner.Call("terminals.list", params{}).Decode[terminals.Listed]("").Terminals[0].Epoch)
 
-	// Hold the writer until the PTY itself sees the resize. While the resize
-	// waits for its commit, readers and the deletion callback still need mu.
 	var resize *nytetest.Stream
 	err := recorded.Write(t.Context(), func(tx *store.Tx) error {
 		resize = other.Watch("terminals.resize", params{"id": term, "columns": 90, "rows": 30})
