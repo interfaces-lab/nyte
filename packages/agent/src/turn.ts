@@ -8,6 +8,7 @@ import type {
   ChatsMessage,
   ChatsOutcome,
   ChatsPart,
+  ChatsToolKind,
   ChatsWrite,
   ExtensionsTool,
   Events,
@@ -106,10 +107,11 @@ export interface Turn {
    */
   readonly untitled?: boolean;
   /**
-   * True when the run may only read: a side chat's, or a subagent's a side chat started. `tools`
-   * lists only the tools that read, and an engine whose harness runs tools of its own refuses it.
+   * The tool kinds the run may use, which its chat was made with; absent when it may use every
+   * kind. `tools` lists only tools of these kinds, and an engine whose harness runs tools of its
+   * own refuses a turn that has them.
    */
-  readonly readOnly?: boolean;
+  readonly toolKinds?: readonly ChatsToolKind[];
   /**
    * Resolves once the server has ended the run, or the claim is lost: after `Engine.run` settles,
    * once the worker has finished it. Until then the chat can't be continued.
@@ -119,7 +121,7 @@ export interface Turn {
   lastEntry(): IdEntry;
   /**
    * Lists the tools a run can call, the server's and the extensions' registered now, to offer them
-   * to a model, read once for the turn: only those that read when `readOnly`. `callTool` runs one.
+   * to a model, read once for the turn: only those of `toolKinds` when given. `callTool` runs one.
    */
   tools(): Promise<ExtensionsTool[]>;
   /**
@@ -254,7 +256,7 @@ export function openTurn(
       instructions: claimed.instructions,
       compaction: claimed.compact,
       untitled: claimed.untitled,
-      readOnly: claimed.read_only,
+      toolKinds: claimed.tools,
 
       lastEntry() {
         return last?.id ?? claimed.run.input;

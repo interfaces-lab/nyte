@@ -10,7 +10,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/resources"
 	"github.com/interfaces-lab/nyte/server/store"
 )
@@ -23,22 +22,11 @@ const (
 	sideFraming = "You are in a side chat beside the user's main chat. The main chat may still be running in the same workspace. " +
 		"Answer the user's questions about it. Read and search the workspace when it helps, but don't edit files, run commands that change anything, or carry on the main chat's task. " +
 		"The main chat's recent history, as it stood when this side chat opened, is below. It may have moved on since."
-
-	// ReadOnlyRefusal is the result of a call a read-only run makes to a tool
-	// that changes things.
-	ReadOnlyRefusal = "This chat belongs to a side chat, which is read-only: it can't edit files, run commands or use tools that change things. Tell the user they can do this from the main chat."
 )
 
-// Reads reports whether a tool of kind only reads, so a side chat, and the
-// subagents it starts, may call it. Every other kind may change something.
-func Reads(kind ToolKind) bool {
-	switch kind {
-	case ToolRead, ToolList, ToolSearch, ToolFetch, ToolRender, ToolDelegate, ToolScript:
-		return true
-	default:
-		return false
-	}
-}
+// reading are the tool kinds that only read, which a side chat may use, and
+// the subagents it starts. Every other kind may change something.
+var reading = []ToolKind{ToolDelegate, ToolFetch, ToolList, ToolRead, ToolRender, ToolScript, ToolSearch}
 
 func (c *Chats) createSide(ctx context.Context, p createParams) (api.None, error) {
 	return c.write(ctx, func(tx *store.Tx) error {
@@ -76,44 +64,10 @@ func (c *Chats) createSide(ctx context.Context, p createParams) (api.None, error
 			CreatedAt: now,
 			UpdatedAt: now,
 			Side:      &store.Side{Chat: beside.ID, Entry: beside.Head},
+			Tools:     recast[string](reading),
 		})
 	})
 }
-
-// readOnly reports whether chat's runs may only read: a side chat, or a chat
-// the agents of one started, at any depth.
-func readOnly(ctx context.Context, from store.Reader, chat store.Chat) (bool, error) {
-	for chat.Side == nil {
-		if chat.Parent == nil {
-			return false, nil
-		}
-		var err error
-		if chat, err = requireChat(ctx, from, chat.Parent.Chat); err != nil {
-			return false, err
-		}
-	}
-	return true, nil
-}
-
-// ReadOnly reports whether run may only read, as its claim says.
-func (c *Chats) ReadOnly(ctx context.Context, run id.Run) (bool, error) {
-	var reads bool
-	err := c.store.Read(ctx, func(from *store.Snapshot) error {
-		saved, err := requireRun(ctx, from, run)
-		if err != nil {
-			return err
-		}
-		chat, err := requireChat(ctx, from, saved.Chat)
-		if err == nil {
-			reads, err = readOnly(ctx, from, chat)
-		}
-		return err
-	})
-	return reads, err
-}
-
-// ReadOnly reports whether the call's run may only read.
-func (t *ToolCall) ReadOnly() bool { return t.work.readOnly }
 
 // sideSection is what a side chat's runs are told of the chat it sits beside:
 // that chat's path up to the entry it had reached when the side chat opened,

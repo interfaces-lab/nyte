@@ -51,6 +51,9 @@ type Chat struct {
 	Fork        *Fork    `json:"-"`
 	ReadThrough Sequence `json:"-"`
 	Side        *Side    `json:"side,omitzero"`
+	// Tools names the tool kinds the chat's runs may use, or is nil when they
+	// may use every kind.
+	Tools []string `json:"-"`
 }
 
 type Fork struct {
@@ -100,6 +103,15 @@ func InsertChat(ctx context.Context, tx *Tx, chat Chat) error {
 		}
 
 		insert.Parent, insert.Side = &chat.Side.Chat, string(encoded)
+	}
+
+	if chat.Tools != nil {
+		encoded, err := json.Marshal(chat.Tools)
+		if err != nil {
+			return err
+		}
+
+		insert.Tools = string(encoded)
 	}
 
 	err := tx.write.InsertChat(ctx, insert)
@@ -304,7 +316,22 @@ func chatFrom(row db.Chat) (Chat, error) {
 		return Chat{}, fmt.Errorf("chat %s: %w", row.ID, err)
 	}
 
+	if chat.Tools, err = toolsFrom(row.Tools); err != nil {
+		return Chat{}, fmt.Errorf("chat %s: %w", row.ID, err)
+	}
+
 	return chat, nil
+}
+
+// toolsFrom reads a chat's tools column: nil when it is empty, for a chat
+// that may use every kind.
+func toolsFrom(raw string) ([]string, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	tools := []string{}
+	err := json.Unmarshal([]byte(raw), &tools)
+	return tools, err
 }
 
 func timestamp(at time.Time) string {

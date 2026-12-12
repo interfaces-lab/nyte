@@ -50,6 +50,7 @@ type Chat struct {
 	MarkedAt    int64
 	Pinned      bool
 	Side        string
+	Tools       string
 }
 
 type ChatRow struct {
@@ -66,6 +67,7 @@ type ChatRow struct {
 	Archived  bool
 	Unread    bool
 	Side      bool
+	Tools     string
 }
 
 type DeletedChat struct {

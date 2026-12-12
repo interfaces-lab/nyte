@@ -23,6 +23,7 @@ type Row struct {
 	Archived  bool
 	Unread    bool
 	Side      bool
+	Tools     []string
 }
 
 type Mark struct {
@@ -83,6 +84,9 @@ func rowsFrom(ctx context.Context, from Reader, rows []db.ChatRow, err error) ([
 			ID: row.ID, Title: row.Title, Folder: row.Folder, Parent: row.Parent,
 			UpdatedAt: updated, Sequence: Sequence(row.Sequence), Status: RunStatus(row.Status),
 			Waiting: int(row.Waiting), Archived: row.Archived, Unread: row.Unread, Side: row.Side,
+		}
+		if listed[i].Tools, err = toolsFrom(row.Tools); err != nil {
+			return nil, fmt.Errorf("chat %s: %w", row.ID, err)
 		}
 		if listed[i].Status == RunStopping {
 			run, found, err := LiveRun(ctx, from, row.ID)

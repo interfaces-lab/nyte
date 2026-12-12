@@ -198,6 +198,7 @@ export interface ChatsChatHeader {
   archived?: boolean;
   parent?: StoreParent;
   context?: number;
+  tools?: ChatsToolKind[];
 }
 export interface ChatsEdit {
   path: string;
@@ -319,6 +320,7 @@ export interface ChatsRow {
   unread?: boolean;
   side?: boolean;
   retrying?: boolean;
+  tools?: ChatsToolKind[];
 }
 export interface ChatsRunView {
   id: IdRun;
@@ -1233,6 +1235,7 @@ export interface Methods {
       model?: StoreModel;
       thinking?: StoreThinking;
       side_of?: IdChat;
+      tools?: ChatsToolKind[];
     };
     result: {};
   };
@@ -1936,7 +1939,7 @@ export interface Methods {
       instructions?: ResourcesInstructions;
       compact?: StoreCompaction;
       untitled?: boolean;
-      read_only?: boolean;
+      tools?: ChatsToolKind[];
     };
     result: {
       run?: StoreRun;
@@ -1966,7 +1969,7 @@ export interface Methods {
       instructions?: ResourcesInstructions;
       compact?: StoreCompaction;
       untitled?: boolean;
-      read_only?: boolean;
+      tools?: ChatsToolKind[];
     };
     result: {
       run?: StoreRun;
@@ -2928,4 +2931,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "17267e61dd1a";
+export const schemaHash = "af1a5d15238d";

@@ -43,6 +43,7 @@ func (c *Chats) Open(ctx context.Context, call *ToolCall, opening Opening) (id.C
 			Folder:    cmp.Or(opening.Folder, own.Folder),
 			Model:     cmp.Or(opening.Model, own.Model),
 			Thinking:  thinking,
+			Tools:     own.Tools,
 			CreatedAt: now,
 			UpdatedAt: now,
 		}

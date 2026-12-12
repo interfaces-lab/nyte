@@ -25,7 +25,7 @@ func (q *Queries) BumpSequence(ctx context.Context) (int64, error) {
 }
 
 const busyChildRows = `-- name: BusyChildRows :many
-SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread, side FROM chat_rows
+SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread, side, tools FROM chat_rows
 WHERE parent IS NOT NULL
 	AND id IN (SELECT runs.chat FROM runs WHERE runs.status IN ('queued', 'running', 'stopping'))
 ORDER BY sequence DESC, id DESC
@@ -54,6 +54,7 @@ func (q *Queries) BusyChildRows(ctx context.Context) ([]ChatRow, error) {
 			&i.Archived,
 			&i.Unread,
 			&i.Side,
+			&i.Tools,
 		); err != nil {
 			return nil, err
 		}
@@ -206,7 +207,7 @@ func (q *Queries) ChatsByFolder(ctx context.Context) ([]ChatsByFolderRow, error)
 }
 
 const childRows = `-- name: ChildRows :many
-SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread, side FROM chat_rows
+SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread, side, tools FROM chat_rows
 WHERE parent = ?1 AND (side OR NOT CAST(?2 AS BOOLEAN)) AND (sequence < ?3 OR (sequence = ?3 AND id < CAST(?4 AS TEXT)))
   AND (CAST(?5 AS TEXT) = '' OR instr(lower(title), lower(CAST(?5 AS TEXT))) > 0)
 ORDER BY sequence DESC, id DESC
@@ -252,6 +253,7 @@ func (q *Queries) ChildRows(ctx context.Context, arg ChildRowsParams) ([]ChatRow
 			&i.Archived,
 			&i.Unread,
 			&i.Side,
+			&i.Tools,
 		); err != nil {
 			return nil, err
 		}
@@ -267,7 +269,7 @@ func (q *Queries) ChildRows(ctx context.Context, arg ChildRowsParams) ([]ChatRow
 }
 
 const childrenOfRun = `-- name: ChildrenOfRun :many
-SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork, archived, read_through, marked_at, pinned, side FROM chats WHERE parent_run = ?1 ORDER BY id
+SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork, archived, read_through, marked_at, pinned, side, tools FROM chats WHERE parent_run = ?1 ORDER BY id
 `
 
 func (q *Queries) ChildrenOfRun(ctx context.Context, run *id.Run) ([]Chat, error) {
@@ -302,6 +304,7 @@ func (q *Queries) ChildrenOfRun(ctx context.Context, run *id.Run) ([]Chat, error
 			&i.MarkedAt,
 			&i.Pinned,
 			&i.Side,
+			&i.Tools,
 		); err != nil {
 			return nil, err
 		}
@@ -785,7 +788,7 @@ func (q *Queries) GetCanvas(ctx context.Context, arg GetCanvasParams) (Canvas, e
 }
 
 const getChat = `-- name: GetChat :one
-SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork, archived, read_through, marked_at, pinned, side FROM chats WHERE id = ?1
+SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork, archived, read_through, marked_at, pinned, side, tools FROM chats WHERE id = ?1
 `
 
 func (q *Queries) GetChat(ctx context.Context, argID id.Chat) (Chat, error) {
@@ -814,6 +817,7 @@ func (q *Queries) GetChat(ctx context.Context, argID id.Chat) (Chat, error) {
 		&i.MarkedAt,
 		&i.Pinned,
 		&i.Side,
+		&i.Tools,
 	)
 	return i, err
 }
@@ -925,12 +929,12 @@ func (q *Queries) InsertCanvas(ctx context.Context, arg InsertCanvasParams) erro
 }
 
 const insertChat = `-- name: InsertChat :exec
-INSERT INTO chats (id, title, folder, provider, model, thinking, parent, parent_run, parent_call, background, fork, side, created_at, updated_at)
+INSERT INTO chats (id, title, folder, provider, model, thinking, parent, parent_run, parent_call, background, fork, side, tools, created_at, updated_at)
 VALUES (
 	?1, ?2, ?3,
 	?4, ?5, ?6,
 	?7, ?8, ?9, ?10,
-	?11, ?12, ?13, ?13
+	?11, ?12, ?13, ?14, ?14
 )
 `
 
@@ -947,6 +951,7 @@ type InsertChatParams struct {
 	Background bool
 	Fork       string
 	Side       string
+	Tools      string
 	CreatedAt  string
 }
 
@@ -964,6 +969,7 @@ func (q *Queries) InsertChat(ctx context.Context, arg InsertChatParams) error {
 		arg.Background,
 		arg.Fork,
 		arg.Side,
+		arg.Tools,
 		arg.CreatedAt,
 	)
 	return err
@@ -1482,7 +1488,7 @@ func (q *Queries) PinChat(ctx context.Context, arg PinChatParams) error {
 }
 
 const pinnedRows = `-- name: PinnedRows :many
-SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread, side FROM chat_rows
+SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread, side, tools FROM chat_rows
 WHERE parent IS NULL AND archived = 0 AND pinned = 1
 ORDER BY sequence DESC, id DESC
 LIMIT ?1
@@ -1511,6 +1517,7 @@ func (q *Queries) PinnedRows(ctx context.Context, count int64) ([]ChatRow, error
 			&i.Archived,
 			&i.Unread,
 			&i.Side,
+			&i.Tools,
 		); err != nil {
 			return nil, err
 		}
@@ -1701,7 +1708,7 @@ func (q *Queries) ResizeTerminal(ctx context.Context, arg ResizeTerminalParams) 
 }
 
 const rootRows = `-- name: RootRows :many
-SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread, side FROM chat_rows
+SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread, side, tools FROM chat_rows
 WHERE parent IS NULL AND archived = ?1 AND (sequence < ?2 OR (sequence = ?2 AND id < CAST(?3 AS TEXT)))
   AND (CAST(?4 AS TEXT) = '' OR instr(lower(title), lower(CAST(?4 AS TEXT))) > 0)
 ORDER BY sequence DESC, id DESC
@@ -1745,6 +1752,7 @@ func (q *Queries) RootRows(ctx context.Context, arg RootRowsParams) ([]ChatRow, 
 			&i.Archived,
 			&i.Unread,
 			&i.Side,
+			&i.Tools,
 		); err != nil {
 			return nil, err
 		}

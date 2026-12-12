@@ -397,3 +397,87 @@ func TestOnDeleteFiresAfterCommitAndNotOnRollback(t *testing.T) {
 		t.Errorf("Write inside OnDelete callback did not persist: wrote=%v err=%v", wrote, err)
 	}
 }
+
+func TestUpgradingKeepsSideChatsAndTheirSubagentsToTheKindsThatRead(t *testing.T) {
+	t.Parallel()
+
+	database := filepath.Join(t.TempDir(), "nyte.db")
+
+	older, openErr := sql.Open("sqlite", database)
+	if openErr != nil {
+		t.Fatal(openErr)
+	}
+
+	steps, globErr := filepath.Glob("migrations/*.sql")
+	if globErr != nil {
+		t.Fatal(globErr)
+	}
+
+	main, side, subagent := id.NewChat(), id.NewChat(), id.NewChat()
+	ran, asked := id.NewRun(), id.NewEntry()
+
+	var statements []string
+
+	for _, step := range steps[:13] {
+		read, err := os.ReadFile(step)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		statements = append(statements, string(read))
+	}
+
+	statements = append(statements,
+		"PRAGMA user_version = 13; PRAGMA application_id = 1314477121",
+		"INSERT INTO server (one, id, sequence) VALUES (1, 'server_v13', 4)",
+		`INSERT INTO chats (id, title, folder, created_at, updated_at, sequence)
+			VALUES ('`+main.String()+`', 'main', '/work', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 1)`,
+		`INSERT INTO chats (id, title, folder, parent, side, created_at, updated_at, sequence)
+			VALUES ('`+side.String()+`', 'side', '/work', '`+main.String()+`', '{"chat":"`+main.String()+`"}', '2026-01-01T00:00:01Z', '2026-01-01T00:00:01Z', 2)`,
+		`INSERT INTO runs (id, chat, input, status, created_at, sequence)
+			VALUES ('`+ran.String()+`', '`+side.String()+`', '`+asked.String()+`', 'running', '2026-01-01T00:00:02Z', 3)`,
+		`INSERT INTO chats (id, title, folder, parent, parent_run, parent_call, created_at, updated_at, sequence)
+			VALUES ('`+subagent.String()+`', 'subagent', '/work', '`+side.String()+`', '`+ran.String()+`', 'c1', '2026-01-01T00:00:03Z', '2026-01-01T00:00:03Z', 4)`,
+	)
+
+	for _, statement := range statements {
+		if _, err := older.ExecContext(t.Context(), statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+
+	if err := older.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	records, err := store.Open(t.Context(), database)
+	if err != nil {
+		t.Fatalf("upgrading the store: %v", err)
+	}
+
+	t.Cleanup(func() { _ = records.Close() })
+
+	reading := []string{"delegate", "fetch", "list", "read", "render", "script", "search"}
+	for _, want := range []struct {
+		chat  id.Chat
+		tools []string
+	}{{main, nil}, {side, reading}, {subagent, reading}} {
+		chat, found, readErr := store.GetChat(t.Context(), records, want.chat)
+		if readErr != nil || !found {
+			t.Fatalf("reading chat %s after the upgrade: found %v, %v", want.chat, found, readErr)
+		}
+
+		if (chat.Tools == nil) != (want.tools == nil) || !slices.Equal(chat.Tools, want.tools) {
+			t.Errorf("after the upgrade chat %s (%s) has tools %q, want %q", chat.Title, chat.ID, chat.Tools, want.tools)
+		}
+	}
+
+	rows, err := store.ChildRows(t.Context(), records, main, store.Top, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(rows) != 1 || rows[0].ID != side || !slices.Equal(rows[0].Tools, reading) {
+		t.Errorf("after the upgrade the main chat's children are %+v, want the side chat with tools %q", rows, reading)
+	}
+}

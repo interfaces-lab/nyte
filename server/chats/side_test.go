@@ -15,6 +15,9 @@ type sideRow struct {
 	Side   bool   `json:"side"`
 }
 
+// reading are the tool kinds a side chat may use: those that only read.
+var reading = []string{"delegate", "fetch", "list", "read", "render", "script", "search"}
+
 type section struct {
 	ID   string `json:"id"`
 	Text string `json:"text"`
@@ -63,7 +66,7 @@ func TestSideChats(t *testing.T) {
 			t.Errorf("the engine was given chat %s with %q, want the side chat with only %q", s.held.Chat, got, want)
 		}
 
-		s.held.Equals("read_only", true)
+		s.held.Equals("tools", reading)
 		sections := sectionsOf(s.held)
 		at := slices.IndexFunc(sections, func(given section) bool { return given.ID == "side-chat" })
 		if at == -1 {
@@ -89,7 +92,7 @@ func TestSideChats(t *testing.T) {
 		s.say("go", "steer")
 		s.claims()
 
-		s.held.Missing("read_only")
+		s.held.Missing("tools")
 		for _, given := range sectionsOf(s.held) {
 			if given.ID == "side-chat" {
 				t.Errorf("a chat that isn't a side chat was told of another: %s", given.Text)
@@ -99,7 +102,7 @@ func TestSideChats(t *testing.T) {
 
 		s.send(side, "anything?", "")
 		s.claims()
-		s.held.Equals("read_only", true)
+		s.held.Equals("tools", reading)
 	})
 
 	t.Run("a side chat lists beside its chat, never among the roots", func(t *testing.T) {

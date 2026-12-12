@@ -85,16 +85,19 @@ test("reuses warm ACP session across turns and switches model in-session", async
   expect(reply2).toContain("hello turn two");
 });
 
-test("a side chat on an agent that runs its own tools fails, saying why", async () => {
+test("a chat limited to some tool kinds fails on an agent that runs its own tools, saying why", async () => {
   const main = await followNewChat(rig.server, stopping.signal, { folder });
   const side = await followNewChat(rig.server, stopping.signal, { side_of: main.chat });
+  const reading = await followNewChat(rig.server, stopping.signal, { folder, tools: ["read"] });
 
-  await sendTo(rig.server, side.chat, "what is it doing?");
-  const { run, landed } = await settle(rig.server, side.chat, side.events);
+  for (const limited of [side, reading]) {
+    await sendTo(rig.server, limited.chat, "what is it doing?");
+    const { run, landed } = await settle(rig.server, limited.chat, limited.events);
 
-  expect(run.status).toBe("failed");
-  expect(run.error).toContain("A side chat only reads");
-  expect(landed).toEqual(["user: what is it doing?"]);
+    expect(run.status).toBe("failed");
+    expect(run.error).toContain("This chat can use only some tools");
+    expect(landed).toEqual(["user: what is it doing?"]);
+  }
 });
 
 test("fs/read_text_file reads the file on disk, never an editor's unsaved text", async () => {

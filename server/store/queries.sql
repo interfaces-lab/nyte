@@ -11,12 +11,12 @@ UPDATE server SET sequence = sequence + 1 RETURNING sequence;
 SELECT sequence FROM server;
 
 -- name: InsertChat :exec
-INSERT INTO chats (id, title, folder, provider, model, thinking, parent, parent_run, parent_call, background, fork, side, created_at, updated_at)
+INSERT INTO chats (id, title, folder, provider, model, thinking, parent, parent_run, parent_call, background, fork, side, tools, created_at, updated_at)
 VALUES (
 	sqlc.arg(id), sqlc.arg(title), sqlc.arg(folder),
 	sqlc.arg(provider), sqlc.arg(model), sqlc.arg(thinking),
 	sqlc.narg(parent), sqlc.narg(parent_run), sqlc.arg(parent_call), sqlc.arg(background),
-	sqlc.arg(fork), sqlc.arg(side), sqlc.arg(created_at), sqlc.arg(created_at)
+	sqlc.arg(fork), sqlc.arg(side), sqlc.arg(tools), sqlc.arg(created_at), sqlc.arg(created_at)
 );
 
 -- name: ChildrenOfRun :many

@@ -41,6 +41,7 @@ type ChatHeader struct {
 	Archived bool           `json:"archived,omitzero"`
 	Parent   *store.Parent  `json:"parent,omitzero"`
 	Context  int64          `json:"context,omitzero"`
+	Tools    []ToolKind     `json:"tools,omitzero" jsonschema:"the tool kinds the chat's runs may use, absent when they may use every kind"`
 }
 
 func (c *Chats) read(ctx context.Context, _ api.Owner, p readChatParams) (Change, error) {
@@ -108,7 +109,7 @@ func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Ent
 		title, _ := clip(chat.Title, titleSize)
 		change = Change{
 			ReadThrough: chat.ReadThrough,
-			Chat:        ChatHeader{ID: chat.ID, Title: title, Folder: chat.Folder, Model: chat.Model, Thinking: chat.Thinking, Held: chat.Held, Archived: chat.Archived, Parent: chat.Parent},
+			Chat:        ChatHeader{ID: chat.ID, Title: title, Folder: chat.Folder, Model: chat.Model, Thinking: chat.Thinking, Held: chat.Held, Archived: chat.Archived, Parent: chat.Parent, Tools: recast[ToolKind](chat.Tools)},
 			Head:        chat.Head,
 			Turns:       []Turn{},
 			Runs:        []RunView{},

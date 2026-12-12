@@ -7,7 +7,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/nytetest"
 )
 
-const readOnly = "This chat belongs to a side chat, which is read-only: it can't edit files, run commands or use tools that change things. Tell the user they can do this from the main chat."
+// reading are the tool kinds a side chat may use: those that only read.
+var reading = []string{"delegate", "fetch", "list", "read", "render", "script", "search"}
 
 func (c *turn) offered() []string {
 	c.t.Helper()
@@ -56,20 +57,21 @@ func TestASideChatOnlyReads(t *testing.T) {
 		}
 	}
 
+	side.Equals("tools", reading)
 	for _, name := range changes[:2] {
 		refused := side.used(name, params{"command": "touch made", "path": "made", "new": "x"})
-		if refused.Outcome != "error" || refused.text() != readOnly {
-			t.Errorf("a side chat's call to %s answered %q (%s), want an error saying it is read-only", name, refused.text(), refused.Outcome)
+		if want := "This chat can't use " + name + " tools."; refused.Outcome != "error" || refused.text() != want {
+			t.Errorf("a side chat's call to %s answered %q (%s), want the error %q", name, refused.text(), refused.Outcome, want)
 		}
 	}
 
 	child, subagent := side.delegates("look around")
-	subagent.Equals("read_only", true)
+	subagent.Equals("tools", reading)
 	if offered := subagent.offered(); slices.Contains(offered, "shell") {
 		t.Errorf("subagent %s of a side chat is offered %q, which holds shell", child, offered)
 	}
 	refused := subagent.used("shell", params{"command": "true"})
-	if refused.Outcome != "error" || refused.text() != readOnly {
-		t.Errorf("a side chat's subagent's shell call answered %q (%s), want an error saying it is read-only", refused.text(), refused.Outcome)
+	if want := "This chat can't use shell tools."; refused.Outcome != "error" || refused.text() != want {
+		t.Errorf("a side chat's subagent's shell call answered %q (%s), want the error %q", refused.text(), refused.Outcome, want)
 	}
 }

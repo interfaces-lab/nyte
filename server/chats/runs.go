@@ -69,7 +69,7 @@ type (
 		Instructions resources.Instructions `json:"instructions,omitzero"`
 		Compact      *store.Compaction      `json:"compact,omitzero"`
 		Untitled     bool                   `json:"untitled,omitzero"`
-		ReadOnly     bool                   `json:"read_only,omitzero" jsonschema:"the run may only read: its chat is a side chat, or one a side chat's agents started; offer it only the tools tools.list names for it, and run no engine whose own tools could change things"`
+		Tools        []ToolKind             `json:"tools,omitzero" jsonschema:"the tool kinds the run may use, which its chat was made with, absent when it may use every kind; offer it only the tools tools.list names for it, and run no engine whose own tools are beyond them"`
 	}
 	claimResult struct {
 		api.Object
@@ -121,7 +121,7 @@ type working struct {
 	tools      sync.WaitGroup
 	draft      draft
 	waits      []*wait
-	readOnly   bool
+	allowed    []ToolKind
 	settling   *settling
 
 	writeMu  sync.RWMutex
@@ -391,14 +391,11 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 		if err != nil {
 			return err
 		}
-		reads, err := readOnly(ctx, tx, chat)
-		if err != nil {
-			return err
-		}
+		tools := recast[ToolKind](chat.Tools)
 
 		running = run.ID
 		asked, end := context.WithCancel(context.Background())
-		work = &working{connection: engine.Connection, chat: run.Chat, folder: chat.Folder, head: *chat.Head, ended: asked, end: end, calls: map[string]*ToolCall{}, unsaved: map[string]unsavedCalls{}, readOnly: reads}
+		work = &working{connection: engine.Connection, chat: run.Chat, folder: chat.Folder, head: *chat.Head, ended: asked, end: end, calls: map[string]*ToolCall{}, unsaved: map[string]unsavedCalls{}, allowed: tools}
 		start := len(path)
 		for start > 0 && path[start-1].Run == run.ID {
 			start--
@@ -429,7 +426,7 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 			Thinking: cmp.Or(chat.Thinking, chosen.Thinking),
 			Compact:  run.Compact,
 			Untitled: untitled(chat, path),
-			ReadOnly: reads,
+			Tools:    tools,
 		}
 		// A model reads none of the calls a tool made inside its own.
 		for i := range taken.History {

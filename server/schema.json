@@ -413,6 +413,11 @@
             "side_of": {
               "$ref": "#/$defs/id.Chat",
               "description": "the chat to start a side chat beside"
+            },
+            "tools": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/chats.ToolKind" },
+              "description": "the tool kinds the chat's runs may use; every kind when left out"
             }
           },
           "required": ["id"],
@@ -420,7 +425,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message. The ID of a chat that was deleted is refused as a conflict. With side_of, the chat is a side chat of that chat, to ask about it without interrupting it: it runs in that chat's folder, with that chat's model and thinking level unless given, and lists as its child, with side in its rows; its runs are told that chat's path as it stood when the side chat was made, as an instruction, and claim it as read_only: they, and the subagents they start, are offered only the tools that read, and can't change files, run commands or ask the owner. It never reports to that chat, a stop of that chat doesn't reach it, and deleting that chat deletes it. A side chat of a side chat is refused. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "description": "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message. tools names the tool kinds the chat's runs may use, kept for the chat's life and given to the chats its agents start and to its forks; without it, or with every kind, they may use every kind, including kinds added later. tools.list offers a run only the tools of those kinds, a call to any other is refused, and chats.read and the chat's rows report them. The ID of a chat that was deleted is refused as a conflict. With side_of, the chat is a side chat of that chat, to ask about it without interrupting it: it runs in that chat's folder, with that chat's model and thinking level unless given, and lists as its child, with side in its rows; its runs are told that chat's path as it stood when the side chat was made, as an instruction. Its tools are the kinds that only read (read, list, search, fetch, render, delegate and script), whatever tools says, so it can't change files, run commands or ask the owner. It never reports to that chat, a stop of that chat doesn't reach it, and deleting that chat deletes it. A side chat of a side chat is refused. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -659,7 +664,7 @@
         "events": { "$ref": "#/$defs/chats.ListChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, and the chats an agent started and the side chats whose run is going, up to 50, all within 48 KB for every 50 asked. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves, and retrying while its going run waits out a provider error before it tries again. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.",
+      "description": "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, and the chats an agent started and the side chats whose run is going, up to 50, all within 48 KB for every 50 asked. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves, retrying while its going run waits out a provider error before it tries again, and tools, the tool kinds its runs may use, when they may not use every kind. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2189,9 +2194,10 @@
             "instructions": { "$ref": "#/$defs/resources.Instructions" },
             "compact": { "$ref": "#/$defs/store.Compaction" },
             "untitled": { "type": "boolean" },
-            "read_only": {
-              "type": "boolean",
-              "description": "the run may only read: its chat is a side chat, or one a side chat's agents started; offer it only the tools tools.list names for it, and run no engine whose own tools could change things"
+            "tools": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/chats.ToolKind" },
+              "description": "the tool kinds the run may use, which its chat was made with, absent when it may use every kind; offer it only the tools tools.list names for it, and run no engine whose own tools are beyond them"
             }
           },
           "required": ["run", "chat", "history"]
@@ -2250,9 +2256,10 @@
             "instructions": { "$ref": "#/$defs/resources.Instructions" },
             "compact": { "$ref": "#/$defs/store.Compaction" },
             "untitled": { "type": "boolean" },
-            "read_only": {
-              "type": "boolean",
-              "description": "the run may only read: its chat is a side chat, or one a side chat's agents started; offer it only the tools tools.list names for it, and run no engine whose own tools could change things"
+            "tools": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/chats.ToolKind" },
+              "description": "the tool kinds the run may use, which its chat was made with, absent when it may use every kind; offer it only the tools tools.list names for it, and run no engine whose own tools are beyond them"
             }
           },
           "required": ["run", "chat", "history"]
@@ -3036,7 +3043,7 @@
           "properties": {
             "run": {
               "$ref": "#/$defs/id.Run",
-              "description": "the run to offer the tools to; a run that may only read is offered only the tools that read"
+              "description": "the run to offer the tools to; it is offered only the tools of the kinds its chat allows"
             }
           },
           "additionalProperties": false
@@ -3049,7 +3056,7 @@
           "required": ["tools"]
         }
       },
-      "description": "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows its calls: kind says what it does (read, list, search, edit, shell, fetch, browse, render, ask, delegate, script or other), title what to call it, subject the input property naming what a call acts on, extension the extension that runs it, and exposure code a tool not to offer the model, which a script reaches with tools.nest. work.watch shows each call's step with the same kind, title and extension. A run reads the list when it is claimed, so an extension registered later is offered from the next run. With run, a run whose claim says read_only is listed only the tools of kind read, list, search, fetch, render, delegate and script, and a call it makes to any other, through tools.call, tools.run or tools.nest, gets an error result saying it is read-only.",
+      "description": "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows its calls: kind says what it does (read, list, search, edit, shell, fetch, browse, render, ask, delegate, script or other), title what to call it, subject the input property naming what a call acts on, extension the extension that runs it, and exposure code a tool not to offer the model, which a script reaches with tools.nest. work.watch shows each call's step with the same kind, title and extension. A run reads the list when it is claimed, so an extension registered later is offered from the next run. With run, the run is listed only the tools of the kinds its chat allows, which chats.create took as tools, and a call it makes to a tool of any other kind, through tools.call, tools.run or tools.nest, gets an error result saying the chat can't use it.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner", "engine"],
@@ -3800,7 +3807,12 @@
         "held": { "type": "boolean" },
         "archived": { "type": "boolean" },
         "parent": { "$ref": "#/$defs/store.Parent" },
-        "context": { "type": "integer" }
+        "context": { "type": "integer" },
+        "tools": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/chats.ToolKind" },
+          "description": "the tool kinds the chat's runs may use, absent when they may use every kind"
+        }
       },
       "required": ["id", "title", "held"]
     },
@@ -4021,6 +4033,11 @@
         "retrying": {
           "type": "boolean",
           "description": "the chat's run is going and waiting out a provider error before it tries again"
+        },
+        "tools": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/chats.ToolKind" },
+          "description": "the tool kinds the chat's runs may use, absent when they may use every kind"
         }
       },
       "required": ["created_at", "id", "title", "updated_at", "sequence"]
@@ -5679,7 +5696,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "17267e61dd1a",
+  "hash": "af1a5d15238d",
   "services": {
     "type": "object",
     "properties": {
