@@ -127,12 +127,12 @@ test("a sign-in started on one connection is finished from another, and the secr
   const suspended = (async () => {
     for await (const step of phone.watch("accounts.login", login)) {
       before.push(step.type);
-      if (step.type === "waiting") phone.close();
+      if (step.type === "paste") phone.close();
     }
   })();
 
   await expect(suspended).rejects.toMatchObject({ code: "unavailable" });
-  expect(before).toEqual(["open", "waiting"]);
+  expect(before).toEqual(["open", "waiting", "paste"]);
 
   const back = anotherDevice();
   const after: string[] = [];

@@ -415,6 +415,7 @@ export class AcpClient {
   // WARNING: Serializes prompt vs cancel so session/cancel never races ahead of session/prompt.
   private promptGate = Promise.resolve();
   private activePromptCount = 0;
+  private afterPrompts?: Promise<void>;
 
   constructor(options: AcpSpawnOptions) {
     this.handlers = options.handlers ?? {};
@@ -468,6 +469,25 @@ export class AcpClient {
 
   get isClosed(): boolean {
     return this.closed;
+  }
+
+  /**
+   * Holds what the agent sends while none of its prompts is unanswered until `ended` resolves, then
+   * delivers it in order: an agent that goes on after answering is doing detached work, which can't
+   * be recorded until the run it answered has ended.
+   */
+  holdAfterPrompts(ended: Promise<void>): void {
+    this.afterPrompts = ended;
+    void ended.then(() => {
+      if (this.afterPrompts === ended) this.afterPrompts = undefined;
+    });
+  }
+
+  private prompting(): boolean {
+    for (const pending of this.pending.values()) {
+      if (pending.method === "session/prompt") return true;
+    }
+    return false;
   }
 
   async request(
@@ -681,6 +701,14 @@ export class AcpClient {
 
     if (hasId && method === undefined) {
       this.handleResponse(msg);
+      return;
+    }
+
+    const held = this.prompting() ? undefined : this.afterPrompts;
+    if (held !== undefined) {
+      void held.then(() => {
+        if (!this.closed) this.handleStdoutLine(line);
+      });
       return;
     }
 

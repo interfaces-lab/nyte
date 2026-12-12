@@ -222,13 +222,16 @@ test("Stop ends a spinning script while the worker keeps answering, and a deadli
       const read = await rig.server.call("chats.read", { chat });
       const turn = read.turns?.[0]?.id ?? "";
 
-      await expect
-        .poll(async () => {
-          const { steps } = await rig.server.call("work.list", { chat, turn });
+      const watched = new AbortController();
 
-          return steps[0]?.calls?.[0]?.outcome;
-        })
-        .toBe("ok");
+      for await (const { steps } of rig.server.watch(
+        "work.watch",
+        { chat, turn },
+        { signal: watched.signal },
+      )) {
+        if (steps[0]?.calls?.[0]?.outcome === "ok") break;
+      }
+      watched.abort();
       expect((await engine.call("tools.list", {})).tools.length).toBeGreaterThan(0);
       await rig.server.call("runs.stop", { chat, run });
     },

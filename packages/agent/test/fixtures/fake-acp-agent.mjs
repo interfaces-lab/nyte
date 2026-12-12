@@ -397,19 +397,17 @@ async function handleRequest(msg) {
         },
       });
       send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
-      setTimeout(() => {
-        send({
-          jsonrpc: "2.0",
-          method: "session/update",
-          params: {
-            sessionId,
-            update: {
-              sessionUpdate: "agent_message_chunk",
-              content: { type: "text", text: "DETACHED_WAKE_REPLY" },
-            },
+      send({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "DETACHED_WAKE_REPLY" },
           },
-        });
-      }, 100);
+        },
+      });
       return;
     }
 

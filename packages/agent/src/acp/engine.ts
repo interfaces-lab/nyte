@@ -264,7 +264,7 @@ export function antigravityEngine(options: AntigravityEngineOptions): Antigravit
     session.detachedTimer = setTimeout(() => {
       const active = session.active;
       const continued = session.detachedTurn;
-      if (active === undefined || continued === undefined) return;
+      if (active === undefined || continued === undefined || continued.signal.aborted) return;
       if (active.pendingInteractions > 0) {
         scheduleDetachedFinish(session);
         return;
@@ -314,6 +314,7 @@ export function antigravityEngine(options: AntigravityEngineOptions): Antigravit
           "abort",
           () => {
             if (session.closed || session.detachedTurn !== continued) return;
+            clearTimeout(session.detachedTimer);
             void writeCheckpoint(session.chatId, {
               sessionId: session.sessionId,
               cwd: session.cwd,
@@ -796,6 +797,7 @@ export function antigravityEngine(options: AntigravityEngineOptions): Antigravit
       signal.addEventListener("abort", onStop, { once: true });
       hold.stopping.addEventListener("abort", onStop, { once: true });
 
+      session.client.holdAfterPrompts(turn.ended);
       const state = makeTurnStreamState(turn, runAbort.signal);
       session.active = state;
       session.mcpBridge.setActiveTurn(turn);

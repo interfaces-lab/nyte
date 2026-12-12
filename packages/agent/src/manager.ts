@@ -13,7 +13,7 @@ import { dial } from "@nyte-ai/sdk/server/node";
 import type { Link } from "./link.ts";
 import { RunFailure } from "./run-failure.ts";
 import { openTurn } from "./turn.ts";
-import type { Turn } from "./turn.ts";
+import type { OpenTurn, Turn } from "./turn.ts";
 
 const FIRST_RETRY_MS = 100;
 
@@ -174,9 +174,23 @@ async function workRun(
   got: Events<"runs.claim">,
   claim: AbortSignal,
 ): Promise<void> {
+  const open = openTurn(manager.server, got, claim);
+
+  try {
+    await answerRun(manager, got, open, claim);
+  } finally {
+    open.end();
+  }
+}
+
+async function answerRun(
+  manager: Manager,
+  got: Events<"runs.claim">,
+  open: OpenTurn,
+  claim: AbortSignal,
+): Promise<void> {
   const { server, log } = manager;
   const run = got.run.id;
-  const open = openTurn(server, got, claim);
   let error: string | undefined;
   let failure: StoreFailure | undefined;
 
@@ -197,7 +211,8 @@ async function workRun(
   if (error !== undefined) log(`the engine failed ${run}: ${error}`);
 
   try {
-    await finish(server, { run, error, failure }, claim);
+    // WARNING: Finishing ends the claim before the run is saved as ended, so the call must outlive it: until it answers, the chat can't be continued.
+    await finish(server, { run, error, failure }, manager.signal);
   } catch (refused) {
     if (!claim.aborted) log(`couldn't finish ${run}: ${reason(refused)}`);
   }

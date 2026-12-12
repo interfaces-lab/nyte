@@ -450,20 +450,23 @@ function stdioTransport(
     close() {
       return (closing ??= (async () => {
         const proc = child;
-        if (proc?.pid) {
-          proc.stdin.end();
-          if (process.platform === "win32") {
-            if (proc.exitCode === null && proc.signalCode === null) {
-              const exited = once(proc, "exit");
-              proc.kill();
-              await exited;
+        try {
+          if (proc?.pid) {
+            proc.stdin.end();
+            if (process.platform === "win32") {
+              if (proc.exitCode === null && proc.signalCode === null) {
+                const exited = once(proc, "exit");
+                proc.kill();
+                await exited;
+              }
+            } else {
+              await stopGroup(proc.pid);
             }
-          } else {
-            await stopGroup(proc.pid);
           }
+        } finally {
+          buffer.clear();
+          transport.onclose?.();
         }
-        buffer.clear();
-        transport.onclose?.();
       })());
     },
   };
@@ -472,14 +475,18 @@ function stdioTransport(
 
 async function stopGroup(pid: number): Promise<void> {
   const grace = Date.now() + 500;
-  try {
-    process.kill(-pid, "SIGTERM");
-    for (;;) {
-      await delay(20);
-      process.kill(-pid, Date.now() < grace ? 0 : "SIGKILL");
+  const lastTry = grace + 10_000;
+  for (let signal: NodeJS.Signals | 0 = "SIGTERM"; ;) {
+    try {
+      process.kill(-pid, signal);
+    } catch (error) {
+      const code = error instanceof Error && "code" in error ? error.code : undefined;
+      if (code === "ESRCH" || (code === "EPERM" && Date.now() > lastTry)) return;
+      // WARNING: macOS answers EPERM while the group's last process is still exiting, so it isn't gone yet.
+      if (code !== "EPERM") throw error;
     }
-  } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+    await delay(20);
+    signal = Date.now() < grace ? 0 : "SIGKILL";
   }
 }
 

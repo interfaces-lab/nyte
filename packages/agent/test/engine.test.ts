@@ -290,28 +290,35 @@ test("a stop during sleep ends the run stopped and aborts the engine", async () 
   await expect.poll(() => runsAbortedUnderTheEngine).toContain(running);
 });
 
-test("a retry line shows each attempt on the run, and the next text ends it", async () => {
-  const { chat, events } = await newChat();
-  const attempts: number[] = [];
+const TWO_SECOND_LONG_RETRIES_MS = 20_000;
 
-  await send(chat, "retry 2 529 overloaded\nsay recovered");
+test(
+  "a retry line shows each attempt on the run, and the next text ends it",
+  async () => {
+    const { chat, events } = await newChat();
+    const attempts: number[] = [];
+    const sent = Date.now();
 
-  for (;;) {
-    const event = await events.next();
-    const retry = event.runs?.at(-1)?.retry;
+    await send(chat, "retry 2 529 overloaded\nsay recovered");
 
-    if (retry !== undefined && attempts.at(-1) !== retry.attempt) {
-      expect(retry.reason).toBe("529 overloaded");
-      expect(Date.parse(retry.until)).toBeGreaterThan(Date.now() - 1000);
-      attempts.push(retry.attempt);
+    for (;;) {
+      const event = await events.next();
+      const retry = event.runs?.at(-1)?.retry;
+
+      if (retry !== undefined && attempts.at(-1) !== retry.attempt) {
+        expect(retry.reason).toBe("529 overloaded");
+        expect(Date.parse(retry.until)).toBeGreaterThanOrEqual(sent + 1000);
+        attempts.push(retry.attempt);
+      }
+      if (ended(event) !== undefined) break;
     }
-    if (ended(event) !== undefined) break;
-  }
 
-  expect(attempts).toEqual([1, 2]);
-  expect((await rig.server.call("chats.read", { chat })).runs?.at(-1)?.retry).toBeUndefined();
-  expect((await transcript(rig.server, chat)).at(-1)).toBe("assistant: recovered");
-});
+    expect(attempts).toEqual([1, 2]);
+    expect((await rig.server.call("chats.read", { chat })).runs?.at(-1)?.retry).toBeUndefined();
+    expect((await transcript(rig.server, chat)).at(-1)).toBe("assistant: recovered");
+  },
+  TWO_SECOND_LONG_RETRIES_MS,
+);
 
 test("an await line waits on the agent a background line started, and the run says so", async () => {
   const { chat, events } = await newChat();

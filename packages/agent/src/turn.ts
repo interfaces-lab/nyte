@@ -110,6 +110,11 @@ export interface Turn {
    * lists only the tools that read, and an engine whose harness runs tools of its own refuses it.
    */
   readonly readOnly?: boolean;
+  /**
+   * Resolves once the server has ended the run, or the claim is lost: after `Engine.run` settles,
+   * once the worker has finished it. Until then the chat can't be continued.
+   */
+  readonly ended: Promise<void>;
   /** Latest entry ID observed or written by this turn. */
   lastEntry(): IdEntry;
   /**
@@ -183,10 +188,14 @@ export interface Turn {
 
 type Progress = Params<"runs.progress">;
 
-/** A turn, and `settled`, which resolves once no progress of the turn's is on the wire. */
+/**
+ * A turn, `settled`, which resolves once no progress of the turn's is on the wire, and `end`,
+ * which resolves the turn's `ended` once the run's end is recorded or can't be.
+ */
 export interface OpenTurn {
   readonly turn: Turn;
   settled(): Promise<void>;
+  end(): void;
 }
 
 /** Opens the turn for a claimed run. `signal` aborts when the claim ends, and with it every call. */
@@ -229,10 +238,14 @@ export function openTurn(
     return entry;
   };
 
+  const ended = Promise.withResolvers<void>();
+
   return {
     settled: drop,
+    end: () => ended.resolve(),
     turn: {
       run,
+      ended: ended.promise,
       input: claimed.run.input,
       chat: claimed.chat,
       history: claimed.history,
@@ -457,17 +470,22 @@ export async function continueTurn(
     async finish(failure) {
       if (closed) return;
       closed = true;
-      await open.settled();
 
-      if (!claimAbort.signal.aborted && runId !== undefined) {
-        await server.call(
-          "runs.finish",
-          { run: runId, error: failure },
-          { signal: claimAbort.signal },
-        );
+      try {
+        await open.settled();
+
+        if (!claimAbort.signal.aborted && runId !== undefined) {
+          await server.call(
+            "runs.finish",
+            { run: runId, error: failure },
+            { signal: claimAbort.signal },
+          );
+        }
+
+        await watch.catch(() => undefined);
+      } finally {
+        open.end();
       }
-
-      await watch.catch(() => undefined);
     },
     async close() {
       if (closed) return;
@@ -475,6 +493,7 @@ export async function continueTurn(
       await open.settled();
       streamAbort.abort();
       await watch.catch(() => undefined);
+      open.end();
     },
   };
 }
