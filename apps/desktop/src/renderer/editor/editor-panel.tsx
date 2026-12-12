@@ -4,7 +4,6 @@ import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { Button } from "@nyte-ai/ui/button";
-import { PanelToggleIcon } from "@nyte-ai/ui/icon";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
@@ -13,21 +12,25 @@ import { useGitFeed } from "../feeds/use-feed.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { WORKBENCH_KINDS } from "../workbench/model.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
-import { SidePanel } from "../workbench/side-panel.tsx";
 import { useTreeStatusTheme } from "../workbench/tree-theme.ts";
 import type { SelectedWorkspace } from "../workbench/workbench-workspace.tsx";
 import { DiscardChanges } from "./discard-changes.tsx";
 import { EditorEmptyState } from "./editor-empty-state.tsx";
+import { EditorPalette } from "./editor-palette.tsx";
+import { EditorSidebar, SidebarToggles, useSidebarTab } from "./editor-sidebar.tsx";
 import { EditorTabs } from "./editor-tabs.tsx";
+import { useEditorText } from "./editor-texts.ts";
 import { useExplorerVisibility } from "./explorer-visibility.ts";
 import { useFileClosing } from "./file-closing.tsx";
 import type { FileEditorHandle } from "./file-editor.tsx";
 import { FileOptionsMenu } from "./file-options-menu.tsx";
 import { fileActions, useFileTabs } from "./file-store.ts";
+import { FileBreadcrumbs } from "./file-breadcrumbs.tsx";
 import { FileTabPanel } from "./file-tab-panel.tsx";
-import { FilesExplorer } from "./files-explorer.tsx";
+import type { ExplorerHandle } from "./files-explorer.tsx";
 import { useFolderListing } from "./folder-listing.ts";
 import { opensAsMarkdown } from "./markdown-parse.ts";
+import { findSymbols } from "./outline.ts";
 import { useRememberActiveFile } from "./remember-active-file.ts";
 import { worktreeFiles } from "./worktree-files.ts";
 
@@ -49,7 +52,6 @@ const styles = create({
   editorArea: { display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 },
   tabs: { display: "flex", flexShrink: 0, minWidth: 0 },
   editors: { position: "relative", display: "flex", flex: 1, minWidth: 0, minHeight: 0 },
-  explorer: { display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 },
   empty: {
     padding: space.s5,
     color: role.contentSecondary,
@@ -93,6 +95,23 @@ export function EditorPanel({
     onToggleSidebar,
   });
 
+  const searchRef = useRef<HTMLDivElement>(null);
+  const explorer = useRef<ExplorerHandle>(null);
+
+  const sidebar = useSidebarTab({
+    revealRevision: tabs.revealRevision,
+    searchRef,
+    showSidebar,
+  });
+
+  const [palette, setPalette] = useState<string>();
+  const activeContents = useEditorText(viewKey, activeFile?.path);
+
+  const symbols =
+    activeFile === undefined || activeContents === undefined
+      ? []
+      : findSymbols(activeFile.path, activeContents);
+
   const { panelRef, closeFile, confirmation } = useFileClosing({
     viewKey,
     pendingFile: tabs.pendingClose,
@@ -132,6 +151,17 @@ export function EditorPanel({
         onClick={() => fileActions.forward(viewKey)}
       />
     </>
+  );
+
+  const path = (
+    <FileBreadcrumbs
+      path={activeFile?.displayPath}
+      external={activeFile?.external === true}
+      files={files.data}
+      onOpen={(file) => {
+        if (file.kind === "file") fileActions.open(viewKey, { path: file.path, preview: true });
+      }}
+    />
   );
 
   const fileView = (
@@ -181,16 +211,7 @@ export function EditorPanel({
         onCopyPath={copyPath}
         onDiscard={setDiscardPath}
       />
-      <Toggle
-        size="sm"
-        iconOnly
-        indicator="glyph"
-        aria-label={`${WORKBENCH_KINDS.editor.label} Sidebar`}
-        pressed={explorerShown}
-        onPressedChange={toggleSidebar}
-      >
-        <PanelToggleIcon side="right" visible={explorerShown} />
-      </Toggle>
+      <SidebarToggles explorerShown={explorerShown} sidebar={sidebar} onToggle={toggleSidebar} />
     </>
   );
 
@@ -227,6 +248,31 @@ export function EditorPanel({
           return;
         }
 
+        const key = event.key.toLowerCase();
+
+        if (command && event.shiftKey && key === "f") {
+          event.preventDefault();
+          sidebar.show("search");
+
+          return;
+        }
+
+        const query =
+          command && !event.shiftKey && key === "p"
+            ? ""
+            : command && event.shiftKey && key === "o"
+              ? "@"
+              : event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && key === "g"
+                ? ":"
+                : undefined;
+
+        if (query !== undefined) {
+          event.preventDefault();
+          setPalette(query);
+
+          return;
+        }
+
         const primary = command && !event.shiftKey;
 
         if (!primary) return;
@@ -254,6 +300,7 @@ export function EditorPanel({
               active={activeFile}
               onClose={closeFile}
               leading={navigation}
+              path={path}
               view={fileView}
               actions={actions}
             />
@@ -268,9 +315,11 @@ export function EditorPanel({
               <EditorEmptyState
                 files={files.data}
                 changes={changes}
-                explorerVisible={explorerShown}
+                explorerVisible={explorerShown && sidebar.tab === "explorer"}
                 onOpen={(file) => fileActions.open(viewKey, { path: file.path, preview: true })}
-                onShowExplorer={showSidebar}
+                onShowExplorer={() => sidebar.show("explorer")}
+                onSearch={() => sidebar.show("search")}
+                searchKeys={mac ? ["⇧", "⌘", "F"] : ["Shift", "Ctrl", "F"]}
               />
             )}
             {tabs.tabs.map((file) => (
@@ -282,23 +331,43 @@ export function EditorPanel({
                 activeId={activeFile?.id}
                 editors={editors}
                 shown={shown}
+                onGoToLine={() => setPalette(":")}
               />
             ))}
           </div>
         </div>
         {explorerShown && (
-          <SidePanel side="end">
-            <aside aria-label="Explorer" {...props(styles.explorer)}>
-              <FilesExplorer
-                viewKey={viewKey}
-                workspace={workspace}
-                files={files}
-                changes={changes}
-              />
-            </aside>
-          </SidePanel>
+          <EditorSidebar
+            connection={connection}
+            viewKey={viewKey}
+            workspace={workspace}
+            files={files}
+            changes={changes}
+            outline={{ file: activeFile, symbols }}
+            sidebar={sidebar}
+            searchRef={searchRef}
+            explorer={explorer}
+            shown={shown}
+            onCopyPath={copyPath}
+          />
         )}
       </div>
+      <EditorPalette
+        viewKey={viewKey}
+        query={palette}
+        files={files}
+        recent={tabs.recent}
+        activeFile={activeFile}
+        activeContents={activeContents}
+        symbols={symbols}
+        commands={undefined}
+        shortcut={undefined}
+        onQueryChange={(query) => {
+          setPalette(query);
+
+          if (query === undefined) requestAnimationFrame(() => fileActions.focusActive(viewKey));
+        }}
+      />
       {confirmation}
       <DiscardChanges
         discardPath={discardPath}

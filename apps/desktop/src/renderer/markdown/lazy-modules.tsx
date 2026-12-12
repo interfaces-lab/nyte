@@ -5,6 +5,7 @@ const entries = {
   highlight: () => import("./highlight-code.ts"),
   mermaid: () => import("./mermaid-render.ts"),
   pdf: () => import("../editor/pdf/pdf.deferred.ts"),
+  images: () => import("../images/image-viewer.deferred.tsx"),
 };
 
 type DeferredName = keyof typeof entries;
@@ -49,8 +50,8 @@ export function loadDeferred<Name extends DeferredName>(
 export function useDeferred<Name extends DeferredName>(
   name: Name,
 ): DeferredRuntimes[Name] | "failed" | undefined {
-  return useSyncExternalStore(
-    subscribe,
-    () => published[name] ?? (failed.has(name) ? "failed" : undefined),
-  );
+  const read = (): DeferredRuntimes[Name] | "failed" | undefined =>
+    published[name] ?? (failed.has(name) ? "failed" : undefined);
+
+  return useSyncExternalStore(subscribe, read, read);
 }

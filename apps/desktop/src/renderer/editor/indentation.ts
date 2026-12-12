@@ -40,3 +40,33 @@ export function visualColumn(lineText: string, character: number, tabSize: numbe
 
   return column;
 }
+
+/** The character a caret goes to for a visual column, the inverse of `visualColumn`; past the end it is the end. */
+export function characterAtColumn(lineText: string, column: number, tabSize: number): number {
+  let reached = 0;
+  let character = 0;
+
+  for (const char of lineText) {
+    if (reached >= column) return character;
+    reached = char === "\t" ? reached + tabSize - (reached % tabSize) : reached + 1;
+    character += char.length;
+  }
+
+  return character;
+}
+
+/** One line of a text, by its index from 0, without reading past it. */
+export function lineAt(text: string, line: number): string {
+  let start = 0;
+
+  for (let index = 0; index < line; index += 1) {
+    const next = text.indexOf("\n", start);
+
+    if (next < 0) return "";
+    start = next + 1;
+  }
+
+  const end = text.indexOf("\n", start);
+
+  return text.slice(start, end < 0 ? undefined : end);
+}

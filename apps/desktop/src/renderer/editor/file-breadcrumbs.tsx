@@ -1,23 +1,33 @@
-import { measureNaturalWidth, prepare } from "@chenglou/pretext";
 import { FileTree, useFileTree } from "@nyte-ai/ui/trees/react";
 import { create, props } from "@stylexjs/stylex";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
-import type { ReactElement, RefObject } from "react";
+import type { KeyboardEvent, MouseEvent, ReactElement, RefObject } from "react";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@nyte-ai/ui/menu";
 import { Popover } from "@nyte-ai/ui/popover";
 import { glyph, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import type { MentionFile } from "../data/files.ts";
+import type { MentionFile } from "../feeds/use-folder-files.ts";
 import { PIERRE_TREE_CSS } from "@nyte-ai/ui/worker-pool";
 import { fileRow, syncTreePaths } from "../workbench/tree-paths.ts";
-import { treeItemHeight } from "./tree-theme.ts";
+import { treeItemHeight } from "../workbench/tree-theme.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 
 const SEPARATOR_WIDTH = 10;
 
 const HIDDEN_LABEL = "…";
+
+let measuring: CanvasRenderingContext2D | null | undefined;
+
+function naturalWidth(label: string, font: string, letterSpacing: number): number {
+  measuring ??= document.createElement("canvas").getContext("2d");
+
+  if (measuring === null) return label.length * 8;
+  measuring.font = font;
+
+  return measuring.measureText(label).width + letterSpacing * label.length;
+}
 
 const styles = create({
   path: {
@@ -144,8 +154,7 @@ function useHiddenFolders(nav: RefObject<HTMLElement | null>, path: string): num
 
       const letterSpacing = Number.parseFloat(style.letterSpacing) || 0;
 
-      const width = (label: string) =>
-        Math.ceil(measureNaturalWidth(prepare(label, font, { letterSpacing })));
+      const width = (label: string) => Math.ceil(naturalWidth(label, font, letterSpacing));
 
       const measured = measurements.get(font) ?? {
         labels: folders.map(width),
@@ -343,8 +352,8 @@ function BreadcrumbTree({
   return (
     <FileTree
       model={model}
-      onClick={(event) => openFile(event.nativeEvent)}
-      onKeyDown={(event) => {
+      onClick={(event: MouseEvent<HTMLElement>) => openFile(event.nativeEvent)}
+      onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
         if (event.key === "Enter") openFile(event.nativeEvent);
       }}
       {...props(workbenchStyles.treeTheme, styles.tree)}

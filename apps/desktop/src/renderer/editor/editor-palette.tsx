@@ -1,10 +1,10 @@
 import type { ReactElement } from "react";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
-import type { EditorData } from "./editor-data.ts";
 import { FilePalette } from "./file-palette.tsx";
 import type { PaletteCommand } from "./file-palette.tsx";
 import { fileActions } from "./file-store.ts";
 import type { FileTab } from "./file-store.ts";
+import type { FolderListing } from "./folder-listing.ts";
 import { characterAtColumn, lineAt, TAB_COLUMNS } from "./indentation.ts";
 import type { OutlineSymbol } from "./outline.ts";
 
@@ -23,7 +23,7 @@ export function EditorPalette({
 }: {
   readonly viewKey: WorkbenchViewKey;
   readonly query: string | undefined;
-  readonly files: EditorData["files"];
+  readonly files: FolderListing;
   readonly recent: readonly string[];
   readonly activeFile: FileTab | undefined;
   readonly activeContents: string | undefined;
@@ -44,7 +44,6 @@ export function EditorPalette({
       files={files.data}
       recent={recentFiles}
       filesError={files.error}
-      onRetryFiles={() => void files.refetch()}
       active={
         activeFile === undefined || activeContents === undefined
           ? undefined
@@ -58,9 +57,7 @@ export function EditorPalette({
       onGoTo={(line, column) => {
         if (activeFile === undefined) return;
 
-        const text = fileActions
-          .documents(viewKey)
-          .find((document) => document.path === activeFile.path)?.contents;
+        const text = activeContents;
 
         fileActions.open(viewKey, {
           path: activeFile.path,

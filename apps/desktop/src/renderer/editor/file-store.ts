@@ -11,6 +11,12 @@ import type { FileBuffer, FileDocumentSnapshot } from "./file-document.ts";
 export type FileTarget =
   | { readonly kind: "position"; readonly line: number; readonly column?: number }
   | {
+      readonly kind: "match";
+      readonly line: number;
+      readonly column: number;
+      readonly length: number;
+    }
+  | {
       readonly kind: "lines";
       readonly lines: { readonly start: number; readonly end: number };
     }
@@ -141,6 +147,24 @@ function pushPlace(stack: readonly FileLocation[], place: FileLocation): readonl
 
 function fileKey(key: WorkbenchViewKey, path: string): string {
   return `${key}\n${path}`;
+}
+
+function rekey<Value>(
+  map: Map<string, Value>,
+  key: WorkbenchViewKey,
+  target: (path: string) => string | undefined,
+): [string, Value][] {
+  const prefix = fileKey(key, "");
+
+  return Array.from(map).flatMap(([held, value]): [string, Value][] => {
+    const path = held.startsWith(prefix) ? target(held.slice(prefix.length)) : undefined;
+
+    if (path === undefined) return [];
+    map.delete(held);
+    map.set(fileKey(key, path), value);
+
+    return [[path, value]];
+  });
 }
 
 export function createFileTabStore(store: WorkbenchStore = workbench) {
@@ -508,6 +532,50 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
           change: { kind: "file", patch: { preview: false } },
         });
       }
+    },
+    moved(
+      key: WorkbenchViewKey,
+      moves: readonly { readonly from: string; readonly to: string }[],
+    ): void {
+      const target = (path: string): string | undefined =>
+        moves.flatMap((move) =>
+          path === move.from
+            ? [move.to]
+            : path.startsWith(`${move.from}/`)
+              ? [`${move.to}${path.slice(move.from.length)}`]
+              : [],
+        )[0];
+
+      const current = getRuntimeView(key);
+
+      const retarget = (location: FileLocation): FileLocation => ({
+        ...location,
+        path: target(location.path) ?? location.path,
+      });
+
+      views.set(key, {
+        ...current,
+        recent: [...new Set(current.recent.map((path) => target(path) ?? path))],
+        back: current.back.map(retarget),
+        forward: current.forward.map(retarget),
+      });
+
+      rekey(files, key, target);
+
+      for (const [path, entry] of rekey(buffers, key, target)) entry.buffer.move(path);
+
+      for (const tab of fileTabs(key)) {
+        const path = target(tab.path);
+
+        if (path === undefined) continue;
+        store.dispatch(key, {
+          kind: "patch",
+          id: tab.id,
+          change: { kind: "file", patch: { path } },
+        });
+      }
+
+      commit(key);
     },
     back(key: WorkbenchViewKey): void {
       const location = getRuntimeView(key).back.at(-1);

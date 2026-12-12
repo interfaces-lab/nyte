@@ -151,6 +151,17 @@ function HighlightedCode({
   );
 }
 
+/** Highlighted code with no frame, for a signature inside a popup. */
+export function CodeText({ code, lang }: { code: string; lang: string }): ReactElement {
+  const language = codeLanguage(lang);
+
+  useMountEffect(() => {
+    if (language !== "") void loadDeferred("highlight").catch(() => undefined);
+  });
+
+  return <HighlightedCode code={code} language={language} ready streaming={false} />;
+}
+
 export function CodeBlock({
   code,
   lang,

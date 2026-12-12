@@ -1,10 +1,9 @@
 import { CodeView } from "@nyte-ai/ui/diffs/react";
 import type { CodeViewItem } from "@nyte-ai/ui/diffs/react";
 import { create, props } from "@stylexjs/stylex";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
-import type { CodeAction } from "@nyte-ai/schema";
-import type { LanguageApi, TextPosition } from "@nyte-ai/sdk";
+import type { Connection } from "@nyte-ai/sdk/connect";
 import { Button } from "@nyte-ai/ui/button";
 import { Kbd } from "@nyte-ai/ui/kbd";
 import { Loader } from "@nyte-ai/ui/loader";
@@ -20,14 +19,23 @@ import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { PIERRE_EDITOR_HIGHLIGHTER_OPTIONS } from "@nyte-ai/ui/worker-pool";
-import type { SelectedWorkspace, ThemePreference } from "../contract/bridge.ts";
-import { ReferenceScope } from "./reference-scope.tsx";
 import { CodeText } from "../markdown/code-block.tsx";
-import { Prose } from "../markdown/prose.tsx";
-import { documentsApi } from "../data/documents.ts";
+import { Prose } from "../shared/prose.tsx";
+import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { CodeActionsMenu } from "./code-actions-menu.tsx";
 import type { Landing } from "./declaration.ts";
+import { readTextFile } from "./file-reads.ts";
+import type { LanguageApi } from "./language-api.ts";
+import type { CodeAction, TextPosition } from "./language-types.ts";
 import { RenameField } from "./rename-field.tsx";
+
+type ThemePreference = "light" | "dark";
+
+/** Where the popups read the files a declaration lands in. */
+interface LandingFiles {
+  readonly connection: Connection;
+  readonly view: WorkbenchViewKey;
+}
 
 export type DeclarationPopup =
   | {
@@ -141,6 +149,7 @@ export function DeclarationPopups({
   onRename,
   onAction,
   folder,
+  files,
 }: {
   readonly popup: DeclarationPopup | undefined;
   readonly api: LanguageApi | undefined;
@@ -152,7 +161,9 @@ export function DeclarationPopups({
   readonly onHover: { readonly enter: () => void; readonly leave: () => void };
   readonly onRename: { readonly submit: (name: string) => void; readonly cancel: () => void };
   readonly onAction: { readonly pick: (action: CodeAction) => void; readonly close: () => void };
-  readonly folder: SelectedWorkspace | undefined;
+  /** The folder the file is in. */
+  readonly folder: { readonly path: string } | undefined;
+  readonly files: LandingFiles;
 }): ReactElement | null {
   if (popup === undefined) return null;
   const anchor = { getBoundingClientRect: () => popup.anchor };
@@ -166,6 +177,7 @@ export function DeclarationPopups({
           anchor={anchor}
           landings={popup.landings}
           root={root}
+          files={files}
           onPick={onPick}
           onClose={onClose}
         />
@@ -177,6 +189,7 @@ export function DeclarationPopups({
           anchor={anchor}
           api={api}
           root={root}
+          files={files}
           theme={theme}
           mac={mac}
           onPick={onPick}
@@ -212,9 +225,7 @@ export function DeclarationPopups({
           )}
           {parts.body !== "" && (
             <EditorPopupSection>
-              <ReferenceScope folder={folder}>
-                <Prose markdown={parts.body} />
-              </ReferenceScope>
+              <Prose markdown={parts.body} />
             </EditorPopupSection>
           )}
         </EditorPopup>
@@ -254,6 +265,7 @@ function Chooser({
   anchor,
   landings,
   root,
+  files,
   onPick,
   onClose,
 }: {
@@ -261,10 +273,11 @@ function Chooser({
   readonly anchor: { readonly getBoundingClientRect: () => DOMRect };
   readonly landings: readonly Landing[];
   readonly root: string | undefined;
+  readonly files: LandingFiles;
   readonly onPick: (landing: Landing) => void;
   readonly onClose: () => void;
 }): ReactElement {
-  const lines = useLandingLines(landings);
+  const lines = useLandingLines(files, landings);
 
   return (
     <Menu open onOpenChange={(open) => !open && onClose()}>
@@ -313,6 +326,7 @@ function Peek({
   anchor,
   api,
   root,
+  files,
   theme,
   mac,
   onPick,
@@ -323,6 +337,7 @@ function Peek({
   readonly anchor: { readonly getBoundingClientRect: () => DOMRect };
   readonly api: LanguageApi | undefined;
   readonly root: string | undefined;
+  readonly files: LandingFiles;
   readonly theme: ThemePreference;
   readonly mac: boolean;
   readonly onPick: (landing: Landing) => void;
@@ -331,14 +346,8 @@ function Peek({
 }): ReactElement {
   const landing = popup.landings[popup.index] ?? popup.landings[0];
   const count = popup.landings.length;
-  const lines = useLandingLines(popup.landings);
-
-  const extent = useQuery({
-    queryKey: ["declaration", "extent", landing?.path, landing?.range.start.line],
-    queryFn: async () =>
-      landing === undefined || api === undefined ? undefined : declarationExtent(api, landing),
-    staleTime: Infinity,
-  });
+  const lines = useLandingLines(files, popup.landings);
+  const extent = useDeclarationExtent(api, root, landing);
 
   const file = landing === undefined ? undefined : lines.data?.get(landing.path);
   const start = landing?.range.start.line ?? 0;
@@ -472,26 +481,70 @@ async function declarationExtent(api: LanguageApi, landing: Landing): Promise<nu
   return Math.min(last, Math.max(first, start.line) + PEEK_LINES * 3);
 }
 
-function useLandingLines(landings: readonly Landing[]) {
+function useDeclarationExtent(
+  api: LanguageApi | undefined,
+  root: string | undefined,
+  landing: Landing | undefined,
+): { readonly data: number | undefined } {
+  const key =
+    landing === undefined ? undefined : `${landing.path}:${String(landing.range.start.line)}`;
+
+  const [found, setFound] = useState<{ readonly key: string; readonly end: number }>();
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- asks the language server how far the shown declaration runs
+  useEffect(() => {
+    if (key === undefined || landing === undefined || api === undefined) return undefined;
+
+    if (root === undefined || !landing.path.startsWith(`${root}/`)) return undefined;
+    let current = true;
+
+    void declarationExtent(api, landing).then((end) => {
+      if (current) setFound({ key, end });
+    });
+
+    return () => {
+      current = false;
+    };
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the key names the landing
+  }, [api, key, root]);
+
+  return { data: found?.key === key ? found?.end : undefined };
+}
+
+function useLandingLines(
+  files: LandingFiles,
+  landings: readonly Landing[],
+): { readonly data: ReadonlyMap<string, readonly string[]> | undefined } {
   const paths = [...new Set(landings.map((landing) => landing.path))];
+  const key = paths.join("\n");
 
-  return useQuery({
-    queryKey: ["declaration", "lines", ...paths],
-    queryFn: async () => {
-      const documents = await documentsApi();
+  const [read, setRead] = useState<{
+    readonly key: string;
+    readonly lines: ReadonlyMap<string, readonly string[]>;
+  }>();
 
-      const read = await Promise.all(
-        paths.map(async (path) => {
-          const document = await documents.read(path, { as: "document" }).catch(() => undefined);
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- reads the files the landings are in to show their lines
+  useEffect(() => {
+    let current = true;
 
-          return [path, document?.kind === "text" ? document.contents.split("\n") : []] as const;
-        }),
-      );
+    void Promise.all(
+      key.split("\n").map(async (path) => {
+        const document = await readTextFile(files.connection, files.view, path).catch(
+          () => undefined,
+        );
 
-      return new Map(read);
-    },
-    staleTime: 5000,
-  });
+        return [path, document?.kind === "text" ? document.contents.split("\n") : []] as const;
+      }),
+    ).then((entries) => {
+      if (current) setRead({ key, lines: new Map(entries) });
+    });
+
+    return () => {
+      current = false;
+    };
+  }, [files.connection, files.view, key]);
+
+  return { data: read?.key === key ? read.lines : undefined };
 }
 
 function fileName(path: string): string {

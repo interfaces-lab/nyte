@@ -1,20 +1,7 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { findLanguage } from "@nyte-ai/schema";
-import type {
-  CompletionItem,
-  CompletionList,
-  CompletionResolveToken,
-  CompletionTrigger,
-} from "@nyte-ai/schema";
 import type { EditorChange } from "@nyte-ai/ui/diffs/edit";
-import type { LanguageApi, TextPosition, WorkspaceId } from "@nyte-ai/sdk";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { useWatchSelect } from "../data/watch-store.ts";
-import { languageStatusWatch } from "../data/watches.ts";
-import type { WorkbenchViewKey } from "../workbench/model.ts";
-import { workspaceFile } from "../workbench/paths.ts";
 import {
   completionInsert,
   continuesWord,
@@ -23,9 +10,17 @@ import {
   wordStart,
 } from "./completion.ts";
 import type { RankedCompletion } from "./completion.ts";
-import { servesFile } from "./declaration.ts";
 import type { ItemEditor } from "./file-code-view.tsx";
+import type { LanguageApi } from "./language-api.ts";
 import { languageDocuments } from "./language-documents.ts";
+import { findLanguage } from "./language-types.ts";
+import type {
+  CompletionItem,
+  CompletionList,
+  CompletionResolveToken,
+  CompletionTrigger,
+  TextPosition,
+} from "./language-types.ts";
 import { editorRange } from "./pierre-language.ts";
 
 const QUICK_MS = 50;
@@ -52,57 +47,61 @@ export interface CompletionPopup {
 }
 
 export function useCompletion(input: {
-  readonly viewKey: WorkbenchViewKey;
   readonly path: string;
-  readonly workspace: { readonly id: WorkspaceId; readonly path: string } | undefined;
+  /** The folder's language API and the folder, undefined for a file outside it. */
+  readonly workspace: { readonly api: LanguageApi; readonly path: string } | undefined;
   readonly readOnly: boolean;
   readonly editor: () => ItemEditor | undefined;
 }) {
   const [popup, setPopup] = useState<CompletionPopup>();
-  const api = useRef<LanguageApi | undefined>(undefined);
   const session = useRef<Session | undefined>(undefined);
   const asked = useRef<Asked | undefined>(undefined);
   const ranked = useRef<TextPosition | undefined>(undefined);
   const ticket = useRef(0);
   const applying = useRef(false);
   const pause = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const queryClient = useQueryClient();
-  const language = findLanguage(input.path)?.name;
   const workspace = input.workspace;
-
-  const relative =
-    workspace === undefined ? undefined : workspaceFile(input.path, [workspace.path])?.relative;
-
-  const triggers = useWatchSelect(
-    workspace === undefined || language === undefined || relative === undefined
-      ? undefined
-      : languageStatusWatch(workspace.id),
-    (state) => {
-      const offering = (state.value ?? []).filter(
-        (view) =>
-          workspace !== undefined &&
-          servesFile(view, input.path, workspace.path) &&
-          (view.features.includes("completion") || view.state.kind === "idle"),
-      );
-
-      return offering.length === 0
-        ? undefined
-        : offering.flatMap((view) => view.completionTriggers).join("");
-    },
-  );
+  const triggers = workspace === undefined ? undefined : findLanguage(input.path)?.triggers;
 
   useMountEffect(() => () => clearTimeout(pause.current));
 
-  const resolving = (token: CompletionResolveToken | null) => ({
-    queryKey: ["completion", "resolve", token],
-    queryFn: async (): Promise<CompletionItem | null> =>
-      token === null || api.current === undefined ? null : api.current.resolveCompletion({ token }),
-    staleTime: Infinity,
-  });
+  const resolved = useRef(new Map<CompletionResolveToken, Promise<CompletionItem | null>>());
+
+  const resolving = (token: CompletionResolveToken): Promise<CompletionItem | null> => {
+    const held = resolved.current.get(token);
+
+    if (held !== undefined) return held;
+    const asked =
+      workspace === undefined
+        ? Promise.resolve(null)
+        : workspace.api.resolveCompletion({ token }).catch(() => null);
+
+    resolved.current.set(token, asked);
+
+    return asked;
+  };
 
   const chosen = popup?.ranked[popup.selected]?.item;
   const token = chosen?.resolve ?? null;
-  const details = useQuery({ ...resolving(token), enabled: token !== null });
+  const [details, setDetails] = useState<{
+    readonly token: CompletionResolveToken;
+    readonly item: CompletionItem | null;
+  }>();
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- asks the language server for the selected suggestion's details
+  useEffect(() => {
+    if (token === null) return undefined;
+    let current = true;
+
+    void resolving(token).then((item) => {
+      if (current) setDetails({ token, item });
+    });
+
+    return () => {
+      current = false;
+    };
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the token names the suggestion
+  }, [token]);
 
   const caretNow = (): { readonly position: TextPosition; readonly line: string } | undefined => {
     const editor = input.editor();
@@ -193,11 +192,12 @@ export function useCompletion(input: {
     asked.current = question;
 
     const list = await languageDocuments
-      .connect(input.viewKey, workspace, input.path, api.current)
-      .then((found) => {
-        api.current = found;
+      .ready(workspace.path)
+      .then(() => workspace.api.completion({ path: input.path, position: at.position, trigger }))
+      .then((answer) => {
+        resolved.current.clear();
 
-        return found.completion({ path: input.path, position: at.position, trigger });
+        return answer;
       })
       .catch(() => undefined);
 
@@ -232,10 +232,7 @@ export function useCompletion(input: {
     const mine = ticket.current;
     const version = editor.getEditState()?.document.version;
 
-    const item =
-      picked.resolve === null
-        ? picked
-        : ((await queryClient.fetchQuery(resolving(picked.resolve)).catch(() => null)) ?? picked);
+    const item = picked.resolve === null ? picked : ((await resolving(picked.resolve)) ?? picked);
 
     const document = editor.getEditState()?.document;
     const at = caretNow();
@@ -303,7 +300,7 @@ export function useCompletion(input: {
 
   return {
     popup,
-    detail: details.data ?? chosen,
+    detail: (details?.token === token ? details.item : undefined) ?? chosen,
     close,
     pick: (index: number): void => void accept(index),
     keyDown: (event: KeyboardEvent<HTMLElement>): void => {

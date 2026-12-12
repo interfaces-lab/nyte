@@ -71,6 +71,17 @@ export function useShownPaths({
     revealTreePath(model, revealPath);
   }, [model, files, scope, filter, revealPath, revealRevision]);
 
+  const pendingRename = useRef<string | undefined>(undefined);
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- names a completed copy only after the refreshed index has added its row
+  useLayoutEffect(() => {
+    const path = pendingRename.current;
+
+    if (path === undefined || !shownPaths.current.has(path)) return;
+    revealTreePath(model, path);
+
+    if (model.startRenaming(path)) pendingRename.current = undefined;
+  }, [model, files, scope, filter]);
+
   const followed = useRef<string | undefined>(undefined);
   // oxlint-disable-next-line nyte-code/no-direct-effect -- follows file activation without moving keyboard focus out of the editor
   useLayoutEffect(() => {
@@ -82,7 +93,12 @@ export function useShownPaths({
     model.scrollToPath(activePath, { offset: "nearest", focus: false });
   }, [model, files, activePath, scope, filter]);
 
-  return { collapseFolders };
+  return {
+    collapseFolders,
+    renameWhenShown: (path: string) => {
+      pendingRename.current = path;
+    },
+  };
 }
 
 /** The paths the tree shows for a scope and a filter. */

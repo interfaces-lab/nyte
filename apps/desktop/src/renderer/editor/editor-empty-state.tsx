@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
 import type { WorktreeFile } from "../workbench/change-scopes.ts";
 import { Icon } from "@nyte-ai/ui/icon";
+import { Kbd } from "@nyte-ai/ui/kbd";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Row } from "@nyte-ai/ui/row";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
@@ -31,12 +32,16 @@ export function EditorEmptyState({
   explorerVisible,
   onOpen,
   onShowExplorer,
+  onSearch,
+  searchKeys,
 }: {
   readonly files: readonly MentionFile[] | undefined;
   readonly changes: readonly WorktreeFile[];
   readonly explorerVisible: boolean;
   readonly onOpen: (file: MentionFile) => void;
   readonly onShowExplorer: () => void;
+  readonly onSearch: () => void;
+  readonly searchKeys: readonly string[];
 }): ReactElement {
   const id = useId();
   const [query, setQuery] = useState("");
@@ -114,11 +119,11 @@ export function EditorEmptyState({
           )
         ) : (
           <div {...props(styles.sections)}>
-            {!explorerVisible && (
-              <section aria-labelledby={`${id}-start`} {...props(styles.section)}>
-                <h2 id={`${id}-start`} {...props(styles.heading)}>
-                  Start
-                </h2>
+            <section aria-labelledby={`${id}-start`} {...props(styles.section)}>
+              <h2 id={`${id}-start`} {...props(styles.heading)}>
+                Start
+              </h2>
+              {!explorerVisible && (
                 <Row interactive>
                   <Row.Primary onClick={onShowExplorer}>
                     <Row.Leading>
@@ -127,8 +132,19 @@ export function EditorEmptyState({
                     <Row.Label>Show Explorer</Row.Label>
                   </Row.Primary>
                 </Row>
-              </section>
-            )}
+              )}
+              <Row interactive>
+                <Row.Primary onClick={onSearch}>
+                  <Row.Leading>
+                    <Icon name="search" size="md" />
+                  </Row.Leading>
+                  <Row.Label>Search in Files</Row.Label>
+                  <Row.Meta>
+                    <Kbd keys={searchKeys} variant="plain" />
+                  </Row.Meta>
+                </Row.Primary>
+              </Row>
+            </section>
             <ChangedFiles id={`${id}-changes`} changes={changes} byPath={byPath} onOpen={onOpen} />
           </div>
         )}

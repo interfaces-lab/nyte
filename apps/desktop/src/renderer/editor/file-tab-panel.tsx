@@ -18,6 +18,7 @@ export function FileTabPanel({
   activeId,
   editors,
   shown,
+  onGoToLine,
 }: {
   readonly connection: Connection;
   readonly viewKey: WorkbenchViewKey;
@@ -26,6 +27,7 @@ export function FileTabPanel({
   readonly activeId: string | undefined;
   readonly editors: RefObject<Map<string, FileEditorHandle>>;
   readonly shown: boolean;
+  readonly onGoToLine: () => void;
 }): ReactElement {
   return (
     <div
@@ -46,6 +48,7 @@ export function FileTabPanel({
         file={file}
         active={shown && file.id === activeId}
         visible={file.id === activeId}
+        onGoToLine={onGoToLine}
       />
     </div>
   );

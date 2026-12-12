@@ -1,6 +1,6 @@
 import type { TokenEventBase } from "@nyte-ai/ui/diffs";
 import type { EditorChange, EditorSelection, Range } from "@nyte-ai/ui/diffs/edit";
-import type { TextChange, TextPosition, TextRange } from "@nyte-ai/sdk";
+import type { TextChange, TextPosition, TextRange } from "./language-types.ts";
 import { WORD_CHARACTER } from "./completion.ts";
 import type { PointedWord } from "./use-declarations.ts";
 

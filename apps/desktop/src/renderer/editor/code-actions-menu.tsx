@@ -1,6 +1,6 @@
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import type { CodeAction } from "@nyte-ai/schema";
+import type { CodeAction } from "./language-types.ts";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Loader } from "@nyte-ai/ui/loader";
 import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem } from "@nyte-ai/ui/menu";
@@ -54,7 +54,7 @@ export function CodeActionsMenu({
             <MenuGroupLabel>{group.label}</MenuGroupLabel>
             {group.actions.map((action) => (
               <MenuItem
-                key={`${action.token.server}:${String(action.token.item)}`}
+                key={`${String(action.token.answer)}:${String(action.token.item)}`}
                 layout="plain"
                 closeOnClick={false}
                 disabled={action.disabled !== null || (running !== undefined && action !== running)}

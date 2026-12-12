@@ -1,5 +1,5 @@
 import { EditStateManager } from "@nyte-ai/ui/diffs/edit";
-import type { Editor, EditorSelection, Range } from "@nyte-ai/ui/diffs/edit";
+import type { Editor, EditorSelection, Marker, Range } from "@nyte-ai/ui/diffs/edit";
 import type { CodeViewHandle } from "@nyte-ai/ui/diffs/react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
@@ -30,6 +30,7 @@ export function useEditorSession(input: {
   readonly viewer: RefObject<CodeViewHandle<undefined, undefined> | null>;
   readonly root: RefObject<HTMLDivElement | null>;
   readonly showCaret: (selection: EditorSelection | undefined, revision: number) => void;
+  readonly markers: () => Marker[];
   readonly select: (selections: readonly EditorSelection[], revision: number) => void;
 }) {
   const { viewKey, editKey, file, active, buffer, viewer, root, showCaret } = input;
@@ -120,6 +121,7 @@ export function useEditorSession(input: {
 
     attached.current = { editor, source };
     buffer.attach(source);
+    editor.setMarkers(input.markers());
     showCaret(editor.getViewState().selections?.at(-1), navigation.current.revision);
 
     if (!showTarget(editor) && scrollTop.current > 0) {
@@ -178,7 +180,16 @@ function targetSelection(
   editor: Pick<Editor, "getText">,
 ): Range & { readonly direction: "none" | "forward" | "backward" } {
   if (target.kind === "lines") return wholeLineSelection(editor.getText(), target.lines);
-  const at = { line: target.line - 1, character: (target.column ?? 1) - 1 };
+  const column = (target.column ?? 1) - 1;
+  const at = { line: target.line - 1, character: column };
+
+  if (target.kind === "match") {
+    return {
+      start: at,
+      end: { line: at.line, character: column + target.length },
+      direction: "forward",
+    };
+  }
 
   return { start: at, end: at, direction: "none" };
 }

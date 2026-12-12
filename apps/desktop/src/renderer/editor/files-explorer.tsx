@@ -1,8 +1,9 @@
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { FileTree } from "@nyte-ai/ui/trees/react";
 import { create, props } from "@stylexjs/stylex";
-import { useLayoutEffect, useState } from "react";
-import type { KeyboardEvent, MouseEvent, ReactElement } from "react";
+import { useImperativeHandle, useLayoutEffect, useState } from "react";
+import type { KeyboardEvent, MouseEvent, ReactElement, RefObject } from "react";
+import type { Connection } from "@nyte-ai/sdk/connect";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
@@ -18,25 +19,55 @@ import { fileRow } from "../workbench/tree-paths.ts";
 import { treeStatus } from "../workbench/tree-theme.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 import type { SelectedWorkspace } from "../workbench/workbench-workspace.tsx";
+import { createEntry, drop, duplicate, remove, rename } from "./explorer-operations.ts";
 import { treePaths, useShownPaths } from "./explorer-paths.ts";
 import type { Scope } from "./explorer-paths.ts";
+import { ExplorerRowMenu } from "./explorer-row-menu.tsx";
+import type { RowMenuTarget } from "./explorer-row-menu.tsx";
 import { useExplorerTree } from "./explorer-tree.ts";
+import { FileOutline } from "./file-outline.tsx";
 import { fileActions, useFileTabs } from "./file-store.ts";
+import type { FileTab } from "./file-store.ts";
 import type { FolderListing } from "./folder-listing.ts";
+import type { OutlineSymbol } from "./outline.ts";
 
-/** The chat folder's files as a tree: a click previews a file, a double-click keeps it open. */
+/** What the editor asks of its explorer from outside it. */
+export interface ExplorerHandle {
+  /** Names a new file in the folder selected in the tree, or at the root. */
+  readonly newFile: () => void;
+}
+
+/**
+ * The chat folder's files as a tree: a click previews a file, a double-click keeps it open, and the
+ * row menu and the header make, rename, duplicate, move and delete entries with `files.*`.
+ */
 export function FilesExplorer({
+  connection,
   viewKey,
   workspace,
   files,
   changes,
+  outline,
+  handle,
+  onSearch,
+  onCopyPath,
 }: {
+  readonly connection: Connection;
   readonly viewKey: WorkbenchViewKey;
   readonly workspace: SelectedWorkspace;
   readonly files: FolderListing;
   readonly changes: readonly WorktreeFile[];
+  /** The active file's outline, shown under the tree. */
+  readonly outline: {
+    readonly file: FileTab | undefined;
+    readonly symbols: readonly OutlineSymbol[];
+  };
+  readonly handle: RefObject<ExplorerHandle | null>;
+  readonly onSearch: () => void;
+  readonly onCopyPath: (path: string) => void;
 }): ReactElement {
   const tabs = useFileTabs(viewKey);
+  const [rowMenu, setRowMenu] = useState<RowMenuTarget>();
 
   const [selection, setSelection] = useState<{
     readonly revision: number;
@@ -52,9 +83,47 @@ export function FilesExplorer({
   const scope = listing.scope;
   const filter = listing.filter;
 
-  const { model } = useExplorerTree();
+  const { model, latest, startNaming } = useExplorerTree(
+    { files: files.data, changes, workspace },
+    {
+      onCreate: (kind, path) => void createEntry(explorer, kind, path),
+      onRename: (event) => void rename(explorer, event),
+      onDrop: (event) => void drop(explorer, event),
+      onRowMenu: (item, context) => {
+        context.close({ restoreFocus: false });
+        const at = context.anchorRect;
+
+        setRowMenu({ item, anchor: new DOMRect(at.left, at.top, at.width, at.height) });
+      },
+    },
+  );
+
+  const explorer = { model, viewKey, latest, connection };
+
+  const selectedFolder = (): string => {
+    const path = model.getSelectedPaths().at(-1) ?? model.getFocusedPath();
+
+    if (path === null || path === undefined) return "";
+
+    return path.endsWith("/") ? path : path.slice(0, path.lastIndexOf("/") + 1);
+  };
+
+  useImperativeHandle(handle, () => ({ newFile: () => startNaming("file", selectedFolder()) }));
 
   const openFromTree = (event: Event, preview: boolean): void => {
+    if (
+      event
+        .composedPath()
+        .some(
+          (target) =>
+            target instanceof HTMLElement &&
+            (target.dataset.type === "context-menu-trigger" ||
+              target.dataset.type === "context-menu-anchor"),
+        )
+    ) {
+      return;
+    }
+
     const row = fileRow(event);
 
     if (row === undefined || selectionWithin(row)) return;
@@ -68,7 +137,7 @@ export function FilesExplorer({
       ? undefined
       : workspaceFile(tabs.active.path, [workspace.path])?.relative;
 
-  const { collapseFolders } = useShownPaths({
+  const { collapseFolders, renameWhenShown } = useShownPaths({
     model,
     files: files.data,
     changes,
@@ -92,6 +161,20 @@ export function FilesExplorer({
           {workspace.name}
         </span>
         <div {...props(styles.actions)}>
+          <Button
+            iconOnly
+            size="sm"
+            icon="file-add"
+            aria-label="New File"
+            onClick={() => startNaming("file", selectedFolder())}
+          />
+          <Button
+            iconOnly
+            size="sm"
+            icon="folder-add"
+            aria-label="New Folder"
+            onClick={() => startNaming("folder", selectedFolder())}
+          />
           <Button
             iconOnly
             size="sm"
@@ -175,9 +258,43 @@ export function FilesExplorer({
             return;
           }
 
+          if (
+            event.nativeEvent
+              .composedPath()
+              .some(
+                (target) =>
+                  target instanceof HTMLElement &&
+                  target.matches('input, textarea, [contenteditable="true"]'),
+              )
+          ) {
+            return;
+          }
+
           if (event.key === "Enter") openFromTree(event.nativeEvent, true);
+
+          if (event.key === "F2") {
+            const path = model.getFocusedPath();
+
+            if (path !== null) model.startRenaming(path);
+          }
         }}
         {...props(workbenchStyles.treeTheme, styles.tree, unmatched && styles.hidden)}
+      />
+      <FileOutline viewKey={viewKey} file={outline.file} symbols={outline.symbols} />
+      <ExplorerRowMenu
+        target={rowMenu}
+        explorer={explorer}
+        startNaming={startNaming}
+        duplicate={(entry) =>
+          void duplicate(explorer, entry, (path) => {
+            renameWhenShown(path);
+            setSelection({ revision: tabs.revealRevision, scope: "all", filter: "" });
+          })
+        }
+        remove={(entry) => void remove(explorer, entry)}
+        onSearch={onSearch}
+        onCopyPath={onCopyPath}
+        onClose={() => setRowMenu(undefined)}
       />
     </div>
   );

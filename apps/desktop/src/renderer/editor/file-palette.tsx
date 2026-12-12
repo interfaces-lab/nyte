@@ -7,12 +7,12 @@ import { Kbd } from "@nyte-ai/ui/kbd";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { paletteTabStyles } from "../components/palette-tabs.stylex.ts";
+import { paletteTabStyles } from "./palette-tabs.stylex.ts";
 import { Button } from "@nyte-ai/ui/button";
 import { FileTypeIcon, FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { Loader } from "@nyte-ai/ui/loader";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import type { MentionFile } from "../data/files.ts";
+import type { MentionFile } from "../feeds/use-folder-files.ts";
 import { fuzzyScore } from "../lib/fuzzy-match.ts";
 import type { OutlineSymbol } from "./outline.ts";
 import { SymbolKindGlyph } from "@nyte-ai/ui/editor/symbol-kind";
@@ -89,7 +89,8 @@ export function FilePalette({
   readonly files: readonly MentionFile[] | undefined;
   readonly recent: readonly MentionFile[];
   readonly filesError: Error | null;
-  readonly onRetryFiles: () => void;
+  /** Reads the files again; without it the palette only says they couldn't be loaded. */
+  readonly onRetryFiles?: () => void;
   readonly active: PaletteFile | undefined;
   readonly onQueryChange: (query: string) => void;
   readonly onClose: () => void;
@@ -202,7 +203,7 @@ export function FilePalette({
             {mode.kind === "files" && filesError !== null ? (
               <div>
                 <p>Could not load files.</p>
-                <Button onClick={onRetryFiles}>Retry</Button>
+                {onRetryFiles !== undefined && <Button onClick={onRetryFiles}>Retry</Button>}
               </div>
             ) : mode.kind === "files" && files === undefined ? (
               <div>

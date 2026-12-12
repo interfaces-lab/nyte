@@ -1,20 +1,17 @@
-import { useVirtualizer } from "@tanstack/react-virtual";
 import { create, props } from "@stylexjs/stylex";
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, SyntheticEvent } from "react";
-import type { CompletionItem } from "@nyte-ai/schema";
 import { MENU_COLLISION } from "@nyte-ai/ui/menu";
 import { Popover } from "@nyte-ai/ui/popover";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { radius, row, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
-import type { SelectedWorkspace } from "../contract/bridge.ts";
-import { ReferenceScope } from "./reference-scope.tsx";
-import { Prose } from "../markdown/prose.tsx";
+import { Prose } from "../shared/prose.tsx";
 import type { RankedCompletion } from "./completion.ts";
 import { SymbolKindGlyph } from "@nyte-ai/ui/editor/symbol-kind";
-import { resolveHeight } from "./tree-theme.ts";
+import { resolveHeight } from "../workbench/tree-theme.ts";
+import type { CompletionItem } from "./language-types.ts";
 import type { CompletionPopup } from "./use-completion.ts";
 
 const VISIBLE_ROWS = 12;
@@ -24,33 +21,34 @@ const OVERSCAN = 8;
 export function CompletionList({
   popup,
   detail,
-  folder,
   onPick,
   onClose,
 }: {
   readonly popup: CompletionPopup;
   readonly detail: CompletionItem | undefined;
-  readonly folder: SelectedWorkspace | undefined;
   readonly onPick: (index: number) => void;
   readonly onClose: () => void;
 }): ReactElement {
-  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const viewport = useRef<HTMLDivElement>(null);
   const [rowHeight] = useState(() => resolveHeight(row.heightMd));
+  const [scrollTop, setScrollTop] = useState(0);
   const count = popup.ranked.length;
   const anchor = { getBoundingClientRect: () => popup.anchor };
-
-  // oxlint-disable-next-line react/incompatible-library -- the bailout is the intended behaviour
-  const virtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement>({
-    count,
-    getScrollElement: () => viewport,
-    estimateSize: () => rowHeight,
-    overscan: OVERSCAN,
-  });
+  const first = Math.max(0, Math.floor(scrollTop / rowHeight) - OVERSCAN);
+  const last = Math.min(count, Math.ceil(scrollTop / rowHeight) + VISIBLE_ROWS + OVERSCAN);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps the selected row inside the list's window as the keys move it
   useLayoutEffect(() => {
-    if (count > 0) virtualizer.scrollToIndex(popup.selected, { align: "auto" });
-  }, [virtualizer, popup.selected, popup.ranked, count]);
+    const list = viewport.current;
+
+    if (list === null || count === 0) return;
+    const top = popup.selected * rowHeight;
+
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (top + rowHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = top + rowHeight - list.clientHeight;
+    }
+  }, [rowHeight, popup.selected, popup.ranked, count]);
 
   const hold = (event: SyntheticEvent): void => {
     event.preventDefault();
@@ -87,28 +85,27 @@ export function CompletionList({
               </div>
             ) : (
               <div
-                ref={setViewport}
+                ref={viewport}
                 role="listbox"
                 aria-label="Suggestions"
                 {...props(styles.list(Math.min(count, VISIBLE_ROWS) * rowHeight))}
+                onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
               >
-                <div {...props(styles.rows(virtualizer.getTotalSize()))}>
-                  {virtualizer.getVirtualItems().flatMap((entry) => {
-                    const found = popup.ranked[entry.index];
+                <div {...props(styles.rows(count * rowHeight))}>
+                  {popup.ranked.slice(first, last).map((found, offset) => {
+                    const index = first + offset;
 
-                    if (found === undefined) return [];
-
-                    return [
+                    return (
                       <CompletionRow
-                        key={entry.key}
+                        key={index}
                         ranked={found}
-                        selected={entry.index === popup.selected}
-                        offset={entry.start}
-                        position={entry.index + 1}
+                        selected={index === popup.selected}
+                        offset={index * rowHeight}
+                        position={index + 1}
                         count={count}
-                        onPick={() => onPick(entry.index)}
-                      />,
-                    ];
+                        onPick={() => onPick(index)}
+                      />
+                    );
                   })}
                 </div>
               </div>
@@ -118,11 +115,7 @@ export function CompletionList({
                 {shown.type !== "" && (
                   <div {...props(text.code, styles.signature)}>{shown.type}</div>
                 )}
-                {shown.documentation !== "" && (
-                  <ReferenceScope folder={folder}>
-                    <Prose markdown={shown.documentation} />
-                  </ReferenceScope>
-                )}
+                {shown.documentation !== "" && <Prose markdown={shown.documentation} />}
               </div>
             )}
           </Popover.Popup>

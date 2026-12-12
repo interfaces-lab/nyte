@@ -1,13 +1,11 @@
+import { WORD_CHARACTER, wordStart } from "./completion.ts";
+import type { LanguageApi } from "./language-api.ts";
 import type {
-  LanguageApi,
   LanguageLocation,
   LanguageServerView,
   TextPosition,
   TextRange,
-} from "@nyte-ai/sdk";
-import { findLanguage } from "@nyte-ai/schema";
-import { workspaceFile } from "../workbench/paths.ts";
-import { WORD_CHARACTER, wordStart } from "./completion.ts";
+} from "./language-types.ts";
 
 /** A place a navigation can land: an absolute path and the range of the name there. */
 export interface Landing {
@@ -69,7 +67,7 @@ export async function findDeclaration(
     ),
   );
 
-  if (found.length === 0) return nothing(api, input.path, input.root);
+  if (found.length === 0) return nothing(api, input.path);
 
   if (input.query === "declaration" && found.some((place) => covers(place, input))) {
     const usages = unique(
@@ -94,19 +92,8 @@ function choose(landings: readonly Landing[], title: string, none: string): Decl
     : { kind: "choose", title, landings };
 }
 
-export function servesFile(view: LanguageServerView, path: string, root: string): boolean {
-  const name = findLanguage(path)?.name;
-  const relative = workspaceFile(path, [root])?.relative;
-
-  return (
-    view.languages.some((language) => language === name) &&
-    relative !== undefined &&
-    (view.root === "" || relative.startsWith(`${view.root}/`))
-  );
-}
-
-async function nothing(api: LanguageApi, path: string, root: string): Promise<DeclarationOutcome> {
-  const servers = (await api.status()).filter((view) => servesFile(view, path, root));
+async function nothing(api: LanguageApi, path: string): Promise<DeclarationOutcome> {
+  const servers = await api.status(path);
 
   const answering = servers.some((view) => view.state.kind === "ready");
 
@@ -119,33 +106,10 @@ function explain(server: LanguageServerView | undefined) {
       return { message: `${server.server} isn't installed.`, detail: server.state.hint };
     case "failed":
       return { message: `${server.server} stopped.`, detail: server.state.reason };
-    case "untrusted":
-      return {
-        message: `${server.server} doesn't run in untrusted folders.`,
-        detail: "Trust the folder to turn it on.",
-      };
-    case "available":
-      return {
-        message: `${server.server} isn't downloaded.`,
-        detail: "Download it from the bar above the file.",
-      };
-    case "installing":
-      return {
-        message: `${server.server} is downloading.`,
-        detail: "Try again when it has started.",
-      };
     case "starting":
       return {
         message: `${server.server} is starting.`,
         detail: "Try again when it has loaded the project.",
-      };
-    case "busy":
-      return {
-        message: `${server.server} is still loading.`,
-        detail:
-          server.state.percent === null
-            ? server.state.title
-            : `${server.state.title} ${String(Math.round(server.state.percent))}%`,
       };
     default:
       return { message: NOWHERE };

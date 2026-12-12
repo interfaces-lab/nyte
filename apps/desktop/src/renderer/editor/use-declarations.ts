@@ -1,19 +1,29 @@
 import { useEffectEvent, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
-import type { CodeAction, CodeActionKind, WorkspaceEdit } from "@nyte-ai/schema";
-import type { LanguageApi, TextPosition, TextRange, WorkspaceId } from "@nyte-ai/sdk";
+import type { Connection } from "@nyte-ai/sdk/connect";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { errorMessage } from "../contract/errors.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
-import { workspaceFile } from "../workbench/paths.ts";
 import { findDeclaration, identifierAt, NOWHERE } from "./declaration.ts";
 import type { DeclarationQuery, Landing } from "./declaration.ts";
 import type { DeclarationPopup } from "./declaration-popups.tsx";
 import type { FileBuffer } from "./file-document.ts";
 import { fileActions } from "./file-store.ts";
 import { lineAt } from "./indentation.ts";
+import type { LanguageApi } from "./language-api.ts";
 import { languageDocuments } from "./language-documents.ts";
+import { textOffset } from "./language-types.ts";
+import type {
+  CodeAction,
+  CodeActionKind,
+  TextPosition,
+  TextRange,
+  WorkspaceEdit,
+} from "./language-types.ts";
 import { applyWorkspaceEdit } from "./workspace-edit.ts";
+
+function errorMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
 
 const RESOLVING_MS = 300;
 
@@ -36,7 +46,10 @@ export function useDeclarations(input: {
   readonly viewKey: WorkbenchViewKey;
   readonly path: string;
   readonly buffer: FileBuffer;
-  readonly workspace: { readonly id: WorkspaceId; readonly path: string } | undefined;
+  /** The folder's language API and the folder, undefined for a file outside it. */
+  readonly workspace:
+    | { readonly api: LanguageApi; readonly path: string; readonly connection: Connection }
+    | undefined;
   readonly mac: boolean;
   readonly readOnly: boolean;
   readonly caret: () => TextPosition | undefined;
@@ -58,14 +71,14 @@ export function useDeclarations(input: {
   const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const connectTo = async (workspace: {
-    readonly id: WorkspaceId;
+    readonly api: LanguageApi;
     readonly path: string;
   }): Promise<LanguageApi> => {
-    const found = await languageDocuments.connect(input.viewKey, workspace, input.path, api);
+    await languageDocuments.ready(workspace.path);
 
-    setApi(found);
+    if (api !== workspace.api) setApi(workspace.api);
 
-    return found;
+    return workspace.api;
   };
 
   const connect = async (): Promise<LanguageApi | undefined> =>
@@ -80,7 +93,6 @@ export function useDeclarations(input: {
         line: landing.range.start.line + 1,
         column: landing.range.start.utf16Column + 1,
       },
-      readOnly: workspaceFile(landing.path, [input.viewKey]) === undefined,
     });
   };
 
@@ -194,11 +206,24 @@ export function useDeclarations(input: {
       return;
     }
 
+    const text = input.buffer.text();
+
+    const name =
+      prepared.target.placeholder !== ""
+        ? prepared.target.placeholder
+        : prepared.target.range.start.line === prepared.target.range.end.line &&
+            prepared.target.range.start.utf16Column !== prepared.target.range.end.utf16Column
+          ? text.slice(
+              textOffset(text, prepared.target.range.start),
+              textOffset(text, prepared.target.range.end),
+            )
+          : (identifierAt(lineAt(text, caret.line).replace(/\r$/u, ""), caret)?.name ?? "");
+
     setPopup({
       kind: "rename",
       anchor: input.rangeRect(prepared.target.range) ?? place,
       position: caret,
-      name: prepared.target.placeholder,
+      name,
       revision,
       busy: false,
     });
@@ -229,7 +254,12 @@ export function useDeclarations(input: {
         if (input.buffer.getSnapshot().revision !== target.revision) {
           throw new Error("The file changed meanwhile, so nothing changed.");
         }
-        await applyWorkspaceEdit({ view: input.viewKey, root: workspace.path, edit });
+        await applyWorkspaceEdit({
+          connection: workspace.connection,
+          view: input.viewKey,
+          root: workspace.path,
+          edit,
+        });
 
         return undefined;
       })

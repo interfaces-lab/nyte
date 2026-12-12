@@ -1,4 +1,4 @@
-import type { CompletionItem, TextPosition, TextRange } from "@nyte-ai/schema";
+import type { CompletionItem, TextPosition, TextRange } from "./language-types.ts";
 
 export const WORD_CHARACTER = /[\p{L}\p{N}_$]/u;
 

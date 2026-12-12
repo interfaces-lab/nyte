@@ -1,20 +1,126 @@
 import { glyph, input, media, radius, row, space, target } from "@nyte-ai/ui/styles/schema.stylex";
 import { create, props } from "@stylexjs/stylex";
-import { hashKey } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { ReactElement } from "react";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { WorkspaceFound } from "@nyte-ai/sdk/server";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Button } from "@nyte-ai/ui/button";
 import { Row } from "@nyte-ai/ui/row";
-import { useWorkspaceSearch } from "../data/search.ts";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { workbench } from "../theme/schema.stylex.ts";
-import { useDebouncedValue } from "../lib/use-debounced-value.ts";
 import { SearchOptions } from "./find-widget.tsx";
+import { workbench } from "./tokens.stylex.ts";
 import { useWorkbenchWorkspace } from "./workbench-workspace.tsx";
+
+const DEBOUNCE_MS = 250;
+
+interface SearchInput {
+  readonly query: string;
+  readonly caseSensitive: boolean;
+  readonly wholeWord: boolean;
+  readonly regex: boolean;
+  readonly include: readonly string[];
+  readonly exclude: readonly string[];
+}
+
+type Searched =
+  | { readonly kind: "searching"; readonly files: readonly WorkspaceFound[] }
+  | {
+      readonly kind: "done";
+      readonly files: readonly WorkspaceFound[];
+      readonly truncated: boolean;
+    }
+  | { readonly kind: "failed"; readonly message: string };
+
+function useWorkspaceSearch(
+  connection: Connection | undefined,
+  folder: string | undefined,
+  input: SearchInput | undefined,
+): { readonly key: string; readonly searched: Searched } | undefined {
+  const key =
+    input === undefined || folder === undefined ? undefined : JSON.stringify([folder, input]);
+  const [held, setHeld] = useState<{ readonly key: string; readonly searched: Searched }>();
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- runs the server's search for the settled query and stops it for the next
+  useEffect(() => {
+    if (
+      key === undefined ||
+      input === undefined ||
+      folder === undefined ||
+      connection === undefined
+    ) {
+      return undefined;
+    }
+    const stop = new AbortController();
+    const files: WorkspaceFound[] = [];
+
+    void (async () => {
+      const events = connection
+        .watch(
+          "files.search",
+          {
+            folder,
+            query: input.query,
+            regex: input.regex,
+            case_sensitive: input.caseSensitive,
+            whole_word: input.wholeWord,
+            include: [...input.include],
+            exclude: [...input.exclude],
+          },
+          { signal: stop.signal },
+        )
+        [Symbol.asyncIterator]();
+
+      for (let next = await events.next(); ; next = await events.next()) {
+        if (stop.signal.aborted) return;
+
+        if (next.done === true) {
+          setHeld({
+            key,
+            searched: { kind: "done", files, truncated: next.value?.truncated === true },
+          });
+
+          return;
+        }
+        files.push(next.value);
+        setHeld({ key, searched: { kind: "searching", files: [...files] } });
+      }
+    })().catch((cause: unknown) => {
+      if (stop.signal.aborted) return;
+      setHeld({
+        key,
+        searched: {
+          kind: "failed",
+          message: cause instanceof Error ? cause.message : String(cause),
+        },
+      });
+    });
+
+    return () => stop.abort();
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the key names the input
+  }, [connection, key]);
+
+  return held?.key === key ? held : undefined;
+}
+
+function useSettled<Value>(value: Value, delay: number): Value {
+  const [settled, setSettled] = useState(value);
+  const changed = JSON.stringify(value) !== JSON.stringify(settled);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- waits for typing to pause before searching
+  useEffect(() => {
+    if (!changed) return undefined;
+    const timer = setTimeout(() => setSettled(value), delay);
+
+    return () => clearTimeout(timer);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- restarts the wait on each change
+  }, [JSON.stringify(value), delay]);
+
+  return settled;
+}
 
 interface SearchMatch {
   readonly line: number;
@@ -40,7 +146,6 @@ type SearchLocation = Pick<SearchFile, "path" | "displayPath"> &
 
 interface WorkspaceSearchProps {
   readonly onOpen: (location: SearchLocation) => void;
-  readonly drafts?: readonly { readonly path: string; readonly contents: string }[];
   readonly active?: boolean;
 }
 
@@ -52,24 +157,15 @@ type SearchState =
 
 function searchResult(
   root: string,
-  found: {
-    readonly matches: readonly {
-      readonly path: string;
-      readonly line: number;
-      readonly column: number;
-      readonly length: number;
-      readonly text: string;
-    }[];
-    readonly truncated: boolean;
-  },
+  found: { readonly files: readonly WorkspaceFound[]; readonly truncated: boolean },
 ): SearchResult {
   return {
-    matchCount: found.matches.length,
+    matchCount: found.files.reduce((sum, file) => sum + file.matches.length, 0),
     truncated: found.truncated,
-    files: [...Map.groupBy(found.matches, (match) => match.path)].map(([path, matches]) => ({
-      path: `${root.replace(/\/$/u, "")}/${path}`,
-      displayPath: path,
-      matches: matches.map(({ line, column, length, text }) => ({
+    files: found.files.map((file) => ({
+      path: `${root.replace(/\/$/u, "")}/${file.path}`,
+      displayPath: file.path,
+      matches: file.matches.map(({ line, column, length, text }) => ({
         line,
         column,
         length,
@@ -214,11 +310,7 @@ const styles = create({
   zeroMatch: { display: "inline-block", width: 2, backgroundColor: role.bgInteractiveStrong },
 });
 
-export function WorkspaceSearch({
-  onOpen,
-  drafts,
-  active = true,
-}: WorkspaceSearchProps): ReactElement {
+export function WorkspaceSearch({ onOpen, active = true }: WorkspaceSearchProps): ReactElement {
   const filtersId = useId();
   const [query, setQuery] = useState("");
   const [options, setOptions] = useState({ caseSensitive: false, wholeWord: false, regex: false });
@@ -232,37 +324,44 @@ export function WorkspaceSearch({
       .map((pattern) => pattern.trim())
       .filter(Boolean);
 
-  const input = {
+  const input: SearchInput = {
     query,
     ...options,
     include: patterns(include),
     exclude: patterns(exclude),
-    drafts,
   };
 
-  const debouncedInput = useDebouncedValue(input, 250);
-  const waiting = hashKey([input]) !== hashKey([debouncedInput]);
+  const debouncedInput = useSettled(input, DEBOUNCE_MS);
+  const waiting = JSON.stringify(input) !== JSON.stringify(debouncedInput);
 
   const browsed = useWorkbenchWorkspace();
   const workspace = browsed.kind === "ready" ? browsed.workspace : undefined;
 
   const search = useWorkspaceSearch(
-    workspace?.id,
+    browsed.kind === "ready" ? browsed.connection : undefined,
+    workspace?.path,
     !active || query === "" || waiting ? undefined : debouncedInput,
   );
 
   const root = workspace?.path ?? "";
+  const searched = search?.searched;
 
   const state: SearchState =
     query === ""
       ? { kind: "idle" }
-      : waiting || search.isFetching
+      : waiting || searched === undefined
         ? { kind: "loading" }
-        : search.isError
-          ? { kind: "error", message: search.error.message }
-          : search.data === undefined
+        : searched.kind === "failed"
+          ? { kind: "error", message: searched.message }
+          : searched.kind === "searching" && searched.files.length === 0
             ? { kind: "loading" }
-            : { kind: "ready", result: searchResult(root, search.data) };
+            : {
+                kind: "ready",
+                result: searchResult(root, {
+                  files: searched.files,
+                  truncated: searched.kind === "done" && searched.truncated,
+                }),
+              };
 
   return (
     <section aria-label="Workspace search" {...props(text.base, styles.panel)}>

@@ -1,15 +1,17 @@
-import type { TextEdit, TextPosition, WorkspaceEdit } from "@nyte-ai/schema";
+import type { Connection } from "@nyte-ai/sdk/connect";
 import type { EditorChange } from "@nyte-ai/ui/diffs/edit";
-import { documentsApi, writeDocument } from "../data/documents.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { workspaceFile } from "../workbench/paths.ts";
 import { absolutePath } from "./declaration.ts";
 import type { FileBuffer } from "./file-document.ts";
 import { fileActions } from "./file-store.ts";
-import { languageDocuments } from "./language-documents.ts";
-import { editorRange, textChanges } from "./pierre-language.ts";
+import { readTextFile, writeTextFile } from "./file-reads.ts";
+import type { TextEdit, TextPosition, WorkspaceEdit } from "./language-types.ts";
+import { editorRange } from "./pierre-language.ts";
 
+/** Makes a rename's or a code action's edits: in the open files' buffers, and on disk for the others. */
 export async function applyWorkspaceEdit(input: {
+  readonly connection: Connection;
   readonly view: WorkbenchViewKey;
   readonly root: string;
   readonly edit: WorkspaceEdit;
@@ -33,24 +35,26 @@ export async function applyWorkspaceEdit(input: {
   const closed = await Promise.all(
     files
       .filter((file) => file.buffer === undefined)
-      .map(async (file) => ({ ...file, document: await readText(file.path) })),
+      .map(async (file) => ({
+        ...file,
+        document: await readText(input.connection, input.view, file.path),
+      })),
   );
 
   for (const file of files) {
-    if (file.buffer !== undefined) editBuffer(input.root, file.path, file.buffer, file.edits);
+    if (file.buffer !== undefined) editBuffer(file.buffer, file.edits);
   }
 
   const written = await Promise.all(
     closed.map(async (file) => ({
       path: file.path,
-      outcome: await writeDocument({
+      outcome: await writeTextFile(input.connection, input.view, {
         path: file.path,
         contents: spliced(
           file.document.contents,
           editorChanges(file.document.contents, file.edits),
         ),
-        encoding: file.document.encoding,
-        expect: file.document.version,
+        version: file.document.version,
       }),
     })),
   );
@@ -64,21 +68,15 @@ export async function applyWorkspaceEdit(input: {
   }
 }
 
-function editBuffer(
-  root: string,
-  path: string,
-  buffer: FileBuffer,
-  edits: readonly TextEdit[],
-): void {
+function editBuffer(buffer: FileBuffer, edits: readonly TextEdit[]): void {
   const text = buffer.text();
   const changes = editorChanges(text, edits);
 
   buffer.edit(spliced(text, changes), changes);
-  languageDocuments.edited(root, path, textChanges(changes), () => buffer.text());
 }
 
-async function readText(path: string) {
-  const document = await (await documentsApi()).read(path, { as: "document" });
+async function readText(connection: Connection, view: WorkbenchViewKey, path: string) {
+  const document = await readTextFile(connection, view, path);
 
   if (document.kind !== "text") throw new Error(`${path} can't be edited as text.`);
 

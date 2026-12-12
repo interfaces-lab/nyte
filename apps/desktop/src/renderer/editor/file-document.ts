@@ -66,7 +66,7 @@ export interface DocumentEditor {
  * `edit` is one undo step; given the changes that make its text, the editors apply exactly those, so carets keep their place.
  */
 export function createFileDocument(document: TextFile, draft?: string) {
-  const path = document.path;
+  let path = document.path;
   let held = draft ?? document.contents;
   let heldLength = flatLength(held);
   let savedLength = flatLength(document.contents);
@@ -258,6 +258,9 @@ export function createFileDocument(document: TextFile, draft?: string) {
       };
     },
     text,
+    move(nextPath: string): void {
+      path = nextPath;
+    },
     edit(contents: string, changes?: readonly EditorChange[]): void {
       if (!setText(contents, changes)) return;
       typed();

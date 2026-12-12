@@ -1,103 +1,163 @@
-import { findLanguage } from "@nyte-ai/schema";
-import type { LanguageName } from "@nyte-ai/schema";
-import { languageDocument } from "@nyte-ai/sdk";
-import type { LanguageApi, LanguageDocument, TextChange, WorkspaceId } from "@nyte-ai/sdk";
-import { languageFor } from "../data/language.ts";
-import type { WorkbenchViewKey } from "../workbench/model.ts";
-import { fileActions } from "./file-store.ts";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import { fileAddress } from "../workbench/paths.ts";
+import { applyTextChange, findLanguage } from "./language-types.ts";
+import type { TextChange } from "./language-types.ts";
 
 interface Held {
-  readonly document: Promise<LanguageDocument | null>;
-  sent: Promise<unknown>;
+  readonly connection: Connection;
+  readonly folder: string;
+  readonly path: string;
+  sent: string | undefined;
+  version: number;
+  queue: Promise<void>;
 }
 
-interface Workspace {
-  readonly api: LanguageApi;
-  readonly held: Map<string, Held>;
-  readonly wanted: Set<LanguageName>;
+const ORIGINS = "nyte-desktop-";
+
+const ORIGIN = `${ORIGINS}${Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) =>
+  byte.toString(16).padStart(2, "0"),
+).join("")}`;
+
+const held = new Map<string, Held>();
+
+function documentKey(folder: string, path: string): string {
+  return `${folder}\n${path}`;
 }
 
-const workspaces = new Map<string, Workspace>();
+function entryFor(connection: Connection, folder: string, path: string): Held {
+  const key = documentKey(folder, path);
+  const found = held.get(key);
 
-export const languageDocuments = {
-  /** Records an edit the editor made, as LSP orders changes; `text` is the whole new text, read only if the file opens now. */
-  edited(
-    workspace: string,
-    path: string,
-    changes: readonly TextChange[],
-    text: () => string,
-  ): void {
-    const found = workspaces.get(workspace);
-    const language = findLanguage(path)?.name;
+  if (found !== undefined) return found;
+  const made: Held = {
+    connection,
+    folder,
+    path,
+    sent: undefined,
+    version: 0,
+    queue: Promise.resolve(),
+  };
+  held.set(key, made);
 
-    if (found === undefined || language === undefined || !found.wanted.has(language)) return;
-    const held = found.held.get(path);
+  return made;
+}
 
-    if (held === undefined) {
-      open(found, path, text());
+async function send(entry: Held, text: string, changes: readonly TextChange[] | undefined) {
+  if (entry.sent === text) return;
+  const address = fileAddress(entry.path, entry.folder);
+  const previous = entry.sent;
 
-      return;
-    }
+  const ranged =
+    changes !== undefined &&
+    previous !== undefined &&
+    changes.reduce(applyTextChange, previous) === text;
 
-    held.sent = Promise.all([held.sent, held.document]).then(async (settled) => {
-      const document = settled[1];
-
-      if (document !== null) await document.edit(changes);
+  const change = async (version: number, whole: boolean) =>
+    entry.connection.call("documents.change", {
+      ...address,
+      version,
+      origin: ORIGIN,
+      changes:
+        whole || !ranged
+          ? [{ text }]
+          : changes.map((each) => ({
+              text: each.text,
+              ...(each.range === null
+                ? {}
+                : {
+                    range: {
+                      start: {
+                        line: each.range.start.line,
+                        character: each.range.start.utf16Column,
+                      },
+                      end: { line: each.range.end.line, character: each.range.end.utf16Column },
+                    },
+                  }),
+            })),
     });
-  },
 
-  /** The workspace's language API, `api` if already connected, once the view's unsaved files of `path`'s language are open in it. */
-  async connect(
-    view: WorkbenchViewKey,
-    project: { readonly id: WorkspaceId; readonly path: string },
+  try {
+    const version =
+      previous === undefined
+        ? (await entry.connection.call("documents.read", address)).version
+        : entry.version;
+
+    entry.version = (await change(version, previous === undefined)).version;
+    entry.sent = text;
+  } catch {
+    const read = await entry.connection.call("documents.read", address);
+
+    entry.version = (await change(read.version, true)).version;
+    entry.sent = text;
+  }
+}
+
+/**
+ * Shows the server's language servers the editors' unsaved text, which the old host took with
+ * `language.open` and `language.change`. The new server serves language features from a file's
+ * text "as its editors share it", its documents: while a buffer has unsaved changes its text goes
+ * into the file's document with `documents.change`, an edit at a time, and once the buffer is
+ * saved or discarded `documents.reload` hands the document back to the file. Each file's sends go
+ * in order; `ready` waits for a folder's, so a request sees the text the editor shows.
+ */
+export const languageDocuments = {
+  /** Records the text of a buffer with unsaved changes; `changes` made it from the text sent last, as LSP orders them. */
+  edited(
+    connection: Connection,
+    folder: string,
     path: string,
-    api?: LanguageApi,
-  ): Promise<LanguageApi> {
-    const connected = api ?? (await languageFor(project.id));
-    const language = findLanguage(path)?.name;
-    const found = workspaces.get(project.path) ?? {
-      api: connected,
-      held: new Map(),
-      wanted: new Set(),
-    };
+    text: string,
+    changes?: readonly TextChange[],
+  ): void {
+    if (findLanguage(path) === null) return;
+    const entry = entryFor(connection, folder, path);
 
-    workspaces.set(project.path, found);
-
-    if (language === undefined) return connected;
-    found.wanted.add(language);
-
-    for (const buffer of fileActions.documents(view)) {
-      if (
-        findLanguage(buffer.path)?.name === language &&
-        !found.held.has(buffer.path) &&
-        buffer.contents !== buffer.savedContents
-      ) {
-        open(found, buffer.path, buffer.contents);
-      }
-    }
-
-    await Promise.all(
-      [...found.held.values()].map((held) => Promise.all([held.document, held.sent])),
-    ).catch(() => undefined);
-
-    return connected;
+    entry.queue = entry.queue.then(() => send(entry, text, changes)).catch(() => undefined);
   },
 
-  /** Hands a file back to the disk when no editor holds it any more. */
-  closed(workspace: string, path: string): void {
-    const found = workspaces.get(workspace);
-    const held = found?.held.get(path);
+  /** Hands the file's document back to the disk once its buffer holds what the file does. */
+  settled(folder: string, path: string): void {
+    const entry = held.get(documentKey(folder, path));
 
-    if (found === undefined || held === undefined) return;
-    found.held.delete(path);
-    void Promise.all([held.document, held.sent])
-      .then((settled) => settled[0]?.close())
+    if (entry === undefined) return;
+    entry.queue = entry.queue
+      .then(async () => {
+        if (entry.sent === undefined) return;
+        entry.sent = undefined;
+        await entry.connection.call("documents.reload", fileAddress(path, folder));
+      })
       .catch(() => undefined);
   },
+
+  /**
+   * Hands a file's document back to the disk when an editor of this app left unsaved text in it and
+   * is gone, as when the window reloaded, so its language server reads the file again.
+   */
+  opened(connection: Connection, folder: string, path: string): void {
+    if (findLanguage(path) === null) return;
+    const entry = entryFor(connection, folder, path);
+    const address = fileAddress(path, folder);
+
+    entry.queue = entry.queue
+      .then(async () => {
+        if (entry.sent !== undefined) return;
+        const shared = await connection.call("documents.read", address);
+
+        if (
+          shared.dirty === true &&
+          shared.origin?.startsWith(ORIGINS) === true &&
+          shared.origin !== ORIGIN
+        ) {
+          await connection.call("documents.reload", address);
+        }
+      })
+      .catch(() => undefined);
+  },
+
+  /** Waits until every text sent for the folder's files has arrived. */
+  async ready(folder: string): Promise<void> {
+    await Promise.all(
+      [...held.values()].flatMap((entry) => (entry.folder === folder ? [entry.queue] : [])),
+    );
+  },
 };
-
-function open(workspace: Workspace, path: string, text: string): void {
-  const document = languageDocument(workspace.api, path, text).catch(() => null);
-
-  workspace.held.set(path, { document, sent: document });
-}

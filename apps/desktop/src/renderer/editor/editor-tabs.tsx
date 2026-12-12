@@ -25,6 +25,8 @@ export function EditorTabs(input: {
   readonly active: FileTab | undefined;
   readonly onClose: (id: WorkbenchTabId) => void;
   readonly leading?: ReactNode;
+  /** The active file's folders, between the tabs and the actions. */
+  readonly path?: ReactNode;
   /** Leads the actions, so the tabs leave it room instead of running under it. */
   readonly view?: ReactNode;
   readonly actions?: ReactNode;
@@ -107,6 +109,7 @@ export function EditorTabs(input: {
           })}
         </Tabs.List>
       </Tabs.Root>
+      {input.path}
       <span ref={watchSize} data-file-actions="" {...props(styles.actions)}>
         {input.view}
         <Menu>

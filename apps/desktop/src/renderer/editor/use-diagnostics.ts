@@ -1,17 +1,14 @@
-import { useEffect, useEffectEvent, useRef } from "react";
-import { findLanguage } from "@nyte-ai/schema";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { Marker, MarkerSeverity } from "@nyte-ai/ui/diffs/edit";
+import { diagnosticGlyph } from "@nyte-ai/ui/editor/diagnostic";
+import type { LanguageApi } from "./language-api.ts";
+import { findLanguage } from "./language-types.ts";
 import type {
   DiagnosticSeverity,
   LanguageDiagnostic,
   TextPosition,
   TextRange,
-  WorkspaceId,
-} from "@nyte-ai/schema";
-import type { Marker, MarkerSeverity } from "@nyte-ai/ui/diffs/edit";
-import { diagnosticGlyph } from "@nyte-ai/ui/editor/diagnostic";
-import type { WorkbenchViewKey } from "../workbench/model.ts";
-import { workspaceFile } from "../workbench/paths.ts";
-import { languageDocuments } from "./language-documents.ts";
+} from "./language-types.ts";
 import { editorRange } from "./pierre-language.ts";
 
 const SEVERITIES = {
@@ -22,9 +19,9 @@ const SEVERITIES = {
 } as const satisfies Record<DiagnosticSeverity, MarkerSeverity>;
 
 interface DiagnosticsInput {
-  readonly viewKey: WorkbenchViewKey;
   readonly path: string;
-  readonly workspace: { readonly id: WorkspaceId; readonly path: string } | undefined;
+  /** The folder's language API, undefined for a file outside it. */
+  readonly api: LanguageApi | undefined;
   readonly mac: boolean;
   readonly readOnly: boolean;
   readonly show: (markers: Marker[]) => void;
@@ -35,9 +32,15 @@ export function useDiagnostics(input: DiagnosticsInput) {
   const held = useRef<Marker[]>([]);
   const shown = useRef<readonly LanguageDiagnostic[]>([]);
   const heldKey = useRef("[]");
+  const [problems, setProblems] = useState<{
+    readonly path: string;
+    readonly list: readonly LanguageDiagnostic[];
+  }>();
 
   const show = useEffectEvent((diagnostics: readonly LanguageDiagnostic[]) => {
     const key = JSON.stringify(diagnostics);
+
+    if (problems?.path !== input.path) setProblems({ path: input.path, list: diagnostics });
 
     if (key === heldKey.current) return;
     heldKey.current = key;
@@ -51,29 +54,26 @@ export function useDiagnostics(input: DiagnosticsInput) {
 
     held.current = markers;
     shown.current = diagnostics;
+    setProblems({ path: input.path, list: diagnostics });
     input.show(markers);
   });
 
-  const id = input.workspace?.id;
-  const root = input.workspace?.path;
+  const api = input.api;
   const path = input.path;
-  const viewKey = input.viewKey;
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- follows the file's diagnostics while its workspace is known, so a tab restored before its workspace loads starts once it does
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- follows the file's diagnostics on the server while its tab is open
   useEffect(() => {
-    const relative = root === undefined ? undefined : workspaceFile(path, [root])?.relative;
-
-    if (id === undefined || root === undefined || relative === undefined) return undefined;
-
-    if (findLanguage(path) === null) return undefined;
+    if (api === undefined || findLanguage(path) === null) return undefined;
     const stop = new AbortController();
 
-    void follow({ viewKey, path, id, root, relative }, stop.signal, show).catch(() => undefined);
+    void follow(api, path, stop.signal, show).catch(() => undefined);
 
     return () => stop.abort();
-  }, [id, root, path, viewKey]);
+  }, [api, path]);
 
   return {
+    followed: problems?.path === path,
+    problems: problems?.path === path ? problems.list : [],
     markers: () => held.current,
     diagnosed: (position: TextPosition) =>
       shown.current.some(
@@ -94,32 +94,13 @@ export function useDiagnostics(input: DiagnosticsInput) {
 }
 
 async function follow(
-  file: {
-    readonly viewKey: WorkbenchViewKey;
-    readonly path: string;
-    readonly id: WorkspaceId;
-    readonly root: string;
-    readonly relative: string;
-  },
+  api: LanguageApi,
+  path: string,
   signal: AbortSignal,
   show: (diagnostics: readonly LanguageDiagnostic[]) => void,
 ): Promise<void> {
-  const api = await languageDocuments.connect(
-    file.viewKey,
-    { id: file.id, path: file.root },
-    file.path,
-  );
-
-  if (signal.aborted) return;
-  const stream = api.diagnostics()[Symbol.asyncIterator]();
-
-  signal.addEventListener("abort", () => void stream.return?.(), { once: true });
-  void api.symbols({ path: file.relative }).catch(() => undefined);
-
-  for (let next = await stream.next(); next.done !== true; next = await stream.next()) {
-    const frame = next.value.find((entry) => entry.path === file.relative);
-
-    if (frame !== undefined && !signal.aborted) show(frame.diagnostics);
+  for await (const diagnostics of api.diagnostics(path, signal)) {
+    if (!signal.aborted) show(diagnostics);
   }
 }
 

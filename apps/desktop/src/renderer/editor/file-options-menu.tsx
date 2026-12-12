@@ -1,8 +1,16 @@
 import { Button } from "@nyte-ai/ui/button";
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@nyte-ai/ui/menu";
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuSwitchItem,
+  MenuTrigger,
+} from "@nyte-ai/ui/menu";
 import { create } from "@stylexjs/stylex";
 import type { ReactElement, RefObject } from "react";
 import { getShellBridge } from "../lib/shell-bridge.ts";
+import { editorSettings, useEditorSetting } from "./editor-settings.ts";
 import type { FileEditorHandle } from "./file-editor.tsx";
 import type { FileTab } from "./file-store.ts";
 
@@ -19,7 +27,7 @@ function revealLabel(platform: string): string {
   return platform === "win32" ? "Reveal in File Explorer" : "Open Containing Folder";
 }
 
-/** The active file's options menu: save, copy and reveal its path, and discard. */
+/** The active file's options menu: save, copy and reveal its path, Git blame, and discard. */
 export function FileOptionsMenu({
   activeFile,
   editors,
@@ -35,6 +43,7 @@ export function FileOptionsMenu({
 }): ReactElement {
   const unsaved = activeFile?.dirty === true;
   const bridge = getShellBridge();
+  const gitBlame = useEditorSetting(editorSettings.gitBlame);
 
   return (
     <Menu>
@@ -90,6 +99,14 @@ export function FileOptionsMenu({
             {revealLabel(bridge.platform)}
           </MenuItem>
         )}
+        <MenuSeparator inset />
+        <MenuSwitchItem
+          layout="plain"
+          checked={gitBlame}
+          onCheckedChange={editorSettings.gitBlame.set}
+        >
+          Git Blame
+        </MenuSwitchItem>
         <MenuSeparator inset />
         <MenuItem
           layout="plain"

@@ -1,3 +1,4 @@
+import type { PostRenderPhase } from "@nyte-ai/ui/diffs";
 import { Editor } from "@nyte-ai/ui/diffs/edit";
 import type {
   EditorChange,
@@ -7,17 +8,25 @@ import type {
 } from "@nyte-ai/ui/diffs/edit";
 import { CodeView, EditProvider } from "@nyte-ai/ui/diffs/react";
 import type { CodeViewHandle, CodeViewItem, CodeViewReactOptions } from "@nyte-ai/ui/diffs/react";
+import { Button } from "@nyte-ai/ui/button";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { props } from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { EDITOR_KEYMAP } from "./editor-keymap.ts";
+import { colorChanges, editorWidgetSheet } from "./editor-view-options.ts";
 import { flatLength } from "./file-document.ts";
 import type { DocumentEditor, FileBuffer } from "./file-document.ts";
 import type { FileTab } from "./file-store.ts";
 import { indentUnit } from "./indentation.ts";
+import { viewerStyles } from "./file-viewers.tsx";
 import { changeEdits, replaceContents } from "./outside-edits.ts";
+import { tokenHooks } from "./pierre-language.ts";
 
 /** An editor CodeView made for one of its items. */
 export type ItemEditor = Editor;
+
+type Pointer = Parameters<typeof tokenHooks>[0];
 
 export interface ItemEditorCallbacks {
   readonly select: (selections: readonly EditorSelection[]) => void;
@@ -98,6 +107,33 @@ export function FileCodeView(input: {
   );
 }
 
+/**
+ * The viewer's callbacks, made once per tab so the viewer's options stay equal across renders: the token hooks for
+ * Go to Declaration and hover, and the post-render hook that colours changes and adopts the editor's widget sheet.
+ */
+export function viewerHandlers(latest: () => { readonly pointer: Pointer }) {
+  return {
+    onPostRender: (...[node, data, phase]: [HTMLElement, unknown, PostRenderPhase]): void => {
+      colorChanges(node, data, phase);
+
+      if (phase === "unmount") return;
+      adoptSheet(node, editorWidgetSheet());
+    },
+    ...tokenHooks({
+      enter: (word, event) => latest().pointer.enter(word, event),
+      leave: (element) => latest().pointer.leave(element),
+      click: (word, event) => latest().pointer.click(word, event),
+    }),
+  };
+}
+
+function adoptSheet(node: HTMLElement, sheet: CSSStyleSheet): void {
+  const shadow = node.shadowRoot;
+
+  if (shadow === null || shadow.adoptedStyleSheets.includes(sheet)) return;
+  shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
+}
+
 /** The options an item's editor is created with; Pierre reads them once, when the tab's viewer mounts. */
 export function itemEditorOptions(input: {
   readonly path: string;
@@ -154,7 +190,7 @@ interface Caret {
 
 /**
  * Where the caret is, kept outside React state: Pierre reports every caret move, and only the status bar's position
- * reads it, so the editor itself never re-renders for one.
+ * and blame read it, so the editor itself never re-renders for one.
  */
 export function caretStore() {
   let caret: Caret = { revision: -1 };
@@ -204,6 +240,8 @@ export function CaretPosition(input: {
   readonly caret: CaretStore;
   readonly revision: number;
   readonly target: FileTab["target"];
+  readonly mac: boolean;
+  readonly onGoToLine: () => void;
 }): ReactElement {
   const current = useSyncExternalStore(input.caret.subscribe, input.caret.get);
   const shown = shownCaret(current, input.revision, input.target);
@@ -213,5 +251,30 @@ export function CaretPosition(input: {
       ? `Ln ${String(shown.line)}, Col ${String(shown.column)}`
       : `${String(shown.lines.end - shown.lines.start + 1)} lines selected`;
 
-  return <>{position}</>;
+  return (
+    <Button
+      size="2xs"
+      variant="ghost"
+      title={`Go to Line (${input.mac ? "⌃G" : "Ctrl+G"})`}
+      onClick={input.onGoToLine}
+    >
+      {position}
+    </Button>
+  );
+}
+
+export function BlameText(input: {
+  readonly caret: CaretStore;
+  readonly revision: number;
+  readonly target: FileTab["target"];
+  readonly describe: (line: number) => string;
+}): ReactElement {
+  const current = useSyncExternalStore(input.caret.subscribe, input.caret.get);
+  const text = input.describe(shownCaret(current, input.revision, input.target).line);
+
+  return (
+    <span title={text} {...props(truncate, viewerStyles.statusText)}>
+      {text}
+    </span>
+  );
 }
