@@ -1,28 +1,15 @@
-import { idSchema } from "@nyte-ai/schema";
-import type {
-  Connection,
-  HostView,
-  Job,
-  JobKey,
-  JobView,
-  SessionId,
-  WorkspaceId,
-} from "@nyte-ai/sdk";
-import { SdkError } from "@nyte-ai/sdk";
+import type { IdTerminal } from "@nyte-ai/sdk/server";
+import { ServerError } from "@nyte-ai/sdk/server";
+import { DATA_PATH, TERMINAL_SUBPROTOCOL, TerminalLane } from "@nyte-ai/sdk/server/terminal";
+import type { LanePosition, TerminalFrame } from "@nyte-ai/sdk/server/terminal";
 import { toast } from "@nyte-ai/ui/toast";
-import { Type } from "typebox";
 import { useSyncExternalStore } from "react";
-import { TERMINAL_NOTICE_LIMITS } from "../contract/bridge.ts";
-import { errorMessage } from "../contract/errors.ts";
-import { nyte } from "../contract/nyte.ts";
-import { connected, installedLive } from "../data/connection.ts";
-import { hostWatch } from "../data/watches.ts";
-import { workspacePath as pathOfWorkspace } from "../data/workspaces.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import type { WorkbenchTabId } from "../workbench/model.ts";
-import { persisted } from "../lib/storage.ts";
 import { createTerminalReader } from "./terminal-output.ts";
 import type { OscNotice } from "./terminal-notifications.ts";
 import type { ProgramRecord } from "./terminal-program-status.ts";
+import type { TerminalHost } from "./terminal-host.ts";
 
 type ShellTerminalState =
   | { readonly kind: "starting" }
@@ -31,7 +18,9 @@ type ShellTerminalState =
   | { readonly kind: "exited"; readonly exitCode: number | null }
   | { readonly kind: "failed"; readonly message: string };
 
-type JobTerminalState = JobView["state"];
+type JobTerminalState =
+  | { readonly kind: "running" }
+  | { readonly kind: "exited"; readonly exitCode: number | null };
 
 type TerminalRenderingState =
   | { readonly kind: "ready" }
@@ -42,11 +31,25 @@ type TerminalStreamState =
   | { readonly kind: "connected" }
   | { readonly kind: "failed"; readonly message: string };
 
+/** The terminal's size and whose it is, as the server's last SIZE said. */
+export interface TerminalSize {
+  readonly columns: number;
+  readonly rows: number;
+  /** This tab owns the size. */
+  readonly yours: boolean;
+  /** The device the terminal is sized for, or the server's machine when none owns it. */
+  readonly owner: string;
+  /** The server has answered a size this tab asked for since it last connected. */
+  readonly settled: boolean;
+}
+
 interface TerminalTabFields {
   readonly id: WorkbenchTabId;
+  readonly terminal: IdTerminal;
   readonly title: string;
   readonly cwd: string;
   readonly program: readonly ProgramRecord[];
+  readonly size: TerminalSize | undefined;
 }
 
 interface ShellTerminalTab extends TerminalTabFields {
@@ -56,9 +59,6 @@ interface ShellTerminalTab extends TerminalTabFields {
 
 interface JobTerminalTab extends TerminalTabFields {
   readonly kind: "job";
-  readonly workspace: WorkspaceId;
-  readonly jobId: JobView["id"];
-  readonly session: SessionId | null;
   readonly state: JobTerminalState;
   readonly rendering: TerminalRenderingState;
   readonly stream: TerminalStreamState;
@@ -66,21 +66,41 @@ interface JobTerminalTab extends TerminalTabFields {
 
 export type TerminalTab = ShellTerminalTab | JobTerminalTab;
 
+/** Where a terminal's output lands: the tab's emulator, once it has one. Calls come in stream order. */
 export interface TerminalOutput {
-  reset(): void;
+  /** Drop what you hold and show this libghostty snapshot; empty is a blank screen. */
+  restore(snapshot: Uint8Array): void;
   write(data: Uint8Array): void;
+  /** The terminal's grid is now this size: output from here on is printed for it. */
+  size(columns: number, rows: number): void;
   update(tab: TerminalTab): void;
   visible(): boolean;
   dispose(): void;
 }
 
+type OutputOp =
+  | { readonly kind: "restore"; readonly snapshot: Uint8Array }
+  | { readonly kind: "write"; readonly data: Uint8Array }
+  | { readonly kind: "size"; readonly columns: number; readonly rows: number };
+
 interface Feed {
-  readonly job: Job;
-  readonly workspace: WorkspaceId;
-  readonly printed: string[];
+  readonly host: TerminalHost;
+  readonly terminal: IdTerminal;
+  readonly shell: boolean;
   readonly reader: ReturnType<typeof createTerminalReader>;
+  readonly printed: string[];
   printedHead: number;
   length: number;
+  lane: TerminalLane | undefined;
+  ready: boolean;
+  position: LanePosition | undefined;
+  decoder: TextDecoder;
+  fitted: { readonly columns: number; readonly rows: number } | undefined;
+  retry: ReturnType<typeof setTimeout> | undefined;
+  wait: number;
+  exited: boolean;
+  closed: boolean;
+  writes: Promise<void>;
 }
 
 interface TerminalSnapshot {
@@ -89,17 +109,15 @@ interface TerminalSnapshot {
 
 const KEPT_OUTPUT = 64 * 1024;
 
-const savedShell = Type.Object({
-  workspace: idSchema<"workspace">(),
-  key: Type.Union([idSchema<"job-key">(), Type.Null()]),
-  printed: Type.String(),
-});
+const RETRY_FIRST_MS = 250;
+
+const RETRY_MOST_MS = 5000;
+
+const GONE = 4012;
+
+const TERMINAL_NOTICE_LIMITS = { title: 256, body: 1024 } as const;
 
 const encoder = new TextEncoder();
-
-const GAP_TEXT = "\r\n\u001B[2m[output skipped]\u001B[0m\r\n";
-
-const GAP = encoder.encode(`\u0018${GAP_TEXT}`);
 
 let snapshot: TerminalSnapshot = { tabs: new Map() };
 
@@ -107,17 +125,17 @@ const listeners = new Set<() => void>();
 
 const output = new Map<WorkbenchTabId, TerminalOutput>();
 
-const queued = new Map<WorkbenchTabId, Uint8Array[]>();
+const queued = new Map<WorkbenchTabId, OutputOp[]>();
 
 const feeds = new Map<WorkbenchTabId, Feed>();
 
 const typedAhead = new Map<WorkbenchTabId, Uint8Array[]>();
 
-const flushing = new Map<WorkbenchTabId, Promise<void>>();
-
 const creating = new Map<WorkbenchTabId, Promise<void>>();
 
-const saving = new Map<WorkbenchTabId, ReturnType<typeof setTimeout>>();
+export function errorMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
 
 function publish(tabs: ReadonlyMap<WorkbenchTabId, TerminalTab>): void {
   snapshot = { tabs };
@@ -138,6 +156,10 @@ function update(id: WorkbenchTabId, change: (tab: TerminalTab) => TerminalTab): 
 
 function updateShell(id: WorkbenchTabId, state: ShellTerminalState): void {
   update(id, (tab) => (tab.kind === "job" ? tab : { ...tab, state }));
+}
+
+function updateJob(id: WorkbenchTabId, state: JobTerminalState): void {
+  update(id, (tab) => (tab.kind === "job" ? { ...tab, state } : tab));
 }
 
 function updateStream(id: WorkbenchTabId, stream: TerminalStreamState): void {
@@ -197,241 +219,270 @@ function keep(feed: Feed, data: string): void {
   }
 }
 
+function forget(feed: Feed): void {
+  feed.printed.length = 0;
+  feed.printedHead = 0;
+  feed.length = 0;
+}
+
+function apply(sink: TerminalOutput, op: OutputOp): void {
+  switch (op.kind) {
+    case "restore":
+      sink.restore(op.snapshot);
+      break;
+    case "write":
+      sink.write(op.data);
+      break;
+    case "size":
+      sink.size(op.columns, op.rows);
+      break;
+    default: {
+      const _exhaustive: never = op;
+
+      return _exhaustive;
+    }
+  }
+}
+
+function send(id: WorkbenchTabId, op: OutputOp): void {
+  const sink = output.get(id);
+
+  if (sink !== undefined) {
+    apply(sink, op);
+
+    return;
+  }
+
+  const waiting = op.kind === "restore" ? [] : (queued.get(id) ?? []);
+  waiting.push(op);
+  queued.set(id, waiting);
+}
+
 export function attachTerminalOutput(id: WorkbenchTabId, sink: TerminalOutput): void {
   output.set(id, sink);
 
-  for (const data of queued.get(id) ?? []) sink.write(data);
+  for (const op of queued.get(id) ?? []) apply(sink, op);
   queued.delete(id);
 }
 
-function print(id: WorkbenchTabId, data: Uint8Array, text: string): void {
-  const feed = feeds.get(id);
-
-  if (feed !== undefined) keep(feed, text);
-  const sink = output.get(id);
-
-  if (sink !== undefined) sink.write(data);
-  else {
-    const waiting = queued.get(id) ?? [];
-    waiting.push(data);
-    queued.set(id, waiting);
-  }
-
-  if (feed !== undefined && shellTab(id) !== undefined) scheduleSave(id);
-}
-
-function shellTab(id: WorkbenchTabId): ShellTerminalTab | undefined {
-  const tab = getTerminal(id);
-
-  return tab?.kind === "shell" ? tab : undefined;
-}
-
-function newShellTab(
-  id: WorkbenchTabId,
-  workspacePath: string | null,
-  state: ShellTerminalState,
-): ShellTerminalTab {
-  return { id, title: "Terminal", cwd: workspacePath ?? "", program: [], kind: "shell", state };
-}
-
-function newFeed(
-  job: Job,
-  workspace: WorkspaceId,
-  source: Parameters<typeof createTerminalReader>[0],
-): Feed {
+function newFeed(host: TerminalHost, terminal: IdTerminal, shell: boolean): Feed {
   return {
-    job,
-    workspace,
+    host,
+    terminal,
+    shell,
+    reader: createTerminalReader(shell ? { kind: "shell", history: "" } : { kind: "job" }),
     printed: [],
-    reader: createTerminalReader(source),
     printedHead: 0,
     length: 0,
+    lane: undefined,
+    ready: false,
+    position: undefined,
+    decoder: new TextDecoder(),
+    fitted: undefined,
+    retry: undefined,
+    wait: RETRY_FIRST_MS,
+    exited: false,
+    closed: false,
+    writes: Promise.resolve(),
   };
 }
 
-async function follow(id: WorkbenchTabId, feed: Feed): Promise<void> {
-  let decoder = new TextDecoder();
-  let replay = getTerminal(id)?.kind === "job";
+function following(id: WorkbenchTabId, feed: Feed): boolean {
+  return !feed.closed && feeds.get(id) === feed;
+}
+
+function askSize(feed: Feed, mode: "request" | "take"): void {
+  if (!feed.shell || !feed.ready || feed.fitted === undefined) return;
+  feed.lane?.want(feed.fitted.columns, feed.fitted.rows, mode);
+}
+
+async function connect(id: WorkbenchTabId, feed: Feed): Promise<void> {
+  if (!following(id, feed)) return;
+  clearTimeout(feed.retry);
+  feed.lane?.close();
+  feed.lane = undefined;
+  feed.ready = false;
+  let ticket: string;
 
   try {
-    for await (const frame of feed.job.output()) {
-      if (feeds.get(id) !== feed) return;
+    ticket = (await feed.host.connection.call("terminals.connect", {})).ticket;
+  } catch {
+    again(id, feed);
 
-      if (replay) {
-        replay = false;
-        feed.printed.length = 0;
-        feed.printedHead = 0;
-        feed.length = 0;
-        queued.delete(id);
-        output.get(id)?.reset();
-      }
+    return;
+  }
 
-      if (frame.kind === "bytes") {
-        const text = decoder.decode(frame.data, { stream: true });
-        print(id, frame.data, text);
-        const status = feed.reader.read(text);
-        updateProgram(id, status.records);
-        postNotices(id, status.notices);
+  if (!following(id, feed)) return;
 
-        if (status.reply !== "") void terminalActions.write(id, encoder.encode(status.reply));
-      } else if (frame.kind === "gap") {
-        decoder = new TextDecoder();
-        updateProgram(id, feed.reader.gap());
-        print(id, GAP, GAP_TEXT);
-      } else {
-        updateProgram(id, feed.reader.close());
-
-        if (shellTab(id) !== undefined) updateShell(id, { kind: "exited", exitCode: frame.code });
-      }
-    }
-  } catch (cause: unknown) {
-    if (feeds.get(id) !== feed) return;
-    const message = errorMessage(cause);
-
-    if (shellTab(id) === undefined) updateStream(id, { kind: "failed", message });
-    else if (lostLink(cause)) resume(id);
-    else updateShell(id, { kind: "failed", message });
+  try {
+    follow(id, feed, ticket);
+  } catch {
+    again(id, feed);
   }
 }
 
-function lostLink(cause: unknown): boolean {
-  return cause instanceof SdkError && cause.code === "unavailable";
-}
+function follow(id: WorkbenchTabId, feed: Feed, ticket: string): void {
+  const socket = feed.host.open(DATA_PATH, TERMINAL_SUBPROTOCOL);
+  let closedWith: number | undefined;
+  let first = true;
+  socket.addEventListener("close", (event) => {
+    closedWith = event.code;
+  });
 
-function resume(id: WorkbenchTabId): void {
-  const tab = shellTab(id);
+  const lane: TerminalLane = new TerminalLane(
+    socket,
+    {
+      ticket,
+      terminal: feed.terminal,
+      client: id,
+      name: feed.host.name,
+      ...(feed.position === undefined ? {} : { resume: feed.position }),
+    },
+    (frame) => {
+      if (feed.lane !== lane || !following(id, feed)) return;
 
-  if (tab === undefined || creating.has(id)) return;
-  const feed = feeds.get(id);
+      if (first) {
+        first = false;
+        feed.ready = true;
+        feed.wait = RETRY_FIRST_MS;
+        askSize(feed, "request");
+      }
 
-  void startShell(
-    id,
-    tab.cwd === "" ? null : tab.cwd,
-    feed === undefined || feed.job.key === null
-      ? null
-      : { workspace: feed.workspace, key: feed.job.key },
-    terminalPrinted(id),
+      receive(id, feed, frame);
+    },
+    (end) => {
+      if (feed.lane !== lane) return;
+      feed.position = lane.position;
+      feed.lane = undefined;
+      feed.ready = false;
+
+      if (!following(id, feed) || end === "exited" || feed.exited) return;
+
+      if (closedWith === GONE) {
+        gone(id, feed);
+
+        return;
+      }
+
+      again(id, feed);
+    },
   );
+
+  feed.lane = lane;
 }
 
-const link = installedLive((current) => current.link);
+function again(id: WorkbenchTabId, feed: Feed): void {
+  if (!following(id, feed) || feed.exited) return;
 
-let openSince = link.read()?.kind === "open" ? link.read() : undefined;
+  if (feed.shell) updateShell(id, { kind: "lost" });
+  else updateStream(id, { kind: "connecting" });
+  update(id, (tab) =>
+    tab.size === undefined ? tab : { ...tab, size: { ...tab.size, settled: false } },
+  );
+  clearTimeout(feed.retry);
+  feed.retry = setTimeout(() => void connect(id, feed), feed.wait);
+  feed.wait = Math.min(feed.wait * 2, RETRY_MOST_MS);
+}
 
-link.subscribe(() => {
-  const state = link.read();
+function gone(id: WorkbenchTabId, feed: Feed): void {
+  feed.closed = true;
+  updateProgram(id, feed.reader.close());
 
-  if (state?.kind !== "open" || state === openSince) return;
-  openSince = state;
-
-  for (const tab of snapshot.tabs.values()) {
-    if (tab.kind === "shell" && tab.state.kind === "lost") resume(tab.id);
+  if (feed.shell) {
+    updateShell(id, { kind: "failed", message: "This terminal was closed on the server." });
+  } else {
+    updateStream(id, { kind: "failed", message: "The server no longer has this job." });
   }
-});
+}
+
+function receive(id: WorkbenchTabId, feed: Feed, frame: TerminalFrame): void {
+  switch (frame.type) {
+    case "snapshot": {
+      feed.decoder = new TextDecoder();
+      forget(feed);
+      updateProgram(id, feed.reader.gap());
+      send(id, { kind: "restore", snapshot: frame.snapshot.slice() });
+      live(id);
+      break;
+    }
+
+    case "data": {
+      const text = feed.decoder.decode(frame.bytes, { stream: true });
+      keep(feed, text);
+      send(id, { kind: "write", data: frame.bytes.slice() });
+      live(id);
+      const status = feed.reader.read(text);
+      updateProgram(id, status.records);
+      postNotices(id, status.notices);
+
+      if (status.reply !== "") void terminalActions.write(id, encoder.encode(status.reply));
+      break;
+    }
+
+    case "size": {
+      send(id, { kind: "size", columns: frame.columns, rows: frame.rows });
+      update(id, (tab) => {
+        const settled = frame.answer || tab.size?.settled === true;
+        const size = tab.size;
+
+        return size !== undefined &&
+          size.columns === frame.columns &&
+          size.rows === frame.rows &&
+          size.yours === frame.yours &&
+          size.owner === frame.name &&
+          size.settled === settled
+          ? tab
+          : {
+              ...tab,
+              size: {
+                columns: frame.columns,
+                rows: frame.rows,
+                yours: frame.yours,
+                owner: frame.name,
+                settled,
+              },
+            };
+      });
+      live(id);
+      break;
+    }
+
+    case "exit": {
+      feed.exited = true;
+      updateProgram(id, feed.reader.close());
+
+      if (feed.shell) updateShell(id, { kind: "exited", exitCode: frame.code });
+      else updateJob(id, { kind: "exited", exitCode: frame.code });
+      break;
+    }
+
+    default:
+      break;
+  }
+}
+
+function live(id: WorkbenchTabId): void {
+  const tab = getTerminal(id);
+
+  if (tab?.kind === "shell" && tab.state.kind === "lost") updateShell(id, { kind: "running" });
+
+  if (tab?.kind === "job" && tab.stream.kind !== "connected") {
+    updateStream(id, { kind: "connected" });
+  }
+}
 
 function postNotices(id: WorkbenchTabId, notices: readonly OscNotice[]): void {
   if (notices.length === 0) return;
-  const attention = nyte.host.attention;
-
-  if (attention === undefined) return;
   const title = getTerminal(id)?.title ?? "Terminal";
 
   for (const notice of notices) {
-    attention.notify({
-      title: (notice.title ?? title).slice(0, TERMINAL_NOTICE_LIMITS.title),
-      body: notice.body.slice(0, TERMINAL_NOTICE_LIMITS.body),
-    });
+    void getShellBridge()
+      .notify({
+        title: (notice.title ?? title).slice(0, TERMINAL_NOTICE_LIMITS.title),
+        body: notice.body.slice(0, TERMINAL_NOTICE_LIMITS.body),
+      })
+      .catch(() => undefined);
   }
-}
-
-function savedOutput(id: WorkbenchTabId) {
-  return persisted(`nyte.terminal.${id}`, savedShell, null);
-}
-
-function save(id: WorkbenchTabId): void {
-  clearTimeout(saving.get(id));
-  saving.delete(id);
-  const feed = feeds.get(id);
-
-  if (feed === undefined) return;
-  savedOutput(id).set({
-    workspace: feed.workspace,
-    key: feed.job.key,
-    printed: joinPrinted(feed).slice(-KEPT_OUTPUT),
-  });
-}
-
-function scheduleSave(id: WorkbenchTabId): void {
-  if (saving.has(id)) return;
-  saving.set(
-    id,
-    setTimeout(() => save(id), 2000),
-  );
-}
-
-function forgetSaved(id: WorkbenchTabId): void {
-  clearTimeout(saving.get(id));
-  saving.delete(id);
-  savedOutput(id).remove();
-}
-
-if (globalThis.window !== undefined) {
-  window.addEventListener("pagehide", () => {
-    for (const id of feeds.keys()) if (shellTab(id) !== undefined) save(id);
-  });
-}
-
-async function readHostView(connection: Connection): Promise<HostView> {
-  for await (const view of connection.watch()) return view;
-
-  throw new Error("The host closed before describing itself");
-}
-
-async function reattach(
-  connection: Connection,
-  saved: { readonly workspace: WorkspaceId; readonly key: JobKey },
-  history: string,
-): Promise<Feed | null> {
-  const recovered = await connection
-    .workspace(saved.workspace)
-    .jobs.recover(saved.key)
-    .catch(() => null);
-
-  return recovered !== null && "id" in recovered
-    ? newFeed(recovered, saved.workspace, { kind: "shell", history })
-    : null;
-}
-
-async function spawnShell(connection: Connection, workspacePath: string | null): Promise<Feed> {
-  const workspace = await findShellWorkspace(connection, workspacePath);
-
-  const job = await connection
-    .workspace(workspace)
-    .jobs.start({ pty: { columns: 80, rows: 24 }, title: "Terminal" });
-
-  return newFeed(job, workspace, { kind: "shell", history: "" });
-}
-
-async function findShellWorkspace(
-  connection: Connection,
-  path: string | null,
-): Promise<WorkspaceId> {
-  if (path === null) {
-    const home = (hostWatch("host").value ?? (await readHostView(connection))).defaultWorkspace;
-
-    if (home === null) throw new Error("This host has no Home folder to open a terminal in");
-
-    return home;
-  }
-
-  const found = (await connection.workspaces.list()).find(
-    (workspace) =>
-      pathOfWorkspace(workspace) === path && workspace.availability.kind === "available",
-  );
-
-  if (found === undefined) throw new Error(`${path} is not open on this host`);
-
-  return found.id;
 }
 
 function writeFailed(id: WorkbenchTabId, cause: unknown): void {
@@ -444,60 +495,78 @@ function writeFailed(id: WorkbenchTabId, cause: unknown): void {
   });
 }
 
+function shellTab(id: WorkbenchTabId): ShellTerminalTab | undefined {
+  const tab = getTerminal(id);
+
+  return tab?.kind === "shell" ? tab : undefined;
+}
+
+function newShellTab(
+  id: WorkbenchTabId,
+  terminal: IdTerminal,
+  folder: string,
+  state: ShellTerminalState,
+): ShellTerminalTab {
+  return {
+    id,
+    terminal,
+    title: "Terminal",
+    cwd: folder,
+    program: [],
+    size: getTerminal(id)?.size,
+    kind: "shell",
+    state,
+  };
+}
+
+function sendWrite(id: WorkbenchTabId, feed: Feed, data: Uint8Array): Promise<void> {
+  feed.writes = feed.writes
+    .then(() =>
+      feed.host.connection.call("terminals.write", {
+        id: feed.terminal,
+        data: new TextDecoder().decode(data),
+      }),
+    )
+    .then(
+      () => undefined,
+      (cause: unknown) => writeFailed(id, cause),
+    );
+
+  return feed.writes;
+}
+
 function startShell(
   id: WorkbenchTabId,
-  workspacePath: string | null,
-  restore: { readonly workspace: WorkspaceId; readonly key: JobKey } | null,
-  printed: string,
+  host: TerminalHost,
+  terminal: IdTerminal,
+  folder: string,
 ): Promise<void> {
-  publish(new Map(snapshot.tabs).set(id, newShellTab(id, workspacePath, { kind: "starting" })));
+  const fitted = feeds.get(id)?.fitted;
+  publish(new Map(snapshot.tabs).set(id, newShellTab(id, terminal, folder, { kind: "starting" })));
 
   const pending = (async () => {
-    const connection = await connected();
-    const reattached = restore === null ? null : await reattach(connection, restore, printed);
-    const feed = reattached ?? (await spawnShell(connection, workspacePath));
+    await host.connection.call("terminals.start", {
+      id: terminal,
+      folder,
+      columns: fitted?.columns ?? 80,
+      rows: fitted?.rows ?? 24,
+    });
 
-    if (getTerminal(id) === undefined) {
-      await feed.job.stop();
-      await feed.job.close();
-
-      return;
-    }
-
+    if (getTerminal(id) === undefined) return;
+    const feed = newFeed(host, terminal, true);
+    feed.fitted = fitted;
     feeds.set(id, feed);
-    queued.delete(id);
-    output.get(id)?.reset();
-
-    if (reattached === null && printed !== "") {
-      const restored = `${printed}\r\n\u001B[2m[restored, new shell]\u001B[0m\r\n`;
-      print(id, encoder.encode(restored), restored);
-    }
-
     updateShell(id, { kind: "running" });
-    void follow(id, feed);
+    void connect(id, feed);
     const ahead = typedAhead.get(id) ?? [];
     typedAhead.delete(id);
 
     if (ahead.length > 0) {
-      flushing.set(
-        id,
-        feed.job
-          .write(Uint8Array.from(ahead.flatMap((chunk) => [...chunk])))
-          .catch((cause: unknown) => writeFailed(id, cause))
-          .finally(() => flushing.delete(id)),
-      );
+      void sendWrite(id, feed, Uint8Array.from(ahead.flatMap((chunk) => [...chunk])));
     }
-    save(id);
   })()
     .catch((cause: unknown) => {
       typedAhead.delete(id);
-
-      if (lostLink(cause)) {
-        updateShell(id, { kind: "lost" });
-
-        return;
-      }
-
       const message = errorMessage(cause);
       updateShell(id, { kind: "failed", message });
       toast.add({ type: "error", title: "Couldn't start terminal", description: message });
@@ -509,196 +578,98 @@ function startShell(
   return pending;
 }
 
-export function reattachShells(
-  shells: Iterable<{ readonly id: WorkbenchTabId; readonly workspacePath: string | null }>,
-): void {
-  for (const { id, workspacePath } of shells) {
-    const saved = savedOutput(id).get();
-
-    if (saved === null || saved.key === null || snapshot.tabs.has(id) || creating.has(id)) continue;
-    const { key } = saved;
-
-    const pending = (async () => {
-      const feed = await reattach(
-        await connected(),
-        { workspace: saved.workspace, key },
-        saved.printed,
-      );
-
-      if (feed === null) return;
-
-      if (snapshot.tabs.has(id)) {
-        await feed.job.close();
-
-        return;
-      }
-
-      publish(new Map(snapshot.tabs).set(id, newShellTab(id, workspacePath, { kind: "running" })));
-      feeds.set(id, feed);
-      void follow(id, feed);
-    })()
-      .catch(() => undefined)
-      .finally(() => creating.delete(id));
-
-    creating.set(id, pending);
-  }
-}
-
-function syncJobs(workspace: WorkspaceId, jobs: readonly JobView[]): void {
-  const commands = new Map(jobs.map((job) => [job.id, job]));
-  const tabs = new Map(snapshot.tabs);
-  let changed = false;
-
-  for (const tab of snapshot.tabs.values()) {
-    if (tab.kind !== "job" || tab.workspace !== workspace) continue;
-    const job = commands.get(tab.jobId);
-
-    if (job === undefined) continue;
-
-    if (
-      tab.title === job.command &&
-      tab.state.kind === job.state.kind &&
-      tab.session === job.session
-    ) {
-      continue;
-    }
-
-    changed = true;
-
-    const next: JobTerminalTab = {
-      ...tab,
-      title: job.command,
-      state: job.state,
-      session: job.session,
-    };
-
-    tabs.set(tab.id, next);
-    output.get(tab.id)?.update(next);
-  }
-
-  if (changed) publish(tabs);
-}
-
 function disposeOutput(id: WorkbenchTabId): void {
   output.get(id)?.dispose();
   output.delete(id);
   queued.delete(id);
 }
 
-function followJob(tab: JobTerminalTab): void {
-  const id = tab.id;
-  const previous = feeds.get(id);
+function stopFollowing(feed: Feed | undefined): void {
+  if (feed === undefined) return;
+  feed.closed = true;
+  clearTimeout(feed.retry);
+  feed.lane?.close();
+  feed.lane = undefined;
+}
 
-  const pending = Promise.resolve()
-    .then(async () => {
-      await previous?.job.close();
-      const connection = await connected();
-
-      if (creating.get(id) !== pending) return;
-
-      const feed: Feed = {
-        ...newFeed(connection.workspace(tab.workspace).job(tab.jobId), tab.workspace, {
-          kind: "job",
-        }),
-        printed: previous?.printed.slice(previous.printedHead) ?? [],
-        length: previous?.length ?? 0,
-      };
-
-      feeds.set(id, feed);
-      updateStream(id, { kind: "connected" });
-      void follow(id, feed);
-    })
-    .catch((cause: unknown) => {
-      if (creating.get(id) === pending) {
-        updateStream(id, { kind: "failed", message: errorMessage(cause) });
-      }
-    })
-    .finally(() => {
-      if (creating.get(id) === pending) creating.delete(id);
-    });
-
-  creating.set(id, pending);
+function followJob(tab: JobTerminalTab, host: TerminalHost): void {
+  stopFollowing(feeds.get(tab.id));
+  const feed = newFeed(host, tab.terminal, false);
+  feeds.set(tab.id, feed);
+  void connect(tab.id, feed);
 }
 
 function remove(id: WorkbenchTabId): void {
   disposeOutput(id);
   creating.delete(id);
   typedAhead.delete(id);
+  stopFollowing(feeds.get(id));
   feeds.delete(id);
-  forgetSaved(id);
   const tabs = new Map(snapshot.tabs);
   tabs.delete(id);
   publish(tabs);
 }
 
+function ignoreMissing(cause: unknown): void {
+  if (!(cause instanceof ServerError && cause.code === "not_found")) throw cause;
+}
+
 export const terminalActions = {
-  create({
+  /** A new shell, or the one a tab kept across a reload; see `startShell`. */
+  open({
     id,
-    workspacePath,
+    host,
+    terminal,
+    folder,
   }: {
     readonly id: WorkbenchTabId;
-    readonly workspacePath: string | null;
-  }): Promise<void> {
-    return startShell(id, workspacePath, null, "");
-  },
-  restore({
-    id,
-    workspacePath,
-  }: {
-    readonly id: WorkbenchTabId;
-    readonly workspacePath: string | null;
+    readonly host: TerminalHost;
+    readonly terminal: IdTerminal;
+    readonly folder: string;
   }): Promise<void> {
     const pending = creating.get(id);
 
-    if (pending !== undefined) {
-      return pending.then(() =>
-        snapshot.tabs.has(id) ? undefined : terminalActions.restore({ id, workspacePath }),
-      );
-    }
+    if (pending !== undefined) return pending;
 
     if (snapshot.tabs.has(id)) return Promise.resolve();
-    const saved = savedOutput(id).get();
 
-    return startShell(
-      id,
-      workspacePath,
-      saved === null || saved.key === null ? null : { workspace: saved.workspace, key: saved.key },
-      saved?.printed ?? "",
-    );
+    return startShell(id, host, terminal, folder);
   },
   openJob({
     id,
-    workspace,
-    job,
+    host,
+    terminal,
+    title,
   }: {
     readonly id: WorkbenchTabId;
-    readonly workspace: WorkspaceId;
-    readonly job: JobView;
+    readonly host: TerminalHost;
+    readonly terminal: IdTerminal;
+    readonly title: string;
   }): void {
-    if (snapshot.tabs.get(id)?.kind === "job") {
-      syncJobs(workspace, [job]);
+    const existing = snapshot.tabs.get(id);
+
+    if (existing?.kind === "job") {
+      if (existing.title !== title) update(id, (tab) => ({ ...tab, title }));
 
       return;
     }
 
     const tab: JobTerminalTab = {
       id,
-      title: job.command,
+      terminal,
+      title,
       cwd: "",
       program: [],
+      size: undefined,
       kind: "job",
-      workspace,
-      jobId: job.id,
-      session: job.session,
-      state: job.state,
+      state: { kind: "running" },
       rendering: { kind: "ready" },
       stream: { kind: "connecting" },
     };
 
     publish(new Map(snapshot.tabs).set(id, tab));
-    followJob(tab);
+    followJob(tab, host);
   },
-  syncJobs,
   acknowledge(id: WorkbenchTabId): void {
     const feed = feeds.get(id);
 
@@ -714,22 +685,43 @@ export const terminalActions = {
       return Promise.resolve();
     }
 
-    if (tab?.kind !== "shell" || tab.state.kind !== "running" || feed === undefined) {
+    if (
+      tab?.kind !== "shell" ||
+      (tab.state.kind !== "running" && tab.state.kind !== "lost") ||
+      feed === undefined
+    ) {
       return Promise.resolve();
     }
 
-    const ahead = flushing.get(id);
-
-    const sent =
-      ahead === undefined ? feed.job.write(data) : ahead.then(() => feed.job.write(data));
-
-    return sent.catch((cause: unknown) => writeFailed(id, cause));
+    return sendWrite(id, feed, data);
   },
-  async resize(id: WorkbenchTabId, columns: number, rows: number): Promise<void> {
-    await feeds.get(id)?.job.resize({ columns, rows });
+  /** The grid the tab's view fits. A shell asks the server for it; the server answers with SIZE. */
+  resize(id: WorkbenchTabId, columns: number, rows: number): void {
+    const feed = feeds.get(id);
+
+    if (feed === undefined) return;
+
+    if (feed.fitted?.columns === columns && feed.fitted.rows === rows) return;
+    feed.fitted = { columns, rows };
+    askSize(feed, "request");
   },
+  /** Takes the size from the device that owns it, so the shell reflows to this tab's view. */
+  claim(id: WorkbenchTabId): void {
+    const tab = getTerminal(id);
+    const feed = feeds.get(id);
+
+    if (tab?.kind !== "shell" || feed === undefined || tab.size?.yours !== false) return;
+    askSize(feed, "take");
+  },
+  /** Whether closing the shell would end something running in it. */
   async idle(id: WorkbenchTabId): Promise<boolean> {
-    return (await feeds.get(id)?.job.idle()) ?? true;
+    const feed = feeds.get(id);
+
+    if (feed === undefined || feed.exited) return true;
+    const listed = await feed.host.connection.call("terminals.list", {});
+    const terminal = listed.terminals.find((entry) => entry.id === feed.terminal);
+
+    return terminal === undefined || terminal.exit !== undefined || !terminal.busy;
   },
   title(id: WorkbenchTabId, title: string): void {
     const clean = Array.from(title)
@@ -760,62 +752,91 @@ export const terminalActions = {
     const feed = feeds.get(id);
 
     if (feed !== undefined) updateProgram(id, feed.reader.close());
-    feeds.delete(id);
-    void feed?.job.stop().catch(() => undefined);
+    stopFollowing(feed);
   },
+  /** Draws a job again from a fresh snapshot after its view failed to. */
   retryRender(id: WorkbenchTabId): void {
     const tab = getTerminal(id);
+    const feed = feeds.get(id);
 
-    if (tab?.kind !== "job" || tab.rendering.kind !== "failed") return;
+    if (tab?.kind !== "job" || tab.rendering.kind !== "failed" || feed === undefined) return;
     disposeOutput(id);
-    queued.set(id, [encoder.encode(terminalPrinted(id))]);
     update(id, (current) =>
       current.kind === "shell" ? current : { ...current, rendering: { kind: "ready" } },
     );
+    followJob(tab, feed.host);
   },
   retryStream(id: WorkbenchTabId): void {
     const tab = getTerminal(id);
+    const feed = feeds.get(id);
 
-    if (tab?.kind !== "job" || tab.stream.kind !== "failed") return;
+    if (tab?.kind !== "job" || tab.stream.kind !== "failed" || feed === undefined) return;
     updateStream(id, { kind: "connecting" });
-    followJob(tab);
+    followJob(tab, feed.host);
   },
+  /**
+   * Runs an exited shell again in place with `terminals.rerun`, or starts a new one under the
+   * same ID when it failed or is gone.
+   */
   async restart({
     id,
-    workspacePath,
+    host,
+    folder,
   }: {
     readonly id: WorkbenchTabId;
-    readonly workspacePath: string | null;
+    readonly host: TerminalHost;
+    readonly folder: string;
   }): Promise<void> {
     const tab = shellTab(id);
 
     if (tab === undefined || tab.state.kind === "starting" || tab.state.kind === "running") return;
     const feed = feeds.get(id);
-    feeds.delete(id);
-    updateShell(id, { kind: "starting" });
 
-    try {
-      await feed?.job.stop().catch(() => undefined);
-      await feed?.job.close();
-    } catch (cause: unknown) {
-      updateShell(id, { kind: "failed", message: errorMessage(cause) });
+    if (tab.state.kind === "exited" && feed !== undefined && !feed.closed) {
+      updateShell(id, { kind: "starting" });
+
+      try {
+        await host.connection.call("terminals.rerun", { id: tab.terminal });
+      } catch (cause: unknown) {
+        if (!(cause instanceof ServerError && cause.code === "conflict")) {
+          updateShell(id, { kind: "exited", exitCode: tab.state.exitCode });
+          throw cause;
+        }
+      }
+
+      if (shellTab(id)?.state.kind !== "starting") return;
+      feed.exited = false;
+      feed.position = undefined;
+      feed.wait = RETRY_FIRST_MS;
+      updateShell(id, { kind: "running" });
+      await connect(id, feed);
 
       return;
     }
 
-    if (shellTab(id)?.state.kind !== "starting") return;
-    forgetSaved(id);
+    stopFollowing(feed);
+    feeds.delete(id);
 
-    return startShell(id, workspacePath, null, "");
+    return startShell(id, host, tab.terminal, folder);
   },
+  /** Ends a shell and removes it from the server, or stops following a job, which runs on. */
   async close(id: WorkbenchTabId): Promise<void> {
     if (getTerminal(id)?.kind === "shell") {
       await creating.get(id);
-      await feeds.get(id)?.job.stop();
+      const feed = feeds.get(id);
+
+      if (feed !== undefined) {
+        const { connection } = feed.host;
+        await connection.call("terminals.stop", { id: feed.terminal }).catch(ignoreMissing);
+        await connection.call("terminals.remove", { id: feed.terminal }).catch(ignoreMissing);
+      }
     }
 
-    const feed = feeds.get(id);
     remove(id);
-    await feed?.job.close();
   },
 };
+
+/** Forgets every tab, for tests. */
+export function resetTerminalStore(): void {
+  for (const id of snapshot.tabs.keys()) remove(id);
+}

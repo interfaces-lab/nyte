@@ -5,6 +5,7 @@ import type { KeyboardEvent, PointerEvent, ReactElement } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ChatsRunView } from "@nyte-ai/sdk/server";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import {
   clampWorkbenchWidthToBounds,
   WORKBENCH_CENTER_WIDTH_MIN,
@@ -13,7 +14,7 @@ import {
   setActiveWorkbenchWidth,
   workbenchWidthBounds,
 } from "./width.ts";
-import { EDITOR_SLOT, tabSlot, WORKBENCH_KINDS } from "./model.ts";
+import { tabSlot, WORKBENCH_KINDS } from "./model.ts";
 import type { WorkbenchTab, WorkbenchViewKey } from "./model.ts";
 import { useWorkbenchViewState, workbench } from "./store.ts";
 import type { ChangesTabPatch } from "./view-reducer.ts";
@@ -23,6 +24,9 @@ import { ChangesPanel } from "./changes-panel.tsx";
 import { EditorPanel } from "../editor/editor-panel.tsx";
 import { openExternal } from "../lib/open-external.ts";
 import { basename } from "../lib/format.ts";
+import { TerminalPanel } from "../terminal/terminal-panel.tsx";
+import { terminalHost } from "../terminal/terminal-host.ts";
+import { restoreTerminalTabs } from "../terminal/terminal-tabs.ts";
 
 interface ResizeState {
   readonly pointerId: number;
@@ -58,6 +62,19 @@ function PanelContent({
         visible={visible}
         sidebarVisible={sidebarVisible}
         onToggleSidebar={toggleSidebar}
+      />
+    );
+  }
+
+  if (tab.kind === "terminal") {
+    return (
+      <TerminalPanel
+        tabId={tab.id}
+        terminal={tab.terminal}
+        owner={tab.owner}
+        folder={viewKey}
+        host={terminalHost(workspace.connection)}
+        visible={visible}
       />
     );
   }
@@ -112,6 +129,8 @@ export function WorkbenchPanel({
   const bounds = workbenchWidthBounds(stageWidth, WORKBENCH_CENTER_WIDTH_MIN);
   const panelWidth = clampWorkbenchWidthToBounds(view.width.pixels, bounds);
   const separator = workbenchSeparatorValue(panelWidth, stageWidth, bounds);
+
+  useMountEffect(() => restoreTerminalTabs(viewKey));
 
   const workspace = {
     kind: "ready",
@@ -267,11 +286,7 @@ export function WorkbenchPanel({
                 id={`${viewKey}-panel-${slot}`}
                 role="tabpanel"
                 aria-labelledby={`${viewKey}-tab-${slot}`}
-                aria-label={
-                  slot === EDITOR_SLOT
-                    ? WORKBENCH_KINDS.editor.label
-                    : WORKBENCH_KINDS.changes.label
-                }
+                aria-label={WORKBENCH_KINDS[tab.kind === "file" ? "editor" : tab.kind].label}
                 hidden={!visible}
                 aria-hidden={!visible}
                 inert={!visible ? true : undefined}

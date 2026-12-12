@@ -1,61 +1,31 @@
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { create, props } from "@stylexjs/stylex";
-import { useMutation } from "@tanstack/react-query";
-import { useState, useSyncExternalStore } from "react";
+import { props } from "@stylexjs/stylex";
+import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import type { WorkspaceId } from "@nyte-ai/sdk";
-import { jobTaskState, taskLabel } from "@nyte-ai/plugin/client/presentation";
-import { ADD_TO_CHAT_LABEL } from "../references/add-to-chat.ts";
-import { errorMessage } from "../contract/errors.ts";
+import type { IdTerminal } from "@nyte-ai/sdk/server";
+import { ServerError } from "@nyte-ai/sdk/server";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Button } from "@nyte-ai/ui/button";
-import { connection } from "../data/connection.ts";
-import { jobsWatch } from "../data/watches.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import type { WorkbenchTabId } from "../workbench/model.ts";
-import { nyte } from "../contract/nyte.ts";
+import { useMutation } from "../lib/use-mutation.ts";
+import { taskLabel } from "../shared/task-mark.tsx";
+import type { TerminalOwner, WorkbenchTabId } from "../workbench/model.ts";
+import { focusTerminal, mountTerminal } from "./terminal-runtime.ts";
 import {
-  addTerminalToChat,
-  mountTerminal,
-  subscribeTerminalSelection,
-  terminalHasSelection,
-} from "./terminal-runtime";
-import { getTerminal, terminalActions, useTerminalRuntime } from "./terminal-store";
-import type { TerminalTab } from "./terminal-store";
-import { terminalStyles } from "./terminal.stylex";
+  errorMessage,
+  getTerminal,
+  terminalActions,
+  useTerminalRuntime,
+} from "./terminal-store.ts";
+import type { TerminalTab } from "./terminal-store.ts";
+import type { TerminalHost } from "./terminal-host.ts";
+import { terminalStyles } from "./terminal.stylex.ts";
 
-const chatStyles = create({
-  action: {
-    position: "absolute",
-    insetBlockStart: space.s2,
-    insetInlineEnd: space.s3,
-    zIndex: 1,
-  },
-});
+function jobTaskState(state: Extract<TerminalTab, { readonly kind: "job" }>["state"]) {
+  if (state.kind === "running") return "working";
 
-function AddSelectionToChat({ id }: { readonly id: string }): ReactElement | null {
-  const subscribe = (listener: () => void) => subscribeTerminalSelection(id, listener);
-
-  const selected = useSyncExternalStore(subscribe, () => terminalHasSelection(id));
-
-  if (!selected) return null;
-
-  return (
-    <span {...props(chatStyles.action)}>
-      <Button
-        variant="outline"
-        size="sm"
-        icon="paperclip"
-        aria-keyshortcuts={nyte.platform === "darwin" ? "Meta+Shift+L" : "Control+Shift+L"}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => addTerminalToChat(id)}
-      >
-        {ADD_TO_CHAT_LABEL}
-      </Button>
-    </span>
-  );
+  return state.exitCode !== null && state.exitCode > 0 ? "failed" : "done";
 }
 
 function Notice({
@@ -121,7 +91,7 @@ function TerminalStatus({
     return (
       <Notice danger={state === "failed"}>
         <span>{taskLabel(state)}</span>
-        {tab.state.kind === "running" && (
+        {tab.state.kind === "running" && tab.stream.kind !== "failed" && (
           <Button variant="outline" loading={stopping} onClick={stop}>
             Stop Command
           </Button>
@@ -132,9 +102,17 @@ function TerminalStatus({
 
   switch (tab.state.kind) {
     case "starting":
-    case "running":
     case "lost":
       return null;
+    case "running":
+      return tab.size?.settled === true && !tab.size.yours ? (
+        <Notice>
+          <span>Sized for {tab.size.owner}</span>
+          <Button variant="outline" onClick={() => terminalActions.claim(tab.id)}>
+            Fit to Window
+          </Button>
+        </Notice>
+      ) : null;
     case "failed":
       return (
         <Notice alert>
@@ -165,43 +143,63 @@ function TerminalStatus({
   }
 }
 
+/**
+ * A workbench tab's terminal, the old app's terminal panel: a shell the person opened in the
+ * chat's folder, or a job an agent started, read-only with Stop. Both are server terminals,
+ * followed over `/api/data` and typed into with `terminals.write`.
+ */
 export function TerminalPanel({
   tabId,
-  workspacePath,
+  terminal,
+  owner,
+  folder,
+  host,
   visible,
 }: {
   readonly tabId: WorkbenchTabId;
-  readonly workspacePath: string | null;
+  readonly terminal: IdTerminal;
+  readonly owner: TerminalOwner;
+  readonly folder: string;
+  readonly host: TerminalHost;
   readonly visible: boolean;
 }): ReactElement {
   const tab = useTerminalRuntime().get(tabId);
 
   useMountEffect(() => {
-    if (getTerminal(tabId) === undefined) {
-      void terminalActions.restore({ id: tabId, workspacePath });
+    if (owner === "user" && getTerminal(tabId) === undefined) {
+      void terminalActions.open({ id: tabId, host, terminal, folder });
     }
   });
 
-  const cancellation = useMutation({
-    mutationFn: (current: TerminalTab) => {
-      if (current.kind !== "job") throw new Error("Only agent commands can be stopped here");
+  const [error, setError] = useState<string>();
+  const [missing, setMissing] = useState(false);
 
-      return connection().workspace(current.workspace).job(current.jobId).stop();
+  const cancellation = useMutation({
+    mutationFn: async (current: TerminalTab) => {
+      setError(undefined);
+      setMissing(false);
+      await host.connection.call("activity.act", { id: current.terminal, action: "stop" });
+    },
+    onError: (cause) => {
+      if (
+        cause instanceof ServerError &&
+        (cause.code === "not_found" || cause.code === "conflict")
+      ) {
+        setMissing(true);
+      } else setError(errorMessage(cause));
     },
   });
 
-  const [error, setError] = useState<string>();
-
   const restart = (current: TerminalTab): void => {
     setError(undefined);
-    void terminalActions
-      .restart({ id: current.id, workspacePath })
-      .then(undefined, (cause: unknown) => setError(errorMessage(cause)));
+    void terminalActions.restart({ id: current.id, host, folder }).then(
+      () => focusTerminal(current.id),
+      (cause: unknown) => setError(errorMessage(cause)),
+    );
   };
 
   return (
     <section aria-label="Terminal" {...props(terminalStyles.root)}>
-      {tab?.kind === "job" && <JobSync key={tab.workspace} workspace={tab.workspace} />}
       {tab === undefined ? (
         <div {...props(text.base, terminalStyles.empty)}>
           <Icon name="console" size="lg" />
@@ -227,31 +225,11 @@ export function TerminalPanel({
             {(tab.kind === "job"
               ? tab.rendering.kind !== "failed"
               : tab.state.kind !== "failed") && <TerminalCanvas id={tab.id} visible={visible} />}
-            <AddSelectionToChat id={tab.id} />
           </div>
         </div>
       )}
-      {cancellation.isSuccess && cancellation.data.kind === "missing" && (
-        <Notice>The host no longer has this job.</Notice>
-      )}
-      {cancellation.isError && <Notice alert>{errorMessage(cancellation.error)}</Notice>}
+      {missing && <Notice>The server no longer has this job.</Notice>}
       {error !== undefined && <Notice alert>{error}</Notice>}
     </section>
   );
-}
-
-function JobSync({ workspace }: { readonly workspace: WorkspaceId }): null {
-  useMountEffect(() => {
-    const jobs = jobsWatch(workspace);
-
-    const sync = (): void => {
-      if (jobs.value !== undefined) terminalActions.syncJobs(workspace, jobs.value);
-    };
-
-    sync();
-
-    return jobs.subscribe(sync);
-  });
-
-  return null;
 }

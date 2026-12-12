@@ -2,6 +2,8 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import type { ReactElement } from "react";
+import { terminalHost } from "../../terminal/terminal-host.ts";
+import { openJobTerminal } from "../../terminal/terminal-tabs.ts";
 import { JobOutput } from "./job-output.tsx";
 import { trayTasks } from "./tasks.ts";
 import type { JobTask, Task } from "./tasks.ts";
@@ -20,9 +22,14 @@ export function listTerminals(
   );
 }
 
+/**
+ * The chat's background jobs. Picking one shows its terminal in the folder's workbench, as the
+ * old app did; a chat without a folder has no workbench, so it shows the job's output here.
+ */
 export function BackgroundWork({
   connection,
   chatId,
+  folder,
   terminals,
   view,
   onViewChange,
@@ -31,6 +38,7 @@ export function BackgroundWork({
 }: {
   readonly connection: Connection;
   readonly chatId: IdChat;
+  readonly folder: string | undefined;
   readonly terminals: readonly JobTask[];
   readonly view: TrayView;
   readonly onViewChange: (view: TrayView) => void;
@@ -86,7 +94,19 @@ export function BackgroundWork({
         onViewChange({ kind: "terminals", openedOver: terminals.map((terminal) => terminal.id) })
       }
       onClose={() => onViewChange({ kind: "closed" })}
-      onPick={(terminal) => onViewChange({ kind: "job", job: terminal.id })}
+      onPick={(terminal) => {
+        if (folder === undefined) {
+          onViewChange({ kind: "job", job: terminal.id });
+
+          return;
+        }
+
+        openJobTerminal(folder, terminalHost(connection), {
+          terminal: terminal.id,
+          title: terminal.title,
+        });
+        onViewChange({ kind: "closed" });
+      }}
       onRelease={onRelease}
     />
   );

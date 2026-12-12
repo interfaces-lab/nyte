@@ -1,4 +1,5 @@
 import { fileActions } from "../editor/file-store.ts";
+import { launchTerminal } from "../terminal/terminal-tabs.ts";
 import type { LaunchKind, WorkbenchChangesScope, WorkbenchViewKey } from "./model.ts";
 import { absolutePath, workspaceFile } from "./paths.ts";
 import { workbench } from "./store.ts";
@@ -13,8 +14,14 @@ export function openChanges(
   workbench.dispatch(view, { kind: "open-changes", id: crypto.randomUUID(), scope, path });
 }
 
-/** Opens a tab from the workbench's New Tab menu, the old `launch`: both kinds are singletons. */
+/** Opens a tab from the workbench's New Tab menu, the old `launch`: the Editor and Changes are singletons, and each Terminal is a new shell. */
 export function launch(view: WorkbenchViewKey, kind: LaunchKind): void {
+  if (kind === "terminal") {
+    launchTerminal(view);
+
+    return;
+  }
+
   if (kind === "changes") {
     const open = workbench.getView(view).tabs.find((tab) => tab.kind === "changes");
 
@@ -79,6 +86,34 @@ export function openFile(
           ? { kind: "position", line: lines.start }
           : { kind: "lines", lines },
   });
+}
+
+/**
+ * The old `terminal.toggle`: hides the workbench while a shell is in front, else shows the first
+ * shell, or opens one when the folder has none.
+ */
+export function toggleTerminal(view: WorkbenchViewKey): void {
+  const state = workbench.getView(view);
+  const active = state.tabs.find((tab) => tab.id === state.active);
+  const terminal = state.tabs.find((tab) => tab.kind === "terminal" && tab.owner === "user");
+
+  if (state.expanded && active?.kind === "terminal") workbench.dispatch(view, { kind: "toggle" });
+  else if (terminal !== undefined) workbench.dispatch(view, { kind: "activate", id: terminal.id });
+  else launchTerminal(view);
+}
+
+/** The old terminal chords: Ctrl+` toggles the terminal and Ctrl+Shift+` opens a new one, on every platform. */
+export function terminalChord(
+  event: Pick<
+    KeyboardEvent,
+    "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing"
+  >,
+): "toggle" | "new" | undefined {
+  if (event.isComposing || event.code !== "Backquote" || !event.ctrlKey) return undefined;
+
+  if (event.metaKey || event.altKey) return undefined;
+
+  return event.shiftKey ? "new" : "toggle";
 }
 
 /** The old `workbench.toggle` chord, ⌘⌥B on a Mac and Ctrl+Alt+B elsewhere. */

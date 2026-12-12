@@ -3,13 +3,28 @@ import { Tabs } from "@nyte-ai/ui/tabs";
 import { useRef } from "react";
 import type { ReactElement } from "react";
 import { Icon } from "@nyte-ai/ui/icon";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@nyte-ai/ui/context-menu";
+import { Loader } from "@nyte-ai/ui/loader";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@nyte-ai/ui/menu";
 import { Button } from "@nyte-ai/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { control, media, radius, space, target } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, glyph, media, radius, space, target } from "@nyte-ai/ui/styles/schema.stylex";
+import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { fileActions } from "../editor/file-store.ts";
+import { TaskMark } from "../shared/task-mark.tsx";
+import { TerminalCloseDialog } from "../terminal/terminal-close-dialog.tsx";
+import { clearTerminal, copyTerminal } from "../terminal/terminal-runtime.ts";
+import { useTerminalRuntime } from "../terminal/terminal-store.ts";
+import type { ProgramRecord } from "../terminal/terminal-program-status.ts";
+import { closeTab } from "./close-tab.ts";
 import { tabStripStyles as stripStyles } from "../shell/tab-strip.stylex.ts";
 import { tab as tabSize } from "../theme/schema.stylex.ts";
 import { launch } from "./commands.ts";
@@ -114,8 +129,21 @@ const styles = create({
     WebkitMaskImage: "var(--_tab-content-mask)",
     maskImage: "var(--_tab-content-mask)",
   },
+  agentTerminal: {
+    color: {
+      default: role.contentSecondary,
+      ":hover": { [media.hover]: role.contentPrimary },
+      ":focus-within": role.contentPrimary,
+    },
+  },
   label: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
   tabIcon: { display: "inline-flex" },
+  running: {
+    display: "inline-flex",
+    width: glyph.md,
+    height: glyph.md,
+    flexShrink: 0,
+  },
   close: {
     position: "absolute",
     insetBlock: 0,
@@ -130,6 +158,34 @@ const styles = create({
     transitionTimingFunction: motion.easeOut,
   },
 });
+
+const PROGRAM_URGENCY = ["blocked", "error", "working", "done"] as const;
+
+const PROGRAM_LABELS = {
+  working: "Working",
+  done: "Done",
+  blocked: "Needs attention",
+  error: "Failed",
+  permission: "Needs approval",
+  question: "Needs an answer",
+  auth: "Sign in required",
+} as const;
+
+function describeProgram(program: ProgramRecord): string {
+  const label = PROGRAM_LABELS[program.kind ?? program.state];
+  const progress = program.progress === undefined ? "" : ` ${String(program.progress)}%`;
+
+  return [program.title ?? program.id, label + progress, program.msg]
+    .filter((part) => part !== undefined && part !== "")
+    .join(" · ");
+}
+
+const PROGRAM_MARKS = {
+  working: <TaskMark state="working" job />,
+  blocked: <TaskMark state="waiting" />,
+  done: <TaskMark state="done" unread />,
+  error: <TaskMark state="failed" />,
+} satisfies Record<ProgramRecord["state"], ReactElement>;
 
 /** The strip's tabs: Changes as it is, and every file as one Editor tab that shows the file it showed last. */
 export function workbenchStripTabs(view: WorkbenchViewState): readonly WorkbenchStripTab[] {
@@ -147,8 +203,9 @@ export function workbenchStripTabs(view: WorkbenchViewState): readonly Workbench
 
 /**
  * The open workbench's tabs in the titlebar, the old `WorkbenchTabStrip` with the kinds the new
- * desktop has: the Editor and Changes, and a + menu that opens either. Closing the Editor closes
- * its files, asking first for one with unsaved changes.
+ * desktop has: the Editor, Changes and terminals, and a + menu that opens them. Closing the
+ * Editor closes its files, asking first for one with unsaved changes; closing a shell that is
+ * running a program asks first too.
  */
 export function WorkbenchTabStrip({
   viewKey,
@@ -156,7 +213,9 @@ export function WorkbenchTabStrip({
   readonly viewKey: WorkbenchViewKey;
 }): ReactElement {
   const view = useWorkbenchViewState(viewKey);
+  const terminals = useTerminalRuntime();
   const stripRef = useRef<HTMLDivElement>(null);
+  const terminalCloseRef = useRef<HTMLButtonElement>(null);
   const tabs = workbenchStripTabs(view);
   const shown = view.tabs.find((tab) => tab.id === view.active);
   const activeValue = shown === undefined ? null : tabSlot(shown);
@@ -183,8 +242,9 @@ export function WorkbenchTabStrip({
 
   const close = (tab: WorkbenchStripTab): void => {
     if (tab.kind !== "editor") {
-      workbench.dispatch(viewKey, { kind: "close", id: tab.id });
-      focusSelectedTab();
+      void closeTab(viewKey, tab.id).then((outcome) => {
+        if (outcome.kind === "closed") focusSelectedTab();
+      });
 
       return;
     }
@@ -206,52 +266,115 @@ export function WorkbenchTabStrip({
         <Tabs.List aria-label="Workbench tabs" xstyle={styles.list}>
           {tabs.map((tab) => {
             const selected = activeValue === tab.id;
-            const label = workbenchTabLabel(tab);
+            const terminal = tab.kind === "terminal" ? terminals.get(tab.id) : undefined;
+            const label = terminal?.title ?? workbenchTabLabel(tab);
+
+            const program = PROGRAM_URGENCY.map((state) =>
+              terminal?.program.findLast((record) => record.state === state),
+            ).find((record) => record !== undefined);
+
+            const agentTerminal = tab.kind === "terminal" && tab.owner === "job";
+
+            const running =
+              program === undefined &&
+              terminal?.kind === "job" &&
+              terminal.state.kind === "running";
+
+            const trigger = (
+              <div
+                role="presentation"
+                {...props(
+                  agentTerminal && surfaceTheme.purple,
+                  styles.item,
+                  agentTerminal && styles.agentTerminal,
+                  selected && [stripStyles.tabActive, hairline.ring],
+                )}
+                onAuxClick={(event) => {
+                  if (event.button === 1) {
+                    event.preventDefault();
+                    close(tab);
+                  }
+                }}
+              >
+                <Tabs.Tab
+                  variant="bare"
+                  id={`${viewKey}-tab-${tab.id}`}
+                  value={tab.id}
+                  title={
+                    terminal === undefined
+                      ? undefined
+                      : [
+                          agentTerminal ? `${label} · Agent command · read-only` : terminal.cwd,
+                          program === undefined ? undefined : describeProgram(program),
+                        ]
+                          .filter((part) => part !== undefined && part !== "")
+                          .join("\n")
+                  }
+                  aria-label={label}
+                  aria-controls={`${viewKey}-panel-${tab.id}`}
+                  xstyle={styles.tab}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Delete") return;
+                    event.preventDefault();
+                    close(tab);
+                  }}
+                >
+                  <span {...props(styles.content)}>
+                    <span {...props(styles.tabIcon)}>
+                      <Icon name={WORKBENCH_KINDS[tab.kind].icon} size="md" />
+                    </span>
+                    <span {...props(styles.label)}>{label}</span>
+                    {running && (
+                      <span aria-label="Running" {...props(styles.running)}>
+                        <Loader />
+                      </span>
+                    )}
+                    {program !== undefined && PROGRAM_MARKS[program.state]}
+                  </span>
+                </Tabs.Tab>
+                <span {...props(styles.close)}>
+                  <Button
+                    size="2xs"
+                    variant="ghost"
+                    iconOnly
+                    icon="x"
+                    aria-label={`Close ${label} tab`}
+                    ref={selected && tab.kind === "terminal" ? terminalCloseRef : undefined}
+                    tabIndex={selected ? 0 : -1}
+                    onClick={(event) => {
+                      if (tab.kind === "terminal") terminalCloseRef.current = event.currentTarget;
+
+                      close(tab);
+                    }}
+                  />
+                </span>
+              </div>
+            );
 
             return (
               <div key={tab.id} {...props(styles.slot, selected && styles.kept)}>
-                <div
-                  role="presentation"
-                  {...props(styles.item, selected && [stripStyles.tabActive, hairline.ring])}
-                  onAuxClick={(event) => {
-                    if (event.button === 1) {
-                      event.preventDefault();
-                      close(tab);
-                    }
-                  }}
-                >
-                  <Tabs.Tab
-                    variant="bare"
-                    id={`${viewKey}-tab-${tab.id}`}
-                    value={tab.id}
-                    aria-label={label}
-                    aria-controls={`${viewKey}-panel-${tab.id}`}
-                    xstyle={styles.tab}
-                    onKeyDown={(event) => {
-                      if (event.key !== "Delete") return;
-                      event.preventDefault();
-                      close(tab);
-                    }}
-                  >
-                    <span {...props(styles.content)}>
-                      <span {...props(styles.tabIcon)}>
-                        <Icon name={WORKBENCH_KINDS[tab.kind].icon} size="md" />
-                      </span>
-                      <span {...props(styles.label)}>{label}</span>
-                    </span>
-                  </Tabs.Tab>
-                  <span {...props(styles.close)}>
-                    <Button
-                      size="2xs"
-                      variant="ghost"
-                      iconOnly
-                      icon="x"
-                      aria-label={`Close ${label} tab`}
-                      tabIndex={selected ? 0 : -1}
-                      onClick={() => close(tab)}
-                    />
-                  </span>
-                </div>
+                {tab.kind !== "terminal" ? (
+                  trigger
+                ) : (
+                  <ContextMenu>
+                    <ContextMenuTrigger render={trigger} />
+                    <ContextMenuContent aria-label={`${label} actions`}>
+                      <ContextMenuItem icon="console" onClick={() => launch(viewKey, "terminal")}>
+                        New Terminal
+                      </ContextMenuItem>
+                      <ContextMenuItem icon="copy" onClick={() => copyTerminal(tab.id)}>
+                        Copy Selection
+                      </ContextMenuItem>
+                      <ContextMenuItem icon="refresh" onClick={() => clearTerminal(tab.id)}>
+                        Clear Terminal
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem icon="x" onClick={() => close(tab)}>
+                        Close Tab
+                      </ContextMenuItem>
+                    </ContextMenuContent>
+                  </ContextMenu>
+                )}
               </div>
             );
           })}
@@ -284,6 +407,11 @@ export function WorkbenchTabStrip({
           </MenuContent>
         </Menu>
       </span>
+      <TerminalCloseDialog
+        viewKey={viewKey}
+        finalFocus={terminalCloseRef}
+        onClosed={focusSelectedTab}
+      />
     </div>
   );
 }

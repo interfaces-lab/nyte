@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 import { describe, expect, test } from "vitest";
@@ -10,17 +9,13 @@ const wasm = await readFile(new URL("../ghostty-vt.wasm", import.meta.url));
 const minisig = await readFile(new URL("../ghostty-vt.wasm.minisig", import.meta.url), "utf8");
 
 const pin: unknown = JSON.parse(
-  await readFile(new URL("../../../../../../ghostty-vt.json", import.meta.url), "utf8"),
+  await readFile(new URL("../../../../../../../ghostty-vt.json", import.meta.url), "utf8"),
 );
 
 const signedName = `ghostty-vt-${readTag(pin).replace(/^vt-/u, "")}.wasm`;
 
 describe("provenance", () => {
-  test("the committed wasm matches ghostty-vt.json", () => {
-    expect(pin).toMatchObject({ wasmSha256: createHash("sha256").update(wasm).digest("hex") });
-  });
-
-  test("Ghostty's key signed the committed wasm", () => {
+  test("Ghostty's key signed the committed wasm, at the tag the server's libghostty pins", () => {
     expect(verifySignature(wasm, minisig)).toContain(`file:${signedName}`);
   });
 

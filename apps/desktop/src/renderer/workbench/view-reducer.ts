@@ -25,6 +25,7 @@ export type ChangesTabPatch = Extract<WorkbenchTabPatch, { readonly kind: "chang
 
 export type WorkbenchViewAction =
   | { readonly kind: "open"; readonly tab: WorkbenchTab; readonly activate: boolean }
+  | { readonly kind: "add"; readonly tab: WorkbenchTab; readonly activate: boolean }
   | {
       readonly kind: "open-file";
       readonly tab: KindTab<"file">;
@@ -55,6 +56,13 @@ export function reduceView(
       if (existing === undefined) return addTab(state, action.tab, action.activate);
 
       return action.activate ? activate(state, existing.id) : state;
+    }
+
+    case "add": {
+      if (state.tabs.some((tab) => tab.id === action.tab.id)) return state;
+      const next = addTab(state, action.tab, action.activate);
+
+      return next.active === null ? { ...next, active: action.tab.id } : next;
     }
 
     case "open-file": {

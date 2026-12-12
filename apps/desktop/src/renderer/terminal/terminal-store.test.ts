@@ -1,465 +1,523 @@
-import assert from "node:assert/strict";
-import { asId } from "@nyte-ai/schema";
-import type { Job, JobView, OutputFrame, WorkspaceInfo } from "@nyte-ai/sdk";
-import { beforeEach, describe, expect, test, vi } from "vitest";
-import { attachTerminalOutput, getTerminal, terminalActions } from "./terminal-store.ts";
-import { openJobTerminal } from "../commands/job-terminal.ts";
-import { workbenchViewKey } from "../workbench/paths.ts";
-import type { WorkbenchPersistence } from "../workbench/persistence.ts";
-import { createWorkbenchStore, workbench } from "../workbench/store.ts";
+import { ServerError } from "@nyte-ai/sdk/server";
+import type { LaneSocket } from "@nyte-ai/sdk/server/terminal";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  attachTerminalOutput,
+  getTerminal,
+  resetTerminalStore,
+  terminalActions,
+} from "./terminal-store.ts";
 import type { TerminalOutput } from "./terminal-store.ts";
-import type { ClientConnection } from "@nyte-ai/sdk/client";
-import { installConnection } from "../data/connection.ts";
-import { scriptedConnection } from "../../test/scripted-connection.ts";
-import { sessionRow } from "../../test/view-fixtures.ts";
+import type { TerminalHost } from "./terminal-host.ts";
 
-const workspace = asId<"workspace">("terminal-workspace");
+const storage = new Map<string, string>();
 
-const firstSession = asId<"session">("terminal-session-1");
+vi.stubGlobal("window", {
+  localStorage: {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+    removeItem: (key: string) => storage.delete(key),
+  },
+});
 
-function fakeJob(key: string) {
-  const frames: OutputFrame[] = [];
-  let wake: (() => void) | null = null;
-  const written: string[] = [];
-  const sizes: { readonly columns: number; readonly rows: number }[] = [];
-  let stopped = 0;
+const { launchTerminal, openJobTerminal, forgetTerminalTab } = await import("./terminal-tabs.ts");
+const { workbench } = await import("../workbench/store.ts");
 
-  const emit = (frame: OutputFrame): void => {
-    frames.push(frame);
-    wake?.();
+const encoder = new TextEncoder();
+
+function fakeSocket(path: string, protocol: string) {
+  const listeners = new Map<string, ((event: { code?: number; data: unknown }) => void)[]>();
+  const sent: Uint8Array[] = [];
+  let closed = false;
+
+  const emit = (type: string, event: { code?: number; data: unknown }): void => {
+    for (const listener of listeners.get(type) ?? []) listener(event);
   };
 
-  const job: Job = {
-    id: asId<"job">(`job-${key}`),
-    key: asId<"job-key">(key),
-    write: async (bytes) => {
-      written.push(new TextDecoder().decode(bytes));
+  const socket: LaneSocket = {
+    binaryType: "blob",
+    send: (data) => sent.push(Uint8Array.from(data)),
+    close: () => {
+      if (closed) return;
+      closed = true;
+      emit("close", { code: 1000, data: undefined });
     },
-    async *output() {
-      for (;;) {
-        const frame = frames.shift();
-
-        if (frame === undefined) {
-          await new Promise<void>((resolve) => {
-            wake = resolve;
-          });
-          continue;
-        }
-
-        yield frame;
-
-        if (frame.kind === "exit") return;
-      }
+    addEventListener: (
+      type: string,
+      listener: (event: { code?: number; data: unknown }) => void,
+    ) => {
+      listeners.set(type, [...(listeners.get(type) ?? []), listener]);
     },
-    resize: async (size) => {
-      sizes.push(size);
-
-      return { kind: "resized" };
-    },
-    idle: async () => true,
-    stop: async () => {
-      stopped += 1;
-      emit({ kind: "exit", code: null });
-
-      return { kind: "settled", outcome: { kind: "exited", code: null, reason: "terminated" } };
-    },
-    settled: async () => ({ kind: "exited", code: 0, reason: "exited" }),
-    close: async () => undefined,
-    [Symbol.asyncDispose]: async () => undefined,
   };
+
+  const frame = (bytes: Uint8Array): void =>
+    emit("message", {
+      data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
+    });
 
   return {
-    job,
-    written,
-    sizes,
-    get stopped() {
-      return stopped;
+    path,
+    protocol,
+    socket,
+    sent,
+    get closed() {
+      return closed;
     },
-    print: (text: string) => emit({ kind: "bytes", data: new TextEncoder().encode(text) }),
-    exit: (code: number) => emit({ kind: "exit", code }),
+    open: () => emit("open", { data: undefined }),
+    welcome: () => frame(Uint8Array.of(0x81)),
+    snapshot(epoch: number, offset: number, screen = new Uint8Array()) {
+      const out = new Uint8Array(17 + screen.length);
+      const view = new DataView(out.buffer);
+      out[0] = 0x10;
+      view.setBigInt64(1, BigInt(epoch), true);
+      view.setBigInt64(9, BigInt(offset), true);
+      out.set(screen, 17);
+      frame(out);
+    },
+    data(offset: number, text: string) {
+      const bytes = encoder.encode(text);
+      const out = new Uint8Array(9 + bytes.length);
+      out[0] = 0x11;
+      new DataView(out.buffer).setBigInt64(1, BigInt(offset), true);
+      out.set(bytes, 9);
+      frame(out);
+    },
+    size(columns: number, rows: number, flags: number, name: string) {
+      const named = encoder.encode(name);
+      const out = new Uint8Array(6 + named.length);
+      const view = new DataView(out.buffer);
+      out[0] = 0x12;
+      view.setUint16(1, columns, true);
+      view.setUint16(3, rows, true);
+      out[5] = flags;
+      out.set(named, 6);
+      frame(out);
+    },
+    exit(code: number) {
+      const out = new Uint8Array(14);
+      const view = new DataView(out.buffer);
+      out[0] = 0x13;
+      out[1] = 1;
+      view.setInt32(2, code, true);
+      view.setBigInt64(6, 1n, true);
+      frame(out);
+      closed = true;
+      emit("close", { code: 1000, data: undefined });
+    },
+    drop(code: number) {
+      closed = true;
+      emit("close", { code, data: undefined });
+    },
+    hello() {
+      const hello = sent[0];
+
+      if (hello?.[0] !== 0x01) throw new Error("no HELLO sent");
+      const view = new DataView(hello.buffer);
+      const clientLength = hello[33] ?? 0;
+      const client = new TextDecoder().decode(hello.subarray(34, 34 + clientLength));
+      const nameLength = hello[34 + clientLength] ?? 0;
+      const terminal = new TextDecoder().decode(hello.subarray(35 + clientLength + nameLength));
+
+      return {
+        terminal,
+        client,
+        epoch: Number(view.getBigInt64(17, true)),
+        after: Number(view.getBigInt64(25, true)),
+      };
+    },
+    sizes() {
+      return sent
+        .filter((message) => message[0] === 0x12)
+        .map((message) => {
+          const view = new DataView(message.buffer);
+
+          return {
+            columns: view.getUint16(1, true),
+            rows: view.getUint16(3, true),
+            mode: ["request", "take", "give"][message[5] ?? 0],
+          };
+        });
+    },
   };
 }
 
-const folder: WorkspaceInfo = {
-  id: workspace,
-  target: { kind: "local", path: "/workspace" },
-  identity: asId("identity"),
-  availability: { kind: "available" },
-  trust: { state: "trusted", by: { kind: "folder", path: null } },
-  projectSources: [],
-  addedBy: asId("tester"),
-  writers: [],
-  isolation: null,
-};
+type FakeSocket = ReturnType<typeof fakeSocket>;
 
-const started: { readonly pty: unknown; readonly title: unknown }[] = [];
+function fakeHost(answers: Partial<Record<string, (params: unknown) => unknown>> = {}) {
+  const calls: { readonly method: string; readonly params: unknown }[] = [];
+  const sockets: FakeSocket[] = [];
 
-let next = fakeJob("first");
+  const host: TerminalHost = {
+    name: "Mac",
+    open: (path, protocol) => {
+      const socket = fakeSocket(path, protocol);
+      sockets.push(socket);
 
-let running = new Map<string, Job>();
-
-const scriptedSet = scriptedConnection({
-  workspaces: [folder],
-  sessions: [sessionRow(firstSession, { workspace })],
-});
-
-const scripted = scriptedSet.connection;
-
-const connection: ClientConnection = {
-  ...scripted,
-  workspace: (id) => ({
-    ...scripted.workspace(id),
-    jobs: {
-      start: async (input) => {
-        started.push({ pty: input.pty, title: input.title });
-
-        return next.job;
-      },
-      recover: async (key) => running.get(key) ?? { kind: "missing" },
-      list: async () => [],
-      async *watch() {},
+      return socket.socket;
     },
-    job: () => next.job,
-  }),
-};
+    connection: {
+      // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the terminal calls the store makes.
+      call: (async (method: string, params: unknown) => {
+        calls.push({ method, params });
+        const answer = answers[method];
 
-installConnection(connection);
+        if (answer !== undefined) return answer(params);
+
+        if (method === "terminals.connect") {
+          return { ticket: "AAAAAAAAAAAAAAAAAAAAAA", expires: "" };
+        }
+
+        return { cursor: "c" };
+      }) as TerminalHost["connection"]["call"],
+    },
+  };
+
+  return {
+    host,
+    calls,
+    sockets,
+    called: (method: string) => calls.filter((call) => call.method === method),
+    async socket(index: number): Promise<FakeSocket> {
+      await vi.waitFor(() => expect(sockets[index]).toBeDefined());
+      const socket = sockets[index];
+
+      if (socket === undefined) throw new Error("no socket");
+
+      return socket;
+    },
+  };
+}
 
 function sink() {
   const decoder = new TextDecoder();
   let contents = "";
-  let disposed = false;
+  const restored: number[] = [];
+  const sizes: string[] = [];
 
   return {
     get contents() {
       return contents;
     },
-    get disposed() {
-      return disposed;
-    },
-    reset() {
+    restored,
+    sizes,
+    restore(snapshot: Uint8Array) {
+      restored.push(snapshot.length);
       contents = "";
     },
     write(data: Uint8Array) {
       contents += decoder.decode(data, { stream: true });
     },
-    update(_tab: Parameters<TerminalOutput["update"]>[0]) {},
-    visible: () => false,
-    dispose() {
-      disposed = true;
+    size(columns: number, rows: number) {
+      sizes.push(`${String(columns)}x${String(rows)}`);
     },
-  } satisfies TerminalOutput & { readonly contents: string; readonly disposed: boolean };
-}
-
-function command(id: string, change: Partial<JobView> = {}): JobView {
-  return {
-    id: asId<"job">(id),
-    command: "Run tests",
-    title: "Run tests",
-    session: firstSession,
-    pty: null,
-    state: { kind: "running" },
-    startedAt: 1,
-    endedAt: null,
-    tail: "",
-    foreground: false,
-    ...change,
+    update() {},
+    visible: () => false,
+    dispose() {},
+  } satisfies TerminalOutput & {
+    readonly contents: string;
+    readonly restored: number[];
+    readonly sizes: string[];
   };
 }
 
 let index = 0;
 
-function tabId(): string {
+function ids() {
   index += 1;
 
-  return `terminal-tab-${String(index)}`;
+  return {
+    id: `tab-${String(index)}`,
+    terminal: `term_0000000${String(index)}-0000-4000-8000-000000000000`,
+  };
 }
 
-const storage = new Map<string, string>();
+async function openShell(host: TerminalHost) {
+  const { id, terminal } = ids();
+  await terminalActions.open({ id, host, terminal, folder: "/repo" });
 
-let full = false;
-
-vi.stubGlobal("window", {
-  localStorage: {
-    getItem: (key: string) => storage.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      if (full) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
-      storage.set(key, value);
-    },
-    removeItem: (key: string) => storage.delete(key),
-  },
-});
+  return { id, terminal };
+}
 
 beforeEach(() => {
-  started.length = 0;
-  running = new Map();
   storage.clear();
-  full = false;
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  resetTerminalStore();
 });
 
 describe("shell terminals", () => {
-  test("keeps a shell running when the input typed while it started fails to reach it", async () => {
-    next = fakeJob("typeahead");
-    const job = next;
-    job.job.write = async () => {
-      throw new Error("The pipe closed");
-    };
-
-    const id = tabId();
-    const starting = terminalActions.create({ id, workspacePath: "/workspace" });
-
-    await terminalActions.write(id, new TextEncoder().encode("ls\r"));
-    await starting;
-    await terminalActions.write(id, new TextEncoder().encode("pwd\r"));
-
-    assert.equal(getTerminal(id)?.state.kind, "running");
-    await terminalActions.close(id);
-  });
-
-  test("a started shell keeps running and streaming when its recovery record can't be stored", async () => {
-    next = fakeJob("unsaved");
-    const job = next;
-    const id = tabId();
-    full = true;
-
-    await terminalActions.create({ id, workspacePath: "/workspace" });
-    full = false;
-    assert.equal(getTerminal(id)?.state.kind, "running");
-    assert.equal(storage.has(`nyte.terminal.${id}`), false);
-
-    job.print("$ ");
+  test("starts a shell in the folder, follows it over /api/data, takes typing and asks for the view's size", async () => {
+    const fake = fakeHost();
     const output = sink();
-    attachTerminalOutput(id, output);
-    await vi.waitFor(() => assert.equal(output.contents, "$ "));
-    assert.equal(job.stopped, 0);
-    await terminalActions.close(id);
-  });
-
-  test("a starting shell whose recovery record can't be stored stops when it's closed", async () => {
-    next = fakeJob("closed-while-starting");
-    const job = next;
-    const id = tabId();
-    full = true;
-
-    const starting = terminalActions.create({ id, workspacePath: "/workspace" });
-    await terminalActions.close(id);
-    await starting;
-
-    assert.equal(job.stopped, 1);
-    assert.equal(getTerminal(id), undefined);
-  });
-
-  test("start a pty job in the open folder, stream its output, take input and sizes, and stop it on close", async () => {
-    next = fakeJob("shell");
-    const job = next;
-    const id = tabId();
-    await terminalActions.create({ id, workspacePath: "/workspace" });
-
-    expect(started).toEqual([{ pty: { columns: 80, rows: 24 }, title: "Terminal" }]);
-    assert.equal(getTerminal(id)?.state.kind, "running");
-
-    job.print("$ ");
-    const output = sink();
-    attachTerminalOutput(id, output);
-    await vi.waitFor(() => assert.equal(output.contents, "$ "));
-    await terminalActions.write(id, new TextEncoder().encode("ls\r"));
-    await terminalActions.resize(id, 120, 40);
-
-    expect(job.written).toEqual(["ls\r"]);
-    expect(job.sizes).toEqual([{ columns: 120, rows: 40 }]);
-    expect(JSON.parse(storage.get(`nyte.terminal.${id}`) ?? "null")).toMatchObject({
-      workspace,
-      key: "shell",
-    });
-
-    job.exit(7);
-    await vi.waitFor(() =>
-      assert.deepEqual(getTerminal(id)?.state, { kind: "exited", exitCode: 7 }),
-    );
-    await terminalActions.close(id);
-    assert.equal(getTerminal(id), undefined);
-    assert.equal(storage.has(`nyte.terminal.${id}`), false);
-  });
-
-  test("restarting an exited shell twice in a row starts one new shell and stops the old one once", async () => {
-    next = fakeJob("exits");
-    const old = next;
-    const id = tabId();
-    await terminalActions.create({ id, workspacePath: "/workspace" });
-    old.exit(0);
-    await vi.waitFor(() => assert.equal(getTerminal(id)?.state.kind, "exited"));
-
-    let release = (): void => undefined;
-
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-
-    const stop = old.job.stop.bind(old.job);
-    old.job.stop = async () => {
-      await held;
-
-      return stop();
-    };
-
-    next = fakeJob("restarted");
-
-    const first = terminalActions.restart({ id, workspacePath: "/workspace" });
-    const second = terminalActions.restart({ id, workspacePath: "/workspace" });
-    release();
-    await Promise.all([first, second]);
-
-    expect(started).toHaveLength(2);
-    assert.equal(old.stopped, 1);
-    assert.equal(getTerminal(id)?.state.kind, "running");
-    await terminalActions.close(id);
-  });
-
-  test("a restarted shell draws into the renderer the tab already has", async () => {
-    next = fakeJob("lost");
-    const old = next;
-    const id = tabId();
-    await terminalActions.create({ id, workspacePath: "/workspace" });
-    const output = sink();
-    attachTerminalOutput(id, output);
-    old.print("old shell");
-    old.exit(1);
-    await vi.waitFor(() => assert.equal(getTerminal(id)?.state.kind, "exited"));
-
-    const restarted = fakeJob("new");
-    next = restarted;
-    await terminalActions.restart({ id, workspacePath: "/workspace" });
-    restarted.print("new shell");
-
-    await vi.waitFor(() => assert.equal(output.contents, "new shell"));
-    assert.equal(output.disposed, false);
-    await terminalActions.close(id);
-  });
-
-  test("re-attach to a shell the host still runs after a reload, the host replaying its scrollback", async () => {
-    const kept = fakeJob("kept");
-    running.set("kept", kept.job);
-    const id = tabId();
-    storage.set(
-      `nyte.terminal.${id}`,
-      JSON.stringify({ workspace, key: "kept", printed: "saved output" }),
-    );
-
-    await terminalActions.restore({ id, workspacePath: "/workspace" });
-    kept.print("replayed");
-    const output = sink();
+    const { id, terminal } = await openShell(fake.host);
     attachTerminalOutput(id, output);
 
-    await vi.waitFor(() => assert.equal(output.contents, "replayed"));
-    expect(started).toEqual([]);
-    await terminalActions.close(id);
-    assert.equal(kept.stopped, 1);
-  });
-
-  test("start a new shell under the saved output when the host no longer runs the old one", async () => {
-    next = fakeJob("fresh");
-    const id = tabId();
-    storage.set(
-      `nyte.terminal.${id}`,
-      JSON.stringify({ workspace, key: "gone", printed: "before restart" }),
-    );
-
-    await terminalActions.restore({ id, workspacePath: "/workspace" });
-    const output = sink();
-    attachTerminalOutput(id, output);
-
-    expect(started).toHaveLength(1);
-    assert.ok(output.contents.startsWith("before restart\r\n"));
-    expect(JSON.parse(storage.get(`nyte.terminal.${id}`) ?? "null")).toMatchObject({
-      key: "fresh",
-    });
-    await terminalActions.close(id);
-  });
-
-  test("the workbench keeps a user's shell tab across a reload and drops an agent's", () => {
-    let stored: Parameters<WorkbenchPersistence["set"]>[0] | undefined;
-
-    const persistence: WorkbenchPersistence = {
-      get: () => stored,
-      set: (value) => {
-        stored = value;
+    expect(fake.called("terminals.start")).toEqual([
+      {
+        method: "terminals.start",
+        params: { id: terminal, folder: "/repo", columns: 80, rows: 24 },
       },
-    };
-
-    const capabilities = () => ({ browser: true });
-    const view = workbenchViewKey("/workspace");
-    const before = createWorkbenchStore(capabilities, persistence);
-    const shell = "shell";
-
-    before.dispatch(view, {
-      kind: "add",
-      tab: { id: shell, kind: "terminal", owner: { kind: "user" } },
-    });
-    before.dispatch(view, {
-      kind: "open",
-      tab: {
-        id: "job",
-        kind: "terminal",
-        owner: { kind: "job", workspace, job: asId<"job">("job") },
-      },
-      activate: false,
-    });
-
-    const after = createWorkbenchStore(capabilities, persistence);
-
-    expect(after.getView(view).tabs).toEqual([
-      { id: shell, kind: "terminal", owner: { kind: "user" } },
     ]);
+    terminalActions.resize(id, 120, 40);
+    const socket = await fake.socket(0);
+    expect([socket.path, socket.protocol]).toEqual(["/api/data", "nyte.data.terminal.v1"]);
+    socket.open();
+    expect(socket.hello()).toEqual({ terminal, client: id, epoch: 0, after: -1 });
+    socket.welcome();
+    socket.size(80, 24, 0, "server");
+    socket.snapshot(7, 0);
+    socket.size(120, 40, 3, "Mac");
+    socket.data(0, "$ ");
+
+    expect(socket.sizes()).toEqual([{ columns: 120, rows: 40, mode: "request" }]);
+    expect(output.restored).toEqual([0]);
+    expect(output.sizes).toEqual(["80x24", "120x40"]);
+    expect(output.contents).toBe("$ ");
+    expect(getTerminal(id)).toMatchObject({
+      kind: "shell",
+      state: { kind: "running" },
+      size: { columns: 120, rows: 40, yours: true, owner: "Mac", settled: true },
+    });
+
+    await terminalActions.write(id, encoder.encode("ls\r"));
+    expect(fake.called("terminals.write")).toEqual([
+      { method: "terminals.write", params: { id: terminal, data: "ls\r" } },
+    ]);
+  });
+
+  test("what is typed while the shell starts reaches it once it runs", async () => {
+    let started: (() => void) | undefined;
+    const fake = fakeHost({
+      "terminals.start": () =>
+        new Promise((resolve) => {
+          started = () => resolve({ cursor: "c" });
+        }),
+    });
+    const { id, terminal } = ids();
+    const opening = terminalActions.open({ id, host: fake.host, terminal, folder: "/repo" });
+
+    await terminalActions.write(id, encoder.encode("e"));
+    await terminalActions.write(id, encoder.encode("cho\r"));
+    expect(fake.called("terminals.write")).toEqual([]);
+    await vi.waitFor(() => expect(started).toBeDefined());
+    started?.();
+    await opening;
+    await vi.waitFor(() => expect(fake.called("terminals.write")).toHaveLength(1));
+    expect(fake.called("terminals.write")[0]?.params).toEqual({ id: terminal, data: "echo\r" });
+  });
+
+  test("a dropped stream resumes right after the last byte applied and asks for the size again", async () => {
+    vi.useFakeTimers();
+    const fake = fakeHost();
+    const output = sink();
+    const { id } = await openShell(fake.host);
+    attachTerminalOutput(id, output);
+    terminalActions.resize(id, 100, 30);
+    const first = await fake.socket(0);
+    first.open();
+    first.welcome();
+    first.snapshot(5, 10);
+    first.data(10, "hello");
+    first.drop(1006);
+
+    expect(getTerminal(id)).toMatchObject({ state: { kind: "lost" } });
+    await vi.advanceTimersByTimeAsync(300);
+    const second = await fake.socket(1);
+    second.open();
+    expect(second.hello()).toMatchObject({ epoch: 5, after: 15 });
+    second.welcome();
+    second.data(15, " world");
+
+    expect(output.contents).toBe("hello world");
+    expect(second.sizes()).toEqual([{ columns: 100, rows: 30, mode: "request" }]);
+    expect(getTerminal(id)).toMatchObject({ state: { kind: "running" } });
+  });
+
+  test("a shell the server no longer has fails, and Try Again starts one under the same ID", async () => {
+    const fake = fakeHost();
+    const { id, terminal } = await openShell(fake.host);
+    const socket = await fake.socket(0);
+    socket.open();
+    socket.welcome();
+    socket.drop(4012);
+
+    expect(getTerminal(id)).toMatchObject({
+      state: { kind: "failed", message: "This terminal was closed on the server." },
+    });
+    await terminalActions.restart({ id, host: fake.host, folder: "/repo" });
+    expect(fake.called("terminals.start").map((call) => call.params)).toEqual([
+      { id: terminal, folder: "/repo", columns: 80, rows: 24 },
+      { id: terminal, folder: "/repo", columns: 80, rows: 24 },
+    ]);
+    await fake.socket(1);
+    expect(getTerminal(id)).toMatchObject({ state: { kind: "running" } });
+  });
+
+  test("an exited shell says its code and restarts in place with terminals.rerun", async () => {
+    const fake = fakeHost();
+    const { id, terminal } = await openShell(fake.host);
+    const first = await fake.socket(0);
+    first.open();
+    first.welcome();
+    first.snapshot(1, 0);
+    first.exit(2);
+
+    expect(getTerminal(id)).toMatchObject({ state: { kind: "exited", exitCode: 2 } });
+    await terminalActions.restart({ id, host: fake.host, folder: "/repo" });
+    expect(fake.called("terminals.rerun").map((call) => call.params)).toEqual([{ id: terminal }]);
+    const second = await fake.socket(1);
+    second.open();
+    expect(second.hello()).toMatchObject({ after: -1 });
+    expect(getTerminal(id)).toMatchObject({ state: { kind: "running" } });
+  });
+
+  test("closing a shell stops it and removes it from the server", async () => {
+    const fake = fakeHost();
+    const { id, terminal } = await openShell(fake.host);
+    const socket = await fake.socket(0);
+    socket.open();
+
+    await terminalActions.close(id);
+    expect(fake.calls.slice(-2)).toEqual([
+      { method: "terminals.stop", params: { id: terminal } },
+      { method: "terminals.remove", params: { id: terminal } },
+    ]);
+    expect(socket.closed).toBe(true);
+    expect(getTerminal(id)).toBeUndefined();
+  });
+
+  test("closing a shell the server has already dropped still closes the tab", async () => {
+    const fake = fakeHost({
+      "terminals.stop": () => {
+        throw new ServerError("not_found", "no such terminal");
+      },
+      "terminals.remove": () => {
+        throw new ServerError("not_found", "no such terminal");
+      },
+    });
+    const { id } = await openShell(fake.host);
+
+    await terminalActions.close(id);
+    expect(getTerminal(id)).toBeUndefined();
+  });
+
+  test("a shell is busy only while a program other than the shell has the terminal", async () => {
+    let busy = true;
+    const fake = fakeHost({
+      "terminals.list": () => ({ cursor: "c", terminals: [{ id: terminal, busy }] }),
+    });
+    const { id, terminal } = await openShell(fake.host);
+
+    expect(await terminalActions.idle(id)).toBe(false);
+    busy = false;
+    expect(await terminalActions.idle(id)).toBe(true);
+  });
+
+  test("while another device owns the size, typing takes it back", async () => {
+    const fake = fakeHost();
+    const { id } = await openShell(fake.host);
+    terminalActions.resize(id, 100, 30);
+    const socket = await fake.socket(0);
+    socket.open();
+    socket.welcome();
+    socket.snapshot(1, 0);
+    socket.size(40, 20, 2, "iPhone");
+
+    expect(getTerminal(id)).toMatchObject({
+      size: { columns: 40, rows: 20, yours: false, owner: "iPhone", settled: true },
+    });
+    terminalActions.claim(id);
+    expect(socket.sizes().at(-1)).toEqual({ columns: 100, rows: 30, mode: "take" });
+  });
+
+  test("the program's title names the tab", async () => {
+    const fake = fakeHost();
+    const { id } = await openShell(fake.host);
+
+    terminalActions.title(id, "vim\u0007 notes.md");
+    expect(getTerminal(id)?.title).toBe("vim notes.md");
   });
 });
 
-describe("agent job terminals", () => {
-  test("a job opens in the workspace view and streams the job's output, read-only", async () => {
-    const view = workbenchViewKey("/workspace/displayed");
-    const otherView = workbenchViewKey("/workspace/other");
-    next = fakeJob("agent");
-    const job = command(next.job.id);
-
-    const id = openJobTerminal(view, workspace, job);
-
-    assert.equal(workbench.getView(view).active, id);
-    assert.deepEqual(workbench.getView(view).tabs[0], {
-      id,
-      kind: "terminal",
-      owner: { kind: "job", workspace, job: job.id },
-    });
-    assert.equal(openJobTerminal(view, workspace, job), id);
-    assert.deepEqual(workbench.getView(otherView).tabs, []);
+describe("job terminals", () => {
+  test("a job opens read-only: it follows the job's terminal, never asks for a size and takes no typing", async () => {
+    const fake = fakeHost();
     const output = sink();
+    const { id, terminal } = ids();
+
+    terminalActions.openJob({ id, host: fake.host, terminal, title: "pnpm test" });
     attachTerminalOutput(id, output);
-    next.print("starting\n");
-    await vi.waitFor(() => assert.equal(output.contents, "starting\n"));
-    await terminalActions.write(id, new TextEncoder().encode("ignored"));
-    expect(next.written).toEqual([]);
+    terminalActions.resize(id, 100, 30);
+    const socket = await fake.socket(0);
+    socket.open();
+    expect(socket.hello()).toMatchObject({ terminal, client: id });
+    socket.welcome();
+    socket.snapshot(3, 0);
+    socket.data(0, "ok");
+    await terminalActions.write(id, encoder.encode("x"));
 
-    terminalActions.syncJobs(workspace, [{ ...job, command: "Updated title" }]);
-    const terminal = getTerminal(id);
-    assert.ok(terminal);
-    assert.ok(terminal.kind === "job");
-    assert.equal(terminal.title, "Updated title");
+    expect(output.contents).toBe("ok");
+    expect(socket.sizes()).toEqual([]);
+    expect(fake.called("terminals.write")).toEqual([]);
+    expect(fake.called("terminals.start")).toEqual([]);
+    expect(getTerminal(id)).toMatchObject({
+      kind: "job",
+      title: "pnpm test",
+      stream: { kind: "connected" },
+      state: { kind: "running" },
+    });
 
-    await terminalActions.close(id);
-    assert.equal(next.stopped, 0);
-    assert.equal(getTerminal(id), undefined);
+    socket.exit(-1);
+    expect(getTerminal(id)).toMatchObject({ state: { kind: "exited", exitCode: -1 } });
   });
 
-  test("keeps renderer failure separate from command state", () => {
-    const id = tabId();
-    terminalActions.openJob({ id, workspace, job: command(`job-${id}`) });
+  test("a job the server no longer has says so", async () => {
+    const fake = fakeHost();
+    const { id, terminal } = ids();
 
-    terminalActions.fail(id, "Canvas rendering is unavailable");
-    const terminal = getTerminal(id);
-    assert.ok(terminal);
-    assert.ok(terminal.kind !== "shell");
-    assert.equal(terminal.state.kind, "running");
-    assert.deepEqual(terminal.rendering, {
-      kind: "failed",
-      message: "Canvas rendering is unavailable",
+    terminalActions.openJob({ id, host: fake.host, terminal, title: "sleep" });
+    const socket = await fake.socket(0);
+    socket.open();
+    socket.drop(4012);
+    expect(getTerminal(id)).toMatchObject({
+      stream: { kind: "failed", message: "The server no longer has this job." },
+    });
+  });
+});
+
+describe("terminal tabs", () => {
+  test("opening a job twice shows the tab it already has", () => {
+    const fake = fakeHost();
+    const job = { terminal: "term_00000000-0000-4000-8000-0000000000aa", title: "pnpm dev" };
+
+    const first = openJobTerminal("/jobs", fake.host, job);
+    workbench.dispatch("/jobs", { kind: "toggle" });
+    const second = openJobTerminal("/jobs", fake.host, job);
+
+    expect(second).toBe(first);
+    expect(workbench.getView("/jobs")).toMatchObject({ active: first, expanded: true });
+    expect(workbench.getView("/jobs").tabs).toEqual([
+      { id: first, kind: "terminal", terminal: job.terminal, owner: "job" },
+    ]);
+  });
+
+  test("shells are kept with their folder across a reload, behind its tabs, and a closed one is forgotten", async () => {
+    const kept = launchTerminal("/shells");
+    const closed = launchTerminal("/shells");
+    forgetTerminalTab("/shells", closed);
+    const shell = workbench.getView("/shells").tabs.find((tab) => tab.id === kept);
+
+    vi.resetModules();
+    const reloaded = await import("./terminal-tabs.ts");
+    const store = await import("../workbench/store.ts");
+    reloaded.restoreTerminalTabs("/shells");
+
+    expect(store.workbench.getView("/shells")).toMatchObject({
+      tabs: [shell],
+      active: kept,
+      expanded: false,
     });
   });
 });

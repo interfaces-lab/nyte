@@ -1,6 +1,12 @@
-import { createTerminal } from "./vt/index.ts";
-import type { CellSize, Cursor, Engine, Terminal } from "./vt/index.ts";
-import { preferences } from "../preferences/index.ts";
+import { createTerminal, restoreTerminal } from "./vt/index.ts";
+import type {
+  CellSize,
+  Cursor,
+  CursorStyle,
+  Engine,
+  Terminal,
+  TerminalSettings,
+} from "./vt/index.ts";
 import { colorScheme, terminalAppearance } from "./terminal-appearance.ts";
 import type { TerminalLink } from "./terminal-links.ts";
 import { createRenderer, measureCell } from "./terminal-renderer.ts";
@@ -27,6 +33,11 @@ export interface TerminalSurface {
   focus(focused: boolean): void;
   restartBlink(): void;
   showLink(link: TerminalLink | null): void;
+  /**
+   * Drops the screen for a libghostty snapshot of another's, at the size it was taken; an empty
+   * one starts a blank screen. `terminal` stays the same object and follows the new screen.
+   */
+  restore(snapshot: Uint8Array): Promise<void>;
   dispose(): void;
 }
 
@@ -48,6 +59,14 @@ interface SurfaceOptions {
 type Repaint = "none" | "changed" | "full";
 
 type Restyle = "none" | "appearance" | "metrics";
+
+const PREFERENCES = {
+  scrollback: 10_000,
+  cursor: { style: "bar", blink: false },
+} as const satisfies {
+  readonly scrollback: number;
+  readonly cursor: { readonly style: CursorStyle; readonly blink: boolean };
+};
 
 export async function openTerminalSurface(
   engine: Engine,
@@ -82,21 +101,22 @@ export async function openTerminalSurface(
 
   let grid = fitted;
 
-  const cursor = () => ({
-    style: preferences.terminalCursorStyle.get(),
-    blink: preferences.terminalCursorBlink.get(),
-  });
-
-  const terminal = await createTerminal(engine, {
-    cols: fitted.cols,
-    rows: fitted.rows,
-    cell: fitted.cell,
-    scrollback: preferences.terminalScrollback.get(),
+  const settings = (): TerminalSettings => ({
+    cell: cell(),
+    scrollback: PREFERENCES.scrollback,
     palette: appearance.palette,
-    cursor: cursor(),
+    cursor: PREFERENCES.cursor,
     newlineMode: options.newlineMode,
     effects: { reply: options.reply, title: options.title, colorScheme },
   });
+
+  let current = await createTerminal(engine, {
+    ...settings(),
+    cols: fitted.cols,
+    rows: fitted.rows,
+  });
+
+  const terminal = followCurrent(() => current);
 
   element.append(canvas);
 
@@ -257,19 +277,6 @@ export async function openTerminalSurface(
 
   const fontsLoaded = (): void => requestRestyle("metrics");
 
-  const restyleCursor = (): void => {
-    terminal.setCursor(cursor());
-    draw(false);
-  };
-
-  const stopCursorStyle = preferences.terminalCursorStyle.subscribe(restyleCursor);
-  const stopCursorBlink = preferences.terminalCursorBlink.subscribe(restyleCursor);
-
-  const stopScrollback = preferences.terminalScrollback.subscribe(() => {
-    terminal.setScrollback(preferences.terminalScrollback.get());
-    draw(true);
-  });
-
   document.fonts.addEventListener("loadingdone", fontsLoaded);
 
   return {
@@ -307,6 +314,18 @@ export async function openTerminalSurface(
       if (blinkTimer !== undefined) startBlink();
       draw(false);
     },
+    async restore(snapshot) {
+      const next =
+        snapshot.length === 0
+          ? await createTerminal(engine, { ...settings(), cols: grid.cols, rows: grid.rows })
+          : await restoreTerminal(engine, snapshot, settings());
+      const previous = current;
+      current = next;
+      previous.dispose();
+      grid = { cols: next.cols, rows: next.rows, cell: cell() };
+      next.resize(grid.cols, grid.rows, grid.cell);
+      draw(true);
+    },
     dispose() {
       cancelAnimationFrame(tick);
       clearTimeout(heldTimer);
@@ -314,12 +333,9 @@ export async function openTerminalSurface(
       resize.disconnect();
       restyleObserver.disconnect();
       resolution.removeEventListener("change", resolutionChanged);
-      stopCursorStyle();
-      stopCursorBlink();
-      stopScrollback();
       document.fonts.removeEventListener("loadingdone", fontsLoaded);
       shown = false;
-      terminal.dispose();
+      current.dispose();
       canvas.remove();
     },
   };
@@ -346,4 +362,43 @@ function sameGrid(first: GridSize, second: GridSize): boolean {
     first.cell.width === second.cell.width &&
     first.cell.height === second.cell.height
   );
+}
+
+function followCurrent(current: () => Terminal): Terminal {
+  return {
+    get cols() {
+      return current().cols;
+    },
+    get rows() {
+      return current().rows;
+    },
+    get screen() {
+      return current().screen;
+    },
+    write: (bytes) => current().write(bytes),
+    resize: (cols, rows, cell) => current().resize(cols, rows, cell),
+    reset: () => current().reset(),
+    setPalette: (palette) => current().setPalette(palette),
+    setScrollback: (lines) => current().setScrollback(lines),
+    setCursor: (cursor) => current().setCursor(cursor),
+    colorSchemeChanged: (scheme) => current().colorSchemeChanged(scheme),
+    frame: (full) => current().frame(full),
+    scrollbar: () => current().scrollbar(),
+    scroll: (delta) => current().scroll(delta),
+    scrollToBottom: () => current().scrollToBottom(),
+    key: (input) => current().key(input),
+    mouseTracking: () => current().mouseTracking(),
+    alternateScroll: () => current().alternateScroll(),
+    mouse: (input) => current().mouse(input),
+    focus: (focused) => current().focus(focused),
+    paste: (text) => current().paste(text),
+    select: (input) => current().select(input),
+    clearSelection: () => current().clearSelection(),
+    hasSelection: () => current().hasSelection(),
+    selectionText: () => current().selectionText(),
+    selectionTop: () => current().selectionTop(),
+    hyperlink: (col, row) => current().hyperlink(col, row),
+    markCursorLine: () => current().markCursorLine(),
+    dispose: () => current().dispose(),
+  };
 }

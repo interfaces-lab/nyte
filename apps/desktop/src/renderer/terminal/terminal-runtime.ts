@@ -1,14 +1,11 @@
 import type { Cursor, Mark } from "./vt/index.ts";
-import { serial } from "@nyte-ai/schema/serial";
 import { toast } from "@nyte-ai/ui/toast";
 import { props } from "@stylexjs/stylex";
-import { addToChat } from "../references/add-to-chat.ts";
-import type { ExcerptReference } from "../references/message-references.ts";
-import { errorMessage } from "../contract/errors.ts";
-import { nyte } from "../contract/nyte.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openExternal } from "../lib/open-external.ts";
 import {
   attachTerminalOutput,
+  errorMessage,
   getTerminal,
   terminalActions,
   terminalPrinted,
@@ -71,13 +68,11 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
   stage.className = props(terminalStyles.stage).className ?? "";
   element.append(stage);
   const textarea = createTextarea(shell);
-  const queue = serial();
   const marks: Mark[] = [];
   let attached = false;
   let focused = false;
   let mirrorTimer: ReturnType<typeof setTimeout> | undefined;
   let resizeTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastSize = "";
   let inputX = -1;
   let inputY = -1;
   let inputHeight = -1;
@@ -85,7 +80,7 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
 
   const send = (bytes: Uint8Array): void => {
     if (bytes.length === 0) return;
-    void queue.run(() => terminalActions.write(id, bytes));
+    void terminalActions.write(id, bytes);
   };
 
   const sendToRunning = (bytes: Uint8Array): void => {
@@ -110,37 +105,27 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
 
   const syncSize = (): void => {
     const size = surface.fitted();
-    const tab = getTerminal(id);
-    const key = `${String(size.cols)}:${String(size.rows)}`;
+    const server = getTerminal(id)?.size;
 
-    if (tab?.kind === "shell" && tab.state.kind === "starting") return;
+    if (shell) terminalActions.resize(id, size.cols, size.rows);
 
-    if (key === lastSize || !running(tab)) {
-      surface.resize(size);
-
-      return;
+    if (server !== undefined) {
+      surface.resize({ cols: server.columns, rows: server.rows, cell: size.cell });
     }
+  };
 
-    lastSize = key;
-    void terminalActions
-      .resize(id, size.cols, size.rows)
-      .catch((cause: unknown) => {
-        toast.add({
-          type: "error",
-          title: "Couldn't resize terminal",
-          id: `terminal-resize-${id}`,
-          description: errorMessage(cause),
-        });
-      })
-      .then(() => {
-        if (!closed && lastSize === key) surface.resize(size);
-      });
+  let applying = Promise.resolve();
+
+  const inOrder = (step: () => void | Promise<void>): void => {
+    applying = applying
+      .then(() => (closed ? undefined : step()))
+      .catch((cause: unknown) => terminalActions.fail(id, errorMessage(cause)));
   };
 
   const surface = await openTerminalSurface(engine, stage, {
-    grid: shell ? "program" : "element",
+    grid: "program",
     cursor: shell ? "shell" : "none",
-    newlineMode: !shell,
+    newlineMode: false,
     reply: sendToRunning,
     title: (title) => terminalActions.title(id, title),
     painted(cursor) {
@@ -223,12 +208,12 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
         surface.draw(true);
       }
 
+      terminalActions.claim(id);
       surface.restartBlink();
     },
     submitted: markCommand,
     focused: setFocused,
     copy: () => copyTerminal(id),
-    addToChat: () => addTerminalToChat(id),
   });
 
   const stopPointer = attachPointer({
@@ -241,7 +226,8 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
     selecting: () => surface.draw(true),
     settled: () => notifySelection(id),
     scrolled: () => surface.draw(true),
-    linkModifier: (event) => (nyte.platform === "darwin" ? event.metaKey : event.ctrlKey),
+    linkModifier: (event) =>
+      getShellBridge().platform === "darwin" ? event.metaKey : event.ctrlKey,
     link: (at) =>
       findLink(at, terminal.screen, (cell) => terminal.hyperlink(cell.column, cell.row)),
     showLink: (link) => surface.showLink(link),
@@ -279,19 +265,24 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
 
   views.set(id, view);
   attachTerminalOutput(id, {
-    reset() {
-      lastSize = "";
-      terminal.reset();
-      terminal.clearSelection();
-      disposeMarks();
-      notifySelection(id);
-      mirror();
-      surface.draw(true);
+    restore(snapshot) {
+      inOrder(async () => {
+        terminal.clearSelection();
+        disposeMarks();
+        await surface.restore(snapshot);
+        notifySelection(id);
+        mirror();
+      });
     },
     write(data) {
-      terminal.write(data);
-      mirror();
-      surface.draw(false);
+      inOrder(() => {
+        terminal.write(data);
+        mirror();
+        surface.draw(false);
+      });
+    },
+    size(columns, rows) {
+      inOrder(() => surface.resize({ cols: columns, rows, cell: surface.cell() }));
     },
     update() {
       mirror();
@@ -478,32 +469,6 @@ export function copyTerminal(id: string): void {
   }
 }
 
-function terminalExcerpt(id: string): ExcerptReference | undefined {
-  const view = views.get(id);
-  const tab = getTerminal(id);
-  const text = view?.surface.terminal.selectionText().replace(/\s+$/u, "") ?? "";
-
-  if (view === undefined || tab === undefined || text === "") return undefined;
-  const top = view.surface.terminal.selectionTop();
-
-  const command =
-    tab.kind === "job"
-      ? tab.title
-      : view.marks
-          .findLast((mark) => {
-            const row = mark.row();
-
-            return row !== null && top !== null && row <= top;
-          })
-          ?.text.trim();
-
-  return {
-    kind: "excerpt",
-    source: command === undefined ? { kind: "terminal" } : { kind: "terminal", command },
-    text,
-  };
-}
-
 export function terminalHasSelection(id: string): boolean {
   return views.get(id)?.surface.terminal.hasSelection() === true;
 }
@@ -518,16 +483,4 @@ export function subscribeTerminalSelection(id: string, listener: () => void): ()
 
     if (listeners.size === 0) selectionListeners.delete(id);
   };
-}
-
-export function addTerminalToChat(id: string): boolean {
-  const reference = terminalExcerpt(id);
-
-  if (reference === undefined || !addToChat({ reference })) return false;
-  const surface = views.get(id)?.surface;
-  surface?.terminal.clearSelection();
-  surface?.draw(true);
-  notifySelection(id);
-
-  return true;
 }

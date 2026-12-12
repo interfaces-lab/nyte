@@ -1,6 +1,5 @@
 import type { KeyInput, Terminal } from "./vt/index.ts";
-import { addsToChat } from "../references/add-to-chat.ts";
-import { nyte } from "../contract/nyte.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 
 interface InputHost {
   readonly terminal: Terminal;
@@ -13,7 +12,6 @@ interface InputHost {
   submitted(): void;
   focused(focused: boolean): void;
   copy(): void;
-  addToChat(): boolean;
 }
 
 const encoder = new TextEncoder();
@@ -49,7 +47,7 @@ function appChord(event: KeyboardEvent, mac: boolean): boolean {
 }
 
 export function attachInput(host: InputHost): () => void {
-  const mac = nyte.platform === "darwin";
+  const mac = getShellBridge().platform === "darwin";
   const textarea = host.textarea;
   let composing = false;
   let committed = "";
@@ -65,12 +63,6 @@ export function attachInput(host: InputHost): () => void {
     committed = "";
 
     if (event.ctrlKey && event.code === "Backquote") return;
-
-    if (addsToChat(event, mac)) {
-      if (host.addToChat()) event.preventDefault();
-
-      return;
-    }
 
     if ((event.metaKey || (event.ctrlKey && event.shiftKey)) && event.key.toLowerCase() === "c") {
       event.preventDefault();

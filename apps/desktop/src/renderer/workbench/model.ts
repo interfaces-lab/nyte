@@ -1,4 +1,4 @@
-import type { IdRun } from "@nyte-ai/sdk/server";
+import type { IdRun, IdTerminal } from "@nyte-ai/sdk/server";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { DEFAULT_WIDTH } from "./width.ts";
 import type { WorkbenchWidth } from "./width.ts";
@@ -21,7 +21,14 @@ export type WorkbenchChangesScope =
   | { readonly kind: "turn"; readonly turnId: IdRun }
   | { readonly kind: "commit"; readonly oid: string; readonly base: string };
 
+/**
+ * Whose terminal a tab shows: a shell the person opened, or a job an agent started in the
+ * background, which the tab shows read-only. Both are server terminals, by ID.
+ */
+export type TerminalOwner = "user" | "job";
+
 interface TabFields {
+  readonly terminal: { readonly terminal: IdTerminal; readonly owner: TerminalOwner };
   /** An open file, by absolute path. The Editor tab shows the file tabs. */
   readonly file: {
     readonly path: string;
@@ -56,15 +63,27 @@ export type WorkbenchStripTab =
       readonly target: WorkbenchTabId;
     };
 
-export type LaunchKind = "editor" | "changes";
+export type LaunchKind = "editor" | "changes" | "terminal";
 
 export const WORKBENCH_KINDS = {
   editor: { label: "Editor", icon: "file" },
   changes: { label: "Changes", icon: "git-branch" },
+  terminal: { label: "Terminal", icon: "console" },
   file: { label: "File", icon: "file" },
 } as const satisfies Record<WorkbenchTabKind, { readonly label: string; readonly icon: IconName }>;
 
-export const LAUNCH_KINDS: readonly LaunchKind[] = ["editor", "changes"];
+export const LAUNCH_KINDS: readonly LaunchKind[] = ["editor", "changes", "terminal"];
+
+/** The tab that shows a job's terminal, so opening the job again shows it there. */
+export function jobTerminalTab(
+  tabs: readonly WorkbenchTab[],
+  terminal: IdTerminal,
+): KindTab<"terminal"> | undefined {
+  return tabs.find(
+    (tab): tab is KindTab<"terminal"> =>
+      tab.kind === "terminal" && tab.owner === "job" && tab.terminal === terminal,
+  );
+}
 
 export function workbenchTabLabel(tab: WorkbenchTab | WorkbenchStripTab): string {
   if (tab.kind === "file") return tab.path.split(/[\\/]/).at(-1) ?? tab.path;

@@ -1,9 +1,7 @@
-import { errorMessage } from "../contract/errors.ts";
-import { fileActions } from "../editor/file-store.ts";
-import { EDITOR_SLOT } from "../workbench/model.ts";
-import type { WorkbenchTab, WorkbenchTabId, WorkbenchViewKey } from "../workbench/model.ts";
-import { workbench } from "../workbench/store.ts";
-import { getTerminal, terminalActions } from "../terminal/terminal-store.ts";
+import { errorMessage, getTerminal, terminalActions } from "../terminal/terminal-store.ts";
+import { forgetTerminalTab } from "../terminal/terminal-tabs.ts";
+import type { WorkbenchTab, WorkbenchTabId, WorkbenchViewKey } from "./model.ts";
+import { workbench } from "./store.ts";
 
 type CloseOutcome =
   | { readonly kind: "closed" }
@@ -40,17 +38,9 @@ export const pendingTerminalClose = {
   },
 };
 
-/** Closes a workbench tab, the Editor slot or a file. A running terminal, or a close that fails, waits in `pendingTerminalClose` for the person. */
+/** Closes a workbench tab other than the Editor's. A running terminal, or a close that fails, waits in `pendingTerminalClose` for the person. */
 export function closeTab(view: WorkbenchViewKey, id: WorkbenchTabId): Promise<CloseOutcome> {
-  if (id === EDITOR_SLOT) return Promise.resolve(closeEditor(view));
-
   const tab = workbench.getView(view).tabs.find((candidate) => candidate.id === id);
-
-  if (tab?.kind === "file") {
-    return Promise.resolve(
-      fileActions.close(view, tab.id) ? { kind: "closed" } : { kind: "confirm", reason: "dirty" },
-    );
-  }
 
   return closeOtherTab(view, id, tab).then(
     (outcome) => {
@@ -108,31 +98,15 @@ async function closeOtherTab(
     return { kind: "confirm", reason: "running" };
   }
 
-  if (terminal === undefined) workbench.dispatch(view, { kind: "close", id });
-  else await endTerminal(view, id);
-
-  return { kind: "closed" };
-}
-
-function closeEditor(view: WorkbenchViewKey): CloseOutcome {
-  const files = workbench.getView(view).tabs.filter((tab) => tab.kind === "file");
-  const closed = files.map((tab) => fileActions.close(view, tab.id));
-  const kept = files[closed.indexOf(false)];
-
-  if (kept !== undefined) {
-    workbench.dispatch(view, { kind: "activate", id: kept.id });
-
-    return { kind: "confirm", reason: "dirty" };
-  }
-
-  for (const tab of workbench.getView(view).tabs) {
-    if (tab.kind === "editor") workbench.dispatch(view, { kind: "close", id: tab.id });
-  }
+  if (terminal === undefined && tab?.kind !== "terminal") {
+    workbench.dispatch(view, { kind: "close", id });
+  } else await endTerminal(view, id);
 
   return { kind: "closed" };
 }
 
 async function endTerminal(view: WorkbenchViewKey, id: WorkbenchTabId): Promise<void> {
   await terminalActions.close(id);
+  forgetTerminalTab(view, id);
   workbench.dispatch(view, { kind: "close", id });
 }
