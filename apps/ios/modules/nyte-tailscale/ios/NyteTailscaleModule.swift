@@ -1,7 +1,7 @@
 import ExpoModulesCore
 
 /// Nyte's own device on the tailnet: the node's status and its lifecycle, sign-in, and the sockets
-/// that reach a host through it. The Go core holds the node's state; this module holds none.
+/// and HTTP transfers that reach a host through it. The Go core holds the node's state; this module holds none.
 public final class NyteTailscaleModule: Module {
   /// Runs the calls that wait on the core or the coordination server, one at a time.
   private let control = DispatchQueue(label: "dev.nyte.tailscale.control")
@@ -81,6 +81,31 @@ public final class NyteTailscaleModule: Module {
 
       Function("close") { (socket: TailnetSocket, code: Int, reason: String) in
         socket.close(code: code, reason: reason)
+      }
+    }
+
+    Class(TailnetTransfer.self) {
+      Constructor {
+        TailnetTransfer()
+      }
+
+      AsyncFunction("fetch") {
+        (transfer: TailnetTransfer, url: URL, method: String, headers: [String: String], body: Data?, promise: Promise) in
+        transfer.fetch(url: url, method: method, headers: headers, body: body, promise: promise)
+      }
+
+      AsyncFunction("upload") {
+        (transfer: TailnetTransfer, url: URL, method: String, headers: [String: String], file: URL, promise: Promise) in
+        transfer.upload(url: url, method: method, headers: headers, file: file, promise: promise)
+      }
+
+      AsyncFunction("download") {
+        (transfer: TailnetTransfer, url: URL, headers: [String: String], destination: URL?, promise: Promise) in
+        transfer.download(url: url, headers: headers, destination: destination, promise: promise)
+      }
+
+      Function("cancel") { (transfer: TailnetTransfer) in
+        transfer.cancel()
       }
     }
   }

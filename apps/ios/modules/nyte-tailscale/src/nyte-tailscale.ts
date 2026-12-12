@@ -1,5 +1,6 @@
 import { requireNativeModule } from "expo";
 import type { NativeModule, SharedObject } from "expo";
+import { makeTailnetHttp } from "./tailnet-http.ts";
 
 /**
  * This iPhone's own device on the tailnet. `needsLogin` waits for a sign-in, and has `authURL`
@@ -35,10 +36,53 @@ export declare class TailnetSocket extends SharedObject<{
   close(code: number, reason: string): void;
 }
 
+/**
+ * What a host answered a `TailnetTransfer`, whatever the status. `headers` names are lowercase.
+ * `body` holds the answer in memory, except for a successful download, which is at `uri` instead.
+ */
+export interface TailnetAnswer {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body?: Uint8Array;
+  readonly uri?: string;
+}
+
+/**
+ * One HTTP request to a host on the tailnet, dialled through this iPhone's node, which is also
+ * how the host knows the caller. It runs one of its methods once. Use `tailnetHttp`.
+ */
+export declare class TailnetTransfer extends SharedObject<{
+  /** Bytes sent by an upload or received by a download. `total` is -1 when it isn't known. */
+  progress(event: { readonly bytes: number; readonly total: number }): void;
+}> {
+  constructor();
+  fetch(
+    url: string,
+    method: string,
+    headers: Readonly<Record<string, string>>,
+    body: Uint8Array | null,
+  ): Promise<TailnetAnswer>;
+  /** Sends the file at the `file://` URI `file` as the body. */
+  upload(
+    url: string,
+    method: string,
+    headers: Readonly<Record<string, string>>,
+    file: string,
+  ): Promise<TailnetAnswer>;
+  /** A 2xx answer goes to `destination`, or to a new file in the caches when it is null. */
+  download(
+    url: string,
+    headers: Readonly<Record<string, string>>,
+    destination: string | null,
+  ): Promise<TailnetAnswer>;
+  cancel(): void;
+}
+
 declare class NyteTailscaleModule extends NativeModule<{
   onStatus(status: TailnetStatus): void;
 }> {
   readonly TailnetSocket: typeof TailnetSocket;
+  readonly TailnetTransfer: typeof TailnetTransfer;
   status(): TailnetStatus;
   start(controlURL: string): Promise<void>;
   stop(): Promise<void>;
@@ -49,3 +93,6 @@ declare class NyteTailscaleModule extends NativeModule<{
 }
 
 export const nyteTailscale = requireNativeModule<NyteTailscaleModule>("NyteTailscale");
+
+/** HTTP to a host on the tailnet through this iPhone's node: see `tailnet-http.ts`. */
+export const tailnetHttp = makeTailnetHttp(() => new nyteTailscale.TailnetTransfer());

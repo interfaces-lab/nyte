@@ -1,6 +1,6 @@
 import Foundation
 
-/// Shares one `URLSession` per loopback proxy endpoint so control and data WebSockets reuse TLS
+/// Shares one `URLSession` per loopback proxy endpoint so WebSockets and HTTP transfers reuse TLS
 /// session tickets instead of negotiating a fresh session and `OperationQueue` on every dial.
 final class TailnetSessionPool: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
   static let shared = TailnetSessionPool()
@@ -26,27 +26,44 @@ final class TailnetSessionPool: NSObject, URLSessionWebSocketDelegate, @unchecke
     owner: TailnetWebSocket
   ) -> URLSessionWebSocketTask {
     lock.lock()
-    let session: URLSession
-    var retired: URLSession?
-    if activeEndpoint == endpoint, let existing = activeSession {
-      session = existing
-    } else {
-      retired = activeSession
-      let created = URLSession(
-        configuration: .tailnet(endpoint),
-        delegate: self,
-        delegateQueue: delegateQueue
-      )
-      activeEndpoint = endpoint
-      activeSession = created
-      session = created
-    }
+    let (session, retired) = sessionLocked(endpoint)
     let task = session.webSocketTask(with: url, protocols: subprotocol.map { [$0] } ?? [])
     sockets.setObject(owner, forKey: task)
     lock.unlock()
 
     retired?.finishTasksAndInvalidate()
     return task
+  }
+
+  /// Makes an HTTP task on the shared session. `make` runs under the pool's lock, so a session
+  /// retired by a new endpoint can't be invalidated before the task is on it.
+  func makeTask<Task: URLSessionTask>(
+    endpoint: TailnetProxyEndpoint,
+    _ make: (URLSession) -> Task
+  ) -> Task {
+    lock.lock()
+    let (session, retired) = sessionLocked(endpoint)
+    let task = make(session)
+    lock.unlock()
+
+    retired?.finishTasksAndInvalidate()
+    return task
+  }
+
+  /// The session for `endpoint`, and the one it replaced, if any. Runs under `lock`.
+  private func sessionLocked(_ endpoint: TailnetProxyEndpoint) -> (URLSession, retired: URLSession?) {
+    if activeEndpoint == endpoint, let existing = activeSession {
+      return (existing, nil)
+    }
+    let retired = activeSession
+    let created = URLSession(
+      configuration: .tailnet(endpoint),
+      delegate: self,
+      delegateQueue: delegateQueue
+    )
+    activeEndpoint = endpoint
+    activeSession = created
+    return (created, retired)
   }
 
   func unregister(_ task: URLSessionWebSocketTask) {
