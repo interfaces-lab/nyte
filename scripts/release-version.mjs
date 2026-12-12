@@ -39,16 +39,30 @@ function latestStable() {
   return versions[0];
 }
 
+function newer(left, right) {
+  const order = left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
+
+  return order >= 0 ? left : right;
+}
+
+// WARNING: the packages' version floors a bump; past the old app's v0.3.x tags, 0.3.4 would sort below 0.4.0.
 function bump(kind) {
   const [major, minor, patch] = latestStable();
+  const floor = released().map(({ manifest }) =>
+    manifest.version.split("-", 1)[0].split(".").map(Number),
+  );
+  const next =
+    kind === "major"
+      ? [major + 1, 0, 0]
+      : kind === "minor"
+        ? [major, minor + 1, 0]
+        : kind === "patch"
+          ? [major, minor, patch + 1]
+          : undefined;
 
-  if (kind === "major") return `${major + 1}.0.0`;
+  if (next === undefined) throw new Error(`Unknown bump: ${kind}. Use major, minor or patch.`);
 
-  if (kind === "minor") return `${major}.${minor + 1}.0`;
-
-  if (kind === "patch") return `${major}.${minor}.${patch + 1}`;
-
-  throw new Error(`Unknown bump: ${kind}. Use major, minor or patch.`);
+  return floor.reduce(newer, next).join(".");
 }
 
 function nightly() {

@@ -7,11 +7,6 @@ import { Compile } from "typebox/compile";
 
 const execute = promisify(execFile);
 
-/** The old app's launch agent, which ran its host; a login item the new app no longer uses. */
-export function legacyHostAgent(appId: string): string {
-  return `${appId}.go.host.plist`;
-}
-
 export interface ServerStatus {
   readonly state: "running" | "stopped" | "unresponsive";
   readonly build: string | undefined;
@@ -101,6 +96,9 @@ export type ServerStart =
  * and replaced by that build when it runs another one and nothing is working on it (`idle`), so an
  * update reaches the server without ending a run. A server busy on another build is left `stale`.
  * The server outlives the app, as the old host did.
+ *
+ * Only a server that answers `server.version` is taken as one: the old app's host listens on the
+ * same socket but doesn't speak this API, and `nyte server status` reads it as `unresponsive`.
  */
 export async function ensureServer(
   command: ServerCommand,
@@ -115,9 +113,14 @@ export async function ensureServer(
       return { kind: "started" };
     }
 
-    if (status.state === "unresponsive" || status.build === status.thisBuild) {
-      return { kind: "running" };
+    if (status.state === "unresponsive") {
+      return {
+        kind: "failed",
+        message: `Something holds the Nyte server's socket in ${command.nyteHome} but doesn't answer as a Nyte server: the old Nyte app's host, or a server that is stuck.`,
+      };
     }
+
+    if (status.build === status.thisBuild) return { kind: "running" };
 
     if (!(await idle())) return { kind: "stale" };
     await server(command, "restart");

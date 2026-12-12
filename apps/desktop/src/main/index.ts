@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { homedir, release } from "node:os";
+import { homedir, release, userInfo } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -33,6 +33,8 @@ import { createHostTray } from "./host-tray.ts";
 import type { HostTray } from "./host-tray.ts";
 import type { HostProbe } from "./host-status.ts";
 import { holdAwake } from "./keep-awake.ts";
+import { installLaunchAgent, LAUNCH_AGENT_LABEL } from "./launchd.ts";
+import { launchctl, LEGACY_HOST_LABEL, retireLegacyHost } from "./legacy-host.ts";
 import { installProxyCredential, startLocalProxy } from "./local-proxy.ts";
 import type { LocalProxyHandle } from "./local-proxy.ts";
 import { adoptStagedCli, stageCli } from "./native/cli.ts";
@@ -40,7 +42,7 @@ import { createOpenWith } from "./open-with.ts";
 import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
 import { followServer, readActivity, readActivityAt, runWorking } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
-import { ensureServer, legacyHostAgent, retireServer } from "./server-process.ts";
+import { ensureServer, retireServer } from "./server-process.ts";
 import { macOSTrafficLightPosition } from "./traffic-lights.ts";
 import { registerUpdates } from "./updates/updates.ts";
 import { macOSWindowChrome, windowBackgroundColor } from "./window-chrome.ts";
@@ -359,23 +361,35 @@ function keepServer(): void {
   });
 }
 
-// WARNING: the old app's host login item serves the same socket; leaving it registered keeps the old host in place of the new server.
-async function retireLegacyHost(): Promise<void> {
-  if (
-    bundledNyte === undefined ||
-    process.platform !== "darwin" ||
-    build !== PACKAGED_BUILDS.production ||
-    chosenHome
-  ) {
-    return;
-  }
+const loginNyte =
+  process.platform === "darwin" && build === PACKAGED_BUILDS.production && !chosenHome
+    ? bundledNyte
+    : undefined;
 
-  const service = { type: "agentService", serviceName: legacyHostAgent(build.appId) } as const;
-  const { status } = app.getLoginItemSettings(service);
+// WARNING: the old app's host serves the same socket; while it runs, the new server can't start.
+async function retireOldHost(): Promise<void> {
+  if (loginNyte === undefined) return;
 
-  if (status !== "enabled" && status !== "requires-approval") return;
-  app.setLoginItemSettings({ ...service, openAtLogin: false });
-  await retireServer({ nyte: bundledNyte, nyteHome, node: process.execPath });
+  const { uid } = userInfo();
+  const retired = await retireLegacyHost(launchctl, uid);
+
+  if (retired !== "retired") return;
+  console.info(
+    `Turned off the old Nyte app's host. To undo it: launchctl enable gui/${String(uid)}/${LEGACY_HOST_LABEL}`,
+  );
+  await retireServer({ nyte: loginNyte, nyteHome, node: process.execPath });
+}
+
+// WARNING: an app run from a disk image or a translocated copy would point the login agent at a path that goes away.
+function startServerAtLogin(): void {
+  if (loginNyte === undefined || !app.isInApplicationsFolder()) return;
+
+  installLaunchAgent({
+    nyte: loginNyte,
+    nyteHome,
+    node: process.execPath,
+    logPath: join(homedir(), "Library", "Logs", `${LAUNCH_AGENT_LABEL}.log`),
+  });
 }
 
 let wasWorking = false;
@@ -461,7 +475,13 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     installProxyCredential(session.defaultSession.webRequest, localProxy);
   }
 
-  void retireLegacyHost().finally(keepServer);
+  void retireOldHost()
+    .catch((cause: unknown) => console.error("Couldn't turn off the old Nyte app's host", cause))
+    .then(startServerAtLogin)
+    .catch((cause: unknown) =>
+      console.error("Couldn't set Nyte to start its server at login", cause),
+    )
+    .finally(keepServer);
   serverLink = followServer(socketPath);
   followSnapshot(serverLink);
 

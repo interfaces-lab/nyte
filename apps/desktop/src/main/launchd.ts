@@ -1,13 +1,20 @@
-import { existsSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ShellLaunchAgentStatus } from "../shared/bridge-contract.ts";
+import type { ServerCommand } from "./server-process.ts";
 
 export const LAUNCH_AGENT_LABEL = "ai.nyte.server";
 
-export interface LaunchAgentConfig {
-  readonly executable: string;
-  readonly nyteHome: string;
+export interface LaunchAgentConfig extends ServerCommand {
+  /** Where launchd writes what `nyte server start` prints; the server logs to its own home. */
   readonly logPath: string;
 }
 
@@ -28,8 +35,15 @@ export function launchAgentPath(homeDir = homedir()): string {
   return join(homeDir, "Library", "LaunchAgents", `${LAUNCH_AGENT_LABEL}.plist`);
 }
 
+/**
+ * The login agent that starts the server once the owner logs in, as the old app's host agent did,
+ * so the phone and the terminal reach it before Nyte is opened. It runs `nyte server start`, the
+ * command the app itself runs: it starts the server in the background when it isn't running and
+ * leaves a running one alone, so the agent and the app never start two. The server runs in a
+ * session of its own and outlives the agent, which `AbandonProcessGroup` keeps launchd from ending.
+ */
 export function buildLaunchAgentPlist(input: LaunchAgentConfig): string {
-  const args = [input.executable, "server", "run", "--home", input.nyteHome]
+  const args = [input.nyte, "server", "start", "--home", input.nyteHome, "--node", input.node]
     .map((entry) => `    <string>${escapeXml(entry)}</string>`)
     .join("\n");
 
@@ -51,7 +65,7 @@ export function buildLaunchAgentPlist(input: LaunchAgentConfig): string {
     "  </dict>",
     "  <key>RunAtLoad</key>",
     "  <true/>",
-    "  <key>KeepAlive</key>",
+    "  <key>AbandonProcessGroup</key>",
     "  <true/>",
     "  <key>StandardOutPath</key>",
     `  <string>${escapeXml(input.logPath)}</string>`,
@@ -69,20 +83,32 @@ export function getLaunchAgentStatus(homeDir?: string): ShellLaunchAgentStatus {
   return { installed: existsSync(path), path };
 }
 
-export function installLaunchAgent(input: InstallLaunchAgentInput): ShellLaunchAgentStatus {
+function installed(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Writes the login agent for `input`, replacing one written for another `nyte`, Electron or home.
+ * An agent that already matches isn't touched, so macOS doesn't report it as a new login item on
+ * every launch. Answers whether it wrote one.
+ */
+export function installLaunchAgent(input: InstallLaunchAgentInput): boolean {
   const path = launchAgentPath(input.homeDir);
-  const temporaryPath = `${path}.tmp-${process.pid}`;
-  const plist = buildLaunchAgentPlist({
-    executable: input.executable,
-    nyteHome: input.nyteHome,
-    logPath: input.logPath,
-  });
+  const plist = buildLaunchAgentPlist(input);
+
+  if (installed(path) === plist) return false;
+
+  const temporaryPath = `${path}.tmp-${String(process.pid)}`;
 
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(temporaryPath, plist, "utf8");
   renameSync(temporaryPath, path);
 
-  return { installed: true, path };
+  return true;
 }
 
 export function uninstallLaunchAgent(homeDir?: string): ShellLaunchAgentStatus {

@@ -14,11 +14,17 @@ Updating doesn't stop the server. The server is a background process that outliv
 
 On nightly, an update that installs on quit reaches the server the next time you open Nyte.
 
+Nyte installed in Applications also writes `~/Library/LaunchAgents/ai.nyte.server.plist`, which runs `nyte server start` when you log in, so after a restart the server runs before you open Nyte. It rewrites the file when the app's path or home changes. Remove the file, or turn Nyte off under System Settings › General › Login Items, to stop it.
+
+When the old app's background host (`ai.nyte.desktop.go.host`) is running, Nyte turns it off with `launchctl disable` and `launchctl bootout`, since it holds the same socket. `launchctl enable gui/$(id -u)/ai.nyte.desktop.go.host` undoes it.
+
 Squirrel.Mac installs only an update signed with the same Developer ID as the running app. Production macOS builds therefore need Developer ID signing and notarization through electron-builder's Apple credentials.
 
 ## Update channel
 
 Nyte follows the channel saved in `updates.json` in the app's user data folder, where the old app's **Update channel** setting kept it. Without a saved choice, a nightly build follows nightly and every other build follows stable.
+
+The old app shares Nyte's bundle ID and releases, up to 0.3.4 nightlies. Nyte starts at 0.4.0 and never offers a build older than 0.4.0 as an update, on either channel.
 
 - On nightly, an update that is ready also installs when you quit.
 - The channel doesn't change the `nyte` terminal client. Switch that with `nyte update stable` or `nyte update nightly`.

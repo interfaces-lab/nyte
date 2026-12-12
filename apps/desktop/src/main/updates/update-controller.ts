@@ -2,8 +2,15 @@ import type { ServerActivity, UpdateState } from "../../shared/update-state.ts";
 import type { MessageBoxOptions } from "electron";
 import type { AppUpdater } from "electron-updater";
 import { runningWork } from "../../shared/update-activity.ts";
+import { compareVersions } from "../../shared/versions.ts";
 
 const RELAUNCH_CLEANUP_TIMEOUT_MS = 10_000;
+
+/**
+ * The oldest version of this app, nightlies included. The old app shares its bundle ID, its feeds
+ * and its GitHub releases, up to 0.3.4-nightly; a build older than this is the old app, never an update.
+ */
+export const FIRST_VERSION = "0.4.0-0";
 
 export type UpdateLogDetails = Readonly<Record<string, boolean | number | string>>;
 
@@ -58,6 +65,12 @@ export function createUpdateController({
       }
 
       version = result.updateInfo.version;
+
+      if ((compareVersions(version, FIRST_VERSION) ?? -1) < 0) {
+        log("update-refused", { targetVersion: version });
+
+        return { kind: "current" };
+      }
     } catch (cause) {
       return { kind: "failed", title: "Couldn't check for updates", detail: errorMessage(cause) };
     }

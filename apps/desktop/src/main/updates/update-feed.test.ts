@@ -177,8 +177,14 @@ async function updaterFor(version: string, channel: UpdateChannel, feed: Feed) {
   return { updater, folder };
 }
 
-async function click(version: string, channel: UpdateChannel, feed: Feed) {
+async function click(
+  version: string,
+  channel: UpdateChannel,
+  feed: Feed,
+  adjust: (updater: MacUpdaterClass) => void = () => undefined,
+) {
   const { updater, folder } = await updaterFor(version, channel, feed);
+  adjust(updater);
   const states: UpdateState[] = [];
   const dialogs: MessageBoxOptions[] = [];
   const logs: string[] = [];
@@ -204,47 +210,71 @@ async function click(version: string, channel: UpdateChannel, feed: Feed) {
 
 describe.skipIf(process.platform !== "darwin")("updates from a fake feed", () => {
   test("a stable app downloads a newer stable release from latest-mac.yml and offers it", async () => {
-    const feed = await fakeFeed({ channel: "latest", version: "0.3.4" });
-    const { controller, dialogs, logs, folder } = await click("0.3.3", "stable", feed);
+    const feed = await fakeFeed({ channel: "latest", version: "0.4.1" });
+    const { controller, dialogs, logs, folder } = await click("0.4.0", "stable", feed);
 
-    expect(feed.requests).toEqual(["/latest-mac.yml", "/Nyte-0.3.4-mac-arm64.zip"]);
+    expect(feed.requests).toEqual(["/latest-mac.yml", "/Nyte-0.4.1-mac-arm64.zip"]);
     expect(logs).toEqual(["check-started", "update-available", "update-downloaded"]);
-    expect(controller.state()).toEqual({ kind: "ready", version: "0.3.4" });
+    expect(controller.state()).toEqual({ kind: "ready", version: "0.4.1" });
     expect(dialogs).toMatchObject([
       {
-        message: "Nyte 0.3.4 is ready to install",
+        message: "Nyte 0.4.1 is ready to install",
         detail: "Nyte restarts without stopping 1 running chat.",
         buttons: ["Restart to Update", "Later"],
       },
     ]);
     expect(
       await readFile(
-        join(folder, "nyte-updater", "pending", "Nyte-0.3.4-mac-arm64.zip"),
+        join(folder, "nyte-updater", "pending", "Nyte-0.4.1-mac-arm64.zip"),
         "utf8",
       ).catch(() => undefined),
-    ).toBe("Nyte 0.3.4");
+    ).toBe("Nyte 0.4.1");
     expect(squirrel.quitAndInstall).not.toHaveBeenCalled();
   });
 
   test("a nightly app follows nightly-mac.yml", async () => {
-    const feed = await fakeFeed({ channel: "nightly", version: "0.3.4-nightly.20261212.5" });
-    const { controller } = await click("0.3.4-nightly.20261211.9", "nightly", feed);
+    const feed = await fakeFeed({ channel: "nightly", version: "0.4.0-nightly.20261213.5" });
+    const { controller } = await click("0.4.0-nightly.20261212.9", "nightly", feed);
 
     expect(feed.requests[0]).toBe("/nightly-mac.yml");
-    expect(controller.state()).toEqual({ kind: "ready", version: "0.3.4-nightly.20261212.5" });
+    expect(controller.state()).toEqual({ kind: "ready", version: "0.4.0-nightly.20261213.5" });
   });
 
   test("the same version is up to date, and a ZIP that fails its checksum is refused", async () => {
-    const current = await fakeFeed({ channel: "latest", version: "0.3.3" });
-    const upToDate = await click("0.3.3", "stable", current);
+    const current = await fakeFeed({ channel: "latest", version: "0.4.0" });
+    const upToDate = await click("0.4.0", "stable", current);
 
-    expect(upToDate.dialogs).toMatchObject([{ message: "Nyte 0.3.3 is up to date" }]);
+    expect(upToDate.dialogs).toMatchObject([{ message: "Nyte 0.4.0 is up to date" }]);
     expect(current.requests).toEqual(["/latest-mac.yml"]);
 
-    const corrupt = await fakeFeed({ channel: "latest", version: "0.3.4", corrupt: true });
-    const refused = await click("0.3.3", "stable", corrupt);
+    const corrupt = await fakeFeed({ channel: "latest", version: "0.4.1", corrupt: true });
+    const refused = await click("0.4.0", "stable", corrupt);
 
-    expect(refused.dialogs).toMatchObject([{ message: "Couldn't download Nyte 0.3.4" }]);
-    expect(refused.controller.state()).toMatchObject({ kind: "failed", version: "0.3.4" });
+    expect(refused.dialogs).toMatchObject([{ message: "Couldn't download Nyte 0.4.1" }]);
+    expect(refused.controller.state()).toMatchObject({ kind: "failed", version: "0.4.1" });
+  });
+
+  test.each([
+    { channel: "stable", feed: "latest", old: "0.3.3" },
+    { channel: "nightly", feed: "nightly", old: "0.3.4-nightly.20261210.1945" },
+  ] as const)("the old app's $old on $feed is never offered to 0.4.0", async (input) => {
+    const feed = await fakeFeed({ channel: input.feed, version: input.old });
+    const { controller, dialogs } = await click("0.4.0", input.channel, feed);
+
+    expect(feed.requests).toEqual([`/${input.feed}-mac.yml`]);
+    expect(controller.state()).toEqual({ kind: "idle" });
+    expect(dialogs).toMatchObject([{ message: "Nyte 0.4.0 is up to date" }]);
+  });
+
+  test("the old app is refused even by an updater that allows a downgrade", async () => {
+    const feed = await fakeFeed({ channel: "latest", version: "0.3.3" });
+    const { controller, dialogs, logs } = await click("0.4.0", "stable", feed, (updater) => {
+      updater.allowDowngrade = true;
+    });
+
+    expect(feed.requests).toEqual(["/latest-mac.yml"]);
+    expect(logs).toEqual(["check-started", "update-refused"]);
+    expect(controller.state()).toEqual({ kind: "idle" });
+    expect(dialogs).toMatchObject([{ message: "Nyte 0.4.0 is up to date" }]);
   });
 });

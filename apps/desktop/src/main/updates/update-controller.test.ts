@@ -17,7 +17,7 @@ function setup({
   let checks = 0;
 
   const info = {
-    version: "0.0.3",
+    version: "0.4.1",
     files: [],
     path: "Nyte.zip",
     sha512: "test",
@@ -36,7 +36,7 @@ function setup({
         events.push("install");
       },
     },
-    currentVersion: "0.0.2",
+    currentVersion: "0.4.0",
     activity: async () => activity,
     confirmQuit: () => true,
     beforeInstall: async () => {
@@ -91,11 +91,11 @@ describe("desktop updates", () => {
     await harness.controller.check();
 
     expect(harness.states).toEqual([
-      { kind: "downloading", version: "0.0.3", percent: 0 },
-      { kind: "failed", version: "0.0.3", message: "checksum mismatch" },
-      { kind: "downloading", version: "0.0.3", percent: 0 },
-      { kind: "downloading", version: "0.0.3", percent: 42 },
-      { kind: "ready", version: "0.0.3" },
+      { kind: "downloading", version: "0.4.1", percent: 0 },
+      { kind: "failed", version: "0.4.1", message: "checksum mismatch" },
+      { kind: "downloading", version: "0.4.1", percent: 0 },
+      { kind: "downloading", version: "0.4.1", percent: 42 },
+      { kind: "ready", version: "0.4.1" },
     ]);
     expect(harness.dialogs).toEqual([]);
     expect(harness.events).toEqual([]);
@@ -105,7 +105,7 @@ describe("desktop updates", () => {
     const harness = setup({ available: false });
     await harness.controller.click();
 
-    expect(harness.dialogs).toMatchObject([{ message: "Nyte 0.0.2 is up to date" }]);
+    expect(harness.dialogs).toMatchObject([{ message: "Nyte 0.4.0 is up to date" }]);
   });
 
   test("a click shares a running check, then offers the restart and cleans up before installing", async () => {
@@ -115,7 +115,7 @@ describe("desktop updates", () => {
     expect(harness.checks()).toBe(1);
     expect(harness.dialogs).toMatchObject([
       {
-        message: "Nyte 0.0.3 is ready to install",
+        message: "Nyte 0.4.1 is ready to install",
         buttons: ["Restart to Update", "Later"],
         defaultId: 0,
       },
@@ -163,7 +163,7 @@ describe("desktop updates", () => {
     await first;
 
     expect(harness.dialogs).toHaveLength(1);
-    expect(harness.states.at(-1)).toEqual({ kind: "installing", version: "0.0.3" });
+    expect(harness.states.at(-1)).toEqual({ kind: "installing", version: "0.4.1" });
     expect(harness.events).toEqual(["cleanup", "install"]);
     expect(harness.logs).toContain("relaunch-cleanup-timed-out");
   });
