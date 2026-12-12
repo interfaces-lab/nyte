@@ -39,7 +39,7 @@ interface Script {
  * the tests, writes a note, asks, or fails, as the message's words ask, and then replies. Lines steered in meanwhile go ahead of the lines left, and a
  * report from a delegated chat is said, not acted out. Tests and offline demos use it.
  *
- *     say TEXT             write TEXT, word by word
+ *     say TEXT             write TEXT, word by word; \n in TEXT is a line break
  *     think TEXT           think TEXT, which goes out with the next message
  *     run COMMAND          run COMMAND with the server's shell tool
  *     edit PATH | OLD | NEW
@@ -98,7 +98,7 @@ async function act(script: Script, line: string): Promise<void> {
 
   switch (verb) {
     case "say":
-      return say(script, rest);
+      return say(script, rest.replaceAll(String.raw`\n`, "\n"));
     case "think":
       await stream(script, "thinking", rest);
       script.thinkingForNextMessage.push({ type: "thinking", text: rest });
