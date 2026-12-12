@@ -343,9 +343,12 @@ export function stepMessages({ steps, live, answer, run, canvases }: TurnWork): 
   let lastAt = 0;
 
   for (const step of steps) {
-    const at = parseTimestampMs(step.created_at);
-    lastAt = at;
-    const settled: PartStatus = { kind: "settled", endedAt: undefined };
+    const at = parseTimestampMs(step.started_at ?? step.created_at);
+    lastAt = parseTimestampMs(step.created_at);
+    const settled: PartStatus = {
+      kind: "settled",
+      endedAt: step.ended_at === undefined ? undefined : parseTimestampMs(step.ended_at),
+    };
 
     switch (step.kind) {
       case "thinking":

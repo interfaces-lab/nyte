@@ -3,6 +3,7 @@ import { createContext, useContext } from "react";
 import type { ComponentProps } from "react";
 import type { ChatCanvases } from "../canvas/canvas-context.ts";
 import type { ChatModelChip } from "../models/chat-model-chip.tsx";
+import type { ReadBlob } from "./tools/edit-diff.ts";
 
 /** What a failed run's row offers: compacting the chat, and the chat's model chip to switch. */
 export interface TranscriptRecovery {
@@ -18,6 +19,10 @@ export interface TranscriptRecovery {
 export interface TranscriptScope {
   readonly chatId: IdChat;
   readonly readEntry: (entry: IdEntry) => Promise<ChatsEntry>;
+  /** Reads a blob an edit kept, in the chat's folder; absent for a chat with none. */
+  readonly readBlob?: ReadBlob;
+  /** Opens a web page a tool row names, as the transcript's links do. */
+  readonly openUrl?: (url: string) => void;
   readonly canvases?: ChatCanvases;
   readonly recovery?: TranscriptRecovery;
 }

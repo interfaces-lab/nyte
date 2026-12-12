@@ -259,7 +259,7 @@ export function ChatTranscript({
   const unread = firstUnread(observed, replies)?.row;
 
   return (
-    <TranscriptScopeContext value={transcriptScope}>
+    <TranscriptScopeContext value={transcriptScope && { ...transcriptScope, openUrl: onOpenUrl }}>
       <TranscriptControlsContext value={{ hold: scroll.onHold }}>
         <FileOpenerContext value={onOpenFile}>
           <div ref={scroll.frame} data-testid="transcript" {...props(transcriptStyles.frame)}>

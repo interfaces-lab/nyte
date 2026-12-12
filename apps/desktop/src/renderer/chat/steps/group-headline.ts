@@ -39,7 +39,7 @@ export interface StepGroupFacts {
 export function stepGroupFacts(messages: readonly StepMessage[], running: boolean): StepGroupFacts {
   const first = messages[0];
   const last = messages.at(-1);
-  const lastAt = last?.status.kind === "settled" ? last.status.endedAt : last?.at;
+  const lastAt = last?.status.kind === "settled" ? (last.status.endedAt ?? last.at) : last?.at;
 
   const durationMs =
     first === undefined || running ? 0 : Math.max(0, (lastAt ?? first.at) - first.at);

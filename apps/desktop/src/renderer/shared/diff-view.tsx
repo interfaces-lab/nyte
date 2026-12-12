@@ -8,7 +8,7 @@ import { FileDiff } from "@nyte-ai/ui/diffs/react";
 // oxlint-disable-next-line import/no-duplicates -- the hand-memo import stays on its own line so its suppression covers only that import
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
-// oxlint-disable-next-line no-restricted-imports -- the compiler merges the patch parse into the theme/layout scope; keep it keyed on diff.patch alone
+// oxlint-disable-next-line no-restricted-imports -- the compiler merges the patch parse into the theme/layout scope; keep it keyed on the patch or file alone
 import { useMemo } from "react";
 import {
   PIERRE_HIGHLIGHTER_OPTIONS,
@@ -342,12 +342,17 @@ export function DiffView({
   diff,
   variant,
 }: {
-  readonly diff: { readonly patch: string };
+  readonly diff: { readonly patch: string } | { readonly file: FileDiffMetadata };
   readonly variant: "inline" | "card";
 }): ReactElement {
   const shown = useAppearance();
   const root = useRef<HTMLDivElement>(null);
-  const renderable = useMemo(() => renderablePatch(diff.patch), [diff.patch]);
+  const source = "patch" in diff ? diff.patch : diff.file;
+  const renderable = useMemo(
+    (): RenderablePatch =>
+      typeof source === "string" ? renderablePatch(source) : { kind: "files", files: [source] },
+    [source],
+  );
 
   const options = {
     ...PATCH_OPTIONS,

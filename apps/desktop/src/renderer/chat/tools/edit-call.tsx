@@ -2,7 +2,7 @@ import { create, props } from "@stylexjs/stylex";
 import { tidyPath, toolNoun, toolVerbs } from "./tool-words.ts";
 import type { ToolMessage } from "./tool-words.ts";
 import type { ToolClass } from "../work-to-messages.ts";
-import { editDiff } from "./edit-diff.ts";
+import { editDiff, readEditDiff } from "./edit-diff.ts";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { glyph, media, space } from "@nyte-ai/ui/styles/schema.stylex";
@@ -10,14 +10,23 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { appearance, motion, role } from "@nyte-ai/ui/styles/vars.stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
+import type { FileDiffMetadata } from "@nyte-ai/ui/diffs";
 import { ChangeStats } from "../../shared/change-stats.tsx";
+import { DiffView } from "../../shared/diff-view.tsx";
+import { filesChangedStyles } from "../files-changed-card.stylex.ts";
 import { useFileOpener } from "../open-file-context.ts";
+import { useTranscriptScope } from "../transcript-context.ts";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome } from "./tool-line.tsx";
 import { basename, fileUrl, toolFacts } from "./tool-facts.ts";
 
 type EditToolClass = Extract<ToolClass, { readonly kind: "edit" }>;
+
+type ReadDiff =
+  | { readonly kind: "loading" }
+  | { readonly kind: "ready"; readonly file: FileDiffMetadata | undefined }
+  | { readonly kind: "failed"; readonly message: string };
 
 const TRANSITION = {
   transitionDuration: {
@@ -102,7 +111,9 @@ export function EditCallView({
   const tool = toolFacts(message, { verbs: toolVerbs(toolClass) });
   const { status, running } = tool;
   const opener = useFileOpener();
+  const readBlob = useTranscriptScope()?.readBlob;
   const [open, setOpen] = useState(false);
+  const [read, setRead] = useState<ReadDiff>();
   const facts = editDiff(message);
   const path = tidyPath(toolClass.path, cwd);
   const name = basename(path);
@@ -115,12 +126,27 @@ export function EditCallView({
   const diff =
     facts === undefined || (facts.added === 0 && facts.removed === 0) ? undefined : facts;
   const stats = diff && <ChangeStats added={diff.added} removed={diff.removed} />;
+  const expands = diff?.kept === true && readBlob !== undefined;
+
+  const toggle = (next: boolean): void => {
+    setOpen(next);
+    if (!next || read !== undefined || diff === undefined || readBlob === undefined) return;
+    setRead({ kind: "loading" });
+    readEditDiff(diff, readBlob).then(
+      (file) => setRead({ kind: "ready", file }),
+      (cause: unknown) =>
+        setRead({
+          kind: "failed",
+          message: cause instanceof Error ? cause.message : String(cause),
+        }),
+    );
+  };
 
   return (
     <Collapsible.Root
       open={open}
-      onOpenChange={setOpen}
-      disabled={diff?.patch === undefined}
+      onOpenChange={toggle}
+      disabled={!expands}
       xstyle={toolCardStyles.stack}
     >
       <Collapsible.Trigger
@@ -129,7 +155,7 @@ export function EditCallView({
         render={<div />}
         xstyle={[
           styles.line,
-          diff?.patch !== undefined && styles.lineToggle,
+          expands && styles.lineToggle,
           status.tone === "stopped" && styles.lineDimmed,
           focus.ringInset,
         ]}
@@ -161,8 +187,24 @@ export function EditCallView({
         {verb === undefined && <span {...props(styles.action)}>{toolNoun(toolClass)}</span>}
         {stats && <span {...props(styles.statsLine)}>{stats}</span>}
         <ToolOutcome status={status} />
-        {diff?.patch !== undefined && <Collapsible.Chevron size="2xs" xstyle={styles.chevron} />}
+        {expands && <Collapsible.Chevron size="2xs" xstyle={styles.chevron} />}
       </Collapsible.Trigger>
+      {expands && (
+        <Collapsible.Panel data-tool-body>
+          {read?.kind === "ready" && read.file !== undefined && (
+            <DiffView diff={{ file: read.file }} variant="inline" />
+          )}
+          {read?.kind === "ready" && read.file === undefined && (
+            <p {...props(filesChangedStyles.patchNote)}>The diff is binary or too large to show.</p>
+          )}
+          {read?.kind === "loading" && (
+            <p {...props(filesChangedStyles.patchNote)}>Loading the diff…</p>
+          )}
+          {read?.kind === "failed" && (
+            <p {...props(filesChangedStyles.patchNote)}>Couldn't load the diff: {read.message}</p>
+          )}
+        </Collapsible.Panel>
+      )}
     </Collapsible.Root>
   );
 }

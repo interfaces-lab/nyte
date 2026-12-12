@@ -169,3 +169,49 @@ test("a script's calls become its nested messages, settled, failed or still runn
     failure: { class: "aborted", message: "" },
   });
 });
+
+test("a step's times carry over: a thought from its first streamed text, a call to its result", () => {
+  const messages = stepMessages({
+    steps: [
+      {
+        key: "entry_1:0",
+        entry: "entry_1",
+        kind: "thinking",
+        text: "Weighing it",
+        created_at: "2026-12-11T16:58:09.000Z",
+        started_at: "2026-12-11T16:58:01.000Z",
+        ended_at: "2026-12-11T16:58:08.000Z",
+      },
+      tool("shell", {
+        tool: { kind: "shell" },
+        input: { command: "pnpm test" },
+        created_at: "2026-12-11T16:58:09.000Z",
+        ended_at: "2026-12-11T16:58:13.200Z",
+        result: "entry_2",
+        outcome: "ok",
+      }),
+      {
+        key: "entry_3:0",
+        entry: "entry_3",
+        kind: "thinking",
+        text: "Quiet",
+        created_at: "2026-12-11T16:58:14.000Z",
+      },
+    ],
+    live: [],
+    answer: undefined,
+    run: "completed",
+  });
+
+  expect(messages.map((message) => [message.at, message.status])).toEqual([
+    [
+      Date.parse("2026-12-11T16:58:01.000Z"),
+      { kind: "settled", endedAt: Date.parse("2026-12-11T16:58:08.000Z") },
+    ],
+    [
+      Date.parse("2026-12-11T16:58:09.000Z"),
+      { kind: "settled", endedAt: Date.parse("2026-12-11T16:58:13.200Z") },
+    ],
+    [Date.parse("2026-12-11T16:58:14.000Z"), { kind: "settled", endedAt: undefined }],
+  ]);
+});

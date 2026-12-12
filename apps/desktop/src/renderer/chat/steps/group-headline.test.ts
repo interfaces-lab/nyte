@@ -299,3 +299,13 @@ test.each<{
   );
   assert.equal(facts.openKey, row.messages[0]?.id);
 });
+
+test("a settled thought the server couldn't time ends where it started, not where the group did", () => {
+  const timed = thoughtAt("Weighing it", 1000, 2000);
+  const untimed: StepMessage = {
+    ...thoughtAt("Still weighing", 5000, 6000),
+    status: { kind: "settled", endedAt: undefined },
+  };
+
+  assert.deepEqual(stepGroupFacts([timed, untimed], false).line, { verb: "Thought", detail: "4s" });
+});
