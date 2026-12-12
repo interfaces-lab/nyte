@@ -84,6 +84,7 @@ export const roles = defineVars({
   "--nyte-layer-pressed": "linear-gradient(var(--nyte-fill-secondary), var(--nyte-fill-secondary))",
   "--nyte-scrollbar-thumb": `color-mix(in srgb, ${step(70, 90)} 50%, transparent)`,
   "--nyte-conversation-user-shell-bg": "color-mix(in srgb, var(--nyte-bg-chrome) 60%, transparent)",
+  "--nyte-shadow-lifted": "0 1px 2px light-dark(var(--nyte-stroke-quaternary), transparent)",
   "--nyte-shadow-md-outline":
     "0 0 0 var(--nyte-hairline-width) light-dark(var(--nyte-stroke-tertiary), transparent), 0 0 0 var(--nyte-hairline-width) light-dark(var(--nyte-bg-elevated), transparent), 0 5px 12px var(--nyte-hairline-width) light-dark(color-mix(in srgb, var(--nyte-bg-scrim) 9%, transparent), transparent), inset 0 0 0 var(--nyte-hairline-width) light-dark(transparent, var(--nyte-stroke-tertiary))",
 });

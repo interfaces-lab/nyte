@@ -8,6 +8,8 @@ import type { StyleXStyles } from "@stylexjs/stylex";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { tray } from "../theme/schema.stylex.ts";
 
+const ROW_TEXT_INSET = `calc((${tray.rowHeight} - ${type.leadingBase}) / 2)`;
+
 const styles = create({
   surface: {
     boxSizing: "border-box",
@@ -27,14 +29,11 @@ const styles = create({
   header: {
     display: "flex",
     alignItems: "center",
-    gap: space.s3,
-    minHeight: tray.headerHeight,
     paddingBlockStart: space.s2_5,
-    paddingBlockEnd: space.s2,
     paddingInline: tray.paddingInline,
     flexShrink: 0,
   },
-  title: { flex: 1, minWidth: 0 },
+  title: { minWidth: 0 },
   scroll: {
     flexShrink: 1,
     minWidth: 0,
@@ -49,7 +48,9 @@ const styles = create({
     flexDirection: "column",
     gap: space.px,
     minWidth: 0,
-    padding: tray.rowInset,
+    paddingBlockStart: `calc(${space.s5} - ${ROW_TEXT_INSET})`,
+    paddingBlockEnd: `calc(${space.s2_5} - ${ROW_TEXT_INSET})`,
+    paddingInline: tray.rowInset,
   },
   row: {
     minHeight: tray.rowHeight,

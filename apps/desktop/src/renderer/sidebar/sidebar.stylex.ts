@@ -33,7 +33,7 @@ export const sidebarStyles = create({
     fontWeight: type.weightRegular,
   },
   navLeading: { width: sidebar.iconSlot },
-  chatTitle: { marginBlockStart: space.px },
+  chatTitle: { marginBlockStart: space.px, letterSpacing: "0.005em" },
   shortcutSlot: {
     display: "flex",
     alignItems: "center",
@@ -50,6 +50,7 @@ export const sidebarStyles = create({
     flex: 1,
     minHeight: 0,
     overflowY: "auto",
+    scrollbarGutter: "auto",
     display: "flex",
     flexDirection: "column",
     gap: sidebar.sectionGap,
@@ -180,7 +181,7 @@ export const sidebarStyles = create({
   draftDot: {
     width: 8,
     height: 8,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderStyle: "solid",
     borderColor: "currentColor",
     borderRadius: radius.pill,
@@ -191,8 +192,10 @@ export const sidebarStyles = create({
     justifyContent: "flex-end",
     color: "var(--_row-meta-color)",
     fontSize: type.fontXs,
+    fontVariantNumeric: "normal",
     lineHeight: type.leadingXs,
   },
+  ageText: { width: "calc-size(max-content, round(up, size, 1px))" },
   rowActionsBesideMeta: {
     positionAnchor: "--nyte-row-time",
     insetInlineEnd: `calc(anchor(start) + ${sidebar.rowGap})`,

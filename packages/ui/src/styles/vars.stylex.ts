@@ -96,6 +96,7 @@ export const strokeWidth = defineConsts({
 
 export const shadow = defineConsts({
   shadowSm: "var(--nyte-shadow-sm)",
+  shadowLifted: "var(--nyte-shadow-lifted)",
   shadowMdOutline: "var(--nyte-shadow-md-outline)",
   shadowLg: "var(--nyte-shadow-lg)",
   shadowXl: "var(--nyte-shadow-xl)",

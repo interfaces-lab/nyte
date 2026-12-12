@@ -151,6 +151,7 @@ export function WorkSummary({
   const [openOverride, setOpenOverride] = useState<boolean | undefined>(undefined);
   const panelId = useId();
   const line = buildSummaryLine(turn, running, steps, durationMs);
+  const lineText = line.detail === undefined ? line.verb : `${line.verb} ${line.detail}`;
   const open = openOverride ?? running;
   const visibleSteps = (steps ?? []).filter(
     (step) =>
@@ -177,8 +178,14 @@ export function WorkSummary({
         xstyle={[workSummaryStyles.toggle, focus.ring]}
       >
         <span {...props(truncate, workSummaryStyles.label)}>
-          <span {...props(running && workSummaryStyles.shimmer)}>{line.verb}</span>
-          {line.detail !== undefined && ` ${line.detail}`}
+          {running ? (
+            <>
+              <span {...props(workSummaryStyles.shimmer)}>{line.verb}</span>
+              {line.detail !== undefined && ` ${line.detail}`}
+            </>
+          ) : (
+            lineText
+          )}
         </span>
         <Collapsible.Chevron
           xstyle={[workSummaryStyles.chevron, running && workSummaryStyles.chevronVisible]}

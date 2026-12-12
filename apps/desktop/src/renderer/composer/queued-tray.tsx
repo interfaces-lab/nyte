@@ -16,6 +16,10 @@ import {
 } from "../shared/tray-surface.tsx";
 
 const styles = create({
+  hint: {
+    flexShrink: 0,
+    whiteSpace: "pre",
+  },
   primary: {
     color: role.contentSecondary,
     cursor: "default",
@@ -67,8 +71,8 @@ export function QueuedTray({
       <TrayHeader>
         <TrayTitle>
           {String(count)} queued {count === 1 ? "message" : "messages"}
-          {enterSteers && <span {...props(text.sm)}> · Enter to steer</span>}
         </TrayTitle>
+        {enterSteers && <span {...props(text.sm, styles.hint)}> · Enter to steer</span>}
       </TrayHeader>
       <TrayList role="list" aria-label="Queued messages">
         {items.map((item) => {

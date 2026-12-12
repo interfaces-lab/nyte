@@ -7,7 +7,6 @@ import {
   ContextMenuTrigger,
 } from "@nyte-ai/ui/context-menu";
 import { Icon } from "@nyte-ai/ui/icon";
-import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
@@ -75,7 +74,6 @@ export function TabStrip({
                           styles.tab,
                           closable && styles.tabClosable,
                           active && styles.tabActive,
-                          active && hairline.ring,
                         )}
                         onMouseDown={(event) => {
                           if (event.button === 1) event.preventDefault();

@@ -51,6 +51,9 @@ export const filesChangedStyles = create({
     },
     color: role.contentSecondary,
   },
+  fileName: {
+    letterSpacing: "0.005em",
+  },
   fileIcon: {
     position: "relative",
     insetBlockStart: 1,

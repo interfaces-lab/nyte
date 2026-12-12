@@ -31,7 +31,6 @@ export const tray = defineConsts({
   radius: "var(--nyte-tray-radius)",
   gap: "var(--nyte-tray-gap)",
   paddingInline: "var(--nyte-tray-padding-inline)",
-  headerHeight: "var(--nyte-tray-header-height)",
   rowHeight: "var(--nyte-tray-row-height)",
   rowInset: "var(--nyte-tray-row-inset)",
 });

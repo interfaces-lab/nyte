@@ -43,6 +43,9 @@ export const tabStripStyles = create({
     flex: 1,
     minWidth: 0,
     height: control.heightMd,
+    borderWidth: space.px,
+    borderStyle: "solid",
+    borderColor: "transparent",
     borderRadius: button.radiusMd,
     backgroundColor: {
       default: "transparent",
@@ -53,8 +56,9 @@ export const tabStripStyles = create({
       ":hover": { [media.hover]: role.contentPrimary },
     },
   },
-  tabClosable: { paddingInlineEnd: space.s1 },
+  tabClosable: { paddingInlineEnd: `calc(${space.s1} - ${space.px})` },
   tabActive: {
+    borderColor: role.strokeQuaternary,
     backgroundColor: {
       default: role.fillSecondary,
       ":hover": { [media.hover]: role.fillSecondary },
@@ -71,7 +75,7 @@ export const tabStripStyles = create({
     minWidth: 0,
     height: "100%",
     paddingBlock: 0,
-    paddingInlineStart: space.s2_5,
+    paddingInlineStart: `calc(${space.s2_5} - ${space.px})`,
     paddingInlineEnd: space.s1_5,
     borderRadius: button.radiusMd,
     fontFamily: type.fontSans,
@@ -81,7 +85,7 @@ export const tabStripStyles = create({
     cursor: "default",
     userSelect: "none",
   },
-  tabButtonUnclosable: { paddingInlineEnd: space.s2_5 },
+  tabButtonUnclosable: { paddingInlineEnd: `calc(${space.s2_5} - ${space.px})` },
   glyph: {
     display: { default: "grid", ":empty": "none" },
     placeItems: "center",

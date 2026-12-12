@@ -296,7 +296,7 @@ export function ChatSearch({
             />
           }
           meta={
-            <span {...props(styles.chatLine)}>
+            <span {...props(styles.chatLine, styles.age)}>
               {formatTimeAgo(parseTimestampMs(chat.updated_at), now)}
             </span>
           }

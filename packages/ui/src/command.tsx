@@ -172,7 +172,7 @@ const styles = create({
     width: glyph.md,
     height: glyph.md,
     color: {
-      default: role.contentTertiary,
+      default: role.contentSecondary,
       [when.ancestor("[data-highlighted]")]: role.contentPrimary,
     },
   },

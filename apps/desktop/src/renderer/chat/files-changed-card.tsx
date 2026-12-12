@@ -64,7 +64,9 @@ export function FilesChangedCard({
                     <Row.Leading xstyle={filesChangedStyles.fileIcon}>
                       <FileTypeIcon path={file.path} />
                     </Row.Leading>
-                    <Row.Label>{basename(file.path)}</Row.Label>
+                    <Row.Label xstyle={filesChangedStyles.fileName}>
+                      {basename(file.path)}
+                    </Row.Label>
                     <ChangeStats added={file.added} removed={file.removed} />
                   </Row.Primary>
                 }

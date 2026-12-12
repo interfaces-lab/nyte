@@ -45,10 +45,12 @@ export const layout = defineVars({
   "--nyte-composer-new-chat-radius": "16px",
   "--nyte-composer-expanded-radius": "var(--nyte-composer-new-chat-radius)",
   "--nyte-composer-footer-segment-max-width": "248px",
-  "--nyte-tray-radius": "12px",
+  "--nyte-tray-radius": {
+    default: "calc(var(--nyte-shape-card) - var(--nyte-hairline-width))",
+    "@media (prefers-color-scheme: dark)": "var(--nyte-shape-card)",
+  },
   "--nyte-tray-gap": "8px",
   "--nyte-tray-padding-inline": "12px",
-  "--nyte-tray-header-height": "36px",
   "--nyte-tray-row-height": "var(--nyte-row-height-md)",
   "--nyte-tray-row-inset": "6px",
 });

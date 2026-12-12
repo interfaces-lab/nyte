@@ -157,6 +157,7 @@ export const composerStyles = create({
     },
   },
   inputNewChat: {
+    letterSpacing: conversation.letterSpacing,
     minHeight: 64,
     maxHeight: 350,
     paddingBlockStart: space.s2_5,

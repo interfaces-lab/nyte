@@ -154,7 +154,7 @@ export function SecretCard({ record, disabled = false, onAct }: SecretCardProps)
           </div>
           {reason !== "" && <TrayStatus id={`${id}-reason`}>{reason}</TrayStatus>}
         </div>
-        <InputGroup state={missing ? "invalid" : undefined}>
+        <InputGroup variant="lifted" state={missing ? "invalid" : undefined}>
           <Input
             ref={inputRef}
             aria-labelledby={`${id}-title`}

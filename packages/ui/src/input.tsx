@@ -105,6 +105,11 @@ const variants = create({
     "--_field-rest-stroke": role.strokeTertiary,
     "--_field-rest-drop": shadow.shadowSm,
   },
+  lifted: {
+    "--_field-rest-bg": role.bgElevated,
+    "--_field-rest-stroke": "transparent",
+    "--_field-rest-drop": shadow.shadowLifted,
+  },
   quiet: {
     "--_field-rest-bg": role.bgMutedTranslucent,
     "--_field-rest-stroke": role.strokeQuaternary,

@@ -18,6 +18,7 @@ import {
 } from "@nyte-ai/ui/menu";
 import { Row } from "@nyte-ai/ui/row";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
+import type { Restyle } from "@nyte-ai/ui/styles/contracts";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
@@ -311,6 +312,22 @@ function ChatsSectionHeader({
   );
 }
 
+function RowAge({
+  at,
+  now,
+  xstyle,
+}: {
+  readonly at: number;
+  readonly now: number;
+  readonly xstyle?: Restyle<"Row.Meta">;
+}): ReactElement {
+  return (
+    <Row.Meta xstyle={[styles.rowMeta, xstyle]}>
+      <span {...props(styles.ageText)}>{formatTimeAgo(at, now)}</span>
+    </Row.Meta>
+  );
+}
+
 function DraftRow({
   draft,
   selected,
@@ -347,9 +364,7 @@ function DraftRow({
           <span role="img" aria-label="Draft" {...props(styles.draftDot)} />
         </Row.Leading>
         <Row.Label xstyle={onDelete !== undefined && styles.draftLabel}>{title}</Row.Label>
-        <Row.Meta xstyle={[styles.rowMeta, styles.draftMeta]}>
-          {formatTimeAgo(draft.updatedAt, now)}
-        </Row.Meta>
+        <RowAge at={draft.updatedAt} now={now} xstyle={styles.draftMeta} />
       </Row.Primary>
       {onDelete !== undefined && (
         <Row.Actions
@@ -472,7 +487,7 @@ function ChatRow({
   const titleLine = (
     <>
       <Row.Label xstyle={[styles.chatTitle, labelActionStyle]}>{title}</Row.Label>
-      <Row.Meta xstyle={styles.rowMeta}>{formatTimeAgo(updatedAt, now)}</Row.Meta>
+      <RowAge at={updatedAt} now={now} />
     </>
   );
 

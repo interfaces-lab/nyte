@@ -34,5 +34,6 @@ export const chatSearchStyles = create({
     whiteSpace: "nowrap",
     userSelect: "none",
   },
-  chatLine: { position: "relative", insetBlockStart: space.px },
+  chatLine: { position: "relative", insetBlockStart: space.px, letterSpacing: "0.003em" },
+  age: { width: "calc-size(max-content, round(up, size, 1px))" },
 });

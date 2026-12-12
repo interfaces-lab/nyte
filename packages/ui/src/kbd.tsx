@@ -1,6 +1,8 @@
 import { create, props } from "@stylexjs/stylex";
 import type { ComponentProps, ReactElement } from "react";
 
+import { Icon } from "./icon.tsx";
+import type { IconName } from "./icon-names.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
@@ -65,11 +67,19 @@ const styles = create({
     outlineColor: { default: null, [media.forcedColors]: "CanvasText" },
     outlineOffset: { default: null, [media.forcedColors]: -1 },
   },
+  label: { width: "calc-size(max-content, round(up, size, 1px))" },
   disabled: {
     color: role.contentDisabled,
     opacity: 0.75,
   },
 });
+
+const KEY_GLYPHS: Readonly<Partial<Record<string, IconName>>> = {
+  "⌘": "command",
+  "↑": "arrow-up",
+  "↓": "arrow-down",
+  "↵": "return",
+};
 
 export type KbdSize = "sm" | "md";
 
@@ -84,6 +94,12 @@ export type KbdProps = Omit<StyledProps<ComponentProps<"kbd">, Restyle<"Kbd">>, 
   readonly inverted?: boolean;
   readonly disabled?: boolean;
 };
+
+function KeyLabel({ name, size }: { readonly name: string; readonly size: KbdSize }): ReactElement {
+  const glyphName = KEY_GLYPHS[name];
+  if (glyphName === undefined) return <span {...props(styles.label)}>{name}</span>;
+  return <Icon name={glyphName} size={size === "md" ? "sm" : "xs"} label={name} />;
+}
 
 export function Kbd({
   keys,
@@ -135,10 +151,10 @@ export function Kbd({
               held && styles.held,
             )}
           >
-            {key}
+            <KeyLabel name={key} size={size} />
           </span>
         ) : (
-          <span key={`${key}-${index}`}>{key}</span>
+          <KeyLabel key={`${key}-${index}`} name={key} size={size} />
         ),
       )}
     </kbd>
