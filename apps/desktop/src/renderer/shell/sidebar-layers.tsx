@@ -1,13 +1,10 @@
 import { create, props } from "@stylexjs/stylex";
 import { motion as motionTokens } from "@nyte-ai/ui/styles/vars.stylex";
-import { useMatch } from "@tanstack/react-router";
 import { motion } from "motion/react";
 import type { Transition } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { firstSettingsSection } from "../settings-sections/sections.ts";
-import type { OpenSection } from "../settings-sections/sections.ts";
 
 const styles = create({
   layers: {
@@ -52,24 +49,16 @@ function sidebarLayerTransition(node: HTMLElement): Transition {
 }
 
 export function SidebarLayers({
-  renderSettings,
+  settingsOpen,
+  settings,
   children,
 }: {
-  readonly renderSettings: (section: OpenSection) => ReactNode;
+  readonly settingsOpen: boolean;
+  readonly settings: ReactNode;
   readonly children: ReactNode;
 }): ReactElement {
-  const openSection = useMatch({
-    from: "/settings/$section",
-    shouldThrow: false,
-    select: (match): OpenSection => match.params.section,
-  });
-
-  const settingsOpen = openSection !== undefined;
   const contentRef = useRef<HTMLElement>(null);
   const [transition, setTransition] = useState(INSTANT);
-  const [section, setSection] = useState<OpenSection>(firstSettingsSection);
-
-  if (openSection !== undefined && openSection !== section) setSection(openSection);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- reads the CSS motion tokens before the first frame
   useLayoutEffect(() => {
@@ -114,7 +103,7 @@ export function SidebarLayers({
         transition={transition}
         {...props(styles.layer)}
       >
-        {renderSettings(section)}
+        {settings}
       </motion.div>
     </nav>
   );

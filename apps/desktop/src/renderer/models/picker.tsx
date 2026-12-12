@@ -135,6 +135,7 @@ const styles = create({
       [when.ancestor("[data-popup-open]")]: "inline",
     },
   },
+  footer: { paddingInline: menu.padding },
   sub: { width: PARAMETER_WIDTH, minWidth: PARAMETER_WIDTH, maxWidth: PARAMETER_WIDTH },
   card: { width: menu.parameterWidth },
   cardBody: { display: "flex", flexDirection: "column", gap: space.s2 },
@@ -147,6 +148,9 @@ const styles = create({
 export const ComposerPicker = createContext<
   { readonly editor: () => HTMLElement | null | undefined } | undefined
 >(undefined);
+
+/** Opens Settings › Providers. The window provides it, so every model picker offers the way in. */
+export const ManageProviders = createContext<(() => void) | undefined>(undefined);
 
 interface OrderWhenOpened {
   readonly catalog: DesktopCatalog;
@@ -173,6 +177,7 @@ export function ModelPicker({
   onStar?: (option: DesktopModelOption, starred: boolean) => void;
 }): ReactElement {
   const composer = use(ComposerPicker);
+  const onManageProviders = use(ManageProviders);
   const saved = useSyncExternalStore(modelSettings.subscribe, modelSettings.get, modelSettings.get);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -300,6 +305,14 @@ export function ModelPicker({
                 </MenuGroup>
               ))}
             </div>
+            {onManageProviders !== undefined && (
+              <div {...props(styles.footer)}>
+                <MenuSeparator />
+                <MenuItem variant="quiet" icon="settings" onClick={onManageProviders}>
+                  Manage Providers…
+                </MenuItem>
+              </div>
+            )}
           </MenuList>
         </MenuContent>
       </Menu>

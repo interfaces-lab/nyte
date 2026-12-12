@@ -59,21 +59,6 @@ const styles = create({
     "@container (max-width: 600px)": { gridColumn: "2 / -1" },
   },
   expansion: { gridColumn: "1 / -1", paddingTop: space.s1 },
-  fact: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.s3,
-    minWidth: 0,
-    flex: "1 1 0",
-  },
-  factGlyph: { display: "inline-flex", flex: "none", color: role.contentSecondary },
-  factActions: {
-    display: "inline-flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: space.s2,
-    flex: "none",
-  },
 });
 
 export function ConnectionStatus({
@@ -127,33 +112,6 @@ export function ConnectionMenu({
         {children}
       </MenuContent>
     </Menu>
-  );
-}
-
-export function FactRow({
-  glyph,
-  title,
-  detail,
-  children,
-}: {
-  readonly glyph?: ReactNode;
-  readonly title: ReactNode;
-  readonly detail?: ReactNode;
-  readonly children?: ReactNode;
-}): ReactElement {
-  return (
-    <div data-settings-row="" {...props(settingsPatterns.rowRule, settingsPatterns.row)}>
-      <span {...props(styles.fact)}>
-        {glyph !== undefined && <span {...props(styles.factGlyph)}>{glyph}</span>}
-        <span {...props(settingsPatterns.rowCopy)}>
-          <span {...props(settingsPatterns.rowTitle)}>{title}</span>
-          {detail !== undefined && (
-            <span {...props(settingsPatterns.rowDescription)}>{detail}</span>
-          )}
-        </span>
-      </span>
-      {children !== undefined && <span {...props(styles.factActions)}>{children}</span>}
-    </div>
   );
 }
 

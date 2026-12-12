@@ -18,7 +18,8 @@ export type ShellMenuCommand =
   | "focus-composer"
   | "zoom-in"
   | "zoom-out"
-  | "zoom-reset";
+  | "zoom-reset"
+  | "settings";
 
 export interface ShellAppInfo {
   readonly name: string;
@@ -163,6 +164,7 @@ export function parseShellMenuCommand(value: unknown): ShellMenuCommand | undefi
     case "zoom-in":
     case "zoom-out":
     case "zoom-reset":
+    case "settings":
       return value;
     default:
       return undefined;

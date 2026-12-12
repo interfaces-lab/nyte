@@ -1,10 +1,19 @@
 import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
+import type { IconName } from "@nyte-ai/ui/icon";
 import { chatDisplayTitle, taskStateForChat } from "../lib/format.ts";
 import type { TaskState } from "../shared/task-mark.tsx";
 
 export type TabPlace =
   | { readonly kind: "blank"; readonly startedAt: number }
-  | { readonly kind: "chat"; readonly chatId: IdChat };
+  | { readonly kind: "chat"; readonly chatId: IdChat }
+  | CustomizePlace;
+
+/** The Customize page: the tab it shows, and the folder whose skills it lists beside the home's. */
+export interface CustomizePlace {
+  readonly kind: "customize";
+  readonly section: string | undefined;
+  readonly folder: string | undefined;
+}
 
 export interface WindowTab {
   readonly id: string;
@@ -38,6 +47,7 @@ export interface TabItemView {
   readonly id: string;
   readonly title: string;
   readonly chatId: IdChat | undefined;
+  readonly icon: IconName;
   readonly preview: boolean;
   readonly mark?: { readonly state: TaskState; readonly unread: boolean };
 }
@@ -45,6 +55,12 @@ export interface TabItemView {
 function blankPlace(): TabPlace {
   return { kind: "blank", startedAt: Date.now() };
 }
+const PLACE_ICONS = {
+  blank: "new-chat",
+  chat: "new-chat",
+  customize: "customize",
+} satisfies Record<TabPlace["kind"], IconName>;
+
 const CLOSED_LIMIT = 25;
 const RECENT_LIMIT = 50;
 
@@ -66,7 +82,20 @@ export function activeWindowTab(state: WindowTabsState): WindowTab {
 }
 
 function samePlace(left: TabPlace, right: TabPlace): boolean {
+  if (left.kind === "customize" && right.kind === "customize") return true;
   return left.kind === "chat" && right.kind === "chat" && left.chatId === right.chatId;
+}
+
+function reveal(tab: WindowTab, place: TabPlace): WindowTab {
+  if (tab.place.kind !== "customize" || place.kind !== "customize") return tab;
+  return {
+    ...tab,
+    place: {
+      ...place,
+      section: place.section ?? tab.place.section,
+      folder: place.folder ?? tab.place.folder,
+    },
+  };
 }
 
 function activate(state: WindowTabsState, tabId: string): WindowTabsState {
@@ -129,7 +158,7 @@ function closeTabs(
   createId: () => string,
 ): WindowTabsState {
   const leaving = state.tabs.flatMap((tab, index) =>
-    tabIds.has(tab.id) && tab.place.kind === "chat"
+    tabIds.has(tab.id) && tab.place.kind !== "blank"
       ? [{ tab: { ...tab, preview: false }, index }]
       : [],
   );
@@ -150,9 +179,13 @@ function openPlace(
   const existing = state.tabs.find((tab) => samePlace(tab.place, place));
   if (existing !== undefined) {
     if (intent === "background") return state;
+    const shown = reveal(existing, place);
     const promoted =
-      intent === "permanent" && existing.preview
-        ? replaceTab(state, { ...existing, preview: false })
+      shown !== existing || (intent === "permanent" && existing.preview)
+        ? replaceTab(state, {
+            ...shown,
+            preview: intent === "permanent" ? false : existing.preview,
+          })
         : state;
     return activate(promoted, existing.id);
   }
@@ -312,8 +345,14 @@ export function buildTabItems(
     const row = chatId === undefined ? undefined : byId.get(chatId);
     return {
       id: tab.id,
-      title: row === undefined ? "New Chat" : chatDisplayTitle(row),
+      title:
+        tab.place.kind === "customize"
+          ? "Customize"
+          : row === undefined
+            ? "New Chat"
+            : chatDisplayTitle(row),
       chatId,
+      icon: PLACE_ICONS[tab.place.kind],
       preview: tab.preview,
       ...(row === undefined
         ? {}

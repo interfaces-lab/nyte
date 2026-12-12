@@ -16,6 +16,7 @@ const SHORTCUT_COMMANDS: Readonly<Record<string, ShellMenuCommand>> = {
   b: "toggle-sidebar",
   k: "search",
   l: "focus-composer",
+  ",": "settings",
 };
 
 /**

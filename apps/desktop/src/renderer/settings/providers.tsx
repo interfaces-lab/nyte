@@ -1,6 +1,7 @@
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { StoreModel } from "@nyte-ai/sdk/server";
 import { useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { toast } from "@nyte-ai/ui/toast";
@@ -19,29 +20,51 @@ import {
 } from "@nyte-ai/ui/menu";
 import { Input } from "@nyte-ai/ui/input";
 import { Switch } from "@nyte-ai/ui/switch";
-import { providerIcon } from "../models/model-picker-state.ts";
-import { nyte } from "../contract/nyte.ts";
-import type { DesktopModelOption, ProviderStatus } from "../data/catalog.ts";
-import {
-  useCatalog,
-  useCatalogGeneration,
-  useSetListing,
-  useSetPreference,
-} from "../data/catalog.ts";
-import { keys } from "../data/query-client.ts";
+import { providerIcon } from "../models/picker-state.ts";
+import type {
+  DesktopCatalog,
+  DesktopModelOption,
+  ModelListing,
+  ProviderStatus,
+} from "../models/catalog.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { connection } from "../data/connection.ts";
+import { useMutation } from "../lib/use-mutation.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
-import { ConnectionMenu, ConnectionRow, ConnectionStatus } from "../components/connection-list.tsx";
+import { ConnectionMenu, ConnectionRow, ConnectionStatus } from "./connection-list.tsx";
 import { cancelLogin, startLogin, useLoginAttempt } from "../account/login-attempts.ts";
-import { modelsSettingsStyles as styles } from "./models-settings.stylex.ts";
+import { LimitCards } from "./limits.tsx";
+import { providerGroups, providerState } from "./provider-state.ts";
+import { modelsSettingsStyles as styles } from "./providers.stylex.ts";
 import { signInStyles } from "../account/sign-in.stylex.ts";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { BrowserSignInPanel, DeviceCodePanel } from "../account/sign-in-panels.tsx";
 import { formatTokens } from "../lib/format.ts";
 
-const popularProviders = [
+function useSetListing(connection: Connection) {
+  return useMutation({
+    mutationFn: async (input: {
+      readonly models: readonly StoreModel[];
+      readonly listing: ModelListing;
+    }) => {
+      for (const model of input.models) {
+        await connection.call("models.set_listing", {
+          model,
+          hidden: input.listing === "hidden",
+          starred: input.listing === "favorite",
+        });
+      }
+    },
+    onError: (error: Error) =>
+      toast.add({
+        type: "error",
+        title: "Couldn't change the models shown.",
+        description: error.message,
+      }),
+  });
+}
+
+export const popularProviders = [
   { id: "opencode-go", description: "Low-cost subscription for everyday use", recommended: true },
   {
     id: "opencode",
@@ -69,14 +92,16 @@ const popularProviders = [
 ];
 
 function ModelList({
+  connection,
   provider,
   models,
 }: {
+  connection: Connection;
   provider: ProviderStatus;
   models: readonly DesktopModelOption[];
 }): ReactElement {
-  const setListing = useSetListing();
-  const agents = provider.agent;
+  const setListing = useSetListing(connection);
+  const agents = provider.agent === true;
   const hidden = models.filter((option) => option.listing === "hidden");
 
   return (
@@ -224,40 +249,34 @@ function InlineForm({
 }
 
 function ProviderRow({
+  connection,
   provider,
   models,
 }: {
+  connection: Connection;
   provider: ProviderStatus;
   models: readonly DesktopModelOption[];
 }): ReactElement {
-  const setPreference = useSetPreference();
-  const client = useQueryClient();
-  const generation = useCatalogGeneration();
   const [keyFormOpen, setKeyFormOpen] = useState(false);
   const [modelsOpen, setModelsOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const keyField = useRef<HTMLInputElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const attempt = useLoginAttempt(provider.id);
-  const disconnected = provider.credential === "missing";
-  const unknown = provider.credential === "unknown";
-
-  const refreshAccounts = () =>
-    Promise.all([
-      client.invalidateQueries({ queryKey: ["model-accounts", provider.id] }),
-      client.invalidateQueries({ queryKey: ["account-limits"] }),
-    ]);
+  const state = providerState(provider);
+  const disconnected = state === "disconnected";
+  const unknown = state === "unknown";
+  const accounts = provider.accounts;
+  const active = accounts.find((account) => account.active === true);
 
   const login = useMutation({
     mutationFn: (
       method: { readonly kind: "browser" } | { readonly kind: "api_key"; readonly key: string },
-    ) => startLogin(provider.id, method),
+    ) => startLogin(connection, provider.id, method),
     onSuccess: (outcome) => {
       if (outcome.kind === "cancelled") return;
       setKeyFormOpen(false);
       toast.add({ type: "success", title: `Connected to ${provider.name}` });
-
-      return refreshAccounts();
     },
     onError: (error) =>
       toast.add({
@@ -268,20 +287,21 @@ function ProviderRow({
   });
 
   const logout = useMutation({
-    mutationFn: () => connection().models.logout(provider.id),
+    mutationFn: async (account: string) => {
+      await connection.call("accounts.remove", { provider: provider.id, account });
+    },
     onSuccess: () => toast.add({ type: "success", title: `Signed out of ${provider.name}` }),
     onError: () =>
       toast.add({ type: "error", title: `Couldn't sign out of ${provider.name}. Try again.` }),
   });
 
   const rename = useMutation({
-    mutationFn: (input: { readonly account: string; readonly label: string }) =>
-      connection().models.renameAccount(provider.id, input.account, input.label),
+    mutationFn: async (input: { readonly account: string; readonly label: string }) => {
+      await connection.call("accounts.rename", { provider: provider.id, ...input });
+    },
     onSuccess: (_result, input) => {
       setRenameOpen(false);
       toast.add({ type: "success", title: `Renamed account to ${input.label}` });
-
-      return refreshAccounts();
     },
     onError: (error) =>
       toast.add({
@@ -292,16 +312,11 @@ function ProviderRow({
   });
 
   const switchAccount = useMutation({
-    mutationFn: (account: string) => connection().models.selectAccount(provider.id, account),
-    onSuccess: () => refreshAccounts(),
+    mutationFn: async (account: string) => {
+      await connection.call("accounts.select", { provider: provider.id, account });
+    },
     onError: () =>
       toast.add({ type: "error", title: `Couldn't switch ${provider.name} accounts. Try again.` }),
-  });
-
-  const recheck = useMutation({
-    mutationFn: () => connection().models.refresh(provider.id),
-    onError: () =>
-      toast.add({ type: "error", title: `Couldn't check ${provider.name}. Try again.` }),
   });
 
   const signIn = (): void => {
@@ -317,9 +332,9 @@ function ProviderRow({
     setKeyFormOpen(true);
   };
 
-  const busy = login.isPending || logout.isPending || setPreference.isPending;
-  const browser = provider.methods.find((method) => method.kind === "oauth");
-  const apiKey = provider.methods.find((method) => method.kind === "key");
+  const busy = login.isPending || logout.isPending;
+  const browser = provider.sign_in.find((method) => method.method === "oauth");
+  const apiKey = provider.sign_in.find((method) => method.method === "api_key");
 
   const waiting =
     attempt?.cancelling === true
@@ -332,50 +347,40 @@ function ProviderRow({
 
   const popular = popularProviders.find((entry) => entry.id === provider.id);
 
-  const badge =
-    provider.credential === "failed"
-      ? "Credential failed"
-      : disconnected && popular?.recommended === true
-        ? "Recommended"
-        : undefined;
+  const badge = disconnected && popular?.recommended === true ? "Recommended" : undefined;
 
   const detail =
     waiting ??
-    (!disconnected
-      ? unknown || models.length === 0
-        ? undefined
-        : modelSummary(models)
-      : (popular?.description ??
-        (browser !== undefined && apiKey !== undefined
-          ? "Sign in, or add an API key"
-          : apiKey !== undefined
-            ? "Add an API key to connect"
-            : browser !== undefined
-              ? "Sign in to connect"
-              : provider.id === "claude-code"
-                ? "Install Claude Code and run claude once to sign in"
-                : provider.agent
-                  ? `Install ${provider.name} and sign in from a terminal`
-                  : "Connects through the environment")));
+    (unknown
+      ? provider.agent === true
+        ? `Install ${provider.name} and sign in from a terminal`
+        : "Connects through the environment"
+      : !disconnected
+        ? models.length === 0
+          ? undefined
+          : modelSummary(models)
+        : (popular?.description ??
+          (browser !== undefined && apiKey !== undefined
+            ? "Sign in, or add an API key"
+            : apiKey !== undefined
+              ? "Add an API key to connect"
+              : browser !== undefined
+                ? "Sign in to connect"
+                : provider.id === "claude-code"
+                  ? "Install Claude Code and run claude once to sign in"
+                  : provider.agent === true
+                    ? `Install ${provider.name} and sign in from a terminal`
+                    : "Connects through the environment")));
 
   const signsInHere = browser !== undefined || apiKey !== undefined;
-  const canSignOut = !disconnected && !unknown && signsInHere;
+  const canSignOut = !disconnected && !unknown && signsInHere && accounts.length > 0;
   const browsable = !disconnected && !unknown && models.length > 0;
-
-  const accounts =
-    useQuery({
-      queryKey: keys.modelAccounts(provider.id, generation),
-      queryFn: () => connection().models.accounts(provider.id),
-      enabled: canSignOut,
-    }).data ?? [];
-
-  const active = accounts.find((account) => account.active);
 
   const status = canSignOut ? (
     <ConnectionMenu
       label={provider.name}
       loading={logout.isPending || switchAccount.isPending}
-      disabled={login.isPending || setPreference.isPending}
+      disabled={login.isPending}
       finalFocus={() => nameField.current ?? keyField.current ?? true}
     >
       {accounts.length > 1 ? (
@@ -387,7 +392,7 @@ function ProviderRow({
                 key={account.id}
                 value={account.id}
                 onClick={() => {
-                  if (account.active) return;
+                  if (account.active === true) return;
                   setRenameOpen(false);
                   switchAccount.mutate(account.id);
                 }}
@@ -426,7 +431,13 @@ function ProviderRow({
         )}
       </MenuGroup>
       <MenuSeparator />
-      <MenuItem variant="danger" onClick={() => logout.mutate()}>
+      <MenuItem
+        variant="danger"
+        disabled={active === undefined}
+        onClick={() => {
+          if (active !== undefined) logout.mutate(active.id);
+        }}
+      >
         {accounts.length > 1 ? "Remove Account" : "Disconnect Provider"}
       </MenuItem>
     </ConnectionMenu>
@@ -445,9 +456,7 @@ function ProviderRow({
       }
       detail={detail}
       control={
-        unknown ? (
-          <ConnectionStatus tone="off">Not checked</ConnectionStatus>
-        ) : attempt !== undefined && attempt.method === "browser" ? (
+        unknown ? undefined : attempt !== undefined && attempt.method === "browser" ? (
           <Button
             variant="outline"
             loading={attempt.cancelling}
@@ -456,12 +465,7 @@ function ProviderRow({
             Cancel
           </Button>
         ) : disconnected ? (
-          !signsInHere ? (
-            <Button variant="outline" loading={recheck.isPending} onClick={() => recheck.mutate()}>
-              Check Again
-              <span {...props(srOnly)}> {provider.name}</span>
-            </Button>
-          ) : browser !== undefined && apiKey !== undefined ? (
+          browser !== undefined && apiKey !== undefined ? (
             <Menu>
               <MenuTrigger
                 render={
@@ -483,7 +487,7 @@ function ProviderRow({
             <Button
               variant="outline"
               loading={login.isPending}
-              disabled={logout.isPending || setPreference.isPending}
+              disabled={logout.isPending}
               aria-expanded={apiKey !== undefined ? keyFormOpen : undefined}
               onClick={() => {
                 if (browser !== undefined) login.mutate({ kind: "browser" });
@@ -529,11 +533,7 @@ function ProviderRow({
             secret
             placeholder="Paste your API key"
             submitLabel="Save API Key"
-            hint={
-              nyte.clientSurface === "web"
-                ? "Stored on the machine running the server"
-                : "Stored on this Mac"
-            }
+            hint="Stored on this Mac"
             pending={login.isPending}
             onSubmit={(key) => login.mutate({ kind: "api_key", key })}
             onCancel={() => {
@@ -554,57 +554,45 @@ function ProviderRow({
             onCancel={() => setRenameOpen(false)}
           />
         ) : modelsOpen && browsable ? (
-          <ModelList provider={provider} models={models} />
+          <ModelList connection={connection} provider={provider} models={models} />
         ) : undefined
       }
     />
   );
 }
 
-export function ProvidersSettings(): ReactElement | null {
-  const catalog = useCatalog();
-
-  if (catalog.data === undefined) {
-    if (!catalog.isError) return null;
+export function ProvidersSettings({
+  connection,
+  catalog,
+  error,
+}: {
+  readonly connection: Connection;
+  readonly catalog: DesktopCatalog | undefined;
+  readonly error: string | undefined;
+}): ReactElement | null {
+  if (catalog === undefined) {
+    if (error === undefined) return null;
 
     return (
-      <div
-        role="alert"
-        title={catalog.error.message}
-        {...props(text.sm, intent.danger, styles.alert)}
-      >
+      <div role="alert" title={error} {...props(text.sm, intent.danger, styles.alert)}>
         Couldn&rsquo;t load providers. Try again.
       </div>
     );
   }
 
-  const connected = catalog.data.providers.filter(
-    (provider) => provider.credential !== "missing" && provider.credential !== "unknown",
-  );
-
-  const unknown = catalog.data.providers.filter((provider) => provider.credential === "unknown");
-
-  const disconnected = catalog.data.providers.filter(
-    (provider) => provider.credential === "missing",
-  );
-
-  const popular = popularProviders.flatMap((entry) => {
-    const provider = disconnected.find((candidate) => candidate.id === entry.id);
-
-    return provider === undefined ? [] : [provider];
-  });
-
-  const other = disconnected.filter(
-    (provider) => !popularProviders.some((entry) => entry.id === provider.id),
+  const groups = providerGroups(
+    catalog.providers,
+    popularProviders.map((entry) => entry.id),
   );
 
   return (
     <section {...props(styles.providers)}>
+      <LimitCards connection={connection} providers={catalog.providers} />
       {[
-        { title: "Connected providers", providers: connected },
-        { title: "Providers", providers: unknown },
-        { title: "Popular providers", providers: popular },
-        { title: "Other providers", providers: other },
+        { title: "Connected providers", providers: groups.connected },
+        { title: "Providers", providers: groups.unknown },
+        { title: "Popular providers", providers: groups.popular },
+        { title: "Other providers", providers: groups.other },
       ].map((group) =>
         group.providers.length === 0 ? null : (
           <section key={group.title} aria-label={group.title} {...props(settingsPatterns.section)}>
@@ -615,15 +603,16 @@ export function ProvidersSettings(): ReactElement | null {
               {group.providers.map((provider) => (
                 <ProviderRow
                   key={provider.id}
+                  connection={connection}
                   provider={provider}
-                  models={catalog.data.models.filter((option) => option.provider === provider.id)}
+                  models={catalog.models.filter((option) => option.provider === provider.id)}
                 />
               ))}
             </div>
           </section>
         ),
       )}
-      {catalog.data.providers.length === 0 && (
+      {catalog.providers.length === 0 && (
         <p {...props(settingsPatterns.sectionDescription)}>No model providers available.</p>
       )}
     </section>

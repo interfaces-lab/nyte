@@ -4,10 +4,12 @@ import type {
   ChatsChange,
   ChatsListChange,
   ChatsWorkChange,
+  ExtensionsMCPView,
   IdChat,
   IdEntry,
   ModelsView,
   ResourcesCatalog,
+  SettingsSetting,
   WorkspaceChange,
   WorkspacesWorkspaceList,
 } from "@nyte-ai/sdk/server";
@@ -138,6 +140,37 @@ export function useCatalogFeed(
     (signal) => connection.watch("catalog.watch", { folder }, { signal }),
     [connection, folder],
   );
+}
+
+/** What a folder brings to a chat, or, with no folder, only what the home brings. */
+export function useFolderOrHomeCatalogFeed(
+  connection: Connection,
+  folder: string | undefined,
+): FeedState<ResourcesCatalog> {
+  return useSnapshotFeed(
+    `catalog.watch:${folder ?? "~"}`,
+    (signal) =>
+      connection.watch("catalog.watch", folder === undefined ? {} : { folder }, { signal }),
+    [connection, folder],
+  );
+}
+
+export function useSettingsFeed(
+  connection: Connection,
+): FeedState<{ readonly settings: readonly SettingsSetting[] }> {
+  return useSnapshotFeed(
+    "settings.watch",
+    (signal) => connection.watch("settings.watch", {}, { signal }),
+    [connection],
+  );
+}
+
+export function useMcpFeed(
+  connection: Connection,
+): FeedState<{ readonly servers: readonly ExtensionsMCPView[] }> {
+  return useSnapshotFeed("mcp.watch", (signal) => connection.watch("mcp.watch", {}, { signal }), [
+    connection,
+  ]);
 }
 
 export function useWorkspacesFeed(connection: Connection): FeedState<WorkspacesWorkspaceList> {

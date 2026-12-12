@@ -61,6 +61,10 @@ function createFixtureConnection(fixture: ScenarioFixture): Connection {
           return singleSnapshotStream(fixture.catalog, options?.signal);
         case "git.watch":
           return singleSnapshotStream(fixture.git, options?.signal);
+        case "settings.watch":
+          return singleSnapshotStream({ settings: [] }, options?.signal);
+        case "mcp.watch":
+          return singleSnapshotStream({ servers: [] }, options?.signal);
         default:
           return singleSnapshotStream({}, options?.signal);
       }

@@ -1,22 +1,37 @@
 import { Button } from "@nyte-ai/ui/button";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { ModelsProvider } from "@nyte-ai/sdk/server";
 import { Icon } from "@nyte-ai/ui/icon";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import { providerIcon } from "../models/model-picker-state.ts";
-import { useAccountLimits } from "../data/usage.ts";
-import { Bone, focusRing } from "./usage-parts.tsx";
-import { usageStyles } from "./usage-settings.stylex.ts";
-import { deriveAccount } from "./usage-view.ts";
-import type { AccountLimits, LimitMeter } from "./usage-view.ts";
+import { useMutation } from "../lib/use-mutation.ts";
+import { useNowMinute } from "../lib/use-now-minute.ts";
+import { providerIcon } from "../models/picker-state.ts";
+import { settings } from "../theme/schema.stylex.ts";
+import { deriveAccount } from "./limits-view.ts";
+import type { AccountLimits, LimitMeter } from "./limits-view.ts";
+
+const focusRing = focus.ringInset;
 
 const figure = { fontVariantNumeric: "tabular-nums" } as const;
 
 const styles = create({
+  cards: { display: "flex", flexWrap: "wrap", gap: settings.cardGap },
+  card: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    minWidth: 0,
+    padding: settings.rowPaddingInline,
+    borderRadius: radius.card,
+    backgroundColor: role.bgMutedTranslucent,
+  },
   account: { flex: "1 1 12rem", gap: space.s2 },
   head: {
     display: "flex",
@@ -76,12 +91,18 @@ const styles = create({
   message: { margin: 0, color: role.contentTertiary },
 });
 
-export function LimitCards(): ReactElement | null {
-  const limits = useAccountLimits();
-  const read = limits.data;
+export function LimitCards({
+  connection,
+  providers,
+}: {
+  readonly connection: Connection;
+  readonly providers: readonly ModelsProvider[];
+}): ReactElement | null {
+  const now = useNowMinute();
+  const reread = useMutation({ mutationFn: () => connection.call("models.refresh", {}) });
 
-  const accounts = read?.accounts
-    .map((usage) => deriveAccount(usage, read.readAt))
+  const accounts = providers
+    .map((provider) => deriveAccount(provider, now))
     .filter((account) => account !== null);
 
   const refresh = (
@@ -91,41 +112,19 @@ export function LimitCards(): ReactElement | null {
       iconOnly
       icon="refresh"
       aria-label="Refresh Plan Limits"
-      loading={limits.isFetching && !limits.isPlaceholderData}
-      onClick={() => void limits.refetch({ cancelRefetch: false })}
+      loading={reread.isPending}
+      onClick={() => reread.mutate()}
     />
   );
 
-  if (accounts === undefined) {
-    if (limits.error === null) {
-      return (
-        <div aria-busy="true" {...props(usageStyles.card, styles.account)}>
-          <Bone width={112} height={12} />
-          <Bone width="100%" height={4} />
-          <Bone width="100%" height={4} />
-        </div>
-      );
-    }
-
-    return (
-      <section aria-label="Plan limits" {...props(usageStyles.card, styles.account)}>
-        <span {...props(text.sm, styles.head)}>
-          <span {...props(styles.name, styles.plan)}>Plan limits</span>
-          {refresh}
-        </span>
-        <p role="alert" {...props(text.xs, styles.message)}>
-          Couldn&apos;t read plan limits. {limits.error.message}
-        </p>
-      </section>
-    );
-  }
+  if (accounts.length === 0) return null;
 
   return (
-    <>
+    <div {...props(styles.cards)}>
       {accounts.map((account, index) => (
         <AccountCard key={account.key} account={account} action={index === 0 ? refresh : null} />
       ))}
-    </>
+    </div>
   );
 }
 
@@ -139,7 +138,7 @@ function AccountCard({
   return (
     <section
       aria-label={`${account.name}${account.account === undefined ? "" : ` ${account.account}`} limits`}
-      {...props(usageStyles.card, styles.account)}
+      {...props(styles.card, styles.account)}
     >
       <span {...props(text.sm, styles.head)}>
         <Icon name={providerIcon(account.provider)} size="sm" {...props(styles.icon)} />
@@ -148,9 +147,7 @@ function AccountCard({
         {action}
       </span>
       {account.message !== undefined && (
-        <p role={account.failed ? "alert" : undefined} {...props(text.xs, styles.message)}>
-          {account.message}
-        </p>
+        <p {...props(text.xs, styles.message)}>{account.message}</p>
       )}
       {account.meters.length > 0 && (
         <div {...props(styles.meters)}>

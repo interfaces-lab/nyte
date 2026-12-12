@@ -2,10 +2,15 @@ import { props } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
 import { Button } from "@nyte-ai/ui/button";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { revealLabel } from "../components/context-menu.ts";
-import { nyte } from "../contract/nyte.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { customizeStyles as styles } from "./customize.stylex.ts";
+
+function revealLabel(platform: string): string {
+  if (platform === "darwin") return "Reveal in Finder";
+
+  return platform === "win32" ? "Reveal in File Explorer" : "Open Containing Folder";
+}
 
 export function Section({
   title,
@@ -92,15 +97,17 @@ export function Chips({
 }
 
 export function PathActions({ path }: { readonly path: string }): ReactElement {
-  const reveal = nyte.host.revealPath;
+  const bridge = getShellBridge();
+  const reveal =
+    bridge.platform === "web" ? undefined : (target: string) => bridge.revealInFolder(target);
 
   return (
     <>
       <span {...props(text.sm, styles.path)}>{path}</span>
       <span {...props(styles.actions)}>
         {reveal !== undefined && (
-          <Button variant="outline" icon="folder-open" onClick={() => void reveal({ path })}>
-            {revealLabel(nyte.platform)}
+          <Button variant="outline" icon="folder-open" onClick={() => void reveal(path)}>
+            {revealLabel(bridge.platform)}
           </Button>
         )}
         <Button

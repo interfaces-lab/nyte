@@ -1,14 +1,13 @@
 import { props } from "@stylexjs/stylex";
-import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Button, ButtonLink } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
 import { toast } from "@nyte-ai/ui/toast";
-import type { DeviceCode } from "../contract/bridge.ts";
 import { answerLogin } from "./login-attempts.ts";
-import type { BrowserSignIn } from "./login-attempts.ts";
+import type { BrowserSignIn, DeviceCode } from "./login-attempts.ts";
+import { useMutation } from "../lib/use-mutation.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { signInStyles as styles } from "./sign-in.stylex.ts";
 import { text } from "@nyte-ai/ui/styles/text.stylex";

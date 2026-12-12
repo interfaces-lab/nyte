@@ -1,53 +1,58 @@
-import type { HostView, SettingInfo } from "@nyte-ai/sdk";
-import { namesSettingsSection, showsSettingsSection } from "../settings-sections/sections.ts";
-import type { SettingsSection } from "../settings-sections/sections.ts";
+import type { SettingsSetting } from "@nyte-ai/sdk/server";
+import { namesSettingsSection } from "./sections.ts";
+import type { SettingsSection } from "./sections.ts";
 
-type PluginInfo = HostView["plugins"][number];
-
-/** Plugin settings on one page, grouped by the plugin that owns them, in the order plugins loaded. */
-export interface PluginGroup {
+/** Settings on one page, grouped by the source that declares them, in the order the server sent them. */
+export interface SettingsGroup {
   readonly owner: string;
-  readonly settings: readonly SettingInfo[];
+  readonly settings: readonly SettingsSetting[];
 }
 
 export interface PlacedSettings {
-  /** What plugins added to each of the app's own pages. */
-  readonly preset: ReadonlyMap<SettingsSection, readonly PluginGroup[]>;
-  /** The pages plugins named themselves, by title, in the order first named. */
-  readonly custom: ReadonlyMap<string, readonly PluginGroup[]>;
+  /** What the server added to each of the app's own pages. */
+  readonly preset: ReadonlyMap<SettingsSection, readonly SettingsGroup[]>;
+  /** The pages the server named itself, by title, in the order first named. */
+  readonly custom: ReadonlyMap<string, readonly SettingsGroup[]>;
 }
 
-/**
- * Where each plugin setting shows in Settings, read from the setting's `page`:
- *
- * - a name of one of this app's pages that it shows: on that page;
- * - any other text: on a page of its own under that title, shared by every setting naming it;
- * - nothing, from a plugin you installed: under General;
- * - nothing, from a plugin the app ships: nowhere here, since the app draws those itself.
- *
- * A preset page this client doesn't show sends its settings to General. Only host settings with a
- * field are placed.
- */
-export function placePluginSettings(
-  plugins: readonly PluginInfo[],
-  settings: readonly SettingInfo[],
-): PlacedSettings {
-  const preset = new Map<SettingsSection, PluginGroup[]>();
-  const custom = new Map<string, PluginGroup[]>();
-  const installed = new Set(
-    plugins.flatMap((plugin) =>
-      plugin.source === "user" || plugin.source === "project" ? [plugin.id] : [],
-    ),
-  );
+/** The page a setting with no `section` shows on. */
+export const UNSECTIONED_PAGE = "General";
 
-  const place = <Key>(pages: Map<Key, PluginGroup[]>, key: Key, setting: SettingInfo): void => {
+const FIELD_TYPES: ReadonlySet<SettingsSetting["type"]> = new Set([
+  "switch",
+  "text",
+  "number",
+  "integer",
+  "choice",
+  "secret",
+]);
+
+/**
+ * Where each setting `settings.watch` declares shows in Settings, read from the setting's
+ * `section`:
+ *
+ * - a name of one of this app's pages: on that page;
+ * - any other text: on a page of its own under that title, shared by every setting naming it;
+ * - nothing: on the General page.
+ *
+ * Only settings of a type this client draws a field for are placed.
+ */
+export function placeSettings(settings: readonly SettingsSetting[]): PlacedSettings {
+  const preset = new Map<SettingsSection, SettingsGroup[]>();
+  const custom = new Map<string, SettingsGroup[]>();
+
+  const place = <Key>(
+    pages: Map<Key, SettingsGroup[]>,
+    key: Key,
+    setting: SettingsSetting,
+  ): void => {
     const groups = pages.get(key) ?? [];
-    const group = groups.find((entry) => entry.owner === setting.owner);
+    const group = groups.find((entry) => entry.owner === setting.source);
 
     pages.set(
       key,
       group === undefined
-        ? [...groups, { owner: setting.owner, settings: [setting] }]
+        ? [...groups, { owner: setting.source, settings: [setting] }]
         : groups.map((entry) =>
             entry === group ? { ...entry, settings: [...entry.settings, setting] } : entry,
           ),
@@ -55,29 +60,23 @@ export function placePluginSettings(
   };
 
   for (const setting of settings) {
-    const drawsField =
-      (setting.choices ?? []).length > 0 ||
-      setting.secret === true ||
-      setting.schema.type === "boolean" ||
-      setting.schema.type === "string" ||
-      setting.schema.type === "number" ||
-      setting.schema.type === "integer";
+    if (!FIELD_TYPES.has(setting.type)) continue;
 
-    if (setting.scope !== "host" || !drawsField) continue;
+    const section = setting.section?.trim() ?? "";
 
-    if (setting.page === undefined) {
-      if (installed.has(setting.owner)) place(preset, "general", setting);
+    if (section === "") {
+      place(custom, UNSECTIONED_PAGE, setting);
 
       continue;
     }
 
-    if (namesSettingsSection(setting.page)) {
-      place(preset, showsSettingsSection(setting.page) ? setting.page : "general", setting);
+    if (namesSettingsSection(section)) {
+      place(preset, section, setting);
 
       continue;
     }
 
-    place(custom, setting.page, setting);
+    place(custom, section, setting);
   }
 
   return { preset, custom };

@@ -1,23 +1,32 @@
 import { props } from "@stylexjs/stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { Link, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { Icon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Row } from "@nyte-ai/ui/row";
-import { chatListStyles as rail } from "../chat-list/chat-list.stylex.ts";
-import { SETTINGS_PAGES } from "./pages.ts";
-import type { PageInfo } from "./pages.ts";
-import { usePlacedSettings } from "./plugin-settings.tsx";
-import { customSection, settingsSectionGroups } from "../settings-sections/sections.ts";
-import type { OpenSection } from "../settings-sections/sections.ts";
-import { closeSettings } from "../settings-sections/return.ts";
-import { settingsStyles as styles } from "../settings-rows/settings.stylex.ts";
+import { sidebarStyles as rail } from "../sidebar/sidebar.stylex.ts";
+import {
+  SETTINGS_SECTIONS as SETTINGS_PAGES,
+  customSection,
+  settingsSectionGroups,
+} from "./sections.ts";
+import type { OpenSection, SectionInfo as PageInfo } from "./sections.ts";
+import { settingsStyles as styles } from "./settings.stylex.ts";
 
-export function SettingsNavigation({ section }: { readonly section: OpenSection }): ReactElement {
-  const router = useRouter();
+export function SettingsNavigation({
+  section,
+  customPages,
+  onSection,
+  onClose,
+}: {
+  readonly section: OpenSection;
+  /** The pages the server's settings named, in the order first named. */
+  readonly customPages: readonly string[];
+  readonly onSection: (section: OpenSection) => void;
+  readonly onClose: () => void;
+}): ReactElement {
   const sectionGroups = settingsSectionGroups();
   const searchRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
@@ -40,7 +49,7 @@ export function SettingsNavigation({ section }: { readonly section: OpenSection 
   const highlighted = results === undefined ? undefined : Math.min(highlight, results.length - 1);
   const groups = results === undefined ? sectionGroups : [results];
 
-  const pages = [...usePlacedSettings().custom.keys()].filter(
+  const pages = customPages.filter(
     (title) => query === "" || title.toLocaleLowerCase().includes(query),
   );
 
@@ -69,11 +78,7 @@ export function SettingsNavigation({ section }: { readonly section: OpenSection 
       if (target === undefined) return;
       event.preventDefault();
       setSearch("");
-      void router.navigate({
-        to: "/settings/$section",
-        params: { section: target },
-        replace: true,
-      });
+      onSection(target);
     }
   };
 
@@ -82,7 +87,6 @@ export function SettingsNavigation({ section }: { readonly section: OpenSection 
     icon: IconName,
     title: string,
     highlighted = false,
-    prefetch?: () => void,
   ): ReactElement => (
     <Row
       key={to}
@@ -91,11 +95,11 @@ export function SettingsNavigation({ section }: { readonly section: OpenSection 
       xstyle={[rail.navRow, highlighted && section !== to && styles.navItemHighlighted]}
     >
       <Row.Primary
-        render={<Link to="/settings/$section" params={{ section: to }} preload="render" replace />}
         aria-current={section === to ? "page" : undefined}
-        onClick={() => setSearch("")}
-        onPointerEnter={prefetch}
-        onFocus={prefetch}
+        onClick={() => {
+          setSearch("");
+          onSection(to);
+        }}
       >
         <Row.Leading xstyle={rail.navLeading}>
           <Icon name={icon} size="sm" />
@@ -108,7 +112,7 @@ export function SettingsNavigation({ section }: { readonly section: OpenSection 
   return (
     <div {...props(styles.navigation)}>
       <Row interactive xstyle={[rail.navRow, styles.back]}>
-        <Row.Primary data-sidebar-return onClick={() => closeSettings(router)}>
+        <Row.Primary data-sidebar-return onClick={onClose}>
           <Row.Leading xstyle={rail.navLeading}>
             <Icon name="arrow-left" size="sm" />
           </Row.Leading>
@@ -140,7 +144,7 @@ export function SettingsNavigation({ section }: { readonly section: OpenSection 
             {group.map((id, index) => {
               const page: PageInfo = SETTINGS_PAGES[id];
 
-              return pageRow(id, page.icon, page.title, index === highlighted, page.prefetch);
+              return pageRow(id, page.icon, page.title, index === highlighted);
             })}
           </div>
         ))}

@@ -58,3 +58,19 @@ export const sidebar = defineConsts({
   trailingWidth: "var(--nyte-sidebar-trailing-width)",
   metaWidth: "var(--nyte-sidebar-meta-width)",
 });
+
+export const settings = defineConsts({
+  contentWidth: "var(--nyte-settings-content-width)",
+  contentGutter: "var(--nyte-settings-content-gutter)",
+  pagePaddingBlock: "var(--nyte-settings-page-padding-block)",
+  sectionGap: "var(--nyte-settings-section-gap)",
+  cardGap: "var(--nyte-settings-card-gap)",
+  rowPadding: "var(--nyte-settings-row-padding)",
+  rowMinHeight: "var(--nyte-settings-row-min-height)",
+  sectionTitleFont: "var(--nyte-settings-section-title-font-size)",
+  sectionTitleLeading: "var(--nyte-settings-section-title-line-height)",
+  descriptionFont: "var(--nyte-settings-description-font-size)",
+  descriptionLeading: "var(--nyte-settings-description-line-height)",
+  rowPaddingInline: "var(--nyte-settings-row-padding-inline)",
+  controlMaxWidth: "var(--nyte-settings-control-max-width)",
+});

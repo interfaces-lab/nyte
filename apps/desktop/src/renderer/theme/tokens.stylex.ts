@@ -14,6 +14,14 @@ export const sidebarMotion = defineVars({
   "--nyte-sidebar-resize-easing": "linear",
 });
 
+export const settingsDensity = defineVars({
+  "--nyte-settings-row-padding": "8px 16px",
+  "--nyte-settings-section-title-font-size": "var(--nyte-font-size-base)",
+  "--nyte-settings-section-title-line-height": "var(--nyte-line-height-base)",
+  "--nyte-settings-description-font-size": "var(--nyte-font-size-sm)",
+  "--nyte-settings-description-line-height": "var(--nyte-line-height-sm)",
+});
+
 export const layout = defineVars({
   "--nyte-titlebar-height": "40px",
   "--nyte-titlebar-traffic-light-inset": "calc(77px / var(--nyte-window-zoom, 1))",
@@ -36,6 +44,14 @@ export const layout = defineVars({
     "calc(var(--nyte-sidebar-row-padding-inline) + (var(--nyte-sidebar-icon-slot) - var(--nyte-glyph-sm)) / 2)",
   "--nyte-sidebar-trailing-width": "44px",
   "--nyte-sidebar-meta-width": "40px",
+  "--nyte-settings-content-width": "680px",
+  "--nyte-settings-content-gutter": "24px",
+  "--nyte-settings-page-padding-block": "48px 64px",
+  "--nyte-settings-section-gap": "24px",
+  "--nyte-settings-card-gap": "8px",
+  "--nyte-settings-row-min-height": "calc(var(--nyte-control-height-md) + 16px)",
+  "--nyte-settings-row-padding-inline": "16px",
+  "--nyte-settings-control-max-width": "160px",
   "--nyte-conversation-measure": "840px",
   "--nyte-prose-paragraph-gap": "16px",
   "--nyte-conversation-gutter": "16px",

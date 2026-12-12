@@ -1,45 +1,71 @@
 import { props } from "@stylexjs/stylex";
-import { useParams } from "@tanstack/react-router";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { useEffectEvent } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
-import { SETTINGS_PAGES } from "./pages.ts";
-import type { PageInfo } from "./pages.ts";
-import { PluginGroups, usePlacedSettings } from "./plugin-settings.tsx";
-import { namesCustomSection, readCustomSection } from "../settings-sections/sections.ts";
-import type { OpenSection } from "../settings-sections/sections.ts";
-import { settingsStyles as styles } from "../settings-rows/settings.stylex.ts";
+import type { DesktopCatalog } from "../models/catalog.ts";
+import type { PlacedSettings } from "./placement.ts";
+import { ProvidersSettings } from "./providers.tsx";
+import { PluginGroups } from "./server-settings.tsx";
+import { SETTINGS_SECTIONS, namesCustomSection, readCustomSection } from "./sections.ts";
+import type { OpenSection } from "./sections.ts";
+import { settingsStyles as styles } from "./settings.stylex.ts";
 
-export function SettingsSurface(): ReactElement {
-  const section: OpenSection = useParams({ from: "/settings/$section" }).section;
-  const placed = usePlacedSettings();
+export function SettingsSurface({
+  connection,
+  section,
+  placed,
+  catalog,
+  catalogError,
+  onClose,
+}: {
+  readonly connection: Connection;
+  readonly section: OpenSection;
+  readonly placed: PlacedSettings;
+  readonly catalog: DesktopCatalog | undefined;
+  readonly catalogError: string | undefined;
+  readonly onClose: () => void;
+}): ReactElement {
+  const close = useEffectEvent(onClose);
+
+  useMountEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      close();
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   if (namesCustomSection(section)) {
     const title = readCustomSection(section);
 
     return (
       <Surface title={title}>
-        <PluginGroups groups={placed.custom.get(title) ?? []} />
+        <PluginGroups connection={connection} groups={placed.custom.get(title) ?? []} />
       </Surface>
     );
   }
 
-  const { title, Page, Actions }: PageInfo = SETTINGS_PAGES[section];
+  const { title } = SETTINGS_SECTIONS[section];
 
   return (
-    <Surface title={title} actions={Actions === undefined ? undefined : <Actions />}>
-      <Page />
-      <PluginGroups groups={placed.preset.get(section) ?? []} />
+    <Surface title={title}>
+      <ProvidersSettings connection={connection} catalog={catalog} error={catalogError} />
+      <PluginGroups connection={connection} groups={placed.preset.get(section) ?? []} />
     </Surface>
   );
 }
 
 function Surface({
   title,
-  actions,
   children,
 }: {
   readonly title: string;
-  readonly actions?: ReactNode;
   readonly children: ReactNode;
 }): ReactElement {
   return (
@@ -48,7 +74,6 @@ function Surface({
         <div {...props(styles.panel)}>
           <div {...props(styles.titleRow)}>
             <h1 {...props(settingsPatterns.pageTitle)}>{title}</h1>
-            {actions}
           </div>
           {children}
         </div>

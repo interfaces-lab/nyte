@@ -1,34 +1,40 @@
 import { Button } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { Switch } from "@nyte-ai/ui/switch";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
-import type { Json, SettingInfo } from "@nyte-ai/sdk";
-import { useApplyPluginSetting } from "../data/plugins.ts";
-import { hostWatch } from "../data/watches.ts";
-import { useWatchSelect } from "../data/watch-store.ts";
-import { placePluginSettings } from "./plugin-pages.ts";
-import type { PlacedSettings, PluginGroup } from "./plugin-pages.ts";
-import { OptionSelect, SettingsRow, SettingsSection } from "../settings-rows/rows.tsx";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { ApiJSON as Json, SettingsSetting as SettingInfo } from "@nyte-ai/sdk/server";
+import { toast } from "@nyte-ai/ui/toast";
+import { useMutation } from "../lib/use-mutation.ts";
+import type { SettingsGroup as PluginGroup } from "./placement.ts";
+import { OptionSelect, SettingsRow, SettingsSection } from "./rows.tsx";
 
-export function usePlacedSettings(): PlacedSettings {
-  const plugins = useWatchSelect(hostWatch("host"), (state) => state.value?.plugins) ?? [];
-  const settings = useWatchSelect(hostWatch("host"), (state) => state.value?.settings) ?? [];
-
-  return placePluginSettings(plugins, settings);
+/** Sends one setting's new value with `settings.set`; `settings.watch` brings it back. */
+export function useApplySetting(connection: Connection) {
+  return useMutation({
+    mutationFn: (input: { readonly id: string; readonly value: Json }) =>
+      connection.call("settings.set", input),
+    onError: (error: Error) =>
+      toast.add({
+        type: "error",
+        title: "Couldn't change the setting.",
+        description: error.message,
+      }),
+  });
 }
 
-/** Plugin settings on a page: one section per plugin, each setting with the field its definition calls for. A page with one plugin's settings needs no heading. */
+/** Server settings on a page: one section per source, each setting with the field its type calls for. A page with one source's settings needs no heading. */
 export function PluginGroups({
+  connection,
   groups,
 }: {
+  readonly connection: Connection;
   readonly groups: readonly PluginGroup[];
 }): ReactElement {
-  const apply = useApplyPluginSetting(undefined);
+  const apply = useApplySetting(connection);
 
   return (
     <>
@@ -54,8 +60,8 @@ export function PluginGroups({
   );
 }
 
-function choiceKey(value: Json): string {
-  return JSON.stringify(value);
+function settingValue(setting: SettingInfo): Json {
+  return setting.value ?? setting.default;
 }
 
 export function PluginSetting({
@@ -69,48 +75,39 @@ export function PluginSetting({
 }): ReactElement {
   const choices = setting.choices ?? [];
 
-  if (choices.length === 0) {
-    if (setting.secret === true) {
+  if (setting.type !== "choice") {
+    if (setting.type === "secret") {
       return <SecretField setting={setting} disabled={disabled} onApply={onApply} />;
     }
 
-    if (typeof setting.value === "boolean") {
+    if (setting.type === "switch") {
       return (
         <Switch
           label={setting.title}
-          checked={setting.value}
+          checked={settingValue(setting) === true}
           disabled={disabled}
           onCheckedChange={(checked) => onApply(checked)}
         />
       );
     }
 
-    if (setting.schema.type === "string") {
+    if (setting.type === "text") {
       return <TextField setting={setting} disabled={disabled} onApply={onApply} />;
     }
 
-    if (setting.schema.type === "number" || setting.schema.type === "integer") {
-      return <NumberField setting={setting} disabled={disabled} onApply={onApply} />;
-    }
+    return <NumberField setting={setting} disabled={disabled} onApply={onApply} />;
   }
 
-  const note = choices.find((choice) => choiceKey(choice.value) === choiceKey(setting.value))?.note;
+  const value = settingValue(setting);
 
   return (
-    <>
-      <OptionSelect
-        label={setting.title}
-        options={choices.map((choice) => ({ value: choiceKey(choice.value), label: choice.title }))}
-        value={choiceKey(setting.value)}
-        disabled={disabled || choices.length === 0}
-        onValueChange={(key) => {
-          const choice = choices.find((candidate) => choiceKey(candidate.value) === key);
-
-          if (choice !== undefined) onApply(choice.value);
-        }}
-      />
-      {note !== undefined && <span {...props(text.sm, styles.note)}>{note}</span>}
-    </>
+    <OptionSelect
+      label={setting.title}
+      options={choices.map((choice) => ({ value: choice.value, label: choice.title }))}
+      value={typeof value === "string" ? value : null}
+      disabled={disabled || choices.length === 0}
+      onValueChange={(next) => onApply(next)}
+    />
   );
 }
 
@@ -121,7 +118,8 @@ interface FieldProps {
 }
 
 function TextField({ setting, disabled, onApply }: FieldProps): ReactElement {
-  const saved = typeof setting.value === "string" ? setting.value : "";
+  const value = settingValue(setting);
+  const saved = typeof value === "string" ? value : "";
   const [draft, setDraft] = useState<string | null>(null);
 
   return (
@@ -138,7 +136,6 @@ function TextField({ setting, disabled, onApply }: FieldProps): ReactElement {
         aria-label={setting.title}
         autoComplete="off"
         spellCheck={false}
-        placeholder={setting.placeholder}
         value={draft ?? saved}
         disabled={disabled}
         xstyle={styles.input}
@@ -156,12 +153,16 @@ function TextField({ setting, disabled, onApply }: FieldProps): ReactElement {
 }
 
 function NumberField({ setting, disabled, onApply }: FieldProps): ReactElement {
-  const saved = typeof setting.value === "number" ? String(setting.value) : "";
+  const value = settingValue(setting);
+  const saved = typeof value === "number" ? String(value) : "";
   const [draft, setDraft] = useState<string | null>(null);
   const typed = draft === null || draft.trim() === "" ? Number.NaN : Number(draft);
 
   const valid =
-    Number.isFinite(typed) && (setting.schema.type !== "integer" || Number.isInteger(typed));
+    Number.isFinite(typed) &&
+    (setting.type !== "integer" || Number.isInteger(typed)) &&
+    (setting.min === undefined || typed >= setting.min) &&
+    (setting.max === undefined || typed <= setting.max);
 
   return (
     <form
@@ -178,7 +179,6 @@ function NumberField({ setting, disabled, onApply }: FieldProps): ReactElement {
         inputMode="decimal"
         aria-label={setting.title}
         autoComplete="off"
-        placeholder={setting.placeholder}
         value={draft ?? saved}
         disabled={disabled}
         xstyle={styles.input}
@@ -194,7 +194,7 @@ function NumberField({ setting, disabled, onApply }: FieldProps): ReactElement {
 function SecretField({ setting, disabled, onApply }: FieldProps): ReactElement {
   const [draft, setDraft] = useState("");
   const value = draft.trim();
-  const saved = setting.value !== null;
+  const saved = setting.set === true;
 
   return (
     <form
@@ -203,7 +203,7 @@ function SecretField({ setting, disabled, onApply }: FieldProps): ReactElement {
         event.preventDefault();
 
         if (value === "") return;
-        onApply({ secret: true, value });
+        onApply(value);
         setDraft("");
       }}
     >
@@ -213,7 +213,7 @@ function SecretField({ setting, disabled, onApply }: FieldProps): ReactElement {
         aria-label={setting.title}
         autoComplete="off"
         spellCheck={false}
-        placeholder={saved ? "Saved" : setting.placeholder}
+        placeholder={saved ? "Saved" : undefined}
         value={draft}
         disabled={disabled}
         xstyle={styles.input}
@@ -222,11 +222,6 @@ function SecretField({ setting, disabled, onApply }: FieldProps): ReactElement {
       <Button type="submit" variant="outline" disabled={disabled || value === ""}>
         Save
       </Button>
-      {saved && (
-        <Button variant="outline" disabled={disabled} onClick={() => onApply(null)}>
-          Remove
-        </Button>
-      )}
     </form>
   );
 }
@@ -234,5 +229,4 @@ function SecretField({ setting, disabled, onApply }: FieldProps): ReactElement {
 const styles = create({
   form: { display: "flex", alignItems: "center", gap: space.s2, width: "100%" },
   input: { flex: 1, minWidth: 0 },
-  note: { margin: 0, color: role.contentSecondary },
 });

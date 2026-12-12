@@ -1,4 +1,4 @@
-import { ToastProvider } from "@nyte-ai/ui/toast";
+import { ToastProvider, ToastStack } from "@nyte-ai/ui/toast";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
@@ -37,6 +37,8 @@ export function ShellLayout({
   blockedCount,
   blockedUrgent,
   onBellClick,
+  parentChatId,
+  onOpenParent,
   sidebar,
   banner,
   about,
@@ -100,6 +102,8 @@ export function ShellLayout({
             blockedCount={blockedCount}
             blockedUrgent={blockedUrgent}
             onBellClick={onBellClick}
+            parentChatId={parentChatId}
+            onOpenParent={onOpenParent}
           />
           <div {...props(styles.stage)}>
             <div
@@ -147,6 +151,7 @@ export function ShellLayout({
             </main>
           </div>
           {about !== undefined && <AboutDialog info={about} onClose={onCloseAbout} />}
+          <ToastStack />
         </div>
       </ToastProvider>
     </TooltipProvider>

@@ -95,7 +95,7 @@ export function TabStrip({
                         {showMark ? (
                           <TaskMark state={mark.state} unread={unread} />
                         ) : (
-                          <Icon name="new-chat" size="sm" />
+                          <Icon name={tab.icon} size="sm" />
                         )}
                       </span>
                       <span

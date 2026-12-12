@@ -1,150 +1,35 @@
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
-import { skipToken, useQuery } from "@tanstack/react-query";
-import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactElement } from "react";
-import type {
-  CommandInfo,
-  HostView,
-  SessionId,
-  SettingInfo,
-  SkillInfo,
-  ToolInfo,
-} from "@nyte-ai/sdk";
-import { Button } from "@nyte-ai/ui/button";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { ResourcesSkill as SkillInfo } from "@nyte-ai/sdk/server";
 import { Icon } from "@nyte-ai/ui/icon";
-import type { IconName } from "@nyte-ai/ui/icon";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
-import type { ShellSearch } from "../tabs/search.ts";
-import { nyte } from "../contract/nyte.ts";
-import {
-  useApplyPluginSetting,
-  usePluginSettingsProjection,
-  useWorkspaceCatalog,
-} from "../data/plugins.ts";
-import { useHostState } from "../data/host.ts";
-import { keys } from "../data/query-client.ts";
-import { connected } from "../data/connection.ts";
-import { hostWatch, mcpWatch } from "../data/watches.ts";
-import { chatStore } from "../data/chat-store.ts";
-import { useWatch, useWatchSelect } from "../data/watch-store.ts";
+import { useFolderOrHomeCatalogFeed, useMcpFeed } from "../feeds/use-feed.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
-import { settingsStyles as page } from "../settings-rows/settings.stylex.ts";
-import { PluginSetting } from "../settings/plugin-settings.tsx";
-import { ConnectionRow, ConnectionStatus } from "../components/connection-list.tsx";
-import { McpServersTab, mcpNeedsAttention } from "./customize-mcp.tsx";
+import { settingsStyles as page } from "../settings/settings.stylex.ts";
+import { ConnectionRow } from "../settings/connection-list.tsx";
+import { McpServersTab, mcpNeedsAttention } from "./mcp.tsx";
 import {
-  Chips,
   Details,
   ExpandButton,
-  Field,
   ListLoading,
   Notice,
   PathActions,
   Section,
   Wide,
-} from "./customize-parts.tsx";
+} from "./parts.tsx";
 import { customizeDensity, customizeStyles as styles } from "./customize.stylex.ts";
 
-interface Presentation {
-  readonly name: string;
-  readonly description: string;
-  readonly icon: IconName;
-}
-
-const SHIPPED = new Map<string, Presentation>([
-  ["web", { name: "Web", description: "Search the web and read pages", icon: "globe" }],
-  [
-    "codemode",
-    {
-      name: "Code mode",
-      description: "Run scripts that batch and chain tool calls",
-      icon: "brackets",
-    },
-  ],
-  [
-    "question",
-    {
-      name: "Questions",
-      description: "Lets the agent ask you to choose",
-      icon: "bubble-question",
-    },
-  ],
-  [
-    "secrets",
-    {
-      name: "Secrets",
-      description: "Lets the agent ask you for API keys and tokens",
-      icon: "key",
-    },
-  ],
-  [
-    "rename",
-    { name: "Chat titles", description: "Names a chat from its first message", icon: "writing" },
-  ],
-  [
-    "openai-compaction",
-    {
-      name: "Compaction",
-      description: "Compacts long chats with OpenAI's native compaction",
-      icon: "cube",
-    },
-  ],
-  [
-    "browser-tools",
-    {
-      name: "Browser",
-      description: "Opens, reads and drives pages in the Browser tab",
-      icon: "website",
-    },
-  ],
-  [
-    "canvas",
-    { name: "Canvas", description: "Draws interactive canvases in the chat", icon: "canvas-grid" },
-  ],
-  [
-    "approvals",
-    {
-      name: "Permissions",
-      description: "Asks before the agent runs commands or edits files",
-      icon: "shield",
-    },
-  ],
-  [
-    "claude-code-sdk",
-    {
-      name: "Claude Code",
-      description: "Use Claude Code as a model",
-      icon: "provider-claude-code",
-    },
-  ],
-]);
-
-const TABS = [
-  { id: "plugins", label: "Plugins" },
+export const CUSTOMIZE_TABS = [
   { id: "mcp", label: "MCP servers" },
   { id: "skills", label: "Skills" },
 ] as const;
 
-type TabId = (typeof TABS)[number]["id"];
-
-type PluginInfo = HostView["plugins"][number];
-
-interface PluginView {
-  readonly info: PluginInfo;
-  readonly name: string;
-  readonly description: string | undefined;
-  readonly icon: IconName;
-  readonly shipped: boolean;
-  readonly failure: string | undefined;
-  readonly settings: readonly SettingInfo[];
-  readonly commands: readonly CommandInfo[];
-  readonly tools: readonly ToolInfo[];
-}
+export type CustomizeTab = (typeof CUSTOMIZE_TABS)[number]["id"];
 
 interface SkillView {
   readonly info: SkillInfo;
@@ -152,225 +37,12 @@ interface SkillView {
   readonly project: boolean;
 }
 
-const ABSOLUTE = /^(?:[A-Za-z]:)?[\\/]/u;
-
-function presentPlugin(
-  info: PluginInfo,
-  owned: {
-    readonly settings: readonly SettingInfo[];
-    readonly commands: readonly CommandInfo[];
-    readonly tools: readonly ToolInfo[];
-  },
-): PluginView | undefined {
-  const shipped = info.source === "builtin" || info.source === "inline";
-  const presentation = SHIPPED.get(info.id);
-  const errors = info.issues.filter((issue) => issue.severity === "error");
-  const failure = errors.length === 0 ? undefined : errors.map((issue) => issue.message).join("\n");
-
-  if (shipped && presentation === undefined && failure === undefined) return undefined;
-  const owns = (owner: string): boolean => owner === info.id;
-
-  return {
-    info,
-    name:
-      presentation?.name ??
-      (info.id === info.path
-        ? info.id.slice(Math.max(info.id.lastIndexOf("/"), info.id.lastIndexOf("\\")) + 1)
-        : info.id),
-    description: presentation?.description,
-    icon: presentation?.icon ?? "box-3d",
-    shipped,
-    failure,
-    settings: owned.settings.filter(
-      (setting) =>
-        owns(setting.owner) &&
-        (setting.choices !== null || setting.value === true || setting.value === false),
-    ),
-    commands: owned.commands.filter((command) => owns(command.owner)),
-    tools: owned.tools.filter((tool) => owns(tool.owner) && tool.exposure !== "hidden"),
-  };
-}
-
-function placeSkill(info: SkillInfo, root: string | undefined): SkillView {
-  if (ABSOLUTE.test(info.location)) {
-    return {
-      info,
-      path: info.location,
-      project: root !== undefined && info.location.startsWith(`${root}/`),
-    };
-  }
-
-  return {
-    info,
-    path: root === undefined ? info.location : `${root.replace(/[\\/]+$/u, "")}/${info.location}`,
-    project: true,
-  };
+function placeSkill(info: SkillInfo): SkillView {
+  return { info, path: info.path, project: info.scope === "project" || info.scope === "ancestor" };
 }
 
 function matches(query: string, candidates: readonly string[]): boolean {
   return query === "" || candidates.some((candidate) => candidate.toLowerCase().includes(query));
-}
-
-function PluginDetails({
-  plugin,
-  sessionId,
-}: {
-  readonly plugin: PluginView;
-  readonly sessionId: SessionId | undefined;
-}): ReactElement {
-  const applyToHost = useApplyPluginSetting(undefined);
-  const applyToChat = useApplyPluginSetting(sessionId);
-  const { failure, settings, commands, tools } = plugin;
-  const path = plugin.info.path;
-  const perChat = settings.some((setting) => setting.scope === "chat");
-
-  return (
-    <Details>
-      {failure !== undefined && (
-        <Wide>
-          <span {...props(styles.stack)}>
-            <span {...props(styles.note)}>Nyte tries again when a file in its folder changes.</span>
-            <pre {...props(text.sm, styles.trace)}>{failure}</pre>
-            <span {...props(styles.actions)}>
-              <Button
-                variant="outline"
-                icon="copy"
-                onClick={() => void navigator.clipboard.writeText(failure)}
-              >
-                Copy Error
-              </Button>
-            </span>
-          </span>
-        </Wide>
-      )}
-      {path !== null && (
-        <Field label="Location">
-          <PathActions path={path} />
-        </Field>
-      )}
-      {settings.map((setting) => {
-        const apply = setting.scope === "host" ? applyToHost : applyToChat;
-
-        return (
-          <Field key={setting.id} label={setting.title}>
-            <PluginSetting
-              setting={setting}
-              disabled={(sessionId === undefined && setting.scope === "chat") || apply.isPending}
-              onApply={(value) => apply.mutate({ id: setting.id, value })}
-            />
-            {setting.description !== undefined && (
-              <span {...props(text.sm, styles.note)}>{setting.description}</span>
-            )}
-          </Field>
-        );
-      })}
-      {perChat && (
-        <Wide>
-          <span {...props(text.sm, styles.note)}>
-            {sessionId === undefined ? "Open a chat to change per-chat settings." : "For this chat"}
-          </span>
-        </Wide>
-      )}
-      {commands.length > 0 && (
-        <Field label={commands.length === 1 ? "Command" : "Commands"}>
-          <Chips
-            names={commands.map((command) => `/${command.name}`)}
-            label={`${plugin.name} commands`}
-          />
-        </Field>
-      )}
-      {tools.length > 0 && (
-        <Field label={tools.length === 1 ? "Tool" : "Tools"}>
-          <Chips names={tools.map((tool) => tool.name)} label={`${plugin.name} tools`} />
-        </Field>
-      )}
-    </Details>
-  );
-}
-
-function PluginRow({
-  plugin,
-  sessionId,
-}: {
-  readonly plugin: PluginView;
-  readonly sessionId: SessionId | undefined;
-}): ReactElement {
-  const [open, setOpen] = useState(false);
-
-  const expandable =
-    plugin.failure !== undefined ||
-    plugin.info.path !== null ||
-    plugin.settings.length > 0 ||
-    plugin.commands.length > 0 ||
-    plugin.tools.length > 0;
-
-  return (
-    <ConnectionRow
-      glyph={<Icon name={plugin.icon} size="md" />}
-      title={plugin.name}
-      detail={
-        plugin.failure !== undefined ? (
-          <ConnectionStatus tone="err">Couldn&rsquo;t load</ConnectionStatus>
-        ) : (
-          plugin.description
-        )
-      }
-      control={
-        expandable ? (
-          <ExpandButton name={plugin.name} open={open} onToggle={() => setOpen((was) => !was)} />
-        ) : undefined
-      }
-      expansion={open ? <PluginDetails plugin={plugin} sessionId={sessionId} /> : undefined}
-    />
-  );
-}
-
-function PluginsTab({
-  plugins,
-  term,
-  sessionId,
-}: {
-  readonly plugins: readonly PluginView[];
-  readonly term: string;
-  readonly sessionId: SessionId | undefined;
-}): ReactElement {
-  const builtIn = plugins.filter((plugin) => plugin.shipped);
-  const yours = plugins.filter((plugin) => !plugin.shipped);
-  const adding = term === "" ? nyte.host.openPluginsFolder : undefined;
-
-  if (plugins.length === 0 && term !== "") {
-    return <Notice>No plugins match &ldquo;{term}&rdquo;</Notice>;
-  }
-
-  return (
-    <>
-      {builtIn.length > 0 && (
-        <Section title="Built in">
-          {builtIn.map((plugin) => (
-            <PluginRow key={plugin.info.id} plugin={plugin} sessionId={sessionId} />
-          ))}
-        </Section>
-      )}
-      {(yours.length > 0 || adding !== undefined) && (
-        <Section title="Yours">
-          {yours.map((plugin) => (
-            <PluginRow key={plugin.info.id} plugin={plugin} sessionId={sessionId} />
-          ))}
-          {adding !== undefined && (
-            <ConnectionRow
-              glyph={<Icon name="folder-add" size="md" />}
-              title="Add your own plugin"
-              control={
-                <Button variant="outline" icon="folder-open" onClick={() => void adding()}>
-                  Open Plugins Folder
-                </Button>
-              }
-            />
-          )}
-        </Section>
-      )}
-    </>
-  );
 }
 
 function SkillRow({ skill }: { readonly skill: SkillView }): ReactElement {
@@ -422,16 +94,22 @@ function SkillsTab({
   return (
     <>
       {project.length > 0 && (
-        <Section title="This project" description="In .nyte/skills or .agents/skills">
+        <Section
+          title="This project"
+          description="In .nyte/skills, .agents/skills or .gemini/skills"
+        >
           {project.map((skill) => (
-            <SkillRow key={skill.info.location} skill={skill} />
+            <SkillRow key={skill.info.path} skill={skill} />
           ))}
         </Section>
       )}
       {yours.length > 0 && (
-        <Section title="Yours" description="In ~/.nyte/skills or ~/.agents/skills">
+        <Section
+          title="Yours"
+          description="In ~/.nyte/skills, ~/.agents/skills or ~/.gemini/skills"
+        >
           {yours.map((skill) => (
-            <SkillRow key={skill.info.location} skill={skill} />
+            <SkillRow key={skill.info.path} skill={skill} />
           ))}
         </Section>
       )}
@@ -440,96 +118,36 @@ function SkillsTab({
 }
 
 export function CustomizeSurface({
-  sessionId,
+  connection,
+  section,
+  folder,
+  onSection,
 }: {
-  sessionId: SessionId | undefined;
+  readonly connection: Connection;
+  readonly section: string | undefined;
+  /** The folder whose skills show beside the home's: the chat's, when Customize was opened. */
+  readonly folder: string | undefined;
+  readonly onSection: (section: CustomizeTab) => void;
 }): ReactElement {
-  const section = useSearch({ from: "__root__", select: (search) => search.customize });
-  const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const term = search.trim();
   const query = term.toLowerCase();
-  const tab = TABS.find((candidate) => candidate.id === section)?.id ?? "plugins";
-  const projectSettings = usePluginSettingsProjection(sessionId);
-  const selected = useHostState().data.workspace;
-  const hostPlugins = useWatchSelect(hostWatch("host"), (state) => state.value?.plugins);
-  const hostSettings = useWatchSelect(hostWatch("host"), (state) => state.value?.settings);
+  const tab = CUSTOMIZE_TABS.find((candidate) => candidate.id === section)?.id ?? "mcp";
+  const mcp = useMcpFeed(connection);
+  const catalog = useFolderOrHomeCatalogFeed(connection, folder);
 
-  const home = useWatchSelect(
-    hostWatch("host"),
-    (state) => state.value?.defaultWorkspace ?? undefined,
-  );
-
-  const workspace = selected?.id ?? home;
-
-  const homeInfo = useQuery({
-    queryKey: keys.workspaceInfo(home),
-    queryFn:
-      selected !== undefined || home === undefined
-        ? skipToken
-        : async () => (await connected()).workspace(home).info(),
-    staleTime: 60_000,
-  });
-
-  const target = homeInfo.data?.target;
-
-  const root =
-    selected?.path ?? (target !== undefined && "path" in target ? target.path : undefined);
-
-  const workspaceCatalog = useWorkspaceCatalog(workspace);
-  const mcp = useWatch(workspace === undefined ? undefined : mcpWatch(workspace));
-
-  const catalog = useWatchSelect(
-    sessionId === undefined ? undefined : chatStore(sessionId),
-    (state) => state.value?.catalog,
-  );
-
-  const owned = {
-    settings: projectSettings(catalog?.settings ?? hostSettings ?? []),
-    commands: catalog?.commands ?? workspaceCatalog.data?.commands ?? [],
-    tools: catalog?.tools ?? [],
-  };
-
-  const plugins =
-    hostPlugins === undefined || hostSettings === undefined
-      ? undefined
-      : hostPlugins.flatMap((info) => presentPlugin(info, owned) ?? []);
-
-  const skills = workspaceCatalog.data?.skills.map((skill) => placeSkill(skill, root));
+  const servers = mcp.status === "ready" ? mcp.data.servers : undefined;
+  const skills = catalog.status === "ready" ? catalog.data.skills.map(placeSkill) : undefined;
 
   const shown = {
-    plugins: plugins?.filter((plugin) =>
-      matches(query, [
-        plugin.name,
-        plugin.info.id,
-        plugin.description ?? "",
-        ...plugin.commands.map((command) => command.name),
-        ...plugin.tools.map((tool) => tool.name),
-      ]),
-    ),
-    mcp: mcp.value?.servers.filter((server) =>
-      matches(query, [
-        server.name,
-        server.description ?? "",
-        ...(server.state.kind === "connected" ? server.state.tools.map((tool) => tool.name) : []),
-      ]),
-    ),
+    mcp: servers?.filter((server) => matches(query, [server.name, ...server.tools])),
     skills: skills?.filter((skill) => matches(query, [skill.info.name, skill.info.description])),
-  } satisfies Record<TabId, readonly unknown[] | undefined>;
-
-  const issues = term === "" ? (mcp.value?.issues ?? []) : [];
+  } satisfies Record<CustomizeTab, readonly unknown[] | undefined>;
 
   const attention = {
-    plugins: shown.plugins?.some((plugin) => plugin.failure !== undefined) ?? false,
-    mcp: issues.length > 0 || (shown.mcp?.some(mcpNeedsAttention) ?? false),
+    mcp: shown.mcp?.some(mcpNeedsAttention) ?? false,
     skills: false,
-  } satisfies Record<TabId, boolean>;
-
-  const show = (next: TabId): void =>
-    void navigate({
-      to: ".",
-      search: (previous: ShellSearch) => ({ ...previous, customize: next }),
-    });
+  } satisfies Record<CustomizeTab, boolean>;
 
   return (
     <div data-nyte-customize-surface {...props(customizeDensity, page.content)}>
@@ -543,13 +161,13 @@ export function CustomizeSurface({
               variant="pill"
               value={tab}
               onValueChange={(value) => {
-                const next = TABS.find((candidate) => candidate.id === value);
+                const next = CUSTOMIZE_TABS.find((candidate) => candidate.id === value);
 
-                if (next !== undefined) show(next.id);
+                if (next !== undefined) onSection(next.id);
               }}
             >
               <Tabs.List aria-label="Customize">
-                {TABS.map((candidate) => {
+                {CUSTOMIZE_TABS.map((candidate) => {
                   const count = shown[candidate.id]?.length;
 
                   return (
@@ -584,39 +202,18 @@ export function CustomizeSurface({
           </div>
         </div>
 
-        {tab === "plugins" &&
-          (shown.plugins === undefined ? (
-            <ListLoading />
-          ) : (
-            <PluginsTab plugins={shown.plugins} term={term} sessionId={sessionId} />
-          ))}
-
         {tab === "mcp" &&
-          (workspace === undefined ? (
-            <Notice>Open a folder to see its MCP servers.</Notice>
-          ) : mcp.error !== undefined ? (
-            <Notice>
-              Couldn&rsquo;t load MCP servers.{" "}
-              <Button variant="outline" onClick={mcp.retry}>
-                Try Again
-              </Button>
-            </Notice>
+          (mcp.status === "error" ? (
+            <Notice>Couldn&rsquo;t load MCP servers.</Notice>
           ) : shown.mcp === undefined ? (
             <ListLoading />
           ) : (
-            <McpServersTab workspace={workspace} servers={shown.mcp} issues={issues} term={term} />
+            <McpServersTab connection={connection} servers={shown.mcp} term={term} />
           ))}
 
         {tab === "skills" &&
-          (workspace === undefined ? (
-            <Notice>Open a folder to see its skills.</Notice>
-          ) : workspaceCatalog.isError ? (
-            <Notice>
-              Couldn&rsquo;t list this folder&rsquo;s skills.{" "}
-              <Button variant="outline" onClick={() => void workspaceCatalog.refetch()}>
-                Try Again
-              </Button>
-            </Notice>
+          (catalog.status === "error" ? (
+            <Notice>Couldn&rsquo;t list this folder&rsquo;s skills.</Notice>
           ) : shown.skills === undefined ? (
             <ListLoading />
           ) : (

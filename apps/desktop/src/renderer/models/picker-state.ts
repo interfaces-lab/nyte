@@ -82,8 +82,12 @@ const PROVIDER_ICONS = new Map<string, IconName>(
   } satisfies Record<string, IconName>),
 );
 
+export function providerIcon(providerId: string): IconName {
+  return PROVIDER_ICONS.get(providerId) ?? "model-generic";
+}
+
 export function modelIcon(model: ModelRef): IconName {
-  return PROVIDER_ICONS.get(model.provider) ?? "model-generic";
+  return providerIcon(model.provider);
 }
 
 export const THINKING_LABELS: Readonly<Record<ModelThinkingLevel, string>> = {

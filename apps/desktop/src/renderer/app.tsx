@@ -17,15 +17,25 @@ import {
   useChatsFeed,
   useConnectionState,
   useModelsFeed,
+  useSettingsFeed,
   useWorkspacesFeed,
 } from "./feeds/use-feed.ts";
 import type { ComposerFocus } from "./composer/composer.tsx";
+import { CustomizeSurface } from "./customize/customize.tsx";
+import { toDesktopCatalog } from "./models/catalog.ts";
+import { ManageProviders } from "./models/picker.tsx";
+import { SettingsNavigation } from "./settings/navigation.tsx";
+import { placeSettings } from "./settings/placement.ts";
+import { firstSettingsSection } from "./settings/sections.ts";
+import type { OpenSection } from "./settings/sections.ts";
+import { SettingsSurface } from "./settings/surface.tsx";
 import { getShellBridge } from "./lib/shell-bridge.ts";
 import type { ShellMenuCommand } from "./lib/shell-bridge.ts";
 import { ChatScreen } from "./screens/chat-screen.tsx";
 import { NewChatScreen } from "./screens/new-chat-screen.tsx";
 import type { ShellAppInfo } from "../shared/bridge-contract.ts";
 import { ShellLayout, SIDEBAR_DEFAULT_WIDTH } from "./shell/layout.tsx";
+import { SidebarLayers } from "./shell/sidebar-layers.tsx";
 import {
   activeWindowTab,
   buildTabItems,
@@ -50,7 +60,18 @@ const styles = create({
     fontSize: type.fontBase,
     lineHeight: type.leadingBase,
   },
+  screen: { display: "contents" },
+  screenBehindSettings: { display: "none" },
 });
+
+const TAB_SHOWING_ACTIONS: ReadonlySet<TabAction["kind"]> = new Set([
+  "open",
+  "new-tab",
+  "reopen-tab",
+  "activate-tab",
+  "activate-index",
+  "cycle-tab",
+]);
 
 const fire = (work: Promise<unknown>): void => {
   void work.catch(() => undefined);
@@ -143,6 +164,13 @@ export function App({
   const [draftModel, setDraftModel] = useState<StoreModel | undefined>();
   const [draftThinking, setDraftThinking] = useState<StoreThinking | undefined>();
   const [aboutInfo, setAboutInfo] = useState<ShellAppInfo | undefined>();
+  const [openedChildren, setOpenedChildren] = useState<
+    ReadonlyMap<IdChat, { readonly parent: IdChat; readonly row: ChatsRow | undefined }>
+  >(() => new Map());
+  const [settings, setSettings] = useState<{
+    readonly open: boolean;
+    readonly section: OpenSection;
+  }>(() => ({ open: false, section: firstSettingsSection() }));
   const composerRef = useRef<ComposerFocus>(null);
 
   const connectionState = useConnectionState(connection);
@@ -150,13 +178,16 @@ export function App({
   const activityFeed = useActivityFeed(connection);
   const modelsFeed = useModelsFeed(connection);
   const workspacesFeed = useWorkspacesFeed(connection);
+  const settingsFeed = useSettingsFeed(connection);
 
   const chats =
     chatsFeed.status === "ready" ? combinedChats(chatsFeed.data.chats, chatsFeed.data.pinned) : [];
   const activityRecords = activityFeed.status === "ready" ? activityFeed.data.records : [];
   const modelsView = modelsFeed.status === "ready" ? modelsFeed.data : undefined;
   const workspaces = workspacesFeed.status === "ready" ? workspacesFeed.data.workspaces : [];
-
+  const placedSettings = placeSettings(
+    settingsFeed.status === "ready" ? settingsFeed.data.settings : [],
+  );
   const pinnedChatIds = new Set(chats.filter((row) => row.pinned === true).map((row) => row.id));
   const blocked = summarizeBlockedActivities(activityRecords);
 
@@ -164,12 +195,43 @@ export function App({
   const selectedChatId = activeTab.place.kind === "chat" ? activeTab.place.chatId : undefined;
   const activeDraftId = activeTab.place.kind === "blank" ? activeTab.id : undefined;
   const activeChat =
-    selectedChatId === undefined ? undefined : chats.find((row) => row.id === selectedChatId);
+    selectedChatId === undefined
+      ? undefined
+      : (chats.find((row) => row.id === selectedChatId) ?? openedChildren.get(selectedChatId)?.row);
+  const parentChatId =
+    selectedChatId === undefined
+      ? undefined
+      : (openedChildren.get(selectedChatId)?.parent ?? activeChat?.parent);
 
   const mac = getShellBridge().platform === "darwin";
 
   const dispatchTabs = (action: TabAction): void => {
+    if (TAB_SHOWING_ACTIONS.has(action.kind)) {
+      setSettings((current) => ({ ...current, open: false }));
+    }
     setTabs((current) => reduceTabs(current, action, nextTabId));
+  };
+
+  const openSettings = (section?: OpenSection): void => {
+    setSettings((current) => ({ open: true, section: section ?? current.section }));
+  };
+
+  const closeSettings = (): void => {
+    setSettings((current) => ({ ...current, open: false }));
+  };
+
+  const openCustomize = (): void => {
+    const folder =
+      activeTab.place.kind === "chat"
+        ? activeChat?.folder
+        : activeTab.place.kind === "blank"
+          ? draftFolder
+          : undefined;
+    dispatchTabs({
+      kind: "open",
+      place: { kind: "customize", section: undefined, folder },
+      intent: "permanent",
+    });
   };
 
   const activeTitle = activeChat?.title;
@@ -230,6 +292,9 @@ export function App({
       case "zoom-reset":
         fire(bridge.resetZoom());
         break;
+      case "settings":
+        setSettings((current) => ({ ...current, open: !current.open }));
+        break;
     }
   };
 
@@ -239,7 +304,16 @@ export function App({
     tab.place.kind === "blank" ? [{ id: tab.id, updatedAt: tab.place.startedAt }] : [],
   );
 
-  const tabItems = buildTabItems(tabs, chats, blocked.blockedChatIds);
+  const tabItems = buildTabItems(
+    tabs,
+    [
+      ...chats,
+      ...[...openedChildren.values()].flatMap(({ row }) =>
+        row === undefined || chats.some((chat) => chat.id === row.id) ? [] : [row],
+      ),
+    ],
+    blocked.blockedChatIds,
+  );
 
   const connectionBanner =
     connectionState.kind === "connecting" || connectionState.kind === "away" ? (
@@ -250,7 +324,7 @@ export function App({
     ) : undefined;
 
   return (
-    <>
+    <ManageProviders value={() => openSettings("providers")}>
       <ShellLayout
         sidebarOpen={sidebarOpen}
         sidebarWidth={sidebarWidth}
@@ -259,6 +333,8 @@ export function App({
         mac={mac}
         blockedCount={blocked.count}
         blockedUrgent={blocked.urgent}
+        parentChatId={parentChatId}
+        onOpenParent={(parent) => openChat(parent, "preview")}
         banner={connectionBanner}
         about={aboutInfo}
         onCloseAbout={() => setAboutInfo(undefined)}
@@ -273,82 +349,130 @@ export function App({
           onCloseToRight: (tabId) => dispatchTabs({ kind: "close-right", tabId }),
         }}
         sidebar={
-          <Sidebar
-            chats={chats}
-            drafts={drafts}
-            selectedChatId={selectedChatId}
-            activeDraftId={activeDraftId}
-            blockedChatIds={blocked.blockedChatIds}
-            askByChatId={blocked.askByChatId}
-            pinnedChatIds={pinnedChatIds}
-            mac={mac}
-            onNewChat={startNewChat}
-            onOpenSearch={() => setSearchOpen(true)}
-            onOpenFolder={() => fire(pickFolder())}
-            onSelectChat={(chatId, intent) => openChat(chatId, intent)}
-            onSelectDraft={(draftId) => dispatchTabs({ kind: "activate-tab", tabId: draftId })}
-            onDeleteDraft={(draftId) => dispatchTabs({ kind: "close-tab", tabId: draftId })}
-            onPinChat={(chatId, pinned) =>
-              fire(connection.call("chats.update", { chat: chatId, pinned }))
+          <SidebarLayers
+            settingsOpen={settings.open}
+            settings={
+              <SettingsNavigation
+                section={settings.section}
+                customPages={[...placedSettings.custom.keys()]}
+                onSection={openSettings}
+                onClose={closeSettings}
+              />
             }
-            onArchiveChat={(chatId, archived) =>
-              fire(
-                connection.call("chats.archive", { chat: chatId, archived }).then(() => {
-                  if (archived) dispatchTabs({ kind: "close-chats", chatIds: new Set([chatId]) });
-                }),
-              )
-            }
-            onDeleteChat={(chatId) =>
-              fire(
-                connection.call("chats.delete", { chat: chatId }).then(() => {
-                  dispatchTabs({ kind: "close-chats", chatIds: new Set([chatId]) });
-                }),
-              )
-            }
-            onRenameChat={(chatId, title) =>
-              fire(connection.call("chats.update", { chat: chatId, title }))
-            }
-            onCheckForUpdates={() => fire(getShellBridge().checkForUpdates())}
-            onOpenExternal={(url) => fire(getShellBridge().openExternal(url))}
-          />
+          >
+            <Sidebar
+              chats={chats}
+              drafts={drafts}
+              selectedChatId={selectedChatId}
+              activeDraftId={activeDraftId}
+              blockedChatIds={blocked.blockedChatIds}
+              askByChatId={blocked.askByChatId}
+              pinnedChatIds={pinnedChatIds}
+              mac={mac}
+              settingsOpen={settings.open}
+              customizeActive={activeTab.place.kind === "customize"}
+              onNewChat={startNewChat}
+              onOpenSearch={() => setSearchOpen(true)}
+              onOpenCustomize={openCustomize}
+              onOpenSettings={() => openSettings()}
+              onOpenFolder={() => fire(pickFolder())}
+              onSelectChat={(chatId, intent) => openChat(chatId, intent)}
+              onSelectDraft={(draftId) => dispatchTabs({ kind: "activate-tab", tabId: draftId })}
+              onDeleteDraft={(draftId) => dispatchTabs({ kind: "close-tab", tabId: draftId })}
+              onPinChat={(chatId, pinned) =>
+                fire(connection.call("chats.update", { chat: chatId, pinned }))
+              }
+              onArchiveChat={(chatId, archived) =>
+                fire(
+                  connection.call("chats.archive", { chat: chatId, archived }).then(() => {
+                    if (archived) dispatchTabs({ kind: "close-chats", chatIds: new Set([chatId]) });
+                  }),
+                )
+              }
+              onDeleteChat={(chatId) =>
+                fire(
+                  connection.call("chats.delete", { chat: chatId }).then(() => {
+                    dispatchTabs({ kind: "close-chats", chatIds: new Set([chatId]) });
+                  }),
+                )
+              }
+              onRenameChat={(chatId, title) =>
+                fire(connection.call("chats.update", { chat: chatId, title }))
+              }
+              onCheckForUpdates={() => fire(getShellBridge().checkForUpdates())}
+              onOpenExternal={(url) => fire(getShellBridge().openExternal(url))}
+            />
+          </SidebarLayers>
         }
       >
-        {selectedChatId === undefined ? (
-          <NewChatScreen
+        {settings.open && (
+          <SettingsSurface
             connection={connection}
-            folder={draftFolder}
-            workspaces={workspaces}
-            modelsView={modelsView}
-            model={draftModel}
-            thinking={draftThinking}
-            disabled={connectionState.kind !== "open"}
-            inputRef={composerRef}
-            onSelectFolder={setDraftFolder}
-            onPickFolder={() => fire(pickFolder())}
-            onSelectModel={(model, thinking) => {
-              setDraftModel(model);
-              setDraftThinking(thinking);
-            }}
-            onCreatedChat={(chatId) => openChat(chatId, "here")}
-          />
-        ) : (
-          <ChatScreen
-            key={selectedChatId}
-            connection={connection}
-            chatId={selectedChatId}
-            fallbackFolder={activeChat?.folder ?? draftFolder}
-            modelsView={modelsView}
-            activityRecords={activityRecords}
-            disabled={connectionState.kind !== "open"}
-            inputRef={composerRef}
-            onMarkRead={(chatId) => {
-              const row = chats.find((item) => item.id === chatId);
-              if (row?.unread === true) {
-                fire(connection.call("chats.mark_read", { chat: chatId, sequence: row.sequence }));
-              }
-            }}
+            section={settings.section}
+            placed={placedSettings}
+            catalog={modelsView === undefined ? undefined : toDesktopCatalog(modelsView)}
+            catalogError={modelsFeed.status === "error" ? modelsFeed.message : undefined}
+            onClose={closeSettings}
           />
         )}
+        <div {...props(settings.open ? styles.screenBehindSettings : styles.screen)}>
+          {activeTab.place.kind === "customize" ? (
+            <CustomizeSurface
+              connection={connection}
+              section={activeTab.place.section}
+              folder={activeTab.place.folder}
+              onSection={(section) =>
+                dispatchTabs({
+                  kind: "open",
+                  place: { kind: "customize", section, folder: undefined },
+                  intent: "permanent",
+                })
+              }
+            />
+          ) : selectedChatId === undefined ? (
+            <NewChatScreen
+              connection={connection}
+              folder={draftFolder}
+              workspaces={workspaces}
+              modelsView={modelsView}
+              model={draftModel}
+              thinking={draftThinking}
+              disabled={connectionState.kind !== "open"}
+              inputRef={composerRef}
+              onSelectFolder={setDraftFolder}
+              onPickFolder={() => fire(pickFolder())}
+              onSelectModel={(model, thinking) => {
+                setDraftModel(model);
+                setDraftThinking(thinking);
+              }}
+              onCreatedChat={(chatId) => openChat(chatId, "here")}
+            />
+          ) : (
+            <ChatScreen
+              key={selectedChatId}
+              connection={connection}
+              chatId={selectedChatId}
+              fallbackFolder={activeChat?.folder ?? draftFolder}
+              modelsView={modelsView}
+              activityRecords={activityRecords}
+              chats={chats}
+              onOpenChat={(child, parent, row) => {
+                setOpenedChildren((current) => new Map(current).set(child, { parent, row }));
+                openChat(child, "permanent");
+              }}
+              disabled={connectionState.kind !== "open"}
+              inputRef={composerRef}
+              onMarkRead={(chatId) => {
+                const row = chats.find((item) => item.id === chatId);
+                if (row?.unread === true) {
+                  fire(
+                    connection.call("chats.mark_read", { chat: chatId, sequence: row.sequence }),
+                  );
+                }
+              }}
+            />
+          )}
+        </div>
       </ShellLayout>
       <ChatSearch
         open={searchOpen}
@@ -360,6 +484,6 @@ export function App({
         onNewChat={startNewChat}
         onOpenFolder={() => fire(pickFolder())}
       />
-    </>
+    </ManageProviders>
   );
 }

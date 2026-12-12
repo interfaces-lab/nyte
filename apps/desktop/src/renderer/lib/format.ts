@@ -82,3 +82,15 @@ export function parseTimestampMs(iso: string | undefined): number {
   const parsed = Date.parse(iso ?? "");
   return Number.isFinite(parsed) ? parsed : 0;
 }
+
+export function formatTokens(tokens: number): string {
+  if (tokens < 1000) return String(Math.round(tokens));
+
+  if (tokens < 1_000_000) return `${(tokens / 1000).toFixed(tokens < 10_000 ? 1 : 0)}K`;
+
+  if (tokens < 1_000_000_000) {
+    return `${(tokens / 1_000_000).toFixed(tokens < 10_000_000 ? 2 : 1)}M`;
+  }
+
+  return `${(tokens / 1_000_000_000).toFixed(2)}B`;
+}

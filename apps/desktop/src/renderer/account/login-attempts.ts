@@ -1,11 +1,44 @@
-import type { Login } from "@nyte-ai/sdk";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { ModelsStep } from "@nyte-ai/sdk/server";
 import { useSyncExternalStore } from "react";
-import type { DeviceCode } from "../contract/bridge.ts";
-import { nyte } from "../contract/nyte.ts";
 import { openExternal } from "../lib/open-external.ts";
-import { connection } from "../data/connection.ts";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+export interface DeviceCode {
+  readonly userCode: string;
+  readonly verificationUri: string;
+  readonly expiresInSeconds?: number;
+  readonly instructions?: string;
+}
+
+/** One sign-in the server runs under an ID this window made: its steps, and how to answer or end it. */
+export interface Login {
+  readonly steps: (signal: AbortSignal) => AsyncIterable<ModelsStep>;
+  readonly answer: (value: string) => Promise<void>;
+  readonly cancel: () => Promise<void>;
+}
+
+/**
+ * Starts `accounts.login`. The sign-in belongs to the ID, not to the call: ending the call leaves
+ * it running on the server, so `cancel` ends it with `accounts.cancel`.
+ */
+export function beginLogin(
+  connection: Connection,
+  input: { readonly provider: string; readonly method: string; readonly browser: string },
+): Login {
+  const id = `login_${crypto.randomUUID()}`;
+
+  return {
+    steps: (signal) => connection.watch("accounts.login", { id, ...input }, { signal }),
+    answer: async (value) => {
+      await connection.call("accounts.answer", { id, value });
+    },
+    cancel: async () => {
+      await connection.call("accounts.cancel", { id });
+    },
+  };
+}
 
 export interface BrowserSignIn {
   readonly url: string;
@@ -54,14 +87,16 @@ type LoginMethod =
   | { readonly kind: "browser" }
   | { readonly kind: "api_key"; readonly key: string };
 
-export async function startLogin(provider: string, method: LoginMethod): Promise<LoginOutcome> {
-  const endpoint = new URL((await nyte.host.endpoint()).url);
-
+export function startLogin(
+  connection: Connection,
+  provider: string,
+  method: LoginMethod,
+): Promise<LoginOutcome> {
   return runLogin(provider, method, () =>
-    connection().models.login({
+    beginLogin(connection, {
       provider,
-      method: method.kind === "browser" ? { kind: "oauth" } : { kind: "key" },
-      browser: LOOPBACK.has(endpoint.hostname) ? "host" : "elsewhere",
+      method: method.kind === "browser" ? "oauth" : "api_key",
+      browser: LOOPBACK.has(window.location.hostname) ? "host" : "elsewhere",
     }),
   );
 }
@@ -74,7 +109,8 @@ export async function runLogin(
   attempts.get(key)?.cancel();
   const attempt = crypto.randomUUID();
   const login = begin();
-  const steps = login.steps()[Symbol.asyncIterator]();
+  const following = new AbortController();
+  const steps = login.steps(following.signal)[Symbol.asyncIterator]();
   const cancelled = Promise.withResolvers<"cancelled">();
 
   set(key, {
@@ -89,7 +125,8 @@ export async function runLogin(
     cancel: () => {
       patch(key, attempt, { cancelling: true });
       cancelled.resolve("cancelled");
-      void steps.return?.();
+      following.abort();
+      void login.cancel().catch(() => undefined);
     },
   });
 
@@ -100,8 +137,10 @@ export async function runLogin(
       if (next === "cancelled" || next.done === true) return { kind: "cancelled" };
       const step = next.value;
 
-      switch (step.kind) {
+      switch (step.type) {
         case "open":
+          if (step.url === undefined) break;
+
           if (step.code === undefined) {
             patch(key, attempt, { browser: { url: step.url, acceptsCode: false } });
             openExternal(
@@ -110,7 +149,11 @@ export async function runLogin(
             );
           } else {
             patch(key, attempt, {
-              deviceCode: { userCode: step.code, verificationUri: step.url },
+              deviceCode: {
+                userCode: step.code,
+                verificationUri: step.url,
+                instructions: step.message,
+              },
             });
           }
 
@@ -127,7 +170,7 @@ export async function runLogin(
 
           break;
         case "choose":
-          if (step.options[0] !== undefined) await login.answer(step.options[0].id);
+          if (step.options?.[0] !== undefined) await login.answer(step.options[0].id);
 
           break;
         case "waiting":
@@ -135,15 +178,16 @@ export async function runLogin(
         case "done":
           return { kind: "connected" };
         case "failed":
-          throw new Error(step.reason);
+          throw new Error(step.message ?? "The sign-in didn't finish.");
         default: {
-          const exhaustive: never = step;
+          const exhaustive: never = step.type;
 
           return exhaustive;
         }
       }
     }
   } finally {
+    following.abort();
     if (attempts.get(key)?.view.attempt === attempt) set(key, undefined);
   }
 }
