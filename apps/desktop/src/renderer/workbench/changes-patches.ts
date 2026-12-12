@@ -1,6 +1,8 @@
 import { parsePatchFiles } from "@nyte-ai/ui/diffs";
 import type { FileDiffMetadata } from "@nyte-ai/ui/diffs";
-import type { PatchEntry as HostPatch } from "@nyte-ai/sdk";
+import type { WorkspaceChanged as HostPatch } from "@nyte-ai/sdk/server";
+import { changedStatus } from "./git.ts";
+import type { FileStatus } from "./git.ts";
 
 export const PATCH_READ_MAX = 50;
 
@@ -16,6 +18,7 @@ export type PatchEntry =
   | { readonly kind: "binary"; readonly digest: string }
   | { readonly kind: "empty" }
   | { readonly kind: "too_large"; readonly limit: number }
+  | { readonly kind: "conflicted" }
   | { readonly kind: "failed" };
 
 export interface PatchSource {
@@ -53,40 +56,36 @@ const EMPTY: PatchEntry = { kind: "empty" };
 
 const FAILED: PatchEntry = { kind: "failed" };
 
+const CONFLICTED: PatchEntry = { kind: "conflicted" };
+
 function entryFrom(diff: HostPatch, earlier: PatchEntry | undefined, lineage: string): PatchEntry {
-  switch (diff.kind) {
-    case "too-large":
-      return { kind: "too_large", limit: diff.limit };
-    case "failed":
-      return FAILED;
-    case "binary":
-      return { kind: "binary", digest: diff.digest };
-    case "empty":
-      return EMPTY;
-    case "text": {
-      if (earlier?.kind === "ready" && earlier.digest === diff.digest) return earlier;
+  if (diff.binary === true) return { kind: "binary", digest: diff.id };
 
-      return {
-        kind: "ready",
-        patch: diff.patch,
-        digest: diff.digest,
-        files: parsePatchFiles(diff.patch, {
-          cacheKeyPrefix: `${lineage}\u0000${diff.digest}`,
-        }).flatMap((parsed) => parsed.files.map((file) => withStatus(file, diff.status))),
-        added: diff.added,
-        removed: diff.removed,
-      };
-    }
+  if (diff.patch === undefined) {
+    if (diff.limit !== undefined) return { kind: "too_large", limit: diff.limit };
 
-    default: {
-      const _exhaustive: never = diff;
-
-      return _exhaustive;
-    }
+    return diff.status === "conflicted" ? CONFLICTED : EMPTY;
   }
+
+  if (diff.patch === "") return EMPTY;
+
+  if (earlier?.kind === "ready" && earlier.digest === diff.id) return earlier;
+
+  const status = changedStatus(diff);
+
+  return {
+    kind: "ready",
+    patch: diff.patch,
+    digest: diff.id,
+    files: parsePatchFiles(diff.patch, {
+      cacheKeyPrefix: `${lineage}\u0000${diff.id}`,
+    }).flatMap((parsed) => parsed.files.map((file) => withStatus(file, status))),
+    added: diff.added,
+    removed: diff.removed,
+  };
 }
 
-function withStatus(file: FileDiffMetadata, status: HostPatch["status"]): FileDiffMetadata {
+function withStatus(file: FileDiffMetadata, status: FileStatus): FileDiffMetadata {
   if (status === "added" || status === "untracked") return { ...file, type: "new" };
 
   return status === "deleted" ? { ...file, type: "deleted" } : file;

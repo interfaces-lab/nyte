@@ -1,5 +1,5 @@
 import { DEFAULT_CODE_VIEW_LAYOUT } from "@nyte-ai/ui/diffs";
-import type { CodeViewLineSelection, CodeViewSearch, SelectedLineRange } from "@nyte-ai/ui/diffs";
+import type { CodeViewSearch } from "@nyte-ai/ui/diffs";
 import { CodeView } from "@nyte-ai/ui/diffs/react";
 import type {
   CodeViewAnnotationArgs,
@@ -9,7 +9,6 @@ import type {
 } from "@nyte-ai/ui/diffs/react";
 import { create, props } from "@stylexjs/stylex";
 import {
-  useEffectEvent,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -17,45 +16,41 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ReactElement, Ref } from "react";
-import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Button } from "@nyte-ai/ui/button";
-import { ADD_TO_CHAT_LABEL, addToChat, addsToChat } from "../references/add-to-chat.ts";
-import type { DiffFilesLoader } from "../diff/diff-expansion.ts";
+import type { DiffFilesLoader } from "./diff-expansion.ts";
 import {
   DIFF_SEPARATOR_CSS,
   DIFF_SEPARATOR_HEIGHT,
   EXPANSION_LINE_COUNT,
   adaptDiffExpanders,
   applyDiffScopes,
-} from "../diff/diff-view.tsx";
-import { diffStyles } from "../diff/diff.stylex.ts";
+  useAppearance,
+} from "../shared/diff-view.tsx";
+import { diffStyles } from "./diff.stylex.ts";
 import {
   PIERRE_HIGHLIGHTER_OPTIONS,
   PIERRE_TOKEN_CSS,
   PierreWorkerProvider,
 } from "@nyte-ai/ui/worker-pool";
-import { diffView, workbench } from "../theme/schema.stylex.ts";
-import { nyte } from "../contract/nyte.ts";
-import { useAppearance } from "../preferences/appearance-store.ts";
-import { keyOwner } from "../lib/focus-owner.ts";
+import { diffView } from "../theme/schema.stylex.ts";
+import { workbench } from "./tokens.stylex.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { ReviewCheckbox } from "./changes-sidebar.tsx";
 import { changesShortcutAction } from "./changes-toolbar.tsx";
-import { FindWidget } from "../workbench/find-widget.tsx";
-import type { FindWidgetHandle } from "../workbench/find-widget.tsx";
+import { FindWidget } from "./find-widget.tsx";
+import type { FindWidgetHandle } from "./find-widget.tsx";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { useCommitCount } from "../lib/work-counts.ts";
 import { createChangesCodeViewItems } from "./changes-stack-code-view.ts";
 import type { ChangesStackItem } from "./changes-stack-code-view.ts";
-import { diffRangeExcerpt } from "../references/diff-range.ts";
 import type { ChangesLayout } from "./changes-view-options.ts";
-import type { ViewedState } from "../diff/changes-viewed.ts";
-import { ChangeStats } from "../components/change-stats.tsx";
+import type { ViewedState } from "./changes-viewed.ts";
+import { ChangeStats } from "../shared/change-stats.tsx";
 
 const styles = create({
   stack: {
@@ -114,6 +109,9 @@ const styles = create({
 });
 
 const NOTICE_CSS = `
+:host {
+  color-scheme: inherit;
+}
 [data-code]:has([data-line-annotation="-1,-1"]) :is([data-column-number], [data-line]) {
   display: none;
 }
@@ -188,14 +186,12 @@ export interface ChangesStackHandle {
 interface HeaderInputs {
   readonly sources: ReadonlyMap<string, ChangesStackItem>;
   readonly collapsed: ReadonlySet<string>;
-  readonly selected: string | undefined;
   readonly viewedState: (path: string) => ViewedState;
   readonly demand: ((path: string) => () => void) | undefined;
   readonly onToggleCollapsed: (path: string) => void;
   readonly onViewedChange: (path: string, viewed: boolean) => void;
   readonly onRevertPath: ((path: string) => void) | undefined;
   readonly onExpand: (path: string) => void;
-  readonly addSelection: () => void;
 }
 
 interface HeaderView {
@@ -203,7 +199,6 @@ interface HeaderView {
   readonly added: number;
   readonly removed: number;
   readonly collapsed: boolean;
-  readonly selected: boolean;
   readonly viewed: ViewedState;
   readonly demand: ((path: string) => () => void) | undefined;
   readonly revertable: boolean;
@@ -212,9 +207,20 @@ interface HeaderView {
 function createHeaderStore() {
   let inputs: HeaderInputs | undefined;
   const listeners = new Set<() => void>();
+  const views = new Map<string, HeaderView | undefined>();
 
   return {
     get: (): HeaderInputs | undefined => inputs,
+
+    view: (id: string): HeaderView | undefined => {
+      const held = views.get(id);
+      const next = headerView(inputs, id);
+
+      if (sameHeaderView(held, next)) return held;
+      views.set(id, next);
+
+      return next;
+    },
 
     set: (next: HeaderInputs): void => {
       if (next === inputs) return;
@@ -280,7 +286,6 @@ export function ChangesStack({
   readonly onDemandPatch?: (path: string) => () => void;
 }): ReactElement {
   const shown = useAppearance();
-  const theme = shown.theme;
   const root = useRef<HTMLDivElement>(null);
   const viewer = useRef<CodeViewHandle<string, undefined>>(null);
   const restore = useRef<number | undefined>(scrollTop);
@@ -296,51 +301,30 @@ export function ChangesStack({
     revealing: false,
   });
 
-  const [selection, setSelection] = useState<CodeViewLineSelection | null>(null);
-  const mac = nyte.platform === "darwin";
+  const mac = getShellBridge().platform === "darwin";
 
   const [find, setFind] = useState<CodeViewSearch>();
   const findWidget = useRef<FindWidgetHandle>(null);
   const [headers] = useState(createHeaderStore);
 
-  const addRange = (id: string, range: SelectedLineRange): boolean => {
-    const item = viewer.current?.getItem(id);
-    const source = headers.get()?.sources.get(id);
-
-    if (item?.type !== "diff" || source === undefined) return false;
-    const reference = diffRangeExcerpt(source.path, item.fileDiff, range);
-
-    if (reference === undefined || !addToChat({ reference })) return false;
-    viewer.current?.clearSelectedLines();
-
-    return true;
-  };
-
   const options = {
     ...PIERRE_HIGHLIGHTER_OPTIONS,
-    themeType: theme,
+    themeType: "system",
     diffStyle: layout,
     overflow: wordWrap ? "wrap" : "scroll",
     loadDiffFiles,
     expansionLineCount: EXPANSION_LINE_COUNT,
     stickyHeaders: true,
     layout: STACK_LAYOUT,
-    itemMetrics: stackMetrics(shown.codeFontSize),
+    itemMetrics: stackMetrics(0),
     unsafeCSS: STACK_CSS,
     onPostRender,
-    enableLineSelection: true,
     searchOptions: SEARCH_OPTIONS,
     onRevealSearchMatch: (item: { readonly id: string }) => {
       const latest = headers.get();
       const source = latest?.sources.get(item.id);
 
       if (source !== undefined) latest?.onExpand(source.path);
-    },
-    onGutterUtilityClick: (
-      range: SelectedLineRange,
-      context: { readonly item: { readonly id: string } },
-    ) => {
-      addRange(context.item.id, range);
     },
   } satisfies CodeViewReactOptions<string, undefined>;
 
@@ -378,16 +362,12 @@ export function ChangesStack({
   const inputs: HeaderInputs = {
     sources: model.sourceById,
     collapsed,
-    selected: selection?.id,
     viewedState,
     demand: onDemandPatch,
     onToggleCollapsed,
     onViewedChange,
     onRevertPath,
     onExpand,
-    addSelection: () => {
-      if (selection !== null) addRange(selection.id, selection.range);
-    },
   };
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- hands the latest inputs to the headers Pierre renders, which subscribe to their own slice
@@ -440,19 +420,6 @@ export function ChangesStack({
         setFind(next);
       }}
     >
-      {selection !== null && (
-        <WindowKeyDown
-          onKeyDown={(event) => {
-            const owner = keyOwner();
-
-            if (event.defaultPrevented || !addsToChat(event, mac)) return;
-
-            if (owner !== undefined && owner.closest("[data-changes-stack]") === null) return;
-
-            if (addRange(selection.id, selection.range)) event.preventDefault();
-          }}
-        />
-      )}
       {find !== undefined && (
         <ChangesFind
           ref={findWidget}
@@ -470,14 +437,11 @@ export function ChangesStack({
           items={model.items}
           options={options}
           className={props(styles.preview, diffStyles.patch).className}
-          containerRef={(node) => {
+          containerRef={(node: HTMLDivElement | null) => {
             if (node === null) return;
             node.dataset.nyteScrollport = "balanced";
             node.dataset.changesStack = "";
           }}
-          onSelectedLinesChange={(next) =>
-            setSelection((current) => (sameSelection(current, next) ? current : next))
-          }
           renderCustomHeader={renderHeader}
           renderAnnotation={renderNotice}
           onScroll={(top, instance) => {
@@ -542,19 +506,10 @@ function StackHeader({
   readonly id: string;
   readonly headers: HeaderStore;
 }): ReactElement | null {
-  useCommitCount("render:changes-header");
-
-  const view = useSyncExternalStoreWithSelector(
-    headers.subscribe,
-    headers.get,
-    headers.get,
-    (inputs) => headerView(inputs, id),
-    sameHeaderView,
-  );
+  const view = useSelectedHeader(headers, id);
 
   if (view === undefined) return null;
   const { path, added, removed, collapsed, viewed, demand } = view;
-  const mac = nyte.platform === "darwin";
 
   return (
     <Collapsible.Root
@@ -581,15 +536,6 @@ function StackHeader({
           </span>
         )}
       </Collapsible.Trigger>
-      {view.selected && (
-        <Button
-          iconOnly
-          icon="paperclip"
-          aria-label={ADD_TO_CHAT_LABEL}
-          aria-keyshortcuts={mac ? "Meta+Shift+L" : "Control+Shift+L"}
-          onClick={() => headers.get()?.addSelection()}
-        />
-      )}
       {view.revertable && (
         <Button
           iconOnly
@@ -626,7 +572,6 @@ function headerView(inputs: HeaderInputs | undefined, id: string): HeaderView | 
     added: source.stat.kind === "text" ? source.stat.added : 0,
     removed: source.stat.kind === "text" ? source.stat.removed : 0,
     collapsed: inputs.collapsed.has(source.path),
-    selected: inputs.selected === id,
     viewed: inputs.viewedState(source.path),
     demand: inputs.demand,
     revertable: inputs.onRevertPath !== undefined,
@@ -641,25 +586,9 @@ function sameHeaderView(left: HeaderView | undefined, right: HeaderView | undefi
     left.added === right.added &&
     left.removed === right.removed &&
     left.collapsed === right.collapsed &&
-    left.selected === right.selected &&
     left.viewed === right.viewed &&
     left.demand === right.demand &&
     left.revertable === right.revertable
-  );
-}
-
-function sameSelection(
-  left: CodeViewLineSelection | null,
-  right: CodeViewLineSelection | null,
-): boolean {
-  if (left === null || right === null) return left === right;
-
-  return (
-    left.id === right.id &&
-    left.range.start === right.range.start &&
-    left.range.end === right.range.end &&
-    left.range.side === right.range.side &&
-    left.range.endSide === right.range.endSide
   );
 }
 
@@ -675,20 +604,8 @@ function PatchDemand({
   return null;
 }
 
-function WindowKeyDown({
-  onKeyDown,
-}: {
-  readonly onKeyDown: (event: KeyboardEvent) => void;
-}): null {
-  const handle = useEffectEvent(onKeyDown);
+function useSelectedHeader(headers: HeaderStore, id: string): HeaderView | undefined {
+  const read = (): HeaderView | undefined => headers.view(id);
 
-  useMountEffect(() => {
-    const listener = (event: KeyboardEvent): void => handle(event);
-
-    window.addEventListener("keydown", listener);
-
-    return () => window.removeEventListener("keydown", listener);
-  });
-
-  return null;
+  return useSyncExternalStore(headers.subscribe, read, read);
 }

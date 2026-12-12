@@ -1,6 +1,7 @@
 import { create } from "@stylexjs/stylex";
 import { layer, media, row, space, target } from "@nyte-ai/ui/styles/schema.stylex";
-import { shell, workbench } from "../theme/schema.stylex.ts";
+import { shell } from "../theme/schema.stylex.ts";
+import { workbench } from "./tokens.stylex.ts";
 import { appearance, motion, role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
 
 export const workbenchStyles = create({

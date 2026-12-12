@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import type { PatchEntry } from "@nyte-ai/sdk";
+import type { WorkspaceChanged as PatchEntry } from "@nyte-ai/sdk/server";
 import { PATCH_READ_MAX, createPatchLoader } from "./changes-patches.ts";
 import type { PatchSource } from "./changes-patches.ts";
 
@@ -29,8 +29,10 @@ function source(key: string, paths: readonly string[]) {
 const binary = (path: string, digest = `digest-${path}`): PatchEntry => ({
   path,
   status: "modified",
-  kind: "binary",
-  digest,
+  binary: true,
+  id: digest,
+  added: 0,
+  removed: 0,
 });
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
@@ -254,4 +256,61 @@ test("a replaced source drops queued background reads and the late answer", asyn
   await settled();
   assert.deepEqual([...loader.getSnapshot().fresh.keys()], ["other"]);
   assert.equal(second.reads.length, 1);
+});
+
+test("a git.patches answer reads as the entry its fields describe", async () => {
+  const loader = createPatchLoader();
+  const current = source("k1", ["text.ts", "large.bin", "merge.ts", "same.ts", "new.ts"]);
+  loader.setSource(current.value);
+  loader.prepare(["text.ts", "large.bin", "merge.ts", "same.ts", "new.ts"]);
+  await settled();
+  const patch = [
+    "diff --git a/text.ts b/text.ts",
+    "index 1111111..2222222 100644",
+    "--- a/text.ts",
+    "+++ b/text.ts",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  const created = [
+    "diff --git a/new.ts b/new.ts",
+    "new file mode 100644",
+    "index 0000000..3333333",
+    "--- /dev/null",
+    "+++ b/new.ts",
+    "@@ -0,0 +1 @@",
+    "+fresh",
+    "",
+  ].join("\n");
+  current.reads[0]?.answer([
+    { path: "text.ts", status: "modified", id: "t1", added: 1, removed: 1, patch },
+    { path: "large.bin", status: "modified", id: "l1", added: 0, removed: 0, limit: 5_000_000 },
+    { path: "merge.ts", status: "conflicted", id: "m1", added: 0, removed: 0 },
+    { path: "same.ts", status: "modified", id: "s1", added: 0, removed: 0, patch: "" },
+    {
+      path: "new.ts",
+      status: "added",
+      untracked: true,
+      id: "n1",
+      added: 1,
+      removed: 0,
+      patch: created,
+    },
+  ]);
+  await settled();
+
+  const fresh = loader.getSnapshot().fresh;
+  const text = fresh.get("text.ts");
+  assert.ok(text?.kind === "ready");
+  assert.equal(text.digest, "t1");
+  assert.equal(text.added, 1);
+  assert.equal(text.files.length, 1);
+  assert.deepEqual(fresh.get("large.bin"), { kind: "too_large", limit: 5_000_000 });
+  assert.deepEqual(fresh.get("merge.ts"), { kind: "conflicted" });
+  assert.deepEqual(fresh.get("same.ts"), { kind: "empty" });
+  const added = fresh.get("new.ts");
+  assert.ok(added?.kind === "ready");
+  assert.equal(added.files[0]?.type, "new");
 });

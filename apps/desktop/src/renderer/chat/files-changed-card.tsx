@@ -23,9 +23,42 @@ type FilePatch =
 export interface FilesChangedCardProps {
   readonly files: readonly StoreChangedFile[];
   readonly more?: number;
+  /** Opens the folder's Changes at a file, or at the top for `null`; with it a row opens its file there, as the old card did. */
   readonly onOpenChanges?: (path: string | null) => void;
   /** Reads a file's diff across the chat's runs; without it the rows don't expand. */
   readonly loadPatch?: (path: string) => Promise<string>;
+}
+
+function OpenedFileRow({
+  file,
+  onOpen,
+}: {
+  readonly file: StoreChangedFile;
+  readonly onOpen: () => void;
+}): ReactElement {
+  return (
+    <Row
+      render={<li />}
+      interactive
+      data-change-stats-control=""
+      xstyle={filesChangedStyles.fileRow}
+    >
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Row.Primary aria-label={`Open ${file.path} in Changes`} onClick={onOpen}>
+              <Row.Leading xstyle={filesChangedStyles.fileIcon}>
+                <FileTypeIcon path={file.path} />
+              </Row.Leading>
+              <Row.Label xstyle={filesChangedStyles.fileName}>{basename(file.path)}</Row.Label>
+              <ChangeStats added={file.added} removed={file.removed} />
+            </Row.Primary>
+          }
+        />
+        <TooltipContent side="top">{file.path}</TooltipContent>
+      </Tooltip>
+    </Row>
+  );
 }
 
 function ChangedFileRow({
@@ -124,9 +157,13 @@ export function FilesChangedCard({
         )}
       </div>
       <ul {...props(filesChangedStyles.list)}>
-        {shown.map((file) => (
-          <ChangedFileRow key={file.path} file={file} loadPatch={loadPatch} />
-        ))}
+        {shown.map((file) =>
+          onOpenChanges === undefined ? (
+            <ChangedFileRow key={file.path} file={file} loadPatch={loadPatch} />
+          ) : (
+            <OpenedFileRow key={file.path} file={file} onOpen={() => onOpenChanges(file.path)} />
+          ),
+        )}
         {collapsed && (
           <Row render={<li />} interactive xstyle={filesChangedStyles.fileRow}>
             <Row.Primary aria-expanded={false} onClick={() => setExpanded(true)}>

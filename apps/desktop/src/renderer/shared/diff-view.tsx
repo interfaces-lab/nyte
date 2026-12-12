@@ -32,7 +32,7 @@ const appearanceStore = {
   },
 };
 
-function useAppearance(): Appearance {
+export function useAppearance(): Appearance {
   return useSyncExternalStore(appearanceStore.subscribe, appearanceStore.get, () => false);
 }
 

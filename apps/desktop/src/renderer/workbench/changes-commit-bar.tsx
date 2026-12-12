@@ -1,22 +1,9 @@
 import { create, props } from "@stylexjs/stylex";
 import { Fragment, useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { Type } from "typebox";
-import { Value } from "typebox/value";
-import type {
-  GitCommitFiles,
-  GitHubAccountState,
-  GitHubApi,
-  GitHubPullRequestInput,
-  GitHubPullRequestOutcome,
-  GitHubState,
-  GitOutcome,
-  GitRevision,
-  WorkspaceId,
-} from "@nyte-ai/sdk";
-import { asId } from "@nyte-ai/schema";
-import { useGitHub, useGitHubAccountState, useGitHubState } from "../account/github-account.ts";
-import { errorMessage } from "../contract/errors.ts";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import { ServerError } from "@nyte-ai/sdk/server";
+import type { IdPush, WorkspacePush } from "@nyte-ai/sdk/server";
 import {
   Menu,
   MenuContent,
@@ -28,17 +15,15 @@ import {
 import { Button, ButtonLink, SplitButton } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
 import { openExternal } from "../lib/open-external.ts";
-import { keys, queryClient } from "../data/query-client.ts";
-import { gitFor, refreshVcs } from "../data/vcs.ts";
+import { dirtyPaths, refreshVcs } from "./git.ts";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import type { BranchReadout } from "./change-scopes.ts";
-import { ChangesPullRequest } from "./changes-pull-request.tsx";
-import type { WorkbenchChangesScope } from "../workbench/model.ts";
-import { useWorkbenchWorkspace } from "../workbench/workbench-workspace.tsx";
+import type { WorkbenchChangesScope } from "./model.ts";
+import { useWorkbenchWorkspace } from "./workbench-workspace.tsx";
 import {
   COMMIT_ACTIONS,
   DEFAULT_COMMIT_ACTION,
@@ -120,30 +105,9 @@ export interface CommitBarState {
   readonly fileCount: number;
   readonly message: string;
   readonly branch: BranchReadout | undefined;
-  readonly account: GitHubAccountState | null | undefined;
-  readonly github: GitHubState | undefined;
 }
 
-function pullRequestBlocker(
-  account: GitHubAccountState | null | undefined,
-  github: GitHubState | undefined,
-): string | undefined {
-  switch (account?.kind) {
-    case undefined:
-    case "signing_in":
-      return undefined;
-    case "cli_missing":
-      return "Install the GitHub CLI (gh) to open pull requests";
-    case "signed_out":
-      return "Sign in to the GitHub CLI to open pull requests";
-    case "error":
-      return account.message;
-    case "ready":
-      return github !== undefined && github.repository === undefined
-        ? "This repository has no GitHub remote"
-        : undefined;
-  }
-}
+const PULL_REQUESTS_MISSING = "Pull requests need GitHub on the server";
 
 export function commitActionDisabledReason(
   action: CommitAction,
@@ -155,7 +119,7 @@ export function commitActionDisabledReason(
     return "Pull requests apply to the working tree";
   }
 
-  const blocker = plan.pullRequest ? pullRequestBlocker(state.account, state.github) : undefined;
+  const blocker = plan.pullRequest ? PULL_REQUESTS_MISSING : undefined;
 
   if (blocker !== undefined) return blocker;
 
@@ -186,88 +150,37 @@ export interface CommitBarResult {
   readonly url?: string;
 }
 
-function refusedMessage(
-  result: Exclude<GitOutcome, { readonly kind: "applied" }>,
-  what: string,
-): CommitBarResult {
-  switch (result.kind) {
-    case "unchanged":
-      return { tone: "error", text: `${what}: nothing to do.` };
-    case "stale":
-      return { tone: "error", text: "Changes changed. Review them and try again." };
-    case "busy":
-      return { tone: "error", text: "A run is still writing to this workspace." };
+function errorMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+function refusedMessage(cause: unknown, what: string): CommitBarResult | undefined {
+  return cause instanceof ServerError && cause.code === "conflict"
+    ? { tone: "error", text: `${what} didn’t go through.`, detail: cause.message }
+    : undefined;
+}
+
+function pushResultMessage(result: WorkspacePush): CommitBarResult {
+  switch (result.outcome) {
+    case "pushed":
+    case undefined:
+      return { tone: "success", text: "Pushed." };
+    case "up_to_date":
+      return { tone: "success", text: "Nothing to push." };
     case "rejected":
-      return { tone: "error", text: `${what} didn’t go through.`, detail: result.reason };
-    default: {
-      const _exhaustive: never = result;
-
-      return _exhaustive;
-    }
-  }
-}
-
-function createBranchResultMessage(result: GitOutcome, name: string): CommitBarResult {
-  return result.kind === "applied"
-    ? { tone: "success", text: `Created branch ${name} and switched to it.` }
-    : refusedMessage(result, `Creating ${name}`);
-}
-
-function commitResultMessage(result: GitOutcome): CommitBarResult {
-  return result.kind === "applied"
-    ? { tone: "success", text: "Committed." }
-    : result.kind === "unchanged"
-      ? { tone: "error", text: "Nothing to commit." }
-      : refusedMessage(result, "The commit");
-}
-
-function pushResultMessage(result: GitOutcome): CommitBarResult {
-  return result.kind === "applied"
-    ? { tone: "success", text: "Pushed." }
-    : result.kind === "unchanged"
-      ? { tone: "success", text: "Nothing to push." }
-      : refusedMessage(result, "The push");
-}
-
-function pullRequestResultMessage(result: GitHubPullRequestOutcome): CommitBarResult {
-  switch (result.kind) {
-    case "created":
-      return { tone: "success", text: "Opened a pull request.", url: result.url };
-    case "exists":
-      return {
-        tone: "success",
-        text: `A pull request is already open for this branch: #${String(result.pullRequest.number)} ${result.pullRequest.title}`,
-        url: result.pullRequest.url,
-      };
-    case "cli_missing":
-      return {
-        tone: "error",
-        text: "Pull requests need the GitHub CLI. Install gh, then try again.",
-      };
-    case "signed_out":
-      return {
-        tone: "error",
-        text: "The GitHub CLI is signed out. Run gh auth login, then try again.",
-      };
-    case "no_remote":
-      return {
-        tone: "error",
-        text: "This repository has no GitHub remote to open a pull request against.",
-      };
-    case "detached":
-      return {
-        tone: "error",
-        text: "HEAD is detached, so there is no branch to open a pull request from.",
-      };
     case "failed":
-      return { tone: "error", text: "Couldn’t open the pull request.", detail: result.message };
+      return { tone: "error", text: "The push didn’t go through.", detail: result.detail };
+    case "unknown":
+      return {
+        tone: "error",
+        text: "The push may not have reached the remote. Check it, then push again.",
+        detail: result.detail,
+      };
   }
 }
-
-const trustRefusal = Type.Object({ cause: Type.Object({ code: Type.Literal("forbidden") }) });
 
 function actionFailureMessage(cause: unknown): CommitBarResult {
-  if (Value.Check(trustRefusal, cause)) {
+  if (cause instanceof ServerError && cause.code === "denied") {
     return {
       tone: "error",
       text: "Trust this workspace to let Nyte write to Git, then try again.",
@@ -277,18 +190,11 @@ function actionFailureMessage(cause: unknown): CommitBarResult {
   return { tone: "error", text: "The action didn’t go through.", detail: errorMessage(cause) };
 }
 
+/** Which files a commit takes: what is staged, or every change, which is staged first. */
+type GitCommitFiles = { readonly kind: "staged" } | { readonly kind: "all" };
+
 function commitTargetFor(scope: WorkbenchChangesScope): GitCommitFiles {
   return scope.kind === "staged" ? { kind: "staged" } : { kind: "all" };
-}
-
-function pullRequestInput(message: string): GitHubPullRequestInput {
-  const [first = "", ...rest] = message.split("\n");
-  const title = first.trim();
-  const body = rest.join("\n").trim();
-
-  if (title === "") return {};
-
-  return body === "" ? { title } : { title, body };
 }
 
 const styles = create({
@@ -321,93 +227,106 @@ export interface RunOptions {
 }
 
 interface CommitRun {
-  readonly workspace: WorkspaceId | undefined;
+  readonly connection: Connection;
+  readonly folder: string | undefined;
   readonly action: CommitAction;
   readonly options: RunOptions;
-  readonly revision: string;
   readonly message: string;
   readonly files: GitCommitFiles;
-  readonly github: GitHubApi | undefined;
   readonly onBranchCreated: () => void;
   readonly onCommitted: () => void;
 }
 
 export async function runCommitAction(run: CommitRun): Promise<CommitBarResult> {
-  const { options } = run;
+  const { options, connection } = run;
   const plan = commitActionPlan(run.action);
-  let expect: GitRevision = asId<"git-revision">(run.revision);
   const reported: string[] = [];
-  const workspace = run.workspace;
 
   const settle = (outcome: CommitBarResult): CommitBarResult =>
     reported.length === 0 ? outcome : { ...outcome, text: `${reported.join(" ")} ${outcome.text}` };
 
   try {
-    const git = await gitFor(workspace);
+    const folder = run.folder;
+
+    if (folder === undefined) throw new Error("Open a folder to read its repository");
 
     if (plan.branch && options.skipBranch !== true) {
       const name = options.branchName ?? "";
 
-      const created = await git.branch({ name, checkout: true }, { expect });
-      const outcome = createBranchResultMessage(created, name);
+      try {
+        await connection.call("git.branch", { folder, name });
+      } catch (cause) {
+        const refused = refusedMessage(cause, `Creating ${name}`);
 
-      if (created.kind !== "applied") return settle(outcome);
+        if (refused === undefined) throw cause;
 
-      expect = created.revision;
+        return settle(refused);
+      }
+
       run.onBranchCreated();
-      reported.push(outcome.text);
+      reported.push(`Created branch ${name} and switched to it.`);
     }
 
     if (plan.commit && options.skipCommit !== true) {
-      const committed = await git.commit({ message: run.message, files: run.files }, { expect });
+      try {
+        if (run.files.kind === "all") {
+          const paths = await dirtyPaths(connection, folder);
 
-      const outcome = commitResultMessage(committed);
+          if (paths.length === 0) return settle({ tone: "error", text: "Nothing to commit." });
+          await connection.call("git.stage", { folder, paths });
+        }
 
-      if (committed.kind !== "applied") return settle(outcome);
+        await connection.call("git.commit", { folder, message: run.message });
+      } catch (cause) {
+        const refused = refusedMessage(cause, "The commit");
 
-      expect = committed.revision;
+        if (refused === undefined) throw cause;
+
+        return settle(refused);
+      }
+
       run.onCommitted();
-      reported.push(outcome.text);
+      reported.push("Committed.");
     }
 
     if (plan.push) {
-      const pushed = await git.push({ setUpstream: options.setUpstream === true }, { expect });
+      const id: IdPush = `push_${crypto.randomUUID()}`;
+      const pushed = await connection.call("git.push", { folder, id }).then(
+        (result) => ({ result, cause: undefined }),
+        (cause: unknown) => ({ result: undefined, cause }),
+      );
+
+      const refused =
+        pushed.result === undefined ||
+        pushed.result.outcome === "rejected" ||
+        pushed.result.outcome === "failed";
 
       const outcome =
-        pushed.kind === "rejected" && (await git.refs()).remotes.length === 0
+        refused && (await connection.call("git.refs", { folder })).remotes.length === 0
           ? {
               tone: "error" as const,
               text: "This repository has no remote to push to.",
               detail:
                 "Add one with git remote add, or create the repository on GitHub with gh repo create.",
             }
-          : pushResultMessage(pushed);
+          : pushed.result === undefined
+            ? (refusedMessage(pushed.cause, "The push") ?? actionFailureMessage(pushed.cause))
+            : pushResultMessage(pushed.result);
 
       if (outcome.tone === "error") return settle(outcome);
 
       reported.push(outcome.text);
-      void queryClient.invalidateQueries({ queryKey: keys.githubState(workspace) });
     }
 
     if (plan.pullRequest) {
-      if (run.github === undefined) {
-        return settle({ tone: "error", text: "Pull requests need GitHub on the server." });
-      }
-
-      const opened = await run.github.createPullRequest(pullRequestInput(run.message));
-      const outcome = pullRequestResultMessage(opened);
-
-      if (outcome.tone === "success") {
-        void refreshVcs(workspace);
-        void queryClient.invalidateQueries({ queryKey: keys.githubState(workspace) });
-      }
-
-      return settle(outcome);
+      return settle({ tone: "error", text: "Pull requests need GitHub on the server." });
     }
 
     return settle({ tone: "success", text: "" });
   } catch (cause) {
     return settle(actionFailureMessage(cause));
+  } finally {
+    refreshVcs(run.folder);
   }
 }
 
@@ -426,7 +345,6 @@ function primaryLabel(
 interface ChangesCommitBarProps {
   readonly scope: WorkbenchChangesScope;
   readonly branch: BranchReadout | undefined;
-  readonly revision: string;
   readonly fileCount: number;
   readonly onOpenLink?: (url: string) => void;
 }
@@ -434,16 +352,12 @@ interface ChangesCommitBarProps {
 export function ChangesCommitBar({
   scope,
   branch,
-  revision,
   fileCount,
   onOpenLink = openExternal,
 }: ChangesCommitBarProps): ReactElement {
   const browsed = useWorkbenchWorkspace();
-  const workspace = browsed.kind === "ready" ? browsed.workspace.id : undefined;
-  const github = useGitHub(workspace);
-  const githubState = useGitHubState(workspace, github);
-  const account = useGitHubAccountState().data;
-  const actions = commitActions(github !== undefined);
+  const folder = browsed.kind === "ready" ? browsed.workspace.path : undefined;
+  const actions = commitActions(false);
   const [message, setMessage] = useState("");
   const [chosenAction, setAction] = useState<CommitAction>(storedCommitAction.get);
   const action = actions.includes(chosenAction) ? chosenAction : DEFAULT_COMMIT_ACTION;
@@ -453,36 +367,23 @@ export function ChangesCommitBar({
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<CommitBarResult | undefined>(undefined);
 
-  const state: CommitBarState = {
-    scope,
-    fileCount,
-    message,
-    branch,
-    account,
-    github: githubState.data,
-  };
-
-  const pullRequest =
-    githubState.data?.pullRequest.kind === "ready"
-      ? githubState.data.pullRequest.pullRequest
-      : undefined;
+  const state: CommitBarState = { scope, fileCount, message, branch };
 
   const primaryDisabled =
     commitActionDisabled(action, state) || (branchPrompt !== undefined && branchName.trim() === "");
 
   const run = async (chosen: CommitAction, options: RunOptions = {}): Promise<void> => {
-    if (running) return;
+    if (running || browsed.kind !== "ready") return;
     setRunning(true);
     setResult(undefined);
 
     const outcome = await runCommitAction({
-      workspace,
+      connection: browsed.connection,
+      folder,
       action: chosen,
       options,
-      revision,
       message,
       files: commitTargetFor(scope),
-      github,
       onBranchCreated: () => {
         setBranchPrompt(undefined);
         setBranchName("");
@@ -517,9 +418,7 @@ export function ChangesCommitBar({
     void run(pending, { branchName: branchName.trim() });
   };
 
-  const blocked = commitActionPlan(action).pullRequest
-    ? pullRequestBlocker(account, githubState.data)
-    : undefined;
+  const blocked = commitActionPlan(action).pullRequest ? PULL_REQUESTS_MISSING : undefined;
 
   const successText = result?.tone === "success" ? result.text.trim() : "";
   const showResult = result !== undefined && (result.tone === "error" || successText !== "");
@@ -622,9 +521,6 @@ export function ChangesCommitBar({
       </SplitButton.Root>
       {blocked !== undefined && !showResult && (
         <p {...props(text.sm, styles.result, styles.blocked)}>{blocked}</p>
-      )}
-      {pullRequest !== undefined && (
-        <ChangesPullRequest pullRequest={pullRequest} onOpenLink={onOpenLink} />
       )}
       {showResult && (
         <div

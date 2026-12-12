@@ -36,6 +36,8 @@ export function patchStackSection({
         path,
         text: `This diff is larger than ${String(Math.round(entry.limit / 1_000_000))} MB, so it isn’t shown.`,
       };
+    case "conflicted":
+      return { kind: "notice", path, text: "This file has unresolved conflicts." };
     case "failed":
       return { kind: "notice", path, text: "The patch could not be read." };
     default: {

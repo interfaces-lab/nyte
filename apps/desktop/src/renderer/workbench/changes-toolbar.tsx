@@ -1,7 +1,6 @@
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
-import type { Cursor, GitStatus, RunId, WorkspaceId } from "@nyte-ai/sdk";
 import { Icon, PanelToggleIcon } from "@nyte-ai/ui/icon";
 import {
   Menu,
@@ -19,15 +18,16 @@ import {
 import type { IconName } from "@nyte-ai/ui/icon";
 import { Button } from "@nyte-ai/ui/button";
 import { Toggle } from "@nyte-ai/ui/toggle";
-import { useRecordedChanges, useVcsLog } from "../data/vcs.ts";
+import { useVcsChanges, useVcsLog } from "./git.ts";
+import type { GitComparison, GitStatus } from "./git.ts";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { menu, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { workbenchStyles } from "../workbench/workbench.stylex.ts";
+import { workbenchStyles } from "./workbench.stylex.ts";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { ChangeStats } from "../components/change-stats.tsx";
+import { ChangeStats } from "../shared/change-stats.tsx";
 import { ChangesCommitBar, readsWorkingTree } from "./changes-commit-bar.tsx";
-import { useWorkbenchWorkspace } from "../workbench/workbench-workspace.tsx";
+import { useWorkbenchWorkspace } from "./workbench-workspace.tsx";
 import { changeRows, changeTotals } from "./changes-model.ts";
 import {
   commitScopeOptions,
@@ -43,9 +43,9 @@ import type {
   TurnChangeOption,
 } from "./change-scopes.ts";
 import type { ChangesViewOptions } from "./changes-view-options.ts";
-import { changesScopeValue } from "../workbench/model.ts";
-import type { WorkbenchChangesScope } from "../workbench/model.ts";
-import { nyte } from "../contract/nyte.ts";
+import { changesScopeValue } from "./model.ts";
+import type { WorkbenchChangesScope } from "./model.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 
 const COMMIT_PAGE_SIZE = 20;
 
@@ -198,25 +198,24 @@ function ScopeRadioItem({ option }: { readonly option: ChangesScopeOption }): Re
   );
 }
 
-function TurnScopeItem({
-  option,
-  workspace,
-  liveRun,
-}: {
-  readonly option: TurnChangeOption;
-  readonly workspace: WorkspaceId | undefined;
-  readonly liveRun: RunId | undefined;
-}): ReactElement {
+function useRecordedTotals(comparison: GitComparison | undefined, enabled: boolean) {
+  const browsed = useWorkbenchWorkspace();
+
+  const recorded = useVcsChanges(
+    browsed.kind === "ready" ? browsed.connection : undefined,
+    browsed.kind === "ready" ? browsed.workspace.path : undefined,
+    comparison,
+    false,
+    undefined,
+    enabled,
+  );
+
+  return changeTotals(changeRows("recorded", [], undefined, recorded.data), undefined);
+}
+
+function TurnScopeItem({ option }: { readonly option: TurnChangeOption }): ReactElement {
   const changed = option.files.length > 0;
-
-  const recorded = useRecordedChanges({
-    workspace,
-    source: option.run === null ? undefined : { kind: "run", run: option.run },
-    live: option.run === liveRun,
-    enabled: changed,
-  });
-
-  const totals = changeTotals(changeRows("recorded", [], undefined, recorded.data), undefined);
+  const totals = useRecordedTotals(option.comparison, changed);
 
   return (
     <MenuRadioItem
@@ -230,23 +229,47 @@ function TurnScopeItem({
   );
 }
 
+function SessionScopeItem({
+  option,
+  comparison,
+}: {
+  readonly option: ChangesScopeOption;
+  readonly comparison: GitComparison | undefined;
+}): ReactElement {
+  const totals = useRecordedTotals(comparison, true);
+
+  return (
+    <ScopeRadioItem
+      option={
+        totals.stats === undefined
+          ? option
+          : { ...option, read: { kind: "ready", stats: totals.stats, fileCount: totals.fileCount } }
+      }
+    />
+  );
+}
+
 function CommitScopeItems({
   repository,
+  head,
   readByOid,
   cursor,
   page,
 }: {
   readonly repository: ChangesRepository | undefined;
+  readonly head: string | undefined;
   readonly readByOid: ReadonlyMap<string, ChangeScopeRead>;
-  readonly cursor: Cursor | undefined;
+  readonly cursor: number | undefined;
   readonly page: number;
 }): ReactElement {
   const [showNextPage, setShowNextPage] = useState(false);
   const browsed = useWorkbenchWorkspace();
 
   const log = useVcsLog(
-    browsed.kind === "ready" ? browsed.workspace.id : undefined,
-    { limit: COMMIT_PAGE_SIZE, cursor },
+    browsed.kind === "ready" ? browsed.connection : undefined,
+    browsed.kind === "ready" ? browsed.workspace.path : undefined,
+    { limit: COMMIT_PAGE_SIZE, skip: cursor ?? 0 },
+    head,
     repository !== undefined,
   );
 
@@ -266,6 +289,7 @@ function CommitScopeItems({
         (showNextPage ? (
           <CommitScopeItems
             repository={repository}
+            head={head}
             readByOid={readByOid}
             cursor={next}
             page={page + 1}
@@ -353,9 +377,9 @@ interface ChangesToolbarProps {
   readonly repository: ChangesRepository | undefined;
   readonly branch: BranchReadout | undefined;
   readonly sessionOption: ChangesScopeOption | undefined;
+  /** The run snapshots This Chat compares. */
+  readonly threadComparison: GitComparison | undefined;
   readonly turnOptions: readonly TurnChangeOption[];
-  readonly workspace: WorkspaceId | undefined;
-  readonly liveRun: RunId | undefined;
   readonly viewOptions: ChangesViewOptions;
   readonly fileTreeVisible: boolean;
   readonly onScopeChange: (scope: WorkbenchChangesScope) => void;
@@ -378,9 +402,8 @@ export function ChangesToolbar({
   repository,
   branch,
   sessionOption,
+  threadComparison,
   turnOptions,
-  workspace,
-  liveRun,
   viewOptions,
   fileTreeVisible,
   onScopeChange,
@@ -395,7 +418,7 @@ export function ChangesToolbar({
 }: ChangesToolbarProps): ReactElement {
   const [showAllTurns, setShowAllTurns] = useState(false);
   const browsed = useWorkbenchWorkspace();
-  const mac = nyte.platform === "darwin";
+  const mac = getShellBridge().platform === "darwin";
   const scopeKey = changesScopeValue(scope);
   const selectedTurnId = scope.kind === "turn" ? scope.turnId : undefined;
   const visibleTurns = visibleTurnOptions(turnOptions, showAllTurns, selectedTurnId);
@@ -421,9 +444,11 @@ export function ChangesToolbar({
       }
     }
 
-    const commit = value.startsWith("commit:") ? value.slice("commit:".length) : undefined;
+    const [kind, oid, base] = value.split(":");
 
-    if (commit !== undefined && commit !== "") onScopeChange({ kind: "commit", oid: commit });
+    if (kind === "commit" && oid !== undefined && oid !== "" && base !== undefined && base !== "") {
+      onScopeChange({ kind: "commit", oid, base });
+    }
   };
 
   return (
@@ -476,6 +501,7 @@ export function ChangesToolbar({
                     <MenuRadioGroup value={scopeKey} onValueChange={selectScope}>
                       <CommitScopeItems
                         repository={repository}
+                        head={snapshot?.repository?.head}
                         readByOid={commitReads}
                         cursor={undefined}
                         page={1}
@@ -485,14 +511,11 @@ export function ChangesToolbar({
                 </MenuSub>
               )}
               {(sessionOption !== undefined || visibleTurns.length > 0) && <MenuSeparator />}
-              {sessionOption !== undefined && <ScopeRadioItem option={sessionOption} />}
+              {sessionOption !== undefined && (
+                <SessionScopeItem option={sessionOption} comparison={threadComparison} />
+              )}
               {visibleTurns.map((option) => (
-                <TurnScopeItem
-                  key={option.scope.turnId}
-                  option={option}
-                  workspace={workspace}
-                  liveRun={liveRun}
-                />
+                <TurnScopeItem key={option.scope.turnId} option={option} />
               ))}
             </MenuRadioGroup>
           </MenuContent>
@@ -591,7 +614,6 @@ export function ChangesToolbar({
         <ChangesCommitBar
           scope={scope}
           branch={branch}
-          revision={repository.revision}
           fileCount={scopeFileCount ?? 0}
           onOpenLink={onOpenLink}
         />

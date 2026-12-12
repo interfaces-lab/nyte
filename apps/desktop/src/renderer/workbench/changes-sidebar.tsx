@@ -15,22 +15,18 @@ import {
 } from "@nyte-ai/ui/menu";
 import { Button } from "@nyte-ai/ui/button";
 import { Checkbox } from "@nyte-ai/ui/checkbox";
-import { workbench } from "../theme/schema.stylex.ts";
+import { workbench } from "./tokens.stylex.ts";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import {
-  changeSelectionSummary,
-  filesChangedLabel,
-  filterChangePaths,
-} from "../diff/change-tree.ts";
-import type { ChangeStatus } from "../diff/change-tree.ts";
-import type { ViewedState } from "../diff/changes-viewed.ts";
-import type { LineStat } from "@nyte-ai/sdk";
+import { changeSelectionSummary, filesChangedLabel, filterChangePaths } from "./change-tree.ts";
+import type { ChangeStatus } from "./change-tree.ts";
+import type { ViewedState } from "./changes-viewed.ts";
+import type { LineStat } from "./git.ts";
 import { PIERRE_TREE_CSS } from "@nyte-ai/ui/worker-pool";
-import { syncTreePaths } from "../workbench/tree-paths.ts";
-import { treeItemHeight, treeStatus, useTreeStatusTheme } from "../editor/tree-theme.ts";
-import { workbenchStyles } from "../workbench/workbench.stylex.ts";
-import { SidePanel } from "../workbench/side-panel.tsx";
+import { syncTreePaths } from "./tree-paths.ts";
+import { treeItemHeight, treeStatus, useTreeStatusTheme } from "./tree-theme.ts";
+import { workbenchStyles } from "./workbench.stylex.ts";
+import { SidePanel } from "./side-panel.tsx";
 
 export interface ChangesSidebarFile {
   readonly path: string;
@@ -166,7 +162,7 @@ export function ChangesSidebar({
     paths: [],
     density: "compact",
     itemHeight,
-    unsafeCSS: PIERRE_TREE_CSS,
+    unsafeCSS: `${PIERRE_TREE_CSS}:host { color-scheme: inherit; }`,
     initialExpansion: "open",
     onSelectionChange: (selected) => {
       if (syncing.current) return;

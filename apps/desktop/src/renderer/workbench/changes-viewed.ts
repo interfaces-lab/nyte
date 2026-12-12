@@ -1,6 +1,6 @@
 import { Type } from "typebox";
 import type { Static } from "typebox";
-import { localArea, readStored, writeStored } from "../lib/storage.ts";
+import { persisted } from "../lib/persisted.ts";
 
 const STORAGE_KEY = "nyte.desktop.changes-viewed.v1";
 
@@ -47,12 +47,12 @@ export function patchDigest(patch: string): string {
   return `${part(low)}${part(high)}:${patch.length.toString(16)}`;
 }
 
+const EMPTY_VIEWED: ChangesViewed = {};
+
 class ChangesViewedStore {
-  private readonly storage = localArea();
+  private readonly storage = persisted(STORAGE_KEY, changesViewedSchema, EMPTY_VIEWED);
   private readonly listeners = new Set<() => void>();
-  private viewed: ChangesViewed = prune(
-    readStored(this.storage, STORAGE_KEY, changesViewedSchema, {}),
-  );
+  private viewed: ChangesViewed = prune(this.storage.get());
 
   getSnapshot = (): ChangesViewed => this.viewed;
 
@@ -106,7 +106,7 @@ class ChangesViewedStore {
     this.viewed = prune({ ...this.viewed, [root]: { touchedAt: Date.now(), files: bounded } });
 
     for (const listener of this.listeners) listener();
-    writeStored(this.storage, STORAGE_KEY, this.viewed);
+    this.storage.set(this.viewed);
   }
 }
 

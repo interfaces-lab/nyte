@@ -1,8 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { Type } from "typebox";
 import type { Static } from "typebox";
-import { preferences, useSetting } from "../preferences/index.ts";
-import { persisted } from "../lib/storage.ts";
+import { persisted } from "../lib/persisted.ts";
 
 const MAX_SCOPES = 32;
 
@@ -26,6 +25,12 @@ const scopedOptionsSchema = Type.Object(
 export type ChangesLayout = Static<typeof changesViewOptionsSchema>["layout"];
 
 export type ChangesViewOptions = Static<typeof changesViewOptionsSchema>;
+
+const DEFAULT_CHANGES_VIEW_OPTIONS: ChangesViewOptions = {
+  layout: "unified",
+  ignoreWhitespace: false,
+  wordWrap: true,
+};
 
 type StoredChangesViewOptions = Static<typeof scopedOptionsSchema>["options"];
 
@@ -70,11 +75,8 @@ export function setChangesViewOptions(scopeId: string, changes: StoredChangesVie
 
 export function useChangesViewOptions(scopeId: string): ChangesViewOptions {
   const scopes = useSyncExternalStore(stored.subscribe, stored.get, stored.get);
-  const layout = useSetting(preferences.changesLayout);
-  const ignoreWhitespace = useSetting(preferences.changesIgnoreWhitespace);
-  const wordWrap = useSetting(preferences.changesWordWrap);
 
-  return { layout, ignoreWhitespace, wordWrap, ...scopes[scopeId]?.options };
+  return { ...DEFAULT_CHANGES_VIEW_OPTIONS, ...scopes[scopeId]?.options };
 }
 
 export const COMMIT_ACTIONS = [

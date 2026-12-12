@@ -1,17 +1,8 @@
-import { elementVariable } from "../lib/element-variable.ts";
-import { workbench } from "../theme/schema.stylex.ts";
+import { workbench } from "./tokens.stylex.ts";
 
 export const WORKBENCH_CENTER_WIDTH_MIN = workbench.centerWidthMin;
 
 export const EDITOR_WIDTH_MIN = workbench.editorWidthMin;
-
-const activeWidth = elementVariable("--nyte-active-workbench-width", "500px");
-
-export const attachActiveWorkbenchWidth = activeWidth.attach;
-
-export function setActiveWorkbenchWidth(width: number): void {
-  activeWidth.set(`${String(width)}px`);
-}
 
 export interface WorkbenchWidth {
   readonly pixels: number;

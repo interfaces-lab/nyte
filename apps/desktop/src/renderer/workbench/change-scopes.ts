@@ -1,18 +1,17 @@
-import type { GitScope, GitStatus, RunId, SessionView } from "@nyte-ai/sdk";
-import { asId } from "@nyte-ai/schema";
-import { worktreeFiles } from "../editor/worktree-files.ts";
-import { turnChangedFiles } from "../chats/index.ts";
-import type { TurnMessages } from "../chats/index.ts";
-import type { WorktreeFile } from "../editor/worktree-files.ts";
-import type { WorkbenchChangesScope } from "../workbench/model.ts";
-
-interface CommitInfo {
-  readonly id: string;
-  readonly subject: string;
-  readonly author: string;
-}
+import type { ChatsRunView, IdRun, WorkspaceCommit } from "@nyte-ai/sdk/server";
+import { EMPTY_TREE, fileStatus, hasStagedChanges } from "./git.ts";
+import type { FileStatus, GitComparison, GitStatus } from "./git.ts";
+import type { WorkbenchChangesScope } from "./model.ts";
 
 type TurnChangesScope = Extract<WorkbenchChangesScope, { kind: "turn" }>;
+
+/** A changed file of the working tree, the old `editor/worktree-files.ts` row. */
+export interface WorktreeFile {
+  readonly path: string;
+  readonly kind: FileStatus;
+  /** Where a renamed file came from. */
+  readonly from?: string;
+}
 
 export interface ChangeScopeStats {
   readonly added: number;
@@ -42,20 +41,42 @@ export interface ChangesScopeOption {
 
 export interface TurnChangeOption {
   readonly scope: TurnChangesScope;
-  readonly run: RunId | null;
+  readonly run: IdRun | null;
   readonly label: string;
   readonly files: readonly string[];
+  /** The run's snapshots, which `git.changes` compares. */
+  readonly comparison: GitComparison | undefined;
 }
 
-export function turnChangeOptions(turns: readonly TurnMessages[]): readonly TurnChangeOption[] {
-  return turns
-    .map((turn, index): TurnChangeOption => ({
-      scope: { kind: "turn", turnId: turn.info.id },
-      run: turn.info.run,
-      label: index === turns.length - 1 ? "Latest" : `Turn ${String(index + 1)}`,
-      files: turnChangedFiles(turn),
+function runComparison(run: ChatsRunView): GitComparison | undefined {
+  const before = run.changes?.before ?? run.before;
+  const after = run.changes?.after ?? run.after;
+
+  return before === undefined || after === undefined ? undefined : { old: before, new: after };
+}
+
+/** One option per run of the chat, newest first: the new server records changes per run, not per turn. */
+export function turnChangeOptions(runs: readonly ChatsRunView[]): readonly TurnChangeOption[] {
+  const ordered = runs.toSorted((left, right) => left.created_at.localeCompare(right.created_at));
+
+  return ordered
+    .map((run, index): TurnChangeOption => ({
+      scope: { kind: "turn", turnId: run.id },
+      run: run.id,
+      label: index === ordered.length - 1 ? "Latest" : `Turn ${String(index + 1)}`,
+      files: (run.changes?.files ?? []).map((file) => file.path),
+      comparison: runComparison(run),
     }))
     .reverse();
+}
+
+/** What the whole chat changed: from the first run's snapshot before it to the last one's after. */
+export function threadComparison(runs: readonly ChatsRunView[]): GitComparison | undefined {
+  const ordered = runs.toSorted((left, right) => left.created_at.localeCompare(right.created_at));
+  const first = ordered.map(runComparison).find((comparison) => comparison !== undefined);
+  const last = ordered.map(runComparison).findLast((comparison) => comparison !== undefined);
+
+  return first === undefined || last === undefined ? undefined : { old: first.old, new: last.new };
 }
 
 export function sameTurnOptions(
@@ -72,6 +93,8 @@ export function sameTurnOptions(
         option.scope.turnId === other.scope.turnId &&
         option.run === other.run &&
         option.label === other.label &&
+        option.comparison?.old === other.comparison?.old &&
+        option.comparison?.new === other.comparison?.new &&
         option.files.length === other.files.length &&
         option.files.every((file, at) => other.files[at] === file)
       );
@@ -91,16 +114,24 @@ export function visibleTurnOptions(
   );
 }
 
-export function vcsRequestForScope(scope: WorkbenchChangesScope): GitScope | undefined {
+function headState(snapshot: GitStatus | undefined): string {
+  return snapshot?.repository?.head === undefined ? EMPTY_TREE : "HEAD";
+}
+
+/** The two states a working-tree or commit scope compares, the old `GitScope` request. */
+export function vcsRequestForScope(
+  scope: WorkbenchChangesScope,
+  snapshot: GitStatus | undefined,
+): GitComparison | undefined {
   switch (scope.kind) {
     case "uncommitted":
-      return { kind: "worktree" };
+      return { old: headState(snapshot), new: "worktree" };
     case "staged":
-      return { kind: "staged" };
+      return { old: headState(snapshot), new: "index" };
     case "unstaged":
-      return { kind: "unstaged" };
+      return { old: "index", new: "worktree" };
     case "commit":
-      return { kind: "commit", commit: asId<"git-commit">(scope.oid) };
+      return { old: scope.base, new: scope.oid };
     case "thread":
     case "turn":
       return undefined;
@@ -118,27 +149,44 @@ export interface ChangesRepository {
 }
 
 export function changesRepository(snapshot: GitStatus | undefined): ChangesRepository | undefined {
-  return snapshot?.kind === "repository"
-    ? { root: snapshot.root, revision: snapshot.revision }
-    : undefined;
+  return snapshot?.repository === undefined
+    ? undefined
+    : { root: snapshot.repository.root, revision: snapshot.cursor };
+}
+
+function worktreeFiles(snapshot: GitStatus): readonly WorktreeFile[] {
+  return snapshot.files.map((file) => ({
+    path: file.path,
+    kind: fileStatus(file.status),
+    ...(file.from === undefined ? {} : { from: file.from }),
+  }));
 }
 
 export function scopeFiles(
   snapshot: GitStatus | undefined,
   scope: "uncommitted" | "staged" | "unstaged",
 ): readonly WorktreeFile[] | undefined {
-  if (snapshot === undefined || snapshot.kind !== "repository") return undefined;
+  if (snapshot?.repository === undefined) return undefined;
 
   switch (scope) {
     case "uncommitted":
       return worktreeFiles(snapshot);
     case "staged":
-      return snapshot.staged.map((file) => ({ path: file.path, kind: file.status }));
+      return snapshot.files
+        .filter(hasStagedChanges)
+        .map((file) => ({ path: file.path, kind: fileStatus(file.index ?? file.status) }));
     case "unstaged":
-      return [
-        ...snapshot.unstaged.map((file) => ({ path: file.path, kind: file.status })),
-        ...snapshot.untracked.map((path) => ({ path, kind: "untracked" as const })),
-      ];
+      return snapshot.files
+        .filter(
+          (file) =>
+            (file.worktree !== undefined && file.worktree !== "") || file.conflict !== undefined,
+        )
+        .map((file) => ({
+          path: file.path,
+          kind: fileStatus(
+            file.conflict === undefined ? (file.worktree ?? file.status) : "conflicted",
+          ),
+        }));
     default: {
       const _exhaustive: never = scope;
 
@@ -170,30 +218,23 @@ export function workingTreeScopeOptions(
 }
 
 export function commitScopeOptions(
-  commits: readonly CommitInfo[],
+  commits: readonly WorkspaceCommit[],
   readByOid: ReadonlyMap<string, ChangeScopeRead>,
 ): readonly ChangesScopeOption[] {
   return commits.map((commit) => ({
-    scope: { kind: "commit", oid: commit.id },
+    scope: { kind: "commit", oid: commit.id, base: commit.parents[0] ?? EMPTY_TREE },
     label: commit.subject,
     detail: `${commit.id.slice(0, 7)} · ${commit.author}`,
     read: readByOid.get(commit.id) ?? { kind: "pending" },
   }));
 }
 
-export function sessionScopeOption(changes: SessionView["changes"]): ChangesScopeOption {
+export function sessionScopeOption(): ChangesScopeOption {
   return {
     scope: { kind: "thread" },
     label: changesScopeLabel({ kind: "thread" }, []),
     detail: undefined,
-    read: {
-      kind: "ready",
-      stats: {
-        added: changes.reduce((sum, file) => sum + file.added, 0),
-        removed: changes.reduce((sum, file) => sum + file.removed, 0),
-      },
-      fileCount: changes.length,
-    },
+    read: { kind: "pending" },
   };
 }
 
@@ -234,20 +275,25 @@ export type BranchReadout =
     };
 
 export function branchReadout(snapshot: GitStatus | undefined): BranchReadout | undefined {
-  if (snapshot === undefined || snapshot.kind !== "repository") return undefined;
+  const repository = snapshot?.repository;
 
-  if (snapshot.branch === null) {
-    return { kind: "detached", label: snapshot.head === null ? "HEAD" : snapshot.head.slice(0, 7) };
+  if (repository === undefined) return undefined;
+
+  if (repository.branch === undefined || repository.branch === "") {
+    return {
+      kind: "detached",
+      label: repository.head === undefined ? "HEAD" : repository.head.slice(0, 7),
+    };
   }
 
-  if (snapshot.head === null) return { kind: "unborn", label: snapshot.branch };
+  if (repository.head === undefined) return { kind: "unborn", label: repository.branch };
 
   return {
     kind: "attached",
-    label: snapshot.branch,
-    upstream: snapshot.upstream?.name ?? null,
-    ahead: snapshot.upstream?.ahead ?? 0,
-    behind: snapshot.upstream?.behind ?? 0,
+    label: repository.branch,
+    upstream: repository.upstream?.name ?? null,
+    ahead: repository.upstream?.ahead ?? 0,
+    behind: repository.upstream?.behind ?? 0,
   };
 }
 

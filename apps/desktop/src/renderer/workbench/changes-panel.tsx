@@ -1,55 +1,47 @@
 import { create, props } from "@stylexjs/stylex";
-import { useMutation } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
-import type { ChangeSet, RunId, SessionId, SessionView, WorkspaceId } from "@nyte-ai/sdk";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { ChatsRunView, Result } from "@nyte-ai/sdk/server";
 import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { Icon } from "@nyte-ai/ui/icon";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
-import { asId } from "@nyte-ai/schema";
-import { createDiffFilesLoader } from "../diff/diff-expansion.ts";
-import type { DiffFilesLoader } from "../diff/diff-expansion.ts";
+import { createDiffFilesLoader } from "./diff-expansion.ts";
+import type { DiffFilesLoader } from "./diff-expansion.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import {
+  hasStagedChanges,
   readGitPatches,
-  readRecordedPatches,
   refreshVcs,
-  useRecordedChanges,
   useVcsChanges,
   useVcsSnapshot,
-  gitFor,
-} from "../data/vcs.ts";
-import { useSessionRow } from "../data/session-rows.ts";
-import { conversationTurns } from "../chats/index.ts";
-import { chatStore } from "../data/chat-store.ts";
-import { useWatchSelect } from "../data/watch-store.ts";
-import { usePaneLayout } from "../panes/pane-context.tsx";
-import { activeSelection, sameSelection } from "../panes/pane-layout.ts";
+} from "./git.ts";
+import type { GitComparison } from "./git.ts";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import {
   branchReadout,
   changesRepository,
   changesScopeLabel,
-  sameTurnOptions,
   sessionScopeOption,
+  threadComparison,
   turnChangeOptions,
   vcsRequestForScope,
 } from "./change-scopes.ts";
 import type { TurnChangeOption } from "./change-scopes.ts";
 import { ChangesSidebar } from "./changes-sidebar.tsx";
-import { preferences, useSetting } from "../preferences/index.ts";
 import { ChangesStack } from "./changes-stack.tsx";
-import { createPatchLoader } from "../diff/changes-patches.ts";
-import type { PatchSource } from "../diff/changes-patches.ts";
+import { createPatchLoader } from "./changes-patches.ts";
+import type { PatchSource } from "./changes-patches.ts";
 import type { ChangesStackHandle } from "./changes-stack.tsx";
 import { ChangesToolbar, changesShortcutAction } from "./changes-toolbar.tsx";
 import { setChangesViewOptions, useChangesViewOptions } from "./changes-view-options.ts";
-import { changesViewed } from "../diff/changes-viewed.ts";
-import type { ViewedState } from "../diff/changes-viewed.ts";
-import type { WorkbenchChangesScope } from "../workbench/model.ts";
-import { nyte } from "../contract/nyte.ts";
-import { useWorkbenchWorkspace } from "../workbench/workbench-workspace.tsx";
+import { changesViewed } from "./changes-viewed.ts";
+import type { ViewedState } from "./changes-viewed.ts";
+import type { WorkbenchChangesScope } from "./model.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
+import { useMutation } from "../lib/use-mutation.ts";
+import { useWorkbenchWorkspace } from "./workbench-workspace.tsx";
 import {
   changeRows,
   changeTotals,
@@ -68,22 +60,35 @@ import {
 import type { ChangeRow, PatchSnapshot, RevertTarget, VcsChangeRow } from "./changes-model.ts";
 import type { ChangesStackItem } from "./changes-stack-code-view.ts";
 
+type ChangeSet = Result<"git.changes">;
+
 const NO_TURN_OPTIONS: readonly TurnChangeOption[] = [];
 
 const NO_COLLAPSED_PATHS: readonly string[] = [];
 
 const worktreeLoaders = new Map<string, DiffFilesLoader>();
 
-function worktreeLoader(workspace: WorkspaceId | undefined, root: string): DiffFilesLoader {
-  const key = `${workspace ?? ""}\u0000${root}`;
+function worktreeLoader(
+  connection: Connection,
+  folder: string,
+  root: string,
+  scope: GitComparison,
+): DiffFilesLoader {
+  const key = [folder, root, scope.old, scope.new].join("\u0000");
   const held = worktreeLoaders.get(key);
 
   if (held !== undefined) return held;
 
   const made = createDiffFilesLoader({
-    readContents: async (input) => (await gitFor(workspace)).contents(input.path, input.scope),
+    readContents: (input) =>
+      connection.call("git.file", {
+        folder,
+        old: input.scope.old,
+        new: input.scope.new,
+        path: input.path,
+      }),
     root,
-    scope: { kind: "worktree" },
+    scope,
   });
 
   worktreeLoaders.set(key, made);
@@ -169,18 +174,12 @@ function useStackSections(
 }
 
 async function revertFile(
-  workspace: WorkspaceId | undefined,
-  path: string,
-  revision: string | undefined,
+  connection: Connection,
+  folder: string | undefined,
+  target: RevertTarget,
 ): Promise<string | undefined> {
-  if (revision === undefined) return "Refresh changes and try again.";
-  const outcome = await discardFile(workspace, [path], false, asId<"git-revision">(revision));
-
-  if (outcome.kind === "stale") {
-    void refreshVcs(workspace);
-
-    return "Changes changed. Review them and try again.";
-  }
+  const paths = target.from === undefined ? [target.path] : [target.path, target.from];
+  const outcome = await discardFile(connection, folder, paths, target.staged);
 
   return outcome.kind === "failed" ? outcome.reason : undefined;
 }
@@ -199,11 +198,10 @@ interface ChangesPanelProps {
 }
 
 interface ChangesPanelViewProps extends ChangesPanelProps {
-  readonly sessionId: SessionId | undefined;
   readonly turnOptions: readonly TurnChangeOption[];
-  readonly liveRun: RunId | undefined;
-  readonly workspace: WorkspaceId | undefined;
-  readonly sessionChanges: SessionView["changes"] | undefined;
+  readonly thread: GitComparison | undefined;
+  readonly connection: Connection;
+  readonly folder: string;
 }
 
 function ChangesPanelView({
@@ -217,20 +215,13 @@ function ChangesPanelView({
   onToggleFileTree,
   onScrollTop,
   onOpenLink,
-  sessionId,
   turnOptions,
-  liveRun,
-  workspace,
-  sessionChanges,
+  thread,
+  connection,
+  folder,
 }: ChangesPanelViewProps): ReactElement {
-  const uiFontSize = useSetting(preferences.uiFontSize);
-
-  const sessionOption =
-    sessionChanges === undefined ? undefined : sessionScopeOption(sessionChanges);
-
-  const browsed = useWorkbenchWorkspace();
-  const gitWorkspace = browsed.kind === "ready" ? browsed.workspace.id : undefined;
-  const snapshot = useVcsSnapshot(gitWorkspace, visible);
+  const sessionOption = thread === undefined ? undefined : sessionScopeOption();
+  const snapshot = useVcsSnapshot(connection, folder, visible);
   const filterInput = useRef<HTMLInputElement>(null);
   const stack = useRef<ChangesStackHandle>(null);
   const revertReturnRef = useRef<HTMLButtonElement | null>(null);
@@ -252,13 +243,14 @@ function ChangesPanelView({
     readonly path: string | undefined;
   }>({ scope: "", revision: 0, path: undefined });
 
-  const resolved = resolveChangesScope(scope, turnOptions, sessionId);
+  const resolved = resolveChangesScope(scope, turnOptions, thread);
   const activeScope = resolved.scope;
   const activeScopeValue = resolved.value;
   const recordedSource = resolved.recorded;
   const repository = changesRepository(snapshot.data);
   const root = repository?.root;
   const revision = repository?.revision;
+  const statusByPath = new Map((snapshot.data?.files ?? []).map((file) => [file.path, file]));
 
   const viewedSnapshot = useSyncExternalStore(
     changesViewed.subscribe,
@@ -270,25 +262,18 @@ function ChangesPanelView({
   const options = useChangesViewOptions(optionsScopeId);
   const ignoreWhitespace = options.ignoreWhitespace;
   const working = workingRows(snapshot.data, activeScope);
-  const vcsRequest = vcsRequestForScope(activeScope);
+  const vcsRequest = vcsRequestForScope(activeScope, snapshot.data);
 
   const manifest = useVcsChanges(
-    gitWorkspace,
+    connection,
+    folder,
     repository === undefined ? undefined : vcsRequest,
     ignoreWhitespace,
     revision,
-    visible && (resolved.rows !== "working" || working.length > 0),
+    visible && resolved.rows !== "recorded" && (resolved.rows !== "working" || working.length > 0),
   );
 
-  const recorded = useRecordedChanges({
-    workspace,
-    source: recordedSource,
-    live:
-      liveRun !== undefined &&
-      (recordedSource?.kind === "session" ||
-        (recordedSource?.kind === "run" && recordedSource.run === liveRun)),
-    enabled: visible,
-  });
+  const recorded = useVcsChanges(connection, folder, recordedSource, false, undefined, visible);
 
   const rows = useChangeRows(resolved.rows, working, manifest.data, recorded.data);
   const stackOrder = rows.map((row) => row.path);
@@ -306,14 +291,12 @@ function ChangesPanelView({
   const activePath = rows.some((row) => row.path === shownPath) ? shownPath : rows[0]?.path;
   const preparedPaths = visible ? preparationOrder(rows, activePath, collapsedPaths) : [];
 
+  const comparison = resolved.rows === "recorded" ? recordedSource : vcsRequest;
+
   const readPatches: PatchSource["read"] | undefined =
-    resolved.rows === "recorded"
-      ? workspace === undefined || recordedSource === undefined
-        ? undefined
-        : (paths) => readRecordedPatches(workspace, recordedSource, paths, ignoreWhitespace)
-      : vcsRequest === undefined
-        ? undefined
-        : (paths) => readGitPatches(gitWorkspace, vcsRequest, paths, ignoreWhitespace);
+    comparison === undefined
+      ? undefined
+      : (paths) => readGitPatches(connection, folder, comparison, paths, ignoreWhitespace);
 
   const identity = patchIdentity({ resolved, repository, ignoreWhitespace, rows });
 
@@ -323,7 +306,11 @@ function ChangesPanelView({
       : { ...identity, paths: stackOrder, read: readPatches };
 
   const patches = usePatchLoader(patchSource, preparedPaths);
-  const refresh = useMutation({ mutationFn: () => refreshVcs(gitWorkspace) });
+  const refresh = useMutation({
+    mutationFn: async () => {
+      refreshVcs(folder);
+    },
+  });
 
   const patchSnapshot = useSyncExternalStore(
     patches.subscribe,
@@ -391,7 +378,9 @@ function ChangesPanelView({
   const expandable = repository !== undefined && workingScope;
 
   const loadDiffFiles =
-    expandable && root !== undefined ? worktreeLoader(gitWorkspace, root) : undefined;
+    expandable && root !== undefined && vcsRequest !== undefined
+      ? worktreeLoader(connection, folder, root, vcsRequest)
+      : undefined;
 
   const filterFiles = (): void => {
     if (!fileTreeVisible) onToggleFileTree();
@@ -408,13 +397,20 @@ function ChangesPanelView({
     const opener = document.activeElement;
     revertReturnRef.current = opener instanceof HTMLButtonElement ? opener : null;
     setRevertError(undefined);
-    setRevertTarget({ path, untracked: row.status === "untracked" });
+    const status = statusByPath.get(path);
+    setRevertTarget({
+      path,
+      untracked: row.status === "untracked",
+      added: row.status === "added",
+      staged: status !== undefined && hasStagedChanges(status),
+      ...(status?.from === undefined ? {} : { from: status.from }),
+    });
   };
 
   const confirmRevert = async (target: RevertTarget): Promise<void> => {
     setReverting(true);
     setRevertError(undefined);
-    const failure = await revertFile(gitWorkspace, target.path, revision);
+    const failure = await revertFile(connection, folder, target);
     setReverting(false);
 
     if (failure !== undefined) {
@@ -424,7 +420,7 @@ function ChangesPanelView({
     }
 
     changesViewed.clearViewed(viewedScopeId, target.path);
-    void refreshVcs(gitWorkspace);
+    refreshVcs(folder);
     setRevertTarget(undefined);
   };
 
@@ -452,7 +448,10 @@ function ChangesPanelView({
       data-slot="changes-panel"
       aria-label="Workspace changes"
       onKeyDown={(event) => {
-        const action = changesShortcutAction(event.nativeEvent, nyte.platform === "darwin");
+        const action = changesShortcutAction(
+          event.nativeEvent,
+          getShellBridge().platform === "darwin",
+        );
 
         if (action === undefined) return;
         event.preventDefault();
@@ -468,7 +467,9 @@ function ChangesPanelView({
         scopeLabel={changesScopeLabel(activeScope, turnOptions)}
         scopeStats={totals.stats}
         scopeFileCount={
-          snapshot.data?.kind === "none" && resolved.rows === "working"
+          snapshot.data !== undefined &&
+          snapshot.data.repository === undefined &&
+          resolved.rows === "working"
             ? undefined
             : totals.fileCount
         }
@@ -476,9 +477,8 @@ function ChangesPanelView({
         repository={repository}
         branch={branchReadout(snapshot.data)}
         sessionOption={sessionOption}
+        threadComparison={thread}
         turnOptions={turnOptions}
-        workspace={workspace}
-        liveRun={liveRun}
         viewOptions={options}
         fileTreeVisible={fileTreeVisible}
         onScopeChange={onScopeChange}
@@ -504,7 +504,6 @@ function ChangesPanelView({
         <div key={`${optionsScopeId}\u0000${activeScopeValue}`} {...props(styles.body)}>
           {fileTreeVisible && (
             <ChangesSidebar
-              key={uiFontSize}
               files={sidebarFiles(sections, rows, viewed)}
               activePath={activePath}
               filterInputRef={filterInput}
@@ -557,10 +556,8 @@ function ChangesPanelView({
         pending={reverting}
         error={revertError}
         finalFocus={revertReturnRef}
-        {...revertConfirmation(revertTarget ?? { path: "", untracked: false })}
-        onOpenChange={(open) => {
-          if (!open) setRevertTarget(undefined);
-        }}
+        {...revertConfirmation(revertTarget ?? { path: "", untracked: false, staged: false })}
+        onClose={() => setRevertTarget(undefined)}
         onConfirm={() => {
           if (revertTarget !== undefined) void confirmRevert(revertTarget);
         }}
@@ -569,49 +566,25 @@ function ChangesPanelView({
   );
 }
 
-function SessionChangesPanel(
-  props: ChangesPanelProps & { readonly sessionId: SessionId },
-): ReactElement {
-  const store = chatStore(props.sessionId);
+/**
+ * The Changes tab of a chat's folder. `runs` are the chat's runs, whose snapshots give This Chat and
+ * each turn; the old panel read them from the pane's session.
+ */
+export function ChangesPanel(
+  props: ChangesPanelProps & { readonly runs: readonly ChatsRunView[] | undefined },
+): ReactElement | null {
+  const { runs, ...rest } = props;
+  const browsed = useWorkbenchWorkspace();
 
-  const turnOptions = useWatchSelect(
-    store,
-    ({ value }) =>
-      value === undefined ? NO_TURN_OPTIONS : turnChangeOptions(conversationTurns(value)),
-    sameTurnOptions,
-  );
-
-  const liveRun = useWatchSelect(store, ({ value }) =>
-    value === undefined || value.execution.kind === "idle" ? undefined : value.execution.run.id,
-  );
-
-  const sessionChanges = useWatchSelect(store, ({ value }) => value?.changes);
-  const workspace = useSessionRow(props.sessionId, (session) => session.workspace);
+  if (browsed.kind !== "ready") return null;
 
   return (
     <ChangesPanelView
-      {...props}
-      turnOptions={turnOptions}
-      liveRun={liveRun}
-      workspace={workspace ?? undefined}
-      sessionChanges={sessionChanges}
+      {...rest}
+      connection={browsed.connection}
+      folder={browsed.workspace.path}
+      turnOptions={runs === undefined ? NO_TURN_OPTIONS : turnChangeOptions(runs)}
+      thread={runs === undefined ? undefined : threadComparison(runs)}
     />
-  );
-}
-
-export function ChangesPanel(props: ChangesPanelProps): ReactElement {
-  const selection = usePaneLayout(activeSelection, sameSelection);
-
-  return selection.kind !== "session" ? (
-    <ChangesPanelView
-      {...props}
-      sessionId={undefined}
-      turnOptions={NO_TURN_OPTIONS}
-      liveRun={undefined}
-      workspace={undefined}
-      sessionChanges={undefined}
-    />
-  ) : (
-    <SessionChangesPanel {...props} sessionId={selection.sessionId} />
   );
 }

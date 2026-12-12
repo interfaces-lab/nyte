@@ -1,10 +1,11 @@
 import { create, props } from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent, PointerEvent, ReactElement, ReactNode } from "react";
-import { sidebar, workbench } from "../theme/schema.stylex.ts";
+import { sidebar } from "../theme/schema.stylex.ts";
+import { workbench } from "./tokens.stylex.ts";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { Type } from "typebox";
-import { persisted } from "../lib/storage.ts";
+import { persisted } from "../lib/persisted.ts";
 import { workbenchStyles } from "./workbench.stylex.ts";
 
 const WIDTH_DEFAULT = 200;

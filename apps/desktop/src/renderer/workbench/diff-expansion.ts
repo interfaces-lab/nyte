@@ -1,16 +1,17 @@
 import type { FileContents, FileDiffLoadedFiles, FileDiffMetadata } from "@nyte-ai/ui/diffs";
-import type { GitApi, GitScope } from "@nyte-ai/sdk";
+import type { Result, WorkspaceSide } from "@nyte-ai/sdk/server";
 import { patchDigest } from "./changes-viewed.ts";
+import type { GitComparison } from "./git.ts";
 
-export type DiffContents = Awaited<ReturnType<GitApi["contents"]>>;
+export type DiffContents = Result<"git.file">;
 
 interface DiffExpansionSource {
   readonly readContents: (input: {
-    readonly scope: GitScope;
+    readonly scope: GitComparison;
     readonly path: string;
   }) => Promise<DiffContents>;
   readonly root: string;
-  readonly scope: GitScope;
+  readonly scope: GitComparison;
 }
 
 export type DiffFilesLoader = (fileDiff: FileDiffMetadata) => Promise<FileDiffLoadedFiles>;
@@ -24,30 +25,24 @@ function fileSide(
   return {
     name: path,
     contents,
-    cacheKey: `${source.root}:${source.scope.kind}:${side}:${path}:${patchDigest(contents)}`,
+    cacheKey: `${source.root}:${source.scope.old}:${source.scope.new}:${side}:${path}:${patchDigest(contents)}`,
   };
 }
 
 function textSide(
-  side: DiffContents["old"],
+  side: WorkspaceSide | undefined,
   path: string,
   position: "current" | "previous",
 ): string {
-  switch (side.kind) {
-    case "text":
-      return side.text;
-    case "absent":
-      throw new Error(`Cannot expand ${path}: it has no ${position} contents`);
-    case "binary":
-      throw new Error(`Cannot expand ${path}: the file is binary`);
-    case "truncated":
-      throw new Error(`Cannot expand ${path}: the file was read only in part`);
-    default: {
-      const _exhaustive: never = side;
+  if (side === undefined) throw new Error(`Cannot expand ${path}: it has no ${position} contents`);
 
-      return _exhaustive;
-    }
+  if (side.binary === true) throw new Error(`Cannot expand ${path}: the file is binary`);
+
+  if (side.truncated === true) {
+    throw new Error(`Cannot expand ${path}: the file was read only in part`);
   }
+
+  return side.text ?? "";
 }
 
 export function createDiffFilesLoader(source: DiffExpansionSource): DiffFilesLoader {
@@ -60,12 +55,7 @@ export function createDiffFilesLoader(source: DiffExpansionSource): DiffFilesLoa
 
     const previousPath = fileDiff.prevName ?? path;
 
-    const previous =
-      previousPath === path
-        ? current
-        : await source.readContents({ scope: source.scope, path: previousPath });
-
-    const old = textSide(previous.old, previousPath, "previous");
+    const old = textSide(current.old, previousPath, "previous");
 
     return { oldFile: fileSide(source, previousPath, "old", old), newFile };
   };

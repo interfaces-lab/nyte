@@ -1,4 +1,4 @@
-import type { FileStatus } from "@nyte-ai/sdk";
+import type { FileStatus } from "./git.ts";
 
 export const CHANGES_VISIBLE_FILES = 5;
 

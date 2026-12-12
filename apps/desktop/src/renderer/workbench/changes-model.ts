@@ -1,22 +1,14 @@
-import type {
-  ChangeSet,
-  ChangeSource,
-  FileStatus,
-  GitOutcome,
-  GitRevision,
-  GitStatus,
-  LineStat,
-  SessionId,
-  WorkspaceId,
-} from "@nyte-ai/sdk";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { Result } from "@nyte-ai/sdk/server";
 import type { IconName } from "@nyte-ai/ui/icon";
-import type { createPatchLoader, PatchEntry } from "../diff/changes-patches.ts";
-import { gitFor } from "../data/vcs.ts";
-import { patchDigest } from "../diff/changes-viewed.ts";
-import type { ViewedState } from "../diff/changes-viewed.ts";
-import { EMPTY_PATCH, patchStackSection } from "../diff/stacked-diff.ts";
-import { changesScopeValue } from "../workbench/model.ts";
-import type { WorkbenchChangesScope } from "../workbench/model.ts";
+import type { createPatchLoader, PatchEntry } from "./changes-patches.ts";
+import { changedStat, changedStatus } from "./git.ts";
+import type { FileStatus, GitComparison, GitStatus, LineStat } from "./git.ts";
+import { patchDigest } from "./changes-viewed.ts";
+import type { ViewedState } from "./changes-viewed.ts";
+import { EMPTY_PATCH, patchStackSection } from "./stacked-diff.ts";
+import { changesScopeValue } from "./model.ts";
+import type { WorkbenchChangesScope } from "./model.ts";
 import { scopeFiles } from "./change-scopes.ts";
 import type { ChangesRepository, ChangeTotals, TurnChangeOption } from "./change-scopes.ts";
 import type { ChangesSidebarFile } from "./changes-sidebar.tsx";
@@ -37,6 +29,9 @@ interface RecordedChangeRow {
 
 export type ChangeRow = VcsChangeRow | RecordedChangeRow;
 
+/** What `git.changes` answers, the old SDK's `ChangeSet`. */
+type ChangeSet = Result<"git.changes">;
+
 export type PatchSnapshot = ReturnType<ReturnType<typeof createPatchLoader>["getSnapshot"]>;
 
 const UNCOMMITTED_SCOPE: WorkbenchChangesScope = { kind: "uncommitted" };
@@ -49,13 +44,14 @@ interface ResolvedChangesScope {
   readonly scope: WorkbenchChangesScope;
   readonly value: string;
   readonly rows: ChangeRow["source"];
-  readonly recorded: ChangeSource | undefined;
+  /** The run snapshots a chat or turn scope compares; the old `ChangeSource`. */
+  readonly recorded: GitComparison | undefined;
 }
 
 export function resolveChangesScope(
   scope: WorkbenchChangesScope,
   turnOptions: readonly TurnChangeOption[],
-  sessionId: SessionId | undefined,
+  thread: GitComparison | undefined,
 ): ResolvedChangesScope {
   const turn =
     scope.kind === "turn"
@@ -64,18 +60,12 @@ export function resolveChangesScope(
 
   const active =
     (scope.kind === "turn" && turn === undefined) ||
-    (scope.kind === "thread" && sessionId === undefined)
+    (scope.kind === "thread" && thread === undefined)
       ? UNCOMMITTED_SCOPE
       : scope;
 
-  const run = turn?.run ?? undefined;
-
-  const recorded: ChangeSource | undefined =
-    active.kind === "thread" && sessionId !== undefined
-      ? { kind: "session", session: sessionId }
-      : run === undefined
-        ? undefined
-        : { kind: "run", run };
+  const recorded: GitComparison | undefined =
+    active.kind === "thread" ? thread : active.kind === "turn" ? turn?.comparison : undefined;
 
   return {
     scope: active,
@@ -116,18 +106,22 @@ export function changeRows(
   if (source === "working") return working;
 
   if (source === "recorded") {
-    return (recorded?.files ?? []).map((file): RecordedChangeRow => ({
-      source: "recorded",
-      path: file.path,
-      added: file.stat.kind === "text" ? file.stat.added : 0,
-      removed: file.stat.kind === "text" ? file.stat.removed : 0,
-    }));
+    return (recorded?.files ?? []).map((file): RecordedChangeRow => {
+      const stat = changedStat(file);
+
+      return {
+        source: "recorded",
+        path: file.path,
+        added: stat.kind === "text" ? stat.added : 0,
+        removed: stat.kind === "text" ? stat.removed : 0,
+      };
+    });
   }
 
   return (manifest?.files ?? []).map((change): VcsChangeRow => ({
     source: "commit",
     path: change.path,
-    status: change.status,
+    status: changedStatus(change),
   }));
 }
 
@@ -203,6 +197,7 @@ function entryStat(entry: PatchEntry): LineStat | undefined {
     case "empty":
       return { kind: "text", added: 0, removed: 0 };
     case "too_large":
+    case "conflicted":
     case "failed":
       return undefined;
     default: {
@@ -221,6 +216,7 @@ export function viewedDigest(entry: PatchEntry): string | undefined {
     case "empty":
       return patchDigest(EMPTY_PATCH);
     case "too_large":
+    case "conflicted":
     case "failed":
       return undefined;
     default: {
@@ -252,7 +248,7 @@ export function stackSections(
 }
 
 function manifestStats(manifest: ChangeSet | undefined): ReadonlyMap<string, LineStat> {
-  return new Map((manifest?.files ?? []).map((change) => [change.path, change.stat]));
+  return new Map((manifest?.files ?? []).map((change) => [change.path, changedStat(change)]));
 }
 
 function rowStat(row: ChangeRow, statByPath: ReadonlyMap<string, LineStat>): LineStat {
@@ -408,7 +404,9 @@ export function changesEmptyState(input: {
     return { text: "Couldn't read changes.", detail: queryError(input.manifest.error) };
   }
 
-  if (input.snapshot?.kind === "none") return { text: "Not a Git repository", icon: "git-branch" };
+  if (input.snapshot !== undefined && input.snapshot.repository === undefined) {
+    return { text: "Not a Git repository", icon: "git-branch" };
+  }
 
   return {
     text:
@@ -420,30 +418,25 @@ export function changesEmptyState(input: {
 
 type DiscardOutcome =
   | { readonly kind: "done" }
-  | { readonly kind: "stale"; readonly revision: GitRevision }
   | { readonly kind: "failed"; readonly reason: string };
 
+/**
+ * Throws away a file's changes: unstages it first when it is staged, so a file new in the index
+ * becomes untracked and is removed with the rest. The new server has no revision to expect, so a
+ * file that changed since it was shown is discarded as it is now.
+ */
 export async function discardFile(
-  workspace: WorkspaceId | undefined,
+  connection: Connection,
+  folder: string | undefined,
   paths: readonly string[],
   staged: boolean,
-  revision: GitRevision,
 ): Promise<DiscardOutcome> {
   try {
-    const git = await gitFor(workspace);
-    const unstaged = staged ? await git.unstage(paths, { expect: revision }) : undefined;
+    if (folder === undefined) throw new Error("Open a folder to read its repository");
+    if (staged) await connection.call("git.unstage", { folder, paths: [...paths] });
+    await connection.call("git.discard", { folder, paths: [...paths] });
 
-    if (unstaged !== undefined && unstaged.kind !== "applied" && unstaged.kind !== "unchanged") {
-      return refused(unstaged);
-    }
-
-    const discarded = await git.discard(paths, {
-      expect: unstaged?.kind === "applied" ? unstaged.revision : revision,
-    });
-
-    return discarded.kind === "applied" || discarded.kind === "unchanged"
-      ? { kind: "done" }
-      : refused(discarded);
+    return { kind: "done" };
   } catch (error) {
     return {
       kind: "failed",
@@ -452,23 +445,15 @@ export async function discardFile(
   }
 }
 
-function refused(
-  outcome: Exclude<GitOutcome, { readonly kind: "applied" | "unchanged" }>,
-): DiscardOutcome {
-  if (outcome.kind === "stale") return outcome;
-
-  if (outcome.kind === "busy") {
-    return { kind: "failed", reason: "A run is still writing to this workspace." };
-  }
-
-  return { kind: "failed", reason: outcome.reason };
-}
-
 export interface RevertTarget {
   readonly path: string;
   readonly untracked: boolean;
   /** The file is new in the index; reverting it deletes it too. */
   readonly added?: boolean;
+  /** Some of its changes are staged, so reverting unstages it first. */
+  readonly staged: boolean;
+  /** Where a renamed file came from; reverting restores it there. */
+  readonly from?: string;
 }
 
 export function revertConfirmation(target: RevertTarget) {
