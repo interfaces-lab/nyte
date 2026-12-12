@@ -1,5 +1,4 @@
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 import { app, dialog, MessageChannelMain, shell } from "electron";
 import type { MessagePortMain } from "electron";
 import { servePort, HOST_PORT_ORIGIN } from "../shared/host-port.ts";
@@ -41,7 +40,6 @@ type HostRuntimeOptions = Pick<
   readonly build: PackagedBuild | null;
   readonly home: string;
   readonly nyteHome: string;
-  readonly hostEntry: URL;
   readonly agent: BrowserAgent;
   readonly preview: CanvasPreviewer;
   previewSignal(): AbortSignal;
@@ -58,7 +56,6 @@ export function startHostRuntime(options: HostRuntimeOptions): HostRuntime {
     nyteHome: options.nyteHome,
     appPath: app.getAppPath(),
     executable: process.execPath,
-    entry: fileURLToPath(options.hostEntry),
     label: options.build === null ? process.env["NYTE_DESKTOP_HOST_LABEL"] : undefined,
   });
 

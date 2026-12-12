@@ -8,6 +8,12 @@ export interface HostAgentJob {
   readonly log: string | null;
 }
 
+/**
+ * The login item's job. launchd starts the server bundled in Contents/Resources with the home it
+ * finds from HOME (`~/.nyte`), and the server runs its engine, the `nyte-agent.cjs` beside it, on
+ * the app's own Electron. The server resolves the relative `--node` from its own folder, because
+ * the plist is written when the app is packaged and can't know where the app is installed.
+ */
 export function bundledHostAgentJob(input: {
   readonly appId: string;
   readonly executable: string;
@@ -15,14 +21,8 @@ export function bundledHostAgentJob(input: {
   return {
     label: `${input.appId}.go.host`,
     program: { kind: "bundle", path: "Contents/Resources/nyte-server" },
-    arguments: [
-      "server",
-      "--runtime",
-      `@exe/../MacOS/${input.executable}`,
-      "--runtime-arg",
-      "@exe/app.asar/out/main/nyte-host.js",
-    ],
-    environment: { ELECTRON_RUN_AS_NODE: "1" },
+    arguments: ["server", "run", "--node", `../MacOS/${input.executable}`],
+    environment: {},
     log: null,
   };
 }
@@ -34,19 +34,8 @@ export function hostSocketPath(nyteHome: string): string {
 export function hostServerArguments(input: {
   readonly nyteHome: string;
   readonly executable: string;
-  readonly entry: string;
 }): string[] {
-  return [
-    "server",
-    "--state",
-    join(input.nyteHome, "server"),
-    "--socket",
-    hostSocketPath(input.nyteHome),
-    "--runtime",
-    input.executable,
-    "--runtime-arg",
-    input.entry,
-  ];
+  return ["server", "run", "--home", input.nyteHome, "--node", input.executable];
 }
 
 const DEVELOPMENT_HOST_VARIABLES = [
@@ -61,7 +50,6 @@ export function developmentHostAgentJob(input: {
   readonly label: string;
   readonly server: string;
   readonly executable: string;
-  readonly entry: string;
   readonly home: string;
   readonly nyteHome: string;
   readonly environment: Readonly<Record<string, string | undefined>>;
@@ -77,7 +65,6 @@ export function developmentHostAgentJob(input: {
     program: { kind: "path", path: input.server },
     arguments: hostServerArguments(input),
     environment: {
-      ELECTRON_RUN_AS_NODE: "1",
       HOME: input.home,
       NYTE_HOME: input.nyteHome,
       ...Object.fromEntries(forwarded),

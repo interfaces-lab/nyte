@@ -178,17 +178,21 @@ add_to_path() {
 modify_path() {
 	xdg_config="${XDG_CONFIG_HOME:-${HOME}/.config}"
 	shell_name=$(basename "${SHELL:-sh}")
+	default_rc=""
 	case "$shell_name" in
 		fish)
 			rc_files="${HOME}/.config/fish/config.fish"
+			default_rc="${HOME}/.config/fish/config.fish"
 			line="fish_add_path ${install_dir}"
 			;;
 		zsh)
 			rc_files="${ZDOTDIR:-${HOME}}/.zshrc ${ZDOTDIR:-${HOME}}/.zshenv ${xdg_config}/zsh/.zshrc ${xdg_config}/zsh/.zshenv"
+			default_rc="${ZDOTDIR:-${HOME}}/.zshrc"
 			line="export PATH=\"${install_dir}:\$PATH\""
 			;;
 		bash)
 			rc_files="${HOME}/.bashrc ${HOME}/.bash_profile ${HOME}/.profile ${xdg_config}/bash/.bashrc ${xdg_config}/bash/.bash_profile"
+			[ "$os" = "darwin" ] && default_rc="${HOME}/.bash_profile" || default_rc="${HOME}/.bashrc"
 			line="export PATH=\"${install_dir}:\$PATH\""
 			;;
 		ash | sh)
@@ -208,6 +212,10 @@ modify_path() {
 			break
 		fi
 	done
+
+	if [ -z "$rc_file" ] && [ -n "$default_rc" ] && mkdir -p "$(dirname "$default_rc")" 2>/dev/null && touch "$default_rc" 2>/dev/null; then
+		rc_file=$default_rc
+	fi
 
 	if [ -z "$rc_file" ]; then
 		echo "No ${shell_name} rc file found. Add ${install_dir} to PATH yourself:" >&2

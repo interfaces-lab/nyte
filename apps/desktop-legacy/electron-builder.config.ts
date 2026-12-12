@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sign } from "@electron/osx-sign";
 import { Arch } from "electron-builder";
@@ -19,6 +19,7 @@ const nightly = version.includes("-nightly.");
 const CLI = [
   { from: "../tui/dist/nyte", to: "nyte" },
   { from: "../../server/nyte", to: "nyte-server" },
+  { from: "../../packages/agent/dist/nyte-agent.cjs", to: "nyte-agent.cjs" },
   { from: "../tui/dist/nyte.version", to: "nyte.version" },
 ];
 
@@ -81,6 +82,13 @@ async function verifyBundledCli(context: AfterPackContext): Promise<void> {
   const resources = context.packager.getResourcesDir(context.appOutDir);
   const version = context.packager.appInfo.version;
   const stated = (await readFile(join(resources, "nyte.version"), "utf8")).trim();
+  const engine = await stat(join(resources, "nyte-agent.cjs")).catch(() => null);
+
+  if (engine?.isFile() !== true) {
+    throw new Error(
+      `The server's engine is missing from ${resources}: build packages/agent first.`,
+    );
+  }
 
   for (const name of ["nyte", "nyte-server"]) {
     const cli = join(resources, name);

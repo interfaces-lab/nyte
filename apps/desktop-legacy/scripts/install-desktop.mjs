@@ -44,7 +44,7 @@ const DESKTOP_TASKS = new Set([
   "server#build",
 ]);
 
-const HOST_TASKS = new Set(["server#build"]);
+const HOST_TASKS = new Set(["server#build", "@nyte-ai/agent#build"]);
 
 const KNOWN_FLAGS = new Set([
   "--desktop",
@@ -194,6 +194,7 @@ async function main(options) {
       "turbo",
       "build",
       "--filter=server",
+      "--filter=@nyte-ai/agent",
       "--filter=@nyte-ai/desktop",
       "--filter=@nyte-ai/tui",
     ],
@@ -246,13 +247,23 @@ async function main(options) {
 
 async function updateGoHostOnly() {
   const goSpinner = startProgress("Building Go server…");
-  await runAsync("pnpm", ["exec", "turbo", "build", "--filter=server"], { cwd: root }, goSpinner);
+  await runAsync(
+    "pnpm",
+    ["exec", "turbo", "build", "--filter=server", "--filter=@nyte-ai/agent"],
+    { cwd: root },
+    goSpinner,
+  );
   goSpinner.stop();
 
-  const bundledServer = join(application, "Contents", "Resources", "nyte-server");
+  const resources = join(application, "Contents", "Resources");
+  const engine = join(root, "packages", "agent", "dist", "nyte-agent.cjs");
 
   if (existsSync(join(serverDir, "nyte")) && existsSync(application)) {
-    copyFileSync(join(serverDir, "nyte"), bundledServer);
+    copyFileSync(join(serverDir, "nyte"), join(resources, "nyte-server"));
+  }
+
+  if (existsSync(engine) && existsSync(application)) {
+    copyFileSync(engine, join(resources, "nyte-agent.cjs"));
   }
 
   mutated = true;
@@ -324,6 +335,7 @@ function inspectTurbo() {
       "run",
       "build",
       "--filter=server",
+      "--filter=@nyte-ai/agent",
       "--filter=@nyte-ai/desktop",
       "--filter=@nyte-ai/tui",
       "--dry=json",

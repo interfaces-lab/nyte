@@ -13,11 +13,11 @@ import {
   stat,
   symlink,
 } from "node:fs/promises";
+import { userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
 import { promisify } from "node:util";
 import type { BundledCli } from "@nyte-ai/app/contract/bridge.ts";
-import { compareVersions } from "@nyte-ai/schema";
 
 const execute = promisify(execFile);
 
@@ -46,23 +46,35 @@ export async function stageCli(options: {
   readonly resources: string;
   readonly stages: string;
 }): Promise<string> {
-  const version = (await readFile(join(options.resources, "nyte.version"), "utf8")).trim();
+  const version = (
+    await readFile(join(options.resources, "nyte.version"), "utf8").catch(() =>
+      readFile(join(options.resources, "nyte-tui.version"), "utf8"),
+    )
+  ).trim();
   const directory = join(options.stages, `${version}-${process.arch}`.replaceAll(/[^\w.-]/gu, "-"));
   const staged = join(directory, "nyte");
 
   if ((await stat(staged).catch(() => undefined))?.isFile() === true) return staged;
   await mkdir(directory, { recursive: true });
 
-  for (const name of ["nyte"]) {
+  for (const [name, mode, required] of [
+    ["nyte-tui", 0o755, false],
+    ["nyte-agent.cjs", 0o644, false],
+    ["nyte", 0o755, true],
+  ] as const) {
     const target = join(directory, name);
     const temporary = `${target}.tmp`;
 
     try {
       await copyFile(join(options.resources, name), temporary);
-      await chmod(temporary, 0o755);
+      await chmod(temporary, mode);
       await rename(temporary, target);
     } catch (cause) {
       await rm(temporary, { force: true });
+
+      if (!required && cause instanceof Error && "code" in cause && cause.code === "ENOENT") {
+        continue;
+      }
 
       throw cause;
     }
@@ -110,14 +122,11 @@ export async function inspectBundledCli(options: {
     };
   }
 
-  const ran = await execute(path, ["--version"], { timeout: 10_000 }).catch(
-    (cause: unknown) => new Error(failure(cause)),
-  );
+  const version = await readCliVersion(path);
 
-  if (ran instanceof Error) {
-    return { kind: "unavailable", problem: `The included CLI doesn't run: ${ran.message}` };
+  if (version instanceof Error) {
+    return { kind: "unavailable", problem: `The included CLI doesn't run: ${version.message}` };
   }
-  const version = ran.stdout.trim();
 
   if (version !== options.appVersion) {
     return {
@@ -198,10 +207,70 @@ export async function adoptStagedCli(home: string, staged: string, version: stri
   }
 }
 
-async function runsOlderCli(path: string, version: string): Promise<boolean> {
-  const ran = await execute(path, ["--version"], { timeout: 10_000 }).catch(() => undefined);
+async function readCliVersion(path: string): Promise<string | Error> {
+  const run = (argument: string) =>
+    execute(path, [argument], { timeout: 10_000 }).catch(
+      (cause: unknown) => new Error(failure(cause)),
+    );
 
-  return ran !== undefined && (compareVersions(ran.stdout.trim(), version) ?? 0) < 0;
+  const first = await run("version");
+
+  if (!(first instanceof Error) && first.stdout.trim() !== "") return first.stdout.trim();
+  const second = await run("--version");
+
+  return second instanceof Error ? second : second.stdout.trim();
+}
+
+const SEMVER =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z.-]+)?$/u;
+
+function compareVersions(left: string, right: string): number | null {
+  const next = SEMVER.exec(left.trim());
+  const now = SEMVER.exec(right.trim());
+
+  if (next === null || now === null) return null;
+
+  for (const index of [1, 2, 3]) {
+    const order = Number(next[index]) - Number(now[index]);
+
+    if (order !== 0) return order;
+  }
+
+  if (next[4] === undefined || now[4] === undefined) {
+    return (next[4] === undefined ? 1 : 0) - (now[4] === undefined ? 1 : 0);
+  }
+
+  const lefts = next[4].split(".");
+  const rights = now[4].split(".");
+
+  for (let index = 0; index < Math.min(lefts.length, rights.length); index++) {
+    const a = lefts[index] ?? "";
+    const b = rights[index] ?? "";
+    const aNum = /^\d+$/u.test(a);
+    const bNum = /^\d+$/u.test(b);
+    const order =
+      aNum && bNum
+        ? Number(a) - Number(b)
+        : aNum !== bNum
+          ? aNum
+            ? -1
+            : 1
+          : a < b
+            ? -1
+            : a > b
+              ? 1
+              : 0;
+
+    if (order !== 0) return order;
+  }
+
+  return lefts.length - rights.length;
+}
+
+async function runsOlderCli(path: string, version: string): Promise<boolean> {
+  const current = await readCliVersion(path);
+
+  return !(current instanceof Error) && (compareVersions(current, version) ?? 0) < 0;
 }
 
 export async function installCli(
@@ -245,23 +314,38 @@ async function linkCli(home: string, staged: string): Promise<void> {
 
 async function addToPath(home: string, shell: string | undefined): Promise<PathChange> {
   const link = commandLink(home);
-  const found = shell === undefined ? undefined : await findShellCommand(shell);
+  let resolvedShell = shell?.trim();
+
+  if (!resolvedShell) {
+    try {
+      resolvedShell = userInfo().shell?.trim() ?? undefined;
+    } catch {
+      resolvedShell = undefined;
+    }
+  }
+
+  resolvedShell ||= process.platform === "darwin" ? "/bin/zsh" : "/bin/sh";
+  const found = await findShellCommand(resolvedShell, home);
 
   if (found === link) return { kind: "found" };
 
   if (found?.startsWith("/") === true) return { kind: "shadowed", path: found };
   const directory = dirname(link);
-  const name = basename(shell ?? "sh");
+  const name = basename(resolvedShell);
   const line = name === "fish" ? `fish_add_path ${directory}` : `export PATH="${directory}:$PATH"`;
 
-  const candidates =
+  const candidates: readonly [string, ...string[]] =
     name === "fish"
       ? [".config/fish/config.fish"]
       : name === "zsh"
         ? [".zshrc", ".zshenv"]
         : name === "bash"
-          ? [".bashrc", ".bash_profile", ".profile"]
+          ? process.platform === "darwin"
+            ? [".bash_profile", ".bashrc", ".profile"]
+            : [".bashrc", ".bash_profile", ".profile"]
           : [".profile"];
+
+  let target: { readonly file: string; readonly text: string } | undefined;
 
   for (const candidate of candidates) {
     const file = join(home, candidate);
@@ -269,20 +353,43 @@ async function addToPath(home: string, shell: string | undefined): Promise<PathC
 
     if (text === undefined) continue;
 
-    if (text.split("\n").includes(line)) return { kind: "present", file };
-    await appendFile(file, `\n# nyte\n${line}\n`);
-
-    return { kind: "added", file };
+    if (text.split(/\r?\n/u).includes(line)) return { kind: "present", file };
+    target = { file, text };
+    break;
   }
 
-  return { kind: "manual", line };
+  if (target === undefined && (name === "zsh" || name === "fish" || name === "bash")) {
+    target = { file: join(home, candidates[0]), text: "" };
+  }
+
+  if (target === undefined) return { kind: "manual", line };
+  const prefix = target.text === "" ? "" : target.text.endsWith("\n") ? "\n" : "\n\n";
+  await mkdir(dirname(target.file), { recursive: true });
+  await appendFile(target.file, `${prefix}# nyte\n${line}\n`);
+
+  return { kind: "added", file: target.file };
 }
 
 // WARNING: an app opened from the Dock doesn't inherit the PATH a login shell's rc files build.
-async function findShellCommand(shell: string): Promise<string | undefined> {
-  const ran = await execute(shell, ["-ilc", "command -v nyte"], { timeout: 10_000 }).catch(
-    () => undefined,
-  );
+async function findShellCommand(shell: string, home: string): Promise<string | undefined> {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    HOME: home,
+    PATH: "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+  };
 
-  return ran?.stdout.trim().split("\n").at(-1);
+  if (home !== process.env["HOME"]) delete env["ZDOTDIR"];
+
+  for (const flags of ["-ilc", "-lc"] as const) {
+    const ran = await execute(shell, [flags, "command -v nyte"], {
+      timeout: 10_000,
+      env,
+    }).catch(() => undefined);
+
+    const found = ran?.stdout.trim().split(/\r?\n/u).at(-1)?.trim();
+
+    if (found !== undefined && found !== "") return found;
+  }
+
+  return undefined;
 }

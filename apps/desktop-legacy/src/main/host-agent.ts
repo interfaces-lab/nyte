@@ -35,7 +35,6 @@ interface HostAgentOptions {
   readonly nyteHome: string;
   readonly appPath: string;
   readonly executable: string;
-  readonly entry: string;
   readonly label: string | undefined;
 }
 
@@ -79,7 +78,6 @@ function developmentAgent(options: HostAgentOptions): HostAgent {
     label,
     server: developmentServer(options),
     executable: options.executable,
-    entry: options.entry,
     home: options.home,
     nyteHome: options.nyteHome,
     environment: process.env,
@@ -133,7 +131,6 @@ function detachedHost(options: HostAgentOptions): HostAgent {
       stdio: "ignore",
       env: {
         ...process.env,
-        ELECTRON_RUN_AS_NODE: "1",
         HOME: options.home,
         NYTE_HOME: options.nyteHome,
       },

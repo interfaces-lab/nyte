@@ -69,3 +69,24 @@ test("production updates signed from GitHub releases, and the update test build 
 
   expect(names.size).toBe(2);
 });
+
+test("the app ships the server's engine beside the server, where the server looks for it", () => {
+  const result = packaging("");
+  expect(result.status, result.stderr).toBe(0);
+  const config = Value.Parse(
+    Type.Object({
+      mac: Type.Object({ extraResources: Type.Array(Type.Unknown()) }),
+      linux: Type.Object({ extraResources: Type.Array(Type.Unknown()) }),
+    }),
+    JSON.parse(result.stdout),
+  );
+
+  for (const resources of [config.mac.extraResources, config.linux.extraResources]) {
+    expect(resources).toEqual(
+      expect.arrayContaining([
+        { from: "../../server/nyte", to: "nyte-server" },
+        { from: "../../packages/agent/dist/nyte-agent.cjs", to: "nyte-agent.cjs" },
+      ]),
+    );
+  }
+});

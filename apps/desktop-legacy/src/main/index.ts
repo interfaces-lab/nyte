@@ -369,7 +369,6 @@ function startHost(): DesktopHost {
     build,
     home,
     nyteHome,
-    hostEntry: new URL("./nyte-host.js", import.meta.url),
     agent: browserSurfaces.agent,
     preview: (request, signal) => previewCanvas(request, signal),
     previewSignal: () => previewsOpen.signal,
