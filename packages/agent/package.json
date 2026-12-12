@@ -16,6 +16,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@nyte-ai/ai": "workspace:*",
     "@nyte-ai/sdk": "workspace:*",
+    "htmlparser2": "^12.0.0",
     "typebox": "^1.4.8"
   },
   "devDependencies": {

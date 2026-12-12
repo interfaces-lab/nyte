@@ -1,76 +1,71 @@
-import { dev } from "@nyte-ai/core";
-import type { SearchResult, ToolDefinition } from "@nyte-ai/plugin/core";
-import { searchOutput, searchParameters, WEB_SEARCH_TOOL } from "./schema.ts";
-import type { SearchOutput } from "./schema.ts";
+import type { Fetch } from "./body.ts";
+import { adapters } from "./providers.ts";
+import { DEFAULT_PROVIDER, PROVIDERS } from "./schema.ts";
+import type { SearchResult, ShippedProvider } from "./schema.ts";
 
 const TIMEOUT_MS = 25_000;
 
-export function webSearch(setting: string): ToolDefinition<{ query: string }, SearchOutput> {
-  return {
-    name: WEB_SEARCH_TOOL,
-    description: `Search the web for current information. The year is ${new Date().getFullYear()}.`,
-    parameters: searchParameters,
-    output: searchOutput,
-    class: (args) => ({ kind: "custom", label: `Searching ${args.query}` }),
-    changes: "none",
-    asks: "never",
-    rerun: "safe",
-    async execute(args, invocation) {
-      const output = await invocation.memo("results", async (): Promise<SearchOutput> => {
-        const chosen = await invocation.api.registries.settings.value(setting);
-        const providers = invocation.api.registries.searchProviders.list();
-
-        const provider =
-          providers.find((candidate) => candidate.id === chosen) ??
-          providers.find((candidate) => candidate.id === "exa") ??
-          providers[0];
-
-        if (provider === undefined) throw new Error("No web search provider is installed.");
-        dev("web", "search", { call: invocation.call, provider: provider.id });
-        const deadline = AbortSignal.timeout(TIMEOUT_MS);
-
-        const hits = await provider
-          .search({ query: args.query, signal: AbortSignal.any([invocation.signal, deadline]) })
-          .catch((error: unknown) => {
-            if (deadline.aborted && !invocation.signal.aborted) {
-              throw new Error(`${provider.name} didn't answer within ${TIMEOUT_MS / 1000} s.`, {
-                cause: error,
-              });
-            }
-
-            throw error;
-          });
-
-        return { provider: provider.id, results: hits.map(clean) };
-      });
-
-      const text =
-        output.results.length === 0
-          ? "No search results found. Try a different query."
-          : output.results
-              .map((hit) => {
-                const published =
-                  hit.published === undefined
-                    ? ""
-                    : `\nPublished: ${new Date(hit.published).toISOString()}`;
-
-                return `## [${hit.title ?? hit.url}](${hit.url})${published}${hit.content === undefined ? "" : `\n\n${hit.content}`}`;
-              })
-              .join("\n\n");
-
-      return { content: [{ kind: "text", text }], output };
-    },
-  };
+export interface SearchCall {
+  readonly query: string;
+  /** The provider setting's value; anything not shipped falls back to Exa. */
+  readonly provider: unknown;
+  readonly key: (provider: ShippedProvider) => string | undefined;
+  readonly fetch: Fetch;
+  readonly signal: AbortSignal;
 }
 
-function clean(hit: SearchResult): SearchOutput["results"][number] {
-  const kept: SearchOutput["results"][number] = { url: hit.url };
+/** Searches with the chosen provider and answers with the hits as markdown for the model. */
+export async function webSearch({
+  query,
+  provider: chosen,
+  key,
+  fetch,
+  signal,
+}: SearchCall): Promise<string> {
+  const provider =
+    PROVIDERS.find((candidate) => candidate.id === chosen) ??
+    PROVIDERS.find((candidate) => candidate.id === DEFAULT_PROVIDER) ??
+    PROVIDERS[0];
+  const deadline = AbortSignal.timeout(TIMEOUT_MS);
 
-  if (hit.title !== undefined && hit.title !== "") kept.title = hit.title;
+  const hits = await adapters[provider.id]({
+    query,
+    key: key(provider.id),
+    fetch,
+    signal: AbortSignal.any([signal, deadline]),
+  }).catch((error: unknown) => {
+    if (deadline.aborted && !signal.aborted) {
+      throw new Error(`${provider.name} didn't answer within ${TIMEOUT_MS / 1000} s.`, {
+        cause: error,
+      });
+    }
 
-  if (hit.content !== undefined && hit.content !== "") kept.content = hit.content;
+    throw error;
+  });
 
-  if (hit.published !== undefined && Number.isFinite(hit.published)) kept.published = hit.published;
+  const results = hits.map(clean);
 
-  return kept;
+  return results.length === 0
+    ? "No search results found. Try a different query."
+    : results
+        .map((hit) => {
+          const published =
+            hit.published === undefined
+              ? ""
+              : `\nPublished: ${new Date(hit.published).toISOString()}`;
+
+          return `## [${hit.title ?? hit.url}](${hit.url})${published}${hit.content === undefined ? "" : `\n\n${hit.content}`}`;
+        })
+        .join("\n\n");
+}
+
+function clean(hit: SearchResult): SearchResult {
+  return {
+    url: hit.url,
+    ...(hit.title !== undefined && hit.title !== "" ? { title: hit.title } : {}),
+    ...(hit.content !== undefined && hit.content !== "" ? { content: hit.content } : {}),
+    ...(hit.published !== undefined && Number.isFinite(hit.published)
+      ? { published: hit.published }
+      : {}),
+  };
 }

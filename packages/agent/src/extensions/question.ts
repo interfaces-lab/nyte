@@ -1,239 +1,182 @@
-import { definePart, dev } from "@nyte-ai/core";
-import type { ActionContext, ActionOutput, Part, ToolDefinition } from "@nyte-ai/core";
-import { asId, SdkError } from "@nyte-ai/schema";
-import type { Awaitable, HeadName, Infer } from "@nyte-ai/schema";
-import {
-  QUESTION_TOOL,
-  answerInput,
-  question as questionContract,
-  questionParameters,
-} from "./schema.ts";
-import type { QuestionAnswers, QuestionInfo, QuestionPhase, QuestionState } from "./schema.ts";
-import type { Plugin } from "@nyte-ai/plugin/core";
-import { readsOnly, withheldInSideChats } from "../side-chat.ts";
+import { randomUUIDv7 } from "node:crypto";
+import type { ActivityAct, ActivityQuestion, ApiJSONObject, Extension } from "@nyte-ai/sdk/server";
 
-const WAIT_MS = 60_000;
+export const QUESTION_TOOL = "question";
 
-type Actions = typeof questionContract.actions;
+const MAX_ITEMS = 32;
 
-type Handlers = {
-  readonly [A in keyof Actions]: (
-    input: Infer<Actions[A]["input"]>,
-    context: ActionContext<QuestionState, Actions>,
-  ) => Awaitable<ActionOutput<Actions[A]>>;
+const nonBlank = { type: "string", minLength: 1, pattern: String.raw`\S` };
+
+export const questionParameters = {
+  type: "object",
+  additionalProperties: false,
+  required: ["questions"],
+  properties: {
+    questions: {
+      type: "array",
+      minItems: 1,
+      maxItems: MAX_ITEMS,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["question", "header", "options"],
+        properties: {
+          question: { ...nonBlank, description: "The question to ask." },
+          header: {
+            ...nonBlank,
+            maxLength: 30,
+            description: "A short label for this question.",
+          },
+          options: {
+            type: "array",
+            maxItems: MAX_ITEMS,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["label", "description"],
+              properties: {
+                label: nonBlank,
+                description: { type: "string", description: "What this choice means." },
+              },
+            },
+            description: "Distinct choices; leave it empty to get a written answer.",
+          },
+          multiple: { type: "boolean", description: "Allow several choices." },
+        },
+      },
+    },
+  },
 };
+
+interface QuestionInfo {
+  readonly question: string;
+  readonly header: string;
+  readonly options: readonly { readonly label: string; readonly description: string }[];
+  readonly multiple: boolean;
+}
+
+const holdsFields = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function parseQuestionInput(input: ApiJSONObject): readonly QuestionInfo[] {
+  const fail = (why = "") => new Error(`The input doesn't fit ${QUESTION_TOOL}.${why}`);
+  const text = (value: unknown): value is string => typeof value === "string" && /\S/u.test(value);
+  const { questions } = input;
+  if (Object.keys(input).some((k) => k !== "questions")) throw fail();
+  if (!Array.isArray(questions) || questions.length === 0 || questions.length > MAX_ITEMS) {
+    throw fail();
+  }
+  return questions.map((item: unknown): QuestionInfo => {
+    if (!holdsFields(item)) throw fail();
+    const { question, header, options, multiple } = item;
+    if (!text(question) || !text(header) || header.length > 30) throw fail();
+    if (multiple !== undefined && typeof multiple !== "boolean") throw fail();
+    if (!Array.isArray(options) || options.length > MAX_ITEMS) throw fail();
+    const parsed = options.map((option: unknown) => {
+      if (!holdsFields(option)) throw fail();
+      const { label, description } = option;
+      if (!text(label) || typeof description !== "string") throw fail();
+      return { label, description };
+    });
+    if (new Set(parsed.map((option) => option.label.trim())).size !== parsed.length) {
+      throw fail(" Question option labels must be distinct.");
+    }
+    return { question, header, options: parsed, multiple: multiple === true };
+  });
+}
 
 function normalizeAnswers(
   items: readonly QuestionInfo[],
-  supplied: QuestionAnswers,
-): QuestionAnswers {
-  if (supplied.length !== items.length) {
-    throw new SdkError("invalid", "Submit one answer list for each question.");
-  }
-
+  supplied: readonly (readonly string[])[],
+): string[][] {
   return items.map((item, index) => {
-    const selected = supplied[index].map((answer) => answer.trim());
+    const selected = (supplied[index] ?? []).map((answer) => answer.trim()).filter(Boolean);
+    const unique = [...new Set(selected)];
 
-    if (selected.some((answer) => answer === "")) {
-      throw new SdkError("invalid", "Answers cannot be blank.");
-    }
-
-    if (!item.multiple && selected.length > 1) {
-      throw new SdkError("invalid", "This question accepts one answer.");
-    }
-
-    if (new Set(selected).size !== selected.length) {
-      throw new SdkError("invalid", "Choose each answer only once.");
-    }
-
-    return item.multiple ? selected.toSorted() : selected;
+    return item.multiple ? unique.toSorted() : unique.slice(0, 1);
   });
 }
 
-function formatAnswers(
-  items: readonly QuestionInfo[],
-  answers: QuestionAnswers,
-  form: "prompt" | "label",
-): string {
+function formatAnswers(items: readonly QuestionInfo[], answers: readonly string[][]): string {
   return items
-    .map(
-      (item, index) =>
-        `${form === "prompt" ? item.question : item.header}: ${answers[index].join(", ") || "Unanswered"}`,
-    )
-    .join(form === "prompt" ? "\n" : " · ");
+    .map((item, index) => `${item.question}: ${answers[index]?.join(", ") || "Unanswered"}`)
+    .join("\n");
 }
 
-const handlers: Handlers = {
-  async answer(input, context) {
-    let answered:
-      | { readonly asked: QuestionState["questions"]; readonly phase: QuestionPhase }
-      | undefined;
+const UNANSWERED =
+  "The user did not answer. Continue with your best judgment and say what you assumed.";
 
-    const outcome = await context.part.update((current) => {
-      const normalized = normalizeAnswers(current.questions, input.answers);
-      const phase = current.phase;
-
-      if (phase.kind === "skipped") throw new SdkError("invalid", "These questions were skipped.");
-
-      if (phase.kind === "answered") {
-        if (JSON.stringify(phase.answers) !== JSON.stringify(normalized)) {
-          throw new SdkError("invalid", "These questions were already answered.");
-        }
-        answered = { asked: current.questions, phase };
-
-        return current;
-      }
-
-      const next: QuestionPhase = {
-        kind: "answered",
-        answers: normalized,
-        head: phase.kind === "open" ? phase.head : null,
-      };
-
-      answered = { asked: current.questions, phase: next };
-
-      return { ...current, phase: next };
-    });
-
-    if (outcome.kind !== "updated") {
-      throw new Error(`The questions could not be answered: ${outcome.kind}.`);
-    }
-
-    if (answered?.phase.kind !== "answered" || answered.phase.head === null) return;
-
-    await context.api.host
-      .session(context.session)
-      .head(answered.phase.head)
-      .send(
-        `The user answered your earlier question:\n${formatAnswers(answered.asked, answered.phase.answers, "prompt")}`,
-        {
-          delivery: "attach",
-          source: {
-            kind: "answer",
-            part: context.part.id,
-            label: formatAnswers(answered.asked, answered.phase.answers, "label"),
-          },
-          id: asId<"receipt">(`question:${context.part.id}`),
-        },
-      );
-  },
-  async skip(_, context) {
-    const outcome = await context.part.update((current) => {
-      const phase = current.phase;
-
-      if (phase.kind === "answered") {
-        throw new SdkError("invalid", "These questions were already answered.");
-      }
-
-      if (phase.kind === "skipped") return current;
-
-      return { ...current, phase: { kind: "skipped", late: phase.kind === "open" } };
-    });
-
-    if (outcome.kind !== "updated") {
-      throw new Error(`The questions could not be skipped: ${outcome.kind}.`);
-    }
-  },
-};
-
-export const question = definePart({
-  ...questionContract,
-  onAction: (action, input, context) => handlers[action](input, context),
-});
-
-const ask: ToolDefinition<Infer<typeof questionParameters>> = {
-  name: QUESTION_TOOL,
-  description:
-    "Ask the user questions with choices and wait up to a minute. If they don't answer in time, keep working; the answer arrives later as a message.",
-  parameters: questionParameters,
-  class: (args) => ({
-    kind: "custom",
-    label: args.questions.map((item) => item.header).join(", "),
-  }),
-  changes: "none",
-  asks: "never",
-  rerun: "safe",
-  async execute(args, invocation) {
-    if (await readsOnly(invocation.session, invocation.host)) {
-      throw new SdkError("denied", "A side chat can't ask the user questions.");
-    }
-
-    for (const item of args.questions) {
-      if (new Set(item.options.map((option) => option.label.trim())).size !== item.options.length) {
-        throw new SdkError("invalid", "Question option labels must be distinct.");
-      }
-    }
-
-    const part = await invocation.session.parts.create(question, {
-      state: { call: invocation.call, questions: args.questions, phase: { kind: "asking" } },
-      placement: { kind: "modal" },
-    });
-
-    dev("question", "asked", { call: invocation.call, part: part.id });
-
-    const outcome = await invocation.wait({
-      kind: "part",
-      part: part.id,
-      deadline: invocation.now() + WAIT_MS,
-    });
-
-    const checked =
-      outcome.kind === "part" && outcome.answer?.action === "answer"
-        ? await answerInput["~standard"].validate(outcome.answer.input)
-        : undefined;
-
-    const deadline = outcome.kind === "deadline" ? await stopWaiting(part, invocation.head) : null;
-
-    const reply =
-      deadline?.kind === "answered" && deadline.head === null
-        ? deadline.answers
-        : checked !== undefined && checked.issues === undefined
-          ? normalizeAnswers(args.questions, checked.value.answers)
-          : null;
-
-    const unanswered =
-      deadline?.kind === "open"
-        ? "No answer yet. The question stays open, and the user's answer will arrive as a message."
-        : "The user did not answer.";
-
-    return {
-      content: [
-        {
-          kind: "text",
-          text:
-            reply === null
-              ? `${unanswered} Continue with your best judgment and say what you assumed.`
-              : formatAnswers(args.questions, reply, "prompt"),
-        },
-      ],
-      parts: [part.id],
-    };
-  },
-};
-
-async function stopWaiting(part: Part<typeof question>, head: HeadName): Promise<QuestionPhase> {
-  let phase: QuestionPhase = { kind: "open", head };
-
-  await part.update((current) => {
-    phase = current.phase.kind === "asking" ? { kind: "open", head } : current.phase;
-
-    return { ...current, phase };
-  });
-
-  return phase;
+function reply(items: readonly QuestionInfo[], act: ActivityAct): string {
+  if (act.answers !== undefined && act.answers.length > 0) {
+    return formatAnswers(items, normalizeAnswers(items, act.answers));
+  }
+  if (act.text !== undefined && act.text.trim() !== "" && items.length === 1) {
+    return formatAnswers(items, [[act.text.trim()]]);
+  }
+  return UNANSWERED;
 }
 
 /**
- * Contributes the question tool and its grouped modal. The durable wait
- * resumes after one complete submission or a skip from any client, or after
- * a minute; an answer after that reaches the asking head as a message. A
- * session that only reads (see `readsOnly`) is never offered the tool.
- *
- * @category plugins
- * @since 0.1.0
+ * The question tool: it reports one blocked `question` activity record holding every question,
+ * which clients draw as a question card, and waits for the owner's act on it. Answers come back
+ * to the model one line per question; a dismissal tells it to carry on. Stopping the run cancels
+ * the call, which withdraws the record.
  */
-export default {
-  id: "question",
-  contribute: { parts: [question], tools: [ask] },
-  hooks: { offer_tools: withheldInSideChats(QUESTION_TOOL) },
-} satisfies Plugin;
+export const questionExtension = (): Extension => ({
+  manifest: {
+    name: "question",
+    title: "Questions",
+    description: "Lets agents ask the owner questions with choices and wait for the answers.",
+    tools: [
+      {
+        name: QUESTION_TOOL,
+        title: "Ask",
+        kind: "ask",
+        description:
+          "Ask the user questions with choices and wait for the answers. Use it when a decision is theirs to make; if they dismiss it, keep working with your best judgment.",
+        input: questionParameters,
+      },
+    ],
+  },
+  async tool({ chat, run, input }, { server, signal }) {
+    const items = parseQuestionInput(input);
+    const questions = items.map((item): ActivityQuestion => ({
+      header: item.header,
+      question: item.question,
+      ...(item.options.length === 0
+        ? {}
+        : {
+            options: item.options.map((option) => ({
+              label: option.label.trim(),
+              ...(option.description === "" ? {} : { description: option.description }),
+            })),
+          }),
+      ...(item.multiple ? { multiple: true } : {}),
+    }));
+
+    for await (const act of server.watch(
+      "activity.notify",
+      {
+        id: `${run}/question_${randomUUIDv7()}`,
+        app: "agent",
+        state: "blocked",
+        kind: "question",
+        title: items
+          .map((item) => item.header)
+          .join(", ")
+          .slice(0, 120),
+        chat,
+        run,
+        questions,
+      },
+      { signal },
+    )) {
+      return { output: reply(items, act) };
+    }
+    if (signal.aborted) return { output: "Stopped before the user answered.", outcome: "stopped" };
+    return {
+      output: "The question was withdrawn before the user answered.",
+      outcome: "error",
+    };
+  },
+});

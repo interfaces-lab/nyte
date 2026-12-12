@@ -1,23 +1,18 @@
-import { attachFile, clipText } from "@nyte-ai/core";
-import type { BlobId, Infer } from "@nyte-ai/schema";
-import type { ToolDefinition } from "@nyte-ai/plugin/core";
 import { readCapped } from "./body.ts";
 import type { Fetch } from "./body.ts";
 import { htmlToMarkdown, htmlToText } from "./html-markdown.ts";
-import { DEFAULT_FETCH_SECONDS, fetchParameters, WEB_FETCH_TOOL } from "./schema.ts";
+import { DEFAULT_FETCH_SECONDS } from "./schema.ts";
+import type { FetchInput, Format } from "./schema.ts";
 
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 
 const MAX_REDIRECTS = 10;
 
+/** The most characters of a page one result puts in the model's context, its cut marker included. */
+export const CLIP_CHARS = 32_000;
+
 const USER_AGENT =
   "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; Nyte/1.0; +https://nyte.sh";
-
-type Format = NonNullable<Infer<typeof fetchParameters>["format"]>;
-
-type Page =
-  | { readonly kind: "text"; readonly text: string }
-  | { readonly kind: "image"; readonly blob: BlobId; readonly mime: string };
 
 const ACCEPT = {
   markdown:
@@ -26,95 +21,67 @@ const ACCEPT = {
   html: "text/html;q=1.0, application/xhtml+xml;q=0.9, text/plain;q=0.8, text/markdown;q=0.7, */*;q=0.1",
 } satisfies Readonly<Record<Format, string>>;
 
-export function webFetch(fetch: Fetch): ToolDefinition<Infer<typeof fetchParameters>> {
-  return {
-    name: WEB_FETCH_TOOL,
-    description: "Fetch an http(s) URL as markdown, text or HTML; an image comes back as a file.",
-    parameters: fetchParameters,
-    class: (args) => ({ kind: "custom", label: `Fetching ${args.url}` }),
-    changes: "none",
-    asks: "never",
-    rerun: "safe",
-    async execute(args, invocation) {
-      const url = URL.parse(args.url);
+/**
+ * Fetches an http(s) URL, following up to ten redirects, and answers with its text: HTML as
+ * markdown or plain text unless `html` is asked for, cut to `CLIP_CHARS` from the head. Refuses a
+ * body over 5 MiB, an image (a tool result can't carry one to the model yet) and other binaries.
+ */
+export async function webFetch(
+  fetch: Fetch,
+  args: FetchInput,
+  signal: AbortSignal,
+): Promise<string> {
+  const url = URL.parse(args.url);
 
-      if (url === null || (url.protocol !== "http:" && url.protocol !== "https:")) {
-        throw new Error(`Fetch an http:// or https:// URL; ${args.url} isn't one.`);
-      }
-      const format = args.format ?? "markdown";
-      const seconds = args.timeout ?? DEFAULT_FETCH_SECONDS;
+  if (url === null || (url.protocol !== "http:" && url.protocol !== "https:")) {
+    throw new Error(`Fetch an http:// or https:// URL; ${args.url} isn't one.`);
+  }
+  const format = args.format ?? "markdown";
+  const seconds = args.timeout ?? DEFAULT_FETCH_SECONDS;
+  const deadline = AbortSignal.timeout(seconds * 1000);
 
-      const page = await invocation.memo("page", async (): Promise<Page> => {
-        const deadline = AbortSignal.timeout(seconds * 1000);
-        const signal = AbortSignal.any([invocation.signal, deadline]);
+  try {
+    const response = await follow(fetch, url, format, AbortSignal.any([signal, deadline]));
 
-        try {
-          const response = await follow(fetch, url, format, signal);
+    const mime =
+      (response.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
 
-          const mime =
-            (response.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() ??
-            "";
+    if (mime.startsWith("image/") && mime !== "image/svg+xml") {
+      await response.body?.cancel();
+      throw new Error(`${url.href} is an image (${mime}); web_fetch can't show you images yet.`);
+    }
 
-          if (
-            mime.startsWith("image/") &&
-            mime !== "image/svg+xml" &&
-            mime !== "image/vnd.fastbidsheet"
-          ) {
-            const bytes = await readCapped(response, MAX_RESPONSE_BYTES);
+    if (
+      mime !== "" &&
+      !mime.startsWith("text/") &&
+      mime !== "application/json" &&
+      !mime.endsWith("+json") &&
+      mime !== "application/xml" &&
+      !mime.endsWith("+xml") &&
+      mime !== "application/javascript" &&
+      mime !== "application/x-javascript"
+    ) {
+      await response.body?.cancel();
+      throw new Error(`${url.href} is ${mime}; web_fetch reads text and HTML.`);
+    }
 
-            const image = await attachFile(
-              invocation.env.files,
-              (async function* () {
-                yield bytes;
-              })(),
-              { mime },
-            );
+    const body = new TextDecoder().decode(await readCapped(response, MAX_RESPONSE_BYTES));
 
-            return image.kind === "file" ? { kind: "image", blob: image.blob, mime } : image;
-          }
+    const text =
+      mime !== "text/html" || format === "html"
+        ? body
+        : format === "markdown"
+          ? htmlToMarkdown(body)
+          : htmlToText(body);
 
-          if (
-            mime !== "" &&
-            !mime.startsWith("text/") &&
-            mime !== "application/json" &&
-            !mime.endsWith("+json") &&
-            mime !== "application/xml" &&
-            !mime.endsWith("+xml") &&
-            mime !== "application/javascript" &&
-            mime !== "application/x-javascript"
-          ) {
-            await response.body?.cancel();
-            throw new Error(`${url.href} is ${mime}; web_fetch reads text, HTML and images.`);
-          }
+    return text === "" ? "The page is empty." : clipHead(text);
+  } catch (error) {
+    if (deadline.aborted && !signal.aborted) {
+      throw new Error(`${url.href} didn't answer within ${seconds} s.`, { cause: error });
+    }
 
-          const body = new TextDecoder().decode(await readCapped(response, MAX_RESPONSE_BYTES));
-
-          const text =
-            mime !== "text/html" || format === "html"
-              ? body
-              : format === "markdown"
-                ? htmlToMarkdown(body)
-                : htmlToText(body);
-
-          return { kind: "text", text: clipText(text, "head") };
-        } catch (error) {
-          if (deadline.aborted && !invocation.signal.aborted) {
-            throw new Error(`${url.href} didn't answer within ${seconds} s.`, { cause: error });
-          }
-
-          throw error;
-        }
-      });
-
-      if (page.kind === "image") {
-        return { content: [{ kind: "file", blob: page.blob, mime: page.mime }] };
-      }
-
-      return {
-        content: [{ kind: "text", text: page.text === "" ? "The page is empty." : page.text }],
-      };
-    },
-  };
+    throw error;
+  }
 }
 
 async function follow(
@@ -169,4 +136,13 @@ async function get(fetch: Fetch, url: URL, format: Format, signal: AbortSignal):
   await response.body?.cancel();
 
   return send("nyte");
+}
+
+function clipHead(text: string): string {
+  if (text.length <= CLIP_CHARS) return text;
+
+  const marker = (count: number): string => `[… ${count.toLocaleString("en-US")} characters cut]`;
+  const kept = Math.max(0, CLIP_CHARS - marker(text.length).length - 2);
+
+  return `${text.slice(0, kept)}\n\n${marker(text.length - kept)}`;
 }

@@ -1,11 +1,9 @@
-import type { Json } from "@nyte-ai/schema";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import type { SearchProvider, SearchResult } from "@nyte-ai/plugin/core";
 import { readCapped } from "./body.ts";
 import type { Fetch } from "./body.ts";
-import { PROVIDERS } from "./schema.ts";
-import type { ShippedProvider } from "./schema.ts";
+import { PROVIDERS, searchKeySetting } from "./schema.ts";
+import type { SearchResult, ShippedProvider } from "./schema.ts";
 
 export interface SearchInput {
   readonly query: string;
@@ -55,9 +53,6 @@ const parallelResponse = Type.Object({
  * One adapter per provider: Tavily over its REST endpoint, the others over
  * one stateless MCP `tools/call` to their public route. Each sends through
  * the given fetch only, reads at most 256 KiB, and returns the hits it recognised.
- *
- * @category plugins
- * @since 0.1.0
  */
 export const adapters: Readonly<
   Record<ShippedProvider, (input: SearchInput) => Promise<readonly SearchResult[]>>
@@ -169,30 +164,13 @@ export const adapters: Readonly<
   },
 };
 
-export function shippedProviders(
-  fetch: Fetch,
-  key: (provider: ShippedProvider) => Promise<string | undefined>,
-): readonly SearchProvider[] {
-  return PROVIDERS.map((provider) => ({
-    id: provider.id,
-    name: provider.name,
-    search: async (input) =>
-      adapters[provider.id]({
-        query: input.query,
-        key: await key(provider.id),
-        fetch,
-        signal: input.signal,
-      }),
-  }));
-}
-
 async function callTool(
   fetch: Fetch,
   url: URL,
   provider: ShippedProvider,
   key: string | undefined,
   tool: string,
-  args: Json,
+  args: Record<string, unknown>,
   signal: AbortSignal,
 ): Promise<unknown> {
   const response = await fetch(url, {
@@ -234,14 +212,12 @@ async function answered(response: Response, provider: ShippedProvider): Promise<
   const name = PROVIDERS.find((known) => known.id === provider)?.name ?? provider;
 
   if (response.status === 401) {
-    throw new Error(
-      `${name} refused the search (HTTP 401). Set a key in Settings > Web search, or with /websearch-key ${provider} <key>.`,
-    );
+    throw new Error(`${name} refused the search (HTTP 401). ${keyHint(name, provider)}`);
   }
 
   if (response.status === 429) {
     throw new Error(
-      `${name} is rate limiting searches (HTTP 429). Try again later, or set a key in Settings > Web search, or with /websearch-key ${provider} <key>.`,
+      `${name} is rate limiting searches (HTTP 429). Try again later. ${keyHint(name, provider)}`,
     );
   }
 
@@ -250,6 +226,10 @@ async function answered(response: Response, provider: ShippedProvider): Promise<
   }
 
   return body;
+}
+
+function keyHint(name: string, provider: ShippedProvider): string {
+  return `The owner can set an API key for ${name} in the setting ${searchKeySetting(provider)}.`;
 }
 
 function parse(text: string): unknown {

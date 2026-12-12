@@ -1,22 +1,114 @@
 import { randomUUIDv7 } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import process from "node:process";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { extensionHost } from "@nyte-ai/sdk/server";
-import type { ActivityRecord, ChatsMessage, IdChat, IdRun, Server } from "@nyte-ai/sdk/server";
+import type {
+  ActivityAct,
+  ActivityKind,
+  ActivityRecord,
+  ApiJSON,
+  ChatsMessage,
+  Extension,
+  IdChat,
+  IdRun,
+  Server,
+} from "@nyte-ai/sdk/server";
 import { dial } from "@nyte-ai/sdk/server/node";
 import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
 import type { TestServer } from "@nyte-ai/sdk/server/testing";
 import { browserExtension } from "../src/extensions/browser.ts";
 import { canvasExtension } from "../src/extensions/canvas.ts";
 import { followMcp } from "../src/extensions/mcp.ts";
+import { questionExtension } from "../src/extensions/question.ts";
 import { secretsExtension } from "../src/extensions/secrets.ts";
+import { webExtension } from "../src/extensions/web/index.ts";
 
 interface Harness {
   readonly rig: TestServer;
   readonly engine: Server;
   readonly hosted: Promise<unknown>;
+  readonly site: string;
+  readonly closeSite: () => Promise<void>;
+}
+
+const searched: { readonly url: string; readonly headers: Headers }[] = [];
+
+let searchReply = (): Response =>
+  new Response(
+    JSON.stringify({
+      results: [{ url: "https://found.test", title: "Found", content: "It was found." }],
+    }),
+  );
+
+const SEARCH_HOSTS = new Set([
+  "mcp.exa.ai",
+  "api.tavily.com",
+  "mcp.firecrawl.dev",
+  "search.parallel.ai",
+]);
+
+const routedFetch: typeof globalThis.fetch = async (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+
+  if (!SEARCH_HOSTS.has(url.hostname)) return globalThis.fetch(input, init);
+  searched.push({ url: url.href, headers: new Headers(init?.headers) });
+
+  return searchReply();
+};
+
+let webSettings: Readonly<Record<string, ApiJSON>> = {};
+
+function observedWeb(): Extension {
+  const web = webExtension(routedFetch);
+
+  return {
+    ...web,
+    settings(values) {
+      webSettings = values;
+      web.settings?.(values);
+    },
+  };
+}
+
+function startSite(): Promise<{ readonly site: string; readonly closeSite: () => Promise<void> }> {
+  const site = createServer((request, response) => {
+    switch (request.url) {
+      case "/moved":
+        response.writeHead(302, { location: "/page" }).end();
+        return;
+      case "/page":
+        response
+          .writeHead(200, { "content-type": "text/html; charset=utf-8" })
+          .end(
+            '<html><head><title>T</title><script>var hidden = 1;</script></head><body><h1>Hello</h1><p>Read <a href="https://docs.test/">the docs</a>.</p></body></html>',
+          );
+        return;
+      case "/logo.png":
+        response
+          .writeHead(200, { "content-type": "image/png" })
+          .end(Buffer.from([137, 80, 78, 71]));
+        return;
+      default:
+        response.writeHead(404, { "content-type": "text/plain" }).end("no");
+    }
+  });
+
+  return new Promise((resolve) => {
+    site.listen(0, "127.0.0.1", () => {
+      const address = site.address();
+
+      if (address === null || typeof address === "string") throw new Error("No port.");
+      const { port } = address;
+
+      resolve({
+        site: `http://127.0.0.1:${port}`,
+        closeSite: () => new Promise((closed) => site.close(() => closed())),
+      });
+    });
+  });
 }
 
 const stopping = new AbortController();
@@ -32,7 +124,14 @@ function active(): Harness {
 beforeAll(async () => {
   const rig = await startServer();
 
-  const host = extensionHost([browserExtension(), canvasExtension(), secretsExtension()]);
+  const { site, closeSite } = await startSite();
+  const host = extensionHost([
+    browserExtension(),
+    canvasExtension(),
+    secretsExtension(),
+    questionExtension(),
+    observedWeb(),
+  ]);
   const worker = dial(rig.engineSocket, { extension: host.service });
   const engine = dial(rig.engineSocket);
   const hosted = Promise.all([
@@ -40,7 +139,7 @@ beforeAll(async () => {
     followMcp(worker, host, "test", stopping.signal).catch(() => undefined),
   ]).finally(() => worker.close());
 
-  harness = { rig, engine, hosted };
+  harness = { rig, engine, hosted, site, closeSite };
 }, SERVER_START_MS);
 
 afterAll(async () => {
@@ -48,6 +147,7 @@ afterAll(async () => {
   if (harness === undefined) return;
   await harness.hosted;
   harness.engine.close();
+  await harness.closeSite();
   await harness.rig.stop();
 });
 
@@ -57,8 +157,9 @@ async function toolNames(): Promise<string[]> {
   return tools.flatMap((tool) => (tool.extension === undefined ? [] : [tool.name]));
 }
 
-async function whileAnsweringSecret<T>(
-  act: { readonly action: string } | { readonly text: string; readonly days?: number },
+async function whileAnswering<T>(
+  kind: ActivityKind,
+  act: ActivityAct,
   run: () => Promise<T>,
 ): Promise<{ readonly record: ActivityRecord; readonly value: T }> {
   const { rig } = active();
@@ -66,7 +167,7 @@ async function whileAnsweringSecret<T>(
   const signal = AbortSignal.any([stopping.signal, watch.signal]);
   const asked = (async (): Promise<ActivityRecord> => {
     for await (const { records } of rig.server.watch("activity.watch", {}, { signal })) {
-      const record = records.find((held) => held.kind === "secret" && held.state === "blocked");
+      const record = records.find((held) => held.kind === kind && held.state === "blocked");
 
       if (record !== undefined) {
         await rig.server.call("activity.act", { id: record.id, ...act });
@@ -141,6 +242,9 @@ test("the worker's extensions offer their tools to every run", async () => {
         "browser_capture",
         "canvas_render",
         "request_secret",
+        "question",
+        "web_fetch",
+        "web_search",
       ]),
     );
 });
@@ -221,7 +325,7 @@ test("canvas_render rejects a non-integer height and draws with an integer heigh
 test("an agent's request for a secret is answered by the owner and kept where only a path shows", async () => {
   await expect.poll(toolNames).toContain("request_secret");
 
-  const { record, value } = await whileAnsweringSecret({ text: "hunter2", days: 1 }, () =>
+  const { record, value } = await whileAnswering("secret", { text: "hunter2", days: 1 }, () =>
     callTool("request_secret", {
       name: "API_KEY",
       label: "API key",
@@ -248,7 +352,7 @@ test("an agent's request for a secret is answered by the owner and kept where on
 test("declining a secret request ends the tool call in error without saving a secret", async () => {
   await expect.poll(toolNames).toContain("request_secret");
 
-  const { record, value } = await whileAnsweringSecret({ action: "decline" }, () =>
+  const { record, value } = await whileAnswering("secret", { action: "decline" }, () =>
     callTool("request_secret", {
       name: "DECLINED_KEY",
       label: "Declined key",
@@ -283,4 +387,246 @@ test("an MCP server the owner adds is started and its tools run on it", async ()
 
   await rig.server.call("mcp.remove", { name: "fake" });
   await expect.poll(toolNames).not.toContain("mcp_fake_echo_back");
+});
+
+test("question and the web tools show as an ask and as fetches", async () => {
+  await expect.poll(toolNames).toEqual(expect.arrayContaining(["question", "web_search"]));
+
+  const { tools } = await active().engine.call("tools.list", {});
+  const shown = Object.fromEntries(
+    tools.map((tool) => [tool.name, { kind: tool.kind, subject: tool.subject }]),
+  );
+
+  expect(shown["question"]).toEqual({ kind: "ask", subject: undefined });
+  expect(shown["web_fetch"]).toEqual({ kind: "fetch", subject: "url" });
+  expect(shown["web_search"]).toEqual({ kind: "fetch", subject: "query" });
+});
+
+test("question asks every question on one record and gives the model the owner's answers", async () => {
+  await expect.poll(toolNames).toContain("question");
+
+  const { record, value } = await whileAnswering(
+    "question",
+    { answers: [["Postgres"], ["Docs", "Tests"], ["  Ship on Friday  "]] },
+    () =>
+      callTool("question", {
+        questions: [
+          {
+            header: "Database",
+            question: "Which database?",
+            options: [
+              { label: "Postgres", description: "The one we run." },
+              { label: "SQLite", description: "" },
+            ],
+          },
+          {
+            header: "Extras",
+            question: "What else should ship?",
+            options: [
+              { label: "Tests", description: "Unit tests." },
+              { label: "Docs", description: "The README." },
+            ],
+            multiple: true,
+          },
+          { header: "When", question: "When should it ship?", options: [] },
+        ],
+      }),
+  );
+
+  expect(record).toMatchObject({
+    app: "agent",
+    state: "blocked",
+    kind: "question",
+    title: "Database, Extras, When",
+    chat: value.chat,
+    run: value.run,
+    questions: [
+      {
+        header: "Database",
+        question: "Which database?",
+        options: [{ label: "Postgres", description: "The one we run." }, { label: "SQLite" }],
+      },
+      {
+        header: "Extras",
+        question: "What else should ship?",
+        options: [
+          { label: "Tests", description: "Unit tests." },
+          { label: "Docs", description: "The README." },
+        ],
+        multiple: true,
+      },
+      { header: "When", question: "When should it ship?" },
+    ],
+  });
+  expect(record.actions).toBeUndefined();
+  expect(value.result.outcome ?? "ok").toBe("ok");
+  expect(value.result.parts[0]?.text).toBe(
+    "Which database?: Postgres\nWhat else should ship?: Docs, Tests\nWhen should it ship?: Ship on Friday",
+  );
+});
+
+test("a dismissed question tells the model to carry on with its own judgment", async () => {
+  await expect.poll(toolNames).toContain("question");
+
+  const { value } = await whileAnswering("question", { dismiss: true }, () =>
+    callTool("question", {
+      questions: [{ header: "Name", question: "What should it be called?", options: [] }],
+    }),
+  );
+
+  expect(value.result.outcome ?? "ok").toBe("ok");
+  expect(value.result.parts[0]?.text).toBe(
+    "The user did not answer. Continue with your best judgment and say what you assumed.",
+  );
+});
+
+test("question refuses options with the same label before asking anything", async () => {
+  await expect.poll(toolNames).toContain("question");
+
+  const { result } = await callTool("question", {
+    questions: [
+      {
+        header: "Pick",
+        question: "Which?",
+        options: [
+          { label: "A", description: "" },
+          { label: " A ", description: "" },
+        ],
+      },
+    ],
+  });
+
+  expect(result.outcome).toBe("error");
+  expect(result.parts[0]?.text).toBe(
+    "The input doesn't fit question. Question option labels must be distinct.",
+  );
+});
+
+test("stopping the run ends a question's wait and withdraws its record", async () => {
+  await expect.poll(toolNames).toContain("question");
+
+  const { rig } = active();
+  const watch = new AbortController();
+  const seen: ActivityRecord[][] = [];
+  const following = (async () => {
+    for await (const { records } of rig.server.watch(
+      "activity.watch",
+      {},
+      { signal: AbortSignal.any([stopping.signal, watch.signal]) },
+    )) {
+      seen.push(records.filter((record) => record.kind === "question"));
+    }
+  })().catch(() => undefined);
+
+  try {
+    const asking = callTool("question", {
+      questions: [{ header: "Wait", question: "Will anyone answer?", options: [] }],
+    });
+
+    void asking.catch(() => undefined);
+
+    await expect.poll(() => seen.at(-1)?.length ?? 0).toBe(1);
+    const record = seen.at(-1)?.[0];
+
+    if (record?.chat === undefined || record.run === undefined) throw new Error("No question.");
+    await rig.server.call("runs.stop", { chat: record.chat, run: record.run });
+
+    const settled = await asking.then(
+      ({ result }) => result,
+      (error: unknown) => error,
+    );
+
+    expect(settled).toMatchObject({ outcome: "stopped" });
+    await expect.poll(() => seen.at(-1)?.length).toBe(0);
+  } finally {
+    watch.abort();
+    await following;
+  }
+});
+
+test("web_fetch reads a page as markdown, following its redirect", async () => {
+  await expect.poll(toolNames).toContain("web_fetch");
+
+  const { site } = active();
+  const { result } = await callTool("web_fetch", { url: `${site}/moved` });
+
+  expect(result.outcome ?? "ok").toBe("ok");
+  expect(result.parts[0]?.text).toContain("# Hello");
+  expect(result.parts[0]?.text).toContain("[the docs](https://docs.test/)");
+  expect(result.parts[0]?.text).not.toContain("hidden");
+
+  const raw = await callTool("web_fetch", { url: `${site}/page`, format: "html" });
+
+  expect(raw.result.parts[0]?.text).toContain("<script>var hidden = 1;</script>");
+});
+
+test("web_fetch tells the model why a page failed", async () => {
+  await expect.poll(toolNames).toContain("web_fetch");
+
+  const { site } = active();
+  const missing = await callTool("web_fetch", { url: `${site}/gone` });
+  const image = await callTool("web_fetch", { url: `${site}/logo.png` });
+
+  expect(missing.result.outcome).toBe("error");
+  expect(missing.result.parts[0]?.text).toBe(`${site}/gone answered HTTP 404 Not Found.`);
+  expect(image.result.outcome).toBe("error");
+  expect(image.result.parts[0]?.text).toBe(
+    `${site}/logo.png is an image (image/png); web_fetch can't show you images yet.`,
+  );
+});
+
+test("web_search goes to Exa without a key, then to the provider and key the owner set", async () => {
+  await expect.poll(toolNames).toContain("web_search");
+
+  const { rig } = active();
+  const text = "Title: Nyte\nURL: https://nyte.test\nPublished: N/A\nText: A harness for agents.";
+
+  searchReply = () =>
+    new Response(
+      `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text }] } })}\n\n`,
+    );
+  searched.length = 0;
+
+  const keyless = await callTool("web_search", { query: "nyte" });
+
+  expect(keyless.result.outcome ?? "ok").toBe("ok");
+  expect(keyless.result.parts[0]?.text).toBe(
+    "## [Nyte](https://nyte.test)\n\nA harness for agents.",
+  );
+  expect(searched.map((sent) => sent.url)).toEqual(["https://mcp.exa.ai/mcp"]);
+
+  searchReply = () =>
+    new Response(
+      JSON.stringify({ results: [{ url: "https://t.test", title: "T", content: "From Tavily." }] }),
+    );
+  await rig.server.call("settings.set", { id: "web.search.provider", value: "tavily" });
+  await rig.server.call("settings.set", { id: "web.search.key.tavily", value: "tv-secret" });
+  await expect
+    .poll(() => webSettings)
+    .toMatchObject({ "web.search.provider": "tavily", "web.search.key.tavily": "tv-secret" });
+
+  const { settings } = await (async () => {
+    for await (const listed of rig.server.watch("settings.watch", {})) return listed;
+    throw new Error("settings.watch ended.");
+  })();
+  const key = settings.find((setting) => setting.id === "web.search.key.tavily");
+
+  expect(key).toMatchObject({ type: "secret", source: "web", set: true });
+  expect(key?.value).toBeUndefined();
+
+  searched.length = 0;
+  const keyed = await callTool("web_search", { query: "nyte" });
+
+  expect(keyed.result.parts[0]?.text).toBe("## [T](https://t.test)\n\nFrom Tavily.");
+  expect(searched[0]?.url).toBe("https://api.tavily.com/search");
+  expect(searched[0]?.headers.get("authorization")).toBe("Bearer tv-secret");
+  expect(keyed.result.parts[0]?.text).not.toContain("tv-secret");
+
+  searchReply = () => new Response("slow down", { status: 429 });
+  const limited = await callTool("web_search", { query: "nyte" });
+
+  expect(limited.result.outcome).toBe("error");
+  expect(limited.result.parts[0]?.text).toBe(
+    "Tavily is rate limiting searches (HTTP 429). Try again later. The owner can set an API key for Tavily in the setting web.search.key.tavily.",
+  );
 });

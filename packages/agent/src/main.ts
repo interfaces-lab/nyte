@@ -7,7 +7,9 @@ import { antigravityEngine } from "./acp/engine.ts";
 import { browserExtension } from "./extensions/browser.ts";
 import { canvasExtension } from "./extensions/canvas.ts";
 import { followMcp } from "./extensions/mcp.ts";
+import { questionExtension } from "./extensions/question.ts";
 import { secretsExtension } from "./extensions/secrets.ts";
+import { webExtension } from "./extensions/web/index.ts";
 import { createLink } from "./link.ts";
 import { runManager } from "./manager.ts";
 import { modelEngine } from "./model-engine.ts";
@@ -70,7 +72,13 @@ async function main(): Promise<void> {
 
   void loadCatalog();
 
-  const extensions = extensionHost([browserExtension(), canvasExtension(), secretsExtension()]);
+  const extensions = extensionHost([
+    browserExtension(),
+    canvasExtension(),
+    secretsExtension(),
+    questionExtension(),
+    webExtension(),
+  ]);
 
   try {
     await runManager({
