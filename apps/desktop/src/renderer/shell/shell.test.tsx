@@ -60,7 +60,7 @@ describe("tab state", () => {
 });
 
 describe("ShellLayout", () => {
-  it("renders titlebar, tab strip, sidebar, main content, and blocked bell count", () => {
+  it("renders titlebar, tab strip, sidebar, main content, and the bell", () => {
     const state = reduceTabs(
       initialWindowTabs("tab_0"),
       { kind: "open", place: { kind: "chat", chatId: "c1" }, intent: "preview" },
@@ -89,8 +89,7 @@ describe("ShellLayout", () => {
         onSidebarWidthChange={() => undefined}
         onCloseAbout={() => undefined}
         mac
-        blockedCount={1}
-        blockedUrgent
+        bell={<span>Needs You, 1 item</span>}
         tabStrip={{
           tabs,
           activeTabId: state.activeTabId,

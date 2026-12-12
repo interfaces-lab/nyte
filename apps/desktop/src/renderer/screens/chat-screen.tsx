@@ -19,6 +19,15 @@ import type { TranscriptHandle } from "../chat/transcript.tsx";
 import { QuestionCard } from "../chat/question-card.tsx";
 import { SecretCard } from "../chat/secret-card.tsx";
 import { SubagentsContext } from "../chat/tools/subagent-call.tsx";
+import { BackgroundWork, listTerminals } from "../chat/trays/jobs.tsx";
+import { describeJobs } from "../chat/trays/tasks.ts";
+import {
+  CLOSED_TRAY,
+  chatTrays,
+  NONE_CLEARED,
+  showTray,
+  useChatTrays,
+} from "../chat/trays/tray-view.ts";
 import type { Subagents } from "../chat/tools/subagent-call.tsx";
 import type { MessageEditing } from "../chat/user-message.tsx";
 import { Composer } from "../composer/composer.tsx";
@@ -39,13 +48,16 @@ import { useMentionFiles } from "../feeds/use-folder-files.ts";
 import { parseSlashCommand } from "../composer/slash-command.ts";
 import { QueuedTray } from "../composer/queued-tray.tsx";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
-import { useCatalogFeed, useGitFeed, useTurnsFeed } from "../feeds/use-feed.ts";
+import { useCatalogFeed, useGitFeed, useTerminalsFeed, useTurnsFeed } from "../feeds/use-feed.ts";
 import { TrustDialogHost, TrustOffer, trustWithheld } from "./folder-trust.tsx";
 import { useTranscriptTurns, useTurnWork } from "../feeds/use-transcript-feed.ts";
 import { runIsActive } from "../lib/format.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { conversation, tray } from "../theme/schema.stylex.ts";
 import { ServerError } from "@nyte-ai/sdk/server";
+import { openChatChanges } from "../workbench/commands.ts";
+import { WorkbenchStage } from "../workbench/workbench-stage.tsx";
 
 const styles = create({
   stage: {
@@ -69,6 +81,15 @@ const styles = create({
   composerGroup: {
     display: "flex",
     flexDirection: "column",
+  },
+  pills: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: space.s1_5,
+    rowGap: tray.gap,
+    width: { default: "fit-content", ":has([data-slot='tray'] > :not([inert]))": "100%" },
+    maxWidth: "100%",
   },
 });
 
@@ -189,6 +210,19 @@ export function ChatScreen({
   const currentQuestion = chatActivities.find((record) => record.kind === "question");
 
   const repository = gitFeed.status === "ready" ? gitFeed.data.repository : undefined;
+
+  const terminalsFeed = useTerminalsFeed(connection, chatId);
+  const cleared = useChatTrays((trays) => trays.cleared.get(chatId) ?? NONE_CLEARED);
+  const kept = useChatTrays((trays) => trays.views.get(chatId) ?? CLOSED_TRAY);
+  const terminals = listTerminals(
+    describeJobs(
+      activityRecords,
+      terminalsFeed.status === "ready" ? terminalsFeed.data.terminals : undefined,
+      chatId,
+    ),
+    cleared,
+  );
+  const trayView = showTray(kept, { terminals: terminals.map((terminal) => terminal.id) });
 
   const snapshots = shown.runs.toSorted((a, b) => a.created_at.localeCompare(b.created_at));
   const firstBefore = snapshots.find((run) => run.before !== undefined)?.before;
@@ -346,7 +380,7 @@ export function ChatScreen({
     },
   };
 
-  return (
+  const screen = (
     <div ref={setStage} {...props(styles.stage)}>
       <SubagentsContext value={subagents}>
         <ChatTranscript
@@ -362,6 +396,11 @@ export function ChatScreen({
           error={turnsFeed.status === "error" ? turnsFeed.message : undefined}
           loadEarlier={shown.loadEarlier}
           loadPatch={loadPatch}
+          onOpenChanges={
+            folder === undefined
+              ? undefined
+              : (path) => openChatChanges(folder, [repository?.root, folder], path)
+          }
           messageEditing={messageEditing}
           scope={{
             chatId,
@@ -420,6 +459,19 @@ export function ChatScreen({
           onSteer={() => fire(connection.call("inbox.deliver", { chat: chatId }))}
           onRemove={(item) => fire(connection.call("inbox.remove", { chat: chatId, item }))}
         />
+        {(terminals.length > 0 || trayView.kind !== "closed") && (
+          <div {...props(styles.pills)}>
+            <BackgroundWork
+              connection={connection}
+              chatId={chatId}
+              terminals={terminals}
+              view={trayView}
+              onViewChange={(view) => chatTrays.act({ kind: "tray", parent: chatId, view })}
+              onRelease={() => inputRef?.current?.focus()}
+              viewport={stage}
+            />
+          </div>
+        )}
         <div {...props(styles.composerGroup)}>
           <Composer
             variant="follow-up"
@@ -480,6 +532,17 @@ export function ChatScreen({
         />
       )}
     </div>
+  );
+
+  return (
+    <WorkbenchStage
+      connection={connection}
+      folder={folder}
+      runs={shown.runs}
+      mac={getShellBridge().platform === "darwin"}
+    >
+      {screen}
+    </WorkbenchStage>
   );
 }
 

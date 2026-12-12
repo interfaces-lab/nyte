@@ -2,7 +2,7 @@ import { create, props } from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import type { ComponentProps, ReactElement, ReactNode, Ref, RefObject } from "react";
+import type { ComponentProps, KeyboardEvent, ReactElement, ReactNode, Ref, RefObject } from "react";
 import { Row } from "@nyte-ai/ui/row";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
@@ -186,7 +186,7 @@ export function Tray({
           }
           transition={reducedMotion ? { duration: 0 } : { duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
           {...props(styles.surface, available !== null && styles.available(available), xstyle)}
-          onKeyDown={(event) => {
+          onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
             if (onClose === undefined || event.key !== "Escape" || event.defaultPrevented) return;
             event.preventDefault();
             event.stopPropagation();

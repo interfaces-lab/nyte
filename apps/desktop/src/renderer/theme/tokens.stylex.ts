@@ -67,6 +67,7 @@ export const layout = defineVars({
   },
   "--nyte-tray-gap": "8px",
   "--nyte-tray-padding-inline": "12px",
+  "--nyte-tray-header-height": "36px",
   "--nyte-tray-row-height": "var(--nyte-row-height-md)",
   "--nyte-tray-row-inset": "6px",
   "--nyte-diff-line-height": "round(up, calc(var(--nyte-font-size-code) * 20 / 12), 1px)",

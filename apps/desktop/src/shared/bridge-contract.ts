@@ -44,7 +44,9 @@ export interface ShellPickFilesOptions {
 export interface ShellNotification {
   readonly title: string;
   readonly body?: string;
+  /** What clicking the notification opens, handed back through `onNotificationClick`. */
   readonly chatId?: string;
+  readonly silent?: boolean;
 }
 
 export interface ShellUpdateStatus {
@@ -88,7 +90,10 @@ export interface ShellBridge {
   setZoom(factor: number): Promise<void>;
   resetZoom(): Promise<void>;
   onZoomChange(listener: (factor: number) => void): () => void;
+  /** Shows a system notification, unless a Nyte window is focused. */
   notify(input: ShellNotification): Promise<void>;
+  /** A clicked notification hands this window the chat it named. */
+  onNotificationClick(listener: (chatId: string) => void): () => void;
   onMenuCommand(listener: (command: ShellMenuCommand) => void): () => void;
   getAppInfo(): Promise<ShellAppInfo>;
   checkForUpdates(): Promise<ShellUpdateStatus>;
@@ -122,6 +127,7 @@ export const SHELL_CHANNELS = {
   resetZoom: "nyte-shell:reset-zoom",
   onZoomChange: "nyte-shell:zoom-changed",
   notify: "nyte-shell:notify",
+  onNotificationClick: "nyte-shell:notification-click",
   onMenuCommand: "nyte-shell:menu-command",
   getAppInfo: "nyte-shell:get-app-info",
   checkForUpdates: "nyte-shell:check-for-updates",

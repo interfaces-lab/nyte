@@ -35,6 +35,7 @@ import { useNowMinute } from "../lib/use-now-minute.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
 import type { TaskState } from "../shared/task-mark.tsx";
 import { ProfileFooter } from "./profile-footer.tsx";
+import { backgroundAsk, backgroundByParent, rowMark } from "./row-mark.ts";
 import { sidebarStyles as styles } from "./sidebar.stylex.ts";
 
 const DEFAULT_DRAFT_TITLE = "New Chat";
@@ -79,6 +80,8 @@ export interface SidebarProps {
   readonly activeDraftId?: string;
   readonly blockedChatIds?: ReadonlySet<IdChat>;
   readonly askByChatId?: ReadonlyMap<IdChat, string>;
+  /** Chats with a background job still running. */
+  readonly jobChatIds?: ReadonlySet<IdChat>;
   readonly pinnedChatIds?: ReadonlySet<IdChat>;
   readonly mac: boolean;
   readonly settingsOpen?: boolean;
@@ -585,6 +588,7 @@ export function Sidebar({
   activeDraftId,
   blockedChatIds,
   askByChatId,
+  jobChatIds,
   pinnedChatIds,
   mac,
   settingsOpen = false,
@@ -612,6 +616,7 @@ export function Sidebar({
   const filterActive = filters.archived || filters.unread || filters.working;
   const visibleDrafts = filterActive ? [] : drafts;
   const visibleChats = filterSidebarChats(chats, filters, blockedChatIds, pinnedChatIds);
+  const background = backgroundByParent(chats, blockedChatIds);
   const draftListed =
     activeDraftId !== undefined && visibleDrafts.some((draft) => draft.id === activeDraftId);
   const newChatActive = activeDraftId !== undefined && !draftListed;
@@ -655,22 +660,28 @@ export function Sidebar({
                 />
               ))}
 
-              {visibleChats.map((chat) => (
-                <ChatRow
-                  key={chat.id}
-                  chat={chat}
-                  selected={chat.id === selectedChatId && activeDraftId === undefined}
-                  pinned={pinnedChatIds?.has(chat.id) === true}
-                  mark={taskStateForChat(chat, blockedChatIds)}
-                  ask={askByChatId?.get(chat.id)}
-                  now={now}
-                  onSelect={onSelectChat}
-                  onPin={onPinChat}
-                  onArchive={onArchiveChat}
-                  onDelete={onDeleteChat}
-                  onRename={onRenameChat}
-                />
-              ))}
+              {visibleChats.map((chat) => {
+                const mark = rowMark(
+                  taskStateForChat(chat, blockedChatIds, jobChatIds),
+                  background.get(chat.id),
+                );
+                return (
+                  <ChatRow
+                    key={chat.id}
+                    chat={chat}
+                    selected={chat.id === selectedChatId && activeDraftId === undefined}
+                    pinned={pinnedChatIds?.has(chat.id) === true}
+                    mark={mark}
+                    ask={askByChatId?.get(chat.id) ?? backgroundAsk(mark, background.get(chat.id))}
+                    now={now}
+                    onSelect={onSelectChat}
+                    onPin={onPinChat}
+                    onArchive={onArchiveChat}
+                    onDelete={onDeleteChat}
+                    onRename={onRenameChat}
+                  />
+                );
+              })}
 
               {visibleDrafts.length === 0 && visibleChats.length === 0 && (
                 <>

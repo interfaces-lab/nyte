@@ -34,8 +34,12 @@ import type { ShellMenuCommand } from "./lib/shell-bridge.ts";
 import { ChatScreen } from "./screens/chat-screen.tsx";
 import { NewChatScreen } from "./screens/new-chat-screen.tsx";
 import type { ShellAppInfo } from "../shared/bridge-contract.ts";
+import { chatsWithJobs } from "./chat/trays/tasks.ts";
 import { ShellLayout, SIDEBAR_DEFAULT_WIDTH } from "./shell/layout.tsx";
+import { NeedsYou } from "./shell/needs-you.tsx";
+import { useAttention } from "./shell/use-attention.ts";
 import { SidebarLayers } from "./shell/sidebar-layers.tsx";
+import { WorkbenchToggle } from "./workbench/workbench-toggle.tsx";
 import {
   activeWindowTab,
   buildTabItems,
@@ -108,30 +112,20 @@ function combinedChats(
 function summarizeBlockedActivities(records: readonly ActivityRecord[]): {
   readonly blockedChatIds: ReadonlySet<IdChat>;
   readonly askByChatId: ReadonlyMap<IdChat, string>;
-  readonly count: number;
-  readonly urgent: boolean;
 } {
   const blockedChatIds = new Set<IdChat>();
   const askByChatId = new Map<IdChat, string>();
-  let count = 0;
-  let urgent = false;
 
   for (const record of records) {
-    if (record.state !== "blocked") continue;
-    count += 1;
-    if (record.kind === "permission" || record.kind === "question" || record.kind === "secret") {
-      urgent = true;
-    }
-    if (record.chat !== undefined) {
-      blockedChatIds.add(record.chat);
-      const label = record.title ?? record.msg;
-      if (label !== undefined && label.length > 0 && !askByChatId.has(record.chat)) {
-        askByChatId.set(record.chat, label);
-      }
+    if (record.state !== "blocked" || record.chat === undefined) continue;
+    blockedChatIds.add(record.chat);
+    const label = record.title ?? record.msg;
+    if (label !== undefined && label.length > 0 && !askByChatId.has(record.chat)) {
+      askByChatId.set(record.chat, label);
     }
   }
 
-  return { blockedChatIds, askByChatId, count, urgent };
+  return { blockedChatIds, askByChatId };
 }
 
 export interface AppProps {
@@ -190,6 +184,7 @@ export function App({
   );
   const pinnedChatIds = new Set(chats.filter((row) => row.pinned === true).map((row) => row.id));
   const blocked = summarizeBlockedActivities(activityRecords);
+  const jobChatIds = chatsWithJobs(activityRecords);
 
   const activeTab = activeWindowTab(tabs);
   const selectedChatId = activeTab.place.kind === "chat" ? activeTab.place.chatId : undefined;
@@ -241,6 +236,14 @@ export function App({
   const openChat = (chatId: IdChat, intent: OpenTabIntent = "preview"): void => {
     dispatchTabs({ kind: "open", place: { kind: "chat", chatId }, intent });
   };
+
+  const attention = useAttention({
+    rows: chatsFeed.status === "ready" ? chats : undefined,
+    records: activityFeed.status === "ready" ? activityFeed.data.records : undefined,
+    settings: settingsFeed.status === "ready" ? settingsFeed.data.settings : undefined,
+    looking: settings.open ? undefined : selectedChatId,
+    onOpenChat: (chatId) => openChat(chatId, "permanent"),
+  });
 
   const startNewChat = (): void => {
     dispatchTabs({ kind: "new-tab" });
@@ -331,8 +334,18 @@ export function App({
         onSidebarWidthChange={setSidebarWidth}
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
         mac={mac}
-        blockedCount={blocked.count}
-        blockedUrgent={blocked.urgent}
+        bell={
+          <NeedsYou
+            waiting={attention.waiting}
+            urgent={attention.urgent}
+            onDismissWaiting={attention.dismiss}
+          />
+        }
+        workbenchToggle={
+          activeChat?.folder === undefined || settings.open ? undefined : (
+            <WorkbenchToggle folder={activeChat.folder} mac={mac} />
+          )
+        }
         parentChatId={parentChatId}
         onOpenParent={(parent) => openChat(parent, "preview")}
         banner={connectionBanner}
@@ -367,6 +380,7 @@ export function App({
               activeDraftId={activeDraftId}
               blockedChatIds={blocked.blockedChatIds}
               askByChatId={blocked.askByChatId}
+              jobChatIds={jobChatIds}
               pinnedChatIds={pinnedChatIds}
               mac={mac}
               settingsOpen={settings.open}

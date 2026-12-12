@@ -1,114 +1,70 @@
-import { SUBAGENT_TITLE, taskEnded } from "@nyte-ai/plugin/client/presentation";
-import { asId } from "@nyte-ai/schema";
-import type { TaskState } from "@nyte-ai/plugin/client/presentation";
-import type { BackgroundItem, CallId, JobId, JobView, SessionId, ToolClass } from "@nyte-ai/sdk";
-import type { Chat } from "./directory.ts";
+import type { ActivityRecord, IdChat, TerminalsTerminal } from "@nyte-ai/sdk/server";
+import { taskEnded } from "../../shared/task-mark.tsx";
+import type { TaskState } from "../../shared/task-mark.tsx";
 
-export type Task = ChildTask | JobTask;
+export type Task = JobTask;
 
-export interface ChildTask {
-  readonly kind: "child";
-  readonly id: SessionId;
-  readonly title: string;
-  readonly state: TaskState;
-  readonly startedBy: CallId | null;
-  readonly live: boolean;
-}
-
+/**
+ * A job `shell` started in the background, from its activity record (`app: "job"`, ID = its
+ * terminal's) and its terminal. `stopped` is a job that ended on Stop: done, never failed.
+ */
 export interface JobTask {
   readonly kind: "job";
-  readonly id: JobId;
+  readonly id: string;
   readonly title: string;
   readonly state: TaskState;
-  readonly startedBy: CallId | null;
-  readonly job: JobView | null | undefined;
   readonly live: boolean;
+  readonly stopped: boolean;
+  readonly terminal: TerminalsTerminal | undefined;
 }
 
-export type TaskKey =
-  | { readonly kind: BackgroundItem["kind"]; readonly call: CallId }
-  | { readonly kind: BackgroundItem["kind"]; readonly id: string };
+export function describeJobs(
+  records: readonly ActivityRecord[],
+  terminals: readonly TerminalsTerminal[] | undefined,
+  chat: IdChat,
+): readonly JobTask[] {
+  return records.flatMap((record) => {
+    if (record.app !== "job" || record.chat !== chat) return [];
+    const terminal = terminals?.find((entry) => entry.id === record.id);
+    const stopped = (terminal?.exit?.code ?? 0) < 0;
 
-export function delegateKey(
-  toolClass: Extract<ToolClass, { readonly kind: "delegate" }>,
-  call: CallId,
-): TaskKey {
-  return toolClass.child === null
-    ? { kind: "child", call }
-    : { kind: "child", id: toolClass.child };
-}
-
-export function matchesKey(
-  entry: Pick<BackgroundItem, "id" | "startedBy"> & { readonly kind: string },
-  key: TaskKey,
-): boolean {
-  return (
-    entry.kind === key.kind && ("call" in key ? entry.startedBy === key.call : entry.id === key.id)
-  );
-}
-
-export function findTask(tasks: readonly Task[], key: TaskKey): Task | undefined {
-  return tasks.find((task) => matchesKey(task, key));
-}
-
-export function childTitle(chat: Chat | undefined, delegated: string | null = null): string {
-  return chat?.title ?? delegated ?? SUBAGENT_TITLE;
-}
-
-export function describeTask(
-  item: BackgroundItem,
-  chat: Chat | undefined,
-  jobs: readonly JobView[] | undefined,
-): Task | undefined {
-  switch (item.kind) {
-    case "child":
-      return childTask(asId<"session">(item.id), chat, item);
-    case "job": {
-      const job =
-        jobs === undefined ? undefined : (jobs.find((entry) => entry.id === item.id) ?? null);
-
-      return {
+    return [
+      {
         kind: "job",
-        id: asId<"job">(item.id),
-        title: item.title,
-        state: item.state,
-        startedBy: item.startedBy,
-        job,
-        live: job?.state.kind === "running",
-      };
-    }
+        id: record.id,
+        title: record.title ?? record.id,
+        state: stopped ? "done" : jobState(record.state),
+        live: record.state === "working" && (record.actions ?? []).some((a) => a.id === "stop"),
+        stopped,
+        terminal,
+      },
+    ];
+  });
+}
 
-    case "page":
-      return undefined;
-    default: {
-      const _exhaustive: never = item.kind;
-
-      return _exhaustive;
-    }
+function jobState(state: ActivityRecord["state"]): TaskState {
+  switch (state) {
+    case "blocked":
+      return "waiting";
+    case "idle":
+    case "working":
+      return "working";
+    case "error":
+      return "failed";
+    case "done":
+      return "done";
   }
 }
 
-export function childTask(
-  id: SessionId,
-  chat: Chat | undefined,
-  item: BackgroundItem | undefined,
-): ChildTask {
-  return {
-    kind: "child",
-    id,
-    title: childTitle(chat, item?.title ?? null),
-    state: item === undefined ? (chat?.mark ?? "done") : childState(item.state, chat?.mark),
-    startedBy: item?.startedBy ?? null,
-    live: chat !== undefined && "run" in chat.status,
-  };
-}
-
-function childState(state: BackgroundItem["state"], mark: TaskState | undefined): TaskState {
-  if (state === "working" && mark === "retrying") return mark;
-
-  if (state === "done" && mark === "background") return mark;
-
-  return state;
+/** The chats with a job still running, for the sidebar's background mark. */
+export function chatsWithJobs(records: readonly ActivityRecord[]): ReadonlySet<IdChat> {
+  return new Set(
+    records.flatMap((record) =>
+      record.app === "job" && record.state === "working" && record.chat !== undefined
+        ? [record.chat]
+        : [],
+    ),
+  );
 }
 
 export function trayTasks<T extends Task>(

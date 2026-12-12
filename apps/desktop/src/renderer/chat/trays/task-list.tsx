@@ -1,11 +1,8 @@
 import { create, props } from "@stylexjs/stylex";
-import { useMutation } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
-import { groupMark, taskEnded, taskLabel } from "@nyte-ai/plugin/client/presentation";
-import type { TaskState } from "@nyte-ai/plugin/client/presentation";
-import type { SessionId } from "@nyte-ai/sdk";
+import type { IdChat } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
@@ -15,11 +12,12 @@ import { button, control, glyph, space } from "@nyte-ai/ui/styles/schema.stylex"
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
-import type { Task } from "../../chats/index.ts";
-import { TaskMark } from "../../components/task-mark.tsx";
+import { groupMark, TaskMark, taskEnded, taskLabel } from "../../shared/task-mark.tsx";
+import type { TaskState } from "../../shared/task-mark.tsx";
 import { tray } from "../../theme/schema.stylex.ts";
-import { chatWindow, useChatWindow } from "../../window/index.ts";
+import type { Task } from "./tasks.ts";
 import { Tray } from "./tray.tsx";
+import { chatTrays } from "./tray-view.ts";
 
 const BULK_MIN = 2;
 
@@ -65,22 +63,40 @@ const styles = create({
 
 export function useStopTasks<Id extends string, Outcome>(stopOne: (id: Id) => Promise<Outcome>) {
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
+  const [result, setResult] = useState<
+    { readonly failed: boolean; readonly outcomes?: readonly Outcome[] } | undefined
+  >();
+  const latest = useRef(0);
 
-  const mutation = useMutation({
-    mutationFn: (ids: readonly Id[]) => Promise.all(ids.map(stopOne)),
-    onMutate: (ids) => setStopping((current) => new Set([...current, ...ids])),
-    onSettled: (_outcomes, _error, ids) =>
-      setStopping(
-        (current) => new Set([...current].filter((id) => !ids.some((one) => one === id))),
-      ),
-  });
+  const run = (ids: readonly Id[]): void => {
+    latest.current += 1;
+    const attempt = latest.current;
+    setStopping((current) => new Set([...current, ...ids]));
+    void Promise.all(ids.map(stopOne))
+      .then(
+        (outcomes) => {
+          if (attempt === latest.current) setResult({ failed: false, outcomes });
+        },
+        () => {
+          if (attempt === latest.current) setResult({ failed: true });
+        },
+      )
+      .finally(() =>
+        setStopping(
+          (current) => new Set([...current].filter((id) => !ids.some((one) => one === id))),
+        ),
+      );
+  };
 
   return {
     stopping,
-    run: (ids: readonly Id[]) => mutation.mutate(ids),
-    failed: mutation.isError,
-    outcomes: mutation.data,
-    reset: mutation.reset,
+    run,
+    failed: result?.failed === true,
+    outcomes: result?.outcomes,
+    reset: () => {
+      latest.current += 1;
+      setResult(undefined);
+    },
   };
 }
 
@@ -158,7 +174,7 @@ function TaskList<T extends Task>({
   stop,
   onOpen,
 }: {
-  readonly parent: SessionId;
+  readonly parent: IdChat;
   readonly tasks: readonly T[];
   readonly noun: string;
   readonly label: (task: T) => string;
@@ -166,7 +182,6 @@ function TaskList<T extends Task>({
   readonly onOpen: (task: T) => void;
 }): ReactElement {
   const reduced = useReducedMotion() === true;
-  const unread = useChatWindow((snapshot) => snapshot.unread);
   const [armed, setArmed] = useState(false);
   const running = tasks.filter((task) => !taskEnded(task.state));
   const finished = tasks.filter((task) => taskEnded(task.state));
@@ -175,7 +190,7 @@ function TaskList<T extends Task>({
   const move = reduced ? { duration: 0 } : ({ type: "spring", duration: 0.3, bounce: 0 } as const);
 
   const clear = (ids: readonly T["id"][]): void =>
-    chatWindow.act({ kind: "clear", parent, tasks: ids });
+    chatTrays.act({ kind: "clear", parent, tasks: ids });
 
   const placed = (key: string, child: ReactNode): ReactElement => (
     <motion.div
@@ -200,16 +215,7 @@ function TaskList<T extends Task>({
           onClick={() => onOpen(task)}
         >
           <Row.Leading>
-            <TaskGlyph
-              state={task.state}
-              unread={task.kind === "child" && unread.has(task.id)}
-              job={task.kind === "job"}
-              stopped={
-                task.kind === "job" &&
-                task.job?.state.kind === "exited" &&
-                task.job.state.reason === "terminated"
-              }
-            />
+            <TaskGlyph state={task.state} job={task.kind === "job"} stopped={task.stopped} />
           </Row.Leading>
           <Row.Label xstyle={taskEnded(task.state) && styles.secondary}>{label(task)}</Row.Label>
         </Row.Primary>
@@ -363,7 +369,7 @@ export function TaskTray<T extends Task>({
   onPick,
   onRelease,
 }: {
-  readonly parent: SessionId;
+  readonly parent: IdChat;
   readonly icon: IconName;
   readonly title: string;
   readonly noun: { readonly one: string; readonly many: string };

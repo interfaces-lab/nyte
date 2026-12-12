@@ -1,65 +1,84 @@
-import type { JobEnd, JobId, JobView, SessionId, StopOutcome } from "@nyte-ai/sdk";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import { ServerError } from "@nyte-ai/sdk/server";
+import type { IdChat } from "@nyte-ai/sdk/server";
 import type { ReactElement } from "react";
-import { trayTasks } from "../../chats/index.ts";
-import type { JobTask, Task } from "../../chats/index.ts";
-import { connection } from "../../data/connection.ts";
-import { useSessionRow } from "../../data/session-rows.ts";
-import type { TrayView } from "../../window/index.ts";
-import { openJobOutput } from "../tools/job-output.ts";
+import { JobOutput } from "./job-output.tsx";
+import { trayTasks } from "./tasks.ts";
+import type { JobTask, Task } from "./tasks.ts";
+import type { TrayView } from "./tray-view.ts";
 import { TaskTray, useStopTasks } from "./task-list.tsx";
 
-type TerminalsTrayView = Extract<TrayView, { readonly kind: "closed" | "terminals" }>;
-
-type TerminalTask = JobTask & { readonly job: JobView };
+type StopOutcome = { readonly kind: "stopped" } | { readonly kind: "missing" };
 
 export function listTerminals(
   tasks: readonly Task[],
   cleared: ReadonlySet<string>,
-): readonly TerminalTask[] {
+): readonly JobTask[] {
   return trayTasks(
-    tasks.filter(
-      (task): task is TerminalTask => task.kind === "job" && task.job?.foreground === false,
-    ),
+    tasks.filter((task): task is JobTask => task.kind === "job"),
     cleared,
   );
 }
 
 export function BackgroundWork({
-  sessionId,
+  connection,
+  chatId,
   terminals,
-  open,
+  view,
   onViewChange,
   onRelease,
   viewport,
 }: {
-  readonly sessionId: SessionId;
-  readonly terminals: readonly TerminalTask[];
-  readonly open: boolean;
-  readonly onViewChange: (view: TerminalsTrayView) => void;
+  readonly connection: Connection;
+  readonly chatId: IdChat;
+  readonly terminals: readonly JobTask[];
+  readonly view: TrayView;
+  readonly onViewChange: (view: TrayView) => void;
   readonly onRelease: () => void;
   readonly viewport: HTMLElement | null;
 }): ReactElement {
-  const workspace = useSessionRow(sessionId, (session) => session.workspace) ?? undefined;
+  const stop = useStopTasks(async (job: string): Promise<StopOutcome> => {
+    try {
+      await connection.call("activity.act", { id: job, action: "stop" });
 
-  const stop = useStopTasks((jobId: JobId): Promise<StopOutcome<JobEnd>> =>
-    workspace === undefined
-      ? Promise.resolve({ kind: "missing" })
-      : connection().workspace(workspace).job(jobId).stop(),
-  );
+      return { kind: "stopped" };
+    } catch (cause: unknown) {
+      if (
+        cause instanceof ServerError &&
+        (cause.code === "not_found" || cause.code === "conflict")
+      ) {
+        return { kind: "missing" };
+      }
+      throw cause;
+    }
+  });
+  const shown = view.kind === "job" ? terminals.find((job) => job.id === view.job) : undefined;
 
   return (
     <TaskTray
-      parent={sessionId}
+      parent={chatId}
       icon="console"
       title="Terminals"
       noun={{ one: "terminal", many: "terminals" }}
       tasks={terminals}
-      label={(terminal) => terminal.job.command}
+      label={(terminal) => terminal.title}
       stop={stop}
-      open={open}
+      open={view.kind !== "closed"}
+      detail={
+        shown === undefined
+          ? undefined
+          : {
+              id: shown.id,
+              title: shown.title,
+              actions: null,
+              content: (
+                <JobOutput key={shown.id} connection={connection} terminal={shown.terminal} />
+              ),
+            }
+      }
       notice={
         stop.outcomes?.some((outcome) => outcome.kind === "missing") === true
-          ? "The host no longer has this job."
+          ? "The server no longer has this job."
           : undefined
       }
       viewport={viewport}
@@ -67,10 +86,7 @@ export function BackgroundWork({
         onViewChange({ kind: "terminals", openedOver: terminals.map((terminal) => terminal.id) })
       }
       onClose={() => onViewChange({ kind: "closed" })}
-      onPick={(terminal) => {
-        openJobOutput(sessionId, terminal.job);
-        onViewChange({ kind: "closed" });
-      }}
+      onPick={(terminal) => onViewChange({ kind: "job", job: terminal.id })}
       onRelease={onRelease}
     />
   );

@@ -9,9 +9,8 @@ import { Row } from "@nyte-ai/ui/row";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
-import { ToastGlyph, toast, toastHolds } from "@nyte-ai/ui/toast";
+import { ToastGlyph, toastHolds } from "@nyte-ai/ui/toast";
 import type { HeldToast, ToastItem } from "@nyte-ai/ui/toast";
-import { publishDeferred } from "../lib/deferred.tsx";
 import { formatTimeAgo } from "../lib/format.ts";
 import { useNowMinute } from "../lib/use-now-minute.ts";
 import { needsYouListStyles as styles } from "./needs-you-list.stylex.ts";
@@ -21,16 +20,19 @@ export interface Visits {
   readonly closed: number;
 }
 
-function NeedsYouList({
+/** `held` also carries the chats that wait on the person now, which hold until they're answered. */
+export function NeedsYouList({
   live,
   held,
   visits,
   onAct,
+  onDismiss,
 }: {
   readonly live: readonly ToastItem[];
   readonly held: readonly HeldToast[];
   readonly visits: Visits;
   readonly onAct: (item: HeldToast, event: MouseEvent<HTMLButtonElement>) => void;
+  readonly onDismiss: (id: string) => void;
 }): ReactElement {
   const now = useNowMinute();
   const popup = useRef<HTMLDivElement>(null);
@@ -47,7 +49,7 @@ function NeedsYouList({
       }
     >
       <div
-        onKeyDown={(event) => moveInList(event, () => popup.current?.focus())}
+        onKeyDown={(event) => moveInList(event, () => popup.current?.focus(), onDismiss)}
         {...props(styles.panel)}
       >
         <Popover.Close tabIndex={-1} {...props(srOnly)}>
@@ -61,7 +63,7 @@ function NeedsYouList({
               variant="ghost"
               tone="neutral"
               onClick={() => {
-                for (const item of rows) toast.close(item.id);
+                for (const item of rows) onDismiss(item.id);
               }}
             >
               Dismiss All
@@ -85,6 +87,7 @@ function NeedsYouList({
                 age={formatTimeAgo(item.data?.at ?? now, now)}
                 onFocus={() => setActiveId(item.id)}
                 onAct={(event) => onAct(item, event)}
+                onDismiss={() => onDismiss(item.id)}
               />
             ))}
           </div>
@@ -120,6 +123,7 @@ function NeedsYouEntry({
   age,
   onFocus,
   onAct,
+  onDismiss,
 }: {
   readonly item: HeldToast;
   readonly active: boolean;
@@ -128,6 +132,7 @@ function NeedsYouEntry({
   readonly age: string;
   readonly onFocus: () => void;
   readonly onAct: (event: MouseEvent<HTMLButtonElement>) => void;
+  readonly onDismiss: () => void;
 }): ReactElement {
   const action = item.actionProps;
   const titleId = useId();
@@ -167,7 +172,7 @@ function NeedsYouEntry({
           icon="close"
           tabIndex={-1}
           aria-label="Dismiss"
-          onClick={() => toast.close(item.id)}
+          onClick={onDismiss}
         />
       </span>
       {item.description !== undefined && (
@@ -184,7 +189,11 @@ function NeedsYouEntry({
   );
 }
 
-function moveInList(event: KeyboardEvent<HTMLDivElement>, focusPopup: () => void): void {
+function moveInList(
+  event: KeyboardEvent<HTMLDivElement>,
+  focusPopup: () => void,
+  dismiss: (id: string) => void,
+): void {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
 
   const target = event.target instanceof Node ? event.target : null;
@@ -217,12 +226,8 @@ function moveInList(event: KeyboardEvent<HTMLDivElement>, focusPopup: () => void
   event.preventDefault();
   const neighbour = rows[at + 1] ?? rows[at - 1];
 
-  toast.close(id);
+  dismiss(id);
 
   if (neighbour === undefined) focusPopup();
   else neighbour.focus();
 }
-
-export const needsYouRuntime = { NeedsYouList };
-
-publishDeferred("needsYou", needsYouRuntime);

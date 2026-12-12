@@ -1,221 +1,217 @@
-import { effectiveChannels } from "@nyte-ai/app/contract/desktop-settings.ts";
-import type {
-  AlertSettings,
-  AlertState,
-  DesktopSettings,
-} from "@nyte-ai/app/contract/desktop-settings.ts";
-import { alertNews, alertsOnChat, headAttention } from "@nyte-ai/plugin/client/presentation";
-import type { HeadAttention } from "@nyte-ai/plugin/client/presentation";
-import type { SessionId, SessionInfo } from "@nyte-ai/sdk";
-import type { HostWindow, WindowEnd } from "./host-window.ts";
+import type { ActivityRecord, ChatsRow, IdChat, SettingsSetting } from "@nyte-ai/sdk/server";
+import { chatDisplayTitle, parseTimestampMs } from "../lib/format.ts";
 
-interface Tracked {
-  readonly key: string;
-  readonly fresh: boolean;
+export type AlertState = "waiting" | "failed" | "done";
+
+/** The server's `notifications.*` settings. */
+export interface AlertSettings {
+  readonly notifications: boolean;
+  readonly waiting: boolean;
+  readonly failed: boolean;
+  readonly done: boolean;
+  readonly subagents: boolean;
 }
 
-export type AttentionSeen = ReadonlyMap<SessionId, Tracked>;
+const ALERT_SETTING_IDS = {
+  notifications: "notifications.enabled",
+  waiting: "notifications.waiting",
+  failed: "notifications.failed",
+  done: "notifications.done",
+  subagents: "notifications.subagents",
+} as const satisfies Record<keyof AlertSettings, string>;
+
+/** The server's defaults, for a setting it doesn't declare. */
+export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
+  notifications: true,
+  waiting: true,
+  failed: true,
+  done: false,
+  subagents: false,
+};
+
+export function readAlertSettings(settings: readonly SettingsSetting[]): AlertSettings {
+  const read = (key: keyof AlertSettings): boolean => {
+    const setting = settings.find((entry) => entry.id === ALERT_SETTING_IDS[key]);
+    const value: unknown = setting?.value ?? setting?.default;
+
+    return typeof value === "boolean" ? value : DEFAULT_ALERT_SETTINGS[key];
+  };
+
+  return {
+    notifications: read("notifications"),
+    waiting: read("waiting"),
+    failed: read("failed"),
+    done: read("done"),
+    subagents: read("subagents"),
+  };
+}
+
+/** What a notification about a chat says, keyed so a changed key is news. */
+export type ChatAlert =
+  | { readonly key: string; readonly state: undefined }
+  | { readonly key: string; readonly state: AlertState; readonly body: string };
+
+export const ASKED = "Needs your answer";
+
+const ASKING = ":asking";
+
+const ENDED = "ended:";
+
+/**
+ * The one rule for whether a chat waits on the person. A chat with a blocked record (a question,
+ * secret or approval) waits; so does a chat whose subagent waits, since the person answers through
+ * it, keyed as the alert it interrupts plus `:asking`. `asks` maps a chat to its first blocked
+ * record; `asksBelow` holds the chats with a listed subagent that asks.
+ */
+export function chatAlert(
+  row: ChatsRow,
+  asks: ReadonlyMap<IdChat, string>,
+  asksBelow: ReadonlySet<IdChat>,
+): ChatAlert {
+  const own = ownAlert(row, asks.get(row.id));
+
+  return own.state === "waiting" || !asksBelow.has(row.id)
+    ? own
+    : { key: `${own.key}${ASKING}`, state: "waiting", body: ASKED };
+}
+
+function ownAlert(row: ChatsRow, ask: string | undefined): ChatAlert {
+  if (ask !== undefined) return { key: `waiting:${ask}`, state: "waiting", body: ASKED };
+
+  switch (row.status) {
+    case "queued":
+    case "running":
+    case "stopping":
+    case "unresponsive":
+      return { key: "working", state: undefined };
+    case "failed":
+      return { key: `${ENDED}failed`, state: "failed", body: "Failed" };
+    case "stopped":
+      return { key: `${ENDED}stopped`, state: undefined };
+    case "completed":
+    case undefined:
+      return { key: `${ENDED}done`, state: "done", body: "Done" };
+  }
+}
+
+/** Whether `alert` is news after `previous`, the last key a reader had: a changed key is, but not a return to the alert an ask below interrupted. */
+export function alertNews(previous: string | undefined, alert: ChatAlert): boolean {
+  return alert.key !== previous && previous !== `${alert.key}${ASKING}`;
+}
+
+/**
+ * Whether a chat's alert is told on the chat itself. A top-level chat's always is. A subagent's ask
+ * is told on its parent, unless the parent does not ask for it (`parentAsks`). Any other alert of a
+ * chat below is told only when `belowEnds`.
+ */
+export function alertsOnChat(
+  row: Pick<ChatsRow, "parent">,
+  alert: ChatAlert,
+  parentAsks: boolean,
+  belowEnds: boolean,
+): boolean {
+  if (row.parent === undefined) return true;
+
+  if (alert.state !== "waiting") return belowEnds;
+
+  return !parentAsks;
+}
 
 export interface AttentionDelivery {
-  readonly session: SessionId;
+  readonly chat: IdChat;
   readonly state: AlertState;
   readonly title: string;
   readonly body: string;
-  readonly notify: boolean;
   readonly sound: boolean;
-  readonly bounce: boolean;
 }
 
-export interface AttentionReminder {
-  readonly id: string;
-  readonly delivery: AttentionDelivery;
-}
+/** The alert key a reader had per chat. */
+export type AttentionSeen = ReadonlyMap<IdChat, string>;
 
 export interface AttentionPlan {
   readonly seen: AttentionSeen;
   readonly deliveries: readonly AttentionDelivery[];
-  readonly badge: number;
-  readonly reminders: readonly AttentionReminder[];
 }
 
-export type AttentionSettings = AlertSettings & Pick<DesktopSettings, "notifySubagents">;
+/** Each chat's first blocked record, the asks a chat waits on. */
+export function chatAsks(records: readonly ActivityRecord[]): ReadonlyMap<IdChat, string> {
+  const asks = new Map<IdChat, string>();
 
-export interface ReminderChanges {
-  readonly stop: readonly string[];
-  readonly start: readonly (AttentionReminder & { readonly signature: string })[];
-}
-
-export type WindowAttention =
-  | { readonly kind: "ready"; readonly viewed: string | null }
-  | { readonly kind: "loading"; readonly opening: SessionId };
-
-export type AttentionWindows = ReadonlyMap<HostWindow, WindowAttention>;
-
-export type WindowAttentionEvent =
-  | { readonly kind: "viewing"; readonly window: HostWindow; readonly viewed: string | null }
-  | { readonly kind: "ended"; readonly window: HostWindow; readonly end: WindowEnd }
-  | { readonly kind: "clicked"; readonly window: HostWindow; readonly session: SessionId }
-  | { readonly kind: "focused"; readonly window: HostWindow };
-
-export interface WindowAttentionStep {
-  readonly windows: AttentionWindows;
-  readonly reveal: HostWindow | undefined;
-  readonly open: { readonly window: HostWindow; readonly session: SessionId } | undefined;
-}
-
-export function findViewer(windows: AttentionWindows, session: SessionId): HostWindow | undefined {
-  return [...windows].findLast(
-    (entry) => entry[1].kind === "ready" && entry[1].viewed === session,
-  )?.[0];
-}
-
-export function stepWindowAttention(
-  windows: AttentionWindows,
-  event: WindowAttentionEvent,
-): WindowAttentionStep {
-  const before = windows.get(event.window);
-  const ready = before?.kind === "ready";
-  const next = new Map(windows);
-
-  if (event.kind === "viewing") next.set(event.window, { kind: "ready", viewed: event.viewed });
-
-  if (event.kind === "ended" && (event.end === "closed" || ready)) next.delete(event.window);
-
-  if (event.kind === "clicked" && !ready) {
-    next.set(event.window, { kind: "loading", opening: event.session });
+  for (const record of records) {
+    if (record.state === "blocked" && record.chat !== undefined && !asks.has(record.chat)) {
+      asks.set(record.chat, record.id);
+    }
   }
 
-  if (event.kind === "focused" && before !== undefined) {
-    next.delete(event.window);
-    next.set(event.window, before);
-  }
-
-  const opening =
-    event.kind === "viewing" && before?.kind === "loading"
-      ? before.opening
-      : event.kind === "clicked" && ready
-        ? event.session
-        : undefined;
-
-  return {
-    windows: next,
-    reveal: event.kind === "clicked" ? event.window : undefined,
-    open: opening === undefined ? undefined : { window: event.window, session: opening },
-  };
+  return asks;
 }
 
-export function reconcileReminders(
-  held: ReadonlyMap<string, { readonly signature: string }>,
-  wanted: readonly AttentionReminder[],
-  every: number,
-): ReminderChanges {
-  const signed = wanted.map((reminder) => ({
-    ...reminder,
-    signature: JSON.stringify([every, reminder.delivery]),
-  }));
-
-  const signatures = new Map(signed.map((reminder) => [reminder.id, reminder.signature]));
-
-  return {
-    stop: [...held.keys()].filter((id) => signatures.get(id) !== held.get(id)?.signature),
-    start: signed.filter((reminder) => held.get(reminder.id)?.signature !== reminder.signature),
-  };
-}
-
+/**
+ * What to tell the person, from the chat rows and blocked records now and the keys seen last time.
+ * The first plan (no `previous`) delivers nothing. A chat seen for the first time is news only when
+ * it was created after `since` and waits; a run's end is news only after the chat was seen working
+ * or waiting, since a row doesn't name its run.
+ */
 export function planAttention(input: {
   readonly previous: AttentionSeen | undefined;
-  readonly rows: readonly SessionInfo[];
-  readonly settings: AttentionSettings;
+  readonly rows: readonly ChatsRow[];
+  readonly records: readonly ActivityRecord[];
+  readonly settings: AlertSettings;
   readonly since: number;
 }): AttentionPlan {
   const { previous, settings } = input;
-  const attended = input.rows.map((session) => ({ session, status: headAttention(session) }));
+  const asks = chatAsks(input.records);
+  const listed = new Map(input.rows.map((row) => [row.id, row]));
+  const asksBelow = new Set(
+    [...asks.keys()].flatMap((chat) => {
+      const parent = listed.get(chat)?.parent;
+
+      return parent === undefined ? [] : [parent];
+    }),
+  );
+
+  const attended = input.rows.map((row) => ({ row, alert: chatAlert(row, asks, asksBelow) }));
 
   const asking = new Set(
     attended.flatMap((entry) =>
-      !entry.session.archived && entry.status.alert.state === "waiting" ? [entry.session.id] : [],
+      entry.row.archived !== true && entry.alert.state === "waiting" ? [entry.row.id] : [],
     ),
   );
 
-  const rows = attended.map((entry) => {
-    const session = entry.session;
-    const status = entry.status;
-    const before = previous?.get(session.id);
+  const deliveries = attended.flatMap(({ row, alert }) => {
+    const before = previous?.get(row.id);
 
-    const changed =
-      previous !== undefined &&
-      (before === undefined ? session.createdAt >= input.since : before.key !== status.alert.key);
+    if (previous === undefined || alert.state === undefined) return [];
 
-    return {
-      session,
-      status,
-      moved: changed && (before === undefined || alertNews(before.key, status.alert)),
-      fresh: changed || (before?.fresh === true && before.key === status.alert.key),
-      counted:
-        !session.archived &&
-        alertsOnChat(
-          session,
-          status.alert,
-          session.parent !== null && asking.has(session.parent),
-          settings.notifySubagents,
-        ),
-    };
+    const moved =
+      before === undefined
+        ? alert.state === "waiting" && parseTimestampMs(row.created_at) >= input.since
+        : alertNews(before, alert) && (alert.state === "waiting" || !before.startsWith(ENDED));
+
+    const counted =
+      row.archived !== true &&
+      alertsOnChat(
+        row,
+        alert,
+        row.parent !== undefined && asking.has(row.parent),
+        settings.subagents,
+      );
+
+    if (!moved || !counted || !settings.notifications || !settings[alert.state]) return [];
+
+    return [
+      {
+        chat: row.id,
+        state: alert.state,
+        title: chatDisplayTitle(row),
+        body: alert.body,
+        sound: alert.state !== "done",
+      },
+    ];
   });
 
   return {
-    seen: new Map(
-      rows.map((row) => [row.session.id, { key: row.status.alert.key, fresh: row.fresh }]),
-    ),
-    deliveries: rows.flatMap((row) => {
-      const alert = row.status.alert;
-
-      if (!row.moved || !row.counted || alert.state === undefined) return [];
-      const delivery = deliver(row.session, alert, settings);
-
-      return delivery.notify || delivery.bounce ? [delivery] : [];
-    }),
-    badge: rows.filter(
-      (row) =>
-        row.counted &&
-        row.status.alert.state !== undefined &&
-        (row.status.alert.state === "waiting" || row.status.settledUnread) &&
-        effectiveChannels(row.status.alert.state, settings).includes("badge"),
-    ).length,
-    reminders: rows.flatMap((row) => {
-      const alert = row.status.alert;
-
-      if (!row.fresh || !row.counted || alert.state !== "waiting") return [];
-
-      return effectiveChannels("waiting", settings).includes("remind")
-        ? [
-            {
-              id: `${row.session.id}:${alert.key}`,
-              delivery: {
-                ...deliver(row.session, alert, settings),
-                body: "Still needs your answer",
-                bounce: false,
-              },
-            },
-          ]
-        : [];
-    }),
-  };
-}
-
-function deliver(
-  session: SessionInfo,
-  alert: Extract<HeadAttention["alert"], { readonly state: AlertState }>,
-  settings: AlertSettings,
-): AttentionDelivery {
-  const reach = effectiveChannels(alert.state, settings);
-
-  return {
-    session: session.id,
-    state: alert.state,
-    title: session.name ?? "New chat",
-    body: alert.body,
-    notify: reach.includes("notification"),
-    sound: reach.includes("sound"),
-    bounce: reach.includes("bounce"),
+    seen: new Map(attended.map(({ row, alert }) => [row.id, alert.key])),
+    deliveries,
   };
 }

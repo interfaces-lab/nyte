@@ -10,6 +10,7 @@ import type {
   ModelsView,
   ResourcesCatalog,
   SettingsSetting,
+  TerminalsListed,
   WorkspaceChange,
   WorkspacesWorkspaceList,
 } from "@nyte-ai/sdk/server";
@@ -120,6 +121,18 @@ export function useActivityFeed(connection: Connection): FeedState<ActivityListe
     "activity.watch",
     (signal) => connection.watch("activity.watch", {}, { signal }),
     [connection],
+  );
+}
+
+/** A chat's terminals, where the jobs its agent ran in the background live. */
+export function useTerminalsFeed(
+  connection: Connection,
+  chatId: IdChat | undefined,
+): FeedState<TerminalsListed> {
+  return useSnapshotFeed(
+    chatId === undefined ? undefined : `terminals.watch:${chatId}`,
+    (signal) => connection.watch("terminals.watch", { chat: chatId }, { signal }),
+    [connection, chatId],
   );
 }
 

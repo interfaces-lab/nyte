@@ -13,6 +13,7 @@ function createBrowserFallback(): ShellBridge {
   let zoom = 1;
   const themeListeners = new Set<(resolved: "light" | "dark") => void>();
   const zoomListeners = new Set<(factor: number) => void>();
+  const notificationClickListeners = new Set<(chatId: string) => void>();
 
   const resolveTheme = (): "light" | "dark" => {
     if (preference === "dark" || preference === "light") return preference;
@@ -115,13 +116,30 @@ function createBrowserFallback(): ShellBridge {
       return Promise.resolve();
     },
     notify: (input) => {
-      if ("Notification" in window && Notification.permission === "granted") {
-        const notification = new Notification(input.title, { body: input.body });
+      if (
+        !document.hasFocus() &&
+        "Notification" in window &&
+        Notification.permission === "granted"
+      ) {
+        const notification = new Notification(input.title, {
+          body: input.body,
+          silent: input.silent,
+        });
 
-        notification.addEventListener("click", () => window.focus());
+        notification.addEventListener("click", () => {
+          window.focus();
+          if (input.chatId !== undefined) {
+            for (const listener of notificationClickListeners) listener(input.chatId);
+          }
+        });
       }
 
       return Promise.resolve();
+    },
+    onNotificationClick: (listener) => {
+      notificationClickListeners.add(listener);
+
+      return () => notificationClickListeners.delete(listener);
     },
     onMenuCommand: () => () => undefined,
     checkForUpdates: () => Promise.resolve({ status: "unavailable" as const }),

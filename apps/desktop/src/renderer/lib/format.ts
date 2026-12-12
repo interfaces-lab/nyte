@@ -61,7 +61,12 @@ export function runIsActive(run: ChatsRunView | undefined): boolean {
   );
 }
 
-export function taskStateForChat(chat: ChatsRow, blockedChatIds?: ReadonlySet<IdChat>): TaskState {
+/** `jobChatIds` are the chats with a background job still running: such a chat whose run ended reads as working in the background. */
+export function taskStateForChat(
+  chat: ChatsRow,
+  blockedChatIds?: ReadonlySet<IdChat>,
+  jobChatIds?: ReadonlySet<IdChat>,
+): TaskState {
   if (blockedChatIds?.has(chat.id) === true || (chat.waiting ?? 0) > 0) return "waiting";
   switch (chat.status) {
     case "queued":
@@ -74,7 +79,7 @@ export function taskStateForChat(chat: ChatsRow, blockedChatIds?: ReadonlySet<Id
     case "stopped":
     case "completed":
     case undefined:
-      return "done";
+      return jobChatIds?.has(chat.id) === true ? "background" : "done";
   }
 }
 

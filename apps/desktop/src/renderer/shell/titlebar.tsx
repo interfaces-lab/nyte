@@ -5,8 +5,7 @@ import { Toggle } from "@nyte-ai/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import { useSyncExternalStore } from "react";
-import type { ReactElement } from "react";
-import { NeedsYouBell } from "./needs-you-bell.tsx";
+import type { ReactElement, ReactNode } from "react";
 import { TabStrip } from "./tab-strip.tsx";
 import type { TabStripProps } from "./tab-strip.tsx";
 import { titlebarStyles as styles } from "./titlebar.stylex.ts";
@@ -17,9 +16,10 @@ export interface TitlebarProps {
   readonly onToggleSidebar: () => void;
   readonly mac: boolean;
   readonly tabStrip: Omit<TabStripProps, "mac">;
-  readonly blockedCount?: number;
-  readonly blockedUrgent?: boolean;
-  readonly onBellClick?: () => void;
+  /** The Needs You bell. */
+  readonly bell?: ReactNode;
+  /** Shows or hides the chat folder's workbench panel. */
+  readonly workbenchToggle?: ReactNode;
   /** The chat that started the open one; the titlebar offers a way back to it. */
   readonly parentChatId?: IdChat;
   readonly onOpenParent?: (parent: IdChat) => void;
@@ -61,9 +61,8 @@ export function Titlebar({
   onToggleSidebar,
   mac,
   tabStrip,
-  blockedCount = 0,
-  blockedUrgent = false,
-  onBellClick,
+  bell,
+  workbenchToggle,
   parentChatId,
   onOpenParent,
 }: TitlebarProps): ReactElement {
@@ -110,9 +109,10 @@ export function Titlebar({
           <TabStrip {...tabStrip} mac={mac} />
         </span>
         <span {...props(styles.trailing)}>
-          <span {...props(styles.control)}>
-            <NeedsYouBell count={blockedCount} urgent={blockedUrgent} onClick={onBellClick} />
-          </span>
+          {workbenchToggle !== undefined && (
+            <span {...props(styles.control)}>{workbenchToggle}</span>
+          )}
+          <span {...props(styles.control)}>{bell}</span>
         </span>
       </div>
     </header>

@@ -170,6 +170,18 @@ const bridge: ShellBridge = {
     await invokeUnknown(SHELL_CHANNELS.notify, input);
   },
 
+  onNotificationClick(listener: (chatId: string) => void) {
+    const wrapped = (_event: IpcRendererEvent, payload: unknown): void => {
+      if (typeof payload === "string") listener(payload);
+    };
+
+    ipcRenderer.on(SHELL_CHANNELS.onNotificationClick, wrapped);
+
+    return () => {
+      ipcRenderer.removeListener(SHELL_CHANNELS.onNotificationClick, wrapped);
+    };
+  },
+
   onMenuCommand(listener: (command: ShellMenuCommand) => void) {
     const wrapped = (_event: IpcRendererEvent, payload: unknown): void => {
       const command = parseShellMenuCommand(payload);

@@ -1,0 +1,81 @@
+import type { ActivityRecord, TerminalsTerminal } from "@nyte-ai/sdk/server";
+import { expect, test } from "vitest";
+import { taskStateForChat } from "../../lib/format.ts";
+import { terminalText } from "./job-output.tsx";
+import { chatsWithJobs, describeJobs, trayTasks } from "./tasks.ts";
+
+const terminal = (id: string, code?: number): TerminalsTerminal => ({
+  id,
+  folder: "/repo",
+  columns: 200,
+  rows: 50,
+  pid: 1,
+  busy: code === undefined,
+  started_at: 1,
+  ...(code === undefined ? {} : { exit: { code } }),
+});
+
+const record = (id: string, state: ActivityRecord["state"], chat = "chat_a"): ActivityRecord => ({
+  id,
+  app: "job",
+  state,
+  title: `job ${id}`,
+  chat,
+  ...(state === "working" ? { actions: [{ id: "stop", label: "Stop" }] } : {}),
+});
+
+test("a chat's jobs come from its job records; a stopped one is done, not failed", () => {
+  const jobs = describeJobs(
+    [
+      record("t1", "working"),
+      record("t2", "error"),
+      record("t3", "error"),
+      record("t4", "done"),
+      record("t5", "working", "chat_b"),
+      { id: "q", app: "agent", state: "blocked", kind: "question", chat: "chat_a" },
+    ],
+    [terminal("t1"), terminal("t2", -1), terminal("t3", 2), terminal("t4", 0)],
+    "chat_a",
+  );
+
+  expect(jobs.map((job) => [job.id, job.state, job.live, job.stopped])).toEqual([
+    ["t1", "working", true, false],
+    ["t2", "done", false, true],
+    ["t3", "failed", false, false],
+    ["t4", "done", false, false],
+  ]);
+});
+
+test("running jobs list first, newest first, and cleared finished jobs drop out", () => {
+  const jobs = describeJobs(
+    [record("t1", "done"), record("t2", "working"), record("t3", "working"), record("t4", "done")],
+    undefined,
+    "chat_a",
+  );
+
+  expect(trayTasks(jobs, new Set(["t4", "t2"])).map((job) => job.id)).toEqual(["t3", "t2", "t1"]);
+});
+
+test("only chats with a job still running carry the background mark", () => {
+  expect([...chatsWithJobs([record("t1", "working"), record("t2", "done", "chat_b")])]).toEqual([
+    "chat_a",
+  ]);
+});
+
+test("a chat whose run ended while a job still runs reads as working in the background", () => {
+  const jobs = chatsWithJobs([record("t1", "working")]);
+  const row = { id: "chat_a", title: "a", created_at: "", updated_at: "", sequence: "1" };
+
+  expect(taskStateForChat({ ...row, status: "completed" }, undefined, jobs)).toBe("background");
+  expect(taskStateForChat({ ...row, status: "running" }, undefined, jobs)).toBe("working");
+  expect(taskStateForChat({ ...row, status: "failed" }, undefined, jobs)).toBe("failed");
+  expect(taskStateForChat({ ...row, id: "chat_b" }, undefined, jobs)).toBe("done");
+});
+
+test("terminal output reads as plain text", () => {
+  expect(
+    terminalText(
+      "\u001B]0;title\u0007\u001B[1;32mok\u001B[0m 12 tests\r\nprogress 10%\rprogress 100%\n\u001B[?25hdone\u0008",
+    ),
+  ).toBe("ok 12 tests\nprogress 100%\ndone");
+});

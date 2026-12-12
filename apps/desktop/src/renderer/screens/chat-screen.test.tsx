@@ -9,6 +9,7 @@ import type {
   StoreItem,
 } from "@nyte-ai/sdk/server";
 import { ServerError } from "@nyte-ai/sdk/server";
+import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -66,6 +67,7 @@ function fakeConnection(options: {
   readonly catalog?: ResourcesCatalog;
   readonly work?: ChatsWorkChange;
   readonly children?: readonly ChatsRow[];
+  readonly streams?: Readonly<Record<string, unknown>>;
   readonly answer?: (method: string, params: Record<string, unknown>) => unknown;
 }): Fake {
   const calls: Fake["calls"] = [];
@@ -84,6 +86,10 @@ function fakeConnection(options: {
       }
 
       if (method === "work.watch" && options.work !== undefined) return once(options.work, signal);
+
+      const stream = options.streams?.[method];
+
+      if (stream !== undefined) return once(stream, signal);
 
       return never(signal);
     },
@@ -130,6 +136,8 @@ const mounted: (() => void)[] = [];
 
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  MotionGlobalConfig.skipAnimations = true;
+  MotionGlobalConfig.useManualTiming = true;
 });
 
 afterEach(() => {
@@ -402,4 +410,103 @@ test("a sent message shows its images, and an edit sends chats.edit with kept an
     text: "Match this.",
     files: [{ path: kept.path }, { path: shot.path }],
   });
+});
+
+const JOB = "terminal_job";
+
+const jobTerminal = {
+  id: JOB,
+  folder: FOLDER,
+  chat: CHAT,
+  command: "pnpm dev",
+  epoch: 1,
+  columns: 200,
+  rows: 50,
+  pid: 7,
+  busy: true,
+  started_at: 1,
+};
+
+function buttonNamed(host: ParentNode, name: string): HTMLButtonElement {
+  const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+    (candidate) => candidate.getAttribute("aria-label") === name || candidate.title === name,
+  );
+
+  if (button === undefined) throw new Error(`no button ${name}`);
+
+  return button;
+}
+
+async function press(button: HTMLButtonElement): Promise<void> {
+  await act(async () => {
+    button.click();
+  });
+  await settle();
+}
+
+test("a background job shows as a Terminals pill; its tray stops it with activity.act and shows its output", async () => {
+  const fake = fakeConnection({
+    snapshot: snapshot(),
+    streams: {
+      "terminals.watch": { cursor: "1", terminals: [jobTerminal] },
+      "terminals.attach": { offset: 30, epoch: 1, data: "\u001B[32mready\u001B[0m on :3000\r\n" },
+    },
+  });
+  const host = await render(fake, {
+    activityRecords: [
+      {
+        id: JOB,
+        app: "job",
+        state: "working",
+        title: "pnpm dev",
+        chat: CHAT,
+        run: "run_1",
+        actions: [{ id: "stop", label: "Stop" }],
+      },
+    ],
+  });
+
+  const pill = buttonNamed(host, "Terminals");
+  expect(pill.textContent).toContain("1");
+
+  await press(pill);
+  await press(buttonNamed(host, "Stop pnpm dev"));
+  expect(fake.calls.find((call) => call.method === "activity.act")?.params).toEqual({
+    id: JOB,
+    action: "stop",
+  });
+
+  await press(buttonNamed(host, "Open pnpm dev"));
+  expect(host.querySelector('[aria-label="Output"]')?.textContent).toBe("ready on :3000\n");
+  expect(buttonNamed(host, "Back to terminals")).toBeDefined();
+});
+
+test("a finished job is listed until it is cleared, and a stopped one reads as stopped", async () => {
+  const fake = fakeConnection({
+    snapshot: snapshot(),
+    streams: {
+      "terminals.watch": {
+        cursor: "1",
+        terminals: [{ ...jobTerminal, id: `${JOB}_2`, busy: false, exit: { code: -1 } }],
+      },
+    },
+  });
+  const host = await render(fake, {
+    activityRecords: [
+      {
+        id: `${JOB}_2`,
+        app: "job",
+        state: "error",
+        title: "pnpm build",
+        msg: "Exited when it was stopped.",
+        chat: CHAT,
+      },
+    ],
+  });
+
+  await press(buttonNamed(host, "Terminals"));
+  expect(host.innerHTML).toContain('aria-label="Stopped"');
+
+  await press(buttonNamed(host, "Clear pnpm build"));
+  expect(host.querySelector('button[title="Terminals"]')).toBeNull();
 });

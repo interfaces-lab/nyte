@@ -1,21 +1,24 @@
-import type { JobId, SessionId } from "@nyte-ai/sdk";
+import type { IdChat } from "@nyte-ai/sdk/server";
+import { useSyncExternalStore } from "react";
+import { listenerSet } from "../../lib/listener-set.ts";
 
 export type TrayView =
   | { readonly kind: "closed" }
-  | { readonly kind: "list"; readonly openedOver: readonly SessionId[] }
-  | { readonly kind: "terminals"; readonly openedOver: readonly JobId[] }
-  | { readonly kind: "detail"; readonly sessionId: SessionId };
+  | { readonly kind: "terminals"; readonly openedOver: readonly string[] }
+  | { readonly kind: "job"; readonly job: string };
 
 export type TrayAction =
-  | { readonly kind: "tray"; readonly parent: SessionId; readonly view: TrayView }
-  | { readonly kind: "clear"; readonly parent: SessionId; readonly tasks: readonly string[] };
+  | { readonly kind: "tray"; readonly parent: IdChat; readonly view: TrayView }
+  | { readonly kind: "clear"; readonly parent: IdChat; readonly tasks: readonly string[] };
 
 export interface Trays {
-  readonly views: ReadonlyMap<SessionId, TrayView>;
-  readonly cleared: ReadonlyMap<SessionId, ReadonlySet<string>>;
+  readonly views: ReadonlyMap<IdChat, TrayView>;
+  readonly cleared: ReadonlyMap<IdChat, ReadonlySet<string>>;
 }
 
-const CLOSED: TrayView = { kind: "closed" };
+export const CLOSED_TRAY: TrayView = { kind: "closed" };
+
+export const NONE_CLEARED: ReadonlySet<string> = new Set();
 
 export function reduceTrays(trays: Trays, action: TrayAction): Trays {
   if (action.kind === "clear") {
@@ -33,23 +36,32 @@ export function reduceTrays(trays: Trays, action: TrayAction): Trays {
   return { ...trays, views };
 }
 
+/** The kept view while what it shows is still listed: a list opened over jobs that have all been cleared closes, and so does a cleared job's output. */
 export function showTray(
   view: TrayView,
-  listed: { readonly agents: readonly SessionId[]; readonly terminals: readonly JobId[] },
+  listed: { readonly terminals: readonly string[] },
 ): TrayView {
-  if (view.kind === "list") {
-    return view.openedOver.some((id) => listed.agents.includes(id)) ? view : CLOSED;
+  if (view.kind === "terminals") {
+    return view.openedOver.some((id) => listed.terminals.includes(id)) ? view : CLOSED_TRAY;
   }
 
-  if (view.kind === "terminals") {
-    return view.openedOver.some((id) => listed.terminals.includes(id)) ? view : CLOSED;
-  }
+  if (view.kind === "job") return listed.terminals.includes(view.job) ? view : CLOSED_TRAY;
 
   return view;
 }
 
-export function drawnTray(current: TrayView, deferred: TrayView, drawn: TrayView): TrayView {
-  if (current.kind !== "detail") return current;
+let trays: Trays = { views: new Map(), cleared: new Map() };
 
-  return deferred.kind === "detail" && deferred.sessionId === current.sessionId ? deferred : drawn;
+const listeners = listenerSet();
+
+/** The window's trays, kept per chat so they outlast the chat's screen when its tab is switched away. */
+export const chatTrays = {
+  act(action: TrayAction): void {
+    trays = reduceTrays(trays, action);
+    listeners.notify();
+  },
+};
+
+export function useChatTrays<T>(select: (snapshot: Trays) => T): T {
+  return useSyncExternalStore(listeners.subscribe, () => select(trays));
 }

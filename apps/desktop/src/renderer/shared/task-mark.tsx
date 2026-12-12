@@ -95,3 +95,20 @@ export function TaskMark({
     </span>
   );
 }
+
+export function taskEnded(state: TaskState): boolean {
+  return state === "done" || state === "failed";
+}
+
+/** The one mark for a group of tasks: waiting on the person first, then working, then failed. */
+export function groupMark(states: readonly TaskState[]): TaskState {
+  if (states.includes("waiting")) return "waiting";
+
+  if (
+    states.some((state) => state === "working" || state === "retrying" || state === "background")
+  ) {
+    return "working";
+  }
+
+  return states.includes("failed") ? "failed" : "done";
+}
