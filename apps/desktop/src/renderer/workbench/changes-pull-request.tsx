@@ -1,6 +1,9 @@
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import type { GitHubCheck, GitHubPullRequest } from "@nyte-ai/sdk";
+import type {
+  WorkspaceCheck as GitHubCheck,
+  WorkspacePullRequest as GitHubPullRequest,
+} from "@nyte-ai/sdk/server";
 import { ButtonLink } from "@nyte-ai/ui/button";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -38,22 +41,22 @@ const CHECK_GLYPHS = {
 
 function pullRequestIcon(pullRequest: GitHubPullRequest): IconName {
   switch (pullRequest.state) {
-    case "OPEN":
+    case "open":
       return pullRequest.draft ? "draft" : "pull-request";
-    case "MERGED":
+    case "merged":
       return "merged";
-    case "CLOSED":
+    case "closed":
       return "pull-request-closed";
   }
 }
 
 function pullRequestState(pullRequest: GitHubPullRequest): string {
   switch (pullRequest.state) {
-    case "OPEN":
+    case "open":
       return pullRequest.draft ? "Draft" : "Open";
-    case "MERGED":
+    case "merged":
       return "Merged";
-    case "CLOSED":
+    case "closed":
       return "Closed";
   }
 }

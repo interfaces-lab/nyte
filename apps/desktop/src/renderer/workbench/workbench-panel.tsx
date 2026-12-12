@@ -87,6 +87,7 @@ function PanelContent({
         surface={browserSurface(tab)}
         visible={visible}
         url={tab.url}
+        owner={viewKey}
         onUrlChange={(url) =>
           workbench.dispatch(viewKey, {
             kind: "patch",

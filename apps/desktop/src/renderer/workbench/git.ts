@@ -74,7 +74,7 @@ export function refreshVcs(folder: string | undefined): void {
   refreshListeners.notify();
 }
 
-function useRefreshCount(folder: string | undefined): number {
+export function useRefreshCount(folder: string | undefined): number {
   const read = (): number => (folder === undefined ? 0 : (refreshes.get(folder) ?? 0));
 
   return useSyncExternalStore(refreshListeners.subscribe, read, read);
@@ -95,7 +95,7 @@ interface KeyedRead<T> {
   readonly settled: boolean;
 }
 
-function useRead<T>(key: string | undefined, load: () => Promise<T>): Read<T> {
+export function useRead<T>(key: string | undefined, load: () => Promise<T>): Read<T> {
   const [state, setState] = useState<KeyedRead<T>>({
     key: undefined,
     data: undefined,

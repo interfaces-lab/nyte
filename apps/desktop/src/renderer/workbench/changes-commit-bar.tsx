@@ -3,7 +3,12 @@ import { Fragment, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
-import type { IdPush, WorkspacePush } from "@nyte-ai/sdk/server";
+import type {
+  IdPush,
+  WorkspaceGitHub,
+  WorkspacePullRequestOpened,
+  WorkspacePush,
+} from "@nyte-ai/sdk/server";
 import {
   Menu,
   MenuContent,
@@ -22,6 +27,8 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import type { BranchReadout } from "./change-scopes.ts";
+import { ChangesPullRequest } from "./changes-pull-request.tsx";
+import { useGitHubStatus } from "./github.ts";
 import type { WorkbenchChangesScope } from "./model.ts";
 import { useWorkbenchWorkspace } from "./workbench-workspace.tsx";
 import {
@@ -105,9 +112,23 @@ export interface CommitBarState {
   readonly fileCount: number;
   readonly message: string;
   readonly branch: BranchReadout | undefined;
+  readonly github: WorkspaceGitHub | undefined;
 }
 
-const PULL_REQUESTS_MISSING = "Pull requests need GitHub on the server";
+function pullRequestBlocker(github: WorkspaceGitHub | undefined): string | undefined {
+  switch (github?.gh) {
+    case undefined:
+      return undefined;
+    case "missing":
+      return "Install the GitHub CLI (gh) to open pull requests";
+    case "signed_out":
+      return "Sign in to the GitHub CLI to open pull requests";
+    case "failed":
+      return github.problem;
+    case "ready":
+      return github.repository === undefined ? "This repository has no GitHub remote" : undefined;
+  }
+}
 
 export function commitActionDisabledReason(
   action: CommitAction,
@@ -119,7 +140,7 @@ export function commitActionDisabledReason(
     return "Pull requests apply to the working tree";
   }
 
-  const blocker = plan.pullRequest ? PULL_REQUESTS_MISSING : undefined;
+  const blocker = plan.pullRequest ? pullRequestBlocker(state.github) : undefined;
 
   if (blocker !== undefined) return blocker;
 
@@ -179,6 +200,19 @@ function pushResultMessage(result: WorkspacePush): CommitBarResult {
   }
 }
 
+function pullRequestResultMessage(result: WorkspacePullRequestOpened): CommitBarResult {
+  switch (result.outcome) {
+    case "created":
+      return { tone: "success", text: "Opened a pull request.", url: result.url };
+    case "exists":
+      return {
+        tone: "success",
+        text: `A pull request is already open for this branch: #${String(result.number)} ${result.title ?? ""}`,
+        url: result.url,
+      };
+  }
+}
+
 function actionFailureMessage(cause: unknown): CommitBarResult {
   if (cause instanceof ServerError && cause.code === "denied") {
     return {
@@ -195,6 +229,16 @@ type GitCommitFiles = { readonly kind: "staged" } | { readonly kind: "all" };
 
 function commitTargetFor(scope: WorkbenchChangesScope): GitCommitFiles {
   return scope.kind === "staged" ? { kind: "staged" } : { kind: "all" };
+}
+
+function pullRequestInput(message: string): { readonly title?: string; readonly body?: string } {
+  const [first = "", ...rest] = message.split("\n");
+  const title = first.trim();
+  const body = rest.join("\n").trim();
+
+  if (title === "") return {};
+
+  return body === "" ? { title } : { title, body };
 }
 
 const styles = create({
@@ -319,7 +363,26 @@ export async function runCommitAction(run: CommitRun): Promise<CommitBarResult> 
     }
 
     if (plan.pullRequest) {
-      return settle({ tone: "error", text: "Pull requests need GitHub on the server." });
+      let opened: WorkspacePullRequestOpened;
+
+      try {
+        opened = await connection.call("github.create_pull_request", {
+          folder,
+          ...pullRequestInput(run.message),
+        });
+      } catch (cause) {
+        if (cause instanceof ServerError && cause.code === "conflict") {
+          return settle({
+            tone: "error",
+            text: "Couldn’t open the pull request.",
+            detail: cause.message,
+          });
+        }
+
+        throw cause;
+      }
+
+      return settle(pullRequestResultMessage(opened));
     }
 
     return settle({ tone: "success", text: "" });
@@ -357,7 +420,14 @@ export function ChangesCommitBar({
 }: ChangesCommitBarProps): ReactElement {
   const browsed = useWorkbenchWorkspace();
   const folder = browsed.kind === "ready" ? browsed.workspace.path : undefined;
-  const actions = commitActions(false);
+
+  const github = useGitHubStatus(
+    browsed.kind === "ready" ? browsed.connection : undefined,
+    folder,
+    JSON.stringify(branch ?? null),
+  );
+
+  const actions = commitActions(github.data !== undefined);
   const [message, setMessage] = useState("");
   const [chosenAction, setAction] = useState<CommitAction>(storedCommitAction.get);
   const action = actions.includes(chosenAction) ? chosenAction : DEFAULT_COMMIT_ACTION;
@@ -367,7 +437,8 @@ export function ChangesCommitBar({
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<CommitBarResult | undefined>(undefined);
 
-  const state: CommitBarState = { scope, fileCount, message, branch };
+  const state: CommitBarState = { scope, fileCount, message, branch, github: github.data };
+  const pullRequest = github.data?.pull_request;
 
   const primaryDisabled =
     commitActionDisabled(action, state) || (branchPrompt !== undefined && branchName.trim() === "");
@@ -418,7 +489,9 @@ export function ChangesCommitBar({
     void run(pending, { branchName: branchName.trim() });
   };
 
-  const blocked = commitActionPlan(action).pullRequest ? PULL_REQUESTS_MISSING : undefined;
+  const blocked = commitActionPlan(action).pullRequest
+    ? pullRequestBlocker(github.data)
+    : undefined;
 
   const successText = result?.tone === "success" ? result.text.trim() : "";
   const showResult = result !== undefined && (result.tone === "error" || successText !== "");
@@ -521,6 +594,9 @@ export function ChangesCommitBar({
       </SplitButton.Root>
       {blocked !== undefined && !showResult && (
         <p {...props(text.sm, styles.result, styles.blocked)}>{blocked}</p>
+      )}
+      {pullRequest !== undefined && (
+        <ChangesPullRequest pullRequest={pullRequest} onOpenLink={onOpenLink} />
       )}
       {showResult && (
         <div

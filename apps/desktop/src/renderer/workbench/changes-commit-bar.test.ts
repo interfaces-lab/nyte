@@ -201,16 +201,89 @@ describe("commit bar actions on the new git methods", () => {
       fileCount: 1,
       message: "x",
       branch: { kind: "detached", label: "abc1234" },
+      github: { gh: "missing" },
     } as const;
 
     assert.equal(
       commitActionDisabledReason("commit-pull-request", state),
-      "Pull requests need GitHub on the server",
+      "Install the GitHub CLI (gh) to open pull requests",
+    );
+    assert.equal(
+      commitActionDisabledReason("pull-request", { ...state, github: { gh: "signed_out" } }),
+      "Sign in to the GitHub CLI to open pull requests",
+    );
+    assert.equal(
+      commitActionDisabledReason("pull-request", { ...state, github: { gh: "ready" } }),
+      "This repository has no GitHub remote",
     );
     assert.equal(
       commitActionDisabledReason("commit-push", state),
       "HEAD is detached, so there is no branch",
     );
     assert.equal(commitActionDisabledReason("commit", state), undefined);
+  });
+
+  test("Commit and Create Pull Request pushes, then opens one titled by the message", async () => {
+    const server = fakeServer({
+      "git.push": (params) => ({
+        id: params["id"],
+        root: "/r",
+        branch: "topic",
+        remote: "origin",
+        ref: "refs/heads/topic",
+        new: "abc",
+        outcome: "pushed",
+      }),
+      "github.create_pull_request": () => ({
+        outcome: "created",
+        number: 7,
+        url: "https://github.com/acme/widgets/pull/7",
+      }),
+    });
+
+    const result = await runCommitAction({
+      ...settled,
+      connection: server.connection,
+      folder: "/r",
+      action: "commit-pull-request",
+      message: "Close tabs",
+      files: { kind: "staged" },
+    });
+
+    assert.deepEqual(result, {
+      tone: "success",
+      text: "Committed. Pushed. Opened a pull request.",
+      url: "https://github.com/acme/widgets/pull/7",
+    });
+    assert.deepEqual(
+      server.calls.map((call) => call.method),
+      ["git.commit", "git.push", "github.create_pull_request"],
+    );
+    assert.deepEqual(server.calls[2]?.params, { folder: "/r", title: "Close tabs" });
+  });
+
+  test("a pull request GitHub refuses says what gh said", async () => {
+    const server = fakeServer({
+      "git.push": (params) => ({ id: params["id"], outcome: "up_to_date" }),
+      "github.create_pull_request": () => {
+        throw new ServerError("conflict", "No commits between main and topic");
+      },
+    });
+
+    const result = await runCommitAction({
+      ...settled,
+      connection: server.connection,
+      folder: "/r",
+      action: "pull-request",
+      message: "",
+      files: { kind: "all" },
+    });
+
+    assert.deepEqual(result, {
+      tone: "error",
+      text: "Nothing to push. Couldn’t open the pull request.",
+      detail: "No commits between main and topic",
+    });
+    assert.deepEqual(server.calls.at(-1)?.params, { folder: "/r" });
   });
 });
