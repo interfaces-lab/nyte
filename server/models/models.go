@@ -24,11 +24,11 @@ type Models struct {
 	published bool
 	changed   chan struct{}
 	engine    engine
-	signIns   map[string]*signIn
+	signIns   *SignIns
 }
 
 func New(s *store.Store) *Models {
-	return &Models{store: s, changed: make(chan struct{}), engine: newEngine(), signIns: map[string]*signIn{}}
+	return &Models{store: s, changed: make(chan struct{}), engine: newEngine(), signIns: NewSignIns("accounts.login")}
 }
 
 type Mode string

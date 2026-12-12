@@ -91,6 +91,10 @@ func DeleteChats(ctx context.Context, tx *Tx, chats []id.Chat) error {
 		return err
 	}
 
+	if err := tx.write.DeleteCanvases(ctx, chats); err != nil {
+		return err
+	}
+
 	if err := tx.write.DeleteChats(ctx, chats); err != nil {
 		return err
 	}

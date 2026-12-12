@@ -17,6 +17,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/chats"
 	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/models"
 	"github.com/interfaces-lab/nyte/server/resources"
 	"github.com/interfaces-lab/nyte/server/settings"
 	"github.com/interfaces-lab/nyte/server/store"
@@ -187,6 +188,9 @@ type Extensions struct {
 	snap      snapshot
 	reports   map[string]mcpReportParams
 	changed   chan struct{}
+
+	mcpEngine mcpEngine
+	signIns   *models.SignIns
 }
 
 func New(s *store.Store, owned *settings.Settings, conversations *chats.Chats) *Extensions {
@@ -201,6 +205,8 @@ func New(s *store.Store, owned *settings.Settings, conversations *chats.Chats) *
 		snap:      snapshot{commands: []Listed{{Command: compact, Source: "server"}}},
 		reports:   map[string]mcpReportParams{},
 		changed:   make(chan struct{}),
+		mcpEngine: newMCPEngine(),
+		signIns:   models.NewSignIns("mcp.login"),
 	}
 }
 
@@ -220,7 +226,12 @@ func (e *Extensions) Methods() []api.Method {
 		api.Stream("mcp.watch", "Follow the MCP servers: the first event lists them as mcp.list does, and the call sends the whole list again whenever one is added, changed or removed, or how one is doing changes; replace what you hold. The engine follows it to start and stop them. Cancel the request to stop.", e.mcpWatch, api.Repeatable),
 		api.Define("mcp.add", "Add an MCP server, or replace the one of the same name: a command the engine runs, speaking MCP over its stdin and stdout, or a url speaking it over HTTP. The engine starts it unless it is disabled, and its tools join tools.list once it has connected.", e.mcpAdd),
 		api.Define("mcp.remove", "Remove an MCP server. The engine stops it and its tools leave tools.list. Removing one that isn't there changes nothing.", e.mcpRemove),
-		api.Define("mcp.report", "Say how an MCP server the owner added is doing, for mcp.watch: starting, connected, failed with why, or off. A server's tools come from its registration as an extension, not from here.", e.mcpReport),
+		api.Define("mcp.report", "Say how an MCP server the owner added is doing, for mcp.watch: starting, connected, needs_sign_in, failed with why, or off. A server's tools come from its registration as an extension, not from here.", e.mcpReport),
+		e.mcpEngine.service.Method(),
+		api.Stream("mcp.login", "Sign in to an MCP server that has a url and asks for OAuth, as mcp.watch shows with the state needs_sign_in. The caller makes the ID. The call sends each step of the sign-in as accounts.login does: open, the URL of the server's sign-in page to open in a browser; paste, where the browser's address can be sent back with mcp.answer when the page it ends on can't reach the server's machine; then done or failed, after which it answers. browser says where the browser is: host when it is on the server's machine, elsewhere otherwise. The sign-in belongs to the ID, not to this call: calling again with the same ID sends every step so far and follows it from there. A sign-in nobody follows is kept ten minutes, then canceled; mcp.cancel ends one at once. Once signed in, the server reconnects. What the sign-in yields is kept where only the engine reads it and is never given back by any method.", e.mcpLogin, api.Repeatable),
+		api.Define("mcp.answer", "Answer the paste step of an MCP sign-in with the address the browser ended on.", e.mcpAnswer),
+		api.Define("mcp.cancel", "End an MCP sign-in that hasn't finished. Its mcp.login calls get the step failed.", e.mcpCancel),
+		api.Define("mcp.reconnect", "Stop an MCP server the owner added and start it again, as when it has stopped answering. One that is disabled is refused.", e.mcpReconnect),
 	}
 }
 

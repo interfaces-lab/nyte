@@ -44,6 +44,9 @@ export type ActivityState = "idle" | "working" | "done" | "blocked" | "error";
 export type ApiCursor = string;
 export type ApiJSON = unknown;
 export type ApiJSONObject = { [k: string]: unknown };
+export interface CanvasCanvases {
+  canvases: CanvasView[];
+}
 export interface CanvasClientRenderParams {
   chat: IdChat;
   run: IdRun;
@@ -52,7 +55,20 @@ export interface CanvasClientRenderParams {
   code: string;
   runtime: number;
   height?: number;
-  canvas?: string;
+  canvas: string;
+}
+export interface CanvasClientRenderResult {
+  errors?: string[];
+  height?: number;
+}
+export interface CanvasDrawn {
+  canvas: string;
+  call: string;
+  title: string;
+  runtime: number;
+  height?: number;
+  revision: number;
+  code: string;
 }
 export interface CanvasRenderParams {
   chat: IdChat;
@@ -65,8 +81,16 @@ export interface CanvasRenderParams {
   canvas?: string;
 }
 export interface CanvasRenderResult {
-  canvas: string;
+  canvas?: string;
   errors?: string[];
+}
+export interface CanvasView {
+  canvas: string;
+  call: string;
+  title: string;
+  runtime: number;
+  height?: number;
+  revision: number;
 }
 export type CapabilitiesAction = "open" | "snapshot" | "click" | "type" | "press" | "scroll" | "wait" | "console" | "capture" | "evaluate";
 export interface ChatsAttachment {
@@ -344,7 +368,7 @@ export interface ExtensionsMCPServer {
   disabled?: boolean;
   exposure?: ExtensionsMCPExposure;
 }
-export type ExtensionsMCPState = "starting" | "connected" | "failed" | "off";
+export type ExtensionsMCPState = "starting" | "connected" | "needs_sign_in" | "failed" | "off";
 export interface ExtensionsMCPView {
   name: string;
   command?: string;
@@ -983,9 +1007,23 @@ export interface Methods {
       image?: string;
     };
   };
+  "canvas.read": {
+    params: {
+      chat: IdChat;
+      canvas: string;
+    };
+    result: CanvasDrawn;
+  };
   "canvas.render": {
     params: CanvasRenderParams;
     result: CanvasRenderResult;
+  };
+  "canvas.watch": {
+    params: {
+      chat: IdChat;
+    };
+    events: CanvasCanvases;
+    result: {};
   };
   "catalog.read": {
     params: {
@@ -1090,6 +1128,15 @@ export interface Methods {
       delivery?: StoreDelivery;
     };
     result: {};
+  };
+  "chats.title": {
+    params: {
+      chat: IdChat;
+      title: string;
+    };
+    result: {
+      titled: boolean;
+    };
   };
   "chats.update": {
     params: {
@@ -1514,11 +1561,39 @@ export interface Methods {
     params: ExtensionsMCPServer;
     result: {};
   };
+  "mcp.answer": {
+    params: {
+      id: string;
+      value: string;
+    };
+    result: {};
+  };
+  "mcp.cancel": {
+    params: {
+      id: string;
+    };
+    result: {};
+  };
   "mcp.list": {
     params: {};
     result: {
       servers: ExtensionsMCPView[];
     };
+  };
+  "mcp.login": {
+    params: {
+      id: string;
+      name: string;
+      browser?: string;
+    };
+    events: ModelsStep;
+    result: {};
+  };
+  "mcp.reconnect": {
+    params: {
+      name: string;
+    };
+    result: {};
   };
   "mcp.remove": {
     params: {
@@ -1621,6 +1696,7 @@ export interface Methods {
       thinking?: StoreThinking;
       instructions?: ResourcesInstructions;
       compact?: StoreCompaction;
+      untitled?: boolean;
     };
     result: {
       run?: StoreRun;
@@ -1649,6 +1725,7 @@ export interface Methods {
       thinking?: StoreThinking;
       instructions?: ResourcesInstructions;
       compact?: StoreCompaction;
+      untitled?: boolean;
     };
     result: {
       run?: StoreRun;
@@ -2083,7 +2160,7 @@ export interface Services {
   canvas: {
     "canvas.render": {
       params: CanvasClientRenderParams;
-      result: CanvasRenderResult;
+      result: CanvasClientRenderResult;
     };
   };
   extension: {
@@ -2119,6 +2196,30 @@ export interface Services {
         send?: string;
         notice?: string;
       };
+    };
+  };
+  mcp: {
+    "mcp.login": {
+      params: {
+        id: string;
+        name: string;
+        browser?: string;
+      };
+      events: ModelsStep;
+      result: {};
+    };
+    "mcp.answer": {
+      params: {
+        id: string;
+        value: string;
+      };
+      result: {};
+    };
+    "mcp.reconnect": {
+      params: {
+        name: string;
+      };
+      result: {};
     };
   };
   models: {
@@ -2198,7 +2299,14 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "blobs.read": {},
   "blobs.write": {},
   "browser.act": {},
+  "canvas.read": {
+    "repeatable": true
+  },
   "canvas.render": {},
+  "canvas.watch": {
+    "repeatable": true,
+    "stream": true
+  },
   "catalog.read": {
     "repeatable": true
   },
@@ -2245,6 +2353,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "ordered": true
   },
+  "chats.title": {},
   "chats.update": {
     "ordered": true
   },
@@ -2358,9 +2467,16 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "mcp.add": {},
+  "mcp.answer": {},
+  "mcp.cancel": {},
   "mcp.list": {
     "repeatable": true
   },
+  "mcp.login": {
+    "repeatable": true,
+    "stream": true
+  },
+  "mcp.reconnect": {},
   "mcp.remove": {},
   "mcp.report": {},
   "mcp.watch": {
@@ -2524,4 +2640,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "fdd022efeec8";
+export const schemaHash = "ecb0d63e04ee";

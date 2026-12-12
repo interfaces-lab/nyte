@@ -219,15 +219,28 @@ func (l *Language) open(ctx context.Context, folder, path string) (target, *inst
 }
 
 func (l *Language) request(ctx context.Context, _ api.Owner, p requestParams) (answered, error) {
-	_, in, err := l.open(ctx, p.Folder, p.Path)
-	if err != nil {
-		return answered{}, err
-	}
-	result, err := in.call(ctx, p.Method, p.Params)
+	result, err := l.Request(ctx, p.Folder, p.Path, p.Method, p.Params)
 	if err != nil {
 		return answered{}, err
 	}
 	return answered{Result: value(result)}, nil
+}
+
+// Request sends one LSP request to the server for path in folder and answers
+// with its result, as language.request does, for the tools the server runs.
+func (l *Language) Request(ctx context.Context, folder, path, method string, params any) (jsontext.Value, error) {
+	_, in, err := l.open(ctx, folder, path)
+	if err != nil {
+		return nil, err
+	}
+	return in.call(ctx, method, params)
+}
+
+// Diagnostics follows the diagnostics for path in folder as
+// language.diagnostics does, calling emit with each list until ctx ends.
+func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit func([]api.JSONObject) error) error {
+	_, err := l.diagnostics(ctx, api.Owner{}, fileParams{Folder: folder, Path: path}, func(d diagnosed) error { return emit(d.Diagnostics) })
+	return err
 }
 
 func (l *Language) tokens(ctx context.Context, _ api.Owner, p fileParams) (tokened, error) {

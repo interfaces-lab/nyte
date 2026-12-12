@@ -49,5 +49,9 @@ func CopyPath(ctx context.Context, tx *Tx, from id.Chat, tip id.Entry, to id.Cha
 		}
 	}
 
+	if err := tx.write.CopyCanvases(ctx, db.CopyCanvasesParams{Copy: to, Original: from}); err != nil {
+		return err
+	}
+
 	return MoveHead(ctx, tx, to, *parent)
 }

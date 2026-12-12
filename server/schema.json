@@ -260,16 +260,51 @@
       "additionalProperties": false,
       "callers": ["engine"]
     },
+    "canvas.read": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "chat": { "$ref": "#/$defs/id.Chat" }, "canvas": { "type": "string" } },
+          "required": ["chat", "canvas"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/canvas.Drawn" }
+      },
+      "description": "Read a chat's canvas with its compiled code, to draw it.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
     "canvas.render": {
       "type": "object",
       "properties": {
         "params": { "$ref": "#/$defs/canvas.RenderParams" },
         "result": { "$ref": "#/$defs/canvas.RenderResult" }
       },
-      "description": "Compile canvas TSX on the server and have a client serving canvas draw it for a tool call, answering with its ID and any compile or render errors. Returns compile errors directly without contacting a client; refused as a conflict when no client serving canvas is connected.",
+      "description": "Compile canvas TSX on the server, keep it in the chat at the tool call that drew it, or over the canvas named by canvas, and answer with its ID and any compile or render errors. What fails to compile is answered without keeping anything. A client serving canvas draws it first, to report what fails to render and its height; with none connected the canvas is kept unchecked.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
+    },
+    "canvas.watch": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "chat": { "$ref": "#/$defs/id.Chat" } },
+          "required": ["chat"],
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/canvas.Canvases" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow a chat's canvases: each with its ID, the tool call that first drew it, where it is shown, its title, runtime, height and revision. The first event lists them all, and another comes whenever one is drawn or replaced; replace what you hold. Read a canvas's code with canvas.read when its revision changes. Cancel the request to stop.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
     },
     "catalog.read": {
       "type": "object",
@@ -548,6 +583,31 @@
       "callers": ["owner"],
       "ordered": true,
       "repeatable": true
+    },
+    "chats.title": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "chat": { "$ref": "#/$defs/id.Chat" }, "title": { "type": "string" } },
+          "required": ["chat", "title"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "titled": {
+              "type": "boolean",
+              "description": "whether the chat took the title; false when it had one it keeps"
+            }
+          },
+          "required": ["titled"]
+        }
+      },
+      "description": "Give a chat the title the engine wrote for it, such as a model's name for what it is about, in place of the one its first message gave it. Only that title is replaced: a chat the owner renamed, one made with a title, one the engine titled already and a chat an agent started keep theirs, and titled says false. runs.claim says untitled when a chat's title could still be replaced. The title is one line.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
     },
     "chats.update": {
       "type": "object",
@@ -1586,6 +1646,38 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
+    "mcp.answer": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "id": { "type": "string" }, "value": { "type": "string" } },
+          "required": ["id", "value"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Answer the paste step of an MCP sign-in with the address the browser ended on.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "mcp.cancel": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "id": { "type": "string" } },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "End an MCP sign-in that hasn't finished. Its mcp.login calls get the step failed.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
     "mcp.list": {
       "type": "object",
       "properties": {
@@ -1603,6 +1695,47 @@
       "additionalProperties": false,
       "callers": ["owner", "engine"],
       "repeatable": true
+    },
+    "mcp.login": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string" },
+            "name": { "type": "string" },
+            "browser": {
+              "type": "string",
+              "description": "host when the browser is on the server's machine, elsewhere otherwise"
+            }
+          },
+          "required": ["id", "name"],
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/models.Step" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Sign in to an MCP server that has a url and asks for OAuth, as mcp.watch shows with the state needs_sign_in. The caller makes the ID. The call sends each step of the sign-in as accounts.login does: open, the URL of the server's sign-in page to open in a browser; paste, where the browser's address can be sent back with mcp.answer when the page it ends on can't reach the server's machine; then done or failed, after which it answers. browser says where the browser is: host when it is on the server's machine, elsewhere otherwise. The sign-in belongs to the ID, not to this call: calling again with the same ID sends every step so far and follows it from there. A sign-in nobody follows is kept ten minutes, then canceled; mcp.cancel ends one at once. Once signed in, the server reconnects. What the sign-in yields is kept where only the engine reads it and is never given back by any method.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "mcp.reconnect": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "name": { "type": "string" } },
+          "required": ["name"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Stop an MCP server the owner added and start it again, as when it has stopped answering. One that is disabled is refused.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
     },
     "mcp.remove": {
       "type": "object",
@@ -1635,7 +1768,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Say how an MCP server the owner added is doing, for mcp.watch: starting, connected, failed with why, or off. A server's tools come from its registration as an extension, not from here.",
+      "description": "Say how an MCP server the owner added is doing, for mcp.watch: starting, connected, needs_sign_in, failed with why, or off. A server's tools come from its registration as an extension, not from here.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -1848,13 +1981,14 @@
             "model": { "$ref": "#/$defs/store.Model" },
             "thinking": { "$ref": "#/$defs/store.Thinking" },
             "instructions": { "$ref": "#/$defs/resources.Instructions" },
-            "compact": { "$ref": "#/$defs/store.Compaction" }
+            "compact": { "$ref": "#/$defs/store.Compaction" },
+            "untitled": { "type": "boolean" }
           },
           "required": ["run", "chat", "history"]
         },
         "result": { "type": "object", "properties": { "run": { "$ref": "#/$defs/store.Run" } } }
       },
-      "description": "Take the oldest queued run and hold it. Messages steered while it waited land first, so the history is complete. The call sends one event with the run, its chat and its history: the chat's path from its latest compaction on, which a model is given in place of every entry before it, or from the run's message when the run compacted after it; and with the model and thinking level to answer with: the chat's own, or for what the chat leaves out the server's default, and absent when none names one. instructions are what the chat's folder, the owner's home and the extensions registered now add to the system prompt, as catalog.watch says where a folder's are found: sections, each placed by its order among the engine's own and wrapped in a tag of its order and ID such as <0010-project-context>, with each extension's prompts named by the extension and the prompt's ID; system, the text of .nyte/SYSTEM.md, which replaces every section; and append, the text of .nyte/APPEND_SYSTEM.md, which goes after them. It then stays open and answers with the run once it has been asked to end, so a Stop reaches the engine at once. Only the connection holding the claim can write to the run. If the call is canceled or its connection closes first, the run fails as interrupted and the chat's next waiting message starts. When the server stops under a running run that has no tool call open, the run goes back in the queue and is claimed again from the entries it saved, with the before its first claim took; one with a call open fails as interrupted, and the call's outcome is unknown. While the machine sleeps no run is handed out, and a running run with no tool call open is let go: the claim answers, its writes are refused as ended, and when the machine wakes it goes back in the queue to be claimed again from the entries it saved. One with a call open keeps its claim until the call's result is saved, and is let go then. With wait, the call waits for a run to be queued; without it, it answers with no run when none is waiting.",
+      "description": "Take the oldest queued run and hold it. Messages steered while it waited land first, so the history is complete. The call sends one event with the run, its chat and its history: the chat's path from its latest compaction on, which a model is given in place of every entry before it, or from the run's message when the run compacted after it; and with the model and thinking level to answer with: the chat's own, or for what the chat leaves out the server's default, and absent when none names one. instructions are what the chat's folder, the owner's home and the extensions registered now add to the system prompt, as catalog.watch says where a folder's are found: sections, each placed by its order among the engine's own and wrapped in a tag of its order and ID such as <0010-project-context>, with each extension's prompts named by the extension and the prompt's ID; system, the text of .nyte/SYSTEM.md, which replaces every section; and append, the text of .nyte/APPEND_SYSTEM.md, which goes after them. It then stays open and answers with the run once it has been asked to end, so a Stop reaches the engine at once. Only the connection holding the claim can write to the run. If the call is canceled or its connection closes first, the run fails as interrupted and the chat's next waiting message starts. When the server stops under a running run that has no tool call open, the run goes back in the queue and is claimed again from the entries it saved, with the before its first claim took; one with a call open fails as interrupted, and the call's outcome is unknown. While the machine sleeps no run is handed out, and a running run with no tool call open is let go: the claim answers, its writes are refused as ended, and when the machine wakes it goes back in the queue to be claimed again from the entries it saved. One with a call open keeps its claim until the call's result is saved, and is let go then. With wait, the call waits for a run to be queued; without it, it answers with no run when none is waiting. untitled says the chat still has the title its first message gave it, which chats.title can replace.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -1904,7 +2038,8 @@
             "model": { "$ref": "#/$defs/store.Model" },
             "thinking": { "$ref": "#/$defs/store.Thinking" },
             "instructions": { "$ref": "#/$defs/resources.Instructions" },
-            "compact": { "$ref": "#/$defs/store.Compaction" }
+            "compact": { "$ref": "#/$defs/store.Compaction" },
+            "untitled": { "type": "boolean" }
           },
           "required": ["run", "chat", "history"]
         },
@@ -3012,15 +3147,17 @@
     "api.Cursor": { "type": "string", "pattern": "^[0-9]+$" },
     "api.JSON": true,
     "api.JSONObject": { "type": "object", "additionalProperties": true },
+    "canvas.Canvases": {
+      "type": "object",
+      "properties": { "canvases": { "type": "array", "items": { "$ref": "#/$defs/canvas.View" } } },
+      "required": ["canvases"]
+    },
     "canvas.ClientRenderParams": {
       "type": "object",
       "properties": {
         "chat": { "$ref": "#/$defs/id.Chat" },
         "run": { "$ref": "#/$defs/id.Run" },
-        "call": {
-          "type": "string",
-          "description": "the tool call that drew it; the canvas is shown at that call"
-        },
+        "call": { "type": "string", "description": "the tool call that drew it" },
         "title": { "type": "string" },
         "code": {
           "type": "string",
@@ -3031,9 +3168,51 @@
           "description": "minimum canvas shell runtime version required"
         },
         "height": { "type": "integer", "description": "the height to start at, in pixels" },
-        "canvas": { "type": "string", "description": "a canvas drawn before, to replace in place" }
+        "canvas": { "type": "string", "description": "the canvas's ID" }
       },
-      "required": ["chat", "run", "call", "title", "code", "runtime"]
+      "required": ["chat", "run", "call", "title", "code", "runtime", "canvas"]
+    },
+    "canvas.ClientRenderResult": {
+      "type": "object",
+      "properties": {
+        "errors": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "what failed to load or render"
+        },
+        "height": {
+          "type": "integer",
+          "description": "the height it drew at, in pixels, at the width of the chat"
+        }
+      }
+    },
+    "canvas.Drawn": {
+      "type": "object",
+      "properties": {
+        "canvas": { "type": "string" },
+        "call": {
+          "type": "string",
+          "description": "the tool call that first drew it, where it is shown"
+        },
+        "title": { "type": "string" },
+        "runtime": {
+          "type": "integer",
+          "description": "minimum canvas shell runtime version required"
+        },
+        "height": {
+          "type": "integer",
+          "description": "the height it drew at, or the one asked for, in pixels"
+        },
+        "revision": {
+          "type": "integer",
+          "description": "counts its draws; it grows each time the canvas is replaced"
+        },
+        "code": {
+          "type": "string",
+          "description": "precompiled ES module JavaScript ready to load in the canvas shell"
+        }
+      },
+      "required": ["canvas", "call", "title", "runtime", "revision", "code"]
     },
     "canvas.RenderParams": {
       "type": "object",
@@ -3055,21 +3234,50 @@
           "additionalProperties": { "type": "string" }
         },
         "height": { "type": "integer", "description": "the height to start at, in pixels" },
-        "canvas": { "type": "string", "description": "a canvas drawn before, to replace in place" }
+        "canvas": {
+          "type": "string",
+          "description": "a canvas drawn before in this chat, to replace in place"
+        }
       },
       "required": ["chat", "run", "call", "title", "source"]
     },
     "canvas.RenderResult": {
       "type": "object",
       "properties": {
-        "canvas": { "type": "string", "description": "the canvas's ID, to replace it later" },
+        "canvas": {
+          "type": "string",
+          "description": "the canvas's ID, to replace it later; absent when a new canvas failed to compile"
+        },
         "errors": {
           "type": "array",
           "items": { "type": "string" },
           "description": "what failed to compile or render, which the model should fix"
         }
+      }
+    },
+    "canvas.View": {
+      "type": "object",
+      "properties": {
+        "canvas": { "type": "string" },
+        "call": {
+          "type": "string",
+          "description": "the tool call that first drew it, where it is shown"
+        },
+        "title": { "type": "string" },
+        "runtime": {
+          "type": "integer",
+          "description": "minimum canvas shell runtime version required"
+        },
+        "height": {
+          "type": "integer",
+          "description": "the height it drew at, or the one asked for, in pixels"
+        },
+        "revision": {
+          "type": "integer",
+          "description": "counts its draws; it grows each time the canvas is replaced"
+        }
       },
-      "required": ["canvas"]
+      "required": ["canvas", "call", "title", "runtime", "revision"]
     },
     "capabilities.Action": {
       "type": "string",
@@ -3591,7 +3799,10 @@
       },
       "required": ["name"]
     },
-    "extensions.MCPState": { "type": "string", "enum": ["starting", "connected", "failed", "off"] },
+    "extensions.MCPState": {
+      "type": "string",
+      "enum": ["starting", "connected", "needs_sign_in", "failed", "off"]
+    },
     "extensions.MCPView": {
       "type": "object",
       "properties": {
@@ -3624,7 +3835,10 @@
           "$ref": "#/$defs/extensions.MCPExposure",
           "description": "how the model reaches its tools: direct, offered to the model as tools of their own, or codemode, called only from codemode scripts, which find them with searchTools(); codemode when left out"
         },
-        "state": { "$ref": "#/$defs/extensions.MCPState" },
+        "state": {
+          "$ref": "#/$defs/extensions.MCPState",
+          "description": "starting; connected; needs_sign_in, when the server asks for an OAuth sign-in, done with mcp.login; failed; or off, when it is disabled"
+        },
         "error": { "type": "string", "description": "why it failed" },
         "tools": {
           "type": "array",
@@ -4594,7 +4808,9 @@
     "blobs.read",
     "blobs.write",
     "browser.act",
+    "canvas.read",
     "canvas.render",
+    "canvas.watch",
     "catalog.read",
     "catalog.watch",
     "chats.archive",
@@ -4608,6 +4824,7 @@
     "chats.move",
     "chats.read",
     "chats.send",
+    "chats.title",
     "chats.update",
     "chats.watch",
     "commands.list",
@@ -4655,7 +4872,11 @@
     "language.status",
     "language.tokens",
     "mcp.add",
+    "mcp.answer",
+    "mcp.cancel",
     "mcp.list",
+    "mcp.login",
+    "mcp.reconnect",
     "mcp.remove",
     "mcp.report",
     "mcp.watch",
@@ -4766,7 +4987,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "fdd022efeec8",
+  "hash": "ecb0d63e04ee",
   "services": {
     "type": "object",
     "properties": {
@@ -4826,15 +5047,15 @@
             "type": "object",
             "properties": {
               "params": { "$ref": "#/$defs/canvas.ClientRenderParams" },
-              "result": { "$ref": "#/$defs/canvas.RenderResult" }
+              "result": { "$ref": "#/$defs/canvas.ClientRenderResult" }
             },
-            "description": "Draw a precompiled canvas at the tool call that made it, or replace one drawn before. Answer once it has drawn, with its ID and what failed to load or render, if anything.",
+            "description": "Draw a precompiled canvas at the width of the chat, out of sight, and answer once it has drawn with its height and what failed to load or render, if anything.",
             "required": ["params", "result"],
             "additionalProperties": false,
             "callers": ["owner"]
           }
         },
-        "description": "Draw an agent's canvas in the owner's window: charts, tables and diagrams precompiled to ES modules. The engine's canvas.render compiles TSX on the server and brings the result to the latest client serving canvas.",
+        "description": "Draw an agent's canvas in the owner's window: charts, tables and diagrams precompiled to ES modules. The engine's canvas.render compiles TSX on the server and has the latest client serving canvas draw it once, to report what fails and its height.",
         "required": ["canvas.render"],
         "additionalProperties": false,
         "callers": ["owner"]
@@ -4925,6 +5146,68 @@
         },
         "description": "What an extension does for the server while it holds extensions.register open on the same connection: run its tools and its commands. The server calls the connection that registered them.",
         "required": ["extension.tool", "extension.command"],
+        "additionalProperties": false,
+        "callers": ["engine"]
+      },
+      "mcp": {
+        "type": "object",
+        "properties": {
+          "mcp.login": {
+            "type": "object",
+            "properties": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string" },
+                  "name": { "type": "string" },
+                  "browser": {
+                    "type": "string",
+                    "description": "host when the browser is on the server's machine, elsewhere otherwise"
+                  }
+                },
+                "required": ["id", "name"]
+              },
+              "events": { "$ref": "#/$defs/models.Step" },
+              "result": { "type": "object", "properties": {} }
+            },
+            "description": "Sign in to the MCP server with this name over OAuth, under the ID the owner made. Send each step as an event: open, the sign-in page's URL; paste, when the owner may send back the address the browser ended on with mcp.answer; waiting, nothing to do yet. Keep what the sign-in yields where only the engine reads it, reconnect the server, then answer; or fail with why not. The server cancels the call when the owner cancels the sign-in, or when nobody has followed it for ten minutes.",
+            "required": ["params", "events", "result"],
+            "additionalProperties": false,
+            "callers": ["engine"]
+          },
+          "mcp.answer": {
+            "type": "object",
+            "properties": {
+              "params": {
+                "type": "object",
+                "properties": { "id": { "type": "string" }, "value": { "type": "string" } },
+                "required": ["id", "value"]
+              },
+              "result": { "type": "object", "properties": {} }
+            },
+            "description": "Take the owner's answer to the paste step of the MCP sign-in with this ID. Refuse it when that sign-in isn't waiting for one.",
+            "required": ["params", "result"],
+            "additionalProperties": false,
+            "callers": ["engine"]
+          },
+          "mcp.reconnect": {
+            "type": "object",
+            "properties": {
+              "params": {
+                "type": "object",
+                "properties": { "name": { "type": "string" } },
+                "required": ["name"]
+              },
+              "result": { "type": "object", "properties": {} }
+            },
+            "description": "Stop the MCP server with this name and start it again.",
+            "required": ["params", "result"],
+            "additionalProperties": false,
+            "callers": ["engine"]
+          }
+        },
+        "description": "What the engine does when the owner signs in to an MCP server or reconnects one. The owner's call of the same name brings each one to the latest engine connection that serves mcp; with none, those calls fail.",
+        "required": ["mcp.login", "mcp.answer", "mcp.reconnect"],
         "additionalProperties": false,
         "callers": ["engine"]
       },
@@ -5042,7 +5325,7 @@
         "callers": ["engine"]
       }
     },
-    "required": ["browser", "canvas", "extension", "models"],
+    "required": ["browser", "canvas", "extension", "mcp", "models"],
     "additionalProperties": false
   }
 }

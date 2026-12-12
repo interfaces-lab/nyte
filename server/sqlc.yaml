@@ -7,6 +7,8 @@ sql:
       go:
         package: db
         out: store/internal/db
+        rename:
+          canvase: Canvas
         overrides:
           - column: chats.id
             go_type: github.com/interfaces-lab/nyte/server/id.Chat
@@ -114,3 +116,5 @@ sql:
               type: Chat
               pointer: true
             nullable: true
+          - column: canvases.chat
+            go_type: github.com/interfaces-lab/nyte/server/id.Chat

@@ -67,6 +67,7 @@ type (
 		Thinking     store.Thinking         `json:"thinking,omitzero"`
 		Instructions resources.Instructions `json:"instructions,omitzero"`
 		Compact      *store.Compaction      `json:"compact,omitzero"`
+		Untitled     bool                   `json:"untitled,omitzero"`
 	}
 	claimResult struct {
 		api.Object
@@ -404,6 +405,7 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 			Model:    cmp.Or(chat.Model, chosen.Model),
 			Thinking: cmp.Or(chat.Thinking, chosen.Thinking),
 			Compact:  run.Compact,
+			Untitled: untitled(chat, path),
 		}
 		// A model reads none of the calls a tool made inside its own.
 		for i := range taken.History {

@@ -3,15 +3,12 @@ package models
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/store"
 )
-
-const keepUnfollowed = 10 * time.Minute
 
 // StepType identifies the kind of step emitted during a sign-in flow.
 type StepType string
@@ -82,62 +79,6 @@ func engineFailed(err error) error {
 	default:
 		return err
 	}
-}
-
-type signIn struct {
-	steps     []Step
-	ended     bool
-	changed   chan struct{}
-	followers int
-	forget    *time.Timer
-	stop      context.CancelFunc
-}
-
-func (s *signIn) wake() {
-	close(s.changed)
-	s.changed = make(chan struct{})
-}
-
-func (m *Models) signIn(ctx context.Context, p loginParams, going *signIn) {
-	defer going.stop()
-
-	_, err := m.engine.login.Call(ctx, p, func(step Step) error {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		going.steps = append(going.steps, step)
-		going.wake()
-		return nil
-	})
-
-	last := Step{Type: StepDone}
-	switch {
-	case err == nil:
-	case ctx.Err() != nil:
-		last = Step{Type: StepFailed, Message: "The sign-in was canceled."}
-	default:
-		last = Step{Type: StepFailed, Message: engineFailed(err).Error()}
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	going.ended = true
-	going.steps = append(going.steps, last)
-	going.wake()
-}
-
-func (m *Models) forgetLater(id string, unfollowed *signIn) {
-	if unfollowed.forget != nil {
-		unfollowed.forget.Stop()
-	}
-	unfollowed.forget = time.AfterFunc(keepUnfollowed, func() {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		if m.signIns[id] != unfollowed || unfollowed.followers > 0 {
-			return
-		}
-		delete(m.signIns, id)
-		unfollowed.stop()
-	})
 }
 
 func (m *Models) publish(_ context.Context, _ api.Engine, p publishParams) (api.None, error) {

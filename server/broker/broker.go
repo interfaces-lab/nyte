@@ -19,6 +19,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/chats"
 	"github.com/interfaces-lab/nyte/server/extensions"
 	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/language"
 	"github.com/interfaces-lab/nyte/server/terminals"
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
@@ -39,6 +40,7 @@ type Broker struct {
 	terminals  *terminals.Terminals
 	activity   *activity.Activity
 	extensions *extensions.Extensions
+	language   *language.Language
 	home       string
 	listed     []extensions.Tool
 	tools      map[string]tool
@@ -102,7 +104,7 @@ type runToolResult struct {
 
 // New makes the broker. home is the owner's home: where a chat with no folder
 // runs its commands and reads its relative paths, and what ~ stands for.
-func New(conversations *chats.Chats, files *workspace.Workspace, shells *terminals.Terminals, doing *activity.Activity, added *extensions.Extensions, home string) *Broker {
+func New(conversations *chats.Chats, files *workspace.Workspace, shells *terminals.Terminals, doing *activity.Activity, added *extensions.Extensions, servers *language.Language, home string) *Broker {
 	b := &Broker{
 		home:       home,
 		chats:      conversations,
@@ -110,6 +112,7 @@ func New(conversations *chats.Chats, files *workspace.Workspace, shells *termina
 		terminals:  shells,
 		activity:   doing,
 		extensions: added,
+		language:   servers,
 		tools:      map[string]tool{},
 		jobs:       map[id.Terminal]id.Chat{},
 	}
@@ -125,6 +128,12 @@ func New(conversations *chats.Chats, files *workspace.Workspace, shells *termina
 		bind(extensions.Tool{Name: "edit", Kind: chats.ToolEdit, Title: "Edit", Subject: "path", Description: "Change a file's text: replace old with new, where old is text the file has exactly once, or everywhere with all. Leave old out to make a new file whose text is new, with the folders above it. The file is written as the call runs, and the change is recorded as this chat's. Prefer it to shell for changing files: the owner sees what it changed."}, b.edit),
 		bind(extensions.Tool{Name: "shell", Kind: chats.ToolShell, Title: "Shell", Subject: "command", Description: "Run a command line with /bin/sh in the chat's folder and return what it printed, stdout and stderr together, keeping the last 64 KB. A command that exits with anything but 0 is an error. Processes it leaves in the background end when it returns. With background, the command runs as a job in a terminal of this chat: if it is still running after a second, the call returns with the job's ID and its output so far, and the job goes on after this run ends, until it exits or is stopped. Read it or stop it with job; the owner sees it and can stop it too."}, b.shell),
 		bind(extensions.Tool{Name: "job", Kind: chats.ToolShell, Title: "Job", Subject: "id", Description: "Read a job that shell started in the background: whether it is running or exited with its code, and the last 64 KB of its terminal's text. With stop, end it first and answer once it has exited."}, b.job),
+		bind(extensions.Tool{Name: "thread_start", Kind: chats.ToolOther, Title: "Start chat", Subject: "title", Description: "Start a top-level chat. Not delegation: it doesn't report back. `prompt` is all it knows. Omit `workspace` and `model` to inherit yours. `thread_list` shows whether it is still working."}, b.threadStart),
+		bind(extensions.Tool{Name: "thread_list", Kind: chats.ToolOther, Title: "List chats", Subject: "query", Description: "List other top-level chats, newest first, in this folder unless `everywhere`."}, b.threadList),
+		bind(extensions.Tool{Name: "code_definition", Kind: chats.ToolRead, Title: "Find definition", Subject: "path", Description: "Find where a symbol is defined, using the workspace's language servers (TypeScript, Python, Go, Rust, C and more). Answers path:line:column per definition."}, b.codeDefinition),
+		bind(extensions.Tool{Name: "code_references", Kind: chats.ToolRead, Title: "Find references", Subject: "path", Description: "Find every reference to a symbol, its declaration included, using the workspace's language servers (TypeScript, Python, Go, Rust, C and more). Answers path:line:column per reference."}, b.codeReferences),
+		bind(extensions.Tool{Name: "code_diagnostics", Kind: chats.ToolRead, Title: "Check diagnostics", Subject: "path", Description: "List the compiler and analyzer errors and warnings for a file as it is on disk, from the workspace's language servers (TypeScript, Python, Go, Rust, C and more)."}, b.codeDiagnostics),
+		bind(extensions.Tool{Name: "code_rename", Kind: chats.ToolEdit, Title: "Rename symbol", Subject: "path", Description: "Rename a symbol everywhere the workspace's language servers (TypeScript, Python, Go, Rust, C and more) find it, and write the edited files. Refuses, changing nothing, when a file changed since a server read it."}, b.codeRename),
 	} {
 		b.tools[known.meta.Name] = known
 		b.listed = append(b.listed, known.meta)
@@ -233,7 +242,7 @@ func (b *Broker) execute(call *chats.ToolCall, name string, input api.JSONObject
 }
 
 func bind[I any](meta extensions.Tool, run func(context.Context, *chats.ToolCall, I) (string, chats.Outcome)) tool {
-	schema, err := jsonschema.For[I](&jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{reflect.TypeFor[id.Chat](): id.Chat{}.JSONSchema(), reflect.TypeFor[id.Terminal](): id.Terminal{}.JSONSchema()}})
+	schema, err := jsonschema.For[I](&jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{reflect.TypeFor[id.Chat](): id.Chat{}.JSONSchema(), reflect.TypeFor[id.Terminal](): id.Terminal{}.JSONSchema(), reflect.TypeFor[lineNumber](): {Type: "integer", Minimum: new(1.0)}, reflect.TypeFor[symbolName](): {Type: "string", MinLength: new(1)}}})
 	if err != nil {
 		panic(fmt.Sprintf("broker: tool %s: %v", meta.Name, err))
 	}

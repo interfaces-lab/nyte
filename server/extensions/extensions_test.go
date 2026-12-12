@@ -522,3 +522,125 @@ func TestCommandOptionsFollowTheRegistrationAndRunAsText(t *testing.T) {
 	ext.Cancel().AssertCode(api.CodeCanceled)
 	eventually(t, func() bool { return len(owner.Call("commands.list", params{}).Decode[[]any]("commands")) == 1 })
 }
+
+func TestSigningInToAnMCPServerRunsOnTheEngineAndOutlivesItsCall(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	owner := app.Owner()
+	owner.Call("mcp.add", params{"name": "files", "command": "files-mcp"}).AssertOK()
+	owner.Call("mcp.add", params{"name": "keyed", "url": "https://keyed.example/mcp", "headers": params{"authorization": "Bearer k"}}).AssertOK()
+	owner.Call("mcp.add", params{"name": "linear", "url": "https://mcp.linear.example/mcp"}).AssertOK()
+
+	login := func(id, name string) params { return params{"id": id, "name": name, "browser": "host"} }
+	owner.Call("mcp.login", login("l0", "nowhere")).AssertCode(api.CodeNotFound)
+	owner.Call("mcp.login", login("l0", "files")).AssertCode(api.CodeBadRequest)
+	owner.Call("mcp.login", login("l0", "keyed")).AssertCode(api.CodeBadRequest)
+
+	unserved := owner.Watch("mcp.login", login("l0", "linear"))
+	unserved.Next().Equals("type", "failed").Where("message", func(m string) bool { return strings.Contains(m, "no engine") })
+	unserved.End().AssertOK()
+
+	app.Engine().Call("mcp.report", params{"name": "linear", "state": "needs_sign_in"}).AssertOK()
+	owner.Call("mcp.list", params{}).JSON().Equals("servers.2.state", "needs_sign_in")
+
+	pasted := make(chan string, 1)
+	canceled := make(chan string, 1)
+	app.Engine().Serve(func(ctx context.Context, method string, input jsontext.Value, emit func(any) error) (any, error) {
+		var p struct {
+			ID    string `json:"id"`
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		}
+		if err := json.Unmarshal(input, &p); err != nil {
+			return nil, err
+		}
+		switch method {
+		case "mcp.login":
+			for _, step := range []params{
+				{"type": "open", "url": "https://auth.linear.example/authorize?state=s1"},
+				{"type": "paste", "message": "If the browser can't reach this machine, paste the URL it ended on"},
+			} {
+				if err := emit(step); err != nil {
+					return nil, err
+				}
+			}
+			select {
+			case value := <-pasted:
+				if !strings.Contains(value, "state=s1") {
+					return nil, &api.Error{Code: api.CodeBadRequest, Message: "That URL belongs to a different sign-in."}
+				}
+				return params{}, nil
+			case <-ctx.Done():
+				canceled <- p.ID
+				return nil, ctx.Err()
+			}
+		case "mcp.answer":
+			pasted <- p.Value
+			return params{}, nil
+		default:
+			return nil, &api.Error{Code: api.CodeNotFound, Message: "this engine doesn't do " + method}
+		}
+	}, "mcp")
+
+	phone := owner.Dial()
+	before := phone.Watch("mcp.login", login("l1", "linear"))
+	before.Next().Equals("type", "open").Equals("url", "https://auth.linear.example/authorize?state=s1")
+	before.Next().Equals("type", "paste")
+	phone.Close()
+	before.End()
+
+	after := owner.Watch("mcp.login", login("l1", "linear"))
+	after.Next().Equals("type", "open")
+	after.Next().Equals("type", "paste")
+	owner.Call("mcp.answer", params{"id": "l1", "value": "http://127.0.0.1:5000/callback?code=secret-code&state=s1"}).AssertOK()
+	after.Next().Equals("type", "done")
+	after.End().AssertOK()
+	after.AssertNoMore()
+	owner.Call("mcp.answer", params{"id": "l1", "value": "again"}).AssertCode(api.CodeConflict)
+
+	if shown := string(owner.Call("mcp.list", params{}).JSON().Raw("")); strings.Contains(shown, "secret-code") {
+		t.Errorf("mcp.list answered %s, which holds what the sign-in was answered with", shown)
+	}
+
+	abandoned := owner.Watch("mcp.login", login("l2", "linear"))
+	abandoned.Next().Equals("type", "open")
+	owner.Call("mcp.cancel", params{"id": "l2"}).AssertOK()
+	if id := <-canceled; id != "l2" {
+		t.Errorf("the engine's sign-in %s was canceled, want l2", id)
+	}
+	abandoned.Until(func(j *nytetest.JSON) bool { return j.String("type") == "failed" }).Equals("message", "The sign-in was canceled.")
+	abandoned.End().AssertOK()
+	owner.Call("mcp.cancel", params{"id": "l2"}).AssertCode(api.CodeConflict)
+}
+
+func TestReconnectingAnMCPServerRestartsItOnTheEngine(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	owner := app.Owner()
+	owner.Call("mcp.add", params{"name": "paper", "url": "https://paper.example/mcp"}).AssertOK()
+	owner.Call("mcp.add", params{"name": "off", "command": "off-mcp", "disabled": true}).AssertOK()
+
+	owner.Call("mcp.reconnect", params{"name": "paper"}).AssertCode(api.CodeConflict)
+
+	restarted := make(chan string, 1)
+	app.Engine().Serve(func(_ context.Context, method string, input jsontext.Value, _ func(any) error) (any, error) {
+		var p struct {
+			Name string `json:"name"`
+		}
+		err := json.Unmarshal(input, &p)
+		restarted <- method + " " + p.Name
+		return params{}, err
+	}, "mcp")
+
+	owner.Call("mcp.reconnect", params{"name": "paper"}).AssertOK()
+	if got := <-restarted; got != "mcp.reconnect paper" {
+		t.Errorf("the engine was called with %q, want mcp.reconnect paper", got)
+	}
+	owner.Call("mcp.reconnect", params{"name": "off"}).AssertCode(api.CodeConflict)
+	owner.Call("mcp.reconnect", params{"name": "gone"}).AssertCode(api.CodeNotFound)
+	if app.Engine().Call("mcp.reconnect", params{"name": "paper"}).Err() == nil {
+		t.Error("the engine called the owner's mcp.reconnect")
+	}
+}

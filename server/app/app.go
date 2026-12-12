@@ -166,7 +166,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	records.OnDelete(doing.Withdraw)
 
 	return &App{
-		API:       registry(opts, records.ID(), doing, conversations, choices, files, shells, servers, remote, folderResources, spaces, ports.New(channel), owned, added, kept),
+		API:       registry(opts, records.ID(), canvas.New(records), doing, conversations, choices, files, shells, servers, remote, folderResources, spaces, ports.New(channel), owned, added, kept),
 		Tailscale: remote,
 		Trees:     trees,
 		Routes: map[string]http.Handler{
@@ -251,7 +251,7 @@ func (a *App) Upkeep(ctx context.Context, log *slog.Logger) {
 func Manifest() api.Manifest {
 	conversations, owned := chats.New(nil, nil, "", nil, nil), settings.New(nil, builtIn)
 
-	return registry(Options{}, "", activity.New(conversations.Steer), conversations, models.New(nil), workspace.New(workspace.Options{}), terminals.New(nil, nil, nil), language.New(nil), tailscale.New(tailscale.Options{}), resources.New(nil, ""), workspaces.New(nil, ""), ports.New(nil), owned, extensions.New(nil, owned, conversations), secrets.New("")).Manifest()
+	return registry(Options{}, "", canvas.New(nil), activity.New(conversations.Steer), conversations, models.New(nil), workspace.New(workspace.Options{}), terminals.New(nil, nil, nil), language.New(nil), tailscale.New(tailscale.Options{}), resources.New(nil, ""), workspaces.New(nil, ""), ports.New(nil), owned, extensions.New(nil, owned, conversations), secrets.New("")).Manifest()
 }
 
 func (a *App) Pause(ctx context.Context) error {
@@ -299,7 +299,7 @@ func (a *App) Close() error {
 	return errors.Join(a.Tailscale.Close(), a.language.Close(), a.terminals.Close(), a.files.Close(), a.store.Close())
 }
 
-func registry(opts Options, serverID string, doing *activity.Activity, conversations *chats.Chats, choices *models.Models, files *workspace.Workspace, shells *terminals.Terminals, servers *language.Language, remote *tailscale.Node, folderResources *resources.Resources, spaces *workspaces.Workspaces, forwarding *ports.Ports, owned *settings.Settings, added *extensions.Extensions, kept *secrets.Secrets) *api.Registry {
+func registry(opts Options, serverID string, drawn *canvas.Service, doing *activity.Activity, conversations *chats.Chats, choices *models.Models, files *workspace.Workspace, shells *terminals.Terminals, servers *language.Language, remote *tailscale.Node, folderResources *resources.Resources, spaces *workspaces.Workspaces, forwarding *ports.Ports, owned *settings.Settings, added *extensions.Extensions, kept *secrets.Secrets) *api.Registry {
 	var schema string
 
 	r := api.NewRegistry(slices.Concat(
@@ -318,12 +318,12 @@ func registry(opts Options, serverID string, doing *activity.Activity, conversat
 		doing.Methods(),
 		conversations.Methods(),
 		choices.Methods(),
-		broker.New(conversations, files, shells, doing, added, opts.Home).Methods(),
+		broker.New(conversations, files, shells, doing, added, servers, opts.Home).Methods(),
 		owned.Methods(),
 		added.Methods(),
 		kept.Methods(),
 		capabilities.Methods(),
-		canvas.Methods(),
+		drawn.Methods(),
 		files.Methods(),
 		shells.Methods(),
 		servers.Methods(),

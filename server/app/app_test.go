@@ -92,7 +92,7 @@ func TestAStreamOpensAgainAfterADropOnlyWhenItStartsFromTheWholeState(t *testing
 		}
 	}
 
-	want := []string{"accounts.login", "activity.watch", "catalog.watch", "chats.watch", "documents.open", "files.follow", "files.watch", "git.watch", "language.diagnostics", "mcp.watch", "models.watch", "ports.watch", "server.pairing.watch", "server.tailscale.watch", "settings.watch", "terminals.watch", "turns.watch", "work.watch", "workspaces.watch"}
+	want := []string{"accounts.login", "activity.watch", "canvas.watch", "catalog.watch", "chats.watch", "documents.open", "files.follow", "files.watch", "git.watch", "language.diagnostics", "mcp.login", "mcp.watch", "models.watch", "ports.watch", "server.pairing.watch", "server.tailscale.watch", "settings.watch", "terminals.watch", "turns.watch", "work.watch", "workspaces.watch"}
 	if !slices.Equal(reopened, want) {
 		t.Errorf("the streams a client opens again after a dropped connection are %v, want %v", reopened, want)
 	}
@@ -130,7 +130,7 @@ func TestServerStartsWithEveryRegistryLoaded(t *testing.T) {
 		services = append(services, s.Name)
 	}
 
-	if want := []string{"browser", "canvas", "extension", "models"}; !slices.Equal(services, want) {
+	if want := []string{"browser", "canvas", "extension", "mcp", "models"}; !slices.Equal(services, want) {
 		t.Fatalf("manifest services = %v, want %v", services, want)
 	}
 
@@ -145,21 +145,23 @@ func TestServerStartsWithEveryRegistryLoaded(t *testing.T) {
 			return nil, unmarshalErr
 		}
 
-		return canvas.RenderResult{Canvas: "cv_loaded"}, nil
+		return canvas.ClientRenderResult{}, nil
 	}, "canvas")
 	drawer.Call("server.version", nil).AssertOK()
-	rendered := running.Engine().Call("canvas.render", canvas.RenderParams{
-		Chat:   id.NewChat(),
-		Run:    id.NewRun(),
-		Call:   "call_1",
-		Title:  "Smoke",
-		Source: `export default function View() { return <div>ok</div>; }`,
+	chat := nytetest.NewID("chat")
+	running.Owner().Call("chats.create", nytetest.Params{"id": chat}).AssertOK()
+	rendered := running.Engine().Call("canvas.render", nytetest.Params{
+		"chat":   chat,
+		"run":    id.NewRun(),
+		"call":   "call_1",
+		"title":  "Smoke",
+		"source": `export default function View() { return <div>ok</div>; }`,
 	}).Decode[canvas.RenderResult]("")
-	if rendered.Canvas != "cv_loaded" || len(rendered.Errors) != 0 {
-		t.Fatalf("canvas.render answered %+v, want canvas cv_loaded without errors", rendered)
+	if rendered.Canvas == "" || len(rendered.Errors) != 0 {
+		t.Fatalf("canvas.render answered %+v, want a canvas without errors", rendered)
 	}
 
-	if gotClient.Code == "" || gotClient.Runtime != 1 {
-		t.Fatalf("canvas client callback received code=%d runtime=%d, want a compiled runtime 1 module", len(gotClient.Code), gotClient.Runtime)
+	if gotClient.Code == "" || gotClient.Runtime != 1 || gotClient.Canvas != rendered.Canvas {
+		t.Fatalf("canvas client callback received code=%d runtime=%d canvas=%q, want a compiled runtime 1 module named %s", len(gotClient.Code), gotClient.Runtime, gotClient.Canvas, rendered.Canvas)
 	}
 }
