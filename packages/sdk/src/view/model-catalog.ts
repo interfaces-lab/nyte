@@ -1,4 +1,9 @@
-import type { ModelsProvider, ModelsView, StoreThinking as Thinking } from "../server/client.ts";
+import type {
+  ModelsProvider,
+  ModelsView,
+  StoreModel,
+  StoreThinking as Thinking,
+} from "../server/client.ts";
 import type { ModelInfo } from "./model-modes.ts";
 
 /** A provider as `models.watch` lists it, with whether it is configured. */
@@ -76,4 +81,24 @@ export function toModelCatalog(view: ModelsView): ModelCatalog {
     providers: view.providers,
     models,
   };
+}
+
+/** How many of a provider's models the picker shows and how many are starred. */
+export function modelSummary(models: readonly Pick<ModelOption, "listing">[]): string {
+  const shown = models.filter((option) => option.listing !== "hidden").length;
+  const starred = models.filter((option) => option.listing === "favorite").length;
+  const count =
+    shown === models.length
+      ? `${String(models.length)} ${models.length === 1 ? "model" : "models"}`
+      : `${String(shown)} of ${String(models.length)} models shown`;
+
+  return starred === 0 ? count : `${count} \u00B7 ${String(starred)} starred`;
+}
+
+/** The `models.set_listing` call that lists `model` as `listing`. */
+export function listingParams(
+  model: StoreModel,
+  listing: ModelListing,
+): { readonly model: StoreModel; readonly hidden: boolean; readonly starred: boolean } {
+  return { model, hidden: listing === "hidden", starred: listing === "favorite" };
 }

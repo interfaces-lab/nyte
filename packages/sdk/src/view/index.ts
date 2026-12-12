@@ -22,6 +22,7 @@ export * from "./question-dock.ts";
 export * from "./queued-edit.ts";
 export * from "./row-mark.ts";
 export * from "./run-status.ts";
+export * from "./server-settings.ts";
 export * from "./session-settings.ts";
 export * from "./session-view.ts";
 export * from "./slash-command.ts";

@@ -1,6 +1,6 @@
 import type { ModelsView } from "../../src/server/client.ts";
 import { expect, test } from "vitest";
-import { toModelCatalog } from "../../src/view/model-catalog.ts";
+import { listingParams, modelSummary, toModelCatalog } from "../../src/view/model-catalog.ts";
 import { modelRefFor, pickerGroups, sessionModel } from "../../src/view/model-picker.ts";
 
 const VIEW: ModelsView = {
@@ -80,4 +80,18 @@ test("the picker lists starred models first and leaves out hidden and signed-out
       group.options.map((option) => option.id),
     ]),
   ).toEqual([["Starred", ["gpt-5"]]]);
+});
+
+test("a provider's summary counts its models, the ones shown and the starred", () => {
+  expect(modelSummary([{ listing: "shown" }])).toBe("1 model");
+  expect(modelSummary([{ listing: "favorite" }, { listing: "hidden" }, { listing: "shown" }])).toBe(
+    "2 of 3 models shown \u00B7 1 starred",
+  );
+});
+
+test("listing a model sets whether it is hidden or starred", () => {
+  const model = { provider: "openai", id: "gpt-5" };
+
+  expect(listingParams(model, "favorite")).toEqual({ model, hidden: false, starred: true });
+  expect(listingParams(model, "hidden")).toEqual({ model, hidden: true, starred: false });
 });
