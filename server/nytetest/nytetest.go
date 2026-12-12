@@ -27,6 +27,7 @@ package nytetest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -55,6 +56,7 @@ type App struct {
 	home     string
 	sockets  string
 	registry *api.Registry
+	options  []Option
 	server   *app.App
 	clock    *Clock
 
@@ -64,21 +66,35 @@ type App struct {
 	mu      sync.Mutex
 	stop    func()
 	dialed  []*client.Client
-	stopped bool
+	devices []func()
+	// dialedDevices counts the device sockets ever opened, naming the next.
+	dialedDevices int
+	serving       *api.Registry
+	stopped       bool
 }
+
+// Option changes the options the full app starts with, such as where it
+// sends pushes.
+type Option func(*app.Options)
 
 // New starts a server in a temporary home, listening on Unix sockets of its
 // own, and connects an owner and an engine to it. Its log goes to tb.Output.
 // The server stops, and every connection closes, when the test ends.
-func New(tb testing.TB) *App {
+func New(tb testing.TB, options ...Option) *App {
 	tb.Helper()
 
-	return NewRegistry(tb, nil)
+	return start(tb, nil, options)
 }
 
 // NewRegistry serves a domain's registry over the same sockets. The test owns
 // its services. A nil registry starts the full app.
 func NewRegistry(tb testing.TB, registry *api.Registry) *App {
+	tb.Helper()
+
+	return start(tb, registry, nil)
+}
+
+func start(tb testing.TB, registry *api.Registry, options []Option) *App {
 	tb.Helper()
 
 	sockets, err := os.MkdirTemp("/tmp", "nt-") //nolint:usetesting // tb.TempDir is too long for a Unix socket path.
@@ -88,7 +104,7 @@ func NewRegistry(tb testing.TB, registry *api.Registry) *App {
 
 	tb.Cleanup(func() { _ = os.RemoveAll(sockets) })
 
-	a := &App{t: tb, home: tb.TempDir(), sockets: sockets, registry: registry, clock: &Clock{t: tb, armed: make(chan struct{})}}
+	a := &App{t: tb, home: tb.TempDir(), sockets: sockets, registry: registry, options: options, clock: &Clock{t: tb, armed: make(chan struct{})}}
 	a.owner = &Client{app: a, socket: filepath.Join(sockets, "o")}
 	a.engine = &Client{app: a, socket: filepath.Join(sockets, "e")}
 	if err := os.Mkdir(a.UserHome(), 0o700); err != nil {
@@ -151,7 +167,7 @@ func (a *App) start() {
 	var routes map[string]http.Handler
 	closeServer := func() error { return nil }
 	if registry == nil {
-		server, err := app.New(a.t.Context(), app.Options{
+		opts := app.Options{
 			Version:     "test",
 			Build:       "test",
 			Database:    filepath.Join(a.home, "nyte.db"),
@@ -163,9 +179,18 @@ func (a *App) start() {
 			Trees:       filepath.Join(a.home, "trees"),
 			After:       a.clock.after,
 			Stop:        func() {},
-		})
+		}
+		for _, option := range a.options {
+			option(&opts)
+		}
+		server, err := app.New(a.t.Context(), opts)
 		if err != nil {
 			a.t.Fatal(err)
+		}
+		// As the server does before it listens: the devices paired are
+		// loaded, and Tailscale stays off until a test enables it.
+		if err := server.Tailscale.Serve(a.t.Context(), nil); err != nil {
+			a.t.Fatal(errors.Join(err, server.Close()))
 		}
 
 		a.server = server
@@ -182,7 +207,7 @@ func (a *App) start() {
 	}()
 
 	a.mu.Lock()
-	a.stopped = false
+	a.stopped, a.serving = false, registry
 	a.stop = func() {
 		stopServing()
 
@@ -196,17 +221,54 @@ func (a *App) start() {
 	a.engine.connect(nil)
 }
 
+// Device connects as a device on the tailnet the owner paired, by its node
+// key and its name, on a socket of its own. Only the tailnet's word on which
+// device calls is faked: the device is the owner, as the tailnet gate admits
+// a paired one. Its socket closes with the server and doesn't open again.
+func (a *App) Device(key, name string) *Client {
+	a.t.Helper()
+
+	a.mu.Lock()
+	a.dialedDevices++
+	socket, registry := filepath.Join(a.sockets, fmt.Sprintf("d%d", a.dialedDevices)), a.serving
+	a.mu.Unlock()
+
+	device := &api.Device{Key: key, Name: name}
+	serving, stopServing := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() {
+		served <- connections.Serve(serving, registry, slog.New(slog.NewTextHandler(a.t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn})),
+			connections.Socket{Path: socket, Admit: func(*http.Request, uint64) (api.Caller, error) { return api.Owner{Device: device}, nil }})
+	}()
+
+	a.mu.Lock()
+	a.devices = append(a.devices, func() {
+		stopServing()
+		if err := <-served; err != nil {
+			a.t.Errorf("the device's socket stopped with %v", err)
+		}
+	})
+	a.mu.Unlock()
+
+	c := &Client{app: a, socket: socket}
+	c.connect(nil)
+	return c
+}
+
 // Close stops the server and waits for the connections to close.
 func (a *App) Close() {
 	a.mu.Lock()
-	stop, stopped, dialed := a.stop, a.stopped, a.dialed
-	a.stopped, a.dialed = true, nil
+	stop, stopped, dialed, devices := a.stop, a.stopped, a.dialed, a.devices
+	a.stopped, a.dialed, a.devices = true, nil, nil
 	a.mu.Unlock()
 
 	if stopped || stop == nil {
 		return
 	}
 
+	for _, stopDevice := range devices {
+		stopDevice()
+	}
 	stop()
 
 	for _, c := range dialed {

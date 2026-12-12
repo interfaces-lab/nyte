@@ -65,6 +65,11 @@ type Store struct {
 	deleteNext      uint64
 	deleteListeners map[uint64]func([]id.Chat)
 
+	// Ended, when set, is told each run a write ended, once the write has
+	// committed: completed, failed or stopped, with its reason. It runs on the
+	// writing goroutine, so it must not block or write.
+	Ended func(Run)
+
 	rebuilt error
 }
 
@@ -89,6 +94,7 @@ type Tx struct {
 	hasTouched   bool
 	moreTouched  map[id.Chat]struct{}
 	deleted      []id.Chat
+	ended        []Run
 	queuedRun    bool
 	listed       bool
 }
@@ -263,6 +269,11 @@ func (s *Store) Write(ctx context.Context, write func(*Tx) error) error {
 	}
 	if len(tx.deleted) > 0 {
 		s.notifyDelete(tx.deleted)
+	}
+	if s.Ended != nil {
+		for _, run := range tx.ended {
+			s.Ended(run)
+		}
 	}
 	return nil
 }

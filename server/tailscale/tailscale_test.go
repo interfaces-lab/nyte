@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -110,11 +111,17 @@ func certificate(t *testing.T, dir string) *x509.CertPool {
 
 func serve(t *testing.T, controlURL string) (*nytetest.Client, *tailscale.Node, tailscale.Status, *x509.CertPool) {
 	t.Helper()
+	return serveTelling(t, controlURL, nil)
+}
+
+// serveTelling serves as serve does, telling paired the devices paired.
+func serveTelling(t *testing.T, controlURL string, paired func([]string)) (*nytetest.Client, *tailscale.Node, tailscale.Status, *x509.CertPool) {
+	t.Helper()
 
 	dir := t.TempDir()
 	trusted := certificate(t, dir)
 	log := slog.New(slog.DiscardHandler)
-	remote := tailscale.New(tailscale.Options{Dir: dir, ControlURL: controlURL, ServerID: "server_test", Log: log})
+	remote := tailscale.New(tailscale.Options{Dir: dir, ControlURL: controlURL, ServerID: "server_test", Log: log, Paired: paired})
 	registry := api.NewRegistry(append(remote.Methods(), api.Define("test.who", "Say which device called.", who))...)
 
 	serving, stop := context.WithCancel(context.Background())
@@ -333,7 +340,21 @@ func TestTheOwnersDevicesReachTheServerThroughTheTailnet(t *testing.T) { //nolin
 
 func TestADeviceOnlyGetsInOnceTheOwnerPairsIt(t *testing.T) { //nolint:paralleltest // serve sets TS_DEBUG_ACME_DIRECTORY_URL with t.Setenv.
 	controlURL := control(t, separateUsers)
-	local, _, status, trusted := serve(t, controlURL)
+	var toldMu sync.Mutex
+	var told [][]string
+	last := func() []string {
+		toldMu.Lock()
+		defer toldMu.Unlock()
+		return told[len(told)-1]
+	}
+	local, _, status, trusted := serveTelling(t, controlURL, func(devices []string) {
+		toldMu.Lock()
+		defer toldMu.Unlock()
+		told = append(told, devices)
+	})
+	if got := last(); len(got) != 0 {
+		t.Errorf("before pairing the server told %v were paired, want none", got)
+	}
 	laptop, phone := device(t, controlURL, trusted), device(t, controlURL, trusted)
 
 	stranger := connect(t, phone, status)
@@ -385,7 +406,13 @@ func TestADeviceOnlyGetsInOnceTheOwnerPairsIt(t *testing.T) { //nolint:parallelt
 	if paired.Window != nil || paired.Devices[0].Name != "phone" {
 		t.Errorf("after pairing owner sees %+v, want window closed and phone paired", paired)
 	}
+	if got := last(); !slices.Equal(got, []string{paired.Devices[0].Key}) {
+		t.Errorf("after pairing the server told %v were paired, want the phone", got)
+	}
 	local.Call("server.pairing.remove", map[string]any{"device": paired.Devices[0].Key}).AssertOK()
+	if got := last(); len(got) != 0 {
+		t.Errorf("after unpairing the server told %v were paired, want none", got)
+	}
 	if _, err := owner.read(); websocket.CloseStatus(err) != websocket.StatusGoingAway {
 		t.Errorf("removed phone closed with %v, want going away", err)
 	}

@@ -624,6 +624,24 @@ export interface PortsPort {
   pid: number;
   command?: string;
 }
+export type PushEnvironment = "sandbox" | "production";
+export interface PushRegistered {
+  device: string;
+  name: string;
+  topic: string;
+  environment: PushEnvironment;
+  alerts?: boolean;
+  activity?: boolean;
+  start?: boolean;
+  foreground?: boolean;
+  updated_at: string;
+}
+export interface PushTried {
+  device: string;
+  name: string;
+  sent?: boolean;
+  error?: string;
+}
 export interface ResourcesCatalog {
   trusted: boolean;
   context_files: ResourcesContextFile[];
@@ -1851,6 +1869,39 @@ export interface Methods {
     events: PortsListening;
     result: {};
   };
+  "push.devices": {
+    params: {};
+    result: {
+      devices: PushRegistered[];
+    };
+  };
+  "push.foreground": {
+    params: {};
+    events: {};
+    result: {};
+  };
+  "push.register": {
+    params: {
+      topic: string;
+      environment: PushEnvironment;
+      token?: string;
+      activity_token?: string;
+      start_token?: string;
+      attributes_type?: string;
+      attributes?: ApiJSONObject;
+    };
+    result: {};
+  };
+  "push.test": {
+    params: {};
+    result: {
+      devices: PushTried[];
+    };
+  };
+  "push.unregister": {
+    params: {};
+    result: {};
+  };
   "runs.append": {
     params: {
       run: IdRun;
@@ -2721,6 +2772,20 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
+  "push.devices": {
+    "repeatable": true
+  },
+  "push.foreground": {
+    "repeatable": true,
+    "stream": true
+  },
+  "push.register": {
+    "repeatable": true
+  },
+  "push.test": {},
+  "push.unregister": {
+    "repeatable": true
+  },
   "runs.append": {},
   "runs.attachment": {},
   "runs.claim": {
@@ -2863,4 +2928,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "bfbc5c6a6c86";
+export const schemaHash = "17267e61dd1a";

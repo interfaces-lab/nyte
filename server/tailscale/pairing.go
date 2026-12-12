@@ -102,7 +102,8 @@ type requested struct {
 }
 
 type pairs struct {
-	path string
+	path   string
+	paired func(devices []string)
 
 	mu      sync.Mutex
 	devices map[string]PairedDevice
@@ -125,9 +126,10 @@ type asking struct {
 	answer  chan Answer
 }
 
-func newPairs(dir string) *pairs {
+func newPairs(dir string, paired func(devices []string)) *pairs {
 	return &pairs{
 		path:    filepath.Join(dir, "devices.json"),
+		paired:  paired,
 		devices: map[string]PairedDevice{},
 		open:    map[string]map[uint64]context.CancelCauseFunc{},
 		woken:   make(chan struct{}),
@@ -174,6 +176,13 @@ func (p *pairs) admit(key string, cancel context.CancelCauseFunc) (func(), bool)
 		}
 		p.wake()
 	}, true
+}
+
+// told tells the Paired option which devices are paired. The caller holds p.mu.
+func (p *pairs) told() {
+	if p.paired != nil {
+		p.paired(slices.Sorted(maps.Keys(p.devices)))
+	}
 }
 
 func (p *pairs) wake() {
@@ -318,6 +327,7 @@ func (t *Node) confirmPairing(_ context.Context, _ api.Owner, params deviceParam
 	}
 
 	p.devices = devices
+	p.told()
 	waiting.answer <- AnswerPaired
 	delete(p.window.asking, params.Device)
 	p.shut(AnswerClosed)
@@ -362,6 +372,7 @@ func (t *Node) removePairing(_ context.Context, _ api.Owner, params deviceParams
 	}
 
 	p.devices = devices
+	p.told()
 	for _, cancel := range p.open[params.Device] {
 		cancel(unpaired)
 	}

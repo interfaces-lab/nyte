@@ -373,19 +373,24 @@ func (a *Activity) leave(_ context.Context, engine api.Engine, p leaveParams) (a
 	return api.None{}, nil
 }
 
+// Records answers with every record, oldest first, and a channel closed when
+// they change.
+func (a *Activity) Records() ([]Record, <-chan struct{}) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	records := make([]Record, 0, len(a.order))
+	for _, record := range a.order {
+		records = append(records, a.held[record].record)
+	}
+	return records, a.changed
+}
+
 func (a *Activity) watch(ctx context.Context, _ api.Owner, _ api.None, emit func(Listed) error) (api.None, error) {
 	for {
-		a.mu.Lock()
+		records, changed := a.Records()
 
-		listed := Listed{Records: make([]Record, 0, len(a.order))}
-		for _, record := range a.order {
-			listed.Records = append(listed.Records, a.held[record].record)
-		}
-
-		changed := a.changed
-		a.mu.Unlock()
-
-		if err := emit(listed); err != nil {
+		if err := emit(Listed{Records: records}); err != nil {
 			return api.None{}, err
 		}
 

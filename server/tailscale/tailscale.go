@@ -69,6 +69,11 @@ type Options struct {
 	ControlURL string
 	ServerID   string
 	Log        *slog.Logger
+
+	// Paired, when set, is told the node keys of the devices paired once they
+	// are loaded and whenever a device is paired or unpaired, so what is kept
+	// for a device can go with it.
+	Paired func(devices []string)
 }
 
 // Node manages the optional owner-only HTTPS listener on the tailnet and device pairing.
@@ -120,7 +125,7 @@ func New(opts Options) *Node {
 	close(settled)
 	return &Node{
 		opts:    opts,
-		pairs:   newPairs(opts.Dir),
+		pairs:   newPairs(opts.Dir, opts.Paired),
 		saved:   setting{Hostname: defaultName},
 		status:  Status{State: StateDisabled, Hostname: defaultName, HTTPS: HTTPSUnavailable},
 		woken:   make(chan struct{}),
@@ -148,6 +153,9 @@ func (t *Node) Serve(ctx context.Context, handler http.Handler) error {
 	if err := t.pairs.load(); err != nil {
 		return err
 	}
+	t.pairs.mu.Lock()
+	t.pairs.told()
+	t.pairs.mu.Unlock()
 	if err := readJSONFile(filepath.Join(t.opts.Dir, "setting.json"), &t.saved); err != nil {
 		return err
 	}
