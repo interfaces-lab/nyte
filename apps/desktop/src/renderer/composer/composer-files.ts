@@ -65,7 +65,7 @@ export async function attachComposerFiles(args: {
 
   const error =
     failed.length > 0
-      ? `Couldn't upload ${failed.map((item) => item.name).join(", ")}.${reason}`
+      ? `Couldn’t upload ${failed.map((item) => item.name).join(", ")}.${reason}`
       : folders.length > 0
         ? `${folders.join(", ")} ${folders.length === 1 ? "is a folder" : "are folders"}; mention ${folders.length === 1 ? "it" : "them"} with @ instead.`
         : undefined;

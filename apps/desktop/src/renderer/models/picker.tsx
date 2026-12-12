@@ -56,7 +56,7 @@ interface Settings {
 
 const FADE = "linear-gradient(to left, transparent 15px, black 35px)";
 
-const COMPACT = new Intl.NumberFormat("en", { notation: "compact" });
+const COMPACT = new Intl.NumberFormat(undefined, { notation: "compact" });
 
 const MODEL_WIDTH = `min(${menu.modelWidth}, var(--available-width))`;
 
@@ -331,7 +331,7 @@ function Empty({
 
   const [title, hint] =
     query.trim() !== ""
-      ? [`No models match "${query.trim()}"`]
+      ? [`No models match “${query.trim()}”`]
       : catalog?.connected !== true
         ? ["No models available"]
         : connected
@@ -470,7 +470,15 @@ function ModelRow({
             {MODE_LABELS[mode]}
           </MenuSwitchItem>
         ))}
-        {offered.length !== 0 && onStar !== undefined && <MenuSeparator />}
+        {offered.length !== 0 && <MenuSeparator />}
+        <MenuItem
+          layout="plain"
+          closeOnClick={false}
+          disabled={!moved}
+          onClick={() => onChange(defaults)}
+        >
+          Reset to Default
+        </MenuItem>
         {onStar !== undefined && (
           <MenuItem layout="plain" closeOnClick={false} onClick={() => onStar(option, !starred)}>
             {starred ? "Unstar" : "Star"}

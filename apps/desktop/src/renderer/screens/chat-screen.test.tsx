@@ -267,7 +267,7 @@ test("editing a queued message sends inbox.edit with its kept files and the new 
   });
   const host = await render(fake);
 
-  const edit = host.querySelector<HTMLButtonElement>('button[aria-label="Edit queued message"]');
+  const edit = host.querySelector<HTMLButtonElement>('button[aria-label="Edit Queued Message"]');
   await act(async () => edit?.click());
   await settle();
 
@@ -589,7 +589,7 @@ test("while a question is up, the composer is its answer field and a typed answe
   const host = await render(fake, { activityRecords: [question(false)] });
 
   expect(composerField(host).dataset["placeholder"]).toBe("Answer in your own words");
-  expect(buttonNamed(host, "Send answer")).toBeDefined();
+  expect(buttonNamed(host, "Send Answer")).toBeDefined();
   expect(host.querySelector('[data-testid="activity-card"] input[type="text"]')).toBeNull();
 
   await typeInComposer(host, "  Postgres 17 on the old box  ");

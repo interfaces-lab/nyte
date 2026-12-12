@@ -7,7 +7,7 @@ import {
   space,
   target,
 } from "@nyte-ai/ui/styles/schema.stylex";
-import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { appearance, motion, role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, when } from "@stylexjs/stylex";
 import { conversation } from "../theme/schema.stylex.ts";
 
@@ -33,16 +33,8 @@ export const composerStyles = create({
     position: "relative",
     display: "flex",
     flexDirection: "column",
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: {
-      default: role.strokeTertiary,
-      ":hover": { [media.hover]: role.strokeSecondary },
-      ":focus-within": role.strokeSecondary,
-    },
     backgroundColor: role.bgElevated,
-    transitionProperty: "border-color",
-    ...FAST_TRANSITION,
+    "--nyte-hairline-elevation": shadow.shadowSm,
   },
   frameNewChat: {
     gap: space.s1_5,
@@ -61,8 +53,7 @@ export const composerStyles = create({
   },
   frameMessageEdit: { borderRadius: radius.card },
   frameDragging: {
-    borderColor: role.strokeTertiary,
-    boxShadow: `0 0 0 2px ${role.strokeAccent}`,
+    "--nyte-hairline-elevation": `0 0 0 2px ${role.strokeAccent}`,
   },
   dropGuard: {
     position: "absolute",
@@ -174,7 +165,7 @@ export const composerStyles = create({
       pointerEvents: "none",
     },
     outline: "none",
-    color: role.contentPrimary,
+    color: role.contentSecondary,
     fontSize: type.fontLg,
     lineHeight: type.leadingLg,
   },
@@ -401,6 +392,7 @@ export const composerStyles = create({
     scrollbarWidth: "none",
     "::-webkit-scrollbar": { display: "none" },
   },
+  suggestionListAboveStatus: { paddingBlockEnd: 0 },
   suggestionItem: { cursor: appearance.cursorInteractive, userSelect: "none" },
   suggestionIcon: { color: role.contentSecondary },
   suggestionLabel: { flex: "0 1 auto" },
@@ -415,7 +407,10 @@ export const composerStyles = create({
   suggestionEmpty: {
     minHeight: COMPOSER_COMPACT_HEIGHT,
     display: "flex",
+    flexShrink: 0,
     alignItems: "center",
+    marginInline: space.s1_5,
+    marginBlockEnd: space.s1_5,
     paddingInline: space.s3,
     color: role.contentSecondary,
   },

@@ -3,6 +3,7 @@ import type { IconName } from "@nyte-ai/ui/icon";
 
 const PROVIDER_ICONS = new Map<string, IconName>(
   Object.entries({
+    amp: "agent-amp",
     anthropic: "model-anthropic",
     antigravity: "agent-antigravity",
     "claude-agent": "provider-claude-code",

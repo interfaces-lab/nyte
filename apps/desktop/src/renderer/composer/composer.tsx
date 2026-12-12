@@ -9,11 +9,12 @@ import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Loader } from "@nyte-ai/ui/loader";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@nyte-ai/ui/menu";
+import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { intent, surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
 import { useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import type { DragEvent, ReactElement, Ref } from "react";
+import type { DragEvent, ReactElement, ReactNode, Ref } from "react";
 import { flushSync } from "react-dom";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { BlobImage } from "../chat/user-message-text.tsx";
@@ -123,6 +124,8 @@ export interface ComposerProps {
   readonly tray?: { readonly open: boolean; readonly close: () => void };
   /** The chat's own composer takes what other panels add to the chat, such as a page's pick. */
   readonly receivesExcerpts?: boolean;
+  /** Where the message goes, beside the add button: the workspace, branch and host. */
+  readonly scope?: ReactNode;
 }
 
 export function Composer({
@@ -157,6 +160,7 @@ export function Composer({
   answering = false,
   tray,
   receivesExcerpts = false,
+  scope,
 }: ComposerProps): ReactElement {
   const frameRef = useRef<HTMLFormElement>(null);
   const areaRef = useRef<ComposerEditorHandle>(null);
@@ -204,6 +208,13 @@ export function Composer({
     draft.trim() !== "" || attached || held.some((reference) => reference.kind !== "mention");
 
   const hasSubmission = holdsSubmission(document.text, references);
+  const sendWaits = disabled
+    ? undefined
+    : attachmentBusy
+      ? "Wait for the attachments to finish reading"
+      : hasSubmission
+        ? undefined
+        : "Write a message first";
   const collapsed = !newChat && narrow && !focused && !messageEdit && !submitting;
   const expanded = !newChat && !collapsed && (editorNeedsExpansion || messageEdit);
   const compact = !newChat && !expanded;
@@ -339,7 +350,7 @@ export function Composer({
           size="xs"
           iconOnly
           icon="x"
-          aria-label="Cancel editing"
+          aria-label="Cancel Editing"
           title="Cancel Editing (Esc)"
           disabled={submitting}
           onClick={editing.onCancel}
@@ -400,6 +411,7 @@ export function Composer({
       {...props(
         dragging && intent.primary,
         composerStyles.frame,
+        hairline.controlRing,
         newChat && composerStyles.frameNewChat,
         compact && composerStyles.frameFollowUpCompact,
         compact && sideChat && composerStyles.frameSideChatCompact,
@@ -606,7 +618,7 @@ export function Composer({
                       <Button
                         iconOnly
                         icon="plus"
-                        aria-label="Add to message"
+                        aria-label="Add to Message"
                         disabled={disabled || answering}
                         pill
                       />
@@ -623,9 +635,9 @@ export function Composer({
                     meta="/"
                     onClick={() => suggestionMenu.insertTrigger("/")}
                   >
-                    {commandsEnabled ? "Commands and skills" : "Skills"}
+                    {commandsEnabled ? "Commands and Skills" : "Skills"}
                   </MenuItem>
-                  <MenuItem icon="more" meta="@" onClick={() => suggestionMenu.insertTrigger("@")}>
+                  <MenuItem icon="at" meta="@" onClick={() => suggestionMenu.insertTrigger("@")}>
                     Mention Context
                   </MenuItem>
                   {canAttach && (
@@ -638,6 +650,7 @@ export function Composer({
                   )}
                 </MenuContent>
               </Menu>
+              {scope}
               <span
                 {...props(composerStyles.modelSlot, compact && composerStyles.modelSlotCompact)}
               >
@@ -661,8 +674,8 @@ export function Composer({
               <Button
                 iconOnly
                 icon="square"
-                aria-label="Stop response"
-                title="Stop response (Esc)"
+                aria-label="Stop Response"
+                title="Stop Response (Esc)"
                 data-testid="stop-button"
                 variant="solid"
                 tone="primary"
@@ -677,13 +690,14 @@ export function Composer({
                 iconOnly
                 icon="arrow-up"
                 aria-label={send.label}
-                title={send.title}
+                title={sendWaits ?? send.title}
                 data-testid="send-button"
                 type="submit"
                 variant="solid"
                 tone="primary"
                 pill
-                disabled={disabled || attachmentBusy || !hasSubmission}
+                disabled={disabled || sendWaits !== undefined}
+                disabledReason={sendWaits}
                 loading={submitting}
               />
             )}

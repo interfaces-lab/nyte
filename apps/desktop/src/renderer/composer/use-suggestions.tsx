@@ -432,7 +432,7 @@ export function useComposerSuggestions({
 
     if (kind === "mention") {
       const missing =
-        mentionFiles.status === "error" ? "Couldn’t load workspace files" : "No Context Found";
+        mentionFiles.status === "error" ? "Couldn’t load workspace files" : "No context found";
 
       return {
         label: "Mention files and context",
@@ -494,15 +494,22 @@ export function useComposerSuggestions({
             collisionAvoidance={{ side: "flip", align: "shift", fallbackAxisSide: "none" }}
           >
             <Popover.Popup
-              id={popupId}
-              role="listbox"
+              role="presentation"
               initialFocus={false}
-              aria-busy={description.busy}
-              aria-label={description.label}
               onMouseDown={(event) => event.preventDefault()}
               xstyle={composerStyles.suggestionMenu}
             >
-              <div ref={listRef} {...props(composerStyles.suggestionList)}>
+              <div
+                ref={listRef}
+                id={popupId}
+                role="listbox"
+                aria-busy={description.busy}
+                aria-label={description.label}
+                {...props(
+                  composerStyles.suggestionList,
+                  description.status !== undefined && composerStyles.suggestionListAboveStatus,
+                )}
+              >
                 {suggestions.map((suggestion, optionIndex) => {
                   const previous = suggestions[optionIndex - 1];
                   const selected = activeIndex === optionIndex;
@@ -562,12 +569,12 @@ export function useComposerSuggestions({
                     </Fragment>
                   );
                 })}
-                {description.status !== undefined && (
-                  <div role="status" {...props(text.base, composerStyles.suggestionEmpty)}>
-                    {description.status}
-                  </div>
-                )}
               </div>
+              {description.status !== undefined && (
+                <div role="status" {...props(text.base, composerStyles.suggestionEmpty)}>
+                  {description.status}
+                </div>
+              )}
             </Popover.Popup>
           </Popover.Positioner>
         </Popover.Portal>

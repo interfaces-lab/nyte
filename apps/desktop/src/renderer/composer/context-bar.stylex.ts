@@ -6,8 +6,9 @@ import { conversation } from "../theme/schema.stylex.ts";
 export const contextBarStyles = create({
   row: {
     display: "flex",
+    flex: 1,
     alignItems: "center",
-    gap: space.s2,
+    gap: space.s0_5,
     minWidth: 0,
   },
   footer: {
@@ -28,11 +29,8 @@ export const contextBarStyles = create({
   },
   controlLayout: {
     minWidth: 0,
-    maxWidth: 280,
-    flexShrink: 1,
-  },
-  footerLayout: {
     maxWidth: conversation.composerFooterSegmentMaxWidth,
+    flexShrink: 1,
   },
   text: {
     minWidth: 0,
@@ -53,7 +51,6 @@ export const contextBarStyles = create({
     display: "flex",
     flexDirection: "column",
     gap: space.s0_5,
-    maxWidth: "min(400px, calc(100vw - 16px))",
     paddingBlock: space.s1_5,
     paddingInline: space.s2_5,
   },

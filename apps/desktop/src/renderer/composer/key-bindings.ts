@@ -136,11 +136,11 @@ interface EnterBehavior {
 
 export function enterBehavior(situation: ComposerSituation, mac: boolean): EnterBehavior {
   const modifier = mac ? "⌘" : "Ctrl+";
-  const send = { delivery: "steer", label: "Send message" } as const;
+  const send = { delivery: "steer", label: "Send Message" } as const;
 
   switch (situation.kind) {
     case "idle":
-      return { ...send, title: "Send Message (Enter)" };
+      return { ...send, title: `${send.label} (Enter)` };
     case "running":
       return situation.preference === "queue"
         ? {
@@ -157,8 +157,8 @@ export function enterBehavior(situation: ComposerSituation, mac: boolean): Enter
     case "answering":
       return {
         ...send,
-        label: "Send answer",
-        title: "Send answer (Enter)",
+        label: "Send Answer",
+        title: "Send Answer (Enter)",
         placeholder: "Answer in your own words",
       };
     case "editing-queued":

@@ -43,7 +43,7 @@ test("a failed upload keeps the others and names the file with the reason", asyn
   });
 
   expect(result.attachments.map((item) => item.name)).toEqual(["ok.txt"]);
-  expect(result.error).toBe("Couldn't upload huge.mov. Too large.");
+  expect(result.error).toBe("Couldn’t upload huge.mov. Too large.");
 });
 
 test("a dropped folder isn't uploaded and says to mention it instead", async () => {

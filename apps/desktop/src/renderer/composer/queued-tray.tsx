@@ -171,7 +171,7 @@ export function QueuedTray({
       (cause: unknown) =>
         setRow(item.id, {
           kind: "failed",
-          message: `Couldn't move the message: ${errorText(cause)}`,
+          message: `Couldn’t move the message: ${errorText(cause)}`,
         }),
     );
   };
@@ -223,7 +223,7 @@ export function QueuedTray({
                       <Button
                         iconOnly
                         icon="pencil"
-                        aria-label="Edit queued message"
+                        aria-label="Edit Queued Message"
                         disabled={editBlock !== null}
                         disabledReason={editBlocked}
                         onClick={() => onEdit(item)}
@@ -231,7 +231,7 @@ export function QueuedTray({
                     )}
                     <Button
                       iconOnly
-                      icon="arrow-up"
+                      icon="return"
                       aria-label="Steer"
                       title="Sends without stopping the agent"
                       onClick={() => onSteer(item)}
@@ -255,7 +255,7 @@ export function QueuedTray({
                     <Button
                       iconOnly
                       icon="trash"
-                      aria-label="Remove queued message"
+                      aria-label="Remove Queued Message"
                       onClick={() => onRemove(item.id)}
                     />
                   </Row.Actions>

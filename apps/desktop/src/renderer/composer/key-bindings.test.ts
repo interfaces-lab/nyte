@@ -8,18 +8,29 @@ test("while a run works, the placeholder and the send tooltip name what Enter do
 
   expect(steering).toEqual({
     delivery: "steer",
-    label: "Send message",
+    label: "Send Message",
     title: "Steer (Enter) · Queue (⌘Enter)",
     placeholder: "Steer without stopping",
   });
   expect(queueing).toEqual({
     delivery: "queue",
-    label: "Send message",
+    label: "Send Message",
     title: "Queue (Enter) · Steer (Ctrl+Enter)",
     placeholder: "Queue for next turn",
   });
   expect(submissionDelivery("submit-alternate", steering.delivery)).toBe("queue");
   expect(submissionDelivery("submit-alternate", queueing.delivery)).toBe("steer");
+});
+
+test("the send tooltip is the button's name with the key that presses it", () => {
+  expect(enterBehavior({ kind: "idle" }, true)).toMatchObject({
+    label: "Send Message",
+    title: "Send Message (Enter)",
+  });
+  expect(enterBehavior({ kind: "answering" }, true)).toMatchObject({
+    label: "Send Answer",
+    title: "Send Answer (Enter)",
+  });
 });
 
 const PASS: KeyAction = { kind: "pass" };

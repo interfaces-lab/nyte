@@ -6,7 +6,9 @@ import type {
   StoreThinking,
   WorkspacesWorkspace,
 } from "@nyte-ai/sdk/server";
+import { Button } from "@nyte-ai/ui/button";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
@@ -22,6 +24,17 @@ import { nextDraft } from "@nyte-ai/sdk/view";
 import type { ComposerDraftEvent } from "@nyte-ai/sdk/view";
 import { composerSource } from "../composer/use-suggestions.tsx";
 import { WorkspaceContextBar } from "../composer/context-bar.tsx";
+import { HarnessBar } from "../composer/harness-bar.tsx";
+import {
+  harnessModel,
+  findHarness,
+  harnesses,
+  modelsFor,
+  nyteModel,
+  pinnedHarnesses,
+  READING_TOOLS,
+} from "../composer/harness.ts";
+import type { Answerer } from "../composer/harness.ts";
 import { useMentionFiles } from "../feeds/use-folder-files.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { useCatalogFeed, useGitFeed } from "@nyte-ai/sdk/react";
@@ -39,16 +52,31 @@ const styles = create({
   column: {
     display: "flex",
     flexDirection: "column",
-    gap: space.s2,
+    gap: space.s1_5,
     width: "min(608px, calc(100% - 40px))",
   },
-  error: {
+  failure: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s2,
     paddingInlineStart: space.s1,
+  },
+  error: {
+    display: "flex",
+    flexDirection: "column",
+    flex: 1,
+    minWidth: 0,
     color: role.contentSecondary,
     fontSize: type.fontBase,
     lineHeight: type.leadingBase,
   },
+  cause: { overflowWrap: "anywhere" },
 });
+
+interface Failure {
+  readonly cause: string;
+  readonly payload: ComposerSubmitPayload;
+}
 
 export interface NewChatScreenProps {
   /** The New Chat tab: its draft is kept under this id across switching away and relaunching. */
@@ -63,7 +91,10 @@ export interface NewChatScreenProps {
   readonly inputRef?: Ref<ComposerFocus>;
   readonly onSelectFolder: (folder: string | undefined) => void;
   readonly onPickFolder: () => void;
+  /** The model the user picked, which becomes the server's default for new chats. */
   readonly onSelectModel: (model: StoreModel, thinking: StoreThinking) => void;
+  /** A model for this new chat only, such as a harness's, which leaves the default alone. */
+  readonly onDraftModel: (model: StoreModel, thinking: StoreThinking) => void;
   readonly onCreatedChat: (chatId: IdChat) => void;
 }
 
@@ -80,6 +111,7 @@ export function NewChatScreen({
   onSelectFolder,
   onPickFolder,
   onSelectModel,
+  onDraftModel,
   onCreatedChat,
 }: NewChatScreenProps): ReactElement {
   const owner: DraftOwner = `tab:${draftId}`;
@@ -87,7 +119,8 @@ export function NewChatScreen({
   const patchDraft = (event: ComposerDraftEvent): void =>
     void composerDrafts.update(owner, (current) => nextDraft(current, event));
   const [intake, setIntake] = useState(NO_INTAKE);
-  const [error, setError] = useState<string | undefined>();
+  const [failure, setFailure] = useState<Failure>();
+  const [retrying, setRetrying] = useState(false);
   const claimChat = (): IdChat => composerDrafts.claimChat(owner);
 
   const catalog = useCatalogFeed(connection, folder);
@@ -96,8 +129,24 @@ export function NewChatScreen({
   const gitFeed = useGitFeed(connection, folder);
   const repository = gitFeed.status === "ready" ? gitFeed.data.repository : undefined;
 
+  const [nyte, setNyte] = useState<"chat" | "code">("code");
+  const harness = findHarness(modelsView, model ?? modelsView?.default.model);
+  const answerer: Answerer =
+    harness === undefined ? { kind: nyte } : { kind: "harness", provider: harness };
+
+  const select = (next: Answerer): void => {
+    if (next.kind !== "harness") setNyte(next.kind);
+    const choice =
+      next.kind === "harness"
+        ? harnessModel(next.provider)
+        : harness === undefined
+          ? undefined
+          : nyteModel(modelsView);
+
+    if (choice !== undefined) onDraftModel(choice.model, choice.thinking);
+  };
+
   const handleSubmit = async (payload: ComposerSubmitPayload): Promise<void> => {
-    setError(undefined);
     const chatId = claimChat();
     try {
       await connection.call("chats.create", {
@@ -105,6 +154,7 @@ export function NewChatScreen({
         ...(folder !== undefined ? { folder } : {}),
         ...(model !== undefined ? { model } : {}),
         ...(thinking !== undefined ? { thinking } : {}),
+        ...(answerer.kind === "chat" ? { tools: [...READING_TOOLS] } : {}),
       });
       await connection.call("chats.send", {
         chat: chatId,
@@ -114,32 +164,40 @@ export function NewChatScreen({
       });
       composerDrafts.forget(owner);
       setIntake(NO_INTAKE);
+      setFailure(undefined);
+      const oneTime =
+        answerer.kind === "harness" && !pinnedHarnesses.get().includes(answerer.provider.id);
+      const after = oneTime ? nyteModel(modelsView) : undefined;
+
+      if (after !== undefined) onDraftModel(after.model, after.thinking);
       onCreatedChat(chatId);
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setFailure({ cause: cause instanceof Error ? cause.message : String(cause), payload });
     }
   };
 
   return (
     <div data-blank-conversation="" {...props(styles.screen)}>
       <div {...props(styles.column)}>
-        <WorkspaceContextBar
-          folder={folder}
-          workspaces={workspaces}
-          repository={repository}
-          onSelectFolder={onSelectFolder}
-          onPickFolder={onPickFolder}
+        <HarnessBar
+          answerer={answerer}
+          harnesses={harnesses(modelsView)}
+          disabled={disabled}
+          onSelect={select}
         />
         <Composer
           variant="new-chat"
           document={draft.document}
-          onDocumentChange={(document) => patchDraft({ kind: "typed", document })}
+          onDocumentChange={(document) => {
+            if (document.text !== draft.document.text) setFailure(undefined);
+            patchDraft({ kind: "typed", document });
+          }}
           onSubmit={(payload) => void handleSubmit(payload)}
           disabled={disabled}
-          modelsView={modelsView}
+          modelsView={modelsView === undefined ? undefined : modelsFor(modelsView, answerer)}
           model={model}
           thinking={thinking}
-          onSelectModel={onSelectModel}
+          onSelectModel={answerer.kind === "harness" ? onDraftModel : onSelectModel}
           onStarModel={(model, starred) =>
             void connection.call("models.set_listing", { model, starred }).catch(() => undefined)
           }
@@ -167,10 +225,33 @@ export function NewChatScreen({
           mentionFiles={composerSource(mentions.data, mentions.isError)}
           folder={folder}
           inputRef={inputRef}
+          scope={
+            <WorkspaceContextBar
+              folder={folder}
+              workspaces={workspaces}
+              repository={repository}
+              onSelectFolder={onSelectFolder}
+              onPickFolder={onPickFolder}
+            />
+          }
         />
-        {error !== undefined && (
-          <div role="alert" {...props(intent.danger, styles.error)}>
-            {error}
+        {failure !== undefined && (
+          <div {...props(styles.failure)}>
+            <div role="alert" {...props(intent.danger, styles.error)}>
+              <span>Couldn’t start the chat.</span>
+              <span {...props(text.sm, styles.cause)}>{failure.cause}</span>
+            </div>
+            <Button
+              size="xs"
+              loading={retrying}
+              disabled={disabled}
+              onClick={() => {
+                setRetrying(true);
+                void handleSubmit(failure.payload).finally(() => setRetrying(false));
+              }}
+            >
+              Try Again
+            </Button>
           </div>
         )}
       </div>

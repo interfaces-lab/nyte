@@ -6,8 +6,9 @@ import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
+import { MotionGlobalConfig } from "motion/react";
 import { Composer } from "./composer.tsx";
-import { ComposerFooterBar, WorkspaceContextBar } from "./context-bar.tsx";
+import { ComposerFooterBar, thisMachine, WorkspaceContextBar } from "./context-bar.tsx";
 import { chatContext } from "@nyte-ai/sdk/view";
 import { ContextMeter } from "./context-meter.tsx";
 import { ChatModelChip } from "../models/chat-model-chip.tsx";
@@ -171,7 +172,7 @@ describe("Composer", () => {
     );
 
     expect(html).toContain("Ask Nyte, or type / for skills and @ for context");
-    expect(html).toContain('aria-label="Add to message"');
+    expect(html).toContain('aria-label="Add to Message"');
     expect(html).toContain('data-testid="send-button"');
     expect(html).toContain("disabled");
     expect(html).not.toContain('data-testid="stop-button"');
@@ -204,7 +205,7 @@ describe("Composer", () => {
 
     expect(runningEmptyHtml).toContain("Steer without stopping");
     expect(runningEmptyHtml).toContain('data-testid="stop-button"');
-    expect(runningEmptyHtml).toContain('aria-label="Stop response"');
+    expect(runningEmptyHtml).toContain('aria-label="Stop Response"');
     expect(runningEmptyHtml).not.toContain('data-testid="send-button"');
 
     const runningWithTextHtml = render(
@@ -256,6 +257,60 @@ describe("Composer", () => {
   });
 });
 
+describe("Send", () => {
+  function sendButton(): HTMLButtonElement {
+    const button = document.querySelector<HTMLButtonElement>('[data-testid="send-button"]');
+
+    if (button === null) throw new Error("no send button");
+
+    return button;
+  }
+
+  it("says why it can't send yet, and stays focusable so the reason shows", () => {
+    render(
+      <Composer
+        variant="new-chat"
+        document={EMPTY}
+        onDocumentChange={() => undefined}
+        onSubmit={() => undefined}
+      />,
+    );
+
+    expect(sendButton().getAttribute("aria-label")).toBe("Send Message");
+    expect(sendButton().title).toBe("Write a message first");
+    expect(sendButton().getAttribute("aria-disabled")).toBe("true");
+    expect(sendButton().tabIndex).toBe(0);
+  });
+
+  it("waits for attachments that are still being read", () => {
+    render(
+      <Composer
+        variant="new-chat"
+        document={{ text: "Look at this", selectionStart: 12, selectionEnd: 12 }}
+        onDocumentChange={() => undefined}
+        onSubmit={() => undefined}
+        attachmentBusy
+      />,
+    );
+
+    expect(sendButton().title).toBe("Wait for the attachments to finish reading");
+  });
+
+  it("names itself and its key once it can send", () => {
+    render(
+      <Composer
+        variant="new-chat"
+        document={{ text: "Look at this", selectionStart: 12, selectionEnd: 12 }}
+        onDocumentChange={() => undefined}
+        onSubmit={() => undefined}
+      />,
+    );
+
+    expect(sendButton().title).toBe("Send Message (Enter)");
+    expect(sendButton().getAttribute("aria-disabled")).toBeNull();
+  });
+});
+
 describe("QueuedTray", () => {
   it("renders nothing when there are no queued items", () => {
     expect(
@@ -286,7 +341,7 @@ describe("QueuedTray", () => {
       "Once tests pass, also capture dark mode screenshots for the model picker popover.",
     );
     expect(singleHtml).toContain('aria-label="Steer"');
-    expect(singleHtml).toContain('aria-label="Remove queued message"');
+    expect(singleHtml).toContain('aria-label="Remove Queued Message"');
 
     const pluralHtml = renderToStaticMarkup(
       <QueuedTray
@@ -305,10 +360,10 @@ describe("QueuedTray", () => {
 });
 
 describe("WorkspaceContextBar and ComposerFooterBar", () => {
-  it("renders new-chat Home and This Mac controls, and includes branch when folder is set", () => {
+  it("renders new-chat Home and host controls, and includes branch when folder is set", () => {
     const homeHtml = renderToStaticMarkup(<WorkspaceContextBar />);
     expect(homeHtml).toContain("Home");
-    expect(homeHtml).toContain("This Mac");
+    expect(homeHtml).toContain("This Computer");
 
     const repoHtml = renderToStaticMarkup(
       <WorkspaceContextBar
@@ -319,7 +374,32 @@ describe("WorkspaceContextBar and ComposerFooterBar", () => {
     );
     expect(repoHtml).toContain("nyte");
     expect(repoHtml).toContain("big-refactor-2");
-    expect(repoHtml).toContain("This Mac");
+    expect(repoHtml).toContain("This Computer");
+  });
+
+  it("names each scope chip by what it sets, then its value", () => {
+    render(
+      <WorkspaceContextBar
+        folder="/Users/dev/nyte"
+        workspaces={[{ path: "/Users/dev/nyte", name: "nyte", exists: true }]}
+        repository={{ root: "/Users/dev/nyte", branch: "big-refactor-2" }}
+      />,
+    );
+    const names = [...document.querySelectorAll("button")].map((button) =>
+      button.textContent.trim(),
+    );
+
+    expect(names).toEqual([
+      "Workspace: nyte",
+      "Branch: big-refactor-2",
+      `Host: ${thisMachine("web")}`,
+    ]);
+  });
+
+  it("calls the host by the platform it runs on", () => {
+    expect(thisMachine("darwin")).toBe("This Mac");
+    expect(thisMachine("win32")).toBe("This PC");
+    expect(thisMachine("linux")).toBe("This Computer");
   });
 
   it("renders follow-up footer bar with read-only branch chip and machine menu", () => {
@@ -329,7 +409,7 @@ describe("WorkspaceContextBar and ComposerFooterBar", () => {
 
     expect(html).toContain('data-composer-footer=""');
     expect(html).toContain("big-refactor-2");
-    expect(html).toContain("This Mac");
+    expect(html).toContain("This Computer");
     expect(html).not.toContain("data-context-meter");
   });
 
@@ -363,5 +443,80 @@ describe("WorkspaceContextBar and ComposerFooterBar", () => {
     expect(calm).toContain("79% used");
     expect(full).toContain("80% used");
     expect(full.match(/class="[^"]*"/u)?.[0]).not.toBe(calm.match(/class="[^"]*"/u)?.[0]);
+  });
+});
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 6; i += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+}
+
+async function click(element: Element | null | undefined): Promise<void> {
+  if (!(element instanceof HTMLElement)) throw new Error("nothing to click");
+  await act(async () => element.click());
+  await settle();
+}
+
+function menuItem(name: string): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+    item.textContent.trim().startsWith(name),
+  );
+}
+
+describe("Mention suggestions", () => {
+  it("keeps the status out of the listbox, so only options sit in it", async () => {
+    MotionGlobalConfig.skipAnimations = true;
+    render(
+      <Composer
+        variant="new-chat"
+        document={EMPTY}
+        onDocumentChange={() => undefined}
+        onSubmit={() => undefined}
+      />,
+    );
+    await click(document.querySelector('button[aria-label="Add to Message"]'));
+    await click(menuItem("Mention Context"));
+
+    const listbox = document.querySelector('[role="listbox"]');
+    const status = document.querySelector('[role="status"]');
+
+    expect(listbox?.getAttribute("aria-label")).toBe("Mention files and context");
+    expect(status?.textContent).toBe("No context found");
+    expect(listbox?.contains(status ?? null)).toBe(false);
+    expect([...(listbox?.children ?? [])].every((child) => child.role === "option")).toBe(true);
+  });
+});
+
+describe("Model rows", () => {
+  it("offer Reset to Default as a menu item in the row's submenu", async () => {
+    MotionGlobalConfig.skipAnimations = true;
+    render(
+      <ChatModelChip
+        modelsView={SAMPLE_MODELS_VIEW}
+        model={{ provider: "anthropic", id: "claude-sonnet-4-5" }}
+        thinking="high"
+        onSelect={() => undefined}
+      />,
+    );
+    await click(document.querySelector("button"));
+    const row = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+      item.textContent.includes("Claude Sonnet 4.5"),
+    );
+
+    if (row === undefined) throw new Error("no Claude Sonnet 4.5 row");
+    expect(row.getAttribute("aria-haspopup")).toBe("menu");
+    await act(async () => {
+      row.focus();
+      row.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    });
+    await settle();
+
+    const reset = menuItem("Reset to Default");
+
+    expect(reset).toBeDefined();
+    expect(reset?.getAttribute("aria-disabled")).not.toBe("true");
   });
 });
