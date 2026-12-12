@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import { useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
+import { attachActiveWorkbenchWidth } from "../workbench/width.ts";
 import { TabStrip } from "./tab-strip.tsx";
 import type { TabStripProps } from "./tab-strip.tsx";
 import { titlebarStyles as styles } from "./titlebar.stylex.ts";
@@ -20,6 +21,8 @@ export interface TitlebarProps {
   readonly bell?: ReactNode;
   /** Shows or hides the chat folder's workbench panel. */
   readonly workbenchToggle?: ReactNode;
+  /** The open workbench's tabs: with them the trailing controls sit above the panel, beside its tabs. */
+  readonly workbenchTabs?: ReactNode;
   /** The chat that started the open one; the titlebar offers a way back to it. */
   readonly parentChatId?: IdChat;
   readonly onOpenParent?: (parent: IdChat) => void;
@@ -63,6 +66,7 @@ export function Titlebar({
   tabStrip,
   bell,
   workbenchToggle,
+  workbenchTabs,
   parentChatId,
   onOpenParent,
 }: TitlebarProps): ReactElement {
@@ -108,7 +112,11 @@ export function Titlebar({
         <span {...props(styles.center)}>
           <TabStrip {...tabStrip} mac={mac} />
         </span>
-        <span {...props(styles.trailing)}>
+        <span
+          ref={workbenchTabs === undefined ? undefined : attachActiveWorkbenchWidth}
+          {...props(styles.trailing, workbenchTabs !== undefined && styles.workbenchSlotOpen)}
+        >
+          {workbenchTabs}
           {workbenchToggle !== undefined && (
             <span {...props(styles.control)}>{workbenchToggle}</span>
           )}

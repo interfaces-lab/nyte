@@ -1,4 +1,5 @@
 import type { IdRun } from "@nyte-ai/sdk/server";
+import type { IconName } from "@nyte-ai/ui/icon";
 import { DEFAULT_WIDTH } from "./width.ts";
 import type { WorkbenchWidth } from "./width.ts";
 
@@ -21,12 +22,19 @@ export type WorkbenchChangesScope =
   | { readonly kind: "commit"; readonly oid: string; readonly base: string };
 
 interface TabFields {
+  /** An open file, by absolute path. The Editor tab shows the file tabs. */
+  readonly file: {
+    readonly path: string;
+    readonly preview: boolean;
+  };
   readonly changes: {
     readonly scope: WorkbenchChangesScope;
     readonly selectedPath: string | null;
     readonly pathRevealRevision: number;
     readonly scrollTop: number;
   };
+  /** The Editor with no file open: its empty state and explorer. */
+  readonly editor: Readonly<Record<never, never>>;
 }
 
 export type WorkbenchTabKind = keyof TabFields;
@@ -38,6 +46,33 @@ export type KindTab<Kind extends WorkbenchTabKind> = {
 } & KindInput<Kind>;
 
 export type WorkbenchTab = { [Kind in WorkbenchTabKind]: KindTab<Kind> }[WorkbenchTabKind];
+
+/** A tab in the titlebar's strip: every tab but the files, which show as one Editor tab. */
+export type WorkbenchStripTab =
+  | Exclude<WorkbenchTab, { readonly kind: "file" | "editor" }>
+  | {
+      readonly kind: "editor";
+      readonly id: typeof EDITOR_SLOT;
+      readonly target: WorkbenchTabId;
+    };
+
+export type LaunchKind = "editor" | "changes";
+
+export const WORKBENCH_KINDS = {
+  editor: { label: "Editor", icon: "file" },
+  changes: { label: "Changes", icon: "git-branch" },
+  file: { label: "File", icon: "file" },
+} as const satisfies Record<WorkbenchTabKind, { readonly label: string; readonly icon: IconName }>;
+
+export const LAUNCH_KINDS: readonly LaunchKind[] = ["editor", "changes"];
+
+export function workbenchTabLabel(tab: WorkbenchTab | WorkbenchStripTab): string {
+  if (tab.kind === "file") return tab.path.split(/[\\/]/).at(-1) ?? tab.path;
+
+  return WORKBENCH_KINDS[tab.kind].label;
+}
+
+export const EDITOR_SLOT = "editor";
 
 export function changesScopeValue(scope: WorkbenchChangesScope): string {
   switch (scope.kind) {
@@ -64,16 +99,27 @@ export interface WorkbenchViewState {
   readonly expanded: boolean;
   readonly width: WorkbenchWidth;
   readonly sidebars: readonly string[];
+  /** The file the Editor showed last, kept while another tab is active; the old editor group's `active`. */
+  readonly file: WorkbenchTabId | null;
 }
 
 export const DEFAULT_VIEW = Object.freeze({
   tabs: Object.freeze([]),
   active: null,
+  file: null,
   expanded: false,
   width: DEFAULT_WIDTH,
   sidebars: Object.freeze([]),
 }) satisfies WorkbenchViewState;
 
+/** The file the Editor shows: the active tab when it is a file, else the last file shown. */
+export function activeEditorFile(view: WorkbenchViewState): KindTab<"file"> | undefined {
+  const files = view.tabs.filter((tab) => tab.kind === "file");
+
+  return files.find((tab) => tab.id === view.active) ?? files.find((tab) => tab.id === view.file);
+}
+
+/** Files and the Editor share one slot, the Editor panel. */
 export function tabSlot(tab: WorkbenchTab): string {
-  return tab.id;
+  return tab.kind === "file" || tab.kind === "editor" ? EDITOR_SLOT : tab.id;
 }

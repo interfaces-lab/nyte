@@ -36,6 +36,7 @@ export function ShellLayout({
   tabStrip,
   bell,
   workbenchToggle,
+  workbenchTabs,
   parentChatId,
   onOpenParent,
   sidebar,
@@ -100,6 +101,7 @@ export function ShellLayout({
             tabStrip={tabStrip}
             bell={bell}
             workbenchToggle={workbenchToggle}
+            workbenchTabs={workbenchTabs}
             parentChatId={parentChatId}
             onOpenParent={onOpenParent}
           />

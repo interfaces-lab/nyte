@@ -1,0 +1,103 @@
+import { create } from "@stylexjs/stylex";
+import { control, media, radius, space, target } from "@nyte-ai/ui/styles/schema.stylex";
+import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { tab as tabSize } from "../theme/schema.stylex.ts";
+
+/** How the Editor's file tabs look. */
+export const editorTabStyles = create({
+  row: {
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
+    gap: space.s1,
+    flex: 1,
+    minWidth: 0,
+    height: control.heightXl,
+    paddingInline: space.s1,
+    color: role.contentSecondary,
+  },
+  root: { flex: "0 1 auto", minWidth: 0 },
+  tabs: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.px,
+    minWidth: 0,
+    overflowX: "clip",
+  },
+  item: {
+    "--_file-close-opacity": {
+      default: "0",
+      ":hover": { [media.hover]: "1" },
+      ":has(:focus-visible)": "1",
+      "@media (hover: none)": "1",
+    },
+    "--_file-close-events": {
+      default: "none",
+      ":hover": { [media.hover]: "auto" },
+      ":has(:focus-visible)": "auto",
+      "@media (hover: none)": "auto",
+    },
+    position: "relative",
+    display: "inline-flex",
+    alignItems: "center",
+    minWidth: tabSize.minWidth,
+    maxWidth: 200,
+    height: control.heightSm,
+    minHeight: target.min,
+    borderRadius: radius.control,
+    backgroundColor: { default: "transparent", ":hover": { [media.hover]: role.fillTertiary } },
+    color: { default: role.contentSecondary, ":hover": { [media.hover]: role.contentPrimary } },
+  },
+  selected: { backgroundColor: role.fillSecondary, color: role.contentPrimary },
+  kept: { flexShrink: 0 },
+  closeShown: { "--_file-close-opacity": "1", "--_file-close-events": "auto" },
+  cap: (width: number) => ({ maxWidth: `min(200px, ${String(width)}px)` }),
+  tab: {
+    backgroundColor: {
+      default: "transparent",
+      "[data-active]": { default: "transparent", [media.forcedColors]: "SelectedItem" },
+    },
+    color: {
+      default: "inherit",
+      "[data-active]": { default: "inherit", [media.forcedColors]: "SelectedItemText" },
+    },
+    forcedColorAdjust: { default: null, "[data-active]": "none" },
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.s1_5,
+    minWidth: 0,
+    height: "100%",
+    paddingBlock: space.s0_5,
+    paddingInline: space.s1,
+    borderRadius: radius.control,
+    fontFamily: type.fontSans,
+    fontSize: type.fontBase,
+    lineHeight: type.leadingBase,
+    letterSpacing: type.letterBase,
+    cursor: appearance.cursorInteractive,
+    whiteSpace: "nowrap",
+  },
+  label: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
+  preview: { fontStyle: "italic" },
+  dirty: {
+    width: space.s1_5,
+    height: space.s1_5,
+    flexShrink: 0,
+    borderRadius: radius.pill,
+    backgroundColor: role.contentAccent,
+  },
+  close: {
+    display: "flex",
+    flexShrink: 0,
+    opacity: "var(--_file-close-opacity)",
+    pointerEvents: "var(--_file-close-events)",
+  },
+  actions: {
+    display: "flex",
+    alignItems: "center",
+    flexShrink: 0,
+    gap: space.s0_5,
+    marginInlineStart: "auto",
+  },
+  path: { whiteSpace: "normal", overflowWrap: "anywhere" },
+});

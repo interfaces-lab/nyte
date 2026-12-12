@@ -1,4 +1,4 @@
-import { changesScopeValue, tabSlot } from "./model.ts";
+import { activeEditorFile, changesScopeValue, tabSlot } from "./model.ts";
 import type {
   KindTab,
   WorkbenchChangesScope,
@@ -9,16 +9,28 @@ import type {
 
 type ChangesTab = KindTab<"changes">;
 
-interface WorkbenchTabPatch {
-  readonly kind: "changes";
-  readonly patch: Partial<
-    Pick<ChangesTab, "scope" | "selectedPath" | "pathRevealRevision" | "scrollTop">
-  >;
-}
+type WorkbenchTabPatch =
+  | {
+      readonly kind: "changes";
+      readonly patch: Partial<
+        Pick<ChangesTab, "scope" | "selectedPath" | "pathRevealRevision" | "scrollTop">
+      >;
+    }
+  | {
+      readonly kind: "file";
+      readonly patch: Partial<Pick<KindTab<"file">, "path" | "preview">>;
+    };
 
-export type ChangesTabPatch = WorkbenchTabPatch["patch"];
+export type ChangesTabPatch = Extract<WorkbenchTabPatch, { readonly kind: "changes" }>["patch"];
 
 export type WorkbenchViewAction =
+  | { readonly kind: "open"; readonly tab: WorkbenchTab; readonly activate: boolean }
+  | {
+      readonly kind: "open-file";
+      readonly tab: KindTab<"file">;
+      /** The preview tab the file takes the place of. */
+      readonly replace: WorkbenchTabId | undefined;
+    }
   | {
       readonly kind: "open-changes";
       readonly id: WorkbenchTabId;
@@ -37,6 +49,34 @@ export function reduceView(
   action: WorkbenchViewAction,
 ): WorkbenchViewState {
   switch (action.kind) {
+    case "open": {
+      const existing = state.tabs.find((tab) => tab.kind === action.tab.kind);
+
+      if (existing === undefined) return addTab(state, action.tab, action.activate);
+
+      return action.activate ? activate(state, existing.id) : state;
+    }
+
+    case "open-file": {
+      const existing = state.tabs.find(
+        (tab) => tab.kind === "file" && tab.path === action.tab.path,
+      );
+
+      if (existing === undefined) {
+        return addTab(
+          { ...state, tabs: state.tabs.filter((tab) => tab.id !== action.replace) },
+          action.tab,
+          true,
+        );
+      }
+
+      const pinned = action.tab.preview
+        ? state
+        : patch(state, existing.id, { kind: "file", patch: { preview: false } });
+
+      return activate(pinned, existing.id);
+    }
+
     case "open-changes": {
       const existing = state.tabs.find((tab) => tab.kind === "changes");
       const reveal = action.path === null ? 0 : 1;
@@ -110,9 +150,26 @@ function addTab(
 }
 
 function activate(state: WorkbenchViewState, id: WorkbenchTabId): WorkbenchViewState {
-  if (state.active === id && state.expanded) return state;
+  const tab = state.tabs.find((candidate) => candidate.id === id);
 
-  return { ...state, active: id, expanded: true };
+  if (tab?.kind === "editor") {
+    const file = activeEditorFile(state);
+
+    if (file !== undefined) return activate(state, file.id);
+  }
+
+  const file = tab?.kind === "file" ? id : state.file;
+
+  if (state.active === id && state.expanded && state.file === file) return state;
+
+  return { ...state, active: id, expanded: true, file };
+}
+
+function fileNeighbour(tabs: readonly WorkbenchTab[], id: WorkbenchTabId): WorkbenchTabId | null {
+  const files = tabs.filter((tab) => tab.kind === "file");
+  const index = files.findIndex((tab) => tab.id === id);
+
+  return files[index + 1]?.id ?? files[index - 1]?.id ?? null;
 }
 
 function close(state: WorkbenchViewState, id: WorkbenchTabId): WorkbenchViewState {
@@ -121,9 +178,18 @@ function close(state: WorkbenchViewState, id: WorkbenchTabId): WorkbenchViewStat
 
   if (closed === undefined) return state;
   const tabs = state.tabs.filter((tab) => tab.id !== id);
+  const sibling = closed.kind === "file" ? fileNeighbour(state.tabs, id) : null;
+  const file = state.file === id ? sibling : state.file;
+
+  const editor =
+    closed.kind === "file" && sibling === null
+      ? tabs.find((tab) => tab.kind === "editor")?.id
+      : undefined;
 
   const active =
-    state.active === id ? (tabs[index]?.id ?? tabs[index - 1]?.id ?? null) : state.active;
+    state.active === id
+      ? (sibling ?? editor ?? tabs[index]?.id ?? tabs[index - 1]?.id ?? null)
+      : state.active;
 
   const slot = tabSlot(closed);
 
@@ -131,6 +197,7 @@ function close(state: WorkbenchViewState, id: WorkbenchTabId): WorkbenchViewStat
     ...state,
     tabs,
     active,
+    file,
     expanded: state.expanded && active !== null,
     sidebars: tabs.some((tab) => tabSlot(tab) === slot)
       ? state.sidebars
@@ -154,12 +221,30 @@ function patch(
 }
 
 function patchTab(tab: WorkbenchTab, change: WorkbenchTabPatch): WorkbenchTab {
-  const next = { ...tab, ...change.patch };
+  switch (change.kind) {
+    case "changes": {
+      if (tab.kind !== "changes") return tab;
+      const next = { ...tab, ...change.patch };
 
-  return changesScopeValue(next.scope) === changesScopeValue(tab.scope) &&
-    next.selectedPath === tab.selectedPath &&
-    next.pathRevealRevision === tab.pathRevealRevision &&
-    next.scrollTop === tab.scrollTop
-    ? tab
-    : next;
+      return changesScopeValue(next.scope) === changesScopeValue(tab.scope) &&
+        next.selectedPath === tab.selectedPath &&
+        next.pathRevealRevision === tab.pathRevealRevision &&
+        next.scrollTop === tab.scrollTop
+        ? tab
+        : next;
+    }
+
+    case "file": {
+      if (tab.kind !== "file") return tab;
+      const next = { ...tab, ...change.patch };
+
+      return next.path === tab.path && next.preview === tab.preview ? tab : next;
+    }
+
+    default: {
+      const _exhaustive: never = change;
+
+      return _exhaustive;
+    }
+  }
 }

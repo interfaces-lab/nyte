@@ -39,6 +39,8 @@ import { ShellLayout, SIDEBAR_DEFAULT_WIDTH } from "./shell/layout.tsx";
 import { NeedsYou } from "./shell/needs-you.tsx";
 import { useAttention } from "./shell/use-attention.ts";
 import { SidebarLayers } from "./shell/sidebar-layers.tsx";
+import { useWorkbenchViewState } from "./workbench/store.ts";
+import { WorkbenchTabStrip } from "./workbench/workbench-tab-strip.tsx";
 import { WorkbenchToggle } from "./workbench/workbench-toggle.tsx";
 import {
   activeWindowTab,
@@ -230,6 +232,7 @@ export function App({
   };
 
   const activeTitle = activeChat?.title;
+  const workbenchOpen = useWorkbenchViewState(activeChat?.folder ?? "").expanded;
   // oxlint-disable-next-line nyte-code/no-direct-effect -- The window title is an OS surface outside React.
   useEffect(() => setWindowTitle(activeTitle), [activeTitle]);
 
@@ -344,6 +347,11 @@ export function App({
         workbenchToggle={
           activeChat?.folder === undefined || settings.open ? undefined : (
             <WorkbenchToggle folder={activeChat.folder} mac={mac} />
+          )
+        }
+        workbenchTabs={
+          activeChat?.folder === undefined || settings.open || !workbenchOpen ? undefined : (
+            <WorkbenchTabStrip key={activeChat.folder} viewKey={activeChat.folder} />
           )
         }
         parentChatId={parentChatId}

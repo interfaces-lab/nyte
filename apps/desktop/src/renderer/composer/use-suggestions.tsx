@@ -15,6 +15,7 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { ReactElement, RefObject } from "react";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
@@ -25,6 +26,8 @@ import type { ComposerCompletion, ComposerDocumentState } from "./draft-document
 import type { ComposerComboboxState, ComposerEditorHandle } from "./editor.tsx";
 import { rememberSuggestion, useRecentSuggestions, useSuggestionFrecency } from "./recent-picks.ts";
 import { createMentionSuggestionRanking, knownMentionFiles } from "./suggestion-ranking.ts";
+import { activeEditorFile } from "../workbench/model.ts";
+import { workbench } from "../workbench/store.ts";
 import {
   argumentToken,
   CLOSED_MENU,
@@ -205,6 +208,13 @@ export function useComposerSuggestions({
   const [{ token: menu, active }, dispatch] = useReducer(nextMenu, CLOSED_MENU);
   const popupId = useId();
   const deferredQuery = useDeferredValue(menu?.query ?? "");
+
+  const workbenchView = useSyncExternalStore(
+    workbench.subscribe,
+    () => (menu?.kind === "mention" && root !== undefined ? workbench.getView(root) : undefined),
+    () => undefined,
+  );
+
   const commands =
     suggestionCatalog.status === "ready" && onCommand !== undefined
       ? suggestionCatalog.data.commands
@@ -216,9 +226,26 @@ export function useComposerSuggestions({
   const recent = useRecentSuggestions();
   const frecency = useSuggestionFrecency();
 
+  const recency = useMemo(
+    () => ({
+      accepted: recent,
+      opened:
+        workbenchView === undefined
+          ? NONE
+          : [
+              ...new Set(
+                [activeEditorFile(workbenchView), ...workbenchView.tabs].flatMap((tab) =>
+                  tab?.kind === "file" ? [tab.path] : [],
+                ),
+              ),
+            ],
+    }),
+    [recent, workbenchView],
+  );
+
   const known = useMemo(
-    () => (scanning && root !== undefined ? knownMentionFiles(root, recent) : files),
-    [scanning, root, recent, files],
+    () => (scanning && root !== undefined ? knownMentionFiles(root, recency) : files),
+    [scanning, root, recency, files],
   );
 
   const rankMentions = useMemo(() => createMentionSuggestionRanking(known), [known]);
@@ -228,10 +255,10 @@ export function useComposerSuggestions({
       commands,
       skills,
       mentions: rankMentions,
-      recent,
+      recency,
       frecency,
     }),
-    [commands, skills, rankMentions, recent, frecency],
+    [commands, skills, rankMentions, recency, frecency],
   );
 
   const kind = menu?.kind;

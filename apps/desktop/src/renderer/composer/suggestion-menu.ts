@@ -7,7 +7,7 @@ import type { ComposerDocumentState } from "./draft-document.ts";
 import { composerEnterAction } from "./key-bindings.ts";
 import type { SuggestionFrecency } from "./recent-picks.ts";
 import { fuzzyMatch } from "./suggestion-ranking.ts";
-import type { FileSuggestion, MentionRanking } from "./suggestion-ranking.ts";
+import type { FileSuggestion, MentionRanking, MentionRecency } from "./suggestion-ranking.ts";
 import type { MessageReference } from "./message-references.ts";
 
 interface SkillSuggestion {
@@ -127,7 +127,7 @@ export interface SuggestionSources {
   readonly commands: readonly CommandInfo[];
   readonly skills: readonly SkillInfo[];
   readonly mentions: MentionRanking;
-  readonly recent: readonly string[];
+  readonly recency: MentionRecency;
   readonly frecency: SuggestionFrecency;
 }
 
@@ -137,7 +137,7 @@ export function suggestionsFor(
   sources: SuggestionSources,
 ): readonly ComposerSuggestion[] {
   if (kind === "mention") {
-    return sources.mentions(rawQuery, sources.recent);
+    return sources.mentions(rawQuery, sources.recency);
   }
   const query = rawQuery.trim().toLocaleLowerCase();
 

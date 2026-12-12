@@ -59,7 +59,10 @@ import { getShellBridge } from "../lib/shell-bridge.ts";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { conversation, tray } from "../theme/schema.stylex.ts";
 import { ServerError } from "@nyte-ai/sdk/server";
-import { openChatChanges } from "../workbench/commands.ts";
+import { openChatChanges, openFile } from "../workbench/commands.ts";
+import { ReferenceOpenerContext } from "../composer/reference-opener.tsx";
+import { workbenchReferenceOpener } from "../editor/reference-opener.ts";
+import { absolutePath } from "../workbench/paths.ts";
 import { WorkbenchStage } from "../workbench/workbench-stage.tsx";
 
 const styles = create({
@@ -415,7 +418,23 @@ export function ChatScreen({
             readEntry: async (entry) =>
               (await connection.call("entries.read", { chat: chatId, entry })).entry,
           }}
-          onOpenFile={() => undefined}
+          onOpenFile={
+            folder === undefined
+              ? undefined
+              : (path, lines) =>
+                  openFile(
+                    folder,
+                    path,
+                    lines,
+                    mentions.data?.some(
+                      (file) =>
+                        file.kind === "folder" &&
+                        file.path === `${absolutePath(path, folder).replace(/\/$/u, "")}/`,
+                    ) === true
+                      ? "folder"
+                      : "file",
+                  )
+          }
           onScrollToLatest={() => inputRef?.current?.focus()}
           onFork={(entryId) =>
             fire(
@@ -558,7 +577,11 @@ export function ChatScreen({
       runs={shown.runs}
       mac={getShellBridge().platform === "darwin"}
     >
-      {screen}
+      <ReferenceOpenerContext
+        value={folder === undefined ? undefined : workbenchReferenceOpener(folder)}
+      >
+        {screen}
+      </ReferenceOpenerContext>
     </WorkbenchStage>
   );
 }

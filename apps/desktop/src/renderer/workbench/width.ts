@@ -1,4 +1,14 @@
+import { elementVariable } from "../lib/element-variable.ts";
 import { workbench } from "./tokens.stylex.ts";
+
+const activeWidth = elementVariable("--nyte-active-workbench-width", "500px");
+
+/** Hands the open panel's width to the titlebar, whose workbench tabs sit above the panel. */
+export const attachActiveWorkbenchWidth = activeWidth.attach;
+
+export function setActiveWorkbenchWidth(width: number): void {
+  activeWidth.set(`${String(width)}px`);
+}
 
 export const WORKBENCH_CENTER_WIDTH_MIN = workbench.centerWidthMin;
 

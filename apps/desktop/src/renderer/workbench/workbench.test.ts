@@ -209,7 +209,8 @@ describe("workbench view", () => {
   test("the toggle opens Changes on Uncommitted the first time, then shows and hides it", () => {
     toggleWorkbench("/toggle");
     assert.equal(workbench.getView("/toggle").expanded, true);
-    assert.deepEqual(workbench.getView("/toggle").tabs[0]?.scope, { kind: "uncommitted" });
+    const first = workbench.getView("/toggle").tabs[0];
+    assert.deepEqual(first?.kind === "changes" ? first.scope : undefined, { kind: "uncommitted" });
     toggleWorkbench("/toggle");
     assert.equal(workbench.getView("/toggle").expanded, false);
     openChanges("/toggle", { kind: "staged" }, null);

@@ -1,4 +1,6 @@
-import type { WorkbenchChangesScope, WorkbenchViewKey } from "./model.ts";
+import { fileActions } from "../editor/file-store.ts";
+import type { LaunchKind, WorkbenchChangesScope, WorkbenchViewKey } from "./model.ts";
+import { absolutePath, workspaceFile } from "./paths.ts";
 import { workbench } from "./store.ts";
 
 const UNCOMMITTED: WorkbenchChangesScope = { kind: "uncommitted" };
@@ -11,20 +13,72 @@ export function openChanges(
   workbench.dispatch(view, { kind: "open-changes", id: crypto.randomUUID(), scope, path });
 }
 
+/** Opens a tab from the workbench's New Tab menu, the old `launch`: both kinds are singletons. */
+export function launch(view: WorkbenchViewKey, kind: LaunchKind): void {
+  if (kind === "changes") {
+    const open = workbench.getView(view).tabs.find((tab) => tab.kind === "changes");
+
+    if (open === undefined) openChanges(view, UNCOMMITTED, null);
+    else workbench.dispatch(view, { kind: "activate", id: open.id });
+
+    return;
+  }
+
+  workbench.dispatch(view, {
+    kind: "open",
+    tab: { id: crypto.randomUUID(), kind: "editor" },
+    activate: true,
+  });
+}
+
 /**
- * Shows or hides a folder's workbench panel, the old titlebar toggle and `workbench.toggle`. The
- * panel holds only the Changes tab here, so one that has none opens it on Uncommitted.
+ * Shows or hides a folder's workbench panel, the old titlebar toggle and `workbench.toggle`. One
+ * with no tab opens Changes on Uncommitted, the old rail's first launcher.
  */
 export function toggleWorkbench(view: WorkbenchViewKey): void {
   const state = workbench.getView(view);
 
-  if (!state.expanded && !state.tabs.some((tab) => tab.kind === "changes")) {
+  if (!state.expanded && state.tabs.length === 0) {
     openChanges(view, UNCOMMITTED, null);
 
     return;
   }
 
   workbench.dispatch(view, { kind: "toggle" });
+}
+
+/**
+ * Opens a file a chat names in the folder's Editor, the old reference opener: a path:line link, a
+ * tool line or an @-mention. A path may be relative to the folder; with lines the editor lands on
+ * them. It opens as a preview tab, which the next preview replaces until it is edited or pinned.
+ * A folder shows in the explorer instead.
+ */
+export function openFile(
+  folder: WorkbenchViewKey,
+  path: string,
+  lines?: { readonly start: number; readonly end: number },
+  kind: "file" | "folder" = "file",
+): void {
+  const absolute = absolutePath(path, folder);
+
+  if (kind === "folder") {
+    const inside = workspaceFile(absolute, [folder]);
+
+    if (inside !== undefined) fileActions.reveal(folder, `${inside.relative}/`);
+
+    return;
+  }
+
+  fileActions.open(folder, {
+    path: absolute,
+    preview: true,
+    target:
+      lines === undefined
+        ? undefined
+        : lines.start === lines.end
+          ? { kind: "position", line: lines.start }
+          : { kind: "lines", lines },
+  });
 }
 
 /** The old `workbench.toggle` chord, ⌘⌥B on a Mac and Ctrl+Alt+B elsewhere. */

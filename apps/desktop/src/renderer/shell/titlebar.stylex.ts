@@ -2,6 +2,7 @@ import { control, layer, space, target } from "@nyte-ai/ui/styles/schema.stylex"
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create } from "@stylexjs/stylex";
 import { shell, sidebar } from "../theme/schema.stylex.ts";
+import { workbench } from "../workbench/tokens.stylex.ts";
 
 export const titlebarStyles = create({
   bar: {
@@ -52,6 +53,13 @@ export const titlebarStyles = create({
     flexShrink: 0,
     height: "100%",
     paddingInlineEnd: space.s2_5,
+  },
+  /** The old `workbenchSlotOpen`: as wide as the open workbench panel, which it sits above. */
+  workbenchSlotOpen: {
+    width: workbench.activeWidth,
+    minWidth: 0,
+    flexShrink: 1,
+    paddingInlineStart: space.s1_5,
   },
   actionTrack: {
     display: "inline-flex",

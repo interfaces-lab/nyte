@@ -1,6 +1,6 @@
 import { workbenchStyles } from "./workbench.stylex.ts";
 import { props } from "@stylexjs/stylex";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent, ReactElement } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ChatsRunView } from "@nyte-ai/sdk/server";
@@ -10,15 +10,17 @@ import {
   WORKBENCH_CENTER_WIDTH_MIN,
   DEFAULT_WIDTH,
   workbenchSeparatorValue,
+  setActiveWorkbenchWidth,
   workbenchWidthBounds,
 } from "./width.ts";
-import { tabSlot } from "./model.ts";
+import { EDITOR_SLOT, tabSlot, WORKBENCH_KINDS } from "./model.ts";
 import type { WorkbenchTab, WorkbenchViewKey } from "./model.ts";
 import { useWorkbenchViewState, workbench } from "./store.ts";
 import type { ChangesTabPatch } from "./view-reducer.ts";
 import { WorkbenchWorkspaceContext } from "./workbench-workspace.tsx";
 import type { WorkbenchWorkspace } from "./workbench-workspace.tsx";
 import { ChangesPanel } from "./changes-panel.tsx";
+import { EditorPanel } from "../editor/editor-panel.tsx";
 import { openExternal } from "../lib/open-external.ts";
 import { basename } from "../lib/format.ts";
 
@@ -35,15 +37,30 @@ function PanelContent({
   visible,
   sidebarVisible,
   runs,
+  workspace,
 }: {
   readonly tab: WorkbenchTab;
   readonly viewKey: WorkbenchViewKey;
   readonly visible: boolean;
   readonly sidebarVisible: boolean;
   readonly runs: readonly ChatsRunView[] | undefined;
+  readonly workspace: Extract<WorkbenchWorkspace, { readonly kind: "ready" }>;
 }): ReactElement {
   const toggleSidebar = (): void =>
     workbench.dispatch(viewKey, { kind: "toggle-sidebar", slot: tabSlot(tab) });
+
+  if (tab.kind === "file" || tab.kind === "editor") {
+    return (
+      <EditorPanel
+        connection={workspace.connection}
+        viewKey={viewKey}
+        workspace={workspace.workspace}
+        visible={visible}
+        sidebarVisible={sidebarVisible}
+        onToggleSidebar={toggleSidebar}
+      />
+    );
+  }
 
   const change = (patch: ChangesTabPatch): void =>
     workbench.dispatch(viewKey, {
@@ -73,8 +90,8 @@ function PanelContent({
 
 /**
  * The workbench panel beside a chat, the old `shell/workbench.tsx` for one folder: a resizable
- * column on the chat's end side that shows its tabs. The new desktop's workbench has one tab,
- * Changes, and no rail while it is closed.
+ * column on the chat's end side that shows its tabs, the Editor and Changes. Its tabs show in the
+ * titlebar; it has no rail while it is closed.
  */
 export function WorkbenchPanel({
   connection,
@@ -96,12 +113,12 @@ export function WorkbenchPanel({
   const panelWidth = clampWorkbenchWidthToBounds(view.width.pixels, bounds);
   const separator = workbenchSeparatorValue(panelWidth, stageWidth, bounds);
 
-  const workspace: WorkbenchWorkspace = {
+  const workspace = {
     kind: "ready",
     workspace: { path: folder, name: basename(folder) },
     isChatFolder: true,
     connection,
-  };
+  } satisfies WorkbenchWorkspace;
 
   const setWidth = (width: number): void =>
     workbench.dispatch(viewKey, { kind: "set-width", pixels: width });
@@ -188,8 +205,25 @@ export function WorkbenchPanel({
     setWidth(clampWorkbenchWidthToBounds(width, bounds));
   };
 
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- tells the titlebar how wide the open panel is, so its tabs sit above it
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+
+    if (!view.expanded || panel === null) return undefined;
+    const update = (): void => setActiveWorkbenchWidth(panel.getBoundingClientRect().width);
+
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(panel);
+
+    return () => observer.disconnect();
+  }, [view.expanded]);
+
   if (!view.expanded) return null;
   const shownTab = view.tabs.find((tab) => tab.id === view.active);
+  const slots = view.tabs.filter(
+    (tab, index) => view.tabs.findIndex((other) => tabSlot(other) === tabSlot(tab)) === index,
+  );
 
   return (
     <WorkbenchWorkspaceContext value={workspace}>
@@ -223,16 +257,21 @@ export function WorkbenchPanel({
             onPointerCancel={endResize}
             onDoubleClick={() => setWidth(DEFAULT_WIDTH.pixels)}
           />
-          {view.tabs.map((tab) => {
+          {slots.map((tab) => {
             const slot = tabSlot(tab);
-            const visible = shownTab?.id === tab.id;
+            const visible = shownTab !== undefined && tabSlot(shownTab) === slot;
 
             return (
               <div
                 key={slot}
-                id={`workbench-panel-${slot}`}
+                id={`${viewKey}-panel-${slot}`}
                 role="tabpanel"
-                aria-label="Changes"
+                aria-labelledby={`${viewKey}-tab-${slot}`}
+                aria-label={
+                  slot === EDITOR_SLOT
+                    ? WORKBENCH_KINDS.editor.label
+                    : WORKBENCH_KINDS.changes.label
+                }
                 hidden={!visible}
                 aria-hidden={!visible}
                 inert={!visible ? true : undefined}
@@ -244,6 +283,7 @@ export function WorkbenchPanel({
                   visible={visible}
                   sidebarVisible={view.sidebars.includes(slot)}
                   runs={runs}
+                  workspace={workspace}
                 />
               </div>
             );
