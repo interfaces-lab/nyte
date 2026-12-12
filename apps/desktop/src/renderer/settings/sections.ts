@@ -8,6 +8,54 @@ export interface SectionInfo {
 }
 
 export const SETTINGS_SECTIONS = {
+  "remote-access": {
+    icon: "devices",
+    title: "Remote Access",
+    group: "server",
+    keywords: [
+      "remote access",
+      "server",
+      "devices",
+      "connected",
+      "tailscale",
+      "tailnet",
+      "pair",
+      "unpair",
+      "qr code",
+      "iphone",
+      "address",
+      "hostname",
+    ],
+  },
+  usage: {
+    icon: "trending",
+    title: "Usage",
+    group: "app",
+    keywords: [
+      "tokens",
+      "cost",
+      "spend",
+      "billing",
+      "cache",
+      "activity",
+      "history",
+      "limits",
+      "plan",
+      "quota",
+    ],
+  },
+  agents: {
+    icon: "agent",
+    title: "Agents",
+    group: "tools",
+    keywords: ["model", "default", "reasoning", "thinking", "sleep", "awake"],
+  },
+  secrets: {
+    icon: "key",
+    title: "Secrets",
+    group: "tools",
+    keywords: ["env", "environment", "secret", "api key", "token", "saved"],
+  },
   providers: {
     icon: "box-3d",
     title: "Providers",
@@ -40,6 +88,15 @@ export function readCustomSection(section: CustomSection): string {
 
 export function namesSettingsSection(value: string): value is SettingsSection {
   return Object.hasOwn(SETTINGS_SECTIONS, value);
+}
+
+/** The app's page a server setting's `section` names, by the page's ID or its title. */
+export function sectionNamed(name: string): SettingsSection | undefined {
+  if (namesSettingsSection(name)) return name;
+
+  return Object.keys(SETTINGS_SECTIONS)
+    .filter(namesSettingsSection)
+    .find((id) => SETTINGS_SECTIONS[id].title === name);
 }
 
 export function settingsSectionGroups(): readonly (readonly SettingsSection[])[] {

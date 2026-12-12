@@ -4,12 +4,13 @@ import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Button } from "@nyte-ai/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@nyte-ai/ui/context-menu";
 import { Icon } from "@nyte-ai/ui/icon";
+import { Input } from "@nyte-ai/ui/input";
 import { MenuItem, MenuSeparator } from "@nyte-ai/ui/menu";
 import { Row } from "@nyte-ai/ui/row";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { TaskMark } from "../shared/task-mark.tsx";
 import { preferences, useSetting } from "./sidebar-view.ts";
@@ -372,6 +373,15 @@ export function PinnedSection(): ReactElement | null {
   );
 }
 
+export interface WorkspaceArrange {
+  readonly pinned: boolean;
+  readonly onPin: (pinned: boolean) => void;
+  readonly onRename: (name: string) => void;
+  /** Absent for the first workspace among the pinned, or among the others. */
+  readonly onMoveUp: (() => void) | undefined;
+  readonly onMoveDown: (() => void) | undefined;
+}
+
 export function WorkspaceRow({
   name,
   path,
@@ -384,6 +394,7 @@ export function WorkspaceRow({
   onMarkAllRead,
   onArchiveAll,
   onRemove,
+  arrange,
   retained,
   children,
 }: {
@@ -398,9 +409,21 @@ export function WorkspaceRow({
   readonly onMarkAllRead?: () => void;
   readonly onArchiveAll: (() => void) | undefined;
   readonly onRemove: () => void;
+  /** Pin, rename and move a workspace the owner added; Home has none of these. */
+  readonly arrange?: WorkspaceArrange;
   readonly retained?: ReactNode;
   readonly children: ReactNode;
 }): ReactElement {
+  const [draftName, setDraftName] = useState<string | undefined>(undefined);
+  const returnFocusRef = useRef<HTMLButtonElement>(null);
+
+  const commitRename = (): void => {
+    if (draftName === undefined) return;
+    const normalized = draftName.replaceAll(/\s+/gu, " ").trim();
+    setDraftName(undefined);
+    if (normalized.length > 0 && normalized !== name) arrange?.onRename(normalized);
+  };
+
   const menuItems = (
     <>
       <MenuItem
@@ -410,6 +433,33 @@ export function WorkspaceRow({
       >
         New Chat
       </MenuItem>
+      {arrange !== undefined && (
+        <>
+          <MenuItem
+            icon={arrange.pinned ? "unpin" : "pin"}
+            onClick={() => arrange.onPin(!arrange.pinned)}
+          >
+            {arrange.pinned ? "Unpin Folder" : "Pin Folder"}
+          </MenuItem>
+          <MenuItem icon="pencil" onClick={() => setDraftName(name)}>
+            Rename Folder…
+          </MenuItem>
+          <MenuItem
+            icon="arrow-up"
+            disabled={arrange.onMoveUp === undefined}
+            onClick={() => arrange.onMoveUp?.()}
+          >
+            Move Up
+          </MenuItem>
+          <MenuItem
+            icon="arrow-down"
+            disabled={arrange.onMoveDown === undefined}
+            onClick={() => arrange.onMoveDown?.()}
+          >
+            Move Down
+          </MenuItem>
+        </>
+      )}
       {onMarkAllRead !== undefined && (
         <MenuItem icon="eye" onClick={onMarkAllRead}>
           Mark All as Read
@@ -427,46 +477,76 @@ export function WorkspaceRow({
     </>
   );
 
-  const row = (
-    <Row
-      revealActions
-      xstyle={[styles.rowSurface, styles.workspaceRow, !available && styles.workspaceUnavailable]}
-    >
-      <Row.Primary
-        xstyle={styles.workspacePrimary}
-        render={
-          <Collapsible.Trigger
-            variant="plain"
-            data-list-header=""
-            title={available ? path : `${path} (${unavailableDetail})`}
-            aria-current={active ? "location" : undefined}
-          />
-        }
-      >
+  const row =
+    draftName !== undefined ? (
+      <Row xstyle={[styles.rowSurface, styles.renameRow]}>
         <Row.Leading xstyle={styles.rowIcon}>
-          <span {...props(styles.workspaceGlyph)}>
-            <span {...props(styles.workspaceFolder)}>
-              <Icon name={expanded ? "folder-open" : "folder"} size="sm" />
-            </span>
-            <span {...props(styles.workspaceChevron, expanded && styles.workspaceChevronOpen)}>
-              <Icon name="chevron-down" size="xs" />
-            </span>
-          </span>
+          <Icon name="folder" size="sm" />
         </Row.Leading>
-        <Row.Label>{name}</Row.Label>
-      </Row.Primary>
-      <Row.Actions placement="overlay">
-        <Button
-          size="sm"
-          iconOnly
-          icon="new-chat-folder"
-          aria-label={`New Chat in ${name}`}
-          disabled={onNewChat === undefined}
-          onClick={onNewChat}
-        />
-      </Row.Actions>
-    </Row>
-  );
+        <Row.Label>
+          <Input
+            aria-label={`Rename ${name}`}
+            autoFocus
+            xstyle={styles.renameInput}
+            value={draftName}
+            onFocus={(event) => event.currentTarget.select()}
+            onValueChange={setDraftName}
+            onBlur={commitRename}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" && event.key !== "Escape") return;
+              if (event.key === "Enter") commitRename();
+              if (event.key === "Escape") setDraftName(undefined);
+              requestAnimationFrame(() => returnFocusRef.current?.focus());
+            }}
+          />
+        </Row.Label>
+      </Row>
+    ) : (
+      <Row
+        revealActions
+        xstyle={[styles.rowSurface, styles.workspaceRow, !available && styles.workspaceUnavailable]}
+      >
+        <Row.Primary
+          ref={returnFocusRef}
+          xstyle={styles.workspacePrimary}
+          render={
+            <Collapsible.Trigger
+              variant="plain"
+              data-list-header=""
+              title={available ? path : `${path} (${unavailableDetail})`}
+              aria-current={active ? "location" : undefined}
+            />
+          }
+        >
+          <Row.Leading xstyle={styles.rowIcon}>
+            <span {...props(styles.workspaceGlyph)}>
+              <span {...props(styles.workspaceFolder)}>
+                <Icon name={expanded ? "folder-open" : "folder"} size="sm" />
+              </span>
+              <span {...props(styles.workspaceChevron, expanded && styles.workspaceChevronOpen)}>
+                <Icon name="chevron-down" size="xs" />
+              </span>
+            </span>
+          </Row.Leading>
+          <Row.Label>{name}</Row.Label>
+          {arrange?.pinned === true && (
+            <span aria-label="Pinned" {...props(styles.workspacePin)}>
+              <Icon name="pin" size="xs" />
+            </span>
+          )}
+        </Row.Primary>
+        <Row.Actions placement="overlay">
+          <Button
+            size="sm"
+            iconOnly
+            icon="new-chat-folder"
+            aria-label={`New Chat in ${name}`}
+            disabled={onNewChat === undefined}
+            onClick={onNewChat}
+          />
+        </Row.Actions>
+      </Row>
+    );
 
   return (
     <Collapsible.Root

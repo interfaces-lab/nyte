@@ -1,31 +1,47 @@
-import { focusManager, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { create, props } from "@stylexjs/stylex";
 import { Input } from "@nyte-ai/ui/input";
 import { Loader } from "@nyte-ai/ui/loader";
-import { glyph, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { glyph } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import type { ReactElement } from "react";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { Button } from "@nyte-ai/ui/button";
 import { toast } from "@nyte-ai/ui/toast";
-import type { PrincipalId, TailscaleStatus } from "@nyte-ai/sdk";
-import { errorMessage } from "../contract/errors.ts";
-import { nyte } from "../contract/nyte.ts";
-import { keys } from "../data/query-client.ts";
-import { useHostProcess, useTailscale } from "../data/host.ts";
-import { connection } from "../data/connection.ts";
-import { useNowMinute } from "../lib/use-now-minute.ts";
-import { hostDetail, useHostProcessAction } from "./host-process.tsx";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { TailscalePairing, TailscaleStatus } from "@nyte-ai/sdk/server";
+import { useSnapshotFeed } from "../feeds/use-feed.ts";
+import type { FeedState } from "../feeds/use-feed.ts";
+import { openExternal } from "../lib/open-external.ts";
+import { useMutation } from "../lib/use-mutation.ts";
 import { PairDeviceDialog } from "./pair-device.tsx";
-import { SettingsRow, SettingsSection, SettingsSwitchRow } from "../settings-rows/rows.tsx";
-import { ConnectionStatus, FactRow } from "../components/connection-list.tsx";
+import { SettingsRow, SettingsSection, SettingsSwitchRow } from "./rows.tsx";
+import { ConnectionStatus, FactRow } from "./connection-list.tsx";
 import { CopyButton } from "./remote-share.tsx";
 
+function errorMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+function useTailscaleFeed(connection: Connection): FeedState<TailscaleStatus> {
+  return useSnapshotFeed(
+    "server.tailscale.watch",
+    (signal) => connection.watch("server.tailscale.watch", {}, { signal }),
+    [connection],
+  );
+}
+
+export function usePairingFeed(connection: Connection): FeedState<TailscalePairing> {
+  return useSnapshotFeed(
+    "server.pairing.watch",
+    (signal) => connection.watch("server.pairing.watch", {}, { signal }),
+    [connection],
+  );
+}
+
 function account(status: TailscaleStatus): { readonly title: string; readonly detail: string } {
-  if (status.loginName !== undefined) {
-    return { title: "Signed in to Tailscale", detail: status.loginName };
+  if (status.login_name !== undefined) {
+    return { title: "Signed in to Tailscale", detail: status.login_name };
   }
 
   switch (status.state) {
@@ -37,17 +53,12 @@ function account(status: TailscaleStatus): { readonly title: string; readonly de
       return {
         title: "Sign in to Tailscale",
         detail:
-          status.authUrl === undefined
+          status.auth_url === undefined
             ? "Add this Mac to your tailnet so your other devices can reach it."
             : "Finish signing in in your browser.",
       };
-    case "needs_machine_approval":
-      return {
-        title: "Waiting for approval",
-        detail: "An admin of your tailnet has to approve this Mac in the Tailscale admin console.",
-      };
     case "running":
-      return { title: "On your tailnet", detail: status.dnsName ?? status.hostname ?? "This Mac" };
+      return { title: "On your tailnet", detail: status.dns_name ?? status.hostname };
     case "stopped":
       return { title: "Tailscale", detail: status.error ?? "Stopped." };
     default: {
@@ -63,7 +74,6 @@ function addressProgress(status: TailscaleStatus): string {
     return "Turn on MagicDNS and HTTPS certificates in the Tailscale admin console. Nyte keeps trying.";
   }
   if (status.state === "needs_login") return "Sign in to Tailscale to get an address.";
-  if (status.state === "needs_machine_approval") return "Waiting for an admin to approve this Mac.";
   if (status.state === "stopped") return status.error ?? "Stopped.";
   if (status.state === "running") return "Waiting for an HTTPS certificate…";
 
@@ -71,49 +81,6 @@ function addressProgress(status: TailscaleStatus): string {
 }
 
 const HOSTNAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
-
-function ServerStatus(): ReactElement | null {
-  const host = useHostProcess().data;
-  const now = useNowMinute();
-  const act = useHostProcessAction();
-  const running = host?.kind === "current" || host?.kind === "stale";
-
-  if (nyte.host.hostProcess === undefined) return null;
-
-  return (
-    <SettingsSection>
-      <FactRow
-        title={
-          <span {...props(styles.serverTitle)}>
-            Nyte Server
-            {running && <ConnectionStatus tone="on">Running</ConnectionStatus>}
-          </span>
-        }
-        detail={<span {...props(styles.numbers)}>{hostDetail(host, now)}</span>}
-      >
-        {host?.kind === "offline" && (
-          <Button variant="outline" disabled={act.isPending} onClick={() => act.mutate("start")}>
-            Start
-          </Button>
-        )}
-        {running && (
-          <>
-            <Button
-              variant="outline"
-              disabled={act.isPending}
-              onClick={() => act.mutate("restart")}
-            >
-              Restart
-            </Button>
-            <Button variant="outline" disabled={act.isPending} onClick={() => act.mutate("stop")}>
-              Stop…
-            </Button>
-          </>
-        )}
-      </FactRow>
-    </SettingsSection>
-  );
-}
 
 function RemoteAddress({
   status,
@@ -160,7 +127,6 @@ function TailscaleSection({
   pending,
   onEnabled,
   onHostname,
-  onMembers,
   onSignIn,
   onSignOut,
 }: {
@@ -168,25 +134,26 @@ function TailscaleSection({
   readonly pending: boolean;
   readonly onEnabled: (enabled: boolean, hostname: string) => void;
   readonly onHostname: (hostname: string) => void;
-  readonly onMembers: (allowed: boolean) => void;
-  readonly onSignIn: () => void;
+  readonly onSignIn: (url: string) => void;
   readonly onSignOut: () => void;
 }): ReactElement {
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
-  const saved = status.hostname ?? "";
+  const saved = status.hostname;
   const [hostname, setHostname] = useState(saved);
-  const signedIn = status.loginName !== undefined;
-  const tagged = status.tags.length > 0;
+  const signedIn = status.login_name !== undefined;
+  const authUrl = status.auth_url;
   const { title, detail } = account(status);
 
   return (
-    <SettingsSection
-      title="Tailscale"
-      note="Sign out and back in to change this Mac's tags or control server."
-    >
+    <SettingsSection title="Tailscale">
       <FactRow glyph={<TailscaleMark />} title={title} detail={detail}>
-        {status.state === "needs_login" && (
-          <Button variant="solid" tone="primary" disabled={pending} onClick={onSignIn}>
+        {status.state === "needs_login" && authUrl !== undefined && (
+          <Button
+            variant="solid"
+            tone="primary"
+            disabled={pending}
+            onClick={() => onSignIn(authUrl)}
+          >
             Sign In…
           </Button>
         )}
@@ -204,24 +171,6 @@ function TailscaleSection({
           onEnabled(enabled, HOSTNAME.test(hostname) ? hostname : saved)
         }
       />
-      <SettingsSwitchRow
-        title="Only my Tailscale account can connect"
-        {...(tagged && {
-          description:
-            "A tagged node has no owner, so anyone your tailnet's policy lets reach it can connect",
-        })}
-        checked={!status.allowTailnetMembers}
-        disabled={pending || tagged || !status.enabled}
-        onCheckedChange={(owner) => onMembers(!owner)}
-      />
-      <FactRow title="Tags">
-        <span {...props(text.base, styles.value)}>{tagged ? status.tags.join(", ") : "None"}</span>
-      </FactRow>
-      <FactRow title="Control Server">
-        <span {...props(text.base, styles.value)}>
-          {status.controlUrl === undefined ? "Tailscale" : new URL(status.controlUrl).host}
-        </span>
-      </FactRow>
       <SettingsRow
         title="Preferred Hostname"
         description="Tailscale may assign a different address"
@@ -236,18 +185,21 @@ function TailscaleSection({
           }}
         />
       </SettingsRow>
-      <ConfirmDialog
-        open={confirmingSignOut}
-        title="Sign out of Tailscale?"
-        description="This Mac leaves your tailnet and stops serving over Tailscale. Devices connected over Tailscale are disconnected."
-        confirmLabel="Sign Out"
-        pendingLabel="Signing Out…"
-        onOpenChange={setConfirmingSignOut}
-        onConfirm={() => {
-          setConfirmingSignOut(false);
-          onSignOut();
-        }}
-      />
+      {confirmingSignOut && (
+        <ConfirmDialog
+          open
+          pending={false}
+          error={undefined}
+          title="Sign out of Tailscale?"
+          description="This Mac leaves your tailnet and stops serving over Tailscale. Devices connected over Tailscale are disconnected."
+          confirmLabel="Sign Out"
+          onClose={() => setConfirmingSignOut(false)}
+          onConfirm={() => {
+            setConfirmingSignOut(false);
+            onSignOut();
+          }}
+        />
+      )}
     </SettingsSection>
   );
 }
@@ -306,86 +258,88 @@ function HostnameInput({
   );
 }
 
-function ConnectedDevices({ active }: { readonly active: boolean }): ReactElement {
-  const client = useQueryClient();
+function PairedDevices({
+  connection,
+  pairing,
+}: {
+  readonly connection: Connection;
+  readonly pairing: FeedState<TailscalePairing>;
+}): ReactElement {
+  const [unpairing, setUnpairing] = useState<{ readonly key: string; readonly name: string }>();
 
-  const clients = useQuery({
-    queryKey: keys.clients,
-    queryFn: async () => {
-      const connected = connection();
-
-      return { self: connected.principal, rows: await connected.clients.read() };
-    },
-    enabled: active,
-    staleTime: 0,
-    refetchOnWindowFocus: "always",
-  });
-
-  const disconnect = useMutation({
-    mutationFn: (principal: PrincipalId) => connection().principals.revoke(principal),
+  const unpair = useMutation({
+    mutationFn: (device: string) => connection.call("server.pairing.remove", { device }),
+    onSuccess: () => setUnpairing(undefined),
     onError: (cause) =>
       toast.add({
         type: "error",
-        title: `Couldn't disconnect the device: ${errorMessage(cause)}`,
+        title: `Couldn't unpair the device: ${errorMessage(cause)}`,
         id: "clients",
       }),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.clients }),
   });
 
-  const data = clients.data;
-
-  const devices =
-    data === undefined
-      ? []
-      : Map.groupBy(data.rows, (row) => row.principal)
-          .values()
-          .map((rows) => ({ first: rows[0], count: rows.length }))
-          .filter((device) => device.first !== undefined)
-          .toArray()
-          .toSorted(
-            (a, b) =>
-              Number(b.first.principal === data.self) - Number(a.first.principal === data.self),
-          );
+  const devices = pairing.status === "ready" ? pairing.data.devices : undefined;
 
   return (
-    <SettingsSection title="Connected Devices">
-      {data === undefined && (
-        <FactRow title={clients.isError ? errorMessage(clients.error) : "Checking…"} />
+    <SettingsSection title="Paired Devices">
+      {devices === undefined && (
+        <FactRow title={pairing.status === "error" ? pairing.message : "Checking…"} />
       )}
-      {devices.map(({ first: row, count }) => (
+      {devices?.length === 0 && <FactRow title="No paired devices" />}
+      {devices?.map((device) => (
         <FactRow
-          key={row.principal}
-          title={row.principal === data?.self ? "This Mac" : row.name}
+          key={device.key}
+          title={device.name}
           detail={
             <span {...props(styles.numbers)}>
-              {count === 1
-                ? `Nyte ${row.version}`
-                : `Nyte ${row.version} · ${String(count)} windows`}
+              {[
+                device.login,
+                `Paired ${new Date(device.paired_at).toLocaleDateString(undefined, {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                })}`,
+                device.connected === 0
+                  ? "Not connected"
+                  : device.connected === 1
+                    ? "Connected"
+                    : `${String(device.connected)} connections`,
+              ]
+                .filter((part) => part !== undefined)
+                .join(" · ")}
             </span>
           }
         >
-          {row.principal === data?.self ? (
-            <span {...props(text.sm, styles.thisDevice)}>This device</span>
-          ) : (
-            <Button
-              variant="outline"
-              disabled={disconnect.isPending}
-              onClick={() => disconnect.mutate(row.principal)}
-            >
-              Disconnect
-            </Button>
-          )}
+          <Button
+            variant="outline"
+            disabled={unpair.isPending}
+            onClick={() => setUnpairing({ key: device.key, name: device.name })}
+          >
+            Unpair…
+          </Button>
         </FactRow>
       ))}
+      {unpairing !== undefined && (
+        <ConfirmDialog
+          open
+          pending={unpair.isPending}
+          error={undefined}
+          title={`Unpair ${unpairing.name}?`}
+          description="Its connections end, and it can't reach this Mac until you pair it again."
+          confirmLabel="Unpair"
+          onClose={() => setUnpairing(undefined)}
+          onConfirm={() => unpair.mutate(unpairing.key)}
+        />
+      )}
     </SettingsSection>
   );
 }
 
-export function RemoteAccess(): ReactElement {
-  const view = useTailscale();
-  const active = useSyncExternalStore(subscribeToWindowFocus, readWindowFocus, readWindowFocus);
+export function RemoteAccess({ connection }: { readonly connection: Connection }): ReactElement {
+  const view = useTailscaleFeed(connection);
+  const pairingFeed = usePairingFeed(connection);
   const [pairing, setPairing] = useState(false);
-  const status = view?.status ?? null;
+  const status = view.status === "ready" ? view.data : null;
 
   const failed = (what: string) => (cause: unknown) =>
     toast.add({
@@ -395,87 +349,61 @@ export function RemoteAccess(): ReactElement {
     });
 
   const change = useMutation({
-    mutationFn: (input: {
-      readonly enabled: boolean;
-      readonly hostname?: string;
-      readonly allowTailnetMembers: boolean;
-    }) =>
+    mutationFn: (input: { readonly enabled: boolean; readonly hostname?: string }) =>
       input.enabled
-        ? connection().tailscale.enable({
-            ...(input.hostname === undefined || input.hostname === ""
+        ? connection.call(
+            "server.tailscale.enable",
+            input.hostname === undefined || input.hostname === ""
               ? {}
-              : { hostname: input.hostname }),
-            allowTailnetMembers: input.allowTailnetMembers,
-          })
-        : connection().tailscale.disable(),
+              : { hostname: input.hostname },
+          )
+        : connection.call("server.tailscale.disable", {}),
     onError: failed("change Tailscale"),
   });
 
-  const signIn = useMutation({
-    mutationFn: async () => {
-      const url = status?.authUrl ?? (await connection().tailscale.login()).authUrl;
-
-      if (url === undefined) throw new Error("Tailscale gave no sign-in link yet. Try again.");
-      await nyte.host.openExternal({ url });
-    },
-    onError: failed("start the Tailscale sign-in"),
-  });
-
   const signOut = useMutation({
-    mutationFn: () => connection().tailscale.logout(),
+    mutationFn: () => connection.call("server.tailscale.logout", {}),
     onError: failed("sign out of Tailscale"),
   });
 
-  const members = status?.allowTailnetMembers ?? false;
-
   return (
     <>
-      <ServerStatus />
       {status?.enabled === true && (
         <RemoteAddress status={status} onPair={() => setPairing(true)} />
       )}
       {status !== null && (
         <TailscaleSection
-          key={status.hostname ?? ""}
+          key={status.hostname}
           status={status}
-          pending={change.isPending || signIn.isPending || signOut.isPending}
-          onEnabled={(enabled, hostname) =>
-            change.mutate({ enabled, hostname, allowTailnetMembers: members })
-          }
-          onHostname={(hostname) =>
-            change.mutate({ enabled: true, hostname, allowTailnetMembers: members })
-          }
-          onMembers={(allowTailnetMembers) => change.mutate({ enabled: true, allowTailnetMembers })}
-          onSignIn={() => signIn.mutate()}
+          pending={change.isPending || signOut.isPending}
+          onEnabled={(enabled, hostname) => change.mutate({ enabled, hostname })}
+          onHostname={(hostname) => change.mutate({ enabled: true, hostname })}
+          onSignIn={(url) => openExternal(url, "Couldn't open the Tailscale sign-in.")}
           onSignOut={() => signOut.mutate()}
         />
       )}
-      {view?.error != null && (
+      {view.status === "error" && (
         <SettingsSection>
-          <FactRow title="Tailscale" detail={errorMessage(view.error)} />
+          <FactRow title="Tailscale" detail={view.message} />
         </SettingsSection>
       )}
-      <ConnectedDevices active={active} />
-      <PairDeviceDialog
-        open={pairing}
-        address={status?.https === "available" ? status.address : undefined}
-        onOpenChange={setPairing}
-      />
+      <PairedDevices connection={connection} pairing={pairingFeed} />
+      {pairing && (
+        <PairDeviceDialog
+          connection={connection}
+          pairing={pairingFeed}
+          address={status?.https === "available" ? status.address : undefined}
+          onClose={() => setPairing(false)}
+        />
+      )}
     </>
   );
 }
 
 const styles = create({
-  serverTitle: { display: "inline-flex", alignItems: "center", gap: space.s2 },
   numbers: { fontVariantNumeric: "tabular-nums" },
   address: { fontFamily: type.fontMono, overflowWrap: "anywhere" },
-  thisDevice: { color: role.contentTertiary },
-  value: { color: role.contentSecondary },
   mark: { width: glyph.md, height: glyph.md },
   markLit: { fill: role.contentSecondary },
   markDim: { fill: role.contentQuaternary },
 });
-
-const subscribeToWindowFocus = (notify: () => void): (() => void) => focusManager.subscribe(notify);
-
-const readWindowFocus = (): boolean => focusManager.isFocused();

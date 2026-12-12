@@ -29,6 +29,7 @@ import {
   useOpenWorkspaceId,
   useShowDrafts,
 } from "./hooks.ts";
+import type { WorkspaceChange } from "./hooks.ts";
 import { PinnedSection } from "./lists.tsx";
 import { ProfileFooter } from "./profile-footer.tsx";
 import { backgroundAsk, backgroundByParent, rowMark } from "./row-mark.ts";
@@ -89,6 +90,7 @@ export interface SidebarProps {
   readonly onNewChatInFolder?: (folder: string | null) => void;
   readonly onMarkRead?: (chatIds: readonly IdChat[]) => void;
   readonly onRemoveWorkspace?: (workspace: IdWorkspace) => Promise<"ok" | "busy">;
+  readonly onUpdateWorkspace?: (workspace: IdWorkspace, change: WorkspaceChange) => void;
   readonly onSelectChat: (chatId: IdChat, intent: OpenChatIntent) => void;
   readonly onSelectDraft: (draftId: string) => void;
   readonly onDeleteDraft: (draftId: string) => void;
@@ -482,6 +484,7 @@ export function Sidebar({
   onNewChatInFolder,
   onMarkRead,
   onRemoveWorkspace,
+  onUpdateWorkspace,
   onSelectChat,
   onSelectDraft,
   onDeleteDraft,
@@ -553,6 +556,7 @@ export function Sidebar({
         },
         onRemoveWorkspace: async (workspace) =>
           onRemoveWorkspace === undefined ? "ok" : onRemoveWorkspace(workspace),
+        onUpdateWorkspace: (workspace, change) => onUpdateWorkspace?.(workspace, change),
       }}
     >
       <div {...props(styles.column)}>

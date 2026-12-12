@@ -58,6 +58,14 @@ export interface ChatListContext {
   readonly onMarkRead: (chatIds: readonly IdChat[]) => void;
   readonly onArchiveAll: (chatIds: readonly IdChat[]) => void;
   readonly onRemoveWorkspace: (workspace: IdWorkspace) => Promise<"ok" | "busy">;
+  readonly onUpdateWorkspace: (workspace: IdWorkspace, change: WorkspaceChange) => void;
+}
+
+/** What `workspaces.update` changes: a name, whether it is pinned, or its place in the list. */
+export interface WorkspaceChange {
+  readonly name?: string;
+  readonly pinned?: boolean;
+  readonly position?: number;
 }
 
 export const ChatListContext = createContext<ChatListContext | undefined>(undefined);
@@ -112,9 +120,7 @@ export function useFolderEntries(): readonly FolderEntry[] {
 
   return [
     ...(homeListed ? [{ kind: "home" } as const] : []),
-    ...(rail ?? [])
-      .toSorted((left, right) => left.name.localeCompare(right.name))
-      .map((workspace) => ({ kind: "workspace", ...workspace }) as const),
+    ...(rail ?? []).map((workspace) => ({ kind: "workspace", ...workspace }) as const),
   ];
 }
 

@@ -99,6 +99,7 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
   const now = useNowMinute();
   const forgetWorkspace = useForgetWorkspace(list.onRemoveWorkspace);
   const confirmationReturnRef = useRef<HTMLButtonElement>(null);
+  const folders = entries.filter((entry) => entry.kind === "workspace");
 
   const [archivingAll, setArchivingAll] = useState<{
     readonly workspaceName: string;
@@ -144,6 +145,17 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
           session.unread === true ? [session.id] : [],
         );
 
+        const position =
+          entry.kind === "home" ? -1 : folders.findIndex((folder) => folder.id === entry.id);
+        const neighbour = (step: number) => {
+          const next = folders[position + step];
+          return entry.kind === "workspace" &&
+            next !== undefined &&
+            (next.pinned === true) === (entry.pinned === true)
+            ? () => list.onUpdateWorkspace(entry.id, { position: position + step })
+            : undefined;
+        };
+
         return (
           <WorkspaceRow
             key={entry.kind === "home" ? "home" : entry.id}
@@ -172,6 +184,17 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
                 : () => {
                     forgetWorkspace.reset();
                     setRemoving({ workspace: entry.id, name });
+                  }
+            }
+            arrange={
+              entry.kind === "home"
+                ? undefined
+                : {
+                    pinned: entry.pinned === true,
+                    onPin: (pinned) => list.onUpdateWorkspace(entry.id, { pinned }),
+                    onRename: (renamed) => list.onUpdateWorkspace(entry.id, { name: renamed }),
+                    onMoveUp: neighbour(-1),
+                    onMoveDown: neighbour(1),
                   }
             }
             retained={kept && <ListedRows rows={[{ place, session: kept }]} />}

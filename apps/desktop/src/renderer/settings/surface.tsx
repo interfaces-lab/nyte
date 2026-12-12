@@ -1,16 +1,21 @@
 import { props } from "@stylexjs/stylex";
 import type { Connection } from "@nyte-ai/sdk/connect";
+import type { ModelsView, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useEffectEvent } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import type { DesktopCatalog } from "../models/catalog.ts";
+import { AgentSettings } from "./agent.tsx";
 import type { PlacedSettings } from "./placement.ts";
 import { ProvidersSettings } from "./providers.tsx";
+import { RemoteAccess } from "./remote-access.tsx";
+import { SavedSecretsSection } from "./secrets.tsx";
 import { PluginGroups } from "./server-settings.tsx";
 import { SETTINGS_SECTIONS, namesCustomSection, readCustomSection } from "./sections.ts";
-import type { OpenSection } from "./sections.ts";
+import type { OpenSection, SettingsSection } from "./sections.ts";
 import { settingsStyles as styles } from "./settings.stylex.ts";
+import { UsageRangePicker, UsageSettings } from "./usage-settings.tsx";
 
 export function SettingsSurface({
   connection,
@@ -18,6 +23,8 @@ export function SettingsSurface({
   placed,
   catalog,
   catalogError,
+  modelsView,
+  workspaces,
   onClose,
 }: {
   readonly connection: Connection;
@@ -25,6 +32,8 @@ export function SettingsSurface({
   readonly placed: PlacedSettings;
   readonly catalog: DesktopCatalog | undefined;
   readonly catalogError: string | undefined;
+  readonly modelsView: ModelsView | undefined;
+  readonly workspaces: readonly WorkspacesWorkspace[];
   readonly onClose: () => void;
 }): ReactElement {
   const close = useEffectEvent(onClose);
@@ -52,10 +61,25 @@ export function SettingsSurface({
   }
 
   const { title } = SETTINGS_SECTIONS[section];
+  const pages: Record<SettingsSection, ReactNode> = {
+    "remote-access": <RemoteAccess connection={connection} />,
+    usage: (
+      <UsageSettings connection={connection} modelsView={modelsView} workspaces={workspaces} />
+    ),
+    agents: (
+      <AgentSettings connection={connection} modelsView={modelsView} catalogError={catalogError} />
+    ),
+    secrets: <SavedSecretsSection connection={connection} />,
+    providers: <ProvidersSettings connection={connection} catalog={catalog} error={catalogError} />,
+  };
 
   return (
-    <Surface title={title}>
-      <ProvidersSettings connection={connection} catalog={catalog} error={catalogError} />
+    <Surface
+      key={section}
+      title={title}
+      actions={section === "usage" ? <UsageRangePicker /> : undefined}
+    >
+      {pages[section]}
       <PluginGroups connection={connection} groups={placed.preset.get(section) ?? []} />
     </Surface>
   );
@@ -63,9 +87,11 @@ export function SettingsSurface({
 
 function Surface({
   title,
+  actions,
   children,
 }: {
   readonly title: string;
+  readonly actions?: ReactNode;
   readonly children: ReactNode;
 }): ReactElement {
   return (
@@ -74,6 +100,7 @@ function Surface({
         <div {...props(styles.panel)}>
           <div {...props(styles.titleRow)}>
             <h1 {...props(settingsPatterns.pageTitle)}>{title}</h1>
+            {actions}
           </div>
           {children}
         </div>

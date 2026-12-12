@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { create, props } from "@stylexjs/stylex";
-import { toQR } from "toqr";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { TailscalePairing, TailscaleRequest } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Dialog } from "@nyte-ai/ui/dialog";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -9,46 +10,124 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { pairingLink } from "../contract/connection.ts";
-import { nyte } from "../contract/nyte.ts";
-import { currentConnection } from "../data/connection.ts";
-import { useClientRows } from "../data/host.ts";
-import { preferences, useSetting } from "../preferences/index.ts";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import type { FeedState } from "../feeds/use-feed.ts";
+import { useMutation } from "../lib/use-mutation.ts";
 import { CopyButton } from "./remote-share.tsx";
 
 const FINDER = 7;
 
-const HOLE = 9;
+interface Opened {
+  readonly link: string;
+  readonly qr: readonly string[];
+  readonly until: string;
+  readonly name: string;
+}
+
+type Step =
+  | { readonly kind: "opening" }
+  | { readonly kind: "failed"; readonly message: string }
+  | { readonly kind: "open"; readonly opened: Opened }
+  | { readonly kind: "paired"; readonly name: string };
 
 export function PairDeviceDialog({
-  open,
+  connection,
+  pairing,
   address,
-  onOpenChange,
+  onClose,
 }: {
-  readonly open: boolean;
+  readonly connection: Connection;
+  readonly pairing: FeedState<TailscalePairing>;
   readonly address: string | undefined;
-  readonly onOpenChange: (open: boolean) => void;
+  readonly onClose: () => void;
 }): ReactElement {
+  const [step, setStep] = useState<Step>({ kind: "opening" });
+  const [lapsed, setLapsed] = useState<string | undefined>(undefined);
+  const lapse = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const open = (): void => {
+    setStep({ kind: "opening" });
+    clearTimeout(lapse.current);
+    void Promise.all([
+      connection.call("server.pairing.open", {}),
+      connection.call("server.version", {}),
+    ]).then(
+      ([opened, version]) => {
+        setStep({ kind: "open", opened: { ...opened, name: version.name } });
+        lapse.current = setTimeout(
+          () => setLapsed(opened.until),
+          Date.parse(opened.until) - Date.now(),
+        );
+      },
+      (cause: unknown) =>
+        setStep({
+          kind: "failed",
+          message: cause instanceof Error ? cause.message : String(cause),
+        }),
+    );
+  };
+
+  useMountEffect(() => {
+    open();
+
+    return () => {
+      clearTimeout(lapse.current);
+      void connection.call("server.pairing.close", {}).catch(() => undefined);
+    };
+  });
+
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
       <Dialog.Popup xstyle={styles.popup}>
-        <PairDevice address={address} />
+        <PairDevice
+          connection={connection}
+          step={step}
+          lapsed={lapsed}
+          pairing={pairing}
+          address={address}
+          onPaired={(name) => setStep({ kind: "paired", name })}
+          onAgain={open}
+        />
       </Dialog.Popup>
     </Dialog.Root>
   );
 }
 
-function PairDevice({ address }: { readonly address: string | undefined }): ReactElement {
-  const [since, setSince] = useState(Date.now);
-  const rows = useClientRows();
-  const self = currentConnection()?.principal;
-  const label = useSetting(preferences.deviceLabel) ?? nyte.machineName ?? "This Mac";
+function PairDevice({
+  connection,
+  step,
+  lapsed,
+  pairing,
+  address,
+  onPaired,
+  onAgain,
+}: {
+  readonly connection: Connection;
+  readonly step: Step;
+  readonly lapsed: string | undefined;
+  readonly pairing: FeedState<TailscalePairing>;
+  readonly address: string | undefined;
+  readonly onPaired: (name: string) => void;
+  readonly onAgain: () => void;
+}): ReactElement {
+  const answer = useMutation({
+    mutationFn: async (input: { readonly request: TailscaleRequest; readonly pair: boolean }) => {
+      await connection.call(input.pair ? "server.pairing.confirm" : "server.pairing.reject", {
+        device: input.request.device,
+      });
+      return input;
+    },
+    onSuccess: (input) => {
+      if (input.pair) onPaired(input.request.name);
+    },
+  });
 
-  const paired = [...(rows?.values() ?? [])]
-    .filter((row) => row.principal !== self && row.since >= since)
-    .toSorted((a, b) => b.since - a.since)[0];
-
-  if (paired !== undefined) {
+  if (step.kind === "paired") {
     return (
       <>
         <div {...props(styles.paired)}>
@@ -59,12 +138,12 @@ function PairDevice({ address }: { readonly address: string | undefined }): Reac
             </span>
           </span>
           <Dialog.Header>
-            <Dialog.Title xstyle={styles.centered}>{paired.name}</Dialog.Title>
+            <Dialog.Title xstyle={styles.centered}>{step.name}</Dialog.Title>
             <Dialog.Description xstyle={styles.centered}>Paired with this Mac</Dialog.Description>
           </Dialog.Header>
         </div>
         <Dialog.Footer>
-          <Button variant="outline" icon="plus" onClick={() => setSince(Date.now())}>
+          <Button variant="outline" icon="plus" onClick={onAgain}>
             Pair Another
           </Button>
           <Done />
@@ -73,29 +152,80 @@ function PairDevice({ address }: { readonly address: string | undefined }): Reac
     );
   }
 
+  const window = pairing.status === "ready" ? pairing.data.window : undefined;
+  const opened = step.kind === "open" ? step.opened : undefined;
+  const expired = opened !== undefined && window === undefined && lapsed === opened.until;
+  const requests = window?.requests ?? [];
+
   return (
     <>
       <Dialog.Header>
         <Dialog.Title xstyle={styles.centered}>Pair a Device</Dialog.Title>
         <Dialog.Description xstyle={styles.centered}>
-          Open Nyte on a device in your tailnet and tap Scan QR code.
+          {step.kind === "failed"
+            ? step.message
+            : expired
+              ? "This code expired. Show a new one to pair a device."
+              : requests.length > 0
+                ? "Pair it only if the device shows the same code."
+                : "Open Nyte on a device in your tailnet and tap Scan QR code."}
         </Dialog.Description>
       </Dialog.Header>
-      <div {...props(styles.tile, address === undefined && styles.tilePending)}>
-        <QrCode value={pairingLink(address ?? "https://nyte.tailnet.ts.net")} />
-      </div>
+      {requests.length === 0 ? (
+        <div {...props(styles.tile, (opened === undefined || expired) && styles.tilePending)}>
+          {opened !== undefined && !expired && <QrCode rows={opened.qr} />}
+        </div>
+      ) : (
+        <div {...props(styles.requests)}>
+          {requests.map((request) => (
+            <div key={request.device} {...props(styles.request)}>
+              <span {...props(text.baseCompact, styles.name)}>
+                <Icon name="devices" size="md" />
+                {request.name}
+              </span>
+              {request.login !== undefined && (
+                <span {...props(text.sm, styles.address)}>{request.login}</span>
+              )}
+              <span aria-label={`Code ${request.code}`} {...props(styles.code)}>
+                {`${request.code.slice(0, 3)} ${request.code.slice(3)}`}
+              </span>
+              <span {...props(styles.answers)}>
+                <Button
+                  variant="outline"
+                  disabled={answer.isPending}
+                  onClick={() => answer.mutate({ request, pair: false })}
+                >
+                  Turn Away
+                </Button>
+                <Button
+                  variant="solid"
+                  tone="primary"
+                  disabled={answer.isPending}
+                  onClick={() => answer.mutate({ request, pair: true })}
+                >
+                  Pair
+                </Button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
       <div {...props(styles.identity)}>
         <span {...props(text.baseCompact, styles.name)}>
           <Icon name="laptop" size="md" />
-          {label}
+          {opened?.name ?? "This Mac"}
         </span>
         <span {...props(text.sm, address === undefined ? styles.pending : styles.address)}>
           {address === undefined ? "Getting the address…" : new URL(address).host}
         </span>
       </div>
       <Dialog.Footer>
-        {address !== undefined && (
-          <CopyButton label="Link" value={pairingLink(address)} text="Copy Link" />
+        {expired || step.kind === "failed" ? (
+          <Button variant="outline" icon="refresh" onClick={onAgain}>
+            Show New Code
+          </Button>
+        ) : (
+          opened !== undefined && <CopyButton label="Link" value={opened.link} text="Copy Link" />
         )}
         <Done />
       </Dialog.Footer>
@@ -115,20 +245,15 @@ function Done(): ReactElement {
   );
 }
 
-function QrCode({ value }: { readonly value: string }): ReactElement {
-  // oxlint-disable-next-line typescript/no-unsafe-enum-assignment -- toqr declares ECLevel without exporting it; 2 is level H, which reads with the centre cleared
-  const modules = toQR(value, 2);
-  const size = Math.sqrt(modules.length);
-  const hole = (size - HOLE) / 2;
-  const middle = size / 2;
+function QrCode({ rows }: { readonly rows: readonly string[] }): ReactElement {
+  const size = rows.length;
   const lines = Array.from({ length: size }, (_, index) => index);
 
   const drawn = (x: number, y: number): boolean =>
     x >= 0 &&
     x < size &&
-    modules[y * size + x] === 1 &&
-    !((x < FINDER && (y < FINDER || y >= size - FINDER)) || (x >= size - FINDER && y < FINDER)) &&
-    !(x >= hole && x < hole + HOLE && y >= hole && y < hole + HOLE);
+    rows[y]?.[x] === "1" &&
+    !((x < FINDER && (y < FINDER || y >= size - FINDER)) || (x >= size - FINDER && y < FINDER));
 
   const runs = lines
     .flatMap((y) =>
@@ -170,19 +295,6 @@ function QrCode({ value }: { readonly value: string }): ReactElement {
           <rect x={x + 2} y={y + 2} width={3} height={3} rx={1} {...props(styles.fill)} />
         </g>
       ))}
-      <rect
-        x={hole + 1}
-        y={hole + 1}
-        width={HOLE - 2}
-        height={HOLE - 2}
-        rx={2}
-        {...props(styles.fill)}
-      />
-      <path
-        d="M10 2.5a7.5 7.5 0 1 0 5.6 12.5A6 6 0 0 1 10 2.5z"
-        transform={`translate(${String(middle - 1.75)} ${String(middle - 1.75)}) scale(0.175)`}
-        {...props(styles.moon)}
-      />
     </svg>
   );
 }
@@ -213,7 +325,6 @@ const styles = create({
   qr: { width: "100%", height: "100%" },
   ink: { fill: "none", stroke: "currentColor" },
   fill: { fill: "currentColor" },
-  moon: { fill: role.bgElevated },
   identity: { display: "flex", flexDirection: "column", alignItems: "center", gap: space.s0_5 },
   name: {
     display: "inline-flex",
@@ -224,6 +335,25 @@ const styles = create({
   },
   address: { fontFamily: type.fontMono, color: role.contentSecondary },
   pending: { color: role.contentTertiary },
+  requests: { display: "flex", flexDirection: "column", gap: space.s2 },
+  request: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: space.s1,
+    padding: space.s3,
+    borderRadius: radius.card,
+    backgroundColor: role.fillTertiary,
+  },
+  code: {
+    fontFamily: type.fontMono,
+    fontSize: type.font2xl,
+    lineHeight: type.leading2xl,
+    fontWeight: type.weightSemibold,
+    fontVariantNumeric: "tabular-nums",
+    color: role.contentPrimary,
+  },
+  answers: { display: "flex", gap: space.s2, marginBlockStart: space.s1 },
   paired: {
     display: "flex",
     flexDirection: "column",

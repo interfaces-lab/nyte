@@ -222,6 +222,11 @@ function SecretField({ setting, disabled, onApply }: FieldProps): ReactElement {
       <Button type="submit" variant="outline" disabled={disabled || value === ""}>
         Save
       </Button>
+      {saved && (
+        <Button variant="outline" disabled={disabled} onClick={() => onApply(null)}>
+          Remove
+        </Button>
+      )}
     </form>
   );
 }

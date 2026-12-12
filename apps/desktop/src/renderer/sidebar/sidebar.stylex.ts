@@ -164,6 +164,7 @@ export const sidebarStyles = create({
   chatAsk: { color: role.contentAccent },
   renameRow: { "--_row-fill": role.fillTertiary },
   renameInput: { width: "100%" },
+  workspacePin: { display: "inline-flex", flexShrink: 0, color: role.contentTertiary },
   rowSelection: { backgroundColor: role.fillSecondary },
   rowSelected: {
     "--_row-fill": "transparent",

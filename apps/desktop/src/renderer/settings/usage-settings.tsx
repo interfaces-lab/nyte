@@ -2,16 +2,17 @@ import { Button } from "@nyte-ai/ui/button";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { create, props } from "@stylexjs/stylex";
-// oxlint-disable-next-line no-restricted-imports -- the compiler widens deriveUsage/deriveTools to every later call that reads them, so a hover or tab switch would re-derive the report
-import { useMemo, useState } from "react";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { ModelsView, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
+import { Type } from "typebox";
+// oxlint-disable-next-line no-restricted-imports -- the compiler widens deriveUsage to every later call that reads it, so a hover or tab switch would re-derive the report
+import { useMemo, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
-import { useCatalog } from "../data/catalog.ts";
-import { queryClient } from "../data/query-client.ts";
-import { usageReportOptions, useUsageReport } from "../data/usage.ts";
-import { useChromeTab } from "../tabs/use-chrome-tab.ts";
+import { persisted } from "../lib/persisted.ts";
 import { settings } from "../theme/schema.stylex.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
-import { LimitCards } from "./usage-limits.tsx";
+import { LimitCards } from "./limits.tsx";
+import { listPrices, toSnapshot, useUsageReport } from "./usage-data.ts";
 import { ModelColumns, TopModels } from "./usage-models.tsx";
 import { Empty, Notice, PinnedModel, SectionHead, UsageFocusContext } from "./usage-parts.tsx";
 import type { UsageFocus } from "./usage-parts.tsx";
@@ -21,7 +22,6 @@ import { MODEL_DETAILS, ModelTable, ShareRows } from "./usage-tables.tsx";
 import type { ModelDetail } from "./usage-tables.tsx";
 import {
   defaultGrain,
-  deriveTools,
   deriveUsage,
   describeEmptyRange,
   priorLabel,
@@ -31,17 +31,16 @@ import {
   USAGE_RANGES,
   windowLabel,
 } from "./usage-view.ts";
-import type { ListPrice, UsageGrain, UsageMeasure, UsageRange } from "./usage-view.ts";
+import type { UsageGrain, UsageMeasure, UsageRange } from "./usage-view.ts";
 
 const RANGE_OPTIONS = ["30d", "7d", "90d", "all"] as const satisfies readonly UsageRange[];
 
 const SPLITS = [
   { value: "folders", label: "Folders", noun: "folder" },
   { value: "chats", label: "Chats", noun: "chat" },
-  { value: "tools", label: "Tools", noun: "tool" },
 ] as const;
 
-const SPLIT_VALUES = ["folders", "chats", "tools"] as const;
+const SPLIT_VALUES = ["folders", "chats"] as const;
 
 const GRAINS = [
   { value: "day", label: "Daily" },
@@ -59,12 +58,24 @@ const layout = create({
   wide: { flex: "1 1 100%" },
 });
 
-export function prefetchUsage(): void {
-  void queryClient.prefetchQuery(usageReportOptions(usageWindow(RANGE_OPTIONS[0], Date.now())));
-}
+const usageRange = persisted(
+  "nyte:usage-range:v1",
+  Type.Enum(["30d", "7d", "90d", "all"]),
+  RANGE_OPTIONS[0],
+);
+
+const usageSplit = persisted(
+  "nyte:usage-split:v1",
+  Type.Enum(["folders", "chats"]),
+  SPLIT_VALUES[0],
+);
 
 function useUsageRange() {
-  return useChromeTab("usageRange", RANGE_OPTIONS);
+  return [useSyncExternalStore(usageRange.subscribe, usageRange.get), usageRange.set] as const;
+}
+
+function useUsageSplit() {
+  return [useSyncExternalStore(usageSplit.subscribe, usageSplit.get), usageSplit.set] as const;
 }
 
 export function UsageRangePicker(): ReactElement {
@@ -80,47 +91,50 @@ export function UsageRangePicker(): ReactElement {
   );
 }
 
-export function UsageSettings(): ReactElement {
+export function UsageSettings({
+  connection,
+  modelsView,
+  workspaces,
+}: {
+  readonly connection: Connection;
+  readonly modelsView: ModelsView | undefined;
+  readonly workspaces: readonly WorkspacesWorkspace[];
+}): ReactElement {
   const [openedAt] = useState(() => Date.now());
   const [range, setRange] = useUsageRange();
-  const [split, setSplit] = useChromeTab("usage", SPLIT_VALUES);
+  const [split, setSplit] = useUsageSplit();
   const [grainChoice, setGrain] = useState<UsageGrain | undefined>(undefined);
   const [measure, setMeasure] = useState<UsageMeasure>("cost");
   const [detail, setDetail] = useState<ModelDetail>("chat");
   const [hovered, setHovered] = useState<string | undefined>(undefined);
   const [pinned, setPinned] = useState<string | undefined>(undefined);
   const requested = usageWindow(range, openedAt);
-  const catalog = useCatalog();
 
-  const { read, superseded, error, isFetching, refresh } = useUsageReport(requested);
+  const { read, superseded, error, isFetching, refresh } = useUsageReport(connection, requested);
 
-  const report = read?.report;
+  const prices = useMemo(() => listPrices(modelsView), [modelsView]);
+
+  const report = useMemo(
+    () => (read === undefined ? undefined : toSnapshot(read, workspaces, prices)),
+    [read, workspaces, prices],
+  );
+
   const shown = read?.window ?? requested;
   const grain = grainChoice ?? defaultGrain(shown, report?.earliestDay);
 
-  const prices = useMemo(
-    () =>
-      new Map<string, ListPrice>(
-        catalog.data?.models.map((model) => [model.key, model.cost]) ?? [],
-      ),
-    [catalog.data],
-  );
-
   const usage = useMemo(
     () =>
-      read === undefined
+      read === undefined || report === undefined
         ? undefined
         : deriveUsage({
-            report: read.report,
+            report,
             window: read.window,
             grain,
             measure,
             prices,
           }),
-    [read, grain, measure, prices],
+    [read, report, grain, measure, prices],
   );
-
-  const tools = useMemo(() => (report === undefined ? undefined : deriveTools(report)), [report]);
 
   const focus: UsageFocus = {
     active: hovered ?? pinned,
@@ -139,7 +153,7 @@ export function UsageSettings(): ReactElement {
   const empty =
     report === undefined || usage === undefined || report.entries.length > 0
       ? undefined
-      : describeEmptyRange(report, usage.unreadFolders, shown);
+      : describeEmptyRange(report, shown);
 
   const showDetail = MODEL_DETAILS.find((option) => option.value === detail) ?? MODEL_DETAILS[0];
   const splitOption = SPLITS.find((option) => option.value === split) ?? SPLITS[0];
@@ -186,7 +200,7 @@ export function UsageSettings(): ReactElement {
               />
             </div>
           )}
-          <LimitCards />
+          <LimitCards connection={connection} providers={modelsView?.providers ?? []} />
         </div>
 
         {report !== undefined && error !== null && (
@@ -204,14 +218,6 @@ export function UsageSettings(): ReactElement {
 
         {usage !== undefined && empty === undefined && (
           <div aria-busy={superseded} {...props(styles.stack, freshness)}>
-            {error === null && usage.unreadFolders.length > 0 && (
-              <Notice>
-                Couldn&apos;t read {usage.unreadFolders.join(", ")}.{" "}
-                {usage.unreadFolders.length === 1 ? "Its" : "Their"} usage is missing from these
-                totals.
-              </Notice>
-            )}
-
             <UsageFigures usage={usage} />
 
             <section aria-label="Models" {...props(settingsPatterns.section)}>
@@ -254,24 +260,11 @@ export function UsageSettings(): ReactElement {
               </SectionHead>
               <ShareRows
                 key={split}
-                rows={
-                  split === "folders"
-                    ? usage.folders
-                    : split === "chats"
-                      ? usage.chatRows
-                      : (tools ?? [])
-                }
+                rows={split === "folders" ? usage.folders : usage.chatRows}
                 noun={splitOption.noun}
               />
             </section>
           </div>
-        )}
-
-        {empty !== undefined && tools?.some((row) => row.share > 0) === true && (
-          <section aria-label="Across tools" {...props(settingsPatterns.section)}>
-            <SectionHead title="Across tools" />
-            <ShareRows rows={tools} noun="tool" />
-          </section>
         )}
       </div>
     </UsageFocusContext>

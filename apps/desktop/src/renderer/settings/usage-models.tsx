@@ -12,7 +12,7 @@ import {
   formatUsd,
   formatUsdShort,
   groupDigits,
-} from "../lib/format.ts";
+} from "./usage-format.ts";
 import {
   focusRing,
   modelTint,

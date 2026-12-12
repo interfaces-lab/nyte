@@ -9,7 +9,7 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { ReactElement } from "react";
-import { formatPercent, formatTokens, formatUsd, formatUsdPrecise } from "../lib/format.ts";
+import { formatPercent, formatTokens, formatUsd, formatUsdPrecise } from "./usage-format.ts";
 import { settings } from "../theme/schema.stylex.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import {

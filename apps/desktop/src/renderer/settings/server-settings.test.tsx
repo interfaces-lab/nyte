@@ -32,7 +32,7 @@ test("a switch shows its value, or its default when the owner set none", () => {
   expect(off).toContain('aria-checked="false"');
 });
 
-test("numbers, text and secrets get a field with Save", () => {
+test("numbers, text and secrets get a field with Save, and a saved secret Remove", () => {
   const days = render({
     id: "storage.snapshot_days",
     title: "Keep run snapshots for (days)",
@@ -63,7 +63,10 @@ test("numbers, text and secrets get a field with Save", () => {
   expect(region).toContain('value="eu"');
   expect(key).toContain('type="password"');
   expect(key).toContain('placeholder="Saved"');
-  expect(key).not.toContain("Remove");
+  expect(key).toContain(">Remove<");
+  expect(
+    render({ id: "web.key", title: "Search key", type: "secret", source: "web" }),
+  ).not.toContain("Remove");
 });
 
 test("a choice shows the title of the value it has", () => {

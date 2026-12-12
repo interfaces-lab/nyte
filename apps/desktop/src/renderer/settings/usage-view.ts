@@ -1,8 +1,40 @@
-import { formatResetsIn } from "@nyte-ai/plugin/client/presentation";
-import type { ModelInfo, ProviderUsage } from "@nyte-ai/sdk";
 import type { IconName } from "@nyte-ai/ui/icon";
-import type { UsageSnapshot, UsageTotals, UsageWindow } from "@nyte-ai/schema";
-import { formatTokens, formatUsd, groupDigits } from "../lib/format.ts";
+import { formatTokens, formatUsd, groupDigits } from "./usage-format.ts";
+
+/** Days are local `YYYY-MM-DD`; a window without `sinceDay` reaches back to the first spend. */
+export interface UsageWindow {
+  readonly sinceDay: string | null;
+  readonly untilDay: string;
+}
+
+export interface UsageTotals {
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number;
+  readonly cacheWrite: number;
+  readonly tokens: number;
+  readonly cost: number;
+  readonly cacheSavings: number;
+}
+
+/** What `usage.list` read for a window, in the shape the old host's history had. */
+export interface UsageSnapshot {
+  readonly entries: readonly {
+    readonly day: string;
+    readonly subject: { readonly kind: "model"; readonly provider: string; readonly model: string };
+    readonly sessionId: string;
+    readonly workspacePath: string | null;
+    readonly totals: UsageTotals;
+  }[];
+  readonly sessions: readonly {
+    readonly sessionId: string;
+    readonly name: string;
+    readonly workspacePath: string | null;
+  }[];
+  readonly earliestDay: string | undefined;
+  readonly previous: { readonly cost: number; readonly tokens: number } | undefined;
+  readonly readAt: number;
+}
 
 export const USAGE_RANGES = ["7d", "30d", "90d", "all"] as const;
 
@@ -21,7 +53,11 @@ export type UsageGrain = "day" | "week";
 
 export type UsageMeasure = "cost" | "tokens";
 
-export type ListPrice = ModelInfo["cost"];
+export interface ListPrice {
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number;
+}
 
 interface CacheUse {
   readonly ratio: number | undefined;
@@ -101,7 +137,6 @@ export interface UsageDerived {
   readonly pace: UsagePace;
   readonly folders: readonly ShareRow[];
   readonly chatRows: readonly ShareRow[];
-  readonly unreadFolders: readonly string[];
 }
 
 const EMPTY_TOTALS: UsageTotals = {
@@ -109,7 +144,6 @@ const EMPTY_TOTALS: UsageTotals = {
   output: 0,
   cacheRead: 0,
   cacheWrite: 0,
-  reasoning: 0,
   tokens: 0,
   cost: 0,
   cacheSavings: 0,
@@ -121,7 +155,6 @@ function addTotals(left: UsageTotals, right: UsageTotals): UsageTotals {
     output: left.output + right.output,
     cacheRead: left.cacheRead + right.cacheRead,
     cacheWrite: left.cacheWrite + right.cacheWrite,
-    reasoning: left.reasoning + right.reasoning,
     tokens: left.tokens + right.tokens,
     cost: left.cost + right.cost,
     cacheSavings: left.cacheSavings + right.cacheSavings,
@@ -154,7 +187,7 @@ function dayStart(day: string): number {
   ).getTime();
 }
 
-function shiftDay(day: string, delta: number): string {
+export function shiftDay(day: string, delta: number): string {
   const date = new Date(dayStart(day));
   date.setDate(date.getDate() + delta);
 
@@ -215,7 +248,7 @@ function daySpan(from: string, to: string): readonly string[] {
   return days;
 }
 
-function daysBetween(from: string, to: string): number {
+export function daysBetween(from: string, to: string): number {
   let span = 1;
 
   for (let day = from; day < to; day = shiftDay(day, 1)) span += 1;
@@ -413,9 +446,6 @@ export function deriveUsage({
         : counted.reduce((sum, bucket) => sum + bucket.total, 0) / counted.length,
     pace: derivePace(days, daily),
     ...deriveShares(report, measure, amount),
-    unreadFolders: report.sources
-      .filter((source) => source.status === "failed")
-      .map((source) => folderLabel(source.workspacePath)),
   };
 }
 
@@ -569,19 +599,7 @@ function shareValue(
     : { value: formatUsd(totals.cost), absent: false };
 }
 
-export function describeEmptyRange(
-  report: UsageSnapshot,
-  unreadFolders: readonly string[],
-  window: UsageWindow,
-) {
-  if (report.nyteError !== null || unreadFolders.length > 0) {
-    return {
-      title: "Couldn't read all Nyte usage",
-      body: report.nyteError ?? `Couldn't read ${unreadFolders.join(", ")}.`,
-      offerAllTime: false,
-    };
-  }
-
+export function describeEmptyRange(report: UsageSnapshot, window: UsageWindow) {
   const earliest = report.earliestDay;
 
   if (earliest === undefined) {
@@ -597,95 +615,6 @@ export function describeEmptyRange(
     body: `Earliest recorded usage: ${dayLabel(earliest)}.`,
     offerAllTime: window.sinceDay !== null,
   };
-}
-
-const USAGE_TOOLS = [
-  { key: "nyte", label: "Nyte", icon: "nyte" },
-  {
-    key: "claudeCode",
-    label: "Claude Code",
-    icon: "provider-claude-code",
-    home: "CLAUDE_CONFIG_DIR or ~/.claude",
-  },
-  { key: "codex", label: "Codex", icon: "provider-openai-codex", home: "CODEX_HOME or ~/.codex" },
-] as const satisfies readonly {
-  readonly key: string;
-  readonly label: string;
-  readonly icon: IconName;
-  readonly home?: string;
-}[];
-
-type UsageTool = (typeof USAGE_TOOLS)[number];
-
-type LocalHistory = UsageSnapshot["claudeCode"];
-
-function coverageGaps(usage: Extract<LocalHistory, { kind: "ready" }>): readonly string[] {
-  return [
-    usage.malformedRecords > 0 && plural(usage.malformedRecords, "malformed record"),
-    usage.unreadableFiles > 0 && plural(usage.unreadableFiles, "unreadable file"),
-    usage.unpricedRecords > 0 && plural(usage.unpricedRecords, "unpriced record"),
-  ].filter((gap) => gap !== false);
-}
-
-type ToolSpend =
-  | { readonly cost: number; readonly tokens: number; readonly partial: boolean }
-  | { readonly absent: string; readonly meta: string };
-
-function toolSpend(report: UsageSnapshot, tool: UsageTool): ToolSpend {
-  if (tool.key === "nyte") {
-    if (report.nyteError !== null) return { absent: "Couldn't read", meta: report.nyteError };
-
-    const totals = report.entries.reduce(
-      (sum, entry) => addTotals(sum, entry.totals),
-      EMPTY_TOTALS,
-    );
-
-    return {
-      cost: totals.cost,
-      tokens: totals.tokens,
-      partial: report.sources.some((source) => source.status === "failed"),
-    };
-  }
-
-  const history = report[tool.key];
-
-  if (history.kind === "missing") {
-    return { absent: "Not found", meta: `No local history in ${tool.home}` };
-  }
-
-  if (history.kind === "failed") return { absent: "Couldn't read", meta: history.message };
-
-  return {
-    cost: history.summary.total.cost.total,
-    tokens: history.summary.total.total,
-    partial: coverageGaps(history).length > 0,
-  };
-}
-
-export function deriveTools(report: UsageSnapshot): readonly ShareRow[] {
-  const spends = USAGE_TOOLS.map((tool) => ({ tool, spend: toolSpend(report, tool) }));
-  const counted = spends.flatMap(({ spend }) => ("absent" in spend ? [] : [spend]));
-  const measure: UsageMeasure = counted.some((spend) => spend.cost > 0) ? "cost" : "tokens";
-
-  const pick = (spend: { readonly cost: number; readonly tokens: number }) =>
-    measure === "cost" ? spend.cost : spend.tokens;
-
-  const whole = counted.reduce((sum, spend) => sum + pick(spend), 0);
-
-  return spends.map(({ tool, spend }): ShareRow => {
-    const base = { key: tool.key, label: tool.label, icon: tool.icon };
-
-    if ("absent" in spend) {
-      return { ...base, meta: spend.meta, share: 0, value: spend.absent, absent: true };
-    }
-
-    return {
-      ...base,
-      meta: `${formatTokens(spend.tokens)} tokens${spend.partial ? " · partial history" : ""}`,
-      share: whole === 0 ? 0 : pick(spend) / whole,
-      ...(spend.tokens === 0 ? { value: "No usage", absent: true } : shareValue(spend, measure)),
-    };
-  });
 }
 
 const VENDORS: readonly {
@@ -732,63 +661,4 @@ function findVendor(
       icon: "model-generic",
     }
   );
-}
-
-export interface LimitMeter {
-  readonly key: string;
-  readonly label: string;
-  readonly used: number;
-  readonly resetsIn: string;
-  readonly resetsAt: string;
-}
-
-export interface AccountLimits {
-  readonly key: string;
-  readonly provider: string;
-  readonly name: string;
-  readonly account: string | undefined;
-  readonly meters: readonly LimitMeter[];
-  readonly message: string | undefined;
-  readonly failed: boolean;
-}
-
-export function deriveAccount(usage: ProviderUsage, now: number): AccountLimits | null {
-  const base = {
-    key: usage.provider,
-    provider: usage.provider,
-    name: usage.name,
-    account: usage.account?.label,
-  };
-
-  if (usage.state.kind === "unavailable") {
-    return usage.state.reason === "failed"
-      ? { ...base, meters: [], message: usage.state.message, failed: true }
-      : null;
-  }
-
-  const meters = usage.state.limits.map((window) => ({
-    key: window.label,
-    label: window.label,
-    used: window.limit === 0 ? 0 : Math.round((window.used / window.limit) * 100),
-    resetsIn: window.resetsAt === null ? "" : formatResetsIn(window.resetsAt, now),
-    resetsAt:
-      window.resetsAt === null
-        ? "Reset time unknown"
-        : `Resets ${new Date(window.resetsAt).toLocaleString(undefined, {
-            weekday: "short",
-            hour: "numeric",
-            minute: "2-digit",
-          })}`,
-  }));
-
-  return {
-    ...base,
-    meters,
-    message: usage.state.stale
-      ? `Showing cached limits${usage.state.error === null ? "." : `: ${usage.state.error}`}`
-      : meters.length === 0
-        ? "No limits reported."
-        : undefined,
-    failed: false,
-  };
 }

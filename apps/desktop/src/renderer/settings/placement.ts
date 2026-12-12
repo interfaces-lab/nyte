@@ -1,5 +1,5 @@
 import type { SettingsSetting } from "@nyte-ai/sdk/server";
-import { namesSettingsSection } from "./sections.ts";
+import { sectionNamed } from "./sections.ts";
 import type { SettingsSection } from "./sections.ts";
 
 /** Settings on one page, grouped by the source that declares them, in the order the server sent them. */
@@ -31,7 +31,7 @@ const FIELD_TYPES: ReadonlySet<SettingsSetting["type"]> = new Set([
  * Where each setting `settings.watch` declares shows in Settings, read from the setting's
  * `section`:
  *
- * - a name of one of this app's pages: on that page;
+ * - the ID or title of one of this app's pages: on that page;
  * - any other text: on a page of its own under that title, shared by every setting naming it;
  * - nothing: on the General page.
  *
@@ -70,8 +70,10 @@ export function placeSettings(settings: readonly SettingsSetting[]): PlacedSetti
       continue;
     }
 
-    if (namesSettingsSection(section)) {
-      place(preset, section, setting);
+    const page = sectionNamed(section);
+
+    if (page !== undefined) {
+      place(preset, page, setting);
 
       continue;
     }

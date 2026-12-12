@@ -8,13 +8,13 @@ function setting(id: string, change: Partial<SettingsSetting> = {}): SettingsSet
 
 test("each section the server names becomes a page, in the order first named", () => {
   const placed = placeSettings([
-    setting("agents.pause_on_sleep", { section: "Agents" }),
+    setting("web.search", { section: "Web search" }),
     setting("storage.snapshot_days", { section: "Storage", type: "integer" }),
     setting("notifications.enabled", { section: "Notifications" }),
     setting("notifications.done", { section: "Notifications" }),
   ]);
 
-  expect([...placed.custom.keys()]).toEqual(["Agents", "Storage", "Notifications"]);
+  expect([...placed.custom.keys()]).toEqual(["Web search", "Storage", "Notifications"]);
   expect(placed.custom.get("Notifications")?.[0]?.settings.map((entry) => entry.id)).toEqual([
     "notifications.enabled",
     "notifications.done",
@@ -24,24 +24,25 @@ test("each section the server names becomes a page, in the order first named", (
 
 test("a page groups its settings by the source that declares them", () => {
   const placed = placeSettings([
-    setting("a", { section: "Agents" }),
-    setting("b", { section: "Agents", source: "web" }),
-    setting("c", { section: "Agents" }),
+    setting("a", { section: "Storage" }),
+    setting("b", { section: "Storage", source: "web" }),
+    setting("c", { section: "Storage" }),
   ]);
 
   expect(
-    placed.custom.get("Agents")?.map((group) => [group.owner, group.settings.map((s) => s.id)]),
+    placed.custom.get("Storage")?.map((group) => [group.owner, group.settings.map((s) => s.id)]),
   ).toEqual([
     ["server", ["a", "c"]],
     ["web", ["b"]],
   ]);
 });
 
-test("a setting with no section shows on General, and one naming an app page shows there", () => {
+test("a setting with no section shows on General, and one naming an app page or its title shows there", () => {
   const placed = placeSettings([
     setting("loose"),
     setting("blank", { section: "  " }),
     setting("key", { section: "providers", type: "secret" }),
+    setting("agents.pause_on_sleep", { section: "Agents" }),
   ]);
 
   expect(placed.custom.get(UNSECTIONED_PAGE)?.[0]?.settings.map((s) => s.id)).toEqual([
@@ -49,4 +50,8 @@ test("a setting with no section shows on General, and one naming an app page sho
     "blank",
   ]);
   expect(placed.preset.get("providers")?.[0]?.settings.map((s) => s.id)).toEqual(["key"]);
+  expect(placed.preset.get("agents")?.[0]?.settings.map((s) => s.id)).toEqual([
+    "agents.pause_on_sleep",
+  ]);
+  expect(placed.custom.has("Agents")).toBe(false);
 });

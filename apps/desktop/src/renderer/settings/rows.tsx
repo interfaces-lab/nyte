@@ -1,4 +1,6 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@nyte-ai/ui/select";
+import { SwitchField } from "@nyte-ai/ui/switch";
+import type { SwitchFieldProps } from "@nyte-ai/ui/switch";
 import type { PickerTriggerProps } from "@nyte-ai/ui/button";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { props } from "@stylexjs/stylex";
@@ -89,6 +91,17 @@ export function SettingsRow({
         {children}
       </span>
       {detail !== undefined && <div {...props(settingsPatterns.rowDetail)}>{detail}</div>}
+    </div>
+  );
+}
+
+export function SettingsSwitchRow({
+  title,
+  ...rest
+}: Omit<SwitchFieldProps, "label" | "xstyle"> & { readonly title: string }): ReactElement {
+  return (
+    <div {...ROW_MARK} {...props(settingsPatterns.rowRule, settingsPatterns.rowFrame)}>
+      <SwitchField {...rest} label={title} xstyle={settingsPatterns.row} />
     </div>
   );
 }
