@@ -12,7 +12,6 @@
     ".": {
       "entry": ["scripts/editor-grammars.mjs"],
       "ignoreBinaries": ["playwright", "e2e"],
-      "ignoreDependencies": ["tsrs"],
     },
     "packages/ai": {
       "ignoreBinaries": ["wrangler"],

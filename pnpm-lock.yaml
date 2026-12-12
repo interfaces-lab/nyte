@@ -184,9 +184,6 @@ settings:
 
 catalogs:
   default:
-    tsrs:
-      specifier: latest
-      version: 7.1.0-rc.4
     typescript:
       specifier: ^7.1.1-rc
       version: 7.1.1-rc
@@ -222,9 +219,6 @@ importers:
       oxlint:
         specifier: ~1.97.0
         version: 1.97.0
-      tsrs:
-        specifier: 'catalog:'
-        version: 7.1.0-rc.4
       turbo:
         specifier: ^2.11.14
         version: 2.11.14
@@ -615,6 +609,9 @@ importers:
       '@use-voltra/ios-client':
         specifier: ^2.7.1
         version: 2.7.1(@types/babel__core@7.20.5)(@types/react@19.3.3)(expo@58.1.1)(react-native@0.88.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)
+      '@use-voltra/metro':
+        specifier: ~2.7.1
+        version: 2.7.1(@types/babel__core@7.20.5)(@types/react@19.3.3)(expo@58.1.1)(metro-config@0.88.1(supports-color@8.1.1))(metro@0.88.1(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)
       core-js:
         specifier: ^3.51.0
         version: 3.51.0
@@ -648,6 +645,9 @@ importers:
       expo-media-library:
         specifier: ~58.0.14
         version: 58.0.14(expo@58.1.1)(react-native@0.88.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))
+      expo-notifications:
+        specifier: ~58.1.11
+        version: 58.1.11(@types/babel__core@7.20.5)(@types/react@19.3.3)(expo@58.1.1)(react-native@0.88.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@7.1.1-rc)
       expo-router:
         specifier: ~58.0.34
         version: 58.0.34(0fd52051702d68c88fc6a899d35347a0)
@@ -742,9 +742,18 @@ importers:
       babel-preset-expo:
         specifier: ~58.0.28
         version: 58.0.28(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@babel/runtime@7.29.14)(@types/babel__core@7.20.5)(expo@58.1.1)(react-refresh@0.14.2)(supports-color@8.1.1)
+      connect:
+        specifier: ^3.7.0
+        version: 3.7.0(supports-color@8.1.1)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.0)
+      metro:
+        specifier: 0.88.1
+        version: 0.88.1(supports-color@8.1.1)
+      metro-config:
+        specifier: 0.88.1
+        version: 0.88.1(supports-color@8.1.1)
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
@@ -5657,58 +5666,6 @@ packages:
       '@types/tiptap__pm':
         optional: true
 
-  '@tsrs/darwin-arm64@7.1.0-rc.4':
-    resolution: {integrity: sha512-lURTnUpShqa6uD23hEal3+IrQDLQ9D/0x2VI0k1lMremoIeDlN1Blu2KANz3uuHeanRgvtBMgwge5xHZz38nJA==}
-    engines: {node: '>=16.20.0'}
-    cpu: [arm64]
-    os: [darwin]
-
-  '@tsrs/darwin-x64@7.1.0-rc.4':
-    resolution: {integrity: sha512-puQdLK/GrgeUgndWlwBCTvDapSoLg5I1bK58b6l/6Y6W8B7X9rlbzR/T2A4V3NlgKf1Yl1AC/nMn9191w18Ysw==}
-    engines: {node: '>=16.20.0'}
-    cpu: [x64]
-    os: [darwin]
-
-  '@tsrs/linux-arm64-gnu@7.1.0-rc.4':
-    resolution: {integrity: sha512-fsO8XCuw7vhlem30YmRRWN/su6a4ExIS4yo1XfXzRYIsLf1xjgoowW8Z9fwyn1eDaoHhp0Gf8MJO2Z4Qo8uQ4A==}
-    engines: {node: '>=16.20.0'}
-    cpu: [arm64]
-    os: [linux]
-    libc: [glibc]
-
-  '@tsrs/linux-arm64-musl@7.1.0-rc.4':
-    resolution: {integrity: sha512-3Taho+mJlEaumlPb5iphxHzimVSHyOYvNMPddPqPFprRdvc+t8pWg+pKF61bPX0sAM7zZ2utTLN1EWatnfyfpQ==}
-    engines: {node: '>=16.20.0'}
-    cpu: [arm64]
-    os: [linux]
-    libc: [musl]
-
-  '@tsrs/linux-x64-gnu@7.1.0-rc.4':
-    resolution: {integrity: sha512-zhT4y88aiGjwR8uKEyHX59MvjedMwnFUHrjN+tpvb5FhU2x/pDeZMbX7is2eDR/M4rKCruDpb5ldq/xlXzUUMw==}
-    engines: {node: '>=16.20.0'}
-    cpu: [x64]
-    os: [linux]
-    libc: [glibc]
-
-  '@tsrs/linux-x64-musl@7.1.0-rc.4':
-    resolution: {integrity: sha512-h7w7tUA9xQRw7swL0fJoGcl9G5Ys7ZCUSUqg69uRSyNRmiQ6RS+gPDiGM66xG1FztoiHxFLwaWida1+bs9gbEQ==}
-    engines: {node: '>=16.20.0'}
-    cpu: [x64]
-    os: [linux]
-    libc: [musl]
-
-  '@tsrs/win32-arm64@7.1.0-rc.4':
-    resolution: {integrity: sha512-NAnnhiPTGvC6G/CKojbysfQxYQLVW9FgBuZgSfM98ZPVy0IOO6Tjl/lltY9JfOiQl0nHMlUxJ/fC3Coh4ORl8A==}
-    engines: {node: '>=16.20.0'}
-    cpu: [arm64]
-    os: [win32]
-
-  '@tsrs/win32-x64@7.1.0-rc.4':
-    resolution: {integrity: sha512-TcazP783qpNvNZYO2Ps7tkC1KpoqabzQ3dYqZR6ywXVpRDoNA9HwJjvVN1jmEW64TmrTApGZcbRzGBMI/wPXhA==}
-    engines: {node: '>=16.20.0'}
-    cpu: [x64]
-    os: [win32]
-
   '@turbo/darwin-64@2.11.14':
     resolution: {integrity: sha512-ti7YYdhZf2RemBVwDAl1fp3GfpnmSX/mT6tfMzAroFhg6r/b4fB+bTUGLCH8sHDe4Bg2uy91mM4ASsrc84NDRg==}
     cpu: [x64]
@@ -6138,6 +6095,28 @@ packages:
       '@types/react':
         optional: true
 
+  '@use-voltra/metro@2.7.1':
+    resolution: {integrity: sha512-k9tK2ahLdWGjplfXY+D1lbj0EvJBOwTg3OO1cuerEaIoZ0B3OUa8wZBfbFWkKUNOLvBhO/Pmf+aWNLC1oL3W9A==}
+    hasBin: true
+    peerDependencies:
+      '@types/expo': '*'
+      '@types/metro': '*'
+      '@types/react': '*'
+      '@types/react-native': '*'
+      expo: '*'
+      metro: '*'
+      react: '*'
+      react-native: '*'
+    peerDependenciesMeta:
+      '@types/expo':
+        optional: true
+      '@types/metro':
+        optional: true
+      '@types/react':
+        optional: true
+      '@types/react-native':
+        optional: true
+
   '@vitejs/plugin-react@6.3.1':
     resolution: {integrity: sha512-kYc/mQZ8hnpFXNJXdrbm6kUbLya+V+Q5o3V2j06tR+4lVSyY9Pgx0eBw+eYTVseNUiMY2hr/3PM/EHVOYNKuHw==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -6197,6 +6176,10 @@ packages:
   abbrev@4.0.0:
     resolution: {integrity: sha512-a1wflyaL0tHtJSmLSOVybYhy22vRih4eduhhrkcjgrWGnRfrZtovJ2FRjxuTtkkj47O/baf0R86QU5OuYpz8fA==}
     engines: {node: ^20.17.0 || >=22.9.0}
+
+  abort-controller@3.0.0:
+    resolution: {integrity: sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg==}
+    engines: {node: '>=6.5'}
 
   accepts@1.3.8:
     resolution: {integrity: sha512-PYAthTa2m2VKxuvSD3DPC/Gy+U+sOA1LAuT8mkmRuvw+NACSaeXEQ+NHcVF7rONl6qcaxV3Uuemwawk+7+SJLw==}
@@ -6458,6 +6441,9 @@ packages:
         optional: true
       solid-js:
         optional: true
+
+  badgin@1.2.3:
+    resolution: {integrity: sha512-NQGA7LcfCpSzIbGRbkgjgdWkjy7HI+Th5VLxTJfW5EeaAf3fnS+xWQaQOCYiny+q6QSvxqoSO04vCx+4u++EJw==}
 
   bail@2.0.2:
     resolution: {integrity: sha512-0xO6mYd7JB2YesxDKplafRpsiOzPt9V02ddPCLbY1xYGPOX24NTyN50qnUxgCPcSoYMhKpAuBTjQoRZCAkUDRw==}
@@ -7479,6 +7465,10 @@ packages:
     resolution: {integrity: sha512-aIL5Fx7mawVa300al2BnEE4iNvo1qETxLrPI/o05L7z6go7fCw1J6EQmbK4FmJ2AS7kgVF/KEZWufBfdClMcPg==}
     engines: {node: '>= 0.6'}
 
+  event-target-shim@5.0.1:
+    resolution: {integrity: sha512-i/2XbnSz/uxRCU6+NdVJgKWDTM427+MqYbkQzD321DuCQJUqOuJKIA0IM2+W2xtYHdKOmZ4dR6fExsd4SXL+WQ==}
+    engines: {node: '>=6'}
+
   eventemitter3@5.0.4:
     resolution: {integrity: sha512-mlsTRyGaPBjPedk6Bvw+aqbsXDtoAyAzm5MO7JgU+yVRyMQ5O8bD4Kcci7BS85f93veegeCPkL8R4GLClnjLFw==}
 
@@ -7493,6 +7483,15 @@ packages:
   expect-type@1.4.0:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
     engines: {node: '>=12.0.0'}
+
+  expo-application@58.1.2:
+    resolution: {integrity: sha512-WYFdNHGaxe/j69oYREhK0cKsKYszuIuz399WXYCP+M1grfO+FCWB/RbuMgaXJsLWlzqhNjA/zLgfJ+33FwrQvw==}
+    peerDependencies:
+      '@types/expo': '*'
+      expo: '*'
+    peerDependenciesMeta:
+      '@types/expo':
+        optional: true
 
   expo-asset@58.0.21:
     resolution: {integrity: sha512-qaJmuTtswggXdBQfiUdpxrVGM7l+tH8iEDHwVDMuxyCF/kAau8sUGVuWrDKYNW4yAx7Z8ncgsT8s27pXjRH5GA==}
@@ -7764,6 +7763,23 @@ packages:
 
   expo-modules-macros@0.33.0:
     resolution: {integrity: sha512-ddrT2jbYPYmiHmzcYOixRemFUUK9qQEb5pOBWgoFoW0gj3sGld1CZX0GwblUXeZMyEX65S9vc1bEhIAGVDRA9w==}
+
+  expo-notifications@58.1.11:
+    resolution: {integrity: sha512-ksnhOJ3P8vZxYD5gZ1FkYbFwQVpi/wN6Bw4kvC6ZP1I+V27kEYpZfz6fCoJ9HF7uSMlH2T0ISB9D0fhlCGH0Mw==}
+    peerDependencies:
+      '@types/expo': '*'
+      '@types/react': '*'
+      '@types/react-native': '*'
+      expo: '*'
+      react: '*'
+      react-native: '*'
+    peerDependenciesMeta:
+      '@types/expo':
+        optional: true
+      '@types/react':
+        optional: true
+      '@types/react-native':
+        optional: true
 
   expo-router@58.0.34:
     resolution: {integrity: sha512-Wo6x2L6QKKIwiPq5wuIQMwlNfRV1BLmwWFcoFHtc0UVV2kQc8r6iu3DxRV+mw0rlIlzQfCQXa7jh4So/1rXvKw==}
@@ -9124,6 +9140,15 @@ packages:
   metro-cache@0.88.1:
     resolution: {integrity: sha512-AjCfGFpmnv0Phdkbjo9ALQZ+I9u9d8E92vStMSJcFOx4isKzZHvej46DOliF4Xx8HEC8vx2eyWWOlK/xyxWkxA==}
     engines: {node: ^22.13.0 || ^24.3.0 || >= 26.0.0}
+
+  metro-config-transformers@1.0.0:
+    resolution: {integrity: sha512-aF8bEBf9ocxWHpIbh95PGRTgk2C4gNM2scq/2uA87xl4vRoPr78AFz/bSh666FN3ak1LW3K5qkO5e6uolQeYYg==}
+    peerDependencies:
+      '@types/metro-config': '*'
+      metro-config: '*'
+    peerDependenciesMeta:
+      '@types/metro-config':
+        optional: true
 
   metro-config@0.87.1:
     resolution: {integrity: sha512-NmkDlc/qZAdo5gTkVTuO2AKE/khemRKRH5IA+SKfqUBJigI5GqZ5TOXhmEokhlkAqzjt8dyzKhzI6FHvXoXaTQ==}
@@ -11144,11 +11169,6 @@ packages:
 
   tslib@2.8.1:
     resolution: {integrity: sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==}
-
-  tsrs@7.1.0-rc.4:
-    resolution: {integrity: sha512-cYdi6Igv2A1dlXwXtmPwMqj9Ndx/4s7QSujUkomrqyDRJSR5twcFnrC9d+ijsEkeXJbvGN7gMGDE9Yt1gs9K5A==}
-    engines: {node: '>=16.20.0'}
-    hasBin: true
 
   turbo@2.11.14:
     resolution: {integrity: sha512-Gbr1JioMrSQDTDOsDiyTslb5SHtmsoG51U9N10umeX/in6wvQL0Ph978WyMR1e4nc6L9j/xPFLdq/wMJRuEHbw==}
@@ -16646,30 +16666,6 @@ snapshots:
       - '@floating-ui/dom'
       - '@types/floating-ui__dom'
 
-  '@tsrs/darwin-arm64@7.1.0-rc.4':
-    optional: true
-
-  '@tsrs/darwin-x64@7.1.0-rc.4':
-    optional: true
-
-  '@tsrs/linux-arm64-gnu@7.1.0-rc.4':
-    optional: true
-
-  '@tsrs/linux-arm64-musl@7.1.0-rc.4':
-    optional: true
-
-  '@tsrs/linux-x64-gnu@7.1.0-rc.4':
-    optional: true
-
-  '@tsrs/linux-x64-musl@7.1.0-rc.4':
-    optional: true
-
-  '@tsrs/win32-arm64@7.1.0-rc.4':
-    optional: true
-
-  '@tsrs/win32-x64@7.1.0-rc.4':
-    optional: true
-
   '@turbo/darwin-64@2.11.14':
     optional: true
 
@@ -17037,6 +17033,25 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.3
 
+  '@use-voltra/metro@2.7.1(@types/babel__core@7.20.5)(@types/react@19.3.3)(expo@58.1.1)(metro-config@0.88.1(supports-color@8.1.1))(metro@0.88.1(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)':
+    dependencies:
+      '@use-voltra/compiler': 2.7.1(@types/babel__core@7.20.5)(supports-color@8.1.1)
+      '@use-voltra/expo-plugin': 2.7.1(@types/babel__core@7.20.5)(@types/react@19.3.3)(expo@58.1.1)(react-native@0.88.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)
+      expo: 58.1.1(41931777aaefaa530d115bcb40043c2e)
+      metro: 0.88.1(supports-color@8.1.1)
+      metro-config-transformers: 1.0.0(metro-config@0.88.1(supports-color@8.1.1))
+      react: 19.3.0
+      react-native: 0.88.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1)
+    optionalDependencies:
+      '@types/react': 19.3.3
+    transitivePeerDependencies:
+      - '@types/babel__core'
+      - '@types/browserslist'
+      - '@types/metro-config'
+      - '@types/supports-color'
+      - metro-config
+      - supports-color
+
   '@vitejs/plugin-react@6.3.1(babel-plugin-react-compiler@1.0.0)(oxc-transform-react@0.158.0)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))':
     dependencies:
       '@rolldown/pluginutils': 1.1.1
@@ -17061,6 +17076,10 @@ snapshots:
   '@xmldom/xmldom@0.9.12': {}
 
   abbrev@4.0.0: {}
+
+  abort-controller@3.0.0:
+    dependencies:
+      event-target-shim: 5.0.1
 
   accepts@1.3.8:
     dependencies:
@@ -17385,6 +17404,8 @@ snapshots:
     optionalDependencies:
       '@types/babel__core': 7.20.5
       solid-js: 1.9.20
+
+  badgin@1.2.3: {}
 
   bail@2.0.2: {}
 
@@ -18322,6 +18343,8 @@ snapshots:
 
   etag@1.8.1: {}
 
+  event-target-shim@5.0.1: {}
+
   eventemitter3@5.0.4: {}
 
   eventsource-parser@3.1.1: {}
@@ -18331,6 +18354,10 @@ snapshots:
       eventsource-parser: 3.1.1
 
   expect-type@1.4.0: {}
+
+  expo-application@58.1.2(expo@58.1.1):
+    dependencies:
+      expo: 58.1.1(41931777aaefaa530d115bcb40043c2e)
 
   expo-asset@58.0.21(@types/babel__core@7.20.5)(@types/react@19.3.3)(expo@58.1.1)(react-native@0.88.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@7.1.1-rc):
     dependencies:
@@ -18518,6 +18545,26 @@ snapshots:
       '@expo/modules-macros-linux-x64': 0.33.0
       '@expo/modules-macros-win32-arm64': 0.33.0
       '@expo/modules-macros-win32-x64': 0.33.0
+
+  expo-notifications@58.1.11(@types/babel__core@7.20.5)(@types/react@19.3.3)(expo@58.1.1)(react-native@0.88.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@7.1.1-rc):
+    dependencies:
+      '@expo/image-utils': 0.12.7(@types/babel__core@7.20.5)(supports-color@8.1.1)(typescript@7.1.1-rc)
+      abort-controller: 3.0.0
+      badgin: 1.2.3
+      expo: 58.1.1(41931777aaefaa530d115bcb40043c2e)
+      expo-application: 58.1.2(expo@58.1.1)
+      expo-constants: 58.0.16(@types/babel__core@7.20.5)(expo@58.1.1)(react-native@0.88.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.1.1-rc)
+      react: 19.3.0
+      react-native: 0.88.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.13(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(supports-color@8.1.1))(@types/babel__core@7.20.5)(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1)
+    optionalDependencies:
+      '@types/react': 19.3.3
+    transitivePeerDependencies:
+      - '@types/babel__core'
+      - '@types/browserslist'
+      - '@types/supports-color'
+      - '@types/typescript'
+      - supports-color
+      - typescript
 
   expo-router@58.0.34(0fd52051702d68c88fc6a899d35347a0):
     dependencies:
@@ -19918,6 +19965,10 @@ snapshots:
     transitivePeerDependencies:
       - '@types/supports-color'
       - supports-color
+
+  metro-config-transformers@1.0.0(metro-config@0.88.1(supports-color@8.1.1)):
+    dependencies:
+      metro-config: 0.88.1(supports-color@8.1.1)
 
   metro-config@0.87.1(@types/babel__core@7.20.5)(supports-color@8.1.1):
     dependencies:
@@ -22388,17 +22439,6 @@ snapshots:
   ts-interface-checker@0.1.13: {}
 
   tslib@2.8.1: {}
-
-  tsrs@7.1.0-rc.4:
-    optionalDependencies:
-      '@tsrs/darwin-arm64': 7.1.0-rc.4
-      '@tsrs/darwin-x64': 7.1.0-rc.4
-      '@tsrs/linux-arm64-gnu': 7.1.0-rc.4
-      '@tsrs/linux-arm64-musl': 7.1.0-rc.4
-      '@tsrs/linux-x64-gnu': 7.1.0-rc.4
-      '@tsrs/linux-x64-musl': 7.1.0-rc.4
-      '@tsrs/win32-arm64': 7.1.0-rc.4
-      '@tsrs/win32-x64': 7.1.0-rc.4
 
   turbo@2.11.14:
     optionalDependencies:
