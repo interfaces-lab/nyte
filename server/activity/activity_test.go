@@ -1,11 +1,15 @@
 package activity_test
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/interfaces-lab/nyte/server/activity"
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/nytetest"
 	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
 )
@@ -389,4 +393,100 @@ func TestALateQuestionOnAnIdleChatStartsARunAndADismissalSendsNothing(t *testing
 
 	loose.AssertNoMore()
 	permission.AssertNoMore()
+}
+
+func TestALateAnswerThatCantReachItsChatStaysForAnotherUnlessTheChatIsGone(t *testing.T) {
+	t.Parallel()
+
+	asked, outcome := make(chan string), make(chan error)
+	doing := activity.New(func(_ context.Context, _ id.Chat, text string) error {
+		select {
+		case asked <- text:
+		case <-t.Context().Done():
+			return t.Context().Err()
+		}
+
+		select {
+		case err := <-outcome:
+			return err
+		case <-t.Context().Done():
+			return t.Context().Err()
+		}
+	})
+	steered := func() string {
+		t.Helper()
+
+		select {
+		case text := <-asked:
+			return text
+		case <-time.After(nytetest.Patience):
+			t.Fatalf("no answer reached a chat within %s", nytetest.Patience)
+
+			return ""
+		}
+	}
+	app := nytetest.NewRegistry(t, api.NewRegistry(doing.Methods()...))
+	owner, engine := app.Owner(), app.Engine()
+	seen := owner.Watch("activity.watch", params{})
+
+	for _, left := range []string{"ask/kept", "ask/gone"} {
+		held := engine.Watch("activity.notify", params{"id": left, "app": "agent", "state": "blocked", "kind": "question", "chat": nytetest.NewID("chat"), "questions": []params{{"question": "Name?"}}})
+		until(seen, shows(left))
+		engine.Call("activity.leave", params{"id": left}).AssertOK()
+		held.End().AssertOK()
+	}
+
+	failing := owner.Watch("activity.act", params{"id": "ask/kept", "text": "Nyte"})
+	if got, want := steered(), "The user answered your earlier question:\nName?: Nyte"; got != want {
+		t.Errorf("the chat was sent %q, want %q", got, want)
+	}
+	owner.Call("activity.act", params{"id": "ask/kept", "dismiss": true}).AssertCode(api.CodeConflict)
+	outcome <- errors.New("the disk is full")
+	failing.End().AssertCode(api.CodeInternal)
+
+	kept := owner.Watch("activity.watch", params{}).Next().Decode[[]record]("records")
+	if !slices.ContainsFunc(kept, func(r record) bool { return r.ID == "ask/kept" && r.Late && r.State == "blocked" }) {
+		t.Errorf("after a failed answer the owner sees %+v, want ask/kept still late and blocked", kept)
+	}
+
+	retried := owner.Watch("activity.act", params{"id": "ask/kept", "text": "Nyte"})
+	steered()
+	outcome <- nil
+	retried.End().AssertOK()
+	until(seen, lacks("ask/kept"))
+
+	gone := owner.Watch("activity.act", params{"id": "ask/gone", "text": "Nyte"})
+	steered()
+	outcome <- &api.Error{Code: api.CodeNotFound, Message: "the chat doesn't exist"}
+	gone.End().AssertCode(api.CodeNotFound)
+	until(seen, lacks("ask/gone"))
+	owner.Call("activity.act", params{"id": "ask/gone", "text": "Nyte"}).AssertCode(api.CodeNotFound)
+}
+
+func TestDeletingAChatWithdrawsItsLateQuestionsAndArchivingKeepsThem(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	owner, engine := app.Owner(), app.Engine()
+	seen := owner.Watch("activity.watch", params{})
+	deleted, archived := newChat(app), newChat(app)
+
+	for left, chat := range map[string]string{"ask/deleted": deleted, "ask/archived": archived} {
+		held := engine.Watch("activity.notify", params{"id": left, "app": "agent", "state": "blocked", "kind": "question", "chat": chat, "questions": []params{{"question": "Name?"}}})
+		until(seen, shows(left))
+		engine.Call("activity.leave", params{"id": left}).AssertOK()
+		held.End().AssertOK()
+	}
+
+	owner.Call("chats.archive", params{"chat": archived, "archived": true}).AssertOK()
+	owner.Call("chats.delete", params{"chat": deleted}).AssertOK()
+
+	if left := until(seen, lacks("ask/deleted")); !shows("ask/archived")(left) {
+		t.Errorf("after the delete the owner sees %+v, want ask/archived still there", left)
+	}
+	owner.Call("activity.act", params{"id": "ask/deleted", "text": "Nyte"}).AssertCode(api.CodeNotFound)
+
+	owner.Call("activity.act", params{"id": "ask/archived", "text": "Nyte"}).AssertOK()
+	enginetest.New(app).Claim()
+	owner.Call("chats.read", params{"chat": archived}).JSON().Count("turns", 1).Equals("turns.0.text", "The user answered your earlier question:\nName?: Nyte")
 }

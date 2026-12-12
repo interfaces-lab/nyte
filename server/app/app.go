@@ -162,9 +162,11 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		return nil, errors.Join(err, shells.Close(), servers.Close(), files.Close(), records.Close())
 	}
 	remote := tailscale.New(tailscale.Options{Dir: opts.Tailscale, ServerID: records.ID(), Log: opts.Log})
+	doing := activity.New(conversations.Steer)
+	records.OnDelete(doing.Withdraw)
 
 	return &App{
-		API:       registry(opts, records.ID(), activity.New(conversations.Steer), conversations, choices, files, shells, servers, remote, folderResources, spaces, ports.New(channel), owned, added, kept),
+		API:       registry(opts, records.ID(), doing, conversations, choices, files, shells, servers, remote, folderResources, spaces, ports.New(channel), owned, added, kept),
 		Tailscale: remote,
 		Trees:     trees,
 		Routes: map[string]http.Handler{

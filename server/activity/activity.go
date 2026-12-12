@@ -2,6 +2,7 @@ package activity
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -120,7 +121,8 @@ const (
 var appName = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,32}$`)
 
 // Steer sends text to a chat as the owner's message: it joins the chat's live
-// run at its next step, or starts a run.
+// run at its next step, or starts a run. It answers a not_found *api.Error when
+// the chat doesn't exist.
 type Steer func(ctx context.Context, chat id.Chat, text string) error
 
 type Activity struct {
@@ -145,6 +147,8 @@ type Holder struct {
 	// left is a question its agent left to the server with activity.leave:
 	// an answer to it is steered into its chat.
 	left bool
+	// answering is a left question whose answer is on its way to its chat.
+	answering bool
 }
 
 type delivery struct {
@@ -162,8 +166,8 @@ func (a *Activity) Methods() []api.Method {
 	return []api.Method{
 		api.Stream("activity.notify", "Report what you are doing, as a record the owner sees in activity.watch: state is idle, working, done, blocked or error; kind says what a blocked record waits for: permission, question, auth, or secret, a value the owner types that a client hides as it is typed and the act carries as text. app says what the record belongs to, such as agent, subagent, job, terminal or mcp, in 1 to 32 of A-Z, a-z, 0-9 and _.+-. title is a short label and msg one line on what it is doing, waiting for or finished; progress is from 0 to 100. chat and run tie it to a chat and a run. actions are what the owner can do about it now, each with an id and a label; a record without actions takes text, and a secret record takes text beside its actions. The call stays open and holds the record: each act on it comes as an event, in order. To change the record, call again with the same id from the same connection: the new record replaces the old one whole, and the earlier call answers. An id another connection holds is a conflict. When the call ends, a working, idle or blocked record goes away, and a done or error record stays until something replaces it.", a.notify),
 		api.Stream("activity.watch", "Follow every record that holders report with activity.notify, and those the server reports for its own work, such as the agent's questions. The first event is the list as it is, oldest first, and each later one replaces it whole, sent when it changes. Cancel the request to stop.", a.watch, api.Repeatable),
-		api.Define("activity.act", "Act on a record: with action, one of its actions, or with text when it has none or its kind is secret. The act goes only to whoever holds the record, and the call answers once they have taken it. A blocked record takes one act: it is gone from activity.watch once the call answers, and acting on it again is not found. A record nothing holds any longer is a conflict. A late question, one its agent left with activity.leave, is answered in its chat instead: the answers, one line per question, are sent to the chat as the owner's message, which joins a run that is going at its next step or starts one, and the call answers once the message is in the chat. Dismissing a late question sends nothing.", a.act),
-		api.Define("activity.leave", "Stop waiting on a blocked question record tied to a chat and leave it to the server, as an agent does when it goes on without the answer. The record stays in activity.watch, marked late, and the activity.notify call that held it answers; the owner's answer then reaches the chat as activity.act says, though the connection that asked has gone. Only the connection holding the record may leave it. A record that has already taken an act is not found, and the act still reaches the call that holds it.", a.leave),
+		api.Define("activity.act", "Act on a record: with action, one of its actions, or with text when it has none or its kind is secret. The act goes only to whoever holds the record, and the call answers once they have taken it. A blocked record takes one act: it is gone from activity.watch once the call answers, and acting on it again is not found. A record nothing holds any longer is a conflict. A late question, one its agent left with activity.leave, is answered in its chat instead: the answers, one line per question, are sent to the chat as the owner's message, which joins a run that is going at its next step or starts one, and the call answers once the message is in the chat. Dismissing a late question sends nothing. While the message is on its way, another act on the question is a conflict. When the message can't be put in the chat, the call fails and the question stays, late, for another answer, unless the chat is gone: then the question is withdrawn and the call is not found.", a.act),
+		api.Define("activity.leave", "Stop waiting on a blocked question record tied to a chat and leave it to the server, as an agent does when it goes on without the answer. The record stays in activity.watch, marked late, and the activity.notify call that held it answers; the owner's answer then reaches the chat as activity.act says, though the connection that asked has gone. Only the connection holding the record may leave it. A record that has already taken an act is not found, and the act still reaches the call that holds it. Deleting the chat withdraws its late questions; archiving it keeps them.", a.leave),
 	}
 }
 
@@ -371,6 +375,8 @@ func (a *Activity) act(ctx context.Context, _ api.Owner, p actParams) (api.None,
 		refused = &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("there is no record %q", p.ID)}
 	case holder.gone:
 		refused = &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("nothing holds record %q any longer", p.ID)}
+	case holder.answering:
+		refused = &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("record %q is already being answered", p.ID)}
 	case p.Days != 0 && (holder.record.Kind != KindSecret || p.Text == "" || p.Days < 1 || p.Days > 30):
 		refused = &api.Error{Code: api.CodeBadRequest, Message: "activity.act: days must be 1 to 30 and only applies to a secret value"}
 	case p.Dismiss:
@@ -404,15 +410,32 @@ func (a *Activity) act(ctx context.Context, _ api.Owner, p actParams) (api.None,
 
 	given := delivery{act: Act{Action: p.Action, Text: p.Text, Days: p.Days, Answers: p.Answers, Dismiss: p.Dismiss}, taken: make(chan error, 1)}
 
-	if holder.left {
+	if holder.left && p.Dismiss {
 		a.drop(p.ID)
 		a.mu.Unlock()
 
-		if p.Dismiss {
-			return api.None{}, nil
+		return api.None{}, nil
+	}
+
+	if holder.left {
+		holder.answering = true
+		a.mu.Unlock()
+
+		err := a.steer(context.WithoutCancel(ctx), *holder.record.Chat, answered(holder.record.Questions, given.act))
+
+		a.mu.Lock()
+		defer a.mu.Unlock()
+
+		holder.answering = false
+
+		// The answer is in the chat, or the chat is gone; any other failure
+		// leaves the question for another answer.
+		gone, _ := errors.AsType[*api.Error](err)
+		if a.held[p.ID] == holder && (err == nil || gone != nil && gone.Code == api.CodeNotFound) {
+			a.drop(p.ID)
 		}
 
-		return api.None{}, a.steer(context.WithoutCancel(ctx), *holder.record.Chat, answered(holder.record.Questions, given.act))
+		return api.None{}, err
 	}
 
 	holder.pending = append(holder.pending, given)
@@ -433,6 +456,23 @@ func (a *Activity) act(ctx context.Context, _ api.Owner, p actParams) (api.None,
 		return api.None{}, err
 	case <-ctx.Done():
 		return api.None{}, ctx.Err()
+	}
+}
+
+// Withdraw drops the late questions tied to chats, as when they are deleted.
+func (a *Activity) Withdraw(chats []id.Chat) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	var withdrawn []string
+	for _, record := range a.order {
+		if holder := a.held[record]; holder.left && slices.Contains(chats, *holder.record.Chat) {
+			withdrawn = append(withdrawn, record)
+		}
+	}
+
+	for _, record := range withdrawn {
+		a.drop(record)
 	}
 }
 
