@@ -9,6 +9,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { CallToolResultSchema, JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import type { jsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/types.js";
 import type { Events, ExtensionHost, ExtensionsTool, Server } from "@nyte-ai/sdk/server";
+import type { Namespaces } from "./codemode.ts";
 
 type Kept = Events<"mcp.watch">["servers"][number];
 type ContentBlock = ReturnType<typeof CallToolResultSchema.parse>["content"][number];
@@ -48,6 +49,7 @@ export async function followMcp(
   host: ExtensionHost,
   version: string,
   signal: AbortSignal,
+  namespaces: Namespaces = new Map(),
 ): Promise<void> {
   const running = new Map<string, { config: string; stop: AbortController; done: Promise<void> }>();
   try {
@@ -71,7 +73,7 @@ export async function followMcp(
             const stopAttempt = () => attempt.abort(lifetime.reason);
             lifetime.addEventListener("abort", stopAttempt, { once: true });
             try {
-              if (!(await serveMcp(server, host, kept, version, attempt.signal))) break;
+              if (!(await serveMcp(server, host, kept, version, namespaces, attempt.signal))) break;
             } finally {
               lifetime.removeEventListener("abort", stopAttempt);
               attempt.abort();
@@ -87,7 +89,7 @@ export async function followMcp(
   }
 }
 
-function launchConfig({ command, args, env, cwd, url, headers }: Kept): string {
+function launchConfig({ command, args, env, cwd, url, headers, exposure }: Kept): string {
   const sort = (m?: Readonly<Record<string, string>>) => {
     const e = m ? Object.entries(m) : [];
     return e.length > 0 ? e.toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) : undefined;
@@ -99,6 +101,7 @@ function launchConfig({ command, args, env, cwd, url, headers }: Kept): string {
     cwd,
     url,
     headers: sort(headers),
+    exposure,
   });
 }
 
@@ -107,6 +110,7 @@ async function serveMcp(
   host: ExtensionHost,
   kept: Kept,
   version: string,
+  namespaces: Namespaces,
   signal: AbortSignal,
 ): Promise<boolean> {
   let restart = false;
@@ -153,16 +157,25 @@ async function serveMcp(
           kind: t.annotations?.readOnlyHint === true ? "read" : "other",
           description: t.description ?? t.name,
           input: { ...t.inputSchema },
+          exposure: kept.exposure === "direct" ? "model" : "code",
         });
       }
       cursor = page.nextCursor;
     } while (cursor);
+    const instructions = client.getInstructions()?.trim() || undefined;
+    const exposure = kept.exposure ?? "codemode";
+    const first = instructions?.split("\n")[0]?.slice(0, 200);
+    const about = `${String(tools.length)} ${tools.length === 1 ? "tool" : "tools"}${first ? `: ${first}` : ""}`;
+    namespaces.set(`mcp_${kept.name}`, { title: kept.name, ...(instructions && { instructions }) });
     remove = host.add({
       manifest: {
         name: `mcp_${kept.name}`,
         title: kept.name,
         description: `The tools of the MCP server ${kept.name}.`,
         tools,
+        prompts: [
+          { id: "server", order: 95, text: `MCP server ${kept.name} (${exposure}), ${about}` },
+        ],
       },
       async tool(call, answering) {
         const original = byName.get(call.tool);
@@ -204,6 +217,7 @@ async function serveMcp(
     if (!signal.aborted) await report("failed", fmt(lastError || errorText(error)));
   } finally {
     remove?.();
+    namespaces.delete(`mcp_${kept.name}`);
     await transport.close().catch(() => undefined);
   }
   return restart;

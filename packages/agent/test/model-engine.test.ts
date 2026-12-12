@@ -4,8 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import type { Message } from "@nyte-ai/ai/types";
+import { extensionHost } from "@nyte-ai/sdk/server";
+import type { Extension } from "@nyte-ai/sdk/server";
+import { dial } from "@nyte-ai/sdk/server/node";
 import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
 import type { TestServer } from "@nyte-ai/sdk/server/testing";
+import { codemodeExtension } from "../src/extensions/codemode.ts";
 import { modelEngine, runManager } from "../src/index.ts";
 import type { AwakeClock } from "../src/loop.ts";
 import { VERSION } from "../src/version.ts";
@@ -59,6 +63,20 @@ const fake = fakeModel((transcript) => {
     );
   }
 
+  if (said.startsWith("script ")) {
+    return assistantMessage(
+      [
+        {
+          type: "toolCall",
+          id: "call_script",
+          name: "codemode",
+          arguments: { code: said.slice(7) },
+        },
+      ],
+      "toolUse",
+    );
+  }
+
   if (said.startsWith("long ")) {
     return assistantMessage(
       [{ type: "toolCall", id: "call_cut", name: "shell", arguments: { command: "echo x" } }],
@@ -100,9 +118,31 @@ let rig: TestServer;
 
 let managed: Promise<void>;
 
+let hosted: Promise<void>;
+
+const secretWord: Extension = {
+  manifest: {
+    name: "secret_word",
+    tools: [
+      {
+        name: "secret_word",
+        description: "Tell the secret word.",
+        input: { type: "object" },
+        exposure: "code",
+      },
+    ],
+  },
+  tool: async () => ({ output: "swordfish" }),
+};
+
 beforeAll(async () => {
   rig = await startServer();
   await rig.server.call("models.set_default", { model: { provider: "fake", id: "fake-1" } });
+
+  const host = extensionHost([codemodeExtension(new Map()), secretWord]);
+  const worker = dial(rig.engineSocket, { extension: host.service });
+
+  hosted = host.register(worker, stopping.signal).finally(() => worker.close());
 
   managed = runManager({
     socket: rig.engineSocket,
@@ -121,6 +161,7 @@ beforeAll(async () => {
 afterAll(async () => {
   stopping.abort();
   await managed;
+  await hosted;
   await rig.stop();
 });
 
@@ -316,4 +357,32 @@ test("a chat that has outgrown its model is summarized, and later runs start fro
     "assistant",
     "user",
   ]);
+});
+
+test("a code tool isn't offered to the model, and a script it writes calls it", async () => {
+  await expect
+    .poll(async () => (await rig.server.call("tools.list", {})).tools.map((tool) => tool.name))
+    .toEqual(expect.arrayContaining(["codemode", "secret_word"]));
+
+  const { chat, events } = await followNewChat(rig.server, stopping.signal);
+
+  await sendTo(rig.server, chat, "script return await tools.secret_word({})");
+
+  const ran = await settle(rig.server, chat, events);
+
+  expect(ran.landed).toEqual([
+    "user: script return await tools.secret_word({})",
+    'assistant: codemode {"code":"return await tools.secret_word({})"}',
+    "tool ok: swordfish",
+    "assistant: The tool said: swordfish",
+  ]);
+
+  const offered = fake.transcripts.at(-1)?.[0];
+  const names =
+    offered !== undefined && "toolsAdded" in offered
+      ? (offered.toolsAdded ?? []).map((tool) => tool.name)
+      : [];
+
+  expect(names).toContain("codemode");
+  expect(names).not.toContain("secret_word");
 });

@@ -13,6 +13,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
           protocolVersion: message.params.protocolVersion,
           capabilities: { tools: {} },
           serverInfo: { name: "fake", version: "1" },
+          instructions: "Fake tools that echo for tests.\nPass text to echo it.",
         },
       });
       break;

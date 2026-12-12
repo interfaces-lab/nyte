@@ -55,6 +55,10 @@ SOFTWARE.
   `@earendil-works/pi-codemode` 1.0.0 supply the MCP client and QuickJS
   executor. Tool discovery and code-mode integration are adapted from commit
   `86dfceec402ad77e563bf4feab5f26c42d5f5db6`.
+- `packages/agent` depends on `@earendil-works/pi-codemode` 1.10.0 for the
+  codemode extension's QuickJS sandbox and its discovery globals (`api()`,
+  `searchTools()`, `describeTool()`, `describeNamespace()`). The worker's
+  build bundles the package's sandbox thread as `codemode-worker.cjs`.
 - BM25 tool search (`tool_search`, `searchTools()`), tool namespaces with
   `describeNamespace()`, the budgeted codemode listing and the one-line MCP
   server summary (`packages/plugin/src/tool-search.ts`,
@@ -98,6 +102,7 @@ SOFTWARE.
 - Repository: https://github.com/vercel-labs/quickjs-wasi
 - Package: `quickjs-wasi` 3.6.2
 - What: Pi code mode runs JavaScript in the packaged QuickJS WebAssembly engine.
+  The worker's build ships its `quickjs.wasm` beside the worker.
 
 ```text
 MIT License

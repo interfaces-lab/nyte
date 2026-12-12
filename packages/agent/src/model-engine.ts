@@ -109,11 +109,13 @@ export function modelEngine(options: ModelEngineOptions): Engine {
       }
 
       const systemPrompt = (options.instructions ?? defaultInstructions)(turn);
-      const tools = (await turn.tools()).map((tool): Tool => ({
-        name: tool.name,
-        description: tool.description,
-        parameters: Type.Unsafe(tool.input),
-      }));
+      const tools = (await turn.tools())
+        .filter((tool) => tool.exposure !== "code")
+        .map((tool): Tool => ({
+          name: tool.name,
+          description: tool.description,
+          parameters: Type.Unsafe(tool.input),
+        }));
       let liveItems = new Map<string, string>();
 
       try {

@@ -6,6 +6,8 @@ import { createAntigravityController } from "./acp/antigravity-auth.ts";
 import { antigravityEngine } from "./acp/engine.ts";
 import { browserExtension } from "./extensions/browser.ts";
 import { canvasExtension } from "./extensions/canvas.ts";
+import { codemodeExtension } from "./extensions/codemode.ts";
+import type { Namespaces } from "./extensions/codemode.ts";
 import { followMcp } from "./extensions/mcp.ts";
 import { questionExtension } from "./extensions/question.ts";
 import { secretsExtension } from "./extensions/secrets.ts";
@@ -72,7 +74,9 @@ async function main(): Promise<void> {
 
   void loadCatalog();
 
+  const namespaces: Namespaces = new Map();
   const extensions = extensionHost([
+    codemodeExtension(namespaces),
     browserExtension(),
     canvasExtension(),
     secretsExtension(),
@@ -99,7 +103,7 @@ async function main(): Promise<void> {
       async serve(server, signal) {
         await Promise.all([
           extensions.register(server, signal),
-          followMcp(server, extensions, VERSION, signal),
+          followMcp(server, extensions, VERSION, signal, namespaces),
           loadCatalog().then(() =>
             publishAccounts(
               server,

@@ -122,11 +122,13 @@ export async function createMcpBridge(options: {
         jsonrpc: "2.0",
         id,
         result: {
-          tools: options.tools.map((tool) => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: tool.input,
-          })),
+          tools: options.tools
+            .filter((tool) => tool.exposure !== "code")
+            .map((tool) => ({
+              name: tool.name,
+              description: tool.description,
+              inputSchema: tool.input,
+            })),
         },
       });
       return;
