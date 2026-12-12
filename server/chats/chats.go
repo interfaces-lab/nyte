@@ -61,6 +61,7 @@ type createParams struct {
 	Folder   string         `json:"folder,omitzero"`
 	Model    *store.Model   `json:"model,omitzero"`
 	Thinking store.Thinking `json:"thinking,omitzero"`
+	SideOf   *id.Chat       `json:"side_of,omitzero" jsonschema:"the chat to start a side chat beside"`
 }
 
 type chatParams struct {
@@ -83,6 +84,7 @@ type listParams struct {
 	Before   *Mark    `json:"before,omitzero"`
 	Parent   *id.Chat `json:"parent,omitzero"`
 	Archived bool     `json:"archived,omitzero"`
+	Side     bool     `json:"side,omitzero" jsonschema:"with parent, list only its side chats"`
 }
 
 type watchListParams struct {
@@ -113,6 +115,7 @@ type Row struct {
 	Waiting   int             `json:"waiting,omitzero"`
 	Archived  bool            `json:"archived,omitzero"`
 	Unread    bool            `json:"unread,omitzero"`
+	Side      bool            `json:"side,omitzero" jsonschema:"the chat is a side chat of parent"`
 }
 
 type ListChange struct {
@@ -165,7 +168,7 @@ func rowsOf(rows []store.Row) []Row {
 		if status == store.RunCompleted {
 			status = ""
 		}
-		shown[i] = Row{ID: row.ID, Pinned: row.Pinned, CreatedAt: row.CreatedAt, Title: title, Folder: row.Folder, Parent: row.Parent, UpdatedAt: row.UpdatedAt, Sequence: row.Sequence, Status: status, Waiting: row.Waiting, Archived: row.Archived, Unread: row.Unread}
+		shown[i] = Row{ID: row.ID, Pinned: row.Pinned, CreatedAt: row.CreatedAt, Title: title, Folder: row.Folder, Parent: row.Parent, UpdatedAt: row.UpdatedAt, Sequence: row.Sequence, Status: status, Waiting: row.Waiting, Archived: row.Archived, Unread: row.Unread, Side: row.Side}
 	}
 	return shown
 }
@@ -181,11 +184,11 @@ func (c *Chats) Methods() []api.Method {
 	const ids = " The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing."
 
 	return []api.Method{
-		api.Define("chats.create", "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message. The ID of a chat that was deleted is refused as a conflict."+ids, c.create, api.Repeatable, api.Ordered),
+		api.Define("chats.create", "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message. The ID of a chat that was deleted is refused as a conflict. With side_of, the chat is a side chat of that chat, to ask about it without interrupting it: it runs in that chat's folder, with that chat's model and thinking level unless given, and lists as its child, with side in its rows; its runs are told that chat's path as it stood when the side chat was made, as an instruction, and claim it as read_only: they, and the subagents they start, are offered only the tools that read, and can't change files, run commands or ask the owner. It never reports to that chat, a stop of that chat doesn't reach it, and deleting that chat deletes it. A side chat of a side chat is refused."+ids, c.create, api.Repeatable, api.Ordered),
 		api.Define("chats.update", "Set pinned to pin or unpin the chat. Change a chat: give it another title, another model or another thinking level, whichever are given. A model or thinking level takes effect with the chat's next run; the run that is going keeps what it was claimed with.", c.update, api.Ordered),
 		api.Define("chats.title", "Give a chat the title the engine wrote for it, such as a model's name for what it is about, in place of the one its first message gave it. Only that title is replaced: a chat the owner renamed, one made with a title, one the engine titled already and a chat an agent started keep theirs, and titled says false. runs.claim says untitled when a chat's title could still be replaced. The title is one line.", c.title),
-		api.Define("chats.list", "Use query to match text in titles before paging. Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started. Pass the last row's sequence and id as before for the next page; more says there is one. Archived chats are left out; with archived, the page lists them instead. To show more of the chats chats.watch follows, call it again with a larger limit instead: a chat that changes moves to the top, and pages read beside the watch go stale.", c.list, api.Repeatable),
-		api.Stream("chats.watch", "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, and the chats an agent started whose run is going, up to 50, all within 48 KB for every 50 asked. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.", c.watchList, api.Repeatable),
+		api.Define("chats.list", "Use query to match text in titles before paging. Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started and its side chats. Pass the last row's sequence and id as before for the next page; more says there is one. Archived chats are left out; with archived, the page lists them instead. With parent and side, only its side chats are listed. To show more of the chats chats.watch follows, call it again with a larger limit instead: a chat that changes moves to the top, and pages read beside the watch go stale.", c.list, api.Repeatable),
+		api.Stream("chats.watch", "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, and the chats an agent started and the side chats whose run is going, up to 50, all within 48 KB for every 50 asked. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.", c.watchList, api.Repeatable),
 		api.Define("chats.archive", "Archive a chat, or bring it back with archived false. An archived chat leaves the list chats.list and chats.watch show but goes on working: a run that is going goes on, and messages sent to it are delivered. chats.list with archived lists the archived chats. Archiving a chat already archived, or bringing back one that isn't, changes nothing.", c.archive, api.Repeatable, api.Ordered),
 		api.Define("chats.delete", "Delete a chat for good: its entries, runs and inbox, the chats its agents started and theirs, and the reports those left waiting in other chats' inboxes. Terminals it started keep running, belonging to no chat. A chat with a run going, or with a subagent whose run is going, is refused as a conflict: stop the run first. Deleting a chat already deleted answers as the first did, and its ID is never used for a chat again.", c.deleteChat, api.Repeatable, api.Ordered),
 		api.Define("chats.mark_read", "Mark a chat read for every client: all it has done so far, or with sequence, a row's sequence from chats.list or chats.watch, what it had done when that row was sent, so what it did after stays unread. The marker only moves forward, so a mark that comes late or twice changes nothing. A chat's rows then carry unread again once the assistant's message, a tool result or a compaction lands, or a run ends.", c.markRead, api.Repeatable),
@@ -222,6 +225,9 @@ func (c *Chats) Methods() []api.Method {
 }
 
 func (c *Chats) create(ctx context.Context, _ api.Owner, p createParams) (api.None, error) {
+	if p.SideOf != nil {
+		return c.createSide(ctx, p)
+	}
 	if p.Folder != "" && !filepath.IsAbs(p.Folder) {
 		return api.None{}, apiErrf(api.CodeBadRequest, "chats.create: folder is %q; give an absolute path", p.Folder)
 	}
@@ -285,6 +291,9 @@ func (c *Chats) list(ctx context.Context, _ api.Owner, p listParams) (ListPage, 
 	if p.Parent != nil && p.Archived {
 		return ListPage{}, apiErr(api.CodeBadRequest, "chats.list: give parent or archived, not both; the chats an agent started are listed whether or not they are archived")
 	}
+	if p.Side && p.Parent == nil {
+		return ListPage{}, apiErr(api.CodeBadRequest, "chats.list: side lists a chat's side chats; give the chat as parent")
+	}
 	after := store.Top
 	if p.Before != nil {
 		after = store.Mark{Sequence: p.Before.Sequence, Chat: p.Before.Chat}
@@ -294,6 +303,8 @@ func (c *Chats) list(ctx context.Context, _ api.Owner, p listParams) (ListPage, 
 	if err := c.store.Read(ctx, func(from *store.Snapshot) error {
 		var readErr error
 		switch {
+		case p.Side:
+			listed, readErr = store.SideRows(ctx, from, *p.Parent, after, listRows+1)
 		case p.Parent != nil:
 			listed, readErr = store.ChildRows(ctx, from, *p.Parent, after, listRows+1)
 		case p.Archived:

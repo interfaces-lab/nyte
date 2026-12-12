@@ -11,12 +11,12 @@ UPDATE server SET sequence = sequence + 1 RETURNING sequence;
 SELECT sequence FROM server;
 
 -- name: InsertChat :exec
-INSERT INTO chats (id, title, folder, provider, model, thinking, parent, parent_run, parent_call, background, fork, created_at, updated_at)
+INSERT INTO chats (id, title, folder, provider, model, thinking, parent, parent_run, parent_call, background, fork, side, created_at, updated_at)
 VALUES (
 	sqlc.arg(id), sqlc.arg(title), sqlc.arg(folder),
 	sqlc.arg(provider), sqlc.arg(model), sqlc.arg(thinking),
 	sqlc.narg(parent), sqlc.narg(parent_run), sqlc.arg(parent_call), sqlc.arg(background),
-	sqlc.arg(fork), sqlc.arg(created_at), sqlc.arg(created_at)
+	sqlc.arg(fork), sqlc.arg(side), sqlc.arg(created_at), sqlc.arg(created_at)
 );
 
 -- name: ChildrenOfRun :many
@@ -277,7 +277,7 @@ LIMIT sqlc.arg(count);
 
 -- name: ChildRows :many
 SELECT * FROM chat_rows
-WHERE parent = sqlc.arg(parent) AND (sequence < sqlc.arg(before) OR (sequence = sqlc.arg(before) AND id < CAST(sqlc.arg(before_id) AS TEXT)))
+WHERE parent = sqlc.arg(parent) AND (side OR NOT CAST(sqlc.arg(sides_only) AS BOOLEAN)) AND (sequence < sqlc.arg(before) OR (sequence = sqlc.arg(before) AND id < CAST(sqlc.arg(before_id) AS TEXT)))
   AND (CAST(sqlc.arg(search) AS TEXT) = '' OR instr(lower(title), lower(CAST(sqlc.arg(search) AS TEXT))) > 0)
 ORDER BY sequence DESC, id DESC
 LIMIT sqlc.arg(count);

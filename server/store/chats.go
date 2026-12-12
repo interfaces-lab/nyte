@@ -50,9 +50,17 @@ type Chat struct {
 
 	Fork        *Fork    `json:"-"`
 	ReadThrough Sequence `json:"-"`
+	Side        *Side    `json:"side,omitzero"`
 }
 
 type Fork struct {
+	Chat  id.Chat   `json:"chat"`
+	Entry *id.Entry `json:"entry,omitzero"`
+}
+
+// Side names the chat a side chat sits beside, and the entry that chat's
+// path ended at when the side chat opened: what the side chat reads of it.
+type Side struct {
 	Chat  id.Chat   `json:"chat"`
 	Entry *id.Entry `json:"entry,omitzero"`
 }
@@ -83,6 +91,15 @@ func InsertChat(ctx context.Context, tx *Tx, chat Chat) error {
 		}
 
 		insert.Fork = string(encoded)
+	}
+
+	if chat.Side != nil {
+		encoded, err := json.Marshal(chat.Side)
+		if err != nil {
+			return err
+		}
+
+		insert.Parent, insert.Side = &chat.Side.Chat, string(encoded)
 	}
 
 	err := tx.write.InsertChat(ctx, insert)
@@ -280,6 +297,10 @@ func chatFrom(row db.Chat) (Chat, error) {
 	}
 
 	if chat.Fork, err = decodeJSON[Fork](row.Fork); err != nil {
+		return Chat{}, fmt.Errorf("chat %s: %w", row.ID, err)
+	}
+
+	if chat.Side, err = decodeJSON[Side](row.Side); err != nil {
 		return Chat{}, fmt.Errorf("chat %s: %w", row.ID, err)
 	}
 

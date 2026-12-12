@@ -54,6 +54,8 @@ sql:
             go_type: bool
           - column: chat_rows.unread
             go_type: bool
+          - column: chat_rows.side
+            go_type: bool
           - column: deleted_chats.id
             go_type: github.com/interfaces-lab/nyte/server/id.Chat
           - column: inbox.source

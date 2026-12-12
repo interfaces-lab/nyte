@@ -250,6 +250,7 @@ export interface ChatsRow {
   waiting?: number;
   archived?: boolean;
   unread?: boolean;
+  side?: boolean;
 }
 export interface ChatsRunView {
   id: IdRun;
@@ -610,6 +611,7 @@ export interface StoreChat {
   parent?: StoreParent;
   created_at: string;
   updated_at: string;
+  side?: StoreSide;
 }
 export interface StoreCompaction {
   id: IdEntry;
@@ -671,6 +673,10 @@ export interface StoreRun {
 }
 export type StoreRunStatus = "queued" | "running" | "stopping" | "unresponsive" | "completed" | "failed" | "stopped";
 export type StoreSequence = string;
+export interface StoreSide {
+  chat: IdChat;
+  entry?: IdEntry;
+}
 export type StoreThinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export interface StoreUsage {
   input?: number;
@@ -1067,6 +1073,7 @@ export interface Methods {
       folder?: string;
       model?: StoreModel;
       thinking?: StoreThinking;
+      side_of?: IdChat;
     };
     result: {};
   };
@@ -1100,6 +1107,7 @@ export interface Methods {
       before?: ChatsMark;
       parent?: IdChat;
       archived?: boolean;
+      side?: boolean;
     };
     result: ChatsListChange;
   };
@@ -1702,6 +1710,7 @@ export interface Methods {
       instructions?: ResourcesInstructions;
       compact?: StoreCompaction;
       untitled?: boolean;
+      read_only?: boolean;
     };
     result: {
       run?: StoreRun;
@@ -1731,6 +1740,7 @@ export interface Methods {
       instructions?: ResourcesInstructions;
       compact?: StoreCompaction;
       untitled?: boolean;
+      read_only?: boolean;
     };
     result: {
       run?: StoreRun;
@@ -2032,7 +2042,9 @@ export interface Methods {
     };
   };
   "tools.list": {
-    params: {};
+    params: {
+      run?: IdRun;
+    };
     result: {
       tools: ExtensionsTool[];
     };
@@ -2646,4 +2658,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "50e2dfe5fb19";
+export const schemaHash = "68a697a09ac2";

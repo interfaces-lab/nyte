@@ -398,14 +398,18 @@
             "title": { "type": "string" },
             "folder": { "type": "string" },
             "model": { "$ref": "#/$defs/store.Model" },
-            "thinking": { "$ref": "#/$defs/store.Thinking" }
+            "thinking": { "$ref": "#/$defs/store.Thinking" },
+            "side_of": {
+              "$ref": "#/$defs/id.Chat",
+              "description": "the chat to start a side chat beside"
+            }
           },
           "required": ["id"],
           "additionalProperties": false
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message. The ID of a chat that was deleted is refused as a conflict. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "description": "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message. The ID of a chat that was deleted is refused as a conflict. With side_of, the chat is a side chat of that chat, to ask about it without interrupting it: it runs in that chat's folder, with that chat's model and thinking level unless given, and lists as its child, with side in its rows; its runs are told that chat's path as it stood when the side chat was made, as an instruction, and claim it as read_only: they, and the subagents they start, are offered only the tools that read, and can't change files, run commands or ask the owner. It never reports to that chat, a stop of that chat doesn't reach it, and deleting that chat deletes it. A side chat of a side chat is refused. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -485,13 +489,14 @@
             "query": { "type": "string" },
             "before": { "$ref": "#/$defs/chats.Mark" },
             "parent": { "$ref": "#/$defs/id.Chat" },
-            "archived": { "type": "boolean" }
+            "archived": { "type": "boolean" },
+            "side": { "type": "boolean", "description": "with parent, list only its side chats" }
           },
           "additionalProperties": false
         },
         "result": { "$ref": "#/$defs/chats.ListChange" }
       },
-      "description": "Use query to match text in titles before paging. Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started. Pass the last row's sequence and id as before for the next page; more says there is one. Archived chats are left out; with archived, the page lists them instead. To show more of the chats chats.watch follows, call it again with a larger limit instead: a chat that changes moves to the top, and pages read beside the watch go stale.",
+      "description": "Use query to match text in titles before paging. Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started and its side chats. Pass the last row's sequence and id as before for the next page; more says there is one. Archived chats are left out; with archived, the page lists them instead. With parent and side, only its side chats are listed. To show more of the chats chats.watch follows, call it again with a larger limit instead: a chat that changes moves to the top, and pages read beside the watch go stale.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -643,7 +648,7 @@
         "events": { "$ref": "#/$defs/chats.ListChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, and the chats an agent started whose run is going, up to 50, all within 48 KB for every 50 asked. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.",
+      "description": "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, and the chats an agent started and the side chats whose run is going, up to 50, all within 48 KB for every 50 asked. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -1982,7 +1987,11 @@
             "thinking": { "$ref": "#/$defs/store.Thinking" },
             "instructions": { "$ref": "#/$defs/resources.Instructions" },
             "compact": { "$ref": "#/$defs/store.Compaction" },
-            "untitled": { "type": "boolean" }
+            "untitled": { "type": "boolean" },
+            "read_only": {
+              "type": "boolean",
+              "description": "the run may only read: its chat is a side chat, or one a side chat's agents started; offer it only the tools tools.list names for it, and run no engine whose own tools could change things"
+            }
           },
           "required": ["run", "chat", "history"]
         },
@@ -2039,7 +2048,11 @@
             "thinking": { "$ref": "#/$defs/store.Thinking" },
             "instructions": { "$ref": "#/$defs/resources.Instructions" },
             "compact": { "$ref": "#/$defs/store.Compaction" },
-            "untitled": { "type": "boolean" }
+            "untitled": { "type": "boolean" },
+            "read_only": {
+              "type": "boolean",
+              "description": "the run may only read: its chat is a side chat, or one a side chat's agents started; offer it only the tools tools.list names for it, and run no engine whose own tools could change things"
+            }
           },
           "required": ["run", "chat", "history"]
         },
@@ -2801,7 +2814,16 @@
     "tools.list": {
       "type": "object",
       "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "params": {
+          "type": "object",
+          "properties": {
+            "run": {
+              "$ref": "#/$defs/id.Run",
+              "description": "the run to offer the tools to; a run that may only read is offered only the tools that read"
+            }
+          },
+          "additionalProperties": false
+        },
         "result": {
           "type": "object",
           "properties": {
@@ -2810,7 +2832,7 @@
           "required": ["tools"]
         }
       },
-      "description": "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows its calls: kind says what it does (read, list, search, edit, shell, fetch, browse, render, ask, delegate, script or other), title what to call it, subject the input property naming what a call acts on, extension the extension that runs it, and exposure code a tool not to offer the model, which a script reaches with tools.nest. work.watch shows each call's step with the same kind, title and extension. A run reads the list when it is claimed, so an extension registered later is offered from the next run.",
+      "description": "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows its calls: kind says what it does (read, list, search, edit, shell, fetch, browse, render, ask, delegate, script or other), title what to call it, subject the input property naming what a call acts on, extension the extension that runs it, and exposure code a tool not to offer the model, which a script reaches with tools.nest. work.watch shows each call's step with the same kind, title and extension. A run reads the list when it is claimed, so an extension registered later is offered from the next run. With run, a run whose claim says read_only is listed only the tools of kind read, list, search, fetch, render, delegate and script, and a call it makes to any other, through tools.call, tools.run or tools.nest, gets an error result saying it is read-only.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner", "engine"],
@@ -3551,7 +3573,8 @@
         "status": { "$ref": "#/$defs/store.RunStatus" },
         "waiting": { "type": "integer" },
         "archived": { "type": "boolean" },
-        "unread": { "type": "boolean" }
+        "unread": { "type": "boolean" },
+        "side": { "type": "boolean", "description": "the chat is a side chat of parent" }
       },
       "required": ["created_at", "id", "title", "updated_at", "sequence"]
     },
@@ -4313,7 +4336,8 @@
         "archived": { "type": "boolean" },
         "parent": { "$ref": "#/$defs/store.Parent" },
         "created_at": { "type": "string" },
-        "updated_at": { "type": "string" }
+        "updated_at": { "type": "string" },
+        "side": { "$ref": "#/$defs/store.Side" }
       },
       "required": ["id", "title", "held", "created_at", "updated_at"]
     },
@@ -4425,6 +4449,14 @@
       "enum": ["queued", "running", "stopping", "unresponsive", "completed", "failed", "stopped"]
     },
     "store.Sequence": { "type": "string", "pattern": "^[0-9]+$" },
+    "store.Side": {
+      "type": "object",
+      "properties": {
+        "chat": { "$ref": "#/$defs/id.Chat" },
+        "entry": { "$ref": "#/$defs/id.Entry" }
+      },
+      "required": ["chat"]
+    },
     "store.Thinking": {
       "type": "string",
       "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
@@ -5018,7 +5050,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "50e2dfe5fb19",
+  "hash": "68a697a09ac2",
   "services": {
     "type": "object",
     "properties": {

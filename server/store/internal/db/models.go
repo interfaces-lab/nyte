@@ -49,6 +49,7 @@ type Chat struct {
 	ReadThrough int64
 	MarkedAt    int64
 	Pinned      bool
+	Side        string
 }
 
 type ChatRow struct {
@@ -64,6 +65,7 @@ type ChatRow struct {
 	Waiting   int64
 	Archived  bool
 	Unread    bool
+	Side      bool
 }
 
 type DeletedChat struct {

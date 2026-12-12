@@ -22,6 +22,7 @@ type Row struct {
 	Waiting   int
 	Archived  bool
 	Unread    bool
+	Side      bool
 }
 
 type Mark struct {
@@ -42,8 +43,15 @@ func ArchivedRows(ctx context.Context, from Reader, after Mark, count int) ([]Ro
 	return rowsFrom(ctx, from, rows, err)
 }
 
+// ChildRows lists parent's children: its subagents and its side chats.
 func ChildRows(ctx context.Context, from Reader, parent id.Chat, after Mark, count int) ([]Row, error) {
 	rows, err := from.queries().ChildRows(ctx, db.ChildRowsParams{Parent: &parent, Before: int64(after.Sequence), BeforeID: after.Chat.String(), Search: after.Query, Count: int64(count)})
+	return rowsFrom(ctx, from, rows, err)
+}
+
+// SideRows lists parent's side chats alone.
+func SideRows(ctx context.Context, from Reader, parent id.Chat, after Mark, count int) ([]Row, error) {
+	rows, err := from.queries().ChildRows(ctx, db.ChildRowsParams{Parent: &parent, SidesOnly: true, Before: int64(after.Sequence), BeforeID: after.Chat.String(), Search: after.Query, Count: int64(count)})
 	return rowsFrom(ctx, from, rows, err)
 }
 
@@ -74,7 +82,7 @@ func rowsFrom(ctx context.Context, from Reader, rows []db.ChatRow, err error) ([
 			CreatedAt: created, Pinned: row.Pinned,
 			ID: row.ID, Title: row.Title, Folder: row.Folder, Parent: row.Parent,
 			UpdatedAt: updated, Sequence: Sequence(row.Sequence), Status: RunStatus(row.Status),
-			Waiting: int(row.Waiting), Archived: row.Archived, Unread: row.Unread,
+			Waiting: int(row.Waiting), Archived: row.Archived, Unread: row.Unread, Side: row.Side,
 		}
 		if listed[i].Status == RunStopping {
 			run, found, err := LiveRun(ctx, from, row.ID)

@@ -69,6 +69,7 @@ type (
 		Instructions resources.Instructions `json:"instructions,omitzero"`
 		Compact      *store.Compaction      `json:"compact,omitzero"`
 		Untitled     bool                   `json:"untitled,omitzero"`
+		ReadOnly     bool                   `json:"read_only,omitzero" jsonschema:"the run may only read: its chat is a side chat, or one a side chat's agents started; offer it only the tools tools.list names for it, and run no engine whose own tools could change things"`
 	}
 	claimResult struct {
 		api.Object
@@ -118,6 +119,7 @@ type working struct {
 	unsaved    map[string]unsavedCalls
 	tools      sync.WaitGroup
 	draft      draft
+	readOnly   bool
 	settling   *settling
 
 	writeMu  sync.RWMutex
@@ -374,10 +376,14 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 		if err != nil {
 			return err
 		}
+		reads, err := readOnly(ctx, tx, chat)
+		if err != nil {
+			return err
+		}
 
 		running = run.ID
 		asked, end := context.WithCancel(context.Background())
-		work = &working{connection: engine.Connection, chat: run.Chat, folder: chat.Folder, head: *chat.Head, ended: asked, end: end, calls: map[string]*ToolCall{}, unsaved: map[string]unsavedCalls{}}
+		work = &working{connection: engine.Connection, chat: run.Chat, folder: chat.Folder, head: *chat.Head, ended: asked, end: end, calls: map[string]*ToolCall{}, unsaved: map[string]unsavedCalls{}, readOnly: reads}
 		start := len(path)
 		for start > 0 && path[start-1].Run == run.ID {
 			start--
@@ -408,6 +414,7 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 			Thinking: cmp.Or(chat.Thinking, chosen.Thinking),
 			Compact:  run.Compact,
 			Untitled: untitled(chat, path),
+			ReadOnly: reads,
 		}
 		// A model reads none of the calls a tool made inside its own.
 		for i := range taken.History {
@@ -441,6 +448,13 @@ func (c *Chats) serveClaim(ctx context.Context, taken *claimed, work *working, e
 	var err error
 	if taken.Instructions, err = c.resources.Instructions(ctx, work.folder); err != nil {
 		return claimResult{}, c.dropped(ctx, taken.Run.ID, work, err)
+	}
+	if side := taken.Chat.Side; side != nil {
+		section, sideErr := c.sideSection(ctx, *side)
+		if sideErr != nil {
+			return claimResult{}, c.dropped(ctx, taken.Run.ID, work, sideErr)
+		}
+		taken.Instructions.Sections = append(taken.Instructions.Sections, section)
 	}
 	if err = emit(*taken); err != nil {
 		return claimResult{}, c.dropped(ctx, taken.Run.ID, work, err)
