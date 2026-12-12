@@ -119,9 +119,9 @@ function projectLabel(projects: Projects): string {
     case "loading":
       return "Loading\u2026";
     case "failed":
-      return "No Projects";
+      return "No Folders";
     case "ready":
-      return projects.chosen === undefined ? "No Projects" : projectName(projects.chosen);
+      return projects.chosen === undefined ? "No Folders" : projectName(projects.chosen);
     default: {
       const exhaustive: never = projects;
 

@@ -1,35 +1,76 @@
-import { Keyboard, Pressable } from "react-native";
-import { router } from "expo-router";
+import { Pressable } from "react-native";
+import { formatWholeDuration } from "@nyte-ai/plugin/client/presentation";
 import { css, html } from "react-strict-dom";
 import { Glyph } from "../ui/glyph.tsx";
-import { haptic } from "../ui/haptics.ts";
 import { Inset } from "../ui/layout.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { opacities, space, textStyles, tokens } from "../ui/theme.ts";
-import { useActiveChat } from "./active-chat.tsx";
+import { useShown } from "../workspace/pane.ts";
+import { useActiveChat, useChatPresentation } from "./active-chat.tsx";
+import { useActivityElapsed, useActivityLabel } from "./activity-timing.ts";
+import { openActivity } from "./open-activity.ts";
 import type { WorkRow } from "./transcript.ts";
 import { lineHitSlop, transcript } from "./transcript-sizes.ts";
-import { workTitle, workWords } from "./work-words.ts";
+import { workWords } from "./work-words.ts";
 import type { WorkWords } from "./work-words.ts";
 
-/**
- * One muted line for a stretch of work, before the text it produced. Finished work has no glyph;
- * work that runs, needs the person or failed keeps one. Tapping it opens the run sheet.
- */
+/** Only changing labels during routine work are paced. Decisions and terminal states appear immediately. */
 export function WorkLine({ row }: { row: WorkRow }) {
-  const active = useActiveChat();
+  const { fresh } = useChatPresentation();
+  const shown = useShown();
+  const { state } = row;
+  if (state.kind === "live" && fresh && state.execution.kind === "waiting") {
+    return <WaitingLine row={row} />;
+  }
 
+  const words = workWords(row, { asking: false, frozen: !fresh });
+  if (
+    state.kind === "live" &&
+    fresh &&
+    shown &&
+    state.execution.kind === "live" &&
+    !state.execution.stopping
+  ) {
+    return (
+      <LiveLine
+        key={row.id}
+        label={words.lead}
+        startedAt={state.execution.run.startedAt}
+        work={row.id}
+      />
+    );
+  }
+
+  return (
+    <ActivityLine
+      words={words}
+      work={state.kind === "live" || row.steps.length > 0 ? row.id : undefined}
+    />
+  );
+}
+
+function WaitingLine({ row }: { row: WorkRow }) {
+  const active = useActiveChat();
   const words = workWords(row, {
     asking: active.question !== undefined,
     frozen: !active.chat.fresh,
     agentTitle: (session) =>
       active.children.find((child) => child.id === session)?.name ?? undefined,
   });
+  return <ActivityLine words={words} work={row.id} />;
+}
 
-  const opens = row.steps.length > 0 && words.tone !== "needsYou";
-  const spoken = [workTitle(words), words.note].filter((part) => part !== undefined).join(". ");
+function LiveLine({ label, startedAt, work }: { label: string; startedAt: number; work: string }) {
+  const lead = useActivityLabel(label);
+  const elapsed = useActivityElapsed(startedAt);
+  const detail = elapsed > 0 ? `· ${formatWholeDuration(elapsed)}` : undefined;
 
-  if (!opens) {
+  return <ActivityLine words={{ tone: "working", lead, detail, note: undefined }} work={work} />;
+}
+
+function ActivityLine({ words, work }: { words: WorkWords; work: string | undefined }) {
+  const { session, head } = useChatPresentation();
+  if (work === undefined) {
     return (
       <Inset>
         <WorkLineBody words={words} pressed={false} />
@@ -37,23 +78,14 @@ export function WorkLine({ row }: { row: WorkRow }) {
     );
   }
 
-  const openRun = () => {
-    Keyboard.dismiss();
-    haptic("light");
-    router.push({
-      pathname: "/chat/[id]/run",
-      params: { id: active.session, work: row.id, head: active.head },
-    });
-  };
-
   return (
     <Inset>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={spoken}
-        accessibilityHint="Shows the work"
+        accessibilityLabel={[words.lead, words.detail, words.note].filter(Boolean).join(" ")}
+        accessibilityHint="View activity"
         hitSlop={lineHitSlop}
-        onPress={openRun}
+        onPress={() => openActivity(session, head, work)}
       >
         {({ pressed }) => <WorkLineBody words={words} pressed={pressed} opens />}
       </Pressable>
@@ -65,7 +97,7 @@ export function WorkLine({ row }: { row: WorkRow }) {
 export function WorkLineBody({
   words,
   pressed,
-  opens = false,
+  opens,
 }: {
   words: WorkWords;
   pressed: boolean;
@@ -82,7 +114,9 @@ export function WorkLineBody({
         <StatusGlyph status={words.tone} size="status" />
       )}
       <html.div style={styles.text}>
-        <html.span style={[textStyles.content, styles.muted]}>
+        <html.span
+          style={[textStyles.content, styles.muted, words.tone === "working" && styles.compact]}
+        >
           <html.span style={leadTones[words.tone]}>{words.lead}</html.span>
           {words.detail === undefined ? null : (
             <html.span style={[detailTones[words.tone]]}>{` ${words.detail}`}</html.span>
@@ -108,6 +142,7 @@ const styles = css.create({
   },
   pressed: { opacity: opacities.pressed },
   text: { display: "flex", flexDirection: "column", flexShrink: 1, minWidth: 0 },
+  compact: { lineClamp: 1, textAlign: "start" },
   muted: { color: tokens.secondaryLabel, fontVariant: "tabular-nums", textAlign: "start" },
 });
 

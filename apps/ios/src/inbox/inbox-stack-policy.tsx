@@ -1,13 +1,10 @@
 import type { ComponentProps } from "react";
 import { isActionHandled } from "expo-router";
 import type { Stack } from "expo-router/stack";
-import { INBOX_TAB_ANCHORS } from "./inbox-navigation.ts";
+import { PRIMARY_TAB_ROUTES } from "./inbox-navigation.ts";
 
 type StackProps = ComponentProps<typeof Stack>;
-export const PRIMARY_TAB_ROUTES: ReadonlySet<string> = new Set<string>(
-  Object.values(INBOX_TAB_ANCHORS).map((tab) => tab.anchor),
-);
-const RUN_SHEET_ROUTE = "chat/[id]/run";
+const RUN_SHEET = "chat/[id]/run";
 
 export const twoLevelTabRouter: NonNullable<StackProps["UNSTABLE_router"]> = (original) => ({
   getStateForAction: (state, action, options) => {
@@ -15,18 +12,13 @@ export const twoLevelTabRouter: NonNullable<StackProps["UNSTABLE_router"]> = (or
     if (!isActionHandled(result)) return result;
     const next = result.state;
     const active = next.routes.slice(0, next.index + 1);
-    const primary = active.find((route) => PRIMARY_TAB_ROUTES.has(route.name));
-    const detailIndex = active.findLastIndex(
-      (route) => !PRIMARY_TAB_ROUTES.has(route.name) && route.name !== RUN_SHEET_ROUTE,
+    const start = active.findLastIndex((route) => PRIMARY_TAB_ROUTES.has(route.name));
+    if (start < 0) return result;
+    const detail = active.slice(start + 1).findLast((route) => route.name !== RUN_SHEET);
+    const last = active.at(-1);
+    const visible = [active[start], detail, last?.name === RUN_SHEET ? last : undefined].filter(
+      (route) => route !== undefined,
     );
-    const detail = active[detailIndex];
-    if (primary === undefined) return result;
-    const sheet = active.slice(detailIndex + 1).findLast((route) => route.name === RUN_SHEET_ROUTE);
-    const visible = [
-      primary,
-      ...(detail === undefined ? [] : [detail]),
-      ...(sheet === undefined ? [] : [sheet]),
-    ];
     if (visible.length === active.length) return result;
     const routes = [...visible, ...next.routes.slice(next.index + 1)];
     return {

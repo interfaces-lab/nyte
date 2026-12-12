@@ -110,7 +110,7 @@ function startFailure(
     !(cause instanceof SdkError) || (cause.code !== "unknown" && cause.code !== "invalid")
       ? describeHostError(cause, false)
       : cause.code === "unknown"
-        ? "This project is no longer on the host."
+        ? "This folder is no longer on the host."
         : cause.message;
 
   dropTranscripts(storage, session);

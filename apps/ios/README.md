@@ -39,21 +39,21 @@ Connect a host from the welcome screen. For a connected iPhone, see
 
 - The app saves several hosts and talks to one at a time. The host switcher at the
   top left changes it. Everything else targets the active host.
-- The app opens on Home. Home, Chats, and Projects share the bottom tray. Home and
-  Chats dock the new-agent composer above it. Home shows Nyte's mark, a greeting,
-  live counts, and chats that need attention. Chats groups sessions by project,
-  with pinned sessions first. Projects lists host workspaces by name, path, and
-  availability, excluding isolated worktrees. Worktree chats appear under their source
-  project. Opening a project scopes its chats and new-agent action to that
-  workspace.
-  Search opens the command panel from the top toolbar, beside Settings. The host
-  chip switches hosts. On a primary screen, a rightward swipe from the leading edge
-  opens the sidebar, whose destinations match the bottom tray. On a detail screen,
-  the same edge goes Back. Swipe a chat outside the sidebar edge to pin
-  or archive it, or hold it for its native action menu.
-- In a conversation, replies stream in order. Tool and reasoning activity sits in
-  compact rows that open native detail sheets. Stop has its own control and never
-  replaces Send or the microphone.
+- The app opens on Chats. The eye is on by default. Chats that need you appear
+  above running work. Tap the eye for all chats, with pins first and recent
+  days below. The filter next to it selects a folder in either view. Isolated
+  worktrees belong to their source folder.
+- Chats, Home, and Folders share the bottom tray. Home has a greeting and the
+  same new-agent composer as Chats. Folders shows each project's name, path,
+  and availability. Opening one scopes its chats and new-agent action to it.
+- Pull down from the top of a list or Home to search chats and commands. New
+  Agent and Settings are the first two actions. A rightward swipe anywhere in
+  the body of a primary screen opens the sidebar. The gear at its foot opens
+  Settings. On a detail screen, the leading edge goes Back. Hold a chat to pin,
+  rename or archive it.
+- Tap the live status to see the run's steps. When the answer is complete, select
+  text in the final reply and choose **View Activity**. Approvals, questions, stopped
+  runs, failures, and runs without a reply keep a visible outcome in the chat.
 - Long-press a message to copy it. While a message waits to run, the same sheet offers
   Edit and Remove. Queued messages also show Send Now.
 - While a response runs, the composer offers Steer current response or Queue after
@@ -128,7 +128,7 @@ Connect a host from the welcome screen. For a connected iPhone, see
 - Settings holds the saved hosts, the model, thinking level and delivery new agents
   start with, appearance, message font, the active host's projects, and Forget.
 - The subagents a chat starts show in its transcript where they were started, each with
-  its state, how long it has run and what it is doing. Two or more that finished fold
+  its state and elapsed minutes. Two or more that finished fold
   into one line that opens. While any runs, a pill above the composer counts them, as
   "1 needs you · 2 working", and turns orange while one waits on you. Its menu lists
   them and folds the finished ones into a submenu. Every row opens that agent's chat.
@@ -349,11 +349,10 @@ a sender with an Apple push key. That sender belongs on the host.
 ## Source layout
 
 Start in `src/app/_layout.tsx` for startup, providers, the connection gate, and the
-root stack. `(inbox)` is the Inbox for the active host. `new`, `chat/[id]`,
-`changes/[id]`, `review/[id]`, and `canvas/[id]` are pushed screens. `settings` is a
-sheet. `annotate` is a full-screen modal. `(inbox)` holds the Inbox's native tabs, each with its
-own stack for its bar; chats and New Agent open on the root stack, over the tabs. Route files only parse params and render the owning
-feature's screen.
+root stack. `(inbox)` holds the active host's tabs. Each tab has its own native
+stack, so its toolbar and compact chat and new-agent pages stay above the tray.
+Settings opens as a sheet. Markup uses a full-screen modal. Route files parse
+params and render the owning feature's screen.
 
 On an iPad, `src/workspace/` gives the root stack its `layout`, `screenLayout`, and
 router. A window 700pt or wider shows the Inbox in a sidebar of 320 to 400pt, and every
@@ -393,9 +392,10 @@ The main transcript and composer files:
 
 | File | Owns |
 | --- | --- |
-| `src/chat/transcript-rows.ts` | Ordered transcript rows from the head's view. A message keeps its row object while the message is unchanged. |
-| `src/chat/messages.tsx` | Message bubbles, delivery labels, and the message action sheet |
-| `src/chat/tool-activity-sheet.tsx` | Tool and reasoning detail sheets |
+| `src/chat/transcript.ts`, `transcript-items.ts` | Ordered rows, stable list items and run lookup |
+| `src/chat/message-scroller.tsx`, `message-heights.ts` | Reading position and bounded, host-scoped measurements |
+| `src/chat/user-message.tsx` | Message bubbles, delivery labels and actions |
+| `src/chat/run-sheet.tsx` | Activity details for one run |
 | `src/chat/markdown.tsx` | Native Markdown sized to its container |
 | `src/chat/link-targets.ts` | What a link is: agent, web, loopback, or a file placed in the chat's folder |
 | `src/chat/reply-links.tsx` | What a tapped or held link does, and the folder a chat's file links read from |
@@ -550,16 +550,16 @@ fixed glyph and trailing-action columns, while the text column grows and shrinks
 Use border-box sizing where a declared row height includes its padding. Row heights
 are minimums so translated text and Dynamic Type can enlarge them.
 
-At the default text size, a chat row in a card measures 80pt. Its 64pt content
+At the default text size, a chat row has an 80pt minimum. Its 64pt content
 minimum sits inside 8pt of top and bottom padding. Provider tiles occupy a fixed
-28pt slot. Sidebar rows measure at least 44pt, with 56pt for a title and activity
-line. Command-panel choices have a 44pt minimum. The Home section's All chats
-action and its header also have a 44pt minimum.
+28pt slot. The trailing time keeps its width, moving below the title at
+accessibility sizes. Sidebar rows measure at least 44pt, with 56pt for a title
+and activity line. Command-panel choices have a 44pt minimum.
 
 Chat lists scroll inside the available page height. The final row can scroll clear
 of the measured composer dock, with 16pt of visible clearance in the end-of-list
 scene. Show more and Archived belong to the list footer after the loaded sections.
-That footer begins 12pt after the last card. Each neutral icon-and-label row has a
+That footer begins 12pt after the last row. Each neutral icon-and-label row has a
 44pt minimum, 16pt internal horizontal insets, a 28pt glyph slot, and a 12pt gap to
 its 17 / 24 regular label. The glyph draws at 20pt. Archived ends with a 12pt
 disclosure chevron.
@@ -575,7 +575,7 @@ bare symbols or their actual profile images.
 Content cards use the flat `opaqueCard` fill, #F3F3F5 in light appearance and
 #202020 in dark, with a continuous 20pt radius. They have no gradient, outline,
 shine, drop shadow, or native blur. A needs-you row retains its faint status wash.
-Chat rows keep their 80pt default size. These surfaces are Nyte choices from the
+Chat rows keep their 80pt minimum. These surfaces are Nyte choices from the
 supplied reference.
 
 Body and control text require at least 4.5:1 rendered contrast. Large text requires
@@ -589,10 +589,13 @@ controls use `GlassButton`. Content actions use the
 React Strict DOM `Button` with a React Native press target. Native menus, pickers,
 toggles, and sheets use Expo UI or Expo Router.
 
-`GlassSurface` renders the idle composer with native clear glass. The expanded
-capsule, completion menu, attachment shape, and `GlassTitle` use regular glass.
-`GlassLens` switches material with the tray's interaction state. The native material
-owns translucency, with the glass view and its ancestors at full opacity.
+[Expo GlassEffect](https://docs.expo.dev/versions/latest/sdk/glass-effect/) handles
+the plain-view fallback. `GlassSurface` keeps the text input mounted beside its
+backdrop as the composer changes shape. The completion menu and attachment
+surface animate the native effect. `GlassTitle` keeps a chat title legible, and
+`GlassLens` draws the tray selection. One Reduce Transparency subscription
+updates the opaque fills on all these surfaces.
+
 The shared `Drawer` uses `nyte-native`'s `SidebarBackdropView`, backed by UIKit
 `UIVisualEffectView` with `systemMaterial`. A paused `UIViewPropertyAnimator` follows
 UI-thread drawer progress through `fractionComplete`, while the blur view and its
@@ -607,7 +610,7 @@ and overshoot.
 
 ### Navigation and rows
 
-The sidebar and bottom navbar read Home, Chats, and Projects from the same
+The sidebar and bottom navbar read Chats, Home, and Folders from the same
 [`INBOX_TABS`](src/inbox/inbox-navigation.ts) definition. Labels, routes, outline
 symbols, and chosen symbols stay in one place. The selected bottom item rests on a
 flat matte `opaqueCard` pill, #F3F3F5 in light appearance and #202020 in dark. A held
@@ -620,7 +623,18 @@ reference. Reduce
 Transparency keeps the matte fill throughout. Under Reduce Motion, release returns
 it to matte with the instant settle.
 
-Search opens the command panel from the native toolbar, with Settings beside it.
+The named host selector stays in the native bar. Chats adds a folder filter and
+a one-tap eye. Both scopes share the root route. `?active=0` shows all chats.
+The older `/agents` and `/active` links select the corresponding scope.
+
+Pull down at the top of a page to open the command panel. After subtracting the
+native scroll inset, the toolbar tracks the first 40pt and eases to a 52pt stop.
+At 64pt a haptic signals that release will open search. Backing up below 54pt
+cancels it. Momentum and interactive keyboard dismissal cannot open the panel.
+The panel shows Quick actions, Active chats, Chat views, Start in folder, and Hosts
+as applicable. Typing brings matching chats to the top and drops empty groups.
+The results fit their content up to 456pt and stay above the keyboard.
+
 The tray stays mounted across tab changes, and route content mounts lazily.
 Each Inbox tab keeps its primary screen and at most one content detail. Opening
 another detail replaces the previous detail in the active history. A run can add
@@ -637,64 +651,75 @@ the compact sidebar uses each tab's explicit `newHref` to keep New Agent in its 
 Settings, model selection, and the other native modal flows sit outside the
 sidebar gesture scope.
 
-Home shows Nyte's mark, greeting, live counts, and the chats that need attention.
-Chats and the sidebar use the host's session data, with pinned chats and project
-sections. Rows keep a full accessible title when the visible title is truncated.
+Home shows Nyte’s mark and greeting. A dot on Chats indicates waiting requests.
+Each tab is a separate VoiceOver target with a recent items action. The selected
+primary tab also offers Open sidebar and Search chats and commands. Holding a tab
+opens its recent items without changing the selected page. Drag horizontally to
+preview a tab and release to switch. A small reversal near a boundary keeps the
+current preview. A vertical swipe cancels selection.
+
+Chats and the sidebar share the SDK's live session windows. TanStack Query caches
+the folder catalog per host for 30 seconds across the tray, composer, sidebar
+and filter. The sidebar keeps project groups and pins. Chats virtualizes each
+heading and session independently, with activity groups or pins and dates.
+Rows keep a full accessible title when the visible title is truncated.
 Activity and stale-state wording come from the shared presentation helpers.
 New and a chat selection close the sidebar before navigating. The Projects index
 shows the host's workspace names, paths, and availability. A project opens its own
 scoped workspace.
 
 Conversation messages use `humanBubble` and its text role for the person's messages.
-Assistant replies use the themed canvas and reading role. Compact tool and reasoning
-summaries open native detail sheets. Legend List virtualizes messages. Enriched
-Markdown renders replies and code natively, while `remend` closes incomplete inline
-markers during streaming. Code highlighting waits for the closing fence.
+Assistant replies use the themed canvas and reading role. One status line follows
+the live run. Routine labels stay visible for at least 800 ms. The elapsed clock
+appears after a minute. Questions, approvals and terminal outcomes bypass the timer.
+
+The SDK applies every update. A burst of edits to the same live answer publishes
+once per animation frame. Other changes publish immediately. Enriched Markdown
+receives one selectable document. Inline repair normally touches only the growing
+paragraph, leaving earlier source unchanged for native reuse.
+
+LegendList keeps the reading position as rows change. Each host stores up to 20
+settled row measurements in each of 30 recent layouts, keyed by chat, head,
+available width, font and text scale. Measurements store a revision hash and size
+without message text. The read cursor advances while the focused conversation
+is visible at the end.
 
 Loading, empty, offline, error, busy, and disabled states have explicit UI. Connection
-wording comes from `statusCopy`, shown through `StatusLine` and `HostStatusBadge`.
+wording comes from `statusCopy`. `StatusLine` is centered and read-only. Nyte
+reconnects automatically. The host menu opens Connection for diagnostics. Saved
+chats remain readable. With no local copy, the drawer illustration explains what
+is unavailable and offers sign-in only when needed.
 Busy actions disable repeated presses and expose their busy state to VoiceOver.
 Host failures for rename, pin, delete, or opening a link appear as toasts. Loading
 lists draw skeleton rows.
 
 ### Sidebar gesture ownership
 
-Home, Chats, and Projects share one sidebar controller. Its window-level opening
-recognizer is enabled only on a primary destination. A one-finger rightward drag
-from the leading 28pt of the window opens it. The gesture claims horizontal intent
-after 12pt, while an
-8pt vertical movement leaves the gesture with scrolling content. Once active, the
-sidebar follows the horizontal drag at one-to-one scale.
-Distance and release velocity choose the final state, and a new drag can catch a
-settling sidebar.
+Chats, Home and Folders share one sidebar. Its one-finger pan covers the
+scrollable body of each primary page. The native header, composer and tray
+remain outside the recognizer. Movement past 12pt to the right starts the
+drag. Moving 8pt vertically first leaves the gesture with the list.
 
-The sidebar's leftward drag closes it. Starting an open or close interaction
-dismisses the keyboard. While closed, the current page owns touches and
-accessibility traversal. While open, the sidebar owns navigation focus and responds
-to accessibility Escape.
+Only the panel moves. The page and its chat rows stay still. The overlay
+takes over touches and accessibility focus after release. Taking over during
+the opening drag would cancel the original touch on iOS. A drag beyond 88pt
+or a quick rightward flick opens the sidebar. Swipe left, tap Close or use
+accessibility Escape to dismiss it. A new drag can catch a settling sidebar.
 
-On a secondary screen, the leading edge belongs to native Back and does not open
-the sidebar. Toolbar Back returns to the tab's primary screen. Native sheets keep
-their vertical swipe dismissal and their own close or back controls. On a primary
-screen, a chat row's horizontal swipe starts outside the sidebar band. A short
-swipe reveals its labeled Pin or Archive action, and a full swipe commits on
-release. The row's native action menu exposes the same actions.
+Hold a chat on a primary screen for its native action menu. On folder details
+and in Archived, row swipes are also available. Native Back owns the leading
+edge on detail screens. Sheets retain their vertical dismissal gesture.
 
 ### Composer, keyboard, and safe areas
 
-The idle composer is a 44pt capsule inside the named 24pt composer gutter. A bare
-24pt regular-weight + and an outlined 24pt mic sit in 44pt targets around the
-left-aligned 17 / 24 input. The shared continuous corner radius resolves to 22pt at
-that height. The surrounding `Bar` adds 8pt of vertical spacing on each
-side, making the compact dock 60pt tall.
+The idle capsule and native toolbar glass are both 44pt tall at standard text
+size. A 24pt gutter surrounds each side of the capsule. Its 6pt inner insets
+are horizontal. The + and microphone have 44pt targets. The surrounding `Bar`
+adds 8pt above and below, making the resting dock 60pt tall.
 
-Focus, draft content, or an active composer phase reveals a 44pt options row above
-the input. The one-line expanded capsule starts at 88pt, before attachments or
-dictation add content. The input remains mounted in its bottom row. Its placeholder,
-caret, and text stay left-aligned and explicitly left-to-right when idle, focused,
-or multiline. Its native field grows to six lines
-before it scrolls and follows Dynamic Type. The options row appears in the normal
-layout.
+Focus, draft content or an active composer phase reveals the options above
+the input. The input stays mounted in the bottom row and grows to six lines
+before it scrolls. The dock adjusts for Dynamic Type and attachments.
 
 These composer dimensions are Nyte choices guided by the supplied reference crop.
 The recovered Codex source supports several adaptive composer variants. The model
@@ -705,7 +730,7 @@ existing per-host draft stores. Projects starts new agents through project actio
 Keyboard Controller moves the composer with the keyboard. The transcript reserves
 the dock's measured height, including visible status and activity rows. Each pane
 uses its actual safe areas and header height. Tab pages have a clipped viewport
-above the whole 52pt navigation tray and physical bottom safe area, 86pt reserved
+above the 44pt navigation tray and physical bottom safe area, 78pt reserved
 on the 420 × 912pt iPhone Air. Projects and other list content cannot scroll behind
 that region. The page's local bottom safe area is zero; composer and keyboard
 geometry retain the reserved window offset and account for it once. Native sheets
@@ -773,6 +798,7 @@ a target until comparable measurements establish it.
 | [T3's composer layout](https://github.com/pingdotgg/t3code/blob/68c2277f500bbbb299396bcdcd0aec60dcb5db9d/apps/web/src/components/chat/ChatComposer.tsx#L5925) and [mobile thread feed](https://github.com/pingdotgg/t3code/blob/0c5771d60a8ef2db34dfbbc142f7524badc829e0/apps/mobile/src/features/threads/ThreadFeed.tsx) | The 768pt chat width, compact gutters, and `chat/conversation-layout.ts` measuring one content column and handing rows explicit widths |
 | [T3's native header items](https://github.com/pingdotgg/t3code/blob/8657eecb28bc8c767510cc6b9d852b628047c604/apps/mobile/src/features/layout/native-glass-header-items.ts) and [native layout metrics](https://github.com/pingdotgg/t3code/blob/8657eecb28bc8c767510cc6b9d852b628047c604/apps/mobile/src/native/native-layout-metrics.tsx), MIT | Native controls own their glass and screen geometry. Nyte uses Expo Router's measured header and sheet-local safe areas. No T3 source is copied. |
 | [T3's native sidebar host](https://github.com/pingdotgg/t3code/blob/5860bfcc94085d5f1496f85ad251960f8606aa6e/apps/mobile/src/features/layout/createWorkspaceStackNavigator.ios.tsx#L337-L395), MIT | A stationary host owns the sidebar gesture while its panel moves. Nyte keeps its custom material and UI-thread motion, with the recognizer on a stationary full-window view. No T3 source is copied. |
+| [T3 mobile thread filters](https://github.com/pingdotgg/t3code/blob/f0b0b976f49aab99f18af5fcf761963a45796f99/apps/mobile/src/features/home/ThreadListFilters.tsx) | Host selection and folder filtering are independent of which chats count as active. |
 | [Margelo React Native skills](https://github.com/margelo/react-native-skills), [Vercel React Native skills](https://github.com/vercel-labs/agent-skills/tree/main/skills/react-native-skills), [Expo skills](https://github.com/expo/skills) | MMKV, VisionCamera v5, list item types, native UI, routing, and animation guidance |
 | [Bluesky's source organization](https://github.com/bluesky-social/social-app/tree/main/src) | Separating startup, screens, and feature components. None of its code or styling is copied. |
 
@@ -787,7 +813,7 @@ a target until comparable measurements establish it.
 | `@nyte-ai/plugin` | Shared session and tool presentation, and the canvas protocol |
 | `@nyte-ai/canvas`, `react-native-webview` | The canvas shell and the web view that draws it |
 | `@expo/ui` 58 | SwiftUI glass buttons, menus, and bottom sheets |
-| `expo-glass-effect` | Native clear and regular materials for the composer, menus, titles, and interacting tray pill |
+| `expo-glass-effect` | Native materials for the composer, menus, titles, and interacting tray pill |
 | `react-strict-dom`, `@nyte-ai/ui/platform-colors` | StyleX-compatible native layout and shared Nyte colors |
 | `@legendapp/list` | Virtualized transcript and sent-message anchoring |
 | `react-native-keyboard-controller` | Native keyboard coordination |

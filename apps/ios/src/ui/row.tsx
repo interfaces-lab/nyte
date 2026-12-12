@@ -46,6 +46,8 @@ export interface RowProps {
    * menu, where the whole row, its padding included, is `rowHeights.single` tall.
    */
   height?: keyof typeof heights;
+  /** Vertical placement of the leading glyph slot (`"top"` aligns with the title line on multi-line rows). */
+  align?: "center" | "top";
   /** Whether a hairline follows the row. Leave it off the last row of a group. */
   separator?: boolean;
   disabled?: boolean;
@@ -53,8 +55,6 @@ export interface RowProps {
   expanded?: boolean;
   /** The row whose page is open beside the list. */
   selected?: boolean;
-  /** A chat that wants the person, washed faintly in the needs-you colour. */
-  attention?: boolean;
   accessibilityLabel?: string;
   /** Runs on touch down so rows can warm a destination before navigation mounts. */
   onPressIn?: () => void;
@@ -163,15 +163,23 @@ function RowBody(props: RowProps & { pressed: boolean }) {
     <html.div
       style={[
         styles.row,
-        props.attention === true && styles.attention,
         props.selected === true && styles.selected,
         props.pressed && styles.pressed,
         props.disabled === true && styles.disabled,
       ]}
     >
-      {lane.slot > 0 ? <html.div style={styles.slot(lane.slot)}>{props.leading}</html.div> : null}
+      {lane.slot > 0 ? (
+        <html.div style={[styles.slot(lane.slot), props.align === "top" && styles.slotTop]}>
+          {props.leading}
+        </html.div>
+      ) : null}
       <html.div
-        style={[styles.body, heights[props.height ?? "single"], separated && styles.hairline]}
+        style={[
+          styles.body,
+          props.align === "top" && styles.bodyTop,
+          heights[props.height ?? "single"],
+          separated && styles.hairline,
+        ]}
       >
         <html.div style={styles.text}>
           <html.div style={styles.titleLine}>
@@ -198,7 +206,6 @@ const styles = css.create({
     backgroundColor: "transparent",
     textDecoration: "none",
   },
-  attention: { backgroundColor: tokens.needsYouRow },
   selected: { backgroundColor: tokens.buttonFill },
   pressed: { backgroundColor: tokens.translucentCard },
   disabled: { opacity: opacities.disabled },
@@ -211,6 +218,10 @@ const styles = css.create({
     width,
     minHeight: width,
   }),
+  slotTop: {
+    alignSelf: "flex-start",
+    marginTop: space.control,
+  },
   body: {
     display: "flex",
     flexDirection: "row",
@@ -221,6 +232,10 @@ const styles = css.create({
     gap: space.control,
     paddingBlock: space.control,
     paddingInlineEnd: space.gutter,
+  },
+  bodyTop: {
+    alignItems: "flex-start",
+    paddingBlock: space.control + 2,
   },
   hairline: {
     borderBottomWidth: sizes.hairline,

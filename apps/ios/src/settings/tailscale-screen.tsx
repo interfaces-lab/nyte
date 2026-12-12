@@ -1,107 +1,99 @@
 import { Alert } from "react-native";
 import { Button, Form, LabeledContent, Picker, Section, Text } from "@expo/ui/swift-ui";
-import { foregroundStyle, pickerStyle, tag, textSelection } from "@expo/ui/swift-ui/modifiers";
 import {
-  nodeStatusLabel,
-  ROUTE_CHOICES,
-  ROUTE_FOOTER,
-  SIGN_OUT_CONFIRM,
-} from "../computers/connect-copy.ts";
+  accessibilityLabel,
+  foregroundStyle,
+  frame,
+  pickerStyle,
+  tag,
+  textSelection,
+} from "@expo/ui/swift-ui/modifiers";
+import { nodeStatusLabel, routeFooter, SIGN_OUT_CONFIRM } from "../computers/connect-copy.ts";
+import { useHost } from "../computers/host-context.tsx";
+import { displayAddress } from "../computers/connection.ts";
 import { tailnet, useTailnet } from "../computers/tailnet.ts";
-import type { TailnetStatus } from "../computers/tailnet.ts";
 import type { TailnetRoute } from "../computers/tailnet-gate.ts";
+import { DEVICE } from "../ui/device.ts";
 import { toast } from "../ui/toast.tsx";
 import { useTheme } from "../ui/theme.ts";
+import { ActiveHostStatus } from "./host-status.tsx";
 import { pageModifiers } from "./setting-rows.tsx";
-import { DEVICE } from "../ui/device.ts";
 
-/**
- * Settings › Tailscale: how this iPhone joins the tailnet, and, when Nyte joins it itself, the
- * device it joined as, with sign-in and sign-out.
- */
+/** The phone's route, Tailscale account and host reachability share one detail page. */
 export function TailscalePage() {
   const theme = useTheme();
-  const { route, status } = useTailnet();
-  const current = route ?? "builtIn";
+  const { host } = useHost();
+  const tailnetState = useTailnet();
+  const route = tailnetState.route ?? "builtIn";
+  const status = tailnetState.status;
+  const builtIn = route === "builtIn";
+  const signedIn = builtIn && (status.state === "running" || status.state === "needsApproval");
 
   return (
     <Form modifiers={pageModifiers("Tailscale", theme)}>
-      <Section footer={<Text>{ROUTE_FOOTER}</Text>}>
+      <Section title="Connect Through" footer={<Text>{routeFooter(route)}</Text>}>
         <Picker
-          label="Connect Through"
-          selection={current}
-          onSelectionChange={(next: TailnetRoute) => tailnet.choose(next)}
-          modifiers={[pickerStyle("menu")]}
+          selection={route}
+          onSelectionChange={(next: TailnetRoute) => {
+            if (next !== route) tailnet.choose(next);
+          }}
+          modifiers={[pickerStyle("segmented"), accessibilityLabel("Connect through")]}
         >
-          {ROUTE_CHOICES.map((choice) => (
-            <Text key={choice.value} modifiers={[tag(choice.value)]}>
-              {choice.label}
-            </Text>
-          ))}
+          <Text modifiers={[tag("builtIn")]}>Nyte</Text>
+          <Text modifiers={[tag("app")]}>Tailscale App</Text>
         </Picker>
       </Section>
-      {current === "builtIn" ? <NodeSection status={status} /> : null}
+      {builtIn ? (
+        <Section title="This Device">
+          <LabeledContent label="Tailscale">
+            <Text>{nodeStatusLabel(status)}</Text>
+          </LabeledContent>
+          {status.state === "running" ? (
+            <>
+              <LabeledContent label="Account">
+                <Text modifiers={[textSelection(true)]}>{status.login}</Text>
+              </LabeledContent>
+              <LabeledContent label="Device Name">
+                <Text modifiers={[textSelection(true)]}>{status.name}</Text>
+              </LabeledContent>
+              <LabeledContent label="Tailnet">
+                <Text modifiers={[textSelection(true)]}>{status.tailnet}</Text>
+              </LabeledContent>
+            </>
+          ) : null}
+          {status.state === "needsLogin" ? (
+            <Button label="Sign In to Tailscale" onPress={() => void signIn()} />
+          ) : null}
+          {status.state === "stopped" || status.state === "error" ? (
+            <Button label="Start Tailscale" onPress={() => void signIn()} />
+          ) : null}
+          {status.state === "error" ? (
+            <Text modifiers={[foregroundStyle(theme.secondaryLabel)]}>{status.message}</Text>
+          ) : null}
+          {status.state === "needsApproval" ? (
+            <Text
+              modifiers={[foregroundStyle(theme.secondaryLabel)]}
+            >{`Ask your tailnet admin to approve this ${DEVICE} at login.tailscale.com/admin/machines.`}</Text>
+          ) : null}
+        </Section>
+      ) : null}
+      <Section title="Active Host">
+        <LabeledContent label={host.name}>
+          <ActiveHostStatus />
+        </LabeledContent>
+        <LabeledContent label="Address">
+          <Text modifiers={[textSelection(true)]}>{displayAddress(host)}</Text>
+        </LabeledContent>
+      </Section>
+      {signedIn ? (
+        <Section>
+          {/* oxlint-disable-next-line jsx-a11y/aria-role -- a SwiftUI ButtonRole, not an ARIA role */}
+          <Button role="destructive" onPress={confirmSignOut}>
+            <Text modifiers={[frame({ maxWidth: Infinity })]}>Sign Out…</Text>
+          </Button>
+        </Section>
+      ) : null}
     </Form>
-  );
-}
-
-function NodeSection({ status }: { status: TailnetStatus }) {
-  const theme = useTheme();
-
-  return (
-    <Section title={`This ${DEVICE}`} footer={<NodeFooter status={status} />}>
-      <LabeledContent label="Status">
-        <Text>{nodeStatusLabel(status)}</Text>
-      </LabeledContent>
-      {status.state === "running" ? (
-        <>
-          <LabeledContent label="Device">
-            <Text modifiers={[textSelection(true)]}>{status.name}</Text>
-          </LabeledContent>
-          <LabeledContent label="Tailnet">
-            <Text>{status.tailnet}</Text>
-          </LabeledContent>
-          <LabeledContent label="Account">
-            <Text>{status.login}</Text>
-          </LabeledContent>
-        </>
-      ) : null}
-      <NodeAction status={status} />
-      {status.state === "error" ? (
-        <Text modifiers={[foregroundStyle(theme.secondaryLabel)]}>{status.message}</Text>
-      ) : null}
-    </Section>
-  );
-}
-
-function NodeAction({ status }: { status: TailnetStatus }) {
-  switch (status.state) {
-    case "needsLogin":
-      return <Button label="Sign In to Tailscale" onPress={() => void signIn()} />;
-    case "error":
-    case "stopped":
-      return <Button label="Start Tailscale" onPress={() => void signIn()} />;
-    case "running":
-    case "needsApproval":
-      return (
-        // oxlint-disable-next-line jsx-a11y/aria-role -- a SwiftUI ButtonRole, not an ARIA role
-        <Button role="destructive" label="Sign Out" onPress={confirmSignOut} />
-      );
-    case "starting":
-      return null;
-    default: {
-      const exhaustive: never = status;
-
-      return exhaustive;
-    }
-  }
-}
-
-function NodeFooter({ status }: { status: TailnetStatus }) {
-  return status.state === "needsApproval" ? (
-    <Text>{`A tailnet admin approves this ${DEVICE} at login.tailscale.com/admin/machines.`}</Text>
-  ) : (
-    <Text>Sign in with the Tailscale account your computer uses.</Text>
   );
 }
 

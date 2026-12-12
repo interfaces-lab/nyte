@@ -1,81 +1,78 @@
-import { createContext, use } from "react";
+import { useMMKVString } from "react-native-mmkv";
 import { Link } from "expo-router";
 import { css, html } from "react-strict-dom";
 import type { SessionInfo } from "@nyte-ai/sdk";
-import { formatWholeDuration, mainHead, sessionMark } from "@nyte-ai/plugin/client/presentation";
+import { formatWholeDuration, mainHead } from "@nyte-ai/plugin/client/presentation";
+import { MAIN_HEAD } from "../chat/use-chat-view.ts";
 import { liveRun } from "../chat/view-helpers.ts";
 import { useHost } from "../computers/host-context.tsx";
-import { warmChat } from "../computers/live.ts";
+import { cachedChatView, warmChat } from "../computers/live.ts";
+import { transcriptKey } from "../store/transcripts.ts";
+import { Glyph } from "../ui/glyph.tsx";
 import { Row } from "../ui/row.tsx";
 import { runStateTones } from "../ui/run-state.ts";
-import type { RunState } from "../ui/run-state.ts";
 import { ProviderTile } from "../ui/provider-tile.tsx";
 import { SwipeActions } from "../ui/swipe-actions.tsx";
 import { useSelectedChat } from "../workspace/pane.ts";
-import { swipeTints, textStyles, textTones } from "../ui/theme.ts";
+import { space, swipeTints, textStyles, textTones, useTheme } from "../ui/theme.ts";
 import type { SessionActions } from "./session-actions.ts";
-import { formatActivity, rowStatus, sessionState } from "./sessions.ts";
+import { formatActivity, sessionSummary } from "./sessions.ts";
 import { sessionProvider } from "./session-provider.ts";
-
-const UNTITLED = "New chat";
 
 const SUBTITLE_GAP = 2;
 
 const STATUS_WEIGHT = 500;
 
-/** What every Inbox row reads: the time, since when the rows are stale, and the swipe and long-press actions. */
-export interface SessionRowScope {
-  readonly now: number;
-  /** Set while the host isn't live: work last seen running then reads as last seen, not as running. */
-  readonly staleSince: number | undefined;
-  readonly actions: SessionActions;
-}
-
-export const SessionRowContext = createContext<SessionRowScope | undefined>(undefined);
-
 /**
- * One chat in a card of chats. It always opens, live or saved. Swiping right pins it and swiping
- * left archives it, or brings an archived one back; long-pressing it offers the same and Rename.
+ * A live or saved chat. Hold for Pin, Rename and Archive. On detail screens, where the
+ * drawer does not own the horizontal gesture, row swipes also expose Pin and Archive.
  * Beside the chat it opened, in a wide window, it shows as selected. Its status line ends with
- * `project` when given. Finished and new chats stay grey, so colour marks only what wants
- * attention, and a chat waiting on the person is washed in its colour.
+ * `project` when given. A waiting chat keeps its status text and marks the provider icon.
  */
 export function SessionRow({
   session,
   project,
   last,
+  now,
+  staleSince,
+  actions,
 }: {
+  now: number;
+  staleSince: number | undefined;
+  actions: SessionActions;
   session: SessionInfo;
   project?: string;
   last: boolean;
 }) {
   const { client, store } = useHost();
-  const scope = use(SessionRowContext);
+  const theme = useTheme();
   const selected = useSelectedChat() === session.id;
+  const savedText = useMMKVString(transcriptKey(session.id, MAIN_HEAD), store.data)[0];
 
-  if (scope === undefined) throw new Error("SessionRow needs a SessionRowContext.");
+  const hostOnly =
+    staleSince !== undefined &&
+    savedText === undefined &&
+    cachedChatView(client, session.id, MAIN_HEAD) === undefined;
   const provider = sessionProvider({ session, client, store });
-  const state = sessionState(session);
-  const running = state === "working" || state === "retrying";
-  const staleSince = running ? scope.staleSince : undefined;
-  const shownState = staleSince === undefined ? state : "stale";
-
-  const status =
-    staleSince === undefined ? rowStatus(session) : `Last seen ${rowStatus(session).toLowerCase()}`;
-
-  const detail =
-    staleSince === undefined
-      ? statusDetail(session, state, scope.now)
-      : lastSeenDetail(staleSince, scope.now);
-
-  const titled = session.name !== null && session.name !== "";
-  const title = titled ? session.name : UNTITLED;
-  const quiet = shownState === "finished" || shownState === "neutral";
-  const trail = [detail, project]
-    .filter((part) => part !== undefined && part !== "")
-    .join(" \u00B7 ");
-
-  const actions = scope.actions;
+  const { title, state, label: status } = sessionSummary(session, staleSince !== undefined);
+  const quiet = state === "finished" || state === "neutral";
+  const run = state === "working" || state === "retrying" ? liveRun(session) : undefined;
+  const time = run && formatWholeDuration(now - run.startedAt);
+  const execution = mainHead(session)?.execution;
+  let detail: string | undefined;
+  if (state === "neutral") detail = "No messages yet";
+  else if (state === "stale" && staleSince !== undefined) {
+    const ago = formatActivity(staleSince, now);
+    if (ago !== "Now") detail = ago;
+  } else if (execution?.kind === "retrying") detail = execution.reason;
+  else if (
+    state === "failed" &&
+    execution?.kind === "idle" &&
+    execution.lastRun?.end.kind === "failed"
+  ) {
+    detail = execution.lastRun.end.failure.message.replaceAll(/\s+/g, " ").trim();
+  }
+  const trail = [detail, project].filter(Boolean).join(" \u00B7 ");
 
   return (
     <SwipeActions
@@ -98,17 +95,22 @@ export function SessionRow({
         href={`/chat/${session.id}`}
         onPressIn={() => warmChat(client, session.id)}
         menu={sessionMenu(session, actions)}
-        accessibilityLabel={[title, status, detail, project]
+        accessibilityLabel={[title, status, detail, time, project]
           .filter((part) => part !== undefined)
           .join(", ")}
         height="chat"
         separator={!last}
         selected={selected}
-        attention={shownState === "needsYou"}
-        leading={<ProviderTile provider={provider} status={shownState} />}
+        leading={
+          <ProviderTile
+            provider={provider}
+            status={session.archived ? undefined : state}
+            ring={selected ? theme.buttonFill : undefined}
+          />
+        }
         title={
           <html.span
-            style={[textStyles.listTitle, !titled && textTones.secondaryLabel, styles.line]}
+            style={[textStyles.listTitle, !session.name && textTones.secondaryLabel, styles.line]}
           >
             {title}
           </html.span>
@@ -118,7 +120,7 @@ export function SessionRow({
             <html.span
               style={[
                 styles.status,
-                quiet ? textTones.secondaryLabel : textTones[runStateTones[shownState]],
+                quiet ? textTones.secondaryLabel : textTones[runStateTones[state]],
               ]}
             >
               {status}
@@ -127,9 +129,17 @@ export function SessionRow({
           </html.span>
         }
         meta={
-          <html.span style={textStyles.stamp}>
-            {formatActivity(session.lastActivityAt, scope.now)}
-          </html.span>
+          <html.div style={styles.meta}>
+            <html.span style={textStyles.stamp}>
+              {time ?? formatActivity(session.lastActivityAt, now)}
+            </html.span>
+            {hostOnly ? (
+              <html.div style={styles.hostTag}>
+                <Glyph name="icloud.slash" size="chevron" tone="tertiaryLabel" />
+                <html.span style={textStyles.stamp}>On Mac</html.span>
+              </html.div>
+            ) : null}
+          </html.div>
         }
       />
     </SwipeActions>
@@ -159,54 +169,16 @@ function sessionMenu(session: SessionInfo, actions: SessionActions) {
   );
 }
 
-function statusDetail(session: SessionInfo, state: RunState, now: number): string | undefined {
-  switch (state) {
-    case "neutral":
-      return "No messages yet";
-    case "failed":
-      return failureMessage(session);
-    case "working":
-    case "retrying":
-      return runClock(session, now);
-    case "needsYou":
-    case "finished":
-    case "stale":
-      return undefined;
-    default: {
-      const exhaustive: never = state;
-
-      return exhaustive;
-    }
-  }
-}
-
-function failureMessage(session: SessionInfo): string | undefined {
-  const execution = mainHead(session)?.execution;
-
-  if (execution?.kind !== "idle" || execution.lastRun?.end.kind !== "failed") return undefined;
-
-  return execution.lastRun.end.failure.message.replaceAll(/\s+/g, " ").trim();
-}
-
-function runClock(session: SessionInfo, now: number): string | undefined {
-  const run = liveRun(session);
-  const mark = sessionMark(session);
-
-  if (run === undefined || (mark !== "working" && mark !== "retrying")) return undefined;
-  const clock = formatWholeDuration(now - run.startedAt);
-  const execution = mainHead(session)?.execution;
-
-  return execution?.kind === "retrying" ? `${clock} \u00B7 ${execution.reason}` : clock;
-}
-
-function lastSeenDetail(staleSince: number, now: number): string | undefined {
-  const ago = formatActivity(staleSince, now);
-
-  return ago === "Now" ? undefined : ago;
-}
-
 const styles = css.create({
   line: { lineClamp: 1, textAlign: "start" },
   subtitle: { paddingTop: SUBTITLE_GAP, lineClamp: 1, textAlign: "start" },
   status: { fontWeight: STATUS_WEIGHT },
+  meta: {
+    display: "flex",
+    flexDirection: "column",
+    flexShrink: 0,
+    alignItems: "flex-end",
+    gap: SUBTITLE_GAP,
+  },
+  hostTag: { display: "flex", flexDirection: "row", alignItems: "center", gap: space.tight },
 });

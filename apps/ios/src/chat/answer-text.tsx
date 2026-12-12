@@ -1,19 +1,35 @@
 import { css, html } from "react-strict-dom";
 import { Inset } from "../ui/layout.tsx";
 import { space, textStyles } from "../ui/theme.ts";
-import { useActiveChat } from "./active-chat.tsx";
+import { useActiveChat, useChatPresentation } from "./active-chat.tsx";
 import { Markdown } from "./markdown.tsx";
+import { openActivity } from "./open-activity.ts";
 import type { Reporter } from "./transcript.ts";
 
 /** An answer as plain full-width text at the gutter, with no fill. */
-export function AnswerText({ text, streaming }: { text: string; streaming: boolean }) {
-  const frozen = !useActiveChat().chat.fresh;
+export function AnswerText({
+  text,
+  streaming,
+  activity,
+}: {
+  text: string;
+  streaming: boolean;
+  activity: string | undefined;
+}) {
+  const { session, head, fresh } = useChatPresentation();
 
   if (!/\S/u.test(text)) return null;
 
   return (
     <Inset>
-      <Markdown text={text} streaming={streaming && !frozen} copyMessage />
+      <Markdown
+        text={text}
+        streaming={streaming && fresh}
+        copyMessage
+        onViewActivity={
+          activity === undefined ? undefined : () => openActivity(session, head, activity)
+        }
+      />
     </Inset>
   );
 }

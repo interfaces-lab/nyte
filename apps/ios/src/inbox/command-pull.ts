@@ -1,72 +1,30 @@
 import type { NativeScrollEvent } from "react-native";
 
-const MAX_PULL = 80;
-const VIEWPORT_SHARE = 0.12;
+export const COMMAND_REVEAL = 52;
+const FOLLOW = 40;
+const ARM = 64;
+const DISARM = 54;
+const FADE_FROM = 10;
+const FADE_TO = 34;
 
-/** The command pull uses the scene above its composer, after the tray has reserved its space. */
-export function commandPullLayout({
-  viewportHeight,
-  headerHeight,
-  bottomInset,
-  dockHeight,
-  indicatorHeight,
-  gap,
-}: {
-  viewportHeight: number;
-  headerHeight: number;
-  bottomInset: number;
-  dockHeight: number;
-  indicatorHeight: number;
-  gap: number;
-}) {
-  const availableHeight = Math.max(
-    0,
-    viewportHeight - headerHeight - Math.max(bottomInset, dockHeight),
-  );
-  const reveal = indicatorHeight + gap * 2;
-
-  return {
-    availableHeight,
-    indicatorHeight,
-    gap,
-    reveal,
-    threshold: Math.max(reveal + gap, Math.min(MAX_PULL, availableHeight * VIEWPORT_SHARE)),
-  };
+/** Measure the bounce beyond rest, excluding UIKit's automatic inset. */
+export function commandPullDistance(
+  { contentOffset, contentInset }: Pick<NativeScrollEvent, "contentOffset" | "contentInset">,
+  adjustedTopInset = 0,
+): number {
+  "worklet";
+  const topInset = contentInset.top > 0 ? contentInset.top : adjustedTopInset;
+  return Math.max(0, -(contentOffset.y + topInset));
 }
 
-/** Overscroll with explicit content insets; the native header is content padding. */
-export function commandPullDistance({
-  contentOffset,
-  contentInset,
-}: Pick<NativeScrollEvent, "contentOffset" | "contentInset">): number {
+/** Follow the first 40pt exactly, then ease into the stop as the pull arms. */
+export function commandPullFeedback(distance: number, armed: boolean) {
   "worklet";
-
-  return Math.max(0, -(contentOffset.y + contentInset.top));
-}
-
-/** Keeps the pill inside the revealed gap and clear of both the toolbar and composer. */
-export function commandPullFeedback({
-  distance,
-  layout,
-}: {
-  distance: number;
-  layout: ReturnType<typeof commandPullLayout>;
-}) {
-  "worklet";
-
-  const fits = layout.availableHeight >= layout.reveal && distance >= layout.reveal;
-
+  const pulled = Math.max(0, distance);
+  const remaining = Math.max(0, (ARM - pulled) / (ARM - FOLLOW));
   return {
-    armed: fits && distance >= layout.threshold,
-    opacity: fits
-      ? Math.min(1, (distance - layout.reveal) / (layout.threshold - layout.reveal))
-      : 0,
-    top: Math.max(
-      layout.gap,
-      Math.min(
-        (distance - layout.indicatorHeight) / 2,
-        layout.availableHeight - layout.indicatorHeight - layout.gap,
-      ),
-    ),
+    travel: pulled <= FOLLOW ? pulled : COMMAND_REVEAL - (COMMAND_REVEAL - FOLLOW) * remaining ** 2,
+    opacity: Math.min(1, Math.max(0, (pulled - FADE_FROM) / (FADE_TO - FADE_FROM))),
+    armed: pulled >= (armed ? DISARM : ARM),
   };
 }

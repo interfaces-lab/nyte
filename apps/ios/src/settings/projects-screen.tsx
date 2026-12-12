@@ -1,5 +1,4 @@
 import { router } from "expo-router";
-import type { ReactNode } from "react";
 import {
   Button,
   ContentUnavailableView,
@@ -16,6 +15,7 @@ import {
 import {
   accessibilityHidden,
   accessibilityHint,
+  disabled,
   font,
   foregroundStyle,
   frame,
@@ -26,7 +26,8 @@ import type { WorkspaceInfo } from "@nyte-ai/sdk";
 import { PROJECTS_FOOTER } from "../computers/connect-copy.ts";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { useSecondClock } from "../computers/second-clock.ts";
-import { projectName, projectPath, useProjects } from "../composer/projects.ts";
+import { folderLabel } from "../composer/project-workspaces.ts";
+import { projectPath } from "../composer/projects.ts";
 import type { Projects } from "../composer/projects.ts";
 import { updatedLabel } from "../inbox/sessions.ts";
 import { workspacesRecord } from "../store/records.ts";
@@ -37,55 +38,73 @@ import { pageModifiers } from "./setting-rows.tsx";
  * Settings › Projects: the active host's projects, each starting a new agent in it. While the host
  * isn't answering it lists the saved projects and says how old they are.
  */
-export function ProjectsPage() {
+export function ProjectsPage({ projects }: { projects: Projects }) {
   const theme = useTheme();
   const { host, store } = useHost();
-  const projects = useProjects();
   const status = useHostStatus().status;
   const now = useSecondClock(false);
-  const listed = projects.kind === "ready" ? projects.available : [];
+  const hasFolders = projects.kind === "ready" && projects.all.length > 0;
   const savedAt = workspacesRecord.read(store.records)?.savedAt;
   const answering = status.kind === "live" || status.kind === "syncing";
   const footer =
     answering || savedAt === undefined
       ? PROJECTS_FOOTER
       : `${PROJECTS_FOOTER} ${updatedLabel(savedAt, now)}.`;
-  const placeholder = projectsPlaceholder(projects, host.name);
-
-  function startAgentIn(project: WorkspaceInfo) {
-    if (projects.kind === "ready") projects.choose(project.id);
-    router.replace("/new");
-  }
 
   return (
     <Overlay>
-      <Form modifiers={pageModifiers("Projects", theme)}>
-        {listed.length === 0 ? null : (
-          <Section title={`Projects on ${host.name}`} footer={<Text>{footer}</Text>}>
-            {listed.map((project) => (
+      <Form modifiers={pageModifiers("Folders", theme)}>
+        {hasFolders ? (
+          <Section title={`Folders on ${host.name}`} footer={<Text>{footer}</Text>}>
+            {projects.all.map((project) => (
               <ProjectRow
                 key={project.id}
                 project={project}
-                onPress={() => startAgentIn(project)}
+                onPress={() => {
+                  projects.choose(project.id);
+                  router.replace("/new");
+                }}
               />
             ))}
           </Section>
-        )}
+        ) : null}
       </Form>
-      {placeholder === undefined ? null : <Overlay.Content>{placeholder}</Overlay.Content>}
+      {hasFolders ? null : (
+        <Overlay.Content>
+          {projects.kind === "loading" ? (
+            <ProgressView />
+          ) : projects.kind === "failed" ? (
+            <ContentUnavailableView
+              title="Can’t load folders"
+              description={projects.message}
+              systemImage="desktopcomputer.trianglebadge.exclamationmark"
+              actions={<Button label="Try Again" onPress={projects.retry} />}
+            />
+          ) : (
+            <ContentUnavailableView title={`No folders on ${host.name}`} systemImage="folder" />
+          )}
+        </Overlay.Content>
+      )}
     </Overlay>
   );
 }
 
 function ProjectRow({ project, onPress }: { project: WorkspaceInfo; onPress: () => void }) {
   const theme = useTheme();
+  const { name, location } = folderLabel(projectPath(project));
+  const available = project.availability.kind === "available";
 
   return (
-    <Button onPress={onPress} modifiers={[accessibilityHint("Starts a new agent in this project")]}>
+    <Button
+      onPress={onPress}
+      modifiers={
+        available ? [accessibilityHint("Starts a new agent in this folder")] : [disabled(true)]
+      }
+    >
       <HStack spacing={space.slot}>
         <Image
-          systemName="folder"
-          color={theme.label}
+          systemName={available ? "folder.fill" : "folder.badge.questionmark"}
+          color={available ? theme.link : theme.secondaryLabel}
           modifiers={[
             font({ textStyle: "title3" }),
             frame({ minWidth: sizes.glyphSlot }),
@@ -93,50 +112,31 @@ function ProjectRow({ project, onPress }: { project: WorkspaceInfo; onPress: () 
           ]}
         />
         <VStack alignment="leading">
-          <Text modifiers={[foregroundStyle(theme.label)]}>{projectName(project)}</Text>
-          <Text
-            modifiers={[
-              font({ textStyle: "footnote", design: "monospaced" }),
-              foregroundStyle(theme.secondaryLabel),
-              lineLimit(1),
-              truncationMode("middle"),
-            ]}
-          >
-            {projectPath(project)}
-          </Text>
+          <Text modifiers={[foregroundStyle(theme.label)]}>{name}</Text>
+          {location === undefined ? null : (
+            <Text
+              modifiers={[
+                font({ textStyle: "footnote" }),
+                foregroundStyle(theme.secondaryLabel),
+                lineLimit(1),
+                truncationMode("middle"),
+              ]}
+            >
+              {location}
+            </Text>
+          )}
         </VStack>
         <Spacer />
-        <Image
-          systemName="square.and.pencil"
-          color={theme.link}
-          modifiers={[accessibilityHidden()]}
-        />
+        {available ? (
+          <Image
+            systemName="square.and.pencil"
+            color={theme.link}
+            modifiers={[accessibilityHidden()]}
+          />
+        ) : (
+          <Text modifiers={[font({ textStyle: "footnote" })]}>Unavailable</Text>
+        )}
       </HStack>
     </Button>
   );
-}
-
-function projectsPlaceholder(projects: Projects, host: string): ReactNode {
-  switch (projects.kind) {
-    case "loading":
-      return <ProgressView />;
-    case "failed":
-      return (
-        <ContentUnavailableView
-          title="Can’t load projects"
-          description={projects.message}
-          systemImage="desktopcomputer.trianglebadge.exclamationmark"
-          actions={<Button label="Try Again" onPress={projects.retry} />}
-        />
-      );
-    case "ready":
-      return projects.available.length === 0 ? (
-        <ContentUnavailableView title={`No projects on ${host}`} systemImage="folder" />
-      ) : undefined;
-    default: {
-      const exhaustive: never = projects;
-
-      return exhaustive;
-    }
-  }
 }

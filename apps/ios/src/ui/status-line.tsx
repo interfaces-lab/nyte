@@ -1,181 +1,98 @@
-import { Pressable } from "react-native";
+import { useEffect, useRef } from "react";
+import { AccessibilityInfo } from "react-native";
+import type { SFSymbol } from "expo-symbols";
+import { useIsFocused } from "expo-router";
 import { css, html } from "react-strict-dom";
-import { SymbolView } from "expo-symbols";
+import { useHost } from "../computers/host-context.tsx";
 import type { StatusCopy, StatusIcon } from "../computers/host-status.ts";
+import { useClockValue } from "../computers/second-clock.ts";
+import { updatedLabel } from "../inbox/sessions.ts";
 import { Glyph } from "./glyph.tsx";
-import { Loader } from "./loader.tsx";
-import {
-  iconSizes,
-  opacities,
-  sizes,
-  space,
-  textStyles,
-  textTones,
-  tokens,
-  useTheme,
-} from "./theme.ts";
+import type { Tone } from "./theme.ts";
+import { sizes, space, textStyles, textTones, tokens } from "./theme.ts";
 
-const LINE_HEIGHT = 40;
+const BANNERS = {
+  progress: { icon: "arrow.triangle.2.circlepath", tone: "link" },
+  warning: { icon: "desktopcomputer.trianglebadge.exclamationmark", tone: "warningInk" },
+  offline: { icon: "wifi.slash", tone: "errorInk" },
+  blocked: { icon: "lock.fill", tone: "link" },
+} as const satisfies Record<StatusIcon, { icon: SFSymbol; tone: Tone }>;
 
-const DOT_RING = 2;
-
-const DOT_BOX = 8 + DOT_RING * 2;
-
-const OFFLINE_BADGE = 12;
-
-const OFFLINE_GLYPH = 10;
-
-/**
- * The host's connection status as one line of secondary text, at the top of the Inbox and above
- * the chat composer. It says nothing while the host is live, scrolls with its list, and opens the
- * connection sheet when tapped. Its words come from `statusCopy`, like every other indicator's.
- */
+/** One passive connection announcement for the whole tab stack. */
 export function StatusLine({
   copy,
-  updated,
-  onPress,
+  topBleed,
+  savedAt,
 }: {
   copy: StatusCopy;
-  /** How old what the screen shows is, such as "Updated 3h ago", while the host isn't answering. */
-  updated?: string;
-  onPress: () => void;
+  topBleed: number;
+  savedAt?: number;
 }) {
-  const glyph = copy.glyph;
-
-  if (!copy.shown || glyph === undefined) return null;
-
-  const text = [copy.title, copy.retry, updated]
-    .filter((part) => part !== undefined)
-    .join(" \u00B7 ");
+  useStatusAnnouncement(copy);
+  const saved = useClockValue(copy.shown && savedAt !== undefined, (now) =>
+    savedAt === undefined ? "" : ` · ${updatedLabel(savedAt, now, "Saved")}`,
+  );
+  if (!copy.shown || copy.glyph === undefined) return null;
+  const { icon, tone } = BANNERS[copy.glyph];
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={text}
-      accessibilityHint="Shows the connection"
-      onPress={onPress}
+    <html.div
+      style={[
+        styles.banner,
+        styles.bleed(topBleed),
+        copy.glyph === "warning" && styles.warning,
+        copy.glyph === "offline" && styles.offline,
+      ]}
     >
-      {({ pressed }) => (
-        <html.div style={[styles.line, pressed && styles.pressed]}>
-          <html.div style={styles.slot}>
-            <LineGlyph glyph={glyph} />
-          </html.div>
-          <html.div style={styles.words}>
-            <html.span style={[textStyles.content, textTones.secondaryLabel, styles.text]}>
-              {text}
-            </html.span>
-            <Glyph name="chevron.right" size="chevron" tone="tertiaryLabel" />
-          </html.div>
-        </html.div>
-      )}
-    </Pressable>
+      <html.div aria-hidden>
+        <Glyph name={icon} tone={tone} />
+      </html.div>
+      <html.span style={[textStyles.hostName, textTones[tone], styles.text]}>
+        {copy.title}
+        {saved}
+      </html.span>
+    </html.div>
   );
 }
 
-/**
- * The host chip's status badge, as `statusCopy` names it: a loader while dialling, an amber dot
- * while the host is away, a red dot when it needs the person, and no network as `wifi.slash`.
- * Nothing while live. The chip places it.
- */
-export function HostStatusBadge({ copy }: { copy: StatusCopy }) {
-  const theme = useTheme();
+function useStatusAnnouncement(copy: StatusCopy) {
+  const focused = useIsFocused();
+  const hostName = useHost().host.name;
+  const title = copy.shown ? copy.title : undefined;
+  const announced = useRef(title);
 
-  if (!copy.shown) return null;
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- VoiceOver is the outside system kept in step with the connection's words
+  useEffect(() => {
+    const before = announced.current;
+    announced.current = title;
 
-  switch (copy.badge) {
-    case undefined:
-      return null;
-    case "progress":
-      return <Loader size={iconSizes.status} color={theme.secondaryLabel} />;
-    case "offline":
-      return (
-        <html.div style={styles.offlineBadge} aria-hidden>
-          <SymbolView
-            name="wifi.slash"
-            size={OFFLINE_GLYPH}
-            weight="semibold"
-            tintColor={theme.secondaryLabel}
-          />
-        </html.div>
-      );
-    case "away":
-      return <html.div style={[styles.dot, styles.awayDot]} aria-hidden />;
-    case "blocked":
-      return <html.div style={[styles.dot, styles.blockedDot]} aria-hidden />;
-    default: {
-      const exhaustive: never = copy.badge;
-
-      return exhaustive;
-    }
-  }
-}
-
-function LineGlyph({ glyph }: { glyph: StatusIcon }) {
-  const theme = useTheme();
-
-  switch (glyph) {
-    case "progress":
-      return <Loader size={iconSizes.status} color={theme.secondaryLabel} />;
-    case "offline":
-      return <Glyph name="wifi.slash" size="status" tone="secondaryLabel" />;
-    case "warning":
-      return <Glyph name="exclamationmark.triangle.fill" size="status" tone="warningInk" />;
-    case "blocked":
-      return <Glyph name="exclamationmark.circle.fill" size="status" tone="errorInk" />;
-    default: {
-      const exhaustive: never = glyph;
-
-      return exhaustive;
-    }
-  }
+    if (!focused || title === before) return;
+    AccessibilityInfo.announceForAccessibilityWithOptions(title ?? `Connected to ${hostName}`, {
+      queue: true,
+    });
+  }, [focused, title, hostName]);
 }
 
 const styles = css.create({
-  line: {
+  banner: {
     display: "flex",
+    boxSizing: "border-box",
     flexDirection: "row",
+    gap: space.control,
+    justifyContent: "center",
     alignItems: "center",
-    gap: space.slot,
-    minHeight: LINE_HEIGHT,
-    paddingBlock: space.control,
     paddingInline: space.gutter,
+    paddingBottom: space.control,
+    backgroundColor: tokens.bannerSurface,
+    borderBottomWidth: sizes.hairline,
+    borderBottomStyle: "solid",
+    borderBottomColor: tokens.divider,
   },
-  pressed: { opacity: opacities.pressed },
-  slot: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-    width: sizes.glyphSlot,
+  bleed: (inset: number) => ({ paddingTop: inset + space.control, minHeight: inset + 54 }),
+  offline: { backgroundColor: tokens.bannerErrorSurface },
+  warning: {
+    backgroundColor: tokens.bannerOfflineSurface,
+    borderBottomColor: tokens.bannerOfflineRule,
   },
-  words: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 0,
-    minWidth: 0,
-    gap: space.glyphLabel,
-  },
-  text: { flexShrink: 1, minWidth: 0, textAlign: "start" },
-  dot: {
-    width: DOT_BOX,
-    height: DOT_BOX,
-    borderRadius: DOT_BOX / 2,
-    borderWidth: DOT_RING,
-    borderStyle: "solid",
-    borderColor: tokens.elevated,
-  },
-  awayDot: { backgroundColor: tokens.warningInk },
-  blockedDot: { backgroundColor: tokens.errorInk },
-  offlineBadge: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: OFFLINE_BADGE,
-    height: OFFLINE_BADGE,
-    borderRadius: OFFLINE_BADGE / 2,
-    backgroundColor: tokens.elevated,
-  },
+  text: { textAlign: "center", flexShrink: 1 },
 });

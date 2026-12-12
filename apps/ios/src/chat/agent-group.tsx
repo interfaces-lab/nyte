@@ -3,10 +3,7 @@ import { Pressable } from "react-native";
 import { Link } from "expo-router";
 import { css, html } from "react-strict-dom";
 import { SUBAGENT_TITLE } from "@nyte-ai/plugin/client/presentation";
-import type { SessionId, SessionInfo } from "@nyte-ai/sdk";
-import { useHost } from "../computers/host-context.tsx";
-import { useChatRead } from "../computers/live.ts";
-import { useSecondClock } from "../computers/second-clock.ts";
+import type { SessionInfo } from "@nyte-ai/sdk";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { Disclosure } from "../ui/row.tsx";
@@ -14,7 +11,9 @@ import { runStateTones } from "../ui/run-state.ts";
 import type { RunState } from "../ui/run-state.ts";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { opacities, sizes, space, textStyles, textTones } from "../ui/theme.ts";
+import { useShown } from "../workspace/pane.ts";
 import { useActiveChat } from "./active-chat.tsx";
+import { useActivityElapsed } from "./activity-timing.ts";
 import {
   agentState,
   agentStatus,
@@ -24,7 +23,7 @@ import {
   spokenStatus,
 } from "./agent-status.ts";
 import type { AgentEntry, AgentsRow } from "./transcript.ts";
-import { liveDoing } from "./work-words.ts";
+import { liveRun } from "./view-helpers.ts";
 
 /** A subagent as a row draws it: the call that started it, its session row once read, and its state. */
 export interface Agent {
@@ -75,11 +74,17 @@ export function AgentGroup({ row }: { row: AgentsRow }) {
 
 /** One subagent: its state's mark, its title, and how it stands. It opens the subagent's chat. */
 export function AgentRow({ agent }: { agent: Agent }) {
-  const live = running(agent.state);
-  const now = useSecondClock(live);
-  const doing = useLiveDoing(live ? agent.entry.child : undefined);
+  const shown = useShown();
+  const startedAt =
+    agent.child !== undefined && running(agent.state) ? liveRun(agent.child)?.startedAt : undefined;
+  const elapsed = useActivityElapsed(shown ? startedAt : undefined);
   const title = agent.child?.name ?? agent.entry.title ?? SUBAGENT_TITLE;
-  const status = agentStatus({ child: agent.child, state: agent.state, now, doing });
+  const status = agentStatus({
+    child: agent.child,
+    state: agent.state,
+    now: (startedAt ?? 0) + elapsed,
+    minutes: true,
+  });
 
   return (
     <Link href={`/chat/${agent.entry.child}`} asChild>
@@ -137,12 +142,6 @@ function FinishedLine({
       )}
     </Pressable>
   );
-}
-
-function useLiveDoing(session: SessionId | undefined): string | undefined {
-  const read = useChatRead(useHost().client, session, undefined);
-
-  return read !== undefined && "view" in read ? liveDoing(read.view) : undefined;
 }
 
 const styles = css.create({

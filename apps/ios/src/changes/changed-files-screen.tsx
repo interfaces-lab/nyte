@@ -161,7 +161,7 @@ function ChangesState({
         <Unavailable
           title="Couldn’t load changes"
           description={view.message}
-          actions={[{ label: "Retry", onPress: view.retry }]}
+          actions={view.retry === undefined ? [] : [{ label: "Reload", onPress: view.retry }]}
         />
       );
     case "empty":

@@ -1,6 +1,8 @@
 import { Stack } from "expo-router/stack";
+import { CommandPullContent } from "./command-pull-view.tsx";
 import { stackScreenOptions } from "../ui/stack-options.ts";
-import { PRIMARY_TAB_ROUTES, twoLevelTabRouter } from "./inbox-stack-policy.tsx";
+import { PRIMARY_TAB_ROUTES } from "./inbox-navigation.ts";
+import { twoLevelTabRouter } from "./inbox-stack-policy.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { workspaceScreenLayout } from "../workspace/workspace.tsx";
 
@@ -18,7 +20,7 @@ export function InboxTabStack() {
         ...stackScreenOptions(theme),
         gestureEnabled: !PRIMARY_TAB_ROUTES.has(route.name),
       })}
-      screenLayout={workspaceScreenLayout}
+      screenLayout={tabScreenLayout}
       UNSTABLE_router={twoLevelTabRouter}
     >
       <Stack.Screen name="new" options={{ title: "New Agent" }} />
@@ -46,3 +48,7 @@ export function InboxTabStack() {
     </Stack>
   );
 }
+
+const tabScreenLayout: typeof workspaceScreenLayout = (props) => (
+  <CommandPullContent>{workspaceScreenLayout(props)}</CommandPullContent>
+);

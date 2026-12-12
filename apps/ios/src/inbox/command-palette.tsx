@@ -30,9 +30,10 @@ import { scheduleOnRN } from "react-native-worklets";
 import { css, html } from "react-strict-dom";
 import type { SessionInfo } from "@nyte-ai/sdk";
 import { useHost } from "../computers/host-context.tsx";
+import { useDrawer } from "../ui/drawer.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { Inset, LayoutModalBoundary } from "../ui/layout.tsx";
-import { rowHeights } from "../ui/row.tsx";
+import { ACCESSIBILITY_FONT_SCALE, rowHeights } from "../ui/row.tsx";
 import { runStateTones } from "../ui/run-state.ts";
 import type { RunState } from "../ui/run-state.ts";
 import { LitTile } from "../ui/lit-tile.tsx";
@@ -49,20 +50,27 @@ import {
   textTones,
   tokens,
   typeScale,
+  useIconTint,
   useTheme,
 } from "../ui/theme.ts";
-import { paletteItems } from "./palette-commands.ts";
+import { commandLabel, paletteItems, paletteCommands } from "./palette-commands.ts";
 import type { PaletteCommand, PaletteItem } from "./palette-commands.ts";
 import { useInbox } from "./inbox-data.ts";
+import type { Inbox } from "./inbox-data.ts";
+import type { InboxActions } from "./inbox-actions.ts";
+import type { InboxShow } from "./inbox-show.ts";
 import { useInboxSearch } from "./inbox-search.ts";
-import { rowStatus, sessionState } from "./sessions.ts";
+import { sessionSummary, unsettled } from "./sessions.ts";
 import { sessionProvider } from "./session-provider.ts";
 
 const PLACEHOLDER = "Search chats and commands";
 
 const QUIET_STATES: ReadonlySet<RunState> = new Set(["finished", "neutral", "stale"]);
 
-const DROP = { offset: 24, timing: { duration: 240, easing: Easing.out(Easing.cubic) } } as const;
+const DROP = {
+  offset: space.slot,
+  timing: { duration: 180, easing: Easing.out(Easing.cubic) },
+} as const;
 
 function drop(): LayoutAnimation {
   "worklet";
@@ -75,20 +83,32 @@ function drop(): LayoutAnimation {
 
 type PaletteSelection = Exclude<PaletteItem, { kind: "header" }>;
 
+/** Pull and keyboard shortcuts all open the same focused search. */
+export function useCommandPalette(shown: boolean) {
+  const drawer = useDrawer();
+  const [open, setOpen] = useState(false);
+  const show = () => {
+    if (drawer?.open) drawer.hide(true);
+    setOpen(true);
+  };
+  useKeyCommand("palette", shown ? show : undefined);
+  return { open, show, close: () => setOpen(false) };
+}
+
 /** Native command search. Selected actions run only after the presentation has dismissed. */
 export function CommandPalette({
-  open,
-  sessions,
-  commands,
-  staleSince,
-  onClose,
+  palette,
+  inbox,
+  actions,
+  show,
 }: {
-  open: boolean;
-  sessions: readonly SessionInfo[];
-  commands: readonly PaletteCommand[];
-  staleSince: number | undefined;
-  onClose: () => void;
+  palette: ReturnType<typeof useCommandPalette>;
+  inbox: Inbox;
+  actions: InboxActions;
+  show?: InboxShow;
 }) {
+  const { host, hosts } = useHost();
+  const { open, close: onClose } = palette;
   const [closing, setClosing] = useState(false);
   const searchInput = useRef<TextInputInstance>(null);
   const closingIntent = useRef(false);
@@ -103,7 +123,6 @@ export function CommandPalette({
     onClose();
   };
   const close = () => dismiss();
-  const choose = (run: () => void) => dismiss(run);
   const complete = () => {
     const run = afterClose.current;
     afterClose.current = undefined;
@@ -130,11 +149,11 @@ export function CommandPalette({
               searchInput={searchInput}
               open={open}
               closing={closing}
-              sessions={sessions}
-              commands={commands}
-              staleSince={staleSince}
+              sessions={inbox.sessions}
+              commands={paletteCommands({ inbox, actions, host, hosts, show })}
+              staleSince={inbox.staleSince}
               onClose={close}
-              onChoose={choose}
+              onChoose={dismiss}
             />
           ) : null}
         </SafeAreaProvider>
@@ -165,9 +184,8 @@ function PaletteContent({
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState<string>();
   const [room, setRoom] = useState<number>();
-  const [headerHeight, setHeaderHeight] = useState(
-    commandPanel.grabberHeight + space.control + sizes.target + space.control,
-  );
+  const [headerHeight, setHeaderHeight] = useState<number>();
+  const [resultsHeight, setResultsHeight] = useState<number>();
   const results = useRef<LegendListRef | null>(null);
   const reduced = useReducedMotion();
   const search = useInboxSearch();
@@ -183,34 +201,22 @@ function PaletteContent({
   const paging = needle === "" || unavailable ? "complete" : debouncing ? "loading" : inbox.paging;
   const items = paletteItems({
     query,
-    sessions: needle === "" ? sessions : inbox.sessions,
+    sessions: needle === "" ? sessions.filter(unsettled) : debouncing ? sessions : inbox.sessions,
     commands,
     paging,
   });
-  const choices = items.filter((item) => item.kind !== "header");
+  const choices = items.filter(
+    (item): item is PaletteSelection =>
+      item.kind !== "header" && !(item.kind === "more" && item.loading),
+  );
   const selected = choices.find((item) => item.key === selection) ?? choices[0];
   const shownStaleSince = needle === "" ? staleSince : inbox.staleSince;
-  const choiceHeight = Math.max(
-    rowHeights.compact,
-    typeScale.body.lineHeight * viewport.fontScale + space.control * 2,
-  );
-  const naturalHeight =
-    items.length === 0
-      ? rowHeights.detail
-      : items.reduce(
-          (height, item) =>
-            height +
-            (item.kind === "header"
-              ? typeScale.sectionLabel.lineHeight * viewport.fontScale +
-                space.tight * 2 +
-                (item.first ? 0 : commandPanel.inset - space.tight)
-              : choiceHeight),
-          0,
-        );
-  const available =
-    room ??
-    Math.max(0, viewport.height - insets.top - insets.bottom - space.glyphLabel - space.slot);
-  const height = Math.min(available, headerHeight + naturalHeight + space.control + space.slot);
+  const contentHeight =
+    headerHeight === undefined || resultsHeight === undefined
+      ? commandPanel.height
+      : space.control + headerHeight + Math.max(rowHeights.detail, resultsHeight) + space.slot;
+  const height = Math.min(commandPanel.height, room ?? viewport.height - insets.top, contentHeight);
+  const highlighted = selection !== undefined || needle !== "" ? selected?.key : undefined;
 
   const chooseItem = (item: PaletteSelection) => {
     if (!open || closing) return;
@@ -238,9 +244,9 @@ function PaletteContent({
   };
   const moveSelection = (by: number) => {
     if (!open || closing || choices.length === 0) return;
-    const at = choices.findIndex((item) => item.key === selected?.key);
+    const at = choices.findIndex((item) => item.key === highlighted);
     const next = choices[Math.min(Math.max(at + by, 0), choices.length - 1)];
-    if (next === undefined || next.key === selected?.key) return;
+    if (next === undefined || next.key === highlighted) return;
     setSelection(next.key);
     void results.current?.scrollToKey({ key: next.key, animated: false, viewPosition: 0.5 });
   };
@@ -290,10 +296,10 @@ function PaletteContent({
       <KeyboardAvoidingView behavior="padding" style={layout.fill} pointerEvents="box-none">
         <View
           style={[
-            layout.area,
+            layout.fill,
             {
               paddingTop: insets.top + space.glyphLabel,
-              paddingBottom: insets.bottom + space.slot,
+              paddingBottom: Math.max(insets.bottom, space.slot),
             },
           ]}
           pointerEvents="box-none"
@@ -305,39 +311,39 @@ function PaletteContent({
           >
             <Inset>
               <Animated.View
+                style={layout.column}
                 entering={reduced ? undefined : drop}
                 accessibilityViewIsModal
                 onAccessibilityEscape={onClose}
               >
                 <html.div style={[styles.panel, styles.room(height)]}>
-                  <View onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}>
-                    <GestureDetector gesture={flingUp}>
-                      <html.div style={styles.header}>
-                        <html.div style={styles.grabberRow} aria-hidden>
-                          <html.div style={styles.grabber} />
-                        </html.div>
-                        <PaletteSearch
-                          searchInput={searchInput}
-                          query={query}
-                          onChange={typeQuery}
-                          onSubmit={chooseSelected}
-                          onCancel={onClose}
-                          closing={closing}
-                        />
-                        {inbox.copy.shown ? (
-                          <html.p style={[textStyles.meta, styles.connection]}>
-                            {[inbox.copy.title, inbox.updated]
-                              .filter((part) => part !== undefined)
-                              .join(" · ")}
-                          </html.p>
-                        ) : null}
+                  <GestureDetector gesture={flingUp}>
+                    <View onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}>
+                      <html.div style={styles.grabberRow} aria-hidden>
+                        <html.div style={styles.grabber} />
                       </html.div>
-                    </GestureDetector>
-                  </View>
+                      <PaletteSearch
+                        searchInput={searchInput}
+                        query={query}
+                        onChange={typeQuery}
+                        onSubmit={chooseSelected}
+                        onCancel={onClose}
+                        closing={closing}
+                      />
+                      {inbox.copy.shown ? (
+                        <html.p style={[textStyles.meta, styles.connection]}>
+                          {[inbox.copy.title, inbox.updated]
+                            .filter((part) => part !== undefined)
+                            .join(" · ")}
+                        </html.p>
+                      ) : null}
+                    </View>
+                  </GestureDetector>
                   <PaletteResults
                     items={items}
+                    onHeight={setResultsHeight}
                     needle={needle}
-                    selected={selected?.key}
+                    selected={highlighted}
                     staleSince={shownStaleSince}
                     onChoose={chooseItem}
                     results={results}
@@ -368,25 +374,31 @@ function PaletteSearch({
   closing: boolean;
 }) {
   const theme = useTheme();
-  const [focused, setFocused] = useState(false);
+  const { fontScale } = useWindowDimensions();
+  const large = fontScale >= ACCESSIBILITY_FONT_SCALE;
+  const minHeight = Math.max(
+    sizes.target,
+    typeScale.body.lineHeight * fontScale + space.control * 2,
+  );
 
   return (
     <html.div style={styles.search}>
-      <html.div style={[styles.field, focused && styles.focused]}>
-        <SymbolView
-          name="magnifyingglass"
-          size={iconSizes.status}
-          tintColor={theme.secondaryLabel}
-          weight="semibold"
-        />
+      <html.div style={styles.field}>
+        <html.div style={styles.slot}>
+          <SymbolView
+            name="magnifyingglass"
+            size={iconSizes.status}
+            tintColor={theme.secondaryLabel}
+            weight="semibold"
+          />
+        </html.div>
         <TextInput
+          autoFocus
           ref={searchInput}
           editable={!closing}
           value={query}
           onChangeText={onChange}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          placeholder={PLACEHOLDER}
+          placeholder={large ? "Search" : PLACEHOLDER}
           placeholderTextColor={theme.tertiaryLabel}
           selectionColor={theme.selectedAccent}
           returnKeyType="search"
@@ -397,15 +409,24 @@ function PaletteSearch({
           submitBehavior="submit"
           accessibilityLabel={PLACEHOLDER}
           onSubmitEditing={onSubmit}
-          style={[input.text, { color: theme.label }]}
+          style={[input.text, { color: theme.label, minHeight }]}
         />
       </html.div>
-      <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={onCancel}>
-        {({ pressed }) => (
-          <html.div style={[styles.cancel, pressed && styles.pressed]}>
-            <html.span style={[textStyles.cardButton, textTones.link]}>Cancel</html.span>
-          </html.div>
-        )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Cancel"
+        onPress={onCancel}
+        style={layout.cancel}
+      >
+        {({ pressed }) =>
+          large ? (
+            <SymbolView name="xmark" size={iconSizes.button} tintColor={theme.label} />
+          ) : (
+            <html.span style={[textStyles.cardButton, textTones.link, pressed && styles.pressed]}>
+              Cancel
+            </html.span>
+          )
+        }
       </Pressable>
     </html.div>
   );
@@ -413,6 +434,7 @@ function PaletteSearch({
 
 function PaletteResults({
   items,
+  onHeight,
   needle,
   selected,
   staleSince,
@@ -420,6 +442,7 @@ function PaletteResults({
   results,
 }: {
   items: readonly PaletteItem[];
+  onHeight: (height: number) => void;
   needle: string;
   selected: string | undefined;
   staleSince: number | undefined;
@@ -435,6 +458,7 @@ function PaletteResults({
       keyExtractor={(item) => item.key}
       getItemType={(item) => item.kind}
       estimatedItemSize={rowHeights.compact}
+      onContentSizeChange={(_: number, height: number) => onHeight(height)}
       recycleItems
       extraData={{ needle, selected, staleSince }}
       style={layout.results}
@@ -457,16 +481,11 @@ function PaletteResults({
           case "command":
             return (
               <PaletteChoice
-                accessibilityLabel={item.command.label}
+                accessibilityLabel={commandLabel(item.command)}
                 leading={<CommandTile command={item.command} />}
                 title={item.command.label}
                 needle={needle}
                 highlighted={item.key === selected}
-                trailing={
-                  item.command.kind === undefined ? undefined : (
-                    <html.span style={textStyles.meta}>{item.command.kind}</html.span>
-                  )
-                }
                 onPress={() => onChoose(item)}
               />
             );
@@ -520,15 +539,11 @@ function ChatChoice({
   onPress: () => void;
 }) {
   const theme = useTheme();
+  const large = useWindowDimensions().fontScale >= ACCESSIBILITY_FONT_SCALE;
   const { client, store } = useHost();
   const provider = sessionProvider({ session, client, store });
-  const current = sessionState(session);
-  const running = current === "working" || current === "retrying";
-  const state = running && staleSince !== undefined ? "stale" : current;
-  const status =
-    state === "stale" ? `Last seen ${rowStatus(session).toLowerCase()}` : rowStatus(session);
+  const { title: name, state, label: status } = sessionSummary(session, staleSince !== undefined);
   const quiet = QUIET_STATES.has(state);
-  const name = session.name === null || session.name === "" ? "New chat" : session.name;
 
   return (
     <PaletteChoice
@@ -545,7 +560,11 @@ function ChatChoice({
       highlighted={highlighted}
       trailing={
         <html.span
-          style={[textStyles.stateWord, !quiet && textTones[runStateTones[state]], styles.state]}
+          style={[
+            textStyles.stateWord,
+            !quiet && textTones[runStateTones[state]],
+            !large && styles.state,
+          ]}
         >
           {status}
         </html.span>
@@ -556,14 +575,10 @@ function ChatChoice({
 }
 
 function CommandTile({ command }: { command: PaletteCommand }) {
+  const tint = useIconTint(command.tint);
   return (
-    <LitTile tint={command.tint}>
-      <SymbolView
-        name={command.icon}
-        size={litTile.glyph}
-        tintColor={litTile.ink}
-        weight="semibold"
-      />
+    <LitTile tint={tint}>
+      <SymbolView name={command.icon} size={litTile.glyph} tintColor={tint.ink} weight="semibold" />
     </LitTile>
   );
 }
@@ -576,7 +591,7 @@ function PaletteChoice({
   highlighted,
   trailing,
   onPress,
-  disabled = false,
+  disabled,
 }: {
   accessibilityLabel: string;
   leading: ReactNode;
@@ -587,6 +602,7 @@ function PaletteChoice({
   onPress: () => void;
   disabled?: boolean;
 }) {
+  const large = useWindowDimensions().fontScale >= ACCESSIBILITY_FONT_SCALE;
   return (
     <Pressable
       accessibilityRole="button"
@@ -604,10 +620,12 @@ function PaletteChoice({
           ]}
         >
           <html.div style={styles.slot}>{leading}</html.div>
-          <html.span style={[textStyles.body, styles.choiceTitle]}>
-            <BoldMatch text={title} needle={needle} />
-          </html.span>
-          {trailing}
+          <html.div style={[styles.choiceCopy, large && styles.stacked]}>
+            <html.span style={[textStyles.body, large ? styles.largeTitle : styles.choiceTitle]}>
+              <BoldMatch text={title} needle={needle} />
+            </html.span>
+            {trailing}
+          </html.div>
         </html.div>
       )}
     </Pressable>
@@ -640,21 +658,25 @@ function PaletteHeader({ title, first }: { title: string; first: boolean }) {
 
 const layout = StyleSheet.create({
   fill: { flex: 1 },
-  area: { flex: 1 },
+  column: { width: "100%", maxWidth: commandPanel.maxWidth, alignSelf: "center" },
+
   results: { flex: 1, minHeight: 0 },
+  cancel: {
+    minHeight: sizes.target,
+    minWidth: sizes.target,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: space.tight,
+  },
 });
 
 const input = StyleSheet.create({
   text: {
     flex: 1,
     fontSize: typeScale.body.fontSize,
-    lineHeight: typeScale.body.lineHeight,
-    minHeight: sizes.target,
     paddingVertical: 0,
   },
 });
-
-const TEXT_START = commandPanel.inset * 2 + commandPanel.slot;
 
 const styles = css.create({
   panel: {
@@ -672,7 +694,6 @@ const styles = css.create({
     boxShadow: tokens.elevatedShadow,
   },
   room: (height: number) => ({ height, maxHeight: height }),
-  header: { display: "flex", flexDirection: "column" },
   connection: { margin: 0, paddingInline: space.tight, paddingBottom: space.control },
   grabberRow: {
     display: "flex",
@@ -703,30 +724,23 @@ const styles = css.create({
     flexGrow: 1,
     flexShrink: 1,
     minWidth: 0,
-    gap: space.control,
+    gap: commandPanel.inset,
     minHeight: sizes.target,
-    paddingInlineStart: sizes.chipPadding,
+    paddingInlineStart: commandPanel.inset - space.tight,
     paddingInlineEnd: commandPanel.inset,
     borderRadius: radii.capsule,
     borderCurve: "continuous",
     backgroundColor: tokens.buttonFill,
   },
-  focused: { boxShadow: tokens.focusShadow },
-  cancel: {
-    display: "flex",
-    justifyContent: "center",
-    minHeight: sizes.target,
-    paddingInline: space.tight,
-  },
   pressed: { opacity: opacities.pressed },
   sectionHeader: {
     margin: 0,
     paddingBlock: space.tight,
-    paddingInlineStart: TEXT_START,
+    paddingInlineStart: commandPanel.inset,
     paddingInlineEnd: commandPanel.inset,
     textAlign: "start",
   },
-  laterHeader: { paddingTop: commandPanel.inset },
+  laterHeader: { paddingTop: space.gutter },
   choice: {
     boxSizing: "border-box",
     paddingBlock: space.control,
@@ -749,7 +763,18 @@ const styles = css.create({
     width: commandPanel.slot,
     minHeight: commandPanel.slot,
   },
-  state: { flexShrink: 1, maxWidth: sizes.formLabel, lineClamp: 1, textAlign: "end" },
+  state: { flexShrink: 0, maxWidth: sizes.formLabel, lineClamp: 2, textAlign: "end" },
+  choiceCopy: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    gap: commandPanel.inset,
+  },
+  stacked: { flexDirection: "column", alignItems: "stretch", gap: space.tight },
+  largeTitle: { lineClamp: 2, textAlign: "start" },
   choiceTitle: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
   match: { fontWeight: 600 },
   empty: {

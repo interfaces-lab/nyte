@@ -1,24 +1,31 @@
 import type { SessionInfo } from "@nyte-ai/sdk";
 import type { SFSymbol } from "expo-symbols";
-import type { LitTint } from "../ui/theme.ts";
+import type { IconTint } from "../ui/icon-tints.ts";
 import type { SavedHost } from "../computers/connection.ts";
+import { projectName } from "../composer/projects.ts";
+import { cycleChatNotification } from "./chat-notification.ts";
 import type { InboxActions } from "./inbox-actions.ts";
 import type { Inbox, Paging } from "./inbox-data.ts";
-import { unsettled } from "./sessions.ts";
 import type { InboxShow } from "./inbox-show.ts";
 
+type CommandGroup = "Quick actions" | "Chat views" | "Start in folder" | "Hosts" | "Developer";
+
 export interface PaletteCommand {
+  readonly group: CommandGroup;
   readonly key: string;
   readonly label: string;
   readonly icon: SFSymbol;
-  /** The colour of the lit tile the icon sits on. */
-  readonly tint: LitTint;
-  /** What kind of thing the command acts on, such as "Host". */
-  readonly kind?: string;
+  readonly tint: IconTint;
   readonly run: () => void;
 }
 
-/** The command panel's commands in the order it lists them: the everyday ones first, then the rest. */
+const VIEWS = {
+  all: { label: "All chats", icon: "message.fill" },
+  active: { label: "Active chats", icon: "eye.fill" },
+  archived: { label: "Archived chats", icon: "archivebox.fill" },
+} as const satisfies Record<InboxShow, { label: string; icon: SFSymbol }>;
+
+/** Everyday actions remain reachable even with many hosts and folders. */
 export function paletteCommands({
   inbox,
   actions,
@@ -30,58 +37,57 @@ export function paletteCommands({
   actions: InboxActions;
   host: SavedHost;
   hosts: readonly SavedHost[];
-  show: InboxShow;
+  show?: InboxShow;
 }): readonly PaletteCommand[] {
-  const startable = new Set(
-    inbox.folders.kind === "ready" ? inbox.folders.available.map((project) => project.id) : [],
-  );
-
-  const live = inbox.status.kind === "live" || inbox.status.kind === "syncing";
-
-  const newAgentIn = inbox.projects
-    .filter((project) => startable.has(project.workspace))
-    .map((project): PaletteCommand => ({
-      key: `new/${project.workspace}`,
-      label: `New Agent in ${project.name}`,
-      icon: "sparkles",
-      tint: "purple",
-      run: () => actions.startAgent(project.workspace),
-    }));
-
-  const switchHost = hosts
-    .filter((saved) => saved.id !== host.id)
-    .map((saved): PaletteCommand => ({
-      key: `host/${saved.id}`,
-      label: `Switch to ${saved.name}`,
-      icon: "laptopcomputer",
-      tint: "blue",
-      kind: "Host",
-      run: () => actions.switchHost(saved),
-    }));
-
-  const retry: readonly PaletteCommand[] = live
-    ? []
-    : [
-        {
-          key: "retry",
-          label: `Reconnect to ${host.name}`,
-          icon: "arrow.clockwise",
-          tint: "orange",
-          run: actions.retry,
-        },
-      ];
+  const folders = inbox.folders.kind === "ready" ? inbox.folders.available : [];
+  const views: InboxShow[] = ["active", "all", "archived"];
 
   return [
     {
+      group: "Quick actions",
       key: "new",
       label: "New Agent",
-      icon: "sparkles",
+      icon: "square.and.pencil",
       tint: "purple",
       run: () => actions.startAgent(),
     },
-    ...switchHost,
-    ...retry,
     {
+      group: "Quick actions",
+      key: "settings",
+      label: "Settings",
+      icon: "gearshape.fill",
+      tint: "gray",
+      run: actions.openSettings,
+    },
+    ...views
+      .filter((view) => view !== show)
+      .map((view): PaletteCommand => ({
+        group: "Chat views",
+        key: view,
+        ...VIEWS[view],
+        tint: "indigo",
+        run: () => actions.show(view),
+      })),
+    ...folders.map((project): PaletteCommand => ({
+      group: "Start in folder",
+      key: `new/${project.id}`,
+      label: projectName(project),
+      icon: "folder.fill",
+      tint: "blue",
+      run: () => actions.startAgent(project.id),
+    })),
+    ...hosts
+      .filter((saved) => saved.id !== host.id)
+      .map((saved): PaletteCommand => ({
+        group: "Hosts",
+        key: `host/${saved.id}`,
+        label: `Switch to ${saved.name}`,
+        icon: "desktopcomputer",
+        tint: "blue",
+        run: () => actions.switchHost(saved),
+      })),
+    {
+      group: "Hosts",
       key: "scan",
       label: "Scan Pairing Code",
       icon: "qrcode.viewfinder",
@@ -89,50 +95,25 @@ export function paletteCommands({
       run: actions.scanPairingCode,
     },
     {
-      key: "settings",
-      label: "Open Settings",
-      icon: "gearshape.fill",
-      tint: "gray",
-      run: actions.openSettings,
-    },
-    ...newAgentIn,
-    {
+      group: "Hosts",
       key: "add",
       label: "Add Host by Address",
       icon: "plus",
-      tint: "green",
+      tint: "teal",
       run: actions.addHost,
     },
-    show === "active"
-      ? {
-          key: "all",
-          label: "Show All Agents",
-          icon: "tray.full",
-          tint: "indigo",
-          run: () => actions.show("all"),
-        }
-      : {
-          key: "active",
-          label: "Show Only Active Agents",
-          icon: "bolt.fill",
-          tint: "orange",
-          run: () => actions.show("active"),
-        },
-    show === "archived"
-      ? {
-          key: "all",
-          label: "Show All Agents",
-          icon: "tray.full",
-          tint: "indigo",
-          run: () => actions.show("all"),
-        }
-      : {
-          key: "archived",
-          label: "Show Archived Agents",
-          icon: "archivebox.fill",
-          tint: "indigo",
-          run: () => actions.show("archived"),
-        },
+    ...(__DEV__
+      ? [
+          {
+            group: "Developer",
+            key: "preview-chat-notification",
+            label: "Preview Chat Notification",
+            icon: "bell.badge",
+            tint: "blue",
+            run: cycleChatNotification,
+          } satisfies PaletteCommand,
+        ]
+      : []),
   ];
 }
 
@@ -147,7 +128,12 @@ export type PaletteItem =
   | { readonly kind: "command"; readonly key: string; readonly command: PaletteCommand }
   | { readonly kind: "more"; readonly key: string; readonly loading: boolean };
 
-/** Search matches in display order, with a visible continuation when the host has another page. */
+/** The folder alone is visible under its heading. Search and VoiceOver get the whole action. */
+export function commandLabel(command: PaletteCommand): string {
+  return command.group === "Start in folder" ? `New agent in ${command.label}` : command.label;
+}
+
+/** Start with quick actions. Once typing begins, put matching chats first. */
 export function paletteItems({
   query,
   sessions,
@@ -162,41 +148,41 @@ export function paletteItems({
   const needle = query.trim().toLowerCase();
   const chats =
     needle === ""
-      ? sessions.filter(unsettled).slice(0, 5)
+      ? sessions.slice(0, 5)
       : sessions.filter((session) => (session.name ?? "").toLowerCase().includes(needle));
-  const matchedCommands =
-    needle === ""
-      ? commands
-      : commands.filter((command) => command.label.toLowerCase().includes(needle));
   const items: PaletteItem[] = [];
+  const header = (title: string) => {
+    items.push({ kind: "header", key: `header/${title}`, title, first: items.length === 0 });
+  };
 
+  const groups = new Map<CommandGroup, PaletteCommand[]>();
+  for (const command of commands) {
+    if (!commandLabel(command).toLowerCase().includes(needle)) continue;
+    const group = groups.get(command.group);
+    if (group) group.push(command);
+    else groups.set(command.group, [command]);
+  }
+
+  const appendGroup = (title: CommandGroup, matches: PaletteCommand[]) => {
+    header(title);
+    for (const command of matches) {
+      items.push({ kind: "command", key: `command/${command.key}`, command });
+    }
+  };
+
+  const quick = groups.get("Quick actions");
+  if (needle === "" && quick) {
+    appendGroup("Quick actions", quick);
+    groups.delete("Quick actions");
+  }
   if (chats.length > 0) {
-    items.push(
-      { kind: "header", key: "header/chats", title: "Chats", first: true },
-      ...chats.map((session): PaletteItem => ({
-        kind: "chat",
-        key: `chat/${session.id}`,
-        session,
-      })),
-    );
+    header(needle === "" ? "Active chats" : "Chats");
+    for (const session of chats) items.push({ kind: "chat", key: `chat/${session.id}`, session });
   }
-  if (needle !== "" && paging !== "complete") {
-    items.push({ kind: "more", key: "more/chats", loading: paging === "loading" });
+  const loading = paging === "loading" && (chats.length > 0 || groups.size === 0);
+  if (needle !== "" && (loading || paging === "more")) {
+    items.push({ kind: "more", key: "more/chats", loading });
   }
-  if (matchedCommands.length > 0) {
-    items.push(
-      {
-        kind: "header",
-        key: "header/commands",
-        title: "Commands",
-        first: chats.length === 0,
-      },
-      ...matchedCommands.map((command): PaletteItem => ({
-        kind: "command",
-        key: `command/${command.key}`,
-        command,
-      })),
-    );
-  }
+  for (const [title, matches] of groups) appendGroup(title, matches);
   return items;
 }

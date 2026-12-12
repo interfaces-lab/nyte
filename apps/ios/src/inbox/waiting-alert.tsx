@@ -9,19 +9,20 @@ import { haptic } from "../ui/haptics.ts";
 import { NoticeCard } from "../ui/notice-card.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { space } from "../ui/theme.ts";
-import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { INBOX_WINDOW, needsYou } from "../activity/attention.ts";
 
 const SHOWN_MS = 5000;
 
 /**
- * A banner at the top when another chat starts waiting on the person: once per transition, never
- * for the chat on screen and never while the app is in the background. It hides once its chat is
- * open or no longer waiting.
+ * Chats and Folders already show persistent request dots. Announce arrivals once there,
+ * and offer a shortcut to the waiting chat when the person is elsewhere.
  */
 export function WaitingAlert() {
   const sessions = useSessions(useHost().client, INBOX_WINDOW)?.sessions;
-  const open = /^\/chat\/([^/]+)/u.exec(usePathname())?.[1];
+  const path = usePathname();
+  const open = /^\/chat\/([^/]+)/u.exec(path)?.[1];
+  const onList =
+    path === "/" || path === "/projects" || path === "/search" || path.startsWith("/project/");
   const [alert, setAlert] = useState<{ serial: number; session: SessionInfo }>();
   const seen = useRef<ReadonlySet<SessionId>>(undefined);
   const waiting = sessions?.filter(needsYou);
@@ -36,6 +37,9 @@ export function WaitingAlert() {
     const arrived = waiting.find((session) => !before.has(session.id) && session.id !== open);
 
     if (arrived === undefined) return;
+    haptic("warning");
+    AccessibilityInfo.announceForAccessibility(requestTitle(arrived));
+    if (onList) return;
     setAlert((current) => ({ serial: (current?.serial ?? 0) + 1, session: arrived }));
   });
 
@@ -45,28 +49,29 @@ export function WaitingAlert() {
   const stillWaiting =
     waiting === undefined || waiting.some((session) => session.id === alert?.session.id);
 
-  if (alert === undefined || alert.session.id === open || !stillWaiting) return null;
+  if (alert === undefined) return null;
+  if (onList || alert.session.id === open || !stillWaiting) {
+    setAlert(undefined);
+    return null;
+  }
 
   return (
     <WaitingBanner key={alert.serial} session={alert.session} onDone={() => setAlert(undefined)} />
   );
 }
 
+function requestTitle(session: SessionInfo) {
+  return `${session.name || "New chat"} needs you`;
+}
+
 function WaitingBanner({ session, onDone }: { session: SessionInfo; onDone: () => void }) {
   const insets = useSafeAreaInsets();
-  const title = `${session.name === null || session.name === "" ? "New chat" : session.name} needs you`;
-
-  useMountEffect(() => {
-    haptic("warning");
-    AccessibilityInfo.announceForAccessibility(title);
-  });
-
   return (
     <View pointerEvents="box-none" style={[host.banner, { top: insets.top + space.control }]}>
       <NoticeCard
         edge="top"
         leading={<StatusGlyph status="needsYou" />}
-        title={title}
+        title={requestTitle(session)}
         shownFor={SHOWN_MS}
         accessibilityHint="Opens the chat"
         onPress={() => router.navigate(`/chat/${session.id}`)}

@@ -5,26 +5,29 @@ import { space, useTheme } from "../ui/theme.ts";
 
 /**
  * The active host's status as a row's short label: medium green while connected, red with a
- * warning glyph when it needs you, secondary otherwise. As a subtitle it takes the footnote style.
+ * warning glyph when it needs you, secondary otherwise.
  */
-export function ActiveHostStatus({ subtitle = false }: { subtitle?: boolean }) {
+export function ActiveHostStatus() {
   const theme = useTheme();
   const { status, copy } = useHostStatus();
   const connected = status.kind === "live" || status.kind === "syncing";
   const warns = copy.glyph === "warning" || status.kind === "blocked";
-  const textStyle = subtitle ? "footnote" : "body";
-  const style = subtitle ? [font({ textStyle })] : [];
 
   if (connected) {
     return (
-      <Text modifiers={[font({ textStyle, weight: "medium" }), foregroundStyle(theme.successInk)]}>
+      <Text
+        modifiers={[
+          font({ textStyle: "body", weight: "medium" }),
+          foregroundStyle(theme.successInk),
+        ]}
+      >
         {copy.label}
       </Text>
     );
   }
 
   if (!warns) {
-    return <Text modifiers={[...style, foregroundStyle(theme.secondaryLabel)]}>{copy.label}</Text>;
+    return <Text modifiers={[foregroundStyle(theme.secondaryLabel)]}>{copy.label}</Text>;
   }
 
   return (
@@ -32,9 +35,9 @@ export function ActiveHostStatus({ subtitle = false }: { subtitle?: boolean }) {
       <Image
         systemName="exclamationmark.circle.fill"
         color={theme.errorInk}
-        modifiers={[font({ textStyle: subtitle ? "caption" : "footnote" }), accessibilityHidden()]}
+        modifiers={[font({ textStyle: "footnote" }), accessibilityHidden()]}
       />
-      <Text modifiers={[...style, foregroundStyle(theme.errorInk)]}>{copy.label}</Text>
+      <Text modifiers={[foregroundStyle(theme.errorInk)]}>{copy.label}</Text>
     </HStack>
   );
 }

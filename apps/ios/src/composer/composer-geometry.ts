@@ -7,24 +7,24 @@ import { useKeyboardHeight } from "../ui/keyboard.tsx";
 import { useScreenInsets } from "../ui/layout.tsx";
 import { space, sizes, typeScale } from "../ui/theme.ts";
 
-/** The capsule keeps one 44pt input row and grows upward while composing. */
+/** The capsule keeps a roomy 44pt input row inside 6pt inner padding and grows upward while composing. */
 export const CAPSULE = {
-  padding: 0,
+  inset: space.glyphLabel,
   gap: space.tight,
   maxLines: 6,
 } as const;
 
-/** The resting height of the single-row composer dock (`44pt` capsule + `8pt` top/bottom Bar). */
+/** The resting height of the single-row composer dock (`44pt` row + `16pt` Bar). */
 export const INITIAL_DOCK_HEIGHT = sizes.target + space.control * 2;
 
-/** The + inside the capsule: a plain circle in a 44pt slot, and its glyph. */
-export const ADD = { circle: 34, glyph: 24, turn: 45 } as const;
+/** The + inside the capsule: a rounded circular button in a 44pt slot, and its glyph. */
+export const ADD = { circle: 36, glyph: 22, turn: 45 } as const;
 
 export const FIELD = {
   textBlock: (sizes.target - typeScale.body.lineHeight) / 2,
-  /** The inset for the model row above the input. */
-  inline: space.slot - CAPSULE.padding,
-  trailingDisc: 34,
+  /** Aligns the options row leading edge optically with the rounded + button. */
+  inline: (sizes.target - ADD.circle) / 2,
+  trailingDisc: 36,
   arrow: 16,
   stopMark: 12,
 } as const;
@@ -89,8 +89,8 @@ export function addCenter(card: CardGeometry): { x: number; y: number } {
   "worklet";
 
   return {
-    x: card.left + CAPSULE.padding + sizes.target / 2,
-    y: card.windowHeight - card.dock.get() - CAPSULE.padding - sizes.target / 2,
+    x: card.left + CAPSULE.inset + sizes.target / 2,
+    y: card.windowHeight - card.dock.get() - sizes.target / 2,
   };
 }
 
@@ -100,7 +100,7 @@ export function addCenter(card: CardGeometry): { x: number; y: number } {
  * hold tray and the suggestions. Driven by the shared clamped keyboard height so overlay geometry
  * matches `KeyboardDock` identically across software, hardware, floating, and interactive states.
  */
-export function useCapsuleGeometry() {
+export function useCapsuleGeometry(keyboardEnabled = true) {
   const keyboardHeight = useKeyboardHeight();
   const insets = useScreenInsets();
   const windowBottomInset = insets.keyboardOffset;
@@ -111,7 +111,11 @@ export function useCapsuleGeometry() {
   const notes = useSharedValue(0);
 
   const dock = useDerivedValue(() =>
-    dockBottomFromWindow(keyboardHeight.get(), windowBottomInset, space.control),
+    dockBottomFromWindow(
+      keyboardEnabled ? keyboardHeight.get() : 0,
+      windowBottomInset,
+      space.control,
+    ),
   );
 
   const card: CardGeometry = {

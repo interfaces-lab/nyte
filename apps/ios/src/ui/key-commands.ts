@@ -22,7 +22,12 @@ let bindings: Binding[] = [];
 let subscription: EventSubscription | undefined;
 
 function press(event: { command: string }) {
-  bindings.findLast((binding) => binding.command === event.command)?.run();
+  runKeyCommand(event.command);
+}
+
+/** Keyboard and accessibility actions share the frontmost screen's command bindings. */
+export function runKeyCommand(command: string) {
+  bindings.findLast((binding) => binding.command === command)?.run();
 }
 
 function publish() {

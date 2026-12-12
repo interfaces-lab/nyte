@@ -4,23 +4,21 @@ import { LegendList } from "@legendapp/list/react-native";
 import { css, html } from "react-strict-dom";
 import type { HeadName, SessionId } from "@nyte-ai/sdk";
 import type { HeadView } from "@nyte-ai/sdk/client";
-import { useOpenQuestion } from "../answers/open-question.ts";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
 import { useSessions } from "../computers/live.ts";
 import { Button } from "../ui/button.tsx";
 import { Inset, Screen } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { iconSizes, space, useTheme } from "../ui/theme.ts";
+import { iconSizes, space, textStyles, useTheme } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { stopRun } from "./chat-actions.ts";
 import { ChatFolder } from "./reply-links.tsx";
 import { RunSheetRow } from "./run-sheet-row.tsx";
-import { transcriptRows } from "./transcript.ts";
-import type { TranscriptRow, WorkRow } from "./transcript.ts";
+import { activityFor } from "./transcript.ts";
+import type { WorkRow } from "./transcript.ts";
 import { useChatRow } from "./use-chat-row.ts";
 import { useChatView } from "./use-chat-view.ts";
-import { workTitle, workWords } from "./work-words.ts";
 import { DEVICE } from "../ui/device.ts";
 
 const STEP_ESTIMATE = 48;
@@ -30,10 +28,7 @@ type RunSheetLoad =
   | { kind: "loading" }
   | { kind: "unavailable"; title: string; description: string };
 
-/**
- * One stretch of a chat's work, opened from its work line: a form sheet titled with that line,
- * listing the thoughts and tool calls in it. A live stretch can stop the agent from here.
- */
+/** The run's full history stays available after the compact activity line disappears. */
 export function RunSheetScreen({
   session,
   head,
@@ -51,21 +46,8 @@ export function RunSheetScreen({
   const subagents =
     useSessions(host.client, { parents: { kind: "children", session } })?.sessions ?? [];
 
-  const asking = useOpenQuestion(session, chat.view, subagents) !== undefined;
   const load = runSheetLoad(chat.view, work, away);
   const frozen = !chat.fresh;
-
-  const title =
-    load.kind === "content"
-      ? workTitle(
-          workWords(load.row, {
-            asking,
-            frozen,
-            agentTitle: (child) =>
-              subagents.find((candidate) => candidate.id === child)?.name ?? undefined,
-          }),
-        )
-      : "Work";
 
   const stopFooter =
     load.kind === "content" && load.row.state.kind === "live" && !frozen ? (
@@ -100,7 +82,7 @@ export function RunSheetScreen({
         dock={stopFooter}
         dockMode="flow"
       >
-        <Stack.Screen options={{ title }} />
+        <Stack.Screen options={{ title: "Activity" }} />
         <Stack.Toolbar placement="left">
           <Stack.Toolbar.Button
             icon="xmark"
@@ -111,6 +93,17 @@ export function RunSheetScreen({
         {load.kind === "content" ? (
           <LegendList
             data={load.row.steps}
+            ListEmptyComponent={
+              <Inset start="sheet" end="sheet">
+                <html.div style={styles.empty}>
+                  <html.span style={textStyles.meta}>
+                    {load.row.state.kind === "live" && !frozen
+                      ? "No steps yet"
+                      : "No steps recorded"}
+                  </html.span>
+                </html.div>
+              </Inset>
+            }
             keyExtractor={(step) => step.id}
             getItemType={(step) => step.kind}
             extraData={[subagents, frozen]}
@@ -144,10 +137,7 @@ function runSheetLoad(
   }
 
   if (view === undefined) return { kind: "loading" };
-  const row = transcriptRows(view).find(
-    (candidate: TranscriptRow): candidate is WorkRow =>
-      candidate.kind === "work" && candidate.id === work,
-  );
+  const row = activityFor(view, work);
 
   if (row === undefined) {
     return {
@@ -175,6 +165,7 @@ function RunSheetPlaceholder({ load }: { load: Exclude<RunSheetLoad, { kind: "co
 }
 
 const styles = css.create({
+  empty: { display: "flex", justifyContent: "center", paddingBlock: space.turn },
   footer: { display: "flex", flexDirection: "column", paddingTop: space.slot },
   centered: {
     display: "flex",

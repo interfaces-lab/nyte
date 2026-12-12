@@ -273,11 +273,11 @@ function sendBlock(
 function projectBlock(projects: Projects, host: string): string | undefined {
   switch (projects.kind) {
     case "loading":
-      return "Loading projects\u2026";
+      return "Loading folders\u2026";
     case "failed":
-      return "Projects didn't load.";
+      return "Folders didn't load.";
     case "ready":
-      if (projects.available.length === 0) return `No projects on ${host} yet.`;
+      if (projects.available.length === 0) return `No folders on ${host} yet.`;
 
       return projects.chosen === undefined ? "Choose a project first." : undefined;
     default: {

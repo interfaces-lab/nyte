@@ -1,17 +1,16 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions } from "react-native";
-import { router, usePathname } from "expo-router";
+import { Pressable, ScrollView, StyleSheet } from "react-native";
+import { router } from "expo-router";
 import type { SFSymbol } from "expo-symbols";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import type { SessionInfo } from "@nyte-ai/sdk";
 import { useHost } from "../computers/host-context.tsx";
 import { warmChat } from "../computers/live.ts";
-import { Drawer, useDrawer } from "../ui/drawer.tsx";
+import { useDrawer } from "../ui/drawer.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { Glyph } from "../ui/glyph.tsx";
-import { Inset, WholeWindow } from "../ui/layout.tsx";
+import { Inset, LayoutModalBoundary } from "../ui/layout.tsx";
 import { runStateTones } from "../ui/run-state.ts";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import {
@@ -28,38 +27,18 @@ import type { InboxFilter } from "./inbox-data.ts";
 import { useInbox } from "./inbox-data.ts";
 import { INBOX_TABS } from "./inbox-navigation.ts";
 import { useInboxTabNavigation } from "./inbox-tab-navigation.ts";
-import { workspaceLayout } from "../workspace/workspace-layout.ts";
 import { groupWithPinned } from "./inbox-sections.ts";
-import { formatActivity, rowStatus, sessionState } from "./sessions.ts";
+import { formatActivity, sessionSummary } from "./sessions.ts";
 
 const PAGE = 5;
 
-const UNTITLED = "New chat";
-
-const NO_PROJECT = "No project";
-
 const EVERY_CHAT = { search: "", project: undefined, show: "all" } as const satisfies InboxFilter;
 
-/**
- * The authenticated stack's shared sidebar, including pages presented above the Inbox.
- */
-export function HomeDrawer({ children }: { children: ReactNode }) {
-  const path = usePathname();
-  const primary = INBOX_TABS.some((tab) => tab.path === path) || path === "/search";
-
-  return (
-    <Drawer edgeEnabled={primary} panel={<HomeSidebar />}>
-      {children}
-    </Drawer>
-  );
-}
-
-function HomeSidebar() {
+export function HomeSidebar() {
   const insets = useSafeAreaInsets();
   const inbox = useInbox(EVERY_CHAT);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [shown, setShown] = useState<ReadonlyMap<string, number>>(new Map());
-  const names = new Map(inbox.projects.map((project) => [project.workspace, project.name]));
 
   const { pinned, workspaces } = groupWithPinned(inbox.sessions, {
     resolveWorkspace: (session) => inbox.projectWorkspace(session.workspace),
@@ -73,18 +52,17 @@ function HomeSidebar() {
   };
 
   return (
-    <WholeWindow>
+    <LayoutModalBoundary>
       <html.div style={[styles.panel, styles.top(insets.top)]}>
-        <Inset>
-          <SidebarNavigation />
-        </Inset>
         <ScrollView
           style={frame.fill}
-          contentContainerStyle={{ paddingBottom: insets.bottom + sizes.target + space.turn }}
+          contentInsetAdjustmentBehavior="never"
+          contentContainerStyle={{ paddingBottom: space.gutter }}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
         >
           <Inset>
+            <SidebarNavigation />
             <html.div style={styles.lists}>
               {pinned.length === 0 ? null : (
                 <html.section>
@@ -100,7 +78,7 @@ function HomeSidebar() {
                 </html.section>
               )}
               {workspaces.map((group) => {
-                const name = names.get(group.workspace) ?? NO_PROJECT;
+                const name = inbox.nameProject(group.workspace);
                 const open = !folded.has(group.workspace);
                 const limit = shown.get(group.workspace) ?? PAGE;
                 const hidden = group.items.length - limit;
@@ -136,13 +114,13 @@ function HomeSidebar() {
             </html.div>
           </Inset>
         </ScrollView>
-        <html.div style={[styles.footer, styles.bottom(insets.bottom + space.tight)]}>
+        <html.div style={[styles.footer, styles.bottom(insets.bottom)]}>
           <Inset>
             <SidebarActions />
           </Inset>
         </html.div>
       </html.div>
-    </WholeWindow>
+    </LayoutModalBoundary>
   );
 }
 
@@ -152,31 +130,38 @@ function SidebarNavigation() {
 
   return (
     <html.div style={styles.navigation}>
-      {INBOX_TABS.map((tab, index) => {
-        const selected = navigation.current === index;
+      <html.div style={styles.destinations}>
+        {INBOX_TABS.map((tab, index) => {
+          const selected = navigation.current === index;
 
-        return (
-          <Pressable
-            key={tab.name}
-            accessibilityRole="button"
-            accessibilityLabel={tab.section.label}
-            accessibilityState={{ selected }}
-            onPress={() => {
-              const run = () => navigation.select(index);
-              if (drawer === undefined) run();
-              else drawer.navigate(run);
-            }}
-          >
-            {({ pressed }) => (
-              <NavigationRow
-                symbol={selected ? tab.section.chosenIcon : tab.section.icon}
-                label={tab.section.label}
-                pressed={pressed}
-              />
-            )}
-          </Pressable>
-        );
-      })}
+          return (
+            <Pressable
+              key={tab.name}
+              accessibilityRole="button"
+              accessibilityLabel={tab.section.label}
+              accessibilityState={{ selected }}
+              onPress={() => drawer?.navigate(() => navigation.select(index))}
+            >
+              {({ pressed }) => (
+                <NavigationRow
+                  symbol={selected ? tab.section.chosenIcon : tab.section.icon}
+                  label={tab.section.label}
+                  pressed={pressed}
+                />
+              )}
+            </Pressable>
+          );
+        })}
+      </html.div>
+      <html.div style={styles.close}>
+        <GlassButton
+          label="Close sidebar"
+          iconOnly
+          systemImage="xmark"
+          size="target"
+          onPress={() => drawer?.hide()}
+        />
+      </html.div>
     </html.div>
   );
 }
@@ -184,11 +169,11 @@ function SidebarNavigation() {
 function NavigationRow({
   symbol,
   label,
-  pressed = false,
+  pressed,
 }: {
   symbol: SFSymbol;
   label: string;
-  pressed?: boolean;
+  pressed: boolean;
 }) {
   return (
     <html.div style={[styles.navRow, pressed && styles.pressedRow]} aria-hidden>
@@ -203,21 +188,22 @@ function NavigationRow({
 function SidebarActions() {
   const drawer = useDrawer();
   const navigation = useInboxTabNavigation();
-  const wide = workspaceLayout(useWindowDimensions().width).kind === "regular";
 
   return (
     <html.div style={styles.actions}>
+      <GlassButton
+        label="Settings"
+        iconOnly
+        systemImage="gearshape"
+        size="target"
+        onPress={() => drawer?.navigate(() => router.push("/settings"))}
+      />
       <GlassButton
         label="New"
         systemImage="square.and.pencil"
         size="target"
         prominent
-        onPress={() => {
-          const href = wide ? "/new" : (INBOX_TABS[navigation.current]?.newHref ?? "/(home)/new");
-          const run = () => router.push(href);
-          if (drawer === undefined) run();
-          else drawer.navigate(run);
-        }}
+        onPress={() => drawer?.navigate(() => router.push(navigation.newHref))}
       />
     </html.div>
   );
@@ -227,7 +213,7 @@ function SectionHeader({
   symbol,
   name,
   fold,
-  pinned = false,
+  pinned,
 }: {
   symbol: SFSymbol;
   name: string;
@@ -281,28 +267,16 @@ function SidebarRow({
 }) {
   const { client } = useHost();
   const drawer = useDrawer();
-  const title = session.name === null || session.name === "" ? UNTITLED : session.name;
+  const { title, state, label } = sessionSummary(session, staleSince !== undefined);
   const time = formatActivity(session.lastActivityAt, now);
-  const state = sessionState(session);
-  const running = state === "working" || state === "retrying";
-  const shownState = running && staleSince !== undefined ? "stale" : state;
-  const status =
-    shownState === "finished" || shownState === "neutral"
-      ? undefined
-      : shownState === "stale"
-        ? `Last seen ${rowStatus(session).toLowerCase()}`
-        : rowStatus(session);
+  const status = state === "finished" || state === "neutral" ? undefined : label;
 
   return (
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={[title, status, time].filter((part) => part !== undefined).join(", ")}
       onPressIn={() => warmChat(client, session.id)}
-      onPress={() => {
-        const run = () => router.push(`/chat/${session.id}`);
-        if (drawer === undefined) run();
-        else drawer.navigate(run);
-      }}
+      onPress={() => drawer?.navigate(() => router.push(`/chat/${session.id}`))}
     >
       {({ pressed }) => (
         <html.div
@@ -316,13 +290,9 @@ function SidebarRow({
             <html.span style={[textStyles.sidebarRow, styles.title]}>{title}</html.span>
             {status === undefined ? null : (
               <html.div style={styles.activity}>
-                {shownState === "needsYou" ? null : <StatusGlyph status={shownState} size="chip" />}
+                {state === "needsYou" ? null : <StatusGlyph status={state} size="chip" />}
                 <html.span
-                  style={[
-                    textStyles.sidebarStatus,
-                    textTones[runStateTones[shownState]],
-                    styles.status,
-                  ]}
+                  style={[textStyles.sidebarStatus, textTones[runStateTones[state]], styles.status]}
                 >
                   {status}
                 </html.span>
@@ -374,10 +344,24 @@ const styles = css.create({
   bottom: (inset: number) => ({ paddingBottom: inset }),
   navigation: {
     display: "flex",
-    flexDirection: "column",
+    flexDirection: "row",
+    alignItems: "flex-start",
     paddingTop: sidebarMetrics.navTop,
     paddingBottom: sidebarMetrics.navBelow,
-    paddingInline: space.slot,
+    gap: space.slot,
+  },
+  close: {
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "center",
+    minHeight: sidebarMetrics.navRow,
+  },
+  destinations: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
   },
   navRow: {
     display: "flex",
@@ -463,9 +447,8 @@ const styles = css.create({
   },
   activityTime: { alignSelf: "flex-start", paddingTop: sidebarMetrics.activityStampTop },
   footer: {
-    position: "absolute",
-    bottom: 0,
-    insetInline: 0,
+    flexShrink: 0,
+    paddingTop: space.control,
   },
   actions: {
     display: "flex",

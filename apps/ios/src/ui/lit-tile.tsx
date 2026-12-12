@@ -2,8 +2,8 @@ import { useId } from "react";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { litTile, litTints } from "./theme.ts";
-import type { LitTint } from "./theme.ts";
+import type { IconColors } from "./icon-tints.ts";
+import { iconLight, litTile, providerTints } from "./theme.ts";
 
 /**
  * A rounded tile lit from above, as Icon Composer draws an icon: its fill runs light to deep, a rim
@@ -15,17 +15,24 @@ export function LitTile({
   size = litTile.size,
   children,
 }: {
-  tint: LitTint;
+  tint: keyof typeof providerTints | IconColors;
   size?: number;
   children: ReactNode;
 }) {
   const id = useId().replaceAll(/[^a-zA-Z0-9]/gu, "");
-  const [top, middle, bottom] = litTints[tint];
+  const brand = typeof tint === "string";
+  const [top, middle, bottom] = brand
+    ? providerTints[tint]
+    : [tint.fill[0], tint.fill[0], tint.fill[1]];
   const radius = (litTile.radius * size) / litTile.size;
 
   return (
     <View
-      style={[styles.tile, { width: size, height: size, borderRadius: radius }]}
+      style={[
+        styles.tile,
+        !brand && styles.tinted,
+        { width: size, height: size, borderRadius: radius },
+      ]}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
@@ -37,10 +44,18 @@ export function LitTile({
             <Stop offset="1" stopColor={bottom} />
           </LinearGradient>
           <LinearGradient id={`${id}rim`} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={litTile.rimLight} stopOpacity={litTile.rimLightOpacity} />
+            <Stop
+              offset="0"
+              stopColor={litTile.rimLight}
+              stopOpacity={brand ? litTile.rimLightOpacity : iconLight.rimOpacity}
+            />
             <Stop offset="0.4" stopColor={litTile.rimLight} stopOpacity={0} />
             <Stop offset="0.7" stopColor={litTile.rimShade} stopOpacity={0} />
-            <Stop offset="1" stopColor={litTile.rimShade} stopOpacity={litTile.rimShadeOpacity} />
+            <Stop
+              offset="1"
+              stopColor={litTile.rimShade}
+              stopOpacity={brand ? litTile.rimShadeOpacity : 0}
+            />
           </LinearGradient>
         </Defs>
         <Rect width={size} height={size} rx={radius} fill={`url(#${id}fill)`} />
@@ -55,7 +70,7 @@ export function LitTile({
           strokeWidth={1}
         />
       </Svg>
-      <View style={styles.glyph}>{children}</View>
+      <View style={brand ? styles.glyph : undefined}>{children}</View>
     </View>
   );
 }
@@ -70,6 +85,7 @@ const styles = StyleSheet.create({
     shadowRadius: 1,
     shadowOffset: { width: 0, height: 1 },
   },
+  tinted: { shadowOpacity: iconLight.dropOpacity },
   glyph: {
     alignItems: "center",
     justifyContent: "center",

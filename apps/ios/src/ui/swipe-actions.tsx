@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { use, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
 import type { ColorValue } from "react-native";
@@ -15,7 +15,7 @@ import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { SymbolView } from "expo-symbols";
 import type { SFSymbol } from "expo-symbols";
-import { useDrawerEdgeGesture } from "./drawer.tsx";
+import { DrawerSwipeContext } from "./drawer.tsx";
 import { haptic } from "./haptics.ts";
 import { iconSizes, sizes, space, typeScale, useTheme } from "./theme.ts";
 
@@ -35,17 +35,18 @@ const FULL_SWIPE_SHARE = 0.5;
 
 let openRow: SwipeableMethods | null = null;
 
-/** A short swipe reveals an action to tap. A full swipe keeps the existing release action. */
-export function SwipeActions({
-  leading,
-  trailing,
-  children,
-}: {
+interface SwipeActionsProps {
   leading?: SwipeAction;
   trailing?: SwipeAction;
   children: ReactNode;
-}) {
-  const edge = useDrawerEdgeGesture();
+}
+
+/** Full-width drawer gestures leave the entire row stationary, including on a cancelled drag. */
+export function SwipeActions(props: SwipeActionsProps) {
+  return use(DrawerSwipeContext) ? props.children : <SwipeableRow {...props} />;
+}
+
+function SwipeableRow({ leading, trailing, children }: SwipeActionsProps) {
   const row = useRef<SwipeableMethods>(null);
   const width = useSharedValue(0);
   const armed = useRef<Side | undefined>(undefined);
@@ -81,7 +82,6 @@ export function SwipeActions({
   return (
     <ReanimatedSwipeable
       ref={row}
-      requireToFail={edge}
       friction={1}
       overshootFriction={1}
       leftThreshold={ACTION_WIDTH / 2}

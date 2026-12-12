@@ -1,156 +1,167 @@
-import { useState } from "react";
-import { Keyboard, StyleSheet, View } from "react-native";
-import { LegendList } from "@legendapp/list/react-native";
-import { router } from "expo-router";
+import { StyleSheet, View } from "react-native";
+import { AnimatedLegendList } from "@legendapp/list/reanimated";
+import { useCommandPull } from "./command-pull-view.tsx";
 import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
-import type { WorkspaceId, WorkspaceInfo } from "@nyte-ai/sdk";
+import type { WorkspaceId } from "@nyte-ai/sdk";
 import { projectName, projectPath } from "../composer/projects.ts";
 import type { Projects } from "../composer/projects.ts";
-import { useHost } from "../computers/host-context.tsx";
-import { Button } from "../ui/button.tsx";
-import { Card } from "../ui/card.tsx";
-import { useDrawer } from "../ui/drawer.tsx";
+import { folderLabel } from "../composer/project-workspaces.ts";
+import { useHostStatus } from "../computers/host-context.tsx";
+import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
+import { BottomFade } from "../ui/bottom-fade.tsx";
+import { DrawerSwipeArea } from "../ui/drawer.tsx";
+import { Glyph } from "../ui/glyph.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { Inset, ReadingColumn, Screen, useScrollLayout } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
+import { FolderIcon } from "./folder-icon.tsx";
+import { runStateTones } from "../ui/run-state.ts";
 import { Disclosure, Row, rowHeights } from "../ui/row.tsx";
 import { iconSizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { useShown } from "../workspace/pane.ts";
-import { CommandPalette } from "./command-palette.tsx";
-import { useInboxActions } from "./inbox-actions.ts";
+import { CommandPalette, useCommandPalette } from "./command-palette.tsx";
+import { openProject, useInboxActions } from "./inbox-actions.ts";
 import { useInbox } from "./inbox-data.ts";
 import { InboxList } from "./inbox-list.tsx";
+import { foldersByActivity, formatActivity } from "./sessions.ts";
+import type { FolderRow } from "./sessions.ts";
 import { InboxToolbar } from "./inbox-toolbar.tsx";
-import { paletteCommands } from "./palette-commands.ts";
-import { useSessionActions } from "./session-actions.ts";
-import { SessionRowContext } from "./session-row.tsx";
-
-const EVERY_PROJECT = { search: "", project: undefined, show: "all" } as const;
-
-function openProject(workspace: WorkspaceId | undefined) {
-  Keyboard.dismiss();
-  if (workspace === undefined) {
-    router.navigate("/(projects)/projects");
-    return;
-  }
-
-  router.navigate({ pathname: "/(projects)/project/[id]", params: { id: workspace } });
-}
 
 function useProjectPage(workspace?: WorkspaceId) {
-  const { host, hosts } = useHost();
   const shown = useShown();
-  const drawer = useDrawer();
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const filter = workspace === undefined ? EVERY_PROJECT : { ...EVERY_PROJECT, project: workspace };
+  const palette = useCommandPalette(shown);
+  const filter = { search: "", project: workspace, show: "all", seekMatches: shown } as const;
   const inbox = useInbox(filter);
   const actions = useInboxActions({
     folders: inbox.folders,
-    openPalette: () => {
-      if (drawer?.open) drawer.hide(true);
-      setPaletteOpen(true);
-    },
-    chooseProject: openProject,
+    openPalette: palette.show,
   });
 
-  useKeyCommand("palette", shown ? actions.openPalette : undefined);
   useKeyCommand("newAgent", shown ? () => actions.startAgent(workspace) : undefined);
 
-  return {
-    inbox,
-    actions,
-    filter,
-    paletteOpen,
-    closePalette: () => setPaletteOpen(false),
-    host,
-    hosts,
-  };
+  return { inbox, actions, palette, shown };
 }
 
 export function ProjectsScreen() {
   const page = useProjectPage();
-  const scroll = useScrollLayout({ extraTop: space.section, extraBottom: space.turn });
+  const scroll = useScrollLayout({
+    header: "automatic",
+    extraTop: space.gutter,
+    extraBottom: space.turn + space.section,
+  });
+  const pull = useCommandPull(page.actions.openPalette, scroll.insets.top);
   const projects = page.inbox.folders;
-  const rows = projects.kind === "ready" ? projects.all : [];
+  const rows =
+    projects.kind === "ready"
+      ? foldersByActivity(
+          projects.workspaces,
+          page.inbox.sessions,
+          page.inbox.staleSince !== undefined,
+        )
+      : [];
 
   return (
     <>
-      <InboxToolbar inbox={page.inbox} actions={page.actions} search={undefined} />
-      <ReadingColumn>
-        <LegendList
-          data={rows}
-          keyExtractor={(project) => project.id}
-          estimatedItemSize={rowHeights.chat + space.control * 2 + space.slot}
-          renderItem={({ item }) => <ProjectCard project={item} />}
-          ListHeaderComponent={
-            <Inset>
-              <html.h1 style={[textStyles.sheetTitle, styles.heading]}>Projects</html.h1>
-            </Inset>
-          }
-          ListEmptyComponent={<ProjectListState projects={projects} />}
-          style={frame.fill}
-          contentContainerStyle={scroll.contentContainerStyle}
-          contentInsetAdjustmentBehavior={scroll.contentInsetAdjustmentBehavior}
-          scrollIndicatorInsets={scroll.scrollIndicatorInsets}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-        />
-      </ReadingColumn>
-      <CommandPalette
-        open={page.paletteOpen}
-        sessions={page.inbox.sessions}
-        staleSince={page.inbox.staleSince}
-        commands={paletteCommands({
-          host: page.host,
-          hosts: page.hosts,
-          inbox: page.inbox,
-          actions: page.actions,
-          show: "all",
-        })}
-        onClose={page.closePalette}
-      />
+      <InboxToolbar primary inbox={page.inbox} actions={page.actions} />
+      <DrawerSwipeArea active={page.shown && !page.palette.open}>
+        <ReadingColumn>
+          <AnimatedLegendList
+            onScroll={pull}
+            alwaysBounceVertical
+            scrollEventThrottle={16}
+            data={rows}
+            keyExtractor={(row) => row.project.id}
+            estimatedItemSize={rowHeights.single + space.control * 2}
+            renderItem={({ item, index }) => (
+              <ProjectRow row={item} now={page.inbox.now} last={index === rows.length - 1} />
+            )}
+            ListHeaderComponent={
+              <Inset>
+                <html.div style={styles.heading}>
+                  <html.h1 style={[textStyles.sheetTitle, styles.name]}>Folders</html.h1>
+                  {rows.length === 0 ? null : (
+                    <html.span style={textStyles.sectionLabel}>{String(rows.length)}</html.span>
+                  )}
+                </html.div>
+              </Inset>
+            }
+            ListEmptyComponent={<ProjectListState projects={projects} />}
+            style={frame.fill}
+            contentContainerStyle={scroll.contentContainerStyle}
+            contentInsetAdjustmentBehavior={scroll.contentInsetAdjustmentBehavior}
+            automaticallyAdjustsScrollIndicatorInsets={
+              scroll.automaticallyAdjustsScrollIndicatorInsets
+            }
+            scrollIndicatorInsets={scroll.scrollIndicatorInsets}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+          />
+        </ReadingColumn>
+        <BottomFade />
+      </DrawerSwipeArea>
+      <CommandPalette palette={page.palette} inbox={page.inbox} actions={page.actions} />
     </>
   );
 }
 
-function ProjectCard({ project }: { project: WorkspaceInfo }) {
-  const name = projectName(project);
+function ProjectRow({
+  row: { project, status, label, latest },
+  now,
+  last,
+}: {
+  row: FolderRow;
+  now: number;
+  last: boolean;
+}) {
   const path = projectPath(project);
+  const { name, location } = folderLabel(path);
   const unavailable = project.availability.kind !== "available";
+  const quiet = status === "finished" || status === "neutral";
+  const detail = unavailable ? "Unavailable" : quiet ? undefined : label;
+  const time = latest > 0 ? formatActivity(latest, now) : undefined;
 
   return (
-    <Inset>
-      <html.div style={styles.project}>
-        <Card>
-          <Row
-            height="chat"
-            lane="text"
-            onPress={() => openProject(project.id)}
-            accessibilityLabel={[name, path, unavailable ? "Unavailable" : undefined]
-              .filter(Boolean)
-              .join(", ")}
-            title={<html.span style={[textStyles.listTitle, styles.name]}>{name}</html.span>}
-            subtitle={
-              <html.span style={[textStyles.code, textTones.secondaryLabel, styles.path]}>
-                {path}
+    <Row
+      onPress={() => openProject(project.id)}
+      accessibilityLabel={[name, detail, location === undefined ? undefined : path, time]
+        .filter(Boolean)
+        .join(", ")}
+      leading={<FolderIcon unavailable={unavailable} waiting={status === "needsYou"} />}
+      title={<html.span style={[textStyles.rowTitle, styles.name]}>{name}</html.span>}
+      subtitle={
+        location === undefined && detail === undefined ? undefined : (
+          <html.span style={[textStyles.meta, styles.path]}>
+            {detail === undefined ? null : (
+              <html.span
+                style={unavailable ? textTones.secondaryLabel : textTones[runStateTones[status]]}
+              >
+                {detail}
               </html.span>
-            }
-            meta={
-              unavailable ? <html.span style={textStyles.meta}>Unavailable</html.span> : undefined
-            }
-            trailing={<Disclosure />}
-            separator={false}
-          />
-        </Card>
-      </html.div>
-    </Inset>
+            )}
+            {detail !== undefined && location !== undefined ? " · " : null}
+            {location}
+          </html.span>
+        )
+      }
+      meta={
+        time === undefined ? undefined : (
+          <html.span style={[textStyles.stamp, styles.stamp]}>{time}</html.span>
+        )
+      }
+      trailing={<Disclosure />}
+      separator={!last}
+    />
   );
 }
 
 function ProjectListState({ projects }: { projects: Projects }) {
   const theme = useTheme();
+  const { copy } = useHostStatus();
+  if (copy.shown && (projects.kind !== "ready" || projects.all.length === 0)) {
+    return <OfflineEmptyState resource="folders" />;
+  }
 
   if (projects.kind === "loading") {
     return (
@@ -158,7 +169,7 @@ function ProjectListState({ projects }: { projects: Projects }) {
         style={frame.loading}
         accessible
         accessibilityRole="progressbar"
-        accessibilityLabel="Loading projects"
+        accessibilityLabel="Loading folders"
       >
         <Loader size={iconSizes.row} color={theme.secondaryLabel} />
       </View>
@@ -168,7 +179,7 @@ function ProjectListState({ projects }: { projects: Projects }) {
   if (projects.kind === "failed") {
     return (
       <Unavailable
-        title="Couldn’t load projects"
+        title="Couldn’t load folders"
         description={projects.message}
         systemImage="exclamationmark.triangle"
         actions={[{ label: "Try Again", onPress: projects.retry }]}
@@ -178,9 +189,9 @@ function ProjectListState({ projects }: { projects: Projects }) {
 
   return (
     <Unavailable
-      title="No projects"
-      description="Add a project on your Mac to see it here."
-      systemImage="square.stack.3d.up"
+      title="No folders"
+      description="Add a folder on your Mac to see it here."
+      systemImage="folder"
     />
   );
 }
@@ -190,79 +201,57 @@ export function ProjectScreen({ workspace }: { workspace: WorkspaceId }) {
   const projects = page.inbox.folders;
   const project =
     projects.kind === "ready" ? projects.all.find((item) => item.id === workspace) : undefined;
-  const sessionActions = useSessionActions(page.inbox.status);
 
   return (
     <>
-      <Stack.Screen options={{ title: project === undefined ? "Project" : projectName(project) }} />
+      <Stack.Screen
+        options={{
+          title: project === undefined ? "Folder" : projectName(project),
+          scrollEdgeEffects: project
+            ? { top: "soft", bottom: "hidden" }
+            : { top: "hidden", bottom: "hidden" },
+        }}
+      />
       <InboxToolbar
         inbox={page.inbox}
         actions={page.actions}
-        search={undefined}
-        hostMenu={false}
+        primary={false}
         workspace={workspace}
       />
-      {projects.kind !== "ready" || project === undefined ? (
+      {project === undefined ? (
         <Screen centered readingColumn background="transparent">
           {projects.kind !== "ready" ? (
             <ProjectListState projects={projects} />
           ) : (
             <Unavailable
-              title="Project not found"
-              description="This project is no longer available on this host."
-              systemImage="square.stack.3d.up"
+              title="Folder not found"
+              description="This folder is no longer available on this host."
+              systemImage="folder"
             />
           )}
         </Screen>
       ) : (
-        <SessionRowContext
-          value={{
-            now: page.inbox.now,
-            staleSince: page.inbox.staleSince,
-            actions: sessionActions,
-          }}
-        >
-          <InboxList
-            inbox={page.inbox}
-            filter={page.filter}
-            actions={page.actions}
-            header={
-              <Inset>
-                <html.div style={styles.summary}>
-                  <html.p style={[textStyles.code, textTones.secondaryLabel, styles.fullPath]}>
-                    {projectPath(project)}
-                  </html.p>
-                  {project.availability.kind === "available" ? (
-                    <Button
-                      label="New chat"
-                      systemImage="plus"
-                      size="small"
-                      onPress={() => page.actions.startAgent(workspace)}
-                    />
-                  ) : (
-                    <html.p style={[textStyles.meta, styles.fullPath]}>
-                      This project cannot start a chat right now.
-                    </html.p>
-                  )}
+        <InboxList
+          inbox={page.inbox}
+          actions={page.actions}
+          header={
+            <Inset>
+              <html.div style={styles.summary}>
+                <html.div style={styles.location}>
+                  <Glyph name="folder.fill" size="activity" tone="link" />
+                  <html.p style={[textStyles.meta, styles.fullPath]}>{projectPath(project)}</html.p>
                 </html.div>
-              </Inset>
-            }
-          />
-        </SessionRowContext>
+                {project.availability.kind === "available" ? null : (
+                  <html.p style={[textStyles.meta, styles.fullPath]}>
+                    This folder cannot start a chat right now.
+                  </html.p>
+                )}
+              </html.div>
+            </Inset>
+          }
+        />
       )}
-      <CommandPalette
-        open={page.paletteOpen}
-        sessions={page.inbox.sessions}
-        staleSince={page.inbox.staleSince}
-        commands={paletteCommands({
-          host: page.host,
-          hosts: page.hosts,
-          inbox: page.inbox,
-          actions: page.actions,
-          show: "all",
-        })}
-        onClose={page.closePalette}
-      />
+      <CommandPalette palette={page.palette} inbox={page.inbox} actions={page.actions} />
     </>
   );
 }
@@ -273,10 +262,16 @@ const frame = StyleSheet.create({
 });
 
 const styles = css.create({
-  heading: { margin: 0, paddingBottom: space.gutter },
-  project: { paddingBottom: space.slot },
-  name: { lineClamp: 1, textAlign: "start" },
-  path: { lineClamp: 1, textAlign: "start" },
+  heading: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: space.control,
+    paddingBottom: space.control,
+  },
+  name: { margin: 0, lineClamp: 1, textAlign: "start" },
+  stamp: { flexShrink: 0, textAlign: "end" },
+  path: { lineClamp: 1, textAlign: "start", paddingTop: space.tight / 2 },
   summary: {
     display: "flex",
     flexDirection: "column",
@@ -284,5 +279,6 @@ const styles = css.create({
     paddingTop: space.control,
     paddingBottom: space.gutter,
   },
-  fullPath: { margin: 0 },
+  location: { display: "flex", flexDirection: "row", gap: space.control, alignItems: "center" },
+  fullPath: { margin: 0, minWidth: 0, flexShrink: 1 },
 });

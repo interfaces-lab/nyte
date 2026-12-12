@@ -1,28 +1,13 @@
-import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { AccessibilityInfo, Pressable, View } from "react-native";
-import { useIsFocused } from "expo-router";
+import { Pressable } from "react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
-import Animated, {
-  useAnimatedReaction,
-  useAnimatedScrollHandler,
-  useAnimatedStyle,
-  useSharedValue,
-} from "react-native-reanimated";
-import type { SharedValue } from "react-native-reanimated";
-import { scheduleOnRN } from "react-native-worklets";
 import type { SFSymbol } from "expo-symbols";
 import { css, html } from "react-strict-dom";
-import type { SessionInfo } from "@nyte-ai/sdk";
-import { useHost } from "../computers/host-context.tsx";
-import type { StatusCopy } from "../computers/host-status.ts";
-import { Card } from "../ui/card.tsx";
+import { BottomFade } from "../ui/bottom-fade.tsx";
 import { Glyph } from "../ui/glyph.tsx";
-import { haptic } from "../ui/haptics.ts";
 import { Inset, ReadingColumn, useScrollLayout } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { Disclosure, rowHeights } from "../ui/row.tsx";
-import { StatusLine } from "../ui/status-line.tsx";
 import {
   iconSizes,
   radii,
@@ -34,220 +19,110 @@ import {
   useTheme,
 } from "../ui/theme.ts";
 import type { InboxActions } from "./inbox-actions.ts";
-import type { Inbox, InboxFilter, InboxItem, Project } from "./inbox-data.ts";
+import { inboxItems } from "./inbox-data.ts";
+import type { Inbox } from "./inbox-data.ts";
 import { InboxEmpty } from "./inbox-empty.tsx";
-import { commandPullDistance, commandPullFeedback, commandPullLayout } from "./command-pull.ts";
-import { groupWithPinned } from "./inbox-sections.ts";
+import { useCommandPull } from "./command-pull-view.tsx";
+import { useSessionActions } from "./session-actions.ts";
 import { SessionRow } from "./session-row.tsx";
 
-const FOLDER_GAP = 5;
-
-const NO_PROJECT = "No project";
-
-const PINNED = "Pinned";
-
-interface ChatSection {
-  readonly key: string;
-  readonly name: string;
-  readonly symbol: SFSymbol;
-  readonly sessions: readonly SessionInfo[];
-  readonly rowWorkspaceNames: ReadonlyMap<string, string> | undefined;
-}
-
-/**
- * The Inbox's chats: the pinned ones first, then a card per workspace, virtualised by section under
- * the host's status line. The archived chats are a row at the end. Pulling past the top and letting go opens the command
- * palette.
- */
+/** Headers and sessions each get their own virtualized row. A folder filter never regroups work. */
 export function InboxList({
   inbox,
-  filter,
   actions,
   header,
 }: {
   inbox: Inbox;
-  filter: InboxFilter;
   actions: InboxActions;
   header?: ReactNode;
 }) {
-  const scrollLayout = useScrollLayout({ extraBottom: space.turn });
-  const { top: headerHeight, bottom, dock, contentBottom: bottomClearance } = scrollLayout.insets;
-  const [viewportHeight, setViewportHeight] = useState(0);
-  const pullLayout = commandPullLayout({
-    viewportHeight,
-    headerHeight,
-    bottomInset: bottom,
-    dockHeight: dock,
-    indicatorHeight: sizes.target,
-    gap: space.control,
+  const scrollLayout = useScrollLayout({
+    header: "automatic",
+    extraTop: space.slot,
+    extraBottom: space.turn,
   });
-  const pull = useSharedValue(0);
-  const openPalette = actions.openPalette;
-  const scroll = useAnimatedScrollHandler({
-    onScroll: (event) => {
-      pull.set(commandPullDistance(event));
-    },
-    onEndDrag: (event) => {
-      if (commandPullFeedback({ distance: commandPullDistance(event), layout: pullLayout }).armed) {
-        scheduleOnRN(openPalette);
-      }
-    },
-  });
-  const content = inbox.content;
-  const sections =
-    content.kind === "rows"
-      ? chatSections(content.items, inbox.projects, inbox.projectWorkspace)
-      : [];
-  const archivedLink = content.kind === "rows" && filter.show === "all";
-
-  useStatusAnnouncement(inbox.copy);
+  const scroll = useCommandPull(actions.openPalette, scrollLayout.insets.top);
+  const { content, paging, filter } = inbox;
+  const sessionActions = useSessionActions(inbox.status);
 
   return (
     <ReadingColumn>
-      <View
+      <AnimatedLegendList
+        key={JSON.stringify([filter.show, filter.project])}
+        data={inboxItems(inbox)}
+        keyExtractor={(item) => item.key}
+        getItemType={(item) => item.kind}
+        estimatedItemSize={rowHeights.chat}
+        renderItem={({ item, index }) =>
+          item.kind === "section" ? (
+            <Inset>
+              <html.div style={[styles.header, index !== 0 && styles.nextSection]}>
+                <html.h2 style={[textStyles.rowTitle, styles.headerName]}>{item.title}</html.h2>
+                <html.span style={textStyles.sectionLabel}>{String(item.count)}</html.span>
+              </html.div>
+            </Inset>
+          ) : (
+            <SessionRow
+              session={item.session}
+              actions={sessionActions}
+              now={inbox.now}
+              staleSince={inbox.staleSince}
+              project={filter.search ? inbox.nameProject(item.session.workspace) : undefined}
+              last={item.last}
+            />
+          )
+        }
+        ListHeaderComponent={header === undefined ? undefined : <>{header}</>}
+        ListEmptyComponent={
+          content.kind === "rows" ? undefined : <InboxEmpty content={content} actions={actions} />
+        }
+        ListFooterComponent={
+          content.kind === "rows" ? (
+            <Inset>
+              <html.div style={styles.utilities}>
+                {paging === "complete" ? null : (
+                  <UtilityRow
+                    label={paging === "loading" ? "Loading more chats" : "Show more"}
+                    icon="ellipsis.circle"
+                    busy={paging === "loading"}
+                    onPress={inbox.showMore}
+                  />
+                )}
+                {filter.show === "all" ? (
+                  <UtilityRow
+                    label="Archived"
+                    icon="archivebox"
+                    disclosure
+                    onPress={() => actions.show("archived")}
+                  />
+                ) : null}
+              </html.div>
+            </Inset>
+          ) : undefined
+        }
         style={layout.fill}
-        onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
-      >
-        <AnimatedLegendList
-          data={sections}
-          keyExtractor={(section) => section.key}
-          estimatedItemSize={rowHeights.chat * 2}
-          renderItem={({ item, index }) => <WorkspaceSection section={item} first={index === 0} />}
-          ListHeaderComponent={
-            <>
-              <StatusLine
-                copy={inbox.copy}
-                updated={inbox.updated}
-                onPress={actions.openConnection}
-              />
-              {header}
-            </>
-          }
-          ListEmptyComponent={
-            content.kind === "rows" ? undefined : (
-              <InboxEmpty
-                content={content}
-                status={inbox.status}
-                copy={inbox.copy}
-                actions={actions}
-              />
-            )
-          }
-          ListFooterComponent={
-            content.kind === "rows" ? (
-              <Inset>
-                <html.div style={styles.utilities}>
-                  {content.paging === "complete" ? null : (
-                    <UtilityRow
-                      label={content.paging === "loading" ? "Loading more chats" : "Show more"}
-                      icon="ellipsis.circle"
-                      busy={content.paging === "loading"}
-                      onPress={inbox.showMore}
-                    />
-                  )}
-                  {archivedLink ? (
-                    <UtilityRow
-                      label="Archived"
-                      icon="archivebox"
-                      disclosure
-                      onPress={() => actions.show("archived")}
-                    />
-                  ) : null}
-                </html.div>
-              </Inset>
-            ) : undefined
-          }
-          style={layout.fill}
-          contentContainerStyle={scrollLayout.contentContainerStyle}
-          contentInsetAdjustmentBehavior={scrollLayout.contentInsetAdjustmentBehavior}
-          scrollIndicatorInsets={scrollLayout.scrollIndicatorInsets}
-          alwaysBounceVertical
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          scrollEventThrottle={16}
-          onScroll={scroll}
-        />
-        <View
-          pointerEvents="none"
-          style={[layout.pullArea, { top: headerHeight, bottom: bottomClearance }]}
-        >
-          <CommandPullIndicator pull={pull} geometry={pullLayout} />
-        </View>
-      </View>
+        contentContainerStyle={scrollLayout.contentContainerStyle}
+        contentInsetAdjustmentBehavior={scrollLayout.contentInsetAdjustmentBehavior}
+        automaticallyAdjustsScrollIndicatorInsets={
+          scrollLayout.automaticallyAdjustsScrollIndicatorInsets
+        }
+        scrollIndicatorInsets={scrollLayout.scrollIndicatorInsets}
+        alwaysBounceVertical
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        scrollEventThrottle={16}
+        onScroll={scroll}
+      />
+      {scrollLayout.insets.dock === 0 ? <BottomFade /> : null}
     </ReadingColumn>
-  );
-}
-
-function chatSections(
-  items: readonly InboxItem[],
-  projects: readonly Project[],
-  projectWorkspace: Inbox["projectWorkspace"],
-): readonly ChatSection[] {
-  const sessions = items.flatMap((item) => (item.kind === "session" ? [item.session] : []));
-  const names = new Map(projects.map((project) => [project.workspace, project.name]));
-  const { pinned, workspaces } = groupWithPinned(sessions, {
-    resolveWorkspace: (session) => projectWorkspace(session.workspace),
-  });
-
-  const pinnedSection: ChatSection = {
-    key: "pinned",
-    name: PINNED,
-    symbol: "pin.fill",
-    sessions: pinned,
-    rowWorkspaceNames: new Map(
-      sessions.map((session) => [
-        session.workspace,
-        names.get(projectWorkspace(session.workspace)) ?? NO_PROJECT,
-      ]),
-    ),
-  };
-
-  return [
-    ...(pinned.length === 0 ? [] : [pinnedSection]),
-    ...workspaces.map((group): ChatSection => ({
-      key: group.workspace,
-      name: names.get(group.workspace) ?? NO_PROJECT,
-      symbol: "folder",
-      sessions: group.items,
-      rowWorkspaceNames: undefined,
-    })),
-  ];
-}
-
-function WorkspaceSection({ section, first }: { section: ChatSection; first: boolean }) {
-  return (
-    <html.section style={[styles.section, first && styles.firstSection]}>
-      <Inset>
-        <html.div style={styles.sectionBody}>
-          <html.div style={styles.header}>
-            <Glyph name={section.symbol} size="section" />
-            <html.h2 style={[textStyles.sectionLabel, styles.headerName]}>{section.name}</html.h2>
-          </html.div>
-          <Card>
-            {section.sessions.map((session, index) => (
-              <SessionRow
-                key={session.id}
-                session={session}
-                project={
-                  section.rowWorkspaceNames === undefined
-                    ? undefined
-                    : (section.rowWorkspaceNames.get(session.workspace) ?? NO_PROJECT)
-                }
-                last={index === section.sessions.length - 1}
-              />
-            ))}
-          </Card>
-        </html.div>
-      </Inset>
-    </html.section>
   );
 }
 
 function UtilityRow({
   label,
   icon,
-  busy = false,
-  disclosure = false,
+  busy,
+  disclosure,
   onPress,
 }: {
   label: string;
@@ -287,107 +162,18 @@ function UtilityRow({
   );
 }
 
-function CommandPullIndicator({
-  pull,
-  geometry,
-}: {
-  pull: SharedValue<number>;
-  geometry: ReturnType<typeof commandPullLayout>;
-}) {
-  const [armed, setArmed] = useState(false);
-
-  useAnimatedReaction(
-    () => commandPullFeedback({ distance: pull.get(), layout: geometry }).armed,
-    (next, previous) => {
-      if (next === previous) return;
-      scheduleOnRN(setArmed, next);
-
-      if (next) scheduleOnRN(haptic, "selection");
-    },
-  );
-
-  const feedback = useAnimatedStyle(() => {
-    const frame = commandPullFeedback({ distance: pull.get(), layout: geometry });
-
-    return { opacity: frame.opacity, transform: [{ translateY: frame.top }] };
-  });
-
-  return (
-    <Animated.View
-      pointerEvents="none"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={[layout.hint, feedback]}
-    >
-      <html.div style={[styles.commandPull, armed && styles.commandReady]}>
-        <Glyph name="command" size="navigation" tone={armed ? "inkOnSolid" : "secondaryLabel"} />
-      </html.div>
-    </Animated.View>
-  );
-}
-
-function useStatusAnnouncement(copy: StatusCopy) {
-  const focused = useIsFocused();
-  const hostName = useHost().host.name;
-  const title = copy.shown ? copy.title : undefined;
-  const announced = useRef(title);
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- VoiceOver is the outside system kept in step with the connection's words
-  useEffect(() => {
-    const before = announced.current;
-    announced.current = title;
-
-    if (!focused || title === before) return;
-    AccessibilityInfo.announceForAccessibilityWithOptions(title ?? `Connected to ${hostName}`, {
-      queue: true,
-    });
-  }, [focused, title, hostName]);
-}
-
-const layout = {
-  fill: { flex: 1 },
-  pullArea: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    overflow: "hidden",
-    alignItems: "center",
-  },
-  hint: {
-    position: "absolute",
-    top: 0,
-    height: sizes.target,
-  },
-} as const;
+const layout = { fill: { flex: 1 } } as const;
 
 const styles = css.create({
-  commandPull: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    height: sizes.target,
-    minWidth: sizes.target * 2,
-    borderRadius: radii.capsule,
-    backgroundColor: tokens.buttonFill,
-  },
-  commandReady: { backgroundColor: tokens.selectedAccent },
-  section: { paddingTop: space.turn },
-  firstSection: { paddingTop: space.control },
-  sectionBody: { display: "flex", flexDirection: "column", gap: space.glyphLabel },
   header: {
     display: "flex",
     flexDirection: "row",
-    alignItems: "center",
-    gap: FOLDER_GAP,
-    paddingInline: space.tight,
+    alignItems: "baseline",
+    gap: space.control,
+    paddingBlock: space.control,
   },
-  headerName: {
-    margin: 0,
-    flexShrink: 1,
-    minWidth: 0,
-    lineClamp: 1,
-    textAlign: "start",
-  },
+  nextSection: { paddingTop: space.turn },
+  headerName: { margin: 0, flexShrink: 1, minWidth: 0, textAlign: "start" },
   utilities: { display: "flex", flexDirection: "column", paddingTop: space.slot },
   utility: {
     boxSizing: "border-box",

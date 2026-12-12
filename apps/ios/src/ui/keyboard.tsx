@@ -35,6 +35,12 @@ export function KeyboardMetricsProvider({ children }: { children: ReactNode }) {
     {
       onStart: (event) => {
         "worklet";
+        if (event.duration === 0) {
+          keyboardHeight.set(Math.max(0, event.height));
+        }
+      },
+      onMove: (event) => {
+        "worklet";
         keyboardHeight.set(Math.max(0, event.height));
       },
       onInteractive: (event) => {
@@ -59,12 +65,6 @@ export function KeyboardMetricsProvider({ children }: { children: ReactNode }) {
     const onHide = Keyboard.addListener("keyboardDidHide", () => {
       keyboardHeight.set(0);
     });
-    const onWillChange = Keyboard.addListener("keyboardWillChangeFrame", (event) => {
-      const overlap = overlapFor(event);
-      if (overlap > 0 && keyboardHeight.get() > 0) {
-        keyboardHeight.set(overlap);
-      }
-    });
     const onDidChange = Keyboard.addListener("keyboardDidChangeFrame", (event) => {
       keyboardHeight.set(overlapFor(event));
     });
@@ -72,7 +72,6 @@ export function KeyboardMetricsProvider({ children }: { children: ReactNode }) {
     return () => {
       onShow.remove();
       onHide.remove();
-      onWillChange.remove();
       onDidChange.remove();
     };
   });

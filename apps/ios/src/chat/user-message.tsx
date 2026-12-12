@@ -8,7 +8,7 @@ import { Glyph } from "../ui/glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { iconSizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
-import { useActiveChat } from "./active-chat.tsx";
+import { useActiveChat, usePendingActions } from "./active-chat.tsx";
 import { HumanBubble } from "./bubble.tsx";
 import { MessagePhotos } from "./message-photos.tsx";
 import { partText } from "./message-rows.ts";
@@ -140,19 +140,19 @@ function deliveryLabel(delivery: UserDelivery): string | undefined {
 }
 
 function useMessageChoices(row: UserRow, text: string, textOnly: boolean): MessageChoice[] {
-  const actions = useActiveChat().actions;
   const waiting = row.delivery.kind !== "sent" && row.delivery.kind !== "joining";
-  const editable = waiting && textOnly && text !== "";
+  const actions = usePendingActions(waiting);
+  const editable = actions !== undefined && textOnly && text !== "";
 
   return [
     ...(editable ? [{ name: "edit", label: "Edit", run: () => actions.edit(row, text) }] : []),
-    ...(row.delivery.kind === "queued"
+    ...(actions && row.delivery.kind === "queued"
       ? [{ name: "send-now", label: "Send Now", run: () => actions.sendNow(row) }]
       : []),
     ...(text === ""
       ? []
       : [{ name: "copy", label: "Copy Message", run: () => void setStringAsync(text) }]),
-    ...(waiting
+    ...(actions
       ? [
           {
             name: "remove",

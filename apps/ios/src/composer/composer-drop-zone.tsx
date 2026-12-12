@@ -17,7 +17,8 @@ const FADE_MS = 160;
 export function ComposerDropZone({ children }: { children: ReactNode }) {
   const theme = useTheme();
   const reduced = useReducedMotion();
-  const zone = useComposerContext().attachments.dropZone;
+  const { attachments, expanded } = useComposerContext();
+  const zone = attachments.dropZone;
 
   return (
     <AttachDropZoneView
@@ -34,6 +35,7 @@ export function ComposerDropZone({ children }: { children: ReactNode }) {
         importantForAccessibility="no-hide-descendants"
         style={[
           frame.ring,
+          !expanded && frame.pill,
           {
             borderColor: theme.link,
             opacity: zone.hovering ? 1 : 0,
@@ -48,6 +50,7 @@ export function ComposerDropZone({ children }: { children: ReactNode }) {
 
 const frame = StyleSheet.create({
   zone: { flexGrow: 1, flexShrink: 1, flexBasis: 0, flexDirection: "row", alignItems: "flex-end" },
+  pill: { borderRadius: radii.capsule, borderCurve: "circular" },
   ring: {
     ...StyleSheet.absoluteFill,
     borderWidth: RING,

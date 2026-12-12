@@ -87,7 +87,7 @@ export type TranscriptRow =
     }
   | { kind: "parent"; id: string; text: string }
   | { kind: "relayed"; id: string; from: Reporter; text: string }
-  | { kind: "answer"; id: string; text: string; streaming: boolean }
+  | { kind: "answer"; id: string; text: string; streaming: boolean; activity?: string }
   | {
       kind: "work";
       id: string;
@@ -106,11 +106,42 @@ export type AgentsRow = Extract<TranscriptRow, { kind: "agents" }>;
 
 const TIMESTAMP_GAP = 15 * 60_000;
 
-/**
- * The rows a head's view draws, in order. Each stretch of work becomes one `work` row placed
- * before the text it produced; a live run's last stretch is the final row. In a `subagent` chat
- * the person's messages are its parent agent's.
- */
+type Turn = HeadView["turns"][number];
+
+function activityId(turn: TurnId, info: Turn | undefined) {
+  return info?.run == null ? `turn:${turn}` : `run:${info.run}`;
+}
+
+function workRow(id: string, info: Turn | undefined, steps: Step[], execution: Execution): WorkRow {
+  let state: WorkState = { kind: "done" };
+  if (execution.kind !== "idle" && id === `run:${execution.run.id}`) {
+    state = {
+      kind: "live",
+      execution,
+      activity: info?.state.kind === "working" ? info.state.activity : null,
+    };
+  } else if (info?.state.kind === "ended" && info.state.end.kind !== "completed") {
+    state = { kind: "ended", end: info.state.end, unfinished: info.summary.stopped };
+  }
+  return { kind: "work", id, steps, endedAt: info?.endedAt ?? undefined, state };
+}
+
+/** Activity is addressed by run even after its line has given way to the answer. */
+export function activityFor(view: HeadView, id: string): WorkRow | undefined {
+  const info = view.turns.find((candidate) => activityId(candidate.id, candidate) === id);
+  const live = view.execution.kind !== "idle" && id === `run:${view.execution.run.id}`;
+  if (!info && !live && !id.startsWith("turn:")) return undefined;
+  const steps: Step[] = [];
+  for (const message of view.messages) {
+    if (info ? message.turn !== info.id : id !== `turn:${message.turn}`) continue;
+    const step = messageStep(message);
+    if (step) steps.push(step);
+  }
+  if (!live && !info && !steps.length) return undefined;
+  return workRow(id, info, steps, view.execution);
+}
+
+/** Keep tool details off the transcript. Only ongoing work and outcomes without a normal reply need a line. */
 export function transcriptRows(
   view: HeadView,
   { subagent = false }: { subagent?: boolean } = {},
@@ -120,59 +151,44 @@ export function transcriptRows(
   const liveRun = execution.kind === "idle" ? undefined : execution.run.id;
   const rows: TranscriptRow[] = [];
   const children = new Set<SessionId>();
-  let steps: Step[] = [];
   let turn: TurnId | undefined;
-  let liveSteps: readonly Step[] = [];
+  let liveSteps: Step[] = [];
+  let steps: Step[] = [];
+  let answer = -1;
   let prompted: number | undefined;
 
   const stamp = (message: UserMessage) => {
     const previous = prompted;
     prompted = message.at;
-
-    if (previous !== undefined && message.at - previous < TIMESTAMP_GAP) return;
-    rows.push({ kind: "time", id: `time:${message.id}`, at: message.at });
-  };
-
-  const closeWork = (endedAt: number | undefined, state: WorkState = { kind: "done" }) => {
-    if (steps.length > 0) rows.push(workRow(steps, endedAt, state));
-    steps = [];
+    if (previous === undefined || message.at - previous >= TIMESTAMP_GAP) {
+      rows.push({ kind: "time", id: `time:${message.id}`, at: message.at });
+    }
   };
 
   const closeTurn = () => {
-    const info = turn === undefined ? undefined : turns.get(turn);
-
+    if (turn === undefined) return;
+    const info = turns.get(turn);
     if (liveRun !== undefined && info?.run === liveRun) {
       liveSteps = steps;
-      steps = [];
-
       return;
     }
-
-    if (info?.state.kind !== "ended" || info.state.end.kind === "completed") {
-      closeWork(info?.endedAt ?? undefined);
-
-      return;
+    const id = activityId(turn, info);
+    const reply = rows[answer];
+    const ended = info?.state.kind === "ended";
+    if (ended && info.state.end.kind !== "completed") {
+      rows.push(workRow(id, info, steps, execution));
+    } else if (reply?.kind === "answer") {
+      if (steps.length) rows[answer] = withActivity(reply, id);
+    } else if (steps.length || (ended && info.run !== null)) {
+      rows.push(workRow(id, info, steps, execution));
     }
-
-    const ending = {
-      kind: "ended",
-      end: info.state.end,
-      unfinished: info.summary.stopped,
-    } as const;
-
-    rows.push(
-      steps.length > 0
-        ? workRow(steps, info.endedAt ?? undefined, ending)
-        : { ...workRow([], undefined, ending), id: `end:${info.id}` },
-    );
-    steps = [];
   };
 
   const lead = view.leadingPrompt;
-
   if (lead !== null) {
     stamp(lead);
-    pushRow(rows, messageRow(lead, subagent));
+    const row = messageRow(lead, subagent);
+    if (row) rows.push(row);
     rows.push({ kind: "marker", id: `earlier:${lead.turn}`, text: "Earlier steps not shown" });
     turn = lead.turn;
   }
@@ -181,53 +197,62 @@ export function transcriptRows(
     if (message.turn !== turn) {
       closeTurn();
       turn = message.turn;
+      steps = [];
+      answer = -1;
     }
-
     const step = messageStep(message);
-
     if (step !== undefined) {
       steps.push(step);
       const agent = agentEntry(step, view.background);
-
       if (agent !== undefined && !children.has(agent.child)) {
         children.add(agent.child);
         addAgent(rows, agent);
       }
-
       continue;
     }
 
     if (message.kind === "user") stamp(message);
     const row = messageRow(message, subagent);
-
-    if (row !== undefined) closeWork(message.at);
-    pushRow(rows, row);
+    if (row === undefined) continue;
+    if (row.kind === "answer" && /\S/u.test(row.text)) answer = rows.length;
+    rows.push(row);
+  }
+  closeTurn();
+  for (const message of view.queue) {
+    const row = messageRow(message, subagent);
+    if (row) rows.push(row);
   }
 
-  closeTurn();
-  rows.push(...view.queue.flatMap((message) => messageRow(message, subagent) ?? []));
-
-  if (execution.kind === "idle") return rows;
-
-  const live = view.turns.find((candidate) => candidate.run === liveRun);
-  const activity = live?.state.kind === "working" ? live.state.activity : null;
-  const tail = workRow(liveSteps, undefined, { kind: "live", execution, activity });
-
-  rows.push(liveSteps.length > 0 ? tail : { ...tail, id: `run:${execution.run.id}` });
-
+  if (execution.kind !== "idle") {
+    const live = view.turns.find((candidate) => candidate.run === liveRun);
+    rows.push(workRow(`run:${execution.run.id}`, live, liveSteps, execution));
+  }
   return rows;
 }
 
-function workRow(steps: readonly Step[], endedAt: number | undefined, state: WorkState): WorkRow {
-  return { kind: "work", id: `work:${steps[0]?.id ?? ""}`, steps, endedAt, state };
+type Answer = Extract<TranscriptRow, { kind: "answer" }>;
+const answers = new WeakMap<Answer, Answer>();
+function withActivity(row: Answer, activity: string): Answer {
+  const known = answers.get(row);
+  if (known?.activity === activity) return known;
+  const result = { ...row, activity };
+  answers.set(row, result);
+  return result;
 }
 
-function pushRow(rows: TranscriptRow[], row: TranscriptRow | undefined): void {
-  if (row !== undefined) rows.push(row);
-}
-
+const stepCache = new WeakMap<Message, Step>();
 function messageStep(message: Message): Step | undefined {
-  return toolStep(message) ?? thinkingStep(message);
+  if (
+    message.kind !== "part" ||
+    (message.partKind !== tool.kind && message.partKind !== thinking.kind)
+  ) {
+    return undefined;
+  }
+  const known = stepCache.get(message);
+  if (known !== undefined) return known;
+  const step = toolStep(message) ?? thinkingStep(message);
+  if (step !== undefined) stepCache.set(message, step);
+  return step;
 }
 
 function toolStep(message: Message): Step | undefined {

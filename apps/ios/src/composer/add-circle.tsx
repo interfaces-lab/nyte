@@ -3,16 +3,13 @@ import { StyleSheet, View } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { radii, useTheme } from "../ui/theme.ts";
 import { ADD } from "./composer-geometry.ts";
-import { useComposerContext } from "./composer-context.ts";
 
-/** The + gains a quiet circle while composing. */
+/** The + always sits in a rounded circular button surface inside the capsule. */
 export function AddCircle({ children }: { children: ReactNode }) {
   const theme = useTheme();
 
-  const filled = useComposerContext().expanded;
-
   return (
-    <View style={[frame.circle, filled && { backgroundColor: theme.buttonFill }]}>{children}</View>
+    <View style={[frame.circle, { backgroundColor: theme.buttonFill }]}>{children}</View>
   );
 }
 

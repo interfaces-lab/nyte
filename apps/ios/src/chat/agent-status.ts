@@ -70,21 +70,16 @@ export interface AgentStatus {
   readonly rest: string;
 }
 
-/**
- * The line under a subagent's title: its state, how long it has run, then what it is doing, as
- * "Working · 4m 12s · Running tests". One that ended says how long it took: "Finished in 12m".
- */
+/** A subagent’s state and elapsed time, with its final duration once settled. */
 export function agentStatus({
   child,
   state,
   now,
-  doing,
   minutes = false,
 }: {
   child: SessionInfo | undefined;
   state: RunState;
   now: number;
-  doing?: string | undefined;
   /** Count whole minutes, and leave the clock out for the first, where seconds would flicker. */
   minutes?: boolean;
 }): AgentStatus {
@@ -100,9 +95,7 @@ export function agentStatus({
     elapsed === undefined || (minutes && elapsed < MINUTE)
       ? undefined
       : formatWholeDuration(minutes ? elapsed - (elapsed % MINUTE) : elapsed);
-  const after = [clock, doing].filter((part) => part !== undefined && part !== "");
-
-  return { word, rest: after.map((part) => ` · ${part}`).join("") };
+  return { word, rest: clock === undefined ? "" : ` · ${clock}` };
 }
 
 /** How many of a chat's running subagents need the person, work, or retry. */

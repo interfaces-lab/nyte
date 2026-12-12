@@ -48,11 +48,15 @@ export function tailnetHint(route: TailnetRoute): string {
 
 /** The route choices, as the connect form and Settings word them. */
 export const ROUTE_CHOICES = [
-  { value: "builtIn", label: "Nyte" },
+  { value: "builtIn", label: "Built-in Tailscale" },
   { value: "app", label: "Tailscale App" },
 ] as const satisfies readonly { readonly value: TailnetRoute; readonly label: string }[];
 
-export const ROUTE_FOOTER = `Nyte can join your tailnet itself, so this ${DEVICE} needs no Tailscale app. Choose Tailscale App to connect through its VPN instead.`;
+export function routeFooter(route: TailnetRoute) {
+  return route === "builtIn"
+    ? `Nyte connects this ${DEVICE} directly to your tailnet. No separate VPN app is needed.`
+    : `Turn on the Tailscale app on this ${DEVICE} and use the same tailnet as your Mac.`;
+}
 
 /** This iPhone's own node in a word or two, as Settings shows it. */
 export function nodeStatusLabel(status: TailnetStatus): string {
@@ -101,10 +105,7 @@ export const NO_CAMERA: ConnectCopy = {
   body: "Use Connect Manually and enter its Remote Address instead.",
 };
 
-export const HOSTS_FOOTER =
-  "Tap a host to switch to it. Swipe left on a host to edit or forget it.";
-
-export const PROJECTS_FOOTER = "Tap a project to start a new agent in it.";
+export const PROJECTS_FOOTER = "Tap an available folder to start a new agent there.";
 
 export function forgetConfirm(name: string): ConnectCopy {
   return {
@@ -125,8 +126,8 @@ export function blockedFix(reason: BlockedReason, host: string, route: TailnetRo
             : "Sign in to Tailscale here",
         body:
           route === "builtIn"
-            ? `In Settings › Tailscale, sign out and sign in with the account ${host} uses, or turn off Only my Tailscale account can connect in Nyte › ${SHARE_LOCATION}. Then tap Try Again.`
-            : `Use the same Tailscale account as ${host}, or turn off Only my Tailscale account can connect in Nyte › ${SHARE_LOCATION}. Then tap Try Again.`,
+            ? `In Settings › Tailscale, sign out and sign in with the account ${host} uses, or turn off Only my Tailscale account can connect in Nyte › ${SHARE_LOCATION}.`
+            : `Use the same Tailscale account as ${host}, or turn off Only my Tailscale account can connect in Nyte › ${SHARE_LOCATION}.`,
       };
     case "tailscale-sign-in":
       return {
@@ -156,7 +157,7 @@ export function blockedFix(reason: BlockedReason, host: string, route: TailnetRo
       return {
         symbol: "desktopcomputer",
         title: `Update Nyte on ${host}`,
-        body: `On ${host}, open Nyte and choose Check for Updates. Then tap Try Again.`,
+        body: `On ${host}, open Nyte and choose Check for Updates.`,
       };
     case "update-client":
       return {

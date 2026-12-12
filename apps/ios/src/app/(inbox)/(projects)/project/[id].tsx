@@ -8,7 +8,7 @@ export default function Project() {
   const workspace = parseWorkspaceId(firstParam(useLocalSearchParams<{ id: string }>().id));
 
   if (workspace === undefined) {
-    return <NotFound title="Project not found" description="This project doesn’t exist." />;
+    return <NotFound title="Folder not found" description="This folder doesn’t exist." />;
   }
 
   return <ProjectScreen workspace={workspace} />;

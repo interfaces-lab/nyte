@@ -5,9 +5,10 @@ import type { HeadView } from "@nyte-ai/sdk/client";
 import { dismissRefusedStart } from "../composer/start-journal.ts";
 import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
-import { EMPTY_TRANSCRIPT } from "../store/transcripts.ts";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { ReadingColumn, Screen } from "../ui/layout.tsx";
+import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
+
 import { tokens } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { useIsDetailRoot } from "../workspace/pane.ts";
@@ -17,7 +18,6 @@ import { ChatDock } from "./chat-dock.tsx";
 import { ChatHeader } from "./chat-header.tsx";
 import { MessageScrollerContext, useMessageScroller } from "./message-scroller.tsx";
 import { Transcript } from "./transcript-list.tsx";
-import { DEVICE } from "../ui/device.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 
 /** One chat: its header, its transcript and the dock with the composer. */
@@ -48,7 +48,7 @@ function useArrivedInPlace() {
 type ChatBodyState =
   | { kind: "content"; view: HeadView }
   | { kind: "refused"; message: string }
-  | { kind: "unsaved"; reason: string }
+  | { kind: "empty" }
   | { kind: "failed"; message: string };
 
 function ChatBody() {
@@ -58,7 +58,7 @@ function ChatBody() {
 
   switch (body.kind) {
     case "content":
-      return <ChatContent view={body.view} />;
+      return <ChatContent key={JSON.stringify([active.session, active.head])} view={body.view} />;
     case "refused":
       return (
         <Screen centered readingColumn>
@@ -79,14 +79,10 @@ function ChatBody() {
           />
         </Screen>
       );
-    case "unsaved":
+    case "empty":
       return (
         <Screen centered readingColumn>
-          <Unavailable
-            title={`Not saved on this ${DEVICE}`}
-            description={body.reason}
-            systemImage="icloud.slash"
-          />
+          <OfflineEmptyState resource="chat" />
         </Screen>
       );
     case "failed":
@@ -114,13 +110,13 @@ function chatBodyState(active: ActiveChat, newerHost: boolean): ChatBodyState {
 
   if (chat.view !== undefined) return { kind: "content", view: chat.view };
 
-  if (active.away !== undefined) return { kind: "unsaved", reason: active.away };
+  if (active.away !== undefined) return { kind: "empty" };
 
   if (chat.loadError !== undefined) {
     return { kind: "failed", message: describeHostError(chat.loadError, newerHost) };
   }
 
-  return { kind: "content", view: EMPTY_TRANSCRIPT };
+  return { kind: "empty" };
 }
 
 function ChatContent({ view }: { view: HeadView }) {

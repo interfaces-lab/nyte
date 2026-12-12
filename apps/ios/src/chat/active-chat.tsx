@@ -1,10 +1,7 @@
-import { createContext, use, useEffect, useState } from "react";
+import { createContext, use, useState } from "react";
 import type { ReactNode } from "react";
-import { AppState } from "react-native";
-import { useIsFocused } from "expo-router";
 import { sessionTitle } from "@nyte-ai/plugin/client/presentation";
-import type { CommitId, HeadName, SessionId, SessionInfo } from "@nyte-ai/sdk";
-import type { HeadView } from "@nyte-ai/sdk/client";
+import type { HeadName, SessionId, SessionInfo } from "@nyte-ai/sdk";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
 import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
@@ -14,10 +11,9 @@ import { useWaitingStart } from "../composer/waiting-starts.tsx";
 import type { AskedQuestion } from "../answers/open-question.ts";
 import { useChatActions } from "./chat-actions.ts";
 import type { ChatActions } from "./chat-actions.ts";
-import { seeWhileForeground } from "./seen.ts";
 import { useChatRow } from "./use-chat-row.ts";
 import { ChatFolder } from "./reply-links.tsx";
-import { MAIN_HEAD, useChatView } from "./use-chat-view.ts";
+import { useChatView } from "./use-chat-view.ts";
 import type { ChatView } from "./use-chat-view.ts";
 import { useSend } from "./use-send.ts";
 import type { ChatSend } from "./use-send.ts";
@@ -50,6 +46,21 @@ export interface ActiveChat {
   readonly actions: ChatActions;
 }
 
+interface ChatPresentation {
+  readonly session: SessionId;
+  readonly head: HeadName | undefined;
+  readonly fresh: boolean;
+}
+
+const Presentation = createContext<ChatPresentation | undefined>(undefined);
+
+/** Stable navigation and freshness for rows that never need the streamed head. */
+export function useChatPresentation(): ChatPresentation {
+  const value = use(Presentation);
+  if (!value) throw new Error("A chat part needs a ChatProvider.");
+  return value;
+}
+
 const ActiveChatContext = createContext<ActiveChat | undefined>(undefined);
 
 export function useActiveChat(): ActiveChat {
@@ -60,10 +71,14 @@ export function useActiveChat(): ActiveChat {
   return chat;
 }
 
+/** Sent messages only offer local copy and need no subscription to host actions. */
+export function usePendingActions(pending: boolean): ChatActions | undefined {
+  return pending ? use(ActiveChatContext)?.actions : undefined;
+}
+
 /** Opens a chat for the screen under it: its view, row, subagents, question and actions. */
 export function ChatProvider({ session, children }: { session: SessionId; children: ReactNode }) {
   const host = useHost();
-  const focused = useIsFocused();
   const [selectedHead, setSelectedHead] = useState<{
     readonly session: SessionId;
     readonly head: HeadName;
@@ -84,7 +99,6 @@ export function ChatProvider({ session, children }: { session: SessionId; childr
   const parentName = useChatRow(parentId).row?.name;
   const status = useHostStatus(chat.fresh);
   const away = hostUnavailableReason(status.status, host.host.name);
-  const tip = view === undefined ? undefined : tipCommit(view);
 
   const subagents =
     useSessions(host.client, { parents: { kind: "children", session } })?.sessions ?? [];
@@ -99,18 +113,6 @@ export function ChatProvider({ session, children }: { session: SessionId; childr
     away,
     reloadRow: chatRow.reload,
   });
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- marks the current tip commit seen only on focus or tip changes, never per token
-  useEffect(() => {
-    if (!focused || tip === undefined) return;
-    const targetHead = head ?? MAIN_HEAD;
-
-    return seeWhileForeground({
-      appState: AppState,
-      tip,
-      see: (commit) => host.client.session(session).head(targetHead).see(commit),
-    });
-  }, [focused, host.client, session, head, tip]);
 
   const value: ActiveChat = {
     session,
@@ -137,19 +139,9 @@ export function ChatProvider({ session, children }: { session: SessionId; childr
 
   return (
     <ActiveChatContext value={value}>
-      <ChatFolder value={row?.workspace}>{children}</ChatFolder>
+      <Presentation value={{ session, head, fresh: chat.fresh }}>
+        <ChatFolder value={row?.workspace}>{children}</ChatFolder>
+      </Presentation>
     </ActiveChatContext>
   );
-}
-
-function tipCommit(view: HeadView): CommitId | undefined {
-  for (let i = view.messages.length - 1; i >= 0; i -= 1) {
-    const message = view.messages[i];
-
-    if (message?.status.kind === "landed" || message?.status.kind === "settled") {
-      return message.status.commit;
-    }
-  }
-
-  return undefined;
 }

@@ -1,41 +1,52 @@
+import { useState } from "react";
 import type { ViewStyle } from "react-native";
 import {
   Extrapolation,
   interpolate,
+  useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
   useReducedMotion,
 } from "react-native-reanimated";
 import type { SharedValue, WithSpringConfig } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { DEVICE } from "../ui/device.ts";
-import { radii, sizes, space } from "../ui/theme.ts";
-import { cardTop } from "./composer-geometry.ts";
+import { space, sizes } from "../ui/theme.ts";
+import { addCenter } from "./composer-geometry.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
 
 /**
- * The unified composer-to-attachment morph geometry. The composer capsule itself is the single
- * glass shape: at rest (`progress = 0`) it matches the capsule's exact bounds and `radii.group`,
- * expands upward into the full-width attachment menu (`progress = 1, extend = 0`), and extends
- * smoothly into the Photos grid or Camera viewfinder (`extend = 1`).
+ * The attachment surface's sizes, measured from the reference recording on a 402pt-wide iPhone
+ * and from expo-morphing-menu. The menu is as wide as its widest row, between `menuMinWidth` and
+ * `menuMaxWidth`, and hangs so the + sits `plusDrop` of the way down it. Its rows lead with a
+ * symbol on a filled circle; `menuPadding` above the first row and below the last sets those
+ * circles about as far from the glass's top and bottom as from its leading edge, and
+ * `menuRadius` is concentric with them. The panel keeps `edge` from the sides
+ * and the bottom, is never shorter than `panelMinShare` of the screen, and ends on a corner
+ * concentric with the display's. The glass starts materializing at `materializeAt`, early enough
+ * that UIKit's own fade has it showing with the rows once the shape is half grown, as in the
+ * reference. `controlsHeight` is what the panel's controls take at its bottom, so its content can
+ * scroll clear of them.
  */
 export const ATTACHMENT_SURFACE = {
   menuMinWidth: 220,
   menuMaxWidth: 260,
   menuPadding: space.control,
-  menuRadius: 32,
+  menuRadius: 38,
   panelRadius: 35,
   edge: space.slot,
   plusDrop: 0.41,
   panelMaxHeight: 560,
   panelMinShare: 0.58,
-  composerFadeEnd: 0.34,
+  originScale: 0.15,
+  materializeAt: 0.15,
   controlsHeight: sizes.target + space.turn,
 } as const;
 
 /**
- * The unified morph's springs. Opening settles cleanly in about 300ms with a subtle 1-2% breath,
- * closing returns straight to the composer capsule in under 200ms, and menu <-> panel trades
- * places critically damped in about 300ms.
+ * The surface's springs, fitted to the reference frame by frame. Opening settles in about 300ms
+ * with a 1-2% overshoot, closing is critically damped and gone in under 200ms, and the menu and a
+ * panel trade places critically damped in about 300ms.
  */
 export const SURFACE_SPRINGS = {
   open: { mass: 1, stiffness: 225, damping: 23 },
@@ -46,8 +57,9 @@ export const SURFACE_SPRINGS = {
 const DISPLAY_RADIUS = { iPhone: 55, iPad: 18 } as const;
 
 /**
- * The panel's fixed edges. Its top tracks the expanded composer menu unless the menu sits so low
- * that the panel would be shorter than its floor. It covers the keyboard rather than following it.
+ * The panel's fixed edges. Its top is the menu's, so growing into a panel only moves the trailing
+ * and bottom edges, unless the menu sits so low that the panel would be shorter than its floor.
+ * It covers the keyboard rather than following it.
  */
 export interface PanelEdges {
   readonly left: number;
@@ -81,33 +93,32 @@ export function panelEdges(
   };
 }
 
-/** The menu fills the composer capsule's width so the capsule morphs upward in place. */
+/** The menu's width bounds in a composer capsule `cardWidth` wide. */
 export function menuWidthBounds(cardWidth: number): { min: number; max: number } {
-  return { min: cardWidth, max: cardWidth };
+  const max = Math.min(ATTACHMENT_SURFACE.menuMaxWidth, cardWidth);
+
+  return { min: Math.min(ATTACHMENT_SURFACE.menuMinWidth, max), max };
 }
 
 /**
- * The menu's and the panel's top edges in the window. The menu stays anchored to the composer's
- * bottom edge and expands upward so the composer itself grows into the menu, clamped between the
- * status bar and the panel's bottom.
+ * The menu's and the panel's top edges in the window, which follow the + as the keyboard moves.
+ * The menu hangs from the + as the reference's does, over the composer's leading part and, with
+ * the keyboard up, over the keyboard, and stays between the status bar and the panel's bottom.
  */
 export function surfaceTops(card: CardGeometry, menuHeight: number, panel: PanelEdges) {
   "worklet";
 
-  const composerBottom = card.windowHeight - card.dock.get();
-  const expandedHeight = Math.max(menuHeight, card.strip.get() + card.body.get(), sizes.target);
-  const anchored = composerBottom - expandedHeight;
-  const menu = Math.max(Math.min(anchored, panel.bottom - expandedHeight), panel.ceiling);
+  const hung = addCenter(card).y - ATTACHMENT_SURFACE.plusDrop * menuHeight;
+  const menu = Math.max(Math.min(hung, panel.bottom - menuHeight), panel.ceiling);
 
   return { menu, panel: Math.max(Math.min(menu, panel.bottom - panel.minHeight), panel.ceiling) };
 }
 
 /**
- * All-in-one composer morph geometry. `progress` morphs the composer capsule itself (`card.left`,
- * `cardTop(card)`, `card.width`, capsule height, `radii.group`) into the open attachment surface.
- * `extend` morphs between the attachment menu and the full Photos / Camera panel. Because the
- * shape starts already materialized at the composer's exact frame, there is never a second glass
- * pill floating over the composer.
+ * The attachment surface's geometry. `progress` opens the short-width menu out of `+` about its
+ * leading edge while the composer stays intact underneath. `extend` transforms the menu into the
+ * full Photos or Camera panel (and suppresses/transforms the composer underneath only during that
+ * transform). Content keeps its laid-out size throughout and never reflows.
  */
 export function useSurfaceMorph({
   progress,
@@ -115,45 +126,46 @@ export function useSurfaceMorph({
   card,
   menu,
   panel,
+  opaque,
 }: {
   progress: SharedValue<number>;
   extend: SharedValue<number>;
   card: CardGeometry;
   menu: { width: number; height: number };
   panel: PanelEdges;
+  opaque: boolean;
 }) {
   const reduced = useReducedMotion();
-  const { menuRadius, panelRadius, composerFadeEnd } = ATTACHMENT_SURFACE;
+  const [materialized, setMaterialized] = useState(false);
+  const { originScale, materializeAt, menuRadius, panelRadius } = ATTACHMENT_SURFACE;
+
+  useAnimatedReaction(
+    () => progress.get() > (reduced ? 0.5 : materializeAt),
+    (now, before) => {
+      if (now !== before) scheduleOnRN(setMaterialized, now);
+    },
+  );
 
   const shape = useDerivedValue(() => {
     const grown = reduced ? (progress.get() > 0 ? 1 : 0) : progress.get();
     const expanded = reduced ? (extend.get() >= 0.5 ? 1 : 0) : extend.get();
-    const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-
-    const composerHeight = Math.max(card.strip.get() + card.body.get(), sizes.target);
-    const composerTop = cardTop(card);
-    const menuWidth = card.width;
-    const menuHeight = Math.max(menu.height, composerHeight);
-    const tops = surfaceTops(card, menuHeight, panel);
-    const panelHeight = panel.bottom - tops.panel;
-
-    const openLeft = lerp(card.left, panel.left, expanded);
-    const openTop = lerp(tops.menu, tops.panel, expanded);
-    const openWidth = lerp(menuWidth, panel.width, expanded);
-    const openHeight = lerp(menuHeight, panelHeight, expanded);
-    const openTopRadius = lerp(menuRadius, panelRadius, expanded);
-    const openBottomRadius = lerp(menuRadius, panel.bottomRadius, expanded);
+    const tops = surfaceTops(card, menu.height, panel);
+    const width = lerp(menu.width, panel.width, expanded);
+    const height = lerp(menu.height, panel.bottom - tops.panel, expanded);
+    const top = lerp(tops.menu, tops.panel, expanded);
+    const scale = originScale + (1 - originScale) * grown;
+    const anchorY = addCenter(card).y - top;
 
     return {
-      left: lerp(card.left, openLeft, grown),
-      top: lerp(composerTop, openTop, grown),
-      width: lerp(card.width, openWidth, grown),
-      height: lerp(composerHeight, openHeight, grown),
-      radius: lerp(radii.group, openTopRadius, grown),
-      bottomRadius: lerp(radii.group, openBottomRadius, grown),
-      panelHeight,
-      grown,
-      expanded,
+      left: lerp(card.left, panel.left, expanded),
+      top,
+      width,
+      height,
+      radius: lerp(menuRadius, panelRadius, expanded),
+      bottomRadius: lerp(menuRadius, panel.bottomRadius, expanded),
+      scale,
+      shiftX: (-width / 2) * (1 - scale),
+      shiftY: (anchorY - height / 2) * (1 - scale),
     };
   });
 
@@ -169,63 +181,51 @@ export function useSurfaceMorph({
       borderTopRightRadius: current.radius,
       borderBottomLeftRadius: current.bottomRadius,
       borderBottomRightRadius: current.bottomRadius,
-      opacity: 1,
-    };
-  });
-
-  const composerStyle = useAnimatedStyle<ViewStyle>(() => {
-    const p = progress.get();
-    const opacity = interpolate(
-      p,
-      reduced ? [0, 0.5] : [0, composerFadeEnd],
-      [1, 0],
-      Extrapolation.CLAMP,
-    );
-
-    return {
-      opacity,
-      transform: [{ translateY: reduced ? 0 : p * 6 }],
-    };
-  });
-
-  const menuStyle = useAnimatedStyle<ViewStyle>(() => {
-    const p = progress.get();
-    const e = extend.get();
-    const enterOpacity = interpolate(
-      p,
-      reduced ? [0, 1] : [0.16, 0.68],
-      [0, 1],
-      Extrapolation.CLAMP,
-    );
-    const exitOpacity = interpolate(e, reduced ? [0, 1] : [0, 0.42], [1, 0], Extrapolation.CLAMP);
-    const fit = reduced || menu.width <= 0 ? 1 : shape.get().width / menu.width;
-
-    return {
-      opacity: enterOpacity * exitOpacity,
+      opacity: opaque
+        ? interpolate(progress.get(), reduced ? [0, 1] : [0.3, 0.6], [0, 1], Extrapolation.CLAMP)
+        : 1,
       transform: [
-        { translateY: reduced ? 0 : (1 - Math.min(Math.max(p, 0), 1)) * 10 },
-        ...topLeftScale(fit, menu.width, menu.height),
+        { translateX: current.shiftX },
+        { translateY: current.shiftY },
+        { scale: current.scale },
       ],
     };
   });
 
-  const panelStyle = useAnimatedStyle<ViewStyle>(() => {
-    const current = shape.get();
-    const p = progress.get();
-    const e = extend.get();
-    const fit = reduced || panel.width <= 0 ? 1 : current.width / panel.width;
-    const panelOpacity =
-      interpolate(p, reduced ? [0, 1] : [0.22, 0.72], [0, 1], Extrapolation.CLAMP) *
-      interpolate(e, reduced ? [0, 1] : [0.26, 0.82], [0, 1], Extrapolation.CLAMP);
+  const menuStyle = useAnimatedStyle<ViewStyle>(() => {
+    const fit = reduced || menu.width <= 0 ? 1 : shape.get().width / menu.width;
 
     return {
-      height: current.panelHeight,
-      opacity: panelOpacity,
-      transform: topLeftScale(fit, panel.width, current.panelHeight),
+      opacity:
+        interpolate(progress.get(), reduced ? [0, 1] : [0.4, 0.7], [0, 1], Extrapolation.CLAMP) *
+        interpolate(extend.get(), reduced ? [0, 1] : [0, 0.45], [1, 0], Extrapolation.CLAMP),
+      transform: topLeftScale(fit, menu.width, menu.height),
     };
   });
 
-  return { shapeStyle, composerStyle, menuStyle, panelStyle, materialized: true };
+  const panelStyle = useAnimatedStyle<ViewStyle>(() => {
+    const fit = reduced ? 1 : shape.get().width / panel.width;
+    const height = panel.bottom - surfaceTops(card, menu.height, panel).panel;
+
+    return {
+      height,
+      opacity: interpolate(
+        extend.get(),
+        reduced ? [0, 1] : [0.3, 0.85],
+        [0, 1],
+        Extrapolation.CLAMP,
+      ),
+      transform: topLeftScale(fit, panel.width, height),
+    };
+  });
+
+  return { shapeStyle, menuStyle, panelStyle, materialized };
+}
+
+function lerp(a: number, b: number, t: number): number {
+  "worklet";
+
+  return a + (b - a) * t;
 }
 
 function topLeftScale(scale: number, width: number, height: number) {

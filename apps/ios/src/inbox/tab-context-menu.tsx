@@ -1,3 +1,4 @@
+import { use, useState } from "react";
 import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { GlassView } from "expo-glass-effect";
 import Animated, {
@@ -9,19 +10,12 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { css, html } from "react-strict-dom";
+import { PaneWidth } from "../ui/layout.tsx";
 import { useReduceTransparency } from "../ui/glass.tsx";
 import { runStateTones } from "../ui/run-state.ts";
+import { FolderIcon } from "./folder-icon.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
-import {
-  opacities,
-  radii,
-  sizes,
-  space,
-  textStyles,
-  textTones,
-  tokens,
-  useTheme,
-} from "../ui/theme.ts";
+import { opacities, radii, sizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import type { InboxTabName, TabContextItem } from "./tab-context-items.ts";
 import { TAB_CONTEXT_LIMIT } from "./tab-context-rank.ts";
@@ -31,6 +25,8 @@ const MENU_WIDTH = 280;
 const MENU_SPRING = { duration: 280, dampingRatio: 0.82 } as const;
 
 const MENU_TIMING = { duration: 150, easing: Easing.bezier(0.23, 1, 0.32, 1) } as const;
+
+const MATERIALIZE_SECONDS = 0.16;
 
 const SCRIM_OPACITY = 0.14;
 
@@ -44,6 +40,10 @@ export interface TabContextAnchor {
  * Anchored Liquid Glass context menu opened when the user long-presses a bottom tab button.
  * Shows up to 5 recent or in-progress items with live run status, anchored directly above the
  * pressed tab slot and clamped within the window edges.
+ *
+ * WARNING: never animate `opacity` on a parent of `GlassView` — UIKit drops `UIGlassEffect`
+ * under a low ancestor alpha. Animate scale/translation on the outer wrapper, let `GlassView`
+ * materialize natively after first layout, and fade only the inner content layer.
  */
 export function TabContextMenu({
   anchor,
@@ -61,24 +61,29 @@ export function TabContextMenu({
   const theme = useTheme();
   const opaque = useReduceTransparency();
   const reduced = useReducedMotion();
-  const { width: windowWidth } = useWindowDimensions();
+  const window = useWindowDimensions();
+  const windowWidth = use(PaneWidth) ?? window.width;
+  const [laidOut, setLaidOut] = useState(false);
   const progress = useSharedValue(0);
 
   useMountEffect(() => {
     progress.set(reduced ? withTiming(1, MENU_TIMING) : withSpring(1, MENU_SPRING));
   });
 
-  const menuStyle = useAnimatedStyle(() => {
+  const menuTransformStyle = useAnimatedStyle(() => {
     const p = progress.get();
 
     return {
-      opacity: p,
       transform: [
         { translateY: reduced ? 0 : (1 - p) * 12 },
         { scale: reduced ? 1 : 0.92 + 0.08 * p },
       ],
     };
   });
+
+  const contentFadeStyle = useAnimatedStyle(() => ({
+    opacity: progress.get(),
+  }));
 
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: progress.get() * SCRIM_OPACITY,
@@ -108,38 +113,51 @@ export function TabContextMenu({
           style={[StyleSheet.absoluteFill, { backgroundColor: theme.label }, backdropStyle]}
         />
       </Pressable>
-      <Animated.View style={[frame.anchor, { left, width, bottom: bottomOffset }, menuStyle]}>
+      <Animated.View
+        style={[frame.anchor, { left, width, bottom: bottomOffset }, menuTransformStyle]}
+      >
         <GlassView
-          glassEffectStyle={opaque ? "none" : "regular"}
+          glassEffectStyle={
+            opaque
+              ? "none"
+              : {
+                  style: laidOut ? "regular" : "none",
+                  animate: true,
+                  animationDuration: MATERIALIZE_SECONDS,
+                }
+          }
           isInteractive
+          onLayout={laidOut ? undefined : () => setLaidOut(true)}
           style={[
             frame.card,
             opaque && { backgroundColor: theme.elevated, boxShadow: theme.elevatedShadow },
           ]}
         >
-          <html.div style={styles.header}>
-            <html.span style={[textStyles.sectionLabel, textTones.secondaryLabel]}>
-              {anchor.label}
-            </html.span>
-            <html.span style={[textStyles.stamp, textTones.tertiaryLabel]}>
-              {visible.length === 0
-                ? "Empty"
-                : `${String(visible.length)} ${visible.length === 1 ? "item" : "items"}`}
-            </html.span>
-          </html.div>
-          {visible.length === 0 ? (
-            <html.div style={styles.empty}>
-              <html.span style={[textStyles.meta, textTones.secondaryLabel]}>
-                No recent items yet
+          <Animated.View style={contentFadeStyle}>
+            <html.div style={styles.header}>
+              <html.span style={[textStyles.sectionLabel, textTones.secondaryLabel]}>
+                {anchor.label}
+              </html.span>
+              <html.span style={[textStyles.stamp, textTones.tertiaryLabel]}>
+                {visible.length === 0
+                  ? "Empty"
+                  : `${String(visible.length)} ${visible.length === 1 ? "item" : "items"}`}
               </html.span>
             </html.div>
-          ) : (
-            <View style={frame.list}>
-              {visible.map((item) => (
-                <ContextRow key={item.id} item={item} onPress={() => onSelect(item)} />
-              ))}
-            </View>
-          )}
+            {visible.length === 0 ? (
+              <html.div style={styles.empty}>
+                <html.span style={[textStyles.meta, textTones.secondaryLabel]}>
+                  No recent items yet
+                </html.span>
+              </html.div>
+            ) : (
+              <View style={frame.list}>
+                {visible.map((item) => (
+                  <ContextRow key={item.id} item={item} onPress={() => onSelect(item)} />
+                ))}
+              </View>
+            )}
+          </Animated.View>
         </GlassView>
       </Animated.View>
     </View>
@@ -161,7 +179,15 @@ function ContextRow({ item, onPress }: { item: TabContextItem; onPress: () => vo
       style={({ pressed }) => [frame.row, pressed && frame.rowPressed]}
     >
       <View style={frame.statusSlot}>
-        <StatusGlyph status={item.status} size="status" quiet={quiet} />
+        {item.target.kind === "project" ? (
+          <FolderIcon
+            unavailable={item.target.unavailable}
+            waiting={item.status === "needsYou"}
+            compact
+          />
+        ) : (
+          <StatusGlyph status={item.status} size="status" quiet={quiet} />
+        )}
       </View>
       <View style={frame.rowBody}>
         <html.span style={[textStyles.rowTitle, styles.title]}>{item.title}</html.span>
@@ -224,18 +250,13 @@ const styles = css.create({
     paddingInline: space.control,
     paddingTop: space.tight,
     paddingBottom: space.control,
-    marginBottom: space.tight,
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: tokens.divider,
   },
   empty: {
     paddingInline: space.control,
     paddingBlock: space.slot,
   },
   title: {
-    overflow: "hidden",
-    whiteSpace: "nowrap",
-    textOverflow: "ellipsis",
+    lineClamp: 1,
+    textAlign: "start",
   },
 });

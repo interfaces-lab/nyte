@@ -1,5 +1,6 @@
-import { InboxScreen } from "../../../inbox/inbox-screen.tsx";
+import { Redirect } from "expo-router";
+import { INBOX_TAB_PATHS } from "../../../inbox/inbox-show.ts";
 
 export default function Active() {
-  return <InboxScreen show="active" />;
+  return <Redirect href={INBOX_TAB_PATHS.active} />;
 }

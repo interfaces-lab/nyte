@@ -1,19 +1,21 @@
-import { createContext, use, useRef, useState } from "react";
+import { createContext, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
+import { useWindowDimensions } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
 import { useIsFocused } from "expo-router";
 import { useReducedMotion } from "react-native-reanimated";
 import { KeyboardAwareLegendList, useKeyboardChatComposerInset } from "@legendapp/list/keyboard";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { INITIAL_DOCK_HEIGHT } from "../composer/composer-geometry.ts";
-import { useScreenInsets } from "../ui/layout.tsx";
+import { useHost } from "../computers/host-context.tsx";
+import { useTranscriptFont } from "../settings/preferences.ts";
+import { useSaveWhenQuiet } from "../store/quiet.ts";
+import { useReadingColumn, useScreenInsets } from "../ui/layout.tsx";
 import { sizes } from "../ui/theme.ts";
+import { createMessageHeights, heightScope, matchingHeights } from "./message-heights.ts";
+import type { MeasuredItem } from "./message-heights.ts";
 import { INITIAL_SCROLL_AWAY, reduceScrollAway } from "./message-scroller-state.ts";
 import type { ScrollAwayEvent } from "./message-scroller-state.ts";
-
-interface ScrollerItem {
-  messageId: string;
-}
 
 /**
  * The transcript's scroll state. The list's bottom inset is the dock's measured height plus the
@@ -92,17 +94,25 @@ export function useScrollerContext(): MessageScrollerState {
  * The transcript list, anchored to the end. Freezes keyboard scroll reactions when the screen is
  * covered by a sheet, modal, or inactive tab so hidden transcripts never shift or reset to top.
  */
-export function MessageScroller<T extends ScrollerItem>(
-  props: { data: readonly T[] } & Pick<
-    ComponentProps<typeof KeyboardAwareLegendList<T>>,
-    | "renderItem"
-    | "getItemType"
-    | "extraData"
-    | "contentContainerStyle"
-    | "ListFooterComponent"
-    | "ListFooterComponentStyle"
-  >,
-) {
+export function MessageScroller<T extends MeasuredItem>({
+  session,
+  head,
+  onAtEndChange,
+  ...props
+}: {
+  session: string;
+  head: string | undefined;
+  onAtEndChange: (atEnd: boolean) => void;
+  data: readonly T[];
+} & Pick<
+  ComponentProps<typeof KeyboardAwareLegendList<T>>,
+  | "renderItem"
+  | "getItemType"
+  | "extraData"
+  | "contentContainerStyle"
+  | "ListFooterComponent"
+  | "ListFooterComponentStyle"
+>) {
   const focused = useIsFocused();
   const insets = useScreenInsets();
   const {
@@ -116,19 +126,62 @@ export function MessageScroller<T extends ScrollerItem>(
     onMomentumScrollEnd,
   } = useScrollerContext();
 
+  const storage = useHost().store.records;
+  const { width } = useReadingColumn();
+  const { fontScale } = useWindowDimensions();
+  const font = useTranscriptFont().value;
+  const scope = heightScope(session, head, width, fontScale, font);
+  const [measurements] = useState(createMessageHeights);
+  const restored = useRef<string | undefined>(undefined);
+  const [ready, setReady] = useState(false);
+  const { data } = props;
+
+  useSaveWhenQuiet(() => measurements.save(storage, scope));
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- seeds virtualized positions before paint and invalidates old geometry after resizing
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list || data.length === 0 || restored.current === scope) return;
+    if (restored.current !== undefined) list.clearCaches({ mode: "sizes" });
+    restored.current = scope;
+    const state = list.getState();
+    for (const { key, height } of matchingHeights(storage, scope, data)) {
+      if (state.sizes.has(key) || state.indexByKey(key) === undefined) continue;
+      list.setItemSize(key, { width, height });
+    }
+  }, [listRef, data, scope, storage, width]);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- report the physical end only after LegendList has finished initial placement
+  useEffect(() => {
+    if (!ready || !focused) return;
+    const state = listRef.current?.getState();
+    if (!state) return;
+    onAtEndChange(state.isAtEnd);
+    const stop = state.listen("isAtEnd", onAtEndChange);
+    return () => {
+      stop();
+      onAtEndChange(false);
+    };
+  }, [ready, focused, listRef, onAtEndChange]);
+
   return (
     <KeyboardAwareLegendList
       {...props}
       ref={listRef}
       freeze={!focused}
       recycleItems={false}
-      keyExtractor={(item) => item.messageId}
+      keyExtractor={(item: T) => item.messageId}
       style={{ flex: 1 }}
       estimatedItemSize={140}
+      onReady={() => setReady(true)}
+      onItemSizeChanged={({ itemData, size }: { itemData: T; size: number }) =>
+        measurements.remember(scope, itemData, size)
+      }
+      maintainVisibleContentPosition
       alignItemsAtEnd
       initialScrollAtEnd
       maintainScrollAtEnd={!away}
-      keyboardLiftBehavior="always"
+      keyboardLiftBehavior="whenAtEnd"
       keyboardOffset={insets.keyboardOffset}
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"

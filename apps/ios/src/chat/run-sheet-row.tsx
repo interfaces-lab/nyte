@@ -16,6 +16,7 @@ import {
 import type { ToolTense, ToolTone } from "@nyte-ai/plugin/client/presentation";
 import type { SessionId, SessionInfo, ToolClass, ToolOutcome } from "@nyte-ai/sdk";
 import { DiffStat } from "../changes/diff-stat.tsx";
+import { ActivityIcon } from "../ui/activity-icon.tsx";
 import { Disclosure } from "../ui/row.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import type { RunState } from "../ui/run-state.ts";
@@ -74,6 +75,13 @@ function ToolLine({
   const tool = useWholeToolState(session, step) ?? step.state;
   const status = toolStatus(step);
   const toolClass = tool.class;
+  const glyph = toneGlyph(status.tone, frozen);
+  const icon =
+    glyph === undefined ? (
+      <ActivityIcon kind="tool" />
+    ) : (
+      <StatusGlyph status={glyph} size="status" />
+    );
 
   const child =
     toolClass.kind === "delegate"
@@ -93,11 +101,10 @@ function ToolLine({
 
     const name = child.name ?? toolClass.title ?? SUBAGENT_TITLE;
     const verb = toolVerbs(toolClass)[status.tense === "running" ? "running" : "past"];
-    const glyph = toneGlyph(status.tone, frozen);
 
     return (
       <OpeningLine href={`/chat/${child.id}`} label={`${verb} ${name}`}>
-        {glyph === undefined ? null : <StatusGlyph status={glyph} size="status" />}
+        {icon}
         <html.span style={[textStyles.body, textTones.secondaryLabel, styles.words]}>
           {`${verb} `}
           <html.span style={textTones.label}>{name}</html.span>
@@ -116,7 +123,6 @@ function ToolLine({
   const output = progress === undefined || progress === "" ? settled : progress;
   const showsOutput =
     toolClass.kind === "shell" || toolClass.kind === "custom" || status.tone === "failure";
-  const glyph = toneGlyph(status.tone, frozen);
   const detail = status.word ?? (toolClass.kind === "shell" ? toolClass.description : undefined);
   const words = <ToolWords toolClass={toolClass} tense={status.tense} detail={detail} />;
 
@@ -126,6 +132,7 @@ function ToolLine({
         href={{ pathname: "/changes/[id]", params: { id: session, path: changes.path } }}
         label={`${toolTitle(toolClass, status.tense)}. View changes`}
       >
+        {icon}
         {words}
         <DiffStat added={changes.added} removed={changes.removed} />
       </OpeningLine>
@@ -135,7 +142,7 @@ function ToolLine({
   return (
     <html.div style={styles.tool}>
       <html.div style={styles.line}>
-        {glyph === undefined ? null : <StatusGlyph status={glyph} size="status" />}
+        {icon}
         {words}
       </html.div>
       {showsOutput && output !== undefined && output !== "" ? (

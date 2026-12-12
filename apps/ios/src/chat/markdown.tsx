@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { View, useColorScheme } from "react-native";
 import { EnrichedMarkdownText } from "react-native-enriched-markdown";
-import remend from "remend";
 import { setStringAsync } from "expo-clipboard";
 import { css, html } from "react-strict-dom";
 import { Loader } from "../ui/loader.tsx";
@@ -11,34 +10,41 @@ import { markdownStyle } from "./markdown-style.ts";
 import type { MarkdownInk } from "./markdown-style.ts";
 import { useReplyImages } from "./reply-image.tsx";
 import { fileName, useReplyLinks } from "./reply-links.tsx";
+import { streamingMarkdown } from "./streaming-markdown.ts";
 
-export function Markdown({
-  text,
-  streaming = false,
-  copyMessage = false,
-  ink = "label",
-}: {
+export function Markdown(props: {
   text: string;
   streaming?: boolean;
   copyMessage?: boolean;
+  onViewActivity?: (() => void) | undefined;
   ink?: MarkdownInk;
 }) {
+  const { text, copyMessage, onViewActivity } = props;
+  const streaming = props.streaming ?? false;
+  const ink = props.ink ?? "label";
   const theme = useTheme();
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
   const transcriptFont = useTranscriptFont();
   const links = useReplyLinks();
   const [measuredWidth, setMeasuredWidth] = useState(0);
   const images = useReplyImages();
+  const markdown = streaming && measuredWidth > 0 ? streamingMarkdown(text) : text;
+  const hasImages = text.includes("![");
   const style = markdownStyle(theme, transcriptFont.value, scheme, ink, links.loading?.url);
+
+  const minHeight =
+    transcriptFont.value === "monospaced"
+      ? typeScale.monoReading.lineHeight
+      : typeScale.reading.lineHeight;
 
   return (
     <View
-      style={{ width: "100%", minHeight: typeScale.reading.lineHeight }}
+      style={{ width: "100%", minHeight }}
       onLayout={(event) => setMeasuredWidth(Math.max(0, event.nativeEvent.layout.width))}
     >
       {measuredWidth > 0 ? (
         <EnrichedMarkdownText
-          markdown={streaming ? remend(text) : text}
+          markdown={markdown}
           markdownStyle={style}
           flavor="github"
           streamingAnimation={streaming}
@@ -53,14 +59,17 @@ export function Markdown({
                     icon: "doc.on.doc",
                     onPress: () => void setStringAsync(text),
                   },
+                  ...(onViewActivity === undefined
+                    ? []
+                    : [{ text: "View Activity", icon: "list.bullet", onPress: onViewActivity }]),
                 ]
               : undefined
           }
           containerStyle={{ width: measuredWidth }}
           linkContextMenuItems={links.menus}
           onLinkPress={({ url }) => links.open(url)}
-          renderers={images.renderers}
-          resolveImageSource={images.resolveSource}
+          renderers={hasImages ? images.renderers : undefined}
+          resolveImageSource={hasImages ? images.resolveSource : undefined}
           onImagePress={images.press}
         />
       ) : null}

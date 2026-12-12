@@ -19,6 +19,7 @@ import type {
   OpenWireSocket,
   SessionsWindow,
 } from "@nyte-ai/sdk/client";
+import { chatFrame, updatesLiveText } from "./chat-frame.ts";
 
 export interface ChatSnapshot {
   readonly view: HeadView;
@@ -192,10 +193,23 @@ function sharedChat(client: HostClient, session: SessionId, name: HeadName): Sha
     JSON.stringify([session, name]),
     (changed) => {
       const chat = chatFor(client, session, name);
-
+      const frame = chatFrame(changed);
+      let published = chat.snapshot();
+      const stop = chat.subscribe(() => {
+        const next = chat.snapshot();
+        frame.notify(
+          published.view !== null &&
+            next.view !== null &&
+            published.freshness === next.freshness &&
+            published.stopping === next.stopping &&
+            published.expired === next.expired &&
+            updatesLiveText(published.view, next.view),
+        );
+      });
       return {
         read(previous) {
           const snapshot = chat.snapshot();
+          published = snapshot;
           const view = snapshot.view;
           const freshness = snapshot.freshness;
           const stopping = snapshot.stopping;
@@ -217,7 +231,10 @@ function sharedChat(client: HostClient, session: SessionId, name: HeadName): Sha
             ? previous
             : { error };
         },
-        close: chat.subscribe(changed),
+        close() {
+          frame.clear();
+          stop();
+        },
       };
     },
     () => {

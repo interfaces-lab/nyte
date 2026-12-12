@@ -37,5 +37,13 @@ function ignore(): () => void {
 
 /** The time, ticking every second while `ticking` holds. One timer serves every caller. */
 export function useSecondClock(ticking: boolean): number {
-  return useSyncExternalStore(ticking ? subscribe : ignore, () => now);
+  return useClockValue(ticking, (time) => time);
+}
+
+/** Subscribe to a displayed value so unchanged seconds do not render the whole screen. */
+export function useClockValue<T extends string | number>(
+  ticking: boolean,
+  read: (time: number) => T,
+): T {
+  return useSyncExternalStore(ticking ? subscribe : ignore, () => read(now));
 }

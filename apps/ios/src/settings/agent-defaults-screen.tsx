@@ -1,4 +1,4 @@
-import { Button, Form, HStack, Image, Picker, Section, Spacer, Text } from "@expo/ui/swift-ui";
+import { Button, HStack, Image, LabeledContent, Picker, Section, Text } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
   disabled,
@@ -9,7 +9,6 @@ import {
   tag,
 } from "@expo/ui/swift-ui/modifiers";
 import { router } from "expo-router";
-import { useHost } from "../computers/host-context.tsx";
 import {
   supportedThinkingLevel,
   THINKING_LABELS,
@@ -18,27 +17,23 @@ import {
 import { useTheme } from "../ui/theme.ts";
 import { useDefaultModel } from "./agent-defaults.ts";
 import { useDelivery } from "./preferences.ts";
-import { ChoicePicker, pageModifiers } from "./setting-rows.tsx";
+import { ChoicePicker, TileLabel } from "./setting-rows.tsx";
 
-const DELIVERY_FOOTER =
-  "Steer: a message you send while the agent works changes its current response. Queue: it waits for the run to end.";
+const DELIVERY_FOOTER = "Steer adjusts the current response. Queue waits until the agent finishes.";
 
-/** The model, thinking level and delivery new agents start with. The model row opens the model picker route over Settings. */
-export function AgentDefaultsPage() {
+/** Model selection uses the searchable sheet. Thinking and delivery are immediate choices. */
+export function AgentDefaultsSection() {
   const theme = useTheme();
-  const host = useHost().host;
   const { defaults, model, label } = useDefaultModel();
   const delivery = useDelivery();
   const thinking = supportedThinkingLevel(model, defaults.thinking);
   const thinkingStops = thinkingLevelsFor(model);
 
   return (
-    <Form modifiers={pageModifiers("New Agents", theme)}>
-      <Section title={`On ${host.name}`}>
-        <Button onPress={() => router.push("/model")}>
+    <Section title="New Agents" footer={<Text>{DELIVERY_FOOTER}</Text>}>
+      <Button onPress={() => router.push("/model?from=settings")}>
+        <LabeledContent label={<TileLabel title="Model" symbol="sparkles" tile="purple" />}>
           <HStack>
-            <Text modifiers={[foregroundStyle(theme.label)]}>Model</Text>
-            <Spacer />
             <Text modifiers={[foregroundStyle(theme.secondaryLabel), lineLimit(1)]}>{label}</Text>
             <Image
               systemName="chevron.right"
@@ -49,23 +44,24 @@ export function AgentDefaultsPage() {
               ]}
             />
           </HStack>
-        </Button>
-        <Picker
-          label="Thinking"
-          selection={thinking}
-          onSelectionChange={(level) => defaults.chooseThinking(model, level)}
-          modifiers={[pickerStyle("menu"), disabled(thinkingStops.length < 2)]}
-        >
-          {thinkingStops.map((level) => (
-            <Text key={level} modifiers={[tag(level)]}>
-              {THINKING_LABELS[level]}
-            </Text>
-          ))}
-        </Picker>
-      </Section>
-      <Section footer={<Text>{DELIVERY_FOOTER}</Text>}>
-        <ChoicePicker label="While an Agent Works" setting={delivery} />
-      </Section>
-    </Form>
+        </LabeledContent>
+      </Button>
+      <Picker
+        label={<TileLabel title="Thinking" symbol="brain" tile="indigo" />}
+        selection={thinking}
+        onSelectionChange={(level) => defaults.chooseThinking(model, level)}
+        modifiers={[pickerStyle("menu"), disabled(thinkingStops.length < 2)]}
+      >
+        {thinkingStops.map((level) => (
+          <Text key={level} modifiers={[tag(level)]}>
+            {THINKING_LABELS[level]}
+          </Text>
+        ))}
+      </Picker>
+      <ChoicePicker
+        label={<TileLabel title="While Working" symbol="arrow.turn.up.right" tile="teal" />}
+        setting={delivery}
+      />
+    </Section>
   );
 }

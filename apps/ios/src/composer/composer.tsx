@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
+import { useIsFocused } from "expo-router";
 import { Bar } from "../ui/layout.tsx";
 import { ComposerCapsule } from "./composer-capsule.tsx";
 import { ComposerContext } from "./composer-context.ts";
@@ -26,7 +27,8 @@ export function Composer({
   options?: ReactNode;
   shortcutsEnabled?: boolean;
 }) {
-  const geometry = useCapsuleGeometry();
+  const focused = useIsFocused() && shortcutsEnabled;
+  const geometry = useCapsuleGeometry(focused);
   const composer = useComposer(target, geometry.card, shortcutsEnabled);
   const overlayOpen =
     composer.attachments.surface.shown || composer.attachments.tray.phase !== "hidden";

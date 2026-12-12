@@ -36,7 +36,7 @@ function EntryContent({ row }: { row: TranscriptRow }) {
         <RelayedMessage from={row.from} text={row.text} />
       );
     case "answer":
-      return <AnswerText text={row.text} streaming={row.streaming} />;
+      return <AnswerText text={row.text} streaming={row.streaming} activity={row.activity} />;
     case "work":
       return <WorkLine row={row} />;
     case "agents":

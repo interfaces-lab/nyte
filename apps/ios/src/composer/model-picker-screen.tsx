@@ -56,7 +56,7 @@ import type { ThinkingLevel } from "./thinking.ts";
 
 /** Whose model the picker sets: the default for new agents, or one head of a chat. */
 export type ModelPickerTarget =
-  | { readonly kind: "defaults" }
+  | { readonly kind: "defaults"; readonly fromSettings?: boolean }
   | { readonly kind: "chat"; readonly session: SessionId; readonly head: HeadName };
 
 interface Choice {
@@ -119,7 +119,7 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
   const pinned = pinnedOnPick ?? selected;
 
   const model = models.find((candidate) => sameModel(candidate.ref, selected));
-  const levels = thinkingLevelsFor(model);
+  const levels = target.kind === "defaults" && target.fromSettings ? [] : thinkingLevelsFor(model);
   const thinking = supportedThinkingLevel(model, choose.thinking ?? current.thinking);
 
   const pages = useAnimatedStyle(() => {

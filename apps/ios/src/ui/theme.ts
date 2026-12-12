@@ -1,6 +1,10 @@
 import { createContext, use } from "react";
 import { PlatformColor, useColorScheme } from "react-native";
 import { css } from "react-strict-dom";
+import { iconTints } from "./icon-tints.ts";
+import type { IconColors, IconTint } from "./icon-tints.ts";
+
+const blue = { light: "#0A66D6", dark: "#459FFE" } as const;
 
 const light = {
   paper: "#FAFAFA",
@@ -16,18 +20,17 @@ const light = {
   secondaryLabel: "#63636B",
   tertiaryLabel: "#6E6E77",
   inkOnSolid: "#FFFFFF",
-  link: "#0A66D6",
+  link: blue.light,
   errorInk: "#CE2C31",
   successInk: "#0A7B4B",
   warningInk: "#9E5B00",
-  needsYou: "#BE450B",
+  needsYou: blue.light,
   divider: "#09090B14",
   quietRule: "#E2E2E6",
   humanBubble: "#09090B",
   strongAction: "#09090B",
   inkOnStrong: "#FFFFFF",
-  selectedAccent: "#0A66D6",
-  needsYouRow: "#BE450B09",
+  selectedAccent: blue.light,
   mergeAction: "#8E3CD1",
   buttonFill: "#F3F3F5",
   chipOnFill: "#FFFFFF",
@@ -40,10 +43,13 @@ const light = {
   elevatedShadow: "0 0 0 0.5px #14141414, 0 8px 28px #0000001F",
   cardShadow: "0 1px 2px #09090B08, 0 6px 18px -8px #09090B24",
   grabber: "#D4D4D8",
-  focusShadow: "inset 0 0 0 1px #0A66D657, 0 0 0 3px #0A66D614",
+  bannerSurface: "#EDF5FF",
+  bannerErrorSurface: "#FDEEEE",
+  bannerOfflineSurface: "#F6EFE4",
+  bannerOfflineRule: "#945C0024",
 };
 
-/** The palette's roles. Each names one colour per appearance; no two roles share both. */
+/** The palette's roles. Pending requests and links share the same adaptive blue. */
 export type Theme = Record<keyof typeof light, string>;
 
 const dark: Theme = {
@@ -60,18 +66,17 @@ const dark: Theme = {
   secondaryLabel: "#EBEBF599",
   tertiaryLabel: "#EBEBF599",
   inkOnSolid: "#FFFFFF",
-  link: "#459FFE",
+  link: blue.dark,
   errorInk: "#FF9592",
   successInk: "#58B97B",
   warningInk: "#F2A93B",
-  needsYou: "#FF8A4C",
+  needsYou: blue.dark,
   divider: "#FCFCFC14",
   quietRule: "#3A3A3C",
   humanBubble: "#242424",
   strongAction: "#FFFFFF",
   inkOnStrong: "#0B0B0B",
   selectedAccent: "#006CEB",
-  needsYouRow: "#FF8A4C0F",
   mergeAction: "#BF5AF2",
   buttonFill: "#2C2C2E",
   chipOnFill: "#3A3A3C",
@@ -84,7 +89,10 @@ const dark: Theme = {
   elevatedShadow: "0 0 0 0.5px #FCFCFC14, 0 8px 28px #00000066",
   cardShadow: "0 1px 2px #00000026, 0 8px 22px -10px #00000080",
   grabber: "#5A5A5E",
-  focusShadow: "inset 0 0 0 1px #459FFE66, 0 0 0 3px #459FFE24",
+  bannerSurface: "#152437",
+  bannerErrorSurface: "#301C1E",
+  bannerOfflineSurface: "#231D14",
+  bannerOfflineRule: "#FFBE5529",
 };
 
 export type ColorScheme = "light" | "dark";
@@ -100,12 +108,21 @@ export function useForcedScheme(): ColorScheme | undefined {
   return use(ForcedScheme);
 }
 
-/** The palette in effect here as hex, for native props that can't read CSS variables. */
-export function useTheme(): Theme {
+function useScheme(): ColorScheme {
   const forced = use(ForcedScheme);
   const system = useColorScheme();
 
-  return themes[forced ?? (system === "dark" ? "dark" : "light")];
+  return forced ?? (system === "dark" ? "dark" : "light");
+}
+
+/** The palette in effect here as hex, for native props that can't read CSS variables. */
+export function useTheme(): Theme {
+  return themes[useScheme()];
+}
+
+/** Paired symbol and background colors for Settings and command rows. */
+export function useIconTint(tint: IconTint): IconColors {
+  return iconTints[useScheme()][tint];
 }
 
 function adaptive(role: keyof Theme) {
@@ -138,7 +155,6 @@ export const tokens = css.defineVars({
   strongAction: adaptive("strongAction"),
   inkOnStrong: adaptive("inkOnStrong"),
   selectedAccent: adaptive("selectedAccent"),
-  needsYouRow: adaptive("needsYouRow"),
   mergeAction: adaptive("mergeAction"),
   buttonFill: adaptive("buttonFill"),
   chipOnFill: adaptive("chipOnFill"),
@@ -151,7 +167,10 @@ export const tokens = css.defineVars({
   elevatedShadow: adaptive("elevatedShadow"),
   cardShadow: adaptive("cardShadow"),
   grabber: adaptive("grabber"),
-  focusShadow: adaptive("focusShadow"),
+  bannerSurface: adaptive("bannerSurface"),
+  bannerErrorSurface: adaptive("bannerErrorSurface"),
+  bannerOfflineSurface: adaptive("bannerOfflineSurface"),
+  bannerOfflineRule: adaptive("bannerOfflineRule"),
 });
 
 const VARIABLE_NAME = /^var\(--(.+)\)$/u;
@@ -231,27 +250,15 @@ export type IconSize = keyof typeof iconSizes;
  */
 export const settingsTile = { size: 29, radius: 8, glyph: 19 } as const;
 
-/**
- * A lit tile, the way Icon Composer renders one: a fill that is lighter at the top and deeper at the
- * bottom, a bright rim along the top edge fading to a darker one along the bottom, a soft drop under
- * the tile and a softer one under its glyph. Each tint is its fill's top, middle and bottom.
- */
-export const litTints = {
-  blue: ["#5AAEFF", "#1677EA", "#0A58C2"],
-  purple: ["#C38CF5", "#9B4BDD", "#7A2DBE"],
-  teal: ["#3FD0C4", "#0FA89A", "#0A867B"],
-  indigo: ["#8C8CF5", "#5856D6", "#4644B8"],
-  orange: ["#F7A46F", "#E46A24", "#C24A0E"],
-  gray: ["#B4B4BC", "#7C7C86", "#5E5E67"],
-  green: ["#4FCB8C", "#12A262", "#0A7E4D"],
-  black: ["#55555C", "#232326", "#0B0B0C"],
+export const iconLight = { rimOpacity: 0.075, dropOpacity: 0.085, drop: "#00000016" } as const;
+
+/** Brand gradients for chat providers in both appearances. */
+export const providerTints = {
   claude: ["#EBA083", "#D97757", "#C25E3D"],
   openai: ["#4A4A50", "#1C1C1F", "#0A0A0B"],
   gemini: ["#6FA8FF", "#4B7BF5", "#7B5CE6"],
   nyte: ["#3B4266", "#232A44", "#0C1020"],
 } as const satisfies Record<string, readonly [string, string, string]>;
-
-export type LitTint = keyof typeof litTints;
 
 /** A lit tile's geometry and light: its size, corner, rim and the two drops. */
 export const litTile = {
@@ -270,7 +277,7 @@ export const litTile = {
 } as const;
 
 /** The dot on a chat's tile that says it wants something: its size, ring and how far it overhangs. */
-export const statusDot = { size: 11, ring: 2, overhang: 3 } as const;
+export const statusDot = { size: 12, ring: 2, overhang: 3 } as const;
 
 /** System colours, so a tile adapts to dark mode and Increase Contrast the way iOS Settings' tiles do. */
 export const tileTints = {
@@ -291,7 +298,7 @@ export type TileTint = keyof typeof tileTints;
 export const swipeTints = {
   pin: PlatformColor("systemOrange"),
   pinInk: PlatformColor("darkText"),
-  archive: litTints.indigo[1],
+  archive: "#5856D6",
   archiveInk: "#FFFFFF",
 } as const;
 
@@ -333,6 +340,8 @@ export const cards = {
  * its grabber.
  */
 export const commandPanel = {
+  height: 456,
+  maxWidth: 560,
   radius: 28,
   inset: 10,
   rowRadius: 14,
@@ -344,9 +353,9 @@ export const commandPanel = {
 /** Home sidebar geometry, measured within the shared screen inset. */
 export const sidebarMetrics = {
   navRow: 56,
-  navGap: space.gutter,
-  navTop: space.turn,
-  navBelow: space.section,
+  navGap: space.tight,
+  navTop: space.control,
+  navBelow: space.gutter,
   sectionGap: space.control,
   header: sizes.target,
   pinnedHeader: 36,
@@ -429,6 +438,12 @@ export const typeScale = {
   /** "Show N more" under a section of Home's sidebar. */
   sidebarMore: { fontSize: 17, lineHeight: 24, fontWeight: 400 },
   mono: { fontSize: 15, lineHeight: 21, fontWeight: 400, fontFamily: MONOSPACE_FONT },
+  /** Transcript paragraphs set in monospace, optically matched to `reading`. */
+  monoReading: { fontSize: 14, lineHeight: 22, fontWeight: 400, fontFamily: MONOSPACE_FONT },
+  /** Markdown headings set in monospace, optically matched to `title`. */
+  monoTitle: { fontSize: 15, lineHeight: 21, fontWeight: 600, fontFamily: MONOSPACE_FONT },
+  /** Top-level Markdown heading set in monospace, optically matched to `sheetTitle`. */
+  monoSheetTitle: { fontSize: 18, lineHeight: 24, fontWeight: 600, fontFamily: MONOSPACE_FONT },
   code: { fontSize: 13, lineHeight: 18, fontWeight: 400, fontFamily: MONOSPACE_FONT },
 } as const;
 

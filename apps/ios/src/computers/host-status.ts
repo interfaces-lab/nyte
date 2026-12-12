@@ -87,14 +87,8 @@ export function hostStatus({ link, path, fresh, startedAt, tailnet }: StatusInpu
   }
 }
 
-/** What the person can do about a status: try the host again, edit or re-pair it, or sign in to Tailscale. */
-export type StatusAction = "retry" | "edit" | "signIn";
-
-/** The glyph a status line shows beside its words. */
+/** The connection sheet’s symbol and the banner’s tone. */
 export type StatusIcon = "progress" | "offline" | "warning" | "blocked";
-
-/** The host chip's badge: a loader after the name, or an amber, red or `wifi.slash` mark on the glyph. */
-export type StatusBadge = "progress" | "away" | "blocked" | "offline";
 
 export interface StatusCopy {
   /** Whether indicators say anything. Live and syncing say nothing, and a dial or a drop only after a second. */
@@ -106,11 +100,7 @@ export interface StatusCopy {
   /** A short form for a row's trailing text, such as Settings' host row. */
   readonly label: string;
   readonly detail: string | undefined;
-  /** When the next automatic try starts, such as "Retrying in 8s". */
-  readonly retry: string | undefined;
-  readonly action: StatusAction | undefined;
   readonly glyph: StatusIcon | undefined;
-  readonly badge: StatusBadge | undefined;
 }
 
 /** How long a dial or a drop stays unannounced, so a quick reconnect shows nothing. */
@@ -119,9 +109,7 @@ export const STATUS_GRACE_MS = 1000;
 /** How long a lost host reads as reconnecting before it reads as unreachable. */
 export const UNREACHABLE_MS = 10_000;
 
-const SAVED_STAY = "Your saved agents stay readable.";
-
-const NO_AUTOMATIC_RETRY = "Nyte won’t retry on its own until it’s fixed.";
+const SAVED_STAY = "Your saved chats stay readable.";
 
 /** The wording of `status` for the host named `host`, at `now`, as Paper's Connection status table has it. */
 export function statusCopy(status: HostStatus, host: string, now: number): StatusCopy {
@@ -135,19 +123,15 @@ export function statusCopy(status: HostStatus, host: string, now: number): Statu
         ...quiet(`Connecting to ${host}\u2026`, "Connecting\u2026"),
         shown: now - status.since >= STATUS_GRACE_MS,
         glyph: "progress",
-        badge: "progress",
       };
     case "offline":
       return {
         shown: true,
-        title: "Offline",
+        title: `This ${DEVICE} is offline`,
         headline: "You\u2019re offline",
         label: "Offline",
         detail: `This ${DEVICE} has no internet connection. Nyte reconnects to ${host} on its own when it\u2019s back. ${SAVED_STAY}`,
-        retry: undefined,
-        action: undefined,
         glyph: "offline",
-        badge: "offline",
       };
     case "away":
       return awayCopy(status, host, now);
@@ -168,11 +152,11 @@ export function hostUnavailableReason(status: HostStatus, host: string): string 
     case "syncing":
       return undefined;
     case "offline":
-      return `This ${DEVICE} is offline. Try again when it's back online.`;
+      return `This ${DEVICE} is offline.`;
     case "connecting":
     case "away":
     case "blocked":
-      return `${host} isn't connected. Try again when it's back.`;
+      return `${host} isn’t connected.`;
     default: {
       const exhaustive: never = status;
 
@@ -198,10 +182,7 @@ function quiet(title: string, label: string): StatusCopy {
     headline: title,
     label,
     detail: undefined,
-    retry: undefined,
-    action: undefined,
     glyph: undefined,
-    badge: undefined,
   };
 }
 
@@ -216,7 +197,6 @@ function awayCopy(
     ...quiet(title, label),
     shown,
     glyph: "progress",
-    badge: "away",
   });
 
   switch (status.reason) {
@@ -227,10 +207,7 @@ function awayCopy(
             ...quiet(`Can\u2019t reach ${host}`, "Can\u2019t reach"),
             shown,
             detail: `${host} didn\u2019t answer. Check that Tailscale is on here and ${host} is awake. ${SAVED_STAY}`,
-            retry: retryLine(status.retryAt, now),
-            action: "retry",
             glyph: "warning",
-            badge: "away",
           };
     case "restarting":
       return working(`Nyte is restarting on ${host}\u2026`, "Restarting\u2026");
@@ -241,10 +218,7 @@ function awayCopy(
         ...quiet(`Nyte stopped on ${host}`, "Stopped"),
         shown,
         detail: `Open Nyte on ${host}. ${SAVED_STAY}`,
-        retry: retryLine(status.retryAt, now),
-        action: "retry",
         glyph: "warning",
-        badge: "away",
       };
     default: {
       const exhaustive: never = status.reason;
@@ -255,7 +229,7 @@ function awayCopy(
 }
 
 function blockedCopy(reason: BlockedReason, host: string): StatusCopy {
-  const blocked = { shown: true, retry: undefined, glyph: "blocked", badge: "blocked" } as const;
+  const blocked = { shown: true, glyph: "blocked" } as const;
 
   switch (reason) {
     case "auth":
@@ -264,8 +238,7 @@ function blockedCopy(reason: BlockedReason, host: string): StatusCopy {
         title: `Sign in to Tailscale to reach ${host}`,
         headline: "Not allowed",
         label: "Not allowed",
-        detail: `${host} turned this ${DEVICE} away. ${NO_AUTOMATIC_RETRY}`,
-        action: "edit",
+        detail: `${host} turned this ${DEVICE} away.`,
       };
     case "other-host":
       return {
@@ -273,8 +246,7 @@ function blockedCopy(reason: BlockedReason, host: string): StatusCopy {
         title: `Pair with ${host} again to reconnect`,
         headline: "Another Nyte answered",
         label: "Another host",
-        detail: `A different Nyte answers at ${host}\u2019s address. ${NO_AUTOMATIC_RETRY}`,
-        action: "edit",
+        detail: `A different Nyte answers at ${host}\u2019s address.`,
       };
     case "update-host":
       return {
@@ -282,8 +254,7 @@ function blockedCopy(reason: BlockedReason, host: string): StatusCopy {
         title: `Update Nyte on ${host} to reconnect`,
         headline: `${host} needs a newer Nyte`,
         label: "Update needed",
-        detail: `${host} answered, but its Nyte is older than this app. ${NO_AUTOMATIC_RETRY}`,
-        action: "retry",
+        detail: `${host} answered, but its Nyte is older than this app.`,
       };
     case "update-client":
       return {
@@ -291,26 +262,23 @@ function blockedCopy(reason: BlockedReason, host: string): StatusCopy {
         title: `Update Nyte on this ${DEVICE} to reconnect`,
         headline: `This ${DEVICE} needs a newer Nyte`,
         label: "Update needed",
-        detail: `${host} answered, but its Nyte is newer than this app. ${NO_AUTOMATIC_RETRY}`,
-        action: undefined,
+        detail: `${host} answered, but its Nyte is newer than this app.`,
       };
     case "tailscale-sign-in":
       return {
         ...blocked,
-        title: `Sign in to Tailscale to reach ${host}`,
+        title: "Tailscale sign-in required",
         headline: "Sign in to Tailscale",
         label: "Sign in",
         detail: `Nyte reaches ${host} over your tailnet. Sign in with the Tailscale account ${host} uses. ${SAVED_STAY}`,
-        action: "signIn",
       };
     case "tailscale-approval":
       return {
         ...blocked,
-        title: `Waiting for your tailnet to approve this ${DEVICE}`,
+        title: "Waiting for device approval",
         headline: "Waiting for approval",
         label: "Needs approval",
         detail: `Your tailnet asks an admin to approve new devices. Once this ${DEVICE} is approved, Nyte connects to ${host} on its own. ${SAVED_STAY}`,
-        action: undefined,
       };
     case "tailscale-stopped":
       return {
@@ -319,7 +287,6 @@ function blockedCopy(reason: BlockedReason, host: string): StatusCopy {
         headline: "Tailscale stopped",
         label: "Tailscale stopped",
         detail: `Nyte can\u2019t reach ${host} until Tailscale runs again. ${SAVED_STAY}`,
-        action: "signIn",
       };
     default: {
       const exhaustive: never = reason;
@@ -329,8 +296,53 @@ function blockedCopy(reason: BlockedReason, host: string): StatusCopy {
   }
 }
 
-function retryLine(retryAt: number, now: number): string {
-  const seconds = Math.ceil((retryAt - now) / 1000);
+export type MissingContent = "chats" | "chat" | "folders";
 
-  return seconds > 0 ? `Retrying in ${String(seconds)}s` : "Retrying\u2026";
+/** Only shown when there is no usable local copy. Setup issues need different guidance
+ * from a temporary loss of contact with the Mac. */
+export function missingContentCopy(
+  resource: MissingContent,
+  status: HostStatus,
+  host: string,
+  copy: StatusCopy,
+) {
+  if (status.kind === "blocked") {
+    if (status.reason === "tailscale-approval") {
+      return {
+        title: "Waiting for your admin",
+        detail: `Ask your Tailscale admin to approve this ${DEVICE}. Nyte will connect automatically.`,
+      };
+    }
+    if (status.reason === "tailscale-sign-in") {
+      return {
+        title: "Connect through Nyte",
+        detail: `Sign in with the Tailscale account used on ${host}. No separate VPN app is needed.`,
+      };
+    }
+    return { title: copy.headline, detail: copy.detail };
+  }
+
+  if (status.kind === "live" || status.kind === "syncing" || copy.glyph === "progress") {
+    return { title: `Loading ${resource}`, detail: `Waiting for a reply from ${host}.` };
+  }
+
+  const title =
+    resource === "chat"
+      ? `Chat not saved on this ${DEVICE}`
+      : resource === "chats"
+        ? `No chats saved on this ${DEVICE}`
+        : `No folders saved on this ${DEVICE}`;
+  if (status.kind === "offline") {
+    return {
+      title,
+      detail: `Connect to Wi-Fi or cellular data. Nyte will reconnect to ${host} automatically.`,
+    };
+  }
+  return {
+    title,
+    detail:
+      status.kind === "away" && status.reason === "stopping"
+        ? `Open Nyte on ${host}. It will reconnect automatically.`
+        : `Nyte will reconnect when ${host} is back on Tailscale.`,
+  };
 }

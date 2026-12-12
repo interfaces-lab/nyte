@@ -6,11 +6,11 @@ import { useMountEffect } from "../ui/use-mount-effect.ts";
 import type { SavedHost } from "./connection.ts";
 import { activeHost } from "./host-runtime.ts";
 import type { ActiveHostState, HostRuntime } from "./host-runtime.ts";
-import { hostStatus, statusCopy } from "./host-status.ts";
+import { hostStatus, statusCopy, STATUS_GRACE_MS, UNREACHABLE_MS } from "./host-status.ts";
 import type { HostStatus, StatusCopy } from "./host-status.ts";
 import { useLink } from "./live.ts";
 import { useReachability } from "./network.ts";
-import { useSecondClock } from "./second-clock.ts";
+import { useClockValue } from "./second-clock.ts";
 import { useTailnet } from "./tailnet.ts";
 import { tailnetGate } from "./tailnet-gate.ts";
 
@@ -75,7 +75,15 @@ export function useHostStatus(fresh = true): {
   const route = useTailnet();
   const gate = tailnetGate(route.route ?? "builtIn", route.status, host.url);
   const status = hostStatus({ link, path, fresh, startedAt, tailnet: gate });
-  const now = useSecondClock(status.kind === "connecting" || status.kind === "away");
+  const timed = status.kind === "connecting" || status.kind === "away";
+  const now = useClockValue(timed, (time) => {
+    if (!timed) return 0;
+    const elapsed = time - status.since;
+    if (status.kind === "away" && status.reason === "lost" && elapsed >= UNREACHABLE_MS) {
+      return status.since + UNREACHABLE_MS;
+    }
+    return elapsed >= STATUS_GRACE_MS ? status.since + STATUS_GRACE_MS : status.since;
+  });
 
   return { status, copy: statusCopy(status, host.name, now) };
 }

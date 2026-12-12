@@ -1,69 +1,38 @@
+import { use } from "react";
 import { Keyboard } from "react-native";
 import { router } from "expo-router";
 import { useTabTrigger } from "expo-router/ui";
+import { PaneContext } from "../workspace/pane.ts";
 import { INBOX_TABS } from "./inbox-navigation.ts";
 
-function readStringProperty(value: unknown, property: string): string | undefined {
-  if (typeof value !== "object" || value === null || !(property in value)) return undefined;
-  const candidate: unknown = Object.getOwnPropertyDescriptor(value, property)?.value;
-
-  return typeof candidate === "string" ? candidate : undefined;
-}
-
-function readActiveTabRoute(route: unknown): {
-  readonly key: string | undefined;
-  readonly primary: boolean;
-} {
-  const routeKey = readStringProperty(route, "key");
-  if (typeof route !== "object" || route === null || !("state" in route)) {
-    return { key: routeKey, primary: true };
-  }
-  const nested: unknown = Object.getOwnPropertyDescriptor(route, "state")?.value;
-  if (typeof nested !== "object" || nested === null) return { key: routeKey, primary: true };
-  const routes: unknown = Object.getOwnPropertyDescriptor(nested, "routes")?.value;
-  const index: unknown = Object.getOwnPropertyDescriptor(nested, "index")?.value;
-
-  if (Array.isArray(routes) && typeof index === "number") {
-    const nestedKey = readStringProperty(routes[index], "key");
-
-    return {
-      key: nestedKey ?? routeKey,
-      primary: index === 0,
-    };
-  }
-
-  return { key: routeKey, primary: true };
-}
-
-/** Selects a primary page; reselecting the focused tab pops its secondary page. */
+/** Reselecting a tab pops its detail. Switching to another tab opens its primary page. */
 export function useInboxTabNavigation() {
-  const tabs = useTabTrigger({ name: "home" });
-  const focusedTabIndex = INBOX_TABS.findIndex(
-    (tab) => tabs.getTrigger(tab.name)?.isFocused === true,
+  const tabs = useTabTrigger({ name: INBOX_TABS[0].name });
+  const current = Math.max(
+    0,
+    INBOX_TABS.findIndex((tab) => tabs.getTrigger(tab.name)?.isFocused),
   );
-  const searchFocused = tabs.getTrigger("search")?.isFocused === true;
-  const current = Math.max(0, focusedTabIndex);
-  const activeTabName = searchFocused ? "search" : (INBOX_TABS[current]?.name ?? "home");
-  const active = readActiveTabRoute(tabs.getTrigger(activeTabName)?.route);
-
-  const select = (index: number) => {
-    const tab = INBOX_TABS[index];
-    if (tab === undefined) return;
-    Keyboard.dismiss();
-    if (tabs.getTrigger(tab.name)?.isFocused === true) {
-      router.dismissTo(tab.href);
-      return;
-    }
-    const destinationIndex: unknown = tabs.getTrigger(tab.name)?.route?.state?.index;
-    tabs.switchTab(tab.name, {
-      resetOnFocus: typeof destinationIndex === "number" && destinationIndex > 0,
-    });
-  };
+  const tab = INBOX_TABS[current];
+  const search = tabs.getTrigger("search");
+  const route = (search?.isFocused ? search : tabs.getTrigger(tab.name))?.route;
+  const stack = route?.state;
+  const index = stack?.index ?? 0;
+  const newHref = use(PaneContext)?.kind === "sidebar" ? "/new" : tab.newHref;
 
   return {
     current,
-    primary: active.primary,
-    activeRouteKey: active.key,
-    select,
+    primary: index === 0,
+    activeRouteKey: stack?.routes[index]?.key ?? route?.key,
+    newHref,
+    select(next: number) {
+      Keyboard.dismiss();
+      const destination = INBOX_TABS[next];
+      const trigger = tabs.getTrigger(destination.name);
+      if (trigger?.isFocused) {
+        if (index > 0) router.dismissTo(destination.href);
+        return;
+      }
+      tabs.switchTab(destination.name, { resetOnFocus: (trigger?.route?.state?.index ?? 0) > 0 });
+    },
   };
 }

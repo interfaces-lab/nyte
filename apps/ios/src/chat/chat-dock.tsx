@@ -8,12 +8,10 @@ import type { HeadView } from "@nyte-ai/sdk/client";
 import { Composer } from "../composer/composer.tsx";
 import { useHost } from "../computers/host-context.tsx";
 import { useJobs } from "../computers/live.ts";
-import { useSecondClock } from "../computers/second-clock.ts";
-import { updatedLabel } from "../inbox/sessions.ts";
+import { BottomFade } from "../ui/bottom-fade.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { KeyboardDock } from "../ui/keyboard.tsx";
 import { Bar, DockColumn, useScreenInsets } from "../ui/layout.tsx";
-import { StatusLine } from "../ui/status-line.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { useActiveChat } from "./active-chat.tsx";
 import { AgentsPill } from "./agents-pill.tsx";
@@ -58,16 +56,16 @@ export function ChatDock({ view }: { view: HeadView }) {
 
   return (
     <KeyboardDock style={DOCK} bottomInset={insets.keyboardOffset} enabled={focused}>
-      <DockColumn>
-        {pills ? null : controls}
-        <View
-          ref={dockRef}
-          pointerEvents="box-none"
-          style={{ paddingBottom: insets.bottom }}
-          onLayout={onDockLayout}
-        >
+      {!pills && controls ? <DockColumn>{controls}</DockColumn> : null}
+      <View
+        ref={dockRef}
+        pointerEvents="box-none"
+        style={{ paddingBottom: insets.bottom }}
+        onLayout={onDockLayout}
+      >
+        <BottomFade docked />
+        <DockColumn>
           {pills ? controls : null}
-          <ChatStatusLine />
           {parent === undefined ? (
             <ChatComposer
               running={running}
@@ -83,8 +81,8 @@ export function ChatDock({ view }: { view: HeadView }) {
               onOpenParent={() => router.dismissTo(`/chat/${parent.id}`)}
             />
           )}
-        </View>
-      </DockColumn>
+        </DockColumn>
+      </View>
     </KeyboardDock>
   );
 }
@@ -108,29 +106,6 @@ function JumpToLatest() {
   );
 }
 
-function ChatStatusLine() {
-  const client = useHost().client;
-  const active = useActiveChat();
-  const savedAt = active.chat.savedAt;
-  const now = useSecondClock(savedAt !== undefined);
-
-  return (
-    <StatusLine
-      copy={active.host.copy}
-      updated={savedAt === undefined ? undefined : updatedLabel(savedAt, now)}
-      onPress={() => {
-        if (active.host.copy.action === "retry") {
-          client.retry();
-
-          return;
-        }
-
-        router.push("/settings");
-      }}
-    />
-  );
-}
-
 function ChatComposer({
   running,
   failed,
@@ -144,6 +119,8 @@ function ChatComposer({
 }) {
   const active = useActiveChat();
   const scroller = useScrollerContext();
+  const detached = active.host.copy.shown && active.host.copy.glyph !== undefined;
+  const connecting = detached && active.host.copy.glyph === "progress";
 
   return (
     <Composer
@@ -167,16 +144,33 @@ function ChatComposer({
         onStop: active.actions.stop,
         onChooseHead: active.chooseHead,
       }}
-      placeholder={composerPlaceholder({ asking: active.question !== undefined, failed })}
+      placeholder={composerPlaceholder({
+        asking: active.question !== undefined,
+        failed,
+        detached,
+        connecting,
+      })}
       options={options}
     />
   );
 }
 
-function composerPlaceholder({ asking, failed }: { asking: boolean; failed: boolean }): string {
+function composerPlaceholder({
+  asking,
+  failed,
+  detached,
+  connecting,
+}: {
+  asking: boolean;
+  failed: boolean;
+  detached: boolean;
+  connecting: boolean;
+}): string {
+  if (connecting) return "Connecting\u2026";
+  if (detached) return "Offline";
   if (failed && !asking) return "Reply to retry";
 
-  return "Reply to agent…";
+  return "Reply to agent\u2026";
 }
 
 const styles = css.create({

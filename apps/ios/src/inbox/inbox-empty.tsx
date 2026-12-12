@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
 import { css, html } from "react-strict-dom";
 import { useHost } from "../computers/host-context.tsx";
-import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
-import { signInToTailnet, tailnetSignInLabel } from "../computers/tailnet-sign-in.ts";
+
+import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
 import { Unavailable } from "../ui/unavailable.tsx";
-import type { UnavailableAction } from "../ui/unavailable.tsx";
 import type { InboxActions } from "./inbox-actions.ts";
 import type { InboxContent } from "./inbox-data.ts";
 import { SessionRowsSkeleton } from "./session-rows-skeleton.tsx";
@@ -12,13 +11,9 @@ import { SessionRowsSkeleton } from "./session-rows-skeleton.tsx";
 /** What the Inbox shows in place of rows: placeholders while the first page loads, or why there are none. */
 export function InboxEmpty({
   content,
-  status,
-  copy,
   actions,
 }: {
   content: Exclude<InboxContent, { kind: "rows" }>;
-  status: HostStatus;
-  copy: StatusCopy;
   actions: InboxActions;
 }) {
   const hostName = useHost().host.name;
@@ -27,20 +22,7 @@ export function InboxEmpty({
     case "loading":
       return <SessionRowsSkeleton />;
     case "unreachable":
-      return (
-        <Centered>
-          <Unavailable
-            title={copy.title}
-            description={copy.detail}
-            systemImage={
-              status.kind === "offline"
-                ? "wifi.slash"
-                : "desktopcomputer.trianglebadge.exclamationmark"
-            }
-            actions={recoveryActions(status, copy, actions)}
-          />
-        </Centered>
-      );
+      return <OfflineEmptyState resource="chats" />;
     case "empty":
       return (
         <Centered>
@@ -67,7 +49,7 @@ export function InboxEmpty({
         <Centered>
           <Unavailable
             {...NOTHING_SHOWN[content.show]}
-            actions={[{ label: "Show All Agents", onPress: actions.showAll }]}
+            actions={[{ label: "Show all chats", onPress: () => actions.show("all") }]}
           />
         </Centered>
       );
@@ -75,10 +57,12 @@ export function InboxEmpty({
       return (
         <Centered>
           <Unavailable
-            title={`No agents in ${content.name}`}
+            title={
+              content.active ? `No active chats in ${content.name}` : `No chats in ${content.name}`
+            }
             systemImage="folder.fill"
             actions={[
-              { label: "Show All Projects", onPress: () => actions.chooseProject(undefined) },
+              { label: "Show All Folders", onPress: () => actions.chooseProject(undefined) },
             ]}
           />
         </Centered>
@@ -93,34 +77,17 @@ export function InboxEmpty({
 
 const NOTHING_SHOWN = {
   active: {
-    title: "Nothing active",
-    description: "No agents here are working, waiting on you or stopped with an error.",
-    systemImage: "bolt.fill",
+    title: "No active chats",
+    description:
+      "Chats appear here while an agent is working, waiting for you or stopped by an error.",
+    systemImage: "eye",
   },
   archived: {
     title: "No archived agents",
-    description: "Swipe left on an agent to archive it.",
+    description: "Touch and hold a chat to archive it.",
     systemImage: "archivebox",
   },
 } as const;
-
-function recoveryActions(
-  status: HostStatus,
-  copy: StatusCopy,
-  actions: InboxActions,
-): readonly UnavailableAction[] {
-  const signIn = tailnetSignInLabel(status);
-  const recover: readonly UnavailableAction[] =
-    signIn !== undefined
-      ? [{ label: signIn, prominent: true, onPress: () => void signInToTailnet(actions.retry) }]
-      : copy.action === "retry"
-        ? [{ label: "Try Again", prominent: true, onPress: actions.retry }]
-        : [];
-
-  if (status.kind === "offline") return recover;
-
-  return [...recover, { label: "Edit Host", onPress: actions.editHost }];
-}
 
 function Centered({ children }: { children: ReactNode }) {
   return <html.div style={styles.centered}>{children}</html.div>;

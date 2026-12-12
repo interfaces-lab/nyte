@@ -1,17 +1,18 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 import {
   GestureDetector,
   useCompetingGestures,
   useExclusiveGestures,
+  useHoverGesture,
   useLongPressGesture,
   usePanGesture,
+  useSimultaneousGestures,
   useTapGesture,
 } from "react-native-gesture-handler";
 import Animated, {
-  cancelAnimation,
   useAnimatedStyle,
-  useFrameCallback,
+  useDerivedValue,
   useReducedMotion,
   useSharedValue,
   withSpring,
@@ -20,44 +21,31 @@ import Animated, {
 import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import { SymbolView } from "expo-symbols";
-import type { SFSymbol } from "expo-symbols";
+import { INBOX_TABS, CHATS_TAB_INDEX } from "./inbox-navigation.ts";
 import { GlassLens } from "../ui/glass.tsx";
 import { haptic } from "../ui/haptics.ts";
-import { iconSizes, sizes, space, useTheme } from "../ui/theme.ts";
+import { runKeyCommand } from "../ui/key-commands.ts";
+import type { RunState } from "../ui/run-state.ts";
+import { NotificationDot } from "../ui/notification-dot.tsx";
+import { iconSizes, sizes, useTheme } from "../ui/theme.ts";
+import { slotAt, slotCenter, TRAY_SLOT } from "./tray-geometry.ts";
 
-export interface HomeSection {
-  readonly label: string;
-  readonly icon: SFSymbol;
-  readonly chosenIcon: SFSymbol;
+interface TrayNotification {
+  readonly waiting: number;
+  readonly status: RunState;
 }
 
-export const TRAY_HEIGHT = sizes.target + space.control;
-
-export const TRAY_SLOT = 86;
+export const TRAY_HEIGHT = sizes.target;
 
 const LENS = { width: 66, height: 40, pressed: 1.22 } as const;
-const SLOT = TRAY_SLOT;
+
 const SETTLE = { stiffness: 650, damping: 42, mass: 1 } as const;
 const PRESS = { stiffness: 420, damping: 26, mass: 1 } as const;
-const STRETCH = { perSpeed: 1 / 2400, max: 0.45, follow: 0.25 } as const;
 const ICON_FADE = { duration: 120 } as const;
-const REST = {
-  points: 0.1,
-  pointsPerSecond: 1,
-  stretch: 0.001,
-  press: 0.01,
-  pressPerSecond: 0.1,
-} as const;
-const DRAG_FROM = 4;
-const LONG_PRESS_MS = 320;
-const ANY_TAP_MS = 60_000;
-const GAP_KEPT_PER_DRAG_SAMPLE = 0.6;
-const FRAME_MS = 1000 / 60;
-
-function slotCenter(index: number) {
-  "worklet";
-  return (index + 0.5) * SLOT;
-}
+const DRAG_FROM = 10;
+const LONG_PRESS_MS = 360;
+const MAX_STRETCH = 0.22;
+const STRETCH_SPEED = 4000;
 
 /**
  * The bottom section picker. Preview and lens motion stay on the UI thread. An accepted release
@@ -65,36 +53,30 @@ function slotCenter(index: number) {
  * preserve newer preview state, and external selection replaces it without remounting the tray.
  */
 export function HomeTray({
-  sections,
   selected,
-  active: activeProp,
-  onOpenSidebar,
+  active,
+  activity,
   onLongPress,
+  onOpenSidebar,
   onRequest,
 }: {
-  sections: readonly HomeSection[];
   selected: number;
-  active?: boolean;
+  active: boolean;
+  activity?: TrayNotification;
+  onLongPress: (index: number) => void;
   onOpenSidebar?: () => void;
-  onLongPress?: (index: number) => void;
   onRequest: (index: number) => void;
 }) {
-  const active = activeProp ?? true;
   const reduced = useReducedMotion();
-  const count = sections.length;
-  const width = SLOT * count;
-  const [chosen, setChosen] = useState(selected);
+  const count = INBOX_TABS.length;
+  const width = TRAY_SLOT * count;
   const accepted = useSharedValue(selected);
   const shown = useSharedValue(selected);
-  const touching = useSharedValue(false);
-  const offset = useSharedValue(0);
-  const x = useSharedValue((selected + 0.5) * SLOT);
-  const lastX = useSharedValue((selected + 0.5) * SLOT);
+  const hovered = useSharedValue(-1);
+  const x = useSharedValue(slotCenter(selected));
   const pressed = useSharedValue(0);
-  const lastPressed = useSharedValue(0);
   const material = useSharedValue(false);
   const stretch = useSharedValue(1);
-  const observing = useSharedValue(false);
   const intent = useSharedValue(0);
   const uiOwner = useSharedValue(0);
   const owner = useRef(0);
@@ -102,12 +84,6 @@ export function HomeTray({
   const latestIssued = useRef<number | undefined>(undefined);
   const lastSelected = useRef(selected);
   const enabled = useRef(active);
-  const frameControl = useRef<ReturnType<typeof useFrameCallback> | null>(null);
-
-  const slotAt = (at: number) => {
-    "worklet";
-    return Math.min(Math.max(Math.floor(at / SLOT), 0), count - 1);
-  };
 
   const request = (next: number, revision: number, origin: number) => {
     if (!enabled.current || AppState.currentState !== "active" || origin !== owner.current) return;
@@ -120,71 +96,8 @@ export function HomeTray({
       issued.current.add(next);
       latestIssued.current = next;
     }
-    setChosen(next);
+
     onRequest(next);
-  };
-
-  const stopFrames = () => {
-    if (!observing.get()) frameControl.current?.setActive(false);
-  };
-
-  const frameCallback = useFrameCallback((frame) => {
-    if (!observing.get()) return;
-    const elapsed = frame.timeSincePreviousFrame ?? FRAME_MS;
-    const seconds = Math.max(elapsed / 1000, 0.001);
-    const current = x.get();
-    const speed = Math.abs(current - lastX.get()) / seconds;
-    const pressure = pressed.get();
-    const pressureSpeed = Math.abs(pressure - lastPressed.get()) / seconds;
-    lastX.set(current);
-    lastPressed.set(pressure);
-    const target = 1 + Math.min(speed * STRETCH.perSpeed, STRETCH.max);
-    const currentStretch = stretch.get();
-    const follow = 1 - (1 - STRETCH.follow) ** (elapsed / FRAME_MS);
-    const nextStretch = currentStretch + (target - currentStretch) * follow;
-    stretch.set(nextStretch);
-
-    if (
-      !touching.get() &&
-      Math.abs(pressure) < REST.press &&
-      pressureSpeed < REST.pressPerSecond &&
-      Math.abs(current - slotCenter(accepted.get())) < REST.points &&
-      speed < REST.pointsPerSecond &&
-      Math.abs(nextStretch - 1) < REST.stretch
-    ) {
-      cancelAnimation(x);
-      cancelAnimation(pressed);
-      const center = slotCenter(accepted.get());
-      x.set(center);
-      lastX.set(center);
-      pressed.set(0);
-      lastPressed.set(0);
-      stretch.set(1);
-      observing.set(false);
-      scheduleOnRN(stopFrames);
-    }
-  }, false);
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- the imperative frame handle must exist before native gestures can begin
-  useLayoutEffect(() => {
-    frameControl.current = frameCallback;
-    return () => {
-      frameControl.current = null;
-      frameCallback.setActive(false);
-    };
-  }, [frameCallback]);
-
-  const startFrames = () => {
-    if (enabled.current && observing.get()) frameControl.current?.setActive(true);
-  };
-
-  const wakeFrames = () => {
-    "worklet";
-    if (reduced || observing.get()) return;
-    lastX.set(x.get());
-    lastPressed.set(pressed.get());
-    observing.set(true);
-    scheduleOnRN(startFrames);
   };
 
   const settleOn = (index: number) => {
@@ -201,9 +114,15 @@ export function HomeTray({
     scheduleOnRN(tick);
   };
 
-  const commit = (index: number) => {
+  const commit = (index: number, tapped = false) => {
     "worklet";
-    settleOn(index);
+    if (tapped) {
+      if (index !== accepted.get()) scheduleOnRN(tick);
+      shown.set(index);
+      settleOn(index);
+    } else {
+      show(index);
+    }
     accepted.set(index);
     const revision = intent.get() + 1;
     intent.set(revision);
@@ -214,26 +133,19 @@ export function HomeTray({
     "worklet";
     intent.set(intent.get() + 1);
     uiOwner.set(generation);
+    hovered.set(-1);
     accepted.set(index);
     shown.set(index);
-    touching.set(false);
-    observing.set(false);
-    offset.set(0);
     pressed.set(0);
-    lastPressed.set(0);
     material.set(false);
     stretch.set(1);
-    const center = slotCenter(index);
-    x.set(center);
-    lastX.set(center);
+    x.set(slotCenter(index));
   };
 
   const invalidate = useEffectEvent((index: number) => {
     owner.current += 1;
     issued.current.clear();
     latestIssued.current = undefined;
-    setChosen(index);
-    frameControl.current?.setActive(false);
     scheduleOnUI(synchronize, index, owner.current);
   });
 
@@ -258,7 +170,7 @@ export function HomeTray({
     if (!active) invalidate(lastSelected.current);
   }, [active]);
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- app lifecycle owns cancellation and frame-observer cleanup
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- cancel a touch when iOS interrupts the app
   useEffect(() => {
     if (owner.current > 0 || AppState.currentState !== "active") invalidate(lastSelected.current);
     const subscription = AppState.addEventListener("change", (state) => {
@@ -268,91 +180,108 @@ export function HomeTray({
       subscription.remove();
       enabled.current = false;
       owner.current += 1;
-      frameCallback.setActive(false);
-      scheduleOnUI(() => {
-        "worklet";
-        material.set(false);
-      });
     };
-  }, [frameCallback, material]);
+  }, []);
 
-  const pan = usePanGesture({
-    enabled: active && count > 1,
-    minDistance: DRAG_FROM,
+  const release = () => {
+    "worklet";
+    material.set(false);
+    pressed.set(reduced ? 0 : withSpring(0, PRESS));
+    stretch.set(reduced ? 1 : withSpring(1, SETTLE));
+    shown.set(accepted.get());
+    settleOn(accepted.get());
+  };
+
+  const drag = usePanGesture({
+    enabled: active,
+    activeOffsetX: [-DRAG_FROM, DRAG_FROM],
+    failOffsetY: [-DRAG_FROM, DRAG_FROM],
+    maxPointers: 1,
     onBegin: (event) => {
       "worklet";
-      touching.set(true);
+      hovered.set(-1);
       material.set(true);
-      wakeFrames();
       pressed.set(reduced ? 0 : withSpring(1, PRESS));
-      const under = slotAt(event.x);
-      show(under);
+      const under = slotAt(event.x, count);
+      shown.set(under);
       settleOn(under);
     },
-    onActivate: (event) => {
+    onActivate: () => {
       "worklet";
-      cancelAnimation(x);
-      offset.set(x.get() - event.x);
+      if (shown.get() !== accepted.get()) scheduleOnRN(tick);
     },
     onUpdate: (event) => {
       "worklet";
-      offset.set(offset.get() * GAP_KEPT_PER_DRAG_SAMPLE);
-      x.set(Math.min(Math.max(event.x + offset.get(), SLOT / 2), width - SLOT / 2));
-      show(slotAt(event.x));
+      if (!material.get()) return;
+      const next = slotAt(event.x, count, shown.get());
+      show(next);
+      x.set(
+        reduced
+          ? slotCenter(next)
+          : Math.min(Math.max(event.x, slotCenter(0)), slotCenter(count - 1)),
+      );
+      if (!reduced) {
+        stretch.set(1 + Math.min(MAX_STRETCH, Math.abs(event.velocityX) / STRETCH_SPEED));
+      }
     },
     onDeactivate: (event) => {
       "worklet";
-      if (!event.canceled) commit(shown.get());
+      if (event.canceled || !material.get()) return;
+      if (event.y < -sizes.target || event.y > sizes.target * 2) return;
+      commit(slotAt(event.x, count, shown.get()));
     },
-    onFinalize: (event) => {
+    onFinalize: () => {
       "worklet";
-      touching.set(false);
-      material.set(false);
-      pressed.set(reduced ? 0 : withSpring(0, PRESS));
-      if (!event.canceled) return;
-      shown.set(accepted.get());
-      settleOn(accepted.get());
+      release();
     },
   });
 
   const triggerLongPress = (index: number, origin: number) => {
     if (!enabled.current || AppState.currentState !== "active" || origin !== owner.current) return;
     haptic("medium");
-    onLongPress?.(index);
+    onLongPress(index);
   };
 
-  const longPress = useLongPressGesture({
-    enabled: active && onLongPress !== undefined,
+  const hold = useLongPressGesture({
+    enabled: active,
     minDuration: LONG_PRESS_MS,
     maxDistance: DRAG_FROM,
     onActivate: (event) => {
       "worklet";
-      const under = slotAt(event.x);
-      touching.set(false);
-      material.set(false);
-      pressed.set(reduced ? 0 : withSpring(0, PRESS));
-      shown.set(accepted.get());
-      settleOn(accepted.get());
-      scheduleOnRN(triggerLongPress, under, uiOwner.get());
+      release();
+      scheduleOnRN(triggerLongPress, slotAt(event.x, count), uiOwner.get());
     },
   });
 
   const tap = useTapGesture({
-    enabled: active && count > 1,
+    enabled: active,
     maxDistance: DRAG_FROM,
-    maxDuration: ANY_TAP_MS,
     onDeactivate: (event) => {
       "worklet";
       if (event.canceled) return;
-      material.set(false);
-      const under = slotAt(event.x);
-      shown.set(under);
-      commit(under);
+      commit(slotAt(event.x, count), true);
     },
   });
 
-  const dragOrHold = useCompetingGestures(pan, longPress);
-  const gesture = useExclusiveGestures(dragOrHold, tap);
+  const hover = useHoverGesture({
+    enabled: active,
+    onActivate: (event) => {
+      "worklet";
+      if (!material.get()) hovered.set(slotAt(event.x, count));
+    },
+    onUpdate: (event) => {
+      "worklet";
+      if (!material.get()) hovered.set(slotAt(event.x, count));
+    },
+    onFinalize: () => {
+      "worklet";
+      hovered.set(-1);
+    },
+  });
+
+  const dragOrHold = useCompetingGestures(drag, hold);
+  const touch = useExclusiveGestures(dragOrHold, tap);
+  const gesture = useSimultaneousGestures(touch, hover);
 
   const lens = useAnimatedStyle(() => {
     const grow = 1 + (LENS.pressed - 1) * pressed.get();
@@ -366,85 +295,100 @@ export function HomeTray({
     };
   });
 
-  const step = (by: number) => {
-    scheduleOnUI(() => {
-      "worklet";
-      const next = Math.min(Math.max(accepted.get() + by, 0), count - 1);
-      if (next === accepted.get()) return;
-      shown.set(next);
-      wakeFrames();
-      commit(next);
-    });
-  };
-
   return (
     <GestureDetector gesture={gesture}>
-      <View
-        accessible
-        accessibilityRole="adjustable"
-        accessibilityLabel="Section"
-        accessibilityValue={{ text: sections[chosen]?.label ?? "" }}
-        accessibilityActions={[
-          { name: "increment" },
-          { name: "decrement" },
-          ...(onLongPress === undefined ? [] : [{ name: "quickMenu", label: "Show recent items" }]),
-          ...(onOpenSidebar === undefined ? [] : [{ name: "openSidebar", label: "Open sidebar" }]),
-        ]}
-        onAccessibilityAction={(event) => {
-          if (event.nativeEvent.actionName === "increment") step(1);
-          else if (event.nativeEvent.actionName === "decrement") step(-1);
-          else if (event.nativeEvent.actionName === "quickMenu") onLongPress?.(chosen);
-          else if (event.nativeEvent.actionName === "openSidebar") onOpenSidebar?.();
-        }}
-        style={[frame.row, { width }]}
-      >
+      <View style={[frame.row, { width }]} accessibilityElementsHidden={!active}>
         <GlassLens active={material} style={[frame.lens, lens]} />
-        {sections.map((section, slotIndex) => (
-          <TrayIcon
-            key={section.label}
-            section={section}
-            slotIndex={slotIndex}
-            shown={shown}
-            reduced={reduced}
-          />
-        ))}
+        <View collapsable={false} style={frame.tabs} accessibilityRole="tabbar">
+          {INBOX_TABS.map(({ section }, slotIndex) => {
+            const notification = slotIndex === CHATS_TAB_INDEX ? activity : undefined;
+            return (
+              <View
+                key={section.label}
+                style={frame.slot}
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={tabLabel(section.label, notification)}
+                accessibilityState={{ selected: selected === slotIndex }}
+                onAccessibilityTap={() => {
+                  if (active) scheduleOnUI(commit, slotIndex, true);
+                }}
+                accessibilityActions={[
+                  { name: "quickMenu", label: "Show recent items" },
+                  ...(onOpenSidebar && selected === slotIndex
+                    ? [
+                        { name: "sidebar", label: "Open sidebar" },
+                        { name: "search", label: "Search chats and commands" },
+                      ]
+                    : []),
+                ]}
+                onAccessibilityAction={({ nativeEvent }) => {
+                  if (!active) return;
+                  if (nativeEvent.actionName === "quickMenu") onLongPress(slotIndex);
+                  if (nativeEvent.actionName === "sidebar") onOpenSidebar?.();
+                  if (nativeEvent.actionName === "search") runKeyCommand("palette");
+                }}
+              >
+                <TrayIcon
+                  section={section}
+                  slotIndex={slotIndex}
+                  shown={shown}
+                  hovered={hovered}
+                  reduced={reduced}
+                  notification={notification}
+                />
+              </View>
+            );
+          })}
+        </View>
       </View>
     </GestureDetector>
   );
+}
+
+function tabLabel(label: string, notification: TrayNotification | undefined) {
+  if (notification === undefined) return label;
+  if (notification.waiting > 0) {
+    return notification.waiting === 1
+      ? `${label}, 1 chat needs you`
+      : `${label}, ${String(notification.waiting)} chats need you`;
+  }
+  if (notification.status === "failed") return `${label}, failed`;
+  if (notification.status === "working") return `${label}, working`;
+  return label;
 }
 
 function TrayIcon({
   section,
   slotIndex,
   shown,
+  hovered,
   reduced,
+  notification,
 }: {
-  section: HomeSection;
+  section: (typeof INBOX_TABS)[number]["section"];
   slotIndex: number;
   shown: SharedValue<number>;
+  hovered: SharedValue<number>;
   reduced: boolean;
+  notification?: TrayNotification;
 }) {
   const theme = useTheme();
 
-  const chosenLayer = useAnimatedStyle(() => {
-    const on = shown.get() === slotIndex ? 1 : 0;
-
-    return { opacity: reduced ? on : withTiming(on, ICON_FADE) };
+  const highlight = useDerivedValue(() => {
+    const on = shown.get() === slotIndex || hovered.get() === slotIndex ? 1 : 0;
+    return reduced ? on : withTiming(on, ICON_FADE);
   });
-
-  const plainLayer = useAnimatedStyle(() => {
-    const off = shown.get() === slotIndex ? 0 : 1;
-
-    return { opacity: reduced ? off : withTiming(off, ICON_FADE) };
-  });
+  const chosenLayer = useAnimatedStyle(() => ({ opacity: highlight.get() }));
+  const plainLayer = useAnimatedStyle(() => ({ opacity: 1 - highlight.get() }));
 
   return (
-    <View style={frame.slot} pointerEvents="none">
+    <View style={frame.icon} pointerEvents="none" accessibilityElementsHidden>
       <Animated.View style={[frame.layer, plainLayer]}>
         <SymbolView
           name={section.icon}
           size={iconSizes.navigation}
-          weight="semibold"
+          weight="medium"
           tintColor={theme.secondaryLabel}
         />
       </Animated.View>
@@ -452,17 +396,20 @@ function TrayIcon({
         <SymbolView
           name={section.chosenIcon}
           size={iconSizes.navigation}
-          weight="semibold"
+          weight="medium"
           tintColor={theme.label}
         />
       </Animated.View>
+      {notification !== undefined && notification.waiting > 0 ? <NotificationDot symbol /> : null}
     </View>
   );
 }
 
 const frame = StyleSheet.create({
   row: { flexDirection: "row", alignSelf: "center", height: sizes.target, alignItems: "center" },
+  tabs: { ...StyleSheet.absoluteFill, flexDirection: "row" },
   slot: { flex: 1, alignItems: "center", justifyContent: "center", height: sizes.target },
+  icon: { width: iconSizes.navigation, height: iconSizes.navigation },
   layer: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
   lens: {
     start: 0,

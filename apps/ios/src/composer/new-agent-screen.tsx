@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { router, useIsFocused } from "expo-router";
 import { css, html } from "react-strict-dom";
-import { useHost } from "../computers/host-context.tsx";
+import { useHost, useHostStatus } from "../computers/host-context.tsx";
+import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { Screen } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
@@ -101,19 +102,23 @@ export function NewAgentComposer({
 export function NewAgentState({ projects, idle }: { projects: Projects; idle: ReactNode }) {
   const theme = useTheme();
   const host = useHost().host.name;
+  const { copy } = useHostStatus();
+  if (copy.shown && (projects.kind !== "ready" || projects.all.length === 0)) {
+    return <OfflineEmptyState resource="folders" />;
+  }
 
   switch (projects.kind) {
     case "loading":
       return (
         <html.div style={styles.loading} role="status">
           <Loader size={iconSizes.status} color={theme.secondaryLabel} />
-          <html.span style={textStyles.meta}>Loading projects…</html.span>
+          <html.span style={textStyles.meta}>Loading folders…</html.span>
         </html.div>
       );
     case "failed":
       return (
         <Unavailable
-          title="Couldn't load projects"
+          title="Couldn't load folders"
           description={projects.message}
           systemImage="exclamationmark.triangle"
           actions={[{ label: "Retry", prominent: true, onPress: projects.retry }]}
@@ -123,8 +128,8 @@ export function NewAgentState({ projects, idle }: { projects: Projects; idle: Re
       if (projects.available.length === 0) {
         return (
           <Unavailable
-            title={`No projects on ${host}`}
-            description="Add a project in Nyte on your Mac, then start an agent here."
+            title={`No folders on ${host}`}
+            description="Add a folder in Nyte on your Mac, then start an agent here."
             systemImage="folder.badge.plus"
           />
         );

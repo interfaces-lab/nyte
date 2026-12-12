@@ -1,6 +1,6 @@
 import type { MarkdownStyle } from "react-native-enriched-markdown";
 import { platformScopes } from "@nyte-ai/ui/platform-colors";
-import { space, radii, sizes, MONOSPACE_FONT, typeScale } from "../ui/theme.ts";
+import { space, radii, sizes, typeScale } from "../ui/theme.ts";
 import type { ColorScheme, Theme } from "../ui/theme.ts";
 import { FILE_LINK, busyFileLink } from "./link-targets.ts";
 
@@ -22,21 +22,25 @@ export function markdownStyle(
   ink: MarkdownInk = "label",
   busyLink?: string,
 ): MarkdownStyle {
-  const prose = transcriptFont === "monospaced" ? { fontFamily: MONOSPACE_FONT } : undefined;
+  const mono = transcriptFont === "monospaced";
   const scopes = platformScopes[colorScheme];
 
+  const bodyRole = mono ? typeScale.monoReading : typeScale.reading;
+  const headingRole = mono ? typeScale.monoTitle : typeScale.title;
+  const h1Role = mono ? typeScale.monoSheetTitle : typeScale.sheetTitle;
+  const tableRole = mono ? typeScale.code : typeScale.content;
+
   const body = {
-    ...typeScale.reading,
-    ...prose,
-    fontWeight: String(typeScale.reading.fontWeight),
+    ...bodyRole,
+    fontWeight: String(bodyRole.fontWeight),
     color: theme[ink],
   };
 
   const block = { marginTop: 0, marginBottom: space.gutter };
 
   const heading = {
-    ...typeScale.title,
-    fontWeight: String(typeScale.title.fontWeight),
+    ...headingRole,
+    fontWeight: String(headingRole.fontWeight),
     color: theme[ink],
     marginTop: space.turn,
     marginBottom: space.control,
@@ -53,8 +57,8 @@ export function markdownStyle(
     paragraph: { ...body, ...block },
     h1: {
       ...heading,
-      ...typeScale.sheetTitle,
-      fontWeight: String(typeScale.sheetTitle.fontWeight),
+      ...h1Role,
+      fontWeight: String(h1Role.fontWeight),
       marginBottom: space.slot,
     },
     h2: heading,
@@ -90,7 +94,7 @@ export function markdownStyle(
       backgroundColor: "transparent",
     },
     code: {
-      fontSize: typeScale.mono.fontSize,
+      fontSize: mono ? typeScale.monoReading.fontSize : typeScale.mono.fontSize,
       fontFamily: typeScale.mono.fontFamily,
       color: theme.label,
       backgroundColor: "transparent",
@@ -135,9 +139,8 @@ export function markdownStyle(
     highlight: { backgroundColor: theme.translucentCard },
     thematicBreak: { color: theme.divider, marginTop: space.control, marginBottom: space.turn },
     table: {
-      ...typeScale.content,
-      ...prose,
-      fontWeight: String(typeScale.content.fontWeight),
+      ...tableRole,
+      fontWeight: String(tableRole.fontWeight),
       color: theme.label,
       ...block,
       cellPaddingHorizontal: space.slot,

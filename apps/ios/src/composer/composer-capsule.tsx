@@ -10,8 +10,16 @@ import {
   useWindowDimensions,
 } from "react-native";
 import type { TextInputInstance, ViewInstance } from "react-native";
-import Animated, { useAnimatedStyle, withTiming } from "react-native-reanimated";
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useReducedMotion,
+  withTiming,
+} from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { html, css } from "react-strict-dom";
 import { GlassSurface } from "../ui/glass.tsx";
 import { ACCESSIBILITY_FONT_SCALE } from "../ui/row.tsx";
@@ -76,6 +84,35 @@ export function ComposerCapsule({
     return () => cancelAnimationFrame(frameId);
   }, [window.width, window.height, screenFocused]);
 
+  const reduced = useReducedMotion();
+  const [panelTransforming, setPanelTransforming] = useState(false);
+
+  useAnimatedReaction(
+    () => surface.extend.get() > (reduced ? 0.5 : 0.12),
+    (now, before) => {
+      if (now !== before) scheduleOnRN(setPanelTransforming, now);
+    },
+  );
+  // WARNING: never set pointerEvents="none" on an ancestor of Field; RCTViewComponentView maps it to userInteractionEnabled=NO, which forces RCTUITextView to resign first responder and dismisses the keyboard hosting OverKeyboardView.
+  const panelSuppressed = surface.shown && panelTransforming;
+
+  const transformScaleStyle = useAnimatedStyle(() => {
+    const ext = surface.extend.get();
+
+    return {
+      transform: [{ scale: reduced ? 1 : 1 - 0.04 * ext }],
+    };
+  });
+
+  const innerFadeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      surface.extend.get(),
+      reduced ? [0, 0.5] : [0, 0.35],
+      [1, 0],
+      Extrapolation.CLAMP,
+    ),
+  }));
+
   const windowStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: -cardTop(card) }],
   }));
@@ -92,18 +129,18 @@ export function ComposerCapsule({
         })
       }
     >
-      <View
-        pointerEvents={surface.shown ? "none" : "auto"}
-        accessibilityElementsHidden={surface.shown}
-        importantForAccessibility={surface.shown ? "no-hide-descendants" : "auto"}
-        style={surface.shown ? frame.hiddenCapsule : undefined}
+      <Animated.View
+        accessibilityElementsHidden={panelSuppressed}
+        importantForAccessibility={panelSuppressed ? "no-hide-descendants" : "auto"}
+        style={transformScaleStyle}
       >
-        <GlassSurface variant={composer.expanded ? "capsule" : "compact"}>
-          <View style={frame.inside}>
+        <GlassSurface
+          variant={composer.expanded ? "capsule" : "compact"}
+          suppressed={panelSuppressed}
+        >
+          <Animated.View style={[frame.inside, innerFadeStyle]}>
             <AttachmentStrip />
-            <View
-              onLayout={(event) => body.set(event.nativeEvent.layout.height + CAPSULE.padding * 2)}
-            >
+            <View onLayout={(event) => body.set(event.nativeEvent.layout.height)}>
               {composer.dictation.recording ? <DictationLine /> : null}
               {composer.expanded && options !== undefined ? (
                 <View style={[frame.options, largeText && frame.optionsColumn]}>{options}</View>
@@ -114,14 +151,14 @@ export function ComposerCapsule({
                 <TrailingAction />
               </View>
             </View>
-          </View>
+          </Animated.View>
         </GlassSurface>
-      </View>
+      </Animated.View>
       <Animated.View pointerEvents="box-none" style={[frame.window, windowFrame, windowStyle]}>
         <HoldTray />
         {surface.shown ? null : <FlyingPhoto />}
       </Animated.View>
-      {surface.shown ? <AttachmentSurface placeholder={placeholder} /> : null}
+      {surface.shown ? <AttachmentSurface /> : null}
     </View>
   );
 }
@@ -288,8 +325,9 @@ function Field({ placeholder }: { placeholder: string }) {
         style={[
           frame.input,
           {
-            paddingTop: verticalPad,
-            paddingBottom: verticalPad,
+            paddingTop: Math.max(0, verticalPad - 1),
+            paddingBottom: verticalPad + 1,
+            height: composer.expanded ? undefined : minHeight,
             minHeight: minHeight + (remeasure ? REMEASURE_NUDGE : 0),
             maxHeight,
             textAlign: I18nManager.isRTL ? "right" : "left",
@@ -322,15 +360,15 @@ const frame = StyleSheet.create({
   capsule: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
   hiddenCapsule: { opacity: 0 },
   window: { position: "absolute", top: 0 },
-  inside: { padding: CAPSULE.padding },
+  inside: { paddingHorizontal: CAPSULE.inset },
   strip: { overflow: "hidden" },
   thumbs: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: STRIP.gap,
-    paddingTop: STRIP.inset - CAPSULE.padding,
-    paddingStart: STRIP.inset - CAPSULE.padding,
-    paddingEnd: STRIP.inset - CAPSULE.padding,
+    paddingTop: STRIP.inset,
+    paddingStart: STRIP.inset - CAPSULE.inset,
+    paddingEnd: STRIP.inset - CAPSULE.inset,
     paddingBottom: STRIP.bottom,
   },
   dictation: {
@@ -338,7 +376,7 @@ const frame = StyleSheet.create({
     alignItems: "center",
     gap: CAPSULE.gap * 2,
     paddingStart: FIELD.inline,
-    paddingTop: FIELD.textBlock - CAPSULE.padding,
+    paddingTop: FIELD.textBlock,
   },
   waveform: {
     flexDirection: "row",
@@ -348,9 +386,11 @@ const frame = StyleSheet.create({
     overflow: "hidden",
   },
   waveBar: { width: WAVE.bar, borderRadius: WAVE.bar / 2 },
-  controls: { flexDirection: "row", alignItems: "flex-end" },
+  controls: { flexDirection: "row", alignItems: "flex-end", gap: space.tight },
   options: {
+    paddingTop: space.glyphLabel,
     paddingHorizontal: FIELD.inline,
+    paddingBottom: space.tight,
     minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
@@ -363,7 +403,13 @@ const frame = StyleSheet.create({
     gap: space.control,
     paddingVertical: space.control,
   },
-  field: { flex: 1, minWidth: 0, minHeight: sizes.target, justifyContent: "center" },
+  field: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: sizes.target,
+    justifyContent: "center",
+    paddingHorizontal: space.tight / 2,
+  },
   input: {
     minWidth: 0,
     fontSize: typeScale.body.fontSize,

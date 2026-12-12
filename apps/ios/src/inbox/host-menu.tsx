@@ -12,32 +12,18 @@ import {
   shapes,
 } from "@expo/ui/swift-ui/modifiers";
 import type { SFSymbol } from "expo-symbols";
-import type { HostView } from "@nyte-ai/sdk";
 import type { HostClient } from "@nyte-ai/sdk/client";
 import { useHost } from "../computers/host-context.tsx";
-import type { SavedHost } from "../computers/connection.ts";
 import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
 import { Glyph } from "../ui/glyph.tsx";
 import { PaneWidth } from "../ui/layout.tsx";
-import { HostStatusBadge } from "../ui/status-line.tsx";
 import { sizes, space, textStyles } from "../ui/theme.ts";
 import type { InboxActions } from "./inbox-actions.ts";
 
 const FALLBACK_MACHINE: SFSymbol = "desktopcomputer";
 
-const BADGE_CORNER = -5;
-
-const BAR_EDGES_AND_CLEARANCE = space.sheet * 2 + space.section + space.tight;
-
-const SHARED_TRAILING_GROUP = sizes.target * 2 + space.sheet;
-
-const SEPARATED_TRAILING_BUTTON = space.slot + sizes.target;
-
-const TRAILING_RESERVE_WITH_SEARCH =
-  BAR_EDGES_AND_CLEARANCE + SHARED_TRAILING_GROUP + SEPARATED_TRAILING_BUTTON;
-
-const TRAILING_RESERVE_WITHOUT_SEARCH =
-  BAR_EDGES_AND_CLEARANCE + sizes.target + SEPARATED_TRAILING_BUTTON;
+const BAR_MARGINS = space.sheet * 2;
+const BUTTON_GAP = space.gutter;
 
 const MAC_MODELS = [
   ["macbook", "laptopcomputer"],
@@ -48,7 +34,7 @@ const MAC_MODELS = [
 ] as const satisfies readonly (readonly [string, SFSymbol])[];
 
 /**
- * The header's host chip: the host's kind of computer, its name and its status badge, opening the
+ * The header's host chip: the host's kind of computer, its name, opening the
  * host menu. The chip is React Native, so the bar sizes its glass from the first layout. A
  * SwiftUI menu with an empty label lies over it to open the native menu, since a native bar item
  * can't show a symbol and a title together.
@@ -57,42 +43,36 @@ export function HostMenu({
   status,
   copy,
   actions,
-  hasSearchButton = true,
+  hasFilter,
 }: {
   status: HostStatus;
   copy: StatusCopy;
   actions: InboxActions;
-  hasSearchButton?: boolean;
+  hasFilter: boolean;
 }) {
   const { client, host, hosts } = useHost();
   const windowWidth = useWindowDimensions().width;
   const pane = use(PaneWidth) ?? windowWidth;
-  const reserve = hasSearchButton ? TRAILING_RESERVE_WITH_SEARCH : TRAILING_RESERVE_WITHOUT_SEARCH;
+  const trailing = hasFilter ? sizes.target * 2 + BUTTON_GAP : sizes.target;
+  const reserve = BAR_MARGINS + space.turn + trailing;
   const maxWidth = Math.max(sizes.target, Math.min(sizes.chipMaxWidth, pane - reserve));
-  const machine = useMachineSymbol(host, client);
+  const machine = useQuery({
+    queryKey: ["host-machine", host.id],
+    staleTime: Infinity,
+    queryFn: () => machineSymbol(client),
+  });
   const live = status.kind === "live" || status.kind === "syncing";
-  const badgeAfterName = copy.shown && copy.badge === "progress";
-  const badgeOnGlyph = copy.shown && copy.badge !== undefined && !badgeAfterName;
   const spoken = copy.shown ? `, ${copy.label}` : "";
 
   return (
     <html.div style={[styles.chip, styles.maxWidth(maxWidth)]}>
       <html.div style={styles.glyph} aria-hidden>
-        <Glyph name={machine} size="status" tone={badgeOnGlyph ? "tertiaryLabel" : "label"} />
-        {badgeOnGlyph ? (
-          <html.div style={styles.corner}>
-            <HostStatusBadge copy={copy} />
-          </html.div>
-        ) : null}
+        <Glyph name={machine.data ?? FALLBACK_MACHINE} size="status" tone="label" />
       </html.div>
       <html.span aria-hidden style={[textStyles.hostName, styles.name]}>
         {host.name}
       </html.span>
-      {badgeAfterName ? (
-        <HostStatusBadge copy={copy} />
-      ) : (
-        <Glyph name="chevron.down" size="chevron" tone="secondaryLabel" />
-      )}
+      <Glyph name="chevron.down" size="chevron" tone="secondaryLabel" />
       <Host style={StyleSheet.absoluteFill}>
         <Menu
           label={
@@ -112,16 +92,18 @@ export function HostMenu({
         >
           {live ? null : (
             <Section>
-              <Button label="Try Again" systemImage="arrow.clockwise" onPress={actions.retry} />
+              <Button label="Connection" systemImage="network" onPress={actions.openConnection} />
             </Section>
           )}
           <Section title="Hosts">
             {hosts.map((saved) => (
-              <HostChoice
+              <Button
                 key={saved.id}
-                saved={saved}
-                active={saved.id === host.id}
-                actions={actions}
+                label={saved.name}
+                systemImage={saved.id === host.id ? "checkmark" : undefined}
+                onPress={() => {
+                  if (saved.id !== host.id) actions.switchHost(saved);
+                }}
               />
             ))}
           </Section>
@@ -139,51 +121,15 @@ export function HostMenu({
   );
 }
 
-function HostChoice({
-  saved,
-  active,
-  actions,
-}: {
-  saved: SavedHost;
-  active: boolean;
-  actions: InboxActions;
-}) {
-  return (
-    <Button
-      label={saved.name}
-      systemImage={active ? "checkmark" : undefined}
-      onPress={() => {
-        if (!active) actions.switchHost(saved);
-      }}
-    />
-  );
-}
-
-function useMachineSymbol(host: SavedHost, client: HostClient): SFSymbol {
-  const described = useQuery({
-    queryKey: ["host-machine", host.id],
-    staleTime: Infinity,
-    queryFn: () => describeMachine(client),
-  });
-
-  return described.data ?? FALLBACK_MACHINE;
-}
-
-async function describeMachine(client: HostClient): Promise<SFSymbol> {
-  for await (const view of client.watch()) return machineSymbol(view);
-
-  throw new Error("The host closed before it described itself.");
-}
-
-function machineSymbol({ name, platform }: Pick<HostView, "name" | "platform">): SFSymbol {
-  if (platform === "linux") return "server.rack";
-
-  if (platform === "win32") return "pc";
-
-  if (platform !== "darwin") return FALLBACK_MACHINE;
-  const model = name.toLowerCase().replaceAll(/[^a-z]/g, "");
-
-  return MAC_MODELS.find(([word]) => model.includes(word))?.[1] ?? FALLBACK_MACHINE;
+async function machineSymbol(client: HostClient): Promise<SFSymbol> {
+  for await (const { name, platform } of client.watch()) {
+    if (platform === "linux") return "server.rack";
+    if (platform === "win32") return "pc";
+    if (platform !== "darwin") return FALLBACK_MACHINE;
+    const model = name.toLowerCase().replaceAll(/[^a-z]/g, "");
+    return MAC_MODELS.find(([word]) => model.includes(word))?.[1] ?? FALLBACK_MACHINE;
+  }
+  return FALLBACK_MACHINE;
 }
 
 const styles = css.create({
@@ -200,6 +146,5 @@ const styles = css.create({
   },
   maxWidth: (width: number) => ({ maxWidth: width }),
   glyph: { position: "relative", flexShrink: 0 },
-  corner: { position: "absolute", top: BADGE_CORNER, right: BADGE_CORNER },
   name: { flexShrink: 1, minWidth: 0, lineClamp: 1 },
 });

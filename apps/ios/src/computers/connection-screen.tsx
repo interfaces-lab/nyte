@@ -28,24 +28,20 @@ import { blockedFix } from "./connect-copy.ts";
 import { displayAddress } from "./connection.ts";
 import { openHost } from "./host-actions.ts";
 import { useHost, useHostStatus } from "./host-context.tsx";
-import type { HostStatus, StatusCopy } from "./host-status.ts";
+import type { StatusCopy } from "./host-status.ts";
 import { useSecondClock } from "./second-clock.ts";
 import { useTailnet } from "./tailnet.ts";
 import { signInToTailnet, tailnetSignInLabel } from "./tailnet-sign-in.ts";
 
-/**
- * The warning page: how the active host stands and what to do about it. The Inbox's and the chat's
- * status lines open it. Retry is offered unless the iPhone itself is offline, and a blocked host
- * also shows the step that unblocks it.
- */
-export function ConnectionScreen() {
+/** Host diagnostics and setup, available from the host menu and Settings. */
+export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
+  const open = fromSettings ? router.replace : router.push;
   const { client, host, hosts, store } = useHost();
   const { status, copy } = useHostStatus();
   const now = useSecondClock(status.kind === "away");
   const lastSeen = inboxRecord.read(store.records)?.savedAt;
   const answering = status.kind === "live" || status.kind === "syncing";
   const others = hosts.filter((saved) => saved.id !== host.id);
-  const retryTitle = retryLabel(status);
   const route = useTailnet().route ?? "builtIn";
   const signInTitle = tailnetSignInLabel(status);
 
@@ -78,14 +74,7 @@ export function ConnectionScreen() {
             onPress={() => void signInToTailnet(() => client.retry())}
           />
         )}
-        {retryTitle === undefined || signInTitle !== undefined ? null : (
-          <Button label={retryTitle} systemImage="arrow.clockwise" onPress={() => client.retry()} />
-        )}
-        <Button
-          label="Edit Host"
-          systemImage="pencil"
-          onPress={() => router.push(`/hosts/${host.id}`)}
-        />
+        <Button label="Edit Host" systemImage="pencil" onPress={() => open(`/hosts/${host.id}`)} />
         <Menu
           label={<Label title="Switch Host" systemImage="arrow.left.arrow.right" />}
           modifiers={[menuIndicator("visible")]}
@@ -99,11 +88,11 @@ export function ConnectionScreen() {
             />
           ))}
           <Section>
-            <Button label="Add Host" systemImage="plus" onPress={() => router.push("/connect")} />
+            <Button label="Add Host" systemImage="plus" onPress={() => open("/connect")} />
             <Button
               label="Scan Pairing Code"
               systemImage="qrcode.viewfinder"
-              onPress={() => router.push("/scan")}
+              onPress={() => open("/scan")}
             />
           </Section>
         </Menu>
@@ -168,25 +157,6 @@ function statusGlyph(
       return { symbol: "checkmark.circle.fill", color: theme.successInk };
     default: {
       const exhaustive: never = copy.glyph;
-
-      return exhaustive;
-    }
-  }
-}
-
-function retryLabel(status: HostStatus): string | undefined {
-  switch (status.kind) {
-    case "live":
-    case "syncing":
-    case "offline":
-      return undefined;
-    case "blocked":
-      return "Try Again";
-    case "connecting":
-    case "away":
-      return "Retry Now";
-    default: {
-      const exhaustive: never = status;
 
       return exhaustive;
     }

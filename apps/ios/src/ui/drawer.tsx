@@ -22,6 +22,7 @@ import Animated, {
 import { FullWindowOverlay } from "react-native-screens";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import { SidebarBackdropView } from "../../modules/nyte-native/src/sidebar-backdrop.ts";
+import { drawerWillOpen } from "./drawer-motion.ts";
 import { useReduceTransparency } from "./glass.tsx";
 import { useKeyCommand } from "./key-commands.ts";
 import { useForcedScheme, useTheme } from "./theme.ts";
@@ -29,11 +30,8 @@ import { useMountEffect } from "./use-mount-effect.ts";
 
 const AnimatedSidebarBackdrop = Animated.createAnimatedComponent(SidebarBackdropView);
 
-export const SIDEBAR_EDGE_WIDTH = 28;
-
 const HORIZONTAL_INTENT = 12;
 const VERTICAL_TOLERANCE = 8;
-const FLING_POINTS_PER_SECOND = 500;
 const SETTLE = { duration: 300, dampingRatio: 0.8, overshootClamping: true } as const;
 
 export interface DrawerControl {
@@ -50,13 +48,14 @@ type DrawerView =
 interface DrawerMotion {
   readonly begin: () => number | undefined;
   readonly update: (translation: number, owner: number) => void;
-  readonly finish: (velocity: number, owner: number) => void;
+  readonly finish: (velocity: number, owner: number, fromContent: boolean) => void;
   readonly cancel: (owner: number) => void;
 }
 
 const DrawerContext = createContext<DrawerControl | undefined>(undefined);
 const MotionContext = createContext<DrawerMotion | undefined>(undefined);
-const EdgeContext = createContext<ReturnType<typeof usePanGesture> | undefined>(undefined);
+export const DrawerSwipeContext = createContext(false);
+
 function singlePointer(event: GestureTouchEvent) {
   "worklet";
   if (event.numberOfTouches > 1) GestureStateManager.fail(event.handlerTag);
@@ -67,33 +66,33 @@ export function useDrawer(): DrawerControl | undefined {
   return use(DrawerContext);
 }
 
-/** The nearest leading-edge recognizer, which row and photo gestures yield to. */
-export function useDrawerEdgeGesture(): ReturnType<typeof usePanGesture> | undefined {
-  return use(EdgeContext);
-}
-
-/** A scene's leading edge, including content presented outside the root native stack. */
-export function DrawerEdge({
-  children,
-  enabled = true,
-}: {
-  children: ReactNode;
-  enabled?: boolean;
-}) {
+/**
+ * Only the primary screen's scrollable body owns the opening gesture. The native header,
+ * composer and tray sit outside this view, so their actual frames define the exclusions.
+ */
+export function DrawerSwipeArea({ children, active }: { children: ReactNode; active: boolean }) {
   const motion = use(MotionContext);
-  const drawer = useDrawer();
   const owner = useSharedValue(-1);
-  const edge = usePanGesture({
-    enabled: enabled && motion !== undefined,
+  const downX = useSharedValue(0);
+  const pan = usePanGesture({
+    enabled: active && motion !== undefined,
     maxPointers: 1,
-    hitSlop: { left: 0, width: SIDEBAR_EDGE_WIDTH },
-    activeOffsetX: HORIZONTAL_INTENT,
-    failOffsetX: -HORIZONTAL_INTENT,
+    activeOffsetX: [-HORIZONTAL_INTENT, HORIZONTAL_INTENT],
     failOffsetY: [-VERTICAL_TOLERANCE, VERTICAL_TOLERANCE],
     shouldCancelWhenOutside: false,
-    onTouchesDown: singlePointer,
+    onTouchesDown: (event) => {
+      "worklet";
+      singlePointer(event);
+      const touch = event.changedTouches[0];
+      if (touch) downX.set(touch.absoluteX);
+    },
     onActivate: (event) => {
       "worklet";
+      // WARNING: failing a left drag here can let a full-width native link treat it as a tap.
+      if (event.absoluteX <= downX.get()) {
+        owner.set(-1);
+        return;
+      }
       const token = motion?.begin();
       owner.set(token ?? -1);
       if (token === undefined) GestureStateManager.fail(event.handlerTag);
@@ -104,7 +103,7 @@ export function DrawerEdge({
     },
     onDeactivate: (event) => {
       "worklet";
-      if (!event.canceled) motion?.finish(event.velocityX, owner.get());
+      if (!event.canceled) motion?.finish(event.velocityX, owner.get(), true);
     },
     onFinalize: (event) => {
       "worklet";
@@ -113,32 +112,16 @@ export function DrawerEdge({
   });
 
   return (
-    <EdgeContext value={edge}>
-      <GestureDetector gesture={edge}>
-        <View
-          style={styles.fill}
-          accessibilityActions={enabled ? [{ name: "magicTap", label: "Open sidebar" }] : undefined}
-          onAccessibilityAction={(event) => {
-            if (enabled && event.nativeEvent.actionName === "magicTap") drawer?.show();
-          }}
-        >
-          {children}
-        </View>
+    <DrawerSwipeContext value={motion !== undefined}>
+      <GestureDetector gesture={pan}>
+        <View style={styles.fill}>{children}</View>
       </GestureDetector>
-    </EdgeContext>
+    </DrawerSwipeContext>
   );
 }
 
 /** One window-level sidebar above authenticated native stacks, with a stationary material. */
-export function Drawer({
-  panel,
-  children,
-  edgeEnabled,
-}: {
-  panel: ReactNode;
-  children: ReactNode;
-  edgeEnabled: boolean;
-}) {
+export function Drawer({ panel, children }: { panel: ReactNode; children: ReactNode }) {
   const theme = useTheme();
   const scheme = useForcedScheme();
   const travel = useWindowDimensions().width;
@@ -211,7 +194,7 @@ export function Drawer({
     tracking.set(true);
     cancelAnimation(progress);
     scheduleOnRN(dismissKeyboard);
-    scheduleOnRN(report, generation, commandOwner.get());
+    // WARNING: handing touches to FullWindowOverlay here cancels the initiating pan on iOS.
     return generation;
   };
   const update = (translation: number, owner: number) => {
@@ -219,11 +202,10 @@ export function Drawer({
     if (!tracking.get() || revision.get() !== owner) return;
     progress.set(Math.min(1, Math.max(0, start.get() + translation / travel)));
   };
-  const finish = (velocity: number, owner: number) => {
+  const finish = (velocity: number, owner: number, fromContent = false) => {
     "worklet";
     if (!tracking.get() || revision.get() !== owner) return;
-    const shown =
-      Math.abs(velocity) > FLING_POINTS_PER_SECOND ? velocity > 0 : progress.get() > 0.5;
+    const shown = drawerWillOpen(progress.get(), velocity, travel, fromContent);
     transition(shown, velocity / travel, false, commandOwner.get());
   };
   const cancel = (owner: number) => {
@@ -312,15 +294,13 @@ export function Drawer({
     <DrawerContext value={{ open, show, hide, navigate }}>
       <MotionContext value={{ begin, update, finish, cancel }}>
         <View style={styles.fill}>
-          <DrawerEdge enabled={edgeEnabled}>
-            <View
-              accessibilityElementsHidden={presented}
-              importantForAccessibility={presented ? "no-hide-descendants" : "auto"}
-              style={styles.fill}
-            >
-              {children}
-            </View>
-          </DrawerEdge>
+          <View
+            accessibilityElementsHidden={presented}
+            importantForAccessibility={presented ? "no-hide-descendants" : "auto"}
+            style={styles.fill}
+          >
+            {children}
+          </View>
           <FullWindowOverlay unstable_accessibilityContainerViewIsModal={presented}>
             <GestureHandlerRootView
               style={StyleSheet.absoluteFill}

@@ -368,6 +368,7 @@ export function useAttachments({
     setPhase("closing");
     clearCloseFallback();
     closeFallback.current = setTimeout(() => markClosed(closing), CLOSE_FALLBACK_MS);
+    extend.set(springTo(0, SURFACE_SPRINGS.close));
     progress.set(
       springTo(0, SURFACE_SPRINGS.close, () => {
         "worklet";

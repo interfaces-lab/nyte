@@ -22,47 +22,45 @@ export const GLASS_TITLE_INSET = space.gutter;
 const AnimatedGlassView = Animated.createAnimatedComponent(GlassView);
 
 let reduceTransparency = false;
+const listeners = new Set<() => void>();
+let subscription: ReturnType<typeof AccessibilityInfo.addEventListener> | undefined;
 
 function subscribeReduceTransparency(onChange: () => void): () => void {
-  const update = (enabled: boolean) => {
-    if (enabled === reduceTransparency) return;
-    reduceTransparency = enabled;
-    onChange();
+  listeners.add(onChange);
+  if (subscription === undefined) {
+    const publish = (enabled: boolean) => {
+      if (enabled === reduceTransparency) return;
+      reduceTransparency = enabled;
+      for (const notify of listeners) notify();
+    };
+    const current = AccessibilityInfo.addEventListener("reduceTransparencyChanged", publish);
+    subscription = current;
+    AccessibilityInfo.isReduceTransparencyEnabled().then(
+      (enabled) => {
+        if (current === subscription) publish(enabled);
+      },
+      () => undefined,
+    );
+  }
+
+  return () => {
+    listeners.delete(onChange);
+    if (listeners.size === 0) {
+      subscription?.remove();
+      subscription = undefined;
+    }
   };
-
-  const subscription = AccessibilityInfo.addEventListener("reduceTransparencyChanged", update);
-
-  AccessibilityInfo.isReduceTransparencyEnabled().then(update, () => undefined);
-
-  return () => subscription.remove();
 }
 
-/**
- * Whether Reduce Transparency is on, so glass is a solid fill. `GlassView` doesn't honour it by
- * itself; the attachment surface reads it to fade that fill, which has no glass to materialize.
- */
+/** Expo handles platform fallback. The user's transparency setting controls our opaque fills. */
 export function useReduceTransparency(): boolean {
   return useSyncExternalStore(subscribeReduceTransparency, () => reduceTransparency);
 }
 
-/**
- * The composer's glass: its capsule, and the `@` and `/` menu that floats above it. Anything else
- * that floats uses `GlassButton`; nothing else in the content layer is glass. The glass clips
- * itself, so neither it nor its parents may clip, or the rim and the press bulge are cut. A parent
- * may scale it but never fade it: UIKit drops the effect under a low alpha.
- *
- * The capsule is interactive and there from the start. The menu is a backdrop for its rows, so it
- * isn't, and it fills its frame and materializes after its first layout, the way UIKit brings glass
- * in. Its content mounts in the same commit, so an entering fade on it runs in step with the glass.
- * `morph` is the attachment surface that opens out of the capsule's +: an interactive shape whose
- * frame, corners and scale come from the animated `style`, and which materializes and dissolves
- * with `materialized`. It clips what it holds, because its content is scaled to a frame that keeps
- * changing. Under Reduce Transparency, which `GlassView` doesn't honour by itself, each is a solid
- * fill instead.
- */
+/** Composer materials share a fill, while the menu and attachment shape animate the effect itself. */
 export function GlassSurface(
   props:
-    | { variant?: "capsule" | "compact" | "menu"; children: ReactNode }
+    | { variant?: "capsule" | "compact" | "menu"; suppressed?: boolean; children: ReactNode }
     | {
         variant: "morph";
         materialized: boolean;
@@ -73,7 +71,9 @@ export function GlassSurface(
 ) {
   const theme = useTheme();
   const forcedScheme = useForcedScheme();
-  const opaque = useSyncExternalStore(subscribeReduceTransparency, () => reduceTransparency);
+  const opaque = useReduceTransparency();
+  const reduced = useReducedMotion();
+  const [laidOut, setLaidOut] = useState(false);
   const fill = opaque && { backgroundColor: theme.elevated, boxShadow: theme.elevatedShadow };
 
   if (props.variant === "morph") {
@@ -81,7 +81,7 @@ export function GlassSurface(
       <AnimatedGlassView
         glassEffectStyle={{
           style: props.materialized && !opaque ? "regular" : "none",
-          animate: true,
+          animate: !reduced && !opaque,
           animationDuration: MATERIALIZE_SECONDS,
         }}
         isInteractive
@@ -94,10 +94,35 @@ export function GlassSurface(
     );
   }
 
+  if (props.variant === "menu") {
+    return (
+      <GlassView
+        glassEffectStyle={{
+          style: laidOut && !opaque ? "regular" : "none",
+          animate: !reduced && !opaque,
+          animationDuration: MATERIALIZE_SECONDS,
+        }}
+        colorScheme={forcedScheme ?? "auto"}
+        onLayout={laidOut ? undefined : () => setLaidOut(true)}
+        style={[surface.menu, fill]}
+      >
+        {laidOut ? props.children : null}
+      </GlassView>
+    );
+  }
+
+  const corners = props.variant === "compact" ? surface.pill : surface.expanded;
+  // WARNING: keep the input beside the backdrop so UIKit never reparents RCTUITextView as the effect changes.
   return (
-    <StaticGlass variant={props.variant ?? "capsule"} fill={fill}>
+    <View style={[surface.capsule, corners, !props.suppressed && fill]}>
+      <GlassView
+        glassEffectStyle={opaque || props.suppressed ? "none" : "regular"}
+        colorScheme={forcedScheme ?? "auto"}
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, corners]}
+      />
       {props.children}
-    </StaticGlass>
+    </View>
   );
 }
 
@@ -170,68 +195,14 @@ export function GlassLens({
   );
 }
 
-function StaticGlass({
-  variant,
-  fill,
-  children,
-}: {
-  variant: "capsule" | "compact" | "menu";
-  fill: false | ViewStyle;
-  children: ReactNode;
-}) {
-  const forcedScheme = useForcedScheme();
-  const opaque = fill !== false;
-  const menu = variant === "menu";
-  const [laidOut, setLaidOut] = useState(!menu);
-
-  const glass: GlassViewProps["glassEffectStyle"] = menu
-    ? { style: laidOut ? "regular" : "none", animate: true, animationDuration: MATERIALIZE_SECONDS }
-    : variant === "compact"
-      ? "clear"
-      : "regular";
-
-  if (menu) {
-    return (
-      <GlassView
-        glassEffectStyle={opaque ? "none" : glass}
-        isInteractive={false}
-        colorScheme={forcedScheme ?? "auto"}
-        onLayout={laidOut ? undefined : () => setLaidOut(true)}
-        style={[surface.menu, fill]}
-      >
-        {laidOut ? children : null}
-      </GlassView>
-    );
-  }
-
-  // WARNING: keep GlassView as a non-interactive sibling backdrop so UIKit never reparents RCTUITextView when glassEffectStyle changes on focus.
-  return (
-    <View style={[surface.capsule, fill]}>
-      <GlassView
-        glassEffectStyle={opaque ? "none" : glass}
-        isInteractive={false}
-        colorScheme={forcedScheme ?? "auto"}
-        pointerEvents="none"
-        style={surface.capsuleBackdrop}
-      />
-      {children}
-    </View>
-  );
-}
-
 const surface = StyleSheet.create({
   capsule: {
     minHeight: sizes.target,
     minWidth: sizes.target,
-    borderRadius: radii.group,
-    borderCurve: "continuous",
     justifyContent: "center",
   },
-  capsuleBackdrop: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: radii.group,
-    borderCurve: "continuous",
-  },
+  pill: { borderRadius: radii.capsule, borderCurve: "circular" },
+  expanded: { borderRadius: radii.group, borderCurve: "continuous" },
   menu: { flex: 1, borderRadius: radii.group, borderCurve: "continuous" },
   title: {
     paddingInline: GLASS_TITLE_INSET,

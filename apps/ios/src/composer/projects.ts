@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { describeHostError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { inboxRecord, workspacesRecord } from "../store/records.ts";
-import { workspaceProject } from "./project-workspaces.ts";
+import { folderLabel, workspaceProject } from "./project-workspaces.ts";
 
 /** The host store key of the project New Agent starts in. */
 export const PROJECT_KEY = "project";
@@ -29,13 +29,14 @@ export type Projects =
     };
 
 export function useProjects(): Projects {
-  const { client, store, newerHost } = useHost();
+  const { client, store, host, newerHost } = useHost();
   const [chosenId, setChosenId] = useMMKVString(PROJECT_KEY, store.data);
   const [saved] = useState(() => workspacesRecord.read(store.records));
   const [cachedSessions] = useState(() => inboxRecord.read(store.records)?.value.sessions ?? []);
 
   const query = useQuery({
-    queryKey: ["projects"],
+    queryKey: ["projects", host.id],
+    staleTime: 30_000,
     queryFn: async (): Promise<readonly WorkspaceInfo[]> => {
       const projects = await client.workspaces.list();
       workspacesRecord.write(store.records, { savedAt: Date.now(), value: projects });
@@ -109,7 +110,5 @@ export function projectPath(project: WorkspaceInfo): string {
 
 /** A project's name: the last part of its path. */
 export function projectName(project: WorkspaceInfo): string {
-  const path = projectPath(project);
-
-  return path.split("/").findLast(Boolean) ?? path;
+  return folderLabel(projectPath(project)).name;
 }

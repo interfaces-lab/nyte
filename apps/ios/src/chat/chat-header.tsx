@@ -27,7 +27,7 @@ export function ChatHeader() {
           // WARNING: the native stack calls headerTitle as a function, so a component with hooks there takes over the screen's hooks.
           headerTitle: renderChatTitle,
           // WARNING: screens sets the edge only on push or when this changes, so flip it once the transcript mounts.
-          scrollEdgeEffects: active.chat.view === undefined ? HIDDEN_EDGES : SOFT_EDGES,
+          scrollEdgeEffects: active.chat.view === undefined ? HIDDEN_EDGES : SOFT_HEADER,
         }}
       />
       <Stack.Toolbar placement="right">
@@ -61,7 +61,7 @@ export function ChatHeader() {
   );
 }
 
-const SOFT_EDGES = { top: "soft", bottom: "soft" } as const;
+const SOFT_HEADER = { top: "soft", bottom: "hidden" } as const;
 
 const HIDDEN_EDGES = { top: "hidden", bottom: "hidden" } as const;
 

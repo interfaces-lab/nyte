@@ -21,7 +21,7 @@ export type ChangesSource = "agent" | "mac" | "all";
 /** What the list shows. `files` carries `updated` when it is a copy kept while the host is out of reach. */
 export type ChangesView =
   | { readonly kind: "loading" }
-  | { readonly kind: "failed"; readonly message: string; readonly retry: () => void }
+  | { readonly kind: "failed"; readonly message: string; readonly retry?: () => void }
   | { readonly kind: "empty"; readonly description: string }
   | {
       readonly kind: "files";
@@ -87,14 +87,12 @@ export function useChangedFiles(sessionId: SessionId, source: ChangesSource): Ch
     queryFn: () => loadAllChanges(client, workspace ?? missingWorkspace()),
   });
 
-  const redial = () => client.retry();
-
   const unreachableView = (): ChangesView | undefined => {
     const loadError =
       chat.loadError === undefined ? undefined : describeHostError(chat.loadError, newerHost);
     const message = loadError ?? refusal;
 
-    return message === undefined ? undefined : { kind: "failed", message, retry: redial };
+    return message === undefined ? undefined : { kind: "failed", message };
   };
 
   const fromQuery = (
@@ -113,7 +111,7 @@ export function useChangedFiles(sessionId: SessionId, source: ChangesSource): Ch
       };
     }
 
-    if (refusal !== undefined) return { kind: "failed", message: refusal, retry: redial };
+    if (refusal !== undefined) return { kind: "failed", message: refusal };
 
     if (query.status === "error") {
       return {

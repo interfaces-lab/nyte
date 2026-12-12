@@ -6,6 +6,7 @@ import { HeaderHeightContext } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { EdgeInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
+import { BottomFade } from "./bottom-fade.tsx";
 import { KeyboardDock } from "./keyboard.tsx";
 import { sizes, space, useTheme } from "./theme.ts";
 
@@ -223,6 +224,7 @@ export function Screen({
         enabled={dockKeyboardEnabled}
         style={dockMode === "overlay" ? screenFrame.overlayDock : undefined}
       >
+        {dockMode === "overlay" ? <BottomFade docked /> : null}
         {wrappedDock}
       </KeyboardDock>
     ) : (
@@ -277,7 +279,7 @@ export function useScrollLayout({
   const insets = useScreenInsets();
 
   if (header === "automatic") {
-    const paddingBottom = insets.dock + extraBottom;
+    const paddingBottom = Math.max(0, insets.dock - insets.bottom) + extraBottom;
 
     return {
       insets,

@@ -1,152 +1,48 @@
 import { describe, expect, it } from "vitest";
 import {
+  COMMAND_REVEAL,
   commandPullDistance,
   commandPullFeedback,
-  commandPullLayout,
 } from "../src/inbox/command-pull.ts";
 
-function geometry(overrides: Partial<Parameters<typeof commandPullLayout>[0]> = {}) {
-  return commandPullLayout({
-    viewportHeight: 760,
-    headerHeight: 96,
-    bottomInset: 0,
-    dockHeight: 120,
-    indicatorHeight: 44,
-    gap: 8,
-    ...overrides,
-  });
-}
-
 function scroll(y: number, top = 0) {
-  return {
-    contentOffset: { x: 0, y },
-    contentInset: { top, bottom: 0, left: 0, right: 0 },
-  };
+  return { contentOffset: { x: 0, y }, contentInset: { top, bottom: 0, left: 0, right: 0 } };
 }
 
-describe("command pull distance", () => {
-  it("starts at zero with an explicit header padding and counts only overscroll", () => {
+describe("pull for commands", () => {
+  it("does not move the toolbar at rest or when reading farther down", () => {
     expect(commandPullDistance(scroll(0))).toBe(0);
-    expect(commandPullDistance(scroll(120))).toBe(0);
-    expect(commandPullDistance(scroll(-36))).toBe(36);
+    expect(commandPullDistance(scroll(230))).toBe(0);
+    expect(commandPullFeedback(0, false)).toEqual({ travel: 0, opacity: 0, armed: false });
   });
-
-  it("keeps a native content inset out of the pull distance", () => {
-    expect(commandPullDistance(scroll(-24, 24))).toBe(0);
-    expect(commandPullDistance(scroll(-60, 24))).toBe(36);
-    expect(commandPullDistance(scroll(0, 24))).toBe(0);
+  it("excludes the native inset exactly once and respects explicitly padded scroll views", () => {
+    expect(commandPullDistance(scroll(-116), 116)).toBe(0);
+    expect(commandPullDistance(scroll(-138, 116), 90)).toBe(22);
+    expect(commandPullDistance(scroll(-78), 56)).toBe(22);
+    expect(commandPullDistance(scroll(-22))).toBe(22);
   });
-});
-
-describe("command pull layout", () => {
-  it("uses the measured scene above its composer without reserving the tray twice", () => {
-    const layout = geometry({
-      viewportHeight: 700,
-      headerHeight: 100,
-      bottomInset: 34,
-      dockHeight: 140,
-    });
-
-    expect(layout.availableHeight).toBe(460);
-    expect(
-      geometry({ viewportHeight: 700, headerHeight: 100, dockHeight: 0, bottomInset: 34 })
-        .availableHeight,
-    ).toBe(566);
-    expect(
-      geometry({ viewportHeight: 700, headerHeight: 100, dockHeight: 20, bottomInset: 34 })
-        .availableHeight,
-    ).toBe(566);
+  it("hides tiny bounces and reveals the cue well before release", () => {
+    expect(commandPullFeedback(8, false).opacity).toBe(0);
+    const mid = commandPullFeedback(22, false);
+    expect(mid.opacity).toBeGreaterThan(0);
+    expect(mid.opacity).toBeLessThan(1);
+    expect(commandPullFeedback(34, false)).toEqual({ travel: 34, opacity: 1, armed: false });
   });
-
-  it("uses a reachable threshold on small scenes and caps it on large scenes", () => {
-    const small = geometry({ viewportHeight: 440, dockHeight: 144 });
-    const medium = geometry({ viewportHeight: 840, dockHeight: 144 });
-    const large = geometry({ viewportHeight: 1000, dockHeight: 144 });
-
-    expect(small.availableHeight).toBe(200);
-    expect(small.threshold).toBe(68);
-    expect(medium.availableHeight).toBe(600);
-    expect(medium.threshold).toBe(72);
-    expect(large.availableHeight).toBe(760);
-    expect(large.threshold).toBe(80);
-  });
-
-  it("leaves room to reveal a larger indicator before arming", () => {
-    const layout = geometry({ indicatorHeight: 92 });
-
-    expect(layout.threshold).toBeGreaterThan(layout.reveal);
-    expect(commandPullFeedback({ distance: layout.reveal, layout }).armed).toBe(false);
-    expect(commandPullFeedback({ distance: layout.threshold, layout })).toMatchObject({
-      armed: true,
+  it("caps toolbar travel and arms only after a deliberate pull", () => {
+    expect(commandPullFeedback(63, false).armed).toBe(false);
+    expect(commandPullFeedback(64, false)).toEqual({
+      travel: COMMAND_REVEAL,
       opacity: 1,
-    });
-  });
-});
-
-describe("command pull feedback", () => {
-  it("shows the indicator before release becomes armed", () => {
-    const layout = geometry({ viewportHeight: 1000 });
-    const appearing = commandPullFeedback({
-      distance: (layout.reveal + layout.threshold) / 2,
-      layout,
-    });
-
-    expect(commandPullFeedback({ distance: layout.reveal, layout }).opacity).toBe(0);
-    expect(appearing.opacity).toBeGreaterThan(0);
-    expect(appearing.opacity).toBeLessThan(1);
-    expect(appearing.armed).toBe(false);
-    expect(commandPullFeedback({ distance: layout.threshold, layout })).toMatchObject({
       armed: true,
-      opacity: 1,
     });
+    expect(commandPullFeedback(500, true).travel).toBe(COMMAND_REVEAL);
   });
-
-  it("keeps every visible indicator clear of the toolbar, pulled content, and composer", () => {
-    for (const viewportHeight of [220, 440, 760, 1000, 1366]) {
-      for (const indicatorHeight of [44, 64, 92]) {
-        const headerHeight = 96;
-        const bottomInset = 34;
-        const dockHeight = 120;
-        const layout = geometry({
-          viewportHeight,
-          headerHeight,
-          bottomInset,
-          dockHeight,
-          indicatorHeight,
-        });
-
-        for (let distance = 0; distance <= viewportHeight * 2; distance += 5) {
-          const feedback = commandPullFeedback({ distance, layout });
-
-          expect(Number.isFinite(feedback.top)).toBe(true);
-          expect(feedback.opacity).toBeGreaterThanOrEqual(0);
-          expect(feedback.opacity).toBeLessThanOrEqual(1);
-          if (feedback.opacity === 0) continue;
-
-          const pillTop = headerHeight + feedback.top;
-          const pillBottom = pillTop + indicatorHeight;
-          const contentTop = headerHeight + distance;
-          const composerTop = viewportHeight - Math.max(bottomInset, dockHeight);
-
-          expect(pillTop).toBeGreaterThanOrEqual(headerHeight + layout.gap);
-          expect(pillBottom).toBeLessThanOrEqual(contentTop - layout.gap);
-          expect(pillBottom).toBeLessThanOrEqual(composerTop - layout.gap);
-        }
-      }
-    }
-  });
-
-  it("cannot arm before measurement or when the scene cannot fit the indicator", () => {
-    for (const viewportHeight of [0, 100, 150, 215]) {
-      const layout = geometry({ viewportHeight, headerHeight: 96, dockHeight: 60 });
-
-      expect(layout.availableHeight).toBeLessThan(layout.reveal);
-      for (const distance of [0, 60, 80, 200, 1000]) {
-        expect(commandPullFeedback({ distance, layout })).toMatchObject({
-          armed: false,
-          opacity: 0,
-        });
-      }
-    }
+  it("keeps a steady selection near the threshold and cancels on a real reversal", () => {
+    let armed = false;
+    const decisions = [40, 64, 62, 54, 53, 55, 64, 0].map((distance) => {
+      armed = commandPullFeedback(distance, armed).armed;
+      return armed;
+    });
+    expect(decisions).toEqual([false, true, true, true, false, false, true, false]);
   });
 });

@@ -46,7 +46,7 @@ export function reduceScrollAway(state: ScrollAwayState, event: ScrollAwayEvent)
 
       const userScrolling = state.dragging || state.momentum;
 
-      if (!state.away && nextAway && !userScrolling) return state;
+      if (!userScrolling && event.fromEnd > 1) return state;
 
       return state.away === nextAway ? state : { ...state, away: nextAway };
     }
