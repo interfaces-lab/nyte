@@ -11,6 +11,7 @@ import { ToolCard, ToolMark, ToolVerb, brandName } from "./tool-card.tsx";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome } from "./tool-line.tsx";
 import { toolFacts } from "./tool-facts.ts";
+import { ToolImages, toolImages } from "./tool-images.tsx";
 import { readMcpCall } from "./tool-words.ts";
 import type { ToolMessage } from "./tool-words.ts";
 
@@ -45,6 +46,7 @@ export function ScriptCallView({
   const { status, running } = toolFacts(message);
   const more = message.moreCalls ?? 0;
   const count = calls.length + more;
+  const images = toolImages(message);
 
   const places = [...new Set(calls.map((call) => callName(call).place))].filter(
     (place) => place !== undefined,
@@ -68,12 +70,13 @@ export function ScriptCallView({
         </>
       }
       preview={
-        calls.length === 0 ? undefined : (
+        calls.length === 0 && images.length === 0 ? undefined : (
           <div {...props(styles.calls, hairline.blockStart)}>
             {calls.map((call) => (
               <ScriptCallRow key={call.id} call={call} />
             ))}
             {more > 0 && <span {...props(text.sm, toolCardStyles.muted)}>+{more} more</span>}
+            <ToolImages images={images} />
           </div>
         )
       }

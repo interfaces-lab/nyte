@@ -13,6 +13,7 @@ import type { ToolClass } from "../work-to-messages.ts";
 import { useFileOpener } from "../open-file-context.ts";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { toolCardStyles } from "./tool-card.stylex.ts";
+import { ToolImages, toolImages } from "./tool-images.tsx";
 import { ToolOutputText, excerptText, outputExcerpt } from "./tool-output.tsx";
 import { useFullResult } from "./use-full-result.ts";
 import { fileUrl, toolFacts } from "./tool-facts.ts";
@@ -192,7 +193,25 @@ export function ToolOutcome({ status }: { readonly status: ToolStatus }): ReactE
   );
 }
 
-export function ToolLineView({
+/** A tool's line, and under it the images the call returned. */
+export function ToolLineView(input: {
+  message: ToolMessage;
+  toolClass: LineToolClass;
+  cwd: string | undefined;
+}): ReactElement {
+  const images = toolImages(input.message);
+
+  if (images.length === 0) return <ToolLineRow {...input} />;
+
+  return (
+    <div {...props(toolCardStyles.stack)}>
+      <ToolLineRow {...input} />
+      <ToolImages images={images} />
+    </div>
+  );
+}
+
+function ToolLineRow({
   message,
   toolClass,
   cwd,

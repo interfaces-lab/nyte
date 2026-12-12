@@ -6,6 +6,7 @@ import type {
   ChatsStep,
   IdChat,
   IdEntry,
+  StoreFile,
 } from "@nyte-ai/sdk/server";
 import { parseTimestampMs } from "../lib/format.ts";
 
@@ -30,10 +31,13 @@ export type ToolClass =
     }
   | { readonly kind: "custom"; readonly label: string };
 
+/** An image the tool returned, which `/api/attachments` serves by its path. */
+export type ToolFile = StoreFile & { readonly kind: "file" };
+
 export type ToolOutcome =
   | {
       readonly kind: "ok";
-      readonly content: readonly { readonly kind: "text"; readonly text: string }[];
+      readonly content: readonly ({ readonly kind: "text"; readonly text: string } | ToolFile)[];
     }
   | { readonly kind: "failed"; readonly message: string }
   | { readonly kind: "rejected"; readonly reason: string }
@@ -251,7 +255,10 @@ export function runFailure(run: ChatsRunView | undefined): Failure | undefined {
   return { class: failureClass, message };
 }
 
-function toolOutcome(step: Pick<ChatsStep, "text" | "outcome">, run: RunState): ToolOutcome {
+function toolOutcome(
+  step: Pick<ChatsStep, "text" | "outcome" | "images">,
+  run: RunState,
+): ToolOutcome {
   const text = step.text ?? "";
   switch (step.outcome) {
     case "error":
@@ -262,7 +269,13 @@ function toolOutcome(step: Pick<ChatsStep, "text" | "outcome">, run: RunState): 
       return run === "stopped" ? { kind: "stopped" } : { kind: "interrupted" };
     case "ok":
     case undefined:
-      return { kind: "ok", content: text === "" ? [] : [{ kind: "text", text }] };
+      return {
+        kind: "ok",
+        content: [
+          ...(text === "" ? [] : [{ kind: "text" as const, text }]),
+          ...(step.images ?? []).map((image): ToolFile => ({ kind: "file", ...image })),
+        ],
+      };
   }
 }
 

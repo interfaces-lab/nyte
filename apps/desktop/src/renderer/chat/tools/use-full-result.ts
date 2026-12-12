@@ -6,7 +6,13 @@ import { useTranscriptScope } from "../transcript-context.ts";
 function wholeOutcome(outcome: ToolOutcome, text: string): ToolOutcome {
   switch (outcome.kind) {
     case "ok":
-      return { kind: "ok", content: text === "" ? [] : [{ kind: "text", text }] };
+      return {
+        kind: "ok",
+        content: [
+          ...(text === "" ? [] : [{ kind: "text" as const, text }]),
+          ...outcome.content.filter((content) => content.kind === "file"),
+        ],
+      };
     case "failed":
       return { kind: "failed", message: text };
     case "rejected":
