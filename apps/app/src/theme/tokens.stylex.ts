@@ -29,6 +29,9 @@ export const layout = defineVars({
   "--nyte-shell-card-inset": "8px",
   "--nyte-shell-region-padding-block-start": "6px",
   "--nyte-shell-card-radius": "6px",
+  "--nyte-window-radius": "16px",
+  "--nyte-shell-inset-card-radius":
+    "calc(var(--nyte-window-radius) - var(--nyte-shell-card-inset))",
   "--nyte-tab-min-width": "72px",
   "--nyte-tab-max-width": "280px",
   "--nyte-tab-strip-edge-fade": "8px",

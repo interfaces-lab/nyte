@@ -8,12 +8,12 @@ import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { toast } from "@nyte-ai/ui/toast";
 import { create, props } from "@stylexjs/stylex";
-import { useRef } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { errorMessage } from "../contract/errors.ts";
-import { preferences, useSetting } from "../preferences/index.ts";
+import { preferences } from "../preferences/index.ts";
 import { BUILT_IN_THEMES } from "../theme/built-in-themes.ts";
-import { findTheme, parseVscodeTheme, themeSwatch } from "../theme/vscode-theme.ts";
+import { findTheme, parseThemeFile, themeSwatch } from "../theme/vscode-theme.ts";
 import type { ColorScheme, ThemeChoice, ThemeChoices, VscodeTheme } from "../theme/vscode-theme.ts";
 import { settings } from "../theme/schema.stylex.ts";
 import { SettingsRow, SettingsSection } from "../settings-rows/rows.tsx";
@@ -23,6 +23,24 @@ const SLOTS = [
   { scheme: "dark", title: "Dark mode" },
 ] as const;
 
+interface Held<T> {
+  readonly get: () => T;
+  readonly set: (value: T) => void;
+  readonly subscribe: (listener: () => void) => () => void;
+}
+
+export interface ThemeStore {
+  readonly choices: Held<ThemeChoices>;
+  readonly imported: Held<VscodeTheme[]>;
+  readonly fallback: ThemeChoices;
+}
+
+const PREFERENCE_THEMES: ThemeStore = {
+  choices: preferences.themes,
+  imported: preferences.importedThemes,
+  fallback: { light: { source: "nyte" }, dark: { source: "nyte" } },
+};
+
 interface ThemeOption {
   readonly key: string;
   readonly label: string;
@@ -30,64 +48,75 @@ interface ThemeOption {
   readonly theme: VscodeTheme | null;
 }
 
-export function ThemesSettings(): ReactElement {
-  const choices = useSetting(preferences.themes);
-  const imported = useSetting(preferences.importedThemes);
-  const picker = useRef<HTMLInputElement>(null);
+function useHeld<T>(held: Held<T>): T {
+  return useSyncExternalStore(held.subscribe, held.get, held.get);
+}
 
+export function ThemesSettings(): ReactElement {
   return (
     <>
       {SLOTS.map((slot) => (
         <SettingsSection key={slot.scheme} title={slot.title}>
-          <ThemePicker scheme={slot.scheme} choices={choices} imported={imported} />
+          <ThemePicker scheme={slot.scheme} store={PREFERENCE_THEMES} />
         </SettingsSection>
       ))}
       <SettingsSection title="Import">
-        <SettingsRow
-          title="Import a VS Code color theme"
-          description="Nyte adds it to light or dark mode by its background color"
-        >
-          <input
-            ref={picker}
-            type="file"
-            accept=".json,.jsonc,application/json"
-            hidden
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = "";
-
-              if (file !== undefined) void importTheme(file);
-            }}
-          />
-          <Button variant="outline" onClick={() => picker.current?.click()}>
-            Import…
-          </Button>
-        </SettingsRow>
-        {imported.map((theme) => (
-          <SettingsRow
-            key={`${theme.scheme}:${theme.name}`}
-            title={theme.name}
-            description={theme.scheme === "dark" ? "Dark mode" : "Light mode"}
-          >
-            <Button variant="outline" onClick={() => removeTheme(theme)}>
-              Remove
-            </Button>
-          </SettingsRow>
-        ))}
+        <ThemeImport store={PREFERENCE_THEMES} />
       </SettingsSection>
     </>
   );
 }
 
-function ThemePicker({
+export function ThemeImport({ store }: { readonly store: ThemeStore }): ReactElement {
+  const imported = useHeld(store.imported);
+  const picker = useRef<HTMLInputElement>(null);
+
+  return (
+    <>
+      <SettingsRow
+        title="Import a VS Code or iTerm2 theme"
+        description="Nyte adds it to light or dark mode by its background color"
+      >
+        <input
+          ref={picker}
+          type="file"
+          accept=".json,.jsonc,.itermcolors,application/json"
+          hidden
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+
+            if (file !== undefined) void importTheme(store, file);
+          }}
+        />
+        <Button variant="outline" onClick={() => picker.current?.click()}>
+          Import…
+        </Button>
+      </SettingsRow>
+      {imported.map((theme) => (
+        <SettingsRow
+          key={`${theme.scheme}:${theme.name}`}
+          title={theme.name}
+          description={theme.scheme === "dark" ? "Dark mode" : "Light mode"}
+        >
+          <Button variant="outline" onClick={() => removeTheme(store, theme)}>
+            Remove
+          </Button>
+        </SettingsRow>
+      ))}
+    </>
+  );
+}
+
+export function ThemePicker({
   scheme,
-  choices,
-  imported,
+  store,
 }: {
   readonly scheme: ColorScheme;
-  readonly choices: ThemeChoices;
-  readonly imported: readonly VscodeTheme[];
+  readonly store: ThemeStore;
 }): ReactElement {
+  const choices = useHeld(store.choices);
+  const imported = useHeld(store.imported);
   const selected = findTheme(scheme, choices, imported);
 
   const option = (source: "built-in" | "imported", theme: VscodeTheme): ThemeOption => ({
@@ -148,7 +177,7 @@ function ThemePicker({
                 scheme={scheme}
                 option={entry}
                 checked={entry.theme === selected}
-                onSelect={() => preferences.themes.set({ ...choices, [scheme]: entry.choice })}
+                onSelect={() => store.choices.set({ ...choices, [scheme]: entry.choice })}
               />
             ))}
           </div>
@@ -209,14 +238,14 @@ function ThemeCard({
   );
 }
 
-async function importTheme(file: File): Promise<void> {
+async function importTheme(store: ThemeStore, file: File): Promise<void> {
   const content = await file.text();
 
   try {
-    const theme = parseVscodeTheme(content, file.name);
-    preferences.importedThemes.set([...importedWithout(theme), theme]);
-    preferences.themes.set({
-      ...preferences.themes.get(),
+    const theme = parseThemeFile(content, file.name);
+    store.imported.set([...importedWithout(store, theme), theme]);
+    store.choices.set({
+      ...store.choices.get(),
       [theme.scheme]: { source: "imported", name: theme.name },
     });
   } catch (cause) {
@@ -228,18 +257,18 @@ async function importTheme(file: File): Promise<void> {
   }
 }
 
-function removeTheme(theme: VscodeTheme): void {
-  const choices = preferences.themes.get();
+function removeTheme(store: ThemeStore, theme: VscodeTheme): void {
+  const choices = store.choices.get();
   const choice = choices[theme.scheme];
 
   if (choice.source === "imported" && choice.name === theme.name) {
-    preferences.themes.set({ ...choices, [theme.scheme]: { source: "nyte" } });
+    store.choices.set({ ...choices, [theme.scheme]: store.fallback[theme.scheme] });
   }
-  preferences.importedThemes.set(importedWithout(theme));
+  store.imported.set(importedWithout(store, theme));
 }
 
-function importedWithout(theme: VscodeTheme): VscodeTheme[] {
-  return preferences.importedThemes
+function importedWithout(store: ThemeStore, theme: VscodeTheme): VscodeTheme[] {
+  return store.imported
     .get()
     .filter((other) => other.name !== theme.name || other.scheme !== theme.scheme);
 }

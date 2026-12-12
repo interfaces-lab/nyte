@@ -20,7 +20,19 @@ const KEYS = {
   ],
 };
 
-const USED_KEYS: ReadonlySet<string> = new Set(Object.values(KEYS).flat());
+const EDITOR_KEYS = [
+  "editor.lineHighlightBackground",
+  "editor.selectionBackground",
+  "editorCursor.foreground",
+  "editorLineNumber.foreground",
+  "editorLineNumber.activeForeground",
+  "editorIndentGuide.background",
+  "editorIndentGuide.activeBackground",
+  "editorBracketMatch.background",
+  "editorBracketMatch.border",
+];
+
+const USED_KEYS: ReadonlySet<string> = new Set([...Object.values(KEYS).flat(), ...EDITOR_KEYS]);
 
 const ink = (percent: number): string =>
   // oxlint-disable-next-line nyte-design/no-faded-ink -- an imported theme's token colours are shades of its text, not UI roles
@@ -53,11 +65,33 @@ const ROLES = {
 
 export type ColorScheme = "light" | "dark";
 
+const ScopeSchema = Type.Union([Type.String(), Type.Array(Type.String())]);
+
+const TokenColorSchema = Type.Object(
+  {
+    name: Type.Optional(Type.String()),
+    scope: Type.Optional(ScopeSchema),
+    settings: Type.Object(
+      {
+        foreground: Type.Optional(HexColorSchema),
+        background: Type.Optional(HexColorSchema),
+        fontStyle: Type.Optional(Type.String()),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  { additionalProperties: false },
+);
+
+type TokenColor = Static<typeof TokenColorSchema>;
+
 export const VscodeThemeSchema = Type.Object(
   {
     name: Type.String(),
     scheme: Type.Enum(["light", "dark"]),
     colors: Type.Record(Type.String(), HexColorSchema),
+    syntax: Type.Optional(Type.String()),
+    tokenColors: Type.Optional(Type.Array(TokenColorSchema)),
   },
   { additionalProperties: false },
 );
@@ -85,9 +119,16 @@ const ThemeFileSchema = Type.Object({
   name: Type.Optional(Type.String()),
   type: Type.Optional(Type.String()),
   colors: Type.Record(Type.String(), Type.Unknown()),
+  tokenColors: Type.Optional(Type.Unknown()),
 });
 
-export function parseVscodeTheme(text: string, fileName: string): VscodeTheme {
+export function parseThemeFile(text: string, fileName: string): VscodeTheme {
+  return /\.itermcolors$/i.test(fileName)
+    ? parseItermTheme(text, fileName)
+    : parseVscodeTheme(text, fileName);
+}
+
+function parseVscodeTheme(text: string, fileName: string): VscodeTheme {
   const file: unknown = JSON.parse(stripJsonc(text));
 
   if (!Value.Check(ThemeFileSchema, file)) throw new Error("It isn't a VS Code color theme");
@@ -103,11 +144,136 @@ export function parseVscodeTheme(text: string, fileName: string): VscodeTheme {
 
   if (background === undefined) throw new Error("It has no editor.background color");
 
+  const tokenColors = Array.isArray(file.tokenColors)
+    ? file.tokenColors.filter((rule): rule is TokenColor => Value.Check(TokenColorSchema, rule))
+    : [];
+
   return {
     name: file.name ?? fileName.replace(/\.jsonc?$/i, ""),
     scheme: themeScheme(file.type, background),
     colors,
+    ...(tokenColors.length > 0 ? { tokenColors } : {}),
   };
+}
+
+const ANSI_RULES: readonly {
+  readonly index: number;
+  readonly scope: readonly string[];
+  readonly fontStyle?: string;
+}[] = [
+  {
+    index: 1,
+    scope: [
+      "variable.other.property",
+      "variable.other.object.property",
+      "support.variable.property",
+      "meta.object-literal.key",
+      "entity.name.tag",
+      "invalid",
+    ],
+  },
+  { index: 2, scope: ["string", "markup.inline.raw"] },
+  {
+    index: 3,
+    scope: ["constant", "constant.numeric", "constant.language", "entity.other.attribute-name"],
+  },
+  {
+    index: 4,
+    scope: [
+      "entity.name.function",
+      "support.function",
+      "meta.function-call",
+      "markup.heading",
+      "markup.underline.link",
+    ],
+  },
+  { index: 5, scope: ["keyword", "storage", "storage.type", "storage.modifier"] },
+  {
+    index: 6,
+    scope: [
+      "entity.name.type",
+      "entity.name.class",
+      "entity.name.namespace",
+      "support.type",
+      "support.class",
+      "constant.character.escape",
+      "string.regexp",
+    ],
+  },
+  { index: 8, scope: ["comment", "punctuation.definition.comment"], fontStyle: "italic" },
+];
+
+function parseItermTheme(text: string, fileName: string): VscodeTheme {
+  const colors = itermColors(text);
+  const background = colors.get("Background Color");
+  const foreground = colors.get("Foreground Color");
+
+  if (background === undefined || foreground === undefined) {
+    throw new Error("It isn't an iTerm2 color preset");
+  }
+
+  const ansi = (index: number): string | undefined => colors.get(`Ansi ${String(index)} Color`);
+  const selection = colors.get("Selection Color");
+  const cursor = colors.get("Cursor Color");
+  const accent = ansi(4);
+
+  const tokenColors = ANSI_RULES.flatMap(({ index, scope, fontStyle }): TokenColor[] => {
+    const foreground = ansi(index);
+
+    if (foreground === undefined) return [];
+
+    return [
+      {
+        scope: [...scope],
+        settings: fontStyle === undefined ? { foreground } : { foreground, fontStyle },
+      },
+    ];
+  });
+
+  return {
+    name: fileName.replace(/\.itermcolors$/i, ""),
+    scheme: themeScheme(undefined, background),
+    colors: {
+      "editor.background": background,
+      "editor.foreground": foreground,
+      ...(accent === undefined ? {} : { "textLink.foreground": accent }),
+      ...(selection === undefined ? {} : { "editor.selectionBackground": selection }),
+      ...(cursor === undefined ? {} : { "editorCursor.foreground": cursor }),
+    },
+    tokenColors: [{ settings: { foreground } }, ...tokenColors],
+  };
+}
+
+function itermColors(text: string): ReadonlyMap<string, string> {
+  const colors = new Map<string, string>();
+
+  for (const match of text.matchAll(/<key>([^<]+)<\/key>\s*<dict>([\s\S]*?)<\/dict>/g)) {
+    const [, name = "", body = ""] = match;
+    const component = (channel: string): number | undefined => {
+      const value = new RegExp(
+        `<key>${channel} Component</key>\\s*<(?:real|integer)>([^<]+)</(?:real|integer)>`,
+      ).exec(body)?.[1];
+      const number = value === undefined ? Number.NaN : Number(value);
+
+      return Number.isFinite(number) ? Math.min(1, Math.max(0, number)) : undefined;
+    };
+    const channels = ["Red", "Green", "Blue"].map(component);
+
+    if (channels.every((channel) => channel !== undefined)) {
+      colors.set(
+        name.trim(),
+        `#${channels
+          .map((channel) =>
+            Math.round(channel * 255)
+              .toString(16)
+              .padStart(2, "0"),
+          )
+          .join("")}`,
+      );
+    }
+  }
+
+  return colors;
 }
 
 export function findTheme(

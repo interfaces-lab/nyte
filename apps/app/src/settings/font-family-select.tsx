@@ -12,9 +12,18 @@ import {
   AutocompleteStatus,
   AutocompleteTrigger,
 } from "@nyte-ai/ui/autocomplete";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { type } from "@nyte-ai/ui/styles/vars.stylex";
+import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { settingsStyles } from "../settings-rows/settings.stylex.ts";
+
+const styles = create({
+  preview: {
+    fontWeight: type.weightRegular,
+  },
+});
 
 export interface FontOption<T extends string> {
   readonly value: T;
@@ -95,14 +104,19 @@ export function FontFamilySelect<T extends string>({
       onInputValueChange={setSearch}
     >
       <AutocompleteTrigger aria-label={label} xstyle={settingsStyles.valueField}>
-        <span style={{ fontFamily: selected?.fontFamily }}>{selected?.label ?? value}</span>
+        <span
+          {...props(text.sm, truncate, styles.preview)}
+          style={{ fontFamily: selected?.fontFamily }}
+        >
+          {selected?.label ?? value}
+        </span>
       </AutocompleteTrigger>
       <AutocompleteContent
         align="end"
         collisionAvoidance={{ side: "flip", align: "shift", fallbackAxisSide: "none" }}
       >
         <AutocompleteInput aria-label="Search fonts" placeholder="Search fonts" />
-        <AutocompleteStatus>{loading ? "Loading fonts..." : null}</AutocompleteStatus>
+        <AutocompleteStatus>{loading ? "Loading fonts…" : null}</AutocompleteStatus>
         <AutocompleteList data-nyte-scrollport>
           {(group: FontSelectGroup<T>, index: number) => (
             <AutocompleteGroup key={group.id} items={group.items}>
@@ -115,14 +129,19 @@ export function FontFamilySelect<T extends string>({
               <AutocompleteCollection>
                 {(option: FontOption<T>) => (
                   <AutocompleteItem key={option.value} value={option}>
-                    <span style={{ fontFamily: option.fontFamily }}>{option.label}</span>
+                    <span
+                      {...props(text.sm, truncate, styles.preview)}
+                      style={{ fontFamily: option.fontFamily }}
+                    >
+                      {option.label}
+                    </span>
                   </AutocompleteItem>
                 )}
               </AutocompleteCollection>
             </AutocompleteGroup>
           )}
         </AutocompleteList>
-        <AutocompleteEmpty>No fonts match &quot;{search}&quot;</AutocompleteEmpty>
+        <AutocompleteEmpty>No fonts match “{search}”</AutocompleteEmpty>
       </AutocompleteContent>
     </Autocomplete>
   );

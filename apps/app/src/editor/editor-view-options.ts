@@ -3,6 +3,7 @@ import type { PostRenderPhase } from "@nyte-ai/ui/diffs";
 import { button, glyph, radius, space, target } from "@nyte-ai/ui/styles/schema.stylex";
 import { appearance, motion, role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { PIERRE_EDITOR_HIGHLIGHTER_OPTIONS, PIERRE_TOKEN_CSS } from "@nyte-ai/ui/worker-pool";
+import type { HighlighterOptions } from "@nyte-ai/ui/worker-pool";
 import type { ThemePreference } from "../contract/bridge.ts";
 
 const SELECTION_ACTION_CSS = `
@@ -215,7 +216,6 @@ ${SELECTION_ACTION_CSS}
 
 let widgetSheet: CSSStyleSheet | undefined;
 
-/** Adopted into the editor shadow root so unlayered rules beat Pierre's unlayered widget defaults. */
 export function editorWidgetSheet(): CSSStyleSheet {
   if (widgetSheet === undefined) {
     widgetSheet = new CSSStyleSheet();
@@ -244,9 +244,10 @@ export function editorViewOptions(input: {
   readonly lineNumbers: boolean;
   readonly wordWrap: boolean;
   readonly codeFontSize: number;
+  readonly highlighter?: HighlighterOptions | undefined;
 }) {
   return {
-    ...PIERRE_EDITOR_HIGHLIGHTER_OPTIONS,
+    ...(input.highlighter ?? PIERRE_EDITOR_HIGHLIGHTER_OPTIONS),
     themeType: input.theme,
     unsafeCSS: EDITOR_CSS,
     disableFileHeader: true,

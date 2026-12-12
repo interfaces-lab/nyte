@@ -19,7 +19,7 @@ import {
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { PIERRE_EDITOR_HIGHLIGHTER_OPTIONS } from "@nyte-ai/ui/worker-pool";
+import { useEditorHighlighterOptions } from "@nyte-ai/ui/worker-pool";
 import type { SelectedWorkspace, ThemePreference } from "../contract/bridge.ts";
 import { ReferenceScope } from "./reference-scope.tsx";
 import { CodeText } from "../markdown/code-block.tsx";
@@ -332,6 +332,7 @@ function Peek({
   const landing = popup.landings[popup.index] ?? popup.landings[0];
   const count = popup.landings.length;
   const lines = useLandingLines(popup.landings);
+  const highlighter = useEditorHighlighterOptions();
 
   const extent = useQuery({
     queryKey: ["declaration", "extent", landing?.path, landing?.range.start.line],
@@ -414,7 +415,7 @@ function Peek({
                   key={`${landing.path}:${String(start)}:${String(snippet.length)}`}
                   initialItems={peekItems(landing.path, snippet.join("\n"))}
                   options={{
-                    ...PIERRE_EDITOR_HIGHLIGHTER_OPTIONS,
+                    ...highlighter,
                     themeType: theme,
                     disableFileHeader: true,
                     disableLineNumbers: true,

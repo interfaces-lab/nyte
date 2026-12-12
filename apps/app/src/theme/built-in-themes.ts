@@ -3,6 +3,7 @@ import type { VscodeTheme } from "./vscode-theme.ts";
 export const BUILT_IN_THEMES: readonly VscodeTheme[] = [
   {
     name: "Pierre Light",
+    syntax: "pierre-light",
     scheme: "light",
     colors: {
       "editor.background": "#ffffff",
@@ -13,6 +14,7 @@ export const BUILT_IN_THEMES: readonly VscodeTheme[] = [
   },
   {
     name: "GitHub Light",
+    syntax: "github-light",
     scheme: "light",
     colors: {
       "editor.background": "#ffffff",
@@ -23,6 +25,7 @@ export const BUILT_IN_THEMES: readonly VscodeTheme[] = [
   },
   {
     name: "Catppuccin Latte",
+    syntax: "catppuccin-latte",
     scheme: "light",
     colors: {
       "editor.background": "#eff1f5",
@@ -33,6 +36,7 @@ export const BUILT_IN_THEMES: readonly VscodeTheme[] = [
   },
   {
     name: "Solarized Light",
+    syntax: "solarized-light",
     scheme: "light",
     colors: {
       "editor.background": "#fdf6e3",
@@ -43,6 +47,7 @@ export const BUILT_IN_THEMES: readonly VscodeTheme[] = [
   },
   {
     name: "Pierre Dark",
+    syntax: "pierre-dark",
     scheme: "dark",
     colors: {
       "editor.background": "#0a0a0a",
@@ -53,6 +58,7 @@ export const BUILT_IN_THEMES: readonly VscodeTheme[] = [
   },
   {
     name: "GitHub Dark",
+    syntax: "github-dark",
     scheme: "dark",
     colors: {
       "editor.background": "#0d1117",
@@ -63,6 +69,7 @@ export const BUILT_IN_THEMES: readonly VscodeTheme[] = [
   },
   {
     name: "Dracula",
+    syntax: "dracula",
     scheme: "dark",
     colors: {
       "editor.background": "#282a36",
@@ -73,6 +80,7 @@ export const BUILT_IN_THEMES: readonly VscodeTheme[] = [
   },
   {
     name: "Catppuccin Mocha",
+    syntax: "catppuccin-mocha",
     scheme: "dark",
     colors: {
       "editor.background": "#1e1e2e",
@@ -83,6 +91,7 @@ export const BUILT_IN_THEMES: readonly VscodeTheme[] = [
   },
   {
     name: "Nord",
+    syntax: "nord",
     scheme: "dark",
     colors: {
       "editor.background": "#2e3440",
@@ -93,6 +102,7 @@ export const BUILT_IN_THEMES: readonly VscodeTheme[] = [
   },
   {
     name: "Tokyo Night",
+    syntax: "tokyo-night",
     scheme: "dark",
     colors: {
       "editor.background": "#1a1b26",

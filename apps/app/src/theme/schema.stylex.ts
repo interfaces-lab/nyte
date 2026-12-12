@@ -7,6 +7,7 @@ export const shell = defineConsts({
   cardInset: "var(--nyte-shell-card-inset)",
   regionPaddingBlockStart: "var(--nyte-shell-region-padding-block-start)",
   cardRadius: "var(--nyte-shell-card-radius)",
+  insetCardRadius: "var(--nyte-shell-inset-card-radius)",
 });
 
 export const tab = defineConsts({

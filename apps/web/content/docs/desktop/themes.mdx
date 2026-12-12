@@ -1,6 +1,6 @@
 ---
 title: Themes
-description: Pick a color theme for light mode and one for dark mode, or import a VS Code color theme.
+description: Pick a color theme for light mode and one for dark mode, or import a VS Code or iTerm2 theme.
 ---
 
 The desktop app keeps one theme for light mode and one for dark mode. **Settings** › **Appearance**
@@ -23,9 +23,10 @@ the app's own palette. The built-in themes are:
 **Hue** and **Intensity** under **Settings** › **Appearance** tint Nyte's palette. A theme other
 than Nyte sets its own surfaces, so the tint barely shows under one.
 
-## Import a VS Code theme [#import]
+## Import a VS Code or iTerm2 theme [#import]
 
-Click **Import…** under **Import** and choose a VS Code color theme file, `.json` or `.jsonc`. Nyte
+Click **Import…** under **Import** and choose a VS Code color theme file, `.json` or `.jsonc`, or an
+iTerm2 color preset, `.itermcolors`. For a VS Code theme, Nyte
 adds it to light or dark mode by the theme's `type`, or by its background color when it has none,
 and switches that mode to it. Importing a theme with the same name for the same mode replaces it.
 
@@ -41,4 +42,24 @@ Nyte reads these colors from the file:
 Nyte derives the rest, such as secondary text, borders and fills, from the text and background.
 Syntax highlighting, canvases and the terminal's ANSI colors keep Nyte's colors.
 
+An iTerm2 preset goes to light or dark mode by its background color. Its background and foreground
+color the window, and its blue is the accent.
+
 To delete an imported theme, click **Remove** beside it. A mode that used it goes back to Nyte.
+
+## Themes in Nyte Code [#code]
+
+Nyte Code has its own **Themes** page in its settings, with the same cards and **Import…** button.
+Its themes are kept for this Mac, apart from the main app's. A Code window starts on Pierre Light
+and Pierre Dark, and a mode whose imported theme is removed goes back to Pierre.
+
+In Nyte Code, the theme also colors the code in the editor, its peeks and hovers, and diffs:
+
+| Theme          | Code colors                                                                 |
+| -------------- | --------------------------------------------------------------------------- |
+| Built-in       | The theme of the same name that Shiki ships                                 |
+| VS Code import | The file's `tokenColors`                                                    |
+| iTerm2 import  | Its ANSI colors: keywords magenta, strings green, functions blue, and so on |
+| Nyte           | Nyte's own code colors                                                      |
+
+A VS Code theme without `tokenColors` colors code with Nyte's colors.
