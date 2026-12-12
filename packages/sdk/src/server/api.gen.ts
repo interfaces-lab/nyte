@@ -51,25 +51,8 @@ export interface CanvasClientRenderParams {
   title: string;
   code: string;
   runtime: number;
-  hash: string;
   height?: number;
   canvas?: string;
-}
-export interface CanvasCompileError {
-  file?: string;
-  line?: number;
-  column?: number;
-  text: string;
-}
-export interface CanvasCompileParams {
-  source: string;
-  files?: { [k: string]: string };
-}
-export interface CanvasCompileResult {
-  code?: string;
-  runtime?: number;
-  hash?: string;
-  errors?: CanvasCompileError[];
 }
 export interface CanvasRenderParams {
   chat: IdChat;
@@ -125,12 +108,6 @@ export interface ChatsChatHeader {
   archived?: boolean;
   parent?: StoreParent;
   context?: number;
-}
-export interface ChatsDayUsage {
-  day: string;
-  model?: StoreModel;
-  runs: number;
-  usage: StoreUsage;
 }
 export interface ChatsEdit {
   path: string;
@@ -315,17 +292,6 @@ export interface ExtensionsCommandOption {
   value: string;
   label: string;
   description?: string;
-}
-export interface ExtensionsExtension {
-  name: string;
-  title?: string;
-  version?: string;
-  description?: string;
-  tools: ExtensionsTool[];
-  commands: ExtensionsCommand[];
-  settings: string[];
-  prompts: string[];
-  skills: string[];
 }
 export interface ExtensionsListed {
   name: string;
@@ -545,44 +511,6 @@ export interface SettingsDeclaration {
   choices?: SettingsChoice[];
   min?: number;
   max?: number;
-  step?: number;
-  min_length?: number;
-  max_length?: number;
-  pattern?: string;
-  placeholder?: string;
-}
-export type SettingsFieldKind = "toggle" | "text" | "number" | "integer" | "select" | "secret";
-export interface SettingsFieldValidation {
-  required?: boolean;
-  integer?: boolean;
-  min?: number;
-  max?: number;
-  step?: number;
-  min_length?: number;
-  max_length?: number;
-  pattern?: string;
-}
-export interface SettingsForm {
-  sections: SettingsFormSection[];
-}
-export interface SettingsFormField {
-  id: string;
-  title: string;
-  description?: string;
-  kind: SettingsFieldKind;
-  options?: SettingsChoice[];
-  value?: ApiJSON;
-  default?: ApiJSON;
-  set?: boolean;
-  resettable?: boolean;
-  placeholder?: string;
-  validation: SettingsFieldValidation;
-}
-export interface SettingsFormSection {
-  id: string;
-  title: string;
-  source: string;
-  fields: SettingsFormField[];
 }
 export interface SettingsSetting {
   id: string;
@@ -594,11 +522,6 @@ export interface SettingsSetting {
   choices?: SettingsChoice[];
   min?: number;
   max?: number;
-  step?: number;
-  min_length?: number;
-  max_length?: number;
-  pattern?: string;
-  placeholder?: string;
   source: string;
   value?: ApiJSON;
   set?: boolean;
@@ -728,34 +651,25 @@ export interface TailscaleWindow {
   until: string;
   requests: TailscaleRequest[];
 }
-export interface TerminalsCellColor {
-  palette?: number;
-  rgb?: string;
-}
-export interface TerminalsCellStyle {
-  fg?: TerminalsCellColor;
-  bg?: TerminalsCellColor;
-  underline_color?: TerminalsCellColor;
-  bold?: boolean;
-  italic?: boolean;
-  faint?: boolean;
-  blink?: boolean;
-  inverse?: boolean;
-  invisible?: boolean;
-  strikethrough?: boolean;
-  overline?: boolean;
-  underline?: TerminalsUnderlineStyle;
-}
-export type TerminalsCursorShape = "block" | "bar" | "underline" | "block-hollow";
 export interface TerminalsExit {
   code?: number;
+}
+export interface TerminalsInputPart {
+  text?: string;
+  paste?: string;
+  key?: TerminalsKey;
+  wheel?: TerminalsWheel;
+}
+export interface TerminalsKey {
+  name: string;
+  mods?: TerminalsMod[];
+  text?: string;
 }
 export interface TerminalsListed {
   cursor: ApiCursor;
   terminals: TerminalsTerminal[];
 }
-export type TerminalsMouseFormat = "utf8" | "sgr" | "urxvt" | "sgr-pixels";
-export type TerminalsMouseTracking = "x10" | "normal" | "button" | "any";
+export type TerminalsMod = "shift" | "ctrl" | "alt" | "super";
 export interface TerminalsOutput {
   offset: number;
   epoch?: number;
@@ -763,65 +677,6 @@ export interface TerminalsOutput {
   reset?: boolean;
   snapshot?: string;
 }
-export interface TerminalsScreen {
-  id: IdTerminal;
-  epoch?: number;
-  offset: number;
-  columns: number;
-  rows: number;
-  alt_screen?: boolean;
-  title?: string;
-  cursor: TerminalsScreenCursor;
-  colors: TerminalsScreenColors;
-  modes?: TerminalsScreenModes;
-  styles: TerminalsCellStyle[];
-  lines: TerminalsScreenRow[];
-  scrollback: TerminalsScrollback;
-}
-export interface TerminalsScreenColors {
-  foreground?: string;
-  background?: string;
-  cursor?: string;
-  palette?: { [k: string]: string };
-}
-export interface TerminalsScreenCursor {
-  x: number;
-  y: number;
-  visible: boolean;
-  blinking?: boolean;
-  style: TerminalsCursorShape;
-  wide_tail?: boolean;
-}
-export interface TerminalsScreenModes {
-  application_cursor_keys?: boolean;
-  application_keypad?: boolean;
-  bracketed_paste?: boolean;
-  focus_events?: boolean;
-  alternate_scroll?: boolean;
-  color_scheme_report?: boolean;
-  synchronized_output?: boolean;
-  mouse_tracking?: TerminalsMouseTracking;
-  mouse_format?: TerminalsMouseFormat;
-  kitty_keyboard?: number;
-}
-export interface TerminalsScreenRow {
-  runs: TerminalsScreenRun[];
-  wrapped?: boolean;
-}
-export interface TerminalsScreenRun {
-  columns: number;
-  text?: string;
-  width?: number;
-  spacer?: TerminalsSpacerKind;
-  style?: number;
-  hyperlink?: string;
-}
-export interface TerminalsScrollback {
-  total: number;
-  offset: number;
-  rows: TerminalsScreenRow[];
-}
-export type TerminalsSpacerKind = "tail" | "head";
 export interface TerminalsTerminal {
   id: IdTerminal;
   folder: string;
@@ -836,7 +691,18 @@ export interface TerminalsTerminal {
   started_at: number;
   exit?: TerminalsExit;
 }
-export type TerminalsUnderlineStyle = "single" | "double" | "curly" | "dotted" | "dashed";
+export interface TerminalsTicket {
+  ticket: string;
+  expires: string;
+}
+export interface TerminalsTyped {
+  bytes: number;
+}
+export interface TerminalsWheel {
+  lines: number;
+  column?: number;
+  row?: number;
+}
 export interface WorkspaceBranch {
   name: string;
   commit: string;
@@ -1077,10 +943,6 @@ export interface Methods {
       image?: string;
     };
   };
-  "canvas.compile": {
-    params: CanvasCompileParams;
-    result: CanvasCompileResult;
-  };
   "canvas.render": {
     params: CanvasRenderParams;
     result: CanvasRenderResult;
@@ -1301,22 +1163,9 @@ export interface Methods {
       entry: ChatsEntry;
     };
   };
-  "extensions.list": {
-    params: {};
-    result: {
-      extensions: ExtensionsExtension[];
-    };
-  };
   "extensions.register": {
     params: ExtensionsManifest;
     events: ExtensionsRegistered;
-    result: {};
-  };
-  "extensions.watch": {
-    params: {};
-    events: {
-      extensions: ExtensionsExtension[];
-    };
     result: {};
   };
   "files.follow": {
@@ -1562,14 +1411,6 @@ export interface Methods {
       text?: string;
       files?: ChatsAttachment[];
       delivery?: StoreDelivery;
-    };
-    result: {};
-  };
-  "inbox.hold": {
-    params: {
-      chat: IdChat;
-      item: IdEntry;
-      held: boolean;
     };
     result: {};
   };
@@ -1949,19 +1790,6 @@ export interface Methods {
       name: string;
     };
   };
-  "settings.list": {
-    params: {};
-    result: {
-      settings: SettingsSetting[];
-      form: SettingsForm;
-    };
-  };
-  "settings.reset": {
-    params: {
-      id: string;
-    };
-    result: {};
-  };
   "settings.set": {
     params: {
       id: string;
@@ -1973,7 +1801,6 @@ export interface Methods {
     params: {};
     events: {
       settings: SettingsSetting[];
-      form: SettingsForm;
     };
     result: {};
   };
@@ -1985,6 +1812,17 @@ export interface Methods {
     };
     events: TerminalsOutput;
     result: {};
+  };
+  "terminals.connect": {
+    params: {};
+    result: TerminalsTicket;
+  };
+  "terminals.input": {
+    params: {
+      id: IdTerminal;
+      parts: TerminalsInputPart[];
+    };
+    result: TerminalsTyped;
   };
   "terminals.list": {
     params: {
@@ -2008,6 +1846,14 @@ export interface Methods {
       cursor: ApiCursor;
     };
   };
+  "terminals.rerun": {
+    params: {
+      id: IdTerminal;
+    };
+    result: {
+      cursor: ApiCursor;
+    };
+  };
   "terminals.resize": {
     params: {
       id: IdTerminal;
@@ -2017,14 +1863,6 @@ export interface Methods {
     result: {
       cursor: ApiCursor;
     };
-  };
-  "terminals.screen": {
-    params: {
-      id: IdTerminal;
-      scrollback_offset?: number;
-      scrollback_limit?: number;
-    };
-    result: TerminalsScreen;
   };
   "terminals.start": {
     params: {
@@ -2102,18 +1940,6 @@ export interface Methods {
     };
     events: ChatsChange;
     result: {};
-  };
-  "usage.list": {
-    params: {
-      from: string;
-      to: string;
-      offset?: number;
-      chat?: IdChat;
-      folder?: string;
-    };
-    result: {
-      days: ChatsDayUsage[];
-    };
   };
   "work.list": {
     params: {
@@ -2317,9 +2143,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "blobs.read": {},
   "blobs.write": {},
   "browser.act": {},
-  "canvas.compile": {
-    "repeatable": true
-  },
   "canvas.render": {},
   "catalog.read": {
     "repeatable": true
@@ -2396,14 +2219,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "entries.read": {
     "repeatable": true
   },
-  "extensions.list": {
-    "repeatable": true
-  },
   "extensions.register": {
-    "stream": true
-  },
-  "extensions.watch": {
-    "repeatable": true,
     "stream": true
   },
   "files.follow": {
@@ -2465,10 +2281,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "inbox.edit": {
-    "repeatable": true,
-    "ordered": true
-  },
-  "inbox.hold": {
     "repeatable": true,
     "ordered": true
   },
@@ -2590,10 +2402,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "server.version": {
     "repeatable": true
   },
-  "settings.list": {
-    "repeatable": true
-  },
-  "settings.reset": {},
   "settings.set": {},
   "settings.watch": {
     "repeatable": true,
@@ -2602,6 +2410,8 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "terminals.attach": {
     "stream": true
   },
+  "terminals.connect": {},
+  "terminals.input": {},
   "terminals.list": {
     "repeatable": true
   },
@@ -2609,10 +2419,8 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "terminals.remove": {},
+  "terminals.rerun": {},
   "terminals.resize": {},
-  "terminals.screen": {
-    "repeatable": true
-  },
   "terminals.start": {},
   "terminals.stop": {},
   "terminals.watch": {
@@ -2631,9 +2439,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "turns.watch": {
     "repeatable": true,
     "stream": true
-  },
-  "usage.list": {
-    "repeatable": true
   },
   "work.list": {
     "repeatable": true
@@ -2663,4 +2468,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "258cfc1a9565";
+export const schemaHash = "187535c636c3";
