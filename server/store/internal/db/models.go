@@ -54,20 +54,25 @@ type Chat struct {
 }
 
 type ChatRow struct {
-	ID        id.Chat
-	Title     string
-	Folder    string
-	Parent    *id.Chat
-	CreatedAt string
-	UpdatedAt string
-	Pinned    bool
-	Sequence  int64
-	Status    string
-	Waiting   int64
-	Archived  bool
-	Unread    bool
-	Side      bool
-	Tools     string
+	ID           id.Chat
+	Title        string
+	Folder       string
+	Parent       *id.Chat
+	CreatedAt    string
+	UpdatedAt    string
+	Pinned       bool
+	Sequence     int64
+	Status       string
+	Waiting      int64
+	Archived     bool
+	Unread       bool
+	Side         bool
+	Tools        string
+	Provider     string
+	Model        string
+	RunCreatedAt string
+	Error        string
+	Failure      string
 }
 
 type DeletedChat struct {

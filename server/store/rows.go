@@ -24,6 +24,13 @@ type Row struct {
 	Unread    bool
 	Side      bool
 	Tools     []string
+	Model     *Model
+
+	// RunCreatedAt, Error and Failure are the newest run's, which Status
+	// names; RunCreatedAt is zero when the chat has no run.
+	RunCreatedAt time.Time
+	Error        string
+	Failure      Failure
 }
 
 type Mark struct {
@@ -88,6 +95,15 @@ func rowsFrom(ctx context.Context, from Reader, rows []db.ChatRow, err error) ([
 		if listed[i].Tools, err = toolsFrom(row.Tools); err != nil {
 			return nil, fmt.Errorf("chat %s: %w", row.ID, err)
 		}
+		if row.Model != "" {
+			listed[i].Model = &Model{Provider: row.Provider, ID: row.Model}
+		}
+		if row.RunCreatedAt != "" {
+			if listed[i].RunCreatedAt, err = time.Parse(time.RFC3339Nano, row.RunCreatedAt); err != nil {
+				return nil, fmt.Errorf("chat %s: %w", row.ID, err)
+			}
+		}
+		listed[i].Error, listed[i].Failure = row.Error, Failure(row.Failure)
 		if listed[i].Status == RunStopping {
 			run, found, err := LiveRun(ctx, from, row.ID)
 			if err != nil {

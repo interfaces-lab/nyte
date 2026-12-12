@@ -122,6 +122,11 @@ type Row struct {
 	Side      bool            `json:"side,omitzero" jsonschema:"the chat is a side chat of parent"`
 	Retrying  bool            `json:"retrying,omitzero" jsonschema:"the chat's run is going and waiting out a provider error before it tries again"`
 	Tools     []ToolKind      `json:"tools,omitzero" jsonschema:"the tool kinds the chat's runs may use, absent when they may use every kind"`
+	Model     *store.Model    `json:"model,omitzero" jsonschema:"the model the chat's next run answers with, absent when it follows the server's default"`
+	StartedAt time.Time       `json:"started_at,omitzero" jsonschema:"when the chat's going run started, while it goes"`
+	Error     string          `json:"error,omitzero" jsonschema:"with status failed, the error that ended the run, at most 512 bytes"`
+	Failure   store.Failure   `json:"failure,omitzero" jsonschema:"with status failed, the class of error that ended the run, when its engine gave one"`
+	New       bool            `json:"new,omitzero" jsonschema:"the chat has never run"`
 }
 
 type ListChange struct {
@@ -137,6 +142,7 @@ const (
 	listRows  = 50
 	busyRows  = 50
 	titleSize = 200
+	errorSize = 512
 	listBytes = 48 << 10
 	listLimit = 1000
 )
@@ -185,6 +191,14 @@ func (c *Chats) rowsOf(rows []store.Row) []Row {
 		}
 		shown[i] = Row{ID: row.ID, Pinned: row.Pinned, CreatedAt: row.CreatedAt, Title: title, Folder: row.Folder, Parent: row.Parent, UpdatedAt: row.UpdatedAt, Sequence: row.Sequence, Status: status, Waiting: row.Waiting, Archived: row.Archived, Unread: row.Unread, Side: row.Side, Tools: recast[ToolKind](row.Tools)}
 		shown[i].Retrying = retrying[row.ID] && row.Status.Live()
+		shown[i].Model, shown[i].New = row.Model, row.Status == ""
+		switch {
+		case row.Status.Live():
+			shown[i].StartedAt = row.RunCreatedAt
+		case row.Status == store.RunFailed:
+			shown[i].Error, _ = clip(row.Error, errorSize)
+			shown[i].Failure = row.Failure
+		}
 	}
 	return shown
 }
@@ -204,7 +218,7 @@ func (c *Chats) Methods() []api.Method {
 		api.Define("chats.update", "Set pinned to pin or unpin the chat. Change a chat: give it another title, another model or another thinking level, whichever are given. A model or thinking level takes effect with the chat's next run; the run that is going keeps what it was claimed with.", c.update, api.Ordered),
 		api.Define("chats.title", "Give a chat the title the engine wrote for it, such as a model's name for what it is about, in place of the one its first message gave it. Only that title is replaced: a chat the owner renamed, one made with a title, one the engine titled already and a chat an agent started keep theirs, and titled says false. runs.claim says untitled when a chat's title could still be replaced. The title is one line.", c.title),
 		api.Define("chats.list", "Use query to match text in titles before paging. Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started and its side chats. Pass the last row's sequence and id as before for the next page; more says there is one. Archived chats are left out; with archived, the page lists them instead. With parent and side, only its side chats are listed. To show more of the chats chats.watch follows, call it again with a larger limit instead: a chat that changes moves to the top, and pages read beside the watch go stale.", c.list, api.Repeatable),
-		api.Stream("chats.watch", "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, and the chats an agent started and the side chats whose run is going, up to 50, all within 48 KB for every 50 asked. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves, retrying while its going run waits out a provider error before it tries again, and tools, the tool kinds its runs may use, when they may not use every kind. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.", c.watchList, api.Repeatable),
+		api.Stream("chats.watch", "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, and the chats an agent started and the side chats whose run is going, up to 50, all within 48 KB for every 50 asked. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves, retrying while its going run waits out a provider error before it tries again, tools, the tool kinds its runs may use, when they may not use every kind, model, the model its next run answers with unless it follows the server's default, started_at, when its going run started, error and failure, what ended its newest run when that failed, and new while it has never run. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.", c.watchList, api.Repeatable),
 		api.Define("chats.archive", "Archive a chat, or bring it back with archived false. An archived chat leaves the list chats.list and chats.watch show but goes on working: a run that is going goes on, and messages sent to it are delivered. chats.list with archived lists the archived chats. Archiving a chat already archived, or bringing back one that isn't, changes nothing.", c.archive, api.Repeatable, api.Ordered),
 		api.Define("chats.delete", "Delete a chat for good: its entries, runs and inbox, the chats its agents started and theirs, and the reports those left waiting in other chats' inboxes. Terminals it started keep running, belonging to no chat. A chat with a run going, or with a subagent whose run is going, is refused as a conflict: stop the run first. Deleting a chat already deleted answers as the first did, and its ID is never used for a chat again.", c.deleteChat, api.Repeatable, api.Ordered),
 		api.Define("chats.mark_read", "Mark a chat read for every client: all it has done so far, or with sequence, a row's sequence from chats.list or chats.watch, what it had done when that row was sent, so what it did after stays unread. The marker only moves forward, so a mark that comes late or twice changes nothing. A chat's rows then carry unread again once the assistant's message, a tool result or a compaction lands, or a run ends.", c.markRead, api.Repeatable),

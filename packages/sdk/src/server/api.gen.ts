@@ -321,6 +321,11 @@ export interface ChatsRow {
   side?: boolean;
   retrying?: boolean;
   tools?: ChatsToolKind[];
+  model?: StoreModel;
+  started_at?: string;
+  error?: string;
+  failure?: StoreFailure;
+  new?: boolean;
 }
 export interface ChatsRunView {
   id: IdRun;
@@ -2931,4 +2936,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "af1a5d15238d";
+export const schemaHash = "d961f5666bcc";

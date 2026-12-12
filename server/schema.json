@@ -664,7 +664,7 @@
         "events": { "$ref": "#/$defs/chats.ListChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, and the chats an agent started and the side chats whose run is going, up to 50, all within 48 KB for every 50 asked. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves, retrying while its going run waits out a provider error before it tries again, and tools, the tool kinds its runs may use, when they may not use every kind. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.",
+      "description": "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, and the chats an agent started and the side chats whose run is going, up to 50, all within 48 KB for every 50 asked. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves, retrying while its going run waits out a provider error before it tries again, tools, the tool kinds its runs may use, when they may not use every kind, model, the model its next run answers with unless it follows the server's default, started_at, when its going run started, error and failure, what ended its newest run when that failed, and new while it has never run. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -4038,7 +4038,24 @@
           "type": "array",
           "items": { "$ref": "#/$defs/chats.ToolKind" },
           "description": "the tool kinds the chat's runs may use, absent when they may use every kind"
-        }
+        },
+        "model": {
+          "$ref": "#/$defs/store.Model",
+          "description": "the model the chat's next run answers with, absent when it follows the server's default"
+        },
+        "started_at": {
+          "type": "string",
+          "description": "when the chat's going run started, while it goes"
+        },
+        "error": {
+          "type": "string",
+          "description": "with status failed, the error that ended the run, at most 512 bytes"
+        },
+        "failure": {
+          "$ref": "#/$defs/store.Failure",
+          "description": "with status failed, the class of error that ended the run, when its engine gave one"
+        },
+        "new": { "type": "boolean", "description": "the chat has never run" }
       },
       "required": ["created_at", "id", "title", "updated_at", "sequence"]
     },
@@ -5696,7 +5713,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "af1a5d15238d",
+  "hash": "d961f5666bcc",
   "services": {
     "type": "object",
     "properties": {
