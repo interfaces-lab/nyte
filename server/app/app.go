@@ -164,7 +164,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	remote := tailscale.New(tailscale.Options{Dir: opts.Tailscale, ServerID: records.ID(), Log: opts.Log})
 
 	return &App{
-		API:       registry(opts, records.ID(), activity.New(), conversations, choices, files, shells, servers, remote, folderResources, spaces, ports.New(channel), owned, added, kept),
+		API:       registry(opts, records.ID(), activity.New(conversations.Steer), conversations, choices, files, shells, servers, remote, folderResources, spaces, ports.New(channel), owned, added, kept),
 		Tailscale: remote,
 		Trees:     trees,
 		Routes: map[string]http.Handler{
@@ -249,7 +249,7 @@ func (a *App) Upkeep(ctx context.Context, log *slog.Logger) {
 func Manifest() api.Manifest {
 	conversations, owned := chats.New(nil, nil, "", nil, nil), settings.New(nil, builtIn)
 
-	return registry(Options{}, "", activity.New(), conversations, models.New(nil), workspace.New(workspace.Options{}), terminals.New(nil, nil, nil), language.New(nil), tailscale.New(tailscale.Options{}), resources.New(nil, ""), workspaces.New(nil, ""), ports.New(nil), owned, extensions.New(nil, owned, conversations), secrets.New("")).Manifest()
+	return registry(Options{}, "", activity.New(conversations.Steer), conversations, models.New(nil), workspace.New(workspace.Options{}), terminals.New(nil, nil, nil), language.New(nil), tailscale.New(tailscale.Options{}), resources.New(nil, ""), workspaces.New(nil, ""), ports.New(nil), owned, extensions.New(nil, owned, conversations), secrets.New("")).Manifest()
 }
 
 func (a *App) Pause(ctx context.Context) error {

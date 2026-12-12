@@ -7,6 +7,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/activity"
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
 )
 
 type params = nytetest.Params
@@ -17,6 +18,7 @@ type record struct {
 	State   string   `json:"state"`
 	Kind    string   `json:"kind"`
 	Title   string   `json:"title"`
+	Late    bool     `json:"late"`
 	Actions []action `json:"actions"`
 }
 
@@ -247,7 +249,7 @@ func TestNotifyingAgainReplacesTheRecordAndOnlyItsConnectionMay(t *testing.T) {
 func TestAnActOnABlockedRecordFailsWhenItsHolderLetsGoBeforeTakingIt(t *testing.T) {
 	t.Parallel()
 
-	doing := activity.New()
+	doing := activity.New(nil)
 	owner := nytetest.NewRegistry(t, api.NewRegistry(doing.Methods()...)).Owner()
 	seen := owner.Watch("activity.watch", params{})
 
@@ -296,4 +298,95 @@ func TestQuestionsHandOffBetweenTwoOwnerConnections(t *testing.T) {
 	}
 	first.Next().Count("records", 0)
 	second.Next().Count("records", 0)
+}
+
+func newChat(app *nytetest.App) string {
+	chat := nytetest.NewID("chat")
+	app.Owner().Call("chats.create", params{"id": chat}).AssertOK()
+
+	return chat
+}
+
+func TestALateQuestionsAnswerReachesItsChatAfterTheAskerHasGone(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	owner := app.Owner()
+	seen := owner.Watch("activity.watch", params{})
+	chat := newChat(app)
+	owner.Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "set it up"}).AssertOK()
+	engine := enginetest.New(app)
+	run := engine.Claim()
+
+	worker := app.Engine().Dial()
+	held := worker.Watch("activity.notify", params{
+		"id": "ask/late", "app": "agent", "state": "blocked", "kind": "question", "chat": chat, "run": run.ID,
+		"questions": []params{
+			{"question": "Which branch?", "options": []params{{"label": "main"}, {"label": "dev"}}},
+			{"question": "Which checks?", "multiple": true, "options": []params{{"label": "Test"}, {"label": "Lint"}}},
+		},
+	})
+	until(seen, shows("ask/late"))
+
+	app.Engine().Call("activity.leave", params{"id": "ask/late"}).AssertCode(api.CodeConflict)
+	worker.Call("activity.leave", params{"id": "ask/late"}).AssertOK()
+	held.End().AssertOK()
+
+	until(seen, func(records []record) bool {
+		return slices.ContainsFunc(records, func(r record) bool { return r.ID == "ask/late" && r.Late && r.State == "blocked" })
+	})
+
+	worker.Close()
+
+	owner.Call("activity.act", params{"id": "ask/late", "answers": [][]string{{"main"}, {"Test", "Lint"}}}).AssertOK()
+	until(seen, lacks("ask/late"))
+	owner.Call("activity.act", params{"id": "ask/late", "dismiss": true}).AssertCode(api.CodeNotFound)
+
+	said := "The user answered your earlier question:\nWhich branch?: main\nWhich checks?: Lint, Test"
+	owner.Call("chats.read", params{"chat": chat}).JSON().Count("inbox", 1).Equals("inbox.0.text", said).Equals("inbox.0.delivery", "steer")
+
+	run.Finish()
+	engine.Claim()
+	owner.Call("chats.read", params{"chat": chat}).JSON().Count("turns", 2).Equals("turns.1.text", said)
+}
+
+func TestALateQuestionOnAnIdleChatStartsARunAndADismissalSendsNothing(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	owner := app.Owner()
+	seen := owner.Watch("activity.watch", params{})
+	chat := newChat(app)
+	engine := app.Engine()
+	asked := func(id string) *nytetest.Stream {
+		return engine.Watch("activity.notify", params{"id": id, "app": "agent", "state": "blocked", "kind": "question", "chat": chat, "questions": []params{{"question": "Name?"}}})
+	}
+	dismissed, answered := asked("ask/dismissed"), asked("ask/answered")
+	loose := engine.Watch("activity.notify", params{"id": "ask/loose", "app": "agent", "state": "blocked", "kind": "question", "title": "Which?"})
+	permission := engine.Watch("activity.notify", approval)
+
+	until(seen, func(records []record) bool {
+		return shows("ask/dismissed")(records) && shows("ask/answered")(records) && shows("ask/loose")(records) && shows("mcp/github")(records)
+	})
+
+	engine.Call("activity.leave", params{"id": "ask/nobody"}).AssertCode(api.CodeNotFound)
+	engine.Call("activity.leave", params{"id": "ask/loose"}).AssertCode(api.CodeBadRequest)
+	engine.Call("activity.leave", params{"id": "mcp/github"}).AssertCode(api.CodeBadRequest)
+
+	for _, left := range []string{"ask/dismissed", "ask/answered"} {
+		engine.Call("activity.leave", params{"id": left}).AssertOK()
+	}
+	dismissed.End().AssertOK()
+	answered.End().AssertOK()
+
+	owner.Call("activity.act", params{"id": "ask/dismissed", "dismiss": true}).AssertOK()
+	until(seen, lacks("ask/dismissed"))
+	owner.Call("chats.read", params{"chat": chat}).JSON().Count("turns", 0).Count("inbox", 0)
+
+	owner.Call("activity.act", params{"id": "ask/answered", "text": "  Nyte  "}).AssertOK()
+	enginetest.New(app).Claim()
+	owner.Call("chats.read", params{"chat": chat}).JSON().Count("turns", 1).Equals("turns.0.text", "The user answered your earlier question:\nName?: Nyte")
+
+	loose.AssertNoMore()
+	permission.AssertNoMore()
 }

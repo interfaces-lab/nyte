@@ -1,9 +1,12 @@
 import { randomUUIDv7 } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import type { ActivityAct, ActivityQuestion, ApiJSONObject, Extension } from "@nyte-ai/sdk/server";
 
 export const QUESTION_TOOL = "question";
 
 const MAX_ITEMS = 32;
+
+const WAIT_MS = 120_000;
 
 const nonBlank = { type: "string", minLength: 1, pattern: String.raw`\S` };
 
@@ -106,6 +109,9 @@ function formatAnswers(items: readonly QuestionInfo[], answers: readonly string[
 const UNANSWERED =
   "The user did not answer. Continue with your best judgment and say what you assumed.";
 
+const LATE =
+  "No answer yet. The question stays open, and the user's answer will arrive as a message. Continue with your best judgment and say what you assumed.";
+
 function reply(items: readonly QuestionInfo[], act: ActivityAct): string {
   if (act.answers !== undefined && act.answers.length > 0) {
     return formatAnswers(items, normalizeAnswers(items, act.answers));
@@ -116,13 +122,21 @@ function reply(items: readonly QuestionInfo[], act: ActivityAct): string {
   return UNANSWERED;
 }
 
+export interface QuestionOptions {
+  /** How long a question waits for its answer before the agent goes on, in ms; read per call. */
+  readonly wait?: number;
+}
+
 /**
  * The question tool: it reports one blocked `question` activity record holding every question,
- * which clients draw as a question card, and waits for the owner's act on it. Answers come back
- * to the model one line per question; a dismissal tells it to carry on. Stopping the run cancels
- * the call, which withdraws the record.
+ * which clients draw as a question card, and waits up to two minutes for the owner's act on it.
+ * Answers come back to the model one line per question; a dismissal tells it to carry on. When
+ * the wait runs out, `activity.leave` hands the record to the server, which keeps it open as a
+ * late question and sends a later answer to the chat as a message, so the answer arrives even if
+ * this worker has restarted. Stopping the run while it waits cancels the call, which withdraws
+ * the record.
  */
-export const questionExtension = (): Extension => ({
+export const questionExtension = (options: QuestionOptions = {}): Extension => ({
   manifest: {
     name: "question",
     title: "Questions",
@@ -133,7 +147,7 @@ export const questionExtension = (): Extension => ({
         title: "Ask",
         kind: "ask",
         description:
-          "Ask the user questions with choices and wait for the answers. Use it when a decision is theirs to make; if they dismiss it, keep working with your best judgment.",
+          "Ask the user questions with choices and wait up to two minutes for the answers. Use it when a decision is theirs to make. If they don't answer in time, keep working; the answer arrives later as a message. If they dismiss it, keep working with your best judgment.",
         input: questionParameters,
       },
     ],
@@ -154,24 +168,48 @@ export const questionExtension = (): Extension => ({
       ...(item.multiple ? { multiple: true } : {}),
     }));
 
-    for await (const act of server.watch(
-      "activity.notify",
-      {
-        id: `${run}/question_${randomUUIDv7()}`,
-        app: "agent",
-        state: "blocked",
-        kind: "question",
-        title: items
-          .map((item) => item.header)
-          .join(", ")
-          .slice(0, 120),
-        chat,
-        run,
-        questions,
-      },
-      { signal },
-    )) {
-      return { output: reply(items, act) };
+    const id = `${run}/question_${randomUUIDv7()}`;
+    const held = server
+      .watch(
+        "activity.notify",
+        {
+          id,
+          app: "agent",
+          state: "blocked",
+          kind: "question",
+          title: items
+            .map((item) => item.header)
+            .join(", ")
+            .slice(0, 120),
+          chat,
+          run,
+          questions,
+        },
+        { signal },
+      )
+      [Symbol.asyncIterator]();
+    const waiting = new AbortController();
+
+    try {
+      const acted = held.next();
+      const timedOut = await Promise.race([
+        acted.then(() => false),
+        delay(options.wait ?? WAIT_MS, true, {
+          signal: AbortSignal.any([signal, waiting.signal]),
+        }).catch(() => false),
+      ]);
+      const leftToServer =
+        timedOut &&
+        (await server.call("activity.leave", { id }).then(
+          () => true,
+          () => false,
+        ));
+      if (leftToServer) return { output: LATE };
+      const next = await acted;
+      if (next.done !== true) return { output: reply(items, next.value) };
+    } finally {
+      waiting.abort();
+      await held.return?.();
     }
     if (signal.aborted) return { output: "Stopped before the user answered.", outcome: "stopped" };
     return {

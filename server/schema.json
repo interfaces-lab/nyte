@@ -134,10 +134,26 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Act on a record: with action, one of its actions, or with text when it has none or its kind is secret. The act goes only to whoever holds the record, and the call answers once they have taken it. A blocked record takes one act: it is gone from activity.watch once the call answers, and acting on it again is not found. A record nothing holds any longer is a conflict.",
+      "description": "Act on a record: with action, one of its actions, or with text when it has none or its kind is secret. The act goes only to whoever holds the record, and the call answers once they have taken it. A blocked record takes one act: it is gone from activity.watch once the call answers, and acting on it again is not found. A record nothing holds any longer is a conflict. A late question, one its agent left with activity.leave, is answered in its chat instead: the answers, one line per question, are sent to the chat as the owner's message, which joins a run that is going at its next step or starts one, and the call answers once the message is in the chat. Dismissing a late question sends nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
+    },
+    "activity.leave": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "id": { "type": "string" } },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Stop waiting on a blocked question record tied to a chat and leave it to the server, as an agent does when it goes on without the answer. The record stays in activity.watch, marked late, and the activity.notify call that held it answers; the owner's answer then reaches the chat as activity.act says, though the connection that asked has gone. Only the connection holding the record may leave it. A record that has already taken an act is not found, and the act still reaches the call that holds it.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
     },
     "activity.notify": {
       "type": "object",
@@ -2984,7 +3000,10 @@
         "run": { "$ref": "#/$defs/id.Run" },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/activity.Action" } },
         "questions": { "type": "array", "items": { "$ref": "#/$defs/activity.Question" } },
-        "late": { "type": "boolean" },
+        "late": {
+          "type": "boolean",
+          "description": "the agent stopped waiting and went on; the answer reaches the chat as a message"
+        },
         "url": { "type": "string", "description": "where the owner can get the requested secret" }
       },
       "required": ["id", "app", "state"]
@@ -4553,6 +4572,7 @@
     "accounts.rename",
     "accounts.select",
     "activity.act",
+    "activity.leave",
     "activity.notify",
     "activity.watch",
     "blobs.read",
@@ -4730,7 +4750,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "11a3c8808f7d",
+  "hash": "e70781bb3441",
   "services": {
     "type": "object",
     "properties": {

@@ -31,6 +31,19 @@ type moveWaitingParams struct {
 	Before *id.Entry `json:"before,omitzero" jsonschema:"the waiting message to put it before; without one it goes last"`
 }
 
+// Steer sends text to a chat as the owner's message, as chats.send does with
+// its default delivery: it joins a live run at its next step, or starts a run.
+func (c *Chats) Steer(ctx context.Context, chat id.Chat, text string) error {
+	_, err := c.write(ctx, func(tx *store.Tx) error {
+		saved, err := requireChat(ctx, tx, chat)
+		if err != nil {
+			return err
+		}
+		return enqueue(ctx, tx, saved, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text})
+	})
+	return err
+}
+
 func (c *Chats) removeFromInbox(ctx context.Context, _ api.Owner, p removeParams) (api.None, error) {
 	return c.write(ctx, func(tx *store.Tx) error {
 		chat, err := requireChat(ctx, tx, p.Chat)

@@ -113,6 +113,8 @@ function startSite(): Promise<{ readonly site: string; readonly closeSite: () =>
 
 const stopping = new AbortController();
 
+const questionTiming = { wait: 120_000 };
+
 let harness: Harness | undefined;
 
 function active(): Harness {
@@ -129,7 +131,7 @@ beforeAll(async () => {
     browserExtension(),
     canvasExtension(),
     secretsExtension(),
-    questionExtension(),
+    questionExtension(questionTiming),
     observedWeb(),
   ]);
   const worker = dial(rig.engineSocket, { extension: host.service });
@@ -478,6 +480,98 @@ test("a dismissed question tells the model to carry on with its own judgment", a
   expect(value.result.parts[0]?.text).toBe(
     "The user did not answer. Continue with your best judgment and say what you assumed.",
   );
+});
+
+test("a question nobody answers in time lets the agent go on, and the late answer reaches the chat", async () => {
+  await expect.poll(toolNames).toContain("question");
+
+  const { rig, engine } = active();
+  const watch = new AbortController();
+  const seen: ActivityRecord[][] = [];
+  const following = (async () => {
+    for await (const { records } of rig.server.watch(
+      "activity.watch",
+      {},
+      { signal: AbortSignal.any([stopping.signal, watch.signal]) },
+    )) {
+      seen.push(records.filter((record) => record.kind === "question"));
+    }
+  })().catch(() => undefined);
+
+  questionTiming.wait = 50;
+  try {
+    const { chat, run, result } = await callTool("question", {
+      questions: [
+        {
+          header: "Port",
+          question: "Which port?",
+          options: [
+            { label: "3000", description: "" },
+            { label: "8080", description: "" },
+          ],
+        },
+      ],
+    });
+
+    expect(result.outcome ?? "ok").toBe("ok");
+    expect(result.parts[0]?.text).toBe(
+      "No answer yet. The question stays open, and the user's answer will arrive as a message. Continue with your best judgment and say what you assumed.",
+    );
+    await expect
+      .poll(() => seen.at(-1))
+      .toEqual([expect.objectContaining({ chat, run, state: "blocked", late: true })]);
+
+    const record = seen.at(-1)?.[0];
+    if (record === undefined) throw new Error("No late question.");
+    await rig.server.call("activity.act", { id: record.id, answers: [["8080"]] });
+
+    const claim = new AbortController();
+    for await (const claimed of engine.watch(
+      "runs.claim",
+      { wait: true },
+      { signal: claim.signal },
+    )) {
+      claim.abort();
+      await engine.call("runs.finish", { run: claimed.run.id });
+      expect(claimed.chat.id).toBe(chat);
+      expect(claimed.history.at(-1)?.message).toMatchObject({
+        role: "user",
+        parts: [
+          { type: "text", text: "The user answered your earlier question:\nWhich port?: 8080" },
+        ],
+      });
+    }
+    await expect.poll(() => seen.at(-1)).toEqual([]);
+  } finally {
+    questionTiming.wait = 120_000;
+    watch.abort();
+    await following;
+  }
+});
+
+test("dismissing a late question withdraws it and sends the chat nothing", async () => {
+  await expect.poll(toolNames).toContain("question");
+
+  questionTiming.wait = 50;
+  try {
+    const { rig } = active();
+    const { chat, result } = await callTool("question", {
+      questions: [{ header: "Name", question: "What should it be called?", options: [] }],
+    });
+
+    expect(result.parts[0]?.text).toMatch(/^No answer yet\./u);
+
+    const { record } = await whileAnswering("question", { dismiss: true }, async () => undefined);
+
+    expect(record).toMatchObject({ chat, late: true });
+
+    const { turns, inbox } = await rig.server.call("chats.read", { chat });
+
+    expect(turns).toHaveLength(1);
+    expect(inbox ?? []).toEqual([]);
+  } finally {
+    questionTiming.wait = 120_000;
+  }
 });
 
 test("question refuses options with the same label before asking anything", async () => {

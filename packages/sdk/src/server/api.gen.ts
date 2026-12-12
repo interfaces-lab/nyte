@@ -930,6 +930,12 @@ export interface Methods {
     };
     result: {};
   };
+  "activity.leave": {
+    params: {
+      id: string;
+    };
+    result: {};
+  };
   "activity.notify": {
     params: ActivityRecord;
     events: ActivityAct;
@@ -2175,6 +2181,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "accounts.rename": {},
   "accounts.select": {},
   "activity.act": {},
+  "activity.leave": {},
   "activity.notify": {
     "stream": true
   },
@@ -2511,4 +2518,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "11a3c8808f7d";
+export const schemaHash = "e70781bb3441";
