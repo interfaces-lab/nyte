@@ -14,7 +14,7 @@ Nyte has to do seven things at once:
 - Reach your machine from your other devices over Tailscale with no cloud relay and no password.
 - Stay light enough to run all day and small enough for one person to maintain.
 
-These rules force one shape. Work that outlives windows needs a long-lived daemon. One chat in one order needs that daemon to be the sole writer. Shared open buffers and language servers pull the IDE backend and the agent backend into the same process. Clients keep pixels, layout, cursors, and device-only capabilities; one always-on server per machine owns everything shared and durable. The server also computes views every client would otherwise build for itself: diff hunks in the `@pierre/diffs` shape, a terminal's parsed screen, settings forms, and canvases compiled by esbuild, which runs inside the server as a Go library.
+These rules force one shape. Work that outlives windows needs a long-lived daemon. One chat in one order needs that daemon to be the sole writer. Shared open buffers and language servers pull the IDE backend and the agent backend into the same process. Clients keep pixels, layout, cursors, and device-only capabilities; one always-on server per machine owns everything shared and durable. The server also computes views every client would otherwise build for itself: diff hunks in the `@pierre/diffs` shape, a terminal's parsed screen, and canvases compiled by esbuild, which runs inside the server as a Go library.
 
 ## Shared names
 
