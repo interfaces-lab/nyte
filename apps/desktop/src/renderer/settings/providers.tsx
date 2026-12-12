@@ -35,7 +35,7 @@ import { signInStyles } from "../account/sign-in.stylex.ts";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { BrowserSignInPanel, DeviceCodePanel } from "../account/sign-in-panels.tsx";
-import { formatTokens } from "@nyte-ai/sdk/view";
+import { formatTokens, listingParams, modelSummary } from "@nyte-ai/sdk/view";
 
 function useSetListing(connection: Connection) {
   return useMutation({
@@ -44,11 +44,7 @@ function useSetListing(connection: Connection) {
       readonly listing: ModelListing;
     }) => {
       for (const model of input.models) {
-        await connection.call("models.set_listing", {
-          model,
-          hidden: input.listing === "hidden",
-          starred: input.listing === "favorite",
-        });
+        await connection.call("models.set_listing", listingParams(model, input.listing));
       }
     },
     onError: (error: Error) =>
@@ -163,18 +159,6 @@ function ModelList({
       </ul>
     </div>
   );
-}
-
-function modelSummary(models: readonly ModelOption[]): string {
-  const shown = models.filter((option) => option.listing !== "hidden").length;
-  const favorites = models.filter((option) => option.listing === "favorite").length;
-
-  const count =
-    shown === models.length
-      ? `${models.length} ${models.length === 1 ? "model" : "models"}`
-      : `${shown} of ${models.length} models shown`;
-
-  return favorites === 0 ? count : `${count} \u00B7 ${favorites} starred`;
 }
 
 function InlineForm({

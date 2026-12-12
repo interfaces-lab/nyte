@@ -7,6 +7,7 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ApiJSON as Json, SettingsSetting as SettingInfo } from "@nyte-ai/sdk/server";
+import { parseSettingNumber, settingValue } from "@nyte-ai/sdk/view";
 import { toast } from "@nyte-ai/ui/toast";
 import { useMutation } from "../lib/use-mutation.ts";
 import type { SettingsGroup as PluginGroup } from "./placement.ts";
@@ -58,10 +59,6 @@ export function PluginGroups({
       ))}
     </>
   );
-}
-
-function settingValue(setting: SettingInfo): Json {
-  return setting.value ?? setting.default;
 }
 
 export function PluginSetting({
@@ -156,13 +153,8 @@ function NumberField({ setting, disabled, onApply }: FieldProps): ReactElement {
   const value = settingValue(setting);
   const saved = typeof value === "number" ? String(value) : "";
   const [draft, setDraft] = useState<string | null>(null);
-  const typed = draft === null || draft.trim() === "" ? Number.NaN : Number(draft);
-
-  const valid =
-    Number.isFinite(typed) &&
-    (setting.type !== "integer" || Number.isInteger(typed)) &&
-    (setting.min === undefined || typed >= setting.min) &&
-    (setting.max === undefined || typed <= setting.max);
+  const typed = parseSettingNumber(setting, draft ?? "");
+  const valid = typed.kind === "valid";
 
   return (
     <form
@@ -170,7 +162,7 @@ function NumberField({ setting, disabled, onApply }: FieldProps): ReactElement {
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (valid) onApply(typed);
+        if (typed.kind === "valid") onApply(typed.value);
         setDraft(null);
       }}
     >
