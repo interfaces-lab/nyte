@@ -158,6 +158,8 @@ export interface ChatsEditView {
   status: ChatsEditStatus;
   added: number;
   removed: number;
+  old?: string;
+  new?: string;
 }
 export interface ChatsEntry {
   id: IdEntry;
@@ -199,6 +201,7 @@ export interface ChatsMessage {
   usage?: StoreUsage;
   calls?: ChatsNestedCall[];
   more_calls?: number;
+  spans?: ChatsSpan[];
 }
 export interface ChatsNestedCall {
   id: string;
@@ -265,9 +268,16 @@ export interface ChatsRunView {
   usage?: StoreUsage;
   partial?: boolean;
 }
+export interface ChatsSpan {
+  part: number;
+  start: string;
+  end: string;
+}
 export interface ChatsStep {
   child?: IdChat;
   created_at: string;
+  started_at?: string;
+  ended_at?: string;
   sequence?: StoreSequence;
   key: string;
   entry: IdEntry;
@@ -1366,6 +1376,15 @@ export interface Methods {
       commits: WorkspaceCommit[];
     };
   };
+  "git.blob": {
+    params: {
+      folder: string;
+      id: string;
+    };
+    result: {
+      blob: WorkspaceSide;
+    };
+  };
   "git.branch": {
     params: {
       folder: string;
@@ -2428,6 +2447,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "git.blame": {
     "repeatable": true
   },
+  "git.blob": {
+    "repeatable": true
+  },
   "git.branch": {},
   "git.changes": {
     "repeatable": true
@@ -2658,4 +2680,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "68a697a09ac2";
+export const schemaHash = "3aa520fced2c";

@@ -32,6 +32,8 @@ func (StepKind) JSONSchema() *jsonschema.Schema {
 type Step struct {
 	Child     *id.Chat       `json:"child,omitzero"`
 	CreatedAt time.Time      `json:"created_at"`
+	StartedAt time.Time      `json:"started_at,omitzero" jsonschema:"when a text or thinking step began to stream through runs.progress; absent when it didn't stream"`
+	EndedAt   time.Time      `json:"ended_at,omitzero" jsonschema:"when the step finished: a text or thinking step's last runs.progress, or the time a tool's result was recorded"`
 	Sequence  store.Sequence `json:"sequence,omitzero" jsonschema:"the sequence the step's entry was written at: it is unread while it is past the chat's read_through"`
 	Key       string         `json:"key"`
 	Entry     id.Entry       `json:"entry"`
@@ -69,6 +71,8 @@ type EditView struct {
 	Status  EditStatus `json:"status"`
 	Added   int        `json:"added"`
 	Removed int        `json:"removed"`
+	Old     string     `json:"old,omitzero" jsonschema:"the blob the file held before the edit, which git.blob reads; absent for a new file or one the server couldn't keep"`
+	New     string     `json:"new,omitzero" jsonschema:"the blob the file held after the edit, which git.blob reads; absent for a deleted file or one the server couldn't keep"`
 }
 
 type turnsParams struct {
@@ -170,7 +174,11 @@ func (c *Chats) step(entry id.Entry, message Message, calls map[string]Step, liv
 					kind = StepThinking
 				}
 				text, whole := clip(part.Text, stepLimit)
-				steps = append(steps, Step{Key: fmt.Sprintf("%s:%d", entry, i), Entry: entry, Kind: kind, Text: text, Clipped: whole})
+				said := Step{Key: fmt.Sprintf("%s:%d", entry, i), Entry: entry, Kind: kind, Text: text, Clipped: whole}
+				if at := slices.IndexFunc(message.Spans, func(span Span) bool { return span.Part == i }); at >= 0 {
+					said.StartedAt, said.EndedAt = message.Spans[at].Start, message.Spans[at].End
+				}
+				steps = append(steps, said)
 			case PartToolCall:
 				view, line := c.present(part.Name, part.Input)
 				called := Step{Key: "call:" + part.ID, Entry: entry, Kind: StepTool, Name: part.Name, Label: line, Tool: view}
@@ -207,7 +215,7 @@ func (c *Chats) step(entry id.Entry, message Message, calls map[string]Step, liv
 				called.More = len(message.Edits) - i
 				break
 			}
-			called.Edits = append(called.Edits, EditView{Path: edit.Path, Status: edit.Status, Added: edit.Added, Removed: edit.Removed})
+			called.Edits = append(called.Edits, EditView(edit))
 		}
 		called.Calls, called.MoreCalls = c.callViews(message.Calls, message.MoreCalls)
 		calls[message.Call] = called
@@ -328,6 +336,9 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams) (WorkChange, e
 				for _, entry := range group {
 					for _, s := range c.step(entry.ID, bodies[entry.ID].Body, calls, running) {
 						s.CreatedAt, s.Sequence = bodies[s.Entry].At, bodies[s.Entry].Sequence
+						if s.Result != nil {
+							s.EndedAt = bodies[*s.Result].At
+						}
 						if idx, ok := byKey[s.Key]; ok {
 							merged[idx] = s
 							continue

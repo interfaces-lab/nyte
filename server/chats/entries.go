@@ -78,6 +78,15 @@ type Message struct {
 	Usage     *Usage       `json:"usage,omitzero"`
 	Calls     []NestedCall `json:"calls,omitzero" jsonschema:"on a tool result, the calls its tool made inside it with tools.nest, such as a script's, in the order they started, the first 256"`
 	MoreCalls int          `json:"more_calls,omitzero" jsonschema:"how many calls it made past those in calls"`
+	Spans     []Span       `json:"spans,omitzero" jsonschema:"on an assistant message, when its text and thinking parts streamed through runs.progress, by the part's index; a part that didn't stream has none"`
+}
+
+// Span is when a part of a message streamed, from its first runs.progress to
+// its last.
+type Span struct {
+	Part  int       `json:"part"`
+	Start time.Time `json:"start"`
+	End   time.Time `json:"end"`
 }
 
 type Usage = store.Usage

@@ -617,6 +617,7 @@ func (c *Chats) writeRunEntry(ctx context.Context, engine api.Engine, runID id.R
 					}
 				}
 			}
+			msg.Spans = work.draft.spans(work.head, msg.Parts)
 		}
 		c.mu.Unlock()
 

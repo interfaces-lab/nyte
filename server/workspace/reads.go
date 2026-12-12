@@ -56,6 +56,11 @@ type (
 		api.Object
 		Folder string `json:"folder"`
 	}
+	blobParams struct {
+		api.Object
+		Folder string `json:"folder"`
+		ID     string `json:"id"`
+	}
 	logParams struct {
 		api.Object
 		Folder string `json:"folder"`
@@ -80,6 +85,10 @@ type (
 		api.Object
 		Old *Side `json:"old,omitzero"`
 		New *Side `json:"new,omitzero"`
+	}
+	blobResult struct {
+		api.Object
+		Blob Side `json:"blob"`
 	}
 	refsResult struct {
 		api.Object
@@ -433,10 +442,28 @@ func (r *repository) read(ctx context.Context, rev, path string) (*Side, error) 
 	if err != nil {
 		return nil, err
 	}
+	read := sideOf(data)
+	return &read, nil
+}
+
+func sideOf(data []byte) Side {
 	if binary(data) {
-		return &Side{Binary: true}, nil
+		return Side{Binary: true}
 	}
-	return &Side{Text: strings.ToValidUTF8(string(data[:min(len(data), patchLimit)]), string(utf8.RuneError)), Truncated: len(data) > patchLimit}, nil
+	return Side{Text: strings.ToValidUTF8(string(data[:min(len(data), patchLimit)]), string(utf8.RuneError)), Truncated: len(data) > patchLimit}
+}
+
+func (w *Workspace) blob(ctx context.Context, _ api.Owner, p blobParams) (blobResult, error) {
+	if len(p.ID) != 40 && len(p.ID) != 64 || strings.Trim(p.ID, "0123456789abcdef") != "" {
+		return blobResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q isn't a blob's id; give its 40 or 64 hex digits", p.ID)}
+	}
+	return withRepo(ctx, w, p.Folder, func(r *repository) (blobResult, error) {
+		data, err := askAtMost(ctx, r.root, r.env, nil, patchLimit+1, "cat-file", "blob", p.ID)
+		if err != nil {
+			return blobResult{}, unresolved(err)
+		}
+		return blobResult{Blob: sideOf(data)}, nil
+	})
 }
 
 func readWorktree(dir, path string) ([]byte, error) {

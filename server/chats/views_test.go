@@ -2,11 +2,14 @@ package chats_test
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/gittest"
 	"github.com/interfaces-lab/nyte/server/nytetest"
 	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
 )
@@ -187,5 +190,118 @@ func TestAToolCallCarriesItsSmallInput(t *testing.T) {
 
 	if big, ok := inputs["call:big"]; !ok || big != nil {
 		t.Errorf("the write's step carries input of %d keys, want none past 2 KB", len(big))
+	}
+}
+
+func TestStepsSayWhenTheirWorkStreamedAndWhenACallsResultLanded(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	turn := s.say("look", "steer")
+	s.claims()
+
+	before := time.Now()
+	s.held.Progress("thought", "thinking", "Hm")
+	s.held.Progress("thought", "thinking", "m.")
+	s.held.Progress("said", "text", "Let me look.")
+	streamed := time.Now()
+
+	s.held.Append(params{"type": "thinking", "text": "Hmm."}, enginetest.Text("Let me look."), enginetest.ToolCall("look", "read", params{"path": "a.txt"})).AssertOK()
+	s.held.Respond("look", "a")
+	s.held.Append(params{"type": "thinking", "text": "Not streamed."}, enginetest.Text("Done.")).AssertOK()
+	s.held.Finish()
+
+	type timed struct {
+		Key       string    `json:"key"`
+		Kind      string    `json:"kind"`
+		Text      string    `json:"text"`
+		Result    string    `json:"result"`
+		CreatedAt time.Time `json:"created_at"`
+		StartedAt time.Time `json:"started_at"`
+		EndedAt   time.Time `json:"ended_at"`
+	}
+
+	steps := s.Owner().Call("work.list", params{"chat": s.chat, "turn": turn}).Decode[[]timed]("steps")
+	byText := map[string]timed{}
+	for _, step := range steps {
+		byText[step.Kind+":"+step.Text] = step
+	}
+
+	for _, key := range []string{"thinking:Hmm.", "text:Let me look."} {
+		step := byText[key]
+		if step.StartedAt.Before(before) || step.EndedAt.Before(step.StartedAt) || streamed.Before(step.EndedAt) || step.CreatedAt.Before(step.EndedAt) {
+			t.Errorf("the %s step streamed from %v to %v and was saved at %v; want it within the progress sent from %v to %v, before it was saved", key, step.StartedAt, step.EndedAt, step.CreatedAt, before, streamed)
+		}
+	}
+
+	if quiet := byText["thinking:Not streamed."]; !quiet.StartedAt.IsZero() || !quiet.EndedAt.IsZero() {
+		t.Errorf("a thinking step that never streamed says it streamed from %v to %v; want neither", quiet.StartedAt, quiet.EndedAt)
+	}
+
+	at := slices.IndexFunc(steps, func(step timed) bool { return step.Key == "call:look" })
+	if at < 0 {
+		t.Fatal("the turn has no step for the read")
+	}
+
+	call := steps[at]
+	result := s.Owner().Call("entries.read", params{"chat": s.chat, "entry": call.Result}).Decode[time.Time]("entry.created_at")
+
+	if !call.EndedAt.Equal(result) || call.EndedAt.Before(call.CreatedAt) {
+		t.Errorf("the read was called at %v and says it ended at %v; want the time its result was saved, %v", call.CreatedAt, call.EndedAt, result)
+	}
+}
+
+func TestAnEditsStepNamesTheBlobsGitBlobReadsBack(t *testing.T) {
+	t.Parallel()
+
+	repo := gittest.New(t)
+	s := start(t)
+	s.chat = newID("chat")
+	s.Owner().Call("chats.create", params{"id": s.chat, "folder": repo.Dir}).AssertOK()
+
+	turn := s.say("change it", "steer")
+	s.claims()
+	s.held.Append(enginetest.ToolCall("edit", "edit", params{"path": "a.txt"})).AssertOK()
+	s.held.Call("runs.result", params{"call": "edit", "text": "edited", "edits": []params{
+		{"path": filepath.Join(repo.Dir, "a.txt"), "old_text": "one\n", "new_text": "two\n"},
+		{"path": filepath.Join(repo.Dir, "b.txt"), "new_text": "new\n"},
+	}}).AssertOK()
+	s.held.Finish()
+
+	type edit struct {
+		Path   string `json:"path"`
+		Status string `json:"status"`
+		Old    string `json:"old"`
+		New    string `json:"new"`
+	}
+
+	type edited struct {
+		Key   string `json:"key"`
+		Edits []edit `json:"edits"`
+	}
+
+	steps := s.Owner().Call("work.list", params{"chat": s.chat, "turn": turn}).Decode[[]edited]("steps")
+
+	at := slices.IndexFunc(steps, func(step edited) bool { return step.Key == "call:edit" })
+	if at < 0 || len(steps[at].Edits) != 2 {
+		t.Fatalf("the turn's steps are %+v; want the edit's step with both files", steps)
+	}
+
+	blob := func(id string) string {
+		return s.Owner().Call("git.blob", params{"folder": repo.Dir, "id": id}).Decode[string]("blob.text")
+	}
+
+	changed, added := steps[at].Edits[0], steps[at].Edits[1]
+	if got := []string{blob(changed.Old), blob(changed.New)}; !slices.Equal(got, []string{"one\n", "two\n"}) {
+		t.Errorf("git.blob reads the changed file's old and new as %q; want what the edit replaced and wrote", got)
+	}
+
+	if added.Status != "added" || added.Old != "" || blob(added.New) != "new\n" {
+		t.Errorf("the added file shows as %+v; want added, with no old and a new that reads back as written", added)
+	}
+
+	repo.Write("copy.txt", "one\n")
+	if want := strings.TrimSpace(string(repo.Git("hash-object", "copy.txt"))); changed.Old != want {
+		t.Errorf("the edit names its old content %s; want git's id for it, %s", changed.Old, want)
 	}
 }

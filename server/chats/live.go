@@ -3,6 +3,7 @@ package chats
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -58,9 +59,10 @@ type draft struct {
 }
 
 type draftItem struct {
-	id   string
-	kind LiveKind
-	text []byte
+	id           string
+	kind         LiveKind
+	text         []byte
+	start, until time.Time
 }
 
 type shown struct {
@@ -128,11 +130,43 @@ func (d *draft) append(head id.Entry, item string, kind LiveKind, text string) b
 		if len(d.reply)+len(d.tools) >= liveItems {
 			return false
 		}
-		*items = append(*items, &draftItem{id: item, kind: kind})
+		*items = append(*items, &draftItem{id: item, kind: kind, start: time.Now().UTC()})
 		at = len(*items) - 1
 	}
 	(*items)[at].text = append((*items)[at].text, text...)
+	(*items)[at].until = time.Now().UTC()
 	return true
+}
+
+// spans matches the text and thinking parts of the message about to follow
+// head to the reply's draft items, in order by kind, and says when each
+// streamed.
+func (d *draft) spans(head id.Entry, parts []Part) []Span {
+	if d.after != head {
+		return nil
+	}
+	var spans []Span
+	next := map[LiveKind]int{}
+	for i, part := range parts {
+		kind := LiveText
+		switch part.Type {
+		case PartText:
+		case PartThinking:
+			kind = LiveThinking
+		default:
+			continue
+		}
+		for next[kind] < len(d.reply) && d.reply[next[kind]].kind != kind {
+			next[kind]++
+		}
+		if next[kind] == len(d.reply) {
+			continue
+		}
+		item := d.reply[next[kind]]
+		next[kind]++
+		spans = append(spans, Span{Part: i, Start: item.start, End: item.until})
+	}
+	return spans
 }
 
 func (d *draft) forget(call string) {

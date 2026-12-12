@@ -1137,6 +1137,27 @@
       "callers": ["owner"],
       "repeatable": true
     },
+    "git.blob": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" }, "id": { "type": "string" } },
+          "required": ["folder", "id"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "blob": { "$ref": "#/$defs/workspace.Side" } },
+          "required": ["blob"]
+        }
+      },
+      "description": "Read a file's content by its blob id, such as the old or new of an edit a chat's step shows. Text longer than the limit is cut and says truncated; a binary blob carries no text. A blob the repository doesn't hold is not_found with what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
     "git.branch": {
       "type": "object",
       "properties": {
@@ -3421,7 +3442,15 @@
         "path": { "type": "string" },
         "status": { "$ref": "#/$defs/chats.EditStatus" },
         "added": { "type": "integer" },
-        "removed": { "type": "integer" }
+        "removed": { "type": "integer" },
+        "old": {
+          "type": "string",
+          "description": "the blob the file held before the edit, which git.blob reads; absent for a new file or one the server couldn't keep"
+        },
+        "new": {
+          "type": "string",
+          "description": "the blob the file held after the edit, which git.blob reads; absent for a deleted file or one the server couldn't keep"
+        }
       },
       "required": ["path", "status", "added", "removed"]
     },
@@ -3493,6 +3522,11 @@
         "more_calls": {
           "type": "integer",
           "description": "how many calls it made past those in calls"
+        },
+        "spans": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/chats.Span" },
+          "description": "on an assistant message, when its text and thinking parts streamed through runs.progress, by the part's index; a part that didn't stream has none"
         }
       },
       "required": ["role", "parts"]
@@ -3595,11 +3629,28 @@
       },
       "required": ["id", "created_at"]
     },
+    "chats.Span": {
+      "type": "object",
+      "properties": {
+        "part": { "type": "integer" },
+        "start": { "type": "string" },
+        "end": { "type": "string" }
+      },
+      "required": ["part", "start", "end"]
+    },
     "chats.Step": {
       "type": "object",
       "properties": {
         "child": { "$ref": "#/$defs/id.Chat" },
         "created_at": { "type": "string" },
+        "started_at": {
+          "type": "string",
+          "description": "when a text or thinking step began to stream through runs.progress; absent when it didn't stream"
+        },
+        "ended_at": {
+          "type": "string",
+          "description": "when the step finished: a text or thinking step's last runs.progress, or the time a tool's result was recorded"
+        },
         "sequence": {
           "$ref": "#/$defs/store.Sequence",
           "description": "the sequence the step's entry was written at: it is unread while it is past the chat's read_through"
@@ -4912,6 +4963,7 @@
     "files.watch",
     "files.write",
     "git.blame",
+    "git.blob",
     "git.branch",
     "git.changes",
     "git.checkout",
@@ -5050,7 +5102,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "68a697a09ac2",
+  "hash": "3aa520fced2c",
   "services": {
     "type": "object",
     "properties": {

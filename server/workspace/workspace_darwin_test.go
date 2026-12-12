@@ -227,6 +227,9 @@ func TestReadsAnswerAsGitReports(t *testing.T) {
 	}})
 	answers(t, server, "git.file", params{"folder": r.Dir, "old": "HEAD", "new": "index", "path": "new.txt"}, params{"old": params{"text": "old\n"}, "new": params{"text": "old\n"}})
 	answers(t, server, "git.file", params{"folder": r.Dir, "old": "index", "new": "worktree", "path": "d.txt"}, params{"old": params{"text": "d\n"}, "new": nil})
+	answers(t, server, "git.blob", params{"folder": r.Dir, "id": head(r, "HEAD:t.txt")}, params{"blob": params{"text": string(r.Git("cat-file", "blob", "HEAD:t.txt"))}})
+	server.Call("git.blob", params{"folder": r.Dir, "id": strings.Repeat("0", 40)}).AssertCode(api.CodeNotFound)
+	server.Call("git.blob", params{"folder": r.Dir, "id": "HEAD"}).AssertCode(api.CodeBadRequest)
 	answers(t, server, "git.refs", params{"folder": r.Dir}, params{
 		"head":     fourth,
 		"branch":   "topic",
