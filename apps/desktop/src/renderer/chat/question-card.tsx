@@ -95,7 +95,8 @@ export function QuestionCard({
   const last = current === total - 1;
   const blocked = disabled || submission.kind === "pending" || submission.kind === "sent";
   const fieldName = `${record.id}:${String(current)}`;
-  const showInlineInput = field.options.length === 0;
+  const noOptions = field.options.length === 0;
+  const showFreeText = typedAnswers || noOptions;
 
   const updateCurrentField = (next: FieldAnswerState): void => {
     setAnswers((prev) => prev.map((entry, index) => (index === current ? next : entry)));
@@ -118,7 +119,11 @@ export function QuestionCard({
       updateCurrentField({ kind: "multiple", selected: answerState.selected, text: nextText });
       return;
     }
-    updateCurrentField({ kind: "single", selected: undefined, text: nextText });
+    updateCurrentField({
+      kind: "single",
+      selected: nextText.trim() === "" ? answerState.selected : undefined,
+      text: nextText,
+    });
   };
 
   const handleDismiss = async (): Promise<void> => {
@@ -210,7 +215,7 @@ export function QuestionCard({
           shortcuts={collapsed ? undefined : "numbers"}
           onSubmit={(event) => {
             event.preventDefault();
-            if (!blocked && (!last || showInlineInput)) void handleAdvance();
+            if (!blocked && (!last || noOptions)) void handleAdvance();
           }}
           xstyle={questionCardStyles.questionnaire}
         >
@@ -292,15 +297,16 @@ export function QuestionCard({
                 );
               })}
             </QuestionnaireChoices>
-            {showInlineInput && !collapsed && (
+            {showFreeText && !collapsed && (
               <div {...props(questionCardStyles.freeText)}>
                 <Input
                   type="text"
                   size="sm"
                   value={answerState.text}
                   disabled={blocked}
-                  aria-labelledby={`${id}-title`}
-                  placeholder="Enter response…"
+                  aria-labelledby={noOptions ? `${id}-title` : undefined}
+                  aria-label={noOptions ? undefined : "Type your own answer"}
+                  placeholder="Type your own answer"
                   data-testid="activity-text-input"
                   onValueChange={handleTextChange}
                   onKeyDown={(event) => {
