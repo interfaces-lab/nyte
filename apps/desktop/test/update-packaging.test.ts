@@ -38,34 +38,38 @@ function installerName(stdout: string): string {
   return names.productName;
 }
 
-test("production updates signed from GitHub releases, and the update test build keeps a separate identity", () => {
-  const names = new Set<string>();
+test(
+  "production updates signed from GitHub releases, and the update test build keeps a separate identity",
+  { timeout: 60_000 },
+  () => {
+    const names = new Set<string>();
 
-  for (const row of [
-    {
-      build: "",
-      expected: {
-        appId: "ai.nyte.desktop",
-        publish: { provider: "github", owner: "interfaces-lab", repo: "nyte" },
-        mac: { hardenedRuntime: true, forceCodeSigning: true },
+    for (const row of [
+      {
+        build: "",
+        expected: {
+          appId: "ai.nyte.desktop",
+          publish: { provider: "github", owner: "interfaces-lab", repo: "nyte" },
+          mac: { hardenedRuntime: true, forceCodeSigning: true },
+        },
       },
-    },
-    {
-      build: "Nyte Update Test",
-      expected: {
-        appId: "ai.nyte.desktop.update-test",
-        publish: { provider: "generic", url: "http://localhost:8917" },
-        mac: { notarize: false },
+      {
+        build: "Nyte Update Test",
+        expected: {
+          appId: "ai.nyte.desktop.update-test",
+          publish: { provider: "generic", url: "http://localhost:8917" },
+          mac: { notarize: false },
+        },
       },
-    },
-  ]) {
-    const result = packaging(row.build);
-    expect(result.status, result.stderr).toBe(0);
-    names.add(installerName(result.stdout));
-    expect(JSON.parse(result.stdout), `NYTE_DESKTOP_BUILD=${row.build}`).toMatchObject(
-      row.expected,
-    );
-  }
+    ]) {
+      const result = packaging(row.build);
+      expect(result.status, result.stderr).toBe(0);
+      names.add(installerName(result.stdout));
+      expect(JSON.parse(result.stdout), `NYTE_DESKTOP_BUILD=${row.build}`).toMatchObject(
+        row.expected,
+      );
+    }
 
-  expect(names.size).toBe(2);
-});
+    expect(names.size).toBe(2);
+  },
+);

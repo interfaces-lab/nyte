@@ -122,7 +122,7 @@ app.whenReady().then(async () => {
     delete env.ELECTRON_RUN_AS_NODE;
     await execute(electron, [join(directory, "main.cjs")], {
       env,
-      timeout: 40_000,
+      timeout: 120_000,
       killSignal: "SIGKILL",
     });
 

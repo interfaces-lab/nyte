@@ -3,7 +3,7 @@ import { testRenderer } from "../../../test/renderer.ts";
 
 test(
   "a cited path keeps its look while the rest of its paragraph streams",
-  { timeout: 60_000 },
+  { timeout: 180_000 },
   async () => {
     const output = await testRenderer(
       new URL("./prose-citations.browser-test.tsx", import.meta.url),

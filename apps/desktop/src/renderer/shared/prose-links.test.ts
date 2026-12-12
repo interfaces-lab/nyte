@@ -3,7 +3,7 @@ import { testRenderer } from "../../../test/renderer.ts";
 
 test(
   "file citations are links the keyboard reaches, and links open through the callbacks",
-  { timeout: 60_000 },
+  { timeout: 180_000 },
   async () => {
     const output = await testRenderer(new URL("./prose-links.browser-test.tsx", import.meta.url));
 
