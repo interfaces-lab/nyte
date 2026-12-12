@@ -4,19 +4,17 @@ import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-
-const THUMBNAIL_SIZE = 80;
-
-const THUMBNAIL_COMPACT_SIZE = 64;
+import { ImageViewer } from "../images/image-viewer.tsx";
+import { imageViewer } from "../theme/schema.stylex.ts";
 
 const styles = create({
   frame: { position: "relative", display: "inline-flex", borderRadius: radius.control },
   box: {
-    width: THUMBNAIL_SIZE,
-    height: THUMBNAIL_SIZE,
+    width: imageViewer.thumbnailSize,
+    height: imageViewer.thumbnailSize,
     borderRadius: radius.control,
   },
-  compact: { width: THUMBNAIL_COMPACT_SIZE, height: THUMBNAIL_COMPACT_SIZE },
+  compact: { width: imageViewer.thumbnailCompactSize, height: imageViewer.thumbnailCompactSize },
   thumbnail: { display: "block", objectFit: "cover" },
   placeholder: {
     display: "flex",
@@ -34,14 +32,16 @@ export function ImagePreview(input: {
   readonly onError?: () => void;
 }): ReactElement {
   return (
-    <span {...props(styles.frame, hairline.controlRing)}>
-      <img
-        src={input.src}
-        alt={input.name}
-        onError={input.onError}
-        {...props(styles.box, styles.thumbnail, input.compact && styles.compact)}
-      />
-    </span>
+    <ImageViewer src={input.src} name={input.name}>
+      <span {...props(styles.frame, hairline.controlRing)}>
+        <img
+          src={input.src}
+          alt={input.name}
+          onError={input.onError}
+          {...props(styles.box, styles.thumbnail, input.compact && styles.compact)}
+        />
+      </span>
+    </ImageViewer>
   );
 }
 

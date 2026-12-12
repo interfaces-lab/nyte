@@ -54,6 +54,14 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
     tool("mcp_paper_get_screenshot", { tool: { kind: "other", extension: "mcp_paper" } }),
     { kind: "custom", label: "paper: get_screenshot" },
   ],
+  [
+    "a canvas preview reads as previewing, with no title to draw",
+    tool("canvas_preview", {
+      tool: { kind: "render", extension: "canvas" },
+      input: { source: "x" },
+    }),
+    { kind: "custom", label: "Previewing canvas" },
+  ],
   ["an unknown tool keeps its name", tool("thread_list"), { kind: "custom", label: "thread_list" }],
   [
     "a script reads as the codemode card's class, whatever its tool is named",

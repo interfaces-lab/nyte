@@ -1,5 +1,5 @@
 import { create } from "@stylexjs/stylex";
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { radius, space, table } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
 export const markdownStyles = create({
@@ -35,6 +35,31 @@ export const markdownStyles = create({
     overflowWrap: "anywhere",
     userSelect: "text",
   },
+  tableWrap: {
+    marginBlockStart: { default: space.s3, ":first-child": 0 },
+    marginBlockEnd: { default: space.s4, ":last-child": 0 },
+    width: "100%",
+    maxWidth: "100%",
+    overflowX: "auto",
+    overflowY: "hidden",
+    borderRadius: radius.control,
+  },
+  table: {
+    width: "max-content",
+    minWidth: "100%",
+    maxWidth: "100%",
+    borderCollapse: "separate",
+    borderSpacing: 0,
+    fontSize: type.fontBase,
+    lineHeight: type.leadingBase,
+  },
+  cell: {
+    paddingBlock: `calc((${table.rowHeight} - ${type.leadingBase}) / 2)`,
+    paddingInline: space.s2_5,
+    textAlign: "start",
+    verticalAlign: "top",
+  },
+  headerCell: { backgroundColor: role.bgMutedTranslucent, fontWeight: type.weightSemibold },
   rawInline: {
     paddingInline: space.s0_5,
     borderRadius: radius.indicator,

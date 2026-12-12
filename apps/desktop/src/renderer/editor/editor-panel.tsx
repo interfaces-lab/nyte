@@ -6,6 +6,8 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { Button } from "@nyte-ai/ui/button";
 import { PanelToggleIcon } from "@nyte-ai/ui/icon";
 import { Toggle } from "@nyte-ai/ui/toggle";
+import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useGitFeed } from "../feeds/use-feed.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
@@ -25,6 +27,7 @@ import { fileActions, useFileTabs } from "./file-store.ts";
 import { FileTabPanel } from "./file-tab-panel.tsx";
 import { FilesExplorer } from "./files-explorer.tsx";
 import { useFolderListing } from "./folder-listing.ts";
+import { opensAsMarkdown } from "./markdown-parse.ts";
 import { useRememberActiveFile } from "./remember-active-file.ts";
 import { worktreeFiles } from "./worktree-files.ts";
 
@@ -131,6 +134,44 @@ export function EditorPanel({
     </>
   );
 
+  const fileView = (
+    <>
+      {activeFile?.dirty === true && (
+        <span aria-label="Unsaved changes" {...props(styles.dirty)}>
+          ●
+        </span>
+      )}
+      {activeFile !== undefined && opensAsMarkdown(activeFile.path) && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <ToggleGroup
+                aria-label="Markdown View"
+                aria-keyshortcuts={mac ? "Meta+Shift+V" : "Control+Shift+V"}
+                value={[activeFile.showSource ? "source" : "document"]}
+                onValueChange={(value) => {
+                  if (value.length > 0) {
+                    fileActions.setShowSource(viewKey, activeFile.path, value[0] === "source");
+                  }
+                }}
+              >
+                <Toggle value="document" size="2xs">
+                  Document
+                </Toggle>
+                <Toggle value="source" size="2xs">
+                  Source
+                </Toggle>
+              </ToggleGroup>
+            }
+          />
+          <TooltipContent shortcut={mac ? ["⇧", "⌘", "V"] : ["Shift", "Ctrl", "V"]}>
+            {activeFile.showSource ? "View Document" : "View Source"}
+          </TooltipContent>
+        </Tooltip>
+      )}
+    </>
+  );
+
   const actions = (
     <>
       <FileOptionsMenu
@@ -169,10 +210,24 @@ export function EditorPanel({
       onKeyDownCapture={(event) => {
         if (!shown || event.defaultPrevented || event.nativeEvent.isComposing) return;
 
-        const primary =
+        const command =
           !event.altKey &&
-          !event.shiftKey &&
           (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
+
+        if (
+          command &&
+          event.shiftKey &&
+          event.key.toLowerCase() === "v" &&
+          activeFile !== undefined &&
+          opensAsMarkdown(activeFile.path)
+        ) {
+          event.preventDefault();
+          fileActions.toggleSource(viewKey, activeFile.path);
+
+          return;
+        }
+
+        const primary = command && !event.shiftKey;
 
         if (!primary) return;
 
@@ -199,13 +254,7 @@ export function EditorPanel({
               active={activeFile}
               onClose={closeFile}
               leading={navigation}
-              view={
-                activeFile?.dirty === true && (
-                  <span aria-label="Unsaved changes" {...props(styles.dirty)}>
-                    ●
-                  </span>
-                )
-              }
+              view={fileView}
               actions={actions}
             />
           </div>

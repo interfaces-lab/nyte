@@ -19,6 +19,7 @@ import type {
   ShellTheme,
 } from "../shared/bridge-contract.ts";
 import "./browser-bridge.ts";
+import "./canvas-preview.ts";
 
 async function invokeUnknown(channel: string, ...args: readonly unknown[]): Promise<unknown> {
   return ipcRenderer.invoke(channel, ...args);

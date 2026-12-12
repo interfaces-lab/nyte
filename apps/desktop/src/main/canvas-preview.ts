@@ -1,89 +1,39 @@
-import { pathToFileURL } from "node:url";
-import { BrowserWindow, net, session } from "electron";
-import type { Session } from "electron";
+import { BrowserWindow, ipcMain } from "electron";
+import type { IpcMainInvokeEvent, WebContents } from "electron";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { CanvasPreviewFindingType } from "@nyte-ai/plugin/core/canvas-preview";
-import type {
-  CanvasPreviewOutcome,
-  CanvasPreviewRequest,
-  CanvasPreviewer,
-} from "@nyte-ai/plugin/core/canvas-preview";
-import { resolveRendererFile, shellContentSecurityPolicy } from "../shared/renderer-policy.ts";
-import { CANVAS_HOST, RENDERER_HOST } from "../shared/renderer-scheme.ts";
-import type { rendererScheme } from "../shared/renderer-scheme.ts";
-import { CANVAS_PREVIEW_CHANNELS } from "../shared/canvas-preview.ts";
-import { canvasShellUrl } from "./renderer-protocol.ts";
-
-const PARTITION = "canvas-preview";
-
-const NOWHERE = "socks5://127.0.0.1:9";
+import { CANVAS_PREVIEW_CHANNELS, CANVAS_PREVIEW_QUERY } from "../shared/canvas-preview.ts";
+import type { CanvasHostContext, CanvasHostInfo, CanvasModule } from "@nyte-ai/canvas/protocol";
+import type { CanvasPreviewReport } from "../shared/canvas-preview.ts";
+import { runCanvasPreview } from "./canvas-preview-run.ts";
 
 const VIEWPORT_LIMIT = 4096;
 
 const CAPTURE_ATTEMPTS = 3;
 
-const ViewportSide = Type.Integer({ minimum: 1, maximum: VIEWPORT_LIMIT });
+const PREVIEW_TIMEOUT_MS = 45_000;
 
-const DriverOutcome = Type.Union([
-  Type.Object({
-    kind: Type.Literal("rendered"),
-    report: Type.Object({
-      heights: Type.Object({ chat: Type.Number(), phone: Type.Number() }),
-      errors: Type.Array(
-        Type.Object({
-          phase: Type.Union([Type.Literal("load"), Type.Literal("render")]),
-          message: Type.String(),
-          stack: Type.Union([Type.String(), Type.Null()]),
-        }),
-      ),
-      console: Type.Array(Type.Object({ level: Type.String(), text: Type.String() })),
-      findings: Type.Array(CanvasPreviewFindingType),
-    }),
-  }),
-  Type.Object({ kind: Type.Literal("failed"), message: Type.String() }),
-]);
+const Request = Type.Object({
+  id: Type.String({ minLength: 1, maxLength: 100 }),
+  module: Type.Unsafe<CanvasModule>(
+    Type.Object({ runtime: Type.Integer(), code: Type.String(), title: Type.String() }),
+  ),
+  hostInfo: Type.Unsafe<CanvasHostInfo>(
+    Type.Object({ name: Type.String(), version: Type.String() }),
+  ),
+  hostContext: Type.Unsafe<CanvasHostContext>(
+    Type.Object({ theme: Type.Union([Type.Literal("light"), Type.Literal("dark")]) }),
+  ),
+});
 
-async function openPreviewSession(
-  scheme: ReturnType<typeof rendererScheme>,
-  root: string,
-): Promise<Session> {
-  const preview = session.fromPartition(PARTITION);
-  await preview.setProxy({
-    mode: "fixed_servers",
-    proxyRules: NOWHERE,
-    proxyBypassRules: "<-loopback>",
-  });
-  const policy = `${shellContentSecurityPolicy({ frameAncestor: "'none'" })}; sandbox allow-scripts`;
-  preview.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  preview.setPermissionCheckHandler(() => false);
-  preview.setDevicePermissionHandler(() => false);
-  preview.protocol.handle(scheme, async (request) => {
-    if (request.method !== "GET") return new Response(null, { status: 405 });
-    const target = resolveRendererFile(
-      { [RENDERER_HOST]: undefined, [CANVAS_HOST]: root },
-      request.url,
-    );
+const previewWindows = new WeakSet<BrowserWindow>();
 
-    if (target.kind === "refused") return new Response(null, { status: target.status });
-
-    try {
-      const response = await net.fetch(pathToFileURL(target.path).toString());
-      const headers = new Headers(response.headers);
-      headers.set("Access-Control-Allow-Origin", "*");
-
-      if (target.html) headers.set("Content-Security-Policy", policy);
-
-      return new Response(response.body, { status: response.status, headers });
-    } catch {
-      return new Response(null, { status: 404 });
-    }
-  });
-
-  return preview;
+/** The app's windows without those drawing a canvas out of sight, which nothing should show, focus or count. */
+export function withoutPreviews(windows: readonly BrowserWindow[]): BrowserWindow[] {
+  return windows.filter((window) => !previewWindows.has(window));
 }
 
-function previewWindow(preview: Session, driver: string): BrowserWindow {
+function previewWindow(): BrowserWindow {
   const window = new BrowserWindow({
     show: false,
     width: 808,
@@ -91,19 +41,17 @@ function previewWindow(preview: Session, driver: string): BrowserWindow {
     useContentSize: true,
     webPreferences: {
       offscreen: { deviceScaleFactor: 1 },
-      preload: driver,
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
       backgroundThrottling: false,
       spellcheck: false,
-      session: preview,
     },
   });
 
+  previewWindows.add(window);
   window.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.setFrameRate(60);
 
   return window;
@@ -149,81 +97,120 @@ async function capture(window: BrowserWindow): Promise<Uint8Array> {
   }
 }
 
-export function offscreenCanvasPreviewer(
-  scheme: ReturnType<typeof rendererScheme>,
-  root: string,
-  driver: string,
-): CanvasPreviewer {
-  let preview: Promise<Session> | undefined;
+function canvasFrame(contents: WebContents) {
+  const frame = contents.mainFrame.frames[0];
 
-  return async (request, signal) => {
-    preview ??= openPreviewSession(scheme, root);
+  if (frame === undefined) throw new Error("The preview's canvas frame is gone.");
 
-    return previewOffscreen(await preview, driver, canvasShellUrl(scheme), request, signal);
-  };
+  return frame;
+}
+
+function previewUrl(page: string): string {
+  const url = new URL(page);
+  url.search = `?${CANVAS_PREVIEW_QUERY}`;
+  url.hash = "";
+
+  return url.href;
 }
 
 async function previewOffscreen(
-  preview: Session,
-  driver: string,
-  shellUrl: string,
-  request: CanvasPreviewRequest,
+  page: string,
+  request: Parameters<typeof runCanvasPreview>[1],
   signal: AbortSignal,
-): Promise<CanvasPreviewOutcome> {
-  if (signal.aborted) return { kind: "unavailable", reason: "The preview was stopped." };
-  const window = previewWindow(preview, driver);
+): Promise<CanvasPreviewReport> {
+  signal.throwIfAborted();
+  const window = previewWindow();
   const contents = window.webContents;
-  let png: Uint8Array | undefined;
-
-  contents.ipc.handle(CANVAS_PREVIEW_CHANNELS.resize, async (_event, width, height) => {
-    if (!Value.Check(ViewportSide, width) || !Value.Check(ViewportSide, height)) {
-      throw new Error("The preview asked for a viewport out of range.");
-    }
-    window.setContentSize(width, height);
-    await painted(window);
-  });
-
-  contents.ipc.handle(CANVAS_PREVIEW_CHANNELS.capture, async () => {
-    png = await capture(window);
-
-    return png;
-  });
-  const answered = Promise.withResolvers<unknown>();
-  contents.ipc.once(CANVAS_PREVIEW_CHANNELS.outcome, (_event, outcome) =>
-    answered.resolve(outcome),
-  );
   const stopped = Promise.withResolvers<never>();
   const stop = (): void => stopped.reject(new Error("The preview was stopped."));
   signal.addEventListener("abort", stop, { once: true });
   contents.once("render-process-gone", () =>
     stopped.reject(new Error("The preview's renderer stopped.")),
   );
+  const deadline = setTimeout(
+    () =>
+      stopped.reject(
+        new Error(`The preview took longer than ${String(PREVIEW_TIMEOUT_MS / 1000)} seconds.`),
+      ),
+    PREVIEW_TIMEOUT_MS,
+  );
 
   try {
-    const run = async (): Promise<CanvasPreviewOutcome> => {
-      await window.loadURL(shellUrl);
-      contents.send(CANVAS_PREVIEW_CHANNELS.run, request);
-      const outcome = await answered.promise;
+    const run = async (): Promise<CanvasPreviewReport> => {
+      await window.loadURL(previewUrl(page));
+      contents.on("will-navigate", (event) => event.preventDefault());
 
-      if (!Value.Check(DriverOutcome, outcome)) {
-        throw new Error("The preview answered something unreadable.");
-      }
-
-      if (outcome.kind === "failed") throw new Error(outcome.message);
-
-      if (png === undefined) throw new Error("The preview finished without a capture.");
-
-      return { kind: "rendered", report: { ...outcome.report, png } };
+      return await runCanvasPreview(
+        {
+          evaluate: (expression) => contents.executeJavaScript(expression),
+          evaluateInCanvas: (expression) => canvasFrame(contents).executeJavaScript(expression),
+          resize: async (width, height) => {
+            if (
+              !Number.isInteger(width) ||
+              !Number.isInteger(height) ||
+              width < 1 ||
+              height < 1 ||
+              width > VIEWPORT_LIMIT ||
+              height > VIEWPORT_LIMIT
+            ) {
+              throw new Error("The preview asked for a viewport out of range.");
+            }
+            window.setContentSize(width, height);
+            await painted(window);
+          },
+          capture: () => capture(window),
+        },
+        request,
+      );
     };
 
     return await Promise.race([run(), stopped.promise]);
-  } catch (error) {
-    return {
-      kind: "unavailable",
-      reason: `The preview window could not render the canvas: ${error instanceof Error ? error.message : String(error)}`,
-    };
   } finally {
+    clearTimeout(deadline);
     signal.removeEventListener("abort", stop);
     window.destroy();
   }
+}
+
+/**
+ * Answers a window's `canvas.preview`: an offscreen window loads the asking window's page as the
+ * preview page, the old desktop's offscreen previewer, and draws the canvas there.
+ */
+export function registerCanvasPreview(): () => void {
+  const running = new Map<string, AbortController>();
+
+  ipcMain.handle(
+    CANVAS_PREVIEW_CHANNELS.preview,
+    async (event: IpcMainInvokeEvent, raw: unknown): Promise<CanvasPreviewReport> => {
+      if (!Value.Check(Request, raw)) throw new Error("The canvas preview request is unreadable.");
+      const { id, ...request } = raw;
+      const stop = new AbortController();
+      running.get(id)?.abort();
+      running.set(id, stop);
+
+      try {
+        return await previewOffscreen(event.sender.getURL(), request, stop.signal);
+      } catch (error) {
+        throw new Error(
+          `The preview window could not render the canvas: ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        );
+      } finally {
+        if (running.get(id) === stop) running.delete(id);
+      }
+    },
+  );
+
+  const cancel = (_event: Electron.IpcMainEvent, id: unknown): void => {
+    if (typeof id === "string") running.get(id)?.abort();
+  };
+
+  ipcMain.on(CANVAS_PREVIEW_CHANNELS.cancel, cancel);
+
+  return () => {
+    ipcMain.removeHandler(CANVAS_PREVIEW_CHANNELS.preview);
+    ipcMain.off(CANVAS_PREVIEW_CHANNELS.cancel, cancel);
+
+    for (const stop of running.values()) stop.abort();
+  };
 }

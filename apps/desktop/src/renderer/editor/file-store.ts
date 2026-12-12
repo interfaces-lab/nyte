@@ -40,6 +40,7 @@ interface FileNavigation {
 }
 
 interface FileState {
+  readonly showSource: boolean;
   readonly saving: boolean;
   readonly draft: FileDraft | undefined;
 }
@@ -84,7 +85,7 @@ const EMPTY_VIEW: FileViewRuntime = {
   revealRevision: 0,
 };
 
-const CLEAN: FileState = { saving: false, draft: undefined };
+const CLEAN: FileState = { showSource: false, saving: false, draft: undefined };
 
 const HISTORY_LIMIT = 150;
 
@@ -251,6 +252,7 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
     const next = { ...current, ...change };
 
     if (
+      next.showSource === current.showSource &&
       next.saving === current.saving &&
       next.draft?.contents === current.draft?.contents &&
       next.draft?.version === current.draft?.version &&
@@ -363,6 +365,13 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
     }
 
     navigate(id, location);
+
+    if (location.target !== undefined) {
+      const state = fileState(key, location.path);
+
+      files.set(fileKey(key, location.path), { ...state, showSource: true });
+    }
+
     views.set(key, next(getRuntimeView(key)));
     commit(key, {
       kind: "open-file",
@@ -474,6 +483,12 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
     },
     holds(key: WorkbenchViewKey, id: WorkbenchTabId): boolean {
       return store.getView(key).tabs.some((tab) => tab.id === id);
+    },
+    setShowSource(key: WorkbenchViewKey, path: string, showSource: boolean): void {
+      setFileState(key, path, { showSource });
+    },
+    toggleSource(key: WorkbenchViewKey, path: string): void {
+      setFileState(key, path, { showSource: !fileState(key, path).showSource });
     },
     setSaving(key: WorkbenchViewKey, path: string, saving: boolean): void {
       setFileState(key, path, { saving });

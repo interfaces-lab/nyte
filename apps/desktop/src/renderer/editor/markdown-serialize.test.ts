@@ -1,9 +1,8 @@
 import { getSchema } from "@tiptap/core";
 import { EditorState } from "@tiptap/pm/state";
 import { expect, test } from "vitest";
-import type { FileDocument } from "@nyte-ai/sdk";
-import { asId } from "@nyte-ai/schema";
 import { createFileDocument } from "./file-document.ts";
+import type { TextFile } from "./file-document.ts";
 import { parseMarkdown } from "./markdown-parse.ts";
 import { markdownExtensions } from "./markdown-schema.ts";
 import { markdownOrigin, serializeMarkdown } from "./markdown-serialize.ts";
@@ -18,15 +17,7 @@ const source = [
   "",
 ].join("\n");
 
-const document: Extract<FileDocument, { readonly kind: "text" }> = {
-  kind: "text",
-  path: "/workspace/table.md",
-  scope: "workspace",
-  mime: "text/markdown",
-  contents: source,
-  encoding: "utf8",
-  version: asId<"file-version">("v1"),
-};
+const document: TextFile = { path: "/workspace/table.md", contents: source, version: "v1" };
 
 test.each([
   ["stays within its column", "x", "| alpha  |    1x |"],
@@ -52,7 +43,7 @@ test.each([
     write: async (input) => {
       saved.push(input.contents);
 
-      return { kind: "saved", version: asId<"file-version">("v2") };
+      return { kind: "saved", version: "v2" };
     },
   });
 

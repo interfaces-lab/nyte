@@ -20,16 +20,16 @@ import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { openConversationLink } from "../markdown/external-link.ts";
+import { browserBridge } from "../browser/browser-bridge.ts";
+import { fileFromUrl } from "../composer/message-references.ts";
+import { openExternal } from "../lib/open-external.ts";
 import type { HighlightToken } from "../markdown/highlight-code.ts";
+import { loadDeferred } from "../markdown/lazy-modules.tsx";
 import { MermaidDiagram } from "../markdown/mermaid-diagram.tsx";
-import { codeBlockStyles, proseStyles } from "../markdown/prose.stylex.ts";
-import { documentsApi } from "../data/documents.ts";
-import { loadDeferred } from "../lib/deferred.tsx";
-import { useBlobUrl } from "../lib/use-blob-url.ts";
-import { droppedWorkbenchFiles } from "../references/composer-file-drop.ts";
-import { fileFromUrl } from "../references/message-references.ts";
+import { codeBlockStyles, proseStyles } from "../shared/prose.stylex.ts";
 import { conversation } from "../theme/schema.stylex.ts";
+import { openUrl } from "../workbench/commands.ts";
+import { fileUrl } from "./file-reads.ts";
 import { workbenchReferenceOpener } from "./reference-opener.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { parseMarkdown, readFrontmatter } from "./markdown-parse.ts";
@@ -39,7 +39,6 @@ import {
   MarkdownLink,
   markdownExtensions,
 } from "./markdown-schema.ts";
-import { FILE_TAB_DRAG } from "./editor-drop.ts";
 import { markdownOrigin, serializeMarkdown } from "./markdown-serialize.ts";
 import { markdownStyles } from "./markdown.stylex.ts";
 
@@ -105,13 +104,19 @@ const styles = create({
 });
 
 export function MarkdownDocument(input: MarkdownDocumentProps): ReactElement {
-  const [session] = useState(() => createMarkdownSession(input));
+  const [session, setSession] = useState<ReturnType<typeof createMarkdownSession>>();
 
   const contents = useSyncExternalStore(input.buffer.subscribe, () => input.buffer.text());
 
   const frontmatter = readFrontmatter(contents);
 
-  useMountEffect(session.connect);
+  useMountEffect(() => {
+    const created = createMarkdownSession(input);
+
+    setSession(created);
+
+    return created.dispose;
+  });
 
   return (
     <div data-nyte-scrollport {...props(styles.scroll)}>
@@ -126,7 +131,7 @@ export function MarkdownDocument(input: MarkdownDocumentProps): ReactElement {
             ))}
           </dl>
         )}
-        <EditorContent editor={session.editor} onClick={session.click} />
+        {session !== undefined && <EditorContent editor={session.editor} onClick={session.click} />}
       </div>
     </div>
   );
@@ -139,7 +144,7 @@ function createMarkdownSession(input: MarkdownDocumentProps) {
   base.pathname = input.path;
 
   const editor = new Editor({
-    extensions: documentExtensions(base.href),
+    extensions: documentExtensions(base.href, input.viewKey),
     content: parsed.content,
     injectCSS: false,
     editorProps: {
@@ -148,9 +153,6 @@ function createMarkdownSession(input: MarkdownDocumentProps) {
         "aria-multiline": "true",
         class: props(proseStyles.root, styles.editor).className ?? "",
       },
-      handleDrop: (_view, event) =>
-        event.dataTransfer?.types.includes(FILE_TAB_DRAG) === true ||
-        droppedWorkbenchFiles(event).length > 0,
     },
     onUpdate: ({ editor: current }) => {
       written = serializeMarkdown(current.state.doc, origin);
@@ -172,16 +174,13 @@ function createMarkdownSession(input: MarkdownDocumentProps) {
   };
 
   const opener = workbenchReferenceOpener(input.viewKey);
+  const unsubscribe = input.buffer.subscribe(reload);
 
   return {
     editor,
-    connect: () => {
-      const unsubscribe = input.buffer.subscribe(reload);
-
-      return () => {
-        unsubscribe();
-        editor.destroy();
-      };
+    dispose: () => {
+      unsubscribe();
+      editor.destroy();
     },
     click: (event: MouseEvent<HTMLDivElement>): void => {
       const target = event.target;
@@ -194,7 +193,12 @@ function createMarkdownSession(input: MarkdownDocumentProps) {
       const href = link.getAttribute("href") ?? "";
 
       if (/^[a-z][a-z\d+.-]*:/iu.test(href) && !href.startsWith("file:")) {
-        openConversationLink(href, opener);
+        const url = URL.parse(href);
+
+        if (url?.protocol !== "http:" && url?.protocol !== "https:") return;
+
+        if (browserBridge() === undefined) openExternal(url.href);
+        else openUrl(input.viewKey, url.href);
 
         return;
       }
@@ -216,16 +220,17 @@ function workspaceFile(href: string, base: string) {
   return fileFromUrl(url.href);
 }
 
-function documentExtensions(base: string): Extensions {
+function documentExtensions(base: string, viewKey: WorkbenchViewKey): Extensions {
   const views: Extensions = [
     MarkdownCodeBlock.extend({
       addNodeView: () => ReactNodeViewRenderer(CodeBlockView, { as: "div" }),
     }),
     MarkdownImage.extend({
       addNodeView: () =>
-        ReactNodeViewRenderer((view: ReactNodeViewProps) => <ImageView {...view} base={base} />, {
-          as: "span",
-        }),
+        ReactNodeViewRenderer(
+          (view: ReactNodeViewProps) => <ImageView {...view} base={base} viewKey={viewKey} />,
+          { as: "span" },
+        ),
     }),
     MarkdownLink.extend({
       renderHTML: ({ mark }) => [
@@ -293,7 +298,9 @@ function CodeBlockView(view: ReactNodeViewProps): ReactElement {
   );
 }
 
-function ImageView(view: ReactNodeViewProps & { readonly base: string }): ReactElement {
+function ImageView(
+  view: ReactNodeViewProps & { readonly base: string; readonly viewKey: WorkbenchViewKey },
+): ReactElement {
   const source = String(view.node.attrs["src"] ?? "");
   const alt = String(view.node.attrs["alt"] ?? "");
   const local = /^[a-z][a-z\d+.-]*:/iu.test(source) ? undefined : workspaceFile(source, view.base);
@@ -305,21 +312,32 @@ function ImageView(view: ReactNodeViewProps & { readonly base: string }): ReactE
       ) : local === undefined ? (
         <span {...props(styles.imageLabel)}>{alt || source}</span>
       ) : (
-        <WorkspaceImage path={local.path} alt={alt} />
+        <WorkspaceImage path={local.path} alt={alt} viewKey={view.viewKey} />
       )}
     </NodeViewWrapper>
   );
 }
 
-function WorkspaceImage(input: { readonly path: string; readonly alt: string }): ReactElement {
+function WorkspaceImage(input: {
+  readonly path: string;
+  readonly alt: string;
+  readonly viewKey: WorkbenchViewKey;
+}): ReactElement {
   const path = input.path;
-  const url = useBlobUrl(["files", "bytes", path], async () => (await documentsApi()).bytes(path));
+  const [broken, setBroken] = useState(false);
 
-  if (url.data === undefined) {
+  if (broken) {
     return <span {...props(styles.imageLabel)}>{input.alt || path.split("/").at(-1)}</span>;
   }
 
-  return <img src={url.data} alt={input.alt} {...props(styles.image)} />;
+  return (
+    <img
+      src={fileUrl(path, input.viewKey)}
+      alt={input.alt}
+      onError={() => setBroken(true)}
+      {...props(styles.image)}
+    />
+  );
 }
 
 const highlightKey = new PluginKey<DecorationSet>("markdownHighlight");

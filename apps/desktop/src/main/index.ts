@@ -24,6 +24,7 @@ import type {
 import { Alerts } from "./alerts.ts";
 import { buildApplicationMenu } from "./app-menu.ts";
 import { startBrowserService } from "./browser-service.ts";
+import { registerCanvasPreview, withoutPreviews } from "./canvas-preview.ts";
 import type { BrowserServiceHandle } from "./browser-service.ts";
 import { startBrowserHost } from "./browser/browser-host.ts";
 import type { BrowserHost } from "./browser/browser-host.ts";
@@ -78,6 +79,7 @@ const REVEAL_SAFETY_MS = 350;
 const windowPresenters = new WeakMap<BrowserWindow, () => void>();
 
 let unregisterOsVerbs: (() => void) | undefined;
+let unregisterCanvasPreview: (() => void) | undefined;
 let browserService: BrowserServiceHandle | undefined;
 let browserHost: BrowserHost | undefined;
 let localProxy: LocalProxyHandle | undefined;
@@ -283,8 +285,12 @@ function createTab(parent?: BrowserWindow, url?: string): BrowserWindow {
   return next;
 }
 
+function appWindows(): BrowserWindow[] {
+  return withoutPreviews(BrowserWindow.getAllWindows());
+}
+
 function dispatchMenuCommand(command: ShellMenuCommand): void {
-  const target = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  const target = BrowserWindow.getFocusedWindow() ?? appWindows()[0];
 
   if (target === undefined || target.isDestroyed()) return;
   target.webContents.send(SHELL_CHANNELS.onMenuCommand, command);
@@ -414,7 +420,7 @@ const openWith = createOpenWith({
     return true;
   },
   open: () => {
-    if (app.isReady() && BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (app.isReady() && appWindows().length === 0) createWindow();
   },
   failed: (path, message) => dialog.showErrorBox(`Couldn't open ${basename(path)}`, message),
 });
@@ -449,6 +455,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   });
 
   browserHost = startBrowserHost();
+  unregisterCanvasPreview = registerCanvasPreview();
 
   if (localProxy !== undefined) {
     installProxyCredential(session.defaultSession.webRequest, localProxy);
@@ -513,14 +520,14 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
       checkForUpdates: () => void checkForUpdates(),
       openApp: () => {
         app.focus({ steal: true });
-        const window = BrowserWindow.getAllWindows().at(-1);
+        const window = appWindows().at(-1);
 
         if (window === undefined) createWindow();
         else revealWindow(window);
       },
       openSettings: () => {
         app.focus({ steal: true });
-        const window = BrowserWindow.getAllWindows().at(-1) ?? createWindow();
+        const window = appWindows().at(-1) ?? createWindow();
         revealWindow(window);
         window.webContents.send(SHELL_CHANNELS.onMenuCommand, "settings");
       },
@@ -548,6 +555,8 @@ app.on("will-quit", () => {
   localProxy = undefined;
   unregisterOsVerbs?.();
   unregisterOsVerbs = undefined;
+  unregisterCanvasPreview?.();
+  unregisterCanvasPreview = undefined;
 });
 
 app.on("window-all-closed", () => {
@@ -556,6 +565,6 @@ app.on("window-all-closed", () => {
 
 app.on("activate", () => {
   void app.whenReady().then(() => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (appWindows().length === 0) createWindow();
   });
 });

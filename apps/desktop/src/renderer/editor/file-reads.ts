@@ -7,13 +7,25 @@ import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { fileAddress } from "../workbench/paths.ts";
 import type { TextFile, WriteOutcome } from "./file-document.ts";
 
+/** A file the old app's host named by its media type, shown by a viewer of its own. */
+export interface MediaFile {
+  readonly kind: "image" | "video" | "pdf";
+  readonly path: string;
+  readonly mime: string;
+  readonly size: number;
+  /** Names the bytes: the content's version, or its size for a file too large for `files.read`. */
+  readonly version: string;
+}
+
 /**
- * What a file tab shows of its file, the old app's `Document`: text, or why it has none. The new
- * server reads files with `files.read`, which names text, binary bytes, a file over its limit and
- * a file that isn't there.
+ * What a file tab shows of its file, the old app's `Document`: text, media, or why it has none. The
+ * new server reads files with `files.read`, which names text, binary bytes, a file over its limit
+ * and a file that isn't there, and serves a file's bytes on `GET /api/files`; the old host's media
+ * types come from the file's extension.
  */
 export type FileDocument =
   | ({ readonly kind: "text" } & TextFile)
+  | MediaFile
   | { readonly kind: "binary"; readonly path: string; readonly size: number }
   | {
       readonly kind: "large";
@@ -23,8 +35,42 @@ export type FileDocument =
     }
   | { readonly kind: "missing"; readonly path: string };
 
+const MEDIA_TYPES: ReadonlyMap<string, Pick<MediaFile, "kind" | "mime">> = new Map([
+  ["png", { kind: "image", mime: "image/png" }],
+  ["jpg", { kind: "image", mime: "image/jpeg" }],
+  ["jpeg", { kind: "image", mime: "image/jpeg" }],
+  ["gif", { kind: "image", mime: "image/gif" }],
+  ["webp", { kind: "image", mime: "image/webp" }],
+  ["avif", { kind: "image", mime: "image/avif" }],
+  ["bmp", { kind: "image", mime: "image/bmp" }],
+  ["ico", { kind: "image", mime: "image/x-icon" }],
+  ["mp4", { kind: "video", mime: "video/mp4" }],
+  ["m4v", { kind: "video", mime: "video/x-m4v" }],
+  ["mov", { kind: "video", mime: "video/quicktime" }],
+  ["webm", { kind: "video", mime: "video/webm" }],
+  ["ogv", { kind: "video", mime: "video/ogg" }],
+  ["pdf", { kind: "pdf", mime: "application/pdf" }],
+]);
+
+function mediaType(path: string): Pick<MediaFile, "kind" | "mime"> | undefined {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const dot = name.lastIndexOf(".");
+
+  return dot <= 0 ? undefined : MEDIA_TYPES.get(name.slice(dot + 1).toLowerCase());
+}
+
 export function fileDocument(path: string, content: WorkspaceContent): FileDocument {
   if (content.absent === true) return { kind: "missing", path };
+  const media = mediaType(path);
+
+  if (media !== undefined) {
+    return {
+      ...media,
+      path,
+      size: content.size,
+      version: content.version ?? `${String(content.size)}b`,
+    };
+  }
 
   if (content.binary === true) return { kind: "binary", path, size: content.size };
 
@@ -96,6 +142,15 @@ export function useFollowedFile(
   });
 
   return { file, retry: () => attempt?.retry() };
+}
+
+/** `GET /api/files`: a file's bytes, named by its version so a changed file isn't read from cache. */
+export function fileUrl(path: string, view: WorkbenchViewKey, version?: string): string {
+  const query = new URLSearchParams(fileAddress(path, view));
+
+  if (version !== undefined) query.set("version", version);
+
+  return `/api/files?${query.toString()}`;
 }
 
 /** Reads a file again, for Discard Changes. */

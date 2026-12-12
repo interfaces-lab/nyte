@@ -1,6 +1,5 @@
 import { create, props } from "@stylexjs/stylex";
 import type { PDFPageProxy, RenderTask } from "pdfjs-dist";
-import { errorMessage } from "../../contract/errors.ts";
 import type { PageSize, PdfFile } from "./pdfjs.ts";
 
 const RENDER_MARGIN = "50% 0px";
@@ -311,4 +310,13 @@ function clear(canvas: HTMLCanvasElement): void {
   canvas.remove();
   canvas.width = 0;
   canvas.height = 0;
+}
+
+function errorMessage(cause: unknown): string {
+  return typeof cause === "object" &&
+    cause !== null &&
+    "message" in cause &&
+    typeof cause.message === "string"
+    ? cause.message
+    : String(cause);
 }

@@ -4,6 +4,7 @@ import { listenerSet } from "../lib/listener-set.ts";
 const entries = {
   highlight: () => import("./highlight-code.ts"),
   mermaid: () => import("./mermaid-render.ts"),
+  pdf: () => import("../editor/pdf/pdf.deferred.ts"),
 };
 
 type DeferredName = keyof typeof entries;

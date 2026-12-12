@@ -1,27 +1,19 @@
-import { queryOptions } from "@tanstack/react-query";
-import type { ByteReader } from "@nyte-ai/sdk";
-import type { DeferredRuntimes } from "../lib/deferred-entries.ts";
-import { releaseWithQuery } from "../lib/query-release.ts";
+import type { DeferredRuntimes } from "../markdown/lazy-modules.tsx";
+import type { PdfFile } from "./pdf/pdfjs.ts";
 
-export function pdfQuery(
-  path: string,
-  version: string,
-  read: () => Promise<ByteReader>,
+/**
+ * Reads a PDF's bytes from `GET /api/files` and opens it, the old `pdfQuery` without its query
+ * cache: `hold` gets the document's close, which the caller runs once it is done with it.
+ */
+export async function readPdf(
+  url: string,
   openPdf: DeferredRuntimes["pdf"]["openPdf"],
-) {
-  return queryOptions({
-    queryKey: ["files", "pdf", path, version],
-    queryFn: async (context) => {
-      await using reader = await read();
-      const chunks: Uint8Array<ArrayBuffer>[] = [];
+  hold: (close: () => void) => void,
+  signal: AbortSignal,
+): Promise<PdfFile> {
+  const response = await fetch(url, { signal });
 
-      for await (const chunk of reader.chunks()) chunks.push(new Uint8Array(chunk));
+  if (!response.ok) throw new Error(`The server answered ${String(response.status)}.`);
 
-      return await openPdf(await new Blob(chunks).bytes(), (close) =>
-        releaseWithQuery(context, close),
-      );
-    },
-    gcTime: 0,
-    placeholderData: (previous) => previous,
-  });
+  return await openPdf(await response.bytes(), hold);
 }

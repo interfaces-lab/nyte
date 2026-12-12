@@ -13,6 +13,11 @@ function escapeHtml(text: string): string {
   return text.replaceAll(/[&<>"]/gu, (character) => HTML_ESCAPES.get(character) ?? character);
 }
 
+export interface HighlightToken {
+  readonly content: string;
+  readonly style: string;
+}
+
 function tokenOptions(language: Lang) {
   return {
     lang: language,
@@ -23,10 +28,17 @@ function tokenOptions(language: Lang) {
   } as const;
 }
 
-export function highlightCode(code: string, language: string): readonly string[] | undefined {
+export function highlightTokens(
+  code: string,
+  language: string,
+): readonly (readonly HighlightToken[])[] | undefined {
   if (!isSupportedLanguage(language)) return undefined;
 
-  return codeToTokens(code, tokenOptions(language)).tokens.map(themedLineHtml);
+  return codeToTokens(code, tokenOptions(language)).tokens.map(styleLine);
+}
+
+export function highlightCode(code: string, language: string): readonly string[] | undefined {
+  return highlightTokens(code, language)?.map(lineHtml);
 }
 
 export interface CodeStream {
@@ -74,14 +86,21 @@ function appended(stream: CodeStream, code: string): string | undefined {
   return added.includes("\r") ? undefined : added;
 }
 
-function themedLineHtml(line: readonly ThemedToken[]): string {
-  return line
-    .map((token) => {
-      const style = Object.entries(token.htmlStyle ?? {})
-        .map(([property, value]) => `${property}:${value}`)
-        .join(";");
+function styleLine(line: readonly ThemedToken[]): readonly HighlightToken[] {
+  return line.map((token) => ({
+    content: token.content,
+    style: Object.entries(token.htmlStyle ?? {})
+      .map(([property, value]) => `${property}:${value}`)
+      .join(";"),
+  }));
+}
 
-      return `<span style="${escapeHtml(style)}">${escapeHtml(token.content)}</span>`;
-    })
+function lineHtml(line: readonly HighlightToken[]): string {
+  return line
+    .map((token) => `<span style="${escapeHtml(token.style)}">${escapeHtml(token.content)}</span>`)
     .join("");
+}
+
+function themedLineHtml(line: readonly ThemedToken[]): string {
+  return lineHtml(styleLine(line));
 }

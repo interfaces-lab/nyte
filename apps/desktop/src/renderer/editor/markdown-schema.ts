@@ -13,7 +13,7 @@ import { goToNextCell, tableEditing } from "@tiptap/pm/tables";
 import { props } from "@stylexjs/stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { codeBlockStyles, proseStyles } from "../markdown/prose.stylex.ts";
+import { codeBlockStyles, proseStyles } from "../shared/prose.stylex.ts";
 import { markdownStyles } from "./markdown.stylex.ts";
 
 function kept(value: unknown): Attribute {
@@ -309,8 +309,8 @@ const Table = Node.create({
   parseHTML: () => [{ tag: "table" }],
   renderHTML: () => [
     "div",
-    { "data-nyte-scrollport": "", class: css(props(proseStyles.tableWrap, hairline.ring)) },
-    ["table", { class: css(props(proseStyles.table)) }, ["tbody", 0]],
+    { "data-nyte-scrollport": "", class: css(props(markdownStyles.tableWrap, hairline.ring)) },
+    ["table", { class: css(props(markdownStyles.table)) }, ["tbody", 0]],
   ],
   addKeyboardShortcuts: () => ({
     Tab: ({ editor }) => goToNextCell(1)(editor.state, editor.view.dispatch),
@@ -350,7 +350,7 @@ const TableHeader = Node.create({
     "th",
     {
       ...cellStyle(node.attrs["align"]),
-      class: css(props(proseStyles.cell, hairline.tableCell, proseStyles.headerCell)),
+      class: css(props(markdownStyles.cell, hairline.tableCell, markdownStyles.headerCell)),
     },
     0,
   ],
@@ -364,7 +364,10 @@ const TableCell = Node.create({
   parseHTML: () => [{ tag: "td" }],
   renderHTML: ({ node }) => [
     "td",
-    { ...cellStyle(node.attrs["align"]), class: css(props(proseStyles.cell, hairline.tableCell)) },
+    {
+      ...cellStyle(node.attrs["align"]),
+      class: css(props(markdownStyles.cell, hairline.tableCell)),
+    },
     0,
   ],
 });

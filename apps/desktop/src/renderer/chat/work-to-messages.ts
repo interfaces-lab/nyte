@@ -201,6 +201,7 @@ export function toolClass(
     case "script":
       return { kind: "custom", label: "codemode" };
     case "render": {
+      if (name === "canvas_preview") return { kind: "custom", label: "Previewing canvas" };
       const subject = labelSubject(step, " ");
       const title = inputText(step, "title") ?? (subject?.startsWith("{") ? undefined : subject);
       if (title === undefined) break;

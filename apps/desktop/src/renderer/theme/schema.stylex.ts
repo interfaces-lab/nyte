@@ -27,6 +27,14 @@ export const conversation = defineConsts({
   composerFooterSegmentMaxWidth: "var(--nyte-composer-footer-segment-max-width)",
 });
 
+export const imageViewer = defineConsts({
+  thumbnailSize: "var(--nyte-image-thumbnail-size)",
+  thumbnailCompactSize: "var(--nyte-image-thumbnail-compact-size)",
+  width: "var(--nyte-image-viewer-width)",
+  footerHeight: "var(--nyte-image-viewer-footer-height)",
+  compactFooterHeight: "var(--nyte-image-viewer-compact-footer-height)",
+});
+
 export const diffView = defineConsts({
   lineHeight: "var(--nyte-diff-line-height)",
   previewMaxHeight: "var(--nyte-diff-preview-max-height)",

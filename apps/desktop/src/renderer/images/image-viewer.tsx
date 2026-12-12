@@ -2,19 +2,18 @@ import { Button } from "@nyte-ai/ui/button";
 import { Morph } from "@nyte-ai/ui/morph";
 import { floatingSurfaceStyles } from "@nyte-ai/ui/styles/floating-surface.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { Loader } from "@nyte-ai/ui/loader";
 import { focus, srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
-import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import { useId, useRef, useState } from "react";
-import type { KeyboardEvent, ReactElement } from "react";
-import { loadDeferred, useDeferred } from "../lib/deferred.tsx";
+import { useId, useState } from "react";
+import type { ReactElement } from "react";
 import { imageViewerStyles } from "./image-viewer.stylex.ts";
-import type { Mark } from "./markup.ts";
+
+const compact = "@media (max-width: 640px)";
 
 const styles = create({
   trigger: {
@@ -31,89 +30,45 @@ const styles = create({
     cursor: "zoom-in",
     verticalAlign: "middle",
   },
-  loading: { display: "flex", alignItems: "center", gap: space.s2, paddingInline: space.s2 },
-  status: { flex: 1, display: "flex", alignItems: "center", gap: space.s2 },
+  name: {
+    flex: 1,
+    minWidth: 0,
+    paddingInline: space.s1,
+    color: role.contentSecondary,
+  },
+  footer: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: { default: "nowrap", [compact]: "wrap" },
+    alignContent: "center",
+    columnGap: space.s2,
+    rowGap: { default: space.s2, [compact]: 0 },
+    paddingInline: space.s1,
+  },
+  error: { color: role.contentSecondary },
 });
 
+/**
+ * A thumbnail that opens its image large over the window, the old app's image viewer without its
+ * markup, which the new app doesn't have yet.
+ */
 export function ImageViewer(input: {
   readonly src: string;
   readonly name: string;
   readonly children: ReactElement;
 }): ReactElement {
   const id = useId();
-  const actions = useRef<{ close: () => void; unmount: () => void } | null>(null);
-  const shortcuts = useRef<((event: KeyboardEvent<HTMLDivElement>) => void) | null>(null);
-  const [image, setImage] = useState<HTMLImageElement | null>(null);
-  const sequence = useRef(0);
-  const current = useRef<AbortController | undefined>(undefined);
   const [open, setOpen] = useState(false);
-  const images = useDeferred("images");
-  const runtime = images === "failed" ? undefined : images;
   const [error, setError] = useState(false);
-  const [marking, setMarking] = useState(false);
-  const [draft, setDraft] = useState<Mark | undefined>(undefined);
-  const [away, setAway] = useState(false);
-  const destination = useRef<HTMLElement | undefined>(undefined);
-
-  const [visit, setVisit] = useState<
-    | {
-        readonly id: number;
-        readonly controller: AbortController;
-      }
-    | undefined
-  >(undefined);
-
-  useMountEffect(() => () => current.current?.abort());
-
-  const close = (target?: HTMLElement): void => {
-    destination.current = target;
-    actions.current?.close();
-  };
 
   return (
     <Morph.Root
       open={open}
       modal="trap-focus"
-      actionsRef={actions}
       triggerId={id}
-      onOpenChange={(next, details) => {
-        if (!next && details.reason === "escape-key" && draft !== undefined) {
-          details.cancel();
-          setDraft(undefined);
-
-          return;
-        }
-
-        if (!next) {
-          current.current?.abort();
-          setOpen(false);
-
-          return;
-        }
-
-        if (current.current !== undefined && !current.current.signal.aborted) return;
-        const controller = new AbortController();
-        current.current = controller;
-        sequence.current += 1;
-        setVisit({
-          id: sequence.current,
-          controller,
-        });
-        destination.current = undefined;
-        setImage(null);
-        setMarking(false);
-        setDraft(undefined);
-        setAway(false);
-        setError(false);
-        setOpen(true);
-        void loadDeferred("images").catch(() => {
-          if (current.current === controller && !controller.signal.aborted) setError(true);
-        });
-      }}
-      onOpenChangeComplete={(next) => {
-        if (next || current.current?.signal.aborted !== true) return;
-        setVisit(undefined);
-        setDraft(undefined);
+      onOpenChange={(next) => {
+        if (next) setError(false);
+        setOpen(next);
       }}
     >
       <Tooltip>
@@ -131,79 +86,43 @@ export function ImageViewer(input: {
         <TooltipContent>{input.name}</TooltipContent>
       </Tooltip>
       <Morph.Portal>
-        <Morph.Backdrop xstyle={away && imageViewerStyles.away} />
-        {visit !== undefined && (
-          <Morph.Popup
-            xstyle={[
-              imageViewerStyles.popup,
-              !marking && imageViewerStyles.preview,
-              away && imageViewerStyles.away,
-            ]}
-            onKeyDown={(event) => shortcuts.current?.(event)}
-            finalFocus={() => destination.current ?? true}
+        <Morph.Backdrop />
+        <Morph.Popup xstyle={[imageViewerStyles.popup, imageViewerStyles.preview]}>
+          <div
+            aria-hidden="true"
+            {...props(
+              imageViewerStyles.surface,
+              floatingSurfaceStyles.material,
+              floatingSurfaceStyles.modalPopup,
+              hairline.ringAfter,
+            )}
+          />
+          <div
+            data-image-frame=""
+            {...props(imageViewerStyles.frame, imageViewerStyles.previewFrame, hairline.ringAfter)}
           >
-            <div
-              aria-hidden="true"
-              {...props(
-                imageViewerStyles.surface,
-                floatingSurfaceStyles.material,
-                floatingSurfaceStyles.modalPopup,
-                hairline.ringAfter,
-              )}
+            <img
+              src={input.src}
+              alt={input.name}
+              draggable={false}
+              {...props(imageViewerStyles.image)}
+              onError={() => setError(true)}
             />
+            <Morph.Title xstyle={srOnly}>{input.name}</Morph.Title>
             <div
-              data-image-frame=""
-              {...props(
-                imageViewerStyles.frame,
-                !marking && [imageViewerStyles.previewFrame, hairline.ringAfter],
-              )}
+              role="toolbar"
+              aria-label="Image Preview"
+              {...props(imageViewerStyles.footer, styles.footer)}
             >
-              <img
-                src={input.src}
-                alt={input.name}
-                draggable={false}
-                {...props(
-                  imageViewerStyles.image,
-                  marking && runtime !== undefined && image !== null && imageViewerStyles.drawn,
-                )}
-                onLoad={(event) => setImage(event.currentTarget)}
-                onError={() => setError(true)}
+              <span {...props(text.sm, truncate, styles.name, error && styles.error)}>
+                {error ? `${input.name} could not be loaded.` : input.name}
+              </span>
+              <Morph.Close
+                render={<Button size="lg" iconOnly aria-label="Close Image Preview" icon="x" />}
               />
-              {runtime === undefined || image === null ? (
-                <div {...props(imageViewerStyles.footer, text.sm, styles.loading)}>
-                  <Morph.Title xstyle={srOnly}>{input.name}</Morph.Title>
-                  <span role="status" {...props(styles.status)}>
-                    {error ? (
-                      "The image viewer could not be opened. Close it and try again."
-                    ) : (
-                      <>
-                        <Loader />
-                        Loading image viewer…
-                      </>
-                    )}
-                  </span>
-                  <Morph.Close
-                    render={<Button size="lg" iconOnly aria-label="Close Image Preview" icon="x" />}
-                  />
-                </div>
-              ) : (
-                <runtime.ImageViewerPopup
-                  key={visit.id}
-                  source={image}
-                  shortcuts={shortcuts}
-                  name={input.name}
-                  signal={visit.controller.signal}
-                  marking={marking}
-                  onMarking={setMarking}
-                  draft={draft}
-                  onDraft={setDraft}
-                  onDragOut={setAway}
-                  onClose={close}
-                />
-              )}
             </div>
-          </Morph.Popup>
-        )}
+          </div>
+        </Morph.Popup>
       </Morph.Portal>
     </Morph.Root>
   );

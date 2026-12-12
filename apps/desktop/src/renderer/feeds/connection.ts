@@ -2,6 +2,7 @@ import { open } from "@nyte-ai/sdk/connect";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ServerSocket } from "@nyte-ai/sdk/server";
 import { drawCanvasOutOfSight } from "../canvas/canvas-measure.ts";
+import { previewCanvas } from "../canvas/canvas-preview.ts";
 
 function dialBrowserSocket(url: string): ServerSocket {
   const socket = new WebSocket(url);
@@ -69,6 +70,7 @@ export function createClientConnection(): Connection {
       serving: {
         canvas: {
           "canvas.render": (params, { signal }) => drawCanvasOutOfSight(params, signal),
+          "canvas.preview": (params, { signal }) => previewCanvas(params, signal),
         },
       },
     },

@@ -19,15 +19,20 @@ import { selectedLines } from "./editor-selection.ts";
 import { CaretPosition, caretStore, FileCodeView, itemEditorOptions } from "./file-code-view.tsx";
 import { TAB_COLUMNS, visualColumn } from "./indentation.ts";
 import {
+  FileImage,
   FileMessage,
+  FileVideo,
   formatBytes,
   RevealButton,
   viewerRoot,
   viewerStyles,
 } from "./file-viewers.tsx";
-import { readTextFile, useFollowedFile, writeTextFile } from "./file-reads.ts";
+import { FilePdf } from "./file-pdf.tsx";
+import { fileUrl, readTextFile, useFollowedFile, writeTextFile } from "./file-reads.ts";
 import type { FileDocument } from "./file-reads.ts";
 import { EditorFind } from "./editor-find.tsx";
+import { MarkdownDocument } from "./markdown-document.tsx";
+import { opensAsMarkdown } from "./markdown-parse.ts";
 import { editorViewOptions } from "./editor-view-options.ts";
 import { opensUnwrapped } from "./long-line.ts";
 import type { FileTab } from "./file-store.ts";
@@ -92,6 +97,32 @@ export function WorkspaceFileEditor(input: FileEditorProps): ReactElement {
   switch (document.kind) {
     case "text":
       return <TextFileEditor {...input} document={document} />;
+    case "image":
+      return (
+        <FileImage
+          key={document.version}
+          active={input.active}
+          document={document}
+          url={fileUrl(document.path, input.viewKey, document.version)}
+        />
+      );
+    case "video":
+      return (
+        <FileVideo
+          key={document.version}
+          active={input.active}
+          document={document}
+          url={fileUrl(document.path, input.viewKey, document.version)}
+        />
+      );
+    case "pdf":
+      return (
+        <FilePdf
+          active={input.active}
+          document={document}
+          url={fileUrl(document.path, input.viewKey, document.version)}
+        />
+      );
     case "binary":
       return (
         <FileMessage active={input.active} title="This file can't be shown here.">
@@ -166,6 +197,8 @@ export function TextFileEditor({
     },
   });
 
+  const documentView = opensAsMarkdown(file.path) && !file.showSource;
+
   const options = useCodeLook({ root, contents: document.contents });
 
   const session = useEditorSession({
@@ -197,7 +230,7 @@ export function TextFileEditor({
       onKeyDown={(event) => {
         const shortcut = resolveSearchShortcut(event.nativeEvent, mac);
 
-        if (shortcut === "find" || shortcut === "replace") {
+        if (!documentView && (shortcut === "find" || shortcut === "replace")) {
           const next = viewer.current
             ?.getInstance()
             ?.openHeadlessSearch({ scope: { itemId: file.path }, mode: shortcut });
@@ -208,36 +241,45 @@ export function TextFileEditor({
         }
       }}
     >
-      {visible && (
-        <FileCodeView
-          onViewer={setViewer}
-          path={file.path}
-          name={file.displayPath}
-          editKey={editKey}
+      {documentView ? (
+        <MarkdownDocument
           buffer={buffer}
-          className={props(diffStyles.patch, styles.code).className}
-          createOptions={() =>
-            itemEditorOptions({
-              path: file.path,
-              text: () => buffer.text(),
-              latest: session.callbacks,
-            })
-          }
-          options={options}
-          onEdited={(editor, changes) => {
-            const held = session.attached.current;
-
-            if (held === undefined || held.editor !== editor) return;
-            buffer.edited(held.source, changes);
-          }}
-          onEnded={(editor, contents) => {
-            const held = session.release(editor);
-
-            if (held === undefined) return;
-            buffer.detach(held.source, contents);
-          }}
-          onScroll={session.scrolled}
+          path={file.path}
+          label={file.displayPath}
+          viewKey={viewKey}
         />
+      ) : (
+        visible && (
+          <FileCodeView
+            onViewer={setViewer}
+            path={file.path}
+            name={file.displayPath}
+            editKey={editKey}
+            buffer={buffer}
+            className={props(diffStyles.patch, styles.code).className}
+            createOptions={() =>
+              itemEditorOptions({
+                path: file.path,
+                text: () => buffer.text(),
+                latest: session.callbacks,
+              })
+            }
+            options={options}
+            onEdited={(editor, changes) => {
+              const held = session.attached.current;
+
+              if (held === undefined || held.editor !== editor) return;
+              buffer.edited(held.source, changes);
+            }}
+            onEnded={(editor, contents) => {
+              const held = session.release(editor);
+
+              if (held === undefined) return;
+              buffer.detach(held.source, contents);
+            }}
+            onScroll={session.scrolled}
+          />
+        )
       )}
       <EditorFind
         search={search}
@@ -247,7 +289,13 @@ export function TextFileEditor({
           currentEditor()?.focus();
         }}
       />
-      <div {...props(visible ? viewerStyles.status : srOnly)}>
+      <div
+        {...props(
+          visible && (!documentView || saveText !== "" || errorText !== "")
+            ? viewerStyles.status
+            : srOnly,
+        )}
+      >
         <span role="status" {...props(truncate, viewerStyles.statusText, styles.saveText)}>
           {saveText}
         </span>
@@ -266,9 +314,11 @@ export function TextFileEditor({
         {snapshot.status.kind === "error" && (
           <Button onClick={() => void commands.save()}>Retry Save</Button>
         )}
-        <span {...props(styles.position)}>
-          <CaretPosition caret={caret} revision={navigationRevision} target={file.target} />
-        </span>
+        {!documentView && (
+          <span {...props(styles.position)}>
+            <CaretPosition caret={caret} revision={navigationRevision} target={file.target} />
+          </span>
+        )}
       </div>
     </div>
   );
