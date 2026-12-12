@@ -1,6 +1,13 @@
 import { expect, test } from "vitest";
 import type { ChatsRunView } from "../../src/server/client.ts";
-import { retryLabel, runSpan, runTaskState, secondsUntil } from "../../src/view/run-status.ts";
+import {
+  retryLabel,
+  runSpan,
+  runTaskState,
+  secondsUntil,
+  stopControl,
+  stopParams,
+} from "../../src/view/run-status.ts";
 
 const run = (extra: Partial<ChatsRunView>): ChatsRunView => ({
   id: "run_a",
@@ -42,4 +49,28 @@ test("a retry counts whole seconds down to the next attempt, then says it retrie
   expect(secondsUntil("not a time", now)).toBe(0);
   expect(retryLabel({ attempt: 2 }, 12)).toBe("Retrying in 12 s · attempt 3");
   expect(retryLabel({ attempt: 2 }, 0)).toBe("Retrying…");
+});
+
+test("Stop asks a going run to stop, then waits while it stops", () => {
+  expect(stopControl(run({ status: "running" }), undefined)).toBe("stop");
+  expect(stopControl(run({ status: "running" }), "stop")).toBe("stopping");
+  expect(stopControl(run({ status: "stopping" }), undefined)).toBe("stopping");
+  expect(stopParams("chat_a", run({ status: "running" }))).toEqual({
+    chat: "chat_a",
+    run: "run_a",
+  });
+});
+
+test("a run still stopping after 10 seconds reads unresponsive, and the next Stop forces it", () => {
+  expect(stopControl(run({ status: "unresponsive" }), "stop")).toBe("force");
+  expect(stopControl(run({ status: "unresponsive" }), undefined)).toBe("force");
+  expect(stopParams("chat_a", run({ status: "unresponsive" }))).toEqual({
+    chat: "chat_a",
+    run: "run_a",
+    force: true,
+  });
+});
+
+test("a forced stop waits for the server to answer", () => {
+  expect(stopControl(run({ status: "unresponsive" }), "force")).toBe("stopping");
 });
