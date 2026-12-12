@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { Composer } from "./composer.tsx";
 import { ComposerFooterBar, WorkspaceContextBar } from "./context-bar.tsx";
-import { SessionModelChip } from "../models/chat-model-chip.tsx";
+import { ChatModelChip } from "../models/chat-model-chip.tsx";
 import { QueuedTray } from "./queued-tray.tsx";
 
 const SAMPLE_MODELS_VIEW: ModelsView = {
@@ -91,10 +91,10 @@ function makeQueuedItem(id: string, text: string): StoreItem {
   return { id, delivery: "queue", text };
 }
 
-describe("SessionModelChip", () => {
+describe("ChatModelChip", () => {
   it("formats default model name and thinking level from ModelsView", () => {
     const html = renderToStaticMarkup(
-      <SessionModelChip modelsView={SAMPLE_MODELS_VIEW} model={undefined} thinking={undefined} />,
+      <ChatModelChip modelsView={SAMPLE_MODELS_VIEW} model={undefined} thinking={undefined} />,
     );
 
     expect(html).toContain("Claude Sonnet 4.5");
@@ -104,7 +104,7 @@ describe("SessionModelChip", () => {
 
   it("formats explicit model and high thinking level", () => {
     const html = renderToStaticMarkup(
-      <SessionModelChip
+      <ChatModelChip
         modelsView={SAMPLE_MODELS_VIEW}
         model={{ provider: "anthropic", id: "claude-sonnet-4-5" }}
         thinking="high"
@@ -118,7 +118,7 @@ describe("SessionModelChip", () => {
 
   it("omits thinking detail when thinking is off or unsupported", () => {
     const offHtml = renderToStaticMarkup(
-      <SessionModelChip
+      <ChatModelChip
         modelsView={SAMPLE_MODELS_VIEW}
         model={{ provider: "anthropic", id: "claude-sonnet-4-5" }}
         thinking="off"
@@ -129,7 +129,7 @@ describe("SessionModelChip", () => {
     expect(offHtml).not.toContain("Off");
 
     const unsupportedHtml = renderToStaticMarkup(
-      <SessionModelChip
+      <ChatModelChip
         modelsView={SAMPLE_MODELS_VIEW}
         model={{ provider: "anthropic", id: "claude-haiku-4-5" }}
         thinking="high"
@@ -146,12 +146,12 @@ describe("SessionModelChip", () => {
       default: {},
     };
     const noDefaultHtml = renderToStaticMarkup(
-      <SessionModelChip modelsView={noDefaultView} model={undefined} thinking={undefined} />,
+      <ChatModelChip modelsView={noDefaultView} model={undefined} thinking={undefined} />,
     );
     expect(noDefaultHtml).toContain("Choose a model");
 
     const emptyHtml = renderToStaticMarkup(
-      <SessionModelChip modelsView={undefined} model={undefined} thinking={undefined} />,
+      <ChatModelChip modelsView={undefined} model={undefined} thinking={undefined} />,
     );
     expect(emptyHtml).toContain("Choose a model");
   });

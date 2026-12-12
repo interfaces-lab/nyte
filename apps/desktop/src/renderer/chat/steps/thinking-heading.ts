@@ -6,7 +6,7 @@ function readHeading(line: string): string | undefined {
   return (match?.[1] ?? match?.[2])?.trim();
 }
 
-export function reasoningHeading(text: string) {
+export function thinkingHeading(text: string) {
   let title: string | undefined;
   let headings = 0;
   let hasBody = false;

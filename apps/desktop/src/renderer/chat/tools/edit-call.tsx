@@ -2,7 +2,7 @@ import { create, props } from "@stylexjs/stylex";
 import { tidyPath, toolNoun, toolVerbs } from "./tool-words.ts";
 import type { ToolMessage } from "./tool-words.ts";
 import type { ToolClass } from "../work-to-messages.ts";
-import { editPatch } from "./edit-diff.ts";
+import { editDiff } from "./edit-diff.ts";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { glyph, media, space } from "@nyte-ai/ui/styles/schema.stylex";
@@ -103,7 +103,7 @@ export function EditCallView({
   const { status, running } = tool;
   const opener = useFileOpener();
   const [open, setOpen] = useState(false);
-  const facts = editPatch(message);
+  const facts = editDiff(message);
   const path = tidyPath(toolClass.path, cwd);
   const name = basename(path);
   const verb = status.tone === "success" && facts?.created === true ? "Created" : tool.verb;

@@ -39,7 +39,7 @@ function writeGroup(scope: Scope, key: string, value: boolean): void {
   for (const listener of listeners) listener();
 }
 
-export function useStepGroupOpen(
+export function useGroupOpen(
   key: string | undefined,
 ): readonly [boolean | undefined, (open: boolean) => void] {
   const scope = useTranscriptScope();

@@ -14,7 +14,7 @@ import { useFileOpener } from "../open-file-context.ts";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutputText, excerptText, outputExcerpt } from "./tool-output.tsx";
-import { useWholeToolState } from "./use-full-result.ts";
+import { useFullResult } from "./use-full-result.ts";
 import { fileUrl, toolFacts } from "./tool-facts.ts";
 import { MorphText } from "../../shared/morph-text.tsx";
 
@@ -204,7 +204,7 @@ export function ToolLineView({
   const opener = useFileOpener();
   const [expanded, setExpanded] = useState(false);
   const [hovered, setHovered] = useState(false);
-  const state = useWholeToolState(message, expanded);
+  const state = useFullResult(message, expanded);
   const facts = toolFacts(message, {
     state,
     verbs: toolVerbs(toolClass),

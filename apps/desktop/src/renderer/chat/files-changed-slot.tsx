@@ -23,7 +23,7 @@ const turnStyles = create({
   }),
 });
 
-export function ChangesFooter({
+export function FilesChangedSlot({
   view,
   onOpenChanges,
   loadPatch,

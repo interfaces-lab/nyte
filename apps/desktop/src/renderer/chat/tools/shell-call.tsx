@@ -17,7 +17,7 @@ import { activityStyles } from "../shimmer.stylex.ts";
 import { terminalText } from "./terminal-text.ts";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome, toolLineStyles } from "./tool-line.tsx";
-import { useWholeToolState } from "./use-full-result.ts";
+import { useFullResult } from "./use-full-result.ts";
 import { toolFacts } from "./tool-facts.ts";
 import { useCopyConfirmation } from "../../lib/use-copy-confirmation.ts";
 import { MorphText } from "../../shared/morph-text.tsx";
@@ -259,7 +259,7 @@ export function ShellCallView({
   readonly cwd: string | undefined;
 }): ReactElement {
   const [open, setOpen] = useState(false);
-  const state = useWholeToolState(message, open);
+  const state = useFullResult(message, open);
   const { status, running, durationMs, ...facts } = toolFacts(message, {
     state,
     verbs: toolVerbs(toolClass),

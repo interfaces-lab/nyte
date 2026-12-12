@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { activityStyles } from "../shimmer.stylex.ts";
-import { stepGroupStyles } from "./step-group.stylex.ts";
+import { stepGroupStyles } from "./group.stylex.ts";
 import { Prose } from "../../shared/prose.tsx";
 import type { ThinkingMessage } from "../tools/tool-words.ts";
 import { thoughtView } from "./view-kinds.ts";

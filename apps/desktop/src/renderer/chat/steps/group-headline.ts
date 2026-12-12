@@ -1,7 +1,7 @@
 import { formatWholeDuration, showsThinking, showsTool, toolStatus } from "../tools/tool-words.ts";
 import type { ToolMessage } from "../tools/tool-words.ts";
 import { basename } from "../tools/tool-facts.ts";
-import { reasoningHeading } from "./thinking-heading.ts";
+import { thinkingHeading } from "./thinking-heading.ts";
 import { stepEntries } from "./group-entries.ts";
 import type { StepEntry } from "./group-entries.ts";
 import type { StepMessage } from "../turn-parts.ts";
@@ -55,11 +55,7 @@ export function stepGroupFacts(messages: readonly StepMessage[], running: boolea
     titled,
     hasContent:
       entries.length > 0 &&
-      !(
-        titled &&
-        showsThinking(first) &&
-        reasoningHeading(first.state.markdown).body.trim() === ""
-      ),
+      !(titled && showsThinking(first) && thinkingHeading(first.state.markdown).body.trim() === ""),
     openKey: first?.id,
   };
 }
@@ -96,7 +92,7 @@ function settledSummary(messages: readonly StepMessage[], durationMs: number) {
   const work = tallyWork(done);
 
   if (done.length + failed + stopped === 0) {
-    const { title } = reasoningHeading(
+    const { title } = thinkingHeading(
       messages
         .map((message) => (showsThinking(message) ? message.state.markdown : ""))
         .join("\n\n"),

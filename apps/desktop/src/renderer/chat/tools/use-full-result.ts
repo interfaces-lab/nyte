@@ -17,7 +17,7 @@ function wholeOutcome(outcome: ToolOutcome, text: string): ToolOutcome {
   }
 }
 
-export function useWholeToolState(message: ToolMessage, open: boolean): ToolPartState {
+export function useFullResult(message: ToolMessage, open: boolean): ToolPartState {
   const scope = useTranscriptScope();
   const [whole, setWhole] = useState<ToolPartState>();
   const reads = open && message.elided === true;

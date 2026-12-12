@@ -26,7 +26,7 @@ import type { ComposerMentionFiles, ComposerSuggestionCatalog } from "./use-sugg
 import { composerStyles } from "./composer.stylex.ts";
 import { messageParts } from "./message-references.ts";
 import type { MessageReference } from "./message-references.ts";
-import { SessionModelChip } from "../models/chat-model-chip.tsx";
+import { ChatModelChip } from "../models/chat-model-chip.tsx";
 import { ComposerPicker } from "../models/picker.tsx";
 
 const NO_SUGGESTIONS: ComposerSuggestionCatalog = {
@@ -494,7 +494,7 @@ export function Composer({
           </Menu>
           <span {...props(composerStyles.modelSlot, compact && composerStyles.modelSlotCompact)}>
             <ComposerPicker value={messageEdit ? undefined : picker}>
-              <SessionModelChip
+              <ChatModelChip
                 modelsView={modelsView}
                 model={model}
                 thinking={thinking}

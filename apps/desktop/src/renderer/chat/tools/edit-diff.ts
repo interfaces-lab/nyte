@@ -8,7 +8,7 @@ interface EditPatch {
   readonly created: boolean;
 }
 
-export function editPatch(message: ToolMessage): EditPatch | undefined {
+export function editDiff(message: ToolMessage): EditPatch | undefined {
   const { state } = message;
 
   if (state.phase !== "settled" || state.outcome.kind !== "ok") return undefined;

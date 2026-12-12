@@ -27,7 +27,7 @@ import type { ComposerDocumentState } from "../composer/draft-document.ts";
 import { composerSource } from "../composer/use-suggestions.tsx";
 import { ComposerFooterBar } from "../composer/context-bar.tsx";
 import { useMentionFiles } from "../feeds/use-folder-files.ts";
-import { parsePluginCommand } from "../composer/slash-command.ts";
+import { parseSlashCommand } from "../composer/slash-command.ts";
 import { QueuedTray } from "../composer/queued-tray.tsx";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { useGitFeed, useTurnsFeed } from "../feeds/use-feed.ts";
@@ -163,7 +163,7 @@ export function ChatScreen({
     setAttachments([]);
     transcript.current?.follow();
     const id: IdEntry = `entry_${crypto.randomUUID()}`;
-    const command = parsePluginCommand(
+    const command = parseSlashCommand(
       payload.text,
       suggestionCatalog.status === "ready" ? suggestionCatalog.data.commands : [],
     );

@@ -21,7 +21,7 @@ import type { MentionFile } from "../feeds/use-folder-files.ts";
 import type { FeedState } from "../feeds/use-feed.ts";
 import { parseTimestampMs } from "../lib/format.ts";
 import { Prose } from "../shared/prose.tsx";
-import { ChangesFooter } from "./files-changed-slot.tsx";
+import { FilesChangedSlot } from "./files-changed-slot.tsx";
 import { transcriptStyles } from "./transcript.stylex.ts";
 import { FileOpenerContext, useFileOpener } from "./open-file-context.ts";
 import { TranscriptControlsContext, TranscriptScopeContext } from "./transcript-context.ts";
@@ -29,7 +29,7 @@ import type { TranscriptScope } from "./transcript-context.ts";
 import type { OpenFile } from "./open-file-context.ts";
 import { MarkdownAnswer } from "./markdown-answer.tsx";
 import { failureNotice, showsTool } from "./tools/tool-words.ts";
-import { StepEntryView, StepGroupFactsView } from "./steps/step-group.tsx";
+import { StepEntryView, StepGroupFactsView } from "./steps/group.tsx";
 import { runFailure, runState, stepMessages } from "./work-to-messages.ts";
 import { ToolCallView } from "./tools/tool-call.tsx";
 import { ViewportInput } from "./scroll/viewport-input.tsx";
@@ -337,7 +337,7 @@ export function ChatTranscript({
 
                       {changes !== null && (
                         <div data-row-key="changes" {...props(transcriptStyles.row)}>
-                          <ChangesFooter
+                          <FilesChangedSlot
                             view={changes}
                             onOpenChanges={onOpenChanges}
                             loadPatch={loadPatch}

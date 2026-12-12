@@ -1,5 +1,5 @@
 import "@nyte-ai/ui/styles/schema.stylex";
-import "./theme/faces.ts";
+import "./theme/fonts.ts";
 import "./theme/global.css";
 
 import { MotionConfig } from "motion/react";

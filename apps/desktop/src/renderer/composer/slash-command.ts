@@ -1,14 +1,14 @@
 import type { ExtensionsListed as CommandInfo } from "@nyte-ai/sdk/server";
 
-export interface ParsedPluginCommand {
+export interface ParsedSlashCommand {
   readonly name: string;
   readonly argument: string;
 }
 
-export function parsePluginCommand(
+export function parseSlashCommand(
   draft: string,
   commands: readonly CommandInfo[],
-): ParsedPluginCommand | undefined {
+): ParsedSlashCommand | undefined {
   const input = draft.trim();
 
   if (!input.startsWith("/")) return undefined;

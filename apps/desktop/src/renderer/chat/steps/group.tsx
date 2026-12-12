@@ -7,14 +7,14 @@ import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { focus, srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { activityStyles } from "../shimmer.stylex.ts";
-import { stepGroupStyles } from "./step-group.stylex.ts";
+import { stepGroupStyles } from "./group.stylex.ts";
 import { ToolCallView } from "../tools/tool-call.tsx";
 import { Prose } from "../../shared/prose.tsx";
 import { ThinkingLine } from "./thinking-line.tsx";
 import { thoughtProse } from "./view-kinds.ts";
 import { nextPin, PINNED } from "./live-preview-pin.ts";
 import type { StepGroupPinEvent } from "./live-preview-pin.ts";
-import { useStepGroupOpen } from "./use-group-open.ts";
+import { useGroupOpen } from "./use-group-open.ts";
 import type { StepGroupFacts } from "./group-headline.ts";
 import type { StepEntry } from "./group-entries.ts";
 import { ChangeStats } from "../../shared/change-stats.tsx";
@@ -82,7 +82,7 @@ export function StepGroupFactsView({
 }): ReactElement {
   const { line, thinkingOnly, entries, titled, hasContent } = facts;
 
-  const [open, setOpen] = useStepGroupOpen(facts.openKey);
+  const [open, setOpen] = useGroupOpen(facts.openKey);
 
   const [showEarlier, setShowEarlier] = useState(false);
   const earlier = showEarlier ? 0 : Math.max(0, entries.length - 200);

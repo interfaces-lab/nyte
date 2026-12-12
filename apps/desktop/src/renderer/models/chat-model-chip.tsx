@@ -4,7 +4,7 @@ import { toDesktopCatalog } from "./catalog.ts";
 import { ModelPicker } from "./picker.tsx";
 import { modelRefFor, sessionModel } from "./picker-state.ts";
 
-export function SessionModelChip({
+export function ChatModelChip({
   modelsView,
   model,
   thinking,

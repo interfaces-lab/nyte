@@ -1,6 +1,6 @@
 import type { StoreChangedFile } from "@nyte-ai/sdk/server";
 import type { ThinkingMessage } from "../tools/tool-words.ts";
-import { reasoningHeading } from "./thinking-heading.ts";
+import { thinkingHeading } from "./thinking-heading.ts";
 import { stepGroupFacts } from "./group-headline.ts";
 import type { StepGroupFacts } from "./group-headline.ts";
 import type { StepEntry } from "./group-entries.ts";
@@ -53,7 +53,7 @@ export function thoughtView(
   const streaming = message.status.kind === "live";
 
   if (markdown.trim() === "" && !streaming) return null;
-  const split = streaming || unfolded ? undefined : reasoningHeading(markdown);
+  const split = streaming || unfolded ? undefined : thinkingHeading(markdown);
   const label = streaming ? "Thinking" : (split?.title ?? "Thought");
   const body = split === undefined ? markdown : split.body;
 
@@ -74,7 +74,7 @@ export function thoughtProse(
 ): ThoughtProse {
   const streaming = message.status.kind === "live";
 
-  return { markdown: titled && !streaming ? reasoningHeading(markdown).body : markdown, streaming };
+  return { markdown: titled && !streaming ? thinkingHeading(markdown).body : markdown, streaming };
 }
 
 export type ChangesRowView =
