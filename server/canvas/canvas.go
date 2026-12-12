@@ -136,18 +136,26 @@ func New(records *store.Store) *Service {
 func (s *Service) Methods() []api.Method { return s.methods }
 
 func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (RenderResult, error) {
-	if p.Canvas != "" {
-		var found bool
-		if err := s.records.Read(ctx, func(from *store.Snapshot) error {
-			_, ok, err := store.GetCanvas(ctx, from, p.Chat, p.Canvas)
-			found = ok
+	var chatFound, canvasFound bool
+	if err := s.records.Read(ctx, func(from *store.Snapshot) error {
+		_, ok, err := store.GetChat(ctx, from, p.Chat)
+		if err != nil || !ok {
 			return err
-		}); err != nil {
-			return RenderResult{}, err
 		}
-		if !found {
-			return RenderResult{Errors: []string{fmt.Sprintf("there is no canvas %s in this chat; leave canvas out to draw a new one", p.Canvas)}}, nil
+		chatFound = true
+		if p.Canvas == "" {
+			return nil
 		}
+		_, canvasFound, err = store.GetCanvas(ctx, from, p.Chat, p.Canvas)
+		return err
+	}); err != nil {
+		return RenderResult{}, err
+	}
+	if !chatFound {
+		return RenderResult{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("canvas.render: there is no chat %s", p.Chat)}
+	}
+	if p.Canvas != "" && !canvasFound {
+		return RenderResult{Errors: []string{fmt.Sprintf("there is no canvas %s in this chat; leave canvas out to draw a new one", p.Canvas)}}, nil
 	}
 
 	code, runtime, errs := compile(p.Source, p.Files)

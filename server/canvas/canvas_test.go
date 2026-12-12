@@ -175,6 +175,15 @@ func TestACanvasIsKeptUncheckedWhenNoClientServesCanvas(t *testing.T) {
 	}
 }
 
+func TestACanvasForAChatThatDoesNotExistIsRefused(t *testing.T) {
+	t.Parallel()
+	d := newDrawing(t)
+
+	missing := nytetest.NewID("chat")
+	d.app.Engine().Call("canvas.render", params{"chat": missing, "run": d.run, "call": "call_1", "title": "Revenue", "source": view}).AssertCode(api.CodeNotFound)
+	d.app.Owner().Call("canvas.read", params{"chat": missing, "canvas": "cv_missing"}).AssertCode(api.CodeNotFound)
+}
+
 func TestModulesImportEachOtherAndLibrariesLoadOnRuntime2(t *testing.T) {
 	t.Parallel()
 	d := newDrawing(t)

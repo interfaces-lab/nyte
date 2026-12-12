@@ -183,6 +183,7 @@ test(
   "a connection opened with serving answers service callbacks and keeps serving after a server restart",
   async () => {
     const served: (readonly string[] | undefined)[] = [];
+    const drawn: string[] = [];
     const baseDial = localSocket(rig.socket);
     const plain = open(
       (names) => {
@@ -211,9 +212,10 @@ test(
             }),
           },
           canvas: {
-            "canvas.render": async ({ call, title }) => ({
-              canvas: `canvas_${call}_${title}`,
-            }),
+            "canvas.render": async ({ title }) => {
+              drawn.push(title);
+              return { height: 120 };
+            },
           },
         },
       },
@@ -223,6 +225,7 @@ test(
     expect(served).toEqual([["browser", "canvas"]]);
 
     const chat = newChat();
+    await connection.call("chats.create", { id: chat });
     const run = `run_${crypto.randomUUID()}`;
     const engine1 = dial(rig.engineSocket);
     try {
@@ -242,7 +245,8 @@ test(
           title: "chart",
           source: "export default () => null;",
         }),
-      ).resolves.toEqual({ canvas: "canvas_c1_chart" });
+      ).resolves.toMatchObject({ canvas: expect.any(String) });
+      expect(drawn).toEqual(["chart"]);
     } finally {
       engine1.close();
     }
@@ -274,7 +278,8 @@ test(
           title: "table",
           source: "export default () => null;",
         }),
-      ).resolves.toEqual({ canvas: "canvas_c2_table" });
+      ).resolves.toMatchObject({ canvas: expect.any(String) });
+      expect(drawn).toEqual(["chart", "table"]);
     } finally {
       engine2.close();
     }
