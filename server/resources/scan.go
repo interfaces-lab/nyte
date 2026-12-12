@@ -256,6 +256,9 @@ func scanSkillsRoot(root string, scope Scope) *cachedSkills {
 			}
 		}
 		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), ".") {
+				continue
+			}
 			dir := filepath.Join(base, entry.Name())
 			if entry.Type()&fs.ModeSymlink != 0 {
 				out.record(dir, stampLink)

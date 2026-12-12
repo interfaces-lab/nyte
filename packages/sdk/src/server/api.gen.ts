@@ -2468,4 +2468,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "187535c636c3";
+export const schemaHash = "b25cb8591e14";

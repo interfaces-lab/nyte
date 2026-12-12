@@ -200,6 +200,7 @@ func TestASkillsFolderHoldsSubSkillsNamedByTheirPath(t *testing.T) {
 	put(t, w.home+"/.nyte/skills/review/.cache/old/SKILL.md", "Hidden.\n")
 	put(t, w.home+"/.nyte/skills/review/node_modules/dep/SKILL.md", "A dependency's.\n")
 	put(t, w.home+"/.agents/skills/tools/format/SKILL.md", "Formats.\n")
+	put(t, w.home+"/.agents/skills/.trash/1796/old-review/SKILL.md", "Deleted.\n")
 
 	got := owner.Call("catalog.read", params{"folder": w.project}).Decode[resources.Catalog]("")
 
