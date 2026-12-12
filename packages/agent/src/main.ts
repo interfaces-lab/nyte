@@ -8,7 +8,7 @@ import { browserExtension } from "./extensions/browser.ts";
 import { canvasExtension } from "./extensions/canvas.ts";
 import { codemodeExtension } from "./extensions/codemode.ts";
 import type { Namespaces } from "./extensions/codemode.ts";
-import { followMcp } from "./extensions/mcp.ts";
+import { followMcp, mcpControl } from "./extensions/mcp.ts";
 import { questionExtension } from "./extensions/question.ts";
 import { secretsExtension } from "./extensions/secrets.ts";
 import { webExtension } from "./extensions/web/index.ts";
@@ -75,6 +75,7 @@ async function main(): Promise<void> {
   void loadCatalog();
 
   const namespaces: Namespaces = new Map();
+  const mcp = mcpControl();
   const extensions = extensionHost([
     codemodeExtension(namespaces),
     browserExtension(),
@@ -94,16 +95,21 @@ async function main(): Promise<void> {
           models,
           ready: loadCatalog,
           onRunEnd: notifyPublishers,
+          link,
         }),
       ],
       version: VERSION,
       signal: stopping.signal,
       link,
-      services: { models: accountsService(models, { antigravity }), extension: extensions.service },
+      services: {
+        models: accountsService(models, { antigravity }),
+        extension: extensions.service,
+        mcp: mcp.service,
+      },
       async serve(server, signal) {
         await Promise.all([
           extensions.register(server, signal),
-          followMcp(server, extensions, VERSION, signal, namespaces),
+          followMcp(server, extensions, VERSION, signal, namespaces, mcp),
           loadCatalog().then(() =>
             publishAccounts(
               server,

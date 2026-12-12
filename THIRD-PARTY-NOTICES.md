@@ -59,6 +59,9 @@ SOFTWARE.
   codemode extension's QuickJS sandbox and its discovery globals (`api()`,
   `searchTools()`, `describeTool()`, `describeNamespace()`). The worker's
   build bundles the package's sandbox thread as `codemode-worker.cjs`.
+- The MCP sign-in's loopback callback server and OAuth client provider
+  (`packages/agent/src/extensions/mcp-callback.ts` and `mcp-oauth.ts`) are
+  adapted from `@earendil-works/pi-mcp` 1.5.2.
 - BM25 tool search (`tool_search`, `searchTools()`), tool namespaces with
   `describeNamespace()`, the budgeted codemode listing and the one-line MCP
   server summary (`packages/plugin/src/tool-search.ts`,

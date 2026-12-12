@@ -5,12 +5,19 @@ import { once } from "node:events";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { CallToolResultSchema, JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import type { jsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/types.js";
-import type { Events, ExtensionHost, ExtensionsTool, Server } from "@nyte-ai/sdk/server";
+import type {
+  Events,
+  ExtensionHost,
+  ExtensionsTool,
+  Server,
+  ServiceHandlers,
+} from "@nyte-ai/sdk/server";
 import type { Namespaces } from "./codemode.ts";
 import { answerImages } from "./images.ts";
+import type { OAuthChallenge } from "./mcp-oauth.ts";
 
 type Kept = Events<"mcp.watch">["servers"][number];
 type ContentBlock = ReturnType<typeof CallToolResultSchema.parse>["content"][number];
@@ -20,12 +27,13 @@ const postId = new AsyncLocalStorage<string | number | undefined>();
 let sdkPromise: Promise<Sdk> | undefined;
 
 async function loadSdk() {
-  const [c, s, h, t, a] = await Promise.all([
+  const [c, s, h, t, a, oauth] = await Promise.all([
     import("@modelcontextprotocol/sdk/client/index.js"),
     import("@modelcontextprotocol/sdk/shared/stdio.js"),
     import("@modelcontextprotocol/sdk/client/streamableHttp.js"),
     import("@modelcontextprotocol/sdk/types.js"),
     import("@modelcontextprotocol/sdk/validation/ajv"),
+    import("./mcp-oauth.ts"),
   ]);
   let ajv: InstanceType<typeof a.AjvJsonSchemaValidator> | undefined;
   const closedCode: number = t.ErrorCode.ConnectionClosed;
@@ -42,7 +50,111 @@ async function loadSdk() {
     closedCode,
     validator,
     transportErrors: new Set<number>([closedCode, t.ErrorCode.RequestTimeout]),
+    oauth,
   };
+}
+
+/**
+ * What the server asks of the MCP servers followMcp runs: sign in to one over OAuth, take the
+ * owner's answer to that sign-in, and reconnect one.
+ */
+export interface McpControl {
+  readonly service: ServiceHandlers<"mcp">;
+  /** Every server mcp.watch names, disabled or not. */
+  kept: ReadonlyMap<string, Kept>;
+  /** What each HTTP server's last refusal asked of a sign-in. */
+  readonly challenges: Map<string, OAuthChallenge>;
+  restart(name: string): Promise<void>;
+}
+
+export function mcpControl(): McpControl {
+  const waiting = new Map<string, (value: string) => void>();
+  const signingIn = new Map<
+    string,
+    { readonly stop: AbortController; readonly done: Promise<unknown> }
+  >();
+
+  const awaitAnswer = (id: string, signal: AbortSignal): Promise<string> => {
+    const answered = Promise.withResolvers<string>();
+    const withdrawn = (): void => answered.reject(signal.reason);
+
+    waiting.set(id, answered.resolve);
+    signal.addEventListener("abort", withdrawn, { once: true });
+
+    return answered.promise.finally(() => {
+      waiting.delete(id);
+      signal.removeEventListener("abort", withdrawn);
+    });
+  };
+
+  const control: McpControl = {
+    kept: new Map(),
+    challenges: new Map(),
+    restart: async () => undefined,
+    service: {
+      async "mcp.login"({ id, name }, { server, signal, emit }) {
+        const kept = control.kept.get(name);
+
+        if (kept === undefined) throw new Error(`No MCP server is named ${name}.`);
+        const { url } = kept;
+
+        if (url === undefined) {
+          throw new Error(`${name} runs a command, so it has nothing to sign in to.`);
+        }
+
+        if (Object.keys(kept.headers ?? {}).some((h) => h.toLowerCase() === "authorization")) {
+          throw new Error(`${name} sends its own Authorization header.`);
+        }
+        const { oauth } = await (sdkPromise ??= loadSdk());
+        const key = oauth.oauthKey(name, url);
+        const previous = signingIn.get(key);
+
+        previous?.stop.abort();
+        await previous?.done.catch(() => undefined);
+
+        const stop = new AbortController();
+        const going = AbortSignal.any([signal, stop.signal]);
+        const done = oauth.signIn({
+          server: name,
+          serverUrl: url,
+          store: oauth.oauthStore(oauth.blobSecrets(server), key),
+          challenge: control.challenges.get(name),
+          signal: going,
+          emit,
+          pasted: () => awaitAnswer(id, going),
+        });
+
+        signingIn.set(key, { stop, done });
+
+        try {
+          await done;
+        } finally {
+          if (signingIn.get(key)?.done === done) signingIn.delete(key);
+        }
+        control.challenges.delete(name);
+        await control.restart(name);
+
+        return {};
+      },
+
+      async "mcp.answer"({ id, value }) {
+        const answer = waiting.get(id);
+
+        if (answer === undefined) throw new Error("The sign-in isn't waiting for an answer.");
+        answer(value);
+
+        return {};
+      },
+
+      async "mcp.reconnect"({ name }) {
+        await control.restart(name);
+
+        return {};
+      },
+    },
+  };
+
+  return control;
 }
 
 export async function followMcp(
@@ -51,38 +163,56 @@ export async function followMcp(
   version: string,
   signal: AbortSignal,
   namespaces: Namespaces = new Map(),
+  control: McpControl = mcpControl(),
 ): Promise<void> {
   const running = new Map<string, { config: string; stop: AbortController; done: Promise<void> }>();
-  try {
-    for await (const { servers } of server.watch("mcp.watch", {}, { signal })) {
-      const wanted = new Map(servers.filter((s) => s.disabled !== true).map((s) => [s.name, s]));
-      for (const [name, started] of running) {
-        const next = wanted.get(name);
-        if (next === undefined || launchConfig(next) !== started.config) {
-          started.stop.abort();
-          running.delete(name);
-          await started.done;
+  let wanted = new Map<string, Kept>();
+  let turn = Promise.resolve();
+  const inTurn = (change: () => Promise<void>): Promise<void> => (turn = turn.then(change, change));
+  const stopRunning = async (name: string): Promise<void> => {
+    const started = running.get(name);
+    if (started === undefined) return;
+    started.stop.abort();
+    running.delete(name);
+    await started.done;
+  };
+  const start = (kept: Kept): void => {
+    const stop = new AbortController();
+    const lifetime = AbortSignal.any([signal, stop.signal]);
+    const done = (async () => {
+      while (!lifetime.aborted) {
+        const attempt = new AbortController();
+        const stopAttempt = () => attempt.abort(lifetime.reason);
+        lifetime.addEventListener("abort", stopAttempt, { once: true });
+        try {
+          if (!(await serveMcp(server, host, kept, version, namespaces, control, attempt.signal))) {
+            break;
+          }
+        } finally {
+          lifetime.removeEventListener("abort", stopAttempt);
+          attempt.abort();
         }
       }
-      for (const [name, kept] of wanted) {
-        if (running.has(name)) continue;
-        const stop = new AbortController();
-        const lifetime = AbortSignal.any([signal, stop.signal]);
-        const done = (async () => {
-          while (!lifetime.aborted) {
-            const attempt = new AbortController();
-            const stopAttempt = () => attempt.abort(lifetime.reason);
-            lifetime.addEventListener("abort", stopAttempt, { once: true });
-            try {
-              if (!(await serveMcp(server, host, kept, version, namespaces, attempt.signal))) break;
-            } finally {
-              lifetime.removeEventListener("abort", stopAttempt);
-              attempt.abort();
-            }
-          }
-        })();
-        running.set(name, { config: launchConfig(kept), stop, done });
-      }
+    })();
+    running.set(kept.name, { config: launchConfig(kept), stop, done });
+  };
+  control.restart = (name) =>
+    inTurn(async () => {
+      await stopRunning(name);
+      const kept = wanted.get(name);
+      if (kept !== undefined && !signal.aborted) start(kept);
+    });
+  try {
+    for await (const { servers } of server.watch("mcp.watch", {}, { signal })) {
+      control.kept = new Map(servers.map((s) => [s.name, s]));
+      await inTurn(async () => {
+        wanted = new Map(servers.filter((s) => s.disabled !== true).map((s) => [s.name, s]));
+        for (const [name, started] of running) {
+          const next = wanted.get(name);
+          if (next === undefined || launchConfig(next) !== started.config) await stopRunning(name);
+        }
+        for (const kept of wanted.values()) if (!running.has(kept.name)) start(kept);
+      });
     }
   } finally {
     for (const started of running.values()) started.stop.abort();
@@ -112,10 +242,12 @@ async function serveMcp(
   kept: Kept,
   version: string,
   namespaces: Namespaces,
+  control: McpControl,
   signal: AbortSignal,
 ): Promise<boolean> {
   let restart = false;
-  const report = (state: "starting" | "failed", error?: string) =>
+  let signInNeeded = false;
+  const report = (state: "starting" | "failed" | "needs_sign_in", error?: string) =>
     server.call("mcp.report", { name: kept.name, state, error }, { signal }).catch(() => undefined);
   await report("starting");
   const sdk = await (sdkPromise ??= loadSdk());
@@ -126,7 +258,16 @@ async function serveMcp(
   };
   const { transport, stderr } =
     kept.url !== undefined
-      ? { transport: httpTransport(sdk, kept.url, kept.headers, setErr), stderr: () => "" }
+      ? {
+          transport: httpTransport(
+            sdk,
+            kept.url,
+            kept.headers,
+            setErr,
+            oauthFor(sdk, server, kept.name, kept.url, kept.headers, control),
+          ),
+          stderr: () => "",
+        }
       : stdioTransport(sdk, kept, setErr);
   const fmt = (m: string) => {
     const out = stderr();
@@ -199,6 +340,15 @@ async function serveMcp(
             ...(images.length === 0 ? {} : { images }),
           };
         } catch (error) {
+          if (error instanceof sdk.oauth.UnauthorizedError) {
+            signInNeeded = true;
+            void transport.close();
+
+            return {
+              output: `${kept.name} needs the user to sign in again before its tools work.`,
+              outcome: "error",
+            };
+          }
           if (answering.signal.aborted) {
             if (kept.url === undefined) {
               restart = true;
@@ -222,10 +372,16 @@ async function serveMcp(
         closed.promise,
         new Promise<string>((r) => signal.addEventListener("abort", () => r(""), { once: true })),
       ]);
-      if (!signal.aborted && !restart) await report("failed", why);
+      if (!signal.aborted && !restart) {
+        await (signInNeeded ? report("needs_sign_in") : report("failed", why));
+      }
     }
   } catch (error) {
-    if (!signal.aborted) await report("failed", fmt(lastError || errorText(error)));
+    if (!signal.aborted) {
+      await (error instanceof sdk.oauth.UnauthorizedError
+        ? report("needs_sign_in")
+        : report("failed", fmt(lastError || errorText(error))));
+    }
   } finally {
     remove?.();
     namespaces.delete(`mcp_${kept.name}`);
@@ -349,18 +505,40 @@ async function* tapSse(
   }
 }
 
+function oauthFor(
+  sdk: Sdk,
+  server: Server,
+  name: string,
+  url: string,
+  headers: Readonly<Record<string, string>> | undefined,
+  control: McpControl,
+): FetchLike {
+  if (Object.keys(headers ?? {}).some((h) => h.toLowerCase() === "authorization")) return fetch;
+  const key = sdk.oauth.oauthKey(name, url);
+
+  return sdk.oauth.authorizedFetch(
+    sdk.oauth.createAuthProvider({
+      serverUrl: url,
+      store: sdk.oauth.oauthStore(sdk.oauth.blobSecrets(server), key),
+      key,
+      onChallenge: (challenge) => control.challenges.set(name, challenge),
+    }),
+  );
+}
+
 function httpTransport(
   sdk: Sdk,
   url: string,
   headers: Readonly<Record<string, string>> | undefined,
   onDrop: (reason: string) => void,
+  send: FetchLike,
 ): Transport {
   const pending = new Set<string | number>();
   const transport = new sdk.StreamableHTTPClientTransport(new URL(url), {
     requestInit: headers && { headers: { ...headers } },
     fetch: async (input, init) => {
       const id = init?.method === "POST" ? postId.getStore() : undefined;
-      const res = await fetch(input, init);
+      const res = await send(input, init);
       if (
         id === undefined ||
         !res.ok ||

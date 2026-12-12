@@ -94,6 +94,11 @@ export interface Turn {
    * `compact`, minding `instructions`, and do nothing else. The summary is saved under its `id`.
    */
   readonly compaction?: StoreCompaction;
+  /**
+   * True while the chat still has the title its first message gave it, which the engine may
+   * replace with `chats.title`.
+   */
+  readonly untitled?: boolean;
   /** Latest entry ID observed or written by this turn. */
   lastEntry(): IdEntry;
   /**
@@ -217,6 +222,7 @@ export function openTurn(
       thinking: claimed.thinking,
       instructions: claimed.instructions,
       compaction: claimed.compact,
+      untitled: claimed.untitled,
 
       lastEntry() {
         return last?.id ?? claimed.run.input;

@@ -4,6 +4,7 @@ import type { Models } from "@nyte-ai/ai";
 import type { Message, Tool } from "@nyte-ai/ai/types";
 import type { ResourcesSection } from "@nyte-ai/sdk/server";
 import { runLoop } from "./loop.ts";
+import type { Link } from "./link.ts";
 import type { AwakeClock } from "./loop.ts";
 import type { Engine } from "./manager.ts";
 import {
@@ -14,6 +15,7 @@ import {
   transcriptFrom,
   transcriptText,
 } from "./transcript.ts";
+import { titleChat } from "./titles.ts";
 import type { Turn } from "./turn.ts";
 
 export interface ModelEngineOptions {
@@ -30,6 +32,11 @@ export interface ModelEngineOptions {
   readonly instructions?: (turn: Turn) => string;
   /** What retries are timed by, for a test that mustn't wait. */
   readonly clock?: AwakeClock;
+  /**
+   * The worker's connection outside a run. With it, a chat that still has the title its first
+   * message gave it is named by its model beside the run.
+   */
+  readonly link?: Link;
 }
 
 /**
@@ -55,6 +62,14 @@ export function modelEngine(options: ModelEngineOptions): Engine {
         throw new Error(
           `The model ${turn.model.provider}/${turn.model.id} isn't in the catalog. Choose another, then send again.`,
         );
+      }
+
+      if (options.link !== undefined && turn.untitled === true && turn.compaction === undefined) {
+        void titleChat({ models, model, link: options.link, turn }).catch((error: unknown) => {
+          console.error(
+            `naming ${turn.chat.id} failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
       }
 
       const reasoning = turn.thinking === "off" ? undefined : turn.thinking;

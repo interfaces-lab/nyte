@@ -293,7 +293,7 @@ test("canvas_render rejects a non-integer height and draws with an integer heigh
       async "canvas.render"(params) {
         heights.push(params.height);
 
-        return { canvas: "cv1" };
+        return { height: 240 };
       },
     },
   });
@@ -317,8 +317,50 @@ test("canvas_render rejects a non-integer height and draws with an integer heigh
     });
 
     expect(drawn.result.outcome ?? "ok").toBe("ok");
-    expect(drawn.result.parts[0]?.text).toBe("Drew canvas cv1.");
+    expect(drawn.result.parts[0]?.text).toMatch(/^Rendered canvas cv_[0-9a-f]+: Chart\.$/u);
     expect(heights).toEqual([300]);
+
+    const canvas = /cv_[0-9a-f]+/u.exec(drawn.result.parts[0]?.text ?? "")?.[0] ?? "";
+    const kept = await rig.server.call("canvas.read", { chat: drawn.chat, canvas });
+
+    expect(kept).toMatchObject({ call: "c1", title: "Chart", height: 240, revision: 1 });
+  } finally {
+    owner.close();
+  }
+});
+
+test("canvas_render answers what fails to compile or render as the call's error", async () => {
+  await expect.poll(toolNames).toContain("canvas_render");
+
+  const owner = dial(active().rig.socket, {
+    canvas: {
+      async "canvas.render"() {
+        return { errors: ["TypeError: rows.map is not a function (main.tsx:2)"] };
+      },
+    },
+  });
+
+  try {
+    await owner.call("server.version", {});
+
+    const uncompiled = await callTool("canvas_render", {
+      title: "Chart",
+      source: 'import fs from "fs"; export default function Chart() { return String(fs); }',
+    });
+
+    expect(uncompiled.result.outcome).toBe("error");
+    expect(uncompiled.result.parts[0]?.text).toContain("The canvas was not drawn:\nmain.tsx:1:15:");
+
+    const unrendered = await callTool("canvas_render", {
+      title: "Chart",
+      source: "export default function Chart() { return null; }",
+    });
+    const text = unrendered.result.parts[0]?.text ?? "";
+
+    expect(unrendered.result.outcome).toBe("error");
+    expect(text).toMatch(
+      /^Canvas (cv_[0-9a-f]+) failed:\nTypeError: rows\.map is not a function \(main\.tsx:2\)\nFix it by calling canvas_render with canvas "\1"\.$/u,
+    );
   } finally {
     owner.close();
   }
