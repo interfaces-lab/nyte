@@ -1,43 +1,31 @@
 import { expect, test } from "vitest";
 import type { StoreModel as ModelRef, StoreThinking as Thinking } from "@nyte-ai/sdk/server";
 import type { DesktopModelOption } from "./model-catalog.ts";
-import type { ModelInfo } from "./model-modes.ts";
 import { sessionModel } from "./model-picker-state.ts";
 import type { SessionModel } from "./model-picker-state.ts";
 
-function option(
-  id: string,
-  change: Partial<DesktopModelOption> = {},
-  variants: ModelInfo["variants"] = [],
-): DesktopModelOption {
-  return {
-    key: `test/${id}`,
-    provider: "test",
-    agent: false,
-    id,
-    name: id,
-    contextWindow: 1000,
-    thinkingLevels: ["off", "high"],
-    defaultThinking: "off",
-    info: { ref: { provider: "test", id }, variants },
-    capabilities: { steer: true },
-    listing: "shown",
-    listed: true,
-    ...change,
-  };
-}
+const SWIFT: DesktopModelOption = {
+  key: "test/swift",
+  provider: "test",
+  agent: false,
+  id: "swift",
+  name: "swift",
+  contextWindow: 1000,
+  thinkingLevels: ["off", "high"],
+  defaultThinking: "off",
+  info: {
+    ref: { provider: "test", id: "swift" },
+    variants: [{ modes: ["fast"], ref: { provider: "test", id: "swift-fast" } }],
+  },
+  listing: "shown",
+  listed: true,
+};
 
-const SWIFT = option("swift", {}, [
-  { modes: ["fast"], ref: { provider: "test", id: "swift-fast" } },
-]);
-
-const QUEUER = option("queuer", { capabilities: { steer: false } });
-
-const CATALOG = { models: [SWIFT, QUEUER] };
+const CATALOG = { models: [SWIFT] };
 
 const ref = (id: string, provider = "test"): ModelRef => ({ provider, id });
 
-const NONE: SessionModel = { option: undefined, modes: [], thinking: undefined, steers: true };
+const NONE: SessionModel = { option: undefined, modes: [], thinking: undefined };
 
 test.each<{
   readonly name: string;
@@ -58,16 +46,16 @@ test.each<{
     name: "a listed model",
     catalog: CATALOG,
     choice: { model: ref("swift"), thinking: "off" },
-    model: { option: SWIFT, modes: [], thinking: "off", steers: true },
+    model: { option: SWIFT, modes: [], thinking: "off" },
   },
   {
     name: "a model's fast variant picks the model in fast mode",
     catalog: CATALOG,
     choice: { model: ref("swift-fast"), thinking: undefined },
-    model: { option: SWIFT, modes: ["fast"], thinking: undefined, steers: true },
+    model: { option: SWIFT, modes: ["fast"], thinking: undefined },
   },
   {
-    name: "a model the catalog doesn't list steers",
+    name: "a model the catalog doesn't list",
     catalog: CATALOG,
     choice: { model: ref("gone"), thinking: undefined },
     model: NONE,
@@ -75,14 +63,8 @@ test.each<{
   {
     name: "the same id from another provider is not the model",
     catalog: CATALOG,
-    choice: { model: ref("queuer", "other"), thinking: undefined },
+    choice: { model: ref("swift", "other"), thinking: undefined },
     model: NONE,
-  },
-  {
-    name: "a model that can't steer only queues",
-    catalog: CATALOG,
-    choice: { model: ref("queuer"), thinking: undefined },
-    model: { option: QUEUER, modes: [], thinking: undefined, steers: false },
   },
 ])("the session model: $name", (row) => {
   expect(sessionModel(row.catalog, row.choice)).toEqual(row.model);

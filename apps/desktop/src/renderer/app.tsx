@@ -329,7 +329,6 @@ export function App({
               setDraftModel(model);
               setDraftThinking(thinking);
             }}
-            onSelectThinking={setDraftThinking}
             onCreatedChat={(chatId) => openChat(chatId, "here")}
           />
         ) : (

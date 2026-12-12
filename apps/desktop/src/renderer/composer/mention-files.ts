@@ -3,19 +3,8 @@ import { Type } from "typebox";
 import type { Static } from "typebox";
 import { useEffect, useState } from "react";
 
-async function scanFiles(connection: Connection, folder: string): Promise<readonly MentionFile[]> {
-  const listed = await connection.call("files.list", { folder });
-
-  return listed.files.map((path) =>
-    mentionFile(listed.root, {
-      path: path.replace(/\/$/u, ""),
-      kind: path.endsWith("/") ? "directory" : "file",
-    }),
-  );
-}
-
 interface MentionFilesRead {
-  readonly key: string;
+  readonly folder: string | undefined;
   readonly data?: readonly MentionFile[];
   readonly isError: boolean;
 }
@@ -23,30 +12,34 @@ interface MentionFilesRead {
 export function useMentionFiles(
   connection: Connection,
   folder: string | undefined,
-  enabled: boolean,
 ): { readonly data?: readonly MentionFile[]; readonly isError: boolean } {
-  const key = enabled && folder !== undefined ? folder : "";
-  const [read, setRead] = useState<MentionFilesRead>({ key: "", isError: false });
+  const [read, setRead] = useState<MentionFilesRead>({ folder: undefined, isError: false });
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- lists the folder's files once each time the composer starts needing them
   useEffect(() => {
-    if (key === "") return undefined;
+    if (folder === undefined) return undefined;
     let current = true;
-    scanFiles(connection, key).then(
-      (data) => {
-        if (current) setRead({ key, data, isError: false });
+    connection.call("files.list", { folder }).then(
+      (listed) => {
+        const data = listed.files.map((path) =>
+          mentionFile(listed.root, {
+            path: path.replace(/\/$/u, ""),
+            kind: path.endsWith("/") ? "directory" : "file",
+          }),
+        );
+        if (current) setRead({ folder, data, isError: false });
       },
       () => {
-        if (current) setRead({ key, isError: true });
+        if (current) setRead({ folder, isError: true });
       },
     );
 
     return () => {
       current = false;
     };
-  }, [connection, key]);
+  }, [connection, folder]);
 
-  return read.key === key ? read : { isError: false };
+  return read.folder === folder ? read : { isError: false };
 }
 
 export const mentionFileSchema = Type.ReadonlyObject(

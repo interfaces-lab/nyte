@@ -139,12 +139,6 @@ function SuggestionPreview({
   readonly suggestion: Exclude<ComposerSuggestion, ArgumentSuggestion>;
 }): ReactElement {
   if (suggestion.kind === "file") return <MentionPathPreview file={suggestion.file} />;
-
-  if (suggestion.kind === "mention") {
-    return (
-      <div {...props(text.base, composerStyles.suggestionPreviewTitle)}>{suggestion.label}</div>
-    );
-  }
   const skill = suggestion.kind === "skill" ? suggestion.skill : undefined;
   const owner = suggestion.kind === "plugin-command" ? suggestion.command.source : "";
 
@@ -178,7 +172,6 @@ interface ComposerSuggestionsOptions {
   readonly side: "top" | "bottom";
   readonly suggestionCatalog: ComposerSuggestionCatalog;
   readonly mentionFiles: ComposerMentionFiles;
-  readonly hasConversationContext: boolean;
   readonly references: readonly MessageReference[];
   readonly onCommand?: () => void;
   readonly root: string | undefined;
@@ -210,7 +203,6 @@ export function useComposerSuggestions({
   side,
   suggestionCatalog,
   mentionFiles,
-  hasConversationContext,
   references,
   onCommand,
   root,
@@ -231,11 +223,9 @@ export function useComposerSuggestions({
   const recent = useRecentSuggestions();
   const frecency = useSuggestionFrecency();
 
-  const recency = useMemo(() => ({ accepted: recent, opened: NONE }), [recent]);
-
   const known = useMemo(
-    () => (scanning && root !== undefined ? knownMentionFiles(root, recency) : files),
-    [scanning, root, recency, files],
+    () => (scanning && root !== undefined ? knownMentionFiles(root, recent) : files),
+    [scanning, root, recent, files],
   );
 
   const rankMentions = useMemo(() => createMentionSuggestionRanking(known), [known]);
@@ -245,11 +235,10 @@ export function useComposerSuggestions({
       commands,
       skills,
       mentions: rankMentions,
-      hasConversationContext,
-      recency,
+      recent,
       frecency,
     }),
-    [commands, skills, rankMentions, hasConversationContext, recency, frecency],
+    [commands, skills, rankMentions, recent, frecency],
   );
 
   const kind = menu?.kind;
@@ -260,24 +249,20 @@ export function useComposerSuggestions({
       ? undefined
       : commands.find((command) => command.name === argument.command)?.options;
 
-  const completion = {
-    data: options
-      ?.filter(
-        (option) =>
-          option.value.startsWith(argument?.query ?? "") ||
-          option.label.startsWith(argument?.query ?? ""),
-      )
-      .map((option): ArgumentSuggestion => ({
-        kind: "argument",
-        id: `argument:${option.value}`,
-        label: option.label,
-        description: option.description ?? "",
-        icon: "command",
-        value: option.value,
-      })),
-  };
-
-  const answered = true;
+  const argumentRows = options
+    ?.filter(
+      (option) =>
+        option.value.startsWith(argument?.query ?? "") ||
+        option.label.startsWith(argument?.query ?? ""),
+    )
+    .map((option): ArgumentSuggestion => ({
+      kind: "argument",
+      id: `argument:${option.value}`,
+      label: option.label,
+      description: option.description ?? "",
+      icon: "command",
+      value: option.value,
+    }));
 
   const listed = useMemo(
     () =>
@@ -287,7 +272,7 @@ export function useComposerSuggestions({
     [kind, deferredQuery, sources],
   );
 
-  const suggestions = argument === undefined ? listed : (completion.data ?? NONE);
+  const suggestions = argument === undefined ? listed : (argumentRows ?? NONE);
 
   const typedInFull = listed.some(
     (suggestion) =>
@@ -333,9 +318,7 @@ export function useComposerSuggestions({
       token,
       text: document.text,
       fresh:
-        token.kind === "argument"
-          ? answered && token.query === argument?.query
-          : token.query === deferredQuery,
+        token.kind === "argument" ? token.query === argument?.query : token.query === deferredQuery,
       rows: () =>
         token.kind === "argument" ? NONE : suggestionsFor(token.kind, token.query, sources),
     };
@@ -410,12 +393,10 @@ export function useComposerSuggestions({
     const empty = suggestions.length === 0;
 
     if (argument !== undefined) {
-      const waiting = answered ? "No matches" : "Loading…";
-
       return {
         label: `/${argument.command} suggestions`,
-        busy: !answered,
-        status: empty ? waiting : undefined,
+        busy: false,
+        status: empty ? "No matches" : undefined,
       };
     }
 

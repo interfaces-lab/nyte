@@ -40,13 +40,6 @@ function parentPathHint(path: string): string | undefined {
   return trimmed.slice(0, index);
 }
 
-function repositoryBranchLabel(repository: WorkspaceRepository | undefined): string | undefined {
-  if (repository === undefined) return undefined;
-  if (repository.branch !== undefined) return repository.branch;
-  if (repository.head !== undefined) return `Detached ${repository.head.slice(0, 7)}`;
-  return undefined;
-}
-
 function ContextChipButton({
   size,
   icon,
@@ -91,7 +84,9 @@ function BranchChip({
   readonly repository: WorkspaceRepository | undefined;
   readonly size: ContextBarSize;
 }): ReactElement | null {
-  const label = repositoryBranchLabel(repository);
+  const label =
+    repository?.branch ??
+    (repository?.head === undefined ? undefined : `Detached ${repository.head.slice(0, 7)}`);
   const confirmation = useCopyConfirmation();
 
   if (label === undefined) return null;

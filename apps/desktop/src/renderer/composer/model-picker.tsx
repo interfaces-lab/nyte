@@ -101,7 +101,6 @@ const styles = create({
     overflowY: "auto",
     overscrollBehavior: "contain",
   },
-  footer: { paddingInline: menu.padding },
   empty: {
     display: "flex",
     flexDirection: "column",
@@ -161,11 +160,8 @@ export function ModelPicker({
   modes,
   disabled = false,
   loading = false,
-  open: openProp,
-  onOpenChange,
   onChange,
   onStar,
-  onManageProviders,
 }: {
   catalog: DesktopCatalog | undefined;
   current: DesktopModelOption | undefined;
@@ -173,17 +169,12 @@ export function ModelPicker({
   modes: readonly ModelMode[];
   disabled?: boolean;
   loading?: boolean;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
   onChange: (change: ModelPickerChange) => void;
   onStar?: (option: DesktopModelOption, starred: boolean) => void;
-  onManageProviders?: () => void;
 }): ReactElement {
   const composer = use(ComposerPicker);
   const saved = useSyncExternalStore(modelSettings.subscribe, modelSettings.get, modelSettings.get);
-  const [ownOpen, setOwnOpen] = useState(false);
-  const open = openProp ?? ownOpen;
-  const setOpen = onOpenChange ?? setOwnOpen;
+  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [order, setOrder] = useState<OrderWhenOpened>();
@@ -309,14 +300,6 @@ export function ModelPicker({
                 </MenuGroup>
               ))}
             </div>
-            {onManageProviders !== undefined && (
-              <div {...props(styles.footer)}>
-                <MenuSeparator />
-                <MenuItem variant="quiet" icon="settings" onClick={onManageProviders}>
-                  Manage Providers…
-                </MenuItem>
-              </div>
-            )}
           </MenuList>
         </MenuContent>
       </Menu>

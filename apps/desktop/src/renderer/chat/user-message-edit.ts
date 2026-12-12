@@ -18,10 +18,6 @@ export interface ComposerContent {
   readonly files: readonly MessageFile[];
 }
 
-const contentDraftText = (content: UserContent): string => content.text;
-
-const messageFiles = (content: UserContent): readonly MessageFile[] => content.files;
-
 export interface UserEditState extends BranchModelChoice {
   readonly document: ComposerDocumentState;
   readonly kept: readonly MessageFile[];
@@ -44,11 +40,11 @@ export function beginEdit(
   content: UserContent,
   branch: BranchModelPicker | undefined,
 ): UserEditState {
-  const text = contentDraftText(content);
+  const { text } = content;
 
   return {
     document: { text, selectionStart: text.length, selectionEnd: text.length },
-    kept: messageFiles(content),
+    kept: content.files,
     saving: false,
     error: undefined,
     model: branch?.model,
@@ -63,8 +59,8 @@ export function dismissible(
 ): boolean {
   return (
     !edit.saving &&
-    edit.document.text === contentDraftText(content) &&
-    edit.kept.length === messageFiles(content).length &&
+    edit.document.text === content.text &&
+    edit.kept.length === content.files.length &&
     edit.model?.provider === branch?.model?.provider &&
     edit.model?.id === branch?.model?.id &&
     edit.thinkingLevel === branch?.thinkingLevel

@@ -4,10 +4,6 @@ type RunningMessagePreference = Delivery;
 
 type RecallDirection = "older" | "newer";
 
-function modifierKeyLabel(mac: boolean): string {
-  return mac ? "⌘" : "Ctrl+";
-}
-
 type EnterKeyState = Pick<
   KeyboardEvent,
   "key" | "keyCode" | "shiftKey" | "metaKey" | "ctrlKey" | "isComposing"
@@ -139,7 +135,7 @@ interface EnterBehavior {
 }
 
 export function enterBehavior(situation: ComposerSituation, mac: boolean): EnterBehavior {
-  const modifier = modifierKeyLabel(mac);
+  const modifier = mac ? "⌘" : "Ctrl+";
   const send = { delivery: "steer", label: "Send message" } as const;
 
   switch (situation.kind) {

@@ -1,10 +1,4 @@
-import type {
-  ModelsProvider,
-  ModelsView,
-  StoreModel as ModelRef,
-  StoreThinking as Thinking,
-} from "@nyte-ai/sdk/server";
-import { enabledModels } from "./model-modes.ts";
+import type { ModelsProvider, ModelsView, StoreThinking as Thinking } from "@nyte-ai/sdk/server";
 import type { ModelInfo } from "./model-modes.ts";
 
 export type ProviderStatus = ModelsProvider;
@@ -21,7 +15,6 @@ export interface DesktopModelOption {
   readonly thinkingLevels: readonly Thinking[];
   readonly defaultThinking: Thinking;
   readonly info: ModelInfo;
-  readonly capabilities: { readonly steer: boolean };
   readonly listing: ModelListing;
   readonly listed: boolean;
 }
@@ -31,11 +24,9 @@ export interface DesktopCatalog {
   readonly connected: boolean;
   readonly providers: readonly ProviderStatus[];
   readonly models: readonly DesktopModelOption[];
-  readonly defaults?: { readonly model: ModelRef };
 }
 
 export function toDesktopCatalog(view: ModelsView): DesktopCatalog {
-  const enabled = enabledModels(view);
   const listings = new Map(
     view.listings.map((entry) => [`${entry.model.provider}/${entry.model.id}`, entry]),
   );
@@ -65,9 +56,8 @@ export function toDesktopCatalog(view: ModelsView): DesktopCatalog {
                 : [],
             ),
           },
-          capabilities: { steer: model.steer !== false },
           listing,
-          listed: enabled.has(key),
+          listed: provider.configured && listed?.hidden !== true,
         },
       ];
     }),
@@ -77,6 +67,5 @@ export function toDesktopCatalog(view: ModelsView): DesktopCatalog {
     connected: view.connected,
     providers: view.providers,
     models,
-    ...(view.default.model === undefined ? {} : { defaults: { model: view.default.model } }),
   };
 }

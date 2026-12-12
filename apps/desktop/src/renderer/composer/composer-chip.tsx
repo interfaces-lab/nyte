@@ -10,7 +10,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { Button } from "@nyte-ai/ui/button";
 import { referenceLabel, referenceTitle } from "./message-references.ts";
 import type { MessageReference } from "./message-references.ts";
-import { useReferenceOpener } from "./reference-opener.tsx";
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { composerStyles } from "./composer.stylex.ts";
 
@@ -50,7 +49,6 @@ export function ComposerChipView({
   readonly onRemove?: () => void;
 }): ReactElement {
   const label = referenceLabel(reference);
-  const open = useReferenceOpener()?.(reference);
 
   const content = (
     <span {...props(composerStyles.mentionChipLabel)}>
@@ -74,20 +72,7 @@ export function ComposerChipView({
         onRemove !== undefined && composerStyles.mentionChipRemovable,
       )}
     >
-      {open === undefined ? (
-        content
-      ) : (
-        <Button
-          variant="link"
-          onMouseDown={onRemove === undefined ? undefined : (event) => event.preventDefault()}
-          onClick={(event) => {
-            event.stopPropagation();
-            open();
-          }}
-        >
-          {content}
-        </Button>
-      )}
+      {content}
       {onRemove !== undefined && (
         <span {...props(composerStyles.mentionChipRemove)}>
           <Tooltip>

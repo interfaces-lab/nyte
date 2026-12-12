@@ -5,16 +5,6 @@ const MAX_FILE_SUGGESTIONS = 20;
 
 const FILE_ID = "file:";
 
-const CONVERSATION_SUGGESTION = {
-  kind: "mention",
-  id: "current-conversation",
-  label: "Current conversation",
-  description: "Use this conversation as context",
-  icon: "more",
-} as const;
-
-export type MentionSuggestion = typeof CONVERSATION_SUGGESTION;
-
 export interface FileSuggestion {
   readonly kind: "file";
   readonly id: string;
@@ -25,16 +15,10 @@ export interface FileSuggestion {
   readonly recent?: true;
 }
 
-export interface MentionRecency {
-  readonly accepted: readonly string[];
-  readonly opened: readonly string[];
-}
-
 export type MentionRanking = (
   rawQuery: string,
-  hasConversationContext: boolean,
-  recency: MentionRecency,
-) => readonly (FileSuggestion | MentionSuggestion)[];
+  accepted: readonly string[],
+) => readonly FileSuggestion[];
 
 interface Entry {
   readonly file: MentionFile;
@@ -47,7 +31,6 @@ interface Scored {
   readonly entry: Entry;
   readonly tier: number;
   readonly accepted: number;
-  readonly opened: number;
 }
 
 export function fuzzyMatch(query: string, text: string): boolean {
@@ -76,7 +59,6 @@ function compareScored(left: Scored, right: Scored): number {
   return (
     left.tier - right.tier ||
     left.accepted - right.accepted ||
-    left.opened - right.opened ||
     left.entry.name.localeCompare(right.entry.name) ||
     left.entry.path.localeCompare(right.entry.path) ||
     left.entry.order - right.entry.order
@@ -114,18 +96,20 @@ function fileSuggestion(scored: Scored, marksRecent: boolean): FileSuggestion {
     file,
   };
 
-  return marksRecent && (Number.isFinite(scored.accepted) || Number.isFinite(scored.opened))
+  return marksRecent && Number.isFinite(scored.accepted)
     ? { ...suggestion, recent: true }
     : suggestion;
 }
 
-export function knownMentionFiles(root: string, recency: MentionRecency): readonly MentionFile[] {
+export function knownMentionFiles(
+  root: string,
+  accepted: readonly string[],
+): readonly MentionFile[] {
   const prefix = `${root.replace(/\/$/u, "")}/`;
 
-  const paths = new Set([
-    ...recency.accepted.flatMap((id) => (id.startsWith(FILE_ID) ? [id.slice(FILE_ID.length)] : [])),
-    ...recency.opened,
-  ]);
+  const paths = new Set(
+    accepted.flatMap((id) => (id.startsWith(FILE_ID) ? [id.slice(FILE_ID.length)] : [])),
+  );
 
   return [...paths].flatMap((path) =>
     path.startsWith(prefix) && path.length > prefix.length
@@ -150,10 +134,9 @@ export function createMentionSuggestionRanking(files: readonly MentionFile[]): M
       order,
     })));
 
-  return (rawQuery, hasConversationContext, recency) => {
+  return (rawQuery, recent) => {
     const query = rawQuery.trim().toLocaleLowerCase();
-    const accepted = new Map(recency.accepted.map((id, position) => [id, position]));
-    const opened = new Map(recency.opened.map((path, position) => [path, position]));
+    const accepted = new Map(recent.map((id, position) => [id, position]));
     const best: Scored[] = [];
 
     for (const entry of indexed()) {
@@ -164,18 +147,10 @@ export function createMentionSuggestionRanking(files: readonly MentionFile[]): M
           entry,
           tier,
           accepted: accepted.get(`${FILE_ID}${entry.file.path}`) ?? Infinity,
-          opened: opened.get(entry.file.path) ?? Infinity,
         });
       }
     }
 
-    const conversation =
-      hasConversationContext &&
-      (CONVERSATION_SUGGESTION.label.toLocaleLowerCase().includes(query) ||
-        CONVERSATION_SUGGESTION.description.toLocaleLowerCase().includes(query))
-        ? [CONVERSATION_SUGGESTION]
-        : [];
-
-    return [...conversation, ...best.map((scored) => fileSuggestion(scored, query === ""))];
+    return best.map((scored) => fileSuggestion(scored, query === ""));
   };
 }

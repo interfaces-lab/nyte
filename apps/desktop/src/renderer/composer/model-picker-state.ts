@@ -14,26 +14,10 @@ import {
 } from "./model-modes.ts";
 import type { ModelMode, ModelThinkingLevel } from "./model-modes.ts";
 
-function selectedModelOption(
-  options: readonly DesktopModelOption[],
-  model: ModelRef | undefined,
-): { readonly option: DesktopModelOption; readonly modes: readonly ModelMode[] } | undefined {
-  if (model === undefined) return undefined;
-
-  for (const option of options) {
-    const modes = selectedModes(option.info, model);
-
-    if (modes !== null) return { option, modes };
-  }
-
-  return undefined;
-}
-
 export interface SessionModel {
   readonly option: DesktopModelOption | undefined;
   readonly modes: readonly ModelMode[];
   readonly thinking: Thinking | undefined;
-  readonly steers: boolean;
 }
 
 export function sessionModel(
@@ -42,14 +26,18 @@ export function sessionModel(
     | { readonly model: ModelRef | undefined; readonly thinking: Thinking | undefined }
     | undefined,
 ): SessionModel {
-  const selected = selectedModelOption(catalog?.models ?? [], choice?.model);
+  const model = choice?.model;
+  const thinking = choice?.thinking;
 
-  return {
-    option: selected?.option,
-    modes: selected?.modes ?? [],
-    thinking: choice?.thinking,
-    steers: selected?.option.capabilities.steer !== false,
-  };
+  if (model !== undefined) {
+    for (const option of catalog?.models ?? []) {
+      const modes = selectedModes(option.info, model);
+
+      if (modes !== null) return { option, modes, thinking };
+    }
+  }
+
+  return { option: undefined, modes: [], thinking };
 }
 
 export function modelRefFor(option: DesktopModelOption, modes: readonly ModelMode[]): ModelRef {
@@ -67,10 +55,6 @@ export function supportedModes(
   requested: readonly ModelMode[],
 ): readonly ModelMode[] {
   return availableModes(option.info).filter((mode) => requested.includes(mode));
-}
-
-function modeLabels(modes: readonly ModelMode[]): string[] {
-  return MODEL_MODES.filter((mode) => modes.includes(mode)).map((mode) => MODE_LABELS[mode]);
 }
 
 const PROVIDER_ICONS = new Map<string, IconName>(
@@ -98,12 +82,8 @@ const PROVIDER_ICONS = new Map<string, IconName>(
   } satisfies Record<string, IconName>),
 );
 
-function providerIcon(providerId: string): IconName {
-  return PROVIDER_ICONS.get(providerId) ?? "model-generic";
-}
-
 export function modelIcon(model: ModelRef): IconName {
-  return providerIcon(model.provider);
+  return PROVIDER_ICONS.get(model.provider) ?? "model-generic";
 }
 
 export const THINKING_LABELS: Readonly<Record<ModelThinkingLevel, string>> = {
@@ -170,7 +150,9 @@ export function modelTriggerLabel(
     parts.push(THINKING_LABELS[activeReasoning]);
   }
 
-  parts.push(...modeLabels(modes));
+  parts.push(
+    ...MODEL_MODES.filter((mode) => modes.includes(mode)).map((mode) => MODE_LABELS[mode]),
+  );
 
   return { name: option.name, detail: parts.length === 0 ? undefined : parts.join(" · ") };
 }

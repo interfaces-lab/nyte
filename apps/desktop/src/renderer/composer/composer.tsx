@@ -20,7 +20,7 @@ import type { ComposerDocumentState } from "./composer-document.ts";
 import { ComposerEditor } from "./composer-editor.tsx";
 import type { ComposerEditorHandle } from "./composer-editor.tsx";
 import { composerKey, draftEmpty, enterBehavior, submissionDelivery } from "./composer-keys.ts";
-import type { KeyAction, KeySituation, SubmitAction } from "./composer-keys.ts";
+import type { KeySituation, SubmitAction } from "./composer-keys.ts";
 import { useComposerSuggestions } from "./composer-suggestions.tsx";
 import type { ComposerMentionFiles, ComposerSuggestionCatalog } from "./composer-suggestions.tsx";
 import { composerStyles } from "./composer.stylex.ts";
@@ -76,7 +76,6 @@ export interface ComposerFocus {
 }
 
 interface ComposerEditing {
-  readonly kind: "message";
   readonly onCancel: () => void;
 }
 
@@ -152,7 +151,7 @@ export function Composer({
   const attached = attachments.length > 0 || keptFiles.length > 0;
   const commandsEnabled = editing === undefined && !attached;
   const newChat = variant === "new-chat";
-  const messageEdit = editing?.kind === "message";
+  const messageEdit = editing !== undefined;
 
   const suggestionMenu = useComposerSuggestions({
     editorRef: areaRef,
@@ -160,7 +159,6 @@ export function Composer({
     side: newChat || messageEdit ? "bottom" : "top",
     suggestionCatalog,
     mentionFiles,
-    hasConversationContext: false,
     references,
     onCommand: commandsEnabled ? () => void submit("submit") : undefined,
     root: folder,
@@ -173,10 +171,10 @@ export function Composer({
   const collapsed = !newChat && narrow && !focused && !messageEdit && !submitting;
   const expanded = !newChat && !collapsed && (editorNeedsExpansion || messageEdit);
   const compact = !newChat && !expanded;
-  const followUpCard = !newChat && !collapsed && (expanded || attached || editing !== undefined);
+  const followUpCard = !newChat && !collapsed && (expanded || attached);
 
   const send = enterBehavior(
-    editing?.kind === "message"
+    messageEdit
       ? { kind: "editing-message" }
       : running
         ? { kind: "running", preference: "steer" }
@@ -272,7 +270,7 @@ export function Composer({
       from,
       disabled,
       submitting,
-      editing: editing !== undefined,
+      editing: messageEdit,
       empty:
         draftEmpty(shown?.text ?? document.text, attachments.length) &&
         (shown?.references ?? references).length === 0,
@@ -283,16 +281,6 @@ export function Composer({
       canRecall: false,
       canCycleMode: false,
     };
-  };
-
-  const runKey = (action: KeyAction, event: KeyboardEvent): void => {
-    if (action.kind === "pass") return;
-
-    event.preventDefault();
-
-    if (action.kind === "submit") void submit(action.action);
-    else if (action.kind === "cancel-edit") editing?.onCancel();
-    else if (action.kind === "stop") onStop?.();
   };
 
   return (
@@ -445,7 +433,14 @@ export function Composer({
             }
             onKeyDown={(event) => {
               if (suggestionMenu.onKeyDown(event)) return;
-              runKey(composerKey(keySituation("editor"), event), event);
+              const action = composerKey(keySituation("editor"), event);
+
+              if (action.kind === "pass") return;
+              event.preventDefault();
+
+              if (action.kind === "submit") void submit(action.action);
+              else if (action.kind === "cancel-edit") editing?.onCancel();
+              else if (action.kind === "stop") onStop?.();
             }}
           />
         </div>

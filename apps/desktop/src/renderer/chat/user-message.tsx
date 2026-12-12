@@ -20,7 +20,7 @@ import type {
 } from "../composer/composer-suggestions.tsx";
 import { messageParts, referenceLabel } from "../composer/message-references.ts";
 import { MorphText } from "../markdown/morph-text.tsx";
-import { useTranscriptControls } from "./transcript-scope.ts";
+import { useTranscriptControls, useTranscriptScope } from "./transcript-scope.ts";
 import { UserMessageText } from "./user-message-content.tsx";
 import {
   USER_MESSAGE_PREVIEW_LINES,
@@ -35,12 +35,6 @@ import type {
   UserEditEvent,
   UserEditState,
 } from "./user-message-edit.ts";
-
-function userDisplayText(source: string): string {
-  return messageParts(source.replaceAll(/\n{3,}/gu, "\n\n"), { complete: true })
-    .map((part) => (part.kind === "text" ? part.text : referenceLabel(part.reference)))
-    .join("");
-}
 
 function UserMessagePreview({
   expandable,
@@ -123,8 +117,6 @@ export interface MessageEditing {
   readonly branchModel: BranchModelPicker;
   readonly sources: UserMessageSources;
   readonly onStarModel: (model: StoreModel, starred: boolean) => void;
-  /** The whole text of a message the transcript holds cut short. */
-  readonly readText: (entry: IdEntry) => Promise<string>;
   readonly onEdit: (
     entry: IdEntry,
     content: ComposerContent,
@@ -159,6 +151,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const editorRef = useRef<ComposerFocus | null>(null);
   const transcript = useTranscriptControls();
+  const scope = useTranscriptScope();
   const original = content.text;
 
   const canDismissEdit = edit !== undefined && dismissible(edit, opened, branchModel);
@@ -166,8 +159,15 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
   const begin = async (): Promise<void> => {
     if (rowRef.current !== null) transcript?.hold(rowRef.current);
     const text =
-      view.pending !== true && view.clipped && editing !== undefined
-        ? await editing.readText(view.entry).catch(() => undefined)
+      view.pending !== true && view.clipped && scope !== undefined
+        ? await scope.readEntry(view.entry).then(
+            (read) =>
+              read.message.parts
+                .filter((part) => part.type === "text")
+                .map((part) => part.text ?? "")
+                .join("\n"),
+            () => undefined,
+          )
         : content.text;
 
     if (text === undefined) return;
@@ -238,7 +238,15 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
               <Row.Primary
                 ref={editButtonRef}
                 aria-keyshortcuts="F2"
-                aria-description={original === "" ? undefined : userDisplayText(original)}
+                aria-description={
+                  original === ""
+                    ? undefined
+                    : messageParts(original.replaceAll(/\n{3,}/gu, "\n\n"), { complete: true })
+                        .map((part) =>
+                          part.kind === "text" ? part.text : referenceLabel(part.reference),
+                        )
+                        .join("")
+                }
                 xstyle={srOnly}
                 onClick={() => void begin()}
                 onKeyDown={(event) => {
@@ -290,7 +298,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
               }
               onStarModel={editing?.onStarModel}
               inputRef={editorRef}
-              editing={{ kind: "message", onCancel: cancel }}
+              editing={{ onCancel: cancel }}
             />
           </div>
         )}

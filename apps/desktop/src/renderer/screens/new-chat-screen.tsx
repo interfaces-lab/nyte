@@ -62,7 +62,6 @@ export interface NewChatScreenProps {
   readonly onSelectFolder: (folder: string | undefined) => void;
   readonly onPickFolder: () => void;
   readonly onSelectModel: (model: StoreModel, thinking: StoreThinking) => void;
-  readonly onSelectThinking: (thinking: StoreThinking) => void;
   readonly onCreatedChat: (chatId: IdChat) => void;
 }
 
@@ -85,7 +84,7 @@ export function NewChatScreen({
   const [error, setError] = useState<string | undefined>();
 
   const suggestionCatalog = useSuggestionCatalog(connection, folder);
-  const mentions = useMentionFiles(connection, folder, true);
+  const mentions = useMentionFiles(connection, folder);
   const gitFeed = useGitFeed(connection, folder);
   const repository = gitFeed.status === "ready" ? gitFeed.data.repository : undefined;
 

@@ -57,7 +57,6 @@ test("a variant folds into its base model, and stars and hides become listings",
   expect(catalog.models[0]?.info.variants).toEqual([
     { modes: ["fast"], ref: { provider: "openai", id: "gpt-5-fast" } },
   ]);
-  expect(catalog.defaults).toEqual({ model: { provider: "openai", id: "gpt-5" } });
 });
 
 test("fast mode runs the variant, and the variant reads back as the base in fast mode", () => {

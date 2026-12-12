@@ -1,4 +1,4 @@
-import type { ModelsView, StoreModel as ModelRef } from "@nyte-ai/sdk/server";
+import type { StoreModel as ModelRef } from "@nyte-ai/sdk/server";
 
 export const MODEL_THINKING_LEVELS = [
   "off",
@@ -50,22 +50,5 @@ export function selectedModes(info: ModelInfo, ref: ModelRef): readonly ModelMod
     info.variants.find(
       (variant) => variant.ref.provider === ref.provider && variant.ref.id === ref.id,
     )?.modes ?? null
-  );
-}
-export function enabledModels(catalog: ModelsView): ReadonlySet<string> {
-  const hidden = new Set(
-    catalog.listings
-      .filter((listing) => listing.hidden === true)
-      .map((listing) => `${listing.model.provider}/${listing.model.id}`),
-  );
-
-  return new Set(
-    catalog.providers.flatMap((provider) =>
-      provider.configured
-        ? provider.models
-            .map((model) => `${provider.id}/${model.id}`)
-            .filter((key) => !hidden.has(key))
-        : [],
-    ),
   );
 }

@@ -153,10 +153,6 @@ function fileName(path: string): string {
   return path.split("/").at(-1) ?? path;
 }
 
-function selectorTail(selector: string): string {
-  return selector.split(/\s*>\s*|\s+/u).at(-1) ?? selector;
-}
-
 function areaLabel(region: { readonly width: number; readonly height: number }): string {
   return `Area ${String(Math.round(region.width))} × ${String(Math.round(region.height))}`;
 }
@@ -170,7 +166,9 @@ function excerptLabel(reference: ExcerptReference): string {
     case "terminal":
       return source.command ?? `Terminal (${lineCount(reference.text)})`;
     case "browser":
-      return source.region === undefined ? selectorTail(source.selector) : areaLabel(source.region);
+      return source.region === undefined
+        ? (source.selector.split(/\s*>\s*|\s+/u).at(-1) ?? source.selector)
+        : areaLabel(source.region);
     case "chat":
       return source.title;
     case "design":
