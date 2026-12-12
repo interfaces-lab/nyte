@@ -52,14 +52,16 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 		return err
 	})
 	if err == nil {
-		call.child = &delegated.Chat
+		call.delegatedTo(delegated.Chat)
 	}
 	return delegated, err
 }
 
-func (c *Chats) Await(ctx context.Context, delegated store.Run) (string, Outcome, error) {
+// Await waits for the run call delegated to end and answers its report.
+func (c *Chats) Await(ctx context.Context, call *ToolCall, delegated store.Run) (string, Outcome, error) {
 	changed, forget := c.store.WatchChat(delegated.Chat)
 	defer forget()
+	defer call.waitOn(delegated.Chat)()
 
 	settle := context.WithoutCancel(ctx)
 	for {

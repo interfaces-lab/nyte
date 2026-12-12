@@ -126,6 +126,10 @@ var appName = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,32}$`)
 type Steer func(ctx context.Context, chat id.Chat, text string) error
 
 type Activity struct {
+	// Wake, when set, is told the chat of every record that comes, changes
+	// or goes, so its watchers see what its runs are waiting on.
+	Wake func(chat id.Chat)
+
 	steer Steer
 
 	mu      sync.Mutex
@@ -199,7 +203,10 @@ func (a *Activity) hold(key string, record Record) (*Holder, error) {
 	}
 
 	a.held[record.ID] = holder
-	a.change()
+	a.change(record)
+	if before != nil {
+		a.wake(before.record)
+	}
 
 	return holder, nil
 }
@@ -211,8 +218,9 @@ func (h *Holder) Update(record Record) {
 	defer a.mu.Unlock()
 
 	if !h.gone && a.held[record.ID] == h {
+		a.wake(h.record)
 		h.record = record
-		a.change()
+		a.change(record)
 	}
 }
 
@@ -257,7 +265,7 @@ func (h *Holder) Release() {
 	}
 
 	if h.record.State == StateDone || h.record.State == StateError {
-		a.change()
+		a.change(h.record)
 
 		return
 	}
@@ -277,14 +285,39 @@ func (h *Holder) end(why string) {
 }
 
 func (a *Activity) drop(record string) {
+	dropped := a.held[record].record
 	delete(a.held, record)
 	a.order = slices.DeleteFunc(a.order, func(held string) bool { return held == record })
-	a.change()
+	a.change(dropped)
 }
 
-func (a *Activity) change() {
+// change tells watchers the list changed, and the chat of record that
+// something of it did. The caller holds a.mu.
+func (a *Activity) change(record Record) {
 	close(a.changed)
 	a.changed = make(chan struct{})
+	a.wake(record)
+}
+
+func (a *Activity) wake(record Record) {
+	if a.Wake != nil && record.Chat != nil {
+		a.Wake(*record.Chat)
+	}
+}
+
+// Asking says whether run is waiting on the owner's answer: a blocked record
+// of run's is held by the one that asked, not left to the server.
+func (a *Activity) Asking(run id.Run) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	for _, holder := range a.held {
+		if !holder.gone && !holder.left && holder.record.State == StateBlocked && holder.record.Run != nil && *holder.record.Run == run {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (a *Activity) notify(ctx context.Context, engine api.Engine, record Record, emit func(Act) error) (api.None, error) {
@@ -335,7 +368,7 @@ func (a *Activity) leave(_ context.Context, engine api.Engine, p leaveParams) (a
 	late := holder.record
 	late.Late = true
 	a.held[p.ID] = &Holder{activity: a, key: "server", record: late, wake: make(chan struct{}, 1), ended: make(chan struct{}), left: true}
-	a.change()
+	a.change(late)
 
 	return api.None{}, nil
 }

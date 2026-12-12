@@ -183,6 +183,10 @@ export interface ChatsLiveItem {
   kind: ChatsLiveKind;
   offset?: number;
   text: string;
+  name?: string;
+  label?: string;
+  tool?: ChatsToolView;
+  input?: ApiJSONObject;
 }
 export type ChatsLiveKind = "text" | "thinking" | "tool" | "retry";
 export interface ChatsMark {
@@ -239,6 +243,11 @@ export interface ChatsReply {
   text: string;
   clipped?: number;
 }
+export interface ChatsRetry {
+  attempt: number;
+  until: string;
+  reason: string;
+}
 export type ChatsRole = "user" | "assistant" | "tool" | "compaction";
 export interface ChatsRow {
   created_at: string;
@@ -254,6 +263,7 @@ export interface ChatsRow {
   archived?: boolean;
   unread?: boolean;
   side?: boolean;
+  retrying?: boolean;
 }
 export interface ChatsRunView {
   id: IdRun;
@@ -267,6 +277,8 @@ export interface ChatsRunView {
   changes?: ChatsCard;
   usage?: StoreUsage;
   partial?: boolean;
+  waiting?: ChatsWaiting;
+  retry?: ChatsRetry;
 }
 export interface ChatsSpan {
   part: number;
@@ -325,6 +337,12 @@ export interface ChatsTurns {
   turns: ChatsTurn[];
   runs: ChatsRunView[];
   earlier?: IdEntry;
+}
+export type ChatsWaitKind = "owner" | "subagent";
+export interface ChatsWaiting {
+  on: ChatsWaitKind;
+  chat?: IdChat;
+  title?: string;
 }
 export interface ChatsWork {
   steps?: number;
@@ -1790,7 +1808,11 @@ export interface Methods {
       run: IdRun;
       item: string;
       kind: ChatsLiveKind;
-      text: string;
+      text?: string;
+      name?: string;
+      input?: ApiJSONObject;
+      attempt?: number;
+      until?: string;
     };
     result: {};
   };
@@ -2680,4 +2702,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "3aa520fced2c";
+export const schemaHash = "9765f41eeb2e";

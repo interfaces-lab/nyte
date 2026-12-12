@@ -9,6 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/jsonschema-go/jsonschema"
+
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/store"
 )
@@ -93,6 +95,29 @@ type RunView struct {
 	Changes   *Card           `json:"changes,omitzero"`
 	Usage     *Usage          `json:"usage,omitzero"`
 	Partial   bool            `json:"partial,omitzero"`
+	Waiting   *Waiting        `json:"waiting,omitzero" jsonschema:"what the going run is waiting on, while it waits"`
+	Retry     *Retry          `json:"retry,omitzero" jsonschema:"the provider error the going run is waiting out before it tries again"`
+}
+
+type WaitKind string
+
+const (
+	// WaitOwner is a run waiting on the owner's answer to something it
+	// asked: a question, a secret or a permission.
+	WaitOwner WaitKind = "owner"
+	// WaitSubagent is a run waiting on a subagent's run to end.
+	WaitSubagent WaitKind = "subagent"
+)
+
+func (WaitKind) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{WaitOwner, WaitSubagent}}
+}
+
+// Waiting is what a going run is waiting on.
+type Waiting struct {
+	On    WaitKind `json:"on"`
+	Chat  *id.Chat `json:"chat,omitzero" jsonschema:"with on subagent, the subagent's chat, the first the run began waiting on"`
+	Title string   `json:"title,omitzero" jsonschema:"with on subagent, the subagent's title"`
 }
 
 type Card struct {

@@ -229,6 +229,33 @@ func (t *ToolCall) closeNest() {
 	t.nest.inside.Wait()
 }
 
+// delegatedTo records the chat the call works with, so its step links to it
+// while the call runs. A nested call's record links to it too.
+func (t *ToolCall) delegatedTo(child id.Chat) {
+	t.chats.mu.Lock()
+	t.child = &child
+	if t.record >= 0 && t.parent != nil {
+		t.parent.nest.calls[t.record].Child = t.child
+	}
+	t.chats.mu.Unlock()
+	t.chats.store.Wake(t.run.Chat)
+}
+
+// waitOn says the call's run is waiting on child until the call releases it.
+func (t *ToolCall) waitOn(child id.Chat) func() {
+	waiting := &wait{call: t.ID, chat: child}
+	t.chats.mu.Lock()
+	t.work.waits = append(t.work.waits, waiting)
+	t.chats.mu.Unlock()
+	t.chats.store.Wake(t.run.Chat)
+	return func() {
+		t.chats.mu.Lock()
+		t.work.waits = slices.DeleteFunc(t.work.waits, func(held *wait) bool { return held == waiting })
+		t.chats.mu.Unlock()
+		t.chats.store.Wake(t.run.Chat)
+	}
+}
+
 func (t *ToolCall) Chat() id.Chat { return t.run.Chat }
 func (t *ToolCall) Run() id.Run   { return t.run.ID }
 func (t *ToolCall) Release()      { t.release() }

@@ -9,6 +9,12 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
+// wait is a call's wait on a subagent's run, which its own run shows.
+type wait struct {
+	call string
+	chat id.Chat
+}
+
 type Awaited struct {
 	Report  string
 	Outcome Outcome
@@ -27,7 +33,7 @@ func subagentOf(ctx context.Context, from store.Reader, call *ToolCall, child id
 }
 
 func (c *Chats) SendTo(ctx context.Context, call *ToolCall, child id.Chat, text string) error {
-	return c.store.Write(ctx, func(tx *store.Tx) error {
+	err := c.store.Write(ctx, func(tx *store.Tx) error {
 		chat, err := subagentOf(ctx, tx, call, child)
 		if err != nil {
 			return err
@@ -37,6 +43,10 @@ func (c *Chats) SendTo(ctx context.Context, call *ToolCall, child id.Chat, text 
 		}
 		return enqueue(ctx, tx, chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text})
 	})
+	if err == nil {
+		call.delegatedTo(child)
+	}
+	return err
 }
 
 func (c *Chats) AwaitSubagent(ctx context.Context, call *ToolCall, child id.Chat, wait time.Duration) (Awaited, error) {
@@ -64,8 +74,13 @@ func (c *Chats) AwaitSubagent(ctx context.Context, call *ToolCall, child id.Chat
 		awaited.Report, awaited.Outcome, err = report(settle, tx, run)
 		return err
 	}); err != nil || ended {
+		if err == nil {
+			call.delegatedTo(child)
+		}
 		return awaited, err
 	}
+	call.delegatedTo(child)
+	defer call.waitOn(child)()
 
 	var expired <-chan time.Time
 	if wait > 0 {
@@ -124,6 +139,9 @@ func (c *Chats) SubagentPath(ctx context.Context, call *ToolCall, child id.Chat)
 		}
 		return nil
 	})
+	if err == nil {
+		call.delegatedTo(child)
+	}
 	return said, err
 }
 
@@ -142,8 +160,12 @@ func (c *Chats) StopSubagent(ctx context.Context, call *ToolCall, child id.Chat)
 		}
 		live, going, err = store.LiveRun(ctx, tx, child)
 		return err
-	}); err != nil || !going {
+	}); err != nil {
 		return false, err
+	}
+	call.delegatedTo(child)
+	if !going {
+		return false, nil
 	}
 	return true, c.stop(ctx, live)
 }

@@ -426,6 +426,12 @@ func (s *Store) Wake(chat id.Chat) {
 	s.chatWatchers.wake(chat)
 }
 
+// WakeList wakes the list's watchers for a change the store doesn't hold,
+// such as a run that is waiting to try again.
+func (s *Store) WakeList() {
+	s.listWatchers.wake(struct{}{})
+}
+
 func (s *Store) WakeQueue() {
 	s.queueWatchers.wake(struct{}{})
 }

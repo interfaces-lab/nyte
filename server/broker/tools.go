@@ -52,7 +52,7 @@ func (b *Broker) delegate(ctx context.Context, call *chats.ToolCall, input deleg
 		return fmt.Sprintf("Started in %s. Its report will arrive as a message.", delegated.Chat), chats.OutcomeOK
 	}
 
-	report, outcome, err := b.chats.Await(ctx, delegated)
+	report, outcome, err := b.chats.Await(ctx, call, delegated)
 	if err != nil {
 		return "Couldn't read the other agent's report: " + err.Error(), chats.OutcomeError
 	}

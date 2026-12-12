@@ -183,3 +183,81 @@ func TestAwaitMovesTheChildToTheForegroundOnItsOpenWatch(t *testing.T) {
 	busy.Finish()
 	awaited.End().JSON().Equals("entry.message.outcome", "ok").Equals("entry.message.parts.0.text", "done")
 }
+
+type awaitedRun struct {
+	ID      string `json:"id"`
+	Waiting *struct {
+		On    string `json:"on"`
+		Chat  string `json:"chat"`
+		Title string `json:"title"`
+	} `json:"waiting"`
+}
+
+// waitingOn is the subagent the run is waiting on in a turns.watch event, or
+// "" while it waits on none.
+func waitingOn(j *nytetest.JSON, run string) string {
+	for _, shown := range j.Decode[[]awaitedRun]("runs") {
+		if shown.ID == run && shown.Waiting != nil && shown.Waiting.On == "subagent" {
+			return shown.Waiting.Chat + " " + shown.Waiting.Title
+		}
+	}
+	return ""
+}
+
+func childOf(j *nytetest.JSON, key string) string {
+	for _, shown := range j.Decode[[]struct {
+		Key    string `json:"key"`
+		Child  string `json:"child"`
+		Result string `json:"result"`
+	}]("steps") {
+		if shown.Key == key && shown.Result == "" {
+			return shown.Child
+		}
+	}
+	return ""
+}
+
+func TestABlockingDelegateLinksItsSubagentWhileItWorksAndItsRunWaitsOnIt(t *testing.T) {
+	t.Parallel()
+
+	r := connect(t)
+	parent := r.start("go", nil)
+	following := r.owner.Watch("turns.watch", params{"chat": parent.Chat})
+	working := r.owner.Watch("work.watch", params{"chat": parent.Chat, "turn": following.Next().String("turns.0.id")})
+
+	call := nytetest.NewID("call")
+	parent.makes(enginetest.ToolCall(call, "delegate", params{"task": "count the files"}))
+	delegated := parent.callTool(call)
+	child := r.next()
+	title := r.owner.Call("chats.read", params{"chat": child.Chat}).String("chat.title")
+
+	working.Until(func(j *nytetest.JSON) bool { return childOf(j, "call:"+call) == child.Chat })
+	following.Until(func(j *nytetest.JSON) bool { return waitingOn(j, parent.ID) == child.Chat+" "+title })
+
+	child.Reply("there are 42 files")
+	child.Finish()
+	delegated.End().JSON().Equals("entry.message.outcome", "ok")
+	following.Until(func(j *nytetest.JSON) bool { return waitingOn(j, parent.ID) == "" })
+	r.owner.Call("work.list", params{"chat": parent.Chat, "turn": parent.read().Turns[0].ID}).JSON().Equals("steps.0.child", child.Chat)
+}
+
+func TestAwaitLinksItsSubagentWhileItWaitsAndTheRunSaysSo(t *testing.T) {
+	t.Parallel()
+
+	r := connect(t)
+	parent := r.start("go", nil)
+	child, busy := parent.delegates("look around")
+	following := r.owner.Watch("turns.watch", params{"chat": parent.Chat})
+	working := r.owner.Watch("work.watch", params{"chat": parent.Chat, "turn": following.Next().String("turns.0.id")})
+
+	call := nytetest.NewID("call")
+	parent.makes(enginetest.ToolCall(call, "await", params{"chat": child}))
+	awaited := parent.callTool(call)
+	working.Until(func(j *nytetest.JSON) bool { return childOf(j, "call:"+call) == child })
+	following.Until(func(j *nytetest.JSON) bool { return strings.HasPrefix(waitingOn(j, parent.ID), child+" ") })
+
+	busy.Reply("done looking")
+	busy.Finish()
+	awaited.End().JSON().Equals("entry.message.parts.0.text", "done looking")
+	following.Until(func(j *nytetest.JSON) bool { return waitingOn(j, parent.ID) == "" })
+}

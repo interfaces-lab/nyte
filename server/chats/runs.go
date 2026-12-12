@@ -120,6 +120,7 @@ type working struct {
 	unsaved    map[string]unsavedCalls
 	tools      sync.WaitGroup
 	draft      draft
+	waits      []*wait
 	readOnly   bool
 	settling   *settling
 
@@ -212,6 +213,7 @@ func (c *Chats) commitEntry(locked, claimed *working, entry Entry, forgetCall st
 		return
 	}
 	c.mu.Lock()
+	retrying := claimed.retry() != nil
 	claimed.head = entry.ID
 	if claimed == locked && claimed.synced {
 		claimed.record(entry)
@@ -222,6 +224,9 @@ func (c *Chats) commitEntry(locked, claimed *working, entry Entry, forgetCall st
 		claimed.draft.forget(forgetCall)
 	}
 	c.mu.Unlock()
+	if retrying {
+		c.store.WakeList()
+	}
 }
 
 func (c *Chats) findRunCall(ctx context.Context, from store.Reader, run store.Run, work *working, call string) (Part, *Entry, error) {
@@ -870,8 +875,12 @@ func (c *Chats) takeOnce(ctx context.Context, engine api.Engine, p takeParams) (
 	})
 	if err == nil && newHead != (id.Entry{}) {
 		c.mu.Lock()
+		retrying := work.retry() != nil
 		work.head = newHead
 		c.mu.Unlock()
+		if retrying {
+			c.store.WakeList()
+		}
 	}
 	return takeResult{Entries: entries}, work, err
 }

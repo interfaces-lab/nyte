@@ -35,6 +35,19 @@ type LiveItem struct {
 	Kind   LiveKind `json:"kind"`
 	Offset int      `json:"offset,omitzero"`
 	Text   string   `json:"text"`
+	// A tool's item names the tool when its engine runs it before saving the
+	// call, as an external harness does.
+	Name  string         `json:"name,omitzero" jsonschema:"a tool item's tool, when the engine runs it before saving its call"`
+	Label string         `json:"label,omitzero" jsonschema:"with name, a line saying what the tool does, as a step's label"`
+	Tool  *ToolView      `json:"tool,omitzero" jsonschema:"with name, how the tool presents itself, as a step's tool"`
+	Input api.JSONObject `json:"input,omitzero" jsonschema:"with name, the tool's input when it takes at most 2 KB; work.watch carries it, turns.watch doesn't"`
+}
+
+// Retry is the provider error a run is waiting out before it tries again.
+type Retry struct {
+	Attempt int       `json:"attempt" jsonschema:"the attempt that failed, from 1"`
+	Until   time.Time `json:"until" jsonschema:"when the next attempt starts"`
+	Reason  string    `json:"reason" jsonschema:"why the attempt failed, as the provider said"`
 }
 
 type liveDetail uint8
@@ -46,10 +59,14 @@ const (
 
 type progressParams struct {
 	api.Object
-	Run  id.Run   `json:"run"`
-	Item string   `json:"item"`
-	Kind LiveKind `json:"kind"`
-	Text string   `json:"text"`
+	Run     id.Run         `json:"run"`
+	Item    string         `json:"item"`
+	Kind    LiveKind       `json:"kind"`
+	Text    string         `json:"text,omitzero"`
+	Name    string         `json:"name,omitzero" jsonschema:"with kind tool, the tool the engine is running before it saves the call, so the run shows it while it runs"`
+	Input   api.JSONObject `json:"input,omitzero" jsonschema:"with name, the tool's input"`
+	Attempt int            `json:"attempt,omitzero" jsonschema:"with kind retry, the attempt that failed, from 1"`
+	Until   time.Time      `json:"until,omitzero" jsonschema:"with kind retry, when the next attempt starts"`
 }
 
 type draft struct {
@@ -63,6 +80,12 @@ type draftItem struct {
 	kind         LiveKind
 	text         []byte
 	start, until time.Time
+	// name and input are a tool's the engine runs before saving its call;
+	// attempt and next are a retry notice's.
+	name    string
+	input   api.JSONObject
+	attempt int
+	next    time.Time
 }
 
 type shown struct {
@@ -71,22 +94,33 @@ type shown struct {
 }
 
 func (c *Chats) progress(ctx context.Context, engine api.Engine, p progressParams) (api.None, error) {
-	if p.Item == "" || p.Text == "" {
+	switch {
+	case p.Item == "" || p.Text == "" && p.Name == "":
 		return api.None{}, apiErr(api.CodeBadRequest, "runs.progress: item and text can't be empty")
-	}
-	if jsonSize(p.Item) > nameLimit {
-		return api.None{}, apiErrf(api.CodeBadRequest, "runs.progress: item takes at most %d bytes written out", nameLimit)
+	case jsonSize(p.Item) > nameLimit || jsonSize(p.Name) > nameLimit:
+		return api.None{}, apiErrf(api.CodeBadRequest, "runs.progress: item and name take at most %d bytes written out", nameLimit)
+	case (p.Name != "" || len(p.Input) > 0) && p.Kind != LiveTool:
+		return api.None{}, apiErr(api.CodeBadRequest, "runs.progress: only a tool's item takes name and input")
+	case (p.Attempt != 0 || !p.Until.IsZero()) && p.Kind != LiveRetry:
+		return api.None{}, apiErr(api.CodeBadRequest, "runs.progress: only a retry notice takes attempt and until")
+	case p.Attempt < 0:
+		return api.None{}, apiErr(api.CodeBadRequest, "runs.progress: attempt counts from 1")
 	}
 
 	c.mu.Lock()
 	if work := c.working[p.Run]; work != nil && !work.ending && work.connection == engine.Connection {
 		chat := work.chat
-		taken := work.draft.append(work.head, p.Item, p.Kind, p.Text)
+		was := work.retry()
+		taken := work.draft.append(work.head, p)
+		moved := (was == nil) != (work.retry() == nil)
 		c.mu.Unlock()
 		if !taken {
 			return api.None{}, apiErrf(api.CodeBadRequest, "runs.progress: a run shows at most %d items at once; save one with runs.append or runs.result first", liveItems)
 		}
 		c.store.Wake(chat)
+		if moved {
+			c.store.WakeList()
+		}
 		return api.None{}, nil
 	}
 	c.mu.Unlock()
@@ -104,12 +138,26 @@ func (c *Chats) extendDraft(run store.Run, item string, kind LiveKind, text stri
 		c.mu.Unlock()
 		return
 	}
-	_ = work.draft.append(work.head, item, kind, text)
+	_ = work.draft.append(work.head, progressParams{Item: item, Kind: kind, Text: text})
 	c.mu.Unlock()
 	c.store.Wake(run.Chat)
 }
 
-func (d *draft) append(head id.Entry, item string, kind LiveKind, text string) bool {
+// retry is the notice the run is waiting out before its next attempt, while
+// no entry has followed it. The caller holds c.mu.
+func (w *working) retry() *Retry {
+	if w.draft.after != w.head || len(w.draft.reply) == 0 {
+		return nil
+	}
+	last := w.draft.reply[len(w.draft.reply)-1]
+	if last.kind != LiveRetry {
+		return nil
+	}
+	return &Retry{Attempt: last.attempt, Until: last.next, Reason: string(last.text)}
+}
+
+func (d *draft) append(head id.Entry, p progressParams) bool {
+	item, kind := p.Item, p.Kind
 	items := &d.tools
 	if kind != LiveTool {
 		items = &d.reply
@@ -133,8 +181,15 @@ func (d *draft) append(head id.Entry, item string, kind LiveKind, text string) b
 		*items = append(*items, &draftItem{id: item, kind: kind, start: time.Now().UTC()})
 		at = len(*items) - 1
 	}
-	(*items)[at].text = append((*items)[at].text, text...)
-	(*items)[at].until = time.Now().UTC()
+	shown := (*items)[at]
+	shown.text = append(shown.text, p.Text...)
+	shown.until = time.Now().UTC()
+	if p.Name != "" {
+		shown.name, shown.input = p.Name, p.Input
+	}
+	if kind == LiveRetry {
+		shown.attempt, shown.next = p.Attempt, p.Until
+	}
 	return true
 }
 
@@ -185,10 +240,9 @@ func (d *draft) read() shown {
 
 func (c *Chats) snapshotLive(run id.Run, head *id.Entry, detail liveDetail) *Live {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-
 	work := c.working[run]
 	if work == nil {
+		c.mu.Unlock()
 		return nil
 	}
 	var items []*draftItem
@@ -198,19 +252,34 @@ func (c *Chats) snapshotLive(run id.Run, head *id.Entry, detail liveDetail) *Liv
 		items = work.draft.tools
 	}
 	if len(items) == 0 {
+		c.mu.Unlock()
 		return nil
 	}
 
 	live := &Live{Run: run, Items: make([]LiveItem, len(items))}
+	inputs := make([]api.JSONObject, len(items))
 	budget := liveLimit
 	for i, item := range items {
-		if detail == liveBrief && item.kind != LiveText && item.kind != LiveRetry {
-			live.Items[i] = LiveItem{ID: item.id, Kind: item.kind}
-			continue
+		shown := LiveItem{ID: item.id, Kind: item.kind}
+		if detail == liveFull || item.kind == LiveText || item.kind == LiveRetry {
+			offset, used := tail(item.text, budget)
+			budget = max(budget-used, 0)
+			shown.Offset, shown.Text = offset, string(item.text[offset:])
 		}
-		offset, used := tail(item.text, budget)
-		budget = max(budget-used, 0)
-		live.Items[i] = LiveItem{ID: item.id, Kind: item.kind, Offset: offset, Text: string(item.text[offset:])}
+		if item.name != "" {
+			shown.Name, inputs[i] = item.name, item.input
+			if detail == liveFull && len(item.input) <= stepLimit {
+				shown.Input = item.input
+			}
+		}
+		live.Items[i] = shown
+	}
+	c.mu.Unlock()
+
+	for i, item := range live.Items {
+		if item.Name != "" {
+			live.Items[i].Tool, live.Items[i].Label = c.present(item.Name, inputs[i])
+		}
 	}
 	return live
 }

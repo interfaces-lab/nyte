@@ -186,7 +186,10 @@ func (c *Chats) step(entry id.Entry, message Message, calls map[string]Step, liv
 					called.Input = part.Input
 				}
 				if live != nil {
-					called.Calls, called.MoreCalls = c.callViews(c.runningInside(live, part.ID))
+					var calls []NestedCall
+					var more int
+					calls, more, called.Child = c.runningInside(live, part.ID)
+					called.Calls, called.MoreCalls = c.callViews(calls, more)
 				}
 				calls[part.ID] = called
 				steps = append(steps, called)
@@ -228,15 +231,16 @@ func (c *Chats) step(entry id.Entry, message Message, calls map[string]Step, liv
 }
 
 // runningInside is what the call named holds of the calls made inside it,
-// while live runs it or keeps them for its unsaved result.
-func (c *Chats) runningInside(live *working, call string) ([]NestedCall, int) {
+// while live runs it or keeps them for its unsaved result, and the chat it
+// delegated to while it runs.
+func (c *Chats) runningInside(live *working, call string) ([]NestedCall, int, *id.Chat) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if running := live.calls[call]; running != nil {
-		return slices.Clone(running.nest.calls), running.nest.more
+		return slices.Clone(running.nest.calls), running.nest.more, running.child
 	}
 	kept := live.unsaved[call]
-	return kept.calls, kept.more
+	return kept.calls, kept.more, nil
 }
 
 func (c *Chats) callViews(calls []NestedCall, more int) ([]CallView, int) {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"slices"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
@@ -171,8 +172,44 @@ func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Ent
 	}
 	if liveID != nil {
 		change.Live = c.snapshotLive(*liveID, change.Head, liveBrief)
+		if at := slices.IndexFunc(change.Runs, func(run RunView) bool { return run.ID == *liveID }); at >= 0 {
+			if err := c.waitsOf(ctx, &change.Runs[at]); err != nil {
+				return Change{}, err
+			}
+		}
 	}
 	return change, nil
+}
+
+// waitsOf fills in what the going run is waiting on and the error it is
+// waiting out.
+func (c *Chats) waitsOf(ctx context.Context, run *RunView) error {
+	c.mu.Lock()
+	work := c.working[run.ID]
+	var child *id.Chat
+	if work != nil {
+		run.Retry = work.retry()
+		if len(work.waits) > 0 {
+			child = &work.waits[0].chat
+		}
+	}
+	c.mu.Unlock()
+
+	switch {
+	case work == nil:
+	case c.Asking != nil && c.Asking(run.ID):
+		run.Waiting = &Waiting{On: WaitOwner}
+	case child != nil:
+		chat, found, err := store.GetChat(ctx, c.store, *child)
+		if err != nil {
+			return err
+		}
+		run.Waiting = &Waiting{On: WaitSubagent, Chat: child}
+		if found {
+			run.Waiting.Title, _ = clip(chat.Title, titleSize)
+		}
+	}
+	return nil
 }
 
 func runsOn(ctx context.Context, from store.Reader, path []store.Outlined, named []id.Run) ([]RunView, error) {

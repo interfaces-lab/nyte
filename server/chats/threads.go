@@ -70,7 +70,7 @@ func (c *Chats) Roots(ctx context.Context, call *ToolCall, query string, count i
 	if err != nil {
 		return nil, err
 	}
-	listed := rowsOf(rows)
+	listed := c.rowsOf(rows)
 	for i, row := range listed {
 		if row.ID == call.run.Chat {
 			return append(listed[:i], listed[i+1:]...), nil
