@@ -1,8 +1,17 @@
 import type jsxRuntime from "react/jsx-runtime";
-import { CANVAS_LAYOUT_GLOBAL, locateCanvasStack } from "@nyte-ai/plugin/canvas/protocol";
-import type { CanvasLayoutFinding } from "@nyte-ai/plugin/core/canvas-preview";
+import { CANVAS_LAYOUT_GLOBAL, locateCanvasStack } from "../protocol/canvas-protocol.ts";
 import { KIT_ROLES, LAYOUT_FLOOR, findKitName } from "../kit/floor.ts";
 import type { FloorRule } from "../kit/floor.ts";
+
+interface CanvasLayoutFinding {
+  readonly rule: string;
+  readonly component: string;
+  readonly at: string | null;
+  readonly measured: number;
+  readonly floor: number;
+  readonly message: string;
+  readonly fix: string;
+}
 
 type Runtime = typeof jsxRuntime;
 

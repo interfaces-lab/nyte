@@ -1,4 +1,4 @@
-import { CANVAS_GLOBAL, LIBRARY_VERSIONS } from "@nyte-ai/plugin/canvas/protocol";
+import { CANVAS_GLOBAL, LIBRARY_VERSIONS } from "./src/protocol/canvas-protocol.ts";
 import { defineConfig } from "vite";
 import type { Plugin } from "vite";
 

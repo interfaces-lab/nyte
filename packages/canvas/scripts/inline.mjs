@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CANVAS_RUNTIME, LIBRARY_VERSIONS } from "@nyte-ai/plugin/canvas/protocol";
+import { CANVAS_RUNTIME, LIBRARY_VERSIONS } from "../src/protocol/canvas-protocol.ts";
 import { build } from "vite";
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
@@ -30,10 +30,18 @@ const script = (await readFile(join(shell, scriptMatch[1]), "utf8")).replaceAll(
   String.raw`<\/script`,
 );
 
-const css = (await readFile(join(shell, styleMatch[1]), "utf8")).replaceAll(
-  /@font-face\{[^}]*\}/g,
-  "",
-);
+const stylesheet = await readFile(join(shell, styleMatch[1]), "utf8");
+
+const fonts = new Map();
+
+for (const [, file] of stylesheet.matchAll(/url\(\.\/([^)]+\.woff2)\)/g)) {
+  if (!fonts.has(file)) {
+    const bytes = await readFile(join(shell, "assets", file));
+    fonts.set(file, `url(data:font/woff2;base64,${bytes.toString("base64")})`);
+  }
+}
+
+const css = stylesheet.replaceAll(/url\(\.\/([^)]+\.woff2)\)/g, (_, file) => fonts.get(file));
 
 const hash = `sha256-${createHash("sha256").update(script).digest("base64")}`;
 
@@ -42,6 +50,7 @@ const csp = [
   `script-src '${hash}' blob:`,
   "style-src 'unsafe-inline'",
   "img-src data: blob:",
+  "font-src data:",
   "connect-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
@@ -84,7 +93,7 @@ await writeFile(
 );
 await writeFile(
   join(dist, "shell-inline.d.ts"),
-  'import type { CanvasLibrary } from "@nyte-ai/plugin/canvas/protocol";\nexport declare const shell: { readonly runtime: number; readonly html: string; readonly libraries: Readonly<Record<CanvasLibrary, string>> };\n',
+  'import type { CanvasLibrary } from "../src/protocol/canvas-protocol.ts";\nexport declare const shell: { readonly runtime: number; readonly html: string; readonly libraries: Readonly<Record<CanvasLibrary, string>> };\n',
 );
 
 const files = Object.fromEntries(

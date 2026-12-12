@@ -25,13 +25,13 @@ import {
   readCanvasLibrary,
   readHostMessage,
   sizeChangedNotification,
-} from "@nyte-ai/plugin/canvas/protocol";
+} from "../protocol/canvas-protocol.ts";
 import type {
   CanvasHostContext,
   CanvasLibrary,
   CanvasModule,
   Json,
-} from "@nyte-ai/plugin/canvas/protocol";
+} from "../protocol/canvas-protocol.ts";
 import { kit } from "../kit/index.ts";
 import { SchemeContext } from "../kit/scheme.ts";
 import { installLayoutCheck } from "./layout-check.ts";

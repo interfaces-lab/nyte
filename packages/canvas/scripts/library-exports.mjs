@@ -1,9 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-const target = fileURLToPath(
-  new URL("../../plugin/src/canvas/canvas-libraries.ts", import.meta.url),
-);
+const target = fileURLToPath(new URL("../src/protocol/canvas-libraries.ts", import.meta.url));
 
 const { dependencies } = JSON.parse(
   await readFile(new URL("../package.json", import.meta.url), "utf8"),
