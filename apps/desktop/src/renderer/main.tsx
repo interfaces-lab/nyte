@@ -11,6 +11,8 @@ import { createClientConnection } from "./feeds/connection.ts";
 import { getShellBridge } from "./lib/shell-bridge.ts";
 import { initTheme } from "./theme/init-theme.ts";
 
+if (import.meta.env.DEV) void import("react-grab");
+
 const stopTheme = initTheme();
 const connection = createClientConnection();
 

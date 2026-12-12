@@ -83,7 +83,7 @@ export const shellLayoutStyles = create({
     backgroundColor: role.surfaceMaterial,
     borderWidth: 1,
     borderStyle: "solid",
-    borderColor: role.strokeTertiary,
+    borderColor: role.strokeQuaternary,
     marginBlockStart: `calc(-1 * ${space.px})`,
     marginInlineStart: `calc(-1 * ${space.px})`,
     marginInlineEnd: `calc(${shell.cardInset} - ${space.px})`,
