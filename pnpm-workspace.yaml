@@ -29,6 +29,10 @@ allowBuilds:
   core-js-pure: false
   react-native-enriched-markdown: true
 minimumReleaseAge: 0
+# React Native libraries peer-depend on react without declaring @types/react,
+# so TypeScript can't find it from their store folder and their JSX types
+# collapse. This links each @types package next to its peer dependents.
+addMissingPeerTypes: true
 # pdf.js draws with it only under Node; the renderer uses the DOM canvas.
 ignoredOptionalDependencies:
   - "@napi-rs/canvas"
