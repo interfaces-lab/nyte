@@ -69,7 +69,6 @@ export function SecretCard({ record, disabled = false, onAct }: SecretCardProps)
     submission.kind === "saved";
 
   const handleSave = async (): Promise<void> => {
-    if (blocked) return;
     if (value.trim() === "") {
       setMissing(true);
       inputRef.current?.focus();
@@ -93,7 +92,6 @@ export function SecretCard({ record, disabled = false, onAct }: SecretCardProps)
   };
 
   const handleDecline = async (): Promise<void> => {
-    if (blocked) return;
     setSubmission({ kind: "declining" });
     const declineAction = record.actions?.[0];
     const params: Params<"activity.act"> =

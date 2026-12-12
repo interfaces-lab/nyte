@@ -1,4 +1,4 @@
-import type { ActivityAction, ActivityRecord, Params } from "@nyte-ai/sdk/server";
+import type { ActivityOption, ActivityRecord, Params } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
 import {
@@ -16,24 +16,11 @@ import type { ReactElement } from "react";
 import { TrayActions, TrayCard, TrayStatus, TraySurface } from "../shared/tray-surface.tsx";
 import { questionCardStyles } from "./question-card.stylex.ts";
 
-interface QuestionOption {
-  readonly label: string;
-  readonly description: string;
-}
-
 interface QuestionField {
   readonly header: string;
   readonly question: string;
-  readonly options: readonly QuestionOption[];
+  readonly options: readonly ActivityOption[];
   readonly multiple: boolean;
-}
-
-interface ParsedQuestionRecord {
-  readonly id: string;
-  readonly questions: readonly QuestionField[];
-  readonly late: boolean;
-  readonly typedAnswers: boolean;
-  readonly actions: readonly ActivityAction[];
 }
 
 type FieldAnswerState =
@@ -47,48 +34,6 @@ type SubmissionState =
   | { readonly kind: "failed"; readonly message: string };
 
 const DISMISS_ACTION_IDS = new Set(["dismiss", "skip", "cancel", "decline", "deny"]);
-
-function parseQuestionRecord(record: ActivityRecord): ParsedQuestionRecord {
-  const actions = record.actions ?? [];
-  const header = record.title?.trim() || "Question";
-
-  if (record.questions !== undefined && record.questions.length > 0) {
-    return {
-      id: record.id,
-      questions: record.questions.map((field) => ({
-        header: field.header ?? header,
-        question: field.question,
-        options: (field.options ?? []).map((option) => ({
-          label: option.label,
-          description: option.description ?? "",
-        })),
-        multiple: field.multiple === true,
-      })),
-      late: record.late === true,
-      typedAnswers: true,
-      actions,
-    };
-  }
-
-  const question = record.msg?.trim() || header;
-  const options = actions.map((action) => ({ label: action.label, description: "" }));
-
-  return {
-    id: record.id,
-    questions: [{ header, question, options, multiple: false }],
-    late: record.late === true,
-    typedAnswers: false,
-    actions,
-  };
-}
-
-function initialFieldAnswers(questions: readonly QuestionField[]): readonly FieldAnswerState[] {
-  return questions.map((field): FieldAnswerState =>
-    field.multiple
-      ? { kind: "multiple", selected: [], text: "" }
-      : { kind: "single", selected: undefined, text: "" },
-  );
-}
 
 function collectFieldAnswers(state: FieldAnswerState): string[] {
   const trimmed = state.text.trim();
@@ -111,35 +56,52 @@ export function QuestionCard({
   onAct,
 }: QuestionCardProps): ReactElement | null {
   const id = useId();
-  const parsed = parseQuestionRecord(record);
+  const actions = record.actions ?? [];
+  const typedQuestions = record.questions ?? [];
+  const typedAnswers = typedQuestions.length > 0;
+  const header = record.title?.trim() || "Question";
+  const questions: readonly QuestionField[] = typedAnswers
+    ? typedQuestions.map((field) => ({
+        header: field.header ?? header,
+        question: field.question,
+        options: field.options ?? [],
+        multiple: field.multiple === true,
+      }))
+    : [
+        {
+          header,
+          question: record.msg?.trim() || header,
+          options: actions.map((action) => ({ label: action.label })),
+          multiple: false,
+        },
+      ];
   const [current, setCurrent] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
   const [answers, setAnswers] = useState<readonly FieldAnswerState[]>(() =>
-    initialFieldAnswers(parsed.questions),
+    questions.map((field): FieldAnswerState =>
+      field.multiple
+        ? { kind: "multiple", selected: [], text: "" }
+        : { kind: "single", selected: undefined, text: "" },
+    ),
   );
   const [submission, setSubmission] = useState<SubmissionState>({ kind: "idle" });
 
-  const total = parsed.questions.length;
-  const field = parsed.questions[current];
+  const total = questions.length;
+  const field = questions[current];
   const answerState = answers[current];
 
   if (field === undefined || answerState === undefined) return null;
 
   const last = current === total - 1;
   const blocked = disabled || submission.kind === "pending" || submission.kind === "sent";
-  const fieldName = `${parsed.id}:${String(current)}`;
+  const fieldName = `${record.id}:${String(current)}`;
   const showInlineInput = field.options.length === 0;
 
   const updateCurrentField = (next: FieldAnswerState): void => {
-    setAnswers((prev) => {
-      const base =
-        prev.length === parsed.questions.length ? prev : initialFieldAnswers(parsed.questions);
-      return base.map((entry, index) => (index === current ? next : entry));
-    });
+    setAnswers((prev) => prev.map((entry, index) => (index === current ? next : entry)));
   };
 
   const handleSelectOption = (label: string): void => {
-    if (blocked) return;
     if (answerState.kind === "multiple") {
       const exists = answerState.selected.includes(label);
       const selected = exists
@@ -152,7 +114,6 @@ export function QuestionCard({
   };
 
   const handleTextChange = (nextText: string): void => {
-    if (blocked) return;
     if (answerState.kind === "multiple") {
       updateCurrentField({ kind: "multiple", selected: answerState.selected, text: nextText });
       return;
@@ -161,15 +122,12 @@ export function QuestionCard({
   };
 
   const handleDismiss = async (): Promise<void> => {
-    if (blocked) return;
     setSubmission({ kind: "pending" });
-    const dismissAction = parsed.actions.find((action) =>
-      DISMISS_ACTION_IDS.has(action.id.toLowerCase()),
-    );
+    const dismissAction = actions.find((action) => DISMISS_ACTION_IDS.has(action.id.toLowerCase()));
     const params: Params<"activity.act"> =
       dismissAction !== undefined
-        ? { id: parsed.id, action: dismissAction.id }
-        : { id: parsed.id, dismiss: true };
+        ? { id: record.id, action: dismissAction.id }
+        : { id: record.id, dismiss: true };
 
     try {
       await onAct(params);
@@ -183,31 +141,24 @@ export function QuestionCard({
   };
 
   const handleAdvance = async (): Promise<void> => {
-    if (blocked) return;
     if (!last) {
       setCurrent(current + 1);
       return;
     }
 
-    const base =
-      answers.length === parsed.questions.length ? answers : initialFieldAnswers(parsed.questions);
-    const collected = base.map(collectFieldAnswers);
+    const collected = answers.map(collectFieldAnswers);
     setSubmission({ kind: "pending" });
 
     let params: Params<"activity.act">;
-    if (parsed.typedAnswers) {
-      params = { id: parsed.id, answers: collected };
+    if (typedAnswers) {
+      params = { id: record.id, answers: collected };
     } else {
-      const chosen = collected[0]?.[0];
-      const matchedAction =
-        chosen === undefined ? undefined : parsed.actions.find((action) => action.label === chosen);
-      if (matchedAction !== undefined) {
-        params = { id: parsed.id, action: matchedAction.id };
-      } else if (chosen !== undefined) {
-        params = { id: parsed.id, text: chosen };
-      } else {
-        params = { id: parsed.id, answers: collected };
-      }
+      const chosen = collected[0]?.[0] ?? "";
+      const matchedAction = actions.find((action) => action.label === chosen);
+      params =
+        matchedAction === undefined
+          ? { id: record.id, text: chosen }
+          : { id: record.id, action: matchedAction.id };
     }
 
     try {
@@ -221,17 +172,14 @@ export function QuestionCard({
     }
   };
 
-  const answeredFlags = parsed.questions.map((_, index) => {
-    const entry = answers[index];
-    return entry !== undefined && collectFieldAnswers(entry).length > 0;
-  });
+  const answeredFlags = answers.map((entry) => collectFieldAnswers(entry).length > 0);
 
   return (
     <TraySurface label="Questions">
       <TrayCard
         data-part="ask/question"
         data-testid="activity-card"
-        data-record-id={parsed.id}
+        data-record-id={record.id}
         onKeyDown={(event) => {
           if (event.defaultPrevented || blocked || event.repeat || event.nativeEvent.isComposing) {
             return;
@@ -278,7 +226,7 @@ export function QuestionCard({
               </QuestionnaireDescription>
               {total > 1 && (
                 <div {...props(questionCardStyles.progress)}>
-                  {parsed.questions.map((item, index) => (
+                  {questions.map((item, index) => (
                     <Button
                       key={index}
                       size="2xs"
@@ -309,7 +257,7 @@ export function QuestionCard({
               {field.question}
             </QuestionnaireTitle>
             <QuestionnaireDescription>Asked by this chat</QuestionnaireDescription>
-            {parsed.late && (
+            {record.late === true && (
               <QuestionnaireDescription>
                 This chat kept going. You can still answer.
               </QuestionnaireDescription>
@@ -335,7 +283,7 @@ export function QuestionCard({
                     onChange={() => handleSelectOption(option.label)}
                   >
                     <span>{option.label}</span>
-                    {option.description !== "" && (
+                    {option.description !== undefined && option.description !== "" && (
                       <QuestionnaireChoiceDescription>
                         {option.description}
                       </QuestionnaireChoiceDescription>
@@ -356,7 +304,7 @@ export function QuestionCard({
                   data-testid="activity-text-input"
                   onValueChange={handleTextChange}
                   onKeyDown={(event) => {
-                    if (event.key !== "Enter" || event.nativeEvent.isComposing || blocked) return;
+                    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
                     event.preventDefault();
                     void handleAdvance();
                   }}

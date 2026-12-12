@@ -1,4 +1,4 @@
-import type { ActivityAction, ActivityRecord, Params } from "@nyte-ai/sdk/server";
+import type { ActivityRecord, Params } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
@@ -9,11 +9,6 @@ import type { FormEvent, ReactElement } from "react";
 import { TrayActions, TrayCard, TrayStatus, TraySurface } from "../shared/tray-surface.tsx";
 import { approvalCardStyles } from "./approval-card.stylex.ts";
 
-const DEFAULT_APPROVAL_ACTIONS: readonly ActivityAction[] = [
-  { id: "allow", label: "Allow" },
-  { id: "deny", label: "Deny" },
-];
-
 const DENY_ACTION_IDS = new Set(["deny", "decline", "reject", "cancel", "skip", "no"]);
 
 type ApprovalSubmission =
@@ -21,19 +16,6 @@ type ApprovalSubmission =
   | { readonly kind: "pending"; readonly actionId?: string }
   | { readonly kind: "settled" }
   | { readonly kind: "failed"; readonly message: string };
-
-function fallbackTitle(record: ActivityRecord): string {
-  if (record.title !== undefined && record.title.trim() !== "") return record.title;
-  if (record.kind === "auth") return "Authentication required";
-  if (record.kind === "permission") return "Permission required";
-  return "Action needed";
-}
-
-function findDenyAction(actions: readonly ActivityAction[]): ActivityAction | undefined {
-  const named = actions.find((action) => DENY_ACTION_IDS.has(action.id.toLowerCase()));
-  if (named !== undefined) return named;
-  return actions.length > 1 ? actions.at(-1) : undefined;
-}
 
 export interface ApprovalCardProps {
   readonly record: ActivityRecord;
@@ -46,21 +28,22 @@ export function ApprovalCard({ record, disabled = false, onAct }: ApprovalCardPr
   const [value, setValue] = useState("");
   const [submission, setSubmission] = useState<ApprovalSubmission>({ kind: "idle" });
 
-  const explicitActions = record.actions ?? [];
-  const hasExplicitActions = explicitActions.length > 0;
-  const usesTextFallback = !hasExplicitActions && record.kind !== "permission";
-  const actions: readonly ActivityAction[] = hasExplicitActions
-    ? explicitActions
-    : usesTextFallback
-      ? []
-      : DEFAULT_APPROVAL_ACTIONS;
-  const denyAction = findDenyAction(actions);
-  const title = fallbackTitle(record);
+  const actions = record.actions ?? [];
+  const usesTextFallback = actions.length === 0;
+  const denyAction =
+    actions.find((action) => DENY_ACTION_IDS.has(action.id.toLowerCase())) ??
+    (actions.length > 1 ? actions.at(-1) : undefined);
+  const title =
+    record.title?.trim() ||
+    (record.kind === "auth"
+      ? "Authentication required"
+      : record.kind === "permission"
+        ? "Permission required"
+        : "Action needed");
   const detail = record.msg?.trim() ?? "";
   const blocked = disabled || submission.kind === "pending" || submission.kind === "settled";
 
   const triggerAction = async (actionId: string): Promise<void> => {
-    if (blocked) return;
     setSubmission({ kind: "pending", actionId });
     try {
       await onAct({ id: record.id, action: actionId });
@@ -75,7 +58,6 @@ export function ApprovalCard({ record, disabled = false, onAct }: ApprovalCardPr
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    if (blocked || value.trim() === "") return;
     setSubmission({ kind: "pending" });
     try {
       await onAct({ id: record.id, text: value });
