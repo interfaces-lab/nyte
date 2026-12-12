@@ -75,7 +75,7 @@ export function TerminalScreen({
   const job = record !== undefined && startedByAgent(record);
 
   return (
-    <html.div style={styles.screen}>
+    <Screen>
       <Stack.Screen
         options={{ title: record === undefined ? "Terminal" : terminalTitle(record) }}
       />
@@ -90,7 +90,7 @@ export function TerminalScreen({
         />
       </Inset>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-        <Inset>
+        <Inset grow>
           <html.div style={styles.card}>
             <Terminal
               terminal={terminal}
@@ -100,7 +100,7 @@ export function TerminalScreen({
           </html.div>
         </Inset>
       </KeyboardAvoidingView>
-    </html.div>
+    </Screen>
   );
 }
 
@@ -279,12 +279,6 @@ function exitLine(status: Extract<TerminalStatus, { phase: "exited" }>): string 
 }
 
 const styles = css.create({
-  screen: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    backgroundColor: tokens.paper,
-  },
   header: {
     display: "flex",
     flexDirection: "column",

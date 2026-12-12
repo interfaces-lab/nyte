@@ -129,21 +129,21 @@ export class TerminalConnection {
   /** The grid this phone's view fits, which it asks for while it owns the size. */
   fitted(columns: number, rows: number): void {
     this.fit = { columns, rows };
-    if (this.claimed) this.lane?.want(columns, rows, "request");
+    if (this.claimed && this.live) this.lane?.want(columns, rows, "request");
   }
 
   /** Makes this phone own the size, so the terminal reflows to its grid. */
   take(): void {
     if (this.fit === undefined) return;
     this.claimed = true;
-    this.lane?.want(this.fit.columns, this.fit.rows, "take");
+    if (this.live) this.lane?.want(this.fit.columns, this.fit.rows, "take");
   }
 
   /** Hands the size back to the device that owned it before. */
   giveBack(): void {
     this.claimed = false;
     const size = this.fit ?? this.size;
-    if (size !== undefined) this.lane?.want(size.columns, size.rows, "give");
+    if (size !== undefined && this.live) this.lane?.want(size.columns, size.rows, "give");
   }
 
   /** Starts an exited terminal's command again and follows the new run. */

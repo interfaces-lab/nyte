@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";
-import { router } from "expo-router";
+import { Redirect, router } from "expo-router";
 import { Button, HStack, ProgressView, Section, Text, VStack } from "@expo/ui/swift-ui";
 import {
   accessibilityLabel,
@@ -29,12 +29,18 @@ type Stage =
   | { readonly kind: "waiting"; readonly code: string }
   | { readonly kind: "failed"; readonly result: PairResult; readonly copy: ConnectCopy };
 
+const pairedTokens = new Set<string>();
+
 /**
  * Pairs with the server a link names: dials it on the tailnet, shows the code the Mac shows, and
  * saves the server once the owner confirms it there. The app then opens on it. Closing the sheet
  * gives up.
  */
 export function PairingCodeScreen({ link }: { link: PairingLink }) {
+  return pairedTokens.has(link.token) ? <Redirect href="/" /> : <PairingSheet link={link} />;
+}
+
+function PairingSheet({ link }: { link: PairingLink }) {
   const theme = useTheme();
   const name = link.host.name;
   const [stage, setStage] = useState<Stage>({ kind: "connecting" });
@@ -128,9 +134,11 @@ async function pairWith(
   if (outcome.kind !== "paired") return outcome;
 
   try {
+    pairedTokens.add(link.token);
     await savePairedHost(link.host);
     return outcome;
   } catch {
+    pairedTokens.delete(link.token);
     return { kind: "notSaved" };
   }
 }

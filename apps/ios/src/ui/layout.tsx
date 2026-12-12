@@ -334,11 +334,14 @@ export function Inset({
   start = "screen",
   end = "screen",
   align = "stretch",
+  grow = false,
   children,
 }: {
   start?: InsetStop;
   end?: InsetStop;
   align?: "stretch" | "start" | "center" | "end";
+  /** Fills the height its parent leaves, for content with no height of its own. */
+  grow?: boolean;
   children: ReactNode;
 }) {
   const column = use(ColumnMargin);
@@ -353,6 +356,7 @@ export function Inset({
         starts[start],
         ends[end],
         alignments[align],
+        grow && styles.grow,
         safeStart > 0 && styles.marginStart(safeStart),
         safeEnd > 0 && styles.marginEnd(safeEnd),
       ]}
@@ -421,6 +425,7 @@ const barFrame = StyleSheet.create({
 
 const styles = css.create({
   inset: { display: "flex", flexDirection: "column", alignSelf: "stretch", minWidth: 0 },
+  grow: { flexGrow: 1 },
   marginStart: (margin: number) => ({ marginInlineStart: margin }),
   marginEnd: (margin: number) => ({ marginInlineEnd: margin }),
 });
