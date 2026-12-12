@@ -152,13 +152,19 @@ function removeTabs(
   return { ...remaining, tabs: [fresh], activeTabId: fresh.id };
 }
 
+/** A New Chat tab holding a typed draft: it stays a tab of its own, and Reopen brings it back. */
+export type DraftedTab = (tabId: string) => boolean;
+
+const NONE_DRAFTED: DraftedTab = () => false;
+
 function closeTabs(
   state: WindowTabsState,
   tabIds: ReadonlySet<string>,
   createId: () => string,
+  drafted: DraftedTab,
 ): WindowTabsState {
   const leaving = state.tabs.flatMap((tab, index) =>
-    tabIds.has(tab.id) && tab.place.kind !== "blank"
+    tabIds.has(tab.id) && (tab.place.kind !== "blank" || drafted(tab.id))
       ? [{ tab: { ...tab, preview: false }, index }]
       : [],
   );
@@ -175,7 +181,9 @@ function openPlace(
   place: TabPlace,
   intent: OpenTabIntent,
   createId: () => string,
+  drafted: DraftedTab,
 ): WindowTabsState {
+  const reusable = (tab: WindowTab): boolean => tab.place.kind === "blank" && !drafted(tab.id);
   const existing = state.tabs.find((tab) => samePlace(tab.place, place));
   if (existing !== undefined) {
     if (intent === "background") return state;
@@ -199,8 +207,8 @@ function openPlace(
 
   if (place.kind === "blank" && intent !== "background") {
     const blank =
-      state.tabs.find((tab) => tab.id === state.activeTabId && tab.place.kind === "blank") ??
-      state.tabs.find((tab) => tab.place.kind === "blank");
+      state.tabs.find((tab) => tab.id === state.activeTabId && reusable(tab)) ??
+      state.tabs.find(reusable);
     if (blank !== undefined) return activate(state, blank.id);
     const created: WindowTab = { id: createId(), place: blankPlace(), preview: false };
     return activate({ ...state, tabs: [...state.tabs, created] }, created.id);
@@ -212,7 +220,7 @@ function openPlace(
   }
 
   if (intent === "permanent") {
-    if (active.place.kind === "blank") {
+    if (reusable(active)) {
       return replaceTab(state, { ...active, place, preview: false });
     }
     const created: WindowTab = { id: createId(), place, preview: false };
@@ -220,7 +228,7 @@ function openPlace(
   }
 
   const replaced = state.tabs.find((tab) => tab.preview);
-  const slot = active.place.kind === "blank" ? active : replaced;
+  const slot = reusable(active) ? active : replaced;
   const tab: WindowTab = { id: slot?.id ?? createId(), place, preview: true };
   const placed =
     slot === undefined
@@ -237,35 +245,42 @@ export function reduceTabs(
   state: WindowTabsState,
   action: TabAction,
   createId: () => string,
+  drafted: DraftedTab = NONE_DRAFTED,
 ): WindowTabsState {
   switch (action.kind) {
     case "open":
-      return openPlace(state, action.place, action.intent, createId);
+      return openPlace(state, action.place, action.intent, createId, drafted);
     case "new-tab":
-      return openPlace(state, blankPlace(), "permanent", createId);
+      return openPlace(state, blankPlace(), "permanent", createId, drafted);
     case "keep-tab": {
       const target = state.tabs.find((tab) => tab.id === action.tabId);
       return target?.preview === true ? replaceTab(state, { ...target, preview: false }) : state;
     }
     case "close-tab":
-      return closeTabs(state, new Set([action.tabId]), createId);
+      return closeTabs(state, new Set([action.tabId]), createId, drafted);
     case "close-others":
       return closeTabs(
         state,
         new Set(state.tabs.filter((tab) => tab.id !== action.tabId).map((tab) => tab.id)),
         createId,
+        drafted,
       );
     case "close-right": {
       const index = state.tabs.findIndex((tab) => tab.id === action.tabId);
       if (index === -1) return state;
-      return closeTabs(state, new Set(state.tabs.slice(index + 1).map((tab) => tab.id)), createId);
+      return closeTabs(
+        state,
+        new Set(state.tabs.slice(index + 1).map((tab) => tab.id)),
+        createId,
+        drafted,
+      );
     }
     case "reopen-tab": {
       const last = state.closed[0];
       if (last === undefined) return state;
       const rest: WindowTabsState = { ...state, closed: state.closed.slice(1) };
       if (rest.tabs.some((tab) => samePlace(tab.place, last.tab.place))) {
-        return openPlace(rest, last.tab.place, "permanent", createId);
+        return openPlace(rest, last.tab.place, "permanent", createId, drafted);
       }
       const at = Math.min(last.index, rest.tabs.length);
       return activate({ ...rest, tabs: rest.tabs.toSpliced(at, 0, last.tab) }, last.tab.id);

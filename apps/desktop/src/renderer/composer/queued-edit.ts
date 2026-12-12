@@ -36,6 +36,7 @@ export type ComposerDraftEvent =
   | { readonly kind: "saved" }
   | { readonly kind: "refused" }
   | { readonly kind: "lost" }
+  | { readonly kind: "closed" }
   | { readonly kind: "sent" }
   | { readonly kind: "unsent"; readonly view: ComposerView };
 
@@ -63,7 +64,7 @@ function updateShown(draft: ComposerDraft, update: (view: ComposerView) => Compo
     : { ...draft, edit: { ...draft.edit, view: update(draft.edit.view) } };
 }
 
-function persistedDraft(draft: ComposerDraft): ComposerView {
+export function persistedDraft(draft: ComposerDraft): ComposerView {
   const edit = draft.edit;
 
   if (
@@ -127,6 +128,10 @@ export function nextDraft(draft: ComposerDraft, event: ComposerDraftEvent): Comp
         : { ...draft, edit: { ...draft.edit, saving: false } };
     case "lost":
       return { composer: persistedDraft(draft), edit: undefined };
+    case "closed":
+      return draft.edit === undefined || draft.edit.saving
+        ? draft
+        : { composer: persistedDraft(draft), edit: undefined };
     case "sent":
       return { ...draft, composer: textView("") };
     case "unsent":

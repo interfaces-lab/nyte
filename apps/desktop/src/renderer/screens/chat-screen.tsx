@@ -12,7 +12,7 @@ import type {
 } from "@nyte-ai/sdk/server";
 import { create, props } from "@stylexjs/stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { use, useEffect, useEffectEvent, useRef, useState } from "react";
+import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { ApprovalCard } from "../chat/approval-card.tsx";
 import { ChatTranscript } from "../chat/transcript.tsx";
@@ -42,8 +42,14 @@ import {
 import { bindComposerFileDrop } from "../composer/file-drop.ts";
 import type { ComposerFile } from "../composer/file-drop.ts";
 import type { ComposerFocus, ComposerSubmitPayload } from "../composer/composer.tsx";
-import { EDIT_ENDED_NOTICES, EMPTY_DRAFT, nextDraft, shownView } from "../composer/queued-edit.ts";
+import { EDIT_ENDED_NOTICES, nextDraft, shownView } from "../composer/queued-edit.ts";
 import type { ComposerDraftEvent } from "../composer/queued-edit.ts";
+import { composerDrafts, useComposerDraft } from "../composer/drafts.ts";
+import type { DraftOwner } from "../composer/drafts.ts";
+import { loadedPrompts, promptReader, readPrompts } from "../composer/prompt-history.ts";
+import type { RecallDirection } from "../composer/prompt-history.ts";
+import { NO_RECALL, recallTyped, stepRecall } from "../composer/prompt-recall.ts";
+import type { PromptRecallEvent } from "../composer/prompt-recall.ts";
 import type { ComposerDocumentState } from "../composer/draft-document.ts";
 import { composerSource } from "../composer/use-suggestions.tsx";
 import { ComposerFooterBar } from "../composer/context-bar.tsx";
@@ -154,12 +160,17 @@ export function ChatScreen({
   onMarkRead,
   sideOf,
 }: ChatScreenProps): ReactElement {
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const owner: DraftOwner = `chat:${chatId}`;
+  const draft = useComposerDraft(owner);
   const [intake, setIntake] = useState(NO_INTAKE);
   const composerView = shownView(draft);
   const queuedEdit = draft.edit;
   const patchDraft = (event: ComposerDraftEvent): void =>
-    setDraft((current) => nextDraft(current, event));
+    void composerDrafts.update(owner, (current) => nextDraft(current, event));
+  const recall = useRef(NO_RECALL);
+  const [reader] = useState(() => promptReader(connection, chatId));
+
+  useMountEffect(() => () => patchDraft({ kind: "closed" }));
   const notify = (error: string | undefined): void =>
     setIntake((current) =>
       nextIntake(current, error === undefined ? { kind: "cleared" } : { kind: "read", error }),
@@ -225,10 +236,53 @@ export function ChatScreen({
     snapshot !== undefined &&
     !inbox.some((item) => item.id === queuedEdit.item.id);
 
-  if (editedGone) {
-    setDraft(nextDraft(draft, { kind: "lost" }));
+  if (editedGone && intake.error !== EDIT_ENDED_NOTICES.sent) {
     setIntake(nextIntake(intake, { kind: "read", error: EDIT_ENDED_NOTICES.sent }));
   }
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the queued message landed while open for editing: fold the edit into the kept draft, which lives outside React, before paint
+  useLayoutEffect(() => {
+    if (editedGone) composerDrafts.update(owner, (current) => nextDraft(current, { kind: "lost" }));
+  }, [editedGone, owner]);
+
+  const stepPrompts = (event: PromptRecallEvent): boolean => {
+    const step = stepRecall(recall.current, composerDrafts.get(owner), event);
+    recall.current = step.state;
+    composerDrafts.update(owner, () => step.draft);
+
+    for (const effect of step.effects) {
+      if (effect.kind === "notice") {
+        notify(effect.message);
+        continue;
+      }
+      void readPrompts(reader, effect.history, effect.count).then(
+        (history) =>
+          stepPrompts({
+            kind: "prompts-read",
+            token: effect.token,
+            direction: effect.direction,
+            history,
+          }),
+        (cause: unknown) =>
+          stepPrompts({
+            kind: "prompts-failed",
+            token: effect.token,
+            message: `Couldn't read earlier prompts: ${errorText(cause)}`,
+          }),
+      );
+    }
+
+    return step.handled;
+  };
+
+  const recallPrompt = (direction: RecallDirection): boolean =>
+    stepPrompts({ kind: "recall", direction, loaded: loadedPrompts(snapshot) });
+
+  const typeDraft = (document: ComposerDocumentState): void => {
+    const before = composerDrafts.get(owner);
+    patchDraft({ kind: "typed", document });
+    recall.current = recallTyped(recall.current, before, composerDrafts.get(owner));
+  };
 
   const subagents: Subagents = {
     live: chats,
@@ -342,6 +396,7 @@ export function ChatScreen({
     if (queuedEdit !== undefined) return saveQueuedEdit(payload);
     const sentView = draft.composer;
     patchDraft({ kind: "sent" });
+    stepPrompts({ kind: "ended" });
     notify(undefined);
     transcript.current?.follow();
     const id: IdEntry = `entry_${crypto.randomUUID()}`;
@@ -461,6 +516,10 @@ export function ChatScreen({
             chatId,
             readEntry: async (entry) =>
               (await connection.call("entries.read", { chat: chatId, entry })).entry,
+            readBlob:
+              folder === undefined
+                ? undefined
+                : async (id) => (await connection.call("git.blob", { folder, id })).blob,
             canvases: {
               chat: chatId,
               byCall: canvasesByCall(
@@ -541,18 +600,27 @@ export function ChatScreen({
         )}
         <QueuedTray
           items={queuedItems}
+          order={snapshot?.waiting_ids}
           editingId={queuedEdit?.item.id}
           editBlock={
             answering !== undefined ? "asking" : queuedEdit === undefined ? null : "editing"
           }
           onEdit={(item) => {
             notify(undefined);
+            stepPrompts({ kind: "ended" });
             patchDraft({ kind: "edit", item });
             inputRef?.current?.focus();
           }}
           enterSteers={activeRun !== undefined}
           onSteer={() => fire(connection.call("inbox.deliver", { chat: chatId }))}
           onRemove={(item) => fire(connection.call("inbox.remove", { chat: chatId, item }))}
+          onMove={(item, before) =>
+            connection.call("inbox.move", {
+              chat: chatId,
+              item: item.id,
+              ...(before === undefined ? {} : { before }),
+            })
+          }
         />
         {(terminals.length > 0 || trayView.kind !== "closed") && (
           <div {...props(styles.pills)}>
@@ -589,9 +657,9 @@ export function ChatScreen({
             {...(answering === undefined
               ? {
                   document: composerView.document,
-                  onDocumentChange: (document: ComposerDocumentState) =>
-                    patchDraft({ kind: "typed", document }),
+                  onDocumentChange: typeDraft,
                   onSubmit: handleSubmit,
+                  onRecall: queuedEdit === undefined ? recallPrompt : undefined,
                   attachments: composerView.attachments,
                   keptFiles: queuedEdit?.kept,
                   onKeptFileRemove: (file: StoreFile) => patchDraft({ kind: "removed-kept", file }),

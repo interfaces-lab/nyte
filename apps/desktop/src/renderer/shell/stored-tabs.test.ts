@@ -1,201 +1,136 @@
-import { asId } from "@nyte-ai/schema";
-import { expect, test } from "vitest";
-import { layoutPanes } from "../panes/layout.ts";
-import type { Layout, Pane } from "../panes/layout.ts";
-import type { PaneContent } from "../panes/pane-kinds.ts";
-import { chatContent } from "../panes/pane-layout.ts";
-import type { PaneSelection } from "../panes/pane-layout.ts";
-import { parseStrip, storeStrip } from "./stored-strip.ts";
+import { afterEach, expect, test, vi } from "vitest";
+import {
+  parseStrip,
+  readStoredTabs,
+  storeStrip,
+  windowTabsStore,
+  withoutPreviews,
+} from "./stored-tabs.ts";
+import { initialWindowTabs, reduceTabs } from "./tab-state.ts";
+import type { TabAction, WindowTabsState } from "./tab-state.ts";
 
-const alpha: PaneSelection = { kind: "session", sessionId: asId<"session">("alpha") };
+let ids = 0;
+const createId = (): string => `tab_${String((ids += 1))}`;
 
-const beta: PaneSelection = { kind: "session", sessionId: asId<"session">("beta") };
+function after(actions: readonly TabAction[]): WindowTabsState {
+  return actions.reduce(
+    (state, action) => reduceTabs(state, action, createId),
+    initialWindowTabs("tab_first"),
+  );
+}
 
-const blank: PaneSelection = { kind: "blank" };
+function memoryArea() {
+  const items = new Map<string, string>();
 
-function pane(id: string, selection: PaneSelection): Pane<PaneContent> {
   return {
-    kind: "pane",
-    id: asId<"pane">(id),
-    tab: { id: asId<"pane-tab">(`${id}-chat`), content: chatContent(selection) },
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+    items,
   };
 }
 
-function version2(layout: object) {
-  return {
-    version: 2,
-    tabs: [{ id: "tab", view: { kind: "panes", layout } }],
-    activeTabId: "tab",
-    recent: [],
-    closed: [],
-  };
-}
-
-const split = {
-  kind: "split",
-  direction: "right",
-  ratio: 0.3,
-  leading: "secondary",
-  primary: alpha,
-  secondary: beta,
-  activePaneId: "primary",
-} as const;
-
-test.each<{
-  readonly name: string;
-  readonly stored: object;
-  readonly layout: Layout<PaneContent>;
-}>([
-  {
-    name: "a single pane keeps its id",
-    stored: { kind: "single", paneId: "secondary", selection: alpha },
-    layout: { root: pane("secondary", alpha), focus: [asId<"pane">("secondary")] },
-  },
-  {
-    name: "a split keeps its direction, order, ratio and focus",
-    stored: split,
-    layout: {
-      root: {
-        kind: "split",
-        id: asId<"split">("split"),
-        direction: "right",
-        children: [
-          { node: pane("secondary", beta), size: 0.3 },
-          { node: pane("primary", alpha), size: 0.7 },
-        ],
-      },
-      focus: [asId<"pane">("primary"), asId<"pane">("secondary")],
-    },
-  },
-  {
-    name: "a split down with a new chat",
-    stored: { ...split, direction: "down", leading: "primary", secondary: blank },
-    layout: {
-      root: {
-        kind: "split",
-        id: asId<"split">("split"),
-        direction: "down",
-        children: [
-          { node: pane("primary", alpha), size: 0.3 },
-          { node: pane("secondary", blank), size: 0.7 },
-        ],
-      },
-      focus: [asId<"pane">("primary"), asId<"pane">("secondary")],
-    },
-  },
-  {
-    name: "a split showing one chat twice becomes its focused pane",
-    stored: { ...split, secondary: alpha, activePaneId: "secondary" },
-    layout: { root: pane("secondary", alpha), focus: [asId<"pane">("secondary")] },
-  },
-])("version 2: $name, and saves as version 3", ({ stored, layout }) => {
-  const restored = parseStrip(version2(stored), () => "unused");
-  expect(restored?.tabs[0]?.view).toEqual({ kind: "panes", layout });
-
-  if (restored === undefined) return;
-  const saved = storeStrip(restored);
-  expect(saved.version).toBe(3);
-  expect(parseStrip(JSON.parse(JSON.stringify(saved)), () => "unused")).toEqual(restored);
+afterEach(() => {
+  vi.useRealTimers();
 });
 
-function chatTab(id: string, ...selections: readonly PaneSelection[]) {
-  const panes = selections.map((selection, index) => pane(`${id}-${String(index)}`, selection));
-  const first = panes[0];
-  const second = panes[1];
-
-  if (first === undefined) throw new Error("A tab shows a pane");
-
-  const root: Layout<PaneContent>["root"] =
-    second === undefined
-      ? first
-      : {
-          kind: "split",
-          id: asId<"split">(`${id}-split`),
-          direction: "right",
-          children: [
-            { node: first, size: 1 },
-            { node: second, size: 1 },
-          ],
-        };
-
-  return { id, view: { kind: "panes" as const, layout: { root, focus: [first.id] } } } as const;
-}
-
-test.each<{
-  readonly name: string;
-  readonly stored: object;
-  readonly tabs: readonly (readonly [string, readonly string[]])[];
-  readonly active: string;
-}>([
+const kept = after([
+  { kind: "open", place: { kind: "chat", chatId: "chat_a" }, intent: "permanent" },
+  { kind: "open", place: { kind: "chat", chatId: "chat_b" }, intent: "permanent" },
   {
-    name: "a chat saved in two tabs stays in the active one",
-    stored: storeStrip({
-      tabs: [chatTab("one", alpha), chatTab("two", alpha)],
-      activeTabId: "two",
-      recent: ["one"],
-      closed: [],
-      hidden: [],
-    }),
-    tabs: [["two", ["alpha"]]],
-    active: "two",
+    kind: "open",
+    place: { kind: "customize", section: "skills", folder: "/work" },
+    intent: "permanent",
   },
-  {
-    name: "a split keeps its other chat",
-    stored: storeStrip({
-      tabs: [chatTab("one", beta, alpha), chatTab("two", alpha)],
-      activeTabId: "two",
-      recent: ["one"],
-      closed: [],
-      hidden: [],
-    }),
-    tabs: [
-      ["one", ["beta"]],
-      ["two", ["alpha"]],
-    ],
-    active: "two",
-  },
-  {
-    name: "a chat the active tab does not show stays in the tab looked at last",
-    stored: storeStrip({
-      tabs: [chatTab("one", beta), chatTab("two", alpha), chatTab("three", alpha)],
-      activeTabId: "one",
-      recent: ["three", "two"],
-      closed: [],
-      hidden: [],
-    }),
-    tabs: [
-      ["one", ["beta"]],
-      ["three", ["alpha"]],
-    ],
-    active: "one",
-  },
-  {
-    name: "a version 2 window with a chat in two tabs",
-    stored: {
-      ...version2({ kind: "single", paneId: "primary", selection: alpha }),
-      tabs: ["one", "two"].map((id) => ({
-        id,
-        view: { kind: "panes", layout: { kind: "single", paneId: "primary", selection: alpha } },
-      })),
-      activeTabId: "one",
-    },
-    tabs: [["one", ["alpha"]]],
-    active: "one",
-  },
-])("a saved window: $name", ({ stored, tabs, active }) => {
-  const restored = parseStrip(JSON.parse(JSON.stringify(stored)), () => "unused");
+  { kind: "new-tab" },
+  { kind: "close-tab", tabId: "tab_1" },
+  { kind: "activate-tab", tabId: "tab_2" },
+]);
 
-  expect(
-    restored?.tabs.map((tab) => [
-      tab.id,
-      tab.view.kind === "page"
-        ? []
-        : layoutPanes(tab.view.layout.root).map((shown) =>
-            shown.tab.content.fields.selection.kind === "session"
-              ? shown.tab.content.fields.selection.sessionId
-              : "blank",
-          ),
-    ]),
-  ).toEqual(tabs);
-  expect(restored?.activeTabId).toBe(active);
+test("tabs, the active one, the visit order and closed tabs come back as they were saved", () => {
+  expect(kept.tabs.map((tab) => tab.place.kind)).toEqual(["chat", "customize", "blank"]);
+  expect(kept.closed.map((closed) => closed.tab.id)).toEqual(["tab_1"]);
+  expect(parseStrip(JSON.parse(JSON.stringify(storeStrip(kept))))).toEqual(kept);
+});
+
+test("a preview tab isn't kept: the tab visited before it is active again", () => {
+  const previewing = reduceTabs(
+    kept,
+    { kind: "open", place: { kind: "chat", chatId: "chat_c" }, intent: "preview" },
+    createId,
+  );
+
+  expect(previewing.tabs.some((tab) => tab.preview)).toBe(true);
+
+  const saved = withoutPreviews(previewing, createId);
+
+  expect(saved.tabs).toEqual(kept.tabs);
+  expect(saved.activeTabId).toBe("tab_2");
+  expect(saved.closed).toEqual(kept.closed);
+});
+
+test("a window holding only a preview tab comes back on a New Chat tab", () => {
+  const previewing = reduceTabs(
+    initialWindowTabs("tab_first"),
+    { kind: "open", place: { kind: "chat", chatId: "chat_c" }, intent: "preview" },
+    createId,
+  );
+  const saved = withoutPreviews(previewing, createId);
+
+  expect(saved.tabs.map((tab) => tab.place.kind)).toEqual(["blank"]);
+});
+
+test("a save that can't be read starts the window fresh", () => {
+  const area = memoryArea();
+
+  expect(readStoredTabs(area)).toBeUndefined();
+  area.setItem("nyte.desktop.window.v1:tabs", "{");
+  expect(readStoredTabs(area)).toBeUndefined();
+  area.setItem("nyte.desktop.window.v1:tabs", JSON.stringify({ version: 1, tabs: [] }));
+  expect(readStoredTabs(area)).toBeUndefined();
+});
+
+test("the store saves a moment after a change, and reads back what it saved", () => {
+  vi.useFakeTimers();
+  const area = memoryArea();
+  const changes: WindowTabsState[] = [];
+  const store = windowTabsStore(initialWindowTabs("tab_first"), createId, {
+    area,
+    onChange: (state) => changes.push(state),
+  });
+
+  store.dispatch({ kind: "open", place: { kind: "chat", chatId: "chat_a" }, intent: "permanent" });
+  store.dispatch({ kind: "new-tab" });
+
+  expect(area.items.size).toBe(0);
+  expect(changes).toHaveLength(2);
+
+  vi.advanceTimersByTime(250);
+
+  expect(readStoredTabs(area)).toEqual(store.getSnapshot());
+});
+
+test("a New Chat tab holding a draft stays its own tab, and Reopen brings it back once closed", () => {
+  const drafted = (tabId: string): boolean => tabId === "tab_first";
+  const step = (state: WindowTabsState, action: TabAction): WindowTabsState =>
+    reduceTabs(state, action, createId, drafted);
+
+  const opened = step(initialWindowTabs("tab_first"), {
+    kind: "open",
+    place: { kind: "chat", chatId: "chat_a" },
+    intent: "preview",
+  });
+
+  expect(opened.tabs.map((tab) => tab.place.kind)).toEqual(["blank", "chat"]);
+
+  const fresh = step(opened, { kind: "new-tab" });
+
+  expect(fresh.tabs.map((tab) => tab.place.kind)).toEqual(["blank", "chat", "blank"]);
+  expect(fresh.activeTabId).not.toBe("tab_first");
+
+  const reopened = step(step(fresh, { kind: "close-tab", tabId: "tab_first" }), {
+    kind: "reopen-tab",
+  });
+
+  expect(reopened.tabs[0]?.id).toBe("tab_first");
+  expect(reopened.activeTabId).toBe("tab_first");
 });

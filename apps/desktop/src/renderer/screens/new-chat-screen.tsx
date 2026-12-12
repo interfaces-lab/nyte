@@ -10,7 +10,7 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { ReactElement, Ref } from "react";
 import { Composer } from "../composer/composer.tsx";
 import {
@@ -19,12 +19,11 @@ import {
   nextIntake,
   takeFiles,
 } from "../composer/composer-files.ts";
-import type {
-  ComposerAttachment,
-  ComposerFocus,
-  ComposerSubmitPayload,
-} from "../composer/composer.tsx";
-import type { ComposerDocumentState } from "../composer/draft-document.ts";
+import type { ComposerFocus, ComposerSubmitPayload } from "../composer/composer.tsx";
+import { composerDrafts, useComposerDraft } from "../composer/drafts.ts";
+import type { DraftOwner } from "../composer/drafts.ts";
+import { nextDraft } from "../composer/queued-edit.ts";
+import type { ComposerDraftEvent } from "../composer/queued-edit.ts";
 import { composerSource } from "../composer/use-suggestions.tsx";
 import { WorkspaceContextBar } from "../composer/context-bar.tsx";
 import { useMentionFiles } from "../feeds/use-folder-files.ts";
@@ -55,9 +54,9 @@ const styles = create({
   },
 });
 
-const EMPTY_DRAFT: ComposerDocumentState = { text: "", selectionStart: 0, selectionEnd: 0 };
-
 export interface NewChatScreenProps {
+  /** The New Chat tab: its draft is kept under this id across switching away and relaunching. */
+  readonly draftId: string;
   readonly connection: Connection;
   readonly folder: string | undefined;
   readonly workspaces: readonly WorkspacesWorkspace[];
@@ -73,6 +72,7 @@ export interface NewChatScreenProps {
 }
 
 export function NewChatScreen({
+  draftId,
   connection,
   folder,
   workspaces,
@@ -86,16 +86,13 @@ export function NewChatScreen({
   onSelectModel,
   onCreatedChat,
 }: NewChatScreenProps): ReactElement {
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
-  const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>([]);
+  const owner: DraftOwner = `tab:${draftId}`;
+  const draft = useComposerDraft(owner).composer;
+  const patchDraft = (event: ComposerDraftEvent): void =>
+    void composerDrafts.update(owner, (current) => nextDraft(current, event));
   const [intake, setIntake] = useState(NO_INTAKE);
   const [error, setError] = useState<string | undefined>();
-  const draftChat = useRef<IdChat | undefined>(undefined);
-  const claimChat = (): IdChat => {
-    draftChat.current ??= `chat_${crypto.randomUUID()}`;
-
-    return draftChat.current;
-  };
+  const claimChat = (): IdChat => composerDrafts.claimChat(owner);
 
   const catalog = useCatalogFeed(connection, folder);
   const suggestionCatalog = useSuggestionCatalog(connection, catalog);
@@ -119,10 +116,8 @@ export function NewChatScreen({
         text: payload.text,
         files: payload.attachments.map((attachment) => ({ path: attachment.upload.path })),
       });
-      setDraft(EMPTY_DRAFT);
-      setAttachments([]);
+      composerDrafts.forget(owner);
       setIntake(NO_INTAKE);
-      draftChat.current = undefined;
       onCreatedChat(chatId);
     } catch (cause: unknown) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -141,8 +136,8 @@ export function NewChatScreen({
         />
         <Composer
           variant="new-chat"
-          document={draft}
-          onDocumentChange={setDraft}
+          document={draft.document}
+          onDocumentChange={(document) => patchDraft({ kind: "typed", document })}
           onSubmit={(payload) => void handleSubmit(payload)}
           disabled={disabled}
           modelsView={modelsView}
@@ -152,7 +147,7 @@ export function NewChatScreen({
           onStarModel={(model, starred) =>
             void connection.call("models.set_listing", { model, starred }).catch(() => undefined)
           }
-          attachments={attachments}
+          attachments={draft.attachments}
           attachmentBusy={intake.reads !== 0}
           attachmentError={intake.error}
           onFilesSelected={(files, signal) =>
@@ -161,11 +156,11 @@ export function NewChatScreen({
               upload: attachmentUploader(claimChat()),
               signal,
               step: (event) => setIntake((current) => nextIntake(current, event)),
-              attach: (taken) => setAttachments((current) => [...current, ...taken]),
+              attach: (taken) => patchDraft({ kind: "attached", attachments: taken }),
             })
           }
           onRemoveAttachment={(id) => {
-            setAttachments((current) => current.filter((item) => item.id !== id));
+            patchDraft({ kind: "detached", id });
             setIntake((current) => nextIntake(current, { kind: "cleared" }));
           }}
           suggestionCatalog={

@@ -1,69 +1,82 @@
+import type { ChatsTurn, IdChat } from "@nyte-ai/sdk/server";
 import { expect, test } from "vitest";
-import type { Message } from "@nyte-ai/sdk";
-import { asId } from "@nyte-ai/schema";
-import { endedTurn } from "../../../test/view-fixtures.ts";
-import { loadedPrompts, readPrompts } from "./composer-history.ts";
+import { loadedPrompts, readPrompts } from "./prompt-history.ts";
+import type { PromptReader } from "./prompt-history.ts";
 
-type UserMessage = Extract<Message, { readonly kind: "user" }>;
+let sequence = 0;
 
-function userMessage(id: string, source: UserMessage["source"] = { kind: "user" }): UserMessage {
+function turn(
+  text: string,
+  run: string,
+  extra: { readonly from?: IdChat; readonly clipped?: number } = {},
+): ChatsTurn {
+  sequence += 1;
+
   return {
-    id: asId<"message">(id),
-    turn: asId<"turn">(`turn-${id}`),
-    at: 1,
-    kind: "user",
-    content: id,
-    source,
-    delivery: "queue",
-    status: { kind: "landed", commit: asId<"commit">(id), run: null, replaced: null },
-    siblings: { index: 0, count: 1, ids: [] },
+    id: `entry_${text.replaceAll(" ", "_")}`,
+    run: `run_${run}`,
+    created_at: "2026-01-01T00:00:00Z",
+    sequence: String(sequence),
+    text,
+    work: {},
+    ...extra,
   };
 }
 
-function steer(id: string, prompt: UserMessage): UserMessage {
-  return { ...userMessage(id), turn: prompt.turn, delivery: "steer" };
-}
-
-function turnsFor(messages: readonly UserMessage[]) {
-  return messages.flatMap((message) =>
-    message.delivery === "steer"
-      ? []
-      : [endedTurn([], { id: message.turn, prompt: message.id }).info],
-  );
-}
+const NO_READS: PromptReader = {
+  page: () => Promise.reject(new Error("no page to read")),
+  whole: () => Promise.reject(new Error("no entry to read")),
+};
 
 test("the history holds the chat's last ten prompts the user wrote, newest first", () => {
-  const prompts = Array.from({ length: 12 }, (_, index) => userMessage(`prompt ${String(index)}`));
+  const prompts = Array.from({ length: 12 }, (_, index) =>
+    turn(`prompt ${String(index)}`, String(index)),
+  );
 
-  const messages = [
-    ...prompts,
-    userMessage("a command", { kind: "action", label: "Compact" }),
-    userMessage("a shell line", { kind: "shell" }),
-  ];
+  const turns = [...prompts, turn("from a side chat", "side", { from: "chat_side" })];
 
-  expect(
-    loadedPrompts({ leadingPrompt: null, messages, turns: turnsFor(messages) }).prompts,
-  ).toEqual(Array.from({ length: 10 }, (_, index) => `prompt ${String(11 - index)}`));
+  expect(loadedPrompts({ turns }).prompts).toEqual(
+    Array.from({ length: 10 }, (_, index) => `prompt ${String(11 - index)}`),
+  );
 });
 
-test("recall leaves steers out, in loaded turns and in turns read from the host", async () => {
-  const older = userMessage("older");
-  const first = userMessage("first");
-  const second = userMessage("second");
-  const loaded = [steer("steer in first", first), second, steer("steer in second", second)];
-  const page = [older, steer("steer in older", older)];
+test("recall leaves steers out, in loaded turns and in turns read from the server", async () => {
+  const older = turn("older", "a");
+  const page = [older, turn("steer in older", "a")];
+  const first = turn("first", "b");
+  const loaded = [
+    first,
+    turn("steer in first", "b"),
+    turn("second", "c"),
+    turn("steer in second", "c"),
+  ];
 
-  const history = loadedPrompts({
-    leadingPrompt: first,
-    messages: loaded,
-    turns: turnsFor([first, ...loaded]),
-  });
+  const history = loadedPrompts({ turns: loaded, earlier: first.id });
 
-  expect(history.prompts).toEqual(["second", "first"]);
+  expect(history.prompts).toEqual(["second"]);
 
-  const head = {
-    history: async () => ({ messages: page, leadingPrompt: null, turns: turnsFor(page) }),
+  const reader: PromptReader = {
+    ...NO_READS,
+    page: async (before) => {
+      expect(before).toBe(first.id);
+
+      return { turns: page };
+    },
   };
 
-  expect((await readPrompts(head, history, 3)).prompts).toEqual(["second", "first", "older"]);
+  expect((await readPrompts(reader, history, 3)).prompts).toEqual(["second", "first", "older"]);
+});
+
+test("a clipped prompt is read whole before it is recalled", async () => {
+  const long = turn("long", "a", { clipped: 9000 });
+  const history = loadedPrompts({ turns: [long, turn("short", "b")] });
+
+  expect(history.prompts).toEqual(["short"]);
+
+  const reader: PromptReader = {
+    ...NO_READS,
+    whole: async (entry) => (entry === long.id ? "long and whole" : "wrong entry"),
+  };
+
+  expect((await readPrompts(reader, history, 2)).prompts).toEqual(["short", "long and whole"]);
 });

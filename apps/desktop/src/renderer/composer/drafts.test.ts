@@ -1,0 +1,124 @@
+import type { StoreItem } from "@nyte-ai/sdk/server";
+import { afterEach, expect, test, vi } from "vitest";
+import type { ComposerAttachment } from "./composer.tsx";
+import { ComposerDrafts } from "./drafts.ts";
+import { nextDraft } from "./queued-edit.ts";
+import type { ComposerDraftEvent } from "./queued-edit.ts";
+
+function memoryArea() {
+  const items = new Map<string, string>();
+
+  return {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+    removeItem: (key: string) => void items.delete(key),
+    items,
+  };
+}
+
+const typed = (text: string): ComposerDraftEvent => ({
+  kind: "typed",
+  document: { text, selectionStart: 2, selectionEnd: 2 },
+});
+
+const file = (name: string, size: number) => ({
+  path: `/srv/attachments/chat_a/u/${name}`,
+  name,
+  mime: name.endsWith(".png") ? "image/png" : "text/plain",
+  size,
+});
+
+const small: ComposerAttachment = {
+  kind: "image",
+  id: "small",
+  name: "small.png",
+  previewUrl: "data:image/png;base64,AA==",
+  upload: file("small.png", 3),
+};
+
+const large: ComposerAttachment = {
+  kind: "image",
+  id: "large",
+  name: "large.png",
+  previewUrl: "blob:large",
+  upload: file("large.png", 4 * 1024 * 1024),
+};
+
+const notes: ComposerAttachment = {
+  kind: "file",
+  id: "notes",
+  name: "notes.md",
+  upload: file("notes.md", 10),
+};
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+test("a chat's draft comes back after a relaunch: text, caret, files and small image previews", () => {
+  vi.useFakeTimers();
+  const area = memoryArea();
+  const drafts = new ComposerDrafts(area);
+
+  drafts.update("chat:chat_a", (draft) =>
+    [
+      typed("Look at these"),
+      { kind: "attached", attachments: [small, large, notes] } as const,
+    ].reduce(nextDraft, draft),
+  );
+  vi.advanceTimersByTime(200);
+
+  const restored = new ComposerDrafts(area).get("chat:chat_a").composer;
+
+  expect(restored.document).toEqual({ text: "Look at these", selectionStart: 2, selectionEnd: 2 });
+  expect(restored.attachments).toEqual([
+    small,
+    { kind: "file", id: "large", name: "large.png", upload: large.upload },
+    notes,
+  ]);
+});
+
+test("a queued message open for editing is kept folded into the draft, and an empty draft isn't kept", () => {
+  vi.useFakeTimers();
+  const area = memoryArea();
+  const drafts = new ComposerDrafts(area);
+  const queued: StoreItem = { id: "entry_q", delivery: "queue", text: "Queued." };
+
+  drafts.update("chat:chat_a", (draft) =>
+    [typed("mine"), { kind: "edit", item: queued } as const, typed("Queued, edited.")].reduce(
+      nextDraft,
+      draft,
+    ),
+  );
+  drafts.update("chat:chat_b", (draft) => nextDraft(draft, typed("  ")));
+  vi.advanceTimersByTime(200);
+
+  const restored = new ComposerDrafts(area);
+
+  expect(restored.get("chat:chat_a").composer.document.text).toBe("mine\n\nQueued, edited.");
+  expect(restored.get("chat:chat_a").edit).toBeUndefined();
+  expect(restored.read("chat:chat_b")).toBeUndefined();
+  expect(JSON.parse(area.items.get("nyte.desktop.drafts.v1") ?? "[]")).toEqual(["chat:chat_a"]);
+});
+
+test("a New Chat tab's draft lists by its first line and goes once the tab is closed", () => {
+  vi.useFakeTimers();
+  const area = memoryArea();
+  const drafts = new ComposerDrafts(area);
+  const chat = drafts.claimChat("tab:tab_1");
+
+  drafts.update("tab:tab_1", (draft) =>
+    nextDraft(draft, typed("\nRefactor the parser\nthen test")),
+  );
+  drafts.update("tab:tab_2", (draft) => nextDraft(draft, typed("Other")));
+  vi.advanceTimersByTime(200);
+
+  expect(drafts.listedDrafts().get("tab_1")?.title).toBe("Refactor the parser");
+  expect(new ComposerDrafts(area).read("tab:tab_1")?.chat).toBe(chat);
+
+  drafts.keepTabs(new Set(["tab_1"]));
+  vi.advanceTimersByTime(200);
+
+  expect([...drafts.listedDrafts().keys()]).toEqual(["tab_1"]);
+  expect(new ComposerDrafts(area).read("tab:tab_2")).toBeUndefined();
+});

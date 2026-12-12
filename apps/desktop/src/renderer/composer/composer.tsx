@@ -87,6 +87,8 @@ export interface ComposerProps {
   readonly document: ComposerDocumentState;
   readonly onDocumentChange: (document: ComposerDocumentState) => void;
   readonly onSubmit: (payload: ComposerSubmitPayload) => void | Promise<void>;
+  /** Ctrl+Alt+Up and Down walk earlier prompts; answers whether the key moved the walk. */
+  readonly onRecall?: (direction: "older" | "newer") => boolean;
   readonly running?: boolean;
   readonly stopping?: boolean;
   readonly onStop?: () => void;
@@ -128,6 +130,7 @@ export function Composer({
   document,
   onDocumentChange,
   onSubmit,
+  onRecall,
   running = false,
   stopping = false,
   onStop,
@@ -320,7 +323,7 @@ export function Composer({
       trayOpen: tray?.open === true,
       menuOpen: suggestionMenu.open,
       canStop: running && onStop !== undefined && !stopping,
-      canRecall: false,
+      canRecall: onRecall !== undefined,
       canCycleMode: false,
     };
   };
@@ -552,6 +555,12 @@ export function Composer({
               const action = composerKey(keySituation("editor"), event);
 
               if (action.kind === "pass") return;
+
+              if (action.kind === "recall") {
+                if (onRecall?.(action.direction) === true) event.preventDefault();
+
+                return;
+              }
               event.preventDefault();
 
               if (action.kind === "submit") void submit(action.action);

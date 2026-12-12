@@ -14,6 +14,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ChatScreen } from "./chat-screen.tsx";
+import { composerDrafts } from "../composer/drafts.ts";
 import { resetTerminalStore } from "../terminal/terminal-store.ts";
 import { workbench } from "../workbench/store.ts";
 import type { ChatScreenProps } from "./chat-screen.tsx";
@@ -144,6 +145,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const unmount of mounted.splice(0)) unmount();
+  composerDrafts.forget(`chat:${CHAT}`);
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
@@ -793,4 +795,93 @@ test("in a side chat, @Current conversation sends the chat beside it as it stand
       text: "User: Why the move?\n\nAssistant: To split the tests.",
     }),
   );
+});
+
+function turnFor(text: string, run: string): ChatsChange["turns"][number] {
+  return {
+    id: `entry_${run}`,
+    run: `run_${run}`,
+    created_at: "2026-12-12T00:00:00Z",
+    sequence: "1",
+    text,
+    work: {},
+  };
+}
+
+async function pressKey(host: HTMLElement, init: KeyboardEventInit): Promise<boolean> {
+  const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+  await act(async () => {
+    composerField(host).dispatchEvent(event);
+  });
+
+  return event.defaultPrevented;
+}
+
+test("what was typed in a chat is still there after leaving the chat and coming back", async () => {
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const first = await render(fake);
+
+  await typeInComposer(first, "half a thought");
+  for (const unmount of mounted.splice(0)) unmount();
+
+  const again = await render(fake);
+
+  expect(composerField(again).textContent).toBe("half a thought");
+});
+
+test("Ctrl+Alt+Up recalls the chat's earlier prompts, and Ctrl+Alt+Down brings the draft back", async () => {
+  const fake = fakeConnection({
+    snapshot: snapshot([], [turnFor("First ask.", "a"), turnFor("Second ask.", "b")]),
+    work: { steps: [] },
+    answer: (method) => (method === "work.list" ? { steps: [] } : undefined),
+  });
+  const host = await render(fake);
+
+  await typeInComposer(host, "mine");
+  expect(await pressKey(host, { key: "ArrowUp", ctrlKey: true, altKey: true })).toBe(true);
+  expect(composerField(host).textContent).toBe("Second ask.");
+  await pressKey(host, { key: "ArrowUp", ctrlKey: true, altKey: true });
+  expect(composerField(host).textContent).toBe("First ask.");
+  expect(await pressKey(host, { key: "ArrowUp", ctrlKey: true, altKey: true })).toBe(false);
+  await pressKey(host, { key: "ArrowDown", ctrlKey: true, altKey: true });
+  await pressKey(host, { key: "ArrowDown", ctrlKey: true, altKey: true });
+  expect(composerField(host).textContent).toBe("mine");
+});
+
+test("a queued message moves up before the one above it and down after the one below", async () => {
+  const fake = fakeConnection({
+    snapshot: {
+      ...snapshot([
+        { id: "entry_q1", delivery: "queue", text: "One." },
+        { id: "entry_q2", delivery: "queue", text: "Two." },
+        { id: "entry_q3", delivery: "queue", text: "Three." },
+      ]),
+      waiting_ids: ["entry_q1", "entry_q2", "entry_q3"],
+    },
+  });
+  const host = await render(fake);
+  const row = (id: string): HTMLElement => {
+    const found = host.querySelector<HTMLElement>(`[data-queue-row="${id}"]`);
+
+    if (found === null) throw new Error(`no row ${id}`);
+
+    return found;
+  };
+  const button = (id: string, label: string): HTMLButtonElement | null =>
+    row(id).querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+  expect(button("entry_q1", "Move Up")).toBeNull();
+  expect(button("entry_q3", "Move Down")).toBeNull();
+
+  await act(async () => button("entry_q2", "Move Up")?.click());
+  await act(async () => button("entry_q1", "Move Down")?.click());
+  await act(async () => button("entry_q2", "Move Down")?.click());
+
+  expect(
+    fake.calls.filter((call) => call.method === "inbox.move").map((call) => call.params),
+  ).toEqual([
+    { chat: CHAT, item: "entry_q2", before: "entry_q1" },
+    { chat: CHAT, item: "entry_q1", before: "entry_q3" },
+    { chat: CHAT, item: "entry_q2" },
+  ]);
 });

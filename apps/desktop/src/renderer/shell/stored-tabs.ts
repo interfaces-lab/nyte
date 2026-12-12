@@ -1,98 +1,89 @@
-import { asId } from "@nyte-ai/schema";
+import { toast } from "@nyte-ai/ui/toast";
 import { Type } from "typebox";
-import type { Static, TSchema } from "typebox";
+import type { Static } from "typebox";
 import { Value } from "typebox/value";
-import { projectId, sessionId } from "../data/schemas.ts";
-import { createLayout } from "../panes/layout.ts";
-import type { Layout, Pane, PaneId } from "../panes/layout.ts";
-import { persistLayout, restoreLayout, storedLayoutSchema } from "../panes/layout-persistence.ts";
-import { persistPaneContent, restorePaneContent } from "../panes/pane-kinds.ts";
-import type { PaneContent } from "../panes/pane-kinds.ts";
-import { BLANK, chatContent, paneSelectionSchema, strict } from "../panes/pane-layout.ts";
-import type { PaneSelection } from "../panes/pane-layout.ts";
-import { withChatsInOneTab } from "./model.ts";
-import type { LastingTab, WindowState } from "./model.ts";
+import { reduceTabs } from "./tab-state.ts";
+import type { DraftedTab, TabAction, WindowTab, WindowTabsState } from "./tab-state.ts";
 
-const pageSchema = Type.Object(
-  {
-    kind: Type.Literal("page"),
-    page: Type.Union([
-      Type.Object(
-        {
-          kind: Type.Literal("customize"),
-          section: Type.Optional(Type.String()),
-          sessionId: Type.Optional(sessionId),
-        },
-        strict,
-      ),
-      Type.Object({ kind: Type.Literal("project"), projectId }, strict),
-    ]),
-  },
-  strict,
-);
+const STORAGE_KEY = "nyte.desktop.window.v1:tabs";
 
-const earlierPaneId = Type.Union([Type.Literal("primary"), Type.Literal("secondary")]);
+const SAVE_DELAY_MS = 250;
 
-const earlierLayoutSchema = Type.Union([
-  Type.Object(
-    { kind: Type.Literal("single"), paneId: earlierPaneId, selection: paneSelectionSchema },
-    strict,
-  ),
+const strict = { additionalProperties: false } as const;
+
+const placeSchema = Type.Union([
+  Type.Object({ kind: Type.Literal("blank"), startedAt: Type.Number() }, strict),
+  Type.Object({ kind: Type.Literal("chat"), chatId: Type.String({ pattern: "^chat_" }) }, strict),
   Type.Object(
     {
-      kind: Type.Literal("split"),
-      direction: Type.Union([Type.Literal("right"), Type.Literal("down")]),
-      ratio: Type.Number({ minimum: 0.2, maximum: 0.8 }),
-      leading: earlierPaneId,
-      primary: paneSelectionSchema,
-      secondary: paneSelectionSchema,
-      activePaneId: earlierPaneId,
+      kind: Type.Literal("customize"),
+      section: Type.Optional(Type.String()),
+      folder: Type.Optional(Type.String()),
     },
     strict,
   ),
 ]);
 
-function stripSchema<Version extends number, Layout extends TSchema>(
-  version: Version,
-  layout: Layout,
-) {
-  const tab = Type.Object(
-    {
-      id: Type.String({ minLength: 1 }),
-      view: Type.Union([pageSchema, Type.Object({ kind: Type.Literal("panes"), layout }, strict)]),
-    },
-    strict,
-  );
+const tabSchema = Type.Object(
+  { id: Type.String({ minLength: 1 }), place: placeSchema, preview: Type.Boolean() },
+  strict,
+);
 
-  return Type.Object(
-    {
-      version: Type.Literal(version),
-      tabs: Type.Array(tab, { minItems: 1 }),
-      activeTabId: Type.String(),
-      recent: Type.Array(Type.String()),
-      closed: Type.Array(Type.Object({ tab, index: Type.Integer({ minimum: 0 }) }, strict)),
-    },
-    strict,
-  );
+const stripSchema = Type.Object(
+  {
+    version: Type.Literal(1),
+    tabs: Type.Array(tabSchema, { minItems: 1 }),
+    activeTabId: Type.String(),
+    recent: Type.Array(Type.String()),
+    closed: Type.Array(
+      Type.Object({ tab: tabSchema, index: Type.Integer({ minimum: 0 }) }, strict),
+    ),
+  },
+  strict,
+);
+
+type StoredStrip = Static<typeof stripSchema>;
+
+type StoredTab = Static<typeof tabSchema>;
+
+export function withoutPreviews(state: WindowTabsState, createId: () => string): WindowTabsState {
+  return state.tabs
+    .filter((tab) => tab.preview)
+    .reduce(
+      (current, tab) => ({
+        ...reduceTabs(current, { kind: "close-tab", tabId: tab.id }, createId),
+        closed: current.closed,
+      }),
+      state,
+    );
 }
 
-const earlierStripSchema = stripSchema(2, earlierLayoutSchema);
-
-const currentStripSchema = stripSchema(3, storedLayoutSchema);
-
-type StoredStrip = Static<typeof currentStripSchema>;
-
-export function storeStrip(state: WindowState): StoredStrip {
-  const storeTab = (tab: WindowState["tabs"][number]) => ({
-    id: tab.id,
-    view:
-      tab.view.kind === "page"
-        ? { kind: "page" as const, page: tab.view.page }
-        : { kind: "panes" as const, layout: persistLayout(tab.view.layout, persistPaneContent) },
-  });
+function storeTab(tab: WindowTab): StoredTab {
+  const place = tab.place;
 
   return {
-    version: 3,
+    id: tab.id,
+    preview: tab.preview,
+    place:
+      place.kind === "customize"
+        ? {
+            kind: "customize",
+            ...(place.section === undefined ? {} : { section: place.section }),
+            ...(place.folder === undefined ? {} : { folder: place.folder }),
+          }
+        : place,
+  };
+}
+
+/**
+ * Adapted from the old `tabs/stored-strip.ts` and the saving half of `tabs/window-tabs.ts`: the
+ * window's tabs, which one is active, the order they were visited and the closed tabs Reopen
+ * brings back, kept across relaunches. As in the old app a preview tab isn't kept: it closes as
+ * the window is saved, as if the person had moved on.
+ */
+export function storeStrip(state: WindowTabsState): StoredStrip {
+  return {
+    version: 1,
     tabs: state.tabs.map(storeTab),
     activeTabId: state.activeTabId,
     recent: [...state.recent],
@@ -100,37 +91,27 @@ export function storeStrip(state: WindowState): StoredStrip {
   };
 }
 
-export function parseStrip(stored: unknown, createId: () => string): WindowState | undefined {
-  const restored = Value.Check(currentStripSchema, stored)
-    ? restoreStrip(
-        stored,
-        (layout) =>
-          restoreLayout(layout, restorePaneContent) ??
-          createLayout(chatContent(BLANK), { newId: createId }),
-      )
-    : Value.Check(earlierStripSchema, stored)
-      ? restoreStrip(stored, migrateLayout)
-      : undefined;
+function restoreTab(tab: StoredTab): WindowTab {
+  const place = tab.place;
 
-  return restored === undefined ? undefined : withChatsInOneTab(restored, createId);
+  return {
+    id: tab.id,
+    preview: tab.preview,
+    place:
+      place.kind === "customize"
+        ? { kind: "customize", section: place.section, folder: place.folder }
+        : place.kind === "chat"
+          ? { kind: "chat", chatId: place.chatId }
+          : place,
+  };
 }
 
-function restoreStrip<Stored>(
-  stored: {
-    readonly tabs: readonly StoredTab<Stored>[];
-    readonly activeTabId: string;
-    readonly recent: readonly string[];
-    readonly closed: readonly { readonly tab: StoredTab<Stored>; readonly index: number }[];
-  },
-  restore: (layout: Stored) => Layout<PaneContent>,
-): WindowState | undefined {
-  const restoreTab = (tab: StoredTab<Stored>): LastingTab => ({
-    id: tab.id,
-    view: restoreView(tab.view, restore),
-  });
-
+export function parseStrip(stored: unknown): WindowTabsState | undefined {
+  if (!Value.Check(stripSchema, stored)) return undefined;
   const tabs = stored.tabs.map(restoreTab);
   const open = new Set(tabs.map((tab) => tab.id));
+
+  if (open.size !== tabs.length) return undefined;
   const activeTabId = open.has(stored.activeTabId) ? stored.activeTabId : tabs[0]?.id;
 
   if (activeTabId === undefined) return undefined;
@@ -140,70 +121,96 @@ function restoreStrip<Stored>(
     activeTabId,
     recent: stored.recent.filter((id) => id !== activeTabId && open.has(id)),
     closed: stored.closed.map((closed) => ({ tab: restoreTab(closed.tab), index: closed.index })),
-    hidden: [],
   };
 }
 
-interface StoredTab<Stored> {
-  readonly id: string;
-  readonly view: Static<typeof pageSchema> | { readonly kind: "panes"; readonly layout: Stored };
+type StorageArea = Pick<Storage, "getItem" | "setItem">;
+
+function localArea(): StorageArea | undefined {
+  return globalThis.window === undefined ? undefined : window.localStorage;
 }
 
-function restoreView<Stored>(
-  view: StoredTab<Stored>["view"],
-  restore: (layout: Stored) => Layout<PaneContent>,
-): LastingTab["view"] {
-  if (view.kind === "panes") return { kind: "panes", layout: restore(view.layout) };
+export function readStoredTabs(
+  area: StorageArea | undefined = localArea(),
+): WindowTabsState | undefined {
+  try {
+    const raw = area?.getItem(STORAGE_KEY) ?? null;
 
-  const page = view.page;
-
-  if (page.kind === "project") return { kind: "page", page };
-
-  return {
-    kind: "page",
-    page: { kind: page.kind, section: page.section, sessionId: page.sessionId },
-  };
-}
-
-function migrateLayout(layout: Static<typeof earlierLayoutSchema>): Layout<PaneContent> {
-  if (layout.kind === "single") return singlePane(layout.paneId, layout.selection);
-
-  const focused = layout.activePaneId;
-  const other = focused === "primary" ? "secondary" : "primary";
-  const focusedSelection = layout[focused];
-  const otherSelection = layout[other];
-
-  if (
-    focusedSelection.kind === "session" &&
-    otherSelection.kind === "session" &&
-    focusedSelection.sessionId === otherSelection.sessionId
-  ) {
-    return singlePane(focused, focusedSelection);
+    return raw === null ? undefined : parseStrip(JSON.parse(raw));
+  } catch {
+    return undefined;
   }
+}
 
-  const trailing = layout.leading === "primary" ? "secondary" : "primary";
+export interface WindowTabsStore {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly getSnapshot: () => WindowTabsState;
+  readonly dispatch: (action: TabAction | ((state: WindowTabsState) => TabAction)) => void;
+}
+
+/**
+ * The window's tabs outside React, so every change can be saved. `onChange` hears each change,
+ * as the drafts of closed New Chat tabs are let go.
+ */
+export function windowTabsStore(
+  initial: WindowTabsState,
+  createId: () => string,
+  options: {
+    readonly area?: StorageArea;
+    readonly drafted?: DraftedTab;
+    readonly onChange?: (state: WindowTabsState) => void;
+  } = {},
+): WindowTabsStore {
+  const listeners = new Set<() => void>();
+  let state = initial;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const area = options.area;
+
+  const flush = (): void => {
+    clearTimeout(timer);
+    timer = undefined;
+
+    if (area === undefined) return;
+    if (globalThis.window !== undefined) window.removeEventListener("pagehide", flush);
+    const lasting = withoutPreviews(state, createId);
+
+    try {
+      area.setItem(STORAGE_KEY, JSON.stringify(storeStrip(lasting)));
+    } catch {
+      toast.add({
+        type: "error",
+        id: "storage-full",
+        title: "Storage is full",
+        description: "Some changes won't be kept after a reload.",
+      });
+    }
+  };
 
   return {
-    root: {
-      kind: "split",
-      id: asId<"split">("split"),
-      direction: layout.direction,
-      children: [
-        { node: earlierPane(layout.leading, layout[layout.leading]), size: layout.ratio },
-        { node: earlierPane(trailing, layout[trailing]), size: 1 - layout.ratio },
-      ],
+    subscribe: (listener) => {
+      listeners.add(listener);
+
+      return () => listeners.delete(listener);
     },
-    focus: [asId<"pane">(focused), asId<"pane">(other)],
+    getSnapshot: () => state,
+    dispatch: (action) => {
+      const next = reduceTabs(
+        state,
+        typeof action === "function" ? action(state) : action,
+        createId,
+        options.drafted,
+      );
+
+      if (next === state) return;
+      state = next;
+      options.onChange?.(state);
+
+      for (const listener of listeners) listener();
+
+      if (area === undefined || timer !== undefined) return;
+      timer = setTimeout(flush, SAVE_DELAY_MS);
+
+      if (globalThis.window !== undefined) window.addEventListener("pagehide", flush);
+    },
   };
-}
-
-function singlePane(id: string, selection: PaneSelection): Layout<PaneContent> {
-  return { root: earlierPane(id, selection), focus: [asId<"pane">(id)] };
-}
-
-function earlierPane(id: string, selection: PaneSelection): Pane<PaneContent> {
-  const pane: PaneId = asId<"pane">(id);
-  const tab = { id: asId<"pane-tab">(`${id}-chat`), content: chatContent(selection) };
-
-  return { kind: "pane", id: pane, tab };
 }
