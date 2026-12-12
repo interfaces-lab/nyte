@@ -243,6 +243,7 @@ test("the worker's extensions offer their tools to every run", async () => {
         "browser_open",
         "browser_capture",
         "canvas_render",
+        "canvas_preview",
         "request_secret",
         "question",
         "web_fetch",
@@ -295,6 +296,7 @@ test("canvas_render rejects a non-integer height and draws with an integer heigh
 
         return { height: 240 };
       },
+      "canvas.preview": () => Promise.reject(new Error("This test draws no previews.")),
     },
   });
 
@@ -337,6 +339,7 @@ test("canvas_render answers what fails to compile or render as the call's error"
       async "canvas.render"() {
         return { errors: ["TypeError: rows.map is not a function (main.tsx:2)"] };
       },
+      "canvas.preview": () => Promise.reject(new Error("This test draws no previews.")),
     },
   });
 
@@ -364,6 +367,87 @@ test("canvas_render answers what fails to compile or render as the call's error"
   } finally {
     owner.close();
   }
+});
+
+test("canvas_preview shows the agent its canvas as an image with what the window found", async () => {
+  await expect.poll(toolNames).toContain("canvas_preview");
+
+  const themes: (string | undefined)[] = [];
+  const owner = dial(active().rig.socket, {
+    canvas: {
+      "canvas.render": () => Promise.reject(new Error("This test renders nothing.")),
+      async "canvas.preview"(params) {
+        themes.push(params.theme);
+
+        return {
+          image:
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+          heights: { chat: 420, phone: 2400 },
+          errors: [{ phase: "render", message: "TypeError: x is undefined (main.tsx:3)" }],
+          console: [{ level: "warn", text: "no icon named spark" }],
+          findings: [
+            {
+              rule: "overflow",
+              component: "Table",
+              measured: 380,
+              floor: 358,
+              message: "Table is 22 px wider than the canvas",
+              fix: "Let a wide table scroll inside a Card",
+              widths: [358],
+            },
+          ],
+        };
+      },
+    },
+  });
+
+  try {
+    await owner.call("server.version", {});
+
+    const shown = await callTool("canvas_preview", {
+      source: "export default function Chart() { return null; }",
+      theme: "dark",
+    });
+
+    expect(themes).toEqual(["dark"]);
+    expect(shown.result.outcome ?? "ok").toBe("ok");
+    expect(shown.result.parts[0]?.text).toBe(
+      [
+        "Preview only; the user has not seen it. The screenshot is the chat-column render.",
+        "At 808 px wide (the chat column) it is 420 px tall.",
+        "At 358 px wide (a phone) it is 2400 px tall, so it scrolls past 2000 px.",
+        "Errors (1):",
+        "- render: TypeError: x is undefined (main.tsx:3)",
+        "Layout findings (1):",
+        "overflow: Let a wide table scroll inside a Card.",
+        "- Table is 22 px wider than the canvas (358 px).",
+        "Console (1):",
+        "- [warn] no icon named spark",
+      ].join("\n"),
+    );
+    expect(shown.result.parts).toContainEqual(
+      expect.objectContaining({ type: "file", mime: "image/png" }),
+    );
+
+    const uncompiled = await callTool("canvas_preview", {
+      source: 'import fs from "fs"; export default function Chart() { return String(fs); }',
+    });
+
+    expect(uncompiled.result.outcome).toBe("error");
+    expect(uncompiled.result.parts[0]?.text).toContain(
+      "The canvas did not compile:\nmain.tsx:1:15:",
+    );
+    expect(themes).toEqual(["dark"]);
+  } finally {
+    owner.close();
+  }
+
+  const alone = await callTool("canvas_preview", {
+    source: "export default function Chart() { return null; }",
+  });
+
+  expect(alone.result.outcome ?? "ok").toBe("ok");
+  expect(alone.result.parts[0]?.text).toMatch(/^No preview here: .+ Render with canvas_render/u);
 });
 
 test("an agent's request for a secret is answered by the owner and kept where only a path shows", async () => {
